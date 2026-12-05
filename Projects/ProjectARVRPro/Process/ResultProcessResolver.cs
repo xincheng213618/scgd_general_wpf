@@ -1,10 +1,12 @@
 using log4net;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.Chessboard;
+using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.MTF.MTFHV058;
 using ProjectARVRPro.Process.POI;
 using ProjectARVRPro.Process.W51;
 using ProjectARVRPro.Process.W255;
+using System.IO;
 
 namespace ProjectARVRPro.Process
 {
@@ -39,13 +41,6 @@ namespace ProjectARVRPro.Process
             ProjectARVRReuslt result,
             IEnumerable<IProcess> processTemplates,
             IEnumerable<ProcessMeta> legacyProcessMetas)
-            => Resolve(result, processTemplates, legacyProcessMetas, csvSnapshots: null);
-
-        internal static IProcess? Resolve(
-            ProjectARVRReuslt result,
-            IEnumerable<IProcess> processTemplates,
-            IEnumerable<ProcessMeta> legacyProcessMetas,
-            Dictionary<(string ProcessType, string? ConfigJson), IProcess>? csvSnapshots)
         {
             ArgumentNullException.ThrowIfNull(result);
             ArgumentNullException.ThrowIfNull(processTemplates);
@@ -53,7 +48,7 @@ namespace ProjectARVRPro.Process
 
             if (!string.IsNullOrWhiteSpace(result.ProcessTypeFullName))
             {
-                IProcess? process = CreateProcess(result.ProcessTypeFullName, result.ProcessConfigJson, processTemplates, csvSnapshots);
+                IProcess? process = CreateProcess(result, processTemplates, csvSnapshots: null, requireSavedConfig: false);
                 if (process != null)
                     return process;
 
@@ -61,6 +56,17 @@ namespace ProjectARVRPro.Process
             }
 
             return FindMapping(result.Model, legacyProcessMetas)?.Process;
+        }
+
+        internal static IProcess? ResolveSavedForCsv(
+            ProjectARVRReuslt result,
+            IEnumerable<IProcess> processTemplates,
+            Dictionary<(string ProcessType, string? ConfigJson), IProcess> csvSnapshots)
+        {
+            if (string.IsNullOrWhiteSpace(result.ProcessTypeFullName) || string.IsNullOrWhiteSpace(result.ProcessConfigJson))
+                return null;
+
+            return CreateProcess(result, processTemplates, csvSnapshots, requireSavedConfig: true);
         }
 
         /// <summary>
@@ -104,11 +110,13 @@ namespace ProjectARVRPro.Process
         }
 
         private static IProcess? CreateProcess(
-            string processTypeFullName,
-            string? processConfigJson,
+            ProjectARVRReuslt result,
             IEnumerable<IProcess> processTemplates,
-            Dictionary<(string ProcessType, string? ConfigJson), IProcess>? csvSnapshots)
+            Dictionary<(string ProcessType, string? ConfigJson), IProcess>? csvSnapshots,
+            bool requireSavedConfig)
         {
+            string processTypeFullName = result.ProcessTypeFullName!;
+            string? processConfigJson = result.ProcessConfigJson;
             if (csvSnapshots != null && JsonConvert.DefaultSettings != null)
                 csvSnapshots = null;
 
@@ -130,18 +138,32 @@ namespace ProjectARVRPro.Process
                 template = matches.Length == 1 ? matches[0] : null;
             }
 
-            IProcess? processInstance = template?.CreateInstance();
+            IProcess? processInstance = processTypeFullName == typeof(DragGhostProcess).FullName
+                ? new DragGhostProcess()
+                : template?.CreateInstance();
             if (processInstance == null)
+            {
+                if (requireSavedConfig)
+                    log.Warn($"历史步骤 {result.Id}（{result.Model}）的解析器不可用，跳过该步骤的 CSV 指标：{processTypeFullName}");
                 return null;
+            }
 
             if (!string.IsNullOrWhiteSpace(processConfigJson))
             {
                 try
                 {
+                    if (requireSavedConfig)
+                        RequireSavedConfigValue(processConfigJson);
                     processInstance.SetProcessConfig(processConfigJson);
                 }
                 catch (Exception ex)
                 {
+                    if (requireSavedConfig)
+                    {
+                        log.Warn($"无法恢复历史步骤 {result.Id}（{result.Model}）的解析配置，跳过该步骤的 CSV 指标：{processTypeFullName}", ex);
+                        return null;
+                    }
+
                     log.Warn($"恢复结果解析配置快照失败，将使用默认配置: {processTypeFullName}", ex);
                     return processInstance;
                 }
@@ -155,6 +177,18 @@ namespace ProjectARVRPro.Process
             }
 
             return processInstance;
+        }
+
+        private static void RequireSavedConfigValue(string processConfigJson)
+        {
+            using var text = new StringReader(processConfigJson);
+            using var reader = new JsonTextReader(text);
+            bool hasValue;
+            do { hasValue = reader.Read(); }
+            while (hasValue && reader.TokenType == JsonToken.Comment);
+
+            if (!hasValue || reader.TokenType is JsonToken.Null or JsonToken.Undefined)
+                throw new JsonSerializationException("解析配置快照缺少有效值。");
         }
 
         // These read-only overrides all use the shared ProcessBase CSV reader.

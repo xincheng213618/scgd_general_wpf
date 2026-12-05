@@ -59,7 +59,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             TotalTime = totalTime;
         }
 
-        public LocalFlowFrame Frame { get; }
+        public LocalFlowFrame Frame { get; private set; }
         public CalibrationParam? Calibration { get; }
         public string SourceFrameId { get; }
         public bool LoadedFromFile { get; }
@@ -67,6 +67,13 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public int TotalTime { get; }
         public string ImageDeviceCode { get; init; } = string.Empty;
         public (DeviceCalibration Device, string Code)? CalibrationOwner { get; init; }
+
+        public void OwnResultFrame()
+        {
+            if (ownsFrame) return;
+            Frame = Frame.ForkForResult();
+            ownsFrame = true;
+        }
 
         public void TransferFrameTo(CVStartCFC action)
         {
@@ -121,7 +128,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             LocalFlowFrame sourceFrame;
             bool ownsSourceFrame;
             bool loadedFromFile;
-            if (action.TryGetCurrentFrame(out LocalFlowFrame? currentFrame) && currentFrame != null)
+            if (TryGetCurrentInputImageFrame(action, out int imageMasterId, out _, out LocalFlowFrame? currentFrame))
             {
                 ValidateImageInputPath(currentFrame.CvCieFilePath);
                 FlowNodeTiming.Skip("OpenImage");
@@ -172,7 +179,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     {
                         if (!sourceFrame.HasCie && (!sourceFrame.HasRaw || sourceFrame.ColorCalibration?.CanReplay != true))
                             throw new InvalidOperationException("上游图像没有可用的 CIE 或可回放的 RAW 色度参数。请在取图节点配置亮度或颜色校正，或在本节点选择校正模板。");
-                        if (loadedFromFile && TryGetInputMasterResult(action, 0, out int imageMasterId, out _, out _))
+                        if (loadedFromFile && imageMasterId > 0)
                             sourceFrame.MasterId = imageMasterId;
                     }
                     else if (sourceFrame.HasRaw && sourceFrame.HasCie != (colorOutput == LocalColorCalibrationOutput.FullCie))
@@ -368,6 +375,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             MySqlConnectedEndpoint? endpoint = LocalFlowResultPersistence.ResolveEndpoint(action);
             using LocalCalibrationExecution execution = ExecuteCalibrationCore(action, useInputColor: false, endpoint);
             action.RuntimeResources.StopToken.ThrowIfCancellationRequested();
+            if (action.PersistResults || execution.Frame.MasterId != 0)
+                execution.OwnResultFrame();
             MeasureResultImgModel? persistedResult = action.PersistResults
                 ? SaveCalibrationResult(action, execution, endpoint ?? throw new InvalidOperationException("保存本地校正流程结果需要连接 MySQL。"))
                 : null;

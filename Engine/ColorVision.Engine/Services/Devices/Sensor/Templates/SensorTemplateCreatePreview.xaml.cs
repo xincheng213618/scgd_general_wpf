@@ -4,7 +4,7 @@ using System.Windows.Controls;
 
 namespace ColorVision.Engine.Services.Devices.Sensor.Templates;
 
-public partial class SensorTemplateCreatePreview : UserControl, ITemplateUserControl
+public partial class SensorTemplateCreatePreview : UserControl, ITemplateUserControl, ITemplateEditorValidation
 {
     public SensorTemplateCreatePreview()
     {
@@ -24,4 +24,13 @@ public partial class SensorTemplateCreatePreview : UserControl, ITemplateUserCon
         CommandEditor.SetParam(sensor);
         CommandEditorExpander.IsExpanded = preset == null;
     }
+
+    public bool TryCommitPendingEdits()
+    {
+        if (CommandEditor.TryCommitPendingEdits()) return true;
+        CommandEditorExpander.IsExpanded = true;
+        return false;
+    }
+
+    public void AcceptSavedChanges() { }
 }

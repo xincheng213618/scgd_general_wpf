@@ -274,6 +274,9 @@ namespace ColorVision.UI.Desktop.Operations
             return _diagnosticBundles.Create(provider, _alerts.GetDigest(), serviceHealth);
         }
 
+        internal OperationsJob? ApproveLocalDiagnosticBundleJob(string jobId) =>
+            _diagnosticBundles.ApproveLocalJob(jobId, _registry, CreateDiagnosticBundle);
+
         public OperationsWindowSnapshotResult CreateWindowSnapshot() => _windowSnapshots.Create();
 
         private OperationsLiveMonitorSnapshot? CaptureRelayMonitor()

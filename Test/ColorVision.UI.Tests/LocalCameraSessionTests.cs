@@ -87,14 +87,18 @@ public class LocalCameraSessionTests
         Assert.Equal(CameraPreviewColorOrder.Unspecified, session.OpenedPreviewColorOrder);
     }
 
-    [Fact]
-    public void CvVideoStartsWithoutPreparingTheWheelAndFailedMeasurementPreservesPreview()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CvVideoStartsWithoutPreparingTheWheelAndFailedMeasurementPreservesPreview(bool cleanupFails)
     {
         var native = new FakeNative { SwitchResult = cvErrorDefine.CV_ERR_SUCCESS };
         var backend = new CameraBackendState(true);
         var config = new ConfigCamera { CameraMode = CameraMode.CV_MODE, ImageBpp = ImageBpp.bpp16 };
         using var session = new LocalCameraSession(native, backend, config);
-        native.OnPrepareMeasurement = () => throw new InvalidOperationException("CFW unavailable");
+        Exception preparationError = new InvalidOperationException("CFW unavailable");
+        if (cleanupFails) preparationError = new LocalCameraStartupCleanupException(preparationError, new InvalidOperationException("CFW release failure"));
+        native.OnPrepareMeasurement = () => throw preparationError;
 
         session.Open("cv-camera", TakeImageMode.Live, 8);
         int stopped = 0;
@@ -104,7 +108,7 @@ public class LocalCameraSessionTests
         Assert.Equal(TakeImageMode.Live, config.TakeImageMode);
         Assert.False(config.IsExpThree);
 
-        Assert.Throws<InvalidOperationException>(() => session.EnsureMeasurement(false));
+        Assert.Same(preparationError, Record.Exception(() => session.EnsureMeasurement(false)));
         Assert.True(session.IsOpen);
         Assert.True(backend.LocalOwned);
         Assert.Equal(TakeImageMode.Live, session.OpenedMode);
@@ -1227,6 +1231,57 @@ public class LocalCameraSessionTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void FailedStartupCleanupKeepsTheClosedCameraAvailableForCleanupRetry(bool switchingFromVideo, bool duringPreparation)
+    {
+        var native = new FakeNative();
+        var backend = new CameraBackendState(true);
+        var config = new ConfigCamera { CameraID = "camera-1", CameraMode = CameraMode.CV_MODE, ImageBpp = ImageBpp.bpp16 };
+        using var session = new LocalCameraSession(native, backend, config);
+        if (switchingFromVideo) session.Open(config.CameraID, TakeImageMode.Live, 8);
+
+        var failure = new InvalidOperationException("simulated startup failure");
+        var cleanup = new InvalidOperationException("simulated filter wheel release failure");
+        var combined = new LocalCameraStartupCleanupException(failure, cleanup);
+        if (duringPreparation) native.OnPrepareMeasurement = () =>
+        {
+            if (!session.IsOpen) throw combined;
+        };
+        else native.OnOpen = () => throw combined;
+
+        void Start()
+        {
+            if (switchingFromVideo) session.SwitchMode(TakeImageMode.Measure_Normal, 16);
+            else session.EnsureMeasurement(autoConnect: true);
+        }
+
+        Assert.Same(combined, Assert.Throws<LocalCameraStartupCleanupException>(Start));
+        Assert.False(session.IsOpen);
+        Assert.True(backend.LocalOwned);
+        Assert.Equal(DeviceStatusType.Unknown, backend.Status);
+        var panel = CameraPanelState.Create(backend, previewing: false, operating: false);
+        Assert.True(panel.Connected);
+        Assert.False(panel.CanCapture);
+
+        native.OnPrepareMeasurement = null;
+        native.OnOpen = null;
+        int attemptedOpens = native.Opens;
+        Assert.Throws<InvalidOperationException>(() => session.EnsureMeasurement(autoConnect: true));
+        Assert.Equal(attemptedOpens, native.Opens);
+
+        int attemptedCloses = native.Closes;
+        session.Close(unregisterCallback: true);
+        Assert.Equal(attemptedCloses + 1, native.Closes);
+        Assert.False(backend.LocalOwned);
+        session.EnsureMeasurement(autoConnect: true);
+        Assert.True(session.IsOpen);
+        Assert.Equal(TakeImageMode.Measure_Normal, session.OpenedMode);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void FailedFilterWheelReleaseKeepsTheClosedCameraAvailableForCleanupRetry(bool previewing)
@@ -1311,6 +1366,7 @@ public class LocalCameraSessionTests
         public TakeImageMode LastMode;
         public int LastBpp;
         public int OpenResult = cvErrorDefine.CV_ERR_SUCCESS;
+        public Action? OnOpen;
         public string? OpenedId;
         public (CameraModel Model, CameraMode Mode) OpenedCameraType;
         private bool opened;
@@ -1339,6 +1395,7 @@ public class LocalCameraSessionTests
             bool useHikMvs, int hikBayerQuality, bool hikOutputBgr)
         {
             Opens++;
+            OnOpen?.Invoke();
             OpenedCameraType = cameraType;
             LastMode = mode;
             LastBpp = bpp;

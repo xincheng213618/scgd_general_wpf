@@ -25,10 +25,10 @@ public abstract class LocalPixelProcessingNode : LocalFlowNodeBase
     protected LocalNodeExecutionResult Transform(CVStartCFC action, Func<Mat, MatType> outputType,
         Func<Mat, Mat, CancellationToken, object?> transform)
     {
-        if (!action.TryAcquireCurrentFrame(out var input) || input == null)
+        if (!TryGetCurrentInputImageFrame(action, out _, out _, out LocalFlowFrame? frame))
             throw new InvalidOperationException("缺少上游本地图像，请连接相机取图、加载图片或本地图像处理节点。");
 
-        using (input)
+        using (LocalFlowFrameLease input = frame.Acquire())
         {
             LocalFrameMetadata metadata = input.Metadata;
             if (!input.HasRaw || !input.IsRawFlipApplied)
@@ -238,6 +238,7 @@ public sealed class LocalPseudoColorOutputNode : LocalPixelProcessingNode
     protected override LocalNodeExecutionResult ExecuteLocal(CVStartCFC action)
     {
         var parameters = GetExecutionParameters<Parameters>(action);
+        action.Data.Remove("LocalPseudoColorPngPath");
         if (!Enum.IsDefined(parameters.RangeMode)) throw new InvalidOperationException("未知的伪彩色范围模式。");
         string? pngPath = null;
         var result = Transform(action, static _ => MatType.CV_8UC3, (source, destination, token) =>
@@ -247,8 +248,7 @@ public sealed class LocalPseudoColorOutputNode : LocalPixelProcessingNode
             if (parameters.SavePng) pngPath = LocalFlowPngOutput.Save(destination, parameters.OutputDirectory, token);
             return new { range.Minimum, range.Maximum, Unit = "DN", PngPath = pngPath };
         });
-        if (pngPath == null) action.Data.Remove("LocalPseudoColorPngPath");
-        else action.Data["LocalPseudoColorPngPath"] = pngPath;
+        if (pngPath != null) action.Data["LocalPseudoColorPngPath"] = pngPath;
         return result;
     }
 }

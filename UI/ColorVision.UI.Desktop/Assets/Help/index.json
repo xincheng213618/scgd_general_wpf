@@ -5,8 +5,8 @@
     "relativePath": "algorithms.find-light-area.html",
     "markdownRelativePath": "algorithms.find-light-area.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/templates/find-light-area#algorithm-principles",
-    "sourceSha256": "f7a84ba3848cccc0530ba88c3e5b84de2fdb835bcd5a14bd3d81272e7e71670c",
-    "markdownSha256": "f4231bd0d8843f9760297d889870bdcfdfee1abbf49f39b251c8db173db8f02b"
+    "sourceSha256": "5e7dd1f736e9c853fda70d121be63047296a585fb87b83e89ad6c237d2498648",
+    "markdownSha256": "8bc1bbc6039f2b1785f07ee05e4b45cd0fb7bda15a2291188c790f83eb54b229"
   },
   {
     "id": "algorithms.light-beads",
@@ -23,8 +23,8 @@
     "relativePath": "algorithms.fov-local.html",
     "markdownRelativePath": "algorithms.fov-local.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/fov-v2-local#algorithm-principles",
-    "sourceSha256": "01930b40c5c9dcf91c39dc273be67b3d4baa5cbdc5b6561d968373f176e021e1",
-    "markdownSha256": "beed80782f0dd7fb94e5f04c264d495b1311db78c88fe4d6c4f637f22d706041"
+    "sourceSha256": "34f12fd315d61edb460e97aeeefc56e7152275dca24607856109b6d8155eb785",
+    "markdownSha256": "4918153ea94772cbdc39f86eba0632f9de8d14a03c984249dd7fc10f4428b57b"
   },
   {
     "id": "algorithms.grid-distortion",
@@ -77,8 +77,8 @@
     "relativePath": "algorithms.ring-ghost.html",
     "markdownRelativePath": "algorithms.ring-ghost.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/ring-ghost#algorithm-principles",
-    "sourceSha256": "b5aaacc2a68d7d54121ecac869ced3965db195125c273a4a95d8a49b2dd7f2f6",
-    "markdownSha256": "3c06cee73f29344dd90cb5e8fb985b562fe5c75f5c2b40a56e483a76c3da863c"
+    "sourceSha256": "d3d277c4e23e260138f02dfaf3f939a8d87fa5d7679323ffa44d27e69020c2a4",
+    "markdownSha256": "427ea3101056a3a5b55e5c70f812b634b1e9df3e1c4e098cb7989555cdb3bc75"
   },
   {
     "id": "ui.image-fusion",
@@ -86,7 +86,7 @@
     "relativePath": "ui.image-fusion.html",
     "markdownRelativePath": "ui.image-fusion.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/ui-components/image-fusion#algorithm-principles",
-    "sourceSha256": "78de3bb5136b8e3461452de4ddd3b697db34f5a7378be9760383992bc59cda54",
-    "markdownSha256": "0d45494902e61a2fb602f1b8fd5f07c7a8e18d2ff72623c2eb0efeddbd3a37f6"
+    "sourceSha256": "66dd849b402e6c972a38ee08c9c74a8c773d161aaee0c1a3c2e021310fc7f39f",
+    "markdownSha256": "c2b983e736f98d4a262e9b68b0ada8e5db7c55902dd6f867b19dc9f4b68fee78"
   }
 ]

@@ -308,48 +308,41 @@ namespace ColorVision.Engine.Services.RC
         private void ApplyReceivedServices(long generation, Dictionary<CVServiceType, List<MQTTNodeService>> services)
         {
             List<MQTTServiceInfo> tokens = CreateServiceTokenSnapshot(services);
-            ServiceManager? manager = ServiceManager.Current;
             lock (_reconnectLock)
             {
                 if (!IsCurrentTransportLocked(generation))
                     return;
 
                 ServiceTokens = tokens;
-                if (manager == null)
-                    _pendingServiceUpdates.StoreServices(services);
+                _pendingServiceUpdates.StoreServices(services);
             }
 
-            if (manager != null)
-                ApplyServices(manager, services);
+            ApplyPendingServiceUpdates(ServiceManager.Current);
             ServiceTokensUpdated?.Invoke(this, EventArgs.Empty);
         }
 
         private void ApplyReceivedServiceStatus(long generation, List<MQTTNodeServiceStatus> statuses)
         {
-            ServiceManager? manager = ServiceManager.Current;
             lock (_reconnectLock)
             {
                 if (!IsCurrentTransportLocked(generation))
                     return;
 
-                if (manager == null)
-                    _pendingServiceUpdates.StoreStatuses(statuses);
+                _pendingServiceUpdates.StoreStatuses(statuses);
             }
 
-            if (manager != null)
-                ApplyServiceStatus(manager, statuses);
+            ApplyPendingServiceUpdates(ServiceManager.Current);
         }
         public static void UpdateServiceStatus(List<MQTTNodeServiceStatus> services)
         {
             MqttRCService instance = GetInstance();
-            ServiceManager? serviceManager = ServiceManager.Current;
-            if (serviceManager == null)
+            lock (instance._reconnectLock)
             {
+                if (Volatile.Read(ref instance._disposed) != 0) return;
                 instance._pendingServiceUpdates.StoreStatuses(services);
-                return;
             }
 
-            ApplyServiceStatus(serviceManager, services);
+            instance.ApplyPendingServiceUpdates(ServiceManager.Current);
         }
 
         internal static void ApplyServiceStatus(ServiceManager serviceManager, List<MQTTNodeServiceStatus> services)
@@ -385,15 +378,13 @@ namespace ColorVision.Engine.Services.RC
         public static void DoUpdateServices(Dictionary<CVServiceType, List<MQTTNodeService>> services)
         {
             MqttRCService instance = GetInstance();
-            ServiceManager? serviceManager = ServiceManager.Current;
-            if (serviceManager == null)
+            lock (instance._reconnectLock)
             {
+                if (Volatile.Read(ref instance._disposed) != 0) return;
                 instance._pendingServiceUpdates.StoreServices(services);
             }
-            else
-            {
-                ApplyServices(serviceManager, services);
-            }
+
+            instance.ApplyPendingServiceUpdates(ServiceManager.Current);
         }
         internal static List<MQTTServiceInfo> CreateServiceTokenSnapshot(Dictionary<CVServiceType, List<MQTTNodeService>> services)
         {
@@ -426,16 +417,25 @@ namespace ColorVision.Engine.Services.RC
             return tokens;
         }
 
-        internal void ApplyPendingServiceUpdates(ServiceManager serviceManager)
+        internal void ApplyPendingServiceUpdates(ServiceManager? serviceManager)
         {
-            ArgumentNullException.ThrowIfNull(serviceManager);
-            PendingServiceUpdates updates = _pendingServiceUpdates.Take();
+            if (serviceManager?.HasLoadedDirectory != true) return;
+            long generation;
+            PendingServiceUpdates updates;
+            lock (_reconnectLock)
+            {
+                if (Volatile.Read(ref _disposed) != 0) return;
+                generation = _transportGeneration;
+                updates = _pendingServiceUpdates.Take();
+            }
 
-            if (updates.Services != null)
+            bool IsCurrent() => generation == Volatile.Read(ref _transportGeneration) && Volatile.Read(ref _disposed) == 0;
+
+            if (updates.Services != null && IsCurrent())
             {
                 ApplyServices(serviceManager, updates.Services);
             }
-            if (updates.Statuses != null)
+            if (updates.Statuses != null && IsCurrent())
             {
                 ApplyServiceStatus(serviceManager, updates.Statuses);
             }

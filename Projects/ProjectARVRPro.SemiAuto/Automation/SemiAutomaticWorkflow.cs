@@ -5,6 +5,37 @@ using System.Threading.Tasks;
 
 namespace ProjectARVRPro.SemiAuto.Automation
 {
+    internal enum ArvrFinalVerdict
+    {
+        Unconfirmed,
+        Passed,
+        Failed,
+    }
+
+    internal readonly struct SemiAutomaticFinalResult
+    {
+        internal SemiAutomaticFinalResult(string code, string totalResult, bool powerOffSucceeded, bool archiveSucceeded)
+        {
+            if (int.TryParse(code, NumberStyles.Integer, CultureInfo.InvariantCulture, out int responseCode) && responseCode < 0)
+                Verdict = ArvrFinalVerdict.Failed;
+            else if (bool.TryParse(totalResult, out bool passed))
+                Verdict = passed ? ArvrFinalVerdict.Passed : ArvrFinalVerdict.Failed;
+            else
+                Verdict = ArvrFinalVerdict.Unconfirmed;
+
+            PowerOffSucceeded = powerOffSucceeded;
+            ArchiveSucceeded = archiveSucceeded;
+        }
+
+        internal ArvrFinalVerdict Verdict { get; }
+
+        internal bool PowerOffSucceeded { get; }
+
+        internal bool ArchiveSucceeded { get; }
+
+        internal bool IsSuccess => Verdict == ArvrFinalVerdict.Passed && PowerOffSucceeded && ArchiveSucceeded;
+    }
+
     public sealed class SemiAutomaticWorkflowResult
     {
         public bool PgSucceeded { get; set; }

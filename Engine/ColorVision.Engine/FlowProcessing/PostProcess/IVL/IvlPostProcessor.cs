@@ -1,10 +1,10 @@
 using ColorVision.Common.MVVM;
+using ColorVision.Engine.FlowProcessing.Monitoring;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
-using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using log4net;
 using System;
 using System.Collections.Generic;
@@ -18,75 +18,76 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 {
     public static class IVLViewResultSpectrumExt
     {
+        private static readonly ILog log = LogManager.GetLogger(typeof(IVLViewResultSpectrumExt));
+
+        internal static ObservableCollection<ViewResultSpectrum> CreateSpectrumResults(int batchId,
+            IEnumerable<SpectumResultEntity> spectrum, IEnumerable<SMUResultModel> smu)
+        {
+            var association = new LiveIvlData.SmuAssociation(batchId, smu);
+            var results = new ObservableCollection<ViewResultSpectrum>();
+            foreach (SpectumResultEntity row in spectrum)
+            {
+                var (voltage, current, _) = association.Resolve(row.SmuDataId, row.VResult, row.IResult, row.CreateDate);
+                results.Add(new ViewResultSpectrum(row)
+                {
+                    V = (float?)voltage ?? float.NaN,
+                    I = (float?)current ?? float.NaN,
+                });
+            }
+            return results;
+        }
+
         public static void SaveToCsv(this ObservableCollection<ViewResultSpectrum> ViewResultSpectrums, string csv)
         {
-            var csvBuilder = new StringBuilder();
-
-            List<string> properties = new();
-            properties.Add("Time");
-            properties.Add("Meas_id");
-            properties.Add("Voltage/V");
-            properties.Add("Current/mA");
-            properties.Add("Lv(cd/m2)");
-            properties.Add("IP");
-            properties.Add("BlueLight");
-            properties.Add("cx");
-            properties.Add("cy");
-            properties.Add("u'");
-            properties.Add("v'");
-            properties.Add("CCT(K)");
-            properties.Add("Dominant Wavelength(nm)");
-            properties.Add("Saturation(%)");
-            properties.Add("Peak Wavelength(nm)");
-            //properties.Add("CRI/Ra");
-            properties.Add("FWHM");
-
-            for (int i = 380; i <= 780; i++)
+            string destination = Path.GetFullPath(csv);
+            string temporaryPath = Path.Combine(Path.GetDirectoryName(destination)!, $".{Guid.NewGuid():N}.ivl-csv.tmp");
+            bool ownsTemporary = false;
+            try
             {
-                properties.Add(i.ToString());
+                using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    ownsTemporary = true;
+                    using var writer = new StreamWriter(stream, Encoding.UTF8, bufferSize: 4096);
+                    WriteSpectrumCsv(writer, ViewResultSpectrums);
+                }
+                File.Move(temporaryPath, destination, overwrite: true);
+                ownsTemporary = false;
             }
-            for (int i = 0; i < properties.Count; i++)
+            finally
             {
-                csvBuilder.Append(properties[i]);
-
-                if (i < properties.Count - 1)
-                    csvBuilder.Append(',');
+                if (ownsTemporary)
+                {
+                    try { File.Delete(temporaryPath); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        log.Warn($"Unable to remove the temporary IVL CSV: {temporaryPath}", error);
+                    }
+                }
             }
-            csvBuilder.AppendLine();
+        }
+
+        private static void WriteSpectrumCsv(TextWriter writer, IEnumerable<ViewResultSpectrum> results)
+        {
+            var row = new StringBuilder(4096);
+            row.Append("Time,Meas_id,Voltage/V,Current/mA,Lv(cd/m2),IP,BlueLight,cx,cy,u',v',CCT(K),Dominant Wavelength(nm),Saturation(%),Peak Wavelength(nm),FWHM");
+            for (int wavelength = 380; wavelength <= 780; wavelength++)
+                row.Append(',').Append(wavelength);
+            writer.WriteLine(row);
 
             int index = 1;
-
-            foreach (var result in ViewResultSpectrums)
+            foreach (ViewResultSpectrum result in results)
             {
-                csvBuilder.Append(result.CreateTime + ",");
-                csvBuilder.Append(index + ",");
-                index++;
-                csvBuilder.Append(result.V + ",");
-                csvBuilder.Append(result.I + ",");
-                csvBuilder.Append(result.Lv + ",");
-                csvBuilder.Append(result.IP + ",");
-                csvBuilder.Append(result.Blue + ",");
-                csvBuilder.Append(result.fx + ",");
-                csvBuilder.Append(result.fy + ",");
-                csvBuilder.Append(result.fu + ",");
-                csvBuilder.Append(result.fv + ",");
-                csvBuilder.Append(result.fCCT + ",");
-                csvBuilder.Append(result.fLd + ",");
-                csvBuilder.Append(result.fPur + ",");
-                csvBuilder.Append(result.fLp + ",");
-                //csvBuilder.Append(result.fRa + ",");
-                csvBuilder.Append(result.fHW + ",");
-
-
+                row.Clear();
+                row.Append(result.CreateTime).Append(',').Append(index++).Append(',')
+                    .Append(result.V).Append(',').Append(result.I).Append(',')
+                    .Append(result.Lv).Append(',').Append(result.IP).Append(',').Append(result.Blue).Append(',')
+                    .Append(result.fx).Append(',').Append(result.fy).Append(',').Append(result.fu).Append(',').Append(result.fv).Append(',')
+                    .Append(result.fCCT).Append(',').Append(result.fLd).Append(',').Append(result.fPur).Append(',')
+                    .Append(result.fLp).Append(',').Append(result.fHW).Append(',');
                 for (int i = 0; i < result.SpectralDatas.Count; i++)
-                {
-                    csvBuilder.Append(result.SpectralDatas[i].AbsoluteSpectrum);
-                    csvBuilder.Append(',');
-                }
-                csvBuilder.AppendLine();
+                    row.Append(result.SpectralDatas[i].AbsoluteSpectrum).Append(',');
+                writer.WriteLine(row);
             }
-            File.WriteAllText(csv, csvBuilder.ToString(), Encoding.UTF8);
-
         }
     }
 
@@ -120,117 +121,39 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 
             var batchConfig = ctx.Config;
 
-            IVLViewTestResult testResult = new IVLViewTestResult();
             try
             {
                 using var db = ctx.CreateBatchDatabaseClient();
-                var masters = db.Queryable<AlgResultMasterModel>().Where(item => item.BatchId == ctx.Batch.Id).ToList();
-                int cout = 0;
-                foreach (var master in masters)
-                {
-                    if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
-                    {
-                        var poiPoints = db.Queryable<PoiPointResultModel>().Where(item => item.Pid == master.Id).ToList();
-                        cout = poiPoints.Count;
-                        foreach (var item in poiPoints)
-                        {
-                            testResult.PoixyuvDatas.Add(new PoiResultCIExyuvData(item));
-                        }
-                    }
-                }
-
-                foreach (var item in db.Queryable<SMUResultModel>().Where(x => x.BatchId == ctx.Batch.Id).ToList())
-                {
-                    testResult.SMUResultModels.Add(item);
-                }
+                var measurements = db.Queryable<SMUResultModel>().Where(row => row.BatchId == ctx.Batch.Id).ToList();
+                var cameraResults = IvlCameraResults.Read(db, ctx.Batch.Id, measurements);
                 string timeStr = DateTime.Now.ToString("yyyyMMdd_HHmmss");
                 
                 // Save Camera CSV if enabled
                 if (Config.SaveCameraCsv)
                 {
-                    if (!Directory.Exists(batchConfig.SavePath))
-                    {
-                        Directory.CreateDirectory(batchConfig.SavePath);
-                    }
-                    
-                    string filePath = Path.Combine(batchConfig.SavePath, $"Camera_IVL_{timeStr}.csv");
-                    var rows = new List<string> { "Time,Meas_id,PoiName,Voltage(V),Current(mA),Lv(cd/m2),X,Y,Z,cx,cy,u',v',CCT(K),Dominant Wavelength" };
-
-                    string DateTimeNow = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-
-                    int z = 0;
-                    for (int i = 0; i < testResult.PoixyuvDatas.Count; i++)
-                    {
-                        z = i / cout;
-                        if (testResult.SMUResultModels.Count > z)
-                        {
-                            var SMUResultModel = testResult.SMUResultModels[z];
-                            rows.Add($"{DateTimeNow},{i + 1},{testResult.PoixyuvDatas[i].POIPointResultModel.PoiName},{SMUResultModel.VResult},{SMUResultModel.IResult},{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].X},{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].Z},{testResult.PoixyuvDatas[i].x},{testResult.PoixyuvDatas[i].y},{testResult.PoixyuvDatas[i].u},{testResult.PoixyuvDatas[i].v},{testResult.PoixyuvDatas[i].CCT},{testResult.PoixyuvDatas[i].Wave}");
-                        }
-                        else
-                        {
-                            rows.Add($"{DateTimeNow},{i + 1},{testResult.PoixyuvDatas[i].POIPointResultModel.PoiName},,,{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].X},{testResult.PoixyuvDatas[i].Y},{testResult.PoixyuvDatas[i].Z},{testResult.PoixyuvDatas[i].x},{testResult.PoixyuvDatas[i].y},{testResult.PoixyuvDatas[i].u},{testResult.PoixyuvDatas[i].v},{testResult.PoixyuvDatas[i].CCT},{testResult.PoixyuvDatas[i].Wave}");
-
-                        }
-                    }
-                    File.WriteAllLines(filePath, rows);
+                    Directory.CreateDirectory(batchConfig.SavePath);
+                    IvlCameraResults.SaveToCsv(cameraResults, Path.Combine(batchConfig.SavePath, $"Camera_IVL_{timeStr}.csv"));
                 }
 
-                var list = db.Queryable<SpectumResultEntity>().Where(x => x.BatchId == ctx.Batch.Id).ToList();
-                ObservableCollection<ViewResultSpectrum> ViewResults = new ObservableCollection<ViewResultSpectrum>();
-                if (list.Count == 0)
-                {
+                var spectrum = db.Queryable<SpectumResultEntity>().Where(x => x.BatchId == ctx.Batch.Id).ToList();
+                if (spectrum.Count == 0)
                     log.Info("找不到光谱数据");
-                    if (Config.SaveSpectrumCsv)
-                    {
-                        if (!Directory.Exists(batchConfig.SavePath))
-                        {
-                            Directory.CreateDirectory(batchConfig.SavePath);
-                        }
-                        string sprectrumfilePath = Path.Combine(batchConfig.SavePath, $"SP_IVL_{timeStr}.csv");
-                        ViewResults.SaveToCsv(sprectrumfilePath);
-                    }
-                }
-                else
+                var viewResults = IVLViewResultSpectrumExt.CreateSpectrumResults(ctx.Batch.Id, spectrum, measurements);
+                if (Config.SaveSpectrumCsv)
                 {
-                    int i = 0;
-                    foreach (var item in list)
-                    {
-                        ViewResultSpectrum viewResultSpectrum = new ViewResultSpectrum(item);
-                        if (testResult.SMUResultModels.Count > i)
-                        {
-                            var SMUResultModel = testResult.SMUResultModels[i];
-                            viewResultSpectrum.V = SMUResultModel.VResult ??0;
-                            viewResultSpectrum.I = SMUResultModel.IResult ??0;
-                        }
-                        else
-                        {
-                            viewResultSpectrum.V = float.NaN;
-                            viewResultSpectrum.I = float.NaN;
-                        }
-                        i++;
-                        ViewResults.Add(viewResultSpectrum);
-                    }
-                    
-                    if (Config.SaveSpectrumCsv)
-                    {
-                        if (!Directory.Exists(batchConfig.SavePath))
-                        {
-                            Directory.CreateDirectory(batchConfig.SavePath);
-                        }
-                        string sprectrumfilePath = Path.Combine(batchConfig.SavePath, $"SP_IVL_{timeStr}.csv");
-                        ViewResults.SaveToCsv(sprectrumfilePath);
-                    }
+                    Directory.CreateDirectory(batchConfig.SavePath);
+                    viewResults.SaveToCsv(Path.Combine(batchConfig.SavePath, $"SP_IVL_{timeStr}.csv"));
                 }
                 
                 // Show I-Lv curve plot window if enabled
-                if (Config.ShowPlot && testResult.SMUResultModels.Count > 0 && (testResult.PoixyuvDatas.Count > 0 || ViewResults.Count > 0))
+                if (Config.ShowPlot && (ILvPlotWindow.GetCameraPlotPoints(cameraResults).Any()
+                    || ILvPlotWindow.GetSpectrumPlotPoints(viewResults).Any()))
                 {
                     System.Windows.Application.Current?.Dispatcher.Invoke(() =>
                     {
                         try
                         {
-                            var plotWindow = new ILvPlotWindow(testResult.SMUResultModels, testResult.PoixyuvDatas, ViewResults);
+                            var plotWindow = new ILvPlotWindow(cameraResults, viewResults);
                             plotWindow.Show();
                         }
                         catch (Exception ex)
@@ -239,8 +162,6 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                         }
                     });
                 }
-
-                //ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
 
                 var DeviceSMUs = ServiceManager.GetInstance().DeviceServices.OfType<DeviceSMU>().ToList();
                 if (DeviceSMUs.Count > 0)

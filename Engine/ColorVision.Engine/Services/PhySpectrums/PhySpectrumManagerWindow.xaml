@@ -26,7 +26,7 @@
                 <Setter Property="FontSize" Value="13"/>
                 <Setter Property="HorizontalContentAlignment" Value="Center"/>
                 <Setter Property="VerticalContentAlignment" Value="Center"/>
-                <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+                <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}, TargetNullValue='', FallbackValue=''}"/>
             </Style>
             <Style x:Key="SpectrumListItem" TargetType="ListBoxItem">
                 <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
@@ -164,7 +164,6 @@
                                 </ComboBox>
                             </StackPanel>
                             <WrapPanel>
-                                <Button Content="{x:Static properties:Resources.SpectrumDriverTool}" Command="{Binding OpenDriverToolCommand}" Style="{StaticResource ToolbarButtonStyle}"/>
                                 <Button Content="{x:Static properties:Resources.SpectrumCorrection}" Command="{Binding OpenCorrectionCommand}" Style="{StaticResource ToolbarButtonStyle}"
                                         ToolTip="{Binding CorrectionHint}" ToolTipService.ShowOnDisabled="True"/>
                                 <Button Content="{x:Static properties:Resources.SpectrumLog}" Command="{Binding OpenLogCommand}" Style="{StaticResource ToolbarButtonStyle}"/>

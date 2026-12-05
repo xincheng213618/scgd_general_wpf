@@ -1,9 +1,11 @@
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from Scripts import build
 from Scripts.build import (
     RemoteUploadSettings,
     ensure_runtime_copy_integrity,
@@ -16,6 +18,8 @@ from Scripts.build import (
 )
 from Scripts.service_host_runtime import REQUIRED_SERVICE_HOST_RUNTIME_PATHS
 from Scripts.operations_watchdog_runtime import REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS
+from Scripts.optional_camera_runtimes import OptionalCameraRuntime
+from Scripts.verify_release import ReleaseVerificationError
 
 
 class InstallerRuntimeValidationTests(unittest.TestCase):
@@ -124,6 +128,33 @@ class InstallerRuntimeValidationTests(unittest.TestCase):
 
         self.assertTrue(validate_installer_runtime_dlls(self.runtime_directory, aip_path, report=lambda _: None))
 
+    def test_optional_camera_dll_can_exist_in_build_output_but_not_in_installer(self) -> None:
+        native_relative_path = "runtimes/win-x64/native/toupcam.dll"
+        native_path = self.runtime_directory / native_relative_path
+        native_path.parent.mkdir(parents=True)
+        native_path.write_bytes(b"optional camera")
+
+        aip_path = self._write_aip(REQUIRED_SERVICE_HOST_RUNTIME_PATHS)
+        self.assertTrue(validate_installer_runtime_dlls(self.runtime_directory, aip_path, report=lambda _: None))
+
+        aip_path = self._write_aip(REQUIRED_SERVICE_HOST_RUNTIME_PATHS, (native_relative_path,))
+        report = mock.Mock()
+        self.assertFalse(validate_installer_runtime_dlls(self.runtime_directory, aip_path, report=report))
+        report.assert_called_with("Advanced Installer includes on-demand camera DLLs: toupcam.dll")
+
+    def test_installer_rejects_legacy_bundled_spectrometer_driver_tool(self) -> None:
+        aip_path = self._write_aip(REQUIRED_SERVICE_HOST_RUNTIME_PATHS, (
+            "Tools/Spectrum/zadig-2.4.exe",
+            "Tools/Spectrum/Zadig-NOTICE.txt",
+        ))
+        report = mock.Mock()
+
+        self.assertFalse(validate_installer_runtime_dlls(self.runtime_directory, aip_path, report=report))
+        report.assert_called_with(
+            "Advanced Installer includes the on-demand spectrometer driver tool: "
+            "tools/spectrum/zadig-2.4.exe, tools/spectrum/zadig-notice.txt"
+        )
+
     def test_runtime_copy_integrity_rejects_a_mismatched_dll(self) -> None:
         solution_root = self.root / "source"
         project_output = solution_root / "Module" / "bin" / "Module.dll"
@@ -227,16 +258,42 @@ class PrimaryReleasePublishTests(unittest.TestCase):
             username="user",
             password="password",
         )
+        runtime_source = self.root / "toupcam.dll"
+        runtime_payload = b"optional camera"
+        runtime_source.write_bytes(runtime_payload)
+        digest = hashlib.sha256(runtime_payload).hexdigest()
+        self.camera_runtime = OptionalCameraRuntime(runtime_source, f"Tool/CameraRuntime/TOUP_USB/{digest}", digest, len(runtime_payload))
+        self.incremental_zip = self.root / "ColorVision-Update-[1.2.3.4].cvx"
+        self.incremental_zip.write_bytes(b"incremental update")
+        download_verification = mock.patch("Scripts.build.verify_remote_size", return_value="123 bytes")
+        self.verify_download = download_verification.start()
+        self.addCleanup(download_verification.stop)
 
     def tearDown(self) -> None:
         self._temp_directory.cleanup()
 
-    def test_publishes_package_changelog_then_latest_release(self) -> None:
+    def test_verifies_both_packages_before_publishing_release_metadata(self) -> None:
         events: list[tuple[str, str]] = []
 
         def upload_file(path, _settings):
             events.append(("file", Path(path).name))
+            if Path(path) == self.camera_runtime.source_path:
+                self.assertEqual(self.camera_runtime.remote_folder, _settings.folder_name)
+            if Path(path) == self.incremental_zip:
+                self.assertEqual("ColorVision/Update", _settings.folder_name)
+                self.assertEqual(self.settings.base_url, _settings.base_url)
+                self.assertEqual(self.settings.username, _settings.username)
+                self.assertEqual(self.settings.password, _settings.password)
             return True
+
+        def verify_download(base_url, endpoint, path):
+            self.assertEqual(self.settings.base_url, base_url)
+            folder = "releases" if path == self.installer else "updates"
+            self.assertEqual(f"/api/app/{folder}/1.2.3.4/download", endpoint)
+            events.append(("verify", path.name))
+            return "123 bytes"
+
+        self.verify_download.side_effect = verify_download
 
         def upload_content(content, remote_filename, _settings):
             if remote_filename.endswith(".json"):
@@ -257,6 +314,8 @@ class PrimaryReleasePublishTests(unittest.TestCase):
                 self.settings,
                 runtime_directory=self.runtime,
                 aip_path=self.aip,
+                camera_runtimes=(self.camera_runtime,),
+                incremental_zip=self.incremental_zip,
                 upload_func=upload_file,
                 upload_content_func=upload_content,
             )
@@ -264,13 +323,75 @@ class PrimaryReleasePublishTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertEqual(
             [
+                ("file", "toupcam.dll"),
                 ("file", "ColorVision-1.2.3.4.exe"),
+                ("file", "ColorVision-Update-[1.2.3.4].cvx"),
+                ("verify", "ColorVision-1.2.3.4.exe"),
+                ("verify", "ColorVision-Update-[1.2.3.4].cvx"),
                 ("file", "CHANGELOG.md"),
                 ("manifest", "net10.0-windows-x64.json"),
                 ("content", "LATEST_RELEASE:1.2.3.4"),
             ],
             events,
         )
+
+    def test_incremental_upload_failure_does_not_publish_release_metadata(self) -> None:
+        upload = mock.Mock(side_effect=[True, False])
+        upload_content = mock.Mock()
+        with mock.patch("Scripts.build.backend_fetch_latest_version", return_value="1.2.3.3"):
+            published = publish_primary_release(
+                "1.2.3.4", self.installer, self.changelog, self.settings,
+                runtime_directory=self.runtime, aip_path=self.aip, incremental_zip=self.incremental_zip,
+                upload_func=upload, upload_content_func=upload_content,
+            )
+
+        self.assertFalse(published)
+        self.assertEqual([self.installer, self.incremental_zip], [call.args[0] for call in upload.call_args_list])
+        self.verify_download.assert_not_called()
+        upload_content.assert_not_called()
+
+    def test_unreachable_incremental_package_does_not_publish_release_metadata(self) -> None:
+        upload = mock.Mock(return_value=True)
+        upload_content = mock.Mock()
+        self.verify_download.side_effect = ["123 bytes", ReleaseVerificationError("update returned HTTP 404")]
+        with mock.patch("Scripts.build.backend_fetch_latest_version", return_value="1.2.3.3"):
+            published = publish_primary_release(
+                "1.2.3.4", self.installer, self.changelog, self.settings,
+                runtime_directory=self.runtime, aip_path=self.aip, incremental_zip=self.incremental_zip,
+                upload_func=upload, upload_content_func=upload_content,
+            )
+
+        self.assertFalse(published)
+        self.assertEqual([self.installer, self.incremental_zip], [call.args[0] for call in upload.call_args_list])
+        self.assertEqual(2, self.verify_download.call_count)
+        upload_content.assert_not_called()
+
+    def test_optional_camera_upload_failure_blocks_primary_release(self) -> None:
+        upload = mock.Mock(return_value=False)
+        upload_content = mock.Mock()
+        with mock.patch("Scripts.build.backend_fetch_latest_version", return_value="1.2.3.3"):
+            result = publish_primary_release(
+                "1.2.3.4", self.installer, self.changelog, self.settings,
+                runtime_directory=self.runtime, aip_path=self.aip,
+                camera_runtimes=(self.camera_runtime,), upload_func=upload, upload_content_func=upload_content,
+            )
+        self.assertFalse(result)
+        self.assertEqual([self.camera_runtime.source_path], [call.args[0] for call in upload.call_args_list])
+        upload_content.assert_not_called()
+
+    def test_optional_camera_checksum_mismatch_blocks_all_uploads(self) -> None:
+        self.camera_runtime.source_path.write_bytes(b"corrupt camera!")
+        upload = mock.Mock()
+        upload_content = mock.Mock()
+        with mock.patch("Scripts.build.backend_fetch_latest_version", return_value="1.2.3.3"):
+            result = publish_primary_release(
+                "1.2.3.4", self.installer, self.changelog, self.settings,
+                runtime_directory=self.runtime, aip_path=self.aip,
+                camera_runtimes=(self.camera_runtime,), upload_func=upload, upload_content_func=upload_content,
+            )
+        self.assertFalse(result)
+        upload.assert_not_called()
+        upload_content.assert_not_called()
 
     def test_changelog_failure_does_not_publish_latest_release(self) -> None:
         uploaded_content = mock.Mock(return_value=True)
@@ -357,6 +478,129 @@ class InstallerSelectionTests(unittest.TestCase):
         selected = get_installer_for_version(self.root, "1.2.3.4")
 
         self.assertIsNone(selected)
+
+
+class LocalReleaseCleanupTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp_directory = tempfile.TemporaryDirectory(prefix="build-cleanup-tests-")
+        self.addCleanup(temp_directory.cleanup)
+        self.root = Path(temp_directory.name)
+        self.history = self.root / "History"
+        self.updates = self.history / "update"
+        self.updates.mkdir(parents=True)
+        self.setup_files = self.root / "Setup Files"
+        self.setup_files.mkdir()
+        self.version = "1.4.18.10"
+        self.installer = self.setup_files / f"ColorVision-{self.version}.exe"
+        self.full_zip = self.history / f"ColorVision-[{self.version}].zip"
+        self.incremental = self.updates / f"ColorVision-Update-[{self.version}].cvx"
+        for artifact in (self.installer, self.full_zip, self.incremental):
+            artifact.touch()
+
+    def test_cleanup_keeps_earliest_baseline_of_each_series(self) -> None:
+        retained = (
+            self.history / "ColorVision-[1.3.99.1].zip",
+            self.history / "ColorVision-[1.4.17.1].zip",
+            self.history / "ColorVision-[1.4.18.2].zip",
+            self.history / "ColorVision-[1.4.18.11].zip",
+            self.history / "notes.zip",
+            self.updates / "ColorVision-Update-[1.4.18.11].cvx",
+            self.updates / "other.cvx",
+            self.setup_files / "ColorVision-1.4.18.9.exe",
+        )
+        redundant = (
+            self.history / "ColorVision-[1.4.17.8].zip",
+            self.history / "ColorVision-[1.4.18.9].zip",
+            self.updates / "ColorVision-Update-[1.4.17.8].cvx",
+        )
+        for artifact in (*retained, *redundant):
+            artifact.touch()
+        nested_update = self.updates / "backup" / self.incremental.name
+        nested_update.parent.mkdir()
+        nested_update.touch()
+
+        build.cleanup_local_release_artifacts(self.installer, self.full_zip, self.version)
+
+        for artifact in (*retained, nested_update):
+            self.assertTrue(artifact.is_file(), artifact.name)
+        for artifact in (*redundant, self.installer, self.full_zip, self.incremental):
+            self.assertFalse(artifact.exists(), artifact.name)
+
+    def test_cleanup_keeps_first_zip_even_when_release_created_an_incremental(self) -> None:
+        previous_baseline = self.history / "ColorVision-[1.4.17.1].zip"
+        previous_baseline.touch()
+
+        build.cleanup_local_release_artifacts(self.installer, self.full_zip, self.version)
+
+        self.assertTrue(self.full_zip.is_file())
+        self.assertTrue(previous_baseline.is_file())
+        self.assertFalse(self.incremental.exists())
+
+    def test_cleanup_warns_and_continues_when_an_artifact_is_locked(self) -> None:
+        original_unlink = Path.unlink
+
+        def unlink(path: Path, *, missing_ok: bool = False) -> None:
+            if path == self.installer:
+                raise PermissionError("installer is locked")
+            original_unlink(path, missing_ok=missing_ok)
+
+        with mock.patch.object(Path, "unlink", autospec=True, side_effect=unlink), \
+             mock.patch("builtins.print") as report:
+            build.cleanup_local_release_artifacts(self.installer, self.full_zip, self.version)
+
+        report.assert_any_call(f"[cleanup] Warning: could not remove {self.installer}: installer is locked")
+        self.assertTrue(self.installer.is_file())
+        self.assertFalse(self.incremental.exists())
+
+    def test_main_cleans_after_successful_verification_unless_retention_requested(self) -> None:
+        for published, verified, keep_artifacts in (
+            (False, 0, False),
+            (True, 1, False),
+            (True, 0, True),
+            (True, 0, False),
+        ):
+            with self.subTest(published=published, verified=verified, keep_artifacts=keep_artifacts):
+                args = ["build.py"]
+                if keep_artifacts:
+                    args.append("--keep-local-artifacts")
+                project = build.ProjectConfig(
+                    name="ColorVision",
+                    msbuild_path=self.root / "msbuild.exe",
+                    solution_path=self.root / "build.sln",
+                    advanced_installer_path=self.root / "AdvancedInstaller.com",
+                    aip_path=self.root / "ColorVision.aip",
+                    setup_files_dir=self.setup_files,
+                    changelog_src=self.root / "CHANGELOG.md",
+                )
+                events = mock.Mock()
+                events.publish.return_value = published
+                events.verify.return_value = verified
+                with mock.patch("sys.argv", args), mock.patch.multiple(
+                    build,
+                    build_projects=mock.Mock(return_value={project.name: project}),
+                    resolve_upload_base_url=mock.Mock(return_value="https://release.example"),
+                    resolve_upload_credentials=mock.Mock(return_value=("user", "password")),
+                    preflight_remote_upload=mock.Mock(return_value=True),
+                    rebuild_project=mock.Mock(return_value=True),
+                    get_file_version=mock.Mock(return_value=self.version),
+                    read_version=mock.Mock(return_value=self.version),
+                    verify_signature=mock.Mock(return_value="Valid"),
+                    load_optional_camera_runtimes=mock.Mock(return_value=()),
+                    build_update_packages=mock.Mock(return_value=(self.full_zip, self.incremental)),
+                    publish_primary_release=events.publish,
+                    verify_release=events.verify,
+                    cleanup_local_release_artifacts=events.cleanup,
+                ):
+                    status = build.main()
+
+                self.assertEqual(verified if published else 1, status)
+                expected_calls = ["publish"]
+                if published:
+                    expected_calls.append("verify")
+                    if verified == 0 and not keep_artifacts:
+                        expected_calls.append("cleanup")
+                        events.cleanup.assert_called_once_with(self.installer, self.full_zip, self.version)
+                self.assertEqual(expected_calls, [call[0] for call in events.mock_calls])
 
 
 if __name__ == "__main__":

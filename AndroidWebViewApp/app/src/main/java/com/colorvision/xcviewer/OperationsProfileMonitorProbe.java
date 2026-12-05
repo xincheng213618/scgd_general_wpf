@@ -12,35 +12,51 @@ final class OperationsProfileMonitorProbe {
             int connectTimeoutMilliseconds,
             int readTimeoutMilliseconds,
             long nowMilliseconds) {
-        boolean relayFirst = OperationsConnectionPreference.prefersRelay(
-                profile.connectionPreference);
-        try {
-            return relayFirst
-                    ? checkRelay(profile, deviceId, connectTimeoutMilliseconds,
-                            readTimeoutMilliseconds, nowMilliseconds)
-                    : checkLocal(profile, deviceId, connectTimeoutMilliseconds,
-                            readTimeoutMilliseconds);
-        } catch (Exception firstException) {
-            if (isRevoked(firstException)) {
+        OperationsDirectMonitorRead direct = new OperationsDirectMonitorRead(path ->
+                readDirect(profile, deviceId, connectTimeoutMilliseconds, readTimeoutMilliseconds, path));
+        OperationsConnectionProbe.Result connection = OperationsConnectionProbe.run(
+                OperationsConnectionPreference.prefersRelay(profile.connectionPreference),
+                direct,
+                () -> readRelay(profile, deviceId, connectTimeoutMilliseconds, readTimeoutMilliseconds),
+                () -> nowMilliseconds);
+        switch (connection.channel) {
+            case DIRECT:
+                return direct.hasMonitor()
+                        ? monitorResult(connection.directResponse.optJSONObject("data"),
+                                OperationsWatchHistory.STATE_ONLINE)
+                        : Result.reachable(OperationsWatchHistory.STATE_DIRECT_MONITOR_UNAVAILABLE,
+                                "", OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+            case RELAY_FRESH:
+            case RELAY_STALE:
+                return relayResult(connection.relayResponse,
+                        connection.channel == OperationsConnectionProbe.Channel.RELAY_FRESH);
+            case REVOKED:
                 return Result.revoked();
-            }
-        }
-        try {
-            return relayFirst
-                    ? checkLocal(profile, deviceId, connectTimeoutMilliseconds,
-                            readTimeoutMilliseconds)
-                    : checkRelay(profile, deviceId, connectTimeoutMilliseconds,
-                            readTimeoutMilliseconds, nowMilliseconds);
-        } catch (Exception secondException) {
-            return isRevoked(secondException) ? Result.revoked() : Result.offline();
+            default:
+                return Result.offline();
         }
     }
 
-    private static Result checkLocal(
+    static Result relayResult(JSONObject response, boolean hostFresh) {
+        if (!hostFresh) {
+            return Result.reachable(OperationsWatchHistory.STATE_REMOTE_WAITING,
+                    "", OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+        }
+        JSONObject host = response.optJSONObject("host");
+        JSONObject snapshot = host == null ? null : host.optJSONObject("snapshot");
+        JSONObject monitor = snapshot == null ? null : snapshot.optJSONObject("monitor");
+        return monitor == null
+                ? Result.reachable(OperationsWatchHistory.STATE_REMOTE_MONITOR_UNAVAILABLE,
+                        "", OperationsMonitorEvidenceRevision.Evidence.EMPTY)
+                : monitorResult(monitor, OperationsWatchHistory.STATE_REMOTE_ONLINE);
+    }
+
+    private static JSONObject readDirect(
             OperationsProfileRegistry.Profile profile,
             String deviceId,
             int connectTimeoutMilliseconds,
-            int readTimeoutMilliseconds) throws Exception {
+            int readTimeoutMilliseconds,
+            String path) throws Exception {
         OperationsApiClient client = new OperationsApiClient(
                 profile.endpoint,
                 profile.certificatePin,
@@ -48,25 +64,14 @@ final class OperationsProfileMonitorProbe {
                 new OperationsDeviceIdentity(profile.hostId),
                 connectTimeoutMilliseconds,
                 readTimeoutMilliseconds);
-        JSONObject response = client.get("/ops/v1/monitor");
-        JSONObject monitor = response.optJSONObject("data");
-        if (monitor == null) {
-            throw new IllegalStateException("incomplete_live_monitor_response");
-        }
-        String attentionKey = OperationsMonitorClassifier.attentionKey(monitor);
-        return Result.reachable(
-                OperationsMonitorClassifier.watchState(
-                        monitor, OperationsWatchHistory.STATE_ONLINE),
-                attentionKey,
-                OperationsMonitorClassifier.evidence(monitor, attentionKey));
+        return client.get(path);
     }
 
-    private static Result checkRelay(
+    private static JSONObject readRelay(
             OperationsProfileRegistry.Profile profile,
             String deviceId,
             int connectTimeoutMilliseconds,
-            int readTimeoutMilliseconds,
-            long nowMilliseconds) throws Exception {
+            int readTimeoutMilliseconds) throws Exception {
         OperationsRelayApiClient client = new OperationsRelayApiClient(
                 profile.hostId,
                 deviceId,
@@ -74,41 +79,16 @@ final class OperationsProfileMonitorProbe {
                 new OperationsDeviceIdentity(profile.hostId),
                 connectTimeoutMilliseconds,
                 readTimeoutMilliseconds);
-        JSONObject response = client.getSnapshot();
-        JSONObject host = response.optJSONObject("host");
-        if (host == null) {
-            throw new IllegalStateException("incomplete_relay_snapshot");
-        }
-        boolean fresh = OperationsRelayPolicy.isHostFresh(
-                host.optLong("signedAt", 0L), nowMilliseconds);
-        if (!fresh) {
-            return Result.reachable(
-                    OperationsWatchHistory.STATE_REMOTE_WAITING,
-                    "",
-                    OperationsMonitorEvidenceRevision.Evidence.EMPTY);
-        }
-        JSONObject snapshot = host.optJSONObject("snapshot");
-        JSONObject monitor = snapshot == null ? null : snapshot.optJSONObject("monitor");
-        return monitor == null
-                ? Result.reachable(
-                        OperationsWatchHistory.STATE_REMOTE_ONLINE,
-                        "",
-                        OperationsMonitorEvidenceRevision.Evidence.EMPTY)
-                : relayMonitorResult(monitor);
+        return client.getSnapshot();
     }
 
-    private static Result relayMonitorResult(JSONObject monitor) {
+    private static Result monitorResult(JSONObject monitor, String normalState) {
         String attentionKey = OperationsMonitorClassifier.attentionKey(monitor);
-        return Result.reachable(
-                OperationsMonitorClassifier.watchState(
-                        monitor, OperationsWatchHistory.STATE_REMOTE_ONLINE),
+        return new Result(true, false,
+                OperationsMonitorClassifier.watchState(monitor, normalState),
                 attentionKey,
-                OperationsMonitorClassifier.evidence(monitor, attentionKey));
-    }
-
-    private static boolean isRevoked(Exception exception) {
-        return !OperationsConnectionPreference.canFallbackAfter(
-                exception == null ? null : exception.getMessage());
+                OperationsMonitorClassifier.evidence(monitor, attentionKey),
+                OperationsMonitorClassifier.status(monitor));
     }
 
     static final class Result {
@@ -117,25 +97,28 @@ final class OperationsProfileMonitorProbe {
         final String state;
         final String attentionKey;
         final OperationsMonitorEvidenceRevision.Evidence evidence;
+        final String monitorStatus;
 
         private Result(
                 boolean reachable,
                 boolean revoked,
                 String state,
                 String attentionKey,
-                OperationsMonitorEvidenceRevision.Evidence evidence) {
+                OperationsMonitorEvidenceRevision.Evidence evidence,
+                String monitorStatus) {
             this.reachable = reachable;
             this.revoked = revoked;
             this.state = state;
             this.attentionKey = attentionKey;
             this.evidence = evidence;
+            this.monitorStatus = monitorStatus;
         }
 
         static Result reachable(
                 String state,
                 String attentionKey,
                 OperationsMonitorEvidenceRevision.Evidence evidence) {
-            return new Result(true, false, state, attentionKey, evidence);
+            return new Result(true, false, state, attentionKey, evidence, "");
         }
 
         static Result offline() {
@@ -144,7 +127,7 @@ final class OperationsProfileMonitorProbe {
                     false,
                     OperationsWatchHistory.STATE_OFFLINE,
                     "",
-                    OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+                    OperationsMonitorEvidenceRevision.Evidence.EMPTY, "");
         }
 
         static Result revoked() {
@@ -153,7 +136,7 @@ final class OperationsProfileMonitorProbe {
                     true,
                     OperationsWatchHistory.STATE_REVOKED,
                     "",
-                    OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+                    OperationsMonitorEvidenceRevision.Evidence.EMPTY, "");
         }
     }
 }

@@ -77,6 +77,8 @@ Copilot 的 `InspectLoadedBatchResults`／`inspect_loaded_batch_results` 只读�
 
 批次详情使用该批次绑定的数据库读取图像和算法主记录，并把连接传给算法明细、底图尺寸恢复和数据列导出。旧入口传入未绑定批次时，首次可用的已验证连接成为该批次的读取来源。切库后重新打开原批次仍查询原库，原库不可用时显示可读取的记录并记日志。
 
+自动测量结果上下文在两类主记录都查询成功时提供明细数量，真实空批次显示零。任一类查询失败时，页面保留已读到的记录，上下文标明查询失败并省略整批结果计数。重新加载同一批次会再次查询原库。
+
 `max_items` 默认40、范围1–100；非空 `cursor` 最多4,096字符，须原样续传。`source_ref` 必须同时提供 `expected_source_instance_id`，目录查询也可传该标识以绑定注册表；`result_ref` 必须属于所选来源，且不能与 cursor 并用。目录与结果行分别按 `source_ref`／`result_ref` Ordinal 升序分页，游标绑定注册表来源、查询模式、对应对象集合 revision、所选批次身份和实际交付末行，分页大小可以改变。每页最多18,000字符完整 JSON，预算不足时只移除尚未交付的尾行，再从实际末行续读。
 
 根对象的 `source=registered_loaded_batch_details`，`mode` 区分 `directory`、`results` 与 `focus`；`source_instance_id` 是应原样传回的注册表标识，`sources_revision`／`inventory_revision` 描述对应对象集合。目录行包含 `source_ref`、`batch_id` 及已加载图像／算法数量，结果行包含 `result_ref`、`kind`、`internal_id`、`type_code`、已脱敏有界 `template_name`、`result_code`、耗时与创建时间。`sources`／`results` 仅承载本页实际交付行，按 `has_more`／`next_cursor` 继续相应流；末页不包含前页，coverage 的 `all_matched_sources_returned`／`all_matched_results_returned` 也只评价当前响应。无注册详情页可以得到真实空目录，不代表数据库没有历史结果。
@@ -92,6 +94,8 @@ Copilot 的 `InspectLoadedBatchResults`／`inspect_loaded_batch_results` 只读�
 本地 Flow 节点失败仍可能产生诊断主记录：`LocalFindLuminousAreaNode` / `LocalFindCrossNode` 在检测拒绝或结果校验失败时尝试保存非零 `ResultCode` 的主记录并发布，随后节点失败；不会把这条记录写成下游有效 `MasterValue`。前置错误、数据库或发布失败可能更早中断，不能保证每次失败都出现在结果页。成功/失败明细、文件和事务规则分别见[发光区定位](../algorithms/templates/find-light-area.md)与[十字定位](../algorithms/detectors/find-cross.md)。
 
 本地十字定位、RGB 十字和圆环鬼影都从已捕获的批次连接读取持久化输入并写入结果。成功通知和 FindCross 的失败诊断通知携带该连接。设备视图只采纳当前连接所属的通知，原库的结果仍可从原批次详情读取。
+
+本地校正、校正+实时 POI、POI、实时 POI、发光区定位、十字定位、RGB 十字、点阵畸变、圆环鬼影、MTF 和灯珠定位在图像输入口收到相机或校正图像结果时，正数 `MasterId` 必须与内存帧的 `MasterId` 一致才会复用该帧。收到不同 ID 时按输入引用读取原批次库的图像文件。双输入节点从图像口确定图像身份，布点口提供测量点位。没有持久图像引用时仍可借用沿流程传递的内存帧。模板匹配和像素处理只使用本地内存帧，若正数图像 ID 与内存帧不匹配则明确报错。
 
 ## 注册与手动算法发现的区别
 
@@ -121,15 +125,21 @@ Copilot 的 `InspectLoadedBatchResults`／`inspect_loaded_batch_results` 只读�
 
 | 入口 | 实际输出与限制 |
 | --- | --- |
-| **保存数据列** / 结果行右键同名项 | `AlgorithmResultDataSaver` 对选中且有匹配 handler 的记录再次 `Load`，再调用 `SideSave`，不调用 `Handle`；文件名、字段与覆盖/追加规则归具体 handler |
+| **保存数据列** / 结果行右键同名项 | `AlgorithmResultDataSaver` 对选中且匹配到导出 handler 的记录再次 `Load`，再调用 `SideSave`。文件名、字段与覆盖或追加规则归具体 handler |
 | 工具栏保存图标 | 要求有选中项，但 CSV 导出的是当前 `ViewResults` 全部主记录；追加写入并再次写表头，同时尝试将当前 `ImageShow.Source` 保存为同名 PNG，不包含独立画布叠图 |
 | 结果行右键 **导出** | `ViewResultAlg.Export` 只接受 CIE 文件并打开 `ExportCVCIE`；不是主表 CSV、客户 MES 或所有结果明细的通用导出 |
 
-保存数据列由匹配的 handler 决定输出。基类 `SideSave` 为空，方法返回仍需核对文件。手动保存逐条处理，失败时继续导出其余记录，完成后汇总失败 ID 并记录详细日志。工具栏 CSV 保留默认主表列名和顺序，显示列调整不影响导出。逗号、引号和换行保留在对应字段内。CSV 与 PNG 分别保存。
+保存数据列只处理匹配到 `SideSave` 覆写的记录。AOI 模板匹配和 AA 寻点等仅展示的记录会被手动和自动导出跳过，其右键保存命令为禁用。手动保存逐条处理，失败时继续导出其余记录，完成后汇总失败 ID 并记录详细日志。工具栏 CSV 保留默认主表列名和顺序，显示列调整不影响导出。逗号、引号和换行保留在对应字段内。CSV 与 PNG 分别保存。
 
-`POI_Y`、`POI_XYZ`、实时 POI 和 KB 数据列在名称可用时沿用原文件名。已有文件受保护，后续导出使用 `原名_result-类型-ID`，同一结果再次导出按 `-2`、`-3` 递增保留各份文件。KB 的 CSV 和标注图使用同一后缀，暂存写完后最后发布 CSV。缺少标注图或配对文件写入失败时，保存入口会报告失败。实时 POI 和 KB 原始数据导出的 `PoiName`、`Value` 各占一列，读取 CSV 时可完整取得原字段文本，包括 JSON、逗号、引号和换行。
+`POI_Y`、`POI_XYZ`、实时 POI 和 KB 数据列在名称可用时沿用原文件名。已有文件受保护，后续导出使用 `原名_result-类型-ID`，同一结果再次导出按 `-2`、`-3` 递增保留各份文件。KB 的 CSV 和标注图使用同一后缀，暂存标注图通过与预览相同的解码后发布原始图像字节，最后发布 CSV。标注图缺失、无法解码或配对文件写入失败时，保存入口会报告失败。修复同一路径的标注图后可重试。实时 POI 和 KB 原始数据导出的 `PoiName`、`Value` 各占一列，读取 CSV 时可完整取得原字段文本，包括 JSON、逗号、引号和换行。
 
-Ghost2.0 和 MTF2.0 也按结果保留独立文件。Ghost2.0 每份 JSON 只包含一条完整原始结果。POI 分析按批次追加 CSV，新文件只写一次表头，`Content` 和 `Value` 各占一列。
+Ghost2.0 和 MTF2.0 也按结果保留独立文件。Ghost2.0 每份 JSON 保留唯一明细指向的原始 JSON 对象。明细缺失、重复或文件不可用时，修复后可对同一历史记录重试，结果文件菜单会更新为修正后的路径。
+
+`KB_Output_CIE` 保留 15 列，明确记录的零值照常写入，未提供的标量字段留空。任一行没有实测值，或提供的测量字段无效时，本次导出报错并保留已有文件，修复原库明细后可对同一记录重试。
+
+POI 分析按批次追加 CSV，新文件只写一次表头，`Content` 和 `Value` 各占一列。明细须唯一，`result.Value` 须有有限实测值，明确记录的零值可导出。失败时已有 CSV 保持原样，修复原库明细或结果文件后可对同一历史记录重试。已知路径仍可从结果文件菜单排查。
+
+FindCross 1.0 和 POI 分析按批次、FOV 2.0 按日追加 CSV。这些处理器先整理完整数据行，再通过同一个文件句柄校验既有表头并追加。表头或编码不匹配时保留原文件，保存入口报告失败。
 
 ## 统一算法 overlay 是另一条链
 

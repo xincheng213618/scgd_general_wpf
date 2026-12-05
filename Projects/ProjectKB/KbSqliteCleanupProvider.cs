@@ -1,4 +1,5 @@
 using ColorVision.Database;
+using log4net;
 using Microsoft.Data.Sqlite;
 using ProjectKB.PluginConfig;
 using SqlSugar;
@@ -13,15 +14,18 @@ namespace ProjectKB
         IDatabaseCleanupMaintenanceProvider,
         IDatabaseCleanupMigrationProvider
     {
+        private static readonly ILog Log = LogManager.GetLogger(typeof(KbSqliteCleanupProvider));
         private const string CleanupTableName = "KBItemMaster";
         private const string SessionTableName = "KBProductionSession";
         private readonly string _databasePath;
+        private readonly TimeProvider _clock;
 
         public KbSqliteCleanupProvider() : this(ViewResultManager.SqliteDbPath) { }
 
-        internal KbSqliteCleanupProvider(string databasePath)
+        internal KbSqliteCleanupProvider(string databasePath, TimeProvider? clock = null)
         {
             _databasePath = Path.GetFullPath(databasePath);
+            _clock = clock ?? TimeProvider.System;
         }
 
         public string Id => "projectkb-sqlite";
@@ -123,6 +127,12 @@ namespace ProjectKB
                 {
                     results = results.Where(item => item.CreateTime < cutoff);
                     sessions = sessions.Where(item => item.StartTime < cutoff);
+                    if (db.DbMaintenance.IsAnyColumn(CleanupTableName, nameof(KBItemMaster.ProductionSessionId), isCache: false))
+                    {
+                        sessions = sessions.Where("""
+                            "Id" NOT IN (SELECT "ProductionSessionId" FROM "KBItemMaster" WHERE "ProductionSessionId" > 0)
+                            """);
+                    }
                 }
                 else
                 {
@@ -132,6 +142,7 @@ namespace ProjectKB
 
                 // Open result views can still hold deleted IDs. Keep SQLite's sequence monotonic.
                 int deletedResults = results.ExecuteCommand();
+                // Check session references only after removing expired results.
                 int deletedSessions = sessions.ExecuteCommand();
                 db.Ado.CommitTran();
                 return (deletedResults, deletedSessions);
@@ -158,9 +169,11 @@ namespace ProjectKB
                 ?? throw new InvalidOperationException("无法确定 KB SQLite 数据库目录。");
             string backupDirectory = Path.Combine(databaseDirectory, "ProjectKB.Backups");
             Directory.CreateDirectory(backupDirectory);
-            string backupPath = Path.Combine(
-                backupDirectory,
-                $"ProjectKB.backup-{DateTime.Now:yyyyMMdd_HHmmss_fff}.db");
+            string backupName = $"ProjectKB.backup-{_clock.GetLocalNow():yyyyMMdd_HHmmss_fff}";
+            string attemptId = Guid.NewGuid().ToString("N");
+            string stagingPath = Path.Combine(backupDirectory, $".{attemptId}.backup.tmp");
+            // Reserve the staging file before any failure path can remove it.
+            using (File.Open(stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
 
             try
             {
@@ -173,8 +186,8 @@ namespace ProjectKB
                 }.ToString()))
                 using (var destination = new SqliteConnection(new SqliteConnectionStringBuilder
                 {
-                    DataSource = backupPath,
-                    Mode = SqliteOpenMode.ReadWriteCreate,
+                    DataSource = stagingPath,
+                    Mode = SqliteOpenMode.ReadWrite,
                     Pooling = false,
                     DefaultTimeout = 30,
                 }.ToString()))
@@ -182,32 +195,56 @@ namespace ProjectKB
                     source.Open();
                     destination.Open();
                     source.BackupDatabase(destination);
+
+                    // Backups of WAL databases must be published as a single self-contained file.
+                    using var journal = destination.CreateCommand();
+                    journal.CommandText = "PRAGMA journal_mode=DELETE;";
+                    if (!string.Equals(Convert.ToString(journal.ExecuteScalar()), "delete", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("无法将 KB SQLite 备份转换为单文件模式。");
                 }
 
-                using var verification = new SqliteConnection(new SqliteConnectionStringBuilder
+                using (var verification = new SqliteConnection(new SqliteConnectionStringBuilder
                 {
-                    DataSource = backupPath,
+                    DataSource = stagingPath,
                     Mode = SqliteOpenMode.ReadOnly,
                     Pooling = false,
-                }.ToString());
-                verification.Open();
-                using SqliteCommand command = verification.CreateCommand();
-                command.CommandText = "PRAGMA quick_check;";
-                string quickCheck = Convert.ToString(command.ExecuteScalar()) ?? string.Empty;
-                if (!string.Equals(quickCheck, "ok", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"备份完整性检查未通过：{quickCheck}");
+                }.ToString()))
+                {
+                    verification.Open();
+                    using SqliteCommand command = verification.CreateCommand();
+                    command.CommandText = "PRAGMA quick_check;";
+                    string quickCheck = Convert.ToString(command.ExecuteScalar()) ?? string.Empty;
+                    if (!string.Equals(quickCheck, "ok", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"备份完整性检查未通过：{quickCheck}");
+                }
 
+                long size = new FileInfo(stagingPath).Length;
+                string backupPath = Path.Combine(backupDirectory, $"{backupName}.db");
+                try
+                {
+                    File.Move(stagingPath, backupPath);
+                }
+                catch (IOException) when (File.Exists(backupPath))
+                {
+                    backupPath = Path.Combine(backupDirectory, $"{backupName}-{attemptId}.db");
+                    File.Move(stagingPath, backupPath);
+                }
                 return new DatabaseCleanupBackupResult
                 {
-                    StatusMessage = $"已创建 KB 完整备份（{FormatSize(new FileInfo(backupPath).Length)}）。",
+                    StatusMessage = $"已创建 KB 完整备份（{FormatSize(size)}）。",
                     FilePath = backupPath,
                 };
             }
-            catch
+            finally
             {
-                if (File.Exists(backupPath))
-                    File.Delete(backupPath);
-                throw;
+                foreach (string path in new[] { stagingPath, stagingPath + "-journal", stagingPath + "-wal", stagingPath + "-shm" })
+                {
+                    try { File.Delete(path); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        Log.Warn($"清理临时 KB 备份文件失败：{path}", error);
+                    }
+                }
             }
         }
 

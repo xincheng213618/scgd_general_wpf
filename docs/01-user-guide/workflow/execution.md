@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "从工作流程面板或流程编辑器开始执行；流程停止请求与结果返回按启动准备、引擎和前后处理收尾分阶段判断，区分当前画布、诊断快照、执行耗时和结果落库；停止请求不保证设备停稳。"
 aliases: ["工作流程","流程编辑器","流程启动","流程运行","流程卡住","流程没结束","执行流程","停止流程","已经取消执行","执行耗时","流程后处理","RunFlowCommand","StopFlowCommand","RunFinalized","执行调试","StopFlow","CVBaseServerNode","FlowExecutionSession","FlowJob"]
-code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/DisplayFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunExecutor.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/PostProcessExecution.cs","Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs"]
+code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/DisplayFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunExecutor.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/PostProcessExecution.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IvScanPostProcessor.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IVPlotWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs"]
 related: ["flow.architecture","flow.templates","flow.workspace","flow.headless","flow.diagnostics"]
 ---
 
@@ -12,17 +12,15 @@ related: ["flow.architecture","flow.templates","flow.workspace","flow.headless",
 
 从“工作流程”面板或“流程编辑器”点击“执行流程”，运行对应工作区的节点图。本页说明启动前提、停止行为，以及如何区分引擎结束、后处理完成和结果落库。共享业务链由 `FlowExecutionSession` 编排；项目窗口直接持有 `FlowControl` 的入口可能使用自己的完成规则。
 
-主窗口选中“工作流程”标签时，底部状态栏显示已加载的流程和“执行流程”按钮。它与流程编辑器使用同一执行命令，运行期间显示进度；尚无进度估算时显示活动动画。
-
 `ViewFlow.NodeExecutionCompleted` 在会话接受当前运行的一次节点结束通知后发布，携带批次 ID、SN、节点身份和状态码；旧 SN、未匹配的节点尝试及重复结束通知不会发布。该事件表示节点收尾，整图完成、后处理和诊断写入各自有独立时序。订阅者须快速返回，将耗时工作转交后台。订阅者异常会被隔离记录，不中断流程节点收尾。
 
 编辑与保存见[工作区](./design.md)，数据库/包格式见[模板持久化](../../04-api-reference/engine-components/template-flow-chain.md)。不需要 UI 批次和前后处理的裸图运行见[无界面执行](../../04-api-reference/algorithms/templates/flow-engine.md)。
 
-流程编辑器右上角的“预处理”打开动作配置；点击“添加”后，选择带名称和用途说明的动作卡片，再点击“添加”，即可在右侧编辑参数。所有已启用动作在每次流程启动前按列表顺序执行，修改自动保存。旧配置的 `TemplateNames` 字段会被忽略，避免界面隐藏的旧限制影响执行。首次创建预处理配置时，默认启用一条“缓存大小清理”，超过 100 GiB 后清理到 50 GiB；已有配置中的启用状态、目录和容量设置继续保留，已删除的动作不会自动补回。清理会永久删除配置目录内匹配的旧文件，使用前应确认缓存目录；具体范围与文件保护边界见[缓存清理](../../04-api-reference/extensions/flow-node.md#节点目录与右键菜单)。
+在流程编辑器右上角打开“流程处理”，进入“预处理”页签。点击“添加”后，选择带名称和用途说明的动作卡片，再点击“添加”，即可在右侧编辑参数。所有已启用动作在每次流程启动前按列表顺序执行，修改自动保存。旧配置的 `TemplateNames` 字段会被忽略，避免界面隐藏的旧限制影响执行。首次创建预处理配置时，默认启用一条“缓存大小清理”，超过 100 GiB 后清理到 50 GiB；已有配置中的启用状态、目录和容量设置继续保留，已删除的动作不会自动补回。清理会永久删除配置目录内匹配的旧文件，使用前应确认缓存目录；具体范围与文件保护边界见[缓存清理](../../04-api-reference/extensions/flow-node.md#节点目录与右键菜单)。
 
-已启用动作的配置无法读取时，流程会在执行任何预处理前停止。预处理窗口标记该动作并保留原参数文本。可禁用它后重试，或移除并重新添加动作，再核对参数后启用。
+已启用动作的配置无法读取时，流程会在执行任何预处理前停止。“预处理”页签标记该动作并保留原参数文本。可禁用它后重试，或移除并重新添加动作，再核对参数后启用。
 
-如果整个 `PreProcessConfig.json` 无法读取，流程同样停止。预处理窗口保留原文件并暂停编辑和保存。将有效配置恢复到窗口提示的路径后，点击“重新加载”。有效的空列表表示无需预处理，首次缺少配置文件仍按首次使用处理。
+如果整个 `PreProcessConfig.json` 无法读取，流程同样停止。“预处理”页签保留原文件并暂停编辑和保存。将有效配置恢复到页面提示的路径后，点击“重新加载”。有效的空列表表示无需预处理，首次缺少配置文件仍按首次使用处理。
 
 前处理拒绝启动的原因会显示在运行摘要和已绑定模板的定时任务历史中。配置失效时可据此定位要修复的动作或重新加载整个配置。
 
@@ -57,7 +55,7 @@ related: ["flow.architecture","flow.templates","flow.workspace","flow.headless",
 
 共享会话用启动时已验证的 MySQL 连接创建业务批次。运行中切换连接时，该批次的正常结束、启动前取消及必需后处理失败仍写回创建它的数据库。原库不可用时记录更新失败，新库的同号批次保持原样。
 
-本地相机、图片输入、景深融合、本地相机校正、光谱和源表的流程结果沿用所属批次的连接。启用持久化时，在采集或解码前确定目标并用该目标查找批次和写结果。持久化通知携带同一个连接对象，相机和校正视图只接收当前设备连接所属的通知。
+本地相机、图片输入、景深融合、本地相机校正、光谱和源表的流程结果沿用所属批次的连接。启用持久化时，在采集或解码前确定目标并用该目标查找批次和写结果。没有运行绑定的旧入口按执行批次 `Code` 匹配，重复时采用最新的批次 ID。只有无法匹配 `Code` 时才查未填写 `Code` 的旧批次名称，同名但带不同执行 `Code` 的批次不能接收本次结果。持久化通知携带同一个连接对象，相机和校正视图只接收当前设备连接所属的通知。
 
 此边界覆盖本地相机取图和本地图片输入，不代表所有带“本地”名称的算法已经脱离结果数据库。依赖 MySQL 模板/结果明细、校准数据、远端服务的节点，以及用户配置的前后处理，仍须满足各自依赖；不能直接把完整服务流程视为离线流程。真实 SDK、许可证和硬件采集需单独验收。
 
@@ -81,7 +79,7 @@ related: ["flow.architecture","flow.templates","flow.workspace","flow.headless",
 | 节点图尚未结束 | `FlowRunExecutor` 停止本次运行并返回取消结果，然后进入收尾。停止调用不等待硬件停稳 |
 | 引擎已结束，正在收尾或后处理 | 引擎终态在 UI 通知送达前已经确定，等待通知期间点击停止仍保留该结果。后处理继续等待已进入的处理返回，最终状态由引擎结果和后处理策略计算 |
 
-流程停止时，尚未启动进程的命令行脚本节点会跳过脚本。已经启动的进程仍受该节点的超时配置约束，停止后的脚本结果不会交给下游节点。
+流程停止时，尚未启动进程的命令行脚本节点会跳过脚本。已经启动的进程仍受该节点的超时配置约束，停止后的脚本结果不会交给下游节点。脚本超过配置的时限时，流程终态和节点诊断均记录超时。脚本的每次调用用独立的诊断消息 ID 配对开始与结束，同一 SN 重试时旧进程迟到的取消通知仍归于原调用。
 
 引擎已启动且有批次时，后处理也会在图失败、取消或超时后执行，并非仅成功后执行。各处理器应根据批次状态决定自己的行为。尚未启动图的前处理拒绝/取消不走这条后处理链。
 
@@ -99,19 +97,29 @@ related: ["flow.architecture","flow.templates","flow.workspace","flow.headless",
 
 引擎成功时，必需后处理失败使 `FinalOutcome` 为 `Failed`；仅警告级失败为 `SucceededWithWarnings`；没有失败则为 `Succeeded`。引擎本身失败、取消或超时时，后处理不会将其提升为成功。后处理调度整体抛错会作为一项警告结果返回，需查看 `PostProcessResults`，不能只读取引擎状态。
 
+运维状态的最近运行摘要先记录引擎终态。后处理返回时只更新同一次运行的状态和耗时，旧运行即使复用同一 SN 也不会覆盖较新的摘要。
+
 共享默认后处理按流程模板的稳定标识匹配配置，并依次等待处理器返回。批次右键菜单和手动后处理页签也等待所选处理器。旧同步处理器由 `IPostProcessor.ProcessAsync` 默认调用。模板改名后，已绑定的处理项继续跟随同一模板。单项失败按执行时的失败策略记录，后续项继续执行。处理器自行启动的后台任务和外部交付仍需单独核对。
 
 **源表关闭** 在开始时固定设备和通道。本地通过原生会话关闭一次，依据 SDK 返回判断结果。服务模式在原 MQTT 路由收到首次成功回执后等待 500 毫秒，再核对归属并等待第二次关闭的回执。失败、超时或归属变更按后处理失败记录。已发出的 MQTT 命令可能在等待超时后才被设备处理。
 
+**文件清理** 对符合名称、扩展名和时间条件的候选按修改时间保留最近 N 个。符合条件的文件不超过 N 个时全部保留。启用递归时跳过链接和联接点，清理空目录时保留配置的根目录。根目录不可用或本身是链接、读取或删除失败时，清理结果按配置的失败策略记录。个别文件或空目录处理失败时，继续处理已发现的其他候选。禁用或没有匹配文件时视为成功。
+
 内置 POI、IV Scan 和 IVL 后处理从批次保存时的连接读取结果。通过已验证连接查询到的历史批次也保留来源，因此手动处理先前打开的批次仍读取原库。若原库不可读，处理会报告失败。
 
-旧配置使用不区分大小写的名称匹配。名称唯一对应到已保存模板时，系统补记绑定。通过模板管理器改名前，涉及的旧绑定必须先保存。遇到重复名称时，未绑定的处理项按原失败策略报告为不可用，可在后处理窗口重新选择正确模板。
+IV Scan 按批次和配置的 `ZIndex` 读取成功的源表扫描与旧单点记录，接受旧记录未填写的结果码。扫描电压和电流按较短向量配对，批次 CSV 和曲线显示 mA。每条扫描独立成曲线，连续单点合为一条。曲线窗口另存的 CSV 保留 A 单位。
 
-无法读取参数的后处理项会保留原配置、类型和失败策略，并按 `Unavailable` 记录。后续项继续执行。可在后处理窗口编辑该项，核对参数后重新保存。
+IVL 光谱 CSV 与曲线共用光谱行的电压和电流，优先采用该行已保存的有限值，其余按 `SmuDataId` 匹配同批次成功的源表记录。旧记录没有关联 ID 且没有电气值时，只在单一源表通道和节点下按唯一的前序测量时间补齐。显式关联缺失时，未记录的值在 CSV 中保留为 `NaN`，曲线仅绘制具有有效电压、电流和正亮度的光谱行。
+
+IVL 相机 CSV 和内置曲线按成功的 XYZ POI 主记录关联，同组明细共用该主记录的电压、电流。优先使用主记录的有限值，其余按 `SMUDataID` 匹配同批次成功源表记录，旧记录继续使用上述可核实的前序规则。缺少电气值的 POI 仍写入 CSV，对应列留空。曲线只绘制电压、电流齐全且亮度为有限正值的点。
+
+旧配置使用不区分大小写的名称匹配。名称唯一对应到已保存模板时，系统补记绑定。通过模板管理器改名前，涉及的旧绑定必须先保存。遇到重复名称时，未绑定的处理项按原失败策略报告为不可用，可在“流程处理 → 后处理”重新选择正确模板。
+
+无法读取参数的后处理项会保留原配置、类型和失败策略，并按 `Unavailable` 记录。后续项继续执行。可在“后处理”页签编辑该项，核对参数后重新保存。
 
 新增后处理项时，名称默认填入当前选中的流程模板名，切换流程时自动跟随。手动修改名称后，切换流程保留自定义名称；清空名称后再次选择流程可恢复自动填入。编辑已有项时保留原名称。
 
-新增或编辑后处理项时，IVL 和数据导出类型在处理配置下方显示 **CSV 保存目录**，可复制完整路径或点击 **打开目录**。该目录读取共享后处理配置，默认是当前用户的桌面 `Batch` 文件夹，可在外层“后处理配置”窗口工具栏的齿轮中修改。目录尚未生成时，打开入口提示等待导出创建；保存后处理项只保存配置，CSV 在实际后处理执行时写入。
+新增或编辑后处理项时，IVL 和数据导出类型在处理配置下方显示 **CSV 保存目录**，可复制完整路径或点击 **打开目录**。该目录读取共享后处理配置，默认是当前用户的桌面 `Batch` 文件夹，可在“后处理”页签工具栏的齿轮中修改。目录尚未生成时，打开入口提示等待导出创建；保存后处理项只保存配置，CSV 在实际后处理执行时写入。
 
 | 调用入口 | 返回边界 |
 | --- | --- |

@@ -47,6 +47,23 @@ namespace ColorVision.ImageEditor.Cie
             Rect axes = profile.AxisBounds;
             uint background = dark ? 0xFF00_0000u : 0xFFFF_FFFFu;
             uint outsideSpectrum = dark ? background : 0xFFF8_F8F8u;
+            Rect horizontalPlot = plot.IsEmpty ? Rect.Empty : new Rect(plot.Left, 0, plot.Width, 0);
+            int firstColumn = 0;
+            int endColumn = width;
+            while (firstColumn < endColumn && !horizontalPlot.Contains(firstColumn, 0)) firstColumn++;
+            while (endColumn > firstColumn && !horizontalPlot.Contains(endColumn - 1, 0)) endColumn--;
+
+            int plotWidth = endColumn - firstColumn;
+            double[] diagramColumns = new double[plotWidth];
+            for (int column = 0; column < plotWidth; column++)
+                diagramColumns[column] = axes.Left + (firstColumn + column - plot.Left) / plot.Width * axes.Width;
+
+            int firstAxisColumn = 0;
+            int endAxisColumn = plotWidth;
+            while (firstAxisColumn < endAxisColumn && !IsOnAxis(diagramColumns[firstAxisColumn], axes.Left, axes.Right))
+                firstAxisColumn++;
+            while (endAxisColumn > firstAxisColumn && !IsOnAxis(diagramColumns[endAxisColumn - 1], axes.Left, axes.Right))
+                endAxisColumn--;
 
             int workers = Math.Min(4, Environment.ProcessorCount);
             if (workers > 1 && pixels.Length >= 256 * 1024)
@@ -66,34 +83,54 @@ namespace ColorVision.ImageEditor.Cie
             void FillRows(int firstRow, int lastRow)
             {
                 Span<double> intersections = stackalloc double[locus.Count];
+                ReadOnlySpan<double> columns = diagramColumns.AsSpan(firstAxisColumn, endAxisColumn - firstAxisColumn);
                 for (int y = firstRow; y < lastRow; y++)
                 {
-                    double diagramY = axes.Top + (plot.Bottom - y) / plot.Height * axes.Height;
-                    int intersectionCount = GetRowIntersections(diagramY, locus, intersections);
-                    ReadOnlySpan<double> rowIntersections = intersections[..intersectionCount];
-                    for (int x = 0; x < width; x++)
+                    Span<uint> row = pixels.AsSpan(y * width, width);
+                    if (plotWidth == 0 || !plot.Contains(firstColumn, y))
                     {
-                        uint pixel = background;
+                        row.Fill(background);
+                        continue;
+                    }
 
-                        if (plot.Contains(new Point(x, y)))
+                    row[..firstColumn].Fill(background);
+                    Span<uint> plotRow = row.Slice(firstColumn, plotWidth);
+                    plotRow.Fill(outsideSpectrum);
+                    row[endColumn..].Fill(background);
+                    double diagramY = axes.Top + (plot.Bottom - y) / plot.Height * axes.Height;
+                    if (columns.IsEmpty || !IsOnAxis(diagramY, axes.Top, axes.Bottom)) continue;
+
+                    Span<double> crossings = intersections[..GetRowIntersections(diagramY, locus, intersections)];
+                    crossings.Sort();
+                    for (int i = 0; i < crossings.Length; i += 2)
+                    {
+                        // The closed locus has paired crossings. Left endpoints are included, right endpoints excluded.
+                        int start = FindColumn(columns, crossings[i]);
+                        int end = FindColumn(columns, crossings[i + 1]);
+                        for (int column = start; column < end; column++)
                         {
-                            double diagramX = axes.Left + (x - plot.Left) / plot.Width * axes.Width;
-                            CieChromaticity diagramPoint = new(diagramX, diagramY);
-                            if (profile.ContainsDiagramPoint(diagramPoint) && IsInsideSpectrum(diagramX, rowIntersections))
-                            {
-                                CieChromaticity xy = profile.FromDiagramPoint(diagramPoint);
-                                pixel = XyToDisplayPixel(xy);
-                            }
-                            else
-                            {
-                                pixel = outsideSpectrum;
-                            }
+                            CieChromaticity xy = profile.FromDiagramPoint(new CieChromaticity(columns[column], diagramY));
+                            plotRow[firstAxisColumn + column] = XyToDisplayPixel(xy);
                         }
-
-                        pixels[y * width + x] = pixel;
                     }
                 }
             }
+        }
+
+        private static bool IsOnAxis(double value, double minimum, double maximum)
+            => double.IsFinite(value) && value >= minimum && value <= maximum;
+
+        private static int FindColumn(ReadOnlySpan<double> columns, double crossing)
+        {
+            int low = 0;
+            int high = columns.Length;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (columns[middle] < crossing) low = middle + 1;
+                else high = middle;
+            }
+            return low;
         }
 
         private static void DrawGrid(DrawingContext dc, CieDiagramProfile profile, bool dark)
@@ -228,14 +265,6 @@ namespace ColorVision.ImageEditor.Cie
             }
 
             return count;
-        }
-
-        private static bool IsInsideSpectrum(double x, ReadOnlySpan<double> intersections)
-        {
-            bool inside = false;
-            foreach (double intersection in intersections)
-                inside ^= x < intersection;
-            return inside;
         }
 
         private static uint XyToDisplayPixel(CieChromaticity xy)

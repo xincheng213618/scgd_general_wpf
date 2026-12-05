@@ -1,6 +1,5 @@
 using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
-using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -17,7 +16,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
         private readonly ConfigSpectrum? _draftTarget;
         private readonly (DeviceSpectrum Device, DeviceConfigurationTarget Target)? _live;
         private readonly bool _opensLocally;
-        private readonly bool _hasLegacyDirectWheel;
+        private readonly int? _directWheelPortCount;
         private readonly Dictionary<int, RateInput> _rateInputs = new();
         private bool _isRefreshing = true;
 
@@ -38,7 +37,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
             _draftTarget = draftTarget;
             _opensLocally = opensLocally;
             var nd = config.NDConfig;
-            _hasLegacyDirectWheel = opensLocally && !nd.IsBingNDDevice && nd.HasConfiguredWheel;
+            _directWheelPortCount = opensLocally && !nd.IsBingNDDevice && nd.LocalNDPortCount is 6 or 12 ? nd.LocalNDPortCount : null;
 
             InitializeComponent();
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
@@ -72,23 +71,23 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
             _isRefreshing = true;
             var selected = ComboBoxCfwService.SelectedItem as CfwServiceOption;
             bool hasBinding = !string.IsNullOrEmpty(selected?.Code);
-            bool legacyDirect = !hasBinding && _hasLegacyDirectWheel;
+            int? directWheelPortCount = hasBinding ? null : _directWheelPortCount;
             var options = new List<NdHoleOption> { new(-1, Properties.Resources.SpectrumCalibrationGroups_NoAssociation) };
             if (selected?.Wheel is { } wheel)
             {
                 options.AddRange(DeviceSpectrum.ResolveNdHoleMappings(wheel).OrderBy(hole => hole.HoleIndex)
                     .Select(hole => new NdHoleOption(hole.HoleIndex, $"{hole.HoleIndex}: {hole.HoleName}")));
             }
-            else if (legacyDirect)
+            else if (directWheelPortCount is int portCount)
             {
-                options.AddRange(DeviceSpectrum.ResolveNdHoleMappings(null, LocalSpectrumNd.GetDirectPortCount(_config.NDConfig))
+                options.AddRange(DeviceSpectrum.ResolveNdHoleMappings(null, portCount)
                     .Select(hole => new NdHoleOption(hole.HoleIndex, $"{hole.HoleIndex}: {hole.HoleName}")));
             }
 
             int savedHole = SelectedGroup?.NDHoleIndex ?? -1;
             ComboBoxNDHole.ItemsSource = options;
             ComboBoxNDHole.SetCurrentValue(ComboBox.SelectedValueProperty, savedHole);
-            LocalNdEnabled.IsEnabled = hasBinding || legacyDirect;
+            LocalNdEnabled.IsEnabled = hasBinding || directWheelPortCount.HasValue;
             _isRefreshing = false;
             ShowAttenuation();
         }
@@ -101,7 +100,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
             string code = ComboBoxCfwService.SelectedValue as string ?? string.Empty;
             nd.IsBingNDDevice = code.Length > 0;
             nd.NDBindDeviceCode = code;
-            if (_opensLocally && code.Length == 0 && !_hasLegacyDirectWheel) nd.IsNDPort = false;
+            if (_opensLocally && code.Length == 0 && !_directWheelPortCount.HasValue) nd.IsNDPort = false;
             RefreshNdHoleOptions();
         }
 
@@ -137,9 +136,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
             {
                 if (!_rateInputs.TryGetValue(hole.HoleIndex, out input))
                 {
-                    int? rate = nd.LocalNDRates != null
-                        ? nd.LocalNDRates.TryGetValue(hole.HoleIndex, out int explicitRate) ? explicitRate : null
-                        : hole.HoleIndex < nd.NDRate.Count ? nd.NDRate[hole.HoleIndex] : null;
+                    int? rate = nd.LocalNDRates is { } rates && rates.TryGetValue(hole.HoleIndex, out int explicitRate) ? explicitRate : null;
                     _rateInputs.Add(hole.HoleIndex, input = new RateInput(rate));
                 }
             }
@@ -268,17 +265,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
                 error = EngineLocalization.Get("SpectrumCalibrationGroups_InvalidNames");
                 return false;
             }
-            if ((_config.NDConfig.HasConfiguredWheel || _hasLegacyDirectWheel) && _config.CalibrationGroups
+            if (_config.NDConfig.HasConfiguredWheel && _config.CalibrationGroups
                 .Where(item => item.NDHoleIndex >= 0).GroupBy(item => item.NDHoleIndex).Any(items => items.Count() > 1))
             {
                 error = EngineLocalization.Get("SpectrumCalibrationGroups_NdInvalidHoles");
                 return false;
             }
             if (!TryApplyEditedRates(out error)) return false;
-            var nd = _config.NDConfig;
-            if (_hasLegacyDirectWheel && !nd.IsBingNDDevice && !nd.IsNDPort && !nd.LocalNDPortCount.HasValue)
-                nd.LocalNDPortCount = LocalSpectrumNd.GetDirectPortCount(nd);
-
             _config.ActiveCalibrationGroupName = group.GroupName;
             _config.WavelengthFile = group.WavelengthFile;
             _config.MaguideFile = group.MaguideFile;
@@ -305,8 +298,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
             if (edits.Length == 0) return true;
 
             var nd = _config.NDConfig;
-            var rates = nd.LocalNDRates != null ? new Dictionary<int, int>(nd.LocalNDRates)
-                : nd.NDRate.Select((rate, hole) => KeyValuePair.Create(hole, rate)).Where(pair => pair.Key != nd.DarkNDPort).ToDictionary();
+            var rates = nd.LocalNDRates == null ? new Dictionary<int, int>() : new Dictionary<int, int>(nd.LocalNDRates);
             foreach (var (hole, input) in edits)
             {
                 if (string.IsNullOrWhiteSpace(input.Text))

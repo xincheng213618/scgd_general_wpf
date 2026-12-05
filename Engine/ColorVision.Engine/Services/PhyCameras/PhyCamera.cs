@@ -1,4 +1,4 @@
-#pragma warning disable CA1863,CS0168,CS8602,CS8604,CS8629
+﻿#pragma warning disable CA1863,CS0168,CS8602,CS8604,CS8629
 using ColorVision.Common.MVVM;
 using ColorVision.Common.Utilities;
 using ColorVision.Database;
@@ -19,6 +19,7 @@ using ColorVision.UI.Extension;
 using cvColorVision;
 using log4net;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using SqlSugar;
 using System;
 using System.Collections.Generic;
@@ -58,6 +59,8 @@ namespace ColorVision.Engine.Services.PhyCameras
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(PhyCamera));
         private readonly CalibrationUploadRunner _calibrationUploadRunner = new();
+        private static readonly int[] CalibrationResetResourceTypes = CalibrationSlotDefinitions.ByServiceType.Keys
+            .Select(type => (int)type).Append((int)ServiceTypes.Group).ToArray();
 
         public ConfigPhyCamera Config { get; set; }
 
@@ -90,18 +93,10 @@ namespace ColorVision.Engine.Services.PhyCameras
         [CommandDisplay("ExportLicense")]
         public RelayCommand ExportLicenseCommand { get; set; }
 
-        [CommandDisplay("Reset", CommandType = CommandType.Highlighted,Order = 9999)]
+        [CommandDisplay("ResetCameraCalibration", CommandType = CommandType.Highlighted, Order = 9999)]
         public RelayCommand ResetCommand { get; set; }
         [CommandDisplay("ModifyConfiguration", Order = -99)]
         public RelayCommand EditCommand { get; set; }
-        [CommandDisplay("OpenConfigFile")]
-        public RelayCommand OpenSettingDirectoryCommand { get; set; }
-
-        [CommandDisplay("CreateRestorePoint", Order = 99999)]
-        public RelayCommand CreatResotreCommand { get; set; }
-
-        [CommandDisplay("LoadRestorePoint", Order = 99999)]
-        public RelayCommand LoadResotreCommand { get; set; }
 
         [CommandDisplay("EditFilterWheelConfig", Order = 103)]
         public RelayCommand FilterWheelEditCommand { get; set; }
@@ -124,7 +119,37 @@ namespace ColorVision.Engine.Services.PhyCameras
                 if (_connectionStatus != value) SetProperty(ref _connectionStatus, value);
             }
         }
-        internal bool IsOnline => ConnectionStatus is PhysicalCameraStatus.Online or PhysicalCameraStatus.Opened;
+        internal bool IsOnline => PhysicalPresence == PhysicalCameraStatus.Online;
+
+        private PhysicalCameraStatus physicalPresence;
+        public PhysicalCameraStatus PhysicalPresence
+        {
+            get => physicalPresence;
+            internal set
+            {
+                if (physicalPresence != value) SetProperty(ref physicalPresence, value);
+            }
+        }
+
+        private string? detectedTransport;
+        public string? DetectedTransport
+        {
+            get => detectedTransport;
+            internal set
+            {
+                if (detectedTransport != value) SetProperty(ref detectedTransport, value);
+            }
+        }
+
+        private string? detectedCameraId;
+        public string? DetectedCameraId
+        {
+            get => detectedCameraId;
+            internal set
+            {
+                if (detectedCameraId != value) SetProperty(ref detectedCameraId, value);
+            }
+        }
 
         internal bool CanConfigure => ServiceAuthorization.Can("physical-camera.configure", SysResourceModel);
         internal void DemandConfigurationAccess() => ServiceAuthorization.Demand("physical-camera.configure", SysResourceModel);
@@ -149,14 +174,12 @@ namespace ColorVision.Engine.Services.PhyCameras
                 }
             }, _ => CanConfigure);
 
-            ContentInit();
-
             UploadCalibrationCommand = new RelayCommand(a => UploadCalibration(a), a => !_calibrationUploadRunner.IsRunning);
             _calibrationUploadRunner.RunningStateChanged += (_, _) => RaiseUploadCalibrationCommandCanExecuteChanged();
 
             CalibrationParam.LoadResourceParams(CalibrationParams, SysResourceModel.Id);
 
-            ResetCommand = new RelayCommand(a => Reset());
+            ResetCommand = new RelayCommand(_ => Reset(), _ => !_calibrationUploadRunner.IsRunning && ServiceAuthorization.Can("calibration.write", SysResourceModel));
 
             CalibrationEditCommand = new RelayCommand(a =>
             {
@@ -184,9 +207,6 @@ namespace ColorVision.Engine.Services.PhyCameras
             });
 
             UploadLicenseNetCommand = new RelayCommand(a => _ = UploadLicenseNet());
-            OpenSettingDirectoryCommand = new RelayCommand(a => OpenSettingDirectory(),a=> Directory.Exists(Path.Combine(Config.FileServerCfg.FileBasePath, Code)));
-            CreatResotreCommand = new RelayCommand(a => CreateRestore(), a => !_calibrationUploadRunner.IsRunning);
-            LoadResotreCommand = new RelayCommand(a => LoadResotre(), a => !_calibrationUploadRunner.IsRunning);
 
             FilterWheelEditCommand = new RelayCommand(a =>
             {
@@ -204,161 +224,7 @@ namespace ColorVision.Engine.Services.PhyCameras
                 }
             }, a => CanConfigure);
 
-        }
-
-        public async void CreateRestore()
-        {
-            if (_calibrationUploadRunner.IsRunning)
-            {
-                ShowCalibrationUploadBusy();
-                return;
-            }
-
-            string destinationPath;
-            using (System.Windows.Forms.SaveFileDialog saveFileDialog = new())
-            {
-                saveFileDialog.Filter = "ColorVision calibration restore (*.cvcal)|*.cvcal";
-                saveFileDialog.DefaultExt = "cvcal";
-                saveFileDialog.AddExtension = true;
-                saveFileDialog.FileName = $"{Code}.cvcal";
-                saveFileDialog.RestoreDirectory = true;
-                saveFileDialog.Title = Properties.Resources.CreateRestorePoint;
-                if (saveFileDialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
-                    return;
-
-                destinationPath = saveFileDialog.FileName;
-            }
-
-            CalibrationExportPlan plan;
-            try
-            {
-                plan = CalibrationArchivePlanBuilder.Create(this);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(Application.Current.GetActiveWindow(),
-                    string.Format(Properties.Resources.CreateRestoreFileFailed, ex.Message),
-                    Properties.Resources.CreateRestorePoint,
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-                return;
-            }
-
-            bool started = await _calibrationUploadRunner.TryRunAsync(async () =>
-            {
-                ShowArchiveProgress(plan);
-                try
-                {
-                    Progress<CalibrationExportProgress> progress = new(value =>
-                    {
-                        Msg = string.IsNullOrWhiteSpace(value.EntryPath)
-                            ? $"正在创建还原点 {value.Percent}%…"
-                            : $"正在创建还原点 {value.Percent}%：{Path.GetFileName(value.EntryPath)}";
-                        if (value.Percent >= 100)
-                        {
-                            foreach (FileUploadInfo item in UploadList)
-                                item.UploadStatus = UploadStatus.Completed;
-                        }
-                        else if (!string.IsNullOrWhiteSpace(value.EntryPath))
-                        {
-                            FileUploadInfo? current = UploadList.FirstOrDefault(item =>
-                                string.Equals(item.FilePath, value.EntryPath, StringComparison.OrdinalIgnoreCase));
-                            if (current != null)
-                                current.UploadStatus = UploadStatus.Uploading;
-                        }
-                    });
-
-                    await Task.Run(() => CalibrationExportArchive.CreateOrReplace(destinationPath, plan, progress));
-                    NotifyUploadClosed();
-                    MessageBox.Show(Application.Current.GetActiveWindow(), Properties.Resources.RestorePointCreatedSuccessfully,
-                        Properties.Resources.CreateRestorePoint);
-                }
-                catch (Exception ex)
-                {
-                    foreach (FileUploadInfo item in UploadList.Where(item => item.UploadStatus != UploadStatus.Completed))
-                    {
-                        item.UploadStatus = UploadStatus.Failed;
-                    }
-                    Msg = ex.Message;
-                    log.Error(ex);
-                    NotifyUploadClosed();
-                    MessageBox.Show(Application.Current.GetActiveWindow(),
-                        string.Format(Properties.Resources.CreateRestoreFileFailed, ex.Message),
-                        Properties.Resources.CreateRestorePoint,
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Error);
-                }
-            });
-
-            if (!started)
-                ShowCalibrationUploadBusy();
-        }
-
-        public async void LoadResotre()
-        {
-            if (_calibrationUploadRunner.IsRunning)
-            {
-                ShowCalibrationUploadBusy();
-                return;
-            }
-
-            string archivePath;
-            using (System.Windows.Forms.OpenFileDialog openFileDialog = new())
-            {
-                openFileDialog.Filter = "ColorVision calibration restore (*.cvcal)|*.cvcal";
-                openFileDialog.DefaultExt = "cvcal";
-                openFileDialog.Multiselect = false;
-                openFileDialog.RestoreDirectory = true;
-                openFileDialog.Title = Properties.Resources.LoadRestorePoint;
-                if (openFileDialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
-                    return;
-
-                archivePath = openFileDialog.FileName;
-            }
-
-            string destinationPath = Path.Combine(Config.FileServerCfg.FileBasePath, Code, "cfg");
-            await RunCalibrationPackageAsync(destinationPath, archivePath, restoreCameraSettings: true);
-        }
-
-        private void ShowArchiveProgress(CalibrationExportPlan plan)
-        {
-            UploadList.Clear();
-            foreach (CalibrationExportFile file in plan.Files)
-            {
-                UploadList.Add(new FileUploadInfo
-                {
-                    FileName = file.EntryPath,
-                    FilePath = file.EntryPath,
-                    FileSize = MemorySize.MemorySizeText(MemorySize.FileSize(file.SourcePath))
-                });
-            }
-            foreach (CalibrationExportText textEntry in plan.TextEntries)
-            {
-                UploadList.Add(new FileUploadInfo
-                {
-                    FileName = textEntry.EntryPath,
-                    FilePath = textEntry.EntryPath,
-                    FileSize = MemorySize.MemorySizeText(Encoding.UTF8.GetByteCount(textEntry.Content))
-                });
-            }
-
-            Msg = "正在准备创建还原点…";
-            UploadMsg uploadMsg = new(this)
-            {
-                Owner = Application.Current.GetActiveWindow(),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Title = Properties.Resources.CreateRestorePoint
-            };
-            uploadMsg.Show();
-        }
-
-        public void OpenSettingDirectory()
-        {
-            if (Directory.Exists(Path.Combine(Config.FileServerCfg.FileBasePath, Code)))
-            {
-                Common.Utilities.PlatformHelper.OpenFolder(Path.Combine(Config.FileServerCfg.FileBasePath, Code));
-            }
-
+            ContentInit();
         }
 
         public async Task UploadLicenseNet()
@@ -423,35 +289,76 @@ namespace ColorVision.Engine.Services.PhyCameras
             new TemplateEditorWindow(ITemplate) { Owner = Application.Current.GetActiveWindow() }.ShowDialog();
         }
 
-        public void Reset()
+        public async void Reset()
         {
-            if (MessageBox.Show(Application.Current.GetActiveWindow(), Properties.Resources.ClearDatabaseItems, Properties.Resources.Reset, MessageBoxButton.YesNoCancel) == MessageBoxResult.Yes)
+            if (_calibrationUploadRunner.IsRunning || !ServiceAuthorization.Can("calibration.write", SysResourceModel)) return;
+            int cameraId = Id;
+            bool isLocal = SysResourceDao.IsLocalId(cameraId);
+            var endpoint = isLocal ? null : WorkstationConfiguration.ConnectedEndpoint;
+            var owner = Application.Current.GetActiveWindow();
+            string title = EngineLocalization.Get("ResetCameraCalibration");
+            if (MessageBox.Show(owner, Properties.Resources.PhyCameraResetHint, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes
+                || !ServiceAuthorization.Can("calibration.write", SysResourceModel)) return;
+
+            try
             {
-                var endpoint = SysResourceDao.IsLocalId(Id) ? null : WorkstationConfiguration.ConnectedEndpoint;
-                if (!SysResourceDao.IsLocalId(Id) && endpoint == null)
+                bool started = await _calibrationUploadRunner.TryRunAsync(async () =>
                 {
-                    MessageBox.Show(Application.Current.GetActiveWindow(), EngineLocalization.Get("原设备或配置库已失效，请关闭窗口后重新选择设备。"), Properties.Resources.Reset);
-                    return;
-                }
-                CalibrationParams.Clear();
-                this.VisualChildren.Clear();
-                Task.Run(() =>
-                {
-                    if (SysResourceDao.IsLocalId(Id))
+                    if (isLocal)
                     {
-                        foreach (var child in SysResourceDao.Instance.GetAllByPid(Id)) SysResourceDao.Instance.DeleteById(child.Id);
-                        return;
+                        foreach (var resource in SysResourceDao.Instance.GetAllByPid(cameraId).Where(row => CalibrationResetResourceTypes.Contains(row.Type)))
+                        {
+                            SysResourceDao.Instance.DeleteById(resource.Id);
+                            foreach (var child in VisualChildren.OfType<ServiceBase>().Where(child => child.Id == resource.Id).ToArray())
+                                RemoveChild(child);
+                        }
                     }
-                    if (endpoint?.IsCurrent != true) return;
-                    using var Db = endpoint.CreateDbClient();
-                    Db.Deleteable<SysResourceModel>().Where(x => x.Pid == SysResourceModel.Id).ExecuteCommand();
-                    var ModMasterModels = Db.Queryable<ModMasterModel>().Where(x => x.ResourceId == Id).ToList();
-                    foreach (var item in ModMasterModels)
+                    else
                     {
-                        Db.Deleteable<ModDetailModel>().Where(x => x.Pid == item.Id).ExecuteCommand();
+                        await Task.Run(() =>
+                        {
+                            if (endpoint?.IsCurrent != true)
+                                throw new InvalidOperationException(EngineLocalization.Get("原设备或配置库已失效，请关闭窗口后重新选择设备。"));
+                            using var db = endpoint.CreateDbClient();
+                            ResetDatabaseCalibration(db, cameraId, () => endpoint.IsCurrent);
+                        });
                     }
-                    Db.Deleteable<ModMasterModel>().Where(x => x.ResourceId == Id).ExecuteCommand();
+                    foreach (var child in VisualChildren.OfType<ServiceBase>().Where(child => CalibrationResetResourceTypes.Contains(child.SysResourceModel.Type)).ToArray())
+                        RemoveChild(child);
+                    CalibrationParams.Clear();
                 });
+                if (!started) ShowCalibrationUploadBusy();
+            }
+            catch (Exception ex)
+            {
+                log.Error("Failed to reset the physical camera calibration.", ex);
+                MessageBox.Show(owner, ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        internal static void ResetDatabaseCalibration(SqlSugarClient db, int cameraId, Func<bool> isCurrent)
+        {
+            int[] resourceTypes = CalibrationResetResourceTypes;
+            db.Ado.BeginTran();
+            try
+            {
+                var templateIds = db.Queryable<ModMasterModel>()
+                    .Where(row => row.ResourceId == cameraId && row.Pid == CalibrationParam.TemplateDictionaryId && row.TenantId == 0)
+                    .Select(row => row.Id).ToList();
+                if (templateIds.Count > 0)
+                {
+                    db.Deleteable<ModDetailModel>().Where(row => templateIds.Contains(row.Pid)).ExecuteCommand();
+                    db.Deleteable<ModMasterModel>().Where(row => templateIds.Contains(row.Id)).ExecuteCommand();
+                }
+                db.Deleteable<SysResourceModel>().Where(row => row.Pid == cameraId && resourceTypes.Contains(row.Type)).ExecuteCommand();
+                if (!isCurrent())
+                    throw new InvalidOperationException(EngineLocalization.Get("原设备或配置库已失效，请关闭窗口后重新选择设备。"));
+                db.Ado.CommitTran();
+            }
+            catch
+            {
+                db.Ado.RollbackTran();
+                throw;
             }
         }
 
@@ -1112,12 +1019,10 @@ namespace ColorVision.Engine.Services.PhyCameras
                 return;
             }
 
-            string DesPath = Path.Combine(Config.FileServerCfg.FileBasePath, Code, "cfg");
             UploadWindow uploadwindow = new UploadWindow(Properties.Resources.CalibrationFileFilter) { WindowStartupLocation = WindowStartupLocation.CenterScreen };
             uploadwindow.OnUpload += async (s, e) =>
             {
-                string uploadfilepath = e.UploadFilePath;
-                await UploadDataAsync(DesPath, uploadfilepath);
+                await UploadDataAsync(null, e.UploadFilePath);
             };
             uploadwindow.ShowDialog();
         }
@@ -1162,10 +1067,7 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         public void UploadData(string DesPath, string UploadFilePath) => _ = UploadDataAsync(DesPath, UploadFilePath);
 
-        public Task UploadDataAsync(string DesPath, string UploadFilePath) =>
-            RunCalibrationPackageAsync(DesPath, UploadFilePath, restoreCameraSettings: false);
-
-        private async Task RunCalibrationPackageAsync(string DesPath, string UploadFilePath, bool restoreCameraSettings)
+        public async Task UploadDataAsync(string? DesPath, string UploadFilePath)
         {
             bool started = await _calibrationUploadRunner.TryRunAsync(async () =>
             {
@@ -1174,22 +1076,13 @@ namespace ColorVision.Engine.Services.PhyCameras
                     Application.Current.Dispatcher.Invoke(() =>
                     {
                         UploadList.Clear();
-                        UploadMsg uploadMsg = new UploadMsg(this);
-                        if (restoreCameraSettings)
+                        new UploadMsg(this)
                         {
-                            uploadMsg.Owner = Application.Current.GetActiveWindow();
-                            uploadMsg.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-                        }
-                        else
-                        {
-                            uploadMsg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-                        }
-                        uploadMsg.Title = restoreCameraSettings
-                            ? Properties.Resources.LoadRestorePoint
-                            : Properties.Resources.CalibrationFileManagement;
-                        uploadMsg.Show();
+                            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                            Title = Properties.Resources.CalibrationFileManagement
+                        }.Show();
                     });
-                    await Task.Run(() => UploadDataCoreAsync(DesPath, UploadFilePath, restoreCameraSettings));
+                    await Task.Run(() => UploadDataCoreAsync(DesPath, UploadFilePath));
                 }
                 catch (Exception ex)
                 {
@@ -1222,8 +1115,7 @@ namespace ColorVision.Engine.Services.PhyCameras
                 try
                 {
                     UploadCalibrationCommand.RaiseCanExecuteChanged();
-                    CreatResotreCommand.RaiseCanExecuteChanged();
-                    LoadResotreCommand.RaiseCanExecuteChanged();
+                    ResetCommand.RaiseCanExecuteChanged();
                 }
                 catch (Exception ex)
                 {
@@ -1247,7 +1139,7 @@ namespace ColorVision.Engine.Services.PhyCameras
             }
         }
 
-        private async Task UploadDataCoreAsync(string DesPath, string UploadFilePath, bool restoreCameraSettings)
+        internal async Task UploadDataCoreAsync(string? DesPath, string UploadFilePath)
         {
             Msg = Properties.Resources.ExtractingFilePleaseWait;
             await Task.Delay(10);
@@ -1267,10 +1159,13 @@ namespace ColorVision.Engine.Services.PhyCameras
                 }));
             Msg = Properties.Resources.ParsingCalibrationFilePleaseWait;
 
-            if (restoreCameraSettings)
-            {
-                DesPath = ApplyRestorePackageSettings(path);
-            }
+            ServiceAuthorization.Demand("calibration.write", SysResourceModel);
+            var dao = SysResourceDao.Instance;
+            if (!SysResourceDao.IsLocalId(Id) && (Id <= 0 || dao.UseLocal))
+                throw new InvalidOperationException(EngineLocalization.Get("服务器相机校正导入需要连接 MySQL。"));
+            bool useDefaultDestination = DesPath == null;
+            string? newImportDirectory = useDefaultDestination ? CalibrationFilePaths.GetDefaultImportDirectory(this) : null;
+            DesPath ??= newImportDirectory ?? CalibrationFilePaths.GetLegacyDirectory(this);
             Directory.CreateDirectory(DesPath);
 
             try
@@ -1294,6 +1189,14 @@ namespace ColorVision.Engine.Services.PhyCameras
                     foreach (var (item, uploadMeta) in uploads)
                     {
                         string FilePath = string.Empty;
+                        if (string.IsNullOrWhiteSpace(item.FileName) || item.FileName is "." or ".."
+                            || item.FileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                            || item.FileName.TrimEnd('.', ' ') != item.FileName)
+                        {
+                            uploadMeta.UploadStatus = UploadStatus.Failed;
+                            log.Warn($"校正包包含无效文件名：{item.FileName}");
+                            continue;
+                        }
                         switch (item.CalibrationType)
                         {
                             case CalibrationType.DarkNoise:
@@ -1368,78 +1271,71 @@ namespace ColorVision.Engine.Services.PhyCameras
                         try
                         {
                             string FileName = Path.GetFileName(FilePath);
-                            string DesFilePath = Path.Combine(DesPath, FileName);
-                            File.Copy(FilePath, DesFilePath, true);
                             int resourceType = (int)item.CalibrationType.ToResouceType();
-                            string remark = item.ToJsonN(new JsonSerializerSettings());
+                            List<SysResourceModel> cameraResources = dao.GetAllByPid(Id)
+                                .Where(row => !row.IsDelete && row.IsEnable).OrderBy(row => row.Id).ToList();
+                            var candidates = cameraResources.Where(row => row.Type == resourceType && row.Name == item.Title).ToArray();
+                            SysResourceModel? existing = manifest.FindExistingResource(item, candidates, FileName);
 
-                            using var db = WorkstationConfiguration.RequireEndpoint().CreateDbClient();
-                            List<SysResourceModel> candidates = db.Queryable<SysResourceModel>()
-                                .Where(a => a.Pid == SysResourceModel.Id
-                                            && a.Type == resourceType
-                                            && a.Name == item.Title
-                                            && a.IsDelete == false
-                                            && a.IsEnable == true)
-                                .OrderBy(a => a.Id)
-                                .ToList();
-                            SysResourceModel? sysResourceModel = manifest.FindExistingResource(item, candidates, FileName);
-
-                            if (sysResourceModel == null)
+                            string? newFile = null;
+                            SysResourceModel model;
+                            string destination;
+                            var config = JsonConvert.DeserializeObject<CalibrationFileConfig>(JsonConvert.SerializeObject(item))!;
+                            using (var source = File.OpenRead(FilePath))
                             {
-                                sysResourceModel = new();
-                                sysResourceModel.Name = item.Title;
-                                string resourceCode;
-                                do
+                                bool reuse = CalibrationFilePaths.TryResolve(this, existing?.Value, out destination)
+                                    && GroupResource.MatchesFileContents(source, destination);
+                                string? storedPath = existing?.Value;
+                                if (!reuse)
                                 {
-                                    resourceCode = $"{Id}_{resourceType}_{Guid.NewGuid():N}";
-                                }
-                                while (db.Queryable<SysResourceModel>().Any(a => a.Code == resourceCode));
-
-                                sysResourceModel.Code = resourceCode;
-                                sysResourceModel.Type = resourceType;
-                                sysResourceModel.Pid = SysResourceModel.Id;
-                                sysResourceModel.TenantId = SysResourceModel.TenantId;
-                                sysResourceModel.Value = FileName;
-                                sysResourceModel.CreateDate = DateTime.Now;
-                                sysResourceModel.Remark = remark;
-                                int ret = SysResourceDao.Instance.Save(sysResourceModel);
-                            }
-                            else
-                            {
-                                if (string.IsNullOrWhiteSpace(sysResourceModel.Code))
-                                {
-                                    string resourceCode;
-                                    do
-                                    {
-                                        resourceCode = $"{Id}_{resourceType}_{Guid.NewGuid():N}";
-                                    }
-                                    while (db.Queryable<SysResourceModel>().Any(a => a.Code == resourceCode));
-
-                                    sysResourceModel.Code = resourceCode;
+                                    destination = GroupResource.PublishImportedFile(this, cameraResources, (ServiceTypes)resourceType,
+                                        source, FilePath, DesPath, FileName);
+                                    newFile = destination;
+                                    storedPath = !useDefaultDestination || newImportDirectory != null
+                                        ? destination : Path.GetFileName(destination);
                                 }
 
-                                sysResourceModel.Value = FileName;
-                                sysResourceModel.Remark = remark;
-                                db.Updateable(sysResourceModel).ExecuteCommand();
-                            }
-
-                            CalibrationResource calibrationResource = CalibrationResource.EnsureInstance(sysResourceModel);
-                            calibrationResource.SysResourceModel.Code = sysResourceModel.Code;
-                            calibrationResource.SysResourceModel.Value = sysResourceModel.Value;
-                            calibrationResource.SysResourceModel.Remark = sysResourceModel.Remark;
-                            calibrationResource.Config = JsonConvert.DeserializeObject<CalibrationFileConfig>(remark) ?? new CalibrationFileConfig();
-
-                            if (!VisualChildren.OfType<CalibrationResource>().Any(resource => resource.SysResourceModel.Id == calibrationResource.SysResourceModel.Id))
-                            {
-                                Application.Current.Dispatcher.Invoke(() =>
+                                config.FileName = Path.GetFileName(destination);
+                                config.ImportedFileName = string.Equals(config.FileName, FileName, StringComparison.OrdinalIgnoreCase) ? null : FileName;
+                                model = existing ?? new SysResourceModel
                                 {
-                                    AddChild(calibrationResource);
-                                });
+                                    Name = item.Title,
+                                    Type = resourceType,
+                                    Pid = Id,
+                                    TenantId = SysResourceModel.TenantId,
+                                };
+                                if (string.IsNullOrWhiteSpace(model.Code))
+                                    model.Code = $"{Id}_{resourceType}_{Guid.NewGuid():N}";
+                                model.Value = storedPath;
+                                model.Remark = JsonConvert.SerializeObject(config);
+                                try
+                                {
+                                    if (dao.Save(model, local: SysResourceDao.IsLocalId(Id)) <= 0 || model.Id is 0 or -1)
+                                        throw new IOException(Properties.Resources.SaveResourceRecordFailed);
+                                }
+                                catch
+                                {
+                                    if (newFile != null)
+                                        File.Delete(newFile);
+                                    throw;
+                                }
                             }
+
+                            CalibrationResource calibrationResource = Application.Current.Dispatcher.Invoke(() =>
+                            {
+                                var resource = CalibrationResource.EnsureInstance(model);
+                                resource.SysResourceModel.Code = model.Code;
+                                resource.SysResourceModel.Value = model.Value;
+                                resource.SysResourceModel.Remark = model.Remark;
+                                resource.Config = config;
+                                if (!VisualChildren.OfType<CalibrationResource>().Any(child => child.Id == resource.Id))
+                                    AddChild(resource);
+                                return resource;
+                            });
 
                             importedResources.Add(item.ResourceKey, calibrationResource);
                             if (item.CalibrationType == CalibrationType.Distortion)
-                                importedDistortionFiles.Add(DesFilePath);
+                                importedDistortionFiles.Add(destination);
                             uploadMeta.UploadStatus = UploadStatus.Completed;
                         }
                         catch (Exception ex)
@@ -1452,78 +1348,73 @@ namespace ColorVision.Engine.Services.PhyCameras
 
                     string CalibrationFile = path + "\\" + "Calibration";
                     DirectoryInfo directoryInfo = new(CalibrationFile);
-                    foreach (var item2 in directoryInfo.Exists ? directoryInfo.GetFiles() : [])
+                    foreach (var groupFile in directoryInfo.Exists ? directoryInfo.GetFiles("*.cfg") : [])
                     {
+                        string groupName = Path.GetFileNameWithoutExtension(groupFile.Name);
+                        if (Application.Current.Dispatcher.Invoke(() => VisualChildren.OfType<GroupResource>().Any(group => group.Name == groupName)))
+                            continue;
+
+                        var groupProgress = new FileUploadInfo { FileName = groupName, FilePath = groupFile.FullName };
+                        Application.Current.Dispatcher.Invoke(() => UploadList.Add(groupProgress));
                         try
                         {
-                            ZipCalibrationGroup zipCalibrationGroup;
-                            try
+                            JToken groupJson = JToken.Parse(ReadCalibrationPackageText(groupFile.FullName));
+                            ZipCalibrationGroup group = groupJson.Type == JTokenType.Array
+                                ? new ZipCalibrationGroup { List = groupJson.ToObject<List<ZipCalibrationItem>>()! }
+                                : groupJson.ToObject<ZipCalibrationGroup>() ?? throw new InvalidDataException(EngineLocalization.Get("校正组清单为空。"));
+                            if (group.List == null || (groupJson is JObject groupObject && groupObject.GetValue(nameof(group.List), StringComparison.OrdinalIgnoreCase)?.Type != JTokenType.Array))
+                                throw new InvalidDataException(EngineLocalization.Get("校正组清单缺少资源列表。"));
+
+                            List<CalibrationResource> resources = new();
+                            foreach (var reference in group.List)
                             {
-                                zipCalibrationGroup = new ZipCalibrationGroup();
-                                zipCalibrationGroup.List = JsonConvert.DeserializeObject<List<ZipCalibrationItem>>(ReadCalibrationPackageText(item2.FullName)) ?? new List<ZipCalibrationItem>();
-                            }
-                            catch (Exception ex)
-                            {
-                                zipCalibrationGroup = JsonConvert.DeserializeObject<ZipCalibrationGroup>(ReadCalibrationPackageText(item2.FullName));
+                                ZipCalibrationItem? item = manifest.ResolveGroupItem(reference);
+                                if (item == null || !importedResources.TryGetValue(item.ResourceKey, out var resource))
+                                    throw new InvalidDataException(EngineLocalization.Format($"校正组 {groupName} 的资源 {reference.Title} 导入失败或无法确定。"));
+                                resources.Add(resource);
                             }
 
-                            if (zipCalibrationGroup != null)
+                            Application.Current.Dispatcher.Invoke(() =>
                             {
-                                string filePath = Path.GetFileNameWithoutExtension(item2.FullName);
-
-                                GroupResource? existingGroup = VisualChildren
-                                    .OfType<GroupResource>()
-                                    .FirstOrDefault(group => group.Name == filePath);
-                                if (existingGroup != null && !restoreCameraSettings)
+                                var model = new SysResourceModel
                                 {
-                                    log.Info($"{filePath} Exit");
-                                    continue;
-                                }
-                                Application.Current.Dispatcher.Invoke(() =>
-                                {
-                                    GroupResource? groupResource = existingGroup ?? GroupResource.AddGroupResource(this, filePath);
-                                    if (groupResource != null)
-                                    {
-                                        if (existingGroup != null)
-                                            groupResource.VisualChildren.Clear();
-
-                                        foreach (var item1 in zipCalibrationGroup.List)
-                                        {
-                                            ZipCalibrationItem? item = manifest.ResolveGroupItem(item1);
-                                            if (item != null && importedResources.TryGetValue(item.ResourceKey, out var calibrationResource))
-                                            {
-                                                groupResource.AddChild(calibrationResource);
-                                            }
-                                        }
-                                        groupResource.SetCalibrationResource();
-                                        groupResource.Save();
-                                    }
-                                });
-                            }
+                                    Name = groupName,
+                                    Type = (int)ServiceTypes.Group,
+                                    Pid = Id,
+                                    TenantId = SysResourceModel.TenantId,
+                                };
+                                var resourceGroup = new GroupResource(model);
+                                if (group.Config != null)
+                                    resourceGroup.Config = group.Config;
+                                // Group links share the camera's resources and must keep their existing parents.
+                                foreach (var resource in resources)
+                                    resourceGroup.VisualChildren.Add(resource);
+                                resourceGroup.SetCalibrationResource(initializeFromFileName: group.Config == null);
+                                if (group.Config == null && groupJson is JObject legacy)
+                                    ApplyLegacyCalibrationGroupConfig(resourceGroup.Config, legacy);
+                                model.Value = JsonConvert.SerializeObject(resourceGroup.Config);
+                                var selectedIds = CalibrationSlotDefinitions.AllSlots
+                                    .Select(slot => slot.GroupGetter(resourceGroup))
+                                    .OfType<CalibrationResource>().Select(resource => resource.Id);
+                                if (dao.TryCreateImportedGroup(SysResourceModel, model, selectedIds))
+                                    AddChild(resourceGroup);
+                            });
+                            groupProgress.UploadStatus = UploadStatus.Completed;
                         }
                         catch (Exception ex)
                         {
-                            Application.Current.Dispatcher.Invoke(() =>
-                            {
-                                MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message, Properties.Resources.CalibrationFileManagement);
-                            });
+                            groupProgress.UploadStatus = UploadStatus.Failed;
+                            log.Error($"校正组 {groupName} 导入失败。", ex);
                         }
                     }
-                    Msg = Properties.Resources.UploadFinished;
                     bool completed = !UploadList.Any(a => a.UploadStatus == UploadStatus.Failed);
+                    Msg = completed ? Properties.Resources.UploadFinished : EngineLocalization.Get("部分校正资源或组导入失败，请查看失败项后重试。");
                     if (completed)
                     {
                         Application.Current.Dispatcher.Invoke(() => RefreshOpticalCenter(
                             importedDistortionFiles.Count > 0 ? importedDistortionFiles : null));
                         await Task.Delay(500);
                         NotifyUploadClosed();
-                        if (restoreCameraSettings)
-                        {
-                            Application.Current.Dispatcher.Invoke(() => MessageBox.Show(
-                                Application.Current.GetActiveWindow(),
-                                Properties.Resources.RestoreSucceeded,
-                                Properties.Resources.LoadRestorePoint));
-                        }
                     }
                 }
                 catch(Exception ex)
@@ -1540,47 +1431,13 @@ namespace ColorVision.Engine.Services.PhyCameras
                 }
         }
 
-        private string ApplyRestorePackageSettings(string packageDirectory)
+        private static void ApplyLegacyCalibrationGroupConfig(ConfigGroup config, JObject legacy)
         {
-            string cameraConfigPath = Path.Combine(packageDirectory, "Camera.cfg");
-            if (!File.Exists(cameraConfigPath))
-            {
-                cameraConfigPath = Path.Combine(packageDirectory, "CameraConfig.cfg");
-            }
-            if (!File.Exists(cameraConfigPath))
-                throw new InvalidDataException("还原点缺少 Camera.cfg。");
-
-            ConfigPhyCamera restoredConfig = JsonConvert.DeserializeObject<ConfigPhyCamera>(ReadCalibrationPackageText(cameraConfigPath))
-                ?? throw new InvalidDataException("还原点中的 Camera.cfg 无效。");
-            string restoredDestinationPath = Path.Combine(restoredConfig.FileServerCfg.FileBasePath, Code, "cfg");
-            Directory.CreateDirectory(restoredDestinationPath);
-
-            string licensePath = Path.Combine(packageDirectory, $"{Code}.lic");
-            string? licenseValue = File.Exists(licensePath)
-                ? File.ReadAllText(licensePath, Encoding.UTF8)
-                : null;
-
-            Application.Current.Dispatcher.Invoke(() =>
-            {
-                restoredConfig.CopyTo(Config);
-                SaveConfig();
-
-                if (licenseValue != null)
-                {
-                    CameraLicenseModel = PhyLicenseDao.Instance.GetByMAC(Code, SysResourceDao.IsLocalId(Id)) ?? new LicenseModel();
-                    CameraLicenseModel.LiceType = 0;
-                    CameraLicenseModel.MacAddress = Code;
-                    CameraLicenseModel.LicenseValue = licenseValue;
-                    CameraLicenseModel.CusTomerName = CameraLicenseModel.ColorVisionLicense.Licensee;
-                    CameraLicenseModel.Model = CameraLicenseModel.ColorVisionLicense.DeviceMode;
-                    CameraLicenseModel.ExpiryDate = CameraLicenseModel.ColorVisionLicense.ExpiryDateTime;
-                    if (PhyLicenseDao.Instance.Save(CameraLicenseModel, SysResourceDao.IsLocalId(Id)) < 0)
-                        throw new InvalidOperationException(Properties.Resources.AddFailed);
-                    RefreshLicense();
-                }
-            });
-
-            return restoredDestinationPath;
+            // Historical object manifests used Aperturein for the group's aperture.
+            if (legacy.GetValue("Aperturein", StringComparison.OrdinalIgnoreCase) is { } aperture)
+                config.Aperture = aperture.Value<double>();
+            using var reader = legacy.CreateReader();
+            JsonSerializer.CreateDefault().Populate(reader, config);
         }
 
         private static string ReadCalibrationPackageText(string filePath)

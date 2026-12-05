@@ -2,15 +2,16 @@
 
 using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Results;
 using ColorVision.Database;
 using log4net;
-using SqlSugar;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -22,6 +23,8 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
     public class ViewHandleDFOV : IResultHandleBase
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ViewHandleDFOV));
+        private static readonly object DebugMenuTag = new();
+        private static readonly string CsvHeader = string.Join(",", new[] { "WriteTime", nameof(ResDFov.result) }.Concat(DFovView.AngleColumns));
 
         public override List<ViewResultAlgType> CanHandle { get; } = new List<ViewResultAlgType>() { ViewResultAlgType.FOV};
         public override bool CanHandle1(ViewResultAlg result)
@@ -29,118 +32,71 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             if (result.Version != "2.0") return false;
             return base.CanHandle1(result);
         }
-        private static string EscapeCsvField(string field)
-        {
-            if (field.Contains(',' ) || field.Contains('"') || field.Contains('\n'))
-            {
-                field = field.Replace("\"", "\"\"");
-                return $"\"{field}\"";
-            }
-            return field;
-        }
-
         public override void SideSave(ViewResultAlg result, string selectedPath)
         {
-            var DFovViews = result.ViewResults.ToSpecificViewResults<DFovView>();
-            var csvBuilder = new StringBuilder();
+            var views = result.ViewResults?.ToSpecificViewResults<DFovView>();
+            if (views is not { Count: > 0 })
+                throw new InvalidDataException($"视场角结果 {result.Id} 缺少可导出的测量明细。");
 
-            List<string> header = new List<string>();
-            // 添加WriteTime列作为第一列
-            header.Add("WriteTime");
-            
-            var properties = typeof(DFovView).GetProperties();
-
-            // 递归构建头部
-            foreach (var prop in properties)
+            DateTime now = DateTime.Now;
+            string writeTime = now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture);
+            var rows = new StringBuilder();
+            using (var writer = new StringWriter(rows, CultureInfo.InvariantCulture))
+            using (var csv = new CsvHelper.CsvWriter(writer, CultureInfo.InvariantCulture))
             {
-                var columnName = prop.GetCustomAttribute<SugarColumn>()?.ColumnName ?? prop.Name;
-                if (prop.PropertyType.IsClass && prop.PropertyType != typeof(string))
+                foreach (var view in views)
                 {
-                    var nestedProperties = prop.PropertyType.GetProperties();
-                    foreach (var nestedProp in nestedProperties)
-                    {
-                        var nestedColumnName = $"{nestedProp.Name}";
-                        header.Add(nestedColumnName);
-                    }
-                }
-                else
-                {
-                    header.Add(columnName);
+                    csv.WriteField(writeTime);
+                    csv.WriteField(view.Result?.result?.ToString());
+                    foreach (double? angle in view.RecordedAngles)
+                        csv.WriteField(angle?.ToString(CultureInfo.CurrentCulture));
+                    csv.NextRecord();
                 }
             }
-
-            // 添加日期时间戳到文件名（只到天）
-            string dateStamp = DateTime.Now.ToString("yyyyMMdd");
-            string filePath = selectedPath + "//" + result.ResultType + "_" + dateStamp + ".csv";
-
-            // 检查文件是否存在以及是否已有标题
-            bool fileExists = File.Exists(filePath);
-            bool needHeader = !fileExists;
-            
-            if (fileExists)
-            {
-                // 读取文件检查是否已有标题
-                var lines = File.ReadLines(filePath).ToList();
-                if (lines.Count == 0 || !lines[0].Contains("WriteTime"))
-                {
-                    needHeader = true;
-                }
-            }
-
-            // 只在需要时写入头信息
-            if (needHeader)
-            {
-                File.AppendAllText(filePath, string.Join(",", header) + "\n", Encoding.UTF8);
-            }
-
-            // 获取当前时间用于记录
-            string writeTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-
-            // 追加内容
-            foreach (var item in DFovViews)
-            {
-                List<string> content = new List<string>();
-                // 添加WriteTime作为第一列
-                content.Add(writeTime);
-                
-                foreach (var prop in properties)
-                {
-                    var value = prop.GetValue(item);
-                    if (prop.PropertyType.IsClass && prop.PropertyType != typeof(string))
-                    {
-                        var nestedProperties = prop.PropertyType.GetProperties();
-                        foreach (var nestedProp in nestedProperties)
-                        {
-                            var nestedValue = nestedProp.GetValue(value);
-                            content.Add(EscapeCsvField(nestedValue?.ToString() ?? string.Empty));
-                        }
-                    }
-                    else
-                    {
-                        content.Add(EscapeCsvField(value?.ToString() ?? string.Empty));
-                    }
-                }
-                csvBuilder.AppendLine(string.Join(",", content));
-            }
-
-            // 追加内容到文件
-            File.AppendAllText(filePath, csvBuilder.ToString(), Encoding.UTF8);
-
+            string dateStamp = now.ToString("yyyyMMdd", CultureInfo.CurrentCulture);
+            AlgorithmSideDataFiles.AppendCsvRecords(selectedPath, $"{result.ResultType}_{dateStamp}.csv", CsvHeader, rows.ToString());
         }
 
 
         public override void Load(ViewResultContext ctx, ViewResultAlg result)
         {
-            if (result.ViewResults == null)
+            if (result.ViewResults != null) return;
+            if (!result.ContextMenu.Items.OfType<MenuItem>().Any(item => ReferenceEquals(item.Tag, DebugMenuTag)))
             {
-                List<DetailCommonModel> AlgResultModels = result.ReadPersistedDetails(DeatilCommonDao.Instance);
-                result.ViewResults = new ObservableCollection<IViewResult>();
-                foreach (var item in AlgResultModels)
+                result.ContextMenu.Items.Add(new MenuItem
                 {
-                    DFovView view1 = new DFovView(item);
-                    result.ViewResults.Add(view1);
+                    Header = Properties.Resources.Debug,
+                    Tag = DebugMenuTag,
+                    Command = new RelayCommand(_ => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam { Type = typeof(AlgorithmFOV2), ImageFilePath = result.FilePath })),
+                });
+            }
+            if (!result.TryReadPersistedDetails(DeatilCommonDao.Instance, out var details)) return;
+
+            string? singlePath = null;
+            try
+            {
+                if (details.Count == 0) return;
+                var views = new ObservableCollection<IViewResult>();
+                foreach (var detail in details)
+                {
+                    string? path = string.IsNullOrWhiteSpace(detail.ResultJson) ? null
+                        : JsonConvert.DeserializeObject<ResultFile>(detail.ResultJson)?.ResultFileName;
+                    if (details.Count == 1) singlePath = path;
+                    if (string.IsNullOrWhiteSpace(path))
+                        throw new InvalidDataException($"视场角明细 {detail.Id} 缺少结果文件路径。");
+                    views.Add(DFovView.ReadHistory(path));
                 }
-                result.ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Debug, Command = new RelayCommand(a => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam() { Type = typeof(AlgorithmFOV2), ImageFilePath = result.FilePath })) });
+                result.ViewResults = views;
+            }
+            catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or JsonException
+                or ArgumentException or OverflowException or InvalidCastException or NotSupportedException)
+            {
+                log.Warn($"视场角结果 {result.Id} 的明细不可用。", error);
+            }
+            finally
+            {
+                result.SetResultFileCommands(singlePath, string.Format(Properties.Resources.SelectResultSetFormat, "2.0"),
+                    string.Format(Properties.Resources.OpenResultSetFormat, "2.0"));
             }
         }
 
@@ -148,16 +104,13 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
         {
             OpenSourceImage(ctx, result);
 
-            List<string> header = new() { "D_Fov", "H_Fov", "V_FOV", "ClolorVisionH_Fov", "ClolorVisionV_Fov", "LeftDownToRightUp", "LeftUpToRightDown" };
-            List<string> bdHeader = new() { "D_Fov", "H_Fov", "V_FOV", "ClolorVisionH_Fov", "ClolorVisionV_Fov", "LeftDownToRightUp" , "LeftUpToRightDown" };
-
             if (ctx.ListView.View is GridView gridView)
             {
                 ctx.LeftGridViewColumnVisibilitys.Clear();
                 gridView.Columns.Clear();
-                for (int i = 0; i < header.Count; i++)
-                    gridView.Columns.Add(new GridViewColumn() { Header = header[i], DisplayMemberBinding = new Binding(bdHeader[i]) });
-                ctx.ListView.ItemsSource = result.ViewResults;
+                for (int i = 0; i < DFovView.AngleColumns.Length; i++)
+                    gridView.Columns.Add(new GridViewColumn { Header = DFovView.AngleColumns[i], DisplayMemberBinding = new Binding($"[{i.ToString(CultureInfo.InvariantCulture)}]") });
+                ctx.ListView.ItemsSource = result.ViewResults?.OfType<DFovView>().Select(view => view.RecordedAngles).ToList();
             }
         }
 

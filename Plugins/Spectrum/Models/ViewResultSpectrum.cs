@@ -74,6 +74,17 @@ namespace Spectrum.Models
                 rawSpectrum = SpectrumRawExporter.CaptureStoredSpectrum(fPL, fSpect1, fSpect2, fInterval, fPlambda);
         }
 
+        internal float[] GetSpectrumSamplesForStorage(float[]? acquiredSamples)
+        {
+            // Raw export and chart normalization can need different prefixes of the acquired array.
+            int rawPointCount = rawSpectrum.Samples.Length;
+            if (rawPointCount <= fPL.Length)
+                return fPL;
+            if (acquiredSamples?.Length == rawPointCount)
+                return acquiredSamples;
+            return (float[])rawSpectrum.Samples.Clone();
+        }
+
         [Browsable(false), JsonIgnore]
         public SpectrumAnalysisSummary AnalysisSummary => new()
         {
@@ -149,7 +160,7 @@ namespace Spectrum.Models
             _ => "显色性不可用：光谱为空、全零、负值或非有限值"
         });
 
-        internal static COLOR_PARA NormalizeColorParam(COLOR_PARA colorParam)
+        private static COLOR_PARA NormalizeColorParam(COLOR_PARA colorParam)
         {
             float[] values = colorParam.fPL ?? Array.Empty<float>();
             if (values.Length == 0)
@@ -160,10 +171,10 @@ namespace Spectrum.Models
 
             int fallbackCount = Math.Min(values.Length, 4001);
             bool hasStart = float.IsFinite(colorParam.fSpect1) && colorParam.fSpect1 > 0;
-            bool hasEnd = float.IsFinite(colorParam.fSpect2) && colorParam.fSpect2 > colorParam.fSpect1;
+            float start = hasStart ? colorParam.fSpect1 : 380f;
+            bool hasEnd = float.IsFinite(colorParam.fSpect2) && colorParam.fSpect2 > start;
             bool hasInterval = float.IsFinite(colorParam.fInterval) && colorParam.fInterval > 0;
 
-            float start = hasStart ? colorParam.fSpect1 : 380f;
             float interval = hasInterval
                 ? colorParam.fInterval
                 : hasEnd && fallbackCount > 1

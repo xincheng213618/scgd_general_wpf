@@ -1,9 +1,22 @@
+using ColorVision.Engine.FlowProcessing;
+using ColorVision.Engine.Templates;
+using ColorVision.Engine.Templates.Flow;
 using ColorVision.SocketProtocol;
+using ColorVision.UI;
+using ProjectARVRPro.PluginConfig;
+using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Blank;
 using ProjectARVRPro.Services;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Threading;
 
 namespace ProjectARVRPro.Tests;
 
@@ -14,6 +27,327 @@ public sealed class SocketControlTestGroup { }
 public sealed class SocketControlTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task CompletedResultPanelShowsOnlyTheRecordedTimestamp(bool passed, bool hasRecordedTime)
+    {
+        await WithSocketWindowAsync((window, _, _) =>
+        {
+            var output = new RichTextBox();
+            typeof(ARVRWindow).GetField("outputText", PrivateInstance)!.SetValue(window, output);
+            typeof(ARVRWindow).GetField("SNtextBox", PrivateInstance)!.SetValue(window, new TextBox());
+            typeof(ProcessManager).GetField("<Processes>k__BackingField", PrivateInstance)!
+                .SetValue(ProcessManager.GetInstance(), new ObservableCollection<IProcess>());
+
+            DateTime recorded = hasRecordedTime ? new DateTime(2016, 9, 16, 12, 30, 45) : default;
+            window.GenoutputText(new ProjectARVRReuslt
+            {
+                Model = "White51_Test", SN = "SN-HISTORY", FlowStatus = FlowStatus.Completed,
+                Result = passed, CreateTime = recorded,
+            });
+
+            Paragraph heading = Assert.IsType<Paragraph>(output.Document.Blocks.FirstBlock);
+            string timestamp = hasRecordedTime ? $"{recorded:yyyy/MM/dd HH:mm:ss}" : "-";
+            Assert.Equal($"Model:White51_Test  SN:SN-HISTORY  {timestamp}", Assert.IsType<Run>(heading.Inlines.FirstInline).Text);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [InlineData("_isFlowStartPending")]
+    [InlineData("_isFlowLifecycleActive")]
+    [InlineData("_isRunAllRunning")]
+    [InlineData("IsSwitchRun")]
+    public async Task StartingAnotherSocketTestWhileBusyPreservesTheRunningSession(string busyField)
+    {
+        using var running = await LoopbackPair.OpenAsync();
+        using var competing = await LoopbackPair.OpenAsync();
+
+        await WithSocketWindowAsync((window, config, acknowledgement) =>
+        {
+            var initialize = new FlowInit();
+            SocketResponse accepted = initialize.Handle(running.Stream, new SocketRequest
+            {
+                EventName = initialize.EventName, MsgID = "start-running", SerialNumber = "SN-RUNNING",
+            });
+            Assert.Equal("SwitchPG", accepted.EventName);
+            Assert.Equal("SN-RUNNING", accepted.SerialNumber);
+            accepted.AfterSend!();
+            PropertyInfo objectiveProperty = typeof(ARVRWindow).GetProperty("ObjectiveTestResult", PrivateInstance)!;
+            PropertyInfo resultProperty = typeof(ARVRWindow).GetProperty("CurrentFlowResult", PrivateInstance)!;
+            object? originalObjective = objectiveProperty.GetValue(window);
+            var originalResult = new ProjectARVRReuslt { SN = "SN-RUNNING", BatchId = 17 };
+            resultProperty.SetValue(window, originalResult);
+            typeof(ARVRWindow).GetField(busyField, PrivateInstance)!.SetValue(window, true);
+
+            AssertBusy(initialize);
+            AssertBusy(new FlowSocketMsgHandle());
+
+            Assert.Same(originalObjective, objectiveProperty.GetValue(window));
+            Assert.Same(originalResult, resultProperty.GetValue(window));
+            Assert.Equal("SN-RUNNING", config.SN);
+            Assert.Same(running.Stream, SocketControl.Current.Stream);
+            Assert.True(acknowledgement.IsAwaiting(running.Stream));
+            return Task.CompletedTask;
+
+            void AssertBusy(ISocketJsonHandler handler)
+            {
+                var request = new SocketRequest
+                {
+                    EventName = handler.EventName, MsgID = "start-competing", SerialNumber = "SN-COMPETING",
+                    Params = Guid.NewGuid().ToString("N"),
+                };
+                SocketResponse response = handler.Handle(competing.Stream, request);
+                AssertBusyResponse(request, response);
+                Assert.Null(response.AfterSend);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacySocketStartReservesTheRequestedTemplateUntilDispatch(bool replaceWindow)
+    {
+        using var requester = await LoopbackPair.OpenAsync();
+        using var otherStation = await LoopbackPair.OpenAsync();
+
+        await WithSocketWindowAsync(async (window, config, _) =>
+        {
+            config.SN = "EXISTING-SN";
+            SocketControl.Current.Stream = otherStation.Stream;
+            var requested = new TemplateModel<FlowParam>("REQUESTED-" + Guid.NewGuid().ToString("N"), new FlowParam());
+            var selected = new TemplateModel<FlowParam>("SELECTED-" + Guid.NewGuid().ToString("N"), new FlowParam());
+            var templatePicker = new ComboBox { ItemsSource = new[] { requested, selected }, SelectedItem = selected };
+            typeof(ARVRWindow).GetField("FlowTemplate", PrivateInstance)!.SetValue(window, templatePicker);
+            FieldInfo flowStarting = typeof(ARVRWindow).GetField("_isFlowStartPending", PrivateInstance)!;
+            templatePicker.SelectionChanged += (_, _) =>
+            {
+                // Observe the requested selection at dispatch, then stop the synthetic window before engine startup.
+                if (ReferenceEquals(templatePicker.SelectedItem, requested))
+                    flowStarting.SetValue(window, true);
+            };
+            TemplateFlow.Params.Add(requested);
+            TemplateFlow.Params.Add(selected);
+            try
+            {
+                var handler = new FlowSocketMsgHandle();
+                var first = new SocketRequest { EventName = "  ", MsgID = "legacy-first", Params = requested.Key, SerialNumber = "IGNORED-SN" };
+                var second = new SocketRequest { EventName = "  ", MsgID = "legacy-second", Params = selected.Key, SerialNumber = "OTHER-SN" };
+                var wrongCase = new SocketRequest { EventName = "  ", MsgID = "legacy-wrong-key", Params = requested.Key.ToLowerInvariant() };
+                Assert.Equal(-2, handler.Handle(requester.Stream, wrongCase).Code);
+                SocketResponse accepted = handler.Handle(requester.Stream, first);
+                SocketResponse busy = handler.Handle(otherStation.Stream, second);
+                Assert.Equal(0, accepted.Code);
+                Assert.Equal(first.EventName, accepted.EventName);
+                Assert.Equal(first.MsgID, accepted.MsgID);
+                Assert.Equal("Run " + requested.Key, accepted.Msg);
+                AssertBusyResponse(second, busy);
+                Assert.True(window.IsTestExecutionBusy);
+                Assert.Same(selected, templatePicker.SelectedItem);
+                Assert.Same(otherStation.Stream, SocketControl.Current.Stream);
+
+                if (replaceWindow)
+                    ProjectWindowInstance.WindowInstance = null!;
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+                Assert.Same(replaceWindow ? selected : requested, templatePicker.SelectedItem);
+                Assert.Same(replaceWindow ? otherStation.Stream : requester.Stream, SocketControl.Current.Stream);
+                Assert.Equal("EXISTING-SN", config.SN);
+                flowStarting.SetValue(window, false);
+                Assert.False(window.IsTestExecutionBusy);
+            }
+            finally
+            {
+                TemplateFlow.Params.Remove(requested);
+                TemplateFlow.Params.Remove(selected);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyStartWithUnavailableConfiguredParserRejectsBeforeGraphDispatch(bool configuredOnStep)
+    {
+        using var requester = await LoopbackPair.OpenAsync();
+        using var originalStation = await LoopbackPair.OpenAsync();
+
+        await WithSocketWindowAsync(async (window, config, _) =>
+        {
+            const string unavailableType = "OptionalVendor.UnavailableInspectionParser";
+            var template = new TemplateModel<FlowParam>("UNAVAILABLE-" + Guid.NewGuid().ToString("N"), new FlowParam());
+            var templatePicker = new ComboBox { ItemsSource = new[] { template } };
+            typeof(ARVRWindow).GetField("FlowTemplate", PrivateInstance)!.SetValue(window, templatePicker);
+            FieldInfo flowStarting = typeof(ARVRWindow).GetField("_isFlowStartPending", PrivateInstance)!;
+            // Keep a regression from touching actual graph startup even if it launches the template.
+            templatePicker.SelectionChanged += (_, _) => flowStarting.SetValue(window, true);
+            SocketControl.Current.Stream = originalStation.Stream;
+            config.SN = "EXISTING-SN";
+
+            var meta = new ProcessMeta { Name = "Inspection", FlowTemplate = template.Key, UnresolvedProcessTypeFullName = unavailableType };
+            ProcessManager manager = ProcessManager.GetInstance();
+            if (configuredOnStep)
+            {
+                manager.ProcessMetas.Add(meta);
+                manager.ResultParserMetas.Add(new ProcessMeta { FlowTemplate = template.Key, Process = new BlankProcess() });
+            }
+            else
+            {
+                manager.ResultParserMetas.Add(meta);
+            }
+
+            TemplateFlow.Params.Add(template);
+            try
+            {
+                var handler = new FlowSocketMsgHandle();
+                var request = new SocketRequest { EventName = handler.EventName, MsgID = "unavailable-parser", Params = template.Key };
+                SocketResponse response = handler.Handle(requester.Stream, request);
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+                Assert.Equal(-2, response.Code);
+                Assert.Equal(request.MsgID, response.MsgID);
+                Assert.Contains(unavailableType, response.Msg, StringComparison.Ordinal);
+                Assert.Null(response.AfterSend);
+                Assert.Null(templatePicker.SelectedItem);
+                Assert.Same(originalStation.Stream, SocketControl.Current.Stream);
+                Assert.Equal("EXISTING-SN", config.SN);
+                Assert.False(window.IsTestExecutionBusy);
+            }
+            finally
+            {
+                TemplateFlow.Params.Remove(template);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("running")]
+    [InlineData("prepared-switch")]
+    [InlineData("sent-switch")]
+    public async Task ManagementWritesCannotChangeTheActiveMeasurementPlan(string state)
+    {
+        using var running = await LoopbackPair.OpenAsync();
+        using var configurationClient = await LoopbackPair.OpenAsync();
+
+        await WithSocketWindowAsync((window, _, acknowledgement) =>
+        {
+            var manager = ProcessManager.GetInstance();
+            ProcessGroup original = manager.ProcessGroups[0];
+            original.Name = "Running group";
+            var remainingStep = new ProcessMeta { Name = "Remaining step", IsEnabled = true };
+            original.ProcessMetas.Add(remainingStep);
+            var otherGroup = new ProcessGroup { Name = "Next group" };
+            manager.ProcessGroups.Add(otherGroup);
+
+            SocketResponse initial = new FlowInit().Handle(running.Stream, new SocketRequest
+            {
+                EventName = "ProjectARVRInit", MsgID = "start-flow", SerialNumber = "SN-A"
+            });
+            Assert.Equal("SwitchPG", initial.EventName);
+            FieldInfo flowRunning = typeof(ARVRWindow).GetField("_isFlowLifecycleActive", PrivateInstance)!;
+            if (state == "running")
+            {
+                acknowledgement.Clear();
+                flowRunning.SetValue(window, true);
+            }
+            else if (state == "sent-switch")
+            {
+                initial.AfterSend!();
+            }
+
+            var getRequest = new SocketRequest { EventName = "GetProcessEnable", MsgID = "get-existing" };
+            var setRequest = new SocketRequest
+            {
+                EventName = "SetProcessEnable", MsgID = "disable-remaining", Params = """{"Items":[{"Index":1,"IsEnabled":false}]}"""
+            };
+            var groupRequest = new SocketRequest { EventName = "SwitchGroup", MsgID = "switch-group", Params = otherGroup.Name };
+            var set = new SetProcessEnableSocket();
+            var switchGroup = new SwitchGroupSocket();
+
+            AssertBusyResponse(setRequest, set.Handle(configurationClient.Stream, setRequest));
+            AssertBusyResponse(groupRequest, switchGroup.Handle(configurationClient.Stream, groupRequest));
+            SocketResponse query = new GetProcessEnableSocket().Handle(configurationClient.Stream, getRequest);
+            Assert.Equal(0, query.Code);
+            var queryData = Assert.IsType<ProcessEnableData>((object?)query.Data);
+            Assert.Equal(original.Name, queryData.ActiveGroupName);
+            Assert.True(queryData.Items[1].IsEnabled);
+            Assert.Same(original, manager.ActiveGroup);
+            Assert.True(remainingStep.IsEnabled);
+            Assert.Same(running.Stream, SocketControl.Current.Stream);
+
+            flowRunning.SetValue(window, false);
+            if (state != "running")
+                running.Stream.Dispose();
+
+            Assert.Equal(0, set.Handle(configurationClient.Stream, setRequest).Code);
+            Assert.False(remainingStep.IsEnabled);
+            Assert.Equal(0, switchGroup.Handle(configurationClient.Stream, groupRequest).Code);
+            Assert.Same(otherGroup, manager.ActiveGroup);
+            return Task.CompletedTask;
+        });
+    }
+
+    private static Task WithSocketWindowAsync(Func<ARVRWindow, ProjectARVRProConfig, SwitchPgAcknowledgement, Task> action) =>
+        ArvrDrawingOverlayCompatibilityTests.RunAsyncOnStaThread(async () =>
+        {
+            const BindingFlags privateStatic = BindingFlags.Static | BindingFlags.NonPublic;
+            FieldInfo processSingleton = typeof(ProcessManager).GetField("_instance", privateStatic)!;
+            FieldInfo resultSingleton = typeof(ViewResultManager).GetField("_instance", privateStatic)!;
+            object? previousProcesses = processSingleton.GetValue(null);
+            object? previousResults = resultSingleton.GetValue(null);
+            IConfigService previousConfig = ConfigService.Instance;
+            ARVRWindow previousWindow = ProjectWindowInstance.WindowInstance;
+            SocketControl previousControl = SocketControl.Current;
+
+            // Keep both accepted and rejected handler paths detached from the host database, devices and configuration files.
+            var resultManager = (ViewResultManager)RuntimeHelpers.GetUninitializedObject(typeof(ViewResultManager));
+            resultManager.ViewResluts = [];
+            resultManager.Config = new ViewResultManagerConfig();
+            var processManager = (ProcessManager)RuntimeHelpers.GetUninitializedObject(typeof(ProcessManager));
+            typeof(ProcessManager).GetField("<ProcessGroups>k__BackingField", PrivateInstance)!.SetValue(processManager,
+                new ObservableCollection<ProcessGroup> { new() { ProcessMetas = [new ProcessMeta { IsEnabled = true }] } });
+            typeof(ProcessManager).GetField("<ResultParserMetas>k__BackingField", PrivateInstance)!.SetValue(processManager,
+                new ObservableCollection<ProcessMeta>());
+            typeof(ProcessManager).GetField("_suppressPersistence", PrivateInstance)!.SetValue(processManager, true);
+            var config = (ProjectARVRProConfig)RuntimeHelpers.GetUninitializedObject(typeof(ProjectARVRProConfig));
+            var configHandler = new ConfigHandler { IsAutoSave = false };
+            configHandler.Configs[typeof(ProjectARVRProConfig)] = config;
+
+            try
+            {
+                ConfigService.SetInstance(configHandler);
+                processSingleton.SetValue(null, processManager);
+                resultSingleton.SetValue(null, resultManager);
+                SocketControl.Current = new SocketControl();
+                var window = (ARVRWindow)RuntimeHelpers.GetUninitializedObject(typeof(ARVRWindow));
+                typeof(ARVRWindow).GetField("<BatchFinalization>k__BackingField", PrivateInstance)!.SetValue(window, new FlowBatchFinalization());
+                var acknowledgement = new SwitchPgAcknowledgement();
+                typeof(ARVRWindow).GetField("_switchPgAcknowledgement", PrivateInstance)!.SetValue(window, acknowledgement);
+                ProjectWindowInstance.WindowInstance = window;
+                await action(window, config, acknowledgement);
+            }
+            finally
+            {
+                ProjectWindowInstance.WindowInstance = previousWindow;
+                SocketControl.Current = previousControl;
+                processSingleton.SetValue(null, previousProcesses);
+                resultSingleton.SetValue(null, previousResults);
+                ConfigService.SetInstance(previousConfig);
+            }
+        });
+
+    private static void AssertBusyResponse(SocketRequest request, SocketResponse response)
+    {
+        Assert.Equal(-4, response.Code);
+        Assert.Equal(request.EventName, response.EventName);
+        Assert.Equal(request.MsgID, response.MsgID);
+        Assert.Equal(request.SerialNumber, response.SerialNumber);
+    }
 
     [Fact]
     public async Task JsonVidValidationAndBusyRepliesDoNotTakeOverTheFlowConnection()

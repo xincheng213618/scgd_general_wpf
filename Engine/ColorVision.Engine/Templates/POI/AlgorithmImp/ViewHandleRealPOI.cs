@@ -4,8 +4,11 @@ using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Results;
 using log4net;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -58,7 +61,15 @@ namespace ColorVision.Engine.Templates.POI.AlgorithmImp
                     "PoiName", "KeyLv", "HaloLv", "KeyCIE_U", "KeyCIE_V", "KeyCIE_X", "KeyCIE_Y", "KeyCIE_CCT", "KeyCIE_Wave",
                     "HaloCIE_U", "HaloCIE_V", "HaloCIE_X", "HaloCIE_Y", "HaloCIE_CCT", "HaloCIE_Wave",
                 ];
-                rows = points.Select(CreateColorRow);
+                try
+                {
+                    rows = points.Select(CreateColorRow).ToArray();
+                }
+                catch (Exception error) when (error is JsonException or InvalidDataException)
+                {
+                    result.ViewResults = null!;
+                    throw;
+                }
             }
             else
             {
@@ -71,25 +82,62 @@ namespace ColorVision.Engine.Templates.POI.AlgorithmImp
 
         private static string?[] CreateColorRow(PoiPointResultModel item)
         {
-            var colorInfo = JsonConvert.DeserializeObject<ColorInformation>(item.Value) ?? new ColorInformation();
-            return
+            if (item.PoiName == null || string.IsNullOrWhiteSpace(item.Value))
+                throw new InvalidDataException($"键盘亮色度明细 {item.Id} 缺少点位或测量内容。");
+
+            JObject payload = JObject.Parse(item.Value);
+            if (payload.GetValue(nameof(ColorInformation.KeyCIE), StringComparison.OrdinalIgnoreCase) is not JObject key
+                || payload.GetValue(nameof(ColorInformation.HaloCIE), StringComparison.OrdinalIgnoreCase) is not JObject halo)
+                throw new InvalidDataException($"键盘亮色度明细 {item.Id} 的 KeyCIE 或 HaloCIE 不是对象。");
+
+            string?[] row =
             [
-                item.PoiName.ToString(),
-                colorInfo.KeyLv.ToString(),
-                colorInfo.HaloLv.ToString(),
-                colorInfo.KeyCIE.U.ToString(),
-                colorInfo.KeyCIE.V.ToString(),
-                colorInfo.KeyCIE.X.ToString(),
-                colorInfo.KeyCIE.Y.ToString(),
-                colorInfo.KeyCIE.CCT.ToString(),
-                colorInfo.KeyCIE.Wave.ToString(),
-                colorInfo.HaloCIE.U.ToString(),
-                colorInfo.HaloCIE.V.ToString(),
-                colorInfo.HaloCIE.X.ToString(),
-                colorInfo.HaloCIE.Y.ToString(),
-                colorInfo.HaloCIE.CCT.ToString(),
-                colorInfo.HaloCIE.Wave.ToString(),
+                item.PoiName,
+                Measurement(payload, nameof(ColorInformation.KeyLv)),
+                Measurement(payload, nameof(ColorInformation.HaloLv), requireInteger: true),
+                Measurement(key, nameof(CieColor.U)),
+                Measurement(key, nameof(CieColor.V)),
+                Measurement(key, nameof(CieColor.X)),
+                Measurement(key, nameof(CieColor.Y)),
+                Measurement(key, nameof(CieColor.CCT)),
+                Measurement(key, nameof(CieColor.Wave)),
+                Measurement(halo, nameof(CieColor.U)),
+                Measurement(halo, nameof(CieColor.V)),
+                Measurement(halo, nameof(CieColor.X)),
+                Measurement(halo, nameof(CieColor.Y)),
+                Measurement(halo, nameof(CieColor.CCT)),
+                Measurement(halo, nameof(CieColor.Wave)),
             ];
+            if (!row.Skip(1).Any(value => value != null))
+                throw new InvalidDataException($"键盘亮色度明细 {item.Id} 没有实测值。");
+            return row;
+
+            string? Measurement(JObject group, string field, bool requireInteger = false)
+            {
+                JToken? token = group.GetValue(field, StringComparison.OrdinalIgnoreCase);
+                if (token == null) return null;
+                string? text = token.Type switch
+                {
+                    JTokenType.String => token.Value<string>(),
+                    JTokenType.Integer or JTokenType.Float => token.ToString(Formatting.None),
+                    _ => null,
+                };
+
+                if (requireInteger)
+                {
+                    if (token.Type is JTokenType.Integer or JTokenType.String
+                        && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int integer))
+                        return integer.ToString(CultureInfo.CurrentCulture);
+                }
+                else if (token.Type is JTokenType.Integer or JTokenType.Float or JTokenType.String
+                    && double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out double number)
+                    && double.IsFinite(number))
+                {
+                    return number.ToString(CultureInfo.CurrentCulture);
+                }
+
+                throw new InvalidDataException($"键盘亮色度明细 {item.Id} 字段 {field} 无有效实测数值。");
+            }
         }
         public override void Load(ViewResultContext ctx, ViewResultAlg result)
         {

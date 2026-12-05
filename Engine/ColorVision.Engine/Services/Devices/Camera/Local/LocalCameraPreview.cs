@@ -1,8 +1,10 @@
 using ColorVision.Engine.Media;
+using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using FlowEngineLib.Algorithm;
 using OpenCvSharp;
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using ColorVision.ImageEditor.Tif;
@@ -17,16 +19,26 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         internal required LocalFrameMetadata Metadata { get; init; }
         internal required float[] Exposure { get; init; }
         internal required ColorVisionTiffParameters Parameters { get; init; }
+        internal string RawFilePath { get; init; } = string.Empty;
+        internal ColorCalibrationSnapshot? RawCalibration { get; init; }
+        private CVImageFlipMode ExportFlip { get; init; }
 
         public static LocalCameraPreview Create(LocalFlowFrame frame)
         {
             using LocalFlowFrameLease lease = frame.Acquire();
             LocalFrameMetadata metadata = lease.Metadata;
+            ColorCalibrationSnapshot? rawCalibration = lease.ColorCalibration;
+            bool storedFlip = frame.SavedRawFlipApplied ?? (lease.IsRawFlipApplied || rawCalibration?.CanReplay == true);
+            if (rawCalibration != null)
+                rawCalibration = rawCalibration with { AppliedRawFlip = storedFlip ? metadata.FlipMode : CVImageFlipMode.None };
             return new LocalCameraPreview
             {
                 Bitmap = CreateBitmap(lease, frame.IsRawFlipApplied), CieData = lease.CopyCieToArray(), Metadata = metadata,
                 Exposure = (float[])metadata.Exposure.Clone(),
-                Parameters = CameraFileMetadata.CreateParameters(metadata, lease.ColorCalibration, lease.CalibrationProvenance)
+                Parameters = CameraFileMetadata.CreateParameters(metadata, lease.ColorCalibration, lease.CalibrationProvenance),
+                RawFilePath = frame.CvRawFilePath,
+                RawCalibration = rawCalibration,
+                ExportFlip = storedFlip ? CVImageFlipMode.None : metadata.FlipMode,
             };
         }
 
@@ -34,8 +46,36 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             => new()
             {
                 Bitmap = CreateFrozenRawBitmap(pixels, length, metadata, metadata.FlipMode), CieData = [], Metadata = metadata,
-                Exposure = (float[])metadata.Exposure.Clone(), Parameters = CameraFileMetadata.CreateParameters(metadata, null, null)
+                Exposure = (float[])metadata.Exposure.Clone(), Parameters = CameraFileMetadata.CreateParameters(metadata, null, null),
+                ExportFlip = metadata.FlipMode,
             };
+
+        internal CVCIEFile CreateExportHeader()
+        {
+            var header = LocalFrameFileService.CreateRawHeader(Metadata, Exposure);
+            header.FilePath = RawFilePath;
+            return header;
+        }
+
+        internal IReadOnlyDictionary<string, CVFileProperty> CreateExportProperties()
+            => LocalFrameFileService.CreateRawProperties(Metadata, RawCalibration, Parameters.CalibrationSummary);
+
+        internal byte[] CopyExportPixels()
+        {
+            int stride = checked(Metadata.Width * Metadata.Channels * (Metadata.SourceBpp / 8));
+            byte[] pixels = GC.AllocateUninitializedArray<byte>(checked(stride * Metadata.Height));
+            Bitmap.CopyPixels(pixels, stride, 0);
+            // Undo the WPF channel order and any display-only mirror, preserving the CVRAW sample layout.
+            if (Metadata.Channels == 3 && Metadata.SourceBpp == 16)
+                LocalFrameFileService.SwapRgb48ToBgr48(pixels);
+            if (ExportFlip != CVImageFlipMode.None)
+            {
+                MatType type = MatType.MakeType(Metadata.SourceBpp == 16 ? MatType.CV_16U : MatType.CV_8U, Metadata.Channels);
+                using Mat image = Mat.FromPixelData(Metadata.Height, Metadata.Width, type, pixels, stride);
+                Cv2.Flip(image, image, LocalFrameMirrorService.ToOpenCvFlipMode(ExportFlip));
+            }
+            return pixels;
+        }
 
         internal static BitmapSource CreateBitmap(LocalFlowFrame frame)
         {
@@ -97,6 +137,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 
         public void Show(ImageView view, bool copyBitmap = true)
         {
+            bool fit = view.ViewBitmapSource == null;
             view.ReleaseImageContent();
             view.IEditorToolFactory.ApplyImageOpenTools(null);
             view.SetLayerController(null);
@@ -108,12 +149,18 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             view.OpenImage(display);
             if (!view.IsCurrentImageRevision(revision + 1) || view.ContentVersion != contentVersion + 1
                 || !ReferenceEquals(view.ViewBitmapSource, display) || !ReferenceEquals(view.ImageOpenCompletion, fileOpen)) return;
-            if (CieData.Length > 0 && view.IEditorToolFactory.IImageOpens.TryGetValue(".cvcie", out var opener) && opener is CVRawOpen cvRaw)
+            var openers = view.IEditorToolFactory.IImageOpens;
+            CVRawOpen? rawOpener = openers.GetValueOrDefault(".cvraw") as CVRawOpen ?? openers.GetValueOrDefault(".cvcie") as CVRawOpen;
+            if (CieData.Length > 0 && rawOpener != null)
             {
                 int cieChannels = CieData.Length / checked(Metadata.Width * Metadata.Height * sizeof(float));
-                if (!cvRaw.TryAttachLiveCvcie(view, (uint)Metadata.Width, (uint)Metadata.Height, (uint)Metadata.CieBpp,
+                if (!rawOpener.TryAttachLiveCvcie(view, (uint)Metadata.Width, (uint)Metadata.Height, (uint)Metadata.CieBpp,
                     (uint)cieChannels, CieData, (float[])Exposure.Clone(), Bitmap)) return;
             }
+            if (Metadata.Width == Bitmap.PixelWidth && Metadata.Height == Bitmap.PixelHeight
+                && Metadata.SourceBpp is 8 or 16 && Metadata.Channels is 1 or 3)
+                rawOpener?.BindCapturedRawImage(this);
+            if (fit) view.UpdateZoomAndScale();
             view.SetImageParameterRecord(Parameters);
         }
     }

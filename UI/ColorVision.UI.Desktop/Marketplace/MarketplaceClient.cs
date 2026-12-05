@@ -22,11 +22,12 @@ namespace ColorVision.UI.Desktop.Marketplace
     public class MarketplaceClient : IMarketplaceService
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(MarketplaceClient));
-        private static readonly ConcurrentDictionary<string, Lazy<Task<ImageSource?>>> _iconCache = new(StringComparer.OrdinalIgnoreCase);
-        private static readonly ConcurrentDictionary<string, CachedPluginDetail> _pluginDetailCache = new(StringComparer.OrdinalIgnoreCase);
-        private static readonly ConcurrentDictionary<string, CachedPluginDetail> _pluginUpdateMetadataCache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, Lazy<Task<ImageSource>>> _iconCache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, PluginMetadataCacheEntry> _pluginMetadataCache = new(StringComparer.OrdinalIgnoreCase);
+        private static long _pluginMetadataRequestSequence;
         private static readonly TimeSpan UpdateRequestTimeout = TimeSpan.FromSeconds(6);
         private static readonly TimeSpan PluginUpdateMetadataAttemptTimeout = TimeSpan.FromSeconds(2);
+        private const int MarketplaceCatalogPageSize = 100;
 
         private static MarketplaceClient? _instance;
         private static readonly object _locker = new();
@@ -67,15 +68,51 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public async Task<MarketplaceSearchResult> SearchPluginsAsync(MarketplaceSearchRequest request, CancellationToken cancellationToken = default)
         {
-            string baseUrl = await UpdateSourceSelector.GetUpdateSourceUrlAsync(cancellationToken);
+            string sourceUrl = await UpdateSourceSelector.GetUpdateSourceUrlAsync(cancellationToken).ConfigureAwait(false);
+            return await SearchPluginPageAsync(sourceUrl, request, cancellationToken).ConfigureAwait(false);
+        }
+
+        internal async Task<List<MarketplacePluginSummary>> LoadCatalogAsync(string sourceUrl, CancellationToken cancellationToken)
+        {
+            var request = new MarketplaceSearchRequest { Page = 1, PageSize = MarketplaceCatalogPageSize };
+            MarketplaceSearchResult firstPage = await SearchPluginPageAsync(sourceUrl, request, cancellationToken).ConfigureAwait(false);
+            if (firstPage.Page != request.Page)
+                throw new InvalidDataException("The marketplace did not return the first catalog page.");
+
+            List<MarketplacePluginSummary> plugins = new(firstPage.Items);
+            int lastPage = firstPage.TotalPages;
+            while (request.Page < lastPage)
+            {
+                request.Page++;
+                MarketplaceSearchResult page = await SearchPluginPageAsync(sourceUrl, request, cancellationToken).ConfigureAwait(false);
+                if (page.Page != request.Page)
+                {
+                    // The server clamps the page number when entries are removed during a refresh.
+                    if (page.Page == Math.Max(1, page.TotalPages) && page.Page < request.Page)
+                        break;
+                    throw new InvalidDataException($"The marketplace did not return catalog page {request.Page}.");
+                }
+
+                plugins.AddRange(page.Items);
+                lastPage = Math.Min(lastPage, page.TotalPages);
+            }
+
+            return plugins.DistinctBy(plugin => plugin.PluginId, StringComparer.Ordinal).ToList();
+        }
+
+        private static async Task<MarketplaceSearchResult> SearchPluginPageAsync(string baseUrl, MarketplaceSearchRequest request, CancellationToken cancellationToken)
+        {
             if (string.IsNullOrEmpty(baseUrl))
                 throw new InvalidOperationException("Marketplace service base URL is not configured.");
 
             string url = $"{baseUrl}/api/plugins?Keyword={Uri.EscapeDataString(request.Keyword ?? "")}&Category={Uri.EscapeDataString(request.Category ?? "")}&Author={Uri.EscapeDataString(request.Author ?? "")}&SortBy={Uri.EscapeDataString(request.SortBy ?? "updated")}&SortOrder={Uri.EscapeDataString(request.SortOrder ?? "desc")}&Page={request.Page}&PageSize={request.PageSize}";
-            using var response = await UpdateHttpClientProvider.GetClient().GetAsync(url, cancellationToken);
+            using var response = await UpdateHttpClientProvider.GetClient().GetAsync(url, cancellationToken).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
-            string json = await response.Content.ReadAsStringAsync(cancellationToken);
-            return JsonConvert.DeserializeObject<MarketplaceSearchResult>(json) ?? new MarketplaceSearchResult();
+            string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            MarketplaceSearchResult result = JsonConvert.DeserializeObject<MarketplaceSearchResult>(json) ?? new MarketplaceSearchResult();
+            foreach (MarketplacePluginSummary plugin in result.Items)
+                plugin.UpdateSourceUrl = baseUrl;
+            return result;
         }
 
         public Task<MarketplacePluginDetail?> GetPluginDetailAsync(string pluginId, CancellationToken cancellationToken = default)
@@ -86,7 +123,13 @@ namespace ColorVision.UI.Desktop.Marketplace
         public async Task<MarketplacePluginDetail?> GetPluginDetailAsync(string pluginId, bool forceRefresh, CancellationToken cancellationToken = default)
         {
             string baseUrl = await UpdateSourceSelector.GetUpdateSourceUrlAsync(cancellationToken, forceRefresh);
+            return await GetPluginDetailFromSourceAsync(baseUrl, pluginId, cancellationToken);
+        }
+
+        internal async Task<MarketplacePluginDetail?> GetPluginDetailFromSourceAsync(string baseUrl, string pluginId, CancellationToken cancellationToken)
+        {
             string cacheKey = $"{baseUrl}\n{pluginId}";
+            long requestSequence = Interlocked.Increment(ref _pluginMetadataRequestSequence);
 
             try
             {
@@ -94,7 +137,10 @@ namespace ColorVision.UI.Desktop.Marketplace
                 timeoutSource.CancelAfter(UpdateRequestTimeout);
                 using var response = await UpdateHttpClientProvider.GetClient().GetAsync($"{baseUrl}/api/plugins/{Uri.EscapeDataString(pluginId)}", timeoutSource.Token);
                 if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    RecordPluginNotFound(cacheKey, requestSequence);
                     return null;
+                }
 
                 response.EnsureSuccessStatusCode();
                 string json = await response.Content.ReadAsStringAsync(timeoutSource.Token);
@@ -102,7 +148,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                 if (detail != null)
                 {
                     detail.UpdateSourceUrl = baseUrl;
-                    _pluginDetailCache[cacheKey] = new CachedPluginDetail(detail);
+                    return CachePluginMetadata(cacheKey, requestSequence, detail, isUpdateMetadata: false);
                 }
                 return detail;
             }
@@ -112,7 +158,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             }
             catch (OperationCanceledException ex)
             {
-                if (TryGetCachedPluginDetail(cacheKey, out MarketplacePluginDetail? staleDetail))
+                if (GetCachedPluginMetadata(cacheKey, isUpdateMetadata: false) is { } staleDetail)
                 {
                     log.Warn($"Plugin detail request timed out for {pluginId}; using the last successful response.");
                     return staleDetail;
@@ -123,7 +169,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             }
             catch (Exception ex)
             {
-                if (TryGetCachedPluginDetail(cacheKey, out MarketplacePluginDetail? staleDetail))
+                if (GetCachedPluginMetadata(cacheKey, isUpdateMetadata: false) is { } staleDetail)
                 {
                     log.Warn($"GetPluginDetailAsync failed for {pluginId}; using the last successful response: {ex.Message}");
                     return staleDetail;
@@ -155,6 +201,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         private static async Task<MarketplacePluginDetail?> FetchPluginUpdateMetadataAsync(string baseUrl, string pluginId, string cacheKey)
         {
+            long requestSequence = Interlocked.Increment(ref _pluginMetadataRequestSequence);
             try
             {
                 string url = $"{baseUrl}/api/plugins/{Uri.EscapeDataString(pluginId)}?view=update";
@@ -163,7 +210,10 @@ namespace ColorVision.UI.Desktop.Marketplace
                     PluginUpdateMetadataAttemptTimeout,
                     CancellationToken.None).ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    RecordPluginNotFound(cacheKey, requestSequence);
                     return null;
+                }
 
                 response.EnsureSuccessStatusCode();
                 string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -171,13 +221,13 @@ namespace ColorVision.UI.Desktop.Marketplace
                 if (detail != null)
                 {
                     detail.UpdateSourceUrl = baseUrl;
-                    _pluginUpdateMetadataCache[cacheKey] = new CachedPluginDetail(detail);
+                    return CachePluginMetadata(cacheKey, requestSequence, detail, isUpdateMetadata: true);
                 }
                 return detail;
             }
             catch (OperationCanceledException)
             {
-                if (TryGetCachedPluginUpdateMetadata(cacheKey, out MarketplacePluginDetail? staleDetail))
+                if (GetCachedPluginMetadata(cacheKey, isUpdateMetadata: true) is { } staleDetail)
                 {
                     log.Warn($"Plugin update metadata request timed out for {pluginId}; using the last successful response.");
                     return staleDetail;
@@ -188,7 +238,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             }
             catch (Exception ex)
             {
-                if (TryGetCachedPluginUpdateMetadata(cacheKey, out MarketplacePluginDetail? staleDetail))
+                if (GetCachedPluginMetadata(cacheKey, isUpdateMetadata: true) is { } staleDetail)
                 {
                     log.Warn($"Plugin update metadata request failed for {pluginId}; using the last successful response: {ex.Message}");
                     return staleDetail;
@@ -234,6 +284,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
             List<string> normalizedPluginIds = pluginIds
                 .Where(pluginId => !string.IsNullOrWhiteSpace(pluginId))
+                .Select(pluginId => pluginId.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(pluginId => pluginId, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -256,13 +307,30 @@ namespace ColorVision.UI.Desktop.Marketplace
                         cancellationToken);
                     response.EnsureSuccessStatusCode();
                     string json = await response.Content.ReadAsStringAsync(cancellationToken);
-                    List<BatchVersionItem> items = JsonConvert.DeserializeObject<List<BatchVersionItem>>(json) ?? new List<BatchVersionItem>();
+                    List<BatchVersionItem?> items = JsonConvert.DeserializeObject<List<BatchVersionItem?>>(json)
+                        ?? throw new InvalidDataException("The plugin version check did not return a result list.");
+                    // Older servers return only found versions and omit the status property on every row.
+                    bool hasPerPluginStatus = items.Any(item => item?.Status != null);
                     Dictionary<string, string?> versions = new(StringComparer.OrdinalIgnoreCase);
-                    foreach (BatchVersionItem item in items)
+                    foreach (BatchVersionItem? item in items)
                     {
-                        if (!string.IsNullOrWhiteSpace(item.PluginId))
-                            versions[item.PluginId] = item.LatestVersion;
+                        if (item == null || string.IsNullOrWhiteSpace(item.PluginId))
+                            throw new InvalidDataException("The plugin version check returned a row without a plugin ID.");
+
+                        bool validStatus = item.Status switch
+                        {
+                            "ok" => !string.IsNullOrWhiteSpace(item.LatestVersion),
+                            "missing" or "invalid" => item.LatestVersion == null,
+                            _ => false,
+                        };
+                        if (hasPerPluginStatus && !validStatus)
+                            throw new InvalidDataException($"The plugin version check returned an invalid status for {item.PluginId}.");
+
+                        versions[item.PluginId] = item.LatestVersion;
                     }
+
+                    if (hasPerPluginStatus && normalizedPluginIds.Any(pluginId => !versions.ContainsKey(pluginId)))
+                        throw new InvalidDataException("The plugin version check did not return every requested plugin.");
 
                     _batchVersionCacheKey = cacheKey;
                     _batchVersionCache = versions;
@@ -304,7 +372,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             return BuildDownloadUrl(BaseUrl, pluginId, version);
         }
 
-        internal static string BuildDownloadUrl(string sourceUrl, string pluginId, string version)
+        public static string BuildDownloadUrl(string sourceUrl, string pluginId, string version)
         {
             return $"{sourceUrl}/api/packages/{Uri.EscapeDataString(pluginId)}/{Uri.EscapeDataString(version)}";
         }
@@ -339,44 +407,36 @@ namespace ColorVision.UI.Desktop.Marketplace
             if (string.IsNullOrWhiteSpace(iconUrl))
                 return GetDefaultPluginIcon();
 
-            var lazyTask = _iconCache.GetOrAdd(iconUrl, url => new Lazy<Task<ImageSource?>>(() => LoadPluginIconCoreAsync(url)));
+            var lazyTask = _iconCache.GetOrAdd(iconUrl, url => new Lazy<Task<ImageSource>>(() => LoadPluginIconCoreAsync(url)));
 
             try
             {
-                return await lazyTask.Value.ConfigureAwait(false) ?? GetDefaultPluginIcon();
+                return await lazyTask.Value.ConfigureAwait(false);
             }
             catch (Exception ex)
             {
+                _iconCache.TryRemove(new KeyValuePair<string, Lazy<Task<ImageSource>>>(iconUrl, lazyTask));
                 log.Debug($"GetPluginIconAsync failed for {iconUrl}: {ex.Message}");
-                _iconCache.TryRemove(iconUrl, out _);
                 return GetDefaultPluginIcon();
             }
         }
 
-        private static async Task<ImageSource?> LoadPluginIconCoreAsync(string iconUrl)
+        private static async Task<ImageSource> LoadPluginIconCoreAsync(string iconUrl)
         {
-            try
-            {
-                using var response = await UpdateHttpClientProvider.GetClient().GetAsync(iconUrl).ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
-                byte[] imageBytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                if (imageBytes.Length == 0)
-                    return GetDefaultPluginIcon();
+            using var response = await UpdateHttpClientProvider.GetClient().GetAsync(iconUrl).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            byte[] imageBytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+            if (imageBytes.Length == 0)
+                throw new InvalidDataException("The plugin icon response was empty.");
 
-                using var stream = new MemoryStream(imageBytes);
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.StreamSource = stream;
-                bitmap.EndInit();
-                bitmap.Freeze();
-                return bitmap;
-            }
-            catch (Exception ex)
-            {
-                log.Debug($"LoadPluginIconCoreAsync failed for {iconUrl}: {ex.Message}");
-                return GetDefaultPluginIcon();
-            }
+            using var stream = new MemoryStream(imageBytes);
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            bitmap.Freeze();
+            return bitmap;
         }
 
         // --- Hash verification helpers ---
@@ -442,28 +502,27 @@ namespace ColorVision.UI.Desktop.Marketplace
             return new Dictionary<string, string?>(versions, StringComparer.OrdinalIgnoreCase);
         }
 
-        private static bool TryGetCachedPluginDetail(string cacheKey, out MarketplacePluginDetail? detail)
+        private static void RecordPluginNotFound(string cacheKey, long requestSequence)
         {
-            if (_pluginDetailCache.TryGetValue(cacheKey, out CachedPluginDetail? cached))
-            {
-                detail = cached.Detail;
-                return true;
-            }
-
-            detail = null;
-            return false;
+            _pluginMetadataCache.AddOrUpdate(cacheKey,
+                _ => PluginMetadataCacheEntry.Empty.MarkNotFound(requestSequence),
+                (_, entry) => entry.MarkNotFound(requestSequence));
         }
 
-        private static bool TryGetCachedPluginUpdateMetadata(string cacheKey, out MarketplacePluginDetail? detail)
+        private static MarketplacePluginDetail? CachePluginMetadata(string cacheKey, long requestSequence, MarketplacePluginDetail detail, bool isUpdateMetadata)
         {
-            if (_pluginUpdateMetadataCache.TryGetValue(cacheKey, out CachedPluginDetail? cached))
-            {
-                detail = cached.Detail;
-                return true;
-            }
+            var response = new CachedPluginDetail(requestSequence, detail);
+            PluginMetadataCacheEntry entry = _pluginMetadataCache.AddOrUpdate(cacheKey,
+                _ => PluginMetadataCacheEntry.Empty.Save(response, isUpdateMetadata),
+                (_, current) => current.Save(response, isUpdateMetadata));
+            return requestSequence > entry.NotFoundSequence ? detail : null;
+        }
 
-            detail = null;
-            return false;
+        private static MarketplacePluginDetail? GetCachedPluginMetadata(string cacheKey, bool isUpdateMetadata)
+        {
+            return _pluginMetadataCache.TryGetValue(cacheKey, out PluginMetadataCacheEntry? entry)
+                ? (isUpdateMetadata ? entry.UpdateMetadata : entry.Detail)?.Detail
+                : null;
         }
 
         private sealed class PluginUpdateMetadataRequestCache
@@ -493,7 +552,27 @@ namespace ColorVision.UI.Desktop.Marketplace
             }
         }
 
-        private sealed record CachedPluginDetail(MarketplacePluginDetail Detail);
+        private sealed record CachedPluginDetail(long RequestSequence, MarketplacePluginDetail Detail);
+
+        private sealed record PluginMetadataCacheEntry(long NotFoundSequence, CachedPluginDetail? Detail, CachedPluginDetail? UpdateMetadata)
+        {
+            public static readonly PluginMetadataCacheEntry Empty = new(0, null, null);
+
+            // Both projections represent one plugin. Retain the 404 sequence to reject older in-flight successes.
+            public PluginMetadataCacheEntry MarkNotFound(long requestSequence) => new(
+                Math.Max(NotFoundSequence, requestSequence),
+                Detail?.RequestSequence > requestSequence ? Detail : null,
+                UpdateMetadata?.RequestSequence > requestSequence ? UpdateMetadata : null);
+
+            public PluginMetadataCacheEntry Save(CachedPluginDetail response, bool isUpdateMetadata)
+            {
+                CachedPluginDetail? previousResponse = isUpdateMetadata ? UpdateMetadata : Detail;
+                if (response.RequestSequence <= NotFoundSequence || response.RequestSequence <= previousResponse?.RequestSequence)
+                    return this;
+
+                return isUpdateMetadata ? this with { UpdateMetadata = response } : this with { Detail = response };
+            }
+        }
 
         private sealed class BatchVersionItem
         {
@@ -502,6 +581,9 @@ namespace ColorVision.UI.Desktop.Marketplace
 
             [JsonProperty("latestVersion")]
             public string? LatestVersion { get; set; }
+
+            [JsonProperty("status")]
+            public string? Status { get; set; }
         }
 
     }

@@ -68,20 +68,27 @@ public sealed class FlowRunQueryReader
             SELECT id,template_id,{Identifier(trimmedKey)},{Identifier("flow_name")},status,
                 final_outcome,elapsed_ms,started_time_utc,completed_time_utc,recovered_time_utc,template_revision,
                 {FlowJournalHashSql.Value("content_hash")},snapshot_id,{FlowJournalHashSql.Invalid("content_hash")},typeof(id),
-                CASE WHEN {WasTruncated(trimmedKey)} OR {WasTruncated("flow_name")} THEN 1 ELSE 0 END
+                CASE WHEN {WasTruncated(trimmedKey)} OR {WasTruncated("flow_name")} THEN 1 ELSE 0 END,
+                {FlowRunOutcomeSql.Valid()}
             FROM FlowRunRecord WHERE 1=1{identityFilter}{(beforeRunRecordId.HasValue ? " AND id<$before" : string.Empty)}
             ORDER BY id DESC LIMIT {maxResults + 1}
             """, flowKey, beforeRunRecordId);
         cancellationToken.ThrowIfCancellationRequested();
         var rows = new List<(FlowRunRecord Run, bool Truncated)>();
+        var hasMore = false;
         using (var reader = query.ExecuteReader())
+        {
             while (reader.Read())
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (rows.Count == maxResults)
+                {
+                    hasMore = true;
+                    break;
+                }
                 rows.Add(ReadRun(reader));
             }
-        var hasMore = rows.Count > maxResults;
-        if (hasMore) rows.RemoveAt(maxResults);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         return new(Array.AsReadOnly(rows.Select(row => row.Run).ToArray()), hasMore, rows.Any(row => row.Truncated), _sourceKey);
     }
@@ -92,6 +99,8 @@ public sealed class FlowRunQueryReader
         {
             if (reader.GetString(14) != "integer" || reader.GetInt64(0) is <= 0 or > int.MaxValue)
                 throw new InvalidDataException("A retained run ID must be a positive SQLite integer within the supported run ID range.");
+            if (reader.GetInt32(16) == 0)
+                throw new InvalidDataException("The retained run contains invalid status, final outcome, or elapsed time metadata.");
             var truncated = reader.GetInt32(13) != 0 || reader.GetInt32(15) != 0;
             var hash = reader.IsDBNull(11) ? null : reader.GetString(11);
             if (hash != null && (hash.Length != 64 || !hash.All(char.IsAsciiHexDigit)))

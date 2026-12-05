@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -8,7 +9,7 @@ import time
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import pefile
 
@@ -269,6 +270,87 @@ def upload_latest_release(version: str, folder_name: str, base_url: str, usernam
         latest_release_path = Path(temp_dir) / "LATEST_RELEASE"
         latest_release_path.write_text(version, encoding="utf-8")
         return upload_file(latest_release_path, folder_name, base_url, username, password)
+
+
+class _PluginReadbackPending(RuntimeError):
+    pass
+
+
+def _require_publication_response(response, description: str) -> None:
+    if response.status_code == 200:
+        return
+    message = f"{description} returned HTTP {response.status_code}."
+    if response.status_code in {404, 408, 429, 500, 502, 503, 504}:
+        raise _PluginReadbackPending(message)
+    raise RuntimeError(message)
+
+
+def _check_plugin_update_metadata(payload: object, version: str, expected_hash: str) -> bool:
+    if not isinstance(payload, dict) or not isinstance(payload.get("latestVersion"), str):
+        raise RuntimeError("Plugin update metadata response is invalid.")
+    current = payload.get("versions")
+    archived = payload.get("archivedVersions", [])
+    if not isinstance(current, list) or not isinstance(archived, list) or any(
+        not isinstance(row, dict) for row in current + archived
+    ):
+        raise RuntimeError("Plugin update metadata version lists are invalid.")
+    if payload["latestVersion"] != version:
+        raise _PluginReadbackPending("Plugin update metadata still reports an earlier or different latest version.")
+    matches = [row for row in current if row.get("version") == version]
+    if not matches:
+        matches = [row for row in archived if row.get("version") == version]
+    if not matches:
+        raise _PluginReadbackPending("The published package is not yet in the plugin update metadata.")
+    supports_hash = any("fileHash" in row or "hashPending" in row for row in current + archived)
+    if supports_hash and not any(
+        isinstance(row.get("fileHash"), str) and row["fileHash"].strip().lower() == expected_hash
+        and not row.get("hashPending") for row in matches
+    ):
+        raise _PluginReadbackPending("The published package SHA-256 is pending or differs from the local package.")
+    return supports_hash
+
+
+def verify_plugin_publication(package_path: Path, plugin_id: str, version: str, base_url: str) -> None:
+    """Read the public latest and update metadata after the marker is committed."""
+    origin = urlsplit(base_url)
+    if origin.scheme not in {"http", "https"} or not origin.hostname or origin.username is not None or origin.query or origin.fragment:
+        raise RuntimeError("Public plugin verification requires an HTTP(S) URL without embedded credentials, query, or fragment.")
+    digest = hashlib.sha256()
+    with package_path.open("rb") as package:
+        for chunk in iter(lambda: package.read(DEFAULT_CHUNK_SIZE), b""):
+            digest.update(chunk)
+    expected_hash = digest.hexdigest()
+    detail_url = f"{base_url.rstrip('/')}/api/plugins/{quote(plugin_id, safe='')}"
+    get_options = {
+        "headers": {"Cache-Control": "no-cache", "Pragma": "no-cache"},
+        "timeout": (DEFAULT_CONNECT_TIMEOUT, 15),
+        "allow_redirects": False,
+    }
+    requests_module = get_requests_module()
+    with create_http_session(requests_module) as session:
+        for attempt in range(1, DEFAULT_RETRY_COUNT + 1):
+            try:
+                latest = session.get(f"{detail_url}/latest-version", **get_options)
+                _require_publication_response(latest, "Plugin latest-version")
+                if latest.text.strip() != version:
+                    raise _PluginReadbackPending("Plugin latest-version did not match the published version.")
+                details = session.get(f"{detail_url}?view=update", **get_options)
+                _require_publication_response(details, "Plugin update metadata")
+                try:
+                    payload = details.json()
+                except ValueError:
+                    raise RuntimeError("Plugin update metadata response is not JSON.") from None
+                supports_hash = _check_plugin_update_metadata(payload, version, expected_hash)
+                proof = "and package SHA-256" if supports_hash else "(the server does not report package hashes)"
+                print(f"Verified published plugin {plugin_id} {version} latest and version metadata {proof}.")
+                return
+            except _PluginReadbackPending as exc:
+                reason = str(exc)
+            except requests_module.RequestException as exc:
+                reason = f"Public verification request failed ({type(exc).__name__})."
+            if attempt == DEFAULT_RETRY_COUNT:
+                raise RuntimeError(f"Plugin publication verification failed: {reason}")
+            time.sleep(2 ** (attempt - 1))
 
 
 def get_file_version(file_path: Path) -> str | None:
@@ -593,6 +675,7 @@ def main() -> None:
 
         if not upload_latest_release(version, plugin_folder, args.upload_url, args.username, args.password):
             raise RuntimeError("LATEST_RELEASE upload failed.")
+        verify_plugin_publication(output_file, package_id, version, args.upload_url)
     finally:
         if output_file.exists():
             output_file.unlink()

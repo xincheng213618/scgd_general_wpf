@@ -17,7 +17,7 @@ related: ["projects.arvr-pro","projects.arvr-pro-processes","projects.arvr-pro-d
 1. 在 ColorVision 中加载 `ProjectARVRPro`，确认[活动流程组、Flow 模板、解析器和 Recipe](./project-arvr-pro-processes.md)已配置，所需设备与 Flow 服务可用。
 2. 在“通信协议”设置中启用 Socket Server，选择 **Json**。默认监听 `0.0.0.0:6666`，默认接收缓冲区为 10,240 字节；服务默认未启用。
 3. 客户端连接现场配置的地址和端口，以 UTF-8 发送 JSON。端口、防火墙和协议模式不一致时，先排查[通用 Socket 服务](../ui-components/ColorVision.SocketProtocol.md)。
-4. 保持一个控制连接，串行完成当前产品的测试，再开始下一个 SN。`SocketControl.Current.Stream` 保存异步切图和结果的回包连接。成功步骤正在回写或收尾时，重复初始化、`RunAll`、切图确认和旧版流程启动请求都保留当前控制连接，即时响应仍发给请求方。其余阶段的执行和推进消息沿用既有重连规则，包括 `RunAll` 忙碌重发时更新 Stream。仅 LUX 握手或查询不接管旧任务结果。最终结果在发送前读取当前 Stream，发送失败会记录异常。
+4. 保持一个控制连接，串行完成当前产品的测试，再开始下一个 SN。`SocketControl.Current.Stream` 保存异步切图和结果的回包连接。初始化、`RunAll` 或旧版流程启动被忙碌拒绝时，拒绝回复发给请求方，当前 SN、测量状态和控制连接保留。普通切图确认须来自正在等待的连接。仅 LUX 握手或查询同样保留该连接。最终结果在发送前读取当前 Stream，发送失败会记录异常。
 
 现场调度联调需接入相机和光谱仪，核对控制连接归属及切图断线后的恢复。
 
@@ -59,6 +59,7 @@ related: ["projects.arvr-pro","projects.arvr-pro-processes","projects.arvr-pro-d
 | --- | --- | --- |
 | 外部逐步切图 | `ProjectARVRInit` → `SwitchPG` → 外部切图 → `SwitchPGCompleted`；重复到 `ProjectARVRResult` | 外部控制程序掌握每一步普通 PG 画面切换 |
 | 一键运行 | `RunAll` → 开始确认 → 等待 `ProjectARVRResult` | 活动组及每步内部切图、设备和预处理已配置好 |
+| 旧版指定模板 | 两个空格的 `EventName`，`Params` 填写流程模板键 | ARVRPro 窗口已打开 |
 | 单次 VID | `MeasureVID` → 等待同名结果 | 相机已配置 VID 映射及测量方式 |
 
 RunAll 自行初始化本轮会话，不需要先发 `ProjectARVRInit`，执行过程中也不等待普通 `SwitchPGCompleted`。AOI Flow 内部的外部切图节点可以出现在任一种方式中，见[AOI 切图](#aoi-切图)。
@@ -79,7 +80,7 @@ RunAll 自行初始化本轮会话，不需要先发 `ProjectARVRInit`，执行�
 
 `ARVRTestType` 是活动组中步骤的**外部索引**，不保证从 0 开始，也不是固定测试类型枚举。首条启用步骤可能位于组中间；Legacy 输出还会使索引加 1，具体见[查询与设置启用状态](#查询与设置启用状态)。
 
-没有启用步骤时，返回 `EventName=ProjectARVRInit`、`Code=-2`、`Msg="No enabled ARVR flow"`。成功步骤回写或结果收尾、结果输出等待后台空间清理或保存报表期间，初始化返回 `Code=-4`、`Msg="ARVR test is busy"`，保留原会话。客户端应等上一轮结束后再发送初始化请求。
+没有启用步骤时，返回 `EventName=ProjectARVRInit`、`Code=-2`、`Msg="No enabled ARVR flow"`。步骤启动、流程运行、RunAll 执行、批次回写或结果导出期间，初始化返回 `Code=-4`、`Msg="ARVR test is busy"`，保留原会话。仅等待外部普通切图确认时，仍可用重新初始化建立连接。客户端应等上一轮结束后再开始其他产品。
 
 ### 普通切图：SwitchPG 与 SwitchPGCompleted
 
@@ -116,6 +117,12 @@ RunAll 自行初始化本轮会话，不需要先发 `ProjectARVRInit`，执行�
 **开始确认不等于测试完成或 PASS。** 客户端应从建连起持续处理报文并等待最终事件，不依赖开始确认与异步推送的固定先后顺序。组中没有启用步骤也可能先被接受，然后产生失败的最终结果。
 
 RunAll 启动时取当前启用步骤列表，依次运行。`AllowTestFailures` 决定切图、预处理、执行或解析失败后是否继续；最终保留首次流程失败。测试中不要切换组或修改启用状态，管理接口并未统一拒绝这些操作。
+
+### 旧版指定模板启动
+
+旧版入口保留由两个 ASCII 空格组成的 `EventName`。`Params` 必须与已加载的流程模板键精确匹配。流程沿用窗口当前 SN，请求中的 `SerialNumber` 不会更新它。宿主返回原 `MsgID` 和 `Code=0` 时已预留一次待派发的启动。派发选择请求中的模板，首次图加载和超时重试均使用该模板。
+
+已有待派发启动或测试忙碌时返回 `Code=-4`，窗口未打开时返回 `Code=-3`。模板不存在或其已配置的处理器无法加载时返回 `Code=-2`，并在 `Msg` 给出原因。请求排队期间保留原控制连接，实际派发时才接管。派发前窗口已更换或原连接已关闭时，待启动请求会被丢弃。
 
 ## 单次 VID 测量
 
@@ -168,6 +175,8 @@ RunAll 启动时取当前启用步骤列表，依次运行。`AllowTestFailures`
 ```
 
 `MetaCount` 是该组全部步骤数，包括禁用步骤，不是本轮已执行数量。空名称返回 `-1 / GroupName is empty`；未找到返回 `-2 / Group not found: <名称>`；处理异常返回 `-99` 和异常消息。切换后重新查询索引，再开始新产品测试。
+
+工站执行测试、处理结果，或当前控制连接仍有待发送或待确认的普通切图时，`SwitchGroup` 和 `SetProcessEnable` 返回 `-4 / ARVR test is busy`。原流程组、步骤启用状态和控制连接保留。`GetProcessEnable` 仍可查询。测试收尾或待切图连接断开后可重试设置。
 
 ## 查询与设置启用状态
 
@@ -291,13 +300,17 @@ AOI 使用本地 Flow 的「外部切图」节点（右键添加节点 → Proje
 
 `UseLegacyARVROutput=false` 时，Data 为 `ObjectiveTestResult`。亮色度、视场角和棋盘格等键化集合分别位于 `LuminanceChromaticityTestResults`、`FieldOfViewTestResults`、`ChessboardTestResults`；Key 来自流程配置，应枚举实际值。对应默认 Key 还可能写入 `W255TestResult`、`W51TestResult`、`ChessboardTestResult` 兼容字段。同一集合的同 Key 后写覆盖前值，独立测试项应使用可区分的 Key。
 
+按 Key 亮色度结果可包含 `AverageLuminance`、`MaximumLuminance` 和 `MinimumLuminance`，单位为 nit。`White` 同步到嵌套结果中的 `W255TestResult`。
+
 Demura 的 W128 源文件放在 `Data.DemuraTestResults` 字典，Key 是流程配置的“输出Key”（`DemuraProcessConfig.Name`，默认 `Demura`），Value 只包含 `FileName` 和 `Data`：`FileName` 是不含目录的原文件名，`Data` 是按 UTF-8 读取的文件文本，不是 Base64；JSON 会转义换行、引号和反斜杠，解析后恢复文本。读取发生在 DemuraTool 准备之前，不依赖 W255 或 `G128.csv` 是否生成。每次执行先清除对应 Key 的旧结果，未找到 W128 时不写入该 Key；读取异常按解析失败处理，避免回传旧文件。不同 Key 可以并存，相同 Key 后写覆盖。文件内容不作为测量项导出；默认开启的 **仅返回CSV** 以 W128 文件存在且可读取作为本步骤通过条件，完整处理模式的配置与判定见 [Demura 说明](./project-arvr-pro-demura.md)。
 
 W128 文件可能达到数 MB，调用端应按「TCP 消息边界」累计接收完整 JSON，不能把单次读取缓冲区当作报文长度上限。Integration Demo 使用 8 KB 读取块，跨读取保留 UTF-8 解码及 JSON 字符串、转义和嵌套状态，只扫描新增内容并提取完整对象；JSON 解析器的 `MaxJsonLength` 为 `int.MaxValue`。其他调用端需核对自身的报文长度和超时设置。
 
 `UseLegacyARVROutput=true` 时，Data 整体换为扁平 `LegacyARVRObjectiveTestResult`，不能用标准嵌套样例直接解释。完整字段以 `ObjectiveTestResult.cs`、`LegacyARVR/LegacyARVRObjectiveTestResult.cs` 和对应处理器为准；客户端字段展开与样例见 [Demo 的公开代码边界](./project-arvr-pro-integration-demo.md#公开代码边界)。
 
-客户程序应在所选 schema 中验证必需字段、预期 SN 和明确的最终判定后，再执行产线放行动作。当前 Demo 对缺失 `TotalResult` 与最终 SN 的校验有限，其正常退出不代表上述校验全部完成。
+客户程序应在所选 schema 中验证必需字段、服务端确认的 SN 和明确的最终判定后，再执行产线放行动作。Demo 和 SemiAuto 的联机 CLI 用匹配启动请求的回复取得服务端 SN，跳过携带其他 SN 的终态，并要求 `Data.TotalResult` 明确为 `true` 才成功退出。终态先到时暂存。旧端始终未给出可用确认时，收到断开、等待超时或到达消息上限后会处理首条暂存终态。空 SN 终态仍按兼容方式接收。
+
+两个 WPF 客户端主动启动时，收到原请求 `EventName` 和 `MsgID` 均匹配的负 `Code` 即结束接收并丢弃暂存终态。初始化拒绝的事件为 `ProjectARVRInit`，成功的首条回复为 `SwitchPG`。
 
 ## 错误与无响应排查
 
@@ -307,7 +320,7 @@ W128 文件可能达到数 MB，调用端应按「TCP 消息边界」累计接�
 | 返回 `404 / Handler not found for event: ...` | EventName 大小写、Json 模式、项目 handler 是否已加载 |
 | 返回 `-1` 和 JSON/类型异常 | 报文是否完整，Params 是否误传成对象，是否出现半包或粘包 |
 | 初始化 `-2 / No enabled ARVR flow` | 活动组是否存在启用步骤 |
-| RunAll `-4 / ARVR test is busy` | 上一轮切图、Flow 或结果处理是否仍在执行，不要用初始化绕过忙状态 |
+| 初始化或 RunAll `-4 / ARVR test is busy` | 上一轮步骤启动、流程执行或结果处理是否仍在进行 |
 | 设置 `1 / Partial applied` | 对照 Applied/NotFound，重新查询活动组和索引；不能当成全量成功 |
 | 确认后没有独立回包 | 两个切图完成事件成功路径本来不发 ACK，等待后续切图/结果并查执行日志 |
 | 结果到了另一个连接 | 是否有其他客户端发送了 ARVR 请求，覆盖共享控制流 |

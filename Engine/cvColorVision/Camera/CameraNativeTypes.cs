@@ -31,18 +31,6 @@ namespace cvColorVision
         public IntPtr pData;
     };
 
-    [StructLayout(LayoutKind.Sequential, Pack = 8)]
-    public struct AutoFocusCfg
-    {
-        public double forwardparam;                    //步径摆动范围
-        public double curtailparam;                    //步径每次缩减系数
-        public int curStep;                            //目前使用步径
-        public int stopStep;                           //停止步径
-        public int minPosition;                        //电机移动区间下限
-        public int maxPosition;                        //电机移动区间上限
-        public EvaFunc eEvaFunc;                       //评价函数类型
-        public double dMinValue;                       //最低评价值
-    };
     public class ChannelCfg
     {
         [JsonProperty]

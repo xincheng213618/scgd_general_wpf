@@ -58,7 +58,7 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 
 ### 圆环鬼影 {#圆环鬼影}
 
-完整主环与内侧弱环的区域均值、偏心椭圆精修、饱和拒绝、物理阶次以及 Flow 正常未检出输出零的专用约定，见[圆环鬼影](./ring-ghost.md)。原有外部候选鬼影和圆环鬼影为独立算法。
+完整主环与内侧弱环的区域均值、偏心椭圆精修、饱和告警、物理阶次以及 Flow 正常未检出输出零的专用约定，见[圆环鬼影](./ring-ghost.md)。原有外部候选鬼影和圆环鬼影为独立算法。
 
 ### 屏体缺陷
 

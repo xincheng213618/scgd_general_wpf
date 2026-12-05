@@ -2,8 +2,8 @@
 React frontend static hosting.
 
 All user-facing pages are rendered by the Vite build in Web/Frontend/dist.
-Flask keeps API and file routes separate and falls back to index.html only for
-known application routes.
+Flask keeps API and file routes separate and serves entry HTML only for known
+application routes.
 """
 
 from __future__ import annotations
@@ -27,6 +27,19 @@ frontend_spa = Blueprint("frontend_spa", __name__)
 _ctx: FrontendSpaContext | None = None
 _PRECOMPRESSED_SUFFIXES = (("br", ".br"), ("gzip", ".gz"))
 _PRECOMPRESSED_FILE_SUFFIXES = tuple(suffix for _, suffix in _PRECOMPRESSED_SUFFIXES)
+_PUBLIC_ROUTE_ENTRIES = {
+    "/": ("route-entries/home.html", "/api/site/home/downloads"),
+    "/plugins": (
+        "route-entries/plugins.html",
+        "/api/plugins?SortBy=updated&SortOrder=desc&Page=1&PageSize=12",
+    ),
+    "/releases": (
+        "route-entries/releases.html",
+        "/api/site/releases?view=compact&page=1&page_size=25&android_page=1&android_page_size=25",
+    ),
+    "/tools": ("route-entries/tools.html", "/api/site/tools"),
+    "/updates": ("route-entries/updates.html", "/api/site/updates"),
+}
 
 
 def _get_ctx() -> FrontendSpaContext:
@@ -98,7 +111,7 @@ def _send_static_file(dist: Path, asset_path: str, *, max_age: int):
     return response
 
 
-def _serve_spa():
+def _serve_spa(route_entry: str | None = None, *, data_preload: str | None = None):
     ctx = _get_ctx()
     dist = ctx.dist_dir
     if not dist.exists():
@@ -113,10 +126,17 @@ def _serve_spa():
             503,
             {"Content-Type": "text/plain; charset=utf-8"},
         )
-    response = _send_static_file(dist, "index.html", max_age=0)
+    entry = route_entry if route_entry and (dist / route_entry).is_file() else "index.html"
+    response = _send_static_file(dist, entry, max_age=0)
     # The HTML names hashed chunks, so it must revalidate on every navigation
     # while those immutable chunks can be cached aggressively.
     response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    if (
+        data_preload and entry == route_entry and request.method == "GET"
+        and response.status_code in (200, 304)
+    ):
+        # The hint uses the same credentials mode as the page's fetch().
+        response.headers.add("Link", f"<{data_preload}>; rel=preload; as=fetch; crossorigin=anonymous")
     return response
 
 
@@ -190,7 +210,10 @@ def admin_spa(spa_path: str = ""):
 @frontend_spa.route("/browse")
 @frontend_spa.route("/browse/<path:spa_path>")
 def site_spa(spa_path: str = ""):
-    return _serve_spa()
+    route_entry, data_preload = _PUBLIC_ROUTE_ENTRIES.get(request.path, (None, None))
+    if request.query_string and request.path in ("/plugins", "/releases"):
+        data_preload = None
+    return _serve_spa(route_entry, data_preload=data_preload)
 
 
 def register_frontend_spa(app, ctx: FrontendSpaContext):

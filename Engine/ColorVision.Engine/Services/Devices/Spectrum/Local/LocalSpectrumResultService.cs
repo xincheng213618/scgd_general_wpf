@@ -48,17 +48,19 @@ internal static class LocalSpectrumResultService
         model.DataType = parameters.Eqe;
         if (capture.EqeData is { } eqe)
         {
-            model.Eqe = double.IsFinite(eqe.dEqe) ? eqe.dEqe : null;
+            model.Eqe = FiniteDouble(eqe.dEqe);
             model.VResult = FiniteFloat(parameters.SMUData?.V ?? parameters.Voltage);
             model.IResult = FiniteFloat(parameters.SMUData?.I ?? parameters.Current * 1000.0);
             if (parameters.SMUData is { MasterId: > 0, MasterResultType: 200 } smu) model.SmuDataId = smu.MasterId;
             model.AFactor = FiniteFloat(parameters.AFactor);
             model.LuminousFlux = FiniteFloat(eqe.dIm);
-            model.RadiantFlux = double.IsFinite(eqe.dW) ? eqe.dW : null;
+            model.RadiantFlux = FiniteDouble(eqe.dW);
+            model.LuminousEfficacy = FiniteDouble(capture.LuminousEfficacy);
         }
         return model;
     }
 
+    private static double? FiniteDouble(double? value) => value is double number && double.IsFinite(number) ? number : null;
     private static float? FiniteFloat(double value) => float.IsFinite((float)value) ? (float)value : null;
 
     internal static SpectumResultEntity Save(LocalSpectrumCapture capture, LocalSpectrumParameters parameters, MySqlConnectedEndpoint? endpoint)

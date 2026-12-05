@@ -23,14 +23,17 @@
         <Style BasedOn="{StaticResource TextBox.Small}" TargetType="{x:Type TextBox}" />
     </UserControl.Resources>
     <StackPanel>
-        <DockPanel Margin="0,0,5,0" ToolTip="{Binding DService.DeviceStatus}">
-            <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
-            <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
-            <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{StaticResource ButtonPageControl1}" ToolTip="{Binding DService.DeviceStatus}" />
+        <displayUi:DisplayControlHeader x:Name="DisplayHeaderRow">
+            <DockPanel Margin="0,0,5,0" ToolTip="{Binding DService.DeviceStatus}">
+                <displayUi:DisplayControlHeaderActions DockPanel.Dock="Right">
+                    <Button Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
+                </displayUi:DisplayControlHeaderActions>
+                <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" ToolTip="{Binding DService.DeviceStatus}" />
 
-        </DockPanel>
-        <Border x:Name="DisPlayBorder" Style="{DynamicResource BorderModuleArea}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
-            <StackPanel Margin="5">
+            </DockPanel>
+        </displayUi:DisplayControlHeader>
+        <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
+            <StackPanel>
                 <TextBlock x:Name="TextBlockUnknow" HorizontalAlignment="Left" Text="{x:Static properties:Resources.UnknownStatus}" />
                 <TextBlock x:Name="TextBlockOffLine" HorizontalAlignment="Left" Text="{x:Static properties:Resources.offline}" />
                 <Button x:Name="ButtonUnauthorized"  HorizontalAlignment="Left"  Margin="0,0,0,3" Command="{Binding EditCommand}" Content="{x:Static properties:Resources.Unregistered}" />

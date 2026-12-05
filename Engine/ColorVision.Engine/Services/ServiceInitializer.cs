@@ -3,6 +3,7 @@ using ColorVision.Database;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.RC;
 using ColorVision.UI;
+using ColorVision.UI.Marketplace;
 using cvColorVision;
 using log4net;
 using System;
@@ -24,7 +25,7 @@ namespace ColorVision.Engine.Services
 
         public override async Task InitializeAsync()
         {
-
+            cvCameraCSLib.ConfigureOptionalCameraRuntimeDownload(new Uri(MarketplaceConfig.ServiceBaseUrl));
             Stopwatch totalStopwatch = Stopwatch.StartNew();
             Stopwatch phaseStopwatch = new();
             long physicalCameraMilliseconds = 0;

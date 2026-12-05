@@ -3,8 +3,10 @@ using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Presentation;
 using ColorVision.ImageEditor.Presentation.PseudoColor;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -13,6 +15,90 @@ namespace ColorVision.UI.Tests;
 
 public sealed class ImageDisplayEffectsTests
 {
+    [Theory]
+    [InlineData(true, 5, 3)]
+    [InlineData(false, 9, 3)]
+    [InlineData(true, 1783, 1181)]
+    [InlineData(false, 1153, 913)]
+    public async Task PackedColorRenderProxyPreservesChannelsAcrossRows(bool rgb, int width, int height)
+    {
+        int inputStride = width * 3 + 2;
+        byte[] input = new byte[inputStride * height];
+        new Random(632).NextBytes(input);
+        WriteableBitmap source = WpfTestHost.Invoke(() =>
+        {
+            WriteableBitmap bitmap = new(width, height, 110, 120, rgb ? PixelFormats.Rgb24 : PixelFormats.Bgr24, null);
+            bitmap.WritePixels(new Int32Rect(0, 0, width, height), input, inputStride, 0);
+            bitmap.Freeze();
+            return bitmap;
+        });
+
+        var proxy = Assert.IsAssignableFrom<BitmapSource>(await Task.Run(() => ImageRenderProxy.TryCreate(source)));
+
+        Assert.True(proxy.IsFrozen);
+        Assert.Equal(PixelFormats.Bgr32, proxy.Format);
+        Assert.Equal((width, height, source.DpiX, source.DpiY), (proxy.PixelWidth, proxy.PixelHeight, proxy.DpiX, proxy.DpiY));
+        int outputStride = width * 4;
+        byte[] expected = new byte[outputStride * height];
+        byte[] actual = new byte[expected.Length];
+        proxy.CopyPixels(actual, outputStride, 0);
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int from = y * inputStride + x * 3;
+                int to = y * outputStride + x * 4;
+                expected[to] = input[from + (rgb ? 2 : 0)];
+                expected[to + 1] = input[from + 1];
+                expected[to + 2] = input[from + (rgb ? 0 : 2)];
+                expected[to + 3] = 255;
+            }
+        }
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public async Task LargeRgb48RenderProxyKeepsPixelsAfterClosingTheSectionHandle()
+    {
+        const int width = 4097, height = 4096;
+        int[] rows = [0, height / 2, height - 1];
+        byte[][] input = new byte[rows.Length][];
+        WriteableBitmap source = WpfTestHost.Invoke(() =>
+        {
+            WriteableBitmap bitmap = new(width, height, 96, 96, PixelFormats.Rgb48, null);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                byte[] packed = new byte[width * 6];
+                new Random(269 + i).NextBytes(packed);
+                input[i] = packed;
+                bitmap.WritePixels(new Int32Rect(0, rows[i], width, 1), packed, packed.Length, 0);
+            }
+            bitmap.Freeze();
+            return bitmap;
+        });
+
+        var proxy = Assert.IsType<InteropBitmap>(await Task.Run(() => ImageRenderProxy.TryCreate(source)));
+        Assert.True(proxy.IsFrozen);
+        Assert.Equal(PixelFormats.Bgr32, proxy.Format);
+        Assert.Equal((width, height, 96d, 96d), (proxy.PixelWidth, proxy.PixelHeight, proxy.DpiX, proxy.DpiY));
+
+        byte[] pixels = new byte[width * 4];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            byte[] expected = new byte[pixels.Length];
+            byte[] packed = input[i];
+            for (int x = 0; x < width; x++)
+            {
+                expected[4 * x] = packed[6 * x + 5];
+                expected[4 * x + 1] = packed[6 * x + 3];
+                expected[4 * x + 2] = packed[6 * x + 1];
+                expected[4 * x + 3] = 255;
+            }
+            proxy.CopyPixels(new Int32Rect(0, rows[i], width, 1), pixels, pixels.Length, 0);
+            Assert.Equal(expected, pixels);
+        }
+    }
+
     [Fact]
     public void PseudoColorRequestRequiresEnabledEffectSourceAndLiveOwner()
     {
@@ -119,7 +205,8 @@ public sealed class ImageDisplayEffectsTests
     [InlineData(16, true)]
     public async Task ContinuousRgbCompositeAndAutoRangeMatchCanonicalBgrLuminance(int depth, bool autoRange)
     {
-        const int width = 5, height = 3;
+        int width = depth == 16 ? 4097 : 5;
+        int height = depth == 16 ? 2051 : 3;
         int sampleBytes = depth / 8;
         int stride = width * 3 * sampleBytes;
         byte[] rgb = new byte[stride * height];
@@ -516,6 +603,44 @@ public sealed class ImageDisplayEffectsTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ContinuousFrameNotificationFollowsTheDisplayedImageWhenAListenerPublishesAgain(bool replaceWithFrame)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using EffectsFixture fixture = new() { SelectedChannel = -1 };
+            fixture.State.IsEnabled = false;
+            fixture.Context.DisplayEffects.Invalidate();
+            ImageStreamPresentation stream = fixture.Context.StreamPresentation;
+            Guid sourceId = Guid.NewGuid();
+            var first = new WriteableBitmap(1, 1, 96, 96, PixelFormats.Gray8, null);
+            var replacement = new WriteableBitmap(1, 1, 96, 96, PixelFormats.Gray8, null);
+            first.Freeze();
+            replacement.Freeze();
+            List<WriteableBitmap> presented = new();
+            stream.FramePresented += (_, bitmap) => presented.Add(bitmap);
+            DependencyPropertyDescriptor sourceProperty = DependencyPropertyDescriptor.FromProperty(DrawCanvas.SourceProperty, typeof(DrawCanvas));
+            EventHandler publishReplacement = (_, _) =>
+            {
+                if (!ReferenceEquals(fixture.Canvas.Source, first)) return;
+                if (replaceWithFrame) stream.Submit(replacement, sourceId);
+                else fixture.Context.Presentation.Publish(replacement, replacement);
+            };
+            sourceProperty.AddValueChanged(fixture.Canvas, publishReplacement);
+            try
+            {
+                stream.Submit(first, sourceId);
+                Assert.Same(replacement, fixture.Context.Presentation.DisplaySource);
+                Assert.Same(replaceWithFrame ? replacement : first, fixture.Context.ViewBitmapSource);
+                if (replaceWithFrame) Assert.Same(replacement, Assert.Single(presented));
+                else Assert.Empty(presented);
+            }
+            finally { sourceProperty.RemoveValueChanged(fixture.Canvas, publishReplacement); }
+        });
+    }
+
+    [Theory]
     [InlineData("direct-display")]
     [InlineData("pending-request")]
     [InlineData("no-final-frame")]
@@ -581,6 +706,66 @@ public sealed class ImageDisplayEffectsTests
                 Assert.Same(newerDisplay, presentation.FunctionImage);
             }
         });
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void LargePaddedBgr48ChannelPreviewKeepsEverySelectedSample(int channel)
+    {
+        const int width = 2071, height = 1037;
+        const int rowWords = width * 3 + 5;
+        ushort[] source = new ushort[rowWords * height];
+        ushort[] expected = new ushort[width * height];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int offset = y * rowWords + x * 3;
+            source[offset] = (ushort)(y * 17 + x * 61);
+            source[offset + 1] = (ushort)(y * 229 + x * 43);
+            source[offset + 2] = (ushort)(y * 5 + x * 137);
+            expected[y * width + x] = source[offset + channel];
+        }
+
+        GCHandle pin = GCHandle.Alloc(source, GCHandleType.Pinned);
+        try
+        {
+            HImage input = new()
+            {
+                cols = width, rows = height, depth = 16, channels = 3,
+                stride = rowWords * sizeof(ushort), pData = pin.AddrOfPinnedObject(), isDispose = true,
+            };
+            WriteableBitmap display = WpfTestHost.Invoke(() => ImageChannelPresenter.PrepareChannel(input, channel));
+            ushort[] actual = new ushort[expected.Length];
+            display.CopyPixels(actual, width * sizeof(ushort), 0);
+
+            Assert.True(display.IsFrozen);
+            Assert.Equal(PixelFormats.Gray16, display.Format);
+            Assert.Equal(expected, actual);
+        }
+        finally { pin.Free(); }
+    }
+
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(1)]
+    public void LargeBgr48ChannelPreviewRejectsInvalidSourceStrides(int strideOffset)
+    {
+        const int width = 2071, height = 1037;
+        const int rowBytes = width * 6;
+        IntPtr pixels = Marshal.AllocCoTaskMem((rowBytes + 2) * height);
+        try
+        {
+            HImage input = new()
+            {
+                cols = width, rows = height, depth = 16, channels = 3,
+                stride = rowBytes + strideOffset, pData = pixels, isDispose = true,
+            };
+            WpfTestHost.Invoke(() =>
+                Assert.Throws<OpenCvSharp.OpenCVException>(() => ImageChannelPresenter.PrepareChannel(input, 0)));
+        }
+        finally { Marshal.FreeCoTaskMem(pixels); }
     }
 
     [Fact]
@@ -728,12 +913,13 @@ public sealed class ImageDisplayEffectsTests
         internal Func<ImageFrameLease?>? AcquireFrame { get; set; }
         private long _revision = 1;
         internal ImageProcessingContext Context { get; }
+        internal DrawCanvas Canvas { get; } = new();
         internal PseudoColorState State => Context.DisplayEffects.PseudoColor;
 
         internal EffectsFixture()
         {
             Guid documentId = Guid.NewGuid();
-            Context = new ImageProcessingContext(new ImageViewConfig(), new DrawCanvas(), Dispatcher.CurrentDispatcher,
+            Context = new ImageProcessingContext(new ImageViewConfig(), Canvas, Dispatcher.CurrentDispatcher,
                 new ImageProcessingContextBinding
                 {
                     IsInitialized = () => Initialized,

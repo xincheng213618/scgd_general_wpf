@@ -60,64 +60,35 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                 return;
             }
 
-            // Check if all results are single-point data (GetData type from SMUResultModel)
-            // If so, combine them into one VI curve line (like IVL does)
-            // Note: scanResults.Count == 0 case is already handled above, so All() won't run on empty collection
-            bool allSinglePoint = scanResults.All(r => r.Type == "GetData" && r.SMUDatas.Count == 1);
-
-            if (allSinglePoint)
+            // Repeated GetData measurements form one curve. Scans each have their own table identity.
+            int scanIndex = 1;
+            foreach (var result in scanResults)
             {
-                // Combine all single-point data into one series (VI Curve)
-                const string seriesName = "VI Curve";
-                _groupedData[seriesName] = new List<IVDataPoint>();
-                _seriesNames.Add(seriesName);
-
-                foreach (var result in scanResults)
+                string seriesName;
+                if (result.Type == "GetData" && result.SMUDatas.Count == 1)
                 {
-                    if (result.SMUDatas.Count > 0)
-                    {
-                        var smuData = result.SMUDatas[0];
-                        _groupedData[seriesName].Add(new IVDataPoint
-                        {
-                            Voltage = smuData.Voltage,
-                            Current = smuData.Current
-                        });
-                    }
+                    seriesName = "VI Curve";
                 }
-            }
-            else
-            {
-                // Original behavior: each scan result is a separate series (for Scan type data)
-                int scanIndex = 1;
-                foreach (var result in scanResults)
+                else
                 {
-                    string seriesName = $"Scan {scanIndex}";
                     if (result.Id > 0)
-                    {
                         seriesName = $"Scan {result.Id}";
-                    }
                     else if (result.CreateTime.HasValue)
-                    {
                         seriesName = $"Scan {result.CreateTime.Value:HH:mm:ss}";
-                    }
-
-                    if (!_groupedData.ContainsKey(seriesName))
-                    {
-                        _groupedData[seriesName] = new List<IVDataPoint>();
-                        _seriesNames.Add(seriesName);
-                    }
-
-                    foreach (var smuData in result.SMUDatas)
-                    {
-                        _groupedData[seriesName].Add(new IVDataPoint
-                        {
-                            Voltage = smuData.Voltage,
-                            Current = smuData.Current
-                        });
-                    }
-
+                    else
+                        seriesName = $"Scan {scanIndex}";
                     scanIndex++;
                 }
+
+                if (!_groupedData.TryGetValue(seriesName, out var points))
+                {
+                    points = new List<IVDataPoint>();
+                    _groupedData.Add(seriesName, points);
+                    _seriesNames.Add(seriesName);
+                }
+
+                foreach (var smuData in result.SMUDatas)
+                    points.Add(new IVDataPoint { Voltage = smuData.Voltage, Current = smuData.Current });
             }
 
             // Remove empty series
@@ -156,8 +127,8 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 
             // Set labels based on display mode
             string modeLabel = _isVIMode ? "V-I" : "I-V";
-            string xLabel = _isVIMode ? "Voltage (V)" : "Current (A)";
-            string yLabel = _isVIMode ? "Current (A)" : "Voltage (V)";
+            string xLabel = _isVIMode ? "Voltage (V)" : "Current (mA)";
+            string yLabel = _isVIMode ? "Current (mA)" : "Voltage (V)";
 
             wpfPlot.Plot.Title($"{modeLabel} Characteristics Curve");
             wpfPlot.Plot.XLabel(xLabel);
@@ -347,7 +318,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                         info.AppendLine($"{seriesName}:");
                         info.AppendLine($"  Points: {data.Count}");
                         info.AppendLine($"  V: {data.Min(p => p.Voltage):F4} - {data.Max(p => p.Voltage):F4} V");
-                        info.AppendLine($"  I: {data.Min(p => p.Current):F6} - {data.Max(p => p.Current):F6} A");
+                        info.AppendLine($"  I: {data.Min(p => p.Current):F6} - {data.Max(p => p.Current):F6} mA");
                         info.AppendLine();
                     }
                 }
@@ -420,26 +391,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
             {
                 try
                 {
-                    var csv = new StringBuilder();
-
-                    // Add header
-                    csv.AppendLine("Series,Index,Voltage (V),Current (A)");
-
-                    // Add data from selected series
-                    foreach (var item in ScanSeriesList.SelectedItems)
-                    {
-                        string seriesName = item.ToString() ?? "";
-                        if (_groupedData.ContainsKey(seriesName))
-                        {
-                            var dataPoints = _groupedData[seriesName];
-                            for (int i = 0; i < dataPoints.Count; i++)
-                            {
-                                csv.AppendLine($"{seriesName},{i + 1},{dataPoints[i].Voltage:F6},{dataPoints[i].Current:F6}");
-                            }
-                        }
-                    }
-
-                    File.WriteAllText(saveFileDialog.FileName, csv.ToString(), Encoding.UTF8);
+                    File.WriteAllText(saveFileDialog.FileName, BuildSelectedSeriesCsv(), Encoding.UTF8);
                     MessageBox.Show($"Data saved to:\n{saveFileDialog.FileName}", "Success", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception ex)
@@ -448,6 +400,22 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                     MessageBox.Show($"Failed to save CSV file:\n{ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
+        }
+
+        internal string BuildSelectedSeriesCsv()
+        {
+            var csv = new StringBuilder();
+            csv.AppendLine("Series,Index,Voltage (V),Current (A)");
+            foreach (string seriesName in ScanSeriesList.SelectedItems)
+            {
+                var points = _groupedData[seriesName];
+                for (int i = 0; i < points.Count; i++)
+                {
+                    IVDataPoint point = points[i];
+                    csv.AppendLine(FormattableString.Invariant($"{seriesName},{i + 1},{point.Voltage:F6},{point.Current / 1000:F6}"));
+                }
+            }
+            return csv.ToString();
         }
 
         private void BtnRefresh_Click(object sender, RoutedEventArgs e)
@@ -534,7 +502,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
 
                 _highlightText.IsVisible = true;
                 _highlightText.Location = coords1;
-                _highlightText.LabelText = $"V: {nearestPoint.Voltage:F4} V\nI: {nearestPoint.Current:F6} A";
+                _highlightText.LabelText = $"V: {nearestPoint.Voltage:F4} V\nI: {nearestPoint.Current:F6} mA";
                 _highlightText.LabelFontColor = Color.FromColor(System.Drawing.Color.Red);
 
                 wpfPlot.Refresh();

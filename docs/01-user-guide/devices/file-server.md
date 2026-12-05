@@ -36,7 +36,7 @@ related: ["engine.devices", "operations.device-configuration", "engine.mqtt", "o
 
 数据保存、保留和清理职责见[数据管理](../data-management/README.md)；本地 CVRAW/CVCIE 格式读写见[CV 文件读写](../../04-api-reference/engine-components/ColorVision.FileIO.md)。
 
-`FileServerCfg.Endpoint` 与 `FileServerCfg.PortRange` 是兼容已部署旧文件服务的传输配置。完整保存设备配置时，这两个字段仍保留默认值并参与 JSON 序列化，供旧服务初始化读取。物理相机的 `FileSeviceConfig` 同样序列化 `FileBasePath`、`Endpoint = 127.0.0.1` 和 `PortRange`，在物理相机配置中单独编辑资源路径。
+`FileServerCfg.Endpoint` 与 `FileServerCfg.PortRange` 是兼容已部署旧文件服务的传输配置。完整保存设备配置时，这两个字段仍保留默认值并参与 JSON 序列化，供旧服务初始化读取。物理相机的 `FileSeviceConfig` 同样序列化 `FileBasePath`、`Endpoint = 127.0.0.1` 和 `PortRange`。新建物理相机使用默认配置，编辑已有相机沿用保存的路径。
 
 `FileServerCfg.SaveDays` 保留为可读写的兼容字段，界面隐藏，读取和下发始终为 `0`，表示禁用设备服务按保存天数删除数据。旧配置中的正值（例如 3 或 365）加载后同样按 `0` 处理；保存和下发 JSON 时显式包含 `"SaveDays": 0`，即使序列化器忽略默认值也不省略。已核对的旧服务只在 `SaveDays > 0` 时按天清理，且会将大于 30 的值压回 30，因此不能用很大的天数替代禁用值。更新客户端后需重新下发设备配置，已运行服务的旧配置才会切换。流程执行时的容量清理继续由流程预处理负责；独立归档任务的清理策略不由此字段控制。
 

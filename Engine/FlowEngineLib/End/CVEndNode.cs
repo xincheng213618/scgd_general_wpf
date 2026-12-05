@@ -62,7 +62,7 @@ public class CVEndNode : CVDeviceNode
 		{
 			if (HasData(e))
 			{
-				CVLoopCFC obj = e.TargetOption.Data as CVLoopCFC;
+				CVLoopCFC obj = e.Data as CVLoopCFC;
 				SetOptionText(op, DateTime.Now.ToString("HH:mm:ss:fffff"));
 				obj.DoLoopNextAction();
 			}
@@ -77,14 +77,13 @@ public class CVEndNode : CVDeviceNode
 	{
 		try
 		{
+			if (!CanFinish(startAction)) return;
 			int delay = EndDelayMilliseconds;
 			if (delay > 0 && startAction.IsRunning && !startAction.TryGetStopStatus(out _)
 				&& DateTime.Now - startAction.StartTime >= TimeSpan.FromSeconds(0.5))
 			{
 				await Task.Delay(delay).ConfigureAwait(false);
-				var startNode = startAction.GetStartNode();
-				if (startAction.RuntimeResources.IsDisposed || (startNode != null && startNode.GetCFC(startAction.SerialNumber)?.Id != startAction.Id))
-					return;
+				if (!CanFinish(startAction)) return;
 			}
 			if (!startAction.TryDoFinishing())
 				return;
@@ -96,6 +95,13 @@ public class CVEndNode : CVDeviceNode
 		{
 			logger.Error("Flow end node failed.", ex);
 		}
+	}
+
+	private static bool CanFinish(CVStartCFC action)
+	{
+		if (action.HasFinished || action.RuntimeResources.IsDisposed) return false;
+		var start = action.GetStartNode();
+		return start == null || ReferenceEquals(start.GetCFC(action.SerialNumber)?.RuntimeResources, action.RuntimeResources);
 	}
 
 	protected virtual void m_in_loop_next_Connected(object sender, STNodeOptionEventArgs e)
@@ -113,9 +119,9 @@ public class CVEndNode : CVDeviceNode
 	{
 		if (e.Status == ConnectionStatus.Connected)
 		{
-			if (e.TargetOption.Data != null)
+			if (e.Data != null)
 			{
-				DoNodeEnded((CVStartCFC)e.TargetOption.Data);
+				DoNodeEnded((CVStartCFC)e.Data);
 			}
 			else
 			{

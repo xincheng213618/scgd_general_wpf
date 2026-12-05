@@ -7,21 +7,25 @@ namespace ColorVision.UI.Tests;
 
 public sealed class FeedbackUploadProgressTests
 {
-    [Fact]
-    public async Task UploadContentStreamsBytesAndReportsIntermediateProgress()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UploadContentStreamsBytesAndReportsIntermediateProgress(bool hasKnownLength)
     {
-        using var source = new StreamingOnlyContent();
-        List<double> updates = [];
+        using var source = new StreamingOnlyContent(hasKnownLength);
+        List<FeedbackUploadProgress> updates = [];
         using var content = new ProgressableStreamContent(source, new InlineProgress(updates.Add));
 
         await content.CopyToAsync(Stream.Null);
 
         Assert.Equal(4, source.ChunksWritten);
-        Assert.Contains(updates, value => value > 0 && value < 100);
-        Assert.Equal(100, updates[^1]);
+        long? totalLength = hasKnownLength ? 4 * 4096 : null;
+        Assert.Equal(new FeedbackUploadProgress(4096, totalLength, IsComplete: false), updates[0]);
+        Assert.Equal(new FeedbackUploadProgress(4 * 4096, totalLength, IsComplete: true), updates[^1]);
+        Assert.Single(updates, sample => sample.IsComplete);
     }
 
-    private sealed class StreamingOnlyContent : HttpContent
+    private sealed class StreamingOnlyContent(bool hasKnownLength) : HttpContent
     {
         public int ChunksWritten { get; private set; }
 
@@ -40,13 +44,13 @@ public sealed class FeedbackUploadProgressTests
 
         protected override bool TryComputeLength(out long length)
         {
-            length = 4 * 4096;
-            return true;
+            length = hasKnownLength ? 4 * 4096 : -1;
+            return hasKnownLength;
         }
     }
 
-    private sealed class InlineProgress(Action<double> report) : IProgress<double>
+    private sealed class InlineProgress(Action<FeedbackUploadProgress> report) : IProgress<FeedbackUploadProgress>
     {
-        public void Report(double value) => report(value);
+        public void Report(FeedbackUploadProgress value) => report(value);
     }
 }

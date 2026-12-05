@@ -9,16 +9,12 @@ import {
 import { Alert, Breadcrumb, Button, Card, Empty, Input, Segmented, Skeleton, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useDeferredValue, useEffect, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { getBrowse } from '../services/site'
 import type { BrowsePayload, StorageItem } from '../types/site'
-import { downloadPath, humanSize, shortDate } from '../utils/format'
+import { browsePath, downloadPath, humanSize, shortDate, storagePathFromBrowseLocation } from '../utils/format'
 
 type ItemFilter = 'all' | 'directory' | 'file'
-
-function browsePath(raw?: string) {
-  return (raw || '').replace(/^\/+/, '')
-}
 
 function integerParam(value: string | null, fallback: number, minimum: number, maximum: number) {
   const parsed = Number(value || fallback)
@@ -30,9 +26,9 @@ function itemFilterParam(value: string | null): ItemFilter {
 }
 
 export function BrowsePage() {
-  const params = useParams()
+  const { pathname } = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
-  const subpath = browsePath(params['*'])
+  const subpath = storagePathFromBrowseLocation(pathname)
   const offset = integerParam(searchParams.get('offset'), 0, 0, 100000)
   const limit = integerParam(searchParams.get('limit'), 200, 1, 1000)
   const query = searchParams.get('q') || ''
@@ -98,7 +94,7 @@ export function BrowsePage() {
           </span>
           <span className="file-name-copy">
             {record.is_dir ? (
-              <Link to={`/browse/${record.relative_path}`} className="file-name-link">
+              <Link to={browsePath(record.relative_path)} className="file-name-link">
                 {value}
               </Link>
             ) : (
@@ -122,7 +118,7 @@ export function BrowsePage() {
           type={record.is_dir ? 'default' : 'primary'}
           ghost={!record.is_dir}
           icon={record.is_dir ? <FolderOpenOutlined /> : <DownloadOutlined />}
-          href={record.is_dir ? `/browse/${record.relative_path}` : downloadPath(record.relative_path)}
+          href={record.is_dir ? browsePath(record.relative_path) : downloadPath(record.relative_path)}
         >
           {record.is_dir ? '浏览' : '下载'}
         </Button>
@@ -146,7 +142,7 @@ export function BrowsePage() {
             <Button type="primary" icon={<DownloadOutlined />} href={data.download_url}>
               下载文件
             </Button>
-            <Link to={parentSubpath ? `/browse/${parentSubpath}` : '/browse'}>返回所在目录</Link>
+            <Link to={browsePath(parentSubpath)}>返回所在目录</Link>
           </Space>
         </Card>
       </Space>
@@ -191,7 +187,7 @@ export function BrowsePage() {
             当前页大小
           </span>
           {data.parent_subpath !== undefined && data.subpath && (
-            <Button icon={<ArrowUpOutlined />} href={data.parent_subpath ? `/browse/${data.parent_subpath}` : '/browse'}>
+            <Button icon={<ArrowUpOutlined />} href={browsePath(data.parent_subpath)}>
               返回上级
             </Button>
           )}

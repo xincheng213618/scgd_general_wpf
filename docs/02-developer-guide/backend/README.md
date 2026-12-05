@@ -34,7 +34,8 @@ related: ["delivery.scripts","plugins.index","delivery.file-transfer","delivery.
 | 现象 | 优先看 |
 | --- | --- |
 | 服务起不来 | 端口、依赖、`config.json`、`storage_path` 权限 |
-| `/api/ready` 失败 | 存储与 Plugins 目录、数据库 `SELECT 1`、`upload_auth` 是否非空 |
+| 公开页面就绪检查失败 | `/api/ready?scope=public` 中的已提交 SQLite 目录和发布版本状态 |
+| 上传就绪检查失败 | `/api/ready` 中的存储目录、数据库、上传凭据和插件发布恢复状态 |
 | 上传 401 | `upload_auth`、脚本环境变量、API key scope |
 | 上传成功但市场看不到 | 索引刷新、目录结构、`manifest.json`、`LATEST_RELEASE` |
 | 下载 404 | 文件路径、版本号、插件 id 大小写、保留策略 |
@@ -58,6 +59,8 @@ Pop-Location
 `app_setup.py` 默认把数据库设为 Backend 目录下的 `marketplace.db`，而非 `{storage_path}/marketplace.db`。`app.py` 在模块导入时已经调用组成，初始化数据库、schema 和相关服务；随后注册路由及预热缓存。只有进入主入口后才解析 `--storage`、`--port`、`--debug`，并检查启动配置。因此 `--help`、一次性 CLI 操作或生产配置被拒绝前，也可能已经发生组成阶段写入；不要通过导入 `app` 来做无副作用探测。
 
 CLI 在非 debug 模式发现默认 session 密钥、默认或空上传凭证等已实现的配置问题时以退出码 `2` 拒绝继续；debug 模式只警告。该检查不是完整安全认证，也不在组成前执行。`--storage` 不改变数据库路径；当前 CLI 没有通用的数据库路径覆盖参数。主入口才负责启动调度器，受 `scheduler_enabled` 与 debug reloader 条件控制，不能把导入 WSGI 应用等同于执行这一启动路径。
+
+ZIP 启动器通过 `COLORVISION_WEB_DATA_DIR` 指定配置、数据库和运行日志所在的数据目录。运行日志写入该目录下的 `Logs/Web/ColorVisionWeb.log`，数据目录所在的磁盘承担日志写入。直接启动且未配置该环境变量时，运行日志仍位于制品根目录的同名位置。
 
 | 项 | 说明 |
 | --- | --- |
@@ -104,16 +107,17 @@ CLI 在非 debug 模式发现默认 session 密钥、默认或空上传凭证等
 
 `AuthPolicy.authorize` 区分管理员 Session、普通用户 Session、配置中的 Basic 凭证和 Bearer API key。普通用户 Session 只有在端点允许 `allow_user_session` 时参与授权，并实时读取角色权限；缺少要求的 scope 会拒绝。默认角色初始拥有较广权限，不代表今后不可撤销，也不能把“已登录”当成任意端点可访问。
 
-市场上传装饰器要求 `plugin:publish`；Transfer 独立要求 `file:transfer`；配置 Basic 凭证在允许 Basic 的共用策略路径中取得管理员身份，Bearer 仍检查端点 scope 或 `admin:*`。端点可以限制认证方式，不能把共用策略推广为所有协议都接受 Session/Basic/Bearer。需要改密码的 Session 也不会凭登录状态绕过该限制；显式 Basic/Bearer 的处理仍以具体端点为准。凭据优先级、角色permission与可申请key scope的区别、CSRF分支及401/403详见[HTTP认证](./authentication.md)，账号状态和配置管理员例外见[账号生命周期](./accounts.md)。
+插件发布要求 `plugin:publish`，兼容上传按目标检查 `plugin:publish` 或 `release:publish`。Transfer 独立要求 `file:transfer`。配置 Basic 凭证在允许 Basic 的共用策略路径中取得管理员身份，Bearer 按端点检查 scope 或 `admin:*`。凭据优先级、角色权限与 key scope、需要改密码的 Session、CSRF 及 401/403 行为见[HTTP 认证](./authentication.md)。账号状态和配置管理员例外见[账号生命周期](./accounts.md)。
 
 ## health 与 ready 的不同副作用
 
 | 入口 | 实际行为 | 不能据此推断 |
 | --- | --- | --- |
 | `GET /api/health` | 返回 `status=ok`、时间、当前存储/数据库路径和 debug 状态 | 不探测数据库连接、目录可写性或索引完整性 |
-| `GET /api/ready` | 尝试创建存储根和 `Plugins` 目录，检查目录/可写性，执行数据库 `SELECT 1`，检查上传账号密码非空；不满足时返回 `503` | 不是纯只读探针，不验证默认凭证强度、全部表/业务查询或制品完整性 |
+| `GET /api/ready?scope=public` | 只读 SQLite 中已提交的主程序发布版本、发布目录、更新、工具、插件和 CVWindowsService 服务包目录。目录已确认为空也算就绪。未就绪返回 `503` | 上传、下载和索引后台巡检需要另外验证 |
+| `GET /api/ready` 或 `GET /api/ready?scope=upload` | 尝试创建存储根和 `Plugins` 目录，检查可写性、数据库、上传凭据和插件发布恢复状态。未就绪返回 `503` | 制品完整性需要另外验证 |
 
-`ready` 中的索引摘要是附加信息：索引未初始化或报告错误本身不加入 `issues`，不决定 `ready` 值。HTTP 方法名也不能代替副作用分析；Flask 自动 HEAD 可能进入相同 handler。诊断时先区分进程存活、基础依赖可用、索引状态和真实业务成功。
+监控首页和公开目录时使用 `scope=public`。制品盘休眠或暂不可用时，已有 SQLite 快照仍可提供公开查询。上传就绪检查的 `indexes` 字段用于诊断。Flask 自动处理 HEAD 时也会执行对应检查。
 
 ## 存储模型
 

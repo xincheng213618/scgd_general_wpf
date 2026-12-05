@@ -276,21 +276,25 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 
 	private void m_in_next_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
-		if (e.TargetOption.Data == null)
+		if (e.Data == null)
 		{
 			return;
 		}
-		CVLoopCFC cVLoopCFC = (CVLoopCFC)e.TargetOption.Data;
+		CVLoopCFC cVLoopCFC = (CVLoopCFC)e.Data;
 		CVTransAction trans = null;
-		if (HasTransAction(cVLoopCFC.SerialNumber, ref trans) && trans.trans_action.IsRunning)
+		if (HasTransAction(cVLoopCFC.SerialNumber, ref trans) && cVLoopCFC.TryAccept(trans.trans_action, loopName))
 		{
 			if (HasNext())
 			{
 				m_cur_src_val = BuildNextSrcValue();
-				DoNextActionEvent(trans);
 				m_step_idx++;
 				updateUI();
-				AddCFCData(trans.trans_action);
+				// Keep the previously published sample stable and bind the next step before dispatch.
+				CVStartCFC previous = trans.trans_action;
+				var next = new CVStartCFC(previous) { WasDispatched = previous.WasDispatched };
+				AddCFCData(next);
+				trans.trans_action = next;
+				DoNextActionEvent(trans);
 			}
 			else
 			{
@@ -317,19 +321,16 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 
 	protected void AddCFCData(CVStartCFC start)
 	{
-		string key = loopName;
-		LoopDataInfo loopDataInfo = null;
-		if (start.Data.ContainsKey(key))
-		{
-			loopDataInfo = start.Data[key] as LoopDataInfo;
-		}
-		else
-		{
-			loopDataInfo = new LoopDataInfo();
-			start.Data.Add(key, loopDataInfo);
-		}
-		loopDataInfo.Step = m_step_idx;
-		loopDataInfo.HasNext = HasNext();
+		start.Data[loopName] = new LoopDataInfo(m_step_idx, HasNext());
+	}
+
+	internal LoopDataInfo GetLoopVisit(CVStartCFC source)
+	{
+		CVTransAction trans = null;
+		if (!HasTransAction(source.SerialNumber, ref trans) || trans.IsCanceled) return null;
+		CVStartCFC action = trans.trans_action;
+		return action is { IsRunning: true, HasFinished: false } && ReferenceEquals(action.RuntimeResources, source.RuntimeResources)
+			&& action.Data.TryGetValue(loopName, out object marker) ? marker as LoopDataInfo : null;
 	}
 
 	private MQActionEvent DoNextActionEvent(CVTransAction trans)
@@ -379,7 +380,7 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 	protected override CVMQTTRequest getActionEvent(STNodeOptionEventArgs e)
 	{
 		CVMQTTRequest result = null;
-		CVStartCFC cVStartCFC = (CVStartCFC)e.TargetOption.Data;
+		CVStartCFC cVStartCFC = (CVStartCFC)e.Data;
 		if (cVStartCFC.IsRunning)
 		{
 			if (BuildValueData())

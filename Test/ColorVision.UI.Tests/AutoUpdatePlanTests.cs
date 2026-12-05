@@ -1,3 +1,5 @@
+using ColorVision.UI.Desktop.Download;
+using ColorVision.UI.Desktop.Marketplace;
 using ColorVision.Update;
 using Newtonsoft.Json;
 using System.Diagnostics;
@@ -17,6 +19,17 @@ namespace ColorVision.UI.Tests
             Assert.NotNull(config);
             Assert.False(config.IsAutoUpdate);
             Assert.Null(typeof(AutoUpdateConfig).GetProperty("SkippedVersion"));
+        }
+
+        [Fact]
+        public void LegacyPluginAutoUpdateFlagDoesNotOverrideApplicationOptOut()
+        {
+            AutoUpdateConfig application = JsonConvert.DeserializeObject<AutoUpdateConfig>("""{"IsAutoUpdate":false}""")!;
+            MarketplaceWindowConfig marketplace = JsonConvert.DeserializeObject<MarketplaceWindowConfig>("""{"IsAutoUpdate":true,"Width":850}""")!;
+
+            Assert.False(application.IsAutoUpdate);
+            Assert.Equal(850, marketplace.Width);
+            Assert.DoesNotContain("IsAutoUpdate", JsonConvert.SerializeObject(marketplace), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -389,18 +402,27 @@ namespace ColorVision.UI.Tests
             }
         }
 
-        [Fact]
-        public void IncrementalCacheAcceptsAriaUniqueNameWhenCanonicalDownloadIsIncomplete()
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void IncrementalCacheFindsThePackageUnderTheDownloadersReservedName(bool useGuid, bool reserveAgain)
         {
             string tempDirectory = Directory.CreateTempSubdirectory("ColorVisionUniqueIncrementalCacheTest-").FullName;
             string canonicalFileName = "ColorVision-Update-[1.4.10.84].cvx";
             string canonicalPath = Path.Combine(tempDirectory, canonicalFileName);
-            string uniquePath = Path.Combine(tempDirectory, "ColorVision-Update-[1.4.10.84](1).cvx");
 
             try
             {
                 File.WriteAllText(canonicalPath, "partial");
                 File.WriteAllText(canonicalPath + ".aria2", string.Empty);
+                string uniquePath = DownloadPathResolver.GetUniqueFilePath(tempDirectory, canonicalFileName, useGuid ? _ => true : null);
+                if (reserveAgain)
+                {
+                    File.WriteAllText(uniquePath + ".aria2", string.Empty);
+                    uniquePath = DownloadPathResolver.GetUniqueFilePath(tempDirectory, Path.GetFileName(uniquePath));
+                }
                 WriteValidIncrementalPackage(uniquePath);
 
                 Assert.Equal(uniquePath, AutoUpdater.FindReadyApplicationPackagePath(tempDirectory, canonicalFileName, isIncremental: true));
@@ -411,13 +433,16 @@ namespace ColorVision.UI.Tests
             }
         }
 
-        [Fact]
-        public void FullInstallerCacheDoesNotConfuseSimilarVersionWithUniqueName()
+        [Theory]
+        [InlineData("(2)")]
+        [InlineData(" (2)")]
+        [InlineData("_20251009080102")]
+        public void FullInstallerCacheDoesNotConfuseSimilarVersionWithUniqueName(string suffix)
         {
             string tempDirectory = Directory.CreateTempSubdirectory("ColorVisionUniqueFullCacheTest-").FullName;
             string canonicalFileName = "ColorVision-1.4.1.1.exe";
             string otherVersionPath = Path.Combine(tempDirectory, "ColorVision-1.4.1.10(1).exe");
-            string uniquePath = Path.Combine(tempDirectory, "ColorVision-1.4.1.1(2).exe");
+            string uniquePath = Path.Combine(tempDirectory, $"ColorVision-1.4.1.1{suffix}.exe");
 
             try
             {
@@ -536,29 +561,18 @@ namespace ColorVision.UI.Tests
         }
 
         [Theory]
-        [InlineData(true, true, true, true, true, false, true)]
-        [InlineData(true, true, false, true, true, true, false)]
-        [InlineData(true, false, false, true, true, false, false)]
-        [InlineData(true, true, true, false, true, false, false)]
-        [InlineData(true, true, false, true, true, false, true)]
-        public void UpdateCheckReuseRequiresTheSameScopeAndCompatiblePluginCoverage(
-            bool existingApplication,
-            bool existingPlugins,
+        [InlineData(true, false, true)]
+        [InlineData(false, true, false)]
+        [InlineData(false, false, true)]
+        [InlineData(true, true, true)]
+        public void UpdateCheckReuseRequiresCompatiblePluginCoverage(
             bool existingCurrentHostPlugins,
-            bool requestedApplication,
-            bool requestedPlugins,
             bool requestedCurrentHostPlugins,
             bool expected)
         {
             Assert.Equal(
                 expected,
-                CombinedUpdateCoordinator.CanReuseUpdateCheckOptions(
-                    existingApplication,
-                    existingPlugins,
-                    existingCurrentHostPlugins,
-                    requestedApplication,
-                    requestedPlugins,
-                    requestedCurrentHostPlugins));
+                CombinedUpdateCoordinator.CanReusePluginCoverage(existingCurrentHostPlugins, requestedCurrentHostPlugins));
         }
 
         [Fact]

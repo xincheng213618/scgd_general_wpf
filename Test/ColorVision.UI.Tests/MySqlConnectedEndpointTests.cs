@@ -100,6 +100,16 @@ public sealed class MySqlConnectedEndpointTests
         Assert.False(MySqlInitializer.ShouldRepairLocalConnection(failed));
     }
 
+    [Theory]
+    [InlineData(" MySQL80 ", "MySQL80")]
+    [InlineData("MySQL57", "MySQL57")]
+    [InlineData("configured-local-instance", "configured-local-instance")]
+    [InlineData(null, "MySQL")]
+    [InlineData("", "MySQL")]
+    [InlineData("   ", "MySQL")]
+    public void StartupRepairResolvesOnlyTheConfiguredServiceOrTheEmptyDefault(string? configuredName, string expected)
+        => Assert.Equal(expected, MySqlInitializer.ResolveMySqlServiceName(configuredName));
+
     private static MySqlConfig Config(string database) => new() { Host = "localhost", Database = database };
 
     private static string DatabaseName(MySqlConnectedEndpoint endpoint)

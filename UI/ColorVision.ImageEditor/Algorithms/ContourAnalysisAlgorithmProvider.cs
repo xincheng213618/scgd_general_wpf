@@ -64,7 +64,9 @@ namespace ColorVision.ImageEditor.Algorithms
                 return ValueTask.FromResult(Failure(context, "roi_empty_after_clip", "The ROI does not contain any image pixel centers after clipping.", "roi"));
 
             context.Progress?.Report(new AlgorithmProgress(0.03, "contour.mask", "Thresholding foreground mask"));
-            byte[] maskData = new byte[checked(image.Width * image.Height)];
+            int maskWidth = roi.MaximumXExclusive - roi.MinimumX;
+            int maskHeight = roi.MaximumYExclusive - roi.MinimumY;
+            byte[] maskData = new byte[checked(maskWidth * maskHeight)];
             BinaryAnalysisMaskSummary maskSummary = BinaryAnalysisMaskBuilder.Build(
                 image,
                 roi,
@@ -72,19 +74,22 @@ namespace ColorVision.ImageEditor.Algorithms
                 parameters.ForegroundPolarity == ContourForegroundPolarity.Bright,
                 maskData,
                 cancellationToken,
-                value => context.Progress?.Report(new AlgorithmProgress(0.03 + 0.37 * value, "contour.mask")));
+                value => context.Progress?.Report(new AlgorithmProgress(0.03 + 0.37 * value, "contour.mask")),
+                cropToRoi: true);
             if (maskSummary.RoiPixels == 0)
                 return ValueTask.FromResult(Failure(context, "roi_empty_after_clip", "The ROI does not contain any image pixel centers after clipping.", "roi"));
 
             context.Progress?.Report(new AlgorithmProgress(0.43, "contour.extract", "Extracting contours"));
-            using AlgorithmImageBuffer maskBuffer = new(image.Width, image.Height, image.Width, AlgorithmImageFormat.Gray8, maskData);
+            using AlgorithmImageBuffer maskBuffer = new(maskWidth, maskHeight, maskWidth, AlgorithmImageFormat.Gray8, maskData);
             using AlgorithmImageMatLease mask = AlgorithmImageInterop.BorrowReadOnly(maskBuffer);
+            // Pixels beyond the ROI bounds are background. Restore source coordinates during extraction.
             Cv2.FindContours(
                 mask.Mat,
                 out Point[][] extracted,
                 out HierarchyIndex[] hierarchy,
                 ResolveRetrievalMode(parameters.RetrievalMode),
-                ResolveApproximationMode(parameters.ApproximationMode));
+                ResolveApproximationMode(parameters.ApproximationMode),
+                offset: new Point(roi.MinimumX, roi.MinimumY));
             cancellationToken.ThrowIfCancellationRequested();
             if (extracted.Length > parameters.MaximumCandidates)
             {

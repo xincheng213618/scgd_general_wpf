@@ -125,53 +125,84 @@ namespace Pattern.Stripe
                 fovHeight = (int)(height * fovy);
             }
 
-            // Generate stripe pattern
-            Mat stripe = new Mat(fovHeight, fovWidth, MatType.CV_8UC3, Config.MainBrush.ToScalar());
+            Scalar mainColor = Config.MainBrush.ToScalar();
+            bool fullField = fovWidth == width && fovHeight == height;
+            int startX = (width - fovWidth) / 2;
+            int startY = (height - fovHeight) / 2;
+            var area = new Rect(startX, startY, fovWidth, fovHeight);
+            if (fovWidth <= 0 || fovHeight <= 0)
+                return CreateEmptyField(height, width, area, mainColor, fullField);
 
-            if (Config.StripeMode == StripeMode.Horizontal)
+            bool horizontal = Config.StripeMode == StripeMode.Horizontal;
+            int spacing = Math.Max(1, horizontal ? Config.HorizontalSpacing : Config.VerticalSpacing);
+            int stripeWidth = Math.Max(1, horizontal ? Config.HorizontalWidth : Config.VerticalWidth);
+            Scalar altColor = Config.AltBrush.ToScalar();
+
+            if (stripeWidth >= spacing)
             {
-                int hSpacing = Math.Max(1, Config.HorizontalSpacing);
-                int hWidth = Math.Max(1, Config.HorizontalWidth);
-
-                for (int y = 0; y < fovHeight; y += hSpacing)
-                {
-                    for (int dy = 0; dy < hWidth; dy++)
-                    {
-                        if (y + dy < fovHeight)
-                            stripe.Row(y + dy).SetTo(Config.AltBrush.ToScalar());
-                    }
-                }
-            }
-            else
-            {
-                int vSpacing = Math.Max(1, Config.VerticalSpacing);
-                int vWidth = Math.Max(1, Config.VerticalWidth);
-
-                for (int x = 0; x < fovWidth; x += vSpacing)
-                {
-                    for (int dx = 0; dx < vWidth; dx++)
-                    {
-                        if (x + dx < fovWidth)
-                            stripe.Col(x + dx).SetTo(Config.AltBrush.ToScalar());
-                    }
-                }
+                if (fullField)
+                    return new Mat(height, width, MatType.CV_8UC3, altColor);
+                var filled = new Mat(height, width, MatType.CV_8UC3, mainColor);
+                using var field = filled[area];
+                field.SetTo(altColor);
+                return filled;
             }
 
-            // If dimensions match the entire image, return directly
-            if (fovWidth == width && fovHeight == height)
+            if (horizontal)
             {
+                var stripe = new Mat(height, width, MatType.CV_8UC3, mainColor);
+                using var field = fullField ? null : stripe[area];
+                Mat target = field ?? stripe;
+                int count = 1 + (fovHeight - 1) / spacing;
+                for (int index = 0; index < count; index++)
+                {
+                    int y = index * spacing;
+                    using var band = target.RowRange(y, y + Math.Min(stripeWidth, fovHeight - y));
+                    band.SetTo(altColor);
+                }
                 return stripe;
             }
-            else
-            {
-                // Create background mat and paste stripe in center
-                var mat = new Mat(height, width, MatType.CV_8UC3, Config.MainBrush.ToScalar());
-                int startX = (width - fovWidth) / 2;
-                int startY = (height - fovHeight) / 2;
 
-                stripe.CopyTo(mat[new Rect(startX, startY, fovWidth, fovHeight)]);
-                stripe.Dispose();
-                return mat;
+            using var row = new Mat(1, fovWidth, MatType.CV_8UC3, mainColor);
+            Span<Vec3b> pixels = row.AsSpan<Vec3b>();
+            var altPixel = new Vec3b((byte)altColor.Val0, (byte)altColor.Val1, (byte)altColor.Val2);
+            int columnCount = 1 + (fovWidth - 1) / spacing;
+            for (int index = 0; index < columnCount; index++)
+            {
+                int x = index * spacing;
+                pixels.Slice(x, Math.Min(stripeWidth, fovWidth - x)).Fill(altPixel);
+            }
+
+            if (fullField)
+                return Cv2.Repeat(row, height, 1);
+
+            var image = new Mat(height, width, MatType.CV_8UC3, mainColor);
+            using var visible = image[area];
+            Cv2.Repeat(row, fovHeight, 1, visible);
+            return image;
+        }
+
+        private static Mat CreateEmptyField(int height, int width, Rect area, Scalar mainColor, bool fullField)
+        {
+            // Preserve the existing OpenCV behavior for empty and invalid dimensions.
+            var empty = new Mat(area.Height, area.Width, MatType.CV_8UC3, mainColor);
+            if (fullField)
+                return empty;
+
+            using (empty)
+            {
+                var image = new Mat(height, width, MatType.CV_8UC3, mainColor);
+                try
+                {
+                    using var field = image[area];
+                    empty.CopyTo(field);
+                    return image;
+                }
+                catch
+                {
+                    image.Dispose();
+                    throw;
+                }
             }
         }
     }

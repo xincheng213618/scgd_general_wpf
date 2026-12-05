@@ -2,7 +2,6 @@
 using ColorVision.Engine;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Templates.Jsons;
-using ColorVision.Engine.Templates.Jsons.PoiAnalysis;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.Uniformity;
@@ -46,17 +45,26 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
                 {
                     if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
                     {
-                        hasCenter |= ReadPoiResults(ctx, master, testResult);
+                        hasCenter = ReadPoiResults(ctx, master, testResult);
                     }
-                    else if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && !calculateUniformityFromCorrectedPoi)
+                    else if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && !calculateUniformityFromCorrectedPoi &&
+                        BatchResults.ReadUniformityRecord(ctx, master, luminanceUniformityResultName, colorUniformityResultName) is { } measurement)
                     {
-                        var loaded = ReadUniformityResult(ctx, master, testResult, luminanceUniformityResultName, colorUniformityResultName);
-                        hasLuminanceUniformity |= loaded.Luminance;
-                        hasColorUniformity |= loaded.Color;
+                        if (measurement.IsLuminance)
+                        {
+                            SetLuminanceUniformity(ctx, testResult, measurement.Value);
+                            hasLuminanceUniformity = true;
+                        }
+                        else
+                        {
+                            SetColorUniformity(ctx, testResult, measurement.Value);
+                            hasColorUniformity = true;
+                        }
                     }
                 }
 
                 LuminanceChromaticityBatchResults.RequireMeasuredCenter(hasCenter, Config.CenterKey);
+                SetLuminanceSummary(ctx, testResult);
                 if (!TryPopulateColorCenterRmsToD65(testResult, Config.RecipeConfig, testResult.ViewPoixyuvDatas))
                     ctx.Log?.Warn($"亮色度色彩中心指标计算失败: key={Config.GetOutputKey()}, 没有有效的u'v' POI数据。");
                 else
@@ -105,13 +113,15 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
 
         private bool ReadPoiResults(IProcessExecutionContext ctx, AlgResultMasterModel master, LuminanceChromaticityViewTestResult testResult)
         {
-            ctx.Result.FileName = master.ImgFile;
+            var points = BatchResults.ReadPoiRecord(ctx, master);
+            if (!string.IsNullOrWhiteSpace(master.ImgFile))
+                ctx.Result.FileName = master.ImgFile;
             testResult.ViewPoixyuvDatas.Clear();
             testResult.PoixyuvDatas.Clear();
 
             int id = 0;
             bool hasCenter = false;
-            foreach (var item in BatchResults.ReadPoints?.Invoke(master.Id) ?? ctx.ReadDetails(PoiPointResultDao.Instance, master.Id))
+            foreach (var item in points)
             {
                 bool isCenter = !string.IsNullOrWhiteSpace(Config.CenterKey) && string.Equals(item.PoiName, Config.CenterKey, StringComparison.OrdinalIgnoreCase);
                 if (isCenter)
@@ -173,6 +183,25 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
             ctx.Result.Result &= testResult.CenterCIE1976ChromaticCoordinatesv.TestResult;
         }
 
+        private void SetLuminanceSummary(IProcessExecutionContext ctx, LuminanceChromaticityViewTestResult testResult)
+        {
+            var values = testResult.ViewPoixyuvDatas.Select(LuminanceChromaticityBatchResults.ReadMeasuredLuminance).ToArray();
+            var recipe = Config.RecipeConfig;
+            testResult.AverageLuminance = CreateLuminanceItem(nameof(testResult.AverageLuminance), values.Average(), recipe.AverageLuminance);
+            testResult.MaximumLuminance = CreateLuminanceItem(nameof(testResult.MaximumLuminance), values.Max(), recipe.MaximumLuminance);
+            testResult.MinimumLuminance = CreateLuminanceItem(nameof(testResult.MinimumLuminance), values.Min(), recipe.MinimumLuminance);
+            ctx.Result.Result &= testResult.AverageLuminance.TestResult && testResult.MaximumLuminance.TestResult && testResult.MinimumLuminance.TestResult;
+        }
+
+        private static ObjectiveTestItem CreateLuminanceItem(string name, double value, RecipeBase recipe)
+        {
+            double corrected = recipe.Apply(value);
+            if (!double.IsFinite(corrected))
+                throw new InvalidDataException($"亮度统计项 [{name}] 的配方修正值无效。");
+
+            return CreateItem(name, corrected, recipe, "F4", "nit");
+        }
+
         internal bool TryPopulateUniformity(IProcessExecutionContext ctx, LuminanceChromaticityViewTestResult testResult, bool hasLuminanceUniformity, bool hasColorUniformity)
         {
             bool useCorrectedPoi = Config.CalculateUniformityFromCorrectedPoi;
@@ -194,35 +223,6 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
                 SetColorUniformity(ctx, testResult, calculation.ColorUniformity);
             ctx.Log?.Info($"亮色度均匀性来源: {(useCorrectedPoi ? "corrected-poi" : "raw-poi-fallback")}, key={Config.GetOutputKey()}, pointCount={calculation.PointCount}, luminance={testResult.LuminanceUniformity.Value:R}, color={testResult.ColorUniformity.Value:R}");
             return true;
-        }
-
-        private (bool Luminance, bool Color) ReadUniformityResult(
-            IProcessExecutionContext ctx,
-            AlgResultMasterModel master,
-            LuminanceChromaticityTestResult testResult,
-            string luminanceUniformityResultName,
-            string colorUniformityResultName)
-        {
-            bool isLuminanceUniformity = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, luminanceUniformityResultName);
-            bool isColorUniformity = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, colorUniformityResultName);
-            if (isLuminanceUniformity && isColorUniformity)
-                throw new InvalidOperationException($"同一个PoiAnalysis结果同时匹配亮度和色度均匀性TName: {master.TName}");
-            if (!isLuminanceUniformity && !isColorUniformity)
-                return (false, false);
-
-            var details = BatchResults.ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-            if (details.Count != 1)
-                return (false, false);
-
-            var analysis = new PoiAnalysisDetailViewReslut(details[0]).PoiAnalysisResult?.result;
-            if (analysis == null || !double.IsFinite(analysis.Value))
-                return (false, false);
-            var value = analysis.Value;
-            if (isLuminanceUniformity)
-                SetLuminanceUniformity(ctx, testResult, value);
-            else
-                SetColorUniformity(ctx, testResult, value);
-            return (isLuminanceUniformity, isColorUniformity);
         }
 
         private void SetLuminanceUniformity(IProcessExecutionContext ctx, LuminanceChromaticityTestResult testResult, double value)
@@ -305,10 +305,13 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
             AppendResult(output, testResult.LuminanceUniformity);
             AppendResult(output, testResult.ColorUniformity);
             AppendResult(output, testResult.ColorCenterRmsToD65);
+            AppendResult(output, testResult.AverageLuminance);
+            AppendResult(output, testResult.MaximumLuminance);
+            AppendResult(output, testResult.MinimumLuminance);
             AppendPlainText(paragraph, output.ToString(), foreground, fontSize);
         }
 
-        private static void AppendResult(StringBuilder output, ObjectiveTestItem item)
+        private static void AppendResult(StringBuilder output, ObjectiveTestItem? item)
         {
             if (string.IsNullOrWhiteSpace(item?.Name))
                 return;

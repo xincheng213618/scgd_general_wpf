@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Text;
@@ -63,6 +64,27 @@ public partial class CVCommonNode : ISTNodeGroupMember
             repeatState = STNodeGroupState.Idle;
         }
         Owner?.Invalidate();
+    }
+
+    internal void ResetRepeatPorts(FlowRepeatRegionRun owner, bool requireOwner, ref STNodeOption[] snapshot)
+    {
+        int inputCount = InputOptions.Count;
+        int outputCount = OutputOptions.Count;
+        int count = inputCount + outputCount;
+        if (snapshot == null || snapshot.Length < count)
+        {
+            STNodeOption[] larger = ArrayPool<STNodeOption>.Shared.Rent(count);
+            if (snapshot != null)
+                ArrayPool<STNodeOption>.Shared.Return(snapshot, clearArray: true);
+            snapshot = larger;
+        }
+
+        // Capture the current options before clearing any port.
+        for (int index = 0; index < inputCount; index++)
+            snapshot[index] = InputOptions[index];
+        for (int index = 0; index < outputCount; index++)
+            snapshot[inputCount + index] = OutputOptions[index];
+        FlowRepeatRegionRun.ResetPortStates(snapshot.AsSpan(0, count), owner, requireOwner);
     }
 
     internal void BeginRepeatState(object owner)

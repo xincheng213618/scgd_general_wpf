@@ -1,6 +1,9 @@
 using ColorVisionServiceHost;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ColorVision.UI.Tests
 {
@@ -117,6 +120,57 @@ namespace ColorVision.UI.Tests
 
             Assert.False(ServiceHostCommandHandler.AreServiceHostBinariesCurrent(sourceExecutable, installedExecutable));
         }
+
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        [InlineData(false, true)]
+        public void RetiredCalibrationAssociationRemovesOnlyItsOwnRegistration(bool ownsDefault, bool hasOtherApp)
+        {
+            const string extension = ".cvcal";
+            const string legacy = "ColorVision.Launcher.cvcal";
+            const string other = "OtherApp.Calibration";
+            // RegLoadAppKey creates a private registry file, independent of HKCR, HKLM and HKCU.
+            Assert.Equal(0, RegLoadAppKey(Path.Combine(_rootDirectory, "classes.dat"), out var handle, 0xF003F, 1, 0));
+            using RegistryKey classes = RegistryKey.FromHandle(handle);
+            using (RegistryKey entry = classes.CreateSubKey(extension))
+            using (RegistryKey openWith = entry.CreateSubKey("OpenWithProgids"))
+            {
+                entry.SetValue("", ownsDefault ? legacy : other);
+                entry.SetValue("Content Type", hasOtherApp ? "application/other" : "application/x-zip-compressed");
+                entry.SetValue("PerceivedType", "compressed");
+                openWith.SetValue("CompressedFolder", "");
+                openWith.SetValue(legacy, "");
+                if (hasOtherApp) openWith.SetValue(other, "");
+            }
+            classes.CreateSubKey(legacy + @"\shell\open\command").Dispose();
+            classes.CreateSubKey(other).Dispose();
+
+            RetiredCalibrationFileAssociation.Remove(classes);
+            RetiredCalibrationFileAssociation.Remove(classes);
+
+            Assert.DoesNotContain(legacy, classes.GetSubKeyNames());
+            Assert.Contains(other, classes.GetSubKeyNames());
+            using RegistryKey? result = classes.OpenSubKey(extension);
+            if (!hasOtherApp)
+            {
+                Assert.Null(result);
+                return;
+            }
+
+            Assert.NotNull(result);
+            Assert.Equal(ownsDefault ? null : other, result.GetValue(""));
+            Assert.Equal("application/other", result.GetValue("Content Type"));
+            Assert.Equal(ownsDefault ? null : "compressed", result.GetValue("PerceivedType"));
+            using RegistryKey? choices = result.OpenSubKey("OpenWithProgids");
+            Assert.NotNull(choices);
+            Assert.Null(choices.GetValue(legacy));
+            Assert.Equal("", choices.GetValue(other));
+            Assert.Equal(ownsDefault ? null : "", choices.GetValue("CompressedFolder"));
+        }
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+        private static extern int RegLoadAppKey(string file, out SafeRegistryHandle handle, int access, int options, int reserved);
 
         private static string EscapePowerShellLiteral(string value) => value.Replace("'", "''", StringComparison.Ordinal);
 

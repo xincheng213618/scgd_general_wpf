@@ -119,6 +119,7 @@ namespace ColorVision.Engine.Templates.POI
                 db.Ado.CommitTran();
                 value.Id = id;
                 value.TemplateDate = master.CreateDate;
+                value.SetStoredServerName(master.Name);
                 value.DetailsLoaded = true;
                 owner.Attach(value);
             }
@@ -139,15 +140,52 @@ namespace ColorVision.Engine.Templates.POI
 
         public void SaveMetadata(PoiParam value)
         {
-            // Lists may contain masters only. Renaming must not replace the persisted points with an empty list.
-            var snapshot = JsonConvert.DeserializeObject<PoiParam>(JsonConvert.SerializeObject(value))!;
+            ArgumentNullException.ThrowIfNull(value);
+            int id = value.Id;
+            string name = value.Name;
             var owner = value.Storage ?? this;
-            snapshot.PoiPoints = new(owner.ReadPoints(value.Id));
-            snapshot.DetailsLoaded = true;
-            owner.Save(snapshot);
-            value.Id = snapshot.Id;
-            value.TemplateDate = snapshot.TemplateDate;
-            value.Storage = snapshot.Storage;
+            if (IsLocalId(id))
+            {
+                value.TemplateDate = owner.local.Rename(Kind, LocalId(id), name)?.ToLocalTime();
+                owner.Attach(value);
+                return;
+            }
+            if (id <= 0) throw new InvalidOperationException("POI 模板尚未保存。");
+
+            owner = owner.BindDatabase();
+            var database = owner.CaptureDatabase();
+            using var db = database.Open();
+            db.Ado.BeginTran();
+            try
+            {
+                var master = db.Queryable<PoiMasterModel>().First(row => row.Id == id && row.TenantId == 0 && row.IsDelete == false);
+                const string changedTemplate = "MySQL POI 模板已被修改或删除，请重新打开模板管理后重命名。";
+                if (master == null || (value.HasStoredServerName && !string.Equals(master.Name, value.StoredServerName, StringComparison.Ordinal)))
+                    throw new InvalidDataException(changedTemplate);
+
+                if (!string.Equals(master.Name, name, StringComparison.Ordinal))
+                {
+                    string? currentName = master.Name;
+                    var update = db.Updateable<PoiMasterModel>().SetColumns(row => row.Name == name)
+                        .Where(row => row.Id == id && row.TenantId == 0 && row.IsDelete == false);
+                    // Server sorting swaps IDs. Check the stored name as part of the update too.
+                    if (db.CurrentConnectionConfig.DbType == DbType.MySql)
+                        update = update.Where("CAST(`name` AS BINARY) <=> CAST(@currentName AS BINARY)", new { currentName });
+                    else if (currentName == null)
+                        update = update.Where(row => row.Name == null);
+                    else
+                        update = update.Where(row => row.Name == currentName);
+                    if (update.ExecuteCommand() != 1)
+                        throw new InvalidDataException(changedTemplate);
+                }
+
+                if (!database.IsCurrent) throw TemplateDatabase.Unavailable();
+                db.Ado.CommitTran();
+                value.TemplateDate = master.CreateDate;
+                value.SetStoredServerName(name);
+                owner.Attach(value);
+            }
+            catch { db.Ado.RollbackTran(); throw; }
         }
 
         public void Delete(int id)

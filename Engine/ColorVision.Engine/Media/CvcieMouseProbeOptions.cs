@@ -98,7 +98,16 @@ namespace ColorVision.Engine.Media
         }
 
         [Display(Name = "Engine_PG_SampleShape", ResourceType = typeof(Properties.Resources))]
-        public MagnigifierType MagnigifierType { get => _magnigifierType; set { _magnigifierType = value; OnPropertyChanged(); } }
+        public MagnigifierType MagnigifierType
+        {
+            get => _magnigifierType;
+            set
+            {
+                if (!Enum.IsDefined(value)) return;
+                _magnigifierType = value;
+                OnPropertyChanged();
+            }
+        }
         private MagnigifierType _magnigifierType = MagnigifierType.Circle;
 
         [DisplayName("圆半径（px）")]

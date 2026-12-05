@@ -90,4 +90,12 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style x:Key="CV.Results.ColumnHeader" TargetType="{x:Type GridViewColumnHeader}" BasedOn="{StaticResource GridViewColumnHeaderBase}">
+        <Style.Resources>
+            <CornerRadius x:Key="ControlCornerRadius">0</CornerRadius>
+        </Style.Resources>
+        <Setter Property="Visibility" Value="Visible" />
+        <Setter Property="Background" Value="{DynamicResource CV.Surface.DeviceCard}" />
+        <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}" />
+    </Style>
 </ResourceDictionary>

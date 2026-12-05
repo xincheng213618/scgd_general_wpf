@@ -70,9 +70,9 @@
                                 </ContextMenu>
                             </Button.ContextMenu>
                         </Button>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Command="{Binding EditCommand}" ToolTip="{x:Static local:PatternText.EditSettings}" Margin="0,0,4,0">
-                            <TextBlock Style="{StaticResource Icon}" Text="&#xE713;"/>
-                        </Button>
+                        <Button DockPanel.Dock="Right" Width="28" Height="28" Style="{DynamicResource CV.Button.SettingsIcon}"
+                                Content="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                Command="{Binding EditCommand}" ToolTip="{x:Static local:PatternText.EditSettings}" Margin="0,0,4,0"/>
                         <Button x:Name="ThemeToggleButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="ThemeToggleButton_Click"
                                 ToolTip="{x:Static local:PatternText.SwitchTheme}" Margin="0,0,4,0">
                             <TextBlock x:Name="ThemeIconText" Style="{StaticResource Icon}" Text="&#xE708;"/>

@@ -34,8 +34,7 @@ public static class SensorTemplatePresets
         else if (source != null)
             foreach (ModDetailModel detail in source.ModDetailModels)
                 draft.ModDetailModels.Add(new ModDetailModel { SysPid = detail.SysPid, Pid = -1, ValueA = detail.ValueA, ValueB = detail.ValueB, IsEnable = detail.IsEnable, IsDelete = detail.IsDelete });
-        else
-            draft.ModDetailModels.Add(new ModDetailModel { Pid = -1, ValueA = SensorTemplateDictionaryService.DefaultCommandValue });
+        draft.EnsureDefaultCommand();
         return draft;
     }
 

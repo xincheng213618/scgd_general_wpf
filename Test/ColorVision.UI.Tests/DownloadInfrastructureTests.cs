@@ -16,6 +16,25 @@ public sealed class DownloadInfrastructureTests : IDisposable
     private string Write(string name, string data) { string path = Path.Combine(_root, name); File.WriteAllText(path, data); return path; }
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
+    [Fact]
+    public void RestoredToolPackageDownloadSkipsGenericCompletion()
+    {
+        string cacheDirectory = Path.GetFullPath(Environments.DirToolPackageCache);
+        var task = new DownloadTask
+        {
+            SavePath = Path.Combine(cacheDirectory, "Tool", "tool.exe"),
+            ExpectedSha256 = Hash("tool"),
+        };
+        Assert.False(DownloadCompletionNotifier.ShouldNotify(task));
+
+        task.SavePath = Path.Combine(cacheDirectory + "-user", "tool.exe");
+        Assert.True(DownloadCompletionNotifier.ShouldNotify(task));
+
+        task.SavePath = Path.Combine(cacheDirectory, "Tool", "tool.exe");
+        task.ExpectedSha256 = null;
+        Assert.True(DownloadCompletionNotifier.ShouldNotify(task));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -124,6 +143,29 @@ public sealed class DownloadInfrastructureTests : IDisposable
         Assert.Equal(auth, DownloadAuthorization.Decode(migrated.Authorization));
         Assert.Equal(auth, DownloadAuthorization.Decode(entry.Authorization));
         Assert.Null(DownloadAuthorization.Decode("dpapi:invalid"));
+    }
+
+    [Fact]
+    public void ClearHistorySnapshotsSelectCompletedAndMissingFilesWithoutIncludingLaterRows()
+    {
+        var store = new DownloadTaskStore(Path.Combine(_root, "Downloads.db"));
+        store.Initialize();
+        int missing = Add(DownloadStatus.FileDeleted);
+        int running = Add(DownloadStatus.Downloading);
+        int completed = Add(DownloadStatus.Completed);
+        int failed = Add(DownloadStatus.Failed);
+        int paused = Add(DownloadStatus.Paused);
+        int waiting = Add(DownloadStatus.Waiting);
+
+        int[] finishedIds = store.GetRecordIds(completedOnly: true);
+        int[] allIds = store.GetRecordIds(completedOnly: false);
+        int later = Add(DownloadStatus.Completed);
+
+        Assert.Equal(new[] { missing, completed }, finishedIds);
+        Assert.Equal(new[] { missing, running, completed, failed, paused, waiting }, allIds);
+        Assert.Contains(later, store.GetRecordIds(completedOnly: true));
+
+        int Add(DownloadStatus status) => store.Insert(new DownloadEntry { Status = (int)status });
     }
 
     [Fact]

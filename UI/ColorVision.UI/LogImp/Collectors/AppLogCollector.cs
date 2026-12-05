@@ -10,7 +10,7 @@ namespace ColorVision.UI.LogImp
     /// </summary>
     public class AppLogCollector : IFeedbackLogCollector, IFeedbackLogTimeRangeCollector, IFeedbackDiagnosticCleanupSource
     {
-        private const long MaxFileBytes = 50L * 1024 * 1024;
+        private const string EntryPrefix = "AppLogs/";
         private static readonly ILog log = LogManager.GetLogger(typeof(AppLogCollector));
 
         public string Name => "Application Logs";
@@ -19,24 +19,44 @@ namespace ColorVision.UI.LogImp
         public int RecentDays { get; set; } = 7;
         public string? LogDirectory => GetLogDirectory();
 
-        public IEnumerable<(string EntryPath, string FilePath)> CollectFiles()
-        {
-            var results = new List<(string, string)>();
-
-            var files = GetRecentApplicationLogFiles(LogDirectory,
+        public IEnumerable<(string EntryPath, string FilePath)> CollectFiles() =>
+            CopyLogFiles(GetRecentApplicationLogFiles(LogDirectory,
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                AppDomain.CurrentDomain.BaseDirectory, RecentDays, DateTime.UtcNow);
+                AppDomain.CurrentDomain.BaseDirectory, RecentDays, DateTime.UtcNow));
+
+        internal static IReadOnlyList<(string EntryPath, string FilePath)> CopyLogFiles(
+            IReadOnlyList<(string EntryPath, FileInfo File)> files)
+        {
+            var results = new List<(string, string)>(files.Count);
+            byte[] buffer = new byte[81920];
             foreach (var (entryPath, file) in files)
             {
+                string tempCopy = Path.Combine(Path.GetTempPath(), $"ColorVision_AppLog_{Guid.NewGuid():N}.log");
                 try
                 {
-                    string tempCopy = Path.Combine(Path.GetTempPath(), $"ColorVision_AppLog_{Guid.NewGuid():N}_{file.Name}");
-                    file.CopyTo(tempCopy, true);
+                    using var input = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    // Snapshot the length so writes to an active log cannot extend collection indefinitely.
+                    long remaining = input.Length;
+                    using (var output = new FileStream(tempCopy, FileMode.CreateNew, FileAccess.Write))
+                    {
+                        while (remaining > 0)
+                        {
+                            int count = (int)Math.Min(buffer.Length, remaining);
+                            input.ReadExactly(buffer, 0, count);
+                            output.Write(buffer, 0, count);
+                            remaining -= count;
+                        }
+                    }
                     results.Add((entryPath, tempCopy));
                 }
                 catch (Exception ex)
                 {
                     log.Debug($"Could not collect app log file {file.FullName}: {ex.Message}");
+                    try { File.Delete(tempCopy); }
+                    catch (Exception cleanupError)
+                    {
+                        log.Debug($"Could not remove temporary app log copy: {cleanupError.Message}");
+                    }
                 }
             }
 
@@ -74,7 +94,7 @@ namespace ColorVision.UI.LogImp
                     continue;
 
                 foreach (FileInfo file in GetRecentLogFiles(fullDirectory, recentDays, utcNow))
-                    results.Add(($"AppLogs/{source}/{file.Name}", file));
+                    results.Add(($"{EntryPrefix}{source}/{file.Name}", file));
             }
 
             return results;
@@ -87,7 +107,7 @@ namespace ColorVision.UI.LogImp
                 DateTime cutoffUtc = utcNow.AddDays(-Math.Max(1, recentDays));
                 return new DirectoryInfo(logDir)
                     .EnumerateFiles("*", SearchOption.TopDirectoryOnly)
-                    .Where(file => file.Length <= MaxFileBytes && file.LastWriteTimeUtc >= cutoffUtc)
+                    .Where(file => file.LastWriteTimeUtc >= cutoffUtc)
                     .OrderByDescending(file => file.LastWriteTimeUtc)
                     .ToList();
             }

@@ -6,14 +6,12 @@ using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Integration;
 using ColorVision.Engine.FlowProcessing.PostProcess;
-using ColorVision.Engine.FlowProcessing.PreProcess;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.Engine.Templates.Flow.Versioning;
 using ColorVision.UI;
-using ColorVision.UI.Menus;
 using ColorVision.UI.Views;
 using FlowEngineLib;
 using FlowEngineLib.Base;
@@ -38,7 +36,7 @@ namespace ColorVision.Engine.FlowProcessing
     /// <summary>
     /// CVFlowView.xaml 的交互逻辑
     /// </summary>
-    public partial class ViewFlow : System.Windows.Controls.UserControl, IDisposable, INotifyPropertyChanged, IActiveDocumentStatusProvider
+    public partial class ViewFlow : System.Windows.Controls.UserControl, IDisposable, INotifyPropertyChanged
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ViewFlow));
 
@@ -136,35 +134,6 @@ namespace ColorVision.Engine.FlowProcessing
         private bool _disposed;
 
         public event PropertyChangedEventHandler? PropertyChanged;
-
-        // The toolbar has fixed items. Its controls bind directly to the current flow and execution state.
-        event EventHandler IActiveDocumentStatusProvider.StatusBarItemsChanged
-        {
-            add { }
-            remove { }
-        }
-
-        IEnumerable<StatusBarMeta> IActiveDocumentStatusProvider.GetActiveStatusBarItems()
-        {
-            if (_isStandalone) return [];
-
-            return
-            [
-                new StatusBarMeta
-                {
-                    Id = "Flow.RunToolbar",
-                    Name = Properties.Resources.Workflow,
-                    TargetName = MenuItemConstants.MainWindowTarget,
-                    Alignment = StatusBarAlignment.Center,
-                    Order = 100,
-                    ContentFactory = () => new ContentPresenter
-                    {
-                        Content = this,
-                        ContentTemplate = (DataTemplate)Resources["FlowStatusBarTemplate"]
-                    },
-                },
-            ];
-        }
 
         internal void NotifyExecutionStateChanged()
         {
@@ -761,7 +730,7 @@ namespace ColorVision.Engine.FlowProcessing
             TryOpenStandaloneFlowParam(flowParam, saveToTemplate);
         }
 
-        private bool TryOpenStandaloneFlowParam(FlowParam flowParam, bool saveToTemplate)
+        private bool TryOpenStandaloneFlowParam(FlowParam flowParam, bool saveToTemplate, bool reloadSavedContent = false)
         {
             if (!CanEditFlow) return false;
             if (!_isStandalone)
@@ -771,6 +740,9 @@ namespace ColorVision.Engine.FlowProcessing
 
             try
             {
+                if (reloadSavedContent)
+                    flowParam = TemplateFlow.ReadLatestSavedFlow(flowParam)
+                        ?? throw new InvalidOperationException(EngineLocalization.Get("所选流程模板已不存在或无法识别，已保留原画布。请重新选择。"));
                 LoadStandaloneFlowParam(flowParam, saveToTemplate);
                 return true;
             }
@@ -860,7 +832,7 @@ namespace ColorVision.Engine.FlowProcessing
         {
             if (_standaloneFlowParam != null)
             {
-                TryOpenStandaloneFlowParam(_standaloneFlowParam, _saveStandaloneFlowParam);
+                TryOpenStandaloneFlowParam(_standaloneFlowParam, _saveStandaloneFlowParam, reloadSavedContent: true);
             }
             else if (!string.IsNullOrEmpty(_standaloneFilePath))
             {
@@ -1125,15 +1097,7 @@ namespace ColorVision.Engine.FlowProcessing
         }
 
 
-        private void PostProcessManagementButton_Click(object sender, RoutedEventArgs e)
-        {
-            PostProcessManager.GetInstance().Edit();
-        }
-
-        private void PreProcessManagementButton_Click(object sender, RoutedEventArgs e)
-        {
-            PreProcessManager.GetInstance().Edit();
-        }
+        private void FlowProcessingButton_Click(object sender, RoutedEventArgs e) => FlowProcessingManagerWindow.Open();
 
 
         internal async Task DisposeWhenExecutionSettlesAsync()

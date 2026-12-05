@@ -48,9 +48,11 @@ namespace WindowsServicePlugin.ServiceManager
             return Path.Combine(basePath, FolderName, GetExecutableName());
         }
 
-        public void RefreshStatus()
+        public void RefreshStatus() => RefreshStatusFromSnapshot(null);
+
+        internal void RefreshStatusFromSnapshot(IReadOnlySet<string>? installedServices)
         {
-            IsInstalled = WinServiceHelper.IsServiceExisted(ServiceName);
+            IsInstalled = installedServices?.Contains(ServiceName) ?? WinServiceHelper.IsServiceExisted(ServiceName);
             if (IsInstalled)
             {
                 var status = WinServiceHelper.GetServiceStatus(ServiceName);

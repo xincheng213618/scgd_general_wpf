@@ -73,7 +73,7 @@ namespace ColorVision.Engine.Services.DeveloperTools
                 byte[] bytes = Convert.FromBase64String(digest.GetProperty("digest").GetString() ?? "");
                 if (bytes.Length == 32) return Convert.ToHexString(bytes);
             }
-            throw new InvalidDataException("官网未提供可识别的 SHA256 校验信息，已阻止安装。请使用官方安装页。");
+            throw new InvalidDataException(EngineLocalization.Get("官网未提供可识别的 SHA256 校验信息，已阻止安装。请使用官方安装页。"));
         }
 
         public static string ParseNodeSha256(string checksums, string fileName)
@@ -84,7 +84,7 @@ namespace ColorVision.Engine.Services.DeveloperTools
                 if (parts.Length == 2 && parts[1] == fileName && Regex.IsMatch(parts[0], @"\A[0-9a-fA-F]{64}\z", RegexOptions.CultureInvariant))
                     return parts[0].ToUpperInvariant();
             }
-            throw new InvalidDataException("官网校验清单中没有所选安装包，已阻止安装。");
+            throw new InvalidDataException(EngineLocalization.Get("官网校验清单中没有所选安装包，已阻止安装。"));
         }
     }
 }

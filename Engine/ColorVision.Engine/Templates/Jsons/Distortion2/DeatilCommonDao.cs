@@ -31,6 +31,15 @@ namespace ColorVision.Engine.Templates.Jsons.Distortion2
 
         public DistortionReslut DistortionReslut { get; set; }
 
+        internal DistortionHistoryMetrics? HistoryMetrics { get; init; }
+
+        [JsonIgnore]
+        public string? Point9DisplayText => HistoryMetrics?.Point9Text ?? DistortionReslut?.Point9Distortion?.ToString();
+        [JsonIgnore]
+        public string? TvDisplayText => HistoryMetrics?.TvText ?? DistortionReslut?.TVDistortion?.ToString();
+        [JsonIgnore]
+        public string? OpticDisplayText => HistoryMetrics?.OpticText ?? DistortionReslut?.OpticDistortion?.ToString();
+
 
 
 

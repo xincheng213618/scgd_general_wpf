@@ -230,11 +230,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             SendTopicTextBox.Text = string.IsNullOrWhiteSpace(message.SendTopic)
                 ? EngineLocalization.Get("（未记录发送 Topic）")
                 : message.SendTopic;
-            SendPayloadTextBox.Text = FormatPayload(message.SendPayload, EngineLocalization.Get("（无发送 Payload）"));
             ReceiveTopicTextBox.Text = string.IsNullOrWhiteSpace(message.RecvTopic)
                 ? EngineLocalization.Get("（尚未记录接收 Topic）")
                 : message.RecvTopic;
-            ReceivePayloadTextBox.Text = FormatPayload(message.RecvPayload, EngineLocalization.Get("（尚未收到 Payload）"));
+        }
+
+        private void UpdatePayloadDetails(FlowNodeMessagePayloads payloads)
+        {
+            SendPayloadTextBox.Text = FormatPayload(payloads.SendPayload, EngineLocalization.Get("（无发送 Payload）"));
+            ReceivePayloadTextBox.Text = FormatPayload(payloads.RecvPayload, EngineLocalization.Get("（尚未收到 Payload）"));
         }
 
         private FlowNodeRecord? ResolveRecord(FlowNodeMessage message)
@@ -357,8 +361,13 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         {
             FlowNodeMessage? message = MessageListView.SelectedItem as FlowNodeMessage;
             UpdateMessageDetails(message);
-            if (message?.Id is not > 0)
+            if (message == null)
                 return;
+            if (message.Id <= 0)
+            {
+                UpdatePayloadDetails(new(message.SendPayload, message.RecvPayload));
+                return;
+            }
             SendPayloadTextBox.Text = EngineLocalization.Get("（正在加载 Payload…）");
             ReceivePayloadTextBox.Text = EngineLocalization.Get("（正在加载 Payload…）");
 
@@ -369,9 +378,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 if (!ReferenceEquals(MessageListView.SelectedItem, message))
                     return;
 
-                message.SendPayload = payloads.SendPayload;
-                message.RecvPayload = payloads.RecvPayload;
-                UpdateMessageDetails(message);
+                UpdatePayloadDetails(payloads);
             }
             catch (Exception ex)
             {

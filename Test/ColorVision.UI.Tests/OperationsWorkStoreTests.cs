@@ -2,6 +2,7 @@ using ColorVision.UI.Desktop.Operations;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ColorVision.UI.Tests
 {
@@ -201,6 +202,142 @@ namespace ColorVision.UI.Tests
                     first.JobId, "phone-1", true, "confirmed", "decision"));
                 Assert.Equal("awaiting_local_cosign", approved.Status);
                 Assert.True(OperationsJobSummaryFactory.Create(approved).RequiresLocalCoSign);
+            }
+            finally
+            {
+                DeletePath(path);
+            }
+        }
+
+        [Fact]
+        public void SignedDiagnosticJobRequiresLocalApprovalAndPersistsItsReceiptProgress()
+        {
+            string path = NewPath();
+            try
+            {
+                OperationsWorkStore store = new(path);
+                DateTimeOffset pairing = DateTimeOffset.UtcNow;
+                OperationsJob job = store.GetOrCreateRelayDiagnosticBundleJob(
+                    "phone-1", "support", "relay-task-1", "idem-1", pairing);
+
+                Assert.True(OperationsWorkStore.IsSignedRelayDiagnosticBundleJob(job));
+                Assert.Equal("awaiting_local_cosign", job.Status);
+                Assert.Equal("phone-1", job.DecisionByDeviceId);
+                Assert.NotNull(job.DecisionAt);
+                Assert.Equal("awaiting_local_consent", OperationsWorkStore.GetRelayDiagnosticReceiptStatus(job));
+                Assert.Equal(job.JobId, store.GetRelayDiagnosticBundleJobForDevice("relay-task-1", "phone-1")?.JobId);
+                Assert.Null(store.GetRelayDiagnosticBundleJobForDevice("idem-1", "phone-1"));
+                Assert.Null(store.GetRelayDiagnosticBundleJobForDevice("relay-task-1", "phone-2"));
+                Assert.Null(store.DecideJob(job.JobId, "phone-1", true, "again", "decision"));
+                Assert.Null(store.BeginExecution(job.JobId));
+                Assert.True(store.MarkRelayDiagnosticReceiptSent(
+                    job.JobId, "relay-task-1", "idem-1", "awaiting_local_consent"));
+                Assert.False(store.MarkRelayDiagnosticReceiptSent(
+                    job.JobId, "relay-task-1", "idem-1", "awaiting_local_consent"));
+
+                Assert.NotNull(store.LocalCoSign(job.JobId, true));
+                Assert.Null(store.CompleteJob(job.JobId, true, "bundle-id"));
+                Assert.NotNull(store.BeginExecution(job.JobId));
+                Assert.Null(store.BeginExecution(job.JobId));
+                Assert.NotNull(store.CompleteJob(job.JobId, true, "bundle-id"));
+                Assert.False(store.MarkRelayDiagnosticReceiptSent(job.JobId, "relay-task-1", "wrong", "completed"));
+                Assert.False(store.MarkRelayDiagnosticReceiptSent(job.JobId, "relay-task-1", "idem-1", "rejected"));
+                Assert.True(store.MarkRelayDiagnosticReceiptSent(job.JobId, "relay-task-1", "idem-1", "completed"));
+
+                OperationsWorkStore reloaded = new(path);
+                OperationsJob replayed = reloaded.GetOrCreateRelayDiagnosticBundleJob(
+                    "phone-1", "support", "relay-task-1", "idem-1", pairing);
+                Assert.Equal(job.JobId, replayed.JobId);
+                Assert.Equal("bundle-id", replayed.ResultEvidenceId);
+                Assert.Equal("completed", replayed.RelayDiagnosticReceiptStatus);
+                Assert.Equal(pairing, replayed.SourceDeviceApprovedAt);
+                Assert.Single(reloaded.GetJobs());
+                Assert.Throws<InvalidOperationException>(() => reloaded.GetOrCreateRelayDiagnosticBundleJob(
+                    "phone-2", "support", "relay-task-1", "idem-1", pairing));
+                Assert.Throws<InvalidOperationException>(() => reloaded.GetOrCreateRelayDiagnosticBundleJob(
+                    "phone-1", "support", "relay-task-1", "idem-1", pairing.AddSeconds(1)));
+            }
+            finally
+            {
+                DeletePath(path);
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void LegacySignedDiagnosticUsesOnlyAuditedOrVerifiedIds(bool matchingAudit)
+        {
+            string path = NewPath();
+            try
+            {
+                OperationsWorkStore original = new(path);
+                OperationsJob legacy = original.CreateJob("ops.diagnostics.bundle.create", "phone-1", "support",
+                    JsonSerializer.SerializeToElement(new { }), "relay-task-1", "idem-1");
+                if (!matchingAudit)
+                {
+                    JsonObject state = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+                    state["audit"]!.AsArray().Single()!["actorId"] = "phone-2";
+                    File.WriteAllText(path, state.ToJsonString());
+                }
+
+                OperationsWorkStore restored = new(path);
+                OperationsJob stored = Assert.IsType<OperationsJob>(restored.GetJob(legacy.JobId));
+                Assert.True(OperationsWorkStore.RequiresLocalCoSign(stored));
+                Assert.Null(restored.GetRelayDiagnosticBundleJobForDevice("idem-1", "phone-1"));
+                Assert.Null(restored.BeginExecution(stored.JobId));
+                if (matchingAudit)
+                {
+                    Assert.Equal(legacy.JobId,
+                        restored.GetRelayDiagnosticBundleJobForDevice("relay-task-1", "phone-1")?.JobId);
+                    Assert.Equal("awaiting_local_cosign", stored.Status);
+                }
+                else
+                {
+                    Assert.Null(restored.GetRelayDiagnosticBundleJobForDevice("relay-task-1", "phone-1"));
+                    Assert.Equal("awaiting_mobile_approval", stored.Status);
+                    OperationsJob approved = Assert.IsType<OperationsJob>(restored.DecideJob(
+                        stored.JobId, "phone-1", true, "normal handset approval", "decision"));
+                    Assert.Equal("awaiting_local_cosign", approved.Status);
+                    Assert.Null(restored.BeginExecution(stored.JobId));
+                }
+
+                OperationsJob replayed = restored.GetOrCreateRelayDiagnosticBundleJob(
+                    "phone-1", "support", "relay-task-1", "idem-1", legacy.CreatedAt);
+                Assert.Equal(legacy.JobId, replayed.JobId);
+                Assert.Equal("idem-1", replayed.SourceIdempotencyKey);
+                Assert.Equal("awaiting_local_cosign", replayed.Status);
+                Assert.Equal(legacy.JobId, restored.GetRelayDiagnosticBundleJobForDevice("relay-task-1", "phone-1")?.JobId);
+                Assert.Single(restored.GetJobs());
+            }
+            finally
+            {
+                DeletePath(path);
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void InterruptedSignedDiagnosticIsMarkedFailedWithoutRepeatingExecution(bool executing)
+        {
+            string path = NewPath();
+            try
+            {
+                OperationsWorkStore original = new(path);
+                OperationsJob job = original.GetOrCreateRelayDiagnosticBundleJob(
+                    "phone-1", "support", "relay-task-1", "idem-1", DateTimeOffset.UtcNow);
+                Assert.NotNull(original.LocalCoSign(job.JobId, true));
+                if (executing)
+                    Assert.NotNull(original.BeginExecution(job.JobId));
+
+                OperationsWorkStore restored = new(path);
+                OperationsJob interrupted = Assert.IsType<OperationsJob>(restored.GetJob(job.JobId));
+                Assert.Equal("failed", interrupted.Status);
+                Assert.Equal("diagnostic_bundle_interrupted", interrupted.ResultEvidenceId);
+                Assert.Null(restored.BeginExecution(job.JobId));
+                Assert.True(restored.MarkRelayDiagnosticReceiptSent(job.JobId, "relay-task-1", "idem-1", "failed"));
+                Assert.Equal("failed", new OperationsWorkStore(path).GetJob(job.JobId)?.RelayDiagnosticReceiptStatus);
             }
             finally
             {

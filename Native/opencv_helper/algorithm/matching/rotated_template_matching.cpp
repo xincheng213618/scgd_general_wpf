@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -17,6 +19,7 @@ constexpr int MaxModelCount = 10000;
 constexpr double MaxNmsRadius = 1000000.0;
 constexpr double MinimumRelativeDynamicRange = 1e-3;
 constexpr double MinimumNormalizedRoiDynamicRange = 1e-2;
+constexpr size_t GrayBandPixelBudget = 512 * 1024;
 
 enum class GrayConversionStatus
 {
@@ -92,39 +95,108 @@ double minimumDynamicRange(int depth, double minimum, double maximum)
     return depth <= CV_32S ? std::max(2.0, relativeMinimum) : relativeMinimum;
 }
 
-GrayConversionStatus toNormalizedGray32(const cv::Mat& input, cv::Mat& output)
+bool useBandedUnsignedGray(const cv::Mat& input)
+{
+    return (input.depth() == CV_8U || input.depth() == CV_16U) && input.total() > GrayBandPixelBudget;
+}
+
+cv::Range grayRowsForSearch(const cv::Mat& source, const cv::Rect& roi)
+{
+    if (roi.empty() || !useBandedUnsignedGray(source)) {
+        return cv::Range(0, source.rows);
+    }
+
+    // The Sobel operator reads one parent row beyond the search ROI. Keep
+    // full-width, aligned rows to preserve the normalization SIMD grouping.
+    constexpr int alignment = 64;
+    const int first = std::max(0, roi.y - 1);
+    const int end = roi.y + roi.height;
+    const int last = end + (end < source.rows ? 1 : 0);
+    const int tail = (alignment - last % alignment) % alignment;
+    return cv::Range(first - first % alignment, last + std::min(tail, source.rows - last));
+}
+
+GrayConversionStatus toNormalizedGray32(const cv::Mat& input, const cv::Range& retained, cv::Mat& output)
 {
     if (input.empty() || (input.channels() != 1 && input.channels() != 3 && input.channels() != 4)) {
         return GrayConversionStatus::Invalid;
     }
 
-    cv::Mat floatImage;
-    input.convertTo(floatImage, CV_MAKETYPE(CV_32F, input.channels()));
-
     cv::Mat gray;
-    if (floatImage.channels() == 1) {
-        gray = floatImage;
-    }
-    else if (floatImage.channels() == 3) {
-        cv::cvtColor(floatImage, gray, cv::COLOR_BGR2GRAY);
+    double minValue = std::numeric_limits<double>::infinity();
+    double maxValue = -std::numeric_limits<double>::infinity();
+    const bool ownsBandedGray = useBandedUnsignedGray(input);
+    if (ownsBandedGray) {
+        const int conversion = input.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
+        const int rowsPerBand = std::max(1, static_cast<int>(GrayBandPixelBudget / input.cols));
+        gray.create(retained.size(), input.cols, CV_32F);
+        cv::Mat floatBand;
+        cv::Mat grayScratch;
+        for (int top = 0; top < input.rows;) {
+            const int bottom = top + std::min(rowsPerBand, input.rows - top);
+            const cv::Range rows(top, bottom);
+            const cv::Range overlap = rows & retained;
+            const bool keepWholeBand = rows == overlap;
+            cv::Mat grayBand;
+            if (keepWholeBand) {
+                grayBand = gray.rowRange(top - retained.start, bottom - retained.start);
+            }
+            else {
+                grayScratch.create(rows.size(), input.cols, CV_32F);
+                grayBand = grayScratch;
+            }
+            if (input.channels() == 1) {
+                input.rowRange(rows).convertTo(grayBand, CV_32F);
+            }
+            else {
+                input.rowRange(rows).convertTo(floatBand, CV_32F);
+                cv::cvtColor(floatBand, grayBand, conversion);
+            }
+
+            // Unsigned integer samples and their floating grayscale are finite.
+            double bandMin = 0.0;
+            double bandMax = 0.0;
+            cv::minMaxLoc(grayBand, &bandMin, &bandMax);
+            minValue = std::min(minValue, bandMin);
+            maxValue = std::max(maxValue, bandMax);
+            if (!keepWholeBand && !overlap.empty()) {
+                grayBand.rowRange(overlap.start - top, overlap.end - top)
+                    .copyTo(gray.rowRange(overlap.start - retained.start, overlap.end - retained.start));
+            }
+            top = bottom;
+        }
     }
     else {
-        cv::cvtColor(floatImage, gray, cv::COLOR_BGRA2GRAY);
+        cv::Mat floatImage;
+        input.convertTo(floatImage, CV_MAKETYPE(CV_32F, input.channels()));
+
+        if (floatImage.channels() == 1) {
+            gray = floatImage;
+        }
+        else if (floatImage.channels() == 3) {
+            cv::cvtColor(floatImage, gray, cv::COLOR_BGR2GRAY);
+        }
+        else {
+            cv::cvtColor(floatImage, gray, cv::COLOR_BGRA2GRAY);
+        }
+        if (!cv::checkRange(gray, true, nullptr)) {
+            return GrayConversionStatus::Invalid;
+        }
+        cv::minMaxLoc(gray, &minValue, &maxValue);
     }
 
-    if (!cv::checkRange(gray, true, nullptr)) {
-        return GrayConversionStatus::Invalid;
-    }
-
-    double minValue = 0.0;
-    double maxValue = 0.0;
-    cv::minMaxLoc(gray, &minValue, &maxValue);
     const double dynamicRange = maxValue - minValue;
     if (dynamicRange <= minimumDynamicRange(input.depth(), minValue, maxValue)) {
         return GrayConversionStatus::LowDynamicRange;
     }
 
-    gray.convertTo(output, CV_32F, 1.0 / dynamicRange, -minValue / dynamicRange);
+    if (ownsBandedGray) {
+        gray.convertTo(gray, CV_32F, 1.0 / dynamicRange, -minValue / dynamicRange);
+        output = std::move(gray);
+    }
+    else {
+        gray.convertTo(output, CV_32F, 1.0 / dynamicRange, -minValue / dynamicRange);
+    }
     return GrayConversionStatus::Ok;
 }
 
@@ -139,7 +211,8 @@ bool hasUsefulNormalizedDynamicRange(const cv::Mat& image)
 bool makeFeatureImage(const cv::Mat& gray, TemplateFeatureMode mode, cv::Mat& feature)
 {
     if (mode == TemplateFeatureMode::Intensity) {
-        feature = gray.clone();
+        // Keep the crop isolated from parent pixels when later building pyramids.
+        feature = gray.isSubmatrix() || !gray.isContinuous() ? gray.clone() : gray;
         return !feature.empty();
     }
     if (mode != TemplateFeatureMode::Gradient) {
@@ -225,13 +298,11 @@ RotatedTemplateModel rotateTemplate(const cv::Mat& templ, double angle)
     cv::Mat rotatedMask;
     cv::warpAffine(sourceMask, rotatedMask, matrix, canvasSize, cv::INTER_NEAREST, cv::BORDER_CONSTANT, cv::Scalar(0));
 
-    std::vector<cv::Point> nonZero;
-    cv::findNonZero(rotatedMask, nonZero);
-    if (nonZero.empty()) {
+    const cv::Rect contentBounds = cv::boundingRect(rotatedMask);
+    if (contentBounds.empty()) {
         return model;
     }
 
-    const cv::Rect contentBounds = cv::boundingRect(nonZero);
     model.image = rotatedImage(contentBounds).clone();
     model.mask = rotatedMask(contentBounds).clone();
     for (size_t i = 0; i < sourceCorners.size(); ++i) {
@@ -366,12 +437,103 @@ std::vector<ResponsePeak> extractPeaks(
     return peaks;
 }
 
+class RefinementCorrelator
+{
+public:
+    bool calculate(const cv::Mat& patch, const RotatedTemplateModel& model, cv::Mat& result)
+    {
+        // OpenCV 5.0 uses a single double-precision DFT tile for these local
+        // response sizes. Match its padding and float normalization exactly.
+        static const bool supportedOpenCv = cv::getVersionString() == "5.0.0";
+        constexpr int maxResponseSide = 64;
+        constexpr size_t maxSpectrumPixels = 128 * 1024;
+        if (!supportedOpenCv || model.image.total() < 2048) return false;
+        const cv::Size responseSize(patch.cols - model.image.cols + 1, patch.rows - model.image.rows + 1);
+        if (responseSize.width < 1 || responseSize.height < 1 ||
+            responseSize.width > maxResponseSide || responseSize.height > maxResponseSide) {
+            return false;
+        }
+        const cv::Size padded(cv::getOptimalDFTSize(patch.cols), cv::getOptimalDFTSize(patch.rows));
+        if (padded.width < 2 || padded.height < 1 || static_cast<size_t>(padded.width) * padded.height > maxSpectrumPixels) {
+            return false;
+        }
+
+        const Kernels* entry = nullptr;
+        for (const auto& cached : kernels_) {
+            if (cached.mask.empty()) break;
+            if (cached.mask.size() == padded) {
+                entry = &cached;
+                break;
+            }
+        }
+        if (entry == nullptr) {
+            for (auto& slot : kernels_) {
+                if (!slot.mask.empty()) continue;
+                if (mask_.empty()) {
+                    cv::Mat binary;
+                    cv::threshold(model.mask, binary, 0.0, 1.0, cv::THRESH_BINARY);
+                    binary.convertTo(mask_, CV_32F);
+                    weighted_ = model.image.mul(mask_);
+                    energy_ = cv::norm(weighted_, cv::NORM_L2SQR);
+                }
+                transform(weighted_, padded, slot.model);
+                transform(mask_, padded, slot.mask);
+                entry = &slot;
+                break;
+            }
+            if (entry == nullptr) return false;
+        }
+
+        correlate(patch, entry->model, responseSize, result);
+        cv::multiply(patch, patch, squared_);
+        correlate(squared_, entry->mask, responseSize, denominator_);
+        cv::sqrt(energy_ * denominator_, denominator_);
+        result /= denominator_;
+        sanitizeResponse(result);
+        return true;
+    }
+
+private:
+    struct Kernels
+    {
+        cv::Mat model;
+        cv::Mat mask;
+    };
+
+    static void transform(const cv::Mat& values, cv::Size padded, cv::Mat& workspace)
+    {
+        workspace.create(padded, CV_64F);
+        workspace.setTo(0.0);
+        cv::Mat active = workspace(cv::Rect(cv::Point(), values.size()));
+        values.convertTo(active, CV_64F);
+        cv::dft(workspace, workspace, 0, values.rows);
+    }
+
+    void correlate(const cv::Mat& patch, const cv::Mat& kernel, cv::Size output, cv::Mat& response)
+    {
+        transform(patch, kernel.size(), spectrum_);
+        cv::mulSpectrums(spectrum_, kernel, spectrum_, 0, true);
+        cv::dft(spectrum_, spectrum_, cv::DFT_INVERSE | cv::DFT_SCALE, output.height);
+        spectrum_(cv::Rect(cv::Point(), output)).convertTo(response, CV_32F);
+    }
+
+    // Interior windows typically share a size, clipped windows may need another.
+    std::array<Kernels, 2> kernels_;
+    cv::Mat mask_;
+    cv::Mat weighted_;
+    cv::Mat spectrum_;
+    cv::Mat squared_;
+    cv::Mat denominator_;
+    double energy_ = 0.0;
+};
+
 bool refineAtFullResolution(
     const cv::Mat& searchImage,
     const RotatedTemplateModel& model,
     const cv::Point2d& predictedTopLeft,
     int radius,
     bool subpixel,
+    RefinementCorrelator& correlator,
     ResponsePeak& refined)
 {
     const int maxTopLeftX = searchImage.cols - model.image.cols;
@@ -390,7 +552,8 @@ bool refineAtFullResolution(
 
     const cv::Rect localSearchRoi(x0, y0, x1 - x0 + model.image.cols, y1 - y0 + model.image.rows);
     cv::Mat response;
-    if (!calculateResponse(searchImage(localSearchRoi), model, response)) {
+    const cv::Mat patch = searchImage(localSearchRoi);
+    if (!correlator.calculate(patch, model, response) && !calculateResponse(patch, model, response)) {
         return false;
     }
 
@@ -652,7 +815,11 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
 
     cv::Mat sourceGray;
     cv::Mat templateGray;
-    const GrayConversionStatus sourceStatus = toNormalizedGray32(source, sourceGray);
+    cv::Rect searchRoi;
+    bool roiClipped = false;
+    const bool validRoi = prepareRoi(result.sourceSize, roi, searchRoi, roiClipped);
+    const cv::Range retainedRows = grayRowsForSearch(source, searchRoi);
+    const GrayConversionStatus sourceStatus = toNormalizedGray32(source, retainedRows, sourceGray);
     if (sourceStatus != GrayConversionStatus::Ok) {
         result.statusCode = "invalid_source";
         result.message = sourceStatus == GrayConversionStatus::LowDynamicRange
@@ -660,7 +827,7 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
             : "Source image is empty, contains non-finite data, or has an unsupported channel count.";
         return result;
     }
-    const GrayConversionStatus templateStatus = toNormalizedGray32(templ, templateGray);
+    const GrayConversionStatus templateStatus = toNormalizedGray32(templ, cv::Range(0, templ.rows), templateGray);
     if (templateStatus != GrayConversionStatus::Ok) {
         result.statusCode = "invalid_template";
         result.message = templateStatus == GrayConversionStatus::LowDynamicRange
@@ -669,16 +836,17 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
         return result;
     }
 
-    bool roiClipped = false;
-    if (!prepareRoi(sourceGray.size(), roi, result.searchRoi, roiClipped)) {
+    if (!validRoi) {
         result.statusCode = "invalid_roi";
         result.message = "ROI must have a positive intersection with the source image.";
         return result;
     }
+    result.searchRoi = searchRoi;
     if (roiClipped) {
         result.warnings.push_back("ROI extended outside the source image and was clipped to the valid image bounds.");
     }
-    if (!hasUsefulNormalizedDynamicRange(sourceGray(result.searchRoi))) {
+    cv::Mat grayRoi = sourceGray(searchRoi - cv::Point(0, retainedRows.start));
+    if (!hasUsefulNormalizedDynamicRange(grayRoi)) {
         result.statusCode = "invalid_source";
         result.message = "The effective search ROI has insufficient dynamic range for normalized correlation.";
         return result;
@@ -693,11 +861,13 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
 
     try {
         cv::Mat searchImage;
-        if (!makeFeatureImage(sourceGray(result.searchRoi), config.featureMode, searchImage)) {
+        if (!makeFeatureImage(grayRoi, config.featureMode, searchImage)) {
             result.statusCode = "invalid_source";
             result.message = "The selected source feature representation has insufficient dynamic range.";
             return result;
         }
+        grayRoi.release();
+        sourceGray.release();
         const std::vector<double> angles = makeAngles(config);
         const std::vector<double> scales = makeScales(config);
         const long long requestedCandidates = static_cast<long long>(config.maxMatches) * 8LL;
@@ -706,6 +876,26 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
             0.0, config.scoreThreshold - 0.75 * config.occlusionTolerance);
         std::vector<RotatedTemplateMatch> candidates;
         bool pyramidReduced = false;
+        // Each pose uses private correlation scratch. Bound their combined
+        // search area to limit the additional working set.
+        constexpr size_t concurrentSearchPixels = 2 * 1024 * 1024;
+        constexpr int maxPoseWorkers = 8;
+        const size_t searchPixels = searchImage.total();
+        const int poseWorkers = searchPixels >= 64 * 1024 && angles.size() >= 5
+            ? std::max(1, std::min({maxPoseWorkers, cv::getNumThreads(), static_cast<int>(angles.size()),
+                static_cast<int>(concurrentSearchPixels / searchPixels)}))
+            : 1;
+        struct AngleStatus
+        {
+            bool evaluated = false;
+            std::exception_ptr error;
+        };
+        struct AngleMatches
+        {
+            std::vector<RotatedTemplateMatch> matches;
+            AngleStatus status;
+        };
+        std::vector<AngleMatches> staged(static_cast<size_t>(poseWorkers > 1 ? poseWorkers : 0));
 
         for (double templateScale : scales) {
             cv::Mat templateFeature;
@@ -725,22 +915,20 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
                 searchImage, templateFeature, config.pyramidLevels, searchPyramid, templatePyramid);
             pyramidReduced = pyramidReduced || effectiveLevels < config.pyramidLevels;
 
-            for (double angle : angles) {
+            const auto evaluateAngle = [&](double angle, std::vector<RotatedTemplateMatch>& matches, bool& evaluated) {
                 const RotatedTemplateModel fullModel = rotateTemplate(templatePyramid.front(), angle);
                 if (!fullModel.valid() || fullModel.image.cols > searchImage.cols || fullModel.image.rows > searchImage.rows) {
-                    ++result.skippedAngles;
-                    continue;
+                    return;
                 }
+                evaluated = true;
 
-                ++result.evaluatedAngles;
-                ++result.evaluatedModels;
                 const auto addCandidate = [&](const ResponsePeak& peak) {
                     double score = 0.0;
                     double visibleFraction = 1.0;
                     if (robustCandidateScore(
                         searchImage, fullModel, peak, config.occlusionTolerance, score, visibleFraction) &&
                         score >= config.scoreThreshold) {
-                        candidates.push_back(buildMatch(
+                        matches.push_back(buildMatch(
                             peak, fullModel, angle, templateScale, score, visibleFraction, result.searchRoi.tl()));
                     }
                 };
@@ -760,7 +948,7 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
                 if (level == 0) {
                     cv::Mat response;
                     if (!calculateResponse(searchImage, fullModel, response)) {
-                        continue;
+                        return;
                     }
                     const std::vector<ResponsePeak> peaks = extractPeaks(
                         response, preliminaryThreshold, candidateLimit,
@@ -768,12 +956,12 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
                     for (const ResponsePeak& peak : peaks) {
                         addCandidate(peak);
                     }
-                    continue;
+                    return;
                 }
 
                 cv::Mat coarseResponse;
                 if (!calculateResponse(searchPyramid[static_cast<size_t>(level)], coarseModel, coarseResponse)) {
-                    continue;
+                    return;
                 }
 
                 const double pyramidScale = static_cast<double>(1 << level);
@@ -781,16 +969,61 @@ RotatedTemplateMatchingResult matchRotatedTemplate(
                     coarseResponse, 0.0, candidateLimit,
                     std::max(1.0, config.nmsRadius / pyramidScale), false);
                 const int refinementRadius = std::max(4, static_cast<int>(std::ceil(pyramidScale * 2.0)));
+                RefinementCorrelator correlator;
                 for (const ResponsePeak& coarsePeak : coarsePeaks) {
                     const cv::Point2d predictedCenter =
                         (coarsePeak.location + coarseModel.centerOffset) * pyramidScale;
                     const cv::Point2d predictedTopLeft = predictedCenter - fullModel.centerOffset;
                     ResponsePeak refined;
                     if (refineAtFullResolution(
-                        searchImage, fullModel, predictedTopLeft, refinementRadius, config.subpixel, refined) &&
+                        searchImage, fullModel, predictedTopLeft, refinementRadius, config.subpixel, correlator, refined) &&
                         refined.score >= preliminaryThreshold) {
                         addCandidate(refined);
                     }
+                }
+            };
+            const auto runAngle = [&](double angle, std::vector<RotatedTemplateMatch>& matches) {
+                AngleStatus status;
+                try {
+                    evaluateAngle(angle, matches, status.evaluated);
+                }
+                catch (...) {
+                    status.error = std::current_exception();
+                }
+                return status;
+            };
+            const auto countAngle = [&](const AngleStatus& status) {
+                if (status.evaluated) {
+                    ++result.evaluatedAngles;
+                    ++result.evaluatedModels;
+                }
+                else if (!status.error) {
+                    ++result.skippedAngles;
+                }
+                if (status.error) std::rethrow_exception(status.error);
+            };
+            if (poseWorkers == 1) {
+                for (double angle : angles) countAngle(runAngle(angle, candidates));
+                continue;
+            }
+
+            const int count = static_cast<int>(angles.size());
+            for (int first = 0; first < count; first += poseWorkers) {
+                const int batch = std::min(poseWorkers, count - first);
+                cv::parallel_for_(cv::Range(0, batch), [&](const cv::Range& range) {
+                    for (int index = range.start; index < range.end; ++index) {
+                        auto& angle = staged[static_cast<size_t>(index)];
+                        angle.matches.clear();
+                        angle.status = runAngle(angles[static_cast<size_t>(first + index)], angle.matches);
+                    }
+                }, batch);
+                // Fold back in the configured angle order, including candidates
+                // with equal scores, before the existing global ranking.
+                for (int index = 0; index < batch; ++index) {
+                    auto& angle = staged[static_cast<size_t>(index)];
+                    countAngle(angle.status);
+                    candidates.insert(candidates.end(),
+                        std::make_move_iterator(angle.matches.begin()), std::make_move_iterator(angle.matches.end()));
                 }
             }
         }

@@ -1,30 +1,42 @@
 using OpenCvSharp;
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Media.Imaging;
 
 namespace ColorVision.Engine.Media;
 
-/// <summary>Streams the automatic 16-bit color PNG representation from an immutable BGR matrix.</summary>
+/// <summary>Streams the automatic 16-bit color PNG representation from an immutable image.</summary>
 internal static class Rgb48PngEncoder
 {
     private const int BytesPerPixel = 6;
     private const int IdatChunkSize = 256 * 1024;
     private static readonly uint[] CrcTable = CreateCrcTable();
 
-    internal static unsafe void Write(string path, Mat source)
+    internal static void Write(string path, Mat source)
     {
-        int width = source.Cols;
-        int height = source.Rows;
-        long stride = source.Step();
+        try { WriteCore(path, source.Cols, source.Rows, source.Data, source.Step(), null, null); }
+        finally { GC.KeepAlive(source); }
+    }
+
+    internal static string? WriteRgb48(string path, BitmapSource source, bool bindPixels)
+    {
+        using IncrementalHash? hash = bindPixels ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+        WriteCore(path, source.PixelWidth, source.PixelHeight, 0, 0, source, hash);
+        return hash == null ? null : Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private static unsafe void WriteCore(string path, int width, int height, nint pixels, long stride, BitmapSource? rgb, IncrementalHash? hash)
+    {
         int rowBytes = checked(width * BytesPerPixel);
         int filteredStride = checked(rowBytes + 1);
         int batchRows = Math.Max(1, Math.Min(16, (1024 * 1024) / filteredStride));
-        byte[] rows = GC.AllocateUninitializedArray<byte>(batchRows * filteredStride);
-        byte* pixels = (byte*)source.Data;
 
         using FileStream output = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024);
         output.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
@@ -36,40 +48,64 @@ internal static class Rgb48PngEncoder
         header[9] = 2; // RGB
         WriteChunk(output, "IHDR"u8, header);
 
-        using IdatStream idat = new(output);
-        // Match OpenCV's automatic PNG policy while combining channel order, byte order and Sub filtering.
-        ZLibCompressionOptions options = new() { CompressionLevel = 1, CompressionStrategy = ZLibCompressionStrategy.RunLengthEncoding };
-        using (ZLibStream zlib = new(idat, options, leaveOpen: true))
+        ArrayPool<byte> pool = ArrayPool<byte>.Shared;
+        byte[] rows = pool.Rent(batchRows * filteredStride);
+        byte[]? idatBuffer = null;
+        byte[]? rgbBuffer = null;
+        try
         {
-            for (int top = 0; top < height;)
+            idatBuffer = pool.Rent(IdatChunkSize);
+            using IdatStream idat = new(output, idatBuffer);
+            rgbBuffer = rgb != null ? pool.Rent(batchRows * rowBytes) : null;
+            // Match OpenCV's automatic PNG policy while combining channel order, byte order and Sub filtering.
+            ZLibCompressionOptions options = new() { CompressionLevel = 1, CompressionStrategy = ZLibCompressionStrategy.RunLengthEncoding };
+            using (ZLibStream zlib = new(idat, options, leaveOpen: true))
             {
-                int count = Math.Min(batchRows, height - top);
-                fixed (byte* buffer = rows)
+                for (int top = 0; top < height;)
                 {
-                    for (int row = 0; row < count; row++)
+                    int count = Math.Min(batchRows, height - top);
+                    if (rgbBuffer != null)
                     {
-                        byte* filtered = buffer + row * filteredStride;
-                        filtered[0] = 1; // Sub
-                        FilterRow(pixels + (top + row) * stride, filtered + 1, rowBytes);
+                        rgb!.CopyPixels(new Int32Rect(0, top, width, count), rgbBuffer, rowBytes, 0);
+                        hash?.AppendData(rgbBuffer.AsSpan(0, count * rowBytes));
                     }
+
+                    fixed (byte* buffer = rows)
+                    fixed (byte* copied = rgbBuffer)
+                    {
+                        for (int row = 0; row < count; row++)
+                        {
+                            byte* filtered = buffer + row * filteredStride;
+                            filtered[0] = 1; // Sub
+                            byte* input = copied == null ? (byte*)(pixels + (top + row) * stride) : copied + row * rowBytes;
+                            FilterRow(input, filtered + 1, rowBytes, rgb != null);
+                        }
+                    }
+                    zlib.Write(rows.AsSpan(0, count * filteredStride));
+                    top += count;
                 }
-                zlib.Write(rows.AsSpan(0, count * filteredStride));
-                top += count;
             }
+            idat.CompleteChunk();
         }
-        idat.CompleteChunk();
+        finally
+        {
+            pool.Return(rows, clearArray: true);
+            if (rgbBuffer != null) pool.Return(rgbBuffer, clearArray: true);
+            if (idatBuffer != null) pool.Return(idatBuffer, clearArray: true);
+        }
         WriteChunk(output, "IEND"u8, ReadOnlySpan<byte>.Empty);
-        GC.KeepAlive(source);
     }
 
-    private static unsafe void FilterRow(byte* source, byte* output, int length)
+    private static unsafe void FilterRow(byte* source, byte* output, int length, bool sourceIsRgb)
     {
         int offset = 0;
         for (int channel = 0; channel < BytesPerPixel; channel++)
-            output[channel] = source[BytesPerPixel - 1 - channel];
+            output[channel] = source[sourceIsRgb ? (channel ^ 1) : BytesPerPixel - 1 - channel];
         offset += BytesPerPixel;
 
-        Vector128<byte> bigEndianRgb = Vector128.Create((byte)5, 4, 3, 2, 1, 0, 11, 10, 9, 8, 7, 6, 128, 128, 128, 128);
+        Vector128<byte> bigEndianRgb = sourceIsRgb
+            ? Vector128.Create((byte)1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 128, 128, 128, 128)
+            : Vector128.Create((byte)5, 4, 3, 2, 1, 0, 11, 10, 9, 8, 7, 6, 128, 128, 128, 128);
         // A vector writes two RGB pixels. The next iteration or scalar tail overwrites the last four lanes.
         for (; offset <= length - 16; offset += 2 * BytesPerPixel)
         {
@@ -82,7 +118,7 @@ internal static class Rgb48PngEncoder
         {
             for (int channel = 0; channel < BytesPerPixel; channel++)
             {
-                int index = offset + BytesPerPixel - 1 - channel;
+                int index = offset + (sourceIsRgb ? (channel ^ 1) : BytesPerPixel - 1 - channel);
                 output[offset + channel] = unchecked((byte)(source[index] - source[index - BytesPerPixel]));
             }
         }
@@ -136,9 +172,8 @@ internal static class Rgb48PngEncoder
         return table;
     }
 
-    private sealed class IdatStream(Stream output) : Stream
+    private sealed class IdatStream(Stream output, byte[] buffer) : Stream
     {
-        private readonly byte[] buffer = new byte[IdatChunkSize];
         private int used;
 
         public override bool CanRead => false;
@@ -153,11 +188,11 @@ internal static class Rgb48PngEncoder
         {
             while (!source.IsEmpty)
             {
-                int count = Math.Min(source.Length, buffer.Length - used);
+                int count = Math.Min(source.Length, IdatChunkSize - used);
                 source[..count].CopyTo(buffer.AsSpan(used));
                 used += count;
                 source = source[count..];
-                if (used == buffer.Length)
+                if (used == IdatChunkSize)
                     CompleteChunk();
             }
         }

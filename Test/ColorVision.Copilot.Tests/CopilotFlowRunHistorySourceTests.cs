@@ -71,6 +71,43 @@ public sealed class CopilotFlowRunHistorySourceTests
         Assert.Equal(new[] { "history.db" }, Directory.GetFiles(fixture.Root).Select(Path.GetFileName));
     }
 
+    [Theory]
+    [InlineData("status", "real")]
+    [InlineData("final_outcome", "real")]
+    [InlineData("elapsed_ms", "real")]
+    [InlineData("status", "integer")]
+    [InlineData("final_outcome", "integer")]
+    public async Task InvalidRunNumbersCannotQualifyAsHistoryEvidence(string column, string storageClass)
+    {
+        using var fixture = new DatabaseFixture();
+        int anchorId;
+        using (var db = fixture.CreateDatabase())
+        {
+            var previous = InsertRun(db);
+            InsertRun(db);
+            anchorId = InsertRun(db).Id;
+            var validValue = column switch
+            {
+                "status" => (int)FlowStatus.Completed,
+                "final_outcome" => (int)FlowFinalOutcome.Succeeded,
+                _ => 1000
+            };
+            object invalidValue = storageClass == "real" ? (object)(validValue + 0.25) : validValue + (1L << 32);
+            db.Ado.ExecuteCommand($"UPDATE FlowRunRecord SET {column}=@value WHERE id=@id",
+                new SugarParameter("@value", invalidValue), new SugarParameter("@id", previous.Id));
+            Assert.Equal(storageClass, db.Ado.GetString($"SELECT typeof({column}) FROM FlowRunRecord WHERE id=@id",
+                new SugarParameter("@id", previous.Id)));
+        }
+        var service = new CopilotFlowRunHistoryInspectionService(fixture.Reader.ReadAsync);
+
+        var outsideWindow = await service.InspectAsync(anchorId, null, 1, CancellationToken.None);
+        var insideWindow = await service.InspectAsync(anchorId, null, 2, CancellationToken.None);
+
+        Assert.True(outsideWindow.Success, outsideWindow.ErrorMessage);
+        Assert.False(insideWindow.Success);
+        Assert.Equal(CopilotToolFailureKind.Validation, insideWindow.FailureKind);
+    }
+
     [Fact]
     public async Task StableFlowKeyNeverBorrowsLegacyOrOtherKeysSharingTemplateNameSerialOrId()
     {

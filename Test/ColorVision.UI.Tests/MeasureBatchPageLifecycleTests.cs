@@ -7,6 +7,7 @@ using ColorVision.Engine.Templates.Jsons.FOV2;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.ImageEditor;
 using ColorVision.Themes;
+using ColorVision.UI;
 using Microsoft.VisualBasic.FileIO;
 using Newtonsoft.Json;
 using SqlSugar;
@@ -123,6 +124,114 @@ public sealed class MeasureBatchPageLifecycleTests
                     .Select(_ => new AlgResultMasterModel { BatchId = batch.Id, ImgFile = imageFile, CreateDate = DateTime.Now }).ToList()).ExecuteCommand();
             }
             return (batch, imageId, masterId, imageFile);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchDetailsPreservePartialRowsThenReportCompleteAfterTheOriginalDatabaseRecovers(bool algorithmTableMissing)
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-batch-details-retry-");
+        try
+        {
+            WpfTestHost.Invoke(() =>
+            {
+                using var resources = new PresentationResources();
+                var config = new ConnectionConfig
+                {
+                    ConnectionString = $"Data Source={Path.Combine(files.FullName, "history.db")};Pooling=False",
+                    DbType = SqlSugar.DbType.Sqlite, InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
+                };
+                int originalDatabaseReads = 0;
+                var endpoint = new MySqlConnectedEndpoint(_ => false, () =>
+                {
+                    originalDatabaseReads++;
+                    return new SqlSugarClient(config);
+                });
+                var batch = new MeasureBatchModel { Id = 37, Code = "owned-batch", DatabaseEndpoint = endpoint };
+                using var db = new SqlSugarClient(config);
+                if (algorithmTableMissing)
+                {
+                    db.CodeFirst.InitTables<MeasureResultImgModel>();
+                    db.Insertable(new MeasureResultImgModel { BatchId = batch.Id, ResultCode = -1 }).ExecuteCommand();
+                }
+                else
+                {
+                    db.CodeFirst.InitTables<AlgResultMasterModel>();
+                    db.Insertable(new AlgResultMasterModel
+                    {
+                        BatchId = batch.Id, ImgFileType = (ViewResultAlgType)int.MaxValue, ResultCode = -1, CreateDate = DateTime.Now,
+                    }).ExecuteCommand();
+                }
+
+                using var page = new MeasureBatchPage(new Frame(), batch);
+                var capture = typeof(MeasureBatchPage).GetMethod("CaptureCopilotMeasurementResultSnapshot", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+                var partial = Reload();
+                Assert.False(partial.HasLoadedDetails);
+                Assert.False(partial.LastQuerySucceeded);
+                AssertPartialRows();
+                string partialContext = CopilotBusinessContextBuilder.BuildMeasurementResultContextItem(partial).Content;
+                Assert.Contains("Last query: Failed", partialContext);
+                Assert.DoesNotContain("Loaded result shape", partialContext);
+
+                if (algorithmTableMissing)
+                    db.CodeFirst.InitTables<AlgResultMasterModel>();
+                else
+                    db.CodeFirst.InitTables<MeasureResultImgModel>();
+
+                var recovered = Reload();
+                Assert.True(recovered.HasLoadedDetails);
+                Assert.True(recovered.LastQuerySucceeded);
+                AssertPartialRows();
+                Assert.Equal((page.ViewResultImages.Count, page.ViewResultAlgs.Count), (recovered.ImageResultCount, recovered.AlgorithmResultCount));
+
+                db.Deleteable<MeasureResultImgModel>().Where(row => row.BatchId == batch.Id).ExecuteCommand();
+                db.Deleteable<AlgResultMasterModel>().Where(row => row.BatchId == batch.Id).ExecuteCommand();
+                var empty = Reload();
+                Assert.True(empty.HasLoadedDetails);
+                Assert.True(empty.LastQuerySucceeded);
+                Assert.Empty(page.ViewResultImages);
+                Assert.Empty(page.ViewResultAlgs);
+                string emptyContext = CopilotBusinessContextBuilder.BuildMeasurementResultContextItem(empty).Content;
+                Assert.Contains("Image results: 0", emptyContext);
+                Assert.Contains("Algorithm results: 0", emptyContext);
+                Assert.Same(endpoint, batch.DatabaseEndpoint);
+                Assert.Equal(3, originalDatabaseReads);
+
+                page.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent, page));
+                var unloaded = Assert.IsType<CopilotMeasurementResultContextSnapshot>(capture.Invoke(page, null));
+                Assert.False(unloaded.HasLoadedDetails);
+                Assert.Empty(unloaded.LoadedBatchSourceRef);
+
+                CopilotMeasurementResultContextSnapshot Reload()
+                {
+                    page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent, page));
+                    return Assert.IsType<CopilotMeasurementResultContextSnapshot>(capture.Invoke(page, null));
+                }
+
+                void AssertPartialRows()
+                {
+                    if (algorithmTableMissing)
+                    {
+                        Assert.Equal(-1, Assert.Single(page.ViewResultImages).ResultCode);
+                        Assert.Empty(page.ViewResultAlgs);
+                    }
+                    else
+                    {
+                        Assert.Empty(page.ViewResultImages);
+                        var algorithm = Assert.Single(page.ViewResultAlgs);
+                        Assert.Equal(-1, algorithm.ResultCode);
+                        Assert.Same(endpoint, algorithm.AlgResultMasterModel.DatabaseEndpoint);
+                    }
+                }
+            });
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
         }
     }
 

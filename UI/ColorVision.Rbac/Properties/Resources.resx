@@ -468,4 +468,57 @@
   <data name="首次登录必须修改默认密码。" xml:space="preserve">
     <value>首次登录必须修改默认密码。</value>
   </data>
+  <data name="HTTP 激活需要预置服务器公钥，请联系维护人员。" xml:space="preserve"><value>HTTP 激活需要预置服务器公钥，请联系维护人员。</value></data>
+  <data name="TPM 离线" xml:space="preserve"><value>TPM 离线</value></data>
+  <data name="{0} · 到期 {1}" xml:space="preserve"><value>{0} · 到期 {1}</value></data>
+  <data name="{0}（本机）" xml:space="preserve"><value>{0}（本机）</value></data>
+  <data name="使用中的设备" xml:space="preserve"><value>使用中的设备</value></data>
+  <data name="使用中的设备（{0} / {1}）" xml:space="preserve"><value>使用中的设备（{0} / {1}）</value></data>
+  <data name="使用已有许可证" xml:space="preserve"><value>使用已有许可证</value></data>
+  <data name="共享电脑（在线）" xml:space="preserve"><value>共享电脑（在线）</value></data>
+  <data name="刷新状态" xml:space="preserve"><value>刷新状态</value></data>
+  <data name="剪贴板暂不可用，请重试。" xml:space="preserve"><value>剪贴板暂不可用，请重试。</value></data>
+  <data name="另一个 ColorVision 窗口正在处理激活，请稍后重试。" xml:space="preserve"><value>另一个 ColorVision 窗口正在处理激活，请稍后重试。</value></data>
+  <data name="在线租约" xml:space="preserve"><value>在线租约</value></data>
+  <data name="复制许可证" xml:space="preserve"><value>复制许可证</value></data>
+  <data name="已释放本机。" xml:space="preserve"><value>已释放本机。</value></data>
+  <data name="当前无法连接激活服务器，设备列表可能仅显示本机的离线凭据。" xml:space="preserve"><value>当前无法连接激活服务器，设备列表可能仅显示本机的离线凭据。</value></data>
+  <data name="我的电脑（TPM 离线）" xml:space="preserve"><value>我的电脑（TPM 离线）</value></data>
+  <data name="无法读取或保存本机激活记录。" xml:space="preserve"><value>无法读取或保存本机激活记录。</value></data>
+  <data name="暂无使用中的设备。" xml:space="preserve"><value>暂无使用中的设备。</value></data>
+  <data name="服务器记录设备名、公钥指纹和激活时间，用于识别设备及计算名额。" xml:space="preserve"><value>服务器记录设备名、公钥指纹和激活时间，用于识别设备及计算名额。</value></data>
+  <data name="服务器返回的激活数据无法验证。" xml:space="preserve"><value>服务器返回的激活数据无法验证。</value></data>
+  <data name="本机密钥不可用，请检查 Windows 账户或 TPM 状态。" xml:space="preserve"><value>本机密钥不可用，请检查 Windows 账户或 TPM 状态。</value></data>
+  <data name="本机已激活 · TPM 离线" xml:space="preserve"><value>本机已激活 · TPM 离线</value></data>
+  <data name="本机已激活 · 在线租约" xml:space="preserve"><value>本机已激活 · 在线租约</value></data>
+  <data name="本机待联网续期" xml:space="preserve"><value>本机待联网续期</value></data>
+  <data name="本机无法创建 TPM 密钥。可选择共享电脑（在线）。" xml:space="preserve"><value>本机无法创建 TPM 密钥。可选择共享电脑（在线）。</value></data>
+  <data name="本机时间异常，请校准后联网刷新。" xml:space="preserve"><value>本机时间异常，请校准后联网刷新。</value></data>
+  <data name="本机未激活" xml:space="preserve"><value>本机未激活</value></data>
+  <data name="本机没有可续期的激活记录。" xml:space="preserve"><value>本机没有可续期的激活记录。</value></data>
+  <data name="正在读取激活状态…" xml:space="preserve"><value>正在读取激活状态…</value></data>
+  <data name="激活" xml:space="preserve"><value>激活</value></data>
+  <data name="激活服务器公钥无效，请联系维护人员。" xml:space="preserve"><value>激活服务器公钥无效，请联系维护人员。</value></data>
+  <data name="激活服务器地址无效。" xml:space="preserve"><value>激活服务器地址无效。</value></data>
+  <data name="激活本机" xml:space="preserve"><value>激活本机</value></data>
+  <data name="激活请求未完成，请重试。" xml:space="preserve"><value>激活请求未完成，请重试。</value></data>
+  <data name="申请许可证并查看设备占用。激活状态仅在此处显示，不影响软件功能。" xml:space="preserve"><value>申请许可证并查看设备占用。激活状态仅在此处显示，不影响软件功能。</value></data>
+  <data name="离线凭据到期 {0}" xml:space="preserve"><value>离线凭据到期 {0}</value></data>
+  <data name="离线模式需要 TPM，联网可续期。在线模式在此窗口打开时续租，关闭后由服务器按租约到期回收。" xml:space="preserve"><value>离线模式需要 TPM，联网可续期。在线模式在此窗口打开时续租，关闭后由服务器按租约到期回收。</value></data>
+  <data name="联网申请并激活" xml:space="preserve"><value>联网申请并激活</value></data>
+  <data name="许可证到期 {0}" xml:space="preserve"><value>许可证到期 {0}</value></data>
+  <data name="许可证已到期" xml:space="preserve"><value>许可证已到期</value></data>
+  <data name="许可证已到期。" xml:space="preserve"><value>许可证已到期。</value></data>
+  <data name="许可证已复制。持有许可证的人可以占用可用设备名额。" xml:space="preserve"><value>许可证已复制。持有许可证的人可以占用可用设备名额。</value></data>
+  <data name="许可证无效，请核对后重试。" xml:space="preserve"><value>许可证无效，请核对后重试。</value></data>
+  <data name="许可证激活" xml:space="preserve"><value>许可证激活</value></data>
+  <data name="设备名额已满，请先在其他设备上释放，或等待租约到期。" xml:space="preserve"><value>设备名额已满，请先在其他设备上释放，或等待租约到期。</value></data>
+  <data name="请先释放本机的现有激活。" xml:space="preserve"><value>请先释放本机的现有激活。</value></data>
+  <data name="请求过于频繁，请稍后重试。" xml:space="preserve"><value>请求过于频繁，请稍后重试。</value></data>
+  <data name="请输入许可证。" xml:space="preserve"><value>请输入许可证。</value></data>
+  <data name="选择设备类型" xml:space="preserve"><value>选择设备类型</value></data>
+  <data name="释放后，本机需要联网重新激活。是否继续？" xml:space="preserve"><value>释放后，本机需要联网重新激活。是否继续？</value></data>
+  <data name="释放本机" xml:space="preserve"><value>释放本机</value></data>
+  <data name="云盘正在上传，请先暂停，再添加图像。" xml:space="preserve"><value>云盘正在上传，请先暂停，再添加图像。</value></data>
+  <data name="所有文件|*.*" xml:space="preserve"><value>所有文件|*.*</value></data>
 </root>

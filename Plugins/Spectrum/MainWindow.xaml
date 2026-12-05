@@ -96,8 +96,9 @@
             <Border Grid.Column="1" Background="{DynamicResource GlobalBackground}">
                 <Border x:Name="CompactDragRegion" MinWidth="48" Visibility="Collapsed" />
             </Border>
-            <Button Grid.Column="2" Width="32" Height="32" Margin="4,0" Padding="7" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"
-                    Style="{StaticResource PanelIconButtonStyle}" ToolTip="{x:Static uiProperties:Resources.GeneralSettings}" Click="EditEmissionSP100Config_Click">
+            <Button Grid.Column="2" Width="32" Height="32" Margin="4,0" WindowChrome.IsHitTestVisibleInChrome="True"
+                    Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
+                    ToolTip="{x:Static uiProperties:Resources.GeneralSettings}" Click="EditEmissionSP100Config_Click">
                 <Button.Triggers>
                     <EventTrigger RoutedEvent="Button.Click">
                         <BeginStoryboard>
@@ -107,7 +108,7 @@
                         </BeginStoryboard>
                     </EventTrigger>
                 </Button.Triggers>
-                <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource GlobalTextBrush}" RenderTransformOrigin="0.5,0.5" Text="&#xE713;">
+                <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
                     <TextBlock.RenderTransform>
                         <RotateTransform x:Name="rotateTransform2" />
                     </TextBlock.RenderTransform>
@@ -203,7 +204,9 @@
                                                 <WrapPanel Margin="0,0,0,6">
                                                     <TextBlock Width="110" Text="{x:Static properties:Resources.IntegrationTimeMs}" />
                                                     <TextBox Width="90" VerticalAlignment="Center" Style="{StaticResource TextBox.Small}" Text="{Binding IntTime}" TextWrapping="Wrap" />
-                                                    <Button Width="28" Height="28" Margin="4,0,4,0" Padding="0" HorizontalAlignment="Left" Click="EditMeasurementDataConfig_Click">
+                                                    <Button Width="28" Height="28" Margin="4,0,4,0" HorizontalAlignment="Left" Click="EditMeasurementDataConfig_Click"
+                                                            Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
+                                                            ToolTip="{x:Static properties:Resources.MeasurementParameters}">
                                                         <Button.Triggers>
                                                             <EventTrigger RoutedEvent="Button.Click">
                                                                 <BeginStoryboard>
@@ -213,7 +216,7 @@
                                                                 </BeginStoryboard>
                                                             </EventTrigger>
                                                         </Button.Triggers>
-                                                        <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource GlobalTextBrush}" RenderTransformOrigin="0.5,0.5" Text="&#xE713;">
+                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
                                                             <TextBlock.RenderTransform>
                                                                 <RotateTransform x:Name="rotateTransform21" />
                                                             </TextBlock.RenderTransform>
@@ -234,7 +237,9 @@
                                                 <TextBlock Margin="0,0,0,4" FontWeight="SemiBold" Text="{x:Static properties:Resources.ZeroCalibration}" />
                                                 <StackPanel Margin="0,0,0,6" Orientation="Horizontal">
                                                     <Button x:Name="button3" Margin="0,0,4,0" Padding="10,4" Background="{DynamicResource WarningBrush}" Click="Button3_Click" Content="{x:Static properties:Resources.单次校零}" Foreground="White" />
-                                                    <Button Width="28" Height="28" Margin="4,0,0,0" Padding="0" HorizontalAlignment="Left" Click="EditAutodarkParam_Click">
+                                                    <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditAutodarkParam_Click"
+                                                            Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
+                                                            ToolTip="{x:Static properties:Resources.AutoDarkControlMode}">
                                                         <Button.Triggers>
                                                             <EventTrigger RoutedEvent="Button.Click">
                                                                 <BeginStoryboard>
@@ -244,7 +249,7 @@
                                                                 </BeginStoryboard>
                                                             </EventTrigger>
                                                         </Button.Triggers>
-                                                        <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource GlobalTextBrush}" RenderTransformOrigin="0.5,0.5" Text="&#xE713;">
+                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
                                                             <TextBlock.RenderTransform>
                                                                 <RotateTransform x:Name="rotateTransform24" />
                                                             </TextBlock.RenderTransform>
@@ -309,7 +314,9 @@
                                                 <StackPanel Visibility="{Binding ShutterController.IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
                                                     <StackPanel Margin="0,0,0,4" Orientation="Horizontal">
                                                         <Button Padding="10,4" Background="{DynamicResource PrimaryBrush}" Command="{Binding ShutterController.ConnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Connect}" Foreground="White" />
-                                                        <Button Width="28" Height="28" Margin="4,0,0,0" Padding="0" HorizontalAlignment="Left" Click="EditShutterConfig_Click">
+                                                        <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditShutterConfig_Click"
+                                                                Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
+                                                                ToolTip="{x:Static properties:Resources.Shutter}">
                                                             <Button.Triggers>
                                                                 <EventTrigger RoutedEvent="Button.Click">
                                                                     <BeginStoryboard>
@@ -319,7 +326,7 @@
                                                                     </BeginStoryboard>
                                                                 </EventTrigger>
                                                             </Button.Triggers>
-                                                            <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource GlobalTextBrush}" RenderTransformOrigin="0.5,0.5" Text="&#xE713;">
+                                                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
                                                                 <TextBlock.RenderTransform>
                                                                     <RotateTransform x:Name="rotateTransform26" />
                                                                 </TextBlock.RenderTransform>
@@ -347,7 +354,9 @@
                                                 <StackPanel Visibility="{Binding FilterWheelController.IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
                                                     <StackPanel Margin="0,0,0,4" Orientation="Horizontal">
                                                         <Button Padding="10,4" Background="{DynamicResource PrimaryBrush}" Command="{Binding FilterWheelController.ConnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Connect}" Foreground="White" />
-                                                        <Button Width="28" Height="28" Margin="4,0,0,0" Padding="0" HorizontalAlignment="Left" Click="EditFilterWheelConfig_Click">
+                                                        <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditFilterWheelConfig_Click"
+                                                                Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
+                                                                ToolTip="{x:Static properties:Resources.FilterWheel}">
                                                             <Button.Triggers>
                                                                 <EventTrigger RoutedEvent="Button.Click">
                                                                     <BeginStoryboard>
@@ -357,7 +366,7 @@
                                                                     </BeginStoryboard>
                                                                 </EventTrigger>
                                                             </Button.Triggers>
-                                                            <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource GlobalTextBrush}" RenderTransformOrigin="0.5,0.5" Text="&#xE713;">
+                                                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
                                                                 <TextBlock.RenderTransform>
                                                                     <RotateTransform x:Name="rotateTransformFW" />
                                                                 </TextBlock.RenderTransform>
@@ -432,7 +441,9 @@
                                                                 </Style>
                                                             </Button.Style>
                                                         </Button>
-                                                        <Button Width="28" Height="28" Margin="4,0,0,0" Padding="0" HorizontalAlignment="Left" Click="EditSmuConfig_Click" IsEnabled="{Binding SmuController.CanEditConnectionSettings}" Visibility="{Binding SmuController.IsOpen, Converter={StaticResource bool2VisibilityConverter1}}">
+                                                        <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditSmuConfig_Click"
+                                                                Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}" ToolTip="{x:Static properties:Resources.SmuSourceMeter}"
+                                                                IsEnabled="{Binding SmuController.CanEditConnectionSettings}" Visibility="{Binding SmuController.IsOpen, Converter={StaticResource bool2VisibilityConverter1}}">
                                                             <Button.Triggers>
                                                                 <EventTrigger RoutedEvent="Button.Click">
                                                                     <BeginStoryboard>
@@ -442,7 +453,7 @@
                                                                     </BeginStoryboard>
                                                                 </EventTrigger>
                                                             </Button.Triggers>
-                                                            <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource GlobalTextBrush}" RenderTransformOrigin="0.5,0.5" Text="&#xE713;">
+                                                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
                                                                 <TextBlock.RenderTransform>
                                                                     <RotateTransform x:Name="rotateTransformSmuConfig" />
                                                                 </TextBlock.RenderTransform>
@@ -551,7 +562,8 @@
                                                     <Button Width="30" Height="30" Margin="0,1,5,0" Padding="2" Click="Export_Click" ToolTip="{display:DisplayText Key=导出测量结果 CSV}">
                                                         <Rectangle Width="16" Height="16" Fill="{DynamicResource DISave}" />
                                                     </Button>
-                                                    <Button Width="30" Height="30" Margin="0,1,5,0" Padding="2" Click="Cleartable_Click" ToolTip="{display:DisplayText Key='清空当前视图（不删除数据库记录）'}">
+                                                    <Button Style="{DynamicResource CV.Button.ToolbarIcon}" Click="Cleartable_Click" Margin="1,0"
+                                                            ToolTip="{display:DisplayText Key='清空当前视图（不删除数据库记录）'}" AutomationProperties.Name="{display:DisplayText Key='清空当前视图（不删除数据库记录）'}">
                                                         <Button.Triggers>
                                                             <EventTrigger RoutedEvent="Button.Click">
                                                                 <BeginStoryboard>
@@ -562,13 +574,17 @@
                                                                 </BeginStoryboard>
                                                             </EventTrigger>
                                                         </Button.Triggers>
-                                                        <Image RenderTransformOrigin="0.5,0.5" Source="{DynamicResource DrawingImageDelete}" Stretch="Uniform">
-                                                            <Image.RenderTransform>
+                                                        <Path Style="{DynamicResource PanelActionIconPathStyle}"
+                                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                              Data="M3.5,5 H14.5 M7,5 V3.3 H11 V5 M5,5 L5.75,14.5 H12.25 L13,5 M7.6,7.5 V12 M10.4,7.5 V12" RenderTransformOrigin="0.5,0.5">
+                                                            <Path.RenderTransform>
                                                                 <ScaleTransform x:Name="ScaleTransform" ScaleX="1" ScaleY="1" />
-                                                            </Image.RenderTransform>
-                                                        </Image>
+                                                            </Path.RenderTransform>
+                                                        </Path>
                                                     </Button>
-                                                    <Button Grid.Column="1" Width="30" Height="30" Margin="0,1,5,0" Padding="2" HorizontalAlignment="Left" Command="{Binding ViewResultManager.EditConfigCommand}">
+                                                    <Button Grid.Column="1" Width="30" Height="30" Margin="0,1,5,0" HorizontalAlignment="Left" Command="{Binding ViewResultManager.EditConfigCommand}"
+                                                            Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
+                                                            ToolTip="{x:Static uiProperties:Resources.GeneralSettings}">
                                                         <Button.Triggers>
                                                             <EventTrigger RoutedEvent="Button.Click">
                                                                 <BeginStoryboard>
@@ -578,9 +594,9 @@
                                                                 </BeginStoryboard>
                                                             </EventTrigger>
                                                         </Button.Triggers>
-                                                        <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}" Text="&#xE713;">
+                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
                                                             <TextBlock.RenderTransform>
-                                                                <RotateTransform x:Name="rotateTransform99" CenterX="8" CenterY="8" />
+                                                                <RotateTransform x:Name="rotateTransform99" />
                                                             </TextBlock.RenderTransform>
                                                         </TextBlock>
                                                     </Button>

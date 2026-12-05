@@ -799,7 +799,7 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 CIE 色度图 的本地化字符串。
+        ///   查找类似 色度图 的本地化字符串。
         /// </summary>
         public static string Cie_Title {
             get {
@@ -1681,24 +1681,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 当前伪彩色 的本地化字符串。
-        /// </summary>
-        public static string PseudoColor_CurrentPseudoColor {
-            get {
-                return ResourceManager.GetString("PseudoColor_CurrentPseudoColor", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 伪彩色默认值 的本地化字符串。
-        /// </summary>
-        public static string PseudoColor_DefaultPseudoColor {
-            get {
-                return ResourceManager.GetString("PseudoColor_DefaultPseudoColor", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 伪彩色 的本地化字符串。
         /// </summary>
         public static string PseudoColor_Group {
@@ -1861,51 +1843,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 关闭 的本地化字符串。
-        /// </summary>
-        public static string Settings_Close {
-            get {
-                return ResourceManager.GetString("Settings_Close", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 默认显示参数 的本地化字符串。
-        /// </summary>
-        public static string Settings_DefaultDisplayParams {
-            get {
-                return ResourceManager.GetString("Settings_DefaultDisplayParams", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 默认图像缩放 的本地化字符串。
-        /// </summary>
-        public static string Settings_DefaultImageScaling {
-            get {
-                return ResourceManager.GetString("Settings_DefaultImageScaling", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 默认实时相机参数 的本地化字符串。
-        /// </summary>
-        public static string Settings_DefaultRealtimeCameraParams {
-            get {
-                return ResourceManager.GetString("Settings_DefaultRealtimeCameraParams", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 默认文本样式 的本地化字符串。
-        /// </summary>
-        public static string Settings_DefaultTextStyle {
-            get {
-                return ResourceManager.GetString("Settings_DefaultTextStyle", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 绘制工具栏 (ToolBarDraw) 的本地化字符串。
         /// </summary>
         public static string Settings_DrawToolbar {
@@ -1978,15 +1915,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 图像设置 的本地化字符串。
-        /// </summary>
-        public static string Settings_ImageSettingsTitle {
-            get {
-                return ResourceManager.GetString("Settings_ImageSettingsTitle", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 左侧工具栏 (ToolBarLeft) 的本地化字符串。
         /// </summary>
         public static string Settings_LeftToolbar {
@@ -1996,38 +1924,11 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 物理尺寸默认值 的本地化字符串。
-        /// </summary>
-        public static string Settings_PhysicalSizeDefaults {
-            get {
-                return ResourceManager.GetString("Settings_PhysicalSizeDefaults", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 右侧工具栏 (ToolBarRight) 的本地化字符串。
         /// </summary>
         public static string Settings_RightToolbar {
             get {
                 return ResourceManager.GetString("Settings_RightToolbar", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 保存 的本地化字符串。
-        /// </summary>
-        public static string Settings_Save {
-            get {
-                return ResourceManager.GetString("Settings_Save", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 TIF 打开器 的本地化字符串。
-        /// </summary>
-        public static string Settings_TifOpener {
-            get {
-                return ResourceManager.GetString("Settings_TifOpener", resourceCulture);
             }
         }
         
@@ -2050,92 +1951,11 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 错误 的本地化字符串。
-        /// </summary>
-        public static string Sfr_ExportFailed {
-            get {
-                return ResourceManager.GetString("Sfr_ExportFailed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 导出成功 的本地化字符串。
-        /// </summary>
-        public static string Sfr_ExportSuccess {
-            get {
-                return ResourceManager.GetString("Sfr_ExportSuccess", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 数据已成功导出到: 的本地化字符串。
-        /// </summary>
-        public static string Sfr_ExportSuccessMsg {
-            get {
-                return ResourceManager.GetString("Sfr_ExportSuccessMsg", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 未找到对应频率 的本地化字符串。
-        /// </summary>
-        public static string Sfr_FreqNotFound {
-            get {
-                return ResourceManager.GetString("Sfr_FreqNotFound", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 频率输入错误 的本地化字符串。
-        /// </summary>
-        public static string Sfr_FrequencyInputError {
-            get {
-                return ResourceManager.GetString("Sfr_FrequencyInputError", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 MTF输入错误 的本地化字符串。
-        /// </summary>
-        public static string Sfr_MtfInputError {
-            get {
-                return ResourceManager.GetString("Sfr_MtfInputError", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 未找到对应MTF 的本地化字符串。
-        /// </summary>
-        public static string Sfr_MtfNotFound {
-            get {
-                return ResourceManager.GetString("Sfr_MtfNotFound", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 锐化 的本地化字符串。
         /// </summary>
         public static string Sharpening {
             get {
                 return ResourceManager.GetString("Sharpening", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 修改后需点击应用重新渲染 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_ApplyNote {
-            get {
-                return ResourceManager.GetString("ThreeD_ApplyNote", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 应用并刷新 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_ApplyRefresh {
-            get {
-                return ResourceManager.GetString("ThreeD_ApplyRefresh", resourceCulture);
             }
         }
         
@@ -2185,15 +2005,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 相机位置 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_CameraPosition {
-            get {
-                return ResourceManager.GetString("ThreeD_CameraPosition", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 取消 的本地化字符串。
         /// </summary>
         public static string ThreeD_Cancel {
@@ -2208,15 +2019,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string ThreeD_Collapse {
             get {
                 return ResourceManager.GetString("ThreeD_Collapse", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 减少高度 (Num- / -) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_DecreaseHeightToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_DecreaseHeightToolTip", resourceCulture);
             }
         }
         
@@ -2329,15 +2131,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 导出当前3D网格为 OBJ 或 STL 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_ExportModelToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_ExportModelToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 模型已导出：{0} 的本地化字符串。
         /// </summary>
         public static string ThreeD_ExportSucceededFormat {
@@ -2419,24 +2212,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 高度 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_Height {
-            get {
-                return ResourceManager.GetString("ThreeD_Height", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 高度缩放 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_HeightScale {
-            get {
-                return ResourceManager.GetString("ThreeD_HeightScale", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 已隐藏 {0} 的本地化字符串。
         /// </summary>
         public static string ThreeD_HiddenFormat {
@@ -2460,15 +2235,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string ThreeD_HideSelected {
             get {
                 return ResourceManager.GetString("ThreeD_HideSelected", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 增加高度 (Num+ / +) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_IncreaseHeightToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_IncreaseHeightToolTip", resourceCulture);
             }
         }
         
@@ -2653,51 +2419,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 视角方向 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_LookDirection {
-            get {
-                return ResourceManager.GetString("ThreeD_LookDirection", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 下看 (C) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_LookDownToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_LookDownToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 左看 (D) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_LookLeftToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_LookLeftToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 右看 (F) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_LookRightToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_LookRightToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 上看 (A) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_LookUpToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_LookUpToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 材质 的本地化字符串。
         /// </summary>
         public static string ThreeD_Material {
@@ -2788,15 +2509,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 鼠标 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_Mouse {
-            get {
-                return ResourceManager.GetString("ThreeD_Mouse", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 鼠标操作 的本地化字符串。
         /// </summary>
         public static string ThreeD_MouseControls {
@@ -2814,42 +2526,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string ThreeD_MouseControlsGuide {
             get {
                 return ResourceManager.GetString("ThreeD_MouseControlsGuide", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 后退 (B) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_MoveBackToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_MoveBackToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 前进 (T) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_MoveForwardToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_MoveForwardToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 左移 (L) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_MoveLeftToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_MoveLeftToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 右移 (R) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_MoveRightToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_MoveRightToolTip", resourceCulture);
             }
         }
         
@@ -2926,42 +2602,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 渲染设置 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_RenderSettings {
-            get {
-                return ResourceManager.GetString("ThreeD_RenderSettings", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 重置视角 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_ResetView {
-            get {
-                return ResourceManager.GetString("ThreeD_ResetView", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 重置视角 (Home) 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_ResetViewToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_ResetViewToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 分辨率 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_Resolution {
-            get {
-                return ResourceManager.GetString("ThreeD_Resolution", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 右 的本地化字符串。
         /// </summary>
         public static string ThreeD_Right {
@@ -3016,15 +2656,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 保存当前3D视图为图片 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_ScreenshotToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_ScreenshotToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 搜索节点 的本地化字符串。
         /// </summary>
         public static string ThreeD_SearchNodes {
@@ -3048,15 +2679,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string ThreeD_Settings {
             get {
                 return ResourceManager.GetString("ThreeD_Settings", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 渲染分辨率设置 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_SettingsToolTip {
-            get {
-                return ResourceManager.GetString("ThreeD_SettingsToolTip", resourceCulture);
             }
         }
         
@@ -3106,24 +2728,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 目标分辨率 X: 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_TargetResolutionX {
-            get {
-                return ResourceManager.GetString("ThreeD_TargetResolutionX", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 目标分辨率 Y: 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_TargetResolutionY {
-            get {
-                return ResourceManager.GetString("ThreeD_TargetResolutionY", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 纹理材质 的本地化字符串。
         /// </summary>
         public static string ThreeD_TexturedMaterial {
@@ -3156,15 +2760,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string ThreeD_TopViewToolTip {
             get {
                 return ResourceManager.GetString("ThreeD_TopViewToolTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 值 的本地化字符串。
-        /// </summary>
-        public static string ThreeD_Value {
-            get {
-                return ResourceManager.GetString("ThreeD_Value", resourceCulture);
             }
         }
         

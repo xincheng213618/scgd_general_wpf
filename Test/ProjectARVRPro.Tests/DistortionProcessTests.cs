@@ -9,9 +9,11 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class DistortionProcessTests
 {
+    private const string ValidTv = """{"TV_distortion":{"horizontalRatio":0,"verticalRatio":0}}""";
+
     [Theory]
-    [InlineData(false, null, "没有可判定")]
-    [InlineData(true, null, "没有可判定")]
+    [InlineData(false, null, "实际 0 条")]
+    [InlineData(true, null, "实际 0 条")]
     [InlineData(false, """{"TV_distortion":{}}""", "没有可判定")]
     [InlineData(true, """{"TV_distortion":{}}""", "没有可判定")]
     [InlineData(false, """{"TV_distortion":{"horizontalRatio":0}}""", "缺少水平或垂直")]
@@ -21,7 +23,77 @@ public sealed class DistortionProcessTests
     public async Task NoOrInvalidMeasurementsFailAndClearOnlyTheAffectedOutput(bool dynamic, string? source, string reason)
     {
         using var files = new DistortionFiles(source);
+        await AssertRejected(files.CreateProcess(dynamic), dynamic, reason);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task FailedMasterRejectsBeforeReadingAnyDetails(bool dynamic, bool hasStaleDetail)
+    {
+        using var files = new DistortionFiles(ValidTv);
+        files.AddRecord(ValidTv, detailCount: hasStaleDetail ? 1 : 0, resultCode: -1, result: "IncompleteGrid");
+
+        string message = await AssertRejected(files.CreateProcess(dynamic), dynamic, "畸变结果 ID 2 执行失败，ResultCode=-1");
+
+        Assert.Contains("IncompleteGrid", message);
+        Assert.Empty(files.DetailReads);
+    }
+
+    [Theory]
+    [InlineData(false, null, 0, "实际 0 条")]
+    [InlineData(true, ValidTv, 2, "实际 2 条")]
+    [InlineData(false, null, 1, "结果文件缺失")]
+    [InlineData(true, "null", 1, "内容为空")]
+    [InlineData(false, "{bad", 1, "明细")]
+    [InlineData(true, """{"TV_distortion":{"finalPoints":[{"id":1,"x":2,"y":3}]}}""", 1, "没有可判定")]
+    [InlineData(false, """{"Analysis":{"Geometry":{}},"Optic_Distortion":null}""", 1, "没有可判定")]
+    [InlineData(true, """{"TV_distortion":{"horizontalRatio":0},"Point9_distortion":{"topRatio":0}}""", 1, "缺少水平或垂直")]
+    public async Task GoodMeasurementCannotMaskAnInvalidSecondRecord(bool dynamic, string? json, int rows, string reason)
+    {
+        using var files = new DistortionFiles(ValidTv);
+        files.AddRecord(json, detailCount: rows, resultCode: 0);
+
+        string message = await AssertRejected(files.CreateProcess(dynamic), dynamic, reason);
+
+        Assert.Contains("畸变结果 ID 2", message);
+        Assert.Equal([1, 2], files.DetailReads);
+    }
+
+    [Fact]
+    public async Task UnreadableSecondRecordDoesNotFallBackToAnOlderMeasurement()
+    {
+        using var files = new DistortionFiles(ValidTv);
+        int second = files.AddRecord(ValidTv, resultCode: 0);
+        files.FailDetailRead(second);
+
+        await AssertRejected(files.CreateProcess(dynamic: false), dynamic: false, "无法读取畸变结果 ID 2 的数据库明细");
+        Assert.Equal([1, 2], files.DetailReads);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MultipleValidRecordsRetainTheirMeasuredItems(bool dynamic)
+    {
+        using var files = new DistortionFiles(ValidTv);
+        files.AddRecord("""{"Optic_Distortion":null,"Point9_distortion":{"topRatio":0}}""", resultCode: 0);
+        files.AddRecord("""{"Analysis":{"Geometry":{"MaximumTiltDegrees":0}}}""", resultCode: null);
+        files.AddRecord(null, detailCount: 0, resultCode: -1, version: "1.0");
         IProcess process = files.CreateProcess(dynamic);
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        Assert.Equal([1, 2, 3], files.DetailReads);
+        Assert.Equal(new[] { "HorizontalTVDistortion", "VerticalTVDistortion", "DistortionTop", "MaximumTiltDegrees" },
+            process.GetObjectiveCsvRows(ctx.Result).Select(row => row.TestItem));
+    }
+
+    private static async Task<string> AssertRejected(IProcess process, bool dynamic, string reason)
+    {
         var ctx = CreateContext();
         var fixedOutput = ctx.ObjectiveTestResult.DistortionTestResult;
         var dynamicOutput = ctx.ObjectiveTestResult.DynamicTestResults["Panel"];
@@ -45,6 +117,7 @@ public sealed class DistortionProcessTests
             Assert.Same(dynamicOutput, ctx.ObjectiveTestResult.DynamicTestResults["Panel"]);
             Assert.Null(ctx.ObjectiveTestResult.DistortionTestResult);
         }
+        return ctx.Result.Msg;
     }
 
     [Theory]
@@ -118,22 +191,31 @@ public sealed class DistortionProcessTests
     private sealed class DistortionFiles : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("CV-distortion-process-");
-        private readonly List<DetailCommonModel> details = [];
+        private readonly List<AlgResultMasterModel> masters = [];
+        private readonly Dictionary<int, List<DetailCommonModel>?> details = [];
+        internal List<int> DetailReads { get; } = [];
 
-        internal DistortionFiles(string? json)
+        internal DistortionFiles(string? json) => AddRecord(json, detailCount: json == null ? 0 : 1);
+
+        internal int AddRecord(string? json, int detailCount = 1, int? resultCode = null, string? result = null, string version = "2.0")
         {
-            if (json == null) return;
-            string path = Path.Combine(directory.FullName, "distortion.json");
-            File.WriteAllText(path, json);
-            details.Add(new DetailCommonModel { PId = 1, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path }) });
+            int id = masters.Count + 1;
+            masters.Add(new AlgResultMasterModel { Id = id, ImgFileType = ViewResultAlgType.Distortion, version = version, ResultCode = resultCode, Result = result });
+            string path = Path.Combine(directory.FullName, $"distortion-{id}.json");
+            if (json != null) File.WriteAllText(path, json);
+            string pointer = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path });
+            details[id] = Enumerable.Range(1, detailCount).Select(index => new DetailCommonModel { Id = index, PId = id, ResultJson = pointer }).ToList();
+            return id;
         }
+
+        internal void FailDetailRead(int id) => details[id] = null;
 
         internal IProcess CreateProcess(bool dynamic)
         {
             var data = new DistortionBatchResults
             {
-                ReadMasters = _ => [new AlgResultMasterModel { Id = 1, ImgFileType = ViewResultAlgType.Distortion, version = "2.0" }],
-                ReadDetails = _ => details,
+                ReadMasters = _ => masters,
+                ReadDetails = id => { DetailReads.Add(id); return details[id]; },
             };
             if (!dynamic) return new DistortionProcess { BatchResults = data };
             var process = new DistortionDynamicProcess { BatchResults = data };

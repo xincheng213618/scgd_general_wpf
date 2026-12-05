@@ -89,31 +89,38 @@ namespace ColorVision.Engine.Services.PhySpectrums
 
         internal static void SaveLicense(LicenseModel license, bool? useLocal = null, MySqlConnectedEndpoint? endpoint = null)
         {
-            bool local = PhyLicenseDao.IsLocalId(license.Id) || (useLocal ?? PhyLicenseDao.Instance.UseLocal);
+            PhyLicenseDao licenseDao = PhyLicenseDao.Instance;
+            bool local = PhyLicenseDao.IsLocalId(license.Id) || (useLocal ?? licenseDao.UseLocal);
             if (local && license.Id > 0) throw new InvalidOperationException("MySQL 未连接，不能修改服务器许可证。");
             using var db = local ? null : OpenDatabase(endpoint);
-            var existing = local ? PhyLicenseDao.Instance.GetLocal().Where(l => string.Equals(l.MacAddress, license.MacAddress, StringComparison.OrdinalIgnoreCase)).ToList()
+            var existing = local ? licenseDao.GetLocal().Where(l => string.Equals(l.MacAddress, license.MacAddress, StringComparison.OrdinalIgnoreCase)).ToList()
                 : db!.Queryable<LicenseModel>().Where(l => l.MacAddress == license.MacAddress).ToList();
             // Preserve existing IDs and associations. Never overwrite a camera license with the same SN.
             if (existing.Any(l => l.LiceType != 1))
                 throw new InvalidOperationException(Properties.Resources.SpectrumLicenseTypeConflict);
             if (existing.Count == 0)
             {
-                if (local) PhyLicenseDao.Instance.Save(license, local: true);
+                if (local) licenseDao.Save(license, local: true);
                 else db!.Insertable(license).ExecuteCommand();
                 return;
             }
             // Legacy databases may have several rows for a serial. Catalogs and device connections
             // can select different rows, so renew every matching spectrum row without deleting associations.
             if (!local) { UpdateLicenseRecords(db!, license); return; }
-            foreach (var spectrumLicense in existing)
+
+            bool renewed = licenseDao.TryUpdateLocalBatch(existing.Select(row => row.Id).ToArray(), spectrumLicense =>
             {
+                if (spectrumLicense.LiceType != 1 || !string.Equals(spectrumLicense.MacAddress, license.MacAddress, StringComparison.OrdinalIgnoreCase))
+                    return (false, false);
+
                 spectrumLicense.LicenseValue = license.LicenseValue;
                 spectrumLicense.Model = license.Model;
                 spectrumLicense.CusTomerName = license.CusTomerName;
                 spectrumLicense.ExpiryDate = license.ExpiryDate;
-                PhyLicenseDao.Instance.Save(spectrumLicense, local: true);
-            }
+                return (true, true);
+            }, static () => true);
+            if (!renewed)
+                throw new InvalidOperationException("本地光谱仪许可证记录已变更，请刷新后重试。");
         }
 
         internal static int UpdateLicenseRecords(ISqlSugarClient db, LicenseModel license) => db.Updateable<LicenseModel>()

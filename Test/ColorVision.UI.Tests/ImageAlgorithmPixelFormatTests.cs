@@ -89,6 +89,16 @@ public sealed class ImageAlgorithmPixelFormatTests
         var snapshot = Assert.IsType<ImageProfileAlgorithmProvider.DisplaySampleSnapshot>(
             ImageProfileAlgorithmProvider.TryCaptureDisplaySamples(bitmap, path, parameters, scope, null));
         Assert.InRange(snapshot.Data.Length, 1, 2048);
+        var writable = new WriteableBitmap(bitmap);
+        if (format == PixelFormats.Rgb48 || format == PixelFormats.Bgr24)
+            Assert.True(writable.BackBufferStride > stride);
+        var writableSnapshot = Assert.IsType<ImageProfileAlgorithmProvider.DisplaySampleSnapshot>(
+            ImageProfileAlgorithmProvider.TryCaptureDisplaySamples(writable, path, parameters, scope, null));
+        Assert.Equal(snapshot.Data, writableSnapshot.Data);
+        writable.Freeze();
+        var frozenSnapshot = Assert.IsType<ImageProfileAlgorithmProvider.DisplaySampleSnapshot>(
+            ImageProfileAlgorithmProvider.TryCaptureDisplaySamples(writable, path, parameters, scope, null));
+        Assert.Equal(snapshot.Data, frozenSnapshot.Data);
 
         ImageProfileAlgorithmProvider provider = new();
         Int32Rect full = new(0, 0, width, height);
@@ -422,6 +432,34 @@ public sealed class ImageAlgorithmPixelFormatTests
 
         Assert.Equal(expected, Pixels(output, rowBytes));
         Assert.Equal(sourceBefore, source.Data.ToArray());
+    }
+
+    [Theory]
+    [InlineData(21, 1)]
+    [InlineData(22, 1)]
+    [InlineData(43, 3)]
+    public void Rgb24ConversionPreservesCompletePixelsAcrossWideBlocksAndRowPadding(int width, int height)
+    {
+        const int pixelBytes = 3;
+        int rowBytes = width * pixelBytes;
+        int paddedStride = rowBytes + 5;
+        byte[] source = new byte[paddedStride * height];
+        new Random(4332).NextBytes(source);
+        byte[] expected = new byte[rowBytes * height];
+        for (int row = 0; row < height; row++)
+        for (int column = 0; column < rowBytes; column += pixelBytes)
+        {
+            int input = row * paddedStride + column;
+            int output = row * rowBytes + column;
+            expected[output] = source[input + 2];
+            expected[output + 1] = source[input + 1];
+            expected[output + 2] = source[input];
+        }
+
+        BitmapSource bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Rgb24, null, source, paddedStride);
+        using AlgorithmImageBuffer normalized = ImageAlgorithmInputFactory.Copy(bitmap);
+
+        Assert.Equal(expected, normalized.Data.ToArray());
     }
 
     [Theory]

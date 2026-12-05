@@ -17,6 +17,7 @@ public sealed class FlowRuntimeResources : IDisposable
 	private readonly CancellationTokenSource stopped = new CancellationTokenSource();
 	private readonly CancellationToken stopToken;
 	public FlowRuntimeResources() => stopToken = stopped.Token;
+	public Guid ExecutionId { get; } = Guid.NewGuid();
 	public CancellationToken StopToken => stopToken;
 
 	public bool IsDisposed => Volatile.Read(ref disposed) != 0;

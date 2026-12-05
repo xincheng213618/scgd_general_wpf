@@ -2,6 +2,7 @@ using LocalizedText = global::ColorVision.Solution.DisplayText;
 using ColorVision.UI;
 using ColorVision.Solution.Explorer;
 using ColorVision.Solution.Workspace;
+using ColorVision.UI.Menus.Base.File;
 using System.Windows;
 using System.Windows.Input;
 
@@ -32,7 +33,7 @@ namespace ColorVision.Solution
 
             AddCommandBinding(
                 mainWindow,
-                ApplicationCommands.New,
+                MenuNewItem.NewProjectCommand,
                 (s, e) => SolutionManager.GetInstance().NewCreateWindow(),
                 (s, e) => e.CanExecute = true);
 

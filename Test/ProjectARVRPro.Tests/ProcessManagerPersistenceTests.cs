@@ -68,6 +68,37 @@ public sealed class ProcessManagerPersistenceTests
     }
 
     [Fact]
+    public void FailedSerializationPreservesTheCurrentGroupsAndBackup()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager();
+            Assert.True(manager.TrySaveProcessGroups());
+            Assert.True(manager.TryAddGroup("Other model", out string error), error);
+            string path = ProcessManager.GroupPersistFilePath;
+            byte[] current = File.ReadAllBytes(path);
+            byte[] backup = File.ReadAllBytes(path + ".bak");
+            Func<JsonSerializerSettings>? original = JsonConvert.DefaultSettings;
+            try
+            {
+                JsonConvert.DefaultSettings = () => new JsonSerializerSettings
+                {
+                    Converters = { new FailingGroupsConverter() },
+                };
+                Assert.False(manager.TrySaveProcessGroups());
+            }
+            finally
+            {
+                JsonConvert.DefaultSettings = original;
+            }
+
+            Assert.Equal(current, File.ReadAllBytes(path));
+            Assert.Equal(backup, File.ReadAllBytes(path + ".bak"));
+            Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp"));
+        });
+    }
+
+    [Fact]
     public void CameraOverrideMappingRequiresOneProcessForTheFlowTemplate()
     {
         RunInTemporaryPersistenceDirectory(() =>
@@ -337,6 +368,104 @@ public sealed class ProcessManagerPersistenceTests
     }
 
     [Fact]
+    public void UnavailableProcessTypesSurviveImportCopySaveAndReload()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            const string unavailableStepType = "OptionalVendor.MissingArvrStepProcess";
+            const string unavailableMappingType = "OptionalVendor.MissingArvrResultParser";
+            const string stepSettings = """{"OutputKey":"Panel-A","Threshold":7}""";
+            const string mappingSettings = """{"OutputKey":"Saved-History","Threshold":8}""";
+            var manager = new ProcessManager();
+            manager.ApplyImportedGroups(new ProcessGroupsRoot
+            {
+                Groups = [new ProcessGroupPersist
+                {
+                    Name = "Imported",
+                    Metas = [new ProcessMetaPersist
+                    {
+                        Name = "Inspection",
+                        FlowTemplate = "InspectionFlow",
+                        ProcessTypeFullName = unavailableStepType,
+                        ConfigJson = stepSettings,
+                    }],
+                }],
+                ResultParsers = [new ProcessMetaPersist
+                {
+                    Name = "Archive",
+                    FlowTemplate = "ArchiveFlow",
+                    ProcessTypeFullName = unavailableMappingType,
+                    ConfigJson = mappingSettings,
+                }],
+            }, null);
+
+            ProcessGroup group = Assert.Single(manager.ProcessGroups);
+            manager.SelectedProcessMeta = Assert.Single(group.ProcessMetas);
+            manager.DuplicateMetaCommand.Execute(null);
+            Assert.True(manager.TryRenameGroup(group, "Renamed", out string error), error);
+
+            var reloaded = new ProcessManager();
+            ProcessGroup saved = Assert.Single(reloaded.ProcessGroups);
+            Assert.Equal("Renamed", saved.Name);
+            Assert.Collection(saved.ProcessMetas,
+                item => AssertUnavailable(item, "Inspection", unavailableStepType, stepSettings),
+                item => AssertUnavailable(item, "Inspection_Copy", unavailableStepType, stepSettings));
+            ProcessMeta mapping = Assert.Single(reloaded.ResultParserMetas);
+            AssertUnavailable(mapping, "Archive", unavailableMappingType, mappingSettings);
+
+            var replacement = new BlackProcess();
+            mapping.ConfigJson = JsonConvert.SerializeObject(replacement.Config);
+            mapping.Process = replacement;
+            Assert.True(reloaded.TrySaveProcessGroups());
+            ProcessMeta restoredMapping = Assert.Single(new ProcessManager().ResultParserMetas);
+            Assert.IsType<BlackProcess>(restoredMapping.Process);
+            Assert.Equal(typeof(BlackProcess).FullName, restoredMapping.ProcessTypeFullName);
+        });
+
+        static void AssertUnavailable(ProcessMeta meta, string name, string type, string config)
+        {
+            Assert.Equal(name, meta.Name);
+            Assert.Null(meta.Process);
+            Assert.Equal(type, meta.ProcessTypeFullName);
+            Assert.Equal(config, meta.ConfigJson);
+        }
+    }
+
+    [Fact]
+    public void RetiredDragGhostConfigurationLoadsWithoutAnExecutableProcessor()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            const string typeName = DragGhostProcessTests.HistoricalProcessType;
+            const string settings = """{"AutoDetect":true,"OutputKey":"LeftGhost","RecipeConfig":{"UpperLimitPercent":2}}""";
+            var root = new ProcessGroupsRoot
+            {
+                Groups = [new ProcessGroupPersist
+                {
+                    Name = "Retest",
+                    Metas = [new ProcessMetaPersist
+                    {
+                        Name = "Ghost",
+                        FlowTemplate = "GhostFlow",
+                        ProcessTypeFullName = typeName,
+                        ConfigJson = settings,
+                    }],
+                }],
+            };
+            File.WriteAllText(ProcessManager.GroupPersistFilePath, JsonConvert.SerializeObject(root));
+
+            var manager = new ProcessManager();
+            ProcessMeta restored = Assert.Single(Assert.Single(manager.ProcessGroups).ProcessMetas);
+
+            Assert.DoesNotContain(manager.Processes, process => process.GetType().FullName == typeName);
+            Assert.Null(restored.Process);
+            Assert.Equal(typeName, restored.ProcessTypeFullName);
+            Assert.Equal(settings, restored.ConfigJson);
+            Assert.NotEmpty(Assert.Throws<InvalidOperationException>(() => restored.GetProcessForExecution()).Message);
+        });
+    }
+
+    [Fact]
     public void ImportedGroupsDoNotReplaceMemoryOrDiskWhenPersistenceFails()
     {
         RunInTemporaryPersistenceDirectory(() =>
@@ -572,6 +701,23 @@ public sealed class ProcessManagerPersistenceTests
             Process = process,
             ConfigJson = JsonConvert.SerializeObject(process.Config)
         };
+    }
+
+    private sealed class FailingGroupsConverter : JsonConverter
+    {
+        public override bool CanConvert(Type objectType) => objectType == typeof(ProcessGroupsRoot);
+        public override bool CanRead => false;
+
+        public override void WriteJson(JsonWriter writer, object? value, JsonSerializer serializer)
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("partial");
+            writer.WriteValue(new string('x', 16 * 1024));
+            throw new JsonSerializationException("Synthetic configuration write failure.");
+        }
+
+        public override object ReadJson(JsonReader reader, Type objectType, object? existingValue, JsonSerializer serializer) =>
+            throw new NotSupportedException();
     }
 
     private static void RunInTemporaryPersistenceDirectory(Action action)

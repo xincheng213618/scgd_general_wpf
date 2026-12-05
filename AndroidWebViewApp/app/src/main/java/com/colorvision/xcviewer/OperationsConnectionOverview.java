@@ -15,7 +15,7 @@ final class OperationsConnectionOverview {
         if (result.channel == OperationsConnectionOverviewProbe.Channel.RELAY) {
             return result.relayHostFresh
                     ? "安全连接可用 · 固定中继"
-                    : "固定中继可用 · 电脑尚未上线";
+                    : "固定中继可达 · 等待电脑更新签名状态";
         }
         return "需要处理 · 两种连接均不可达";
     }
@@ -43,9 +43,8 @@ final class OperationsConnectionOverview {
     }
 
     static String connectionNote() {
-        return "安全通道始终使用设备密钥和 TLS 证书固定。"
-                + "首选通道不可用时自动安全回退，恢复后切回；"
-                + "固定中继地址由应用内置，不能修改。";
+        return "现场直连固定电脑的 HTTPS 证书。固定中继核验电脑签名，使用应用内置地址。"
+                + "首选通道不可用时会尝试另一条通道，恢复后自动切回。";
     }
 
     static String removalNote() {
@@ -62,7 +61,7 @@ final class OperationsConnectionOverview {
             return "现场直连";
         }
         if (result.channel == OperationsConnectionOverviewProbe.Channel.RELAY) {
-            return result.relayHostFresh ? "固定中继" : "固定中继（电脑未上线）";
+            return result.relayHostFresh ? "固定中继" : "固定中继（签名状态已过期）";
         }
         return "暂不可达";
     }

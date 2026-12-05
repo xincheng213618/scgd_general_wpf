@@ -8,8 +8,6 @@ using Newtonsoft.Json;
 using System;
 using System.Buffers;
 using System.IO;
-using System.Runtime.Intrinsics;
-using System.Runtime.Intrinsics.X86;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,6 +21,7 @@ namespace ColorVision.Engine.Media;
 public sealed class CalibratedImageContentProvider : IImageContentProvider, IImageComponent
 {
     private const int PixelBlockBytes = 512 * 1024;
+    private const int MinimumDeferredRawBytes = 64 * 1024 * 1024;
 
     public void Execute(ImageView imageView) => imageView.RegisterImageContentProvider(this);
 
@@ -57,16 +56,30 @@ public sealed class CalibratedImageContentProvider : IImageContentProvider, IIma
                 {
                     if (parameters.PixelRole == "calibration-input" && snapshot?.CanReplay == true
                         && snapshot.Width == pixels.PixelWidth && snapshot.Height == pixels.PixelHeight
-                        && parameters.PixelChannels == snapshot.Channels && MatchesRawFormat(pixels.Format, snapshot)
-                        && ReadBoundSamples(pixels, expectedHash, cancellationToken) is { } rawSamples)
+                        && parameters.PixelChannels == snapshot.Channels && MatchesRawFormat(pixels.Format, snapshot))
                     {
-                        using CVCIEFile raw = new()
+                        const int rgb48PixelBytes = 3 * sizeof(ushort);
+                        long pixelCount = (long)pixels.PixelWidth * pixels.PixelHeight;
+                        bool deferRgb48 = content.HasIndependentPixelSnapshot && pixels.IsFrozen && pixels.Format == PixelFormats.Rgb48
+                            && pixelCount <= Array.MaxLength / rgb48PixelBytes && pixelCount * rgb48PixelBytes >= MinimumDeferredRawBytes;
+                        if (deferRgb48)
                         {
-                            Cols = pixels.PixelWidth, Rows = pixels.PixelHeight, Bpp = snapshot.RawBpp,
-                            Channels = snapshot.Channels, Data = rawSamples, FileExtType = CVType.Raw
-                        };
-                        snapshot = snapshot with { InterleavedBgr = raw.Channels == 3 && raw.Bpp == 8 };
-                        buffer = new PoiMeasurementBuffer(raw, snapshot);
+                            if (VerifyFrozenRgb48(pixels, expectedHash, cancellationToken))
+                            {
+                                snapshot = snapshot with { InterleavedBgr = false };
+                                buffer = new PoiMeasurementBuffer(new RawColorMeasurementSource(pixels, snapshot));
+                            }
+                        }
+                        else if (ReadBoundSamples(pixels, expectedHash, cancellationToken) is { } rawSamples)
+                        {
+                            using CVCIEFile raw = new()
+                            {
+                                Cols = pixels.PixelWidth, Rows = pixels.PixelHeight, Bpp = snapshot.RawBpp,
+                                Channels = snapshot.Channels, Data = rawSamples, FileExtType = CVType.Raw
+                            };
+                            snapshot = snapshot with { InterleavedBgr = raw.Channels == 3 && raw.Bpp == 8 };
+                            buffer = new PoiMeasurementBuffer(raw, snapshot);
+                        }
                     }
                     else if (parameters.PixelRole == "xyz-channel" && parameters.MeasurementChannel == "Y"
                         && parameters.PixelChannels == 1 && pixels.Format == PixelFormats.Gray32Float
@@ -90,7 +103,7 @@ public sealed class CalibratedImageContentProvider : IImageContentProvider, IIma
         }, cancellationToken);
     }
 
-    private static bool HasBindingLayout(ColorVisionTiffParameters parameters, BitmapSource pixels) =>
+    internal static bool HasBindingLayout(ColorVisionTiffParameters parameters, BitmapSource pixels) =>
         parameters.Schema == ColorVisionTiffParameters.CurrentSchema
         && pixels.PixelWidth > 0 && pixels.PixelHeight > 0
         && parameters.Rows == pixels.PixelHeight && parameters.Cols == pixels.PixelWidth
@@ -98,7 +111,7 @@ public sealed class CalibratedImageContentProvider : IImageContentProvider, IIma
         && (parameters.PixelLayout == pixels.Format.ToString()
             || (parameters.PixelLayout is "Bgr24" or "Rgb24" && (pixels.Format == PixelFormats.Bgr24 || pixels.Format == PixelFormats.Rgb24)));
 
-    private static bool MatchesRawFormat(PixelFormat format, ColorCalibrationSnapshot snapshot) => (snapshot.Channels, snapshot.RawBpp) switch
+    internal static bool MatchesRawFormat(PixelFormat format, ColorCalibrationSnapshot snapshot) => (snapshot.Channels, snapshot.RawBpp) switch
     {
         (1, 8) => format == PixelFormats.Gray8,
         (1, 16) => format == PixelFormats.Gray16,
@@ -106,6 +119,16 @@ public sealed class CalibratedImageContentProvider : IImageContentProvider, IIma
         (3, 16) => format == PixelFormats.Rgb48,
         _ => false,
     };
+
+    private static bool VerifyFrozenRgb48(BitmapSource pixels, string expectedHash, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Span<byte> expected = stackalloc byte[SHA256.HashSizeInBytes];
+        if (Convert.FromHexString(expectedHash.AsSpan(), expected, out _, out _) != OperationStatus.Done) return false;
+        string actual = ColorVisionPixelBinding.ComputeSha256(pixels, token);
+        token.ThrowIfCancellationRequested();
+        return string.Equals(actual, expectedHash, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static unsafe byte[]? ReadBoundSamples(BitmapSource pixels, string expectedHash, CancellationToken token)
     {
@@ -139,7 +162,7 @@ public sealed class CalibratedImageContentProvider : IImageContentProvider, IIma
                     // The digest uses tight RGB samples. The RAW reader expects planar RGB16 or interleaved BGR8.
                     if (bgr) SwapRedBlue24(packed, staging, pixelCount);
                     hash.AppendData(new ReadOnlySpan<byte>(bgr ? staging : packed, length));
-                    if (planar) SplitRgb48(packed, destination + top * width * sizeof(ushort), planeLength, pixelCount);
+                    if (planar) RawColorMeasurementSource.SplitRgb48(packed, destination + top * width * sizeof(ushort), planeLength, pixelCount);
                     else if (rgb) SwapRedBlue24(packed, packed, pixelCount);
                     top += rows;
                 }
@@ -164,50 +187,6 @@ public sealed class CalibratedImageContentProvider : IImageContentProvider, IIma
             destination[0] = source[2];
             destination[1] = source[1];
             destination[2] = first;
-        }
-    }
-
-    private static unsafe void SplitRgb48(byte* source, byte* destination, int planeLength, int pixelCount)
-    {
-        ushort* packed = (ushort*)source;
-        ushort* red = (ushort*)destination;
-        ushort* green = (ushort*)(destination + planeLength);
-        ushort* blue = (ushort*)(destination + 2 * planeLength);
-        int pixel = 0;
-        if (Ssse3.IsSupported)
-        {
-            // Three vectors hold eight packed pixels. Each control word either selects both
-            // bytes of one sample or clears that lane for a sample from another vector.
-            const ushort clear = 0x8080;
-            var redFirst = Vector128.Create((ushort)0x0100, 0x0706, 0x0D0C, clear, clear, clear, clear, clear).AsByte();
-            var redSecond = Vector128.Create(clear, clear, clear, 0x0302, 0x0908, 0x0F0E, clear, clear).AsByte();
-            var redThird = Vector128.Create(clear, clear, clear, clear, clear, clear, 0x0504, 0x0B0A).AsByte();
-            var greenFirst = Vector128.Create((ushort)0x0302, 0x0908, 0x0F0E, clear, clear, clear, clear, clear).AsByte();
-            var greenSecond = Vector128.Create(clear, clear, clear, 0x0504, 0x0B0A, clear, clear, clear).AsByte();
-            var greenThird = Vector128.Create(clear, clear, clear, clear, clear, 0x0100, 0x0706, 0x0D0C).AsByte();
-            var blueFirst = Vector128.Create((ushort)0x0504, 0x0B0A, clear, clear, clear, clear, clear, clear).AsByte();
-            var blueSecond = Vector128.Create(clear, clear, 0x0100, 0x0706, 0x0D0C, clear, clear, clear).AsByte();
-            var blueThird = Vector128.Create(clear, clear, clear, clear, clear, 0x0302, 0x0908, 0x0F0E).AsByte();
-
-            for (; pixel <= pixelCount - 8; pixel += 8, packed += 24)
-            {
-                Vector128<byte> first = Sse2.LoadVector128((byte*)packed);
-                Vector128<byte> second = Sse2.LoadVector128((byte*)(packed + 8));
-                Vector128<byte> third = Sse2.LoadVector128((byte*)(packed + 16));
-                Sse2.Store((byte*)(red + pixel), Gather(redFirst, redSecond, redThird));
-                Sse2.Store((byte*)(green + pixel), Gather(greenFirst, greenSecond, greenThird));
-                Sse2.Store((byte*)(blue + pixel), Gather(blueFirst, blueSecond, blueThird));
-
-                Vector128<byte> Gather(Vector128<byte> a, Vector128<byte> b, Vector128<byte> c)
-                    => Sse2.Or(Sse2.Or(Ssse3.Shuffle(first, a), Ssse3.Shuffle(second, b)), Ssse3.Shuffle(third, c));
-            }
-        }
-
-        for (; pixel < pixelCount; pixel++, packed += 3)
-        {
-            red[pixel] = packed[0];
-            green[pixel] = packed[1];
-            blue[pixel] = packed[2];
         }
     }
 

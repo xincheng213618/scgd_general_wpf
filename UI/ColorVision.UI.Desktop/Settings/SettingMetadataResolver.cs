@@ -191,8 +191,8 @@ namespace ColorVision.UI.Desktop.Settings
 
         private static string BuildSearchText(ConfigSettingMetadata metadata, PropertyInfo? propertyInfo, string title, string description, string group, string groupDisplayName, string sectionKey, string sectionDisplayName)
         {
-            var parts = new List<string?>
-            {
+            string?[] parts =
+            [
                 title,
                 description,
                 group,
@@ -211,7 +211,7 @@ namespace ColorVision.UI.Desktop.Settings
                 propertyInfo?.GetCustomAttribute<DescriptionAttribute>()?.Description,
                 GetDisplayAttributeName(propertyInfo),
                 GetDisplayAttributeDescription(propertyInfo)
-            };
+            ];
 
             return string.Join(" ", parts.Where(part => !string.IsNullOrWhiteSpace(part))).ToLowerInvariant();
         }
@@ -323,33 +323,42 @@ namespace ColorVision.UI.Desktop.Settings
 
         private static bool ContainsCjk(string text)
         {
-            return text.Any(ch => ch >= '\u4e00' && ch <= '\u9fff');
+            foreach (char character in text)
+            {
+                if (character is >= '\u4e00' and <= '\u9fff')
+                    return true;
+            }
+
+            return false;
         }
 
         private static bool IsRepeatedText(string? text, string title)
         {
-            string? normalizedText = NormalizeForComparison(text);
-            string? normalizedTitle = NormalizeForComparison(title);
-            return !string.IsNullOrEmpty(normalizedText)
-                && !string.IsNullOrEmpty(normalizedTitle)
-                && string.Equals(normalizedText, normalizedTitle, StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(text) || title.Length == 0)
+                return false;
+
+            const int stackLimit = 256;
+            Span<char> normalizedText = text.Length <= stackLimit ? stackalloc char[text.Length] : new char[text.Length];
+            int textLength = WriteComparableText(text, normalizedText);
+            if (textLength == 0)
+                return false;
+
+            Span<char> normalizedTitle = title.Length <= stackLimit ? stackalloc char[title.Length] : new char[title.Length];
+            int titleLength = WriteComparableText(title, normalizedTitle);
+            return titleLength != 0
+                && MemoryExtensions.Equals(normalizedText[..textLength], normalizedTitle[..titleLength], StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string? NormalizeForComparison(string? value)
+        private static int WriteComparableText(string value, Span<char> destination)
         {
-            string? text = NormalizeText(value);
-            if (string.IsNullOrWhiteSpace(text)) return null;
-
-            var builder = new StringBuilder(text.Length);
-            foreach (char current in text)
+            int length = 0;
+            foreach (char character in value)
             {
-                if (char.IsLetterOrDigit(current))
-                {
-                    builder.Append(char.ToUpperInvariant(current));
-                }
+                if (char.IsLetterOrDigit(character))
+                    destination[length++] = char.ToUpperInvariant(character);
             }
 
-            return builder.Length == 0 ? null : builder.ToString();
+            return length;
         }
 
         private static string? NormalizeText(string? value)
@@ -360,10 +369,14 @@ namespace ColorVision.UI.Desktop.Settings
         private static string ToFriendlyName(string value)
         {
             if (string.IsNullOrWhiteSpace(value)) return string.Empty;
-            if (value.Any(ch => ch > 127) || value.Contains(' ')) return value;
+            foreach (char character in value)
+            {
+                if (character > 127 || character == ' ')
+                    return value;
+            }
 
             string normalized = value.Replace('_', ' ').Replace('-', ' ').Trim();
-            var builder = new StringBuilder(normalized.Length + 8);
+            StringBuilder? builder = null;
             for (int i = 0; i < normalized.Length; i++)
             {
                 char current = normalized[i];
@@ -373,13 +386,14 @@ namespace ColorVision.UI.Desktop.Settings
                 if (i > 0 && current != ' ' && previous != ' ' && char.IsUpper(current)
                     && (char.IsLower(previous) || char.IsDigit(previous) || (char.IsUpper(previous) && char.IsLower(next))))
                 {
+                    builder ??= new StringBuilder(normalized.Length + 8).Append(normalized, 0, i);
                     builder.Append(' ');
                 }
 
-                builder.Append(current);
+                builder?.Append(current);
             }
 
-            return builder.ToString()
+            return (builder?.ToString() ?? normalized)
                 .Replace(" Url", " URL", StringComparison.Ordinal)
                 .Replace(" Url ", " URL ", StringComparison.Ordinal)
                 .Replace(" Mb", " MB", StringComparison.Ordinal)

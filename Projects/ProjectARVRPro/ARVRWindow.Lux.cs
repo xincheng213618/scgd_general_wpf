@@ -89,7 +89,7 @@ public partial class ARVRWindow
                 return;
             }
 
-            ProjectConfig.SN = session.Request.SerialNumber;
+            InitializeTestSession(session.Request.SerialNumber);
             CurrentTestType = ProcessMetas.IndexOf(_luxFlowMeta);
             FlowTemplate.SelectedValue = _luxFlowTemplate.Value;
             await RunLuxTemplateAsync();
@@ -115,6 +115,7 @@ public partial class ARVRWindow
     {
         LuxCommandSession? session = _luxSession;
         if (session == null) return;
+        _objectiveSessionCompleted = true;
         bool wasExportPending = IsResultExportPending;
         IsResultExportPending = true;
         try
@@ -130,7 +131,7 @@ public partial class ARVRWindow
                     if (!await ExportCustomerReportAsync(options, request.SerialNumber, DateTime.Now, ObjectiveTestResultRecordId, csvLog))
                     {
                         string path = Path.Combine(options.CsvDirectory, Tool.SanitizeFileName($"C_{request.SerialNumber}.csv"));
-                        LuxDeviceReportWriter.Write(path, stagingPath => ObjectiveTestResultCsvExporter.ExportToCsv(ObjectiveTestResult, stagingPath), csvLog);
+                        LuxDeviceReportWriter.Write(path, stagingPath => ObjectiveTestResultCsvExporter.WriteCsv(ObjectiveTestResult, stagingPath), csvLog);
                     }
                 }
                 catch (Exception ex) { log.Error("LUX CSV 导出失败", ex); }

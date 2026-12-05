@@ -3,6 +3,7 @@ using ColorVision.UI.HotKey;
 using log4net;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 
 namespace ColorVision.UI.Menus
@@ -17,7 +18,13 @@ namespace ColorVision.UI.Menus
         private static readonly ILog log = LogManager.GetLogger(typeof(MenuManager));
         private static MenuManager _instance;
         private static readonly object _locker = new();
+        public static readonly DependencyProperty HideKeyboardCuesProperty = DependencyProperty.RegisterAttached(
+            "HideKeyboardCues", typeof(bool), typeof(MenuManager), new PropertyMetadata(false));
         public static MenuManager GetInstance() { lock (_locker) { return _instance ??= new MenuManager(); } }
+
+        public static bool GetHideKeyboardCues(DependencyObject target) => (bool)target.GetValue(HideKeyboardCuesProperty);
+
+        public static void SetHideKeyboardCues(DependencyObject target, bool value) => target.SetValue(HideKeyboardCuesProperty, value);
 
         public HashSet<string> FilteredGuids { get; } = new();
         public Dictionary<string, int> OrderOverrides { get; } = new();
@@ -130,9 +137,15 @@ namespace ColorVision.UI.Menus
                 .ToList();
 
             phaseStopwatch.Restart();
+            bool hideSelectedKeyboardCues = GetHideKeyboardCues(targetMenuControl);
             foreach (var mi in rootMenuItems)
             {
-                var menuItem = CreateMenuItem(mi);
+                bool hideKeyboardCues = hideSelectedKeyboardCues
+                    && mi.GuidId is MenuItemConstants.Help or MenuItemConstants.View or MenuItemConstants.Tool;
+                var menuItem = CreateMenuItem(mi, hideKeyboardCues);
+                if (menuItem == null)
+                    continue;
+
                 targetMenuControl.Items.Add(menuItem);
                 if (mi.GuidId != null)
                 {
@@ -183,27 +196,32 @@ namespace ColorVision.UI.Menus
             visited ??= new HashSet<string>(StringComparer.Ordinal);
             if (!visited.Add(ownerGuid)) return;
 
+            bool hideKeyboardCues = GetHideKeyboardCues(parent);
             var children = windowSpecificItems
                 .Where(mi => GetEffectiveOwnerGuid(mi) == ownerGuid)
                 .OrderBy(mi => GetEffectiveOrder(mi)).ToList();
 
-            for (int i = 0; i < children.Count; i++)
+            int? previousOrder = null;
+            foreach (var mi in children)
             {
-                var mi = children[i];
                 if (mi.GuidId != null && visited.Contains(mi.GuidId))
                     continue;
 
-                var menuItem = CreateMenuItem(mi);
+                var menuItem = CreateMenuItem(mi, hideKeyboardCues);
+                if (menuItem == null)
+                    continue;
 
                 // 自动添加分隔符
-                if (i > 0
-                    && GetEffectiveOrder(mi) - GetEffectiveOrder(children[i - 1]) > 4
+                int order = GetEffectiveOrder(mi);
+                if (previousOrder is int precedingOrder
+                    && order - precedingOrder > 4
                     && menuItem.Visibility == Visibility.Visible)
                 {
                     parent.Items.Add(new Separator());
                 }
 
                 parent.Items.Add(menuItem);
+                previousOrder = order;
 
                 if (mi.GuidId != null)
                     AddChildMenuItems(menuItem, mi.GuidId, windowSpecificItems, visited);
@@ -230,29 +248,7 @@ namespace ColorVision.UI.Menus
                 parentMenuItem.Items.Clear();
 
                 var windowSpecificItems = GetWindowSpecificItems(targetName, typeFilter);
-
-                var refreshedItems = windowSpecificItems
-                    .Where(mi => GetEffectiveOwnerGuid(mi) == ownerGuid)
-                    .OrderBy(mi => GetEffectiveOrder(mi)).ToList();
-                var visited = new HashSet<string>(StringComparer.Ordinal) { ownerGuid };
-
-                for (int i = 0; i < refreshedItems.Count; i++)
-                {
-                    var mi = refreshedItems[i];
-                    if (mi.GuidId != null && visited.Contains(mi.GuidId))
-                        continue;
-
-                    var menuItem = CreateMenuItem(mi);
-                    if (i > 0
-                        && GetEffectiveOrder(mi) - GetEffectiveOrder(refreshedItems[i - 1]) > 4
-                        && menuItem.Visibility == Visibility.Visible)
-                    {
-                        parentMenuItem.Items.Add(new Separator());
-                    }
-                    parentMenuItem.Items.Add(menuItem);
-                    if (mi.GuidId != null)
-                        AddChildMenuItems(menuItem, mi.GuidId, windowSpecificItems, visited);
-                }
+                AddChildMenuItems(parentMenuItem, ownerGuid, windowSpecificItems);
             }
         }
 
@@ -272,25 +268,39 @@ namespace ColorVision.UI.Menus
             return null;
         }
 
-        private MenuItem CreateMenuItem(IMenuItem mi)
+        private MenuItem? CreateMenuItem(IMenuItem mi, bool hideKeyboardCues)
         {
-            var menuItem = new MenuItem
+            try
             {
-                Header = mi.Header,
-                Icon = mi.Icon,
-                InputGestureText = mi.InputGestureText,
-                Command = mi.Command,
-                Tag = mi,
-                IsCheckable = mi.IsChecked.HasValue,
-                IsChecked = mi.IsChecked ?? false,
-                Visibility = mi.Visibility,
-            };
-            if (mi is IHotKey)
-                HotkeyMenuGestureBinding.Attach(menuItem, mi, HotkeyService.GetInstance().HotKeys);
+                var menuItem = new MenuItem
+                {
+                    Header = hideKeyboardCues ? MenuHeader.WithHiddenAccessKey(mi.Header) : mi.Header,
+                    Icon = mi.Icon,
+                    InputGestureText = hideKeyboardCues ? string.Empty : mi.InputGestureText,
+                    Command = mi.Command,
+                    Tag = mi,
+                    IsCheckable = mi.IsChecked.HasValue,
+                    IsChecked = mi.IsChecked ?? false,
+                    Visibility = mi.Visibility,
+                };
+                if (hideKeyboardCues)
+                {
+                    SetHideKeyboardCues(menuItem, true);
+                    if (menuItem.Header is MenuHeader header)
+                        AutomationProperties.SetName(menuItem, header.Text);
+                }
+                else if (mi is IHotKey)
+                    HotkeyMenuGestureBinding.Attach(menuItem, mi, HotkeyService.GetInstance().HotKeys);
 #if DEBUG
-            menuItem.ToolTip = $"Class: {mi.GetType().Name}\nAssembly: {mi.GetType().Assembly.GetName().Name}";
+                menuItem.ToolTip = $"Class: {mi.GetType().Name}\nAssembly: {mi.GetType().Assembly.GetName().Name}";
 #endif
-            return menuItem;
+                return menuItem;
+            }
+            catch (Exception ex)
+            {
+                log.Warn($"Skipped menu item from {mi.GetType().FullName} ({mi.GetType().Assembly.GetName().Name}).", ex);
+                return null;
+            }
         }
 
         /// <summary>

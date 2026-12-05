@@ -26,8 +26,10 @@ public class CVBaseServerNode : CVDeviceNode
 	}
 
 	private static readonly ILog logger = LogManager.GetLogger(typeof(CVBaseServerNode));
+	private static readonly AsyncLocal<(CVBaseServerNode Node, string SerialNumber, CVTransAction Transaction)?> completionRelease = new();
 
 	private readonly ConditionalWeakTable<CVStartCFC, IgnoreErrorsExecutionState> ignoreErrorsExecutions = new();
+	private readonly AsyncLocal<bool> usePublishedPreStep = new();
 
 	protected string _Token;
 	protected int _MaxTime;
@@ -399,22 +401,8 @@ public class CVBaseServerNode : CVDeviceNode
 			var source = new STNodeOption(e.TargetOption.Text, typeof(CVStartCFC), false) { Data = action };
 			e = new STNodeOptionEventArgs(e.IsSponsor, source, e.Status);
 		}
-		CVTransAction cVTransAction = null;
-		if (m_trans_action.TryGetValue(action.SerialNumber, out cVTransAction))
-		{
-			cVTransAction.trans_action = action;
-		}
-		else if (action.IsRunning)
-		{
-			cVTransAction = new CVTransAction(action);
-			m_trans_action.TryAdd(action.SerialNumber, cVTransAction);
-		}
-		else if (_ignoreErrors)
-		{
-			cVTransAction = new CVTransAction(action);
-			m_trans_action.TryAdd(action.SerialNumber, cVTransAction);
-		}
-		if (cVTransAction != null)
+		CVTransAction cVTransAction = GetOrAdmitTransaction(action);
+		if (cVTransAction != null && !cVTransAction.IsCanceled && (!action.IsRunning || !IsRetiredRun(action)))
 		{
 			CVMQTTRequest actionEvent = getActionEvent(e);
 			if (actionEvent != null)
@@ -435,6 +423,40 @@ public class CVBaseServerNode : CVDeviceNode
 			}
 		}
 	}
+
+	private CVTransAction GetOrAdmitTransaction(CVStartCFC action)
+	{
+		string serialNumber = action.SerialNumber;
+		CVTransAction candidate = null;
+		while (!action.IsRunning || !IsRetiredRun(action))
+		{
+			m_trans_action.TryGetValue(serialNumber, out CVTransAction current);
+			if (current != null && OwnsRun(current, action))
+			{
+				current.trans_action = action;
+				return current;
+			}
+			if (!action.IsRunning && (!_ignoreErrors || current != null)) return null;
+			if (current != null && !IsRetiredRun(current.trans_action)) return null;
+
+			candidate ??= new CVTransAction(action);
+			if (current == null)
+			{
+				if (m_trans_action.TryAdd(serialNumber, candidate)) return candidate;
+			}
+			else if (m_trans_action.TryUpdate(serialNumber, candidate, current))
+			{
+				CancelStoppedTransaction(current);
+				return candidate;
+			}
+		}
+		return null;
+	}
+
+	private static bool IsRetiredRun(CVStartCFC action) => action.HasFinished || action.RuntimeResources.IsDisposed;
+
+	private static bool OwnsRun(CVTransAction transaction, CVStartCFC action) =>
+		ReferenceEquals(transaction.trans_action.RuntimeResources, action.RuntimeResources);
 
 	protected void DoTransferToServer(
 		CVTransAction trans,
@@ -613,17 +635,23 @@ public class CVBaseServerNode : CVDeviceNode
 			{
 				cVBaseEventCmd.resp = cVServerResponse;
 				cVBaseEventCmd.waiter.SignalMessageReceived();
+				if (TryCancelClaimedResponse(cVTransByEvent, cVBaseEventCmd)) return true;
 				try
 				{
 					if (cVServerResponse.Data is FlowLocalExecution localExecution)
+					{
 						cVServerResponse.Data = localExecution.Complete(cVTransByEvent.trans_action);
+						if (TryCancelClaimedResponse(cVTransByEvent, cVBaseEventCmd)) return true;
+					}
 					OnServerResponse(
 						cVServerResponse,
 						cVTransByEvent.trans_action);
+					if (TryCancelClaimedResponse(cVTransByEvent, cVBaseEventCmd)) return true;
 					RemoteFlowResultTracking.Complete(cVTransByEvent.trans_action, cVBaseEventCmd, cVServerResponse);
 				}
 				catch (Exception ex)
 				{
+					if (TryCancelClaimedResponse(cVTransByEvent, cVBaseEventCmd)) return true;
 					logger.Error(
 						$"[{ToShortString()}] response handling failed",
 						ex);
@@ -642,18 +670,13 @@ public class CVBaseServerNode : CVDeviceNode
 					return true;
 				}
 
+				if (TryCancelClaimedResponse(cVTransByEvent, cVBaseEventCmd)) return true;
 				if (IsCacheActResponse(
 						cVTransByEvent,
 						cVServerResponse))
 				{
-					if (!cVTransByEvent.IsCanceled
-						&& cVTransByEvent.trans_action.IsPaused)
-					{
-						cVTransByEvent.TryAddActionCommand(
-							cVServerResponse.Id,
-							cVBaseEventCmd);
-					}
-					else
+					if (!cVTransByEvent.trans_action.IsPaused
+						|| !cVTransByEvent.TryAddActionCommand(cVServerResponse.Id, cVBaseEventCmd))
 					{
 						PublishCanceledAttempt(
 							cVTransByEvent,
@@ -698,9 +721,9 @@ public class CVBaseServerNode : CVDeviceNode
 		{
 			if (logger.IsDebugEnabled)
 			{
-				logger.DebugFormat("[{0}] recv status => {1}", ToShortString(), JsonConvert.SerializeObject(e.TargetOption.Data));
+				logger.DebugFormat("[{0}] recv status => {1}", ToShortString(), JsonConvert.SerializeObject(e.Data));
 			}
-			DoServerStatusRecv(e.TargetOption.Data as CVBaseDataFlowResp);
+			DoServerStatusRecv(e.Data as CVBaseDataFlowResp);
 		}
 	}
 
@@ -742,7 +765,7 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 		if (HasData(e))
 		{
-			if (e.TargetOption.Data is CVStartCFC { SerialNumber: var serialNumber } cVStartCFC)
+			if (e.Data is CVStartCFC { SerialNumber: var serialNumber } cVStartCFC)
 			{
 				CVTransAction cVTransByEvent = GetCVTransByEvent(serialNumber, string.Empty);
 				if (logger.IsDebugEnabled)
@@ -750,6 +773,15 @@ public class CVBaseServerNode : CVDeviceNode
 					logger.DebugFormat("[{0}]DoServerTransfer => {1}", ToShortString(), cVStartCFC.ToShortString());
 				}
 				cVStartCFC.NormalizeStopStatus();
+				if (cVStartCFC.IsRunning && IsRetiredRun(cVStartCFC)) return;
+				if (cVTransByEvent != null && !OwnsRun(cVTransByEvent, cVStartCFC))
+				{
+					if (cVStartCFC.FlowStatus == StatusTypeEnum.Completed || ShouldEndFlowImmediately(cVStartCFC))
+						m_op_end.TransferData(cVStartCFC);
+					// A retry can reach this node before the retired run's stop is forwarded.
+					if (!cVStartCFC.IsRunning || !IsRetiredRun(cVTransByEvent.trans_action)) return;
+					cVTransByEvent = null;
+				}
 				if (cVStartCFC.FlowStatus == StatusTypeEnum.Completed)
 				{
 					DoTransCompleted(cVTransByEvent, cVStartCFC);
@@ -768,22 +800,14 @@ public class CVBaseServerNode : CVDeviceNode
 				{
 					if (cVTransByEvent != null)
 					{
-						m_trans_action.TryRemove(
-							new KeyValuePair<string, CVTransAction>(
-								cVTransByEvent.trans_action.SerialNumber,
-								cVTransByEvent));
-						cVTransByEvent.Cancel();
-						CompleteCanceledPendingAttempts(
-							cVTransByEvent,
-							"Flow stopped before the node attempt completed.");
-						Reset(cVTransByEvent);
+						if (RemoveTransaction(cVTransByEvent)) CancelStoppedTransaction(cVTransByEvent);
 					}
-					else
+					else if (!m_trans_action.ContainsKey(serialNumber))
 					{
 						Reset(cVStartCFC);
 					}
 					FinishFlow(cVStartCFC);
-					m_op_end.TransferData(e.TargetOption.Data);
+					m_op_end.TransferData(e.Data);
 					return;
 				}
 				if (isIgnoredErrorExecution || cVStartCFC.FlowStatus == StatusTypeEnum.Runing)
@@ -828,7 +852,7 @@ public class CVBaseServerNode : CVDeviceNode
 				{
 					Reset(cVStartCFC);
 				}
-				m_op_end.TransferData(e.TargetOption.Data);
+				m_op_end.TransferData(e.Data);
 			}
 			else
 			{
@@ -837,7 +861,7 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 		else
 		{
-			m_op_end.TransferData(e.TargetOption.Data);
+			m_op_end.TransferData(e.Data);
 			if (m_op_svr_out_act != null)
 			{
 				m_op_svr_out_act.TransferData(null);
@@ -847,6 +871,16 @@ public class CVBaseServerNode : CVDeviceNode
 
 	protected virtual void Reset(CVStartCFC action)
 	{
+	}
+
+	private bool RemoveTransaction(CVTransAction transaction) =>
+		m_trans_action.TryRemove(new KeyValuePair<string, CVTransAction>(transaction.trans_action.SerialNumber, transaction));
+
+	private void CancelStoppedTransaction(CVTransAction transaction)
+	{
+		transaction.Cancel();
+		CompleteCanceledPendingAttempts(transaction, "Flow stopped before the node attempt completed.");
+		Reset(transaction);
 	}
 
 	protected CVBaseEventCmd AddActionCmd(
@@ -878,7 +912,11 @@ public class CVBaseServerNode : CVDeviceNode
 	protected virtual void DoTransCompleted(CVTransAction trans, CVStartCFC action)
 	{
 		logger.DebugFormat("[{0}]DoTransCompleted => {1}", ToShortString(), action.SerialNumber);
-		release(action.SerialNumber);
+		// Keep the legacy override bound to this transaction, including deferred calls to its base method.
+		var previousRelease = completionRelease.Value;
+		completionRelease.Value = (this, action.SerialNumber, trans);
+		try { release(action.SerialNumber); }
+		finally { completionRelease.Value = previousRelease; }
 		m_op_end.TransferData(action);
 	}
 
@@ -920,9 +958,10 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 	}
 
-	private void DoTransNodeEndOut(CVTransAction trans, CVBaseEventCmd cmd)
+	private bool DoTransNodeEndOut(CVTransAction trans, CVBaseEventCmd cmd)
 	{
 		using IDisposable finishedNotificationDeferral = trans.trans_action.DeferFlowCompletionNotification();
+		if (TryCancelClaimedResponse(trans, cmd)) return false;
 		CVServerResponse resp = cmd.resp;
 		bool isIgnoredFailed = ShouldContinueOnFailedResponse(resp);
 		string statusMessage = resp.Message ?? string.Empty;
@@ -969,6 +1008,7 @@ public class CVBaseServerNode : CVDeviceNode
 				? FlowFailureKind.Business
 				: null
 		});
+		return true;
 	}
 
 	private void CompleteRuntimeFailure(
@@ -1061,27 +1101,49 @@ public class CVBaseServerNode : CVDeviceNode
 		});
 	}
 
+	private bool TryCancelClaimedResponse(CVTransAction trans, CVBaseEventCmd command)
+	{
+		if (!trans.IsCanceled && (command.AllowTerminalCleanup || !IsRetiredRun(trans.trans_action))) return false;
+		command.RemoteResult = null;
+		PublishCanceledAttempt(trans, command, "Flow stopped before the node response was delivered.");
+		return true;
+	}
+
 	protected virtual void release(string serialNumber)
 	{
+		if (completionRelease.Value is { } completion && ReferenceEquals(completion.Node, this)
+			&& string.Equals(completion.SerialNumber, serialNumber, StringComparison.Ordinal))
+		{
+			CVTransAction transaction = completion.Transaction;
+			if (transaction != null ? RemoveTransaction(transaction) : !m_trans_action.ContainsKey(serialNumber))
+				ResetReleasedTransaction(transaction);
+			return;
+		}
+
 		m_trans_action.TryRemove(serialNumber, out var cVTransAction);
-		if (cVTransAction != null)
+		ResetReleasedTransaction(cVTransAction);
+	}
+
+	private void ResetReleasedTransaction(CVTransAction transaction)
+	{
+		if (transaction != null)
 		{
 			if (logger.IsDebugEnabled)
 			{
-				logger.DebugFormat("{0} release => {1}", ToShortString(), cVTransAction.trans_action.SerialNumber);
+				logger.DebugFormat("{0} release => {1}", ToShortString(), transaction.trans_action.SerialNumber);
 			}
 		}
 		if (m_op_svr_out_act != null)
 		{
 			m_op_svr_out_act.TransferData(null);
 		}
-		Reset(cVTransAction);
+		Reset(transaction);
 	}
 
 	protected virtual CVMQTTRequest getActionEvent(STNodeOptionEventArgs e)
 	{
 		CVMQTTRequest result = null;
-		CVStartCFC cVStartCFC = (CVStartCFC)e.TargetOption.Data;
+		CVStartCFC cVStartCFC = (CVStartCFC)e.Data;
 		CVBaseEventObj baseEvent = getBaseEvent(cVStartCFC);
 		if (baseEvent != null)
 		{
@@ -1169,7 +1231,7 @@ public class CVBaseServerNode : CVDeviceNode
 		if (m_is_out_release)
 		{
 			logger.DebugFormat("[{0}]Remove request => {1}/{2}", ToShortString(), trans.trans_action.SerialNumber, cmd.cmd.MsgID);
-			m_trans_action.TryRemove(trans.trans_action.SerialNumber, out _);
+			RemoveTransaction(trans);
 		}
 		else
 		{
@@ -1183,9 +1245,10 @@ public class CVBaseServerNode : CVDeviceNode
 
 	private void DoNodeCompleted(CVTransAction trans, CVBaseEventCmd cmd)
 	{
+		bool clearServerOutput = true;
 		try
 		{
-			DoTransNodeEndOut(trans, cmd);
+			clearServerOutput = DoTransNodeEndOut(trans, cmd);
 		}
 		catch (Exception ex)
 		{
@@ -1193,7 +1256,7 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 		finally
 		{
-			if (m_op_svr_out_act != null)
+			if (clearServerOutput && m_op_svr_out_act != null)
 			{
 				try
 				{
@@ -1248,6 +1311,7 @@ public class CVBaseServerNode : CVDeviceNode
 
 	protected virtual bool getPreStepParam(int idx, AlgorithmPreStepParam param)
 	{
+		if (usePublishedPreStep.Value) return false;
 		CVBaseServerNode inputOpOwnerSvrNode = GetInputOpOwnerSvrNode(idx);
 		if (inputOpOwnerSvrNode != null)
 		{
@@ -1258,9 +1322,22 @@ public class CVBaseServerNode : CVDeviceNode
 
 	protected void getPreStepParam(CVStartCFC start, AlgorithmPreStepParam param)
 	{
-		if (!getPreStepParam(0, param))
+		if (start.Data.ContainsKey("MasterId") || start.Data.ContainsKey("MasterResultType") || start.Data.ContainsKey("MasterValue"))
 		{
 			_getPreStepParam(start, param);
+			return;
+		}
+
+		// Keep custom providers for empty packets without falling back to an unrelated node response.
+		bool previous = usePublishedPreStep.Value;
+		try
+		{
+			usePublishedPreStep.Value = true;
+			if (!getPreStepParam(0, param)) _getPreStepParam(start, param);
+		}
+		finally
+		{
+			usePublishedPreStep.Value = previous;
 		}
 	}
 
@@ -1276,11 +1353,9 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 		key = "MasterId";
 		start.GetDataValueInt(key, ref value);
-		key = "MasterValue";
-		if (start.GetDataValueString(key, ref value2))
-		{
-			param.MasterValue = value2;
-		}
+		string masterValue = null;
+		start.GetDataValueString("MasterValue", ref masterValue);
+		param.MasterValue = masterValue;
 		param.MasterId = value;
 		param.MasterResultType = masterResultType;
 	}
@@ -1298,15 +1373,23 @@ public class CVBaseServerNode : CVDeviceNode
 
 	protected SMUResultData GetSMUResult(CVStartCFC start)
 	{
-		if (start.Data.ContainsKey("SMUResult"))
+		if (!start.Data.TryGetValue("SMUResult", out object value)) return null;
+
+		// The request owns a snapshot. Keep the JSON path for legacy shapes and custom serialization.
+		SMUResultData snapshot = null;
+		if (value is SMUResultData measurement && measurement.GetType() == typeof(SMUResultData)
+			&& double.IsFinite(measurement.V) && double.IsFinite(measurement.I)
+			&& JsonConvert.DefaultSettings == null)
 		{
-			string text = JsonConvert.SerializeObject(start.Data["SMUResult"]);
-			if (logger.IsDebugEnabled)
-			{
-				logger.DebugFormat("{0}", text);
-			}
-			return JsonConvert.DeserializeObject<SMUResultData>(text);
+			snapshot = new SMUResultData(measurement.Channel, measurement.V, measurement.I, measurement.MasterId, measurement.MasterResultType);
+			if (!logger.IsDebugEnabled) return snapshot;
 		}
-		return null;
+
+		string text = JsonConvert.SerializeObject(snapshot ?? value);
+		if (logger.IsDebugEnabled)
+		{
+			logger.DebugFormat("{0}", text);
+		}
+		return snapshot ?? JsonConvert.DeserializeObject<SMUResultData>(text);
 	}
 }

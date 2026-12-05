@@ -9,6 +9,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Media.Imaging;
+using FusionText = ColorVision.ImageTools.DisplayText;
 
 namespace ColorVision.Solution.Fusion
 {
@@ -93,10 +94,10 @@ namespace ColorVision.Solution.Fusion
             UpdateExecuteButton();
             ParameterSummary.Text = FormatParameters(options);
             if (FilePaths.Count >= 2 && FilePaths.Count < 2 * options.FocusStep + 1)
-                ParameterSummary.Text += $"\n当前 {FilePaths.Count} 张，不足拟合所需的 {2 * options.FocusStep + 1} 张，将使用普通清晰度加权（阈值、α 和可信度平滑不参与）。";
+                ParameterSummary.Text += FusionText.Format($"\n当前 {FilePaths.Count} 张，不足拟合所需的 {2 * options.FocusStep + 1} 张，将使用普通清晰度加权（阈值、α 和可信度平滑不参与）。");
         }
 
-        private static string FormatParameters(FileFusionOptions settings) => $"清晰度 {settings.FocusWindow}×{settings.FocusWindow} · 阈值 {settings.Threshold:g} dB · 取样间隔 {settings.FocusStep} · 平滑 {settings.ConsistencyWindow}×{settings.ConsistencyWindow} · α {settings.Alpha:g}";
+        private static string FormatParameters(FileFusionOptions settings) => FusionText.Format($"清晰度 {settings.FocusWindow}×{settings.FocusWindow} · 阈值 {settings.Threshold:g} dB · 取样间隔 {settings.FocusStep} · 平滑 {settings.ConsistencyWindow}×{settings.ConsistencyWindow} · α {settings.Alpha:g}");
 
         private void AddFiles_Click(object sender, RoutedEventArgs e)
         {

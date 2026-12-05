@@ -859,6 +859,7 @@ public sealed class LocalSpectrumTests
         config.NDConfig.IsBingNDDevice = false;
         config.NDConfig.SzComName = "COM48125";
         config.NDConfig.BaudRate = 9600;
+        config.NDConfig.LocalNDPortCount = 6;
 
         var failure = new IOException("shutter disposal failed");
         var shutterPort = new FakeShutterPort([]) { DisposeFailure = failure };
@@ -1145,14 +1146,20 @@ public sealed class LocalSpectrumTests
     }
 
     [Theory]
+    [InlineData(null, "配置非负且不重复")]
     [InlineData(false, "配置非负且不重复")]
     [InlineData(true, "校零孔位 1 不能参与自动换档")]
-    public void NdAutoIntegrationDoesNotFallBackWhenExplicitRatesAreEmptyOrIncludeTheDarkHole(bool includeDarkHole, string errorMessage)
+    public void NdAutoIntegrationRejectsMissingOrInvalidHoleRates(bool? includeDarkHole, string errorMessage)
     {
         using var files = new CalibrationFiles();
         ConfigureNd(files.Config, files.Config);
         files.Config.NDConfig.DarkNDPort = 1;
-        files.Config.NDConfig.LocalNDRates = includeDarkHole ? new Dictionary<int, int> { [0] = 0, [1] = 8 } : [];
+        files.Config.NDConfig.LocalNDRates = includeDarkHole switch
+        {
+            true => new Dictionary<int, int> { [0] = 0, [1] = 8 },
+            false => [],
+            null => null
+        };
         var wheel = new FakeNd();
         var native = new FakeNative();
         using var session = new LocalSpectrumSession(native, nd: new(_ => wheel));
@@ -1166,13 +1173,10 @@ public sealed class LocalSpectrumTests
     }
 
     [Fact]
-    public void DirectNdUsesTheConfiguredPortCountOrInfersItFromExistingHoleAssignments()
+    public void DirectNdRequiresAnExplicitPortCount()
     {
-        var config = new NDConfig { NDRate = [0, 8] };
-        Assert.Equal(6, LocalSpectrumNd.GetDirectConnection(config).Ports);
-        config.LocalNDRates = new Dictionary<int, int> { [8] = 8 };
-        Assert.Equal(12, LocalSpectrumNd.GetDirectConnection(config).Ports);
-        config.LocalNDRates.Clear();
+        var config = new NDConfig { IsNDPort = true, IsBingNDDevice = false, LocalNDRates = new() { [8] = 8 } };
+        Assert.Throws<InvalidOperationException>(() => LocalSpectrumNd.GetDirectConnection(config));
         config.LocalNDPortCount = 12;
         Assert.Equal(12, LocalSpectrumNd.GetDirectConnection(config).Ports);
     }
@@ -1263,11 +1267,13 @@ public sealed class LocalSpectrumTests
     }
 
     [Fact]
-    public void NdMissingCalibrationRejectsCaptureBeforeAnyMovementAndLegacyFilesRemainUsable()
+    public void NdRequiresExplicitHoleCalibrationBeforeAnyMovement()
     {
         using var files = new CalibrationFiles();
         ConfigureNd(files.Config, files.Config);
-        files.Config.CalibrationGroups.RemoveAt(1);
+        var unlinked = files.Config.CalibrationGroups[1];
+        unlinked.GroupName = new FilterWheelConfig().HoleMapping.Single(hole => hole.HoleIndex == 1).HoleName;
+        unlinked.NDHoleIndex = -1;
         var wheel = new FakeNd();
         var native = new FakeNative();
         using var session = new LocalSpectrumSession(native, nd: new(_ => wheel));
@@ -1275,9 +1281,6 @@ public sealed class LocalSpectrumTests
         Assert.Throws<InvalidOperationException>(() => session.Capture(new() { IsWithND = true, AutoIntegration = true }, files.Config));
         Assert.Empty(wheel.Moves);
         Assert.Equal(0, native.CaptureCalls);
-        files.Config.NDConfig.NDCaliNameGroups = [files.Config.MaguideFile, files.Config.MaguideFile];
-        var legacyCalibration = Assert.IsType<LocalSpectrumNd.Calibration>(LocalSpectrumNd.ResolveCalibration(files.Config, 1));
-        Assert.Equal(Path.GetFullPath(files.Config.MaguideFile), legacyCalibration.MagnitudeFile);
     }
 
     [Theory]
@@ -1398,7 +1401,9 @@ public sealed class LocalSpectrumTests
     private static void ConfigureNd(ConfigSpectrum first, ConfigSpectrum second)
     {
         first.NDConfig.IsNDPort = true;
-        first.NDConfig.NDRate = [0, 8];
+        first.NDConfig.IsBingNDDevice = false;
+        first.NDConfig.LocalNDPortCount = 6;
+        first.NDConfig.LocalNDRates = new() { [0] = 0, [1] = 8 };
         first.NDConfig.DarkNDPort = 4;
         first.CalibrationGroups = [new() { GroupName = "ND0", NDHoleIndex = 0, WavelengthFile = first.WavelengthFile, MaguideFile = first.MaguideFile },
             new() { GroupName = "ND1", NDHoleIndex = 1, WavelengthFile = second.WavelengthFile, MaguideFile = second.MaguideFile }];

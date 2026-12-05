@@ -4,6 +4,7 @@
 #include "../../Native/include/opencv_media_export.h"
 #include <nlohmann/json.hpp>
 #include <opencv2/opencv.hpp>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -47,6 +48,95 @@ bool invalid(const json& c)
 {
     return !c.at("valid").get<bool>() && c.at("mtf50").is_null() && c.at("mtf10").is_null()
         && c.at("frequencies").empty() && c.at("mtf").empty();
+}
+
+void verifyIntegerTransferCurves(const cv::Mat& linear)
+{
+    cv::Mat wide, color;
+    cv::resize(linear, wide, {192, 192});
+    cv::merge(std::vector<cv::Mat>{wide, wide, wide}, color);
+    for (int depth : {CV_8U, CV_16U}) {
+        const double peak = depth == CV_8U ? 255.0 : 65535.0;
+        for (bool fullRange : {false, true}) {
+            const double black = fullRange ? 0.0 : 3.0;
+            const double white = fullRange ? peak : peak - 4.0;
+            cv::Mat codes, reference;
+            color.convertTo(codes, depth, white - black, black);
+            codes.convertTo(reference, CV_64F);
+            reference.at<cv::Vec3d>(0, 0) = cv::Vec3d(black, white, black);
+            reference.at<cv::Vec3d>(1, 0)[1] = black;
+            reference.convertTo(codes, depth);
+            const auto encodings = fullRange ? std::array{"unknown", "linear"} : std::array{"srgb", "power"};
+            for (const char* encoding : encodings) {
+                const json options = {{"encoding", encoding}, {"blackLevel", black}, {"whiteLevel", white}, {"decodeExponent", 1.7}};
+                const json integerOptions = fullRange ? json{{"encoding", encoding}} : options;
+                const auto actual = analyze(codes, integerOptions)["channels"];
+                require(actual == analyze(reference, options)["channels"],
+                    "integer transfer decoding and per-channel clipping match the double path");
+            }
+            if (depth == CV_16U && fullRange) {
+                cv::Mat1b storage(1, static_cast<int>(codes.total() * codes.elemSize()) + 1);
+                cv::Mat unaligned(codes.size(), codes.type(), storage.data + 1);
+                codes.copyTo(unaligned);
+                require(analyze(unaligned)["channels"] == analyze(codes)["channels"],
+                    "unaligned borrowed integer pixels retain the same transfer result");
+            }
+        }
+    }
+}
+
+void verifyLargeBorrowedColorRange()
+{
+    constexpr int width = 2081, height = 2053;
+    const RoiRect roi{7, 5, width, height};
+    cv::Mat aligned(height + 13, width + 19, CV_16UC3, cv::Scalar::all(0));
+    auto chart = aligned(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+    for (int y = 0; y < height; ++y) {
+        auto* row = chart.ptr<cv::Vec<unsigned short, 3>>(y);
+        for (int x = 0; x < width; ++x) {
+            const double distance = y - height * 0.5 - 0.09 * (x - width * 0.5);
+            const double value = distance < -12.0 ? 0.10 : distance > 12.0 ? 0.92
+                : 0.51 + 0.41 * std::tanh(distance / 1.4);
+            row[x] = {
+                cv::saturate_cast<unsigned short>(value * 55001),
+                cv::saturate_cast<unsigned short>(value * 61003),
+                cv::saturate_cast<unsigned short>(value * 65535)
+            };
+        }
+    }
+
+    cv::Mat1b storage(1, static_cast<int>(aligned.total() * aligned.elemSize()) + 1);
+    cv::Mat borrowed(aligned.size(), aligned.type(), storage.data + 1, aligned.step[0]);
+    aligned.copyTo(borrowed);
+    const json actual = analyze(borrowed, {{"encoding", "linear"}}, roi);
+    require(actual == analyze(aligned, {{"encoding", "linear"}}, roi),
+        "large padded odd-address BGR48 preserves exact aligned streaming output");
+
+    cv::Mat reference;
+    aligned.convertTo(reference, CV_64F);
+    const auto expected = analyze(reference, {{"encoding", "linear"}, {"whiteLevel", 65535.0}}, roi);
+    const auto& channels = actual.at("channels");
+    require(channels == expected.at("channels") && channels.size() == 4
+        && channels[0].value("valid", false) && channels[0].value("rotated", false),
+        "large full-range streaming matches valid rotated double-reference measurements");
+
+    // Red still needs its edge plane, while plateau contrast and noise reject blue and green.
+    for (int y = 0; y < height; ++y) {
+        auto* row = chart.ptr<cv::Vec<unsigned short, 3>>(y);
+        for (int x = 0; x < width; ++x) {
+            row[x][0] = 12345;
+            if (y < 4) row[x][1] = (x & 1) ? 59000 : 0;
+        }
+    }
+    aligned.copyTo(borrowed);
+    aligned.convertTo(reference, CV_64F);
+    const auto preflight = analyze(borrowed, {{"encoding", "linear"}}, roi)["channels"];
+    require(preflight.size() == 4 && preflight[0].value("rotated", false)
+        && preflight == analyze(reference, {{"encoding", "linear"}, {"whiteLevel", 65535.0}}, roi)["channels"]
+        && preflight[1].value("valid", false)
+        && preflight[2].at("reason") == "textured_or_noisy_plateaus"
+        && preflight[3].at("reason") == "low_contrast_or_no_edge",
+        "large rotated accepted and rejected channels retain exact double-reference diagnostics");
 }
 
 void verifyRobustLocalization()
@@ -118,6 +208,8 @@ bool RunSfrAnalysisTests()
         cv::Mat1d encoded = linear.clone();
         for (auto& v : encoded) v = v <= .0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - .055;
         require(std::abs(analyze(encoded, {{"encoding", "srgb"}})["channels"][0]["mtf50"].get<double>() - c["mtf50"].get<double>()) < 1e-8, "sRGB decoding restores linear response");
+        verifyIntegerTransferCurves(linear);
+        verifyLargeBorrowedColorRange();
         cv::Mat color; cv::merge(std::vector<cv::Mat>{linear, linear, linear}, color);
         auto rgb = analyze(color, {{"encoding", "linear"}, {"displayTarget", true}});
         require(rgb["channels"].size() == 4 && rgb["channels"][0]["valid"] && rgb["channels"][3]["valid"], "smooth RGB display edge remains measurable with a display-chain warning");
@@ -308,6 +400,11 @@ bool RunBmwLocalizationTests()
         require(supported>0 && unsupported>0, "narrow off-center crop reports per-edge support instead of losing all four edges");
         auto largeBoard=locateChart(large,{120,120,1680,1680},1);
         require(largeBoard["located"] && std::abs(largeBoard["centerX"].get<double>()-960)<3 && std::abs(largeBoard["centerY"].get<double>()-960)<3,"downsampled detection maps checkerboard center back to original pixels");
+        cv::Mat floatBoard;
+        large.convertTo(floatBoard, CV_32F);
+        floatBoard.at<float>(125, 125) = std::numeric_limits<float>::quiet_NaN();
+        auto nonFiniteBoard = locateChart(floatBoard, {120,120,1680,1680}, 1);
+        require(!nonFiniteBoard["located"] && nonFiniteBoard["reason"] == "checkerboard_corner_not_found", "checkerboard rejects non-finite float data inside a padded crop");
         for(auto e:largeBoard["edges"]) {
             auto r=e["roi"], s=e["supportRoi"];
             cv::Rect roi(r["x"],r["y"],r["width"],r["height"]), support(s["x"],s["y"],s["width"],s["height"]);

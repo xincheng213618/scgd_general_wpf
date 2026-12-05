@@ -1,6 +1,7 @@
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
+using ProjectKB.Modbus;
 using SqlSugar;
 using System.Diagnostics;
 
@@ -25,9 +26,10 @@ internal sealed class KBFlowBatchReceipt
     private readonly Func<SqlSugarClient> _openDatabase;
     private readonly string? _legacyConnectionString;
     private readonly long _batchInsertStartedAt;
+    private int _completionClaimed;
 
     internal KBFlowBatchReceipt(MeasureBatchModel batch, Func<SqlSugarClient> openDatabase, string? legacyConnectionString = null,
-        long batchInsertStartedAt = 0)
+        long batchInsertStartedAt = 0, ModbusStation? station = null)
     {
         if (batch.Id <= 0 || string.IsNullOrWhiteSpace(batch.Code))
             throw new InvalidOperationException("创建键盘检测流程批次未返回有效的批次 ID 和批次号。");
@@ -39,16 +41,21 @@ internal sealed class KBFlowBatchReceipt
         BatchId = batch.Id;
         Code = batch.Code;
         Source = new(openDatabase, BatchId, Code);
+        Station = station;
     }
 
     internal int BatchId { get; }
     internal string Code { get; }
     internal KBFlowResultSource Source { get; }
+    internal ModbusStation? Station { get; }
 
-    internal static KBFlowBatchReceipt Insert(MeasureBatchModel batch)
+    internal bool TryClaimCompletion(string? code) =>
+        string.Equals(Code, code, StringComparison.Ordinal) && Interlocked.Exchange(ref _completionClaimed, 1) == 0;
+
+    internal static KBFlowBatchReceipt Insert(MeasureBatchModel batch, ModbusStation station)
     {
         if (InsertOwnedBatch != null && StartOwnedBatch != null)
-            return new(batch, InsertOwnedBatch(BatchResultMasterDao.Instance, batch));
+            return new(batch, InsertOwnedBatch(BatchResultMasterDao.Instance, batch), station: station);
 
         string connectionString = MySqlControl.GetConnectionString();
         SqlSugarClient OpenDatabase() => new(new ConnectionConfig
@@ -61,7 +68,7 @@ internal sealed class KBFlowBatchReceipt
         using var db = OpenDatabase();
         long insertStartedAt = Stopwatch.GetTimestamp();
         batch.Id = db.Insertable(batch).ExecuteReturnIdentity();
-        return new(batch, OpenDatabase, connectionString, insertStartedAt);
+        return new(batch, OpenDatabase, connectionString, insertStartedAt, station);
     }
 
     internal Task<bool> StartAsync(FlowControl control, CancellationToken cancellationToken)

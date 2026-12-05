@@ -18,28 +18,21 @@
         </Style>
     </UserControl.Resources>
     <StackPanel>
-        <DockPanel>
-            <displayUi:DisplayPinButton DockPanel.Dock="Right" Margin="2,0,5,0"/>
-            <Grid  Margin="0,0">
-                <ToggleButton x:Name="DisplayHeaderToggle" Style="{StaticResource ButtonPageControl1}" Content="{x:Static properties:Resources.Workflow}" FontSize="15" IsChecked="True" />
-            </Grid>
-        </DockPanel>
+        <displayUi:DisplayControlHeader x:Name="DisplayHeaderRow">
+            <DockPanel Margin="0,0,5,0">
+                <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
+                <ToggleButton x:Name="DisplayHeaderToggle" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" Content="{x:Static properties:Resources.Workflow}" FontSize="15" IsChecked="True" />
+            </DockPanel>
+        </displayUi:DisplayControlHeader>
 
-        <Border x:Name="DisPlayBorder" Style="{DynamicResource BorderModuleArea}" Visibility="{Binding ElementName=DisplayHeaderToggle,Path=IsChecked,Converter={StaticResource bool2VisibilityConverter}}" >
-            <StackPanel Margin="5">
+        <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Visibility="{Binding ElementName=DisplayHeaderToggle,Path=IsChecked,Converter={StaticResource bool2VisibilityConverter}}" >
+            <StackPanel>
                 <DockPanel Margin="0,0,0,5" LastChildFill="True">
                     <Button DockPanel.Dock="Right"
                             Command="{Binding EditTemplateFlowCommand}"
-                            Padding="2"
-                            Width="24" Height="24" VerticalAlignment="Center"
+                            Style="{DynamicResource CV.Button.SettingsIcon}"
                             ToolTip="{x:Static properties:Resources.WorkflowEngineTemplateManagement}"
-                            AutomationProperties.Name="{x:Static properties:Resources.WorkflowEngineTemplateManagement}">
-                        <TextBlock Text="&#xE713;"
-                                   HorizontalAlignment="Center"
-                                   FontFamily="Segoe MDL2 Assets"
-                                   FontSize="14"
-                                   Foreground="{DynamicResource GlobalTextBrush}"/>
-                    </Button>
+                            AutomationProperties.Name="{x:Static properties:Resources.WorkflowEngineTemplateManagement}" />
                     <ComboBox x:Name="ComboBoxFlow"
                               Margin="0,0,5,0"
                               Height="24"
@@ -61,6 +54,7 @@
                             BorderThickness="0"
                             VerticalAlignment="Bottom"
                             Content="{Binding ServiceConfig.RegistrationCenterServiceInfo.FileVersion, StringFormat={x:Static properties:Resources.Flow_RestartServiceVersionFormat}}"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
                             Margin="0,0,5,0"
                             Padding="0"
                             Click="Button_RestartServices_Click"/>
@@ -72,7 +66,7 @@
                                 Command="{Binding View.RunFlowCommand}"
                                 Visibility="{Binding FlowControl.IsFlowRun,Converter={StaticResource bool2VisibilityConverter1}}"
                                 FontWeight="Bold"
-                                FontSize="16"/>
+                                FontSize="16" />
                         <Button Content="{x:Static properties:Resources.StopProcess}"
                                 Command="{Binding View.StopFlowCommand}"
                                 Visibility="{Binding FlowControl.IsFlowRun,Converter={StaticResource bool2VisibilityConverter}}"

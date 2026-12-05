@@ -38,14 +38,14 @@ namespace ProjectARVRPro.Process.MTF
                 foreach (var master in (ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults()).Where(m => m.ImgFileType == ViewResultAlgType.MTF && m.version == "2.0"))
                 {
                     var details = ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-                    if (details.Count != 1)
+                    if (MtfRecordStatus.SkipFailed(master, details, MtfResultRole.Flat, ctx.Log) || details.Count != 1)
                         continue;
 
                     var detail = new MTFDetailViewReslut(details[0]);
                     if (detail.MTFResult?.result is not { Count: > 0 } measurements)
                         continue;
 
-                    var correction = new MtfRecipeCorrection(master.Params);
+                    var correction = new MtfRecipeCorrection(master, ctx.Log);
                     foreach (var mtf in measurements)
                     {
                         if (mtf?.mtfValue is not double measured || !double.IsFinite(measured))
@@ -58,8 +58,8 @@ namespace ProjectARVRPro.Process.MTF
                             Unit = Config.Unit,
                             Value = corrected,
                             TestValue = corrected.ToString(Config.ShowConfig),
-                            LowLimit = recipe.Min,
-                            UpLimit = recipe.Max,
+                            LowLimit = correction.ToRatio(recipe.Min),
+                            UpLimit = correction.ToRatio(recipe.Max),
                         };
                         allPassed &= item.TestResult;
                         testResult.Items.Add(item);

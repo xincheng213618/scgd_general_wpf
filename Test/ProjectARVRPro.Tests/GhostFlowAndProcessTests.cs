@@ -27,15 +27,13 @@ namespace ProjectARVRPro.Tests;
 public sealed class GhostFlowAndProcessTests
 {
     // Stable contract: valid non-detection is zero; execution/data failures never become passing zeros.
-    [Theory]
-    [InlineData("blank")]
-    [InlineData("saturated")]
-    public void FailedDetectionClearsOldValuesAndCannotSaveOrPublishZero(string mode)
+    [Fact]
+    public void FailedDetectionClearsOldValuesAndCannotSaveOrPublishZero()
     {
         using var services = new NodeServices();
         var action = new CVStartCFC("bad-ghost");
         action.Data["GMR1"] = .3; action.Data["GMR2"] = 0d;
-        action.SetCurrentFrame(PatternFrame(2, mode));
+        action.SetCurrentFrame(PatternFrame(2, "blank"));
         try
         {
             Assert.Throws<InvalidOperationException>(() => new LocalRingGhostNode(services).ExecuteSynchronously(action));
@@ -46,18 +44,89 @@ public sealed class GhostFlowAndProcessTests
     }
 
     [Fact]
-    public void CiePrimaryCannotSilentlyUseDifferentRawPhotometry()
+    public void SaturatedFrameCompletesFlowWithReferenceValuesAndKeepsCustomerResultInvalid()
     {
         using var services = new NodeServices();
-        var action = new CVStartCFC("cie-boundary");
-        action.SetCurrentFrame(LocalFlowFrame.Allocate(new LocalFrameMetadata { Width = 10, Height = 10,
-            SourceBpp = 16, CieBpp = 32, Channels = 3, PrimaryBufferKind = LocalFrameBufferKind.CvCie }, 10 * 10 * 6, 10 * 10 * 12));
+        var action = new CVStartCFC("saturated-ghost");
+        action.SetCurrentFrame(PatternFrame(2, "saturated"));
         try
         {
-            Assert.Throws<NotSupportedException>(() => new LocalRingGhostNode(services).ExecuteSynchronously(action));
-            Assert.Null(services.Request); Assert.Equal(0, services.Published); Assert.False(action.Data.ContainsKey("GMR1"));
+            var (saved, measurement) = new LocalRingGhostNode(services).ExecuteSynchronously(action);
+            Assert.True(measurement.GMR1 > 0 && measurement.GMR2 > 0);
+            Assert.Equal(1, services.Published);
+            Assert.Equal(measurement.GMR1, action.Data["ReferenceRatio1Percent"]);
+            Assert.False(action.Data.ContainsKey("GMR1"));
+            string? warning = LocalRingGhostResult.Read(saved.ResultFilePath).PrimarySaturationWarning;
+            Assert.Contains("存储满量程", warning);
+
+            var master = LocalRingGhostResultPersistence.CreateMaster(services.Request!, batchId: 5);
+            master.Id = saved.MasterId;
+            Assert.Equal(warning, master.Result);
+            var ex = Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([master], 5,
+                id => [LocalRingGhostResultPersistence.CreateDetail(id, saved.ResultFilePath)]));
+            Assert.Contains("存储满量程", ex.Message);
         }
         finally { action.RuntimeResources.Dispose(); }
+    }
+
+    [Fact]
+    public void CiePrimaryMeasuresYPlaneLuminanceAndNeverSilentlyFallsBackToRaw()
+    {
+        using var services = new NodeServices();
+        var missingCie = new CVStartCFC("cie-missing");
+        var badFrame = LocalFlowFrame.Allocate(new LocalFrameMetadata
+        {
+            Width = 64, Height = 64, SourceBpp = 16, CieBpp = 32, Channels = 3, PrimaryBufferKind = LocalFrameBufferKind.CvCie
+        }, 64 * 64 * 6, 0);
+        // Force metadata to claim CvCie even though no CIE buffer exists.
+        missingCie.SetCurrentFrame(badFrame);
+        try
+        {
+            // Blank RAW or missing CIE must fail rather than producing passing zeros.
+            Assert.Throws<InvalidOperationException>(() => new LocalRingGhostNode(services).ExecuteSynchronously(missingCie));
+            Assert.Null(services.Request);
+        }
+        finally { missingCie.RuntimeResources.Dispose(); }
+
+        var validAction = new CVStartCFC("cie-valid");
+        validAction.SetCurrentFrame(CiePatternFrame());
+        try
+        {
+            var (savedY, measurement) = new LocalRingGhostNode(services).ExecuteSynchronously(validAction);
+            Assert.Equal("MEASURED", measurement.MeasurementStatus);
+            Assert.Equal("luminance", LocalRingGhostResult.Read(savedY.ResultFilePath).SignalUnit);
+            Assert.Equal(measurement.GMR1, validAction.Data["GMR1"]);
+            Assert.Equal(measurement.GMR2, validAction.Data["GMR2"]);
+            Assert.False(validAction.Data.ContainsKey("ReferenceRatio1Percent"));
+            Assert.Null(measurement.PrimarySaturationWarning);
+            Assert.InRange(measurement.GMR1, .6, 1.0);
+            Assert.InRange(measurement.GMR2, .2, .45);
+        }
+        finally { validAction.RuntimeResources.Dispose(); }
+    }
+
+    // RAW is zero. Only the Y plane carries the main ring (1500 cd/m²) and ghosts.
+    private static LocalFlowFrame CiePatternFrame()
+    {
+        const int size = 640;
+        const double radius = 160;
+        int planePixels = size * size;
+        var xyz = new float[planePixels * 3];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            double r = Math.Sqrt(Math.Pow(x - 320, 2) + Math.Pow(y - 320, 2));
+            double G(double target) => Math.Exp(-Math.Pow((r - target) / 4, 2) / 2);
+            xyz[planePixels + y * size + x] = (float)(1500.0 * G(radius) + 12.0 * G(radius * .65) + 4.5 * G(radius * .38));
+        }
+        var cieFrame = LocalFlowFrame.Allocate(new LocalFrameMetadata
+        {
+            Width = size, Height = size, SourceBpp = 16, CieBpp = 32, Channels = 3, PrimaryBufferKind = LocalFrameBufferKind.CvCie
+        }, planePixels * 6, planePixels * 12);
+        using (var lease = cieFrame.Acquire())
+            Marshal.Copy(xyz, 0, lease.CiePointer, xyz.Length);
+
+        return cieFrame;
     }
 
     [Fact]
@@ -106,7 +175,7 @@ public sealed class GhostFlowAndProcessTests
     public async Task MissingMetricIsDataErrorAndOverwritesPreviousSuccess()
     {
         using var services = new NodeServices();
-        var action = new CVStartCFC("corrupt"); action.SetCurrentFrame(PatternFrame(1));
+        var action = new CVStartCFC("corrupt"); action.SetCurrentFrame(CiePatternFrame());
         try
         {
             var done = new LocalRingGhostNode(services).ExecuteSynchronously(action);
@@ -124,9 +193,59 @@ public sealed class GhostFlowAndProcessTests
     }
 
     [Fact]
+    public async Task RelativeAndUnmarkedFramesRetainDiagnosticsAndClearOfficialValues()
+    {
+        using var services = new NodeServices();
+        var action = new CVStartCFC("ring-source");
+        try
+        {
+            var node = new LocalRingGhostNode(services);
+            action.SetCurrentFrame(CiePatternFrame());
+            var calibrated = node.ExecuteSynchronously(action);
+            var ctx = Context();
+            var process = new RingGhostProcess(new BatchResults(calibrated.Saved.ResultFilePath));
+            Assert.True(await process.Execute(ctx));
+            Assert.True(ctx.Result.Result);
+            var historical = JObject.Parse(ctx.Result.ViewResultJson!);
+            ((JObject)historical["Measurement"]!).Remove("SignalUnit");
+            string historicalJson = historical.ToString();
+            var historicalResult = new ProjectARVRReuslt { ViewResultJson = historicalJson };
+            Assert.All(process.GetObjectiveCsvRows(historicalResult), row => Assert.Equal("PASS", row.TestResult));
+            Assert.Equal(historicalJson, historicalResult.ViewResultJson);
+
+            action.SetCurrentFrame(PatternFrame(2));
+            var relative = node.ExecuteSynchronously(action);
+            Assert.False(relative.Measurement.HasCalibratedLuminance);
+            Assert.Equal(2, relative.Measurement.CandidateCount);
+            var path = relative.Saved.ResultFilePath;
+            process = new RingGhostProcess(new BatchResults(path));
+            foreach (var unit in new[] { relative.Measurement.SignalUnit, null })
+            {
+                relative.Measurement.SignalUnit = unit;
+                Write(path, relative.Measurement);
+                Assert.False(await process.Execute(ctx));
+                Assert.False(ctx.Result.Result);
+                Assert.False(ctx.ObjectiveTestResult.TotalResult);
+                var result = ctx.ObjectiveTestResult.RingGhostTestResults["RingGhost"];
+                Assert.Null(result.GMR1); Assert.Null(result.GMR2);
+                var saved = JsonConvert.DeserializeObject<RingGhostViewTestResult>(ctx.Result.ViewResultJson!)!;
+                Assert.Equal("DATA_ERROR", saved.Status);
+                Assert.Contains("缺少校准亮度 Y", saved.Error);
+                Assert.Equal(42, saved.SourceMasterId);
+                Assert.Equal(relative.Measurement.GMR1, saved.Measurement!.GMR1);
+                Assert.Equal(relative.Measurement.GMR2, saved.Measurement.GMR2);
+                Assert.Equal(relative.Measurement.Regions.Length, saved.Measurement.Regions.Length);
+                Assert.All(process.GetObjectiveCsvRows(ctx.Result), row =>
+                { Assert.Equal("", row.MetricValue); Assert.Equal("DATA_ERROR", row.TestResult); });
+            }
+        }
+        finally { action.RuntimeResources.Dispose(); }
+    }
+
+    [Fact]
     public async Task InclusiveLimitsAndZeroPolicyUseIndependentRecipeSnapshots()
     {
-        using var services = new NodeServices(); var action = new CVStartCFC("limits"); action.SetCurrentFrame(PatternFrame(2));
+        using var services = new NodeServices(); var action = new CVStartCFC("limits"); action.SetCurrentFrame(CiePatternFrame());
         try
         {
             var done = new LocalRingGhostNode(services).ExecuteSynchronously(action);
@@ -184,7 +303,7 @@ public sealed class GhostFlowAndProcessTests
         public LocalFlowFrame LoadFrame(string path) { Opened++; return PatternFrame(1); }
         public ColorVision.Engine.MeasureResultImgModel? GetImageResult(int id, MySqlConnectedEndpoint? endpoint) => new() { Id = id, FileUrl = ImageFile };
         public AlgorithmResult Detect(LocalFlowFrameLease frame, AlgorithmInvocation invocation) =>
-            LocalFlowImageAlgorithmAdapter.ExecuteRawAsync(frame, invocation).AsTask().GetAwaiter().GetResult();
+            LocalFlowImageAlgorithmAdapter.ExecuteLuminanceOrRawAsync(frame, invocation).AsTask().GetAwaiter().GetResult();
         public LocalRingGhostSavedResult Save(LocalRingGhostSaveRequest request)
         {
             if (FailSave) throw new IOException("simulated save failure");

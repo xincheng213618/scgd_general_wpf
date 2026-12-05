@@ -60,10 +60,6 @@
                 </GridView>
             </ListView.View>
         </ListView>
-        <Grid Height="40" Margin="0,0,0,5" HorizontalAlignment="Right" VerticalAlignment="Top">
-            <Image Source="{StaticResource DrawingImageAdd1}" Margin="5"/>
-            <Button  Background="Transparent" Command="{Binding OpenCreateWindowCommand}" VerticalAlignment="Stretch"/>
-        </Grid>
     </Grid>
 
 </UserControl>

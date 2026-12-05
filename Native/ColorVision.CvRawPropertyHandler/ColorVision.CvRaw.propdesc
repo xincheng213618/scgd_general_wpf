@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<schema xmlns="http://schemas.microsoft.com/windows/2006/propertydescription" schemaVersion="1.0">
+  <propertyDescriptionList publisher="ColorVision" product="CVRAW">
+    <propertyDescription name="ColorVision.CvRaw.ChannelCount" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="2">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="通道数" />
+      <typeInfo type="UInt32" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.BitsPerChannel" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="3">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="单通道位深 (bit)" />
+      <typeInfo type="UInt32" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.ExposureByChannel" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="4">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="各通道曝光 (ms)" />
+      <typeInfo type="String" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.Gain" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="5">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="增益" />
+      <typeInfo type="Double" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.NdPosition" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="6">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="ND 滤镜位置" />
+      <typeInfo type="UInt32" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.FormatVersion" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="7">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="CVRAW 格式版本" />
+      <typeInfo type="UInt32" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.CameraMode" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="8">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="相机模式" />
+      <typeInfo type="String" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.CaptureDeviceName" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="9">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="采集设备名称" />
+      <typeInfo type="String" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.CaptureChannelOrder" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="10">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="采集通道顺序" />
+      <typeInfo type="String" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.AverageFrameCount" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="11">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="平均帧数" />
+      <typeInfo type="UInt32" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.SensorRoi" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="12">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="传感器裁剪区域" />
+      <typeInfo type="String" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.OpticalCenter" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="13">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="光学中心 (px)" />
+      <typeInfo type="String" isInnate="true" isViewable="true" />
+    </propertyDescription>
+    <propertyDescription name="ColorVision.CvRaw.CalibrationTemplate" formatID="{4B23A2EC-5880-4BD5-A879-208082FA650D}" propID="14">
+      <searchInfo isColumn="true" inInvertedIndex="false" />
+      <labelInfo label="校正模板" />
+      <typeInfo type="String" isInnate="true" isViewable="true" />
+    </propertyDescription>
+  </propertyDescriptionList>
+</schema>

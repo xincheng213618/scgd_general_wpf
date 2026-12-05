@@ -5,6 +5,9 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -168,6 +171,12 @@ namespace ColorVision.ImageEditor.Algorithms
             int comparedChannelCount = channels == 4 && !parameters.IncludeAlphaInMetrics ? 3 : channels;
             int scannedChannelCount = metricsOnly ? comparedChannelCount : channels;
             var samplingBounds = region.GetSamplingBounds(reference);
+            if ((long)reference.Width * reference.Height >= 32 * 1024)
+            {
+                // Reuse membership throughout pixel metrics, SSIM and alignment. Prepare
+                // the tolerance-expanded bounds while leaving requested geometry intact.
+                region = region.WithCircleScanlines(cancellationToken, samplingBounds).WithPolygonScanlines(cancellationToken, samplingBounds);
+            }
             int minimumX = metricsOnly ? samplingBounds.MinimumX : 0;
             int minimumY = metricsOnly ? samplingBounds.MinimumY : 0;
             int maximumXExclusive = metricsOnly ? samplingBounds.MaximumXExclusive : reference.Width;
@@ -176,93 +185,129 @@ namespace ColorVision.ImageEditor.Algorithms
                 && region.Contains(minimumX, minimumY)
                 && region.Contains(maximumXExclusive - 1, maximumYExclusive - 1);
 
-            for (int y = minimumY; y < maximumYExclusive; y++)
+            if (metricsOnly && coversScan && bytesPerChannel == 2 && channels is 1 or 3
+                && Avx2.IsSupported && Ssse3.IsSupported && BitConverter.IsLittleEndian
+                && maximumXExclusive - minimumX >= 128
+                && (long)(maximumXExclusive - minimumX) * (maximumYExclusive - minimumY) >= 262_144)
             {
-                if (y == minimumY || (y & 15) == 0)
+                ScanWordMetrics(reference, candidate, minimumX, minimumY, maximumXExclusive, maximumYExclusive,
+                    perChannel, cancellationToken, context.Progress);
+            }
+            else if (!metricsOnly && reference.Format == AlgorithmImageFormat.Bgr48 && useWordVisualTables
+                && BitConverter.IsLittleEndian)
+            {
+                ScanBgr48Artifacts(reference, candidate, region, coversScan, perChannel,
+                    absoluteData, signedData, absoluteVisualData, signedVisualData, heatmapData,
+                    rentedDifferenceColors?.Memory ?? Memory<ushort>.Empty,
+                    rentedHeatmapColors?.Memory ?? Memory<uint>.Empty,
+                    cancellationToken, context.Progress);
+            }
+            else
+            {
+                for (int y = minimumY; y < maximumYExclusive; y++)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    context.Progress?.Report(new AlgorithmProgress(0.05 + 0.75 * y / Math.Max(1, reference.Height), "comparison.scan"));
-                }
-                int referenceRow = y * reference.Stride;
-                int candidateRow = y * candidate.Stride;
-                int absoluteRow = y * exactStride;
-                int signedRow = y * signedStride;
-                int visualRow = y * visualStride;
-                for (int x = minimumX; x < maximumXExclusive; x++)
-                {
-                    bool inRegion = coversScan || region.Contains(x, y);
-                    if (metricsOnly && !inRegion) continue;
-                    bool displayInvalid = false;
-                    bool heatmapInvalid = false;
-                    double pixelMaximum = 0;
-                    int pixelOffset = x * pixelBytes;
-                    int signedPixelOffset = x * channels * sizeof(float);
-                    for (int channel = 0; channel < scannedChannelCount; channel++)
+                    if (y == minimumY || (y & 15) == 0)
                     {
-                        int sampleOffset = pixelOffset + channel * bytesPerChannel;
-                        double leftValue = ReadSample(left, referenceRow + sampleOffset, bytesPerChannel);
-                        double rightValue = ReadSample(right, candidateRow + sampleOffset, bytesPerChannel);
-                        double difference = leftValue - rightValue;
-                        bool finite = !isFloat || double.IsFinite(difference);
-                        if (writeDifferenceVisual)
+                        cancellationToken.ThrowIfCancellationRequested();
+                        context.Progress?.Report(new AlgorithmProgress(0.05 + 0.75 * y / Math.Max(1, reference.Height), "comparison.scan"));
+                    }
+                    int referenceRow = y * reference.Stride;
+                    int candidateRow = y * candidate.Stride;
+                    int absoluteRow = y * exactStride;
+                    int signedRow = y * signedStride;
+                    int visualRow = y * visualStride;
+                    for (int x = minimumX; x < maximumXExclusive; x++)
+                    {
+                        bool inRegion = coversScan || region.Contains(x, y);
+                        if (metricsOnly && !inRegion) continue;
+                        bool displayInvalid = false;
+                        bool heatmapInvalid = false;
+                        double pixelMaximum = 0;
+                        int pixelOffset = x * pixelBytes;
+                        int signedPixelOffset = x * channels * sizeof(float);
+                        for (int channel = 0; channel < scannedChannelCount; channel++)
                         {
-                            differences[channel] = difference;
-                            displayInvalid |= !finite;
-                        }
-                        double absolute = Math.Abs(difference);
-                        if (trackArtifactOverflow && finite && absolute > float.MaxValue)
-                        {
-                            floatArtifactOverflowCount++;
-                        }
-                        if (absoluteData != null)
-                            WriteAbsolute(absoluteData, absoluteRow + sampleOffset, bytesPerChannel, absolute);
-                        if (signedData != null)
-                            BinaryPrimitives.WriteSingleLittleEndian(signedData.AsSpan(signedRow + signedPixelOffset + channel * sizeof(float), sizeof(float)), (float)difference);
+                            int sampleOffset = pixelOffset + channel * bytesPerChannel;
+                            double leftValue = ReadSample(left, referenceRow + sampleOffset, bytesPerChannel);
+                            double rightValue = ReadSample(right, candidateRow + sampleOffset, bytesPerChannel);
+                            double difference = leftValue - rightValue;
+                            bool finite = !isFloat || double.IsFinite(difference);
+                            if (writeDifferenceVisual)
+                            {
+                                differences[channel] = difference;
+                                displayInvalid |= !finite;
+                            }
+                            double absolute = Math.Abs(difference);
+                            if (trackArtifactOverflow && finite && absolute > float.MaxValue)
+                            {
+                                floatArtifactOverflowCount++;
+                            }
+                            if (absoluteData != null)
+                                WriteAbsolute(absoluteData, absoluteRow + sampleOffset, bytesPerChannel, absolute);
+                            if (signedData != null)
+                                BinaryPrimitives.WriteSingleLittleEndian(signedData.AsSpan(signedRow + signedPixelOffset + channel * sizeof(float), sizeof(float)), (float)difference);
 
-                        if (channel >= comparedChannelCount || !inRegion) continue;
-                        if (finite)
-                        {
-                            perChannel[channel].Add(difference, absolute);
-                            aggregate.Add(difference, absolute);
-                            if (heatmapData != null)
-                                pixelMaximum = Math.Max(pixelMaximum, absolute);
+                            if (channel >= comparedChannelCount || !inRegion) continue;
+                            if (!isFloat)
+                            {
+                                perChannel[channel].AddInteger((uint)absolute);
+                            }
+                            else if (finite)
+                            {
+                                perChannel[channel].AddFloat(difference, absolute);
+                                aggregate.AddFloat(difference, absolute);
+                            }
+                            else
+                            {
+                                perChannel[channel].AddInvalid();
+                                aggregate.AddInvalid();
+                                heatmapInvalid = true;
+                                continue;
+                            }
+                            if (heatmapData != null) pixelMaximum = Math.Max(pixelMaximum, absolute);
                         }
-                        else
+                        if (absoluteVisualData != null)
                         {
-                            perChannel[channel].AddInvalid();
-                            aggregate.AddInvalid();
-                            heatmapInvalid = true;
+                            if (useIntegerVisualTables)
+                                WriteIntegerVisualPixel(absoluteVisualData, visualRow + x * 3, differences, channels, differenceColors, differenceColorBias, 0);
+                            else
+                                WriteVisualPixel(absoluteVisualData, visualRow + x * 3, differences, channels, displayMaximum, false, displayInvalid);
                         }
-                    }
-                    if (absoluteVisualData != null)
-                    {
-                        if (useIntegerVisualTables)
-                            WriteIntegerVisualPixel(absoluteVisualData, visualRow + x * 3, differences, channels, differenceColors, differenceColorBias, 0);
-                        else
-                            WriteVisualPixel(absoluteVisualData, visualRow + x * 3, differences, channels, displayMaximum, false, displayInvalid);
-                    }
-                    if (signedVisualData != null)
-                    {
-                        if (useIntegerVisualTables)
-                            WriteIntegerVisualPixel(signedVisualData, visualRow + x * 3, differences, channels, differenceColors, differenceColorBias, 8);
-                        else
-                            WriteVisualPixel(signedVisualData, visualRow + x * 3, differences, channels, displayMaximum, true, displayInvalid);
-                    }
-                    if (heatmapData != null)
-                    {
-                        if (useIntegerVisualTables)
-                            WritePackedColor(heatmapData, visualRow + x * 3, inRegion ? heatmapColors[(int)pixelMaximum] : 0);
-                        else
-                            WriteHeatmapPixel(heatmapData, visualRow + x * 3, pixelMaximum, displayMaximum, inRegion, heatmapInvalid);
+                        if (signedVisualData != null)
+                        {
+                            if (useIntegerVisualTables)
+                                WriteIntegerVisualPixel(signedVisualData, visualRow + x * 3, differences, channels, differenceColors, differenceColorBias, 8);
+                            else
+                                WriteVisualPixel(signedVisualData, visualRow + x * 3, differences, channels, displayMaximum, true, displayInvalid);
+                        }
+                        if (heatmapData != null)
+                        {
+                            if (useIntegerVisualTables)
+                                WritePackedColor(heatmapData, visualRow + x * 3, inRegion ? heatmapColors[(int)pixelMaximum] : 0);
+                            else
+                                WriteHeatmapPixel(heatmapData, visualRow + x * 3, pixelMaximum, displayMaximum, inRegion, heatmapInvalid);
+                        }
                     }
                 }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (!isFloat)
+            {
+                for (int channel = 0; channel < comparedChannelCount; channel++)
+                    aggregate.MergeIntegers(perChannel[channel]);
+            }
             if (aggregate.Count == 0)
                 return ValueTask.FromResult(Failure(context, "no_finite_samples", "The two inputs contain no finite sample pairs in the selected channels.", "inputs"));
+
+            Span<long> identicalIntegerSampleCounts = stackalloc long[comparedChannelCount];
+            for (int channel = 0; channel < comparedChannelCount; channel++)
+            {
+                ChannelMetrics metrics = perChannel[channel];
+                identicalIntegerSampleCounts[channel] = !isFloat && metrics.MaximumAbsoluteDifference == 0 ? metrics.Count : 0;
+            }
             ImageComparisonQualityResult quality = ImageComparisonQualityAnalyzer.Analyze(
-                reference, candidate, region, parameters, cancellationToken, context.Progress);
+                reference, candidate, region, parameters, identicalIntegerSampleCounts, cancellationToken, context.Progress);
             context.Progress?.Report(new AlgorithmProgress(0.96, "comparison.artifacts", "Building metrics and images"));
             List<AlgorithmArtifact> artifacts = new();
             try
@@ -686,26 +731,287 @@ namespace ColorVision.ImageEditor.Algorithms
             Failures = [new AlgorithmFailure(code, message, path)],
         };
 
+        private static void ScanBgr48Artifacts(AlgorithmImageBuffer reference, AlgorithmImageBuffer candidate,
+            AlgorithmPixelRoi region, bool coversScan, ChannelMetrics[] perChannel,
+            byte[]? absoluteData, byte[]? signedData, byte[]? absoluteVisualData, byte[]? signedVisualData, byte[]? heatmapData,
+            ReadOnlyMemory<ushort> differenceColors, ReadOnlyMemory<uint> heatmapColors,
+            CancellationToken cancellationToken, IProgress<AlgorithmProgress>? progress)
+        {
+            int width = reference.Width, height = reference.Height;
+            int rowSamples = checked(width * 3);
+            int rowBytes = checked(rowSamples * sizeof(ushort));
+            int workers = (int)Math.Clamp((long)width * height / (512 * 1024), 1,
+                Math.Min(height, Math.Min(8, Environment.ProcessorCount)));
+            var partitions = new ChannelMetrics[workers][];
+            ReadOnlyMemory<byte> leftData = reference.Data;
+            ReadOnlyMemory<byte> rightData = candidate.Data;
+            object progressLock = new();
+            int completedRows = 0;
+            progress?.Report(new AlgorithmProgress(0.05, "comparison.scan"));
+            Parallel.For(0, workers, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = workers,
+                CancellationToken = cancellationToken,
+                TaskScheduler = TaskScheduler.Default
+            }, worker =>
+            {
+                ChannelMetrics blue = new(), green = new(), red = new();
+                int top = (int)((long)height * worker / workers);
+                int end = (int)((long)height * (worker + 1) / workers);
+                ReadOnlySpan<ushort> colors = differenceColors.Span;
+                ReadOnlySpan<uint> heatmap = heatmapColors.Span;
+                for (int y = top; y < end; y++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var left = MemoryMarshal.Cast<byte, ushort>(leftData.Span.Slice(y * reference.Stride, rowBytes));
+                    var right = MemoryMarshal.Cast<byte, ushort>(rightData.Span.Slice(y * candidate.Stride, rowBytes));
+                    Span<ushort> absolute = absoluteData == null ? []
+                        : MemoryMarshal.Cast<byte, ushort>(absoluteData.AsSpan(y * rowBytes, rowBytes));
+                    Span<float> signed = signedData == null ? []
+                        : MemoryMarshal.Cast<byte, float>(signedData.AsSpan(y * rowSamples * sizeof(float), rowSamples * sizeof(float)));
+                    int visual = y * rowSamples;
+                    for (int x = 0, pixel = 0; x < width; x++, pixel += 3)
+                    {
+                        int db = left[pixel] - right[pixel];
+                        int dg = left[pixel + 1] - right[pixel + 1];
+                        int dr = left[pixel + 2] - right[pixel + 2];
+                        int ab = Math.Abs(db), ag = Math.Abs(dg), ar = Math.Abs(dr);
+                        bool inRegion = coversScan || region.Contains(x, y);
+                        if (inRegion)
+                        {
+                            blue.AddInteger((uint)ab);
+                            green.AddInteger((uint)ag);
+                            red.AddInteger((uint)ar);
+                        }
+
+                        if (absoluteData != null)
+                        {
+                            absolute[pixel] = (ushort)ab;
+                            absolute[pixel + 1] = (ushort)ag;
+                            absolute[pixel + 2] = (ushort)ar;
+                        }
+                        if (signedData != null)
+                        {
+                            signed[pixel] = db;
+                            signed[pixel + 1] = dg;
+                            signed[pixel + 2] = dr;
+                        }
+                        int index = visual + pixel;
+                        if (!colors.IsEmpty)
+                        {
+                            ushort b = colors[db + ushort.MaxValue];
+                            ushort g = colors[dg + ushort.MaxValue];
+                            ushort r = colors[dr + ushort.MaxValue];
+                            if (absoluteVisualData != null)
+                            {
+                                absoluteVisualData[index] = (byte)b;
+                                absoluteVisualData[index + 1] = (byte)g;
+                                absoluteVisualData[index + 2] = (byte)r;
+                            }
+                            if (signedVisualData != null)
+                            {
+                                signedVisualData[index] = (byte)(b >> 8);
+                                signedVisualData[index + 1] = (byte)(g >> 8);
+                                signedVisualData[index + 2] = (byte)(r >> 8);
+                            }
+                        }
+                        if (heatmapData != null)
+                            WritePackedColor(heatmapData, index, inRegion ? heatmap[Math.Max(Math.Max(ab, ag), ar)] : 0);
+                    }
+                }
+
+                partitions[worker] = [blue, green, red];
+                if (progress != null)
+                {
+                    lock (progressLock)
+                    {
+                        completedRows += end - top;
+                        progress.Report(new AlgorithmProgress(0.05 + 0.75 * completedRows / height, "comparison.scan"));
+                    }
+                }
+            });
+            for (int worker = 0; worker < workers; worker++)
+                for (int channel = 0; channel < perChannel.Length; channel++)
+                    perChannel[channel].MergeIntegers(partitions[worker][channel]);
+        }
+
+        private static void ScanWordMetrics(AlgorithmImageBuffer reference, AlgorithmImageBuffer candidate,
+            int minimumX, int minimumY, int maximumXExclusive, int maximumYExclusive, ChannelMetrics[] perChannel,
+            CancellationToken cancellationToken, IProgress<AlgorithmProgress>? progress)
+        {
+            int pixelBytes = reference.Format.BytesPerPixel();
+            int offset = minimumX * pixelBytes;
+            int rowBytes = (maximumXExclusive - minimumX) * pixelBytes;
+            ReadOnlySpan<byte> left = reference.Data.Span;
+            ReadOnlySpan<byte> right = candidate.Data.Span;
+            var scan = new WordDifferenceScan(reference.Format.Channels());
+            for (int y = minimumY; y < maximumYExclusive; y++)
+            {
+                if (y == minimumY || (y & 15) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    progress?.Report(new AlgorithmProgress(0.05 + 0.75 * y / Math.Max(1, reference.Height), "comparison.scan"));
+                }
+                scan.AddRow(left.Slice(y * reference.Stride + offset, rowBytes),
+                    right.Slice(y * candidate.Stride + offset, rowBytes), perChannel);
+            }
+            scan.MergeInto(perChannel);
+        }
+
+        private sealed class WordDifferenceScan(int channels)
+        {
+            private const int Lanes = 8;
+            private const int LoadBytes = 16;
+            private static readonly ChannelBytes Blue = ChannelBytes.Create(0);
+            private static readonly ChannelBytes Green = ChannelBytes.Create(sizeof(ushort));
+            private static readonly ChannelBytes Red = ChannelBytes.Create(2 * sizeof(ushort));
+            private WordDifferenceTotals _blue, _green, _red;
+            private long _vectorPixels;
+
+            public void AddRow(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right, ChannelMetrics[] perChannel)
+            {
+                int pixelBytes = channels * sizeof(ushort);
+                int pixels = left.Length / pixelBytes;
+                int x = 0;
+                ref byte leftStart = ref MemoryMarshal.GetReference(left);
+                ref byte rightStart = ref MemoryMarshal.GetReference(right);
+                if (channels == 1)
+                {
+                    for (; x <= pixels - Lanes; x += Lanes)
+                        _blue.Add(AbsoluteWords(ref leftStart, ref rightStart, x * sizeof(ushort)));
+                }
+                else
+                {
+                    for (; x <= pixels - Lanes; x += Lanes)
+                    {
+                        int offset = x * pixelBytes;
+                        Vector128<byte> first = AbsoluteWords(ref leftStart, ref rightStart, offset).AsByte();
+                        Vector128<byte> second = AbsoluteWords(ref leftStart, ref rightStart, offset + LoadBytes).AsByte();
+                        Vector128<byte> third = AbsoluteWords(ref leftStart, ref rightStart, offset + 2 * LoadBytes).AsByte();
+                        _blue.Add(Blue.Extract(first, second, third));
+                        _green.Add(Green.Extract(first, second, third));
+                        _red.Add(Red.Extract(first, second, third));
+                    }
+                }
+                _vectorPixels += x;
+                for (int offset = x * pixelBytes; x < pixels; x++)
+                    for (int channel = 0; channel < channels; channel++, offset += sizeof(ushort))
+                    {
+                        int a = BinaryPrimitives.ReadUInt16LittleEndian(left[offset..]);
+                        int b = BinaryPrimitives.ReadUInt16LittleEndian(right[offset..]);
+                        perChannel[channel].AddInteger((uint)Math.Abs(a - b));
+                    }
+            }
+
+            public void MergeInto(ChannelMetrics[] perChannel)
+            {
+                _blue.MergeInto(perChannel[0], _vectorPixels);
+                if (channels == 3)
+                {
+                    _green.MergeInto(perChannel[1], _vectorPixels);
+                    _red.MergeInto(perChannel[2], _vectorPixels);
+                }
+            }
+
+            private static Vector128<ushort> AbsoluteWords(ref byte left, ref byte right, int offset)
+            {
+                Vector128<ushort> a = Vector128.LoadUnsafe(ref left, (nuint)offset).AsUInt16();
+                Vector128<ushort> b = Vector128.LoadUnsafe(ref right, (nuint)offset).AsUInt16();
+                return Sse2.SubtractSaturate(a, b) | Sse2.SubtractSaturate(b, a);
+            }
+
+            private readonly record struct ChannelBytes(Vector128<byte> First, Vector128<byte> Second, Vector128<byte> Third)
+            {
+                public static ChannelBytes Create(int channelOffset)
+                    => new(Select(channelOffset, 0), Select(channelOffset, LoadBytes), Select(channelOffset, 2 * LoadBytes));
+
+                private static Vector128<byte> Select(int channelOffset, int loadOffset)
+                {
+                    Span<byte> indices = stackalloc byte[LoadBytes];
+                    for (int lane = 0; lane < Lanes; lane++)
+                    {
+                        int source = lane * 6 + channelOffset - loadOffset;
+                        indices[lane * 2] = (uint)source < LoadBytes ? (byte)source : (byte)0x80;
+                        indices[lane * 2 + 1] = (uint)source < LoadBytes ? (byte)(source + 1) : (byte)0x80;
+                    }
+                    return Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(indices));
+                }
+
+                public Vector128<ushort> Extract(Vector128<byte> first, Vector128<byte> second, Vector128<byte> third)
+                    => (Ssse3.Shuffle(first, First) | Ssse3.Shuffle(second, Second) | Ssse3.Shuffle(third, Third)).AsUInt16();
+            }
+
+            private struct WordDifferenceTotals
+            {
+                private Vector256<ulong> _sumLow, _sumHigh;
+                private Vector128<ushort> _maximum;
+
+                public void Add(Vector128<ushort> absolute)
+                {
+                    _maximum = Vector128.Max(_maximum, absolute);
+                    Vector256<int> samples = Avx2.ConvertToVector256Int32(absolute);
+                    // Squaring any UInt16 fits in UInt32. Widen before summing.
+                    var (low, high) = Vector256.Widen(Avx2.MultiplyLow(samples, samples).AsUInt32());
+                    _sumLow += low;
+                    _sumHigh += high;
+                }
+
+                public void MergeInto(ChannelMetrics target, long count)
+                {
+                    ushort maximum = 0;
+                    for (int lane = 0; lane < Lanes; lane++)
+                        maximum = Math.Max(maximum, _maximum.GetElement(lane));
+                    target.AddIntegerTotals(Vector256.Sum(_sumLow + _sumHigh), maximum, count);
+                }
+            }
+        }
+
         private sealed class ChannelMetrics
         {
+            // Each sample occupies at least one byte in an int-sized buffer.
+            // The squared UInt16 difference times the sample count fits in UInt64.
+            private ulong _integerSumSquared;
+            private uint _integerMaximum;
             private double _sumSquared;
             private double _compensation;
+            private double _floatMaximum;
 
             public long Count { get; private set; }
             public long InvalidCount { get; private set; }
-            public double MaximumAbsoluteDifference { get; private set; }
-            public double MeanSquaredError => Count == 0 ? double.NaN : _sumSquared / Count;
+            public double MaximumAbsoluteDifference => _integerMaximum != 0 ? _integerMaximum : _floatMaximum;
+            public double MeanSquaredError => Count == 0 ? double.NaN : (_integerSumSquared != 0 ? (double)_integerSumSquared : _sumSquared) / Count;
             public double RootMeanSquaredError => Math.Sqrt(MeanSquaredError);
 
-            public void Add(double difference, double absolute)
+            public void AddInteger(uint absolute)
+            {
+                _integerSumSquared += (ulong)absolute * absolute;
+                _integerMaximum = Math.Max(_integerMaximum, absolute);
+                Count++;
+            }
+
+            public void AddIntegerTotals(ulong sumSquared, uint maximum, long count)
+            {
+                _integerSumSquared += sumSquared;
+                _integerMaximum = Math.Max(_integerMaximum, maximum);
+                Count += count;
+            }
+
+            public void MergeIntegers(ChannelMetrics channel)
+            {
+                _integerSumSquared += channel._integerSumSquared;
+                _integerMaximum = Math.Max(_integerMaximum, channel._integerMaximum);
+                Count += channel.Count;
+            }
+
+            public void AddFloat(double difference, double absolute)
             {
                 double squared = difference * difference;
                 double adjusted = squared - _compensation;
                 double total = _sumSquared + adjusted;
                 _compensation = (total - _sumSquared) - adjusted;
                 _sumSquared = total;
+                _floatMaximum = Math.Max(_floatMaximum, absolute);
                 Count++;
-                MaximumAbsoluteDifference = Math.Max(MaximumAbsoluteDifference, absolute);
             }
 
             public void AddInvalid() => InvalidCount++;

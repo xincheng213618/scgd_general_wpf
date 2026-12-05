@@ -138,6 +138,12 @@ namespace ProjectARVRPro.Process.DemuraAOI
             if (candidates.Count > 1)
                 result.Warnings.Add($"找到{candidates.Count}个W255候选图像，已选择MasterId={selected.Master.Id}、FileId={selected.File.Id}的最新结果。");
 
+            if (selected.Master.ResultCode is int resultCode && resultCode != 0)
+            {
+                AddIssue(result, config.RequireW255, $"W255图像关联算法执行失败，MasterId={selected.Master.Id}, ResultCode={resultCode}, Result={selected.Master.Result}");
+                return;
+            }
+
             string filePath = selected.File.FileUrl!;
             if (!WaitForFile(filePath, config, cancellationToken))
             {
@@ -551,6 +557,8 @@ namespace ProjectARVRPro.Process.DemuraAOI
 
     public static class DemuraAoiEvaluator
     {
+        internal const string W255UniformityItemName = "W255LuminanceUniformity";
+
         public static DemuraAoiEvaluationResult Evaluate(DemuraAoiParseResult parseResult, DemuraAoiRecipeConfig recipe)
         {
             ArgumentNullException.ThrowIfNull(parseResult);
@@ -565,7 +573,7 @@ namespace ProjectARVRPro.Process.DemuraAOI
                 double value = recipe.W255Uniformity.Apply(parseResult.W255.Uniformity);
                 result.Items.Add(new ObjectiveTestItem
                 {
-                    Name = "W255LuminanceUniformity",
+                    Name = W255UniformityItemName,
                     Value = value,
                     TestValue = (value * 100).ToString("F4", CultureInfo.InvariantCulture) + "%",
                     Unit = "%",

@@ -97,6 +97,38 @@ public sealed class AlgorithmResultOverlayTests
     }
 
     [Fact]
+    public void CurvedLuminousAreaOverlayDrawsMeasuredContourAndDashedEnclosure()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var context = CreateOverlayContext();
+            using DrawCanvas canvas = context.Canvas;
+            LuminousAreaPoint[] envelope = [new(10, 20), new(110, 20), new(110, 120), new(10, 120)];
+            LuminousAreaPoint[] contour =
+            [
+                envelope[0], new(60, 36), envelope[1], new(96, 70),
+                envelope[2], new(60, 104), envelope[3], new(24, 70)
+            ];
+
+            LuminousAreaOverlayRenderer.RenderContour(context.ImageContext, context.DrawContext, contour, envelope);
+            LuminousAreaOverlayRenderer.RenderContour(context.ImageContext, context.DrawContext, contour, envelope);
+
+            DVPolygon measured = Assert.Single(canvas.Visuals.OfType<DVPolygon>());
+            Assert.True(measured.IsComple);
+            Assert.Equal(Colors.DeepSkyBlue, Assert.IsType<SolidColorBrush>(measured.Pen.Brush).Color);
+            Assert.Equal(contour.Select(point => new Point(point.X, point.Y)), measured.Points);
+            DVLine[] enclosingSides = canvas.Visuals.OfType<DVLine>().ToArray();
+            Assert.Equal(4, enclosingSides.Length);
+            Assert.All(enclosingSides, side =>
+            {
+                Assert.Equal(Colors.Orange, Assert.IsType<SolidColorBrush>(side.Pen.Brush).Color);
+                Assert.Equal(DashStyles.Dash.Dashes.ToArray(), side.Pen.DashStyle.Dashes.ToArray());
+                Assert.Equal(DashStyles.Dash.Offset, side.Pen.DashStyle.Offset);
+            });
+        });
+    }
+
+    [Fact]
     public void GridRendererUsesMeasuredCoordinatesAndRejectsIncompleteOrUnorderedPoints()
     {
         WpfTestHost.Invoke(() =>

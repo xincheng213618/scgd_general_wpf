@@ -88,6 +88,25 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 float[] samples = new float[source.Length];
                 original.CopyPixels(samples, width * sizeof(float), 0);
                 Assert.Equal(source, samples);
+
+                var processing = view.EditorContext.ProcessingContext;
+                var scope = Assert.IsType<ImageSelectionScope>(TransientRoiSelectionSession.CaptureSourceScope(processing));
+                using AlgorithmImageBuffer fullRoi = ImageAlgorithmInputFactory.AcquireForRoiStatistics(processing, scope).Image;
+                var ghost = ImageAlgorithmInputFactory.AcquireForRingGhostAsync(processing, scope, default).AsTask().GetAwaiter().GetResult();
+                using (ghost.Image)
+                {
+                    Assert.Equal("relative-device-values", ghost.ColorSpace);
+                    Assert.Equal(source, MemoryMarshal.Cast<byte, float>(ghost.Image.Data.Span).ToArray());
+                }
+                Assert.Equal(AlgorithmImageFormat.Gray32Float, fullRoi.Format);
+                Assert.Equal(source, MemoryMarshal.Cast<byte, float>(fullRoi.Data.Span).ToArray());
+                using AlgorithmImageBuffer croppedRoi = ImageAlgorithmInputFactory.AcquireForRoiStatistics(processing, scope, new Int32Rect(1, 1, 2, 1)).Image;
+                Assert.Equal(AlgorithmImageFormat.Gray32Float, croppedRoi.Format);
+                Assert.Equal(source.AsSpan(width + 1, 2).ToArray(), MemoryMarshal.Cast<byte, float>(croppedRoi.Data.Span).ToArray());
+
+                processing.NotifySourcePixelsChanged();
+                using AlgorithmImageBuffer changed = ImageAlgorithmInputFactory.AcquireForRoiStatistics(processing, scope: null).Image;
+                Assert.Equal(AlgorithmImageFormat.Gray16, changed.Format);
             });
         }
         finally
@@ -458,7 +477,7 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task SparseViewPoiKeepsDiskPixelsUnloadedUntilADenseMeasurementNeedsThem()
+    public async Task ViewPoiMapsLargerLocalBatchesAndKeepsTheWholeImageSnapshotPath()
     {
         const int width = 1024, height = 1024, planePixels = width * height;
         string path = Path.Combine(Path.GetTempPath(), $"colorvision-view-poi-sparse-{Guid.NewGuid():N}.cvcie");
@@ -471,12 +490,21 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         TimeSpan timeout = TimeSpan.FromSeconds(10);
         try
         {
+            const long payloadLength = 3L * planePixels * sizeof(float);
             using (CVCIEFile file = new()
             {
                 Version = 2, FileExtType = CVType.CIE, Rows = height, Cols = width,
                 Bpp = 32, Channels = 3, Exp = [1, 1, 1], Data = CreateSamples(),
             })
                 Assert.True(CVFileUtil.WriteCIEFile(path, file));
+            bool canMap;
+            using (FileStream stream = File.OpenRead(path))
+            {
+                int headerEnd = CVFileUtil.ReadCIEFileHeader(stream, out CVCIEFile header);
+                using (header)
+                using (var mapping = CvcieDiskPixels.Locate(stream, header, headerEnd, payloadLength, true).TryMapFixedVolume(payloadLength))
+                    canMap = mapping != null;
+            }
 
             await WpfTestHost.Invoke(() =>
             {
@@ -506,6 +534,20 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             {
                 Assert.Null(bufferField.GetValue(opener));
                 VerifyResultAndClose();
+                view!.EditorContext.DrawingVisualLists.Clear();
+                for (int x = 40; x < 950; x += 250)
+                    view.EditorContext.DrawingVisualLists.Add(new DVRectangle(new RectangleProperties
+                    {
+                        Rect = new Rect(x, 40, 205, 205),
+                    }));
+                return opener!.ShowViewPoiAsync();
+            }).WaitAsync(timeout);
+
+            await WpfTestHost.Invoke(() =>
+            {
+                if (canMap) Assert.Null(bufferField.GetValue(opener));
+                else Assert.IsType<PoiMeasurementBuffer>(bufferField.GetValue(opener));
+                VerifyResultAndClose(expectedCount: 4);
                 view!.EditorContext.DrawingVisualLists.Clear();
                 view.EditorContext.DrawingVisualLists.Add(new DVRectangle(new RectangleProperties
                 {
@@ -540,11 +582,11 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             finally { File.Delete(path); }
         }
 
-        void VerifyResultAndClose()
+        void VerifyResultAndClose(int expectedCount = 1)
         {
             var window = Assert.Single(Application.Current.Windows.OfType<WindowCVCIE>().Except(previousWindows!));
-            var row = Assert.Single(window.PoiResultCIExyuvDatas);
-            Assert.Equal((-2d, 4d, 6d), (row.X, row.Y, row.Z));
+            Assert.Equal(expectedCount, window.PoiResultCIExyuvDatas.Count);
+            Assert.All(window.PoiResultCIExyuvDatas, row => Assert.Equal((-2d, 4d, 6d), (row.X, row.Y, row.Z)));
             window.Close();
             Application.Current.MainWindow = null;
         }
@@ -846,6 +888,126 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 Exp = [1, 1, 1], Data = Enumerable.Repeat(value, 12).ToArray(),
             };
             Assert.True(CVFileUtil.WriteCIEFile(sourcePath, raw));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task CvcieAssociatedFloatTiffUsesDecodedSamplesWhenOpeningAndSwitchingLayers(bool large, bool startWithTrueColor)
+    {
+        int width = large ? 4097 : 4;
+        int height = large ? 4096 : 3;
+        string path = Path.Combine(Path.GetTempPath(), $"cv-cie-float-source-{Guid.NewGuid():N}.cvcie");
+        string tiffPath = Path.ChangeExtension(path, ".tiff");
+        TimeSpan timeout = TimeSpan.FromSeconds(30);
+        CvcieDisplayMode originalMode = WpfTestHost.Invoke(() => CvcieDisplayConfig.Current.DisplayMode);
+        ImageView? view = null;
+        try
+        {
+            float[] samples = new float[width * height];
+            samples[0] = -20;
+            samples[width - 1] = -10;
+            samples[width] = 20;
+            samples[^1] = 60;
+            if (large)
+            {
+                using var mat = OpenCvSharp.Mat.FromPixelData(height, width, OpenCvSharp.MatType.CV_32FC1, samples);
+                Assert.True(OpenCvSharp.Cv2.ImWrite(tiffPath, mat, [new(OpenCvSharp.ImwriteFlags.TiffCompression, 1)]));
+                Assert.True(new FileInfo(tiffPath).Length >= 64L * 1024 * 1024);
+            }
+            else
+            {
+                WpfTestHost.Invoke(() =>
+                {
+                    BitmapSource pixels = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray32Float, null, samples, width * sizeof(float));
+                    CalibratedImageExport.Save(pixels, null, tiffPath);
+                });
+            }
+
+            using CVCIEFile cie = new()
+            {
+                Version = 2, FileExtType = CVType.CIE, Rows = height, Cols = width, Bpp = 32, Channels = 3,
+                SrcFileName = Path.GetFileName(tiffPath), Exp = [1, 1, 1],
+            };
+            long cieBytes = (long)samples.Length * 3 * sizeof(float);
+            Assert.True(CVFileUtil.WriteCIEFile(path, cie, cieBytes, stream =>
+            {
+                byte[] zeroes = new byte[Math.Min(cieBytes, 1024 * 1024)];
+                for (long remaining = cieBytes; remaining > 0; remaining -= zeroes.Length)
+                    stream.Write(zeroes, 0, (int)Math.Min(remaining, zeroes.Length));
+            }));
+
+            await WpfTestHost.Invoke(() =>
+            {
+                EnsureImageViewTestResources();
+                CvcieDisplayConfig.Current.EnableTrueColor = startWithTrueColor;
+                view = new ImageView { EnableEditorImageServices = false };
+                view.IEditorToolFactory.IImageOpens[".cvcie"] = new CVRawOpen(view.EditorContext);
+                view.OpenImage(path);
+                return view.ImageOpenCompletion;
+            }).WaitAsync(timeout);
+
+            await WpfTestHost.Invoke(async () =>
+            {
+                if (startWithTrueColor) Assert.Equal("cie-srgb", view!.SelectedLayer?.Id);
+                else
+                {
+                    AssertOriginal(view!);
+                    await SelectLayer("cie-y");
+                }
+                await SelectLayer("composite");
+                AssertOriginal(view!);
+
+                async Task SelectLayer(string id)
+                {
+                    var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    EventHandler<ImageViewImageSourceLoadedEventArgs> onLoaded = (_, _) => loaded.TrySetResult();
+                    view!.ImageSourceLoaded += onLoaded;
+                    try
+                    {
+                        view.ComboBoxLayers.SelectedItem = view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>().Single(layer => layer.Id == id);
+                        await loaded.Task.WaitAsync(timeout);
+                        Assert.Equal(id, view.SelectedLayer?.Id);
+                    }
+                    finally { view.ImageSourceLoaded -= onLoaded; }
+                }
+            });
+
+            using (new FileStream(tiffPath, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+        }
+        finally
+        {
+            try
+            {
+                await WpfTestHost.Invoke(() =>
+                {
+                    view?.Dispose();
+                    CvcieDisplayConfig.Current.DisplayMode = originalMode;
+                    return view?.PendingContentRelease ?? Task.CompletedTask;
+                }).WaitAsync(timeout);
+            }
+            finally
+            {
+                File.Delete(path);
+                File.Delete(tiffPath);
+            }
+        }
+
+        void AssertOriginal(ImageView imageView)
+        {
+            Assert.Equal("composite", imageView.SelectedLayer?.Id);
+            var bitmap = Assert.IsType<WriteableBitmap>(imageView.ViewBitmapSource);
+            Assert.Equal(PixelFormats.Gray8, bitmap.Format);
+            Assert.False(bitmap.IsFrozen);
+            Assert.Equal((width, height), (bitmap.PixelWidth, bitmap.PixelHeight));
+            foreach (var (x, y, expected) in new[] { (0, 0, 0), (width - 1, 0, 32), (0, 1, 128), (1, 1, 64), (width - 1, height - 1, 255) })
+            {
+                byte[] pixel = new byte[1];
+                bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 1, 0);
+                Assert.Equal((byte)expected, pixel[0]);
+            }
         }
     }
 
@@ -1475,6 +1637,14 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             {
                 await WpfTestHost.Invoke(() => controller.SelectLayerAsync(controller.Layers.Single(layer => layer.Id == id))).WaitAsync(TimeSpan.FromSeconds(10));
                 WpfTestHost.Invoke(() => AssertPlane(view!, channel));
+                var ghost = await WpfTestHost.Invoke(() =>
+                    ImageAlgorithmInputFactory.AcquireForRingGhostAsync(view!.EditorContext.ProcessingContext, null, default).AsTask());
+                using (ghost.Image)
+                {
+                    Assert.Equal(AlgorithmInput.CieLuminance, ghost.ColorSpace);
+                    Assert.Equal(Enumerable.Range(0, pixelCount).Select(index => (float)(GrayValue(index, 1) - 128)),
+                        MemoryMarshal.Cast<byte, float>(ghost.Image.Data.Span).ToArray());
+                }
             }
         }
         finally
@@ -2772,6 +2942,137 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public async Task SynchronousOpenerFailureIsObservableAndTheSamePathCanBeRetried()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"colorvision-legacy-open-{Guid.NewGuid():N}.legacy");
+        ImageView? view = null;
+        int attempts = 0;
+        try
+        {
+            File.WriteAllBytes(path, [35]);
+            view = WpfTestHost.Invoke(() =>
+            {
+                EnsureImageViewTestResources();
+                ImageView current = new();
+                current.IEditorToolFactory.IImageOpens[".legacy"] = new SynchronousImageOpen(context =>
+                {
+                    if (++attempts == 1) throw new IOException("Legacy decoder failed.");
+                    context.SetImageSource(BitmapSource.Create(1, 1, 96, 96, PixelFormats.Gray8, null, new byte[] { 35 }, 1));
+                });
+                return current;
+            });
+
+            Task failure = WpfTestHost.Invoke(() =>
+            {
+                Assert.True(view.TryOpenImage(path));
+                return view.ImageOpenCompletion;
+            });
+            Assert.Equal("Legacy decoder failed.", (await Assert.ThrowsAsync<IOException>(() => failure)).Message);
+
+            Task retry = WpfTestHost.Invoke(() =>
+            {
+                Assert.True(view.TryOpenImage(path));
+                return view.ImageOpenCompletion;
+            });
+            await retry;
+            WpfTestHost.Invoke(() =>
+            {
+                Assert.Equal(2, attempts);
+                Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource);
+            });
+        }
+        finally
+        {
+            if (view != null) WpfTestHost.Invoke(view.Dispose);
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SynchronousOpenerCannotReplaceCompletionOfAReentrantOpen(bool oldOpenerFails)
+    {
+        string firstPath = Path.Combine(Path.GetTempPath(), $"colorvision-legacy-{Guid.NewGuid():N}.first");
+        string nextPath = Path.ChangeExtension(firstPath, ".next");
+        ImageView? view = null;
+        Task? previous = null;
+        Task? next = null;
+        bool previousWasPending = false;
+        try
+        {
+            File.WriteAllBytes(firstPath, [10]);
+            File.WriteAllBytes(nextPath, [20]);
+            WpfTestHost.Invoke(() =>
+            {
+                EnsureImageViewTestResources();
+                ImageView current = view = new();
+                var nextOpener = new SynchronousImageOpen(context => context.SetImageSource(
+                    BitmapSource.Create(2, 1, 96, 96, PixelFormats.Gray8, null, new byte[] { 20, 20 }, 2)));
+                current.IEditorToolFactory.IImageOpens[".next"] = nextOpener;
+                current.IEditorToolFactory.IImageOpens[".first"] = new SynchronousImageOpen(_ =>
+                {
+                    previous = current.ImageOpenCompletion;
+                    previousWasPending = !previous.IsCompleted;
+                    Assert.True(current.TryOpenImage(nextPath));
+                    next = current.ImageOpenCompletion;
+                    if (oldOpenerFails) throw new IOException("The superseded opener failed.");
+                });
+
+                Assert.True(current.TryOpenImage(firstPath));
+                Assert.Same(next, current.ImageOpenCompletion);
+                Assert.Same(nextOpener, current.EditorContext.IImageOpen);
+                Assert.Equal(nextPath, current.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath));
+                Assert.Equal(2, Assert.IsAssignableFrom<BitmapSource>(current.ViewBitmapSource).PixelWidth);
+            });
+
+            Assert.True(previousWasPending);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Assert.IsAssignableFrom<Task>(previous));
+            await Assert.IsAssignableFrom<Task>(next);
+        }
+        finally
+        {
+            if (view != null) WpfTestHost.Invoke(view.Dispose);
+            File.Delete(firstPath);
+            File.Delete(nextPath);
+        }
+    }
+
+    [Fact]
+    public async Task TryOpenImageFromWorkerPublishesImageAndUpdatesNavigation()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"colorvision-worker-open-{Guid.NewGuid():N}.png");
+        ImageView? view = null;
+        try
+        {
+            view = WpfTestHost.Invoke(() =>
+            {
+                EnsureImageViewTestResources();
+                WriteEncodedImage(path);
+                ImageView current = new();
+                current.IEditorToolFactory.IImageOpens[".png"] = new CommonImageOpen(current.EditorContext);
+                return current;
+            });
+
+            Assert.True(await Task.Run(() => view.TryOpenImage(path)));
+            await WpfTestHost.Invoke(() => view.ImageOpenCompletion).WaitAsync(TimeSpan.FromSeconds(10));
+
+            WpfTestHost.Invoke(() =>
+            {
+                Assert.Equal(path, Assert.Single(view.ImageGroupItems).FilePath);
+                Assert.Equal(0, view.SelectedImageIndex);
+                Assert.Equal(path, view.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath));
+                Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource);
+            });
+        }
+        finally
+        {
+            if (view != null) WpfTestHost.Invoke(view.Dispose);
+            File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -2876,9 +3177,15 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             });
 
             await firstLoad.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await WpfTestHost.Invoke(() => imageView!.ImageOpenCompletion).WaitAsync(TimeSpan.FromSeconds(10));
 
             WpfTestHost.Invoke(() =>
             {
+                AppCommandContextMenu menuProvider = Assert.Single(
+                    imageView!.IEditorToolFactory.IIEditorToolContextMenus.OfType<AppCommandContextMenu>());
+                Assert.DoesNotContain(menuProvider.GetContextMenuItems(),
+                    item => item.GuidId is "ClearImage" or "RestoreOriginalImage");
+
                 byte[] processedPixels = new byte[2 * 3 * 4];
                 for (int offset = 3; offset < processedPixels.Length; offset += 4)
                     processedPixels[offset] = 0xFF;
@@ -2892,13 +3199,12 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                     null,
                     processedPixels,
                     8));
-                imageView!.ViewBitmapSource = processed;
+                imageView.ViewBitmapSource = processed;
                 imageView.ImageShow.Source = processed;
                 imageView.NotifySourcePixelsChanged();
 
                 Assert.True(imageView.CanRestoreOriginalImage);
-                AppCommandContextMenu menuProvider = Assert.Single(
-                    imageView.IEditorToolFactory.IIEditorToolContextMenus.OfType<AppCommandContextMenu>());
+                Assert.Contains(menuProvider.GetContextMenuItems(), item => item.GuidId == "ClearImage");
                 var restoreMenuItem = Assert.Single(
                     menuProvider.GetContextMenuItems(),
                     item => item.GuidId == "RestoreOriginalImage");
@@ -2907,6 +3213,7 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             });
 
             await restoredLoad.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await WpfTestHost.Invoke(() => imageView!.ImageOpenCompletion).WaitAsync(TimeSpan.FromSeconds(10));
 
             WpfTestHost.Invoke(() =>
             {
@@ -2919,6 +3226,10 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 Assert.Equal(0xFF, pixel[2]);
                 Assert.Equal(0xFF, pixel[3]);
                 Assert.Equal(2, completionCount);
+                AppCommandContextMenu menuProvider = Assert.Single(
+                    imageView.IEditorToolFactory.IIEditorToolContextMenus.OfType<AppCommandContextMenu>());
+                Assert.DoesNotContain(menuProvider.GetContextMenuItems(),
+                    item => item.GuidId is "ClearImage" or "RestoreOriginalImage");
             });
         }
         finally
@@ -3909,6 +4220,11 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         public IEnumerable<IEditorTool> GetEditorTools() => [];
         public void OnEditorToolsActivated(EditorContext context) { }
         public void OnEditorToolsDeactivated(EditorContext context) { }
+    }
+
+    private sealed class SynchronousImageOpen(Action<EditorContext> open) : IImageOpen
+    {
+        public void OpenImage(EditorContext context, string? filePath) => open(context);
     }
 
     private sealed class GatedImageOpen(string pendingPath, bool missing = false) : IPreparedImageOpen, IImageOpenContentLifetime, IDisposable

@@ -12,7 +12,9 @@ related: ["projects.arvr-pro", "operations.device-configuration"]
 
 ProjectARVRPro 的 `DemuraProcess` 默认开启 **仅返回CSV**（`ReturnCsvOnly=true`）。只要本批次匹配的 W128 源文件存在且可按 UTF-8 读取，本步骤即通过，并通过 `DemuraTestResults` 返回文件名和原文；不要求 W255，不校验输入点数，不准备或启动工具，不生成 Bin，也不执行烧录及失败下电。找不到 W128 或读取异常仍失败；本步骤通过不会清除整轮中其它步骤的失败。旧配置未保存该字段时同样默认开启。
 
-需要完整 Demura 处理时，在 **Process > 结果配置** 关闭 **仅返回CSV**，再配置工具和烧录。以下 PG 通信说明适用于完整处理模式：使用 PG 的 TCP 连接发送 GECS 指令，完成文件下发、确认上电、擦除和写入。流程组、结果保存和项目装载见 [ProjectARVRPro](./project-arvr-pro.md)。
+需要完整 Demura 处理时，在 **Process > 结果配置** 关闭 **仅返回CSV**，再配置工具和烧录。W128 或 W255 CSV 中解析出的 `NaN`、正负无穷或溢出数值会使该步骤失败，准备工具、生成 Bin 和烧录均会跳过，即使关闭了输入点数校验。以下 PG 通信说明适用于完整处理模式：使用 PG 的 TCP 连接发送 GECS 指令，完成文件下发、确认上电、擦除和写入。流程组、结果保存和项目装载见 [ProjectARVRPro](./project-arvr-pro.md)。
+
+准备工具时，像素先除以对应灰阶的曝光时间，再以 `G17` 写入。按生成器的单精度读取规则，换算后舍入为有限值的边界数据仍可使用。任一灰阶换算出非有限值或超出生成器范围时，日志和该步骤结果会记录灰阶、行号和原始数值，保留已有 `G128.csv` / `G255.csv`，并跳过生成、启动和烧录。
 
 `SENDFILE` 帧携带源 bin 的完整路径和 PG 目标文件名，帧内没有 bin 原始内容。PG 如何访问该路径、是否另建文件传输通道，以及最终 FLASH 地址由 PG 服务或固件决定。
 
@@ -21,9 +23,9 @@ ProjectARVRPro 的 `DemuraProcess` 默认开启 **仅返回CSV**（`ReturnCsvOnl
 - 已获授权对目标设备执行上电、FLASH 擦除和写入；手工调试前停止自动流程，避免两个客户端同时控制同一 PG 通道。
 - 已配置持有 PG 地址、端口的通用传感器，且目标 PG 可连接。连接目标是 PG TCP 服务；ARVRPro 的 JSON Socket 服务处理项目事件，不能接收原生 GECS 帧。
 - 已取得完整的 W128/W255 CSV 和打包的 Demura 工具资源。自动烧录位于工具准备链中：只有执行到 `PrepareDemuraToolAsync` 的烧录分支才会触发。
-- 已核对源文件及 PG 对路径的访问方式。ColorVision 检查本地文件存在，不验证 PG 能否读取它，也不验证 bin 与本轮采集是否匹配。
+- 已核对源文件及 PG 对路径的访问方式。本地源文件须存在。PG 能否读取该文件，以及自定义源文件与本轮采集是否匹配，由现场确认。
 
-完整处理模式下，`BurnAfterGenerate` 默认开启。即使本轮 bin 生成失败，工具准备链仍可能继续检查已存在的源文件并尝试烧录；不能把该开关理解为“仅本轮生成成功才烧录”。只准备文件时应关闭“生成后自动烧录”。
+完整处理模式下，`BurnAfterGenerate` 默认开启。启用 `GenerateBinWithDll` 时，烧录工作目录里的 `DemuraStatic.bin`、`DemuraDynamic.bin` 或 `DemuraMerged.bin` 需等本轮生成成功。生成失败时，烧录前置检查会拒绝选择这些路径，工作目录中已存在的文件仍可供诊断。关闭 `GenerateBinWithDll` 时仍可使用已有文件做独立烧录。显式指定其他自定义源文件时仍按原路径检查并烧录。只准备文件时应关闭“生成后自动烧录”。
 
 ## PG 连接和文件位置
 
@@ -41,7 +43,7 @@ ProjectARVRPro 的 `DemuraProcess` 默认开启 **仅返回CSV**（`ReturnCsvOnl
 
 | 界面名称 / 配置项 | 默认值 | 含义 |
 | --- | --- | --- |
-| 生成后自动烧录 / `BurnAfterGenerate` | `true` | 到达工具准备链末尾时调用烧录 |
+| 生成后自动烧录 / `BurnAfterGenerate` | `true` | 到达工具准备链末尾时按源文件与本轮生成状态决定是否烧录 |
 | 通用传感器Code / `GeneralSensorCode` | `DEV.Sensor.Default` | 优先查找条件 |
 | 通用传感器Category / `GeneralSensorCategory` | `Sensor.Default` | Code 未命中时的查找条件 |
 | 烧录源Bin / `BurnSourceBinName` | `DemuraDynamic.bin` | 本地源文件 |

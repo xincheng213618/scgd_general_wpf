@@ -1,5 +1,6 @@
 using ColorVision.UI.ServiceHost;
 using Newtonsoft.Json.Linq;
+using UiResources = ColorVision.UI.Properties.Resources;
 
 namespace ColorVision.UI.Tests;
 
@@ -86,17 +87,19 @@ public sealed class ProcessTerminationBrokerTests
     }
 
     [Theory]
-    [InlineData("process_still_running", "仍未退出")]
-    [InlineData("process_identity_mismatch", "身份")]
-    [InlineData("process_request_expired", "过期")]
-    [InlineData("process_target_not_allowed", "程序清单")]
-    public async Task FailedServiceResponseProvidesTheReasonWithoutRetrying(string error, string expected)
+    [InlineData("process_still_running", "权限服务已发送强制结束请求，但目标进程在 5 秒后仍未退出。")]
+    [InlineData("process_identity_mismatch", "权限服务发现目标进程身份与请求不一致，已停止结束操作。")]
+    [InlineData("process_request_expired", "权限服务请求已过期，请重试结束。")]
+    [InlineData("process_target_not_allowed", "目标程序不在权限服务允许结束的程序清单中，请更新权限服务中的程序白名单。")]
+    public async Task FailedServiceResponseProvidesTheReasonWithoutRetrying(string error, string expectedKey)
     {
         int calls = 0;
         var broker = new ProcessTerminationBroker((_, _, _, _) => { calls++; return Task.FromResult(new ServiceHostResponse { Message = error }); });
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             broker.TerminateAsync(123, DateTime.UtcNow, @"C:\Tools\Worker.exe", new Progress<string>(), CancellationToken.None));
         Assert.Contains("PID 123", exception.Message);
+        string? expected = UiResources.ResourceManager.GetString(expectedKey);
+        Assert.False(string.IsNullOrWhiteSpace(expected));
         Assert.Contains(expected, exception.Message);
         Assert.Equal(1, calls);
     }

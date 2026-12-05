@@ -21,6 +21,50 @@ final class OperationsPerformancePresentation {
     private OperationsPerformancePresentation() {
     }
 
+    static String summaryText(JSONObject payload) {
+        JSONObject garbageCollection = payload.optJSONObject("garbageCollection");
+        JSONObject mainUi = payload.optJSONObject("mainUi");
+        StringBuilder text = new StringBuilder();
+        text.append("CPU：").append(roundOne(payload.optDouble("cpuPercent", 0))).append("%")
+                .append(" · 短采样 ").append(payload.optInt("sampleMilliseconds", 0)).append(" ms")
+                .append("\n工作集：").append(roundOne(payload.optDouble("workingSetMb", 0))).append(" MB")
+                .append("\n私有内存：").append(roundOne(payload.optDouble("privateMemoryMb", 0))).append(" MB")
+                .append("\n托管堆：").append(roundOne(payload.optDouble("managedHeapMb", 0))).append(" MB")
+                .append("\n线程 / 句柄：").append(payload.optInt("threadCount", 0))
+                .append(" / ").append(payload.optInt("handleCount", 0));
+        if (garbageCollection != null) {
+            text.append("\nGC 次数（Gen0 / Gen1 / Gen2）：")
+                    .append(garbageCollection.optInt("gen0Collections", 0)).append(" / ")
+                    .append(garbageCollection.optInt("gen1Collections", 0)).append(" / ")
+                    .append(garbageCollection.optInt("gen2Collections", 0));
+        }
+        if (mainUi == null || !mainUi.optBoolean("available", false)) {
+            text.append("\n主界面响应：当前不可探测");
+        } else {
+            String uiState = mainUi.optString("state", "unavailable");
+            text.append("\n主界面响应：").append(uiResponsivenessLabel(uiState));
+            if (mainUi.has("latencyMilliseconds") && !mainUi.isNull("latencyMilliseconds")) {
+                text.append(" · ").append(mainUi.optLong("latencyMilliseconds", 0)).append(" ms");
+            }
+        }
+        text.append("\n采集时间：").append(OperationsTimeFormat.shortTime(payload.optString("capturedAt", "")))
+                .append("\n\n单次短采样用于远程定位，不代表长期趋势。摘要不含进程标识、名称、路径、命令行、主机名、用户名、网络地址、窗口内容或业务数据。");
+        return text.toString();
+    }
+
+    private static String uiResponsivenessLabel(String value) {
+        switch (value) {
+            case "responsive": return "正常";
+            case "slow": return "偏慢";
+            case "unresponsive": return "超时";
+            default: return "不可用";
+        }
+    }
+
+    static double roundOne(double value) {
+        return Math.round(Math.max(0, value) * 10.0) / 10.0;
+    }
+
     static ViewModel from(
             JSONObject payload,
             TimeFormatter timeFormatter,

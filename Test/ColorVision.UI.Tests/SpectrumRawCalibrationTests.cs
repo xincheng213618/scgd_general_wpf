@@ -69,8 +69,10 @@ public sealed class SpectrumRawCalibrationTests
         finally { File.Delete(path); }
     }
 
-    [Fact]
-    public void FailedResultPersistenceRestoresFileAndLeavesFrameUnchanged()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedResultPersistenceRestoresFileAndLeavesFrameUnchanged(bool diskAlreadyHasAnotherCorrection)
     {
         string path = Path.Combine(Path.GetTempPath(), $"spectrum-rollback-{Guid.NewGuid():N}.cvraw");
         try
@@ -78,9 +80,15 @@ public sealed class SpectrumRawCalibrationTests
             using CVCIEFile raw = WriteRaw(path);
             Snapshot(0).Save(path, true);
             CVFileMetadata.SetProperty(path, "unrelated", 9, [1, 3, 5]);
-            byte[] before = File.ReadAllBytes(path);
             using LocalFlowFrame frame = LocalFrameFileService.Load(path);
             ColorCalibrationSnapshot original = frame.ColorCalibration!;
+            if (diskAlreadyHasAnotherCorrection)
+            {
+                var committed = SpectrumRawCalibrationService.Calculate(frame, Point(), .3, .4, 210,
+                    GenCalibrationType.BrightnessAndChroma, 12, 33);
+                committed.UpdateRawFile(path, canReplay: true);
+            }
+            byte[] before = File.ReadAllBytes(path);
             ColorCalibrationSnapshot corrected = SpectrumRawCalibrationService.Calculate(frame, Point(), .3, .4, 120,
                 GenCalibrationType.BrightnessAndChroma, 12, 34);
             Assert.Throws<IOException>(() => SpectrumRawCalibrationService.Save(frame, corrected, () => throw new IOException("DB unavailable")));
@@ -172,6 +180,10 @@ public sealed class SpectrumRawCalibrationTests
                 var frame = LocalFrameFileService.Load(path);
                 action.SetCurrentFrame(frame);
                 ColorCalibrationSnapshot originalCalibration = frame.ColorCalibration!;
+                const int sourceImageId = 117;
+                frame.MasterId = sourceImageId;
+                var sibling = new CVStartCFC(action);
+                sibling.MasterValue(null!, sourceImageId, (int)CVCommCore.CVResultType.Camera_Img);
 
                 const int poiId = 42;
                 resources.Set(LocalPoiCalculator.ResultResourceKey(poiId),
@@ -197,8 +209,18 @@ public sealed class SpectrumRawCalibrationTests
                     execution.Execute();
                     _ = execution.Complete(action);
                     MeasureResultImgModel stored = Assert.Single(dbA.Queryable<MeasureResultImgModel>().ToList());
-                    Assert.Equal((batchA.Id, path, stored.Id), (stored.BatchId, stored.RawFile, frame.MasterId));
+                    Assert.Equal(sourceImageId, frame.MasterId);
+                    Assert.Same(originalCalibration, frame.ColorCalibration);
+                    Assert.True(sibling.TryGetCurrentFrame(out var siblingFrame));
+                    Assert.Same(frame, siblingFrame);
+                    Assert.True(action.TryGetCurrentFrame(out var outputFrame));
+                    Assert.NotEqual(frame.FrameId, outputFrame!.FrameId);
+                    Assert.Equal((batchA.Id, path, stored.Id), (stored.BatchId, stored.RawFile, outputFrame.MasterId));
                     Assert.Equal(120.0, ColorCalibrationSnapshot.Read(path, raw)!.SpectrumCorrection!.SpectrumXyz[1]);
+                    Assert.Equal(120.0, outputFrame.ColorCalibration!.SpectrumCorrection!.SpectrumXyz[1]);
+                    using (LocalFlowFrameLease input = frame.Acquire())
+                    using (LocalFlowFrameLease output = outputFrame.Acquire())
+                        Assert.Equal(input.RawPointer, output.RawPointer);
                     ResultMessage notice = Assert.Single(messages);
                     Assert.Equal((ResultRoutes.Camera, ResultKinds.Image, stored.Id, (int)ViewResultAlgType.Calibration),
                         (notice.Route, notice.ResultKind, notice.Data.MasterId, notice.Data.MasterResultType));
@@ -213,7 +235,7 @@ public sealed class SpectrumRawCalibrationTests
                     Assert.Empty(messages);
                     Assert.Equal(originalFile, File.ReadAllBytes(path));
                     Assert.Same(originalCalibration, frame.ColorCalibration);
-                    Assert.Equal(-1, frame.MasterId);
+                    Assert.Equal(sourceImageId, frame.MasterId);
                 }
                 Assert.Empty(dbB.Queryable<MeasureResultImgModel>().ToList());
             });

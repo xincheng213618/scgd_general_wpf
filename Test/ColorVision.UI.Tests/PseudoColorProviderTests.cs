@@ -78,14 +78,17 @@ public sealed class PseudoColorProviderTests
         }
     }
 
-    [Fact]
-    public void AutoRangeForALargeSelectedChannelMatchesDetachedSamples()
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void AutoRangeForALargeSelectedChannelMatchesDetachedSamples(int channels)
     {
         const int width = 2051, height = 1025;
-        using Mat pixels = new(height + 2, width + 4, MatType.CV_16UC4, new Scalar(0, 65535, 45000, 0));
+        using Mat pixels = new(height + 2, width + 4, MatType.MakeType(MatType.CV_16U, channels), new Scalar(0, 65535, 65535, 0));
         using Mat source = new(pixels, new OpenCvSharp.Rect(2, 1, width, height));
-        using Mat first = source.RowRange(0, 1);
-        using Mat last = source.RowRange(height - 1, height);
+        source.SetTo(new Scalar(0, 65535, 45000, 0));
+        using Mat first = new(source, new OpenCvSharp.Rect(width - 1, 0, 1, 1));
+        using Mat last = new(source, new OpenCvSharp.Rect(width - 1, height - 1, 1, 1));
         first.SetTo(new Scalar(0, 65535, 1000, 0));
         last.SetTo(new Scalar(0, 65535, 65000, 0));
         using Mat original = source.Clone();
@@ -105,6 +108,38 @@ public sealed class PseudoColorProviderTests
 
         Assert.Equal((1000d, 65000d), range);
         Assert.Equal(0d, Cv2.Norm(expected, actual, NormTypes.INF));
+        Assert.Equal(0d, Cv2.Norm(original, source, NormTypes.INF));
+    }
+
+    [Theory]
+    [InlineData(2048, true)]
+    [InlineData(2048, false)]
+    [InlineData(2049, true)]
+    public void LargeCompositePreservesDetachedGrayscaleResultsAndOutputRowBoundaries(int width, bool autoRange)
+    {
+        const int height = 1025;
+        var region = new OpenCvSharp.Rect(2, 1, width, height);
+        using Mat input = new(height + 2, width + 4, MatType.CV_16UC4, new Scalar(1000, 32000, 45000, 60000));
+        using Mat source = new(input, region);
+        using Mat first = source.RowRange(0, 1);
+        using Mat last = source.RowRange(height - 1, height);
+        first.SetTo(new Scalar(100, 200, 300, 65535));
+        last.SetTo(new Scalar(33000, 48000, 56000, 0));
+        using Mat original = source.Clone();
+        using Mat gray = new();
+        Cv2.CvtColor(source, gray, ColorConversionCodes.BGRA2GRAY);
+
+        using Mat outputOwner = new(height + 2, width + 4, MatType.CV_8UC3, Scalar.All(73));
+        using Mat expectedOwner = outputOwner.Clone();
+        using Mat output = new(outputOwner, region);
+        using Mat expected = new(expectedOwner, region);
+        var expectedRange = PseudoColorProcessor.RenderSampleRange(gray, expected, ImageColorChannel.Gray,
+            StandardPseudoColorMap.Jet, autoRange, minimum: 1000, maximum: 45000);
+        var actualRange = PseudoColorProcessor.RenderSampleRange(source, output, ImageColorChannel.Gray,
+            StandardPseudoColorMap.Jet, autoRange, minimum: 1000, maximum: 45000);
+
+        Assert.Equal(expectedRange, actualRange);
+        Assert.Equal(0d, Cv2.Norm(expectedOwner, outputOwner, NormTypes.INF));
         Assert.Equal(0d, Cv2.Norm(original, source, NormTypes.INF));
     }
 

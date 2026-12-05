@@ -55,6 +55,8 @@ related: ["ui.image-editor", "ui.image-editor-context", "ui.configuration", "ui.
 
 同一视图切换图像时保留伪彩配色与自动范围偏好，但关闭效果并按新图像位深重置范围，需重新启用效果。默认值只在 `ImageDisplayEffects` 创建或显式应用时读取。自动范围在新源已赋值后计算；controller 提供状态与不可变参数请求，连续帧由 `ImageStreamPresentation` 处理、检查有效期并发布，工具不再拥有或释放基础处理能力。具体源/显示分离和过期拒绝见[编辑器上下文](../../04-api-reference/ui-components/image-editor-context.md)。
 
+右键点击图像工具栏的伪彩色按钮，可切换自动范围或配色，并打开「伪彩色」设置页。右键点击 FX，可切换显示通道、反色、阈值模式或滤镜伪彩，并打开「显示滤镜」设置页。快捷菜单调整当前视图，左键切换对应效果的启用状态。
+
 CVCIE 探针对象缓存在 `Configs`，切换文件不丢失此视图的半径/形状偏好。初次创建从全局默认值复制；旧 `Properties[ViewStateKey]` 对象可被收纳到新的视图缓存。全局默认页无需先打开 CVCIE；局部探针条目只在适用图像中注册。
 
 ### 标定

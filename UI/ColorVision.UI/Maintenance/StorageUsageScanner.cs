@@ -40,12 +40,13 @@ public static class StorageUsageScanner
                     try
                     {
                         EnsureNoLinks(directory);
-                        foreach (string path in Directory.EnumerateFileSystemEntries(directory))
+                        foreach (FileSystemInfo entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
                         {
                             cancellationToken.ThrowIfCancellationRequested();
+                            string path = entry.FullName;
                             try
                             {
-                                FileAttributes attributes = File.GetAttributes(path);
+                                FileAttributes attributes = entry.Attributes;
                                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                                 {
                                     issues.Add($"{path} — 已跳过链接或重解析点。");
@@ -56,13 +57,20 @@ public static class StorageUsageScanner
                                     if (rule.Recursive) pending.Push(path);
                                     continue;
                                 }
-                                if (!FileSystemName.MatchesSimpleExpression(rule.SearchPattern, Path.GetFileName(path), true)
+                                if (!FileSystemName.MatchesSimpleExpression(rule.SearchPattern, entry.Name, true)
                                     || (rule.IncludeFile != null && !rule.IncludeFile(path))) continue;
                                 string fullPath = Path.GetFullPath(path);
                                 if (!seen.Add(fullPath)) continue;
                                 EnsureNoLinks(Path.GetDirectoryName(fullPath)!);
-                                var file = new FileInfo(fullPath);
+                                var file = (FileInfo)entry;
+                                // Owner callbacks run before file accounting and can change the file.
+                                if (rule.IncludeFile != null) file.Refresh();
                                 long length = file.Length;
+                                if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
+                                {
+                                    issues.Add($"{path} — 已跳过链接或重解析点。");
+                                    continue;
+                                }
                                 bytes = checked(bytes + length);
                                 files.Add(new(fullPath, length, file.LastWriteTimeUtc));
                             }

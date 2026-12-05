@@ -58,13 +58,20 @@ public sealed class HeightMapDxGeometryTests
     }
 
     [Fact]
-    public void LargeMeshKeepsRowMajorTriangleOrderAroundAnAlphaHole()
+    public void LargeMeshKeepsRowMajorTrianglesAndNormalsAroundAnAlphaHole()
     {
         const int width = 1025, height = 513, holeX = 514, holeY = 257;
         byte[] gray = new byte[width * height];
         byte[] alpha = new byte[gray.Length];
         Array.Fill(alpha, byte.MaxValue);
-        alpha[holeY * width + holeX] = 127;
+        int hole = holeY * width + holeX;
+        alpha[hole] = 127;
+        int besideHole = hole - 1;
+        gray[besideHole] = 77;
+        gray[besideHole - 1] = 18;
+        gray[hole] = 236;
+        gray[besideHole - width] = 235;
+        gray[besideHole + width] = 52;
 
         var mesh = HeightMapDxGeometry.Build(new HeightMapSample(gray, alpha, width, height), 511, 255, CancellationToken.None);
 
@@ -74,6 +81,10 @@ public sealed class HeightMapDxGeometryTests
         AssertQuad(firstSkipped, firstFollowing);
         int rowAfterHole = holeY + 1;
         AssertQuad(rowAfterHole * (width - 1) - 4, rowAfterHole * width);
+        float dx = (float)(511.0 / (width - 1));
+        float dy = (float)(255.0 / (height - 1));
+        Vector3 expectedNormal = Vector3.Normalize(new Vector3(-(77 - 18) / (255f * dx), (52 - 235) / (510f * dy), 1));
+        Assert.Equal(expectedNormal, mesh.Normals[besideHole]);
 
         void AssertQuad(int cellOffset, int vertex)
         {

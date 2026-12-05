@@ -5,6 +5,9 @@
 #include <bcrypt.h>
 #pragma comment(lib, "bcrypt.lib")
 #include <MvCameraControl.h>
+#ifdef HAVE_HIK_Q2_KERNEL
+#include "Q2Demosaic.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -58,7 +61,7 @@ struct Mvs
         return reinterpret_cast<Function>(address);
     }
 
-    void Start(std::ostream& log, const fs::path& sdkDirectory)
+    void Start(std::ostream& log, const fs::path& sdkDirectory, unsigned quality)
     {
         DWORD lastError = ERROR_FILE_NOT_FOUND;
         std::vector<fs::path> directories;
@@ -101,7 +104,7 @@ struct Mvs
         descriptor.nMajorVer = 1;
         // The descriptor has no IP, MAC or serial number. Conversion only requires an unopened handle.
         Check(Load<decltype(&MV_CC_CreateHandle)>("MV_CC_CreateHandle")(&handle, &descriptor), "Create offline handle");
-        Check(Load<decltype(&MV_CC_SetBayerCvtQuality)>("MV_CC_SetBayerCvtQuality")(handle, 3), "Set Bayer quality 3");
+        Check(Load<decltype(&MV_CC_SetBayerCvtQuality)>("MV_CC_SetBayerCvtQuality")(handle, quality), "Set Bayer quality");
     }
 
     ~Mvs()
@@ -148,7 +151,7 @@ static Timing Convert(const Mvs& mvs, std::vector<uint16_t>& source, std::vector
 {
     MV_CC_PIXEL_CONVERT_PARAM_EX args{};
     args.nWidth = Width;
-    args.nHeight = Height;
+    args.nHeight = static_cast<unsigned>(source.size() / Width);
     args.enSrcPixelType = PixelType_Gvsp_BayerRG16;
     args.pSrcData = reinterpret_cast<unsigned char*>(source.data());
     args.nSrcDataLen = static_cast<unsigned>(source.size() * sizeof(uint16_t));
@@ -203,9 +206,13 @@ static double ConvertRggbPairs(const std::vector<uint16_t>& plane, std::vector<u
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
-static bool VerifyPixels(std::ostream& log, const char* candidate, const std::vector<uint16_t>& output, const std::vector<uint16_t>& expected)
+static bool VerifyPixels(std::ostream& log, const char* candidate, const std::vector<uint16_t>& output,
+    const std::vector<uint16_t>& expected, bool reportRegions = false)
 {
     size_t different = 0;
+    std::array<size_t, 3> channels{};
+    size_t left = 0, right = 0, top = 0, bottom = 0, tail = 0, interior = 0;
+    constexpr unsigned border = 3, tailStart = ((Width + 2) / 16 - 1) * 16;
     int maxDifference = 0;
     for (size_t i = 0; i < output.size(); ++i)
     {
@@ -214,10 +221,35 @@ static bool VerifyPixels(std::ostream& log, const char* candidate, const std::ve
             log << "Candidate=" << candidate << " FirstMismatch X=" << i / 3 % Width << " Y=" << i / 3 / Width
                 << " BGRChannel=" << i % 3 << " Expected=" << expected[i] << " Actual=" << output[i] << '\n';
         maxDifference = std::max(maxDifference, std::abs(int(output[i]) - int(expected[i])));
+        if (reportRegions)
+        {
+            const size_t x = i / 3 % Width, y = i / 3 / Width;
+            ++channels[i % 3];
+            left += x < border; right += x >= Width - border;
+            top += y < border; bottom += y >= Height - border;
+            tail += x >= tailStart;
+            interior += x >= border && x < tailStart && y >= border && y < Height - border;
+        }
     }
     log << "Candidate=" << candidate << " ComparedValues=" << output.size() << " DifferentValues=" << different
         << " MaxAbsDifference=" << maxDifference << std::endl;
+    if (reportRegions)
+        log << "MismatchValues B=" << channels[0] << " G=" << channels[1] << " R=" << channels[2]
+            << " BorderWidth=" << border << " Left=" << left << " Right=" << right << " Top=" << top << " Bottom=" << bottom
+            << " TailStartX=" << tailStart << " Tail=" << tail << " InteriorExcludingTail=" << interior << '\n';
     return different == 0;
+}
+
+static std::string PixelSha256(std::vector<uint16_t>& pixels)
+{
+    std::array<unsigned char, 32> digest{};
+    const auto status = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, reinterpret_cast<unsigned char*>(pixels.data()),
+        static_cast<ULONG>(pixels.size() * sizeof(uint16_t)), digest.data(), static_cast<ULONG>(digest.size()));
+    if (status < 0) throw std::runtime_error("SHA-256 failed: " + Hex(status));
+    std::ostringstream hash;
+    hash << std::hex << std::uppercase << std::setfill('0');
+    for (auto byte : digest) hash << std::setw(2) << unsigned(byte);
+    return hash.str();
 }
 
 // The capture hashes packed RGB16. Reuse a BGR result after its final pixel comparison.
@@ -225,15 +257,9 @@ static bool VerifyConnectedReference(std::ostream& log, const char* candidate, s
 {
     if (reference.empty()) return true;
     for (size_t i = 0; i < bgr.size(); i += 3) std::swap(bgr[i], bgr[i + 2]);
-    std::array<unsigned char, 32> digest{};
-    const auto status = BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, reinterpret_cast<unsigned char*>(bgr.data()),
-        static_cast<ULONG>(bgr.size() * sizeof(uint16_t)), digest.data(), static_cast<ULONG>(digest.size()));
-    if (status < 0) throw std::runtime_error("SHA-256 failed: " + Hex(status));
-    std::ostringstream hash;
-    hash << std::hex << std::uppercase << std::setfill('0');
-    for (auto byte : digest) hash << std::setw(2) << unsigned(byte);
-    const bool matches = hash.str() == reference;
-    log << "Candidate=" << candidate << " ConnectedRgb16Sha256=" << hash.str()
+    const auto hash = PixelSha256(bgr);
+    const bool matches = hash == reference;
+    log << "Candidate=" << candidate << " ConnectedRgb16Sha256=" << hash
         << " MatchesConnectedReference=" << (matches ? "true" : "false") << std::endl;
     return matches;
 }
@@ -243,7 +269,7 @@ static bool Compare(std::ostream& log, const fs::path& raw, const fs::path& sdkD
     log << "Width=" << Width << " Height=" << Height << " Source=BayerRG16 Quality=3 Input="
         << (raw.empty() ? "synthetic-rggb-v1" : raw.filename().u8string()) << std::endl;
     Mvs mvs;
-    mvs.Start(log, sdkDirectory);
+    mvs.Start(log, sdkDirectory, 3);
     auto plane = Input(raw);
     std::vector<unsigned> firstRows;
     for (unsigned y = 0; y < Height; y += RowsPerStrip) firstRows.push_back(y);
@@ -294,6 +320,180 @@ static bool Compare(std::ostream& log, const fs::path& raw, const fs::path& sdkD
     return directExact && pairsExact && directReference && pairsReference && baselineReference;
 }
 
+// Compare with ordinary RGGB bilinear interpolation. Ignore a one-pixel border where
+// its kernel has no full neighbourhood. Averages are rounded to nearest, ties up.
+static void CompareBilinear(std::ostream& log, const std::vector<uint16_t>& raw, const std::vector<uint16_t>& sdk)
+{
+    uint64_t differentPixels = 0, differentValues = 0;
+    int maxError = 0;
+    for (unsigned y = 1; y + 1 < Height; ++y)
+        for (unsigned x = 1; x + 1 < Width; ++x)
+        {
+            const size_t i = size_t(y) * Width + x;
+            const int left = raw[i - 1], right = raw[i + 1], top = raw[i - Width], bottom = raw[i + Width];
+            std::array<int, 3> bgr{};
+            if ((x & 1) == (y & 1)) // Red or blue sensor site
+            {
+                const unsigned measured = (y & 1) ? 0 : 2;
+                bgr[measured] = raw[i];
+                bgr[1] = (left + right + top + bottom + 2) / 4;
+                bgr[2 - measured] = (raw[i - Width - 1] + raw[i - Width + 1] + raw[i + Width - 1] + raw[i + Width + 1] + 2) / 4;
+            }
+            else // Green on a red row or a blue row
+            {
+                const unsigned horizontal = (y & 1) ? 0 : 2;
+                bgr[1] = raw[i];
+                bgr[horizontal] = (left + right + 1) / 2;
+                bgr[2 - horizontal] = (top + bottom + 1) / 2;
+            }
+            unsigned mismatches = 0;
+            for (unsigned c = 0; c < 3; ++c)
+            {
+                const int error = std::abs(bgr[c] - int(sdk[3 * i + c]));
+                maxError = std::max(maxError, error);
+                mismatches += error != 0;
+            }
+            differentValues += mismatches;
+            differentPixels += mismatches != 0;
+        }
+    log << "Candidate=Bilinear InteriorPixels=" << size_t(Width - 2) * (Height - 2)
+        << " DifferentPixels=" << differentPixels << " DifferentValues=" << differentValues
+        << " MaxAbsDifference=" << maxError << '\n';
+}
+
+static bool ProbeQuality2(std::ostream& log, const fs::path& raw, const fs::path& sdkDirectory, const std::string& reference)
+{
+    Mvs mvs;
+    mvs.Start(log, sdkDirectory, 2);
+    constexpr unsigned probeHeight = 32, centerY = 16;
+    constexpr uint16_t background = 28000;
+    std::vector<uint16_t> flat(size_t(Width) * probeHeight, background);
+    std::vector<uint16_t> baseline(flat.size() * 3), result(baseline.size());
+    Convert(mvs, flat, baseline, false);
+    const auto nonuniform = baseline.size() - std::count(baseline.begin(), baseline.end(), background);
+    log << "Quality=2 Probe=Flat Width=" << Width << " Height=" << probeHeight
+        << " Background=" << background << " DifferentValues=" << nonuniform << '\n';
+
+    for (unsigned offset : {0u, 1u}) // Red, then green on a red row
+    {
+        const unsigned centerX = Width / 2 + offset;
+        const size_t site = size_t(centerY) * Width + centerX;
+        const unsigned step = offset ? 1024 : 2048;
+        for (unsigned delta : {step - 1, step})
+        {
+            flat[site] = static_cast<uint16_t>(background + delta);
+            Convert(mvs, flat, result, false);
+            unsigned different = 0, radius = 0;
+            for (size_t i = 0; i < flat.size(); ++i)
+            {
+                if (std::equal(baseline.data() + 3 * i, baseline.data() + 3 * i + 3, result.data() + 3 * i)) continue;
+                ++different;
+                const int dx = std::abs(static_cast<int>(i % Width) - int(centerX));
+                const int dy = std::abs(static_cast<int>(i / Width) - int(centerY));
+                radius = std::max(radius, static_cast<unsigned>(std::max(dx, dy)));
+            }
+            log << "Probe=Impulse Site=" << (offset ? "Gr" : "R") << " Delta=" << delta
+                << " ChangedPixels=" << different << " ChebyshevRadius=" << radius << '\n';
+        }
+        flat[site] = background;
+    }
+    auto plane = Input(raw);
+    std::vector<uint16_t> sdk(Pixels * 3);
+    Convert(mvs, plane, sdk, false);
+    log << "Quality=2 Width=" << Width << " Height=" << Height << " Input="
+        << (raw.empty() ? "synthetic-rggb-v1" : raw.filename().u8string()) << '\n';
+    CompareBilinear(log, plane, sdk);
+    const bool hashMatches = VerifyConnectedReference(log, "SdkRgbThenSwap", sdk, reference);
+    return nonuniform == 0 && hashMatches;
+}
+
+static bool BenchmarkQuality2(std::ostream& log, const fs::path& raw, const fs::path& sdkDirectory, const std::string& reference)
+{
+    Mvs mvs;
+    mvs.Start(log, sdkDirectory, 2);
+    auto plane = Input(raw);
+    std::vector<uint16_t> baseline(Pixels * 3, 0x1234), result(Pixels * 3, 0x5678);
+    constexpr unsigned warmups = 4, runs = 11;
+    log << "Quality=2 Output=BGR16_Packed Width=" << Width << " Height=" << Height << " Warmups=" << warmups
+        << " TimedRuns=" << runs << " Input=" << (raw.empty() ? "synthetic-rggb-v1" : raw.filename().u8string()) << '\n';
+    Convert(mvs, plane, baseline, true);
+    for (unsigned i = 1; i < warmups; ++i) Convert(mvs, plane, result, true);
+    std::vector<double> times;
+    log << std::fixed << std::setprecision(3);
+    for (unsigned i = 0; i < runs; ++i)
+    {
+        const double elapsed = Convert(mvs, plane, result, true).sdk;
+        if (result != baseline)
+        {
+            log << "UnstableOutputAtRound=" << i + 1 << '\n';
+            return VerifyPixels(log, "RepeatSdkDirectBgr", result, baseline);
+        }
+        times.push_back(elapsed);
+        log << "Round=" << i + 1 << " SdkBgrMs=" << elapsed << '\n';
+    }
+    log << "Q2Timing MedianMs=" << Median(times) << " BgrSha256=" << PixelSha256(result) << '\n';
+    return VerifyConnectedReference(log, "SdkDirectBgr", result, reference);
+}
+
+static bool BenchmarkCustomQuality2(std::ostream& log, const fs::path& raw, const fs::path& sdkDirectory, const std::string& reference)
+{
+#ifndef HAVE_HIK_Q2_KERNEL
+    throw std::runtime_error("Custom Q2 kernel was not built. Supply its source directory to Build.ps1 -Q2SourceDirectory.");
+#else
+    if (!IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE))
+        throw std::runtime_error("The custom Q2 kernel requires OS and processor AVX2 support.");
+    log << "Quality=2 Output=BGR16_Packed Width=" << Width << " Height=" << Height
+        << " Input=" << (raw.empty() ? "synthetic-rggb-v1" : raw.filename().u8string()) << std::endl;
+    Mvs mvs;
+    mvs.Start(log, sdkDirectory, 2);
+    auto plane = Input(raw);
+    std::vector<uint16_t> expected(Pixels * 3, 0x1234), result(Pixels * 3, 0x5678);
+    Convert(mvs, plane, expected, false);
+    // A missing write must differ even when the preceding path produced the same frame.
+    auto prepareOutput = [&] {
+        std::transform(expected.begin(), expected.end(), result.begin(), [](uint16_t v) { return static_cast<uint16_t>(~v); });
+    };
+    auto custom = [&] {
+        const auto begin = Clock::now();
+        Q2Demosaic::Convert(plane.data(), result.data(), Width, Height);
+        return std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+    };
+    prepareOutput();
+    Convert(mvs, plane, result, true);
+    bool sdkExact = VerifyPixels(log, "SdkDirectBgr", result, expected, true);
+    prepareOutput();
+    custom();
+    bool customExact = VerifyPixels(log, "CustomQ2", result, expected, true);
+    std::vector<double> sdkTimes, customTimes, savings;
+    log << std::fixed << std::setprecision(3);
+    for (unsigned i = 0; i < Rounds; ++i)
+    {
+        double sdkMs = 0, customMs = 0;
+        for (unsigned j = 0; j < 2; ++j)
+        {
+            prepareOutput();
+            const bool timeSdk = (i + j) % 2 == 0;
+            if (timeSdk) sdkMs = Convert(mvs, plane, result, true).sdk;
+            else customMs = custom();
+            bool& matched = timeSdk ? sdkExact : customExact;
+            if (matched && result != expected)
+            {
+                log << "MismatchAtRound=" << i + 1 << '\n';
+                matched = VerifyPixels(log, timeSdk ? "SdkDirectBgr" : "CustomQ2", result, expected, true);
+            }
+        }
+        sdkTimes.push_back(sdkMs); customTimes.push_back(customMs); savings.push_back(sdkMs - customMs);
+        log << "Round=" << i + 1 << " Order=" << (i % 2 ? "Custom,Sdk" : "Sdk,Custom")
+            << " SdkBgrMs=" << sdkMs << " CustomMs=" << customMs << '\n';
+    }
+    log << "CustomQ2Timing SdkMedianMs=" << Median(sdkTimes) << " CustomMedianMs=" << Median(customTimes)
+        << " PairedSavedMs=" << Median(savings) << " CustomExact=" << (customExact ? "true" : "false")
+        << " SdkDirectExact=" << (sdkExact ? "true" : "false") << '\n';
+    const bool referenceMatches = VerifyConnectedReference(log, "SdkRgbThenSwap", expected, reference);
+    return sdkExact && customExact && referenceMatches;
+#endif
+}
+
 int wmain(int argc, wchar_t** argv)
 {
     std::ofstream log;
@@ -301,9 +501,18 @@ int wmain(int argc, wchar_t** argv)
     {
         fs::path directory, raw, sdkDirectory;
         std::string reference;
+        auto run = Compare;
         for (int i = 1; i < argc; ++i)
         {
             std::wstring option = argv[i];
+            if (option == L"--probe-quality2" || option == L"--benchmark-quality2" || option == L"--benchmark-custom-q2")
+            {
+                if (run != Compare) throw std::runtime_error("Select just one Q2 diagnostic mode.");
+                if (option == L"--probe-quality2") run = ProbeQuality2;
+                else if (option == L"--benchmark-quality2") run = BenchmarkQuality2;
+                else run = BenchmarkCustomQuality2;
+                continue;
+            }
             if (i + 1 == argc) throw std::runtime_error("Missing option value.");
             const wchar_t* value = argv[++i];
             if (option == L"--log-dir") directory = value;
@@ -318,7 +527,7 @@ int wmain(int argc, wchar_t** argv)
                 for (wchar_t c : digest)
                     reference.push_back(static_cast<char>(c >= L'a' && c <= L'f' ? c - L'a' + L'A' : c));
             }
-            else throw std::runtime_error("Usage: HikBayerCompare.exe [--log-dir directory] [--raw file [--reference-rgb-sha256 digest]] [--sdk-dir directory]");
+            else throw std::runtime_error("Usage: HikBayerCompare.exe [--probe-quality2 | --benchmark-quality2 | --benchmark-custom-q2] [--log-dir directory] [--raw file [--reference-rgb-sha256 digest]] [--sdk-dir directory]");
         }
         if (!reference.empty() && raw.empty()) throw std::runtime_error("A connected SDK reference requires its raw frame.");
         if (directory.empty())
@@ -338,7 +547,7 @@ int wmain(int argc, wchar_t** argv)
         log.open(path);
         std::wcout << L"Running offline Bayer comparison. Log: " << path.c_str() << std::endl;
         if (!reference.empty()) log << "ExpectedConnectedRgb16Sha256=" << reference << std::endl;
-        const bool exact = Compare(log, raw, sdkDirectory, reference);
+        const bool exact = run(log, raw, sdkDirectory, reference);
         log << (exact ? "Status=ok" : "Status=pixel-mismatch") << std::endl;
         return exact ? 0 : 2;
     }

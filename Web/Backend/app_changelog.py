@@ -3,12 +3,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from datetime import date, datetime
-from pathlib import Path
-from typing import Any, Callable
-
-
-GetCacheEntry = Callable[..., dict[str, Any] | None]
-SetCacheEntry = Callable[..., None]
+from typing import Any
 
 _HEADER_RE = re.compile(r"^##\s*\[(?P<version>[^]]+)\]\s+(?P<date>\d{4}[.-]\d{2}[.-]\d{2})\s*$")
 _SECTION_HEADER_RE = re.compile(r"^##\s+")
@@ -38,12 +33,16 @@ _TAG_REASONS = {
 }
 
 
-def changelog_signature(changelog_path: Path) -> str:
-    try:
-        stat = changelog_path.stat()
-    except OSError:
-        return "missing"
-    return f"{stat.st_mtime_ns}:{stat.st_size}"
+def split_changelog_sections(text: str) -> tuple[str, list[str]]:
+    """Keep each section's original spacing for bounded Markdown rendering."""
+    lines = text.splitlines()
+    section_starts = [index for index, line in enumerate(lines) if _SECTION_HEADER_RE.match(line.strip())]
+    if not section_starts:
+        return "\n".join(lines), []
+    section_ends = [*section_starts[1:], len(lines)]
+    return "\n".join(lines[:section_starts[0]]), [
+        "\n".join(lines[start:end]) for start, end in zip(section_starts, section_ends)
+    ]
 
 
 def paginate_changelog_markdown(text: str, *, page: int, page_size: int) -> dict[str, Any]:
@@ -411,30 +410,3 @@ def resolve_changelog_for_release_group(
             return exact[version]
     branch_map = lookup.get("branch", {})
     return branch_map.get(branch)
-
-
-def get_cached_changelog_analysis(
-    changelog_path: Path,
-    *,
-    get_cache_entry: GetCacheEntry,
-    set_cache_entry: SetCacheEntry,
-    cache_key: str,
-    ttl_seconds: int,
-) -> dict[str, Any]:
-    signature = changelog_signature(changelog_path)
-    cached = get_cache_entry(cache_key, signature=signature)
-    if cached:
-        return cached["value"]
-
-    try:
-        text = changelog_path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        analysis = analyze_changelog_text("")
-    else:
-        analysis = analyze_changelog_text(text)
-
-    set_cache_entry(cache_key, analysis, ttl_seconds=ttl_seconds, signature=signature)
-    return analysis
-
-
-

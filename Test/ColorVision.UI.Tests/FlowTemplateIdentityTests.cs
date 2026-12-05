@@ -1,4 +1,9 @@
+using ColorVision.Engine;
+using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
+using ColorVision.Engine.Templates.Flow.Versioning;
+using Microsoft.Data.Sqlite;
+using SqlSugar;
 
 namespace ColorVision.UI.Tests;
 
@@ -54,6 +59,40 @@ public sealed class FlowTemplateIdentityTests
             "flow-template:12",
             FlowTemplateIdentity.Create(12, null, null));
         Assert.Null(FlowTemplateIdentity.Create(0, null, null));
+    }
+
+    [Fact]
+    public void RefreshReadsThePinnedServerTemplateAndRequiresItsOriginalIdentity()
+    {
+        string connectionString = $"Data Source={Guid.NewGuid():N};Mode=Memory;Cache=Shared;Pooling=False";
+        using var databaseLifetime = new SqliteConnection(connectionString);
+        databaseLifetime.Open();
+        SqlSugarClient Open() => new(new ConnectionConfig
+        {
+            ConnectionString = connectionString, DbType = DbType.Sqlite, IsAutoCloseConnection = true,
+        });
+        using var db = Open();
+        db.CodeFirst.InitTables<ModMasterModel, ModDetailModel, SysResourceModel>();
+        int id = db.Insertable(new ModMasterModel { Name = "Stored flow", Pid = 11 }).ExecuteReturnIdentity();
+        var endpoint = new TemplateDatabase(() => true, Open);
+        var current = new FlowParam
+        {
+            Id = id, Name = "Old flow", DataBase64 = "c3RhbGU=", Database = endpoint,
+            FlowKey = FlowTemplateIdentity.Create(id, null, null),
+        };
+
+        var reloaded = Assert.IsType<FlowParam>(TemplateFlow.ReadLatestSavedFlow(current));
+        Assert.NotSame(current, reloaded);
+        Assert.Same(endpoint, reloaded.Database);
+        Assert.Equal(id, reloaded.Id);
+        Assert.Equal("Stored flow", reloaded.Name);
+        Assert.Empty(reloaded.DataBase64);
+        Assert.Equal(FlowSemanticHash.ComputeBinaryHash([]), reloaded.LoadedContentHash);
+
+        current.FlowKey = "flow-resource:456";
+        Assert.Null(TemplateFlow.ReadLatestSavedFlow(current));
+        db.Deleteable<ModMasterModel>().Where(item => item.Id == id).ExecuteCommand();
+        Assert.Null(TemplateFlow.ReadLatestSavedFlow(reloaded));
     }
 
     [Fact]

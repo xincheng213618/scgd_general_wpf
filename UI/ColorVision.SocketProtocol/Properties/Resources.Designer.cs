@@ -691,15 +691,6 @@ namespace ColorVision.SocketProtocol.Properties {
         }
         
         /// <summary>
-        ///   查找类似 Socket 消息 的本地化字符串。
-        /// </summary>
-        public static string Socket_MessageTable {
-            get {
-                return ResourceManager.GetString("Socket_MessageTable", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 查询数量 的本地化字符串。
         /// </summary>
         public static string Socket_QueryCount {

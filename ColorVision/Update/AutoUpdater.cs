@@ -47,6 +47,8 @@ namespace ColorVision.Update
 
     internal sealed record AutoUpdatePlanCheckResult(AutoUpdatePlan? Plan, UpdateServerCheckStatus Status);
 
+    internal sealed record AppPackagePrefetchResult(bool IsReady, IReadOnlyList<OfflinePackageReceipt> OfflineReceipts);
+
     internal sealed class LatestVersionCheckRequestCache
     {
         private readonly object _lock = new();
@@ -81,11 +83,21 @@ namespace ColorVision.Update
         public static AutoUpdateConfig Instance  => ConfigService.Instance.GetRequiredService<AutoUpdateConfig>();
 
         /// <summary>
-        /// 是否自动更新
+        /// 启动时检查主程序及插件更新，并允许退出时自动安装已准备的更新。
         /// </summary>
-        [ConfigSetting(Order = 500, Section = ConfigSettingConstants.SectionBasic, Description = "CheckUpdatesOnStartupDescription")]
+        [ConfigSetting(Order = 500, Section = ConfigSettingConstants.SectionUpdates, Description = "CheckUpdatesOnStartupDescription")]
         [DisplayName("CheckUpdatesOnStartup")]
-        public bool IsAutoUpdate { get => _IsAutoUpdate; set { _IsAutoUpdate = value; OnPropertyChanged(); } }
+        public bool IsAutoUpdate
+        {
+            get => _IsAutoUpdate;
+            set
+            {
+                if (_IsAutoUpdate == value)
+                    return;
+                _IsAutoUpdate = value;
+                OnPropertyChanged();
+            }
+        }
         private bool _IsAutoUpdate = true;
 
     }
@@ -367,8 +379,8 @@ namespace ColorVision.Update
 
         private static bool HasOfflinePackage(Version version, bool isIncremental, string sourceUrl)
         {
-            return OfflineUpdateFolder.TryResolveDownload(GetPackageDownloadUrl(version, isIncremental, sourceUrl), out string? path, out _, out _)
-                && path != null;
+            return OfflineUpdateFolder.TryResolveDownloadIntegrity(GetPackageDownloadUrl(version, isIncremental, sourceUrl), null,
+                out string? path, out string? expectedSha256, out _) && path != null && expectedSha256 != null;
         }
 
         internal static AutoUpdatePlan? BuildReinstallPlan(Version currentVersion, LatestVersionCheckResult latestVersionResult, string? sourceUrl = null)
@@ -399,14 +411,6 @@ namespace ColorVision.Update
 
         internal static void StartFullUpdate(Version version, Action? downloadFailedAction, string? sourceUrl)
         {
-            string? cachedInstaller = GetCachedFullInstallerPath(version);
-            if (cachedInstaller != null)
-            {
-                if (!StartDownloadedFullInstaller(cachedInstaller))
-                    downloadFailedAction?.Invoke();
-                return;
-            }
-
             AutoUpdatePlan plan = new()
             {
                 CurrentVersion = CurrentVersion ?? version,
@@ -422,10 +426,11 @@ namespace ColorVision.Update
         {
             try
             {
-                IReadOnlyList<string> packagePaths = await EnsureUpdatePlanPackagesAsync(
+                PreparedApplicationPackages prepared = await PrepareUpdatePlanPackagesAsync(
                     plan,
                     showDownloadWindow: true,
                     CancellationToken.None).ConfigureAwait(false);
+                IReadOnlyList<string> packagePaths = prepared.Paths;
 
                 if (plan.IsIncremental)
                 {
@@ -433,7 +438,7 @@ namespace ColorVision.Update
                     if (RequiresFullInstallerFallback(expectedCount, packagePaths.Count))
                     {
                         log.Warn($"Incremental update chain is incomplete; falling back to the full installer for {plan.LatestVersion}.");
-                        PostToUiThread(() => StartFullUpdate(plan.LatestVersion, downloadFailedAction, plan.SourceUrl));
+                        PostToUiThread(() => StartFullUpdate(plan.LatestVersion, downloadFailedAction, prepared.SourceUrl));
                         return;
                     }
 
@@ -459,23 +464,35 @@ namespace ColorVision.Update
             }
         }
 
-        internal static async Task<bool> PrefetchUpdatePlanAsync(AutoUpdatePlan plan, CancellationToken cancellationToken)
+        private sealed record PreparedApplicationPackages(
+            string SourceUrl, IReadOnlyList<string> Paths, IReadOnlyList<OfflinePackageReceipt> OfflineReceipts);
+
+        internal static async Task<AppPackagePrefetchResult> PrefetchUpdatePlanAsync(AutoUpdatePlan plan, CancellationToken cancellationToken)
         {
-            IReadOnlyList<string> packagePaths = await EnsureUpdatePlanPackagesAsync(plan, showDownloadWindow: false, cancellationToken).ConfigureAwait(false);
+            PreparedApplicationPackages prepared = await PrepareUpdatePlanPackagesAsync(plan, showDownloadWindow: false, cancellationToken).ConfigureAwait(false);
             int expectedCount = plan.IsIncremental ? plan.VersionsToApply.Distinct().Count() : 1;
-            return packagePaths.Count == expectedCount;
+            return new AppPackagePrefetchResult(prepared.Paths.Count == expectedCount, prepared.OfflineReceipts);
         }
 
-        internal static async Task<IReadOnlyList<string>> EnsureUpdatePlanPackagesAsync(AutoUpdatePlan plan, bool showDownloadWindow, CancellationToken cancellationToken)
+        internal static async Task<IReadOnlyList<string>> EnsureUpdatePlanPackagesAsync(AutoUpdatePlan plan, bool showDownloadWindow, CancellationToken cancellationToken) =>
+            (await PrepareUpdatePlanPackagesAsync(plan, showDownloadWindow, cancellationToken).ConfigureAwait(false)).Paths;
+
+        private static async Task<PreparedApplicationPackages> PrepareUpdatePlanPackagesAsync(AutoUpdatePlan plan, bool showDownloadWindow, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             string sourceUrl = plan.SourceUrl ?? await UpdateSourceSelector.GetUpdateSourceUrlAsync(cancellationToken).ConfigureAwait(false);
-            List<Task<bool>> downloads = new();
             string downloadDirectory = GetApplicationPackageCacheDirectory(plan.IsIncremental);
-            IEnumerable<Version> versions = plan.IsIncremental
-                ? plan.VersionsToApply.Distinct()
+            Version[] versions = plan.IsIncremental
+                ? plan.VersionsToApply.Distinct().ToArray()
                 : new[] { plan.TargetVersion };
+            if (MarketplaceConfig.IsFolderSource(sourceUrl))
+            {
+                IReadOnlyList<OfflinePackageReceipt> receipts = await Task.Run(() => PrepareOfflineApplicationPackagesAsync(
+                    sourceUrl, downloadDirectory, versions, plan.IsIncremental, showDownloadWindow, cancellationToken), cancellationToken).ConfigureAwait(false);
+                return new PreparedApplicationPackages(sourceUrl, receipts.Select(receipt => receipt.Path).ToArray(), receipts);
+            }
 
+            List<Task<string?>> downloads = new();
             foreach (Version version in versions)
             {
                 string fileName = plan.IsIncremental
@@ -498,17 +515,83 @@ namespace ColorVision.Update
                 await Task.WhenAll(downloads).ConfigureAwait(false);
             }
 
-            if (plan.IsIncremental)
-                return TryGetCachedIncrementalPackagePaths(plan, out IReadOnlyList<string> packagePaths) ? packagePaths : Array.Empty<string>();
+            if (plan.IsIncremental && TryGetCachedIncrementalPackagePaths(plan, out IReadOnlyList<string> packagePaths))
+                return new PreparedApplicationPackages(sourceUrl, packagePaths, Array.Empty<OfflinePackageReceipt>());
 
-            string? installerPath = GetCachedFullInstallerPath(plan.TargetVersion);
-            return installerPath == null ? Array.Empty<string>() : new[] { installerPath };
+            string? installerPath = plan.IsIncremental ? null : GetCachedFullInstallerPath(plan.TargetVersion);
+            return new PreparedApplicationPackages(sourceUrl, installerPath == null ? Array.Empty<string>() : new[] { installerPath }, Array.Empty<OfflinePackageReceipt>());
+        }
+
+        private static async Task<IReadOnlyList<OfflinePackageReceipt>> PrepareOfflineApplicationPackagesAsync(
+            string sourceUrl, string directory, IReadOnlyList<Version> versions, bool isIncremental, bool showDownloadWindow, CancellationToken cancellationToken)
+        {
+            List<(Version Version, string FileName, string Url, string Sha256)> requests = new();
+            foreach (Version version in versions)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string url = GetPackageDownloadUrl(version, isIncremental, sourceUrl);
+                if (!OfflineUpdateFolder.TryResolveDownloadIntegrity(url, null, out _, out string? expectedSha256, out string? error) || expectedSha256 == null)
+                {
+                    log.Warn($"The offline update source cannot provide application package {version}: {error}");
+                    return Array.Empty<OfflinePackageReceipt>();
+                }
+                string fileName = isIncremental ? GetIncrementalPackageFileName(version) : GetReleasePackageFileName(version);
+                requests.Add((version, fileName, url, expectedSha256));
+            }
+
+            var receipts = new OfflinePackageReceipt?[requests.Count];
+            List<Task> downloads = new();
+            for (int i = 0; i < requests.Count; i++)
+            {
+                var request = requests[i];
+                receipts[i] = await FindVerifiedOfflineApplicationPackageAsync(
+                    directory, request.FileName, isIncremental, request.Version, request.Url, request.Sha256, cancellationToken).ConfigureAwait(false);
+                if (receipts[i] != null) continue;
+
+                _ = MoveInvalidApplicationPackageToRecovery(Path.Combine(directory, request.FileName), isIncremental, request.Version);
+                if (showDownloadWindow && downloads.Count == 0)
+                    PostToUiThread(DownloadWindow.ShowInstance);
+                downloads.Add(DownloadAndVerifyAsync(i, request));
+            }
+
+            await Task.WhenAll(downloads).ConfigureAwait(false);
+            return receipts.Any(receipt => receipt?.IsCurrent() != true)
+                ? Array.Empty<OfflinePackageReceipt>() : receipts.OfType<OfflinePackageReceipt>().ToArray();
+
+            async Task DownloadAndVerifyAsync(int index, (Version Version, string FileName, string Url, string Sha256) request)
+            {
+                string? path = await DownloadPackageAsync(request.Url, directory, request.FileName, isIncremental,
+                    request.Version, cancellationToken, request.Sha256).ConfigureAwait(false);
+                if (path != null)
+                    receipts[index] = await OfflineUpdateFolder.VerifyPackageAsync(request.Url, path, request.Sha256, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        private static async Task<OfflinePackageReceipt?> FindVerifiedOfflineApplicationPackageAsync(
+            string directory, string fileName, bool isIncremental, Version version, string url, string sha256, CancellationToken cancellationToken)
+        {
+            try
+            {
+                foreach (string path in EnumerateApplicationPackageCandidates(directory, fileName))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!IsApplicationPackageFileReady(path, isIncremental, version)) continue;
+                    if (await OfflineUpdateFolder.VerifyPackageAsync(url, path, sha256, cancellationToken).ConfigureAwait(false) is { } receipt)
+                        return receipt;
+                }
+                return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                log.Debug($"Failed to inspect offline application update cache '{directory}': {ex.Message}");
+                return null;
+            }
         }
 
         internal static bool TryGetCachedIncrementalPackagePaths(AutoUpdatePlan plan, out IReadOnlyList<string> packagePaths)
         {
             List<string> paths = new();
-            if (!plan.IsIncremental)
+            if (!plan.IsIncremental || (plan.SourceUrl != null && MarketplaceConfig.IsFolderSource(plan.SourceUrl)))
             {
                 packagePaths = paths;
                 return false;
@@ -531,7 +614,7 @@ namespace ColorVision.Update
             return paths.Count > 0;
         }
 
-        internal static string? GetCachedFullInstallerPath(Version version)
+        private static string? GetCachedFullInstallerPath(Version version)
         {
             return FindReadyApplicationPackagePath(
                 GetApplicationPackageCacheDirectory(isIncremental: false),
@@ -544,18 +627,7 @@ namespace ColorVision.Update
         {
             try
             {
-                if (string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(canonicalFileName) || !Directory.Exists(directory))
-                    return null;
-
-                string canonicalPath = Path.Combine(directory, canonicalFileName);
-                if (IsApplicationPackageFileReady(canonicalPath, isIncremental, expectedVersion))
-                    return canonicalPath;
-
-                string canonicalStem = Path.GetFileNameWithoutExtension(canonicalFileName);
-                string extension = Path.GetExtension(canonicalFileName);
-                return Directory.EnumerateFiles(directory, $"*{extension}", SearchOption.TopDirectoryOnly)
-                    .Where(path => IsUniqueDownloadVariant(Path.GetFileNameWithoutExtension(path), canonicalStem))
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
+                return EnumerateApplicationPackageCandidates(directory, canonicalFileName)
                     .FirstOrDefault(path => IsApplicationPackageFileReady(path, isIncremental, expectedVersion));
             }
             catch (Exception ex)
@@ -565,7 +637,24 @@ namespace ColorVision.Update
             }
         }
 
-        private static bool IsUniqueDownloadVariant(string candidateStem, string canonicalStem)
+        private static IEnumerable<string> EnumerateApplicationPackageCandidates(string directory, string canonicalFileName)
+        {
+            if (string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(canonicalFileName) || !Directory.Exists(directory))
+                yield break;
+
+            yield return Path.Combine(directory, canonicalFileName);
+            string canonicalStem = Path.GetFileNameWithoutExtension(canonicalFileName);
+            string extension = Path.GetExtension(canonicalFileName);
+            foreach (string path in Directory.EnumerateFiles(directory, $"*{extension}", SearchOption.TopDirectoryOnly)
+                .Where(path => DownloadPathResolver.IsCollisionVariant(Path.GetFileName(path), canonicalFileName)
+                    || IsLegacyApplicationDownloadVariant(Path.GetFileNameWithoutExtension(path), canonicalStem))
+                .OrderByDescending(File.GetLastWriteTimeUtc))
+            {
+                yield return path;
+            }
+        }
+
+        private static bool IsLegacyApplicationDownloadVariant(string candidateStem, string canonicalStem)
         {
             if (!candidateStem.StartsWith(canonicalStem, StringComparison.OrdinalIgnoreCase))
                 return false;
@@ -587,16 +676,17 @@ namespace ColorVision.Update
                 && long.TryParse(suffix.AsSpan(1), out _);
         }
 
-        private static async Task<bool> DownloadPackageAsync(
+        private static async Task<string?> DownloadPackageAsync(
             string url,
             string downloadDirectory,
             string fileName,
             bool isIncremental,
             Version expectedVersion,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? expectedSha256 = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            TaskCompletionSource<bool> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<string?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Aria2cDownloadManager manager = Aria2cDownloadManager.GetInstance();
             DownloadTask? downloadTask = null;
             using CancellationTokenRegistration registration = cancellationToken.Register(() =>
@@ -606,7 +696,7 @@ namespace ColorVision.Update
                 completion.TrySetCanceled(cancellationToken);
             });
 
-            downloadTask = manager.AddDownload(url, downloadDirectory, "1:1", task =>
+            downloadTask = manager.AddVerifiedDownload(url, downloadDirectory, "1:1", task =>
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -628,8 +718,8 @@ namespace ColorVision.Update
                     _ = MoveInvalidApplicationPackageToRecovery(task.SavePath, isIncremental, expectedVersion);
                 }
 
-                completion.TrySetResult(ready);
-            }, fileName);
+                completion.TrySetResult(ready ? task.SavePath : null);
+            }, fileName, expectedSha256);
 
             if (cancellationToken.IsCancellationRequested)
             {

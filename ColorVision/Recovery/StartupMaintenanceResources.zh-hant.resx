@@ -33,4 +33,7 @@
   <data name="RuntimePluginSelectionHint" xml:space="preserve"><value>已加載插件會繼續運行。臨時跳過需要重啟；永久禁用將在下次啟動時生效。</value></data>
   <data name="RuntimePluginsDisabled" xml:space="preserve"><value>所選插件已禁用，將在下次啟動時生效；當前已加載的插件仍會繼續運行。</value></data>
   <data name="AccessDenied" xml:space="preserve"><value>目前使用者或原則不允許執行此操作。</value></data>
+  <data name="MainWindowStartupFailed" xml:space="preserve"><value>ColorVision 主視窗無法開啟。是否重新啟動並進入故障復原？你可以在載入外掛程式前檢查並安裝主程式更新，或選擇安全啟動。
+
+{0}</value></data>
 </root>

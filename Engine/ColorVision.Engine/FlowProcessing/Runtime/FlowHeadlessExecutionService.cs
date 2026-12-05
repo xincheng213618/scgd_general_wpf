@@ -24,7 +24,7 @@ public enum FlowHeadlessExecutionTermination
 
 /// <summary>
 /// Immutable execution input. Mutable STN and device objects are
-/// detached when the request is created and again when a host consumes it.
+/// detached when the request is created and again by the host when it loads.
 /// </summary>
 public sealed class FlowHeadlessExecutionRequest
 {
@@ -84,14 +84,12 @@ public sealed class FlowHeadlessExecutionRequest
         new ReadOnlyCollection<MQTTServiceInfo>(
             CloneServices(_services));
 
-    internal byte[] CreateStnSnapshot()
-    {
-        return (byte[])_stnSnapshot.Clone();
-    }
+    internal bool HasServices => _services.Length != 0;
 
-    internal MQTTServiceInfo[] CreateServices()
+    internal Task LoadIntoAsync(FlowRuntimeHost host, CancellationToken cancellationToken)
     {
-        return CloneServices(_services);
+        // The host copies both inputs before awaiting its lifecycle gate.
+        return host.LoadAsync(_stnSnapshot, _services, cancellationToken);
     }
 
     private static MQTTServiceInfo[] CloneServices(
@@ -269,17 +267,12 @@ public sealed class FlowHeadlessExecutionService : IFlowExecutionRunner
 
             await using var host = new FlowRuntimeHost { PersistResults = request.PersistResults };
             CVCommonNode[] observedNodes = [];
-            MQTTServiceInfo[] services =
-                request.CreateServices();
             try
             {
-                await host.LoadAsync(
-                        request.CreateStnSnapshot(),
-                        services,
-                        cancellationToken)
+                await request.LoadIntoAsync(host, cancellationToken)
                     .ConfigureAwait(false);
                 loaded = true;
-                if (services.Length == 0 && host.FindRemoteServiceNode(request.StartNodeName) is { } remote)
+                if (!request.HasServices && host.FindRemoteServiceNode(request.StartNodeName) is { } remote)
                 {
                     stopwatch.Stop();
                     return CreateFailure(

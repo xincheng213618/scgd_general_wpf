@@ -359,7 +359,7 @@
     <value>開啟器執行期</value>
   </data>
   <data name="Cie_Title" xml:space="preserve">
-    <value>CIE 色度圖</value>
+    <value>色度圖</value>
   </data>
   <data name="Cie_CoordinateSystem" xml:space="preserve">
     <value>座標系</value>
@@ -393,15 +393,6 @@
   </data>
   <data name="Cie_CurrentPoint" xml:space="preserve">
     <value>目前點</value>
-  </data>
-  <data name="Settings_ImageSettingsTitle" xml:space="preserve">
-    <value>Image Settings</value>
-  </data>
-  <data name="Settings_Save" xml:space="preserve">
-    <value>Save</value>
-  </data>
-  <data name="Settings_Close" xml:space="preserve">
-    <value>Close</value>
   </data>
   <data name="Settings_ToolbarVisibility" xml:space="preserve">
     <value>Toolbar Visibility</value>
@@ -442,24 +433,6 @@
   <data name="Settings_GroupLoader" xml:space="preserve">
     <value>Loader</value>
   </data>
-  <data name="Settings_DefaultImageScaling" xml:space="preserve">
-    <value>Default Image Scaling</value>
-  </data>
-  <data name="Settings_DefaultDisplayParams" xml:space="preserve">
-    <value>Default Display Parameters</value>
-  </data>
-  <data name="Settings_DefaultTextStyle" xml:space="preserve">
-    <value>Default Text Style</value>
-  </data>
-  <data name="Settings_PhysicalSizeDefaults" xml:space="preserve">
-    <value>Physical Size Defaults</value>
-  </data>
-  <data name="Settings_DefaultRealtimeCameraParams" xml:space="preserve">
-    <value>Default Realtime Camera Parameters</value>
-  </data>
-  <data name="Settings_TifOpener" xml:space="preserve">
-    <value>TIF Opener</value>
-  </data>
   <data name="Draw_Delete" xml:space="preserve">
     <value>刪除</value>
   </data>
@@ -478,36 +451,6 @@
   </data>
   <data name="ThreeD_OpenModel" xml:space="preserve">
     <value>打開模型</value>
-  </data>
-  <data name="ThreeD_CameraPosition" xml:space="preserve">
-    <value>相機位置</value>
-  </data>
-  <data name="ThreeD_MoveLeftToolTip" xml:space="preserve">
-    <value>左移 (L)</value>
-  </data>
-  <data name="ThreeD_MoveForwardToolTip" xml:space="preserve">
-    <value>前進 (T)</value>
-  </data>
-  <data name="ThreeD_MoveRightToolTip" xml:space="preserve">
-    <value>右移 (R)</value>
-  </data>
-  <data name="ThreeD_MoveBackToolTip" xml:space="preserve">
-    <value>後退 (B)</value>
-  </data>
-  <data name="ThreeD_LookDirection" xml:space="preserve">
-    <value>視角方向</value>
-  </data>
-  <data name="ThreeD_LookLeftToolTip" xml:space="preserve">
-    <value>左看 (D)</value>
-  </data>
-  <data name="ThreeD_LookUpToolTip" xml:space="preserve">
-    <value>上看 (A)</value>
-  </data>
-  <data name="ThreeD_LookRightToolTip" xml:space="preserve">
-    <value>右看 (F)</value>
-  </data>
-  <data name="ThreeD_LookDownToolTip" xml:space="preserve">
-    <value>下看 (C)</value>
   </data>
   <data name="ThreeD_Front" xml:space="preserve">
     <value>前</value>
@@ -554,12 +497,6 @@
   <data name="ThreeD_Perspective" xml:space="preserve">
     <value>透視</value>
   </data>
-  <data name="ThreeD_ResetView" xml:space="preserve">
-    <value>重置視角</value>
-  </data>
-  <data name="ThreeD_ResetViewToolTip" xml:space="preserve">
-    <value>重置視角 (Home)</value>
-  </data>
   <data name="ThreeD_Screenshot" xml:space="preserve">
     <value>截圖</value>
   </data>
@@ -572,56 +509,11 @@
   <data name="ThreeD_View3D" xml:space="preserve">
     <value>3D視圖</value>
   </data>
-  <data name="ThreeD_HeightScale" xml:space="preserve">
-    <value>高度縮放</value>
-  </data>
-  <data name="ThreeD_IncreaseHeightToolTip" xml:space="preserve">
-    <value>增加高度 (Num+ / +)</value>
-  </data>
-  <data name="ThreeD_DecreaseHeightToolTip" xml:space="preserve">
-    <value>減少高度 (Num- / -)</value>
-  </data>
   <data name="ThreeD_PseudoColor" xml:space="preserve">
     <value>偽彩色</value>
   </data>
-  <data name="ThreeD_ScreenshotToolTip" xml:space="preserve">
-    <value>保存當前3D視圖為圖片</value>
-  </data>
-  <data name="ThreeD_ExportModelToolTip" xml:space="preserve">
-    <value>導出當前3D網格為 OBJ 或 STL</value>
-  </data>
   <data name="ThreeD_Settings" xml:space="preserve">
     <value>設置</value>
-  </data>
-  <data name="ThreeD_SettingsToolTip" xml:space="preserve">
-    <value>渲染分辨率設置</value>
-  </data>
-  <data name="ThreeD_RenderSettings" xml:space="preserve">
-    <value>渲染設置</value>
-  </data>
-  <data name="ThreeD_TargetResolutionX" xml:space="preserve">
-    <value>目標分辨率 X:</value>
-  </data>
-  <data name="ThreeD_TargetResolutionY" xml:space="preserve">
-    <value>目標分辨率 Y:</value>
-  </data>
-  <data name="ThreeD_ApplyNote" xml:space="preserve">
-    <value>修改後需點擊應用重新渲染</value>
-  </data>
-  <data name="ThreeD_ApplyRefresh" xml:space="preserve">
-    <value>應用並刷新</value>
-  </data>
-  <data name="ThreeD_Value" xml:space="preserve">
-    <value>值</value>
-  </data>
-  <data name="ThreeD_Height" xml:space="preserve">
-    <value>高度</value>
-  </data>
-  <data name="ThreeD_Resolution" xml:space="preserve">
-    <value>分辨率</value>
-  </data>
-  <data name="ThreeD_Mouse" xml:space="preserve">
-    <value>鼠標</value>
   </data>
   <data name="Graphic_Quadrilateral" xml:space="preserve">
     <value>四邊形</value>
@@ -704,27 +596,6 @@
   <data name="Graphic_ArrayCountMin1" xml:space="preserve">
     <value>點陣數的行列不能小於1</value>
   </data>
-  <data name="Sfr_FrequencyInputError" xml:space="preserve">
-    <value>頻率輸入錯誤</value>
-  </data>
-  <data name="Sfr_MtfNotFound" xml:space="preserve">
-    <value>未找到對應MTF</value>
-  </data>
-  <data name="Sfr_MtfInputError" xml:space="preserve">
-    <value>MTF輸入錯誤</value>
-  </data>
-  <data name="Sfr_FreqNotFound" xml:space="preserve">
-    <value>未找到對應頻率</value>
-  </data>
-  <data name="Sfr_ExportSuccess" xml:space="preserve">
-    <value>導出成功</value>
-  </data>
-  <data name="Sfr_ExportSuccessMsg" xml:space="preserve">
-    <value>數據已成功導出到:</value>
-  </data>
-  <data name="Sfr_ExportFailed" xml:space="preserve">
-    <value>錯誤</value>
-  </data>
   <data name="Algorithm_SfrMtfAnalysis" xml:space="preserve">
     <value>斜邊清晰度（SFR/MTF）</value>
   </data>
@@ -733,12 +604,6 @@
   </data>
   <data name="PseudoColor_Group" xml:space="preserve">
     <value>偽彩色</value>
-  </data>
-  <data name="PseudoColor_CurrentPseudoColor" xml:space="preserve">
-    <value>當前偽彩色</value>
-  </data>
-  <data name="PseudoColor_DefaultPseudoColor" xml:space="preserve">
-    <value>偽彩色默認值</value>
   </data>
   <data name="Artculation_MenuHeader" xml:space="preserve">
     <value>清晰度評估</value>
@@ -2051,8 +1916,8 @@ ESF 顯示亮暗邊緣過渡；LSF 是其導數，本窗口顯示用於計算的
   <data name="三维点" xml:space="preserve">
     <value>三維點</value>
   </data>
-  <data name="中央节距相对估计，非已标定镜头畸变。以中心点及相邻四点建立参考；径向偏差 = (实际半径 − 参考半径) / 参考半径 × 100%。透视和光轴偏心未单独分离。" xml:space="preserve">
-    <value>中央節距相對估計，非已標定鏡頭畸變。以中心點及相鄰四點建立參考；徑向偏差 = (實際半徑 − 參考半徑) / 參考半徑 × 100%。透視和光軸偏心未單獨分離。</value>
+  <data name="用完整等间距平面点阵拟合透视参考和一阶径向畸变，假设光学中心位于中心点。径向偏差 = (实际半径 − 无径向畸变参考半径) / 参考半径 × 100%。此为模型估计，未经独立标定；不拟合偏心、切向或高阶畸变。" xml:space="preserve">
+    <value>用完整等間距的平面點陣擬合透視參考和一階徑向畸變，假設光學中心位於中心點。徑向偏差 =（實際半徑 − 無徑向畸變的參考半徑）/ 參考半徑 × 100%。此為模型估計，未經獨立校正，未擬合偏心、切向或高階畸變。</value>
   </data>
   <data name="也可在主图选中小框，拖动或缩放后自动重算；双击小框查看该边详情。" xml:space="preserve">
     <value>也可在主圖選中小框，拖動或縮放後自動重算；雙擊小框查看該邊詳情。</value>
@@ -2706,17 +2571,19 @@ ESF 顯示亮暗邊緣過渡；LSF 是其導數，本窗口顯示用於計算的
     <value>左鍵旋轉 · 右鍵 / 中鍵平移
 滾輪縮放 · 雙擊完整顯示</value>
   </data>
-  <data name="&#10;&#10;光学相对估计：{0}&#10;方法：{1}&#10;中央节距相对估计，非已标定镜头畸变。&#10;{2}&#10;参考中心：({3:F4}, {4:F4}) px&#10;列节距：({5:F4}, {6:F4}) px&#10;行节距：({7:F4}, {8:F4}) px&#10;{9}" xml:space="preserve">
+  <data name="&#10;&#10;光学相对估计：{0}&#10;方法：{1}&#10;居中径向模型估计，非已标定镜头畸变。&#10;{2}&#10;参考中心：({3:F4}, {4:F4}) px&#10;列节距：({5:F4}, {6:F4}) px&#10;行节距：({7:F4}, {8:F4}) px&#10;拟合 RMS：{9:F4} px；最大残差：{10:F4} px&#10;RMS / 最小点距：{11:F6}；拟合迭代：{12}&#10;{13}" xml:space="preserve">
     <value>
 
 光學相對估計：{0}
 方法：{1}
-中央節距相對估計，非已標定鏡頭畸變。
+居中徑向模型估計，非已校正的鏡頭畸變。
 {2}
 參考中心：({3:F4}, {4:F4}) px
-列節距：({5:F4}, {6:F4}) px
-行節距：({7:F4}, {8:F4}) px
-{9}</value>
+欄節距：({5:F4}, {6:F4}) px
+列節距：({7:F4}, {8:F4}) px
+擬合 RMS：{9:F4} px；最大殘差：{10:F4} px
+RMS / 最小點距：{11:F6}；擬合迭代：{12}
+{13}</value>
   </data>
   <data name=" Confidence 为区域填充率，并非分类概率。" xml:space="preserve">
     <value> Confidence 爲區域填充率，並非分類概率。</value>
@@ -3429,7 +3296,7 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="状态: {0}    点数: {1} / 候选: {2}" xml:space="preserve">
     <value>狀態: {0}    點數: {1} / 候選: {2}</value>
   </data>
-  <data name="状态：{0}&#10;{1}&#10;&#10;候选点：{2}；选中：{3}&#10;质量分数：{4:F4}（启发式质量分数，不是正确概率）&#10;最小对比度：{5:F5}&#10;点阵残差 / 网格间距：{6:F5}&#10;处理缩放：{7:F5}&#10;&#10;预处理：{8:F3} ms&#10;候选检测：{9:F3} ms&#10;点阵排序：{10:F3} ms&#10;原图精修：{11:F3} ms&#10;指标计算：{12:F3} ms&#10;原生检测合计：{13:F3} ms&#10;&#10;警告：{14}&#10;互操作诊断：{15}&#10;&#10;对边均值 9 点的 Keystone：水平 = (左高 − 右高) / 对边均值 × 100%；垂直 = (上宽 − 下宽) / 对边均值 × 100%。&#10;单张图没有左右眼配对信息，本次不生成 DIFF_H / DIFF_V。" xml:space="preserve">
+  <data name="状态：{0}&#10;{1}&#10;&#10;候选点：{2}；选中：{3}&#10;质量分数：{4:F4}（启发式质量分数，不是正确概率）&#10;最小对比度：{5:F5}&#10;点阵残差 / 网格间距：{6:F5}&#10;处理缩放：{7:F5}&#10;&#10;预处理：{8:F3} ms&#10;候选检测：{9:F3} ms&#10;点阵排序：{10:F3} ms&#10;原图精修：{11:F3} ms&#10;指标计算：{12:F3} ms&#10;原生检测合计：{13:F3} ms&#10;&#10;警告：{14}&#10;互操作诊断：{15}&#10;&#10;对边均值 9 点的 Keystone：水平 = (左高 − 右高) / 对边均值 × 100%；垂直 = (上宽 − 下宽) / 对边均值 × 100%。&#10;四角几何：倾斜角包含整体旋转；最大边长差比例始终采用对边均值，与 TV/旧 P9 口径选择无关。&#10;单张图没有左右眼配对信息，本次不生成 DIFF_H / DIFF_V。" xml:space="preserve">
     <value>狀態：{0}
 {1}
 
@@ -3450,6 +3317,7 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
 互操作診斷：{15}
 
 對邊均值 9 點的 Keystone：水平 = (左高 − 右高) / 對邊均值 × 100%；垂直 = (上寬 − 下寬) / 對邊均值 × 100%。
+四角幾何：傾斜角包含整體旋轉；最大邊長差比例一律採用對邊均值，與 TV 或舊 P9 的定義選擇無關。
 單張圖沒有左右眼配對信息，本次不生成 DIFF_H / DIFF_V。</value>
   </data>
   <data name="直线拟合" xml:space="preserve">
@@ -3773,4 +3641,135 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="图像文件不存在或无法访问。" xml:space="preserve"><value>圖像檔案不存在或無法存取。</value></data>
   <data name="在新窗口中打开图像" xml:space="preserve"><value>在新視窗中開啟圖像</value></data>
   <data name="打开图像失败：{0}" xml:space="preserve"><value>無法開啟圖像：{0}</value></data>
+  <data name="标注半径必须大于零。" xml:space="preserve"><value>標註半徑必須大於零。</value></data>
+  <data name="灯珠定位" xml:space="preserve"><value>燈珠定位</value></data>
+  <data name="灯珠检测结果" xml:space="preserve"><value>燈珠檢測結果</value></data>
+  <data name="只看不良/异常点" xml:space="preserve"><value>僅顯示不良或異常點</value></data>
+  <data name="{0} 行 × {1} 列    总数 {2}    正常 {3}    不亮/偏暗 {4}    未确定 {5}" xml:space="preserve"><value>{0} 行 × {1} 列    總數 {2}    正常 {3}    不亮或偏暗 {4}    未確定 {5}</value></data>
+  <data name="不亮阈值 {0}，偏暗阈值 {1:F2}，同图参考 {2:F2}。" xml:space="preserve"><value>不亮閾值 {0}，偏暗閾值 {1:F2}，同張影像參考值 {2:F2}。</value></data>
+  <data name="行列数由当前亮点自动估计，整行或边缘全暗可能漏算；可在检测参数中输入标准行列数校验。" xml:space="preserve"><value>行列數由目前的亮點自動估算，整行或邊緣全暗時可能漏算。可在檢測參數中輸入預期行列數以驗證。</value></data>
+  <data name="已核对指定行列数。坐标为源图像像素；不亮点使用网格预测坐标。" xml:space="preserve"><value>已核對指定行列數。座標以原始影像像素表示，不亮點採用網格預測座標。</value></data>
+  <data name="导出不良 CSV" xml:space="preserve"><value>匯出不良點 CSV</value></data>
+  <data name="导出全部 CSV" xml:space="preserve"><value>匯出全部 CSV</value></data>
+  <data name="检出中心" xml:space="preserve"><value>檢出中心</value></data>
+  <data name="正常" xml:space="preserve"><value>正常</value></data>
+  <data name="不亮" xml:space="preserve"><value>不亮</value></data>
+  <data name="偏暗" xml:space="preserve"><value>偏暗</value></data>
+  <data name="未确定" xml:space="preserve"><value>未確定</value></data>
+  <data name="不良检测" xml:space="preserve"><value>不良檢測</value></data>
+  <data name="按完整规则网格检查不亮和明显偏暗灯珠；关闭时仅定位亮点。" xml:space="preserve"><value>按完整規則網格檢查不亮和明顯偏暗的燈珠。關閉時僅定位亮點。</value></data>
+  <data name="偏暗比例" xml:space="preserve"><value>偏暗比例</value></data>
+  <data name="低于同图正常亮点中位亮度的此比例时标为偏暗，须大于 0 且小于 1。" xml:space="preserve"><value>低於同張影像正常亮點亮度中位數的此比例時標為偏暗。數值須大於 0 且小於 1。</value></data>
+  <data name="二值化阈值 (0-255)" xml:space="preserve"><value>二值化閾值 (0–255)</value></data>
+  <data name="灯珠尺寸" xml:space="preserve"><value>燈珠尺寸</value></data>
+  <data name="最小灯珠尺寸 (像素)" xml:space="preserve"><value>最小燈珠尺寸（像素）</value></data>
+  <data name="最大灯珠尺寸 (像素)，0 表示不限。" xml:space="preserve"><value>最大燈珠尺寸（像素），0 表示不限。</value></data>
+  <data name="预期灯珠行数，0 表示自动识别；输入正数时校验识别结果。" xml:space="preserve"><value>預期燈珠行數。輸入 0 為自動辨識，輸入正數可驗證辨識結果。</value></data>
+  <data name="预期灯珠列数，0 表示自动识别；输入正数时校验识别结果。" xml:space="preserve"><value>預期燈珠列數。輸入 0 為自動辨識，輸入正數可驗證辨識結果。</value></data>
+  <data name="圆环鬼影测量" xml:space="preserve"><value>圓環鬼影量測</value></data>
+  <data name="有效性与测量口径" xml:space="preserve"><value>有效性與量測定義</value></data>
+  <data name="径向亮度曲线数据" xml:space="preserve"><value>徑向亮度曲線資料</value></data>
+  <data name="可靠分离的环状候选数" xml:space="preserve"><value>可靠分離的環狀候選數</value></data>
+  <data name="主像环半径" xml:space="preserve"><value>主像環半徑</value></data>
+  <data name="主像环区平均信号" xml:space="preserve"><value>主像環區平均訊號</value></data>
+  <data name="本图弱环检测对比门槛（非合格阈值）" xml:space="preserve"><value>此影像弱環檢測對比門檻（非合格閾值）</value></data>
+  <data name="候选 A / 主像（平均信号比）" xml:space="preserve"><value>候選 A / 主像（平均訊號比）</value></data>
+  <data name="候选 B / 主像（平均信号比）" xml:space="preserve"><value>候選 B / 主像（平均訊號比）</value></data>
+  <data name="一阶 / 主像（按所选阶次对应）" xml:space="preserve"><value>一階 / 主像（依所選階次對應）</value></data>
+  <data name="二阶 / 主像（按所选阶次对应）" xml:space="preserve"><value>二階 / 主像（依所選階次對應）</value></data>
+  <data name="测量口径" xml:space="preserve"><value>量測定義</value></data>
+  <data name="鬼影阶次对应" xml:space="preserve"><value>鬼影階次對應</value></data>
+  <data name="半径顺序不能确定物理反射阶次。仅在客户已确认两个环的对应关系后选择；仅检出一个环时仍不自动赋阶。默认无需设置即可查看候选亮度比。" xml:space="preserve"><value>半徑順序無法判定物理反射階次。確認兩個環的對應關係後再指定階次。僅檢出單一環時仍不自動指定階次。可直接查看候選亮度比。</value></data>
+  <data name="鬼影阶次对应无效。" xml:space="preserve"><value>鬼影階次對應無效。</value></data>
+  <data name="仅显示候选，不指定阶次" xml:space="preserve"><value>僅顯示候選，保留未指定階次</value></data>
+  <data name="外圈一阶，内圈二阶" xml:space="preserve"><value>外圈一階，內圈二階</value></data>
+  <data name="内圈一阶，外圈二阶" xml:space="preserve"><value>內圈一階，外圈二階</value></data>
+  <data name="较亮一阶，较暗二阶" xml:space="preserve"><value>較亮一階，較暗二階</value></data>
+  <data name="(上下宽均值 − 中间宽) / 中间宽 × 100" xml:space="preserve"><value>（上下寬均值 − 中間寬）/ 中間寬 × 100</value></data>
+  <data name="(上宽 − 下宽) / 上下宽均值 × 100" xml:space="preserve"><value>（上寬 − 下寬）/ 上下寬均值 × 100</value></data>
+  <data name="(左右高均值 − 中间高) / 中间高 × 100" xml:space="preserve"><value>（左右高均值 − 中間高）/ 中間高 × 100</value></data>
+  <data name="(左高 − 右高) / 左右高均值 × 100" xml:space="preserve"><value>（左高 − 右高）/ 左右高均值 × 100</value></data>
+  <data name="max(|实际半径 − 参考半径| / 参考半径) × 100" xml:space="preserve"><value>max(|實際半徑 − 參考半徑| / 參考半徑) × 100</value></data>
+  <data name="max(|左高 − 右高| / 左右高均值, |上宽 − 下宽| / 上下宽均值) × 100" xml:space="preserve"><value>max(|左高 − 右高| / 左右高均值, |上寬 − 下寬| / 上下寬均值) × 100</value></data>
+  <data name="上中到下中" xml:space="preserve"><value>上中到下中</value></data>
+  <data name="上中点到上边弦有符号距离 / 左右高均值 × 100；向内为正" xml:space="preserve"><value>上中點到上邊弦的有號距離 / 左右高均值 × 100，向內為正。</value></data>
+  <data name="上边倾斜角" xml:space="preserve"><value>上邊傾斜角</value></data>
+  <data name="上边宽度" xml:space="preserve"><value>上邊寬度</value></data>
+  <data name="上边畸变" xml:space="preserve"><value>上邊畸變</value></data>
+  <data name="下中点到下边弦有符号距离 / 左右高均值 × 100；向内为正" xml:space="preserve"><value>下中點到下邊弦的有號距離 / 左右高均值 × 100，向內為正。</value></data>
+  <data name="下边倾斜角" xml:space="preserve"><value>下邊傾斜角</value></data>
+  <data name="下边宽度" xml:space="preserve"><value>下邊寬度</value></data>
+  <data name="下边畸变" xml:space="preserve"><value>下邊畸變</value></data>
+  <data name="中间宽度" xml:space="preserve"><value>中間寬度</value></data>
+  <data name="中间高度" xml:space="preserve"><value>中間高度</value></data>
+  <data name="估计状态" xml:space="preserve"><value>估計狀態</value></data>
+  <data name="半值 TV" xml:space="preserve"><value>半值 TV</value></data>
+  <data name="参考跨度" xml:space="preserve"><value>參考跨度</value></data>
+  <data name="右上到右下" xml:space="preserve"><value>右上到右下</value></data>
+  <data name="右上到右下连线相对图像垂直线的夹角（0～90°）" xml:space="preserve"><value>右上到右下連線相對影像垂直線的夾角（0～90°）</value></data>
+  <data name="右中点到右边弦有符号距离 / 上下宽均值 × 100；向内为正" xml:space="preserve"><value>右中點到右邊弦的有號距離 / 上下寬均值 × 100，向內為正。</value></data>
+  <data name="右边倾斜角" xml:space="preserve"><value>右邊傾斜角</value></data>
+  <data name="右边畸变" xml:space="preserve"><value>右邊畸變</value></data>
+  <data name="右边高度" xml:space="preserve"><value>右邊高度</value></data>
+  <data name="四角几何" xml:space="preserve"><value>四角幾何</value></data>
+  <data name="四边相对图像水平/垂直方向的夹角最大值；包含整体旋转" xml:space="preserve"><value>四邊相對影像水平或垂直方向的最大夾角，包含整體旋轉。</value></data>
+  <data name="对边均值 9 点" xml:space="preserve"><value>對邊均值 9 點</value></data>
+  <data name="居中径向模型估计，非已标定镜头畸变" xml:space="preserve"><value>居中徑向模型估計，非已校正的鏡頭畸變</value></data>
+  <data name="左上到右上" xml:space="preserve"><value>左上到右上</value></data>
+  <data name="左上到右上连线相对图像水平线的夹角（0～90°）" xml:space="preserve"><value>左上到右上連線相對影像水平線的夾角（0～90°）</value></data>
+  <data name="左上到左下" xml:space="preserve"><value>左上到左下</value></data>
+  <data name="左上到左下连线相对图像垂直线的夹角（0～90°）" xml:space="preserve"><value>左上到左下連線相對影像垂直線的夾角（0～90°）</value></data>
+  <data name="左下到右下" xml:space="preserve"><value>左下到右下</value></data>
+  <data name="左下到右下连线相对图像水平线的夹角（0～90°）" xml:space="preserve"><value>左下到右下連線相對影像水平線的夾角（0～90°）</value></data>
+  <data name="左中到右中" xml:space="preserve"><value>左中到右中</value></data>
+  <data name="左中点到左边弦有符号距离 / 上下宽均值 × 100；向内为正" xml:space="preserve"><value>左中點到左邊弦的有號距離 / 上下寬均值 × 100，向內為正。</value></data>
+  <data name="左边倾斜角" xml:space="preserve"><value>左邊傾斜角</value></data>
+  <data name="左边畸变" xml:space="preserve"><value>左邊畸變</value></data>
+  <data name="左边高度" xml:space="preserve"><value>左邊高度</value></data>
+  <data name="径向模型估计" xml:space="preserve"><value>徑向模型估計</value></data>
+  <data name="无" xml:space="preserve"><value>無</value></data>
+  <data name="无有效指标" xml:space="preserve"><value>無有效指標</value></data>
+  <data name="是" xml:space="preserve"><value>是</value></data>
+  <data name="最大倾斜角" xml:space="preserve"><value>最大傾斜角</value></data>
+  <data name="最大偏差点 ID" xml:space="preserve"><value>最大偏差點 ID</value></data>
+  <data name="最大径向偏差（带符号）" xml:space="preserve"><value>最大徑向偏差（帶正負號）</value></data>
+  <data name="最大绝对径向偏差" xml:space="preserve"><value>最大絕對徑向偏差</value></data>
+  <data name="最大边长差比例" xml:space="preserve"><value>最大邊長差比例</value></data>
+  <data name="标准 Horizontal TV / 2" xml:space="preserve"><value>標準水平 TV / 2</value></data>
+  <data name="标准 TV" xml:space="preserve"><value>標準 TV</value></data>
+  <data name="标准 Vertical TV / 2" xml:space="preserve"><value>標準垂直 TV / 2</value></data>
+  <data name="测量状态" xml:space="preserve"><value>量測狀態</value></data>
+  <data name="用完整等间距平面点阵联合拟合投影参考与一阶径向模型，D=100×(实际半径−无径向畸变参考半径)/参考半径；最大绝对百分比保留符号。" xml:space="preserve"><value>用完整等間距平面點陣聯合擬合投影參考與一階徑向模型，D = 100 ×（實際半徑 − 無徑向畸變參考半徑）/ 參考半徑。最大絕對百分比保留正負號。</value></data>
+  <data name="测量结果不可用" xml:space="preserve"><value>量測結果無法顯示</value></data>
+  <data name="未检出内侧鬼影环" xml:space="preserve"><value>未檢出內側鬼影環</value></data>
+  <data name="检出 {0} 个内侧鬼影环" xml:space="preserve"><value>檢出 {0} 個內側鬼影環</value></data>
+  <data name="内侧鬼影环测量结果" xml:space="preserve"><value>內側鬼影環量測結果</value></data>
+  <data name="主环半径 {0:0.#} px" xml:space="preserve"><value>主環半徑 {0:0.#} px</value></data>
+  <data name="百分比为鬼影环与主环的区域平均信号比，适用于经校正的线性亮度测量。" xml:space="preserve"><value>百分比為鬼影環與主環的區域平均訊號比，適用於經校正的線性亮度量測。</value></data>
+  <data name="径向曲线不可用" xml:space="preserve"><value>無法顯示徑向曲線</value></data>
+  <data name="一阶鬼影环 · GMR1" xml:space="preserve"><value>一階鬼影環 · GMR1</value></data>
+  <data name="二阶鬼影环 · GMR2" xml:space="preserve"><value>二階鬼影環 · GMR2</value></data>
+  <data name="鬼影环 {0}" xml:space="preserve"><value>鬼影環 {0}</value></data>
+  <data name="{0}（估计）" xml:space="preserve"><value>{0}（估計）</value></data>
+  <data name="半径为主环的 {0:F3} 倍" xml:space="preserve"><value>半徑為主環的 {0:F3} 倍</value></data>
+  <data name="测量环带 {0:0.#}–{1:0.#} px" xml:space="preserve"><value>量測環帶 {0:0.#}–{1:0.#} px</value></data>
+  <data name="全径向曲线" xml:space="preserve"><value>全徑向曲線</value></data>
+  <data name="内环放大" xml:space="preserve"><value>內環放大</value></data>
+  <data name="相对主环半径" xml:space="preserve"><value>相對主環半徑</value></data>
+  <data name="信号码值 (16-bit)" xml:space="preserve"><value>訊號碼值 (16-bit)</value></data>
+  <data name="信号码值 (8-bit)" xml:space="preserve"><value>訊號碼值 (8-bit)</value></data>
+  <data name="亮度信号 (CIE)" xml:space="preserve"><value>亮度訊號 (CIE)</value></data>
+  <data name="圆周中位信号" xml:space="preserve"><value>圓周中位訊號</value></data>
+  <data name="偏心对齐信号" xml:space="preserve"><value>偏心對齊訊號</value></data>
+  <data name="主环测量带" xml:space="preserve"><value>主環量測帶</value></data>
+  <data name="鬼影测量带" xml:space="preserve"><value>鬼影量測帶</value></data>
+  <data name="鬼影环位置" xml:space="preserve"><value>鬼影環位置</value></data>
+  <data name="弱环估计" xml:space="preserve"><value>弱環估計</value></data>
+  <data name="主像测量环存在存储满量程像素，亮度比仅供参考。" xml:space="preserve"><value>主像量測環存在儲存滿刻度像素，亮度比僅供參考。</value></data>
+  <data name="主像测量环存在接近 16 位存储满量程的像素（65280～65534），疑似饱和，亮度比仅供参考。" xml:space="preserve"><value>主像量測環存在接近 16 位元儲存滿刻度的像素（65280～65534），疑似飽和，亮度比僅供參考。</value></data>
+  <data name="亮度比 = 鬼影环平均亮度 / 主环平均亮度 × 100%" xml:space="preserve"><value>亮度比 = 鬼影環平均亮度 / 主環平均亮度 × 100%</value></data>
+  <data name="相对信号比 = 鬼影环平均信号 / 主环平均信号 × 100%" xml:space="preserve"><value>相對訊號比 = 鬼影環平均訊號 / 主環平均訊號 × 100%</value></data>
+  <data name="主环平均亮度 {0:G6} cd/m²" xml:space="preserve"><value>主環平均亮度 {0:G6} cd/m²</value></data>
+  <data name="鬼影环平均亮度 {0:G6} cd/m²" xml:space="preserve"><value>鬼影環平均亮度 {0:G6} cd/m²</value></data>
+  <data name="相对信号" xml:space="preserve"><value>相對訊號</value></data>
 </root>

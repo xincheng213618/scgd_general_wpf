@@ -1,6 +1,7 @@
 using LocalizedText = global::ColorVision.ImageEditor.DisplayText;
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Output;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
@@ -205,20 +206,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
             if (bitmap.CanFreeze) bitmap.Freeze();
             DisplayRangePolicy = policy;
             encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            string temporary = Path.Combine(directory, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
-            try
-            {
-                using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    encoder.Save(stream);
-                cancellationToken.ThrowIfCancellationRequested();
-                File.Move(temporary, fullPath, overwrite);
-                return fullPath;
-            }
-            finally
-            {
-                try { if (File.Exists(temporary)) File.Delete(temporary); }
-                catch { }
-            }
+            ImageSnapshotEncoder.SaveEncoderAtomically(encoder, fullPath, cancellationToken, overwrite);
+            return fullPath;
         }
 
         private (BitmapSource Bitmap, string Policy) CreateDisplayBitmap(bool fullResolution, CancellationToken cancellationToken)
@@ -537,7 +526,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
         internal static AlgorithmAnalysisResultPresentation CreatePresentation(AlgorithmResult result, string title)
             => new(result, title);
 
-        internal static FrameworkElement CreateContent(AlgorithmAnalysisResultPresentation presentation)
+        internal static FrameworkElement CreateContent(AlgorithmAnalysisResultPresentation presentation, FrameworkElement? resultContent = null)
         {
             ArgumentNullException.ThrowIfNull(presentation);
             DockPanel root = new();
@@ -563,67 +552,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
             DockPanel.SetDock(buttons, Dock.Bottom);
             root.Children.Add(buttons);
 
-            TabControl tabs = new() { Margin = new Thickness(8, 0, 8, 8), DataContext = presentation };
-            foreach (AlgorithmAnalysisImagePresentation imagePresentation in presentation.Images)
-            {
-                Grid imagePanel = new();
-                imagePanel.RowDefinitions.Add(new RowDefinition());
-                imagePanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                Image image = new()
-                {
-                    Stretch = Stretch.Uniform,
-                    Margin = new Thickness(4),
-                    DataContext = imagePresentation,
-                };
-                TextBlock diagnostic = new()
-                {
-                    Text = imagePresentation.Diagnostic,
-                    TextWrapping = TextWrapping.Wrap,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(16),
-                    DataContext = imagePresentation,
-                };
-                Button exportImage = new()
-                {
-                    Content = imagePresentation.PreferredExtension == ".png" ? LocalizedText.Get("导出 PNG") : LocalizedText.Get("导出 TIFF"),
-                    MinWidth = 96,
-                    Margin = new Thickness(4),
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    DataContext = imagePresentation,
-                    IsEnabled = imagePresentation.CanExport,
-                };
-                Grid.SetRow(exportImage, 1);
-                imagePanel.Children.Add(image);
-                imagePanel.Children.Add(diagnostic);
-                imagePanel.Children.Add(exportImage);
-                tabs.Items.Add(new TabItem
-                {
-                    Header = $"{imagePresentation.Name} ({imagePresentation.Role})",
-                    Content = imagePanel,
-                    DataContext = imagePresentation,
-                });
-                exportImage.Click += async (_, _) => await ExportImageAsync(imagePresentation, exportImage, presentation.LifetimeToken);
-            }
-
-            tabs.SelectionChanged += async (_, _) => await MaterializeSelectedImageAsync(tabs, presentation.LifetimeToken);
-
-            TextBox text = new()
-            {
-                Text = presentation.Json,
-                IsReadOnly = true,
-                AcceptsReturn = true,
-                AcceptsTab = true,
-                TextWrapping = TextWrapping.NoWrap,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                FontFamily = new FontFamily("Consolas"),
-                DataContext = presentation,
-            };
-            tabs.Items.Add(new TabItem { Header = LocalizedText.Get("JSON / 结构化结果"), Content = text, DataContext = presentation });
-            root.Children.Add(tabs);
-            if (tabs.Items.Count > 0 && tabs.SelectedIndex < 0) tabs.SelectedIndex = 0;
-            _ = MaterializeSelectedImageAsync(tabs, presentation.LifetimeToken);
+            root.Children.Add(resultContent ?? CreateArtifactTabs(presentation));
 
             CancellationTokenSource? activeExport = null;
             cancelExport.Click += (_, _) => activeExport?.Cancel();
@@ -690,6 +619,71 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
                     cancelExport.IsEnabled = false;
                 }
             }
+        }
+
+        private static TabControl CreateArtifactTabs(AlgorithmAnalysisResultPresentation presentation)
+        {
+            TabControl tabs = new() { Margin = new Thickness(8, 0, 8, 8), DataContext = presentation };
+            foreach (AlgorithmAnalysisImagePresentation imagePresentation in presentation.Images)
+            {
+                Grid imagePanel = new();
+                imagePanel.RowDefinitions.Add(new RowDefinition());
+                imagePanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Image image = new()
+                {
+                    Stretch = Stretch.Uniform,
+                    Margin = new Thickness(4),
+                    DataContext = imagePresentation,
+                };
+                TextBlock diagnostic = new()
+                {
+                    Text = imagePresentation.Diagnostic,
+                    TextWrapping = TextWrapping.Wrap,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(16),
+                    DataContext = imagePresentation,
+                };
+                Button exportImage = new()
+                {
+                    Content = imagePresentation.PreferredExtension == ".png" ? LocalizedText.Get("导出 PNG") : LocalizedText.Get("导出 TIFF"),
+                    MinWidth = 96,
+                    Margin = new Thickness(4),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    DataContext = imagePresentation,
+                    IsEnabled = imagePresentation.CanExport,
+                };
+                Grid.SetRow(exportImage, 1);
+                imagePanel.Children.Add(image);
+                imagePanel.Children.Add(diagnostic);
+                imagePanel.Children.Add(exportImage);
+                tabs.Items.Add(new TabItem
+                {
+                    Header = $"{imagePresentation.Name} ({imagePresentation.Role})",
+                    Content = imagePanel,
+                    DataContext = imagePresentation,
+                });
+                exportImage.Click += async (_, _) => await ExportImageAsync(imagePresentation, exportImage, presentation.LifetimeToken);
+            }
+
+            tabs.SelectionChanged += async (_, _) => await MaterializeSelectedImageAsync(tabs, presentation.LifetimeToken);
+
+            TextBox text = new()
+            {
+                Text = presentation.Json,
+                IsReadOnly = true,
+                AcceptsReturn = true,
+                AcceptsTab = true,
+                TextWrapping = TextWrapping.NoWrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                FontFamily = new FontFamily("Consolas"),
+                DataContext = presentation,
+            };
+            tabs.Items.Add(new TabItem { Header = LocalizedText.Get("JSON / 结构化结果"), Content = text, DataContext = presentation });
+            if (tabs.Items.Count > 0 && tabs.SelectedIndex < 0) tabs.SelectedIndex = 0;
+            _ = MaterializeSelectedImageAsync(tabs, presentation.LifetimeToken);
+            return tabs;
         }
 
         private static async Task MaterializeSelectedImageAsync(TabControl tabs, CancellationToken cancellationToken)

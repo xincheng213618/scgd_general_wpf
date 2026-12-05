@@ -6,6 +6,7 @@ using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using Newtonsoft.Json;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Text;
 
 namespace ProjectARVRPro.Process.POI
 {
@@ -16,8 +17,10 @@ namespace ProjectARVRPro.Process.POI
             if (ctx?.Batch == null || ctx.Result == null || ctx.ObjectiveTestResult == null) return false;
 
             var log = ctx.Log;
+            string outputName = GetOutputName();
+            string templateName = Config.TemplateName ?? string.Empty;
+            bool filterByTemplate = !string.IsNullOrWhiteSpace(templateName);
             var testResult = new PoiDynamicTestResult();
-            var sourcePoixyuvDatas = new List<PoiResultCIExyuvData>();
 
             try
             {
@@ -28,41 +31,51 @@ namespace ProjectARVRPro.Process.POI
                 var masters = ctx.ReadMasterResults();
                 foreach (var master in masters)
                 {
-                    if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
-                    {
-                        //if (File.Exists(master.ImgFile))
-                        //{
-                        //    ctx.Result.FileName = master.ImgFile;
-                        //}
-                        var poiPoints = ctx.ReadDetails(PoiPointResultDao.Instance, master.Id);
-                        if (poiPoints.Count == 0) continue;
-                        int id = sourcePoixyuvDatas.Count;
-                        foreach (var item in poiPoints)
-                        {
-                            var poi = new PoiResultCIExyuvData(item) { Id = id++ };
-                            sourcePoixyuvDatas.Add(poi);
-                            testResult.ViewPoixyuvDatas.Add(poi);
-                            testResult.PoixyuvDatas.Add(ToPoixyuvData(poi));
-                        }
-                    }
+                    if (master.ImgFileType != ViewResultAlgType.POI_XYZ
+                        || (filterByTemplate && master.TName?.Contains(templateName, StringComparison.OrdinalIgnoreCase) != true))
+                        continue;
 
+                    foreach (var item in ctx.ReadDetails(PoiPointResultDao.Instance, master.Id))
+                    {
+                        var poi = new PoiResultCIExyuvData(item) { Id = testResult.ViewPoixyuvDatas.Count };
+                        testResult.ViewPoixyuvDatas.Add(poi);
+                        testResult.PoixyuvDatas.Add(ToPoixyuvData(poi));
+                    }
                 }
 
-                string outputName = GetOutputName();
+                if (Config.FailWhenEmpty && testResult.PoixyuvDatas.Count == 0)
+                {
+                    string message = filterByTemplate
+                        ? $"当前批次没有模板名称包含“{templateName}”的 POI_XYZ 点位。"
+                        : "当前批次没有 POI_XYZ 点位。";
+                    log?.Warn(message);
+                    return Fail(ctx, outputName, message);
+                }
+
                 ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
                 ctx.ObjectiveTestResult.DynamicPoixyuvDatas ??= new Dictionary<string, ObservableCollection<PoixyuvData>>();
                 ctx.ObjectiveTestResult.DynamicPoixyuvDatas[outputName] = new ObservableCollection<PoixyuvData>(testResult.PoixyuvDatas);
 
                 if (Config.SaveCsv)
-                    SavePoixyuvDatas(sourcePoixyuvDatas, ctx, outputName);
+                    SavePoixyuvDatas(testResult.ViewPoixyuvDatas, ctx, outputName);
 
                 return true;
             }
             catch (Exception ex)
             {
                 log?.Error(ex);
-                return false;
+                return Fail(ctx, outputName, ex.Message);
             }
+        }
+
+        private static bool Fail(IProcessExecutionContext ctx, string outputName, string message)
+        {
+            ctx.ObjectiveTestResult.DynamicPoixyuvDatas?.Remove(outputName);
+            ctx.ObjectiveTestResult.TotalResult = false;
+            ctx.Result.ViewResultJson = null;
+            ctx.Result.Result = false;
+            ctx.Result.Msg = message;
+            return false;
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
@@ -84,19 +97,20 @@ namespace ProjectARVRPro.Process.POI
 
         public override void GenText(IProcessExecutionContext ctx, System.Windows.Documents.Paragraph paragraph, System.Windows.Media.Brush foreground, double fontSize)
         {
-            string outtext = $"{GetOutputName()} 关注点结果" + Environment.NewLine;
+            string heading = $"{GetOutputName()} 关注点结果" + Environment.NewLine;
 
-            if (string.IsNullOrWhiteSpace(ctx.Result.ViewResultJson)) { AppendPlainText(paragraph, outtext, foreground, fontSize); return; }
+            if (string.IsNullOrWhiteSpace(ctx.Result.ViewResultJson)) { AppendPlainText(paragraph, heading, foreground, fontSize); return; }
 
             var testResult = JsonConvert.DeserializeObject<PoiDynamicTestResult>(ctx.Result.ViewResultJson);
-            if (testResult == null) { AppendPlainText(paragraph, outtext, foreground, fontSize); return; }
+            if (testResult == null) { AppendPlainText(paragraph, heading, foreground, fontSize); return; }
 
+            var output = new StringBuilder(heading);
             foreach (var item in testResult.PoixyuvDatas)
             {
-                outtext += $"{item.Name} X:{Format(item.X)} Y:{Format(item.Y)} Z:{Format(item.Z)} x:{Format(item.x)} y:{Format(item.y)} u:{Format(item.u)} v:{Format(item.v)} cct:{Format(item.CCT)} wave:{Format(item.Wave)}{Environment.NewLine}";
+                output.AppendLine($"{item.Name} X:{Format(item.X)} Y:{Format(item.Y)} Z:{Format(item.Z)} x:{Format(item.x)} y:{Format(item.y)} u:{Format(item.u)} v:{Format(item.v)} cct:{Format(item.CCT)} wave:{Format(item.Wave)}");
             }
 
-            AppendPlainText(paragraph, outtext, foreground, fontSize); return;
+            AppendPlainText(paragraph, output.ToString(), foreground, fontSize);
         }
 
         private string GetOutputName()

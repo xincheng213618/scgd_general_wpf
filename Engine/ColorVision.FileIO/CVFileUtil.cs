@@ -417,7 +417,7 @@ namespace ColorVision.FileIO
             fileInfo = new CVCIEFile();
             try
             {
-                using Stream stream = CVFileReadCache.OpenImageRead(filePath, HasReadableHeader);
+                using Stream stream = OpenImageRead(filePath);
                 return ReadImageSnapshot(stream, filePath, out fileInfo);
             }
             catch (Exception ex)
@@ -426,6 +426,10 @@ namespace ColorVision.FileIO
                 return false;
             }
         }
+
+        /// <summary>Opens one image snapshot using the same RAW cache as <see cref="Read(string, out CVCIEFile)"/>.</summary>
+        /// <remarks>The caller owns the seekable stream and must check the image layout before reading its pixels.</remarks>
+        public static Stream OpenImageRead(string filePath) => CVFileReadCache.OpenImageRead(filePath, HasReadableHeader);
 
         private static bool ReadImageSnapshot(Stream stream, string filePath, out CVCIEFile fileInfo)
         {
@@ -466,7 +470,7 @@ namespace ColorVision.FileIO
             {
                 using Stream stream = cancellationToken.IsCancellationRequested
                     ? CVFileReadCache.OpenRead(filePath, populateCache: false)
-                    : CVFileReadCache.OpenImageRead(filePath, HasReadableHeader);
+                    : OpenImageRead(filePath);
                 int index = ReadCIEFileHeader(stream, filePath, out fileInfo);
                 if (index < 0) return -1;
                 if (requireMultipleChannels && fileInfo.Channels <= 1) return -2;
@@ -682,7 +686,7 @@ namespace ColorVision.FileIO
             fileInfo = new CVCIEFile();
             try
             {
-                using Stream stream = CVFileReadCache.OpenImageRead(fileName, HasReadableHeader);
+                using Stream stream = OpenImageRead(fileName);
                 int startIndex = ReadCIEFileHeader(stream, fileName, out fileInfo);
                 if (startIndex < 0) return false;
 
@@ -733,7 +737,7 @@ namespace ColorVision.FileIO
                 if (!File.Exists(sourcePath)) sourcePath = sourceName;
                 if (!File.Exists(sourcePath)) return false;
 
-                using Stream stream = CVFileReadCache.OpenImageRead(sourcePath, HasReadableHeader);
+                using Stream stream = OpenImageRead(sourcePath);
                 if (HasCieMagic(stream))
                     return ReadImageSnapshot(stream, sourcePath, out source);
 
@@ -877,17 +881,13 @@ namespace ColorVision.FileIO
 
             try
             {
-                byte[] srcFileNameBytes = Encoding1.GetBytes(fileInfo.SrcFileName ?? string.Empty);
                 byte[] data = fileInfo.Data;
-                using (MemoryStream ms = new MemoryStream())
-                using (BinaryWriter bw = new BinaryWriter(ms))
-                {
-                    WriteImageHeader(bw, fileInfo, version, srcFileNameBytes, data?.LongLength ?? 0);
-                    if (data != null) bw.Write(data);
-                    bw.Flush();
-                    fileData = ms.ToArray();
-                    return true;
-                }
+                ArraySegment<byte> header = CreateImageHeader(fileInfo, version, data?.LongLength ?? 0);
+                byte[] encoded = GC.AllocateUninitializedArray<byte>(checked(header.Count + (data?.Length ?? 0)));
+                header.AsSpan().CopyTo(encoded);
+                data.AsSpan().CopyTo(encoded.AsSpan(header.Count));
+                fileData = encoded;
+                return true;
             }
             catch (Exception ex)
             {
@@ -895,6 +895,15 @@ namespace ColorVision.FileIO
                 Debug.WriteLine($"[WriteCIEFile(byte[])] StackTrace: {ex.StackTrace}");
                 return false;
             }
+        }
+
+        private static ArraySegment<byte> CreateImageHeader(CVCIEFile fileInfo, uint version, long payloadLength)
+        {
+            byte[] sourceName = Encoding1.GetBytes(fileInfo.SrcFileName ?? string.Empty);
+            using MemoryStream headerStream = new();
+            using (BinaryWriter writer = new(headerStream, Encoding.UTF8, leaveOpen: true))
+                WriteImageHeader(writer, fileInfo, version, sourceName, payloadLength);
+            return new ArraySegment<byte>(headerStream.GetBuffer(), 0, (int)headerStream.Length);
         }
 
         private static void WriteImageHeader(BinaryWriter writer, CVCIEFile fileInfo, uint version, byte[] sourceName, long payloadLength)
@@ -981,11 +990,7 @@ namespace ColorVision.FileIO
 
             try
             {
-                byte[] sourceName = Encoding1.GetBytes(fileInfo.SrcFileName ?? string.Empty);
-                using MemoryStream headerStream = new();
-                using (BinaryWriter writer = new(headerStream, Encoding.UTF8, leaveOpen: true))
-                    WriteImageHeader(writer, fileInfo, version, sourceName, dataLength);
-                ArraySegment<byte> header = new(headerStream.GetBuffer(), 0, (int)headerStream.Length);
+                ArraySegment<byte> header = CreateImageHeader(fileInfo, version, dataLength);
                 long pixelEnd = (long)header.Count + dataLength;
                 byte[] tail = CVFileMetadata.CreateInitialTail(properties, fileInfo, dataLength, pixelEnd);
 

@@ -25,6 +25,16 @@ namespace ColorVision.Engine.Templates.POI
         internal PoiTemplateStorage? Storage { get; set; }
         [JsonIgnore]
         internal bool DetailsLoaded { get; set; }
+        [JsonIgnore]
+        internal bool HasStoredServerName { get; private set; }
+        [JsonIgnore]
+        internal string? StoredServerName { get; private set; }
+
+        internal void SetStoredServerName(string? name)
+        {
+            StoredServerName = name;
+            HasStoredServerName = true;
+        }
 
         public static void LoadPoiDetailFromDB(PoiParam poiParam)
         {
@@ -46,6 +56,7 @@ namespace ColorVision.Engine.Templates.POI
         {
             Id = dbModel.Id;
             TemplateDate = dbModel.CreateDate;
+            SetStoredServerName(dbModel.Name);
 
             Name = dbModel.Name ?? string.Empty;
             Width = dbModel.Width ?? 0;

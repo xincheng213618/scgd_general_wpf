@@ -328,10 +328,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             RecvTopicText.Text = string.IsNullOrWhiteSpace(message.RecvTopic)
                 ? EngineLocalization.Get("尚未收到响应或未记录接收 Topic")
                 : message.RecvTopic;
-            SendPayloadTextBox.Text = FormatJsonSafe(message.SendPayload);
-            RecvPayloadTextBox.Text = FormatJsonSafe(message.RecvPayload);
             if (message.Id <= 0)
+            {
+                UpdatePayloadDetails(new(message.SendPayload, message.RecvPayload));
                 return;
+            }
             SendPayloadTextBox.Text = EngineLocalization.Get("正在加载 Payload…");
             RecvPayloadTextBox.Text = EngineLocalization.Get("正在加载 Payload…");
 
@@ -342,10 +343,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 if (!ReferenceEquals(MessageListView.SelectedItem, message))
                     return;
 
-                message.SendPayload = payloads.SendPayload;
-                message.RecvPayload = payloads.RecvPayload;
-                SendPayloadTextBox.Text = FormatJsonSafe(message.SendPayload);
-                RecvPayloadTextBox.Text = FormatJsonSafe(message.RecvPayload);
+                UpdatePayloadDetails(payloads);
             }
             catch (Exception ex)
             {
@@ -356,6 +354,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 SendPayloadTextBox.Text = error;
                 RecvPayloadTextBox.Text = error;
             }
+        }
+
+        private void UpdatePayloadDetails(FlowNodeMessagePayloads payloads)
+        {
+            SendPayloadTextBox.Text = FormatJsonSafe(payloads.SendPayload);
+            RecvPayloadTextBox.Text = FormatJsonSafe(payloads.RecvPayload);
         }
 
         private void ClearMessageDetails()

@@ -5,14 +5,34 @@ using ColorVision.Engine.Services.PhyCameras.Calibration;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
+using FlowEngineLib.Algorithm;
 using Newtonsoft.Json.Linq;
+using System.ComponentModel.DataAnnotations;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class CVRawManualCieCalculatorTests
 {
+    [Fact]
+    public void ManualCieNormalizationFieldsResolveDisplayMetadata()
+    {
+        string[] fields =
+        [
+            nameof(CVRawManualCieConfig.Gain_x), nameof(CVRawManualCieConfig.Gain_y), nameof(CVRawManualCieConfig.Gain_z),
+            nameof(CVRawManualCieConfig.Texp_x), nameof(CVRawManualCieConfig.Texp_y), nameof(CVRawManualCieConfig.Texp_z)
+        ];
+        foreach (string field in fields)
+        {
+            var display = Assert.IsType<DisplayAttribute>(typeof(CVRawManualCieConfig).GetProperty(field)?.GetCustomAttribute<DisplayAttribute>());
+            Assert.Equal(field, display.GetName() ?? field);
+            Assert.False(string.IsNullOrWhiteSpace(display.GetGroupName()));
+            Assert.False(string.IsNullOrWhiteSpace(display.GetDescription()));
+        }
+    }
+
     [Fact]
     public void CalibrationGroupDisplaysDarkSubtractionBeforeTheMultiplier()
     {
@@ -281,6 +301,40 @@ public sealed class CVRawManualCieCalculatorTests
         Assert.Equal(2, result.Width);
         Assert.Equal(1, result.Height);
         Assert.Equal(new[] { 1f, 1f, 1f }, result.Exposure);
+    }
+
+    [Fact]
+    public void CorrectingCieUsesTheExistingRawLayoutAndPreservesItsOrientation()
+    {
+        using CVCIEFile raw = CreateRaw(16);
+        raw.Version = 1;
+        raw.Exp = [16.5f, 16.5f, 16.5f];
+        CVRawManualCieConfig config = CreateIdentityConfig();
+        config.F = -0.25;
+        var expected = CVRawManualCieCalculator.Calculate(raw, config);
+        ushort[] planarRgb = [3000, 6000, 2000, 5000, 1000, 4000];
+        raw.Data = MemoryMarshal.AsBytes(planarRgb.AsSpan()).ToArray();
+        string path = Path.Combine(Path.GetTempPath(), $"manual-cie-{Guid.NewGuid():N}.cvraw");
+        try
+        {
+            Assert.True(CVFileUtil.WriteCVRaw(path, raw));
+            var previous = expected.Snapshot with { InterleavedBgr = false, AppliedRawFlip = CVImageFlipMode.X };
+            previous.Save(path, canReplay: false);
+
+            using CVCIEFile fileInput = CVFileUtil.OpenLocalCVFile(path);
+            var result = CVRawManualCieCalculator.CalculateAndSave(path, fileInput, config);
+            Assert.Equal(expected.XyzData, result.XyzData);
+            using CVCIEFile reopened = CVFileUtil.OpenLocalCVFile(path);
+            Assert.Equal(raw.Data, reopened.Data);
+            var snapshot = Assert.IsType<ColorCalibrationSnapshot>(ColorCalibrationSnapshot.Read(path, reopened));
+            Assert.False(snapshot.InterleavedBgr);
+            Assert.Equal(CVImageFlipMode.X, snapshot.AppliedRawFlip);
+            Assert.True(snapshot.CanReplay);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Theory]

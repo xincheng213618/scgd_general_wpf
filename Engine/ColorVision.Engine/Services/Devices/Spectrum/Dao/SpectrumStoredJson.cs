@@ -1,9 +1,48 @@
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using System;
+using System.Collections.Generic;
+using System.IO;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum.Dao;
 
 internal static class SpectrumStoredJson
 {
+    internal static float[]? ReadSamples(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        if (JsonConvert.DefaultSettings != null || json.AsSpan().TrimStart()[0] != '[')
+            return Read<float[]>(json);
+
+        using var text = new StringReader(json);
+        using var reader = new JsonTextReader(text);
+        reader.Read(); // The first non-whitespace character is '['.
+        List<float> samples = [];
+        while (reader.Read())
+        {
+            switch (reader.TokenType)
+            {
+                case JsonToken.Integer when reader.Value is long integer:
+                    // Preserve the double intermediate used by Json.NET for floating-point array elements.
+                    samples.Add((float)(double)integer);
+                    break;
+                case JsonToken.Float when reader.Value is double number:
+                    samples.Add((float)number);
+                    break;
+                case JsonToken.Comment:
+                    break;
+                case JsonToken.EndArray:
+                    while (reader.Read()) { } // Validate trailing content as JToken.Parse does.
+                    return samples.ToArray();
+                default:
+                    return Read<float[]>(json);
+            }
+        }
+
+        // Use the original reader error for an unfinished array.
+        return Read<float[]>(json);
+    }
+
     // String-valued JSON columns were historically serialized again by the ORM.
     // Accept those existing rows without changing the stored spectrum or rewriting the database.
     internal static T? Read<T>(string? json)

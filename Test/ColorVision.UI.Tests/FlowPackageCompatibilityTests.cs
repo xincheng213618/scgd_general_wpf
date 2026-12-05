@@ -2,6 +2,7 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
+using ColorVision.Engine.Templates.POI;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
@@ -381,8 +382,8 @@ public class FlowPackageCompatibilityTests
                 Assert.Empty(metadata.Details);
                 Assert.NotEmpty(metadata.ContentHash);
                 Assert.NotEmpty(metadata.PayloadHash);
-                Assert.NotNull(
-                    archive.GetEntry(metadata.ContentEntry!));
+                using Stream payload = archive.GetEntry(metadata.ContentEntry!)!.Open();
+                Assert.Equal(metadata.PayloadHash, Convert.ToHexStringLower(SHA256.HashData(payload)));
             }
 
             var imported =
@@ -445,6 +446,43 @@ public class FlowPackageCompatibilityTests
 
             Assert.Throws<InvalidDataException>(() =>
                 FlowPackageHelper.ImportFlowPackage(filePath));
+        }
+        finally
+        {
+            File.Delete(filePath);
+        }
+    }
+
+    [Fact]
+    public void VersionThreePackageRejectsTemplateByteChangesWithoutTextChanges()
+    {
+        string filePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".cvflow");
+        var manifest = new FlowPackageManifest
+        {
+            FlowName = "Flow-A",
+            Templates = { PackageTemplate("Camera-A", exposure: 80) },
+        };
+
+        try
+        {
+            FlowPackageHelper.ExportFlowPackage(filePath, manifest.FlowName, CreateValidFlowData(), manifest);
+            using (ZipArchive archive = ZipFile.Open(filePath, ZipArchiveMode.Update))
+            {
+                FlowPackageTemplate template = Assert.Single(ReadManifest(archive).Templates);
+                ZipArchiveEntry entry = archive.GetEntry(template.ContentEntry!)!;
+                using var originalPayload = new MemoryStream();
+                using (Stream payload = entry.Open())
+                    payload.CopyTo(originalPayload);
+                entry.Delete();
+
+                using Stream replacement = archive.CreateEntry(template.ContentEntry!).Open();
+                replacement.Write(new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetPreamble());
+                originalPayload.Position = 0;
+                originalPayload.CopyTo(replacement);
+            }
+
+            var error = Assert.Throws<InvalidDataException>(() => FlowPackageHelper.ImportFlowPackage(filePath));
+            Assert.Contains("cvflow 模板内容校验失败：Camera-A", error.Message);
         }
         finally
         {
@@ -885,6 +923,41 @@ public class FlowPackageCompatibilityTests
     }
 
     [Fact]
+    public void DeclinedPoiContentCannotCreateADefaultTemplate() => StaTest.Run(() =>
+    {
+        string packagePath = Path.GetTempFileName();
+        string databasePath = Path.Combine(Path.GetTempPath(), $"flow-package-poi-{Guid.NewGuid():N}.db");
+        var storage = new PoiTemplateStorage(new LocalTemplateStore(databasePath), () => false);
+        var poi = new TemplatePoi(storage) { TemplateParams = [] };
+        var catalog = new Dictionary<string, ITemplate> { ["POI"] = poi };
+        const string templateName = "POI-Declined";
+        var manifest = new FlowPackageManifest
+        {
+            FlowName = "Flow-A",
+            Templates = { new FlowPackageTemplate { TemplateCode = "POI", TemplateName = templateName, SerializedContent = "null" } },
+        };
+
+        try
+        {
+            FlowPackageHelper.ExportFlowPackage(packagePath, manifest.FlowName, CreateValidFlowData(templateName), manifest);
+            FlowPackageManifest imported = Assert.IsType<FlowPackageManifest>(FlowPackageHelper.ImportFlowPackage(packagePath).Manifest);
+
+            var error = Assert.Throws<InvalidOperationException>(() => FlowPackageHelper.ImportTemplates(imported, imported.FlowName, catalog));
+
+            Assert.Contains(templateName, error.Message);
+            Assert.True(error.InnerException is InvalidDataException, error.ToString());
+            Assert.Empty(poi.TemplateParams);
+            Assert.Empty(storage.Load());
+        }
+        finally
+        {
+            RemoveTemplateRegistration(poi);
+            File.Delete(databasePath);
+            File.Delete(packagePath);
+        }
+    });
+
+    [Fact]
     public void RepeatedImportReusesEquivalentConflictCopy()
     {
         var template = new FakeAssociatedTemplate(
@@ -1270,7 +1343,7 @@ public class FlowPackageCompatibilityTests
             string templateName,
             string jsonContent)
         {
-            return false;
+            return true;
         }
 
         public override void Create(string templateName)

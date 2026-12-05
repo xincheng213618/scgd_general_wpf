@@ -31,7 +31,8 @@ namespace ProjectARVRPro.Exports
                 FindKeyedResult(_result.ChessboardTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.MTFH07TestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.MTFV07TestResults, testScreenName, itemName) ??
-                FindKeyedResult(_result.DynamicMTFHV058TestResults, testScreenName, itemName);
+                FindKeyedResult(_result.DynamicMTFHV058TestResults, testScreenName, itemName) ??
+                FindKeyedResult(_result.DragGhostTestResults, testScreenName, itemName);
             if (keyedItem != null)
                 return keyedItem;
 
@@ -85,6 +86,7 @@ namespace ProjectARVRPro.Exports
                     property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.ChessboardTestResults))
                     continue;
 

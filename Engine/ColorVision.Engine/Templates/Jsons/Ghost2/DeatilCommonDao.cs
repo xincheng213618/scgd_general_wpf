@@ -1,7 +1,10 @@
 ﻿#pragma warning disable CS8601
+using log4net;
 using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 
 namespace ColorVision.Engine.Templates.Jsons.Ghost2
 {
@@ -42,29 +45,38 @@ namespace ColorVision.Engine.Templates.Jsons.Ghost2
     }
 
 
-    public class GhostView: IViewResult
+    public class GhostView : IViewResult
     {
+        private static readonly ILog Log = LogManager.GetLogger(typeof(GhostView));
+
         public GhostView(DetailCommonModel detail)
         {
-            var restfile = JsonConvert.DeserializeObject<ResultFile>(detail.ResultJson);
-            if (restfile != null)
+            if (string.IsNullOrWhiteSpace(detail.ResultJson)) return;
+
+            try
             {
-                ResultFileName = restfile.ResultFileName;
-                if (File.Exists(restfile.ResultFileName))
-                {
+                ResultFileName = JsonConvert.DeserializeObject<ResultFile>(detail.ResultJson)?.ResultFileName;
+                if (string.IsNullOrWhiteSpace(ResultFileName)) return;
 
-                    string json = File.ReadAllText(restfile.ResultFileName);
-                    Result = json;
-                    GhostReslut = JsonConvert.DeserializeObject<GhostReslut>(json);
-                }
+                string json = File.ReadAllText(ResultFileName);
+                ValidateResultJson(json, detail.PId);
+                GhostReslut = JsonConvert.DeserializeObject<GhostReslut>(json);
+                Result = json;
             }
-            else
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException
+                or Newtonsoft.Json.JsonException or System.Text.Json.JsonException)
             {
-                Result = detail.ResultJson;
+                Log.Warn($"鬼影结果 {detail.PId} 的明细文件不可用：{ResultFileName}", error);
             }
-
-
         }
+
+        internal static void ValidateResultJson(string json, int resultId)
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException($"鬼影结果 {resultId} 的明细必须是一个 JSON 对象。");
+        }
+
         public string Result { get; set; }
         public string? ResultFileName { get; set; }
         public GhostReslut GhostReslut { get; set; }

@@ -194,7 +194,7 @@ bool validateGrayConfig(const GrayConfig& config, std::string& error)
     return true;
 }
 
-bool convertToGray32(const cv::Mat& image, const GrayConfig& config, cv::Mat& gray32, std::string& error)
+bool validateLedGrayInput(const cv::Mat& image, const GrayConfig& config, std::string& error)
 {
     if (image.empty() || image.dims != 2) {
         error = "Image is empty or is not two-dimensional.";
@@ -205,20 +205,38 @@ bool convertToGray32(const cv::Mat& image, const GrayConfig& config, cv::Mat& gr
         error = "Only 8/16-bit one-, three-, or four-channel images are supported.";
         return false;
     }
-    if (!validateGrayConfig(config, error)) {
-        return false;
-    }
-
-    const double scale = image.depth() == CV_8U ? 1.0 / 255.0 : 1.0 / 65535.0;
-    cv::Mat source32;
-    image.convertTo(source32, CV_MAKETYPE(CV_32F, image.channels()), scale);
     if (image.channels() == 1) {
         if (config.mode == GrayMode::Channel && config.channel != 0) {
             error = "The selected channel does not exist in a one-channel image.";
             return false;
         }
-        gray32 = source32;
         return true;
+    }
+    switch (config.mode) {
+    case GrayMode::MaxChannel:
+    case GrayMode::AverageChannels:
+    case GrayMode::Luminance:
+        return true;
+    case GrayMode::Channel:
+        if (config.channel >= 0 && config.channel < 3) {
+            return true;
+        }
+        error = "The selected color channel is outside the image.";
+        return false;
+    default:
+        error = "Unknown gray conversion mode.";
+        return false;
+    }
+}
+
+cv::Mat convertToGray32(const cv::Mat& image, const GrayConfig& config)
+{
+    cv::Mat gray32;
+    const double scale = image.depth() == CV_8U ? 1.0 / 255.0 : 1.0 / 65535.0;
+    cv::Mat source32;
+    image.convertTo(source32, CV_MAKETYPE(CV_32F, image.channels()), scale);
+    if (image.channels() == 1) {
+        return source32;
     }
 
     std::vector<cv::Mat> channels;
@@ -236,17 +254,12 @@ bool convertToGray32(const cv::Mat& image, const GrayConfig& config, cv::Mat& gr
         gray32 = channels[0] * 0.114 + channels[1] * 0.587 + channels[2] * 0.299;
         break;
     case GrayMode::Channel:
-        if (config.channel < 0 || config.channel >= 3) {
-            error = "The selected color channel is outside the image.";
-            return false;
-        }
         gray32 = channels[static_cast<size_t>(config.channel)];
         break;
     default:
-        error = "Unknown gray conversion mode.";
-        return false;
+        break; // The mode was checked by validateLedGrayInput.
     }
-    return !gray32.empty();
+    return gray32;
 }
 
 bool prepareKeyboardGrayPlane(
@@ -335,6 +348,36 @@ PixelStats calculateStats(
     PixelStats stats;
     if (rect.area() <= 0) {
         return stats;
+    }
+
+    if (validMax == 1.0) {
+        const int depth = gray32.depth();
+        const double thresholdScale = 1.0 / normalizationScale;
+        // Integer samples already satisfy an upper threshold covering every code.
+        if ((depth == CV_8U && thresholdScale >= 255.0) || (depth == CV_16U && thresholdScale >= 65535.0)) {
+            stats.samplePixels = geometryMask.empty() ? rect.area() : cv::countNonZero(geometryMask);
+            if (stats.samplePixels == 0) {
+                return stats;
+            }
+
+            const cv::Mat samples = gray32(rect);
+            cv::Mat validMask;
+            if (validMin == 0.0) {
+                validMask = geometryMask;
+                stats.validPixels = stats.samplePixels;
+            }
+            else {
+                cv::compare(samples, validMin * thresholdScale, validMask, cv::CMP_GE);
+                if (!geometryMask.empty()) {
+                    cv::bitwise_and(validMask, geometryMask, validMask);
+                }
+                stats.validPixels = cv::countNonZero(validMask);
+            }
+            if (stats.validPixels > 0) {
+                stats.mean = cv::mean(samples, validMask)[0] * normalizationScale;
+            }
+            return stats;
+        }
     }
 
     cv::Mat sampleMask;
@@ -887,33 +930,73 @@ int nearestCoordinate(const std::vector<double>& coordinates, double value)
     return best;
 }
 
-PixelStats sampleDetectionBrightness(
-    const cv::Mat& gray32,
-    const LedDetection& detection,
-    int sampleRadius,
-    const GrayConfig& grayConfig)
+struct LedSample
 {
-    cv::Rect sampleRect = clipRect(detection.boundingRect, gray32.size());
-    cv::Mat mask;
-    if (sampleRect.area() <= 0 && isFinitePoint(detection.center) &&
-        detection.center.x >= 0.0 && detection.center.x < gray32.cols &&
-        detection.center.y >= 0.0 && detection.center.y < gray32.rows) {
-        const int radius = std::min(sampleRadius, std::max(gray32.cols, gray32.rows));
-        const int centerX = std::clamp(cvRound(detection.center.x), 0, gray32.cols - 1);
-        const int centerY = std::clamp(cvRound(detection.center.y), 0, gray32.rows - 1);
-        sampleRect = expandRect(cv::Rect(centerX, centerY, 1, 1), radius, gray32.size());
-        if (sampleRect.area() > 0) {
-            mask = cv::Mat::zeros(sampleRect.size(), CV_8U);
-            cv::circle(
-                mask,
-                cv::Point(centerX - sampleRect.x, centerY - sampleRect.y),
-                radius,
-                cv::Scalar(255),
-                cv::FILLED,
-                cv::LINE_8);
-        }
+    cv::Rect bounds;
+    cv::Point circleCenter;
+    int circleRadius = -1;
+};
+
+LedSample getLedSample(const LedDetection& detection, int sampleRadius, const cv::Size& size)
+{
+    LedSample sample;
+    sample.bounds = clipRect(detection.boundingRect, size);
+    if (sample.bounds.area() <= 0 && isFinitePoint(detection.center) &&
+        detection.center.x >= 0.0 && detection.center.x < size.width &&
+        detection.center.y >= 0.0 && detection.center.y < size.height) {
+        sample.circleRadius = std::min(sampleRadius, std::max(size.width, size.height));
+        const int centerX = std::clamp(cvRound(detection.center.x), 0, size.width - 1);
+        const int centerY = std::clamp(cvRound(detection.center.y), 0, size.height - 1);
+        sample.bounds = expandRect(cv::Rect(centerX, centerY, 1, 1), sample.circleRadius, size);
+        sample.circleCenter = cv::Point(centerX - sample.bounds.x, centerY - sample.bounds.y);
     }
-    return calculateStats(gray32, sampleRect, mask, grayConfig.validMin, grayConfig.validMax);
+    return sample;
+}
+
+bool canNormalizeLedWindows(
+    const cv::Mat& image,
+    const std::vector<LedDetection>& detections,
+    const LedArrayConfig& config)
+{
+    if (image.total() < 1024 * 1024 ||
+        (image.channels() != 1 && config.gray.mode != GrayMode::MaxChannel && config.gray.mode != GrayMode::Channel)) {
+        return false;
+    }
+
+    // A normalized nonzero input is at least 2^-16. Summing this many
+    // Float32 values bounded by one fits exactly in a double accumulator.
+    constexpr size_t maxWindowPixels = 4096;
+    size_t budget = image.total() / 8;
+    for (const auto& detection : detections) {
+        const auto sample = getLedSample(detection, config.sampleRadius, image.size());
+        const size_t pixels = static_cast<size_t>(sample.bounds.width) * sample.bounds.height;
+        if (pixels > maxWindowPixels || pixels > budget) {
+            return false;
+        }
+        budget -= pixels;
+    }
+    return true;
+}
+
+PixelStats sampleDetectionBrightness(
+    const cv::Mat& values,
+    const LedSample& sample,
+    const GrayConfig& grayConfig,
+    bool normalizeWindow)
+{
+    if (sample.bounds.area() <= 0) {
+        return {};
+    }
+    cv::Mat mask;
+    if (sample.circleRadius >= 0) {
+        mask = cv::Mat::zeros(sample.bounds.size(), CV_8U);
+        cv::circle(mask, sample.circleCenter, sample.circleRadius, cv::Scalar(255), cv::FILLED, cv::LINE_8);
+    }
+    if (normalizeWindow) {
+        const cv::Mat gray = convertToGray32(values(sample.bounds), grayConfig);
+        return calculateStats(gray, cv::Rect(0, 0, gray.cols, gray.rows), mask, grayConfig.validMin, grayConfig.validMax);
+    }
+    return calculateStats(values, sample.bounds, mask, grayConfig.validMin, grayConfig.validMax);
 }
 
 bool validateLedConfig(const LedArrayConfig& config, std::string& error)
@@ -1360,8 +1443,7 @@ LedArrayResult analyzeLedArray(
     result.detectedCount = static_cast<int>(detections.size());
 
     std::string error;
-    cv::Mat gray32;
-    if (!validateLedConfig(config, error) || !convertToGray32(image, config.gray, gray32, error)) {
+    if (!validateLedConfig(config, error) || !validateLedGrayInput(image, config.gray, error)) {
         result.statusCode = "invalid_input";
         result.message = error;
         return result;
@@ -1377,6 +1459,8 @@ LedArrayResult analyzeLedArray(
         return result;
     }
 
+    const bool normalizeWindow = canNormalizeLedWindows(image, detections, config);
+    const cv::Mat values = normalizeWindow ? image : convertToGray32(image, config.gray);
     std::vector<WorkingDetection> work;
     std::vector<cv::Point2d> geometryPoints;
     work.reserve(detections.size());
@@ -1386,8 +1470,9 @@ LedArrayResult analyzeLedArray(
         WorkingDetection item;
         item.sourceIndex = index;
         item.detection = &detection;
-        item.brightness = sampleDetectionBrightness(gray32, detection, config.sampleRadius, config.gray);
-        const cv::Rect clippedBounds = clipRect(detection.boundingRect, gray32.size());
+        const auto sample = getLedSample(detection, config.sampleRadius, image.size());
+        item.brightness = sampleDetectionBrightness(values, sample, config.gray, normalizeWindow);
+        const cv::Rect clippedBounds = clipRect(detection.boundingRect, image.size());
         if (std::isfinite(detection.area) && detection.area > 0.0) {
             item.area = detection.area;
         }
@@ -1399,8 +1484,8 @@ LedArrayResult analyzeLedArray(
         }
 
         item.geometryValid = isFinitePoint(detection.center) &&
-            detection.center.x >= 0.0 && detection.center.x < gray32.cols &&
-            detection.center.y >= 0.0 && detection.center.y < gray32.rows;
+            detection.center.x >= 0.0 && detection.center.x < image.cols &&
+            detection.center.y >= 0.0 && detection.center.y < image.rows;
         if (item.geometryValid) {
             geometryPoints.push_back(detection.center);
         }

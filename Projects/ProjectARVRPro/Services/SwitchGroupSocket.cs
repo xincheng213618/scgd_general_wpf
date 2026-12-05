@@ -1,7 +1,7 @@
 ﻿using ColorVision.SocketProtocol;
 using log4net;
+using ProjectARVRPro.PluginConfig;
 using System.Net.Sockets;
-using System.Windows;
 
 namespace ProjectARVRPro.Services
 {
@@ -20,36 +20,30 @@ namespace ProjectARVRPro.Services
                     return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -1, Msg = "GroupName is empty" };
                 }
 
-                var processManager = Process.ProcessManager.GetInstance();
-                int idx = -1;
-                for (int i = 0; i < processManager.ProcessGroups.Count; i++)
+                return GetProcessEnableSocket.RunOnUiThread(() =>
                 {
-                    if (string.Equals(processManager.ProcessGroups[i].Name, groupName, StringComparison.OrdinalIgnoreCase))
+                    var processManager = Process.ProcessManager.GetInstance();
+                    for (int index = 0; index < processManager.ProcessGroups.Count; index++)
                     {
-                        idx = i;
-                        break;
+                        if (!string.Equals(processManager.ProcessGroups[index].Name, groupName, StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        if (ProjectWindowInstance.WindowInstance?.IsTestConfigurationBusy == true)
+                            return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -4, Msg = "ARVR test is busy" };
+
+                        processManager.ActiveGroupIndex = index;
+                        log.Info($"Socket切换组: {groupName}");
+                        return new SocketResponse
+                        {
+                            MsgID = request.MsgID,
+                            EventName = EventName,
+                            Code = 0,
+                            Msg = $"Switched to {groupName}",
+                            Data = new { GroupName = groupName, MetaCount = processManager.ProcessMetas.Count }
+                        };
                     }
-                }
-
-                if (idx < 0)
-                {
                     return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -2, Msg = $"Group not found: {groupName}" };
-                }
-
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    processManager.ActiveGroupIndex = idx;
                 });
-
-                log.Info($"Socket切换组: {groupName}");
-                return new SocketResponse
-                {
-                    MsgID = request.MsgID,
-                    EventName = EventName,
-                    Code = 0,
-                    Msg = $"Switched to {groupName}",
-                    Data = new { GroupName = groupName, MetaCount = processManager.ProcessMetas.Count }
-                };
             }
             catch (Exception ex)
             {

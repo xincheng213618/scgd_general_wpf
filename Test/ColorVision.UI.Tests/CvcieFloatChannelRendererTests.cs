@@ -31,6 +31,28 @@ public sealed class CvcieFloatChannelRendererTests
     [Theory]
     [InlineData(32)]
     [InlineData(64)]
+    public void RenderRoundsMidpointsToEvenAcrossRowsAndTails(int bpp)
+    {
+        StaTest.Run(() =>
+        {
+            const int width = 19;
+            const int height = 2;
+            double[] samples = [-0.0, 1, 3, 255, 510];
+            byte[] levels = [0, 0, 2, 128, 255];
+            double[] values = Enumerable.Range(0, width * height).Select(index => samples[index % samples.Length]).ToArray();
+            values[0] = 0;
+            using CVCIEFile file = CreatePlane(bpp, values);
+            file.Cols = width;
+            file.Rows = height;
+            byte[] expected = Enumerable.Range(0, values.Length).Select(index => levels[index % levels.Length]).ToArray();
+
+            Assert.Equal(expected, ReadPixels(MediaHelper.RenderFloatChannel(file)));
+        });
+    }
+
+    [Theory]
+    [InlineData(32)]
+    [InlineData(64)]
     public void RenderConstantChannelAsBlack(int bpp)
     {
         StaTest.Run(() =>

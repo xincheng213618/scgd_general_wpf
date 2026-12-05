@@ -69,16 +69,17 @@ internal static class EditorFoldingStrategy
 
     internal static string GetCodeLine(string text, int offset, HighlightedLine highlighted)
     {
-        char[] code = text.ToCharArray();
+        char[]? code = null;
         foreach (var section in highlighted.Sections)
         {
             string? role = ThemeAwareHighlightingColorizer.GetForegroundBrushResourceKey(section.Color);
             if (role is not ("EditorSyntaxStringBrush" or "EditorSyntaxCommentBrush")) continue;
-            int start = Math.Clamp(section.Offset - offset, 0, code.Length);
-            int end = Math.Clamp(section.Offset + section.Length - offset, start, code.Length);
-            Array.Fill(code, ' ', start, end - start);
+            int start = Math.Clamp(section.Offset - offset, 0, text.Length);
+            int end = Math.Clamp(section.Offset + section.Length - offset, start, text.Length);
+            if (end > start)
+                Array.Fill(code ??= text.ToCharArray(), ' ', start, end - start);
         }
-        return new string(code);
+        return code == null ? text : new string(code);
     }
 }
 

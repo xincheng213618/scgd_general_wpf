@@ -316,4 +316,25 @@
   <data name="连接失败" xml:space="preserve">
     <value>连接失败</value>
   </data>
+  <data name="测试通过" xml:space="preserve">
+    <value>测试通过</value>
+  </data>
+  <data name="测试失败" xml:space="preserve">
+    <value>测试失败</value>
+  </data>
+  <data name="判定未确认" xml:space="preserve">
+    <value>判定未确认</value>
+  </data>
+  <data name="{0}，关电失败" xml:space="preserve">
+    <value>{0}，关电失败</value>
+  </data>
+  <data name="{0}，归档失败" xml:space="preserve">
+    <value>{0}，归档失败</value>
+  </data>
+  <data name="ARVR 已在取消生效前返回最终结果。" xml:space="preserve">
+    <value>ARVR 已在取消生效前返回最终结果。</value>
+  </data>
+  <data name="ARVR 启动被拒绝" xml:space="preserve">
+    <value>ARVR 启动被拒绝</value>
+  </data>
 </root>

@@ -1,5 +1,8 @@
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.DemuraAOI;
+using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
+using ProjectARVRPro.Process.W255;
 using System.Buffers;
 using System.Collections;
 using System.Globalization;
@@ -21,7 +24,8 @@ public sealed record ObjectiveTestCsvRow(
 {
     private static readonly SearchValues<char> CsvSpecialCharacters = SearchValues.Create(",\"\r\n");
 
-    public string MetricKey => TestScreen + ObjectiveTestResultMetricCollector.KeySeparator + TestItem;
+    public string MetricKey => (string.IsNullOrWhiteSpace(TestScreen) ? "Result" : TestScreen.Trim()) +
+        ObjectiveTestResultMetricCollector.KeySeparator + (string.IsNullOrWhiteSpace(TestItem) ? "Item" : TestItem.Trim());
     public string MetricHeader => $"{TestScreen}_{TestItem}";
 
     public string ToCsvLine() => FormatCsvLine(TestScreen, TestItem, TestValue, Unit, LowerLimit, UpperLimit, TestResult);
@@ -55,7 +59,7 @@ public static class ObjectiveTestCsvRowCollector
             return Array.Empty<ObjectiveTestCsvRow>();
         }
 
-        return FromObject(result, testScreen);
+        return FromObject(result, testScreen, useUniformityDisplayUnits: true);
     }
 
     internal static IReadOnlyList<ObjectiveTestCsvRow> FromReader<TResult>(TextReader text, string testScreen)
@@ -80,20 +84,20 @@ public static class ObjectiveTestCsvRowCollector
         // A JSON error or early parser exit must still surface corruption in the compressed tail.
         Span<char> buffer = stackalloc char[1024];
         while (text.Read(buffer) > 0) { }
-        return FromObject(result, testScreen);
+        return FromObject(result, testScreen, useUniformityDisplayUnits: true);
     }
 
-    internal static IReadOnlyList<ObjectiveTestCsvRow> FromObject(object? result, string testScreen)
+    internal static IReadOnlyList<ObjectiveTestCsvRow> FromObject(object? result, string testScreen, bool useUniformityDisplayUnits = false)
     {
         if (result == null || string.IsNullOrWhiteSpace(testScreen))
             return Array.Empty<ObjectiveTestCsvRow>();
 
         var rows = new List<ObjectiveTestCsvRow>();
-        Collect(result, testScreen.Trim(), rows);
+        Collect(result, testScreen.Trim(), rows, useUniformityDisplayUnits);
         return rows;
     }
 
-    private static void Collect(object source, string testScreen, ICollection<ObjectiveTestCsvRow> rows)
+    private static void Collect(object source, string testScreen, ICollection<ObjectiveTestCsvRow> rows, bool useUniformityDisplayUnits)
     {
         if (source is IEnumerable<ObjectiveTestItem> rootItems)
         {
@@ -120,10 +124,13 @@ public static class ObjectiveTestCsvRowCollector
         PropertyInfo? itemsProperty = source.GetType().GetProperty("Items", BindingFlags.Public | BindingFlags.Instance);
         if (itemsProperty?.GetValue(source) is IEnumerable<ObjectiveTestItem> directItems)
         {
+            bool useDemuraUniformityDisplayUnits = useUniformityDisplayUnits && source is DemuraAoiTestResult;
             foreach (ObjectiveTestItem? item in directItems)
             {
-                if (item != null)
-                    rows.Add(CreateItemRow(testScreen, item.Name, item));
+                if (item == null)
+                    continue;
+                double scale = useDemuraUniformityDisplayUnits && item is { Name: DemuraAoiEvaluator.W255UniformityItemName, Unit: "%" } ? 100 : 1;
+                rows.Add(CreateItemRow(testScreen, item.Name, item, scale));
             }
             return;
         }
@@ -143,7 +150,8 @@ public static class ObjectiveTestCsvRowCollector
 
             if (value is ObjectiveTestItem item)
             {
-                rows.Add(CreateItemRow(testScreen, property.Name, item));
+                double scale = useUniformityDisplayUnits ? GetUniformityCsvScale(property, item) : 1;
+                rows.Add(CreateItemRow(testScreen, property.Name, item, scale));
             }
             else if (value is IEnumerable<ObjectiveTestItem> items)
             {
@@ -169,26 +177,43 @@ public static class ObjectiveTestCsvRowCollector
                      property.PropertyType != typeof(string) &&
                      value is not IEnumerable)
             {
-                Collect(value, testScreen, rows);
+                Collect(value, testScreen, rows, useUniformityDisplayUnits);
             }
         }
     }
 
-    private static ObjectiveTestCsvRow CreateItemRow(string testScreen, string fallbackItemName, ObjectiveTestItem item)
+    // These fields store ratios regardless of the display unit selected for the snapshot.
+    internal static double GetUniformityCsvScale(PropertyInfo property, ObjectiveTestItem item)
+    {
+        if (item.Unit != "%")
+            return 1;
+
+        Type? resultType = property.DeclaringType;
+        if (resultType == typeof(W255TestResult) || resultType == typeof(LuminanceChromaticityTestResult))
+            return property.Name is nameof(W255TestResult.LuminanceUniformity) or nameof(W255TestResult.ColorUniformity) ? 100 : 1;
+
+        if (resultType == typeof(LuminanceChromaticityYWTestResult))
+            return property.Name is nameof(LuminanceChromaticityYWTestResult.LuminanceUniformity12X7)
+                or nameof(LuminanceChromaticityYWTestResult.LuminanceUniformity8X7) ? 100 : 1;
+
+        return 1;
+    }
+
+    private static ObjectiveTestCsvRow CreateItemRow(string testScreen, string fallbackItemName, ObjectiveTestItem item, double scale = 1)
     {
         string itemName = string.IsNullOrWhiteSpace(item.Name) ? fallbackItemName : item.Name;
-        string formattedValue = item.Value.ToString("R", CultureInfo.InvariantCulture);
+        string rawValue = item.Value.ToString("R", CultureInfo.InvariantCulture);
         string metricValue = string.IsNullOrWhiteSpace(item.TestValue)
-            ? formattedValue
+            ? rawValue
             : item.TestValue;
         return new ObjectiveTestCsvRow(
             testScreen,
             itemName,
-            formattedValue,
+            scale == 1 ? rawValue : (item.Value * scale).ToString("R", CultureInfo.InvariantCulture),
             metricValue,
             item.Unit ?? string.Empty,
-            item.LowLimit.ToString("R", CultureInfo.InvariantCulture),
-            item.UpLimit.ToString("R", CultureInfo.InvariantCulture),
+            (item.LowLimit * scale).ToString("R", CultureInfo.InvariantCulture),
+            (item.UpLimit * scale).ToString("R", CultureInfo.InvariantCulture),
             item.TestResult ? "pass" : "fail");
     }
 

@@ -29,17 +29,17 @@ public class OperationsDashboardRefreshPolicyTest {
     }
 
     @Test
-    public void remoteToolboxReusesTheToolbarRefreshAction() {
-        assertTrue(OperationsDashboardRefreshPolicy.showsRemoteToolboxAction(
-                true, true, true, true, false, true));
-        assertFalse(OperationsDashboardRefreshPolicy.showsRemoteToolboxAction(
-                true, true, true, false, false, true));
-        assertFalse(OperationsDashboardRefreshPolicy.showsRemoteToolboxAction(
-                true, true, false, true, false, true));
-        assertFalse(OperationsDashboardRefreshPolicy.showsRemoteToolboxAction(
-                true, true, true, true, true, true));
-        assertFalse(OperationsDashboardRefreshPolicy.showsRemoteToolboxAction(
-                true, true, true, true, false, false));
+    public void toolboxToolbarRefreshUsesTheVisibleToolsAndBoundTransport() {
+        assertTrue(OperationsDashboardRefreshPolicy.showsToolboxAction(
+                true, true, true, false, true));
+        assertFalse(OperationsDashboardRefreshPolicy.showsToolboxAction(
+                false, true, true, false, true));
+        assertFalse(OperationsDashboardRefreshPolicy.showsToolboxAction(
+                true, true, false, false, true));
+        assertFalse(OperationsDashboardRefreshPolicy.showsToolboxAction(
+                true, true, true, true, true));
+        assertFalse(OperationsDashboardRefreshPolicy.showsToolboxAction(
+                true, true, true, false, false));
     }
 
     @Test
@@ -106,7 +106,7 @@ public class OperationsDashboardRefreshPolicyTest {
         assertEquals("刷新完成 · 电脑在线",
                 OperationsDashboardRefreshPolicy.completionMessage(
                         true, true, true, true));
-        assertEquals("刷新完成 · 电脑仍未上线",
+        assertEquals("固定中继可达 · 等待电脑更新签名状态",
                 OperationsDashboardRefreshPolicy.completionMessage(
                         true, true, true, false));
         assertEquals("刷新未完成 · 实时摘要不可用",

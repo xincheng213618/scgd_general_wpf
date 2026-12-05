@@ -68,6 +68,7 @@ def copy_product_sources(project_dir: Path, package_dir: Path) -> None:
     for name in (
         "ProjectARVRPro.SemiAuto.csproj",
         "Program.cs",
+        "JsonStreamMessageReader.cs",
         "MainWindow.xaml",
         "MainWindow.xaml.cs",
         "PackageIcon.png",
@@ -78,7 +79,7 @@ def copy_product_sources(project_dir: Path, package_dir: Path) -> None:
         if source.exists():
             shutil.copy2(source, package_dir / name)
 
-    for directory_name in ("Contracts", "Automation", "GECS", "Profiles"):
+    for directory_name in ("Contracts", "Automation", "GECS", "Languages", "Profiles", "Properties"):
         source_directory = project_dir / directory_name
         target_directory = package_dir / directory_name
         if target_directory.exists():
@@ -111,10 +112,19 @@ def validate_zip(zip_path: Path, expected_root: str) -> None:
     required = {
         f"{expected_root}/ProjectARVRPro.SemiAuto.exe",
         f"{expected_root}/ProjectARVRPro.SemiAuto.csproj",
+        f"{expected_root}/Program.cs",
+        f"{expected_root}/JsonStreamMessageReader.cs",
+        f"{expected_root}/MainWindow.xaml",
+        f"{expected_root}/MainWindow.xaml.cs",
+        f"{expected_root}/Languages/DisplayText.cs",
+        f"{expected_root}/Properties/Resources.resx",
+        f"{expected_root}/Properties/Resources.en.resx",
+        f"{expected_root}/Properties/Resources.zh-Hant.resx",
         f"{expected_root}/README.md",
         f"{expected_root}/CHANGELOG.md",
         f"{expected_root}/Samples/project-arvr-result.json",
         f"{expected_root}/Contracts/ObjectiveTestResult.cs",
+        f"{expected_root}/Automation/ArvrResultCorrelation.cs",
         f"{expected_root}/Automation/IntegrationProfile.cs",
         f"{expected_root}/GECS/GecsProtocol.cs",
         f"{expected_root}/Profiles/semi-auto-profile.sample.json",

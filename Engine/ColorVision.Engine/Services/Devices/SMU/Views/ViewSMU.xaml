@@ -122,6 +122,7 @@
                                 <GridViewColumn Header="mA" Width="82" DisplayMemberBinding="{Binding Current, StringFormat=G6}"/>
                                 <GridViewColumn Header="Ω" Width="82" DisplayMemberBinding="{Binding Resistance, StringFormat=G6, TargetNullValue=—}"/>
                                 <GridViewColumn Header="W" Width="90" DisplayMemberBinding="{Binding Power, StringFormat=G6}"/>
+                                <GridViewColumn Header="{i18n:EngineLang Key='采样相对时间 (ms)'}" Width="125" DisplayMemberBinding="{Binding RelativeTimestampMilliseconds, StringFormat=G9, TargetNullValue=—}"/>
                             </GridView></ListView.View>
                         </ListView>
                     </DockPanel>

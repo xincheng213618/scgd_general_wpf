@@ -5,6 +5,8 @@ import java.util.List;
 
 final class OperationsWatchHistory {
     static final String STATE_ONLINE = "online";
+    static final String STATE_DIRECT_MONITOR_UNAVAILABLE = "direct-monitor-unavailable";
+    static final String STATE_REMOTE_MONITOR_UNAVAILABLE = "remote-monitor-unavailable";
     static final String STATE_REMOTE_ONLINE = "remote-online";
     static final String STATE_REMOTE_WAITING = "remote-waiting";
     static final String STATE_OFFLINE = "offline";
@@ -31,9 +33,15 @@ final class OperationsWatchHistory {
     static boolean isOnlineState(String state) {
         String normalized = normalizeState(state);
         return STATE_ONLINE.equals(normalized)
+                || isMonitorUnavailable(normalized)
                 || STATE_REMOTE_ONLINE.equals(normalized)
                 || STATE_REMOTE_WAITING.equals(normalized)
                 || normalized.startsWith(ATTENTION_PREFIX);
+    }
+
+    static boolean isMonitorUnavailable(String state) {
+        return STATE_DIRECT_MONITOR_UNAVAILABLE.equals(state)
+                || STATE_REMOTE_MONITOR_UNAVAILABLE.equals(state);
     }
 
     static String attentionKey(String state) {
@@ -41,6 +49,17 @@ final class OperationsWatchHistory {
         return normalized.startsWith(ATTENTION_PREFIX)
                 ? normalized.substring(ATTENTION_PREFIX.length())
                 : "";
+    }
+
+    static String previousAttentionKey(String serializedHistory, long nowMilliseconds) {
+        List<Entry> entries = parse(serializedHistory, nowMilliseconds);
+        for (int index = entries.size() - 1; index >= 0; index--) {
+            String state = entries.get(index).state;
+            if (!isMonitorUnavailable(state)) {
+                return attentionKey(state);
+            }
+        }
+        return "";
     }
 
     static Transition transition(String serializedHistory, String requestedState, long nowMilliseconds) {
@@ -116,10 +135,14 @@ final class OperationsWatchHistory {
         switch (normalized) {
             case STATE_ONLINE:
                 return "连接在线 · 当前状态稳定";
+            case STATE_DIRECT_MONITOR_UNAVAILABLE:
+                return "现场直连 · 暂无诊断摘要";
+            case STATE_REMOTE_MONITOR_UNAVAILABLE:
+                return "远程中继在线 · 暂无诊断摘要";
             case STATE_REMOTE_ONLINE:
                 return "远程中继在线 · 电脑已连接";
             case STATE_REMOTE_WAITING:
-                return "远程中继在线 · 等待电脑上线";
+                return "远程中继在线 · 等待电脑更新";
             case STATE_OFFLINE:
                 return "连接中断 · 后台自动重试";
             case STATE_REVOKED:
@@ -141,6 +164,7 @@ final class OperationsWatchHistory {
 
     private static String normalizeState(String state) {
         if (STATE_ONLINE.equals(state)
+                || isMonitorUnavailable(state)
                 || STATE_REMOTE_ONLINE.equals(state)
                 || STATE_REMOTE_WAITING.equals(state)
                 || STATE_OFFLINE.equals(state)

@@ -12,6 +12,8 @@
 #include <opencv2/opencv.hpp>
 #include <nlohmann\json.hpp>
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <string>
 #include <locale>
 #include <codecvt>
@@ -19,12 +21,17 @@
 #include <combaseapi.h>
 #include <cctype>
 #include <cstring>
+#include <cstdint>
 #include <exception>
 #include <future>
 #include <limits>
 #include <memory>
 #include <source_location>
 #include <vector>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <immintrin.h>
+#endif
 
 using json = nlohmann::json;
 
@@ -575,6 +582,71 @@ cv::Mat SelectRangeChannel(const cv::Mat& mat, int channel, cv::ColorConversionC
 	return temp;
 }
 
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+__declspec(noinline) void FindBgr48ChannelRange(const cv::Mat& mat, int channel, double& minimum, double& maximum)
+{
+	constexpr int pixels = 16;
+	constexpr int pixelBytes = 6;
+	alignas(16) std::int8_t bytes[3][16];
+	std::memset(bytes, -1, sizeof(bytes));
+	for (int lane = 0; lane < 16; ++lane) {
+		const int offset = (lane / 2) * pixelBytes + channel * 2 + lane % 2;
+		bytes[offset / 16][lane] = static_cast<std::int8_t>(offset % 16);
+	}
+	const auto mask0 = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(bytes[0])));
+	const auto mask1 = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(bytes[1])));
+	const auto mask2 = _mm256_broadcastsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(bytes[2])));
+
+	const int stripeCount = std::max(1, std::min({mat.rows, 32, cv::getNumThreads()}));
+	std::array<std::array<std::uint16_t, 2>, 32> extrema{};
+	cv::parallel_for_(cv::Range(0, stripeCount), [&](const cv::Range& range) {
+		for (int stripe = range.start; stripe < range.end; ++stripe) {
+			const int start = static_cast<int>(static_cast<std::int64_t>(mat.rows) * stripe / stripeCount);
+			const int end = static_cast<int>(static_cast<std::int64_t>(mat.rows) * (stripe + 1) / stripeCount);
+			auto low = _mm256_set1_epi16(-1);
+			auto high = _mm256_setzero_si256();
+			std::uint16_t tailMin = 65535, tailMax = 0;
+			for (int y = start; y < end; ++y) {
+				const auto* row = mat.ptr<unsigned char>(y);
+				int x = 0;
+				for (; x <= mat.cols - pixels; x += pixels) {
+					const auto* p = row + static_cast<std::size_t>(x) * pixelBytes;
+					const auto first = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
+					const auto second = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 32));
+					const auto third = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + 64));
+					// Arrange the two eight-pixel blocks in separate AVX lanes.
+					const auto a = _mm256_shuffle_epi8(_mm256_permute2x128_si256(first, second, 0x30), mask0);
+					const auto b = _mm256_shuffle_epi8(_mm256_permute2x128_si256(first, third, 0x21), mask1);
+					const auto c = _mm256_shuffle_epi8(_mm256_permute2x128_si256(second, third, 0x30), mask2);
+					const auto values = _mm256_or_si256(_mm256_or_si256(a, b), c);
+					low = _mm256_min_epu16(low, values);
+					high = _mm256_max_epu16(high, values);
+				}
+				for (; x < mat.cols; ++x) {
+					std::uint16_t value;
+					std::memcpy(&value, row + static_cast<std::size_t>(x) * pixelBytes + channel * 2, sizeof(value));
+					tailMin = std::min(tailMin, value);
+					tailMax = std::max(tailMax, value);
+				}
+			}
+			alignas(32) std::uint16_t lows[16], highs[16];
+			_mm256_store_si256(reinterpret_cast<__m256i*>(lows), low);
+			_mm256_store_si256(reinterpret_cast<__m256i*>(highs), high);
+			extrema[stripe] = { std::min(tailMin, *std::min_element(std::begin(lows), std::end(lows))),
+				std::max(tailMax, *std::max_element(std::begin(highs), std::end(highs))) };
+		}
+		_mm256_zeroupper();
+	}, stripeCount);
+	minimum = 65535;
+	maximum = 0;
+	for (int stripe = 0; stripe < stripeCount; ++stripe) {
+		minimum = std::min(minimum, static_cast<double>(extrema[stripe][0]));
+		maximum = std::max(maximum, static_cast<double>(extrema[stripe][1]));
+	}
+}
+#endif
+
 void FindIntegerColorRange(const cv::Mat& mat, int channel, cv::ColorConversionCodes grayConversion, double& minimum, double& maximum)
 {
 	constexpr size_t tileBytes = 512 * 1024;
@@ -608,6 +680,13 @@ int GetImageRange(const HImage& image, uint* outMin, uint* outMax, int channel, 
 	if (mat.empty()) return -1;
 
 	double minimum, maximum;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+	if (mat.total() >= 2'000'000 && mat.type() == CV_16UC3 && mat.cols >= 16
+		&& channel >= 0 && channel < 3 && cv::checkHardwareSupport(CV_CPU_AVX2)) {
+		FindBgr48ChannelRange(mat, channel, minimum, maximum);
+	}
+	else
+#endif
 	if (mat.total() >= 2'000'000 && (mat.channels() == 3 || mat.channels() == 4)
 		&& (mat.depth() == CV_8U || mat.depth() == CV_16U)) {
 		// Reduce each temporary gray tile before reading the next one.
@@ -688,7 +767,7 @@ cv::Mat ClipToRoi(const cv::Mat& mat, const RoiRect& roi)
 	return mat;
 }
 
-int LoadImagesParallel(const std::vector<std::string>& files, std::vector<cv::Mat>& images)
+int LoadImagesParallel(const std::vector<std::string>& files, std::vector<cv::Mat>& images, bool inputFilesReadLocked)
 {
 	if (files.empty()) {
 		return ExportInvalidArgument;
@@ -703,8 +782,8 @@ int LoadImagesParallel(const std::vector<std::string>& files, std::vector<cv::Ma
 	std::vector<std::future<cv::Mat>> futures;
 	futures.reserve(files.size());
 	for (const auto& file : files) {
-		futures.emplace_back(std::async(std::launch::async, [file]() {
-			return ReadFusionImage(file);
+		futures.emplace_back(std::async(std::launch::async, [file, inputFilesReadLocked]() {
+			return ReadFusionImage(file, inputFilesReadLocked);
 			}));
 	}
 
@@ -741,9 +820,72 @@ bool TryConvertToGray(const cv::Mat& mat, cv::Mat& grayMat)
 	return !grayMat.empty();
 }
 
-bool TryBuildGrayFocusInput(const HImage& img, const RoiRect& roi, cv::Mat& grayMat)
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+__m256i FloatNaNMask(__m256i bits)
 {
-	cv::Mat mat = ClipToRoi(CreateMatView(img), roi);
+    const auto magnitude = _mm256_set1_epi32(0x7fffffff);
+    const auto infinity = _mm256_set1_epi32(0x7f800000);
+    return _mm256_cmpgt_epi32(_mm256_and_si256(bits, magnitude), infinity);
+}
+
+__declspec(noinline) bool ContainsFloatNaN(const cv::Mat& image)
+{
+    constexpr int lanes = 8;
+    const int vectorCount = static_cast<int>(image.total() / lanes);
+    std::atomic<bool> found{false};
+    cv::parallel_for_(cv::Range(0, vectorCount), [&](const cv::Range& vectors) {
+        if (found.load(std::memory_order_relaxed)) return;
+        const auto* input = image.data + static_cast<size_t>(vectors.start) * lanes * sizeof(float);
+        for (int vector = vectors.start; vector < vectors.end; ++vector, input += lanes * sizeof(float)) {
+            const auto bits = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input));
+            const auto nan = FloatNaNMask(bits);
+            if (!_mm256_testz_si256(nan, nan)) {
+                found.store(true, std::memory_order_relaxed);
+                return;
+            }
+        }
+    }, (std::min)(cv::getNumThreads(), 8));
+    if (found.load(std::memory_order_relaxed)) return true;
+
+    // Inspect bits so signaling NaNs also take the original sanitizing path.
+    for (size_t i = static_cast<size_t>(vectorCount) * lanes; i < image.total(); ++i) {
+        std::uint32_t bits;
+        std::memcpy(&bits, image.data + i * sizeof(float), sizeof(bits));
+        if ((bits & 0x7fffffffu) > 0x7f800000u) return true;
+    }
+    return false;
+}
+
+__declspec(noinline) cv::Mat CopyFocusFloats(const cv::Mat& image)
+{
+    constexpr int lanes = 8;
+    cv::Mat clean(image.size(), CV_32F);
+    cv::parallel_for_(cv::Range(0, image.rows), [&](const cv::Range& rows) {
+        for (int y = rows.start; y < rows.end; ++y) {
+            const auto* source = image.ptr(y);
+            auto* destination = clean.ptr(y);
+            int x = 0;
+            for (; x <= image.cols - lanes; x += lanes) {
+                const size_t offset = static_cast<size_t>(x) * sizeof(float);
+                const auto bits = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(source + offset));
+                const auto values = _mm256_andnot_si256(FloatNaNMask(bits), bits);
+                _mm256_storeu_si256(reinterpret_cast<__m256i*>(destination + offset), values);
+            }
+            for (; x < image.cols; ++x) {
+                const size_t offset = static_cast<size_t>(x) * sizeof(float);
+                std::uint32_t bits;
+                std::memcpy(&bits, source + offset, sizeof(bits));
+                if ((bits & 0x7fffffffu) > 0x7f800000u) bits = 0;
+                std::memcpy(destination + offset, &bits, sizeof(bits));
+            }
+        }
+    }, (std::min)(cv::getNumThreads(), 8));
+    return clean;
+}
+#endif
+
+bool TryBuildGrayFocusInput(const cv::Mat& mat, cv::Mat& grayMat)
+{
 	if (mat.empty() || mat.data == nullptr) {
 		return false;
 	}
@@ -757,6 +899,20 @@ bool TryBuildGrayFocusInput(const HImage& img, const RoiRect& roi, cv::Mat& gray
 		cv::patchNaNs(grayMat, 0.0f);
 		return true;
 	}
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+	if (mat.type() == CV_32FC1 && mat.total() >= 512 * 1024
+		&& mat.total() <= (std::numeric_limits<int>::max)() && cv::checkHardwareSupport(CV_CPU_AVX2)) {
+		if (mat.isContinuous() && !ContainsFloatNaN(mat)) {
+			// The former clone made Sobel and Laplacian treat the ROI as an isolated image.
+			grayMat = cv::Mat(mat.rows, mat.cols, mat.type(), mat.data, mat.step);
+		}
+		else {
+			grayMat = CopyFocusFloats(mat);
+		}
+		return !grayMat.empty();
+	}
+#endif
 
 	if (!TryConvertToGray(mat, grayMat)) {
 		return false;
@@ -821,6 +977,545 @@ double ReduceLaplacian8(const cv::Mat& gray, bool variance)
 	const double deviation = std::sqrt((std::max)(total.magnitude * scale - mean * mean, 0.0));
 	return Square(deviation);
 }
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+constexpr unsigned FocusMxcsrControls = 0xFFC0;
+constexpr unsigned DefaultFocusMxcsrControls = 0x1F80;
+
+template<typename Sample>
+__m256i LoadFocusSamples(const Sample* row)
+{
+	if constexpr (sizeof(Sample) == 1) {
+		return _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(row)));
+	}
+	else {
+		return _mm256_cvtepu16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(row)));
+	}
+}
+
+struct LaplacianMoments
+{
+    std::int64_t sum = 0;
+    std::uint64_t squares = 0;
+};
+
+template<typename Sample, bool variance>
+__declspec(noinline) LaplacianMoments ReduceLaplacianRow(const Sample* up, const Sample* center,
+    const Sample* down, int width, bool firstIsBorder, bool lastIsBorder)
+{
+    auto sum = _mm256_setzero_si256();
+    auto squaresEven = _mm256_setzero_si256();
+    auto squaresOdd = _mm256_setzero_si256();
+    int x = firstIsBorder ? 1 : 0;
+    const int end = width - static_cast<int>(lastIsBorder);
+    for (; x <= end - 8; x += 8) {
+        const auto upper = _mm256_add_epi32(LoadFocusSamples(up + x - 1), LoadFocusSamples(up + x + 1));
+        const auto lower = _mm256_add_epi32(LoadFocusSamples(down + x - 1), LoadFocusSamples(down + x + 1));
+        const auto diff = _mm256_sub_epi32(_mm256_add_epi32(upper, lower), _mm256_slli_epi32(LoadFocusSamples(center + x), 2));
+        if constexpr (variance) {
+            sum = _mm256_add_epi32(sum, diff);
+            squaresEven = _mm256_add_epi64(squaresEven, _mm256_mul_epi32(diff, diff));
+            const auto odd = _mm256_srli_epi64(diff, 32);
+            squaresOdd = _mm256_add_epi64(squaresOdd, _mm256_mul_epi32(odd, odd));
+        }
+        else {
+            sum = _mm256_add_epi32(sum, _mm256_abs_epi32(diff));
+        }
+    }
+    alignas(32) std::int32_t sums[8];
+    _mm256_store_si256(reinterpret_cast<__m256i*>(sums), sum);
+    LaplacianMoments moments;
+    for (int lane = 0; lane < 8; ++lane) moments.sum += sums[lane];
+    if constexpr (variance) {
+        alignas(32) std::uint64_t squares[4];
+        _mm256_store_si256(reinterpret_cast<__m256i*>(squares), _mm256_add_epi64(squaresEven, squaresOdd));
+        for (int lane = 0; lane < 4; ++lane) moments.squares += squares[lane];
+    }
+    const auto addPixel = [&](int pixel, int left, int right) {
+        const std::int64_t diff = up[left] + up[right] + down[left] + down[right] - 4 * center[pixel];
+        if constexpr (variance) {
+            moments.sum += diff;
+            moments.squares += diff * diff;
+        }
+        else {
+            moments.sum += std::abs(diff);
+        }
+    };
+    for (; x < end; ++x) addPixel(x, x - 1, x + 1);
+    if (firstIsBorder) addPixel(0, 1, 1);
+    if (lastIsBorder) addPixel(width - 1, width - 2, width - 2);
+    return moments;
+}
+
+template<typename Sample, bool variance>
+bool TryReduceIntegerLaplacian(const cv::Mat& input, double& score)
+{
+    constexpr std::uint64_t maxExactSquares = std::uint64_t{1} << 53;
+    // Each int32 lane holds at most 8,192 magnitudes of at most 262,140.
+    constexpr int maxWidth = 65536;
+    constexpr int colorBandRows = 128;
+    const bool convertToGray = input.channels() != 1;
+    constexpr int depth = sizeof(Sample) == 1 ? CV_8U : CV_16U;
+    if (input.depth() != depth || input.cols < 2 || input.rows < 2 || input.cols > maxWidth
+        || input.total() > (std::numeric_limits<int>::max)()
+        || !cv::checkHardwareSupport(CV_CPU_AVX2)
+        || (_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls)
+        return false;
+
+    if (convertToGray) {
+        if ((input.channels() != 3 && input.channels() != 4)
+            || input.rows <= colorBandRows || input.total() < 4 * 1024 * 1024)
+            return false;
+    }
+    else if (input.total() < 256 * 1024
+        || (reinterpret_cast<std::uintptr_t>(input.datastart) % sizeof(Sample)) || (input.step[0] % sizeof(Sample))) {
+        return false;
+    }
+
+    constexpr int maxWorkers = 8;
+    const int workers = (std::max)(1, (std::min)({maxWorkers, input.rows, cv::getNumThreads()}));
+    std::array<LaplacianMoments, maxWorkers> partitions{};
+    std::atomic<bool> outsideExactRange{false};
+    const auto reduceRows = [&](const cv::Mat& gray, int firstRow, int lastRow, LaplacianMoments& total) {
+        cv::Point origin;
+        cv::Size parent;
+        gray.locateROI(parent, origin);
+        const auto rowAt = [&](int y) {
+            return reinterpret_cast<const Sample*>(gray.datastart + static_cast<size_t>(y) * gray.step[0]) + origin.x;
+        };
+        const bool firstIsBorder = origin.x == 0;
+        const bool lastIsBorder = origin.x + gray.cols == parent.width;
+        for (int y = firstRow; y < lastRow; ++y) {
+            if constexpr (variance) {
+                if (outsideExactRange.load(std::memory_order_relaxed)) return false;
+            }
+            const int row = origin.y + y;
+            const int top = row == 0 ? 1 : row - 1;
+            const int bottom = row + 1 == parent.height ? row - 1 : row + 1;
+            const LaplacianMoments result = ReduceLaplacianRow<Sample, variance>(rowAt(top), rowAt(row), rowAt(bottom),
+                gray.cols, firstIsBorder, lastIsBorder);
+            if constexpr (variance) {
+                if (result.squares > maxExactSquares - total.squares) {
+                    outsideExactRange.store(true, std::memory_order_relaxed);
+                    return false;
+                }
+                total.squares += result.squares;
+            }
+            total.sum += result.sum;
+        }
+        return true;
+    };
+
+    const int colorConversion = input.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
+    cv::parallel_for_(cv::Range(0, workers), [&](const cv::Range& range) {
+        for (int worker = range.start; worker < range.end; ++worker) {
+            const int firstRow = static_cast<int>(static_cast<std::int64_t>(input.rows) * worker / workers);
+            const int lastRow = static_cast<int>(static_cast<std::int64_t>(input.rows) * (worker + 1) / workers);
+            LaplacianMoments total;
+            if (convertToGray) {
+                cv::Mat grayBand;
+                for (int row = firstRow; row < lastRow;) {
+                    const int end = row + (std::min)(colorBandRows, lastRow - row);
+                    // The full conversion isolates the clipped ROI. Include the neighboring
+                    // rows of that ROI so only its outer edges use reflected borders.
+                    const int top = (std::max)(0, row - 1);
+                    const int bottom = end < input.rows ? end + 1 : end;
+                    cv::cvtColor(input.rowRange(top, bottom), grayBand, colorConversion);
+                    if (!reduceRows(grayBand, row - top, end - top, total)) return;
+                    row = end;
+                }
+            }
+            else if (!reduceRows(input, firstRow, lastRow, total)) {
+                return;
+            }
+            partitions[worker] = total;
+        }
+    }, workers);
+
+    if constexpr (variance) {
+        if (outsideExactRange.load(std::memory_order_relaxed)) return false;
+    }
+    LaplacianMoments total;
+    for (int worker = 0; worker < workers; ++worker) {
+        if constexpr (variance) {
+            if (partitions[worker].squares > maxExactSquares - total.squares) return false;
+            total.squares += partitions[worker].squares;
+        }
+        total.sum += partitions[worker].sum;
+    }
+    // The stencil returns half the exact even Laplacian. Restore its scale
+    // after accumulating the integer sums.
+    const double scale = 1.0 / input.total();
+    score = (2.0 * total.sum) * scale;
+    if constexpr (variance) {
+        const double deviation = std::sqrt((std::max)((4.0 * total.squares) * scale - score * score, 0.0));
+        score = Square(deviation);
+    }
+    return true;
+}
+
+#if CV_VERSION_MAJOR == 5 && CV_VERSION_MINOR == 0
+struct FocusGradientSums
+{
+    double horizontal = 0;
+    double vertical = 0;
+};
+
+#pragma float_control(precise, on, push)
+template<typename Sample>
+__declspec(noinline) FocusGradientSums SumSquaredFocusGradients(const cv::Mat& gray, const cv::Range& rows)
+{
+    auto horizontalLow = _mm256_setzero_pd();
+    auto horizontalHigh = _mm256_setzero_pd();
+    auto verticalLow = _mm256_setzero_pd();
+    auto verticalHigh = _mm256_setzero_pd();
+    FocusGradientSums tail;
+    const auto accumulate = [](__m256i center, __m256i neighbor, __m256d& low, __m256d& high) {
+        const auto difference = _mm256_cvtepi32_ps(_mm256_sub_epi32(center, neighbor));
+        const auto squared = _mm256_mul_ps(difference, difference);
+        low = _mm256_add_pd(low, _mm256_cvtps_pd(_mm256_castps256_ps128(squared)));
+        high = _mm256_add_pd(high, _mm256_cvtps_pd(_mm256_extractf128_ps(squared, 1)));
+    };
+    const auto squareDifference = [](Sample first, Sample second) {
+        const float difference = static_cast<float>(first - second);
+        return difference * difference;
+    };
+    const int columns = gray.cols;
+    for (int y = rows.start; y < rows.end; ++y) {
+        const Sample* row = gray.ptr<Sample>(y);
+        // A self-difference in the last row contributes zero to the vertical sum.
+        const Sample* next = gray.ptr<Sample>(y + (y + 1 < gray.rows));
+        int x = 0;
+        for (; x <= columns - 9; x += 8) {
+            const auto center = LoadFocusSamples(row + x);
+            accumulate(center, LoadFocusSamples(row + x + 1), horizontalLow, horizontalHigh);
+            accumulate(center, LoadFocusSamples(next + x), verticalLow, verticalHigh);
+        }
+        for (; x < columns - 1; ++x) {
+            tail.horizontal += squareDifference(row[x], row[x + 1]);
+            tail.vertical += squareDifference(row[x], next[x]);
+        }
+        tail.vertical += squareDifference(row[x], next[x]);
+    }
+    alignas(32) double lanes[4];
+    const auto finish = [&](double& sum, __m256d low, __m256d high) {
+        _mm256_store_pd(lanes, _mm256_add_pd(low, high));
+        for (double lane : lanes) sum += lane;
+    };
+    finish(tail.horizontal, horizontalLow, horizontalHigh);
+    finish(tail.vertical, verticalLow, verticalHigh);
+    return tail;
+}
+
+double FocusGradientTailCorrection(const cv::Mat& gray, int count, bool horizontal)
+{
+    // OpenCV 5.0's x64 CV_32F sum processes groups of six double SIMD vectors.
+    // 48 is a multiple of that group for SSE2, AVX2 and AVX-512. Its scalar
+    // tail can round groups of four float squares before widening them.
+    constexpr int sumBlock = 48;
+    const int tail = count % sumBlock;
+    if (tail < 4) return 0.0;
+
+    const int columns = gray.cols - horizontal;
+    alignas(32) float squares[sumBlock];
+    double exactSum = 0.0;
+    for (int k = 0; k < tail; ++k) {
+        const int index = count - tail + k;
+        const int y = index / columns;
+        const int x = index % columns;
+        const float difference = static_cast<float>(gray.ptr<std::uint16_t>(y)[x]
+            - gray.ptr<std::uint16_t>(y + !horizontal)[x + horizontal]);
+        squares[k] = difference * difference;
+        exactSum += squares[k];
+    }
+    // Recover this small integer sum from the original mean kernel. The
+    // reciprocal's error is less than half an integer at this size.
+    const double roundedSum = std::round(cv::mean(cv::Mat(1, tail, CV_32F, squares))[0] * tail);
+    return roundedSum - exactSum;
+}
+#pragma float_control(pop)
+#endif
+
+template<typename Sample>
+__declspec(noinline) void FillSquaredFocusGradient(
+	const cv::Mat& gray, cv::Mat& gradient, bool horizontal, const cv::Range& rows)
+{
+	for (int y = rows.start; y < rows.end; ++y) {
+		const Sample* first = gray.ptr<Sample>(y);
+		const Sample* second = horizontal ? first + 1 : gray.ptr<Sample>(y + 1);
+		float* output = gradient.ptr<float>(y);
+		int x = 0;
+		for (; x <= gradient.cols - 8; x += 8) {
+			const auto difference = _mm256_cvtepi32_ps(_mm256_sub_epi32(
+				LoadFocusSamples(first + x), LoadFocusSamples(second + x)));
+			_mm256_storeu_ps(output + x, _mm256_mul_ps(difference, difference));
+		}
+		for (; x < gradient.cols; ++x) {
+			const float difference = static_cast<float>(first[x] - second[x]);
+			output[x] = difference * difference;
+		}
+	}
+}
+#endif
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+constexpr int kTenengradBandRows = 64;
+
+double MeanTenengradInBands(const cv::Mat& input)
+{
+    // Retain the full magnitude plane for the original cv::mean reduction.
+    // Row views let Sobel read the same halo and original image border.
+    // Full bands also keep the x64 magnitude kernel's vector tails aligned.
+    const bool convertToGray = input.channels() != 1;
+    cv::Mat magnitude(input.size(), CV_32F);
+    const int bandCount = (input.rows - 1) / kTenengradBandRows + 1;
+    cv::parallel_for_(cv::Range(0, bandCount), [&](const cv::Range& bands) {
+        cv::Mat grayBand;
+        cv::Mat horizontal;
+        cv::Mat vertical;
+        for (int band = bands.start; band < bands.end; ++band) {
+            const int top = band * kTenengradBandRows;
+            const int bottom = top + (std::min)(input.rows - top, kTenengradBandRows);
+            cv::Mat inputs;
+            if (convertToGray) {
+                // Use one halo row for the Sobel kernel on each interior band edge.
+                const int first = top - (top > 0);
+                const int end = bottom + (bottom < input.rows);
+                cv::cvtColor(input.rowRange(first, end), grayBand,
+                    input.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY);
+                inputs = grayBand.rowRange(top - first, bottom - first);
+            }
+            else {
+                inputs = input.rowRange(top, bottom);
+            }
+            cv::Sobel(inputs, horizontal, CV_32F, 1, 0, 3);
+            cv::Sobel(inputs, vertical, CV_32F, 0, 1, 3);
+            auto outputs = magnitude.rowRange(top, bottom);
+            cv::magnitude(horizontal, vertical, outputs);
+        }
+    }, (std::min)(8, cv::getNumThreads()));
+    return cv::mean(magnitude)[0];
+}
+#endif
+
+#if defined(_M_X64) && !defined(_M_ARM64EC) && CV_VERSION_MAJOR == 5 && CV_VERSION_MINOR == 0
+struct FocusIntegerMoments
+{
+    std::uint64_t sum = 0;
+    std::uint64_t squares = 0;
+    bool complete = false;
+};
+
+__declspec(noinline) void AccumulateFocusMoments16(const cv::Mat& gray, FocusIntegerMoments& total)
+{
+    auto squares = _mm256_setzero_si256();
+    const auto low32 = _mm256_set1_epi64x(0xffffffff);
+    const auto low16 = _mm256_set1_epi32(0xffff);
+    for (int y = 0; y < gray.rows; ++y) {
+        const unsigned char* row = gray.ptr<unsigned char>(y);
+        auto sums = _mm256_setzero_si256();
+        int x = 0;
+        for (; x <= gray.cols - 16; x += 16) {
+            const auto samples = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(row + 2 * x));
+            sums = _mm256_add_epi32(sums, _mm256_add_epi32(
+                _mm256_and_si256(samples, low16), _mm256_srli_epi32(samples, 16)));
+            const auto squareLow = _mm256_mullo_epi16(samples, samples);
+            const auto squareHigh = _mm256_mulhi_epu16(samples, samples);
+            const auto lowHalf = _mm256_unpacklo_epi16(squareLow, squareHigh);
+            const auto highHalf = _mm256_unpackhi_epi16(squareLow, squareHigh);
+            squares = _mm256_add_epi64(squares, _mm256_add_epi64(
+                _mm256_and_si256(lowHalf, low32), _mm256_srli_epi64(lowHalf, 32)));
+            squares = _mm256_add_epi64(squares, _mm256_add_epi64(
+                _mm256_and_si256(highHalf, low32), _mm256_srli_epi64(highHalf, 32)));
+        }
+        alignas(32) std::uint32_t rowSums[8];
+        _mm256_store_si256(reinterpret_cast<__m256i*>(rowSums), sums);
+        for (const auto sum : rowSums) total.sum += sum;
+        for (; x < gray.cols; ++x) {
+            std::uint16_t value;
+            std::memcpy(&value, row + 2 * x, sizeof(value));
+            total.sum += value;
+            total.squares += static_cast<std::uint64_t>(value) * value;
+        }
+    }
+    alignas(32) std::uint64_t totals[4];
+    _mm256_store_si256(reinterpret_cast<__m256i*>(totals), squares);
+    for (const auto square : totals) total.squares += square;
+    _mm256_zeroupper();
+}
+
+constexpr std::uint64_t maximumExactFocusSquares = std::uint64_t{1} << 53;
+
+bool SampledFocusSquaresFit(const cv::Mat& input, int conversion)
+{
+    // A small grid can reject an obviously bright frame before repeating work
+    // on the legacy path. Only the complete integer sum can admit a fast result.
+    constexpr int side = 16;
+    constexpr int count = side * side;
+    std::array<std::uint16_t, count * 4> samples;
+    const std::size_t pixelBytes = input.elemSize();
+    auto* output = reinterpret_cast<unsigned char*>(samples.data());
+    for (int row = 0; row < side; ++row) {
+        const auto* source = input.ptr<unsigned char>(
+            static_cast<int>(std::int64_t{2 * row + 1} * input.rows / (2 * side)));
+        for (int column = 0; column < side; ++column) {
+            const auto x = std::int64_t{2 * column + 1} * input.cols / (2 * side);
+            std::memcpy(output, source + x * pixelBytes, pixelBytes);
+            output += pixelBytes;
+        }
+    }
+    const cv::Mat sample(side, side, input.type(), samples.data());
+    cv::Mat gray;
+    if (input.channels() == 1) gray = sample;
+    else cv::cvtColor(sample, gray, conversion);
+    FocusIntegerMoments summary;
+    AccumulateFocusMoments16(gray, summary);
+    return summary.squares <= maximumExactFocusSquares * count / input.total();
+}
+
+bool TryReduceFocusDeviation16(const cv::Mat& input, double& deviation)
+{
+    if (input.depth() != CV_16U || input.cols > 65536 || input.cols < 32
+        || (input.channels() != 1 && input.channels() != 3 && input.channels() != 4)
+        || input.total() < 4 * 1024 * 1024 || input.total() > (std::numeric_limits<int>::max)()
+        || !cv::checkHardwareSupport(CV_CPU_AVX2)
+        || (_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls
+        || !cv::ipp::useIPP() || cv::ipp::useIPP_NotExact()) {
+        return false;
+    }
+
+    constexpr int maximumWorkers = 8;
+    constexpr int bandRows = 128;
+    const int workers = (std::max)(1, (std::min)({maximumWorkers, input.rows, cv::getNumThreads()}));
+    std::array<FocusIntegerMoments, maximumWorkers> partitions;
+    const int conversion = input.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
+    if (!SampledFocusSquaresFit(input, conversion)) return false;
+    std::atomic<std::uint64_t> completedSquares{0};
+    cv::parallel_for_(cv::Range(0, workers), [&](const cv::Range& range) {
+        if ((_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls
+            || !cv::ipp::useIPP() || cv::ipp::useIPP_NotExact()) return;
+        cv::Mat gray;
+        for (int worker = range.start; worker < range.end; ++worker) {
+            const int first = static_cast<int>(static_cast<std::int64_t>(input.rows) * worker / workers);
+            const int end = static_cast<int>(static_cast<std::int64_t>(input.rows) * (worker + 1) / workers);
+            auto& partial = partitions[worker];
+            for (int row = first; row < end;) {
+                if (completedSquares.load(std::memory_order_relaxed) > maximumExactFocusSquares) return;
+                const int bottom = row + (std::min)(end - row, bandRows);
+                const auto source = input.rowRange(row, bottom);
+                const auto before = partial.squares;
+                if (input.channels() == 1) {
+                    AccumulateFocusMoments16(source, partial);
+                }
+                else {
+                    cv::cvtColor(source, gray, conversion);
+                    AccumulateFocusMoments16(gray, partial);
+                }
+                completedSquares.fetch_add(partial.squares - before, std::memory_order_relaxed);
+                row = bottom;
+            }
+            partial.complete = true;
+        }
+    }, workers);
+
+    FocusIntegerMoments total;
+    for (int worker = 0; worker < workers; ++worker) {
+        if (!partitions[worker].complete) return false;
+        total.sum += partitions[worker].sum;
+        total.squares += partitions[worker].squares;
+    }
+    // OpenCV's double sum is independent of grouping in this integer range.
+    if (total.squares > maximumExactFocusSquares) return false;
+    const double scale = 1.0 / input.total();
+    const double mean = total.sum * scale;
+    deviation = std::sqrt((std::max)(total.squares * scale - mean * mean, 0.0));
+    return true;
+}
+#endif
+
+bool TryReduceFocusGradient(const cv::Mat& gray, double& horizontalMean, double& verticalMean)
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+	if ((gray.depth() != CV_8U && gray.depth() != CV_16U)
+		|| gray.total() < 256 * 1024
+		|| gray.total() > (std::numeric_limits<int>::max)()
+		|| !cv::checkHardwareSupport(CV_CPU_AVX2)
+		|| (_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls) {
+		return false;
+	}
+
+#if CV_VERSION_MAJOR == 5 && CV_VERSION_MINOR == 0
+	constexpr int maxWorkers = 8;
+	const int workers = (std::max)(1, (std::min)({maxWorkers, gray.rows, cv::getNumThreads()}));
+	std::array<FocusGradientSums, maxWorkers> sums{};
+	std::atomic<bool> defaultControls = true;
+	cv::parallel_for_(cv::Range(0, workers), [&](const cv::Range& range) {
+		if ((_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls) {
+			defaultControls.store(false, std::memory_order_relaxed);
+			return;
+		}
+		for (int worker = range.start; worker < range.end; ++worker) {
+			const int first = static_cast<int>(static_cast<std::int64_t>(gray.rows) * worker / workers);
+			const int end = static_cast<int>(static_cast<std::int64_t>(gray.rows) * (worker + 1) / workers);
+			sums[worker] = gray.depth() == CV_8U
+				? SumSquaredFocusGradients<unsigned char>(gray, cv::Range(first, end))
+				: SumSquaredFocusGradients<std::uint16_t>(gray, cv::Range(first, end));
+		}
+	}, workers);
+	if (!defaultControls.load(std::memory_order_relaxed)) return false;
+
+	FocusGradientSums total;
+	for (int worker = 0; worker < workers; ++worker) {
+		total.horizontal += sums[worker].horizontal;
+		total.vertical += sums[worker].vertical;
+	}
+	// Every float square is an integer. Below 2^53, the double additions are exact
+	// regardless of grouping. Restore OpenCV's separate float tail rounding for 16U.
+	constexpr double exactSumLimit = static_cast<double>(std::uint64_t{1} << 53);
+	if (total.horizontal < exactSumLimit && total.vertical < exactSumLimit) {
+		const int horizontalCount = static_cast<int>(gray.total()) - gray.rows;
+		const int verticalCount = static_cast<int>(gray.total()) - gray.cols;
+		if (gray.depth() == CV_16U) {
+			total.horizontal += FocusGradientTailCorrection(gray, horizontalCount, true);
+			total.vertical += FocusGradientTailCorrection(gray, verticalCount, false);
+		}
+		if (total.horizontal < exactSumLimit && total.vertical < exactSumLimit) {
+			horizontalMean = total.horizontal * (1.0 / horizontalCount);
+			verticalMean = total.vertical * (1.0 / verticalCount);
+			return true;
+		}
+	}
+#endif
+
+	// Keep the original dimensions, strides and cv::mean reduction for both
+	// axes while storing the squared differences in the same buffer.
+	const size_t requiredPixels = gray.total() - (std::min)(gray.rows, gray.cols);
+	cv::Mat backing(1, static_cast<int>(requiredPixels), CV_32F);
+	const auto meanOfGradient = [&](bool horizontal, double& mean) {
+		cv::Mat gradient(gray.rows - !horizontal, gray.cols - horizontal, CV_32F, backing.data);
+		const int stripes = (std::min)({gradient.rows, 8, cv::getNumThreads()});
+		std::atomic<bool> sameRounding = true;
+		cv::parallel_for_(cv::Range(0, gradient.rows), [&](const cv::Range& rows) {
+			if ((_mm_getcsr() & FocusMxcsrControls) != DefaultFocusMxcsrControls) {
+				sameRounding.store(false, std::memory_order_relaxed);
+				return;
+			}
+			if (gray.depth() == CV_8U) {
+				FillSquaredFocusGradient<unsigned char>(gray, gradient, horizontal, rows);
+			}
+			else {
+				FillSquaredFocusGradient<std::uint16_t>(gray, gradient, horizontal, rows);
+			}
+		}, stripes);
+		if (!sameRounding.load(std::memory_order_relaxed)) return false;
+		mean = cv::mean(gradient)[0];
+		return true;
+	};
+	return meanOfGradient(true, horizontalMean) && meanOfGradient(false, verticalMean);
+#else
+	return false;
+#endif
+}
 #ifdef _MSC_VER
 #pragma float_control(pop)
 #endif
@@ -837,12 +1532,36 @@ COLORVISIONCORE_API void M_FreeHImageData(unsigned char* data)
 COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, RoiRect roi)
 {
 	return GuardDoubleExport([&]() -> double {
+		const cv::Mat input = ClipToRoi(CreateMatView(img), roi);
+		double value = -1.0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+		const auto reduceIntegerLaplacian = [&](const cv::Mat& view) {
+			if (type == VarianceOfLaplacian) return TryReduceIntegerLaplacian<std::uint16_t, true>(view, value);
+			return view.depth() == CV_8U
+				? TryReduceIntegerLaplacian<unsigned char, false>(view, value)
+				: TryReduceIntegerLaplacian<std::uint16_t, false>(view, value);
+		};
+		if ((type == Laplacian || type == VarianceOfLaplacian) && (input.channels() == 3 || input.channels() == 4)
+			&& reduceIntegerLaplacian(input)) {
+			return value;
+		}
+		if (type == Tenengrad && (input.channels() == 3 || input.channels() == 4)
+			&& (input.depth() == CV_8U || input.depth() == CV_16U) && input.cols >= 2
+			&& input.total() >= 4 * 1024 * 1024 && input.rows > kTenengradBandRows
+			&& cv::checkHardwareSupport(CV_CPU_AVX2)) {
+			return MeanTenengradInBands(input);
+		}
+#endif
+#if defined(_M_X64) && !defined(_M_ARM64EC) && CV_VERSION_MAJOR == 5 && CV_VERSION_MINOR == 0
+		if ((type == Variance || type == StandardDeviation) && TryReduceFocusDeviation16(input, value)) {
+			return type == Variance ? Square(value) : value;
+		}
+#endif
 		cv::Mat gray_mat;
-		if (!TryBuildGrayFocusInput(img, roi, gray_mat)) {
+		if (!TryBuildGrayFocusInput(input, gray_mat)) {
 			return -1.0;
 		}
 
-		double value = -1.0;
 		cv::Mat mean;
 		cv::Mat stddev;
 		cv::Mat grad_x;
@@ -865,6 +1584,13 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 			if (gray_mat.rows < 2 || gray_mat.cols < 2) {
 				return 0.0;
 			}
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+			if ((gray_mat.depth() == CV_8U || gray_mat.depth() == CV_16U)
+				&& gray_mat.total() >= 512 * 1024 && gray_mat.rows > kTenengradBandRows) {
+				value = MeanTenengradInBands(gray_mat);
+				break;
+			}
+#endif
 			cv::Sobel(gray_mat, grad_x, CV_32F, 1, 0, 3);
 			cv::Sobel(gray_mat, grad_y, CV_32F, 0, 1, 3);
 			cv::magnitude(grad_x, grad_y, gradient_mat);
@@ -878,6 +1604,11 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 				return 0.0;
 			}
 			const bool variance = type == VarianceOfLaplacian;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+			if (reduceIntegerLaplacian(gray_mat)) {
+				break;
+			}
+#endif
 			if (gray_mat.depth() == CV_8U && gray_mat.total() >= 256 * 1024
 				&& gray_mat.total() <= (std::numeric_limits<int>::max)()) {
 				value = ReduceLaplacian8(gray_mat, variance);
@@ -896,8 +1627,15 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 		}
 
 		case EnergyOfGradient:
+		{
 			if (gray_mat.rows < 2 || gray_mat.cols < 2) {
 				return 0.0;
+			}
+			double horizontalMean = 0.0;
+			double verticalMean = 0.0;
+			if (TryReduceFocusGradient(gray_mat, horizontalMean, verticalMean)) {
+				value = horizontalMean + verticalMean;
+				break;
 			}
 			cv::subtract(gray_mat(cv::Rect(1, 0, gray_mat.cols - 1, gray_mat.rows)), gray_mat(cv::Rect(0, 0, gray_mat.cols - 1, gray_mat.rows)), grad_x, cv::noArray(), CV_32F);
 			cv::subtract(gray_mat(cv::Rect(0, 1, gray_mat.cols, gray_mat.rows - 1)), gray_mat(cv::Rect(0, 0, gray_mat.cols, gray_mat.rows - 1)), grad_y, cv::noArray(), CV_32F);
@@ -905,12 +1643,23 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 			cv::multiply(grad_y, grad_y, grad_y);
 			value = cv::mean(grad_x)[0] + cv::mean(grad_y)[0];
 			break;
+		}
 
 		case SpatialFrequency:
 		{
 			if (gray_mat.rows < 2 || gray_mat.cols < 2) {
 				return 0.0;
 			}
+
+#if defined(_M_FP_FAST)
+			// Release /fp:fast folds each squared square root to its input.
+			double horizontalMean = 0.0;
+			double verticalMean = 0.0;
+			if (TryReduceFocusGradient(gray_mat, horizontalMean, verticalMean)) {
+				value = std::sqrt(horizontalMean + verticalMean);
+				break;
+			}
+#endif
 
 			double RF = 0.0;
 			double CF = 0.0;
@@ -2003,6 +2752,19 @@ COLORVISIONCORE_API int M_RemoveMoire(HImage img, HImage* outImage)
 		cv::Mat mat = CreateMatView(img);
 		if (mat.empty())
 			return -1;
+		if ((mat.depth() == CV_8U || mat.depth() == CV_16U) && mat.total() >= 8 * 1024 * 1024
+			&& mat.rows >= 512 && mat.cols >= 32) {
+			const size_t stride = static_cast<size_t>(mat.cols) * mat.elemSize();
+			if (stride > static_cast<size_t>((std::numeric_limits<int>::max)())) return -6;
+			size_t bytes;
+			if (!HImageTryMultiplySize(mat.rows, stride, &bytes)) return -7;
+			CoTaskMemBuffer buffer(static_cast<unsigned char*>(CoTaskMemAlloc(bytes)));
+			if (!buffer) return ExportAllocationFailed;
+			cv::Mat output(mat.rows, mat.cols, mat.type(), buffer.get(), stride);
+			removeMoireInRowBands(mat, output);
+			*outImage = HImage{ mat.rows, mat.cols, mat.channels(), img.depth, static_cast<int>(stride), false, buffer.release() };
+			return 0;
+		}
 		cv::Mat dst = removeMoire(mat);
 		return MatToHImage(dst, outImage);
 		});
@@ -2077,12 +2839,13 @@ COLORVISIONCORE_API int M_Fusion(const char* fusionjson, HImage* outImage)
 
 		std::vector<std::string> files;
 		FusionOptions options;
-		if (!ParseFusionRequest(fusionjson, files, options)) {
+		bool inputFilesReadLocked = false;
+		if (!ParseFusionRequest(fusionjson, files, options, inputFilesReadLocked)) {
 			return ExportInvalidArgument;
 		}
 
 		std::vector<cv::Mat> imgs;
-		const int loadCode = LoadImagesParallel(files, imgs);
+		const int loadCode = LoadImagesParallel(files, imgs, inputFilesReadLocked);
 		if (loadCode != 0) {
 			return loadCode;
 		}

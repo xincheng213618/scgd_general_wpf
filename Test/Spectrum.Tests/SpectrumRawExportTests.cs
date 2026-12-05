@@ -1,5 +1,6 @@
 using cvColorVision;
 using CsvHelper;
+using Spectrum.Data;
 using System.Globalization;
 using System.IO;
 using EngineResult = ColorVision.Engine.Services.Devices.Spectrum.Views.ViewResultSpectrum;
@@ -115,47 +116,95 @@ public sealed class SpectrumRawExportTests
     }
 
     [Fact]
-    public async Task PluginRawSnapshotUsesStoredProfileEvenWhenExportModeChanged()
+    public Task PluginRawSnapshotUsesStoredProfileEvenWhenExportModeChanged() => WithTemporaryDatabase(async manager =>
+    {
+        var model = new SprectrumModel
+        {
+            ColorParam = new COLOR_PARA { fPL = [1, -0.5f, 0.25f], fSpect1 = 500, fSpect2 = 502, fInterval = 1, fPlambda = 2 }
+        };
+        var profile = new SpectrumMeasurementProfile
+        {
+            InputParametersJson = "{\"RequestedIntTime\":10,\"SmoothingMethod\":1}",
+            StepDetailsJson = "{\"ActualIntTime\":12,\"EqeMeasurement\":true}", MeasurementMode = "LuminousFlux"
+        };
+        var result = manager.SaveMeasurement(model, 5, 10, profile);
+        Assert.NotNull(result.AcquisitionParametersJson);
+        manager.LoadAll(-1);
+        var historical = Assert.Single(manager.ViewResluts);
+        var record = Assert.Single(await manager.CreateRawExportSnapshotAsync([historical], false));
+        Assert.Equal("MeasurementProfile", record.ModeSource);
+        Assert.Equal("LuminousFlux", record.Mode);
+        Assert.Equal("W/nm", record.AbsoluteUnit);
+        Assert.Contains("SmoothingMethod", record.AcquisitionParametersJson!);
+        Assert.Contains("ActualIntTime", record.AcquisitionParametersJson!);
+        Assert.Equal(new float[] { 1, -0.5f, 0.25f }, record.Samples);
+    });
+
+    [Theory]
+    [InlineData(0f, 0f, 0f, 10_000, "InvalidStoredMetadata", "")]
+    [InlineData(0f, 100f, 0f, 10_000, "InvalidStoredMetadata", "")]
+    [InlineData(380f, 0f, 0.1f, 10_000, "StoredIntervalWithoutValidEnd", "380")]
+    [InlineData(380f, 780f, 0.1f, 4_001, "StoredMetadata", "380")]
+    public Task SavedMeasurementRawExportUsesAcquisitionGrid(
+        float start, float end, float interval, int sampleCount, string gridSource, string firstWavelength) => WithTemporaryDatabase(async manager =>
+    {
+        var samples = new float[10_000];
+        samples[0] = 2;
+        samples[sampleCount - 1] = -0.5f;
+        var model = new SprectrumModel
+        {
+            ColorParam = new COLOR_PARA { fPL = samples, fSpect1 = start, fSpect2 = end, fInterval = interval, fPlambda = 3 }
+        };
+        var result = manager.SaveMeasurement(model, null, null, new SpectrumMeasurementProfile());
+        manager.LoadAll(-1);
+        var historical = Assert.Single(manager.ViewResluts);
+
+        Assert.Equal(4_001, result.SpectrumPointCount);
+        Assert.Equal(result.SpectrumPointCount, historical.SpectrumPointCount);
+        Assert.Equal(0.1f, result.fInterval);
+        Assert.Equal(result.fInterval, historical.fInterval);
+        Assert.Equal(result.Id, historical.Id);
+        var records = await manager.CreateRawExportSnapshotAsync([result, historical], false);
+        foreach (var record in records)
+        {
+            Assert.Equal(start, record.StartWavelength);
+            Assert.Equal(end, record.StoredEndWavelength);
+            Assert.Equal(interval, record.Interval);
+            Assert.Equal(sampleCount, record.Samples.Length);
+            var rows = Read(SpectrumRawExporter.CreateCsv([record]));
+            Assert.Equal(sampleCount, rows.Count);
+            Assert.Equal(gridSource, rows[0]["GridSource"]);
+            Assert.Equal(firstWavelength, rows[0]["Wavelength(nm)"]);
+            if (firstWavelength.Length == 0)
+                Assert.Empty(rows[^1]["Wavelength(nm)"]);
+            Assert.Equal("-0.5", rows[^1]["RelativeSpectrum"]);
+            Assert.Equal("-1.5", rows[^1]["AbsoluteSpectrum"]);
+        }
+        Assert.Equal(10_000, records[0].StoredArrayLength);
+        Assert.Equal(sampleCount, records[1].StoredArrayLength);
+    });
+
+    private static async Task WithTemporaryDatabase(Func<ViewResultManager, Task> run)
     {
         var previousConfig = ColorVision.UI.ConfigService.Instance;
-        var managerType = typeof(Spectrum.Data.ViewResultManager);
+        var managerType = typeof(ViewResultManager);
         var initialized = managerType.GetField("_dbInitialized", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
         object? previousInitialized = initialized.GetValue(null);
-        string previousDirectory = Spectrum.Data.ViewResultManager.DirectoryPath;
-        string previousDatabase = Spectrum.Data.ViewResultManager.SqliteDbPath;
-        string path = Path.Combine(Path.GetTempPath(), $"spectrum-raw-profile-{Guid.NewGuid():N}.db");
+        string previousDirectory = ViewResultManager.DirectoryPath;
+        string previousDatabase = ViewResultManager.SqliteDbPath;
+        string path = Path.Combine(Path.GetTempPath(), $"spectrum-raw-{Guid.NewGuid():N}.db");
         ColorVision.UI.ConfigService.SetInstance(new ColorVision.UI.ConfigHandler { IsAutoSave = false });
         try
         {
-            Spectrum.Data.ViewResultManager.DirectoryPath = Path.GetTempPath();
-            Spectrum.Data.ViewResultManager.SqliteDbPath = path;
+            ViewResultManager.DirectoryPath = Path.GetTempPath();
+            ViewResultManager.SqliteDbPath = path;
             initialized.SetValue(null, false);
-            var manager = new Spectrum.Data.ViewResultManager();
-            var model = new Spectrum.Data.SprectrumModel
-            {
-                ColorParam = new COLOR_PARA { fPL = [1, -0.5f, 0.25f], fSpect1 = 500, fSpect2 = 502, fInterval = 1, fPlambda = 2 }
-            };
-            var profile = new Spectrum.Data.SpectrumMeasurementProfile
-            {
-                InputParametersJson = "{\"RequestedIntTime\":10,\"SmoothingMethod\":1}",
-                StepDetailsJson = "{\"ActualIntTime\":12,\"EqeMeasurement\":true}", MeasurementMode = "LuminousFlux"
-            };
-            var result = manager.SaveMeasurement(model, 5, 10, profile);
-            Assert.NotNull(result.AcquisitionParametersJson);
-            // A historical result has no in-memory profile, so export must query its own ID.
-            var historical = new PluginResult(model);
-            var record = Assert.Single(await manager.CreateRawExportSnapshotAsync([historical], false));
-            Assert.Equal("MeasurementProfile", record.ModeSource);
-            Assert.Equal("LuminousFlux", record.Mode);
-            Assert.Equal("W/nm", record.AbsoluteUnit);
-            Assert.Contains("SmoothingMethod", record.AcquisitionParametersJson!);
-            Assert.Contains("ActualIntTime", record.AcquisitionParametersJson!);
-            Assert.Equal(new float[] { 1, -0.5f, 0.25f }, record.Samples);
+            await run(new ViewResultManager());
         }
         finally
         {
-            Spectrum.Data.ViewResultManager.DirectoryPath = previousDirectory;
-            Spectrum.Data.ViewResultManager.SqliteDbPath = previousDatabase;
+            ViewResultManager.DirectoryPath = previousDirectory;
+            ViewResultManager.SqliteDbPath = previousDatabase;
             initialized.SetValue(null, previousInitialized);
             ColorVision.UI.ConfigService.SetInstance(previousConfig);
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();

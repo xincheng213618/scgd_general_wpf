@@ -72,6 +72,10 @@ class FrontendSpaTests(unittest.TestCase):
     def test_known_spa_entry_points_support_direct_navigation_and_refresh(self):
         paths = (
             "/",
+            "/plugins",
+            "/releases",
+            "/tools",
+            "/updates",
             "/account",
             "/account?password_change=required",
             "/feedback",
@@ -94,6 +98,87 @@ class FrontendSpaTests(unittest.TestCase):
                     response.headers["Cache-Control"],
                     "no-cache, must-revalidate",
                 )
+                self.assertNotIn("Link", response.headers)
+
+    def test_public_routes_select_only_their_own_generated_html(self):
+        entries = (
+            ("/", "home", "/api/site/home/downloads"),
+            ("/plugins", "plugins", "/api/plugins?SortBy=updated&SortOrder=desc&Page=1&PageSize=12"),
+            (
+                "/releases", "releases",
+                "/api/site/releases?view=compact&page=1&page_size=25&android_page=1&android_page_size=25",
+            ),
+            ("/tools", "tools", "/api/site/tools"),
+            ("/updates", "updates", "/api/site/updates"),
+        )
+        entry_directory = self.dist / "route-entries"
+        entry_directory.mkdir()
+        for path, name, data_url in entries:
+            body = f'<link rel="modulepreload" href="/assets/{name}.js">'.encode()
+            (entry_directory / f"{name}.html").write_bytes(body)
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.responses.append(response)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data, body)
+                self.assertEqual(response.mimetype, "text/html")
+                self.assertEqual(response.headers.getlist("Link"), [
+                    f"<{data_url}>; rel=preload; as=fetch; crossorigin=anonymous",
+                ])
+
+        for path, name in (("/plugins?page=2", "plugins"), ("/releases?kind=STABLE", "releases")):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.responses.append(response)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data, (entry_directory / f"{name}.html").read_bytes())
+                self.assertNotIn("Link", response.headers)
+
+        for path in ("/plugins/DemoPlugin", "/admin/settings", "/account"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.responses.append(response)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data, self.index_bytes)
+                self.assertNotIn("Link", response.headers)
+        private_entry = self.client.get("/route-entries/home.html")
+        self.responses.append(private_entry)
+        self.assertEqual(private_entry.status_code, 404)
+        self.assertNotIn("Link", private_entry.headers)
+
+    def test_generated_html_keeps_compression_conditional_get_and_range(self):
+        entry_directory = self.dist / "route-entries"
+        entry_directory.mkdir()
+        body = b'<link rel="modulepreload" href="/assets/home.js">'
+        compressed = gzip.compress(body, compresslevel=9, mtime=0)
+        (entry_directory / "home.html").write_bytes(body)
+        (entry_directory / "home.html.gz").write_bytes(compressed)
+
+        gzip_response = self.client.get("/", headers={"Accept-Encoding": "gzip"})
+        self.responses.append(gzip_response)
+        self.assertEqual(gzip_response.status_code, 200)
+        self.assertEqual(gzip_response.data, compressed)
+        self.assertEqual(gzip_response.headers["Content-Encoding"], "gzip")
+        self.assertIn("Accept-Encoding", gzip_response.headers.get("Vary", ""))
+        self.assertEqual(gzip_response.headers["Cache-Control"], "no-cache, must-revalidate")
+        etag = gzip_response.headers["ETag"]
+
+        unchanged = self.client.get("/", headers={"Accept-Encoding": "gzip", "If-None-Match": etag})
+        partial = self.client.get("/", headers={"Accept-Encoding": "gzip", "Range": "bytes=0-9"})
+        head = self.client.head("/", headers={"Accept-Encoding": "gzip"})
+        self.responses.extend((unchanged, partial, head))
+        self.assertEqual(unchanged.status_code, 304)
+        self.assertEqual(unchanged.headers["Cache-Control"], "no-cache, must-revalidate")
+        self.assertEqual(unchanged.headers["Link"], gzip_response.headers["Link"])
+        self.assertEqual(partial.status_code, 206)
+        self.assertEqual(partial.data, body[:10])
+        self.assertEqual(partial.headers["Content-Range"], f"bytes 0-9/{len(body)}")
+        self.assertIsNone(partial.headers.get("Content-Encoding"))
+        self.assertNotIn("Link", partial.headers)
+        self.assertEqual(head.status_code, 200)
+        self.assertEqual(head.headers["ETag"], etag)
+        self.assertEqual(head.data, b"")
+        self.assertNotIn("Link", head.headers)
 
     def test_benchmark_comparison_page_is_public(self):
         frontend_spa_module._ctx = FrontendSpaContext(check_auth=lambda: False, dist_dir=self.dist)

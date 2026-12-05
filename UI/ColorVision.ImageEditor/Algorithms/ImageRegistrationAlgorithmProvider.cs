@@ -265,9 +265,18 @@ namespace ColorVision.ImageEditor.Algorithms
                     0,
                     []);
             }
-            using Mat window = new();
-            if (parameters.UseHannWindow) Cv2.CreateHanningWindow(window, reference.Size(), MatType.CV_32FC1);
-            Point2d shift = Cv2.PhaseCorrelate(reference, moving, window, out double response);
+            Point2d shift;
+            double response;
+            if (parameters.UseHannWindow && reference.Total() >= 4 * 1024 * 1024)
+            {
+                shift = CorrelateWithHannWindow(reference, moving, out response);
+            }
+            else
+            {
+                using Mat window = new();
+                if (parameters.UseHannWindow) Cv2.CreateHanningWindow(window, reference.Size(), MatType.CV_32FC1);
+                shift = Cv2.PhaseCorrelate(reference, moving, window, out response);
+            }
             cancellationToken.ThrowIfCancellationRequested();
             if (!double.IsFinite(shift.X) || !double.IsFinite(shift.Y) || !double.IsFinite(response))
                 return RegistrationEstimate.Fail("phase_estimate_nonfinite", "Phase correlation produced a non-finite estimate.", "inputs");
@@ -280,6 +289,42 @@ namespace ColorVision.ImageEditor.Algorithms
             double boundedResponse = Math.Clamp(response, 0, 1);
             double confidence = Math.Sqrt(boundedResponse * Math.Clamp(peakQuality.Uniqueness, 0, 1));
             return new RegistrationEstimate(matrix, confidence, double.NaN, 1 - boundedResponse, shift.X, shift.Y, response, peakQuality.Uniqueness, 0, 0, []);
+        }
+
+        private static Point2d CorrelateWithHannWindow(Mat reference, Mat moving, out double response)
+        {
+            int rows = reference.Rows;
+            int columns = reference.Cols;
+            int padRows = Cv2.GetOptimalDFTSize(rows) - rows;
+            int padColumns = Cv2.GetOptimalDFTSize(columns) - columns;
+            bool padded = padRows != 0 || padColumns != 0;
+            using Mat paddedReference = new();
+            using Mat paddedMoving = new();
+            if (padded)
+            {
+                Cv2.CopyMakeBorder(moving, paddedMoving, 0, padRows, 0, padColumns, BorderTypes.Constant, Scalar.All(0));
+                // The privately normalized moving image has no consumers after padding.
+                moving.Release();
+                Cv2.CopyMakeBorder(reference, paddedReference, 0, padRows, 0, padColumns, BorderTypes.Constant, Scalar.All(0));
+            }
+
+            Mat first = padded ? paddedReference : reference;
+            Mat second = padded ? paddedMoving : moving;
+            // Match PhaseCorrelate's input mutation for already optimal dimensions.
+            // For padded inputs, the zero border needs no window multiplication.
+            using (Mat window = new())
+            {
+                Cv2.CreateHanningWindow(window, reference.Size(), MatType.CV_32FC1);
+                var region = new Rect(0, 0, columns, rows);
+                using Mat firstRegion = new(first, region);
+                using Mat secondRegion = new(second, region);
+                Cv2.Multiply(window, firstRegion, firstRegion);
+                Cv2.Multiply(window, secondRegion, secondRegion);
+            }
+
+            // Release the full-size window before OpenCV allocates its FFT buffers.
+            using Mat emptyWindow = new();
+            return Cv2.PhaseCorrelate(first, second, emptyWindow, out response);
         }
 
         private static unsafe PhasePeakQuality MeasurePhasePeakQuality(Mat reference, Mat moving, bool useHannWindow, CancellationToken cancellationToken)
@@ -687,7 +732,7 @@ namespace ColorVision.ImageEditor.Algorithms
                     ColorConversionCodes conversion = channels == 3 ? ColorConversionCodes.BGR2GRAY : ColorConversionCodes.BGRA2GRAY;
                     if (!format.IsFloatingPoint() && source.Total() >= 1_048_576)
                     {
-                        NormalizeColorBands(source, normalized, conversion, 1 / peak, cancellationToken);
+                        OpenCvImageAlgorithms.ConvertColorToGrayInBands(source, normalized, conversion, MatType.CV_32FC1, 1 / peak, cancellationToken);
                     }
                     else
                     {
@@ -702,28 +747,6 @@ namespace ColorVision.ImageEditor.Algorithms
             {
                 normalized.Dispose();
                 throw;
-            }
-        }
-
-        private static void NormalizeColorBands(Mat source, Mat normalized, ColorConversionCodes conversion, double scale, CancellationToken cancellationToken)
-        {
-            int height = source.Rows, width = source.Cols;
-            int grayRowBytes = checked(width * (int)source.ElemSize1());
-            int rowsPerBand = Math.Min(height, Math.Max(1, 512 * 1024 / grayRowBytes));
-            normalized.Create(height, width, MatType.CV_32FC1);
-            using Mat gray = new(rowsPerBand, width, source.Depth());
-            for (int top = 0; top < height;)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                int end = top + Math.Min(rowsPerBand, height - top);
-                using Mat input = source.RowRange(top, end);
-                using Mat output = normalized.RowRange(top, end);
-                using Mat? tail = end - top == rowsPerBand ? null : gray.RowRange(0, end - top);
-                Mat band = tail ?? gray;
-                // Preserve the integer grayscale rounding before scaling into the final float image.
-                Cv2.CvtColor(input, band, conversion);
-                band.ConvertTo(output, MatType.CV_32FC1, scale);
-                top = end;
             }
         }
 

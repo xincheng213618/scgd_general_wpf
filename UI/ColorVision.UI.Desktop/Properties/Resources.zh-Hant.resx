@@ -120,9 +120,6 @@
   <data name="Search" xml:space="preserve">
     <value>搜尋</value>
   </data>
-  <data name="OpenConfigFolder" xml:space="preserve">
-    <value>開啟設定資料夾</value>
-  </data>
   <data name="SetupWizard" xml:space="preserve">
     <value>配置精靈</value>
   </data>
@@ -141,15 +138,7 @@
   <data name="SkipIncompleteConfigPrompt" xml:space="preserve">
     <value>還有未完成的配置，是否跳過</value>
   </data>
-  <data name="ExportSettings" xml:space="preserve">
-    <value>匯出設定</value>
-  </data>
-  <data name="ImportExportSettings" xml:space="preserve">
-    <value>匯入/匯出設定</value>
-  </data>
-  <data name="ImportSettings" xml:space="preserve">
-    <value>匯入設定</value>
-  </data>  <data name="InstallPackage" xml:space="preserve">
+  <data name="InstallPackage" xml:space="preserve">
     <value>安裝包</value>
   </data>
   <data name="Restart" xml:space="preserve">
@@ -204,9 +193,7 @@
   <data name="CheckPluginUpdatesDescription" xml:space="preserve">
     <value>啟動時自動檢查外掛市場是否有可用更新。</value>
   </data>
-  <data name="CheckingForAdditionalProjects" xml:space="preserve">
-    <value>正在檢索是否存在附加項目</value>
-  </data>  <data name="Loading" xml:space="preserve">
+  <data name="Loading" xml:space="preserve">
     <value>載入</value>
   </data>
   <data name="ThirdPartyApps" xml:space="preserve">
@@ -331,15 +318,7 @@
   <data name="ResumeDownload" xml:space="preserve">
     <value>繼續下載</value>
   </data>
-  <data name="PortSwitched" xml:space="preserve">
-    <value>端口 {0} 已被佔用，已切換至端口 {1}</value>
-  </data>
-  <data name="AutoRestartingDownloads" xml:space="preserve">
-    <value>正在自動恢復 {0} 個未完成的下載</value>
-  </data>
-  <data name="Aria2cStartFailed" xml:space="preserve">
-    <value>aria2c 啟動失敗</value>
-  </data>  <data name="ActiveDownloads" xml:space="preserve">
+  <data name="ActiveDownloads" xml:space="preserve">
     <value>正在下載: {0}</value>
   </data>
   <data name="Aria2cServiceStatus" xml:space="preserve">
@@ -351,9 +330,7 @@
   <data name="Aria2cDisconnected" xml:space="preserve">
     <value>未連線</value>
   </data>
-  <data name="ConfigApplied" xml:space="preserve">
-    <value>設定已套用</value>
-  </data>  <data name="RpcPort" xml:space="preserve">
+  <data name="RpcPort" xml:space="preserve">
     <value>RPC 連接埠</value>
   </data>
   <data name="UrlOrMagnetHint" xml:space="preserve">
@@ -402,16 +379,12 @@
   <data name="CustomApp_SelectFolder" xml:space="preserve"><value>Select This Folder</value></data>
   <data name="CustomApp_AddTooltip" xml:space="preserve"><value>Add Custom Application</value></data>
   <data name="CustomApp_AddScriptTooltip" xml:space="preserve"><value>Add Quick Script</value></data>
-  <data name="CustomApp_Category" xml:space="preserve"><value>Category</value></data>
   <data name="CustomApp_ConfirmDelete" xml:space="preserve"><value>Are you sure you want to delete custom application "{0}"?</value></data>
   <data name="CustomApp_ConfirmDeleteTitle" xml:space="preserve"><value>Confirm Delete</value></data>
   <data name="CustomApp_AddScriptTitle" xml:space="preserve"><value>Add Quick Script</value></data>
-  <data name="CustomApp_QuickActions" xml:space="preserve"><value>Quick Actions</value></data>
   <data name="CustomApp_ExeFilter" xml:space="preserve"><value>Executable (*.exe)|*.exe|Batch (*.bat;*.cmd)|*.bat;*.cmd|All Files (*.*)|*.*</value></data>
   <data name="Marketplace_OpenConfig" xml:space="preserve"><value>Click to open {0} configuration</value></data>
   <data name="Marketplace_CreateShortcut" xml:space="preserve"><value>Create Shortcut</value></data>
-  <data name="Config_ExportTitle" xml:space="preserve"><value>Select Export File Location</value></data>
-  <data name="Config_ImportTitle" xml:space="preserve"><value>Select Import File</value></data>
   <data name="CfgApp_Name" xml:space="preserve"><value>Name</value></data>
   <data name="CfgApp_Group" xml:space="preserve"><value>Group</value></data>
   <data name="CfgApp_Type" xml:space="preserve"><value>Type</value></data>
@@ -448,9 +421,6 @@
   </data>
   <data name="FeedbackMessageHint" xml:space="preserve">
     <value>請補充操作步驟、實際情況及預期結果。</value>
-  </data>
-  <data name="FeedbackAttachmentsHint" xml:space="preserve">
-    <value>新增螢幕擷取畫面或檔案，幫助我們了解問題。</value>
   </data>
   <data name="FeedbackNoAttachments" xml:space="preserve">
     <value>尚未新增附件</value>
@@ -514,9 +484,6 @@
   </data>
   <data name="OpenLogFolder" xml:space="preserve">
     <value>開啟日誌目錄</value>
-  </data>
-  <data name="OfflinePackageHint" xml:space="preserve">
-    <value>無網路時，可開啟壓縮檔所在資料夾後手動複製。</value>
   </data>
   <data name="FeedbackEmptyWarning" xml:space="preserve">
     <value>請輸入反饋信息或添加附件</value>
@@ -887,6 +854,8 @@
   <data name="LanRemote_RequestUnavailable" xml:space="preserve"><value>請求已失效，請重新整理狀態後再試。</value></data>
   <data name="LanRemote_SelectJob" xml:space="preserve"><value>請先選擇要本機確認的作業。</value></data>
   <data name="LanRemote_EvidenceFailed" xml:space="preserve"><value>證據擷取失敗：{0}</value></data>
+  <data name="LanRemote_DiagnosticBundleGenerated" xml:space="preserve"><value>診斷套件已產生，申請手機可透過現場直連下載。</value></data>
+  <data name="LanRemote_DiagnosticBundleGenerationFailed" xml:space="preserve"><value>診斷套件產生失敗，已記錄作業結果。</value></data>
   <data name="LanRemote_SnapshotConfirmationTitle" xml:space="preserve"><value>確認主視窗安全快照</value></data>
   <data name="LanRemote_SnapshotConfirmation" xml:space="preserve"><value>將立即擷取一張 ColorVision 主視窗 JPEG。
 
@@ -911,7 +880,7 @@
   <data name="LanRemote_JobTitle_CancelFlow" xml:space="preserve"><value>取消目前主檢測流程</value></data>
   <data name="LanRemote_JobTitle_Other" xml:space="preserve"><value>現場維運作業</value></data>
   <data name="LanRemote_JobNotice_Snapshot" xml:space="preserve"><value>僅擷取 ColorVision 主視窗；可能包含目前可見的檢測資料。手機明確確認後立即擷取，JPEG 僅保留 5 分鐘，由申請裝置讀取一次後刪除。</value></data>
-  <data name="LanRemote_JobNotice_Diagnostics" xml:space="preserve"><value>手機明確確認後產生不含影像、認證資訊、使用者名稱、機器名稱、網路位址或原始日誌的去識別化 ZIP。</value></data>
+  <data name="LanRemote_JobNotice_Diagnostics" xml:space="preserve"><value>本機確認後產生去識別化 ZIP。申請手機可在現場直連時下載。</value></data>
   <data name="LanRemote_JobNotice_ServiceRestart" xml:space="preserve"><value>僅允許透過 ServiceHost 重新啟動固定的 Mosquitto 服務；手機明確確認後立即執行，無需電腦端再次共同簽核。</value></data>
   <data name="LanRemote_JobNotice_ApplicationRestart" xml:space="preserve"><value>僅正常重新啟動目前 ColorVision 應用程式，不接受路徑、參數或其他處理程序；檢測執行中會拒絕。</value></data>
   <data name="LanRemote_JobNotice_Reconnect" xml:space="preserve"><value>僅在 ColorVision 訊息用戶端中斷或訂閱未就緒時重建固定既有連線並復原已登記訂閱，不接受位址、Topic、認證資訊或參數。</value></data>
@@ -1010,4 +979,8 @@
   <data name="DefaultDeleteFileDescription" xml:space="preserve">
     <value>刪除記錄時預設同時刪除檔案</value>
   </data>
+  <data name="StartupReplacementExecutableUnavailable" xml:space="preserve"><value>無法確定目前 ColorVision 執行檔的路徑。</value></data>
+  <data name="StartupReplacementTerminatingProcess" xml:space="preserve"><value>正在結束舊處理程序（PID {0}）</value></data>
+  <data name="StartupReplacementTerminationFailed" xml:space="preserve"><value>無法結束舊處理程序（PID {0}）：{1}</value></data>
+  <data name="StartupReplacementExitTimedOut" xml:space="preserve"><value>已送出強制結束請求，但舊處理程序（PID {0}）在 {1:0.###} 秒後仍未結束。</value></data>
 </root>

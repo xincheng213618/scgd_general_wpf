@@ -65,15 +65,7 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
             return true;
         }
 
-        public override object CreateDefault()
-        {
-            if (ImportTemp != null) return CreateTemp = SensorTemplatePresets.CreateDraft(ImportTemp);
-            var draft = new SensorParam();
-            // Read custom category defaults without creating dictionary rows while previewing.
-            foreach (var definition in SysDictionaryModDetailDao.Instance.GetAllByPid(TemplateDicId))
-                draft.ModDetailModels.Add(new ModDetailModel { SysPid = definition.Id, Pid = -1, ValueA = definition.DefaultValue });
-            return CreateTemp = draft.ModDetailModels.Count > 0 ? draft : SensorTemplatePresets.CreateDraft();
-        }
+        public override object CreateDefault() => CreateTemp = SensorTemplatePresets.CreateDraft(ImportTemp);
 
         public override UserControl CreateUserControl() => new SensorTemplateCreatePreview();
 
@@ -152,21 +144,32 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
         internal static List<ModDetailModel> BuildCreationDetails(SensorParam? draft, int modMasterId, IReadOnlyList<SysDictionaryModDetaiModel> definitions)
         {
             if (definitions.Count == 0) throw new InvalidOperationException("找不到传感器指令定义。");
-            if (draft == null)
-                return definitions.Select(item => new ModDetailModel { SysPid = item.Id, Pid = modMasterId, ValueA = item.DefaultValue }).ToList();
+            draft ??= SensorTemplatePresets.CreateDraft();
             if (draft.ModDetailModels.Count == 0) throw new InvalidOperationException("请至少添加一条传感器指令。");
             var definitionIds = definitions.Select(item => item.Id).ToHashSet();
+            SysDictionaryModDetaiModel? defaultDefinition = null;
             // Commands can share one definition. Copy every row, detach source IDs, and remap
             // imported/portable commands to a definition belonging to the destination type.
-            return draft.ModDetailModels.Select(item => new ModDetailModel
-            {
-                SysPid = definitionIds.Contains(item.SysPid) ? item.SysPid : definitions[0].Id,
-                Pid = modMasterId,
-                ValueA = item.ValueA,
-                ValueB = item.ValueB,
-                IsEnable = item.IsEnable,
-                IsDelete = item.IsDelete
-            }).ToList();
+            return draft.ModDetailModels.Select(item => CopyDetailForInsert(item, modMasterId,
+                definitionIds.Contains(item.SysPid) ? item.SysPid : (defaultDefinition ??= FindDefaultDefinition(definitions)).Id)).ToList();
+        }
+
+        private static ModDetailModel CopyDetailForInsert(ModDetailModel source, int templateId, int definitionId) => new()
+        {
+            SysPid = definitionId,
+            Pid = templateId,
+            ValueA = source.ValueA,
+            ValueB = source.ValueB,
+            IsEnable = source.IsEnable,
+            IsDelete = source.IsDelete
+        };
+
+        private static SysDictionaryModDetaiModel FindDefaultDefinition(IReadOnlyList<SysDictionaryModDetaiModel> definitions)
+        {
+            var available = definitions.Where(definition => definition.IsEnable && !definition.IsDelete).OrderBy(definition => definition.Id).ToList();
+            return available.FirstOrDefault(definition => string.Equals(definition.Symbol, SensorTemplateDictionaryService.DefaultCommandSymbol, StringComparison.Ordinal))
+                ?? available.FirstOrDefault()
+                ?? throw new InvalidOperationException(EngineLocalization.Get("找不到传感器指令定义。"));
         }
 
         public override string Title { get => Code + Properties.Resources.Edit; set { } }
@@ -182,26 +185,74 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
         public override void Save()
         {
             if (SaveIndex.Count == 0) return;
-            using var Db = WorkstationConfiguration.RequireEndpoint().CreateDbClient();
+            var templates = SaveIndex.Where(index => index >= 0 && index < TemplateParams.Count)
+                .Select(index => TemplateParams[index].Value).ToArray();
+            if (templates.Length == 0) return;
+            using var db = WorkstationConfiguration.RequireEndpoint().CreateDbClient();
+            var definition = SaveTemplates(db, templates);
+            if (definition != null) SymbolCache.Instance.Cache.TryAdd(definition.Id, definition);
+        }
 
-            foreach (var index in SaveIndex)
+        internal static SysDictionaryModDetaiModel? SaveTemplates(SqlSugarClient db, IReadOnlyList<SensorParam> templates)
+        {
+            SysDictionaryModDetaiModel? definition = null;
+            var insertedDetails = new List<(ModDetailModel Draft, ModDetailModel Saved)>();
+            if (db.CurrentConnectionConfig.DbType == DbType.MySql)
+                db.Ado.BeginTran(System.Data.IsolationLevel.ReadCommitted);
+            else
+                db.Ado.BeginTran();
+            try
             {
-                if (index > -1 && index < TemplateParams.Count)
+                foreach (var template in templates.OrderBy(template => template.Id))
                 {
-                    var item = TemplateParams[index];
+                    template.ModMaster.Name = template.Name;
+                    // The master update locks the template before checking whether its first command is still missing.
+                    db.Updateable(template.ModMaster).ExecuteCommand();
+                    var existingDetails = template.ModDetailModels.Where(detail => detail.Id > 0).ToList();
+                    if (existingDetails.Count > 0) db.Updateable(existingDetails).ExecuteCommand();
 
-                    item.Value.ModMaster.Name = item.Value.Name;
-                    Db.Updateable(item.Value.ModMaster).ExecuteCommand();
+                    var initialCommand = template.SensorCommands.SingleOrDefault(command => command.Model.Id <= 0 && !string.IsNullOrEmpty(command.Request));
+                    if (initialCommand == null) continue;
 
+                    int templateId = template.Id;
+                    if (!db.Queryable<ModMasterModel>().Any(master => master.Id == templateId && !master.IsDelete)
+                        || db.Queryable<ModDetailModel>().Any(detail => detail.Pid == templateId))
+                        throw new InvalidOperationException(EngineLocalization.Get("模板或指令已更改，请重新打开模板。"));
 
-                    Db.Updateable(item.Value.ModDetailModels.ToList()).ExecuteCommand();
-
+                    definition ??= GetDefinitionForInitialCommand(db);
+                    var saved = CopyDetailForInsert(initialCommand.Model, templateId, definition.Id);
+                    saved.Id = db.Insertable(saved).ExecuteReturnIdentity();
+                    if (saved.Id <= 0)
+                        throw new InvalidOperationException(EngineLocalization.Get("传感器指令保存失败。"));
+                    insertedDetails.Add((initialCommand.Model, saved));
                 }
+                db.Ado.CommitTran();
             }
+            catch
+            {
+                db.Ado.RollbackTran();
+                throw;
+            }
+
+            foreach (var (draft, saved) in insertedDetails)
+            {
+                draft.Id = saved.Id;
+                draft.Pid = saved.Pid;
+                draft.SysPid = saved.SysPid;
+            }
+            return definition;
+        }
+
+        private static SysDictionaryModDetaiModel GetDefinitionForInitialCommand(SqlSugarClient db)
+        {
+            var dictionary = SensorTemplateDictionaryService.GetDefaultDictionary(db)
+                ?? throw new InvalidOperationException(SensorTemplateDictionaryService.GetUnavailableMessage(SensorTemplateDictionaryService.DefaultCategoryCode));
+            SensorTemplateDictionaryService.GetOrCreateDefaultCommandDefinitions(db);
+            return FindDefaultDefinition(db.Queryable<SysDictionaryModDetaiModel>().Where(definition => definition.PId == dictionary.Id).ToList());
         }
     }
 
-    public class SensorCommand : ViewModelBase
+    public partial class SensorCommand : ViewModelBase
     {
         public ModDetailModel Model { get; set; } = new ModDetailModel();
         public SensorCommand(ModDetailModel modDetailModel)
@@ -352,6 +403,8 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
 
         public void RefreshPreviewProperties()
         {
+            OnPropertyChanged(nameof(RequestEcho));
+            OnPropertyChanged(nameof(ResponseEcho));
             OnPropertyChanged(nameof(OriginText));
             OnPropertyChanged(nameof(RequestBracketText));
             OnPropertyChanged(nameof(ResponseBracketText));
@@ -420,11 +473,16 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
             ModMaster = new ModMasterModel { Id = -1, Pid = -1, Name = string.Empty, TenantId = 0 };
             Id = -1;
             InitializeCommands();
-            CreateCommand = new RelayCommand(_ => ModDetailModels.Add(new ModDetailModel { Pid = -1, ValueA = SensorTemplateDictionaryService.DefaultCommandValue }));
         }
         public SensorParam(ModMasterModel modMaster, List<ModDetailModel> modDetails) : base(modMaster, modDetails)
         {
+            CreateCommand = null;
             InitializeCommands();
+        }
+
+        internal void EnsureDefaultCommand()
+        {
+            if (SensorCommands.Count == 0) ModDetailModels.Add(new ModDetailModel { Pid = -1 });
         }
 
         private void InitializeCommands()

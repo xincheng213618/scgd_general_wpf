@@ -263,34 +263,79 @@ namespace Pattern.LinePairMTF
             Cv2.Ellipse(mat, new Point(cx, cy), new Size(size, size), angle, 180, 270, color, -1, LineTypes.AntiAlias);
         }
 
-        // 绘制指定位置的四线对
+        // Draw the filled bands of each quadrant in the original phase.
         private static void DrawFourLinePair(Mat mat, int width, int height, int lineLength, int lineThickness, Scalar lineColor, int xpoint, int ypoint)
         {
-            for (int i = 0; i < lineLength; i++)
+            if (lineLength <= 0)
+                return;
+            if (lineThickness == 0)
+                throw new DivideByZeroException();
+
+            long bandWidth = Math.Abs((long)lineThickness);
+            long period = 2 * bandWidth;
+            long left = unchecked(xpoint - lineLength);
+            long top = unchecked(ypoint - lineLength);
+            // Keep the interleaved draw order when a full scan costs at most one viewport axis plus a period.
+            if (lineLength > Math.Max(width, height) + period)
             {
-                for (int j = 0; j < lineLength; j++)
+                DrawVisibleBands(top, left, horizontal: true);
+                DrawVisibleBands(ypoint, xpoint, horizontal: true);
+                DrawVisibleBands(xpoint, top, horizontal: false);
+                DrawVisibleBands(left, ypoint, horizontal: false);
+                return;
+            }
+
+            for (long offset = 0; offset < lineLength; offset += period)
+            {
+                long visibleBandWidth = Math.Min(bandWidth, lineLength - offset);
+                FillClippedRectangle(left, top + offset, lineLength, visibleBandWidth);
+                FillClippedRectangle(xpoint, ypoint + offset, lineLength, visibleBandWidth);
+                FillClippedRectangle(xpoint + offset, top, visibleBandWidth, lineLength);
+                FillClippedRectangle(left + offset, ypoint, visibleBandWidth, lineLength);
+            }
+
+            void FillClippedRectangle(long x, long y, long rectWidth, long rectHeight)
+            {
+                int x1 = (int)Math.Clamp(x, 0, width);
+                int y1 = (int)Math.Clamp(y, 0, height);
+                int x2 = (int)Math.Clamp(x + rectWidth, 0, width);
+                int y2 = (int)Math.Clamp(y + rectHeight, 0, height);
+                if (x2 > x1 && y2 > y1)
+                    Cv2.Rectangle(mat, new Rect(x1, y1, x2 - x1, y2 - y1), lineColor, -1, LineTypes.Link8);
+            }
+
+            void DrawVisibleBands(long phaseOrigin, long strokeOrigin, bool horizontal)
+            {
+                int phaseLimit = horizontal ? height : width;
+                int strokeLimit = horizontal ? width : height;
+                int strokeStart = (int)Math.Clamp(strokeOrigin, 0, strokeLimit);
+                int strokeEnd = (int)Math.Clamp(strokeOrigin + lineLength, 0, strokeLimit);
+                if (strokeEnd <= strokeStart)
+                    return;
+
+                long visibleStart = Math.Max(0, -phaseOrigin);
+                long visibleEnd = Math.Min(lineLength, phaseLimit - phaseOrigin);
+                if (visibleEnd <= visibleStart)
+                    return;
+
+                // Align with the original period so clipping does not restart the pattern.
+                long firstBand = visibleStart / period * period;
+                for (long band = firstBand; band < visibleEnd; band += period)
                 {
-                    // 横线对
-                    if ((i / lineThickness) % 2 == 0)
-                    {
-                        SetPixelSafe(mat, ypoint - lineLength + i, xpoint - lineLength + j, lineColor); // 左上
-                        SetPixelSafe(mat, ypoint + i, xpoint + j, lineColor); // 右下
-                    }
-                    // 竖线对
-                    if ((j / lineThickness) % 2 == 0)
-                    {
-                        SetPixelSafe(mat, ypoint - lineLength + i, xpoint + j, lineColor); // 右上
-                        SetPixelSafe(mat, ypoint + i, xpoint - lineLength + j, lineColor); // 左下
-                    }
+                    long start = Math.Max(band, visibleStart);
+                    long end = Math.Min(band + bandWidth, visibleEnd);
+                    if (end <= start)
+                        continue;
+
+                    int phaseStart = (int)(phaseOrigin + start);
+                    int bandSize = (int)(end - start);
+                    int strokeSize = strokeEnd - strokeStart;
+                    Rect stripe = horizontal
+                        ? new Rect(strokeStart, phaseStart, strokeSize, bandSize)
+                        : new Rect(phaseStart, strokeStart, bandSize, strokeSize);
+                    Cv2.Rectangle(mat, stripe, lineColor, -1, LineTypes.Link8);
                 }
             }
-        }
-
-        // 边界安全设置像素
-        private static void SetPixelSafe(Mat mat, int y, int x, Scalar color)
-        {
-            if (x >= 0 && x < mat.Width && y >= 0 && y < mat.Height)
-                mat.Set<Vec3b>(y, x, new Vec3b((byte)color.Val0, (byte)color.Val1, (byte)color.Val2));
         }
     }
 

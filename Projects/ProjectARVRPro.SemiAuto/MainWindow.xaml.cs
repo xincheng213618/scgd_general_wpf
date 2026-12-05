@@ -35,12 +35,17 @@ namespace ProjectARVRPro.SemiAuto
         private PendingArvrAction _pendingArvrAction;
         private DateTime _nextHeartbeatUtc = DateTime.MaxValue;
         private int _pgActionRunning;
-        private bool _pgPowerOnForCurrentRun;
+        private bool _pgDisconnecting;
+        private long _pgDisconnectGeneration;
+        private IntegrationProfile _poweredPgProfile;
+        private Task<bool> _pgPowerOnTask;
+        private Task<bool> _pgPowerOffTask;
         private bool _integratedRunActive;
         private bool _integratedRunStarting;
         private bool _integratedRunPaused;
         private bool _integratedRunCancellationRequested;
         private long _arvrConnectionGeneration;
+        private ArvrResultCorrelation _arvrResultCorrelation;
 
         public MainWindow()
         {
@@ -119,7 +124,7 @@ namespace ProjectARVRPro.SemiAuto
                 }
 
                 bool succeeded = await ExecutePendingPgActionAsync(true);
-                if (!succeeded && _integratedRunActive)
+                if (!succeeded && _integratedRunActive && IsCurrentPendingArvrAction(pending))
                     await StopIntegratedRunAsync("PG 联动执行失败", false);
             }
             else
@@ -161,23 +166,30 @@ namespace ProjectARVRPro.SemiAuto
 
         private async void SwitchPgCompleteButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_pendingArvrAction != null && string.Equals(_pendingArvrAction.EventName, "SwitchPG", StringComparison.OrdinalIgnoreCase))
-                await ConfirmPendingArvrAsync();
+            if (_pgDisconnecting)
+                return;
+            PendingArvrAction pending = _pendingArvrAction;
+            if (pending != null && string.Equals(pending.EventName, "SwitchPG", StringComparison.OrdinalIgnoreCase))
+                await ConfirmPendingArvrAsync(pending);
             else
                 await SendEventAsync("SwitchPGCompleted");
         }
 
         private async void AoiCompleteButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_pendingArvrAction != null && string.Equals(_pendingArvrAction.EventName, "AoiSwitchPG", StringComparison.OrdinalIgnoreCase))
-                await ConfirmPendingArvrAsync();
+            if (_pgDisconnecting)
+                return;
+            PendingArvrAction pending = _pendingArvrAction;
+            if (pending != null && string.Equals(pending.EventName, "AoiSwitchPG", StringComparison.OrdinalIgnoreCase))
+                await ConfirmPendingArvrAsync(pending);
             else
                 await SendEventAsync("AOITestSwitchImageComplete");
         }
 
         private async void ConnectPgButton_Click(object sender, RoutedEventArgs e)
         {
-            await ConnectPgAsync();
+            if (!_pgDisconnecting)
+                await ConnectPgAsync();
         }
 
         private async void DisconnectPgButton_Click(object sender, RoutedEventArgs e)
@@ -188,12 +200,30 @@ namespace ProjectARVRPro.SemiAuto
                 return;
             }
 
-            await PowerOffPgAsync("断开 PG");
-            _gecsClient.Disconnect();
-            _nextHeartbeatUtc = DateTime.MaxValue;
-            SetPgConnectionState(false);
-            SetWorkflowStatus(_networkStream == null ? "待机" : "ARVR 已连接", _networkStream != null);
-            AppendLog("PG disconnected.");
+            if (_pgDisconnecting)
+                return;
+
+            long connectionGeneration = Interlocked.Read(ref _arvrConnectionGeneration);
+            _pgDisconnecting = true;
+            _pgDisconnectGeneration++;
+            ClearPendingArvrAction();
+            _executedPgMessages.Clear();
+            try
+            {
+                await PowerOffPgAsync("断开 PG");
+                if (!IsCurrentArvrConnection(connectionGeneration))
+                    return;
+                _gecsClient.Disconnect();
+                _nextHeartbeatUtc = DateTime.MaxValue;
+                SetPgConnectionState(false);
+                SetWorkflowStatus(_networkStream == null ? "待机" : "ARVR 已连接", _networkStream != null);
+                AppendLog("PG disconnected.");
+            }
+            finally
+            {
+                _pgDisconnecting = false;
+                SetPendingControls(_pendingArvrAction);
+            }
         }
 
         private void ConnectionSettingTextBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -243,7 +273,7 @@ namespace ProjectARVRPro.SemiAuto
 
         private async void ConfirmPendingArvrButton_Click(object sender, RoutedEventArgs e)
         {
-            await ConfirmPendingArvrAsync();
+            await ConfirmPendingArvrAsync(_pendingArvrAction);
         }
 
         private void AddPgMappingButton_Click(object sender, RoutedEventArgs e)
@@ -263,6 +293,8 @@ namespace ProjectARVRPro.SemiAuto
 
         private async void SendManualPgCommandButton_Click(object sender, RoutedEventArgs e)
         {
+            if (_pgDisconnecting)
+                return;
             try
             {
                 IntegrationProfile profile = CreateProfileFromUi();
@@ -299,8 +331,11 @@ namespace ProjectARVRPro.SemiAuto
                 return;
             }
 
-            await PowerOffPgAsync("断开 ARVR");
             Disconnect();
+            long connectionGeneration = Interlocked.Read(ref _arvrConnectionGeneration);
+            await PowerOffPgAsync("断开 ARVR");
+            if (!IsCurrentArvrConnection(connectionGeneration))
+                return;
             AppendLog("Disconnected.");
         }
 
@@ -344,6 +379,7 @@ namespace ProjectARVRPro.SemiAuto
             }
 
             Disconnect();
+            long connectionGeneration = Interlocked.Read(ref _arvrConnectionGeneration);
             _integratedRunActive = true;
             _integratedRunStarting = true;
             _integratedRunPaused = false;
@@ -356,7 +392,10 @@ namespace ProjectARVRPro.SemiAuto
 
             try
             {
-                if (!await PowerOffPgAsync("开始新的 PG 联动运行"))
+                bool powerOffSucceeded = await PowerOffPgAsync("开始新的 PG 联动运行");
+                if (!IsCurrentArvrConnection(connectionGeneration))
+                    return;
+                if (!powerOffSucceeded)
                 {
                     await StopIntegratedRunAsync("启动前 PG 下电失败", false);
                     return;
@@ -369,14 +408,23 @@ namespace ProjectARVRPro.SemiAuto
                 }
 
                 IntegrationProfile profile = CreateProfileFromUi();
-                if (!_gecsClient.IsConnectedTo(profile.PgHost, profile.PgPort) && !await ConnectPgAsync())
+                if (!_gecsClient.IsConnectedTo(profile.PgHost, profile.PgPort))
                 {
-                    await StopIntegratedRunAsync("PG 连接失败", false);
-                    return;
+                    bool connected = await ConnectPgAsync();
+                    if (!IsCurrentArvrConnection(connectionGeneration))
+                        return;
+                    if (!connected)
+                    {
+                        await StopIntegratedRunAsync("PG 连接失败", false);
+                        return;
+                    }
                 }
 
                 SetWorkflowStatus("PG 上电中", true);
-                if (!await EnsurePgPowerOnAsync(profile, GetSerialNumber()))
+                bool powerOnSucceeded = await EnsurePgPowerOnAsync(profile, GetSerialNumber());
+                if (!IsCurrentArvrConnection(connectionGeneration))
+                    return;
+                if (!powerOnSucceeded)
                 {
                     await StopIntegratedRunAsync("PG 上电失败", false);
                     return;
@@ -389,7 +437,9 @@ namespace ProjectARVRPro.SemiAuto
                 }
 
                 SetWorkflowStatus("初始化 ARVR", true);
-                await OpenConnectionAsync();
+                await OpenConnectionAsync(connectionGeneration);
+                if (!IsCurrentArvrConnection(connectionGeneration))
+                    return;
                 if (_integratedRunCancellationRequested)
                 {
                     await CompleteIntegratedCancellationAsync("用户取消");
@@ -397,6 +447,8 @@ namespace ProjectARVRPro.SemiAuto
                 }
 
                 await SendEventAsync("ProjectARVRInit");
+                if (!IsCurrentArvrConnection(connectionGeneration))
+                    return;
                 _integratedRunStarting = false;
                 SetWorkflowStatus("PG 联动运行", true);
                 AppendLog("ARVR 初始化请求已发送，等待 SwitchPG 切图请求。");
@@ -404,6 +456,8 @@ namespace ProjectARVRPro.SemiAuto
             }
             catch (Exception ex)
             {
+                if (!IsCurrentArvrConnection(connectionGeneration))
+                    return;
                 AppendLog("PG 联动启动失败: " + ex.Message);
                 await StopIntegratedRunAsync("PG 联动启动失败", false);
                 MessageBox.Show(this, ex.Message, LocalizedText.Get("PG 联动启动失败"), MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -418,31 +472,40 @@ namespace ProjectARVRPro.SemiAuto
                 return;
             }
 
+            Disconnect();
+            long connectionGeneration = Interlocked.Read(ref _arvrConnectionGeneration);
             try
             {
-                if (!await PowerOffPgAsync("开始新的 ARVR 运行"))
+                if (!await PowerOffPgAsync("开始新的 ARVR 运行") || !IsCurrentArvrConnection(connectionGeneration))
                     return;
-                await OpenConnectionAsync();
+                await OpenConnectionAsync(connectionGeneration);
+                if (!IsCurrentArvrConnection(connectionGeneration))
+                    return;
                 if (!string.IsNullOrEmpty(mode))
                     await SendEventAsync(mode == "runall" ? "RunAll" : "ProjectARVRInit");
-                StartReceiveLoop();
+                if (IsCurrentArvrConnection(connectionGeneration))
+                    StartReceiveLoop();
             }
             catch (Exception ex)
             {
+                if (!IsCurrentArvrConnection(connectionGeneration))
+                    return;
+                Disconnect();
                 AppendLog("Connect failed: " + ex.Message);
                 MessageBox.Show(this, ex.Message, LocalizedText.Get("连接失败"), MessageBoxButton.OK, MessageBoxImage.Warning);
-                Disconnect();
             }
         }
 
-        private async Task OpenConnectionAsync()
+        private async Task OpenConnectionAsync(long connectionGeneration)
         {
-            Disconnect();
-            _tcpClient = new TcpClient();
             string host = HostTextBox.Text.Trim();
             int port = ParsePositiveInt(PortTextBox.Text, "Port");
-            await _tcpClient.ConnectAsync(host, port);
-            _networkStream = _tcpClient.GetStream();
+            var client = new TcpClient();
+            _tcpClient = client;
+            await client.ConnectAsync(host, port);
+            if (!IsCurrentArvrConnection(connectionGeneration))
+                return;
+            _networkStream = client.GetStream();
             _messageReader = new JsonStreamMessageReader(_networkStream);
             _confirmedMessages.Clear();
             SetArvrConnectionState(true);
@@ -462,60 +525,43 @@ namespace ProjectARVRPro.SemiAuto
 
         private async Task ReceiveLoopAsync(long connectionGeneration, JsonStreamMessageReader reader)
         {
-            int maxMessages = GetMaxMessages();
-            TimeSpan timeout = TimeSpan.FromSeconds(GetTimeoutSeconds());
             bool powerOffAttempted = false;
 
             try
             {
-                for (int messageIndex = 0; messageIndex < maxMessages && IsCurrentArvrConnection(connectionGeneration); messageIndex++)
+                (string json, Dictionary<string, object> root, bool startRejected) = await ReadArvrFinalAsync(connectionGeneration, reader, _arvrResultCorrelation);
+                if (json != null && IsCurrentArvrConnection(connectionGeneration))
                 {
-                    string json = await reader.ReadMessageAsync(timeout);
-                    if (!IsCurrentArvrConnection(connectionGeneration))
-                        break;
-                    if (json == null)
+                    bool wasIntegratedRun = _integratedRunActive;
+                    string code = ResultParser.GetString(root, "Code");
+                    ClearPendingArvrAction();
+                    powerOffAttempted = true;
+                    bool powerOffSucceeded = await PowerOffPgAsync(startRejected ? "ARVR 启动被拒绝" : "ARVR 已返回最终结果");
+                    await Dispatcher.InvokeAsync(() =>
                     {
-                        _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Connection closed by server.")));
-                        break;
-                    }
+                        if (!IsCurrentArvrConnection(connectionGeneration))
+                            return;
+                        if (startRejected)
+                        {
+                            Disconnect();
+                            if (wasIntegratedRun)
+                                FinishIntegratedRunState();
+                            ShowStartRejection(json, code, ResultParser.GetString(root, "Msg"), powerOffSucceeded);
+                            return;
+                        }
 
-                    _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Received: " + json)));
-
-                    Dictionary<string, object> root = ResultParser.DeserializeDictionary(json);
-                    string eventName = ResultParser.GetString(root, "EventName");
-
-                    if (eventName == "ProjectARVRResult")
-                    {
-                        bool wasIntegratedRun = _integratedRunActive;
-                        powerOffAttempted = true;
-                        bool powerOffSucceeded = await PowerOffPgAsync("ARVR 已返回最终结果");
+                        bool archiveSucceeded = TryLoadReceivedJson(json, root);
+                        if (!IsCurrentArvrConnection(connectionGeneration))
+                            return;
                         if (wasIntegratedRun)
                         {
                             if (_integratedRunCancellationRequested)
-                                AppendLog("ARVR 已在取消生效前返回最终结果，按正常完成收尾。");
+                                AppendLog(LocalizedText.Get("ARVR 已在取消生效前返回最终结果。"));
                             FinishIntegratedRunState();
                         }
-                        _ = Dispatcher.BeginInvoke(new Action(() => SetWorkflowStatus(powerOffSucceeded ? "已完成" : "结束，关电失败", powerOffSucceeded)));
-                        _ = Dispatcher.BeginInvoke(new Action(() => LoadReceivedJson(json)));
-                        break;
-                    }
-
-                    if (eventName == "SwitchPG")
-                    {
-                        bool handledByIntegratedRun = _integratedRunActive;
-                        await HandleArvrSwitchRequestAsync(root, "SwitchPG", "SwitchPGCompleted");
-                        if (!handledByIntegratedRun && GetCheckBoxValue(AutoSwitchPgCheckBox) && !GetCheckBoxValue(AutoExecutePgCheckBox))
-                            await ConfirmPendingArvrAsync();
-                        continue;
-                    }
-
-                    if (eventName == "AoiSwitchPG")
-                    {
-                        bool handledByIntegratedRun = _integratedRunActive;
-                        await HandleArvrSwitchRequestAsync(root, "AoiSwitchPG", "AOITestSwitchImageComplete");
-                        if (!handledByIntegratedRun && GetCheckBoxValue(AutoAoiCheckBox) && !GetCheckBoxValue(AutoExecutePgCheckBox))
-                            await ConfirmPendingArvrAsync();
-                    }
+                        string totalResult = ResultParser.GetString(ResultParser.GetDictionary(root, "Data"), "TotalResult");
+                        SetFinalWorkflowStatus(new SemiAutomaticFinalResult(code, totalResult, powerOffSucceeded, archiveSucceeded));
+                    });
                 }
             }
             catch (TimeoutException ex)
@@ -540,8 +586,12 @@ namespace ProjectARVRPro.SemiAuto
             {
                 if (IsCurrentArvrConnection(connectionGeneration))
                 {
-                    if (!powerOffAttempted && _pgPowerOnForCurrentRun)
+                    _arvrResultCorrelation = null;
+                    if (!powerOffAttempted)
+                    {
+                        ClearPendingArvrAction();
                         await PowerOffPgAsync("ARVR 接收已结束");
+                    }
                     if (_integratedRunActive && IsCurrentArvrConnection(connectionGeneration))
                     {
                         bool wasCancelled = _integratedRunCancellationRequested;
@@ -553,18 +603,111 @@ namespace ProjectARVRPro.SemiAuto
             }
         }
 
+        private async Task<(string Json, Dictionary<string, object> Root, bool StartRejected)> ReadArvrFinalAsync(
+            long connectionGeneration, JsonStreamMessageReader reader, ArvrResultCorrelation correlation)
+        {
+            int maxMessages = GetMaxMessages();
+            TimeSpan timeout = TimeSpan.FromSeconds(GetTimeoutSeconds());
+            for (int messageIndex = 0; messageIndex < maxMessages && IsCurrentArvrConnection(connectionGeneration);)
+            {
+                string json;
+                try
+                {
+                    json = await reader.ReadMessageAsync(timeout);
+                }
+                catch (Exception ex) when ((ex is TimeoutException || ex is IOException || ex is ObjectDisposedException) && correlation?.UnconfirmedFinal != null)
+                {
+                    break;
+                }
+
+                if (!IsCurrentArvrConnection(connectionGeneration))
+                    return default;
+                if (json == null)
+                {
+                    _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Connection closed by server.")));
+                    break;
+                }
+
+                _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Received: " + json)));
+                Dictionary<string, object> root = ResultParser.DeserializeDictionary(json);
+                string eventName = ResultParser.GetString(root, "EventName");
+                string serialNumber = ResultParser.GetString(root, "SerialNumber");
+
+                if (eventName == "ProjectARVRResult")
+                {
+                    ArvrFinalDisposition disposition = correlation?.ObserveFinal(serialNumber, json) ?? ArvrFinalDisposition.Accept;
+                    if (disposition == ArvrFinalDisposition.Accept)
+                        return (json, root, false);
+                    if (disposition == ArvrFinalDisposition.Ignore)
+                    {
+                        AppendLog("Ignored ProjectARVRResult for SN=" + serialNumber + "; confirmed SN=" + correlation.ConfirmedSerialNumber);
+                        continue;
+                    }
+                    messageIndex++;
+                    continue;
+                }
+
+                messageIndex++;
+                int pendingFinalCount = correlation?.PendingFinalCount ?? 0;
+                string pendingFinal = correlation?.ObserveResponse(eventName, ResultParser.GetString(root, "MsgID"), ResultParser.GetString(root, "Code"), serialNumber);
+                if (correlation?.StartRejected == true)
+                    return (json, root, true);
+                if (pendingFinal != null)
+                    return (pendingFinal, ResultParser.DeserializeDictionary(pendingFinal), false);
+                // A matching response can disqualify buffered finals that temporarily used the receive quota.
+                messageIndex -= pendingFinalCount - (correlation?.PendingFinalCount ?? 0);
+
+                if (eventName == "SwitchPG")
+                {
+                    bool handledByIntegratedRun = _integratedRunActive;
+                    await HandleArvrSwitchRequestAsync(connectionGeneration, root, "SwitchPG", "SwitchPGCompleted");
+                    if (IsCurrentArvrConnection(connectionGeneration) && !handledByIntegratedRun && GetCheckBoxValue(AutoSwitchPgCheckBox) && !GetCheckBoxValue(AutoExecutePgCheckBox))
+                        await ConfirmPendingArvrAsync(_pendingArvrAction);
+                    continue;
+                }
+
+                if (eventName == "AoiSwitchPG")
+                {
+                    bool handledByIntegratedRun = _integratedRunActive;
+                    await HandleArvrSwitchRequestAsync(connectionGeneration, root, "AoiSwitchPG", "AOITestSwitchImageComplete");
+                    if (IsCurrentArvrConnection(connectionGeneration) && !handledByIntegratedRun && GetCheckBoxValue(AutoAoiCheckBox) && !GetCheckBoxValue(AutoExecutePgCheckBox))
+                        await ConfirmPendingArvrAsync(_pendingArvrAction);
+                }
+            }
+
+            string unconfirmedFinal = correlation?.UnconfirmedFinal;
+            if (unconfirmedFinal == null || !IsCurrentArvrConnection(connectionGeneration))
+                return default;
+            AppendLog("ARVR receive wait ended without a matching start response. Using the first final result.");
+            return (unconfirmedFinal, ResultParser.DeserializeDictionary(unconfirmedFinal), false);
+        }
+
         private bool IsCurrentArvrConnection(long connectionGeneration)
         {
             return connectionGeneration == Interlocked.Read(ref _arvrConnectionGeneration);
         }
 
-        private async Task HandleArvrSwitchRequestAsync(Dictionary<string, object> root, string eventName, string replyEventName)
+        private bool IsCurrentPendingArvrAction(PendingArvrAction pending)
+        {
+            return !_pgDisconnecting && pending != null && ReferenceEquals(pending, _pendingArvrAction)
+                && IsCurrentArvrConnection(pending.ConnectionGeneration);
+        }
+
+        private async Task HandleArvrSwitchRequestAsync(long connectionGeneration, Dictionary<string, object> root, string eventName, string replyEventName)
         {
             PendingArvrAction pending = Dispatcher.CheckAccess()
-                ? CreatePendingArvrAction(root, eventName, replyEventName)
-                : (PendingArvrAction)Dispatcher.Invoke(new Func<PendingArvrAction>(() => CreatePendingArvrAction(root, eventName, replyEventName)));
+                ? CreatePendingArvrAction(connectionGeneration, root, eventName, replyEventName)
+                : (PendingArvrAction)Dispatcher.Invoke(new Func<PendingArvrAction>(() => CreatePendingArvrAction(connectionGeneration, root, eventName, replyEventName)));
+            if (!IsCurrentArvrConnection(connectionGeneration))
+                return;
+            if (Interlocked.CompareExchange(ref _pgActionRunning, 0, 0) != 0 && IsCurrentPendingArvrAction(_pendingArvrAction)
+                && string.Equals(_pendingArvrAction.Key, pending.Key, StringComparison.OrdinalIgnoreCase))
+                return;
 
             _pendingArvrAction = pending;
+            PendingPgActionTextBlock.Text = pending.Mapping == null
+                ? eventName + " / TestType=" + DisplayValue(pending.ArvrTestType) + LocalizedText.Get(" / 未找到启用映射")
+                : eventName + " / TestType=" + DisplayValue(pending.ArvrTestType) + " / " + pending.Mapping.Name + " / " + pending.CommandText;
             SetPendingControls(pending);
             SetWorkflowStatus(pending.Mapping == null ? "未配置映射" : "待执行", pending.Mapping != null);
             string mappingText = pending.Mapping == null
@@ -596,7 +739,7 @@ namespace ProjectARVRPro.SemiAuto
                 }
 
                 bool succeeded = await ExecutePendingPgActionAsync(true);
-                if (!succeeded && _integratedRunActive)
+                if (!succeeded && _integratedRunActive && IsCurrentPendingArvrAction(pending))
                     await StopIntegratedRunAsync("PG 联动执行失败", false);
                 return;
             }
@@ -614,7 +757,7 @@ namespace ProjectARVRPro.SemiAuto
             }
         }
 
-        private PendingArvrAction CreatePendingArvrAction(Dictionary<string, object> root, string eventName, string replyEventName)
+        private PendingArvrAction CreatePendingArvrAction(long connectionGeneration, Dictionary<string, object> root, string eventName, string replyEventName)
         {
             Dictionary<string, object> data = ResultParser.GetDictionary(root, "Data");
             string testType = data == null ? string.Empty : ResultParser.GetString(data, "ARVRTestType");
@@ -625,8 +768,9 @@ namespace ProjectARVRPro.SemiAuto
             IntegrationProfile profile = CreateProfileFromUi();
             PgActionMapping mapping = profile.FindMapping(eventName, testType);
             string commandText = mapping == null ? string.Empty : profile.ExpandCommand(mapping, testType, serialNumber);
-            var pending = new PendingArvrAction
+            return new PendingArvrAction
             {
+                ConnectionGeneration = connectionGeneration,
                 Root = root,
                 EventName = eventName,
                 ReplyEventName = replyEventName,
@@ -637,26 +781,26 @@ namespace ProjectARVRPro.SemiAuto
                 CommandText = commandText,
                 NetworkNumber = checked((byte)profile.NetworkNumber)
             };
-
-            PendingPgActionTextBlock.Text = mapping == null
-                ? eventName + " / TestType=" + DisplayValue(testType) + LocalizedText.Get(" / 未找到启用映射")
-                : eventName + " / TestType=" + DisplayValue(testType) + " / " + mapping.Name + " / " + commandText;
-            return pending;
         }
 
         private async Task<bool> ExecutePendingPgActionAsync(bool confirmOnSuccess)
         {
+            if (_pgDisconnecting)
+                return false;
             if (Interlocked.Exchange(ref _pgActionRunning, 1) != 0)
             {
                 AppendLog("PG action is already running.");
                 return false;
             }
 
+            PendingArvrAction pending = _pendingArvrAction;
+            long pgDisconnectGeneration = _pgDisconnectGeneration;
             try
             {
-                PendingArvrAction pending = _pendingArvrAction;
                 if (pending == null)
                     throw new InvalidOperationException("当前没有待处理的 ARVR 切图请求。 ");
+                if (!IsCurrentPendingArvrAction(pending))
+                    return false;
                 if (pending.Mapping == null)
                     throw new InvalidOperationException("当前 ARVR 切图请求没有启用的 PG 映射。 ");
 
@@ -664,7 +808,7 @@ namespace ProjectARVRPro.SemiAuto
                 {
                     AppendLog("PG command already succeeded for this ARVR request; command will not be repeated.");
                     if (confirmOnSuccess)
-                        return await ConfirmPendingArvrAsync();
+                        return await ConfirmPendingArvrAsync(pending);
                     return true;
                 }
 
@@ -672,14 +816,20 @@ namespace ProjectARVRPro.SemiAuto
                     ? CreateProfileFromUi()
                     : (IntegrationProfile)Dispatcher.Invoke(new Func<IntegrationProfile>(CreateProfileFromUi));
                 string command = profile.ExpandCommand(pending.Mapping, pending.ArvrTestType, pending.SerialNumber);
-                if (!_gecsClient.IsConnected && !await ConnectPgAsync())
+                if (!_gecsClient.IsConnected && (!await ConnectPgAsync() || !IsCurrentPendingArvrAction(pending)))
                     return false;
 
-                if (profile.ManagePgPowerForRun && !await EnsurePgPowerOnAsync(profile, pending.SerialNumber))
+                if (profile.ManagePgPowerForRun)
                 {
-                    SetWorkflowStatus("开电失败", false);
-                    AppendLog("PG POWER ON failed; pattern command and ARVR confirmation were not sent.");
-                    return false;
+                    bool powerOnSucceeded = await EnsurePgPowerOnAsync(profile, pending.SerialNumber);
+                    if (!IsCurrentPendingArvrAction(pending))
+                        return false;
+                    if (!powerOnSucceeded)
+                    {
+                        SetWorkflowStatus("开电失败", false);
+                        AppendLog("PG POWER ON failed; pattern command and ARVR confirmation were not sent.");
+                        return false;
+                    }
                 }
 
                 SetWorkflowStatus("执行中", true);
@@ -690,8 +840,14 @@ namespace ProjectARVRPro.SemiAuto
                     pending.ArvrTestType,
                     pending.SerialNumber,
                     confirmOnSuccess,
-                    ConfirmPendingArvrForWorkflowAsync,
-                    () => _executedPgMessages.Add(pending.Key));
+                    () => ConfirmPendingArvrForWorkflowAsync(pending),
+                    () =>
+                    {
+                        if (pgDisconnectGeneration == _pgDisconnectGeneration && IsCurrentArvrConnection(pending.ConnectionGeneration))
+                            _executedPgMessages.Add(pending.Key);
+                    });
+                if (!IsCurrentPendingArvrAction(pending))
+                    return false;
                 if (!result.PgSucceeded)
                 {
                     SetWorkflowStatus("PG 失败", false);
@@ -727,6 +883,8 @@ namespace ProjectARVRPro.SemiAuto
             }
             catch (Exception ex)
             {
+                if (pending != null && !IsCurrentPendingArvrAction(pending))
+                    return false;
                 AppendLog("PG action failed; ARVR was not confirmed. " + ex.Message);
                 if (Dispatcher.CheckAccess())
                     MessageBox.Show(this, ex.Message, LocalizedText.Get("PG 联动失败"), MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -738,26 +896,30 @@ namespace ProjectARVRPro.SemiAuto
             }
         }
 
-        private async Task<bool> ConfirmPendingArvrAsync()
+        private async Task<bool> ConfirmPendingArvrAsync(PendingArvrAction pending)
         {
-            PendingArvrAction pending = _pendingArvrAction;
             if (pending == null)
             {
                 AppendLog("Cannot confirm ARVR: no pending switch request.");
                 return false;
             }
 
-            bool confirmed = await SendConfirmOnceAsync(pending.Root, pending.EventName, pending.ReplyEventName, pending.Key);
+            if (!IsCurrentPendingArvrAction(pending))
+                return false;
+
+            bool confirmed = await SendConfirmOnceAsync(pending);
+            if (!IsCurrentPendingArvrAction(pending))
+                return false;
             pending.IsConfirmed = confirmed;
             SetWorkflowStatus(confirmed ? "已确认" : "确认失败", confirmed);
             return confirmed;
         }
 
-        private Task<bool> ConfirmPendingArvrForWorkflowAsync()
+        private Task<bool> ConfirmPendingArvrForWorkflowAsync(PendingArvrAction pending)
         {
             if (_integratedRunActive && _integratedRunCancellationRequested)
                 return Task.FromResult(false);
-            return ConfirmPendingArvrAsync();
+            return ConfirmPendingArvrAsync(pending);
         }
 
         private async Task<bool> ConnectPgAsync()
@@ -784,11 +946,18 @@ namespace ProjectARVRPro.SemiAuto
             }
         }
 
-        private async Task<bool> EnsurePgPowerOnAsync(IntegrationProfile profile, string serialNumber)
+        private Task<bool> EnsurePgPowerOnAsync(IntegrationProfile profile, string serialNumber)
         {
-            if (_pgPowerOnForCurrentRun)
-                return true;
+            if (_poweredPgProfile != null)
+                return Task.FromResult(true);
+            if (_pgPowerOnTask is { IsCompleted: false })
+                return _pgPowerOnTask;
+            _pgPowerOnTask = SendPowerOnPgAsync(profile, serialNumber);
+            return _pgPowerOnTask;
+        }
 
+        private async Task<bool> SendPowerOnPgAsync(IntegrationProfile profile, string serialNumber)
+        {
             AppendLog("PG power sequence: sending POWER ON before the first pattern.");
             GecsCommandResult result = await _semiAutomaticWorkflow.SetPowerAsync(profile, true, serialNumber);
             SetPgConnectionState(_gecsClient.IsConnected);
@@ -798,21 +967,32 @@ namespace ProjectARVRPro.SemiAuto
                 return false;
             }
 
-            _pgPowerOnForCurrentRun = true;
+            _poweredPgProfile = profile;
             AppendLog("PG POWER ON succeeded: " + result.ResponseText);
             return true;
         }
 
-        private async Task<bool> PowerOffPgAsync(string reason)
+        private Task<bool> PowerOffPgAsync(string reason)
         {
-            if (!_pgPowerOnForCurrentRun)
-                return true;
+            if (_pgPowerOffTask is { IsCompleted: false })
+                return _pgPowerOffTask;
+            Task<bool> pendingPowerOn = _pgPowerOnTask;
+            if (_poweredPgProfile == null && pendingPowerOn is not { IsCompleted: false })
+                return Task.FromResult(true);
+            _pgPowerOffTask = SendPowerOffPgAsync(reason, pendingPowerOn);
+            return _pgPowerOffTask;
+        }
 
+        private async Task<bool> SendPowerOffPgAsync(string reason, Task<bool> pendingPowerOn)
+        {
             try
             {
-                IntegrationProfile profile = Dispatcher.CheckAccess()
-                    ? CreateProfileFromUi()
-                    : (IntegrationProfile)Dispatcher.Invoke(new Func<IntegrationProfile>(CreateProfileFromUi));
+                if (pendingPowerOn is { IsCompleted: false })
+                    await pendingPowerOn;
+                IntegrationProfile profile = _poweredPgProfile;
+                if (profile == null)
+                    return true;
+
                 AppendLog("PG power sequence: sending POWER OFF (" + reason + ").");
                 GecsCommandResult result = await _semiAutomaticWorkflow.SetPowerAsync(profile, false, string.Empty);
                 SetPgConnectionState(_gecsClient.IsConnected);
@@ -822,7 +1002,7 @@ namespace ProjectARVRPro.SemiAuto
                     return false;
                 }
 
-                _pgPowerOnForCurrentRun = false;
+                _poweredPgProfile = null;
                 AppendLog("PG POWER OFF succeeded: " + result.ResponseText);
                 return true;
             }
@@ -861,7 +1041,10 @@ namespace ProjectARVRPro.SemiAuto
             if (!_integratedRunActive)
                 return;
 
+            long connectionGeneration = Interlocked.Read(ref _arvrConnectionGeneration);
             bool powerOffSucceeded = await PowerOffPgAsync(reason);
+            if (!IsCurrentArvrConnection(connectionGeneration))
+                return;
             Disconnect();
             FinishIntegratedRunState();
             string status = cancelled ? "已取消" : "联动已停止";
@@ -1046,6 +1229,35 @@ namespace ProjectARVRPro.SemiAuto
                 : string.Equals(text, "待机", StringComparison.Ordinal) ? GetStatusBrush(false) : (Brush)FindResource("WarningBrush");
         }
 
+        private void SetFinalWorkflowStatus(SemiAutomaticFinalResult result)
+        {
+            string text = LocalizedText.Get(result.Verdict switch
+            {
+                ArvrFinalVerdict.Passed => "测试通过",
+                ArvrFinalVerdict.Failed => "测试失败",
+                _ => "判定未确认",
+            });
+            if (!result.PowerOffSucceeded)
+                text = string.Format(CultureInfo.CurrentCulture, LocalizedText.Get("{0}，关电失败"), text);
+            if (!result.ArchiveSucceeded)
+                text = string.Format(CultureInfo.CurrentCulture, LocalizedText.Get("{0}，归档失败"), text);
+            SetWorkflowStatus(text, result.IsSuccess);
+        }
+
+        private void ShowStartRejection(string json, string code, string message, bool powerOffSucceeded)
+        {
+            _currentResult = null;
+            RawJsonTextBox.Text = json;
+            ItemsGrid.ItemsSource = null;
+            UpdateW51(null);
+            string status = LocalizedText.Get("ARVR 启动被拒绝");
+            if (!powerOffSucceeded)
+                status = string.Format(CultureInfo.CurrentCulture, LocalizedText.Get("{0}，关电失败"), status);
+            SummaryTextBlock.Text = status + "\r\nCode: " + code + "\r\nMsg: " + message;
+            SetWorkflowStatus(status, false);
+            AppendLog(status + " (Code=" + code + "): " + message);
+        }
+
         private void UpdateIntegratedRunControls()
         {
             if (!Dispatcher.CheckAccess())
@@ -1078,7 +1290,7 @@ namespace ProjectARVRPro.SemiAuto
                 return;
 
             bool hasPending = pending != null;
-            bool manualActionsEnabled = !_integratedRunActive;
+            bool manualActionsEnabled = !_integratedRunActive && !_pgDisconnecting;
             bool canExecute = manualActionsEnabled && hasPending && pending.Mapping != null;
             if (!hasPending)
                 PendingPgActionTextBlock.Text = LocalizedText.Get("无待处理请求");
@@ -1087,40 +1299,64 @@ namespace ProjectARVRPro.SemiAuto
             ConfirmPendingArvrButton.IsEnabled = manualActionsEnabled && hasPending;
         }
 
+        private void ClearPendingArvrAction()
+        {
+            _pendingArvrAction = null;
+            SetPendingControls(null);
+        }
+
         private Brush GetStatusBrush(bool connected)
         {
             return (Brush)FindResource(connected ? "SuccessBrush" : "SecondaryTextBrush");
         }
 
-        private async Task<bool> SendConfirmOnceAsync(Dictionary<string, object> root, string sourceEventName, string replyEventName, string messageKey = null)
+        private async Task<bool> SendConfirmOnceAsync(PendingArvrAction pending)
         {
-            if (_networkStream == null)
+            NetworkStream stream = _networkStream;
+            if (stream == null)
             {
-                AppendLog("Cannot confirm " + sourceEventName + ": ARVR is not connected.");
+                AppendLog("Cannot confirm " + pending.EventName + ": ARVR is not connected.");
                 return false;
             }
 
-            string serialNumber = ResultParser.GetString(root, "SerialNumber");
+            string serialNumber = ResultParser.GetString(pending.Root, "SerialNumber");
             if (string.IsNullOrWhiteSpace(serialNumber))
                 serialNumber = GetSerialNumber();
 
-            string json = await ArvrClient.SendConfirmOnceAsync(_networkStream, _confirmedMessages, root, sourceEventName, replyEventName, serialNumber, messageKey);
-            if (!string.IsNullOrEmpty(json))
-                _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Sent: " + json)));
-            else
-                _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Skipped duplicate " + sourceEventName + " confirmation.")));
-            return true;
+            try
+            {
+                string json = await ArvrClient.SendConfirmOnceAsync(stream, _confirmedMessages, pending.Root, pending.EventName, pending.ReplyEventName, serialNumber, pending.Key);
+                _ = Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (IsCurrentPendingArvrAction(pending))
+                        AppendLog(!string.IsNullOrEmpty(json) ? "Sent: " + json : "Skipped duplicate " + pending.EventName + " confirmation.");
+                }));
+                return true;
+            }
+            catch (Exception) when (!IsCurrentPendingArvrAction(pending))
+            {
+                return false;
+            }
         }
 
         private async Task SendEventAsync(string eventName, string requestParams = "")
         {
-            if (_networkStream == null)
+            NetworkStream stream = _networkStream;
+            if (stream == null)
             {
                 AppendLog("Cannot send " + eventName + ": not connected.");
                 return;
             }
 
-            string json = await ArvrClient.SendRequestAsync(_networkStream, eventName, GetSerialNumber(), requestParams);
+            long connectionGeneration = Interlocked.Read(ref _arvrConnectionGeneration);
+            string json = await ArvrClient.SendRequestAsync(stream, eventName, GetSerialNumber(), requestParams);
+            if (!IsCurrentArvrConnection(connectionGeneration))
+                return;
+            if (eventName == "ProjectARVRInit" || eventName == "RunAll")
+            {
+                Dictionary<string, object> request = ResultParser.DeserializeDictionary(json);
+                _arvrResultCorrelation = new ArvrResultCorrelation(eventName, ResultParser.GetString(request, "MsgID"));
+            }
             AppendLog("Sent: " + json);
         }
 
@@ -1136,6 +1372,7 @@ namespace ProjectARVRPro.SemiAuto
         private void Disconnect()
         {
             Interlocked.Increment(ref _arvrConnectionGeneration);
+            _arvrResultCorrelation = null;
             try
             {
                 if (_networkStream != null)
@@ -1208,20 +1445,22 @@ namespace ProjectARVRPro.SemiAuto
             }
         }
 
-        private void LoadReceivedJson(string json)
+        private bool TryLoadReceivedJson(string json, Dictionary<string, object> root)
         {
+            ParsedProjectArvrResult parsed;
             try
             {
-                ParsedProjectArvrResult parsed = ResultParser.ParseJson(json, GetOutputDirectory());
-                ShowParsedResult(parsed);
-                AppendLog("Saved JSON: " + parsed.SavedJsonPath);
-                AppendLog("Saved CSV : " + parsed.SavedCsvPath);
+                parsed = ResultParser.ParseJson(json, GetOutputDirectory(), root);
             }
             catch (Exception ex)
             {
                 AppendLog("Parse/export failed: " + ex.Message);
-                MessageBox.Show(this, ex.Message, LocalizedText.Get("解析或导出失败"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
             }
+            ShowParsedResult(parsed);
+            AppendLog("Saved JSON: " + parsed.SavedJsonPath);
+            AppendLog("Saved CSV : " + parsed.SavedCsvPath);
+            return true;
         }
 
         private void ShowParsedResult(ParsedProjectArvrResult parsed)
@@ -1343,6 +1582,8 @@ namespace ProjectARVRPro.SemiAuto
 
         private sealed class PendingArvrAction
         {
+            public long ConnectionGeneration { get; set; }
+
             public Dictionary<string, object> Root { get; set; }
 
             public string EventName { get; set; }

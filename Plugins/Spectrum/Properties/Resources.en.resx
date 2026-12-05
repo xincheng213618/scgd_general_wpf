@@ -1108,19 +1108,14 @@ File: {0}</value>
   <data name="色温不可用：色度无效" xml:space="preserve">
     <value>CCT unavailable: invalid chromaticity</value>
   </data>
-  <data name="显示或隐藏光谱数据" xml:space="preserve">
-    <value>Show or hide spectral data</value>
-  </data>
   <data name="补色波长(nm)" xml:space="preserve">
     <value>Complementary wavelength (nm)</value>
   </data>
   <data name="色度状态" xml:space="preserve">
     <value>Chromaticity status</value>
   </data>
-  <data name="在光谱图上移动鼠标读取采样值" xml:space="preserve"><value>Move over the spectrum to read measured samples</value></data>
   <data name="导出" xml:space="preserve"><value>Export</value></data>
   <data name="导出测量结果 CSV" xml:space="preserve"><value>Export measurement results CSV</value></data>
-  <data name="导出完整原始光谱 CSV" xml:space="preserve"><value>Export full spectrum CSV</value></data>
   <data name="每个波长一行，保留全部采样点和负值" xml:space="preserve"><value>One row per wavelength, preserving all samples and negative values</value></data>
   <data name="显示或隐藏测量列表" xml:space="preserve"><value>Show or hide measurement list</value></data>
   <data name="分析" xml:space="preserve"><value>Analyze</value></data>
@@ -1130,4 +1125,10 @@ File: {0}</value>
   <data name="导出此条完整光谱 CSV" xml:space="preserve"><value>Export this full spectrum as CSV</value></data>
   <data name="光谱分析" xml:space="preserve"><value>Spectrum analysis</value></data>
   <data name="多曲线比较" xml:space="preserve"><value>Compare multiple spectra</value></data>
+  <data name="遮光" xml:space="preserve">
+    <value>Block Light</value>
+  </data>
+  <data name="通光" xml:space="preserve">
+    <value>Pass Light</value>
+  </data>
 </root>

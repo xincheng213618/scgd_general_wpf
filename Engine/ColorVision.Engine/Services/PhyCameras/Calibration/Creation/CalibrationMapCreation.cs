@@ -179,18 +179,52 @@ public static class CalibrationMapCreation
         if (!double.IsFinite(threshold) || threshold < 0 || threshold > (image.BitsPerChannel == 8 ? 255 : 65535)) throw new ArgumentOutOfRangeException(nameof(threshold));
         if (!output.CanSeek) throw new ArgumentException("缺陷点输出流必须可以定位。");
         using BinaryWriter writer = new(output, System.Text.Encoding.UTF8, true);
-        long start = output.Position; writer.Write(0u); int count = 0; int plane = checked(image.Width * image.Height);
-        for (int i = 0; i < plane; i++)
+        long start = output.Position;
+        writer.Write(0u);
+        int plane = checked(image.Width * image.Height);
+        bool color = image.Channels == 3;
+        double[] values = image.Values;
+        const int pointBytes = sizeof(uint) * 2;
+        Span<byte> buffer = stackalloc byte[8192];
+        int used = 0, count = 0, pixel = 0;
+        for (int row = 0; row < image.Height; row++)
         {
-            if ((i & 65535) == 0) cancellationToken.ThrowIfCancellationRequested();
-            bool defect = false;
-            for (int channel = 0; channel < image.Channels; channel++) defect |= bright ? image.Values[channel * plane + i] > threshold : image.Values[channel * plane + i] < threshold;
-            if (!defect) continue;
-            writer.Write((uint)(i / image.Width)); writer.Write((uint)(i % image.Width)); count++;
+            for (int column = 0; column < image.Width; column++, pixel++)
+            {
+                if ((pixel & 65535) == 0)
+                {
+                    // Preserve the written coordinate prefix if cancellation is observed here.
+                    if (used != 0)
+                    {
+                        writer.Write(buffer[..used]);
+                        used = 0;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                bool defect = CrossesThreshold(values[pixel], threshold, bright);
+                if (!defect && color)
+                    defect = CrossesThreshold(values[plane + pixel], threshold, bright)
+                        || CrossesThreshold(values[plane * 2 + pixel], threshold, bright);
+                if (!defect) continue;
+
+                BinaryPrimitives.WriteUInt32LittleEndian(buffer[used..], (uint)row);
+                BinaryPrimitives.WriteUInt32LittleEndian(buffer[(used + sizeof(uint))..], (uint)column);
+                used += pointBytes;
+                count++;
+                if (used == buffer.Length)
+                {
+                    writer.Write(buffer);
+                    used = 0;
+                }
+            }
         }
+        if (used != 0) writer.Write(buffer[..used]);
         long end = output.Position; output.Position = start; writer.Write((uint)count); output.Position = end;
         return count;
     }
+
+    private static bool CrossesThreshold(double value, double threshold, bool bright) => bright ? value > threshold : value < threshold;
 
     private static void Validate(CalibrationRawAverage image)
     {

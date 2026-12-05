@@ -29,16 +29,8 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
 
         public IEnumerable<ThirdPartyAppInfo> GetThirdPartyApps()
         {
-            string group = ColorVision.Engine.Properties.Resources.PortableTools;
             return new List<ThirdPartyAppInfo>
             {
-                new ThirdPartyAppInfo
-                {
-                    Name = "UsbTreeView",
-                    Group = group,
-                    IsPortable = true,
-                    PortableExePath = Path.Combine("Assets", "Tool", "UsbTreeView.exe"),
-                },
                 new ThirdPartyAppInfo
                 {
                     Name = "SSCOM",

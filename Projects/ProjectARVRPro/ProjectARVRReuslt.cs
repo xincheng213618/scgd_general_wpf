@@ -18,6 +18,11 @@ namespace ProjectARVRPro
         [SugarColumn(IsNullable = true, Length = 64)]
         public string? BatchDatabaseKey { get; set; }
 
+        [Newtonsoft.Json.JsonIgnore]
+        [System.Text.Json.Serialization.JsonIgnore]
+        [SugarColumn(IsNullable = true, ColumnDataType = "TEXT", Length = 32)]
+        public string? ObjectiveSessionKey { get; set; }
+
         public string Model { get; set; } = string.Empty;
 
         [SugarColumn(IsNullable = true)]
@@ -126,6 +131,13 @@ namespace ProjectARVRPro
         public string? ViewResultJson { get; set; }
 
         internal TextReader? CsvJsonReader { get; set; }
+
+        internal void MarkTimedOutAttempt(string reason)
+        {
+            FlowStatus = FlowStatus.OverTime;
+            Result = false;
+            Msg = reason;
+        }
 
         // Copies only the detached result rows just read from SQLite for a completed test.
         internal ProjectARVRReuslt CopyForCsvExport() => (ProjectARVRReuslt)MemberwiseClone();

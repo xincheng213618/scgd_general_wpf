@@ -71,13 +71,12 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     ?? throw new InvalidOperationException($"找不到 POI 模板：{POITempName}");
             }
 
-            bool loadedFromFile = !action.TryGetCurrentFrame(out LocalFlowFrame? currentFrame) || currentFrame == null;
+            bool loadedFromFile = !TryGetCurrentInputImageFrame(action, out int imageMasterId, out _, out LocalFlowFrame? currentFrame);
             if (loadedFromFile)
             {
                 string path = ResolveInputImageFilePath(action, 0, endpoint);
                 if (string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("流程中没有可用的本地图像帧或 CVRAW/CVCIE 图像结果。");
                 currentFrame = FlowNodeTiming.Run("OpenImage", () => LocalFrameFileService.Load(path));
-                _ = TryGetInputMasterResult(action, 0, out int imageMasterId, out _, out _);
                 currentFrame.MasterId = imageMasterId;
             }
             try

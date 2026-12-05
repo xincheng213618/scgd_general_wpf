@@ -1,7 +1,6 @@
 using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.CfwPort.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
-using ColorVision.Engine.Services.PhyCameras.Configs;
 using System;
 using System.Linq;
 
@@ -44,13 +43,9 @@ internal sealed class LocalSpectrumNd(Func<NDConfig, ILocalSpectrumNdOperation>?
     internal static LocalCfwPortConnection GetDirectConnection(NDConfig config)
         => LocalCfwPortConnection.From(new ConfigCfwPort { SzComName = config.SzComName, BaudRate = config.BaudRate, Ports = GetDirectPortCount(config) });
 
-    internal static int GetDirectPortCount(NDConfig config)
-    {
-        if (config.LocalNDPortCount is int configured) return configured;
-        int highestLegacyPort = Math.Max(config.DarkNDPort, config.NDRate.Count - 1);
-        int highestLocalPort = config.LocalNDRates?.Keys.DefaultIfEmpty(-1).Max() ?? -1;
-        return Math.Max(highestLegacyPort, highestLocalPort) >= 6 ? 12 : 6;
-    }
+    internal static int GetDirectPortCount(NDConfig config) => config.LocalNDPortCount is int ports && ports is 6 or 12
+        ? ports
+        : throw new InvalidOperationException("请绑定 ND 滤光轮，或为直连滤光轮配置 6 或 12 个孔位。");
 
     internal void Disconnect() => direct.ExecuteAsync("Close", LocalCfwPortConnection.From(new ConfigCfwPort())).GetAwaiter().GetResult();
 
@@ -93,29 +88,21 @@ internal sealed class LocalSpectrumNd(Func<NDConfig, ILocalSpectrumNdOperation>?
 
     internal sealed record Calibration(int Port, string WavelengthFile, string MagnitudeFile, string? GroupName);
 
-    internal static Calibration? ResolveCalibration(ConfigSpectrum config, int port, LocalSpectrumOpticalScope? scope = null, bool allowUnassociated = false)
+    internal static Calibration? ResolveCalibration(ConfigSpectrum config, int port, bool allowUnassociated = false)
     {
         if (port < 0) throw new InvalidOperationException("ND 返回了无效孔位。");
-        var exact = config.CalibrationGroups.Where(group => group.NDHoleIndex == port).ToArray();
-        if (exact.Length > 1) throw new InvalidOperationException($"ND 孔位 {port} 关联了多个标定分组，请检查配置。");
-        string? legacy = port >= 0 && port < config.NDConfig.NDCaliNameGroups.Count ? config.NDConfig.NDCaliNameGroups[port] : null;
-        var group = exact.SingleOrDefault()
-            ?? config.CalibrationGroups.FirstOrDefault(item => string.Equals(item.GroupName, legacy, StringComparison.OrdinalIgnoreCase));
+        var groups = config.CalibrationGroups.Where(group => group.NDHoleIndex == port).Take(2).ToArray();
+        if (groups.Length > 1) throw new InvalidOperationException($"ND 孔位 {port} 关联了多个标定分组，请检查配置。");
+        var group = groups.SingleOrDefault();
         if (group == null)
         {
-            string? holeName = scope?.GetNdHoleName(port)
-                ?? new FilterWheelConfig().HoleMapping.FirstOrDefault(hole => hole.HoleIndex == port)?.HoleName;
-            group = config.CalibrationGroups.FirstOrDefault(item => string.Equals(item.GroupName, holeName, StringComparison.OrdinalIgnoreCase));
-        }
-        if (group == null && string.IsNullOrWhiteSpace(legacy))
-        {
             if (allowUnassociated) return null;
-            throw new InvalidOperationException($"ND 孔位 {port} 没有对应的标定分组或幅值文件。");
+            throw new InvalidOperationException($"请为 ND 孔位 {port} 关联标定分组。");
         }
-        string wave = LocalSpectrumSession.ResolvePath(group?.WavelengthFile ?? config.WavelengthFile);
-        string magnitude = LocalSpectrumSession.ResolvePath(group?.MaguideFile ?? legacy!);
+        string wave = LocalSpectrumSession.ResolvePath(group.WavelengthFile);
+        string magnitude = LocalSpectrumSession.ResolvePath(group.MaguideFile);
         string? error = DeviceSpectrum.ValidateMeasurementCalibrationFiles(wave, magnitude);
         if (error != null) throw new InvalidOperationException(error);
-        return new(port, wave, magnitude, group?.GroupName);
+        return new(port, wave, magnitude, group.GroupName);
     }
 }

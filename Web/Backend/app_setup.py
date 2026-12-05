@@ -26,17 +26,11 @@ from config_loader import (
 )
 from db_cache import (
     APP_RELEASES_CACHE_KEY, APP_RELEASES_CACHE_TTL_SECONDS,
-    CHANGELOG_ANALYSIS_CACHE_KEY, CHANGELOG_ANALYSIS_CACHE_TTL_SECONDS,
-    DIRECTORY_COUNT_CACHE_TTL_SECONDS,
-    HOME_RELEASES_SNAPSHOT_CACHE_KEY, HOME_RELEASES_SNAPSHOT_TTL_SECONDS,
-    HOME_TOOL_PREVIEW_CACHE_KEY, HOME_TOOL_PREVIEW_TTL_SECONDS,
     MARKDOWN_RENDER_CACHE_TTL_SECONDS,
-    OVERVIEW_CACHE_KEY, OVERVIEW_CACHE_TTL_SECONDS,
-    PLUGIN_INFO_CACHE_TTL_SECONDS,
-    RELEASE_TIMELINE_CACHE_KEY, RELEASE_TIMELINE_CACHE_TTL_SECONDS,
     CacheManager,
 )
 from context import MarketplaceContext
+from services.markdown_rendering import render_markdown
 from services.performance_observability import (
     SLOW_REQUEST_BUFFER_CAPACITY,
     record_slow_request,
@@ -46,12 +40,6 @@ from storage_paths import (
     normalize_relative_path, sanitize_filename,
     storage_target as storage_target_impl,
 )
-
-try:
-    import markdown as _markdown_mod
-except ImportError:
-    _markdown_mod = None
-
 
 class ColorVisionRequest(FlaskRequest):
     @property
@@ -76,14 +64,6 @@ def human_size(size_bytes: int) -> str:
             return f"{size_bytes:.1f} {unit}"
         size_bytes /= 1024
     return f"{size_bytes:.1f} TB"
-
-
-def render_markdown(text: str | None) -> Markup:
-    if not text:
-        return Markup("")
-    if _markdown_mod is None:
-        return Markup(f'<pre style="white-space:pre-wrap;margin:0;">{Markup.escape(text)}</pre>')
-    return Markup(_markdown_mod.markdown(text, extensions=["extra", "sane_lists", "nl2br"], output_format="html5"))
 
 
 @dataclass
@@ -115,7 +95,7 @@ def create_app_and_context(runtime_overrides: RuntimeOverrides | None = None):
     """
     from db.schema_version import ensure_schema_version
     from marketplace_services import MarketplaceCacheSettings, MarketplaceDataService
-    from routes.auth_adapters import check_web_session_auth, make_require_upload_auth
+    from routes.auth_adapters import check_web_session_auth, make_authorize_upload, make_require_upload_auth
     from routes.request_context import current_request_context
     from services.auth_policy import AuthPolicy
 
@@ -218,6 +198,7 @@ def create_app_and_context(runtime_overrides: RuntimeOverrides | None = None):
             return None
 
     auth_policy = AuthPolicy(cache, get_upload_auth)
+    authorize_upload = make_authorize_upload(auth_policy, json_error)
     require_upload_auth = make_require_upload_auth(auth_policy, json_error)
 
     services = MarketplaceDataService(
@@ -227,23 +208,9 @@ def create_app_and_context(runtime_overrides: RuntimeOverrides | None = None):
         set_cache_entry=cache.set_cache_entry,
         refresh_related_caches=cache.refresh_related_caches,
         get_db=get_db,
-        read_text_file=read_text_file,
-        render_markdown_cached=render_markdown_cached,
         cache_settings=MarketplaceCacheSettings(
-            overview_cache_key=OVERVIEW_CACHE_KEY,
-            overview_cache_ttl_seconds=OVERVIEW_CACHE_TTL_SECONDS,
             app_releases_cache_key=APP_RELEASES_CACHE_KEY,
             app_releases_cache_ttl_seconds=APP_RELEASES_CACHE_TTL_SECONDS,
-            directory_count_cache_ttl_seconds=DIRECTORY_COUNT_CACHE_TTL_SECONDS,
-            plugin_info_cache_ttl_seconds=PLUGIN_INFO_CACHE_TTL_SECONDS,
-            changelog_analysis_cache_key=CHANGELOG_ANALYSIS_CACHE_KEY,
-            changelog_analysis_cache_ttl_seconds=CHANGELOG_ANALYSIS_CACHE_TTL_SECONDS,
-            home_releases_snapshot_cache_key=HOME_RELEASES_SNAPSHOT_CACHE_KEY,
-            home_releases_snapshot_ttl_seconds=HOME_RELEASES_SNAPSHOT_TTL_SECONDS,
-            home_tool_preview_cache_key=HOME_TOOL_PREVIEW_CACHE_KEY,
-            home_tool_preview_ttl_seconds=HOME_TOOL_PREVIEW_TTL_SECONDS,
-            release_timeline_cache_key=RELEASE_TIMELINE_CACHE_KEY,
-            release_timeline_cache_ttl_seconds=RELEASE_TIMELINE_CACHE_TTL_SECONDS,
         ),
         cache_manager=cache,
     )
@@ -271,7 +238,7 @@ def create_app_and_context(runtime_overrides: RuntimeOverrides | None = None):
     return app, ctx, services, {
         "config": config, "storage": storage, "db_path": db_path, "cache": cache,
         "get_db": get_db, "get_upload_auth": get_upload_auth, "json_error": json_error,
-        "require_upload_auth": require_upload_auth, "read_text_file": read_text_file,
+        "require_upload_auth": require_upload_auth, "authorize_upload": authorize_upload, "read_text_file": read_text_file,
         "auth_policy": auth_policy, "request_context_factory": current_request_context,
         "check_web_session_auth": check_web_session_auth,
         "runtime": runtime, "active_config": active_config,
@@ -453,13 +420,14 @@ def register_all_blueprints(app, ctx, services, helpers):
             cache,
             marketplace_storage,
             max_upload_size_bytes=MAX_UPLOAD_SIZE_BYTES,
+            config_getter=helpers["active_config"],
         ),
         storage=marketplace_storage,
         delivery=artifact_delivery,
     )
     register_marketplace_api_routes(app, MarketplaceApiRouteContext(
         services=marketplace_api_services,
-        require_upload_auth=helpers["require_upload_auth"],
+        authorize_upload=helpers["authorize_upload"],
         request_context_factory=helpers["request_context_factory"],
     ))
 
@@ -521,12 +489,15 @@ def register_all_blueprints(app, ctx, services, helpers):
         slow_request_buffer_capacity=SLOW_REQUEST_BUFFER_CAPACITY,
         process_started_at=ctx.process_started_at,
     ))
+    from db.repositories.operations_relay import SqliteOperationsRelayStore
     from db.repositories.operations_support import SqliteOperationsSupportStore
     from routes.operations_relay import OperationsRelayContext, register_operations_relay_routes
     from services.operations_device_relay import OperationsDeviceRelayService
+    support_store = SqliteOperationsSupportStore(cache.get_db)
     register_operations_relay_routes(app, OperationsRelayContext(
         cache=cache,
-        support_store=SqliteOperationsSupportStore(cache.get_db),
+        relay_store=SqliteOperationsRelayStore(cache.get_db, support_store),
+        support_store=support_store,
         device_relay=OperationsDeviceRelayService(cache),
     ))
 
@@ -538,13 +509,8 @@ def register_all_blueprints(app, ctx, services, helpers):
     ))
 
     try:
-        from services.app_latest_version_cache import (
-            warm_latest_version_cache,
-            warm_plugin_latest_versions_cache,
-        )
-        warm_latest_version_cache(ctx.storage)
-        warm_plugin_latest_versions_cache(ctx.storage, cache)
-        from services.docs_site import get_docs_index
-        get_docs_index(cache, refresh_if_missing=True)
-    except Exception as exc:
-        print(f"[version_cache] startup warm failed: {exc}")
+        from services.app_latest_version_cache import set_latest_version_cache
+        from services.app_publication import initialize_app_publication
+        set_latest_version_cache(ctx.storage, initialize_app_publication(cache, ctx.storage))
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        app.logger.error("Published application version initialization failed: %s", exc)

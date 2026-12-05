@@ -1,5 +1,6 @@
 using ColorVision.Algorithms;
 using ColorVision.Core;
+using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Operations;
 using ColorVision.ImageEditor.Presentation;
@@ -8,6 +9,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace ColorVision.ImageEditor
@@ -93,6 +95,9 @@ namespace ColorVision.ImageEditor
         internal (ImageSource? Source, long Revision)? CaptureSourceState()
             => _binding.CaptureSourceState?.Invoke();
 
+        internal BitmapSource? GetOriginalGray32Float() => _binding.GetOriginalGray32Float?.Invoke();
+        internal IImageLuminanceSource? LuminanceSource => _binding.GetLuminanceSource?.Invoke();
+
         public bool IsCurrentImageRevision(long revision)
         {
             return _binding.IsCurrentImageRevision(revision);
@@ -108,6 +113,9 @@ namespace ColorVision.ImageEditor
         {
             _binding.CommitSourcePixels(source);
         }
+
+        internal void CommitStreamFrame(ImageSource source)
+            => (_binding.CommitStreamFrame ?? _binding.CommitSourcePixels)(source);
 
         public ImageSource FunctionImage
         {
@@ -140,6 +148,9 @@ namespace ColorVision.ImageEditor
         {
             _binding.SetImageSource(imageSource);
         }
+
+        internal void SetEditedImageSource(ImageSource source)
+            => (_binding.SetEditedImageSource ?? _binding.SetImageSource)(source);
 
         internal bool TryBeginAlgorithmPreviewSession(
             Guid sessionId, Guid documentInstanceId, long sourceRevision, out AlgorithmInvocationClaim claim)
@@ -249,11 +260,16 @@ namespace ColorVision.ImageEditor
 
         public Func<(ImageSource? Source, long Revision)>? CaptureSourceState { get; init; }
 
+        internal Func<BitmapSource?>? GetOriginalGray32Float { get; init; }
+        internal Func<IImageLuminanceSource?>? GetLuminanceSource { get; init; }
+
         public required Func<long, bool> IsCurrentImageRevision { get; init; }
 
         public required Action NotifySourcePixelsChanged { get; init; }
 
         public required Action<ImageSource> CommitSourcePixels { get; init; }
+
+        internal Action<ImageSource>? CommitStreamFrame { get; init; }
 
         public required Func<ImageSource?> GetViewBitmapSource { get; init; }
 
@@ -264,6 +280,8 @@ namespace ColorVision.ImageEditor
         public Action? RestoreSelectedLayerDisplay { get; init; }
 
         public required Action<ImageSource> SetImageSource { get; init; }
+
+        internal Action<ImageSource>? SetEditedImageSource { get; init; }
 
         public required Action UpdateZoomAndScale { get; init; }
 

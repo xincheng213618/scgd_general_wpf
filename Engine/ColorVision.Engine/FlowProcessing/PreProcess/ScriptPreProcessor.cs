@@ -6,7 +6,6 @@ using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -92,8 +91,8 @@ namespace ColorVision.Engine.FlowProcessing.PreProcess
                     return HandleFailure($"ScriptPreProcessor: {Properties.Resources.CommandLineScript_StartFailed}");
                 }
 
-                Task<string> stdoutTask = ReadCappedAsync(process.StandardOutput, Config.MaxOutputChars);
-                Task<string> stderrTask = ReadCappedAsync(process.StandardError, Config.MaxOutputChars);
+                Task<string> stdoutTask = ScriptOutputCapture.ReadCappedAsync(process.StandardOutput, Config.MaxOutputChars);
+                Task<string> stderrTask = ScriptOutputCapture.ReadCappedAsync(process.StandardError, Config.MaxOutputChars);
                 bool timedOut = false;
 
                 try
@@ -435,44 +434,6 @@ namespace ColorVision.Engine.FlowProcessing.PreProcess
 
             errorMessage = $"ScriptPreProcessor: {string.Format(Properties.Resources.CommandLineScript_FileNotFound, scriptFile)}";
             return false;
-        }
-
-        private static async Task<string> ReadCappedAsync(StreamReader reader, int maxChars)
-        {
-            char[] buffer = new char[4096];
-            StringBuilder builder = new();
-            bool truncated = false;
-            int read;
-
-            while ((read = await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) > 0)
-            {
-                if (maxChars <= 0)
-                {
-                    truncated = true;
-                    continue;
-                }
-
-                int remaining = maxChars - builder.Length;
-                if (remaining > 0)
-                {
-                    int count = Math.Min(remaining, read);
-                    builder.Append(buffer, 0, count);
-                }
-
-                if (read > remaining)
-                {
-                    truncated = true;
-                }
-            }
-
-            if (truncated && maxChars > 0 && builder.Length < maxChars)
-            {
-                string suffix = Environment.NewLine + "... output truncated ...";
-                int remaining = maxChars - builder.Length;
-                builder.Append(suffix, 0, Math.Min(remaining, suffix.Length));
-            }
-
-            return builder.ToString();
         }
 
         private static bool LooksLikePath(string value)

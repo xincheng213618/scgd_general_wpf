@@ -81,6 +81,7 @@ dotnet run --project Projects/ProjectARVRPro.IntegrationDemo
 - 点击“仅连接”建立连接但不启动测试，再选择 `SwitchGroup`、`GetProcessEnable` 或 `SetProcessEnable`，填写 Params 后发送同步命令；响应显示在通信日志中。
 - 自动去重确认 `SwitchPG` / `AoiSwitchPG`，避免同一切图请求被重复确认。
 - 收到 `ProjectARVRResult` 后自动保存 JSON 并导出 CSV，路径会显示在通信日志里。
+- 窗口只保存当前连接收到的最终结果。断开或重连会使旧连接已排队的回调失效。
 - 在“字段说明”页查看常用光学参数含义。
 - 手动保存当前扁平 CSV。
 
@@ -108,6 +109,8 @@ dotnet run --project Projects/ProjectARVRPro.IntegrationDemo -- --parse-file Pro
 
 - `ProjectARVRResult_*.json`：保存后的原始响应
 - `ProjectARVRResult_*_items.csv`：扁平化后的测试项清单，包含 `Description` 字段说明列
+
+自动保存和离线解析使用相同的命名规则。JSON 或 CSV 的名称已被占用时，两份新文件的基名一起追加 `_2`、`_3` 等序号，已有文件保留。
 
 随项目提供的样例包含以下键化/动态顶层字段：`FieldOfViewTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults`、`DynamicPoixyuvDatas`、`DynamicScreenDefectResults`、`DynamicRgbCrossResults`，并覆盖 `W255TestResult.ColorCenterRmsToD65` 和 `ChessboardTestResult.AverageBlackLuminance`。离线解析后，键化 `ObjectiveTestItem`、YW 两组 POI 光色项、动态 POI、屏幕缺陷汇总和每个缺陷框的标量字段都会进入扁平 CSV，并保留可追溯到原始 JSON 的 `Path`；十字结果按强类型模型保留在 `ObjectiveTestResult.DynamicRgbCrossResults`。
 
@@ -166,9 +169,13 @@ dotnet run --project Projects/ProjectARVRPro.IntegrationDemo -- --host 127.0.0.1
 dotnet run --project Projects/ProjectARVRPro.IntegrationDemo -- --host 127.0.0.1 --port 6666 --sn SN001 --mode runall
 ```
 
-联机 CLI 会继续等待最终 `ProjectARVRResult`；`RunAll Code=0` 仅表示请求已接收。收到可解析的负 `Code`、最终 `TotalResult=false`、等待超时、连接提前断开或达到消息上限时，CLI 以非零退出码结束。
+联机 CLI 和 WPF 主动测试按请求 `MsgID` 从 `RunAll Code=0` 或初始化的首条 `SwitchPG` 取得服务端确认的实际 SN。它们会跳过带其他 SN 的 `ProjectARVRResult`，确认先于或晚于终态均可匹配。旧端始终未给出可用确认时，收到断开、等待超时或达到消息上限后处理首条暂存终态。空 SN 终态仍按兼容方式接收。WPF 的“仅连接”按当前连接直接接收终态。
 
-**退出码为零不等于本次测试已明确 PASS。** Demo 未核对最终 SN 与请求 SN；缺失或无法解析的 `TotalResult` 不会被上述判断拒绝，也不按 `TotalResultString` 判定失败。MES 应另行核对会话、SN、所选标准/Legacy 结构及明确的最终判定。
+WPF 主动测试收到与原请求事件和 `MsgID` 相符的负 `Code` 时结束本轮，显示服务端原因并丢弃暂存终态。初始化被拒绝时的回复事件是 `ProjectARVRInit`。
+
+最终 `Data.TotalResult` 明确为 `true` 才能成功退出，兼容布尔字符串 `"true"`。本轮收到可解析的负 `Code`、最终判定失败或缺失，或等待结束仍无可用终态时，CLI 以非零退出码结束。
+
+通过 `Code` 检查的最终报文先保存 JSON 和 CSV，再检查判定。MES 还须核对会话、服务端确认的 SN 和所选标准或 Legacy 结构，再执行放行。
 
 ### 同步管理命令
 
@@ -290,11 +297,11 @@ dotnet publish Projects/ProjectARVRPro.IntegrationDemo/ProjectARVRPro.Integratio
 
 结构化展开只覆盖约定的 POI 和屏幕缺陷字段，不会把任意 JSON 标量都当成测试项。强类型解析失败会记录错误并继续尝试通用展开，因此生成 CSV 不证明强类型模型完全匹配。Legacy `Data` 是另一套扁平契约，应按现场模式单独解析。
 
-自动保存文件名含秒级时间，非空 SN 经清理后加入；同一输出目录下同一 SN 在同一秒保存会覆盖同名文件。先写 JSON、后写 CSV，两者不是事务提交；CSV 写入失败可能留下 JSON。离线 `--parse-file` 只解析和导出，不以报文负 Code 或最终失败判定退出码，需另外检查结果。
+自动保存先暂存 JSON 和 CSV，再依次保存到结果目录。输出重名时两份文件一起追加序号。离线 `--parse-file` 的退出码反映解析与文件保存结果。
 
 ## 对接建议
 
-- 业务判定优先读 `Data.TotalResult` 或 `Data.TotalResultString`。
+- 业务判定读 `Data.TotalResult`，界面可显示 `Data.TotalResultString`。
 - 详细测试项读取 `ObjectiveTestItem.Value`，单位读 `Unit`，上下限读 `LowLimit` / `UpLimit`。
 - 键化字典的 Key 来自流程配置；按返回的 Key 枚举，不要只处理示例中的 `White`。
 - 对接前确认现场输出的是标准结果还是 Legacy 结果，并固定对应解析路径。

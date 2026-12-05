@@ -26,6 +26,17 @@ public sealed class SearchQueryTests
     }
 
     [Fact]
+    public void LowerFieldsDoNotOutrankTitleAndLaterAliasesCanImproveTheRank()
+    {
+        SearchResultItem prefixAlias = Item("分析", aliases: ["日志级别"]);
+        SearchResultItem exactAlias = Item("诊断", aliases: ["应用日志", "日志"]);
+        SearchResultItem titleContains = Item("应用日志", aliases: ["日志"], description: "日志");
+
+        Assert.Equal([titleContains, exactAlias, prefixAlias],
+            SearchQuery.MatchAndRank([prefixAlias, exactAlias, titleContains], [], "日志"));
+    }
+
+    [Fact]
     public void ActionIdentityDeduplicatesAcrossProvidersWithoutDiscardingDistinctActions()
     {
         SearchResultItem first = Item("保存", provider: "Menu", actionId: "app.save");

@@ -1,4 +1,8 @@
 #pragma warning disable CA1816,CS8603
+using ColorVision.Engine.Templates.Jsons.FOV2;
+using ColorVision.Engine.Templates.Jsons.Ghost2;
+using ColorVision.Engine.Templates.Jsons.KB;
+using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.UI;
 using log4net;
 using System;
@@ -25,6 +29,9 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
     public partial class DisplayAlgorithm : UserControl, IDisPlayControl, IDisposable
     {
         private static readonly ILog logger = LogManager.GetLogger(typeof(DisplayAlgorithm));
+        private static readonly HashSet<Type> HiddenDevicePanelAlgorithms =
+            [typeof(AlgorithmFOV2), typeof(AlgorithmMTF2), typeof(AlgorithmGhost2), typeof(AlgorithmKB)];
+
         private bool _isInitialized;
         private bool _isDisposed;
 
@@ -75,7 +82,10 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             _isInitialized = true;
             DataContext = Device;
             _algorithmManager = DisplayAlgorithmManager.GetInstance();
-            _algorithmMetas = _algorithmManager.AlgorithmMetas.OrderBy(a => a.Order).ToList();
+            _algorithmMetas = _algorithmManager.AlgorithmMetas
+                .Where(meta => !HiddenDevicePanelAlgorithms.Contains(meta.Type))
+                .OrderBy(meta => meta.Order)
+                .ToList();
 
             CB_Algorithms.SelectionChanged += CB_Algorithms_SelectionChanged;
             InitializeAlgorithmList();

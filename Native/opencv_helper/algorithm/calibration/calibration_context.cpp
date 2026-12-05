@@ -426,6 +426,17 @@ public:
             leasedNext != nullptr ? *leasedNext->implementation_ : next, raw, destination, options);
     }
 
+    bool tryApplyWithDefectsTo(const CalibrationItem& defects, const CalibrationItem& uniformity,
+        const ImageView& source, const ImageView& destination, const ExecutionOptions& options) const override
+    {
+        const auto* leasedDefects = dynamic_cast<const LeasedCalibrationItem*>(&defects);
+        const auto* leasedUniformity = dynamic_cast<const LeasedCalibrationItem*>(&uniformity);
+        return implementation_->tryApplyWithDefectsTo(
+            leasedDefects != nullptr ? *leasedDefects->implementation_ : defects,
+            leasedUniformity != nullptr ? *leasedUniformity->implementation_ : uniformity,
+            source, destination, options);
+    }
+
     BgrNonzeroRows nonzeroBgrRows(const ImageView& raw, const ExecutionOptions& options) const noexcept override
     {
         return implementation_->nonzeroBgrRows(raw, options);
@@ -1232,10 +1243,10 @@ bool CalibrationContext::executeStages(
     CalibrationItem* colorItem, const ColorTransform* preparedColor)
 {
     const bool writeCie = colorItem != nullptr && cieData != nullptr;
-    // A trailing deferred color item has already done its work. Exclude it so
-    // the final basic stage can use the same fast paths as a RAW-only plan.
+    // Prepared color runs after all basic stages, independently of its position
+    // in the template. A trailing color item should not hide the final geometry.
     auto stages = std::span(items_);
-    if (preparedColor != nullptr && !writeCie && stages.back().get() == colorItem) {
+    if (preparedColor != nullptr && stages.back().get() == colorItem) {
         stages = stages.first(stages.size() - 1);
     }
     const bool requiresScratch = std::any_of(
@@ -1247,10 +1258,15 @@ bool CalibrationContext::executeStages(
     // Preserve LocalCalibrationCacheManager semantics: every basic item runs
     // in template order; the sole RAW-to-CIE transform always runs last.
     const bool endsInColorDiff = !stages.empty() && stages.back()->type() == CalibrationType::ColorDiff;
-    const bool canSeedScratchFromPair = !writeCie && stages.size() >= 3
+    const bool endsInDistortion = !stages.empty() && stages.back()->type() == CalibrationType::Distortion;
+    const bool canSeedScratch = !writeCie || (preparedColor != nullptr && options.rawOutputFlip == -99);
+    const bool canSeedScratchFromPair = canSeedScratch && stages.size() >= 3
         && stages[stages.size() - 3]->type() == CalibrationType::Dsnu
         && stages[stages.size() - 2]->type() == CalibrationType::Uniformity
-        && (endsInColorDiff || stages.back()->type() == CalibrationType::Distortion);
+        && (endsInColorDiff || endsInDistortion);
+    const bool canSeedScratchFromUniformity = canSeedScratch && endsInDistortion
+        && options.interleavedBgr && options.rgbType == 0 && raw.channels == 3 && raw.bitsPerChannel == 16
+        && reinterpret_cast<std::uintptr_t>(raw.data) % alignof(std::uint16_t) == 0;
     bool fusedRawFlip = options.rawOutputFlip == 0 && endsInColorDiff;
     const bool canFuseHorizontalFlip = (options.rawOutputFlip == 1 || options.rawOutputFlip == -1)
         && options.interleavedBgr && options.rgbType == 0 && raw.channels == 3
@@ -1268,37 +1284,61 @@ bool CalibrationContext::executeStages(
         if (item->isColorTransform()) {
             continue;
         }
-        // Once preceding stages have run, seed scratch from the adjacent maps
-        // so final geometry can write back to RAW without a full-frame copy.
-        if (canSeedScratchFromPair && index + 3 == stages.size() && current.data == raw.data) {
+        // Seed scratch with corrected samples so geometry can write back
+        // to RAW directly, even when a DefectPoint separates the two maps.
+        const bool seedPair = canSeedScratchFromPair && index + 3 == stages.size();
+        const bool seedUniformity = canSeedScratchFromUniformity && index + 2 == stages.size()
+            && item->type() == CalibrationType::Uniformity;
+        const bool seedWithDefects = canSeedScratchFromUniformity && index + 4 == stages.size()
+            && item->type() == CalibrationType::Dsnu && stages[index + 1]->type() == CalibrationType::DefectPoint
+            && stages[index + 2]->type() == CalibrationType::Uniformity;
+        if ((seedPair || seedUniformity || seedWithDefects) && current.data == raw.data) {
             const auto& geometry = stages.back();
-            if ((options.rawOutputFlip == -99 || fusedRawFlip || canFuseHorizontalFlip
-                    || geometry->canFuseRawFlip(scratch, raw, options))
-                && item->tryApplyWithNextTo(*stages[index + 1], current, scratch, calibrationOptions)) {
-                const auto restorePairOutput = [&] { std::memcpy(raw.data, scratch.data, requiredRawBytes); };
+            if (options.rawOutputFlip == -99 || fusedRawFlip || canFuseHorizontalFlip
+                || geometry->canFuseRawFlip(scratch, raw, options)) {
+                const auto& uniformity = stages[stages.size() - 2];
                 std::string error;
-                try {
-                    auto geometryOptions = options;
-                    if (options.rawOutputFlip == -99 && geometry->type() == CalibrationType::Distortion) {
-                        geometryOptions.correctedBgrRows = stages[index + 1]->nonzeroBgrRows(scratch, calibrationOptions);
+                bool seeded;
+                if (seedWithDefects) {
+                    seeded = item->tryApplyWithDefectsTo(
+                        *stages[index + 1], *uniformity, current, scratch, calibrationOptions);
+                }
+                else if (seedPair) {
+                    seeded = item->tryApplyWithNextTo(*uniformity, current, scratch, calibrationOptions);
+                }
+                else {
+                    seeded = uniformity->applyOutOfPlace(current, scratch, calibrationOptions, error);
+                }
+                if (seeded) {
+                    const auto restoreMapOutput = [&] { std::memcpy(raw.data, scratch.data, requiredRawBytes); };
+                    try {
+                        auto geometryOptions = options;
+                        if (options.rawOutputFlip == -99 && endsInDistortion) {
+                            geometryOptions.correctedBgrRows = uniformity->nonzeroBgrRows(scratch, calibrationOptions);
+                        }
+                        if (geometry->applyOutOfPlace(scratch, raw, geometryOptions, error)) {
+                            if (writeCie) writeColorTransform(raw, options.interleavedBgr, *preparedColor, cieData);
+                            return true;
+                        }
                     }
-                    if (geometry->applyOutOfPlace(scratch, raw, geometryOptions, error)) return true;
+                    catch (...) {
+                        restoreMapOutput();
+                        throw;
+                    }
+                    // The ordinary path exposes all preceding corrections on failure.
+                    restoreMapOutput();
+                    lastError_ = error.empty() ? "Basic calibration failed" : std::move(error);
+                    return false;
                 }
-                catch (...) {
-                    restorePairOutput();
-                    throw;
-                }
-                // The ordinary path exposes all preceding corrections on failure.
-                restorePairOutput();
-                lastError_ = error.empty() ? "Basic calibration failed" : std::move(error);
-                return false;
             }
         }
-        const bool flipAfterPair = options.rawOutputFlip == 0 && index + 2 == stages.size();
-        if (index + 1 < stages.size()
-            && item->tryApplyWithNext(*stages[index + 1], current,
-                flipAfterPair ? options : calibrationOptions)) {
-            if (flipAfterPair) fusedRawFlip = true;
+        const bool flipAfterPair = index + 2 == stages.size()
+            && (options.rawOutputFlip == 0 || (!writeCie && (options.rawOutputFlip == 1 || options.rawOutputFlip == -1)));
+        const bool pairedWithFlip = flipAfterPair && item->tryApplyWithNext(*stages[index + 1], current, options);
+        if (pairedWithFlip || (index + 1 < stages.size()
+            && (!flipAfterPair || options.rawOutputFlip != 0)
+            && item->tryApplyWithNext(*stages[index + 1], current, calibrationOptions))) {
+            if (pairedWithFlip) fusedRawFlip = true;
             if (index + 2 < stages.size() && stages[index + 2]->type() == CalibrationType::Distortion) {
                 nextDistortionRows = stages[index + 1]->nonzeroBgrRows(current, calibrationOptions);
             }

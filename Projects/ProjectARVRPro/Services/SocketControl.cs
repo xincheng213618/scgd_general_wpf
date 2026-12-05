@@ -173,24 +173,23 @@ namespace ProjectARVRPro.Services
             return Application.Current.Dispatcher.Invoke(() =>
             {
                 ARVRWindow window = ProjectWindowInstance.WindowInstance;
-                if (window?.IsCompletingFlowBatch == true)
+                if (window?.IsTestExecutionBusy == true)
                     return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -4, Msg = "ARVR test is busy", SerialNumber = request.SerialNumber };
                 if (window == null)
                 {
                     return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -3, Msg = "ProjectARVR Wont Open" };
                 }
-                if (TemplateFlow.Params.FirstOrDefault(a => a.Key == request.Params)?.Value is not FlowParam)
+                var template = TemplateFlow.Params.FirstOrDefault(a => a.Key == request.Params);
+                if (template?.Value is not FlowParam)
                 {
                     return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -2, Msg = $"Cant Find Flow {request.Params}" };
                 }
 
-                _ = Application.Current.Dispatcher.BeginInvoke(() =>
-                {
-                    if (!ReferenceEquals(window, ProjectWindowInstance.WindowInstance) || window.IsCompletingFlowBatch)
-                        return;
-                    SocketControl.Current.Stream = stream;
-                    _ = window.RunTemplate();
-                });
+                if (ARVRWindow.ProcessManager.FindProcessMetaForTemplate(template.Key)?.GetUnavailableProcessError() is string error)
+                    return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -2, Msg = error };
+
+                if (!window.TryQueueLegacySocketFlow(stream, template))
+                    return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = -4, Msg = "ARVR test is busy", SerialNumber = request.SerialNumber };
                 return new SocketResponse { MsgID = request.MsgID, EventName = EventName, Code = 0, Msg = $"Run {request.Params}" };
             });
         }

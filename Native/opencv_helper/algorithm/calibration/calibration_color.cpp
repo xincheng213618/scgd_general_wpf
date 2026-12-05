@@ -4,6 +4,7 @@
 #include <opencv2/core.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -16,10 +17,6 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-
-#if defined(_M_X64) && !defined(_M_ARM64EC)
-#include <immintrin.h>
-#endif
 
 #ifdef _MSC_VER
 #pragma float_control(precise, on, push)
@@ -299,6 +296,9 @@ template <typename Source>
 void writeLuminance(const Source* source, float* destination, const ImageView& raw, double factor)
 {
     const std::size_t width = raw.width;
+    if constexpr (std::is_same_v<Source, std::uint16_t>) {
+        if (color::tryScaleMono16(source, destination, width * raw.height, factor)) return;
+    }
     parallelRows(raw.height, [=](std::uint32_t row) {
         const std::size_t begin = static_cast<std::size_t>(row) * width;
         const std::size_t end = begin + width;
@@ -380,68 +380,34 @@ void writeOneColor(const Source* source, float* destination, const ImageView& ra
 }
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-__declspec(noinline) void streamMatrixBlocks(
-    const std::uint16_t* source, float* outX, float* outY, float* outZ, std::size_t pixels,
+template<typename Source>
+bool canVectorizeColorMatrix(const Source* source, float* destination, std::size_t pixels,
     const std::array<double, 9>& factor)
 {
-    // Four BGR48 pixels occupy exactly 24 bytes. Shuffle their channels
-    // into separate 16-bit lanes after a 16-byte and an 8-byte load.
-    const auto blueLow = _mm_setr_epi8(0, 1, 6, 7, 12, 13, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
-    const auto blueHigh = _mm_setr_epi8(-1, -1, -1, -1, -1, -1, 2, 3, -1, -1, -1, -1, -1, -1, -1, -1);
-    const auto greenLow = _mm_setr_epi8(2, 3, 8, 9, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
-    const auto greenHigh = _mm_setr_epi8(-1, -1, -1, -1, -1, -1, 4, 5, -1, -1, -1, -1, -1, -1, -1, -1);
-    const auto redLow = _mm_setr_epi8(4, 5, 10, 11, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
-    const auto redHigh = _mm_setr_epi8(-1, -1, -1, -1, 0, 1, 6, 7, -1, -1, -1, -1, -1, -1, -1, -1);
-    const auto zero = _mm_setzero_si128();
-    const auto xr = _mm256_set1_pd(factor[0]);
-    const auto xg = _mm256_set1_pd(factor[1]);
-    const auto xb = _mm256_set1_pd(factor[2]);
-    const auto yr = _mm256_set1_pd(factor[3]);
-    const auto yg = _mm256_set1_pd(factor[4]);
-    const auto yb = _mm256_set1_pd(factor[5]);
-    const auto zr = _mm256_set1_pd(factor[6]);
-    const auto zg = _mm256_set1_pd(factor[7]);
-    const auto zb = _mm256_set1_pd(factor[8]);
-    for (std::size_t index = 0; index < pixels; index += 4, source += 12) {
-        const auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source));
-        const auto high = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(source + 8));
-        const auto decode = [=](__m128i lowMask, __m128i highMask) {
-            const auto samples = _mm_or_si128(_mm_shuffle_epi8(low, lowMask), _mm_shuffle_epi8(high, highMask));
-            return _mm256_cvtepi32_pd(_mm_unpacklo_epi16(samples, zero));
-        };
-        const auto red = decode(redLow, redHigh);
-        const auto green = decode(greenLow, greenHigh);
-        const auto blue = decode(blueLow, blueHigh);
-        const auto dotProduct = [=](__m256d r, __m256d g, __m256d b) {
-            // Match the scalar double-precision multiply and left-to-right add order.
-            const auto redGreen = _mm256_add_pd(_mm256_mul_pd(r, red), _mm256_mul_pd(g, green));
-            return _mm256_cvtpd_ps(_mm256_add_pd(redGreen, _mm256_mul_pd(b, blue)));
-        };
-        _mm_stream_ps(outX + index, dotProduct(xr, xg, xb));
-        _mm_stream_ps(outY + index, dotProduct(yr, yg, yb));
-        _mm_stream_ps(outZ + index, dotProduct(zr, zg, zb));
-    }
-    _mm_sfence();
-    _mm256_zeroupper();
+    constexpr std::size_t minimumVectorPixels = 256;
+    return pixels >= minimumVectorPixels && reinterpret_cast<std::uintptr_t>(source) % alignof(Source) == 0
+        && reinterpret_cast<std::uintptr_t>(destination) % alignof(float) == 0
+        && cv::checkHardwareSupport(CV_CPU_AVX2) && cv::checkHardwareSupport(CV_CPU_SSSE3)
+        && std::all_of(factor.begin(), factor.end(), [](double value) { return std::abs(value) <= color::BgrMatrixFactorLimit; });
 }
 
-bool tryStreamInterleavedMatrix(
-    const std::uint16_t* source, float* destination, std::size_t pixels,
-    const std::array<double, 9>& factor)
+template<bool Planar = false, typename Source>
+bool tryStreamColorMatrix(
+    const Source* source, float* destination, std::size_t pixels,
+    const double* factor)
 {
     constexpr std::size_t cacheLineBytes = 64;
     constexpr std::size_t pixelsPerBlock = cacheLineBytes / sizeof(float);
     constexpr std::size_t minimumPixels = 5'000'000;
+    constexpr bool defaultRoundingRequired = Planar || std::is_same_v<Source, std::uint8_t>;
     const auto address = reinterpret_cast<std::uintptr_t>(destination);
-    // Keep exceptional legacy arithmetic on the scalar path.
-    constexpr double maxFactor = (std::numeric_limits<double>::max)() / 262144.0;
     if (pixels < minimumPixels || pixels % pixelsPerBlock != 0
-        || pixels / pixelsPerBlock > static_cast<std::size_t>((std::numeric_limits<int>::max)())
-        || address % alignof(float) != 0
-        || reinterpret_cast<std::uintptr_t>(source) % alignof(std::uint16_t) != 0
-        || !cv::checkHardwareSupport(CV_CPU_AVX2) || !cv::checkHardwareSupport(CV_CPU_SSSE3)
-        || !std::all_of(factor.begin(), factor.end(), [](double value) { return std::abs(value) <= maxFactor; })) {
+        || pixels / pixelsPerBlock > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
         return false;
+    }
+    if constexpr (defaultRoundingRequired) {
+        // Streaming changes the partition of the original row execution.
+        if (!color::defaultMatrixControls()) return false;
     }
 
     auto* outX = destination;
@@ -452,16 +418,44 @@ bool tryStreamInterleavedMatrix(
     const std::size_t prefix = (cacheLineBytes - address % cacheLineBytes) % cacheLineBytes / sizeof(float);
     const auto blockCount = static_cast<int>((pixels - prefix) / pixelsPerBlock);
     const auto scalar = [&](std::size_t begin, std::size_t count) {
-        transformInterleavedPlane(source, outX, begin, count, factor[0], factor[1], factor[2]);
-        transformInterleavedPlane(source, outY, begin, count, factor[3], factor[4], factor[5]);
-        transformInterleavedPlane(source, outZ, begin, count, factor[6], factor[7], factor[8]);
+        if constexpr (Planar) {
+            const auto* green = source + pixels;
+            const auto* blue = green + pixels;
+            transformPlanarPlane(source, green, blue, outX, begin, count, factor[0], factor[1], factor[2]);
+            transformPlanarPlane(source, green, blue, outY, begin, count, factor[3], factor[4], factor[5]);
+            transformPlanarPlane(source, green, blue, outZ, begin, count, factor[6], factor[7], factor[8]);
+        }
+        else {
+            transformInterleavedPlane(source, outX, begin, count, factor[0], factor[1], factor[2]);
+            transformInterleavedPlane(source, outY, begin, count, factor[3], factor[4], factor[5]);
+            transformInterleavedPlane(source, outZ, begin, count, factor[6], factor[7], factor[8]);
+        }
     };
     if (prefix != 0) scalar(0, prefix);
+    std::atomic<bool> incompatibleWorkers{false};
     cv::parallel_for_(cv::Range(0, blockCount), [&](const cv::Range& range) {
         const auto begin = prefix + static_cast<std::size_t>(range.start) * pixelsPerBlock;
         const auto count = static_cast<std::size_t>(range.size()) * pixelsPerBlock;
-        streamMatrixBlocks(source + begin * 3, outX + begin, outY + begin, outZ + begin, count, factor);
+        if constexpr (defaultRoundingRequired) {
+            if (!color::defaultMatrixControls()) {
+                incompatibleWorkers.store(true, std::memory_order_relaxed);
+                return;
+            }
+        }
+        if constexpr (Planar) {
+            color::matrixPlanarBlocks<true>(source + begin, outX + begin, outY + begin, outZ + begin,
+                count, factor, pixels);
+        }
+        else {
+            color::matrixBgrBlocks<true>(source + begin * 3, outX + begin, outY + begin, outZ + begin,
+                count, factor);
+        }
     }, 4.0 * cv::getNumThreads());
+    if constexpr (defaultRoundingRequired) {
+        // All stores are fenced before an incompatible worker forces the
+        // caller to overwrite the output using the original row partition.
+        if (incompatibleWorkers.load(std::memory_order_relaxed)) return false;
+    }
     const auto tail = prefix + static_cast<std::size_t>(blockCount) * pixelsPerBlock;
     if (tail != pixels) scalar(tail, pixels - tail);
     return true;
@@ -506,29 +500,54 @@ void writeMatrixColor(const Source* source, float* destination, const ImageView&
     const std::size_t width = raw.width;
     const std::size_t pixels = width * raw.height;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-    if constexpr (std::is_same_v<Source, std::uint16_t>) {
-        if (interleavedBgr && tryStreamInterleavedMatrix(source, destination, pixels, factor)) return;
+    const bool useVectors = canVectorizeColorMatrix(source, destination, pixels, factor);
+    if (useVectors) {
+        if (interleavedBgr && tryStreamColorMatrix(source, destination, pixels, factor.data())) return;
+        if constexpr (std::is_same_v<Source, std::uint16_t>) {
+            if (!interleavedBgr && tryStreamColorMatrix<true>(source, destination, pixels, factor.data())) return;
+        }
     }
+    const bool useRowVectors = useVectors && color::defaultMatrixControls();
 #endif
     float* const outX = destination;
     float* const outY = destination + pixels;
     float* const outZ = destination + pixels * 2;
 
     parallelRows(raw.height, [=, &factor](std::uint32_t row) {
-        const std::size_t begin = static_cast<std::size_t>(row) * width;
+        std::size_t begin = static_cast<std::size_t>(row) * width;
         if (interleavedBgr) {
-            transformInterleavedPlane(source, outX, begin, width, factor[0], factor[1], factor[2]);
-            transformInterleavedPlane(source, outY, begin, width, factor[3], factor[4], factor[5]);
-            transformInterleavedPlane(source, outZ, begin, width, factor[6], factor[7], factor[8]);
+            std::size_t remaining = width;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+            const auto vectorPixels = width / 4 * 4;
+            if (useRowVectors && vectorPixels != 0 && color::defaultMatrixControls()) {
+                color::matrixBgrBlocks<false>(source + begin * 3, outX + begin, outY + begin, outZ + begin,
+                    vectorPixels, factor.data());
+                begin += vectorPixels;
+                remaining -= vectorPixels;
+            }
+#endif
+            transformInterleavedPlane(source, outX, begin, remaining, factor[0], factor[1], factor[2]);
+            transformInterleavedPlane(source, outY, begin, remaining, factor[3], factor[4], factor[5]);
+            transformInterleavedPlane(source, outZ, begin, remaining, factor[6], factor[7], factor[8]);
             return;
         }
 
+        std::size_t remaining = width;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const auto vectorPixels = width / 4 * 4;
+        if (useRowVectors && vectorPixels != 0 && color::defaultMatrixControls()) {
+            color::matrixPlanarBlocks<false>(source + begin, outX + begin, outY + begin, outZ + begin,
+                vectorPixels, factor.data(), pixels);
+            begin += vectorPixels;
+            remaining -= vectorPixels;
+        }
+#endif
         const Source* const red = source;
         const Source* const green = source + pixels;
         const Source* const blue = source + pixels * 2;
-        transformPlanarPlane(red, green, blue, outX, begin, width, factor[0], factor[1], factor[2]);
-        transformPlanarPlane(red, green, blue, outY, begin, width, factor[3], factor[4], factor[5]);
-        transformPlanarPlane(red, green, blue, outZ, begin, width, factor[6], factor[7], factor[8]);
+        transformPlanarPlane(red, green, blue, outX, begin, remaining, factor[0], factor[1], factor[2]);
+        transformPlanarPlane(red, green, blue, outY, begin, remaining, factor[3], factor[4], factor[5]);
+        transformPlanarPlane(red, green, blue, outZ, begin, remaining, factor[6], factor[7], factor[8]);
     });
 }
 
@@ -618,6 +637,20 @@ std::unique_ptr<CalibrationItem> loadMultiColor(const Json& root)
 }
 
 } // namespace
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+bool color::tryStreamBgr24Matrix(const std::uint8_t* source, float* destination, std::size_t pixels,
+    const double* factor)
+{
+    return tryStreamColorMatrix(source, destination, pixels, factor);
+}
+
+bool color::tryStreamPlanar16Matrix(const std::uint16_t* source, float* destination, std::size_t pixels,
+    const double* factor)
+{
+    return tryStreamColorMatrix<true>(source, destination, pixels, factor);
+}
+#endif
 
 // Color consumes the complete frame. ROI and optical-black bounds apply to
 // the spatial stages in the calibration plan.

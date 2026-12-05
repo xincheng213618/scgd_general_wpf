@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Text.Json;
@@ -21,6 +22,8 @@ namespace ColorVision.ImageEditor.Algorithms
         private const string FlatName = "flat-field";
         private const string ShadingName = "shading-reference";
         private const string BadPixelName = "bad-pixel-map";
+        private static readonly double[] ByteLevels = CreateNormalizedLevels(byte.MaxValue);
+        private static readonly Lazy<double[]> WordLevels = new(() => CreateNormalizedLevels(ushort.MaxValue));
 
         private static readonly IReadOnlySet<AlgorithmImageFormat> Formats = new HashSet<AlgorithmImageFormat>
         {
@@ -76,7 +79,7 @@ namespace ColorVision.ImageEditor.Algorithms
             int correctedChannels = sourceChannels == 4 && !parameters.CorrectAlpha ? 3 : sourceChannels;
             StageStatistics darkStatistics = dark == null
                 ? StageStatistics.Disabled("dark-frame", correctedChannels)
-                : ScanDark(source, dark, correctedChannels, parameters, cancellationToken);
+                : ScanDark(dark, correctedChannels, parameters, cancellationToken);
             StageStatistics flatStatistics = flat == null
                 ? StageStatistics.Disabled("flat-field", correctedChannels)
                 : ScanFlat(source, dark, flat, correctedChannels, parameters, cancellationToken);
@@ -299,7 +302,6 @@ namespace ColorVision.ImageEditor.Algorithms
         }
 
         private static StageStatistics ScanDark(
-            AlgorithmImageBuffer source,
             AlgorithmImageBuffer dark,
             int channels,
             ImagingCorrectionParameters parameters,
@@ -307,41 +309,168 @@ namespace ColorVision.ImageEditor.Algorithms
         {
             int pixelChannels = dark.Format.Channels();
             int sampleBits = dark.Format.BitsPerChannel();
-            long validPixels = 0;
-            long invalidPixels = 0;
-            long validSamples = 0;
-            long invalidSamples = 0;
             long[] channelValid = new long[channels];
             double[] sums = new double[channels];
-            for (int y = 0; y < source.Height; y++)
+            long validPixels = 0;
+            if (BitConverter.IsLittleEndian && sampleBits is 8 or 16)
             {
-                if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
-                ReadOnlySpan<byte> row = dark.Data.Span.Slice(y * dark.Stride, dark.Stride);
-                for (int x = 0; x < source.Width; x++)
+                validPixels = sampleBits == 8
+                    ? ScanIntegerDark<byte>(dark, channelValid, sums, ByteLevels, parameters, cancellationToken)
+                    : ScanIntegerDark<ushort>(dark, channelValid, sums, WordLevels.Value, parameters, cancellationToken);
+            }
+            else
+            {
+                for (int y = 0; y < dark.Height; y++)
                 {
-                    bool pixelValid = true;
-                    for (int channel = 0; channel < channels; channel++)
+                    if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
+                    ReadOnlySpan<byte> row = dark.Data.Span.Slice(y * dark.Stride, dark.Stride);
+                    for (int x = 0; x < dark.Width; x++)
                     {
-                        double value = ReadSample(row, sampleBits, x * pixelChannels + channel);
-                        if (ValidDarkReference(value, parameters))
+                        bool pixelValid = true;
+                        for (int channel = 0; channel < channels; channel++)
                         {
-                            validSamples++;
-                            channelValid[channel]++;
-                            sums[channel] += value;
+                            double value = ReadSample(row, sampleBits, x * pixelChannels + channel);
+                            if (ValidDarkReference(value, parameters))
+                            {
+                                channelValid[channel]++;
+                                sums[channel] += value;
+                            }
+                            else pixelValid = false;
                         }
-                        else
-                        {
-                            invalidSamples++;
-                            pixelValid = false;
-                        }
+                        if (pixelValid) validPixels++;
                     }
-                    if (pixelValid) validPixels++;
-                    else invalidPixels++;
                 }
             }
-            double[] targets = new double[channels];
-            for (int channel = 0; channel < channels; channel++) targets[channel] = channelValid[channel] == 0 ? 0 : sums[channel] / channelValid[channel];
-            return new StageStatistics("dark-frame", true, validPixels, invalidPixels, validSamples, invalidSamples, targets);
+
+            long totalPixels = (long)dark.Width * dark.Height;
+            long validSamples = 0;
+            for (int channel = 0; channel < channels; channel++)
+            {
+                long count = channelValid[channel];
+                validSamples += count;
+                sums[channel] = count == 0 ? 0 : sums[channel] / count;
+            }
+            return new StageStatistics("dark-frame", true, validPixels, totalPixels - validPixels, validSamples,
+                totalPixels * channels - validSamples, sums);
+        }
+
+        private static double[] CreateNormalizedLevels(int peak)
+        {
+            double[] levels = new double[peak + 1];
+            for (int code = 0; code < levels.Length; code++)
+                levels[code] = code / (double)peak;
+            return levels;
+        }
+
+        private static long ScanIntegerDark<T>(AlgorithmImageBuffer dark, long[] channelValid, double[] sums, double[] levels,
+            ImagingCorrectionParameters parameters, CancellationToken cancellationToken)
+            where T : unmanaged, IBinaryInteger<T>, IUnsignedNumber<T>
+        {
+            int firstRejectedCode = levels.Length;
+            if (parameters.RejectSaturatedReferencePixels)
+            {
+                firstRejectedCode = FirstCodeAtOrAbove(levels, parameters.ReferenceSaturationThresholdNormalized);
+            }
+
+            int pixelChannels = dark.Format.Channels();
+            int rowBytes = dark.Width * dark.Format.BytesPerPixel();
+            int correctedChannels = sums.Length;
+            if (correctedChannels == 3)
+                return ScanIntegerColorReference<T, ReferenceCodeUpperBound>(dark, channelValid, sums, levels,
+                    new(firstRejectedCode), pixelChannels, rowBytes, cancellationToken);
+
+            long validPixels = 0;
+            for (int y = 0; y < dark.Height; y++)
+            {
+                if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
+                ReadOnlySpan<T> row = MemoryMarshal.Cast<byte, T>(dark.Data.Span.Slice(y * dark.Stride, rowBytes));
+                for (int index = 0; index < row.Length; index += pixelChannels)
+                {
+                    bool pixelValid = true;
+                    for (int channel = 0; channel < correctedChannels; channel++)
+                    {
+                        int code = int.CreateChecked(row[index + channel]);
+                        if (code < firstRejectedCode)
+                        {
+                            channelValid[channel]++;
+                            sums[channel] += levels[code];
+                        }
+                        else pixelValid = false;
+                    }
+                    if (pixelValid) validPixels++;
+                }
+            }
+            return validPixels;
+        }
+
+        private static int FirstCodeAtOrAbove(double[] levels, double threshold)
+        {
+            // Search the original normalized values to keep the strict threshold boundaries.
+            int position = Array.BinarySearch(levels, threshold);
+            return position < 0 ? ~position : position;
+        }
+
+        private interface IReferenceCodeRange
+        {
+            bool Contains(int code);
+        }
+
+        private readonly struct ReferenceCodeUpperBound(int end) : IReferenceCodeRange
+        {
+            public bool Contains(int code) => code < end;
+        }
+
+        private readonly struct ReferenceCodeInterval(int start, int end) : IReferenceCodeRange
+        {
+            private readonly uint _count = (uint)Math.Max(0, end - start);
+
+            public bool Contains(int code) => (uint)(code - start) < _count;
+        }
+
+        private static long ScanIntegerColorReference<T, TRange>(AlgorithmImageBuffer reference, long[] channelValid, double[] sums, double[] levels,
+            TRange allowedCodes, int pixelChannels, int rowBytes, CancellationToken cancellationToken)
+            where T : unmanaged, IBinaryInteger<T>, IUnsignedNumber<T>
+            where TRange : struct, IReferenceCodeRange
+        {
+            double blueSum = 0, greenSum = 0, redSum = 0;
+            long invalidBlue = 0, invalidGreen = 0, invalidRed = 0, invalidPixels = 0;
+            for (int y = 0; y < reference.Height; y++)
+            {
+                if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
+                var row = MemoryMarshal.Cast<byte, T>(reference.Data.Span.Slice(y * reference.Stride, rowBytes));
+                for (int index = 0; index < row.Length; index += pixelChannels)
+                {
+                    int blue = int.CreateChecked(row[index]);
+                    int green = int.CreateChecked(row[index + 1]);
+                    int red = int.CreateChecked(row[index + 2]);
+                    bool blueValid = allowedCodes.Contains(blue);
+                    bool greenValid = allowedCodes.Contains(green);
+                    bool redValid = allowedCodes.Contains(red);
+                    // Each channel keeps its original raster-order sum, including on partially invalid pixels.
+                    if (blueValid & greenValid & redValid)
+                    {
+                        blueSum += levels[blue];
+                        greenSum += levels[green];
+                        redSum += levels[red];
+                        continue;
+                    }
+                    if (blueValid) blueSum += levels[blue];
+                    else invalidBlue++;
+                    if (greenValid) greenSum += levels[green];
+                    else invalidGreen++;
+                    if (redValid) redSum += levels[red];
+                    else invalidRed++;
+                    invalidPixels++;
+                }
+            }
+            sums[0] = blueSum;
+            sums[1] = greenSum;
+            sums[2] = redSum;
+            long total = (long)reference.Width * reference.Height;
+            channelValid[0] = total - invalidBlue;
+            channelValid[1] = total - invalidGreen;
+            channelValid[2] = total - invalidRed;
+            return total - invalidPixels;
         }
 
         private static StageStatistics ScanFlat(
@@ -354,43 +483,101 @@ namespace ColorVision.ImageEditor.Algorithms
         {
             int pixelChannels = flat.Format.Channels();
             int sampleBits = flat.Format.BitsPerChannel();
-            long validPixels = 0;
-            long invalidPixels = 0;
-            long validSamples = 0;
-            long invalidSamples = 0;
             long[] channelValid = new long[channels];
             double[] sums = new double[channels];
-            for (int y = 0; y < source.Height; y++)
+            long validPixels = 0;
+            if (BitConverter.IsLittleEndian && sampleBits is 8 or 16)
             {
-                if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
-                ReadOnlySpan<byte> flatRow = flat.Data.Span.Slice(y * flat.Stride, flat.Stride);
-                ReadOnlySpan<byte> darkRow = dark == null ? ReadOnlySpan<byte>.Empty : dark.Data.Span.Slice(y * dark.Stride, dark.Stride);
-                for (int x = 0; x < source.Width; x++)
+                validPixels = sampleBits == 8
+                    ? ScanIntegerFlat<byte>(flat, dark, channelValid, sums, ByteLevels, parameters, cancellationToken)
+                    : ScanIntegerFlat<ushort>(flat, dark, channelValid, sums, WordLevels.Value, parameters, cancellationToken);
+            }
+            else
+            {
+                for (int y = 0; y < source.Height; y++)
                 {
-                    bool pixelValid = true;
-                    for (int channel = 0; channel < channels; channel++)
+                    if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
+                    ReadOnlySpan<byte> flatRow = flat.Data.Span.Slice(y * flat.Stride, flat.Stride);
+                    ReadOnlySpan<byte> darkRow = dark == null ? ReadOnlySpan<byte>.Empty : dark.Data.Span.Slice(y * dark.Stride, dark.Stride);
+                    for (int x = 0; x < source.Width; x++)
                     {
-                        int sampleIndex = x * pixelChannels + channel;
-                        double raw = ReadSample(flatRow, sampleBits, sampleIndex);
-                        double darkValue = dark == null ? 0 : ReadSample(darkRow, sampleBits, sampleIndex);
-                        double response = raw - darkValue;
-                        if (ValidReference(raw, response, parameters))
+                        bool pixelValid = true;
+                        for (int channel = 0; channel < channels; channel++)
                         {
-                            validSamples++; channelValid[channel]++; sums[channel] += response;
+                            int sampleIndex = x * pixelChannels + channel;
+                            double raw = ReadSample(flatRow, sampleBits, sampleIndex);
+                            double darkValue = dark == null ? 0 : ReadSample(darkRow, sampleBits, sampleIndex);
+                            double response = raw - darkValue;
+                            if (ValidReference(raw, response, parameters))
+                            {
+                                channelValid[channel]++;
+                                sums[channel] += response;
+                            }
+                            else pixelValid = false;
                         }
-                        else
-                        {
-                            invalidSamples++;
-                            pixelValid = false;
-                        }
+                        if (pixelValid) validPixels++;
                     }
-                    if (pixelValid) validPixels++;
-                    else invalidPixels++;
                 }
             }
-            double[] targets = new double[channels];
-            for (int channel = 0; channel < channels; channel++) targets[channel] = channelValid[channel] == 0 ? 0 : sums[channel] / channelValid[channel];
-            return new StageStatistics("flat-field", true, validPixels, invalidPixels, validSamples, invalidSamples, targets);
+
+            long totalPixels = (long)source.Width * source.Height;
+            long validSamples = 0;
+            for (int channel = 0; channel < channels; channel++)
+            {
+                long count = channelValid[channel];
+                validSamples += count;
+                sums[channel] = count == 0 ? 0 : sums[channel] / count;
+            }
+            return new StageStatistics("flat-field", true, validPixels, totalPixels - validPixels, validSamples,
+                totalPixels * channels - validSamples, sums);
+        }
+
+        private static long ScanIntegerFlat<T>(AlgorithmImageBuffer flat, AlgorithmImageBuffer? dark, long[] channelValid,
+            double[] sums, double[] levels, ImagingCorrectionParameters parameters, CancellationToken cancellationToken)
+            where T : unmanaged, IBinaryInteger<T>, IUnsignedNumber<T>
+        {
+            double zeroThreshold = parameters.ReferenceZeroThresholdNormalized;
+            double saturation = parameters.RejectSaturatedReferencePixels
+                ? parameters.ReferenceSaturationThresholdNormalized
+                : double.PositiveInfinity;
+            int pixelChannels = flat.Format.Channels();
+            int rowBytes = flat.Width * flat.Format.BytesPerPixel();
+            int correctedChannels = sums.Length;
+            if (dark == null && correctedChannels == 3 && !double.IsNaN(zeroThreshold))
+            {
+                int zeroPosition = Array.BinarySearch(levels, zeroThreshold);
+                int firstAcceptedCode = zeroPosition < 0 ? ~zeroPosition : zeroPosition + 1;
+                int firstRejectedCode = FirstCodeAtOrAbove(levels, saturation);
+                return ScanIntegerColorReference<T, ReferenceCodeInterval>(flat, channelValid, sums, levels,
+                    new(firstAcceptedCode, firstRejectedCode), pixelChannels, rowBytes, cancellationToken);
+            }
+            long validPixels = 0;
+            for (int y = 0; y < flat.Height; y++)
+            {
+                if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
+                ReadOnlySpan<T> flatRow = MemoryMarshal.Cast<byte, T>(flat.Data.Span.Slice(y * flat.Stride, rowBytes));
+                ReadOnlySpan<T> darkRow = dark == null ? [] : MemoryMarshal.Cast<byte, T>(dark.Data.Span.Slice(y * dark.Stride, rowBytes));
+                for (int index = 0; index < flatRow.Length; index += pixelChannels)
+                {
+                    bool pixelValid = true;
+                    for (int channel = 0; channel < correctedChannels; channel++)
+                    {
+                        int sampleIndex = index + channel;
+                        double raw = levels[int.CreateChecked(flatRow[sampleIndex])];
+                        double darkValue = dark == null ? 0 : levels[int.CreateChecked(darkRow[sampleIndex])];
+                        double response = raw - darkValue;
+                        // Keep normalized subtraction and row-major accumulation identical to the general path.
+                        if (response > zeroThreshold && raw < saturation)
+                        {
+                            channelValid[channel]++;
+                            sums[channel] += response;
+                        }
+                        else pixelValid = false;
+                    }
+                    if (pixelValid) validPixels++;
+                }
+            }
+            return validPixels;
         }
 
         private static StageStatistics ScanShading(
@@ -472,6 +659,20 @@ namespace ColorVision.ImageEditor.Algorithms
             CancellationToken cancellationToken,
             IProgress<AlgorithmProgress>? progress)
         {
+            double[]? levels = null;
+            double[][]? gains = null;
+            int sampleBits = source.Format.BitsPerChannel();
+            if (dark == null && flat != null && shading == null && BitConverter.IsLittleEndian && sampleBits is 8 or 16
+                && (long)source.Width * source.Height >= (4L << sampleBits))
+            {
+                // Amortize the gain table over the packed integer flat-field pass.
+                levels = sampleBits == 8 ? ByteLevels : WordLevels.Value;
+                gains = BuildIntegerFlatGains(levels, flatTargets, parameters, cancellationToken);
+            }
+
+            bool packedBgr = gains != null && source.Format == AlgorithmImageFormat.Bgr48
+                && parameters.InvalidReferencePolicy != InvalidReferencePixelPolicy.RejectInvocation;
+
             // Integer radiometric output rows are independent. Keep rejecting invocations in raster order.
             int workers = Math.Min(source.Height, Math.Min(Environment.ProcessorCount, 4));
             bool useParallel = workers > 1
@@ -481,8 +682,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 && parameters.InvalidReferencePolicy != InvalidReferencePixelPolicy.RejectInvocation;
             if (!useParallel)
             {
-                ApplyRadiometricRows(source, dark, flat, shading, destination, validity, correctedChannels, parameters,
-                    flatTargets, shadingTarget, statistics, 0, source.Height, cancellationToken, progress);
+                ApplyRows(statistics, 0, source.Height, progress);
                 return;
             }
 
@@ -493,8 +693,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 int start = (int)((long)source.Height * worker / workers);
                 int end = (int)((long)source.Height * (worker + 1) / workers);
                 var local = new CorrectionStatistics();
-                ApplyRadiometricRows(source, dark, flat, shading, destination, validity, correctedChannels, parameters,
-                    flatTargets, shadingTarget, local, start, end, cancellationToken, progress: null);
+                ApplyRows(local, start, end, null);
                 workerStatistics[worker] = local;
             });
             foreach (CorrectionStatistics local in workerStatistics)
@@ -505,6 +704,168 @@ namespace ColorVision.ImageEditor.Algorithms
                 statistics.NonFiniteOutputSamples += local.NonFiniteOutputSamples;
             }
             progress?.Report(new AlgorithmProgress(0.75, "imaging-correction.apply"));
+
+            void ApplyRows(CorrectionStatistics local, int start, int end, IProgress<AlgorithmProgress>? rowProgress)
+            {
+                if (gains == null)
+                {
+                    ApplyRadiometricRows(source, dark, flat, shading, destination, validity, correctedChannels, parameters,
+                        flatTargets, shadingTarget, local, start, end, cancellationToken, rowProgress);
+                }
+                else if (packedBgr)
+                {
+                    ApplyBgr48FlatRows(source, flat!, destination, validity, levels!, gains, parameters,
+                        local, start, end, cancellationToken, rowProgress);
+                }
+                else if (levels!.Length == 256)
+                {
+                    ApplyIntegerFlatRows<byte>(source, flat!, destination, validity, levels, gains, parameters,
+                        local, start, end, cancellationToken, rowProgress);
+                }
+                else
+                {
+                    ApplyIntegerFlatRows<ushort>(source, flat!, destination, validity, levels, gains, parameters,
+                        local, start, end, cancellationToken, rowProgress);
+                }
+            }
+        }
+
+        private static double[][] BuildIntegerFlatGains(double[] levels, double[] targets,
+            ImagingCorrectionParameters parameters, CancellationToken cancellationToken)
+        {
+            var gains = new double[targets.Length][];
+            for (int channel = 0; channel < gains.Length; channel++)
+            {
+                double target = targets[channel];
+                double[] table = GC.AllocateUninitializedArray<double>(levels.Length);
+                for (int code = 0; code < table.Length; code++)
+                {
+                    if ((code & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
+                    double normalized = levels[code];
+                    table[code] = ValidReference(normalized, normalized, parameters) ? ClampGain(target / normalized, parameters) : -1;
+                }
+                gains[channel] = table;
+            }
+            return gains;
+        }
+
+        private static void ApplyIntegerFlatRows<T>(AlgorithmImageBuffer source, AlgorithmImageBuffer flat, byte[] destination,
+            byte[] validity, double[] levels, double[][] gains, ImagingCorrectionParameters parameters, CorrectionStatistics statistics,
+            int firstRow, int endRow, CancellationToken cancellationToken, IProgress<AlgorithmProgress>? progress)
+            where T : unmanaged, IBinaryInteger<T>, IUnsignedNumber<T>
+        {
+            int sourceChannels = source.Format.Channels();
+            int correctedChannels = gains.Length;
+            int rowBytes = checked(source.Width * source.Format.BytesPerPixel());
+            double peak = levels.Length - 1;
+            T fill = T.CreateTruncating(QuantizeIntegerSample(parameters.InvalidReferenceFillNormalized, peak));
+            bool fillInvalid = parameters.InvalidReferencePolicy == InvalidReferencePixelPolicy.FillConstant;
+            bool rejectInvalid = parameters.InvalidReferencePolicy == InvalidReferencePixelPolicy.RejectInvocation;
+            ReadOnlySpan<byte> sourceBytes = source.Data.Span;
+            ReadOnlySpan<byte> flatBytes = flat.Data.Span;
+            for (int y = firstRow; y < endRow; y++)
+            {
+                if ((y & 15) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    progress?.Report(new AlgorithmProgress(0.2 + 0.55 * y / Math.Max(1, source.Height), "imaging-correction.apply"));
+                }
+                var original = MemoryMarshal.Cast<byte, T>(sourceBytes.Slice(y * source.Stride, rowBytes));
+                var reference = MemoryMarshal.Cast<byte, T>(flatBytes.Slice(y * flat.Stride, rowBytes));
+                var output = MemoryMarshal.Cast<byte, T>(destination.AsSpan(y * rowBytes, rowBytes));
+                var mask = validity.AsSpan(y * source.Width, source.Width);
+                for (int index = 0, x = 0; index < output.Length; index += sourceChannels, x++)
+                {
+                    bool pixelValid = true;
+                    for (int channel = 0; channel < correctedChannels; channel++)
+                    {
+                        int sample = index + channel;
+                        double gain = gains[channel][int.CreateChecked(reference[sample])];
+                        if (gain < 0)
+                        {
+                            if (rejectInvalid)
+                                throw new InvalidReferenceException("invalid_reference_pixel", InvalidSampleMessage(x, y, channel), "inputs");
+                            output[sample] = fillInvalid ? fill : original[sample];
+                            pixelValid = false;
+                            continue;
+                        }
+
+                        double corrected = levels[int.CreateChecked(original[sample])] * gain;
+                        if (corrected > 1) statistics.ClippedHighSamples++;
+                        output[sample] = T.CreateTruncating(QuantizeIntegerSample(corrected, peak));
+                    }
+                    if (sourceChannels != correctedChannels)
+                        output[index + correctedChannels] = original[index + correctedChannels];
+                    if (!pixelValid)
+                    {
+                        mask[x] = 0;
+                        statistics.InvalidOutputPixels++;
+                    }
+                }
+            }
+        }
+
+        private static void ApplyBgr48FlatRows(AlgorithmImageBuffer source, AlgorithmImageBuffer flat, byte[] destination,
+            byte[] validity, double[] levels, double[][] gains, ImagingCorrectionParameters parameters, CorrectionStatistics statistics,
+            int firstRow, int endRow, CancellationToken token, IProgress<AlgorithmProgress>? progress)
+        {
+            const int channels = 3;
+            int samples = source.Width * channels;
+            int rowBytes = samples * sizeof(ushort);
+            ushort fill = (ushort)QuantizeIntegerSample(parameters.InvalidReferenceFillNormalized, ushort.MaxValue);
+            bool fillInvalid = parameters.InvalidReferencePolicy == InvalidReferencePixelPolicy.FillConstant;
+            var sourceBytes = source.Data.Span;
+            var flatBytes = flat.Data.Span;
+            double[] blue = gains[0], green = gains[1], red = gains[2];
+            // The existing UInt16 level table has one entry for every possible sample code.
+            ref double levelTable = ref MemoryMarshal.GetArrayDataReference(levels);
+            long clipped = 0, invalidPixels = 0;
+            for (int y = firstRow; y < endRow; y++)
+            {
+                if ((y & 15) == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    progress?.Report(new AlgorithmProgress(0.2 + 0.55 * y / Math.Max(1, source.Height), "imaging-correction.apply"));
+                }
+                var original = MemoryMarshal.Cast<byte, ushort>(sourceBytes.Slice(y * source.Stride, rowBytes));
+                var reference = MemoryMarshal.Cast<byte, ushort>(flatBytes.Slice(y * flat.Stride, rowBytes));
+                var output = MemoryMarshal.Cast<byte, ushort>(destination.AsSpan(y * rowBytes, rowBytes));
+                var mask = validity.AsSpan(y * source.Width, source.Width);
+                int sample = 0;
+                for (int x = 0; x < mask.Length; x++, sample += channels)
+                {
+                    ushort b = original[sample], g = original[sample + 1], r = original[sample + 2];
+                    double gainB = blue[reference[sample]], gainG = green[reference[sample + 1]], gainR = red[reference[sample + 2]];
+                    bool invalid = (gainB < 0) | (gainG < 0) | (gainR < 0);
+                    if (invalid)
+                    {
+                        output[sample] = gainB < 0 ? (fillInvalid ? fill : b) : ApplyBgr48FlatGain(b, gainB, ref levelTable, ref clipped);
+                        output[sample + 1] = gainG < 0 ? (fillInvalid ? fill : g) : ApplyBgr48FlatGain(g, gainG, ref levelTable, ref clipped);
+                        output[sample + 2] = gainR < 0 ? (fillInvalid ? fill : r) : ApplyBgr48FlatGain(r, gainR, ref levelTable, ref clipped);
+                        mask[x] = 0;
+                        invalidPixels++;
+                        continue;
+                    }
+
+                    output[sample] = ApplyBgr48FlatGain(b, gainB, ref levelTable, ref clipped);
+                    output[sample + 1] = ApplyBgr48FlatGain(g, gainG, ref levelTable, ref clipped);
+                    output[sample + 2] = ApplyBgr48FlatGain(r, gainR, ref levelTable, ref clipped);
+                }
+            }
+            statistics.InvalidOutputPixels += invalidPixels;
+            statistics.ClippedHighSamples += clipped;
+        }
+
+        private static ushort ApplyBgr48FlatGain(ushort source, double gain, ref double levelTable, ref long clipped)
+        {
+            double corrected = Unsafe.Add(ref levelTable, source) * gain;
+            if (corrected > 1)
+            {
+                clipped++;
+                return ushort.MaxValue;
+            }
+            // Valid gains and normalized UInt16 levels are nonnegative.
+            return (ushort)Math.Round(corrected * ushort.MaxValue, MidpointRounding.AwayFromZero);
         }
 
         private static void ApplyRadiometricRows(
@@ -872,11 +1233,14 @@ namespace ColorVision.ImageEditor.Algorithms
             double peak = sampleBits == 8 ? byte.MaxValue : ushort.MaxValue;
             if (value < 0) statistics.ClippedLowSamples++;
             if (value > 1) statistics.ClippedHighSamples++;
-            ulong integer = (ulong)Math.Round(Math.Clamp(value, 0, 1) * peak, MidpointRounding.AwayFromZero);
+            ulong integer = QuantizeIntegerSample(value, peak);
             if (sampleBits == 8) row[sampleIndex] = (byte)integer;
             else BinaryPrimitives.WriteUInt16LittleEndian(row.Slice(sampleIndex * 2, 2), (ushort)integer);
             return true;
         }
+
+        private static ulong QuantizeIntegerSample(double value, double peak)
+            => (ulong)Math.Round(Math.Clamp(value, 0, 1) * peak, MidpointRounding.AwayFromZero);
 
         private static IReadOnlyDictionary<string, string> BuildImageMetadata(
             AlgorithmExecutionContext context,

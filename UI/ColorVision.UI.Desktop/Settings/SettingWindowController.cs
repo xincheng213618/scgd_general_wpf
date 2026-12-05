@@ -36,6 +36,8 @@ namespace ColorVision.UI.Desktop.Settings
             RefreshNavigationAndContent();
         }
 
+        public SettingChangeAudit CaptureSettings() => SettingChangeAudit.Capture(_settingEntries);
+
         public void RefreshNavigationAndContent()
         {
             var visibleEntries = GetVisibleEntries().ToList();

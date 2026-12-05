@@ -3,12 +3,10 @@ using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
-using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using log4net;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
 using System.Linq;
@@ -50,62 +48,25 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess.IVL
                 {
                     testResult.SMUResultModels.Add(item);
                 }
-                var list = db.Queryable<SpectumResultEntity>().Where(x => x.BatchId == ctx.Batch.Id).ToList();
-                ObservableCollection<ViewResultSpectrum> ViewResults = new ObservableCollection<ViewResultSpectrum>();
-                if (list.Count == 0)
-                {
+                var spectrum = db.Queryable<SpectumResultEntity>().Where(x => x.BatchId == ctx.Batch.Id).ToList();
+                if (spectrum.Count == 0)
                     log.Info("找不到光谱数据");
-                    if (Config.SaveToCsv)
-                    {
-                        if (!Directory.Exists(batchConfig.SavePath))
-                        {
-                            Directory.CreateDirectory(batchConfig.SavePath);
-                        }
-                        string sprectrumfilePath = Path.Combine(batchConfig.SavePath, $"SP_IVL_{timeStr}.csv");
-                        ViewResults.SaveToCsv(sprectrumfilePath);
-                    }
-                }
-                else
+                var viewResults = IVLViewResultSpectrumExt.CreateSpectrumResults(ctx.Batch.Id, spectrum, testResult.SMUResultModels);
+                if (Config.SaveToCsv)
                 {
-                    int i = 0;
-                    foreach (var item in list)
-                    {
-                        ViewResultSpectrum viewResultSpectrum = new ViewResultSpectrum(item);
-                        if (testResult.SMUResultModels.Count > i)
-                        {
-                            var SMUResultModel = testResult.SMUResultModels[i];
-                            viewResultSpectrum.V = SMUResultModel.VResult ?? 0;
-                            viewResultSpectrum.I = SMUResultModel.IResult ?? 0;
-                        }
-                        else
-                        {
-                            viewResultSpectrum.V = float.NaN;
-                            viewResultSpectrum.I = float.NaN;
-                        }
-                        i++;
-                        ViewResults.Add(viewResultSpectrum);
-                    }
-                    
-                    if (Config.SaveToCsv)
-                    {
-                        if (!Directory.Exists(batchConfig.SavePath))
-                        {
-                            Directory.CreateDirectory(batchConfig.SavePath);
-                        }
-                        string sprectrumfilePath = Path.Combine(batchConfig.SavePath, $"SP_IVL_{timeStr}.csv");
-                        ViewResults.SaveToCsv(sprectrumfilePath);
-                    }
+                    Directory.CreateDirectory(batchConfig.SavePath);
+                    viewResults.SaveToCsv(Path.Combine(batchConfig.SavePath, $"SP_IVL_{timeStr}.csv"));
                 }
                 
                 // Show I-Lv curve plot window
-                if (Config.ShowPlot && testResult.SMUResultModels.Count > 0 && ViewResults.Count > 0)
+                if (Config.ShowPlot && ILvPlotWindow.GetSpectrumPlotPoints(viewResults).Any())
                 {
                     System.Windows.Application.Current?.Dispatcher.Invoke(() =>
                     {
                         try
                         {
                             // Create an empty list for POI data since this process only has spectrum data
-                            var plotWindow = new ILvPlotWindow(testResult.SMUResultModels, new List<PoiResultCIExyuvData>(), ViewResults);
+                            var plotWindow = new ILvPlotWindow(testResult.SMUResultModels, new List<PoiResultCIExyuvData>(), viewResults);
                             plotWindow.Show();
                         }
                         catch (Exception ex)

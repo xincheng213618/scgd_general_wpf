@@ -143,18 +143,18 @@ public sealed class FlowIncidentInspectionReader
         using var reader = command.ExecuteReader();
         var rows = new List<Projected<FlowIncident>>();
         var fingerprints = new Dictionary<long, string>();
+        var hasMore = false;
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (rows.Count == maxResults)
+            {
+                hasMore = true;
+                break;
+            }
             var incident = ReadIncident(reader);
             rows.Add(incident);
             fingerprints[incident.Value.Id] = Fingerprint(reader.GetValue(8));
-        }
-        var hasMore = rows.Count > maxResults;
-        if (hasMore)
-        {
-            fingerprints.Remove(rows[maxResults].Value.Id);
-            rows.RemoveAt(maxResults);
         }
         cancellationToken.ThrowIfCancellationRequested();
         return new FlowIncidentQueryPage(Array.AsReadOnly(rows.Select(item => item.Value).ToArray()), hasMore,
@@ -194,7 +194,7 @@ public sealed class FlowIncidentInspectionReader
             SELECT id,template_id,{Identifier("flow_key")},{Identifier("flow_name")},{Identifier("run_key")},status,
                 final_outcome,elapsed_ms,started_time_utc,completed_time,completed_time_utc,last_heartbeat_utc,
                 recovered_time_utc,{Diagnostic("recovery_reason")},template_revision,
-                {FlowJournalHashSql.Value("content_hash")},snapshot_id,{FlowJournalHashSql.Invalid("content_hash")}
+                {FlowJournalHashSql.Value("content_hash")},snapshot_id,{FlowJournalHashSql.Invalid("content_hash")},{FlowRunOutcomeSql.Valid()}
             FROM FlowRunRecord WHERE id=$id LIMIT 1
             """, incident.Value.RunRecordId, reader =>
             {
@@ -226,7 +226,7 @@ public sealed class FlowIncidentInspectionReader
 
         var events = Query(connection, transaction, $"""
             SELECT id,run_record_id,sequence_no,{Identifier("event_type")},occurred_time_utc,{Identifier("node_id")},
-                attempt_id,{Identifier("code")},{Diagnostic("message")}
+                attempt_id,{Identifier("code")},{Diagnostic("message")},typeof(sequence_no),typeof(attempt_id)
             FROM FlowExecutionEvent WHERE run_record_id=$id ORDER BY sequence_no DESC,id DESC LIMIT {maxEvents + 1}
             """, incident.Value.RunRecordId, ReadEvent, cancellationToken);
         var eventsTruncated = events.Count > maxEvents;
@@ -268,7 +268,9 @@ public sealed class FlowIncidentInspectionReader
             "state", "summary", "detected_time_utc", "acknowledged_time_utc", "resolved_time_utc");
     private static string IncidentColumns => $"""
         id,run_record_id,attempt_id,{Identifier("node_id")},{Identifier("kind")},{Identifier("severity")},
-        {Identifier("state")},{Diagnostic("summary")},detected_time_utc,acknowledged_time_utc,resolved_time_utc
+        {Identifier("state")},{Diagnostic("summary")},detected_time_utc,acknowledged_time_utc,resolved_time_utc,
+        CASE WHEN typeof(run_record_id)='integer' AND run_record_id BETWEEN 1 AND {int.MaxValue}
+              AND typeof(attempt_id) IN ('null','integer') THEN 1 ELSE 0 END
         """;
     private static string AttemptColumns => $"""
         id,run_record_id,{Identifier("node_id")},attempt_no,{Identifier("invocation_id")},started_time_utc,
@@ -300,6 +302,9 @@ public sealed class FlowIncidentInspectionReader
 
     private static Projected<FlowIncident> ReadIncident(SqliteDataReader reader)
     {
+        if (reader.GetInt32(11) == 0)
+            throw new InvalidDataException("The retained incident contains an invalid run or attempt reference.");
+
         var truncated = false;
         var value = new FlowIncident
         {
@@ -317,6 +322,9 @@ public sealed class FlowIncidentInspectionReader
 
     private static Projected<FlowRunRecord> ReadRun(SqliteDataReader reader)
     {
+        if (reader.GetInt32(18) == 0)
+            throw new InvalidDataException("The retained run contains invalid status, final outcome, or elapsed time metadata.");
+
         var truncated = false;
         var value = new FlowRunRecord
         {
@@ -356,10 +364,10 @@ public sealed class FlowIncidentInspectionReader
         var truncated = false;
         var value = new FlowExecutionEvent
         {
-            Id = reader.GetInt64(0), RunRecordId = reader.GetInt32(1), SequenceNo = reader.GetInt64(2),
+            Id = reader.GetInt64(0), RunRecordId = reader.GetInt32(1), SequenceNo = FlowRunEventReader.ReadSequence(reader, 2, 9),
             EventType = Text(reader, 3, MaximumIdentifierCharacters, ref truncated) ?? string.Empty,
             OccurredTimeUtc = reader.GetDateTime(4), NodeId = Text(reader, 5, MaximumIdentifierCharacters, ref truncated),
-            AttemptId = NullableInt64(reader, 6), Code = Text(reader, 7, MaximumIdentifierCharacters, ref truncated),
+            AttemptId = FlowRunEventReader.ReadAttemptReference(reader, 6, 10), Code = Text(reader, 7, MaximumIdentifierCharacters, ref truncated),
             Message = Text(reader, 8, MaximumDiagnosticCharacters, ref truncated),
         };
         return new(value, truncated);

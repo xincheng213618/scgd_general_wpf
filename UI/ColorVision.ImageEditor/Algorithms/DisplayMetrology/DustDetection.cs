@@ -3,6 +3,7 @@ using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.Intrinsics;
 using System.Text.Json;
 using System.Threading;
 
@@ -14,57 +15,53 @@ public sealed partial class DisplayMetrologyProvider
     {
         AlgorithmImageBuffer image = context.Inputs[0].Image;
         using AlgorithmImageMatLease source = AlgorithmImageInterop.BorrowReadOnly(image);
-        if (image.Format.BytesPerPixel() / image.Format.Channels() == 4
-            && !Cv2.CheckRange(source.Mat, true, out _, 0, Math.BitIncrement(1.0)))
+        bool floating = image.Format.IsFloatingPoint();
+        if (floating && !Cv2.CheckRange(source.Mat, true, out _, 0, Math.BitIncrement(1.0)))
             throw new MeasurementException("invalid_signal", "浮点输入必须为有限的 [0,1] 相对信号。");
         double reduction = Math.Min(1, (double)p.MaximumAnalysisDimension / Math.Max(image.Width, image.Height));
         int width = Math.Max(1, (int)Math.Round(image.Width * reduction));
         int height = Math.Max(1, (int)Math.Round(image.Height * reduction));
         if (Math.Min(width, height) <= p.BorderMargin * 2 + 8)
             throw new MeasurementException("analysis_region_too_small", "内缩后的分析区域太小，请减小边界内缩或增加分析分辨率。");
-        using Mat? resized = width == image.Width && height == image.Height ? null : new Mat();
-        if (resized != null)
-            Cv2.Resize(source.Mat, resized, new Size(width, height), interpolation: InterpolationFlags.Area);
-        token.ThrowIfCancellationRequested();
-        Mat analysisSource = resized ?? source.Mat;
-        int channels = image.Format.Channels();
-        using Mat? channel = channels == 1 ? null : new Mat();
-        if (channel != null) Cv2.ExtractChannel(analysisSource, channel, p.Channel);
-        using Mat signal = new();
-        int channelBytes = image.Format.BytesPerPixel() / channels;
-        (channel ?? analysisSource).ConvertTo(signal, MatType.CV_32FC1, channelBytes == 1 ? 1.0 / 255 : channelBytes == 2 ? 1.0 / 65535 : 1);
-        if (p.DecodeExponent != 1) Cv2.Pow(signal, p.DecodeExponent, signal);
         using Mat smoothed = new();
-        Cv2.GaussianBlur(signal, smoothed, new Size(0, 0), 0.8, borderType: BorderTypes.Reflect101);
-        using Mat mask = BuildDustAnalysisMask(signal, p, token, out double foregroundThreshold);
+        using Mat mask = PrepareDustAnalysisMask(source.Mat, new Size(width, height), smoothed, p, token, out double foregroundThreshold, out byte[] analysisMaskData);
         int analyzedPixels = Cv2.CountNonZero(mask);
         if (analyzedPixels < 64)
             throw new MeasurementException("no_analysis_region", "没有足够的有效成像区域，请检查成像阈值与边界内缩。");
         context.Progress?.Report(new AlgorithmProgress(0.2, "dust.background", "分析成像区域内的暗斑"));
-        using Mat score = new(height, width, MatType.CV_32FC1, Scalar.All(0));
         Rect scoreBounds = Cv2.BoundingRect(mask);
+        using Mat score = new(scoreBounds.Height, scoreBounds.Width, MatType.CV_32FC1, Scalar.All(0));
         // Only the masked scores can become candidates. The non-isolated ROI
         // lets GaussianBlur read the same parent pixels across the score bounds.
         using Mat smoothedRegion = new(smoothed, scoreBounds);
-        using Mat scoreRegion = new(score, scoreBounds);
+        // Floating sources keep the native path's signed-zero handling.
         using (Mat background = new())
-        using (Mat delta = new())
+        using (Mat? delta = floating || !Vector256.IsHardwareAccelerated ? new Mat() : null)
         {
             foreach (int kernel in new[] { 31, 121, p.BackgroundKernel }.Distinct())
             {
                 token.ThrowIfCancellationRequested();
                 Cv2.GaussianBlur(smoothedRegion, background, new Size(kernel, kernel), 0, borderType: BorderTypes.Reflect101);
-                Cv2.Subtract(background, smoothedRegion, delta);
-                Cv2.Max(background, 1e-6, background);
-                Cv2.Divide(delta, background, delta);
-                Cv2.Max(scoreRegion, delta, scoreRegion);
+                if (delta == null)
+                    AccumulateDustScore(smoothedRegion, background, score, token);
+                else
+                {
+                    Cv2.Subtract(background, smoothedRegion, delta);
+                    Cv2.Max(background, 1e-6, background);
+                    Cv2.Divide(delta, background, delta);
+                    Cv2.Max(score, delta, score);
+                }
             }
         }
-        using Mat candidateMask = new();
-        Cv2.Threshold(score, candidateMask, p.ContrastPercent / 100, 255, ThresholdTypes.Binary);
-        candidateMask.ConvertTo(candidateMask, MatType.CV_8UC1);
-        // Mask BEFORE components: a dark optical rim must not merge with/suppress interior dust.
-        Cv2.BitwiseAnd(candidateMask, mask, candidateMask);
+        byte[] candidateMaskData = new byte[checked(width * height)];
+        using Mat candidateMask = Mat.FromPixelData(height, width, MatType.CV_8UC1, candidateMaskData, width);
+        using (Mat candidateRegion = new(candidateMask, scoreBounds))
+        using (Mat maskRegion = new(mask, scoreBounds))
+        {
+            Cv2.Compare(score, (float)(p.ContrastPercent / 100), candidateRegion, CmpTypes.GT);
+            // Mask before components so the optical rim cannot merge with interior dust.
+            Cv2.BitwiseAnd(candidateRegion, maskRegion, candidateRegion);
+        }
         using Mat opening = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(3, 3));
         Cv2.MorphologyEx(candidateMask, candidateMask, MorphTypes.Open, opening);
         using Mat labels = new();
@@ -77,7 +74,8 @@ public sealed partial class DisplayMetrologyProvider
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var geometry = new List<AlgorithmGeometry>();
         var overlays = new List<AlgorithmOverlayItem>();
-        using Mat acceptedMask = new(height, width, MatType.CV_8UC1, Scalar.All(0));
+        // Labeling has finished reading the candidate mask. Reuse its storage for the accepted labels.
+        candidateMask.SetTo(Scalar.All(0));
         int rejectedBoundary = 0;
         for (int label = 1; label < count; label++)
         {
@@ -93,11 +91,13 @@ public sealed partial class DisplayMetrologyProvider
             if (rows.Count == MaximumComponents)
                 throw new MeasurementException("defect_budget_exceeded", "候选超过 2048，请提高阈值；未将截断结果报告成成功。");
             using Mat localLabels = new(labels, box);
-            using Mat localScore = new(score, box);
+            // Opening only removes pixels from the masked candidate set. The component still lies in scoreBounds.
+            var scoreBox = new Rect(box.X - scoreBounds.X, box.Y - scoreBounds.Y, box.Width, box.Height);
+            using Mat localScore = new(score, scoreBox);
             using Mat component = new();
             Cv2.Compare(localLabels, label, component, CmpTypes.EQ);
             Cv2.MinMaxLoc(localScore, out _, out double peak, out _, out _, component);
-            using Mat acceptedRoi = new(acceptedMask, box);
+            using Mat acceptedRoi = new(candidateMask, box);
             Cv2.BitwiseOr(acceptedRoi, component, acceptedRoi);
             string id = $"dust-{rows.Count + 1}";
             double x = box.X * scaleX, y = box.Y * scaleY, w = box.Width * scaleX, h = box.Height * scaleY;
@@ -119,8 +119,11 @@ public sealed partial class DisplayMetrologyProvider
             ("边界截断候选数", rejectedBoundary, "count"), ("分析图宽", width, "px"), ("分析图高", height, "px"));
         var metadata = new Dictionary<string, string> { ["sourcePixelsPerAnalysisPixelX"] = scaleX.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
             ["sourcePixelsPerAnalysisPixelY"] = scaleY.ToString("R", System.Globalization.CultureInfo.InvariantCulture) };
-        artifacts.Add(new AlgorithmImageArtifact("有效成像区域", "visualization", AlgorithmImageInterop.FromMat(mask, cancellationToken: token), metadata));
-        artifacts.Add(new AlgorithmImageArtifact("灰尘候选掩膜", "visualization", AlgorithmImageInterop.FromMat(acceptedMask, cancellationToken: token), metadata));
+        token.ThrowIfCancellationRequested();
+        artifacts.Add(new AlgorithmImageArtifact("有效成像区域", "visualization",
+            new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, analysisMaskData), metadata));
+        artifacts.Add(new AlgorithmImageArtifact("灰尘候选掩膜", "visualization",
+            new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, candidateMaskData), metadata));
         artifacts.Add(new AlgorithmGeometryArtifact("dust-regions", AlgorithmCoordinateSpace.Pixel, geometry));
         artifacts.Add(new AlgorithmOverlayArtifact("dust-candidates", AlgorithmOverlayLifetime.Transient, overlays));
         artifacts.Add(new AlgorithmStructuredDataArtifact("dust-analysis", "colorvision.dust-detection/v1", AlgorithmJson.ToElement(new
@@ -132,28 +135,89 @@ public sealed partial class DisplayMetrologyProvider
         })));
     }
 
-    private static unsafe Mat BuildDustAnalysisMask(Mat signal, DustDetectionParameters p, CancellationToken token, out double threshold)
+    private static unsafe void AccumulateDustScore(Mat image, Mat background, Mat score, CancellationToken token)
     {
-        using Mat blurred = new();
-        Cv2.GaussianBlur(signal, blurred, new Size(0, 0), 3, borderType: BorderTypes.Reflect101);
-        int height = blurred.Rows, width = blurred.Cols;
-        const int sampleStep = 8;
-        var samples = new float[((height + sampleStep - 1) / sampleStep) * ((width + sampleStep - 1) / sampleStep)];
-        int sampleIndex = 0;
-        for (int y = 0; y < height; y += sampleStep)
+        const float minimumBackground = 1e-6f;
+        int width = score.Cols, height = score.Rows;
+        byte* imageData = (byte*)image.Data, backgroundData = (byte*)background.Data, scoreData = (byte*)score.Data;
+        long imageStride = image.Step(), backgroundStride = background.Step(), scoreStride = score.Step();
+        var minimum = Vector256.Create(minimumBackground);
+        for (int y = 0; y < height; y++)
         {
             token.ThrowIfCancellationRequested();
-            var row = new ReadOnlySpan<float>((void*)blurred.Ptr(y), width);
-            for (int x = 0; x < width; x += sampleStep) samples[sampleIndex++] = row[x];
+            float* samples = (float*)(imageData + y * imageStride);
+            float* smooth = (float*)(backgroundData + y * backgroundStride);
+            float* destination = (float*)(scoreData + y * scoreStride);
+            int x = 0;
+            if (Vector256.IsHardwareAccelerated)
+            {
+                for (; x <= width - Vector256<float>.Count; x += Vector256<float>.Count)
+                {
+                    var localBackground = Vector256.Load(smooth + x);
+                    var localContrast = (localBackground - Vector256.Load(samples + x)) / Vector256.Max(localBackground, minimum);
+                    Vector256.Max(Vector256.Load(destination + x), localContrast).Store(destination + x);
+                }
+            }
+            for (; x < width; x++)
+            {
+                float localBackground = smooth[x];
+                float localContrast = (localBackground - samples[x]) / MathF.Max(localBackground, minimumBackground);
+                destination[x] = MathF.Max(destination[x], localContrast);
+            }
         }
-        Array.Sort(samples);
-        double reference = samples[(int)((samples.Length - 1) * 0.95)];
-        if (reference < 1e-6) throw new MeasurementException("no_illuminated_region", "图像没有足够的成像信号。");
-        threshold = reference * p.ForegroundPercent / 100;
-        using Mat foreground = new();
-        Cv2.Threshold(blurred, foreground, threshold, 255, ThresholdTypes.Binary);
-        foreground.ConvertTo(foreground, MatType.CV_8UC1);
-        Cv2.FindContours(foreground, out Point[][] contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        GC.KeepAlive(image);
+        GC.KeepAlive(background);
+        GC.KeepAlive(score);
+    }
+
+    private static Mat PrepareDustAnalysisMask(Mat source, Size analysisSize, Mat smoothed, DustDetectionParameters p,
+        CancellationToken token, out double foregroundThreshold, out byte[] maskData)
+    {
+        using Mat signal = new();
+        using (Mat? resized = source.Cols == analysisSize.Width && source.Rows == analysisSize.Height ? null : new Mat())
+        {
+            if (resized != null)
+                Cv2.Resize(source, resized, analysisSize, interpolation: InterpolationFlags.Area);
+            token.ThrowIfCancellationRequested();
+            Mat analysisSource = resized ?? source;
+            using Mat? channel = source.Channels() == 1 ? null : new Mat();
+            if (channel != null) Cv2.ExtractChannel(analysisSource, channel, p.Channel);
+            long channelBytes = source.ElemSize1();
+            (channel ?? analysisSource).ConvertTo(signal, MatType.CV_32FC1, channelBytes == 1 ? 1.0 / 255 : channelBytes == 2 ? 1.0 / 65535 : 1);
+        }
+
+        if (p.DecodeExponent != 1) Cv2.Pow(signal, p.DecodeExponent, signal);
+        Cv2.GaussianBlur(signal, smoothed, new Size(0, 0), 0.8, borderType: BorderTypes.Reflect101);
+        return BuildDustAnalysisMask(signal, p, token, out foregroundThreshold, out maskData);
+    }
+
+    private static unsafe Mat BuildDustAnalysisMask(Mat signal, DustDetectionParameters p, CancellationToken token, out double threshold, out byte[] maskData)
+    {
+        int height = signal.Rows, width = signal.Cols;
+        Point[][] contours;
+        using (Mat foreground = new())
+        {
+            using (Mat blurred = new())
+            {
+                Cv2.GaussianBlur(signal, blurred, new Size(0, 0), 3, borderType: BorderTypes.Reflect101);
+                const int sampleStep = 8;
+                var samples = new float[((height + sampleStep - 1) / sampleStep) * ((width + sampleStep - 1) / sampleStep)];
+                int sampleIndex = 0;
+                for (int y = 0; y < height; y += sampleStep)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var row = new ReadOnlySpan<float>((void*)blurred.Ptr(y), width);
+                    for (int x = 0; x < width; x += sampleStep) samples[sampleIndex++] = row[x];
+                }
+                Array.Sort(samples);
+                double reference = samples[(int)((samples.Length - 1) * 0.95)];
+                if (reference < 1e-6) throw new MeasurementException("no_illuminated_region", "图像没有足够的成像信号。");
+                threshold = reference * p.ForegroundPercent / 100;
+                // Threshold on a float Mat rounds its threshold to float and uses a strict comparison.
+                Cv2.Compare(blurred, (float)threshold, foreground, CmpTypes.GT);
+            }
+            Cv2.FindContours(foreground, out contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        }
         if (contours.Length == 0) throw new MeasurementException("no_illuminated_region", "未找到成像区域。");
         Point[] largest = contours.MaxBy(c => Cv2.ContourArea(c))!;
         Rect bounds = Cv2.BoundingRect(largest);
@@ -166,7 +230,8 @@ public sealed partial class DisplayMetrologyProvider
         using Mat distance = new();
         Cv2.DistanceTransform(filled, distance, DistanceTypes.L2, DistanceTransformMasks.Mask5);
         using Mat interior = new(distance, new Rect(padding, padding, bounds.Width, bounds.Height));
-        Mat mask = new(height, width, MatType.CV_8UC1, Scalar.All(0));
+        maskData = new byte[checked(width * height)];
+        Mat mask = Mat.FromPixelData(height, width, MatType.CV_8UC1, maskData, width);
         try
         {
             using Mat target = new(mask, bounds);

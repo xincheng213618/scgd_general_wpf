@@ -68,10 +68,12 @@ public class LocalCameraResultTests
                     .Invoke(node, [action])!;
                 var output = Assert.IsType<LocalCalibrationNodeResultData>(execution.GetType().GetProperty("Data")!.GetValue(execution));
                 Assert.Equal(persist ? 1 : 0, output.MasterId);
-                Assert.Equal(output.MasterId, frame.MasterId);
+                Assert.Equal(-1, frame.MasterId);
                 Assert.True(output.HasCie);
                 Assert.True(action.TryGetCurrentFrame(out LocalFlowFrame? outputFrame));
-                Assert.Same(frame, outputFrame);
+                Assert.NotSame(frame, outputFrame);
+                Assert.Equal(output.MasterId, outputFrame!.MasterId);
+                Assert.Equal(output.FrameId, outputFrame.FrameId.ToString("N"));
                 if (persist) Assert.Same(first, Assert.Single(messages).DatabaseEndpoint);
                 else Assert.Empty(messages);
             }

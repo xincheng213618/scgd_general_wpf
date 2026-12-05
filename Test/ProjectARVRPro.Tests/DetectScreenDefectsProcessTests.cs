@@ -166,6 +166,26 @@ public sealed class DetectScreenDefectsProcessTests
     }
 
     [Theory]
+    [InlineData(-1)]
+    [InlineData(17)]
+    public async Task FailedLatestMasterCannotPassWithCleanDetails(int resultCode)
+    {
+        var context = CreateContext();
+        bool detailsRead = false;
+        var process = CreateProcess([Master(4, resultCode: 0), Master(9, resultCode: resultCode)], id =>
+        {
+            detailsRead = true;
+            return [Detail(id * 10 + 1, CleanResult)];
+        });
+
+        Assert.False(await process.Execute(context));
+
+        AssertRejected(context, $"结果 9 执行失败，ResultCode={resultCode}");
+        Assert.False(detailsRead);
+        Assert.Equal("inspection-9.tif", context.Result.FileName);
+    }
+
+    [Theory]
     [InlineData(false, "缺少明细")]
     [InlineData(true, "无法读取")]
     public async Task LatestMasterWithoutUsableDetailsDoesNotReuseOlderCleanMaster(bool lookupFailed, string expectedMessage)
@@ -271,12 +291,13 @@ public sealed class DetectScreenDefectsProcessTests
         return process;
     }
 
-    private static AlgResultMasterModel Master(int id, string template = "Screen_Inspection") => new()
+    private static AlgResultMasterModel Master(int id, string template = "Screen_Inspection", int? resultCode = null) => new()
     {
         Id = id,
         TName = template,
         ImgFile = $"inspection-{id}.tif",
         ImgFileType = ViewResultAlgType.ARVR_DetectScreenDefects,
+        ResultCode = resultCode,
     };
 
     private static DetailCommonModel Detail(int id, string? json) => new() { Id = id, ResultJson = json! };

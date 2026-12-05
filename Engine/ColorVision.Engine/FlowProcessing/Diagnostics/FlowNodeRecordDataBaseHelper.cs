@@ -1,3 +1,4 @@
+using ColorVision.Database;
 using ColorVision.UI;
 using log4net;
 using Microsoft.Data.Sqlite;
@@ -252,9 +253,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                         startMessage == null ? null : () =>
                         {
                             startMessage.NodeRecordId = recordId;
-                            int id = InsertStartMessage(db, startMessage);
-                            FlowNodeMessagePayloadStorage.SaveSendPayload(db, id, startMessage.SendPayload);
-                            messageId = id;
+                            messageId = InsertStartMessage(db, startMessage);
                         },
                         preserveTimingOnMessageFailure);
                     record.Id = recordId;
@@ -303,11 +302,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 {
                     WriteNodeExecution(db,
                         () => UpdateTimingRecord(db, record),
-                        message == null ? null : () =>
-                        {
-                            UpdateMessageMetadata(db, message);
-                            FlowNodeMessagePayloadStorage.SaveRecvPayload(db, message.Id, message.RecvPayload);
-                        },
+                        message == null ? null : () => UpdateMessage(db, message),
                         preserveTimingOnMessageFailure);
                 }
                 catch (Exception ex)
@@ -359,15 +354,18 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private static int InsertStartMessage(SqlSugarClient db, FlowNodeMessage message)
         {
             // The queued start snapshot has no receive fields. Keep payload storage in the same transaction.
-            return db.Ado.GetInt("""
+            GzipTextPayload payload = GzipTextPayloadCodec.Encode(message.SendPayload);
+            const string insert = $$"""
                 INSERT INTO FlowNodeMessage (
                     batch_id, serial_number, node_record_id, node_id, node_name, msg_id, event_name,
-                    send_topic, send_time, recv_topic, recv_time, status_code, status_message, state)
+                    send_topic, send_time, recv_topic, recv_time, status_code, status_message, state,
+                    {{FlowNodeMessagePayloadStorage.SendGzipColumnName}}, {{FlowNodeMessagePayloadStorage.SendLengthColumnName}})
                 VALUES (
                     @batchId, @serialNumber, @nodeRecordId, @nodeId, @nodeName, @msgId, @eventName,
-                    @sendTopic, @sendTime, NULL, NULL, NULL, NULL, @state);
-                SELECT last_insert_rowid();
-                """,
+                    @sendTopic, @sendTime, NULL, NULL, NULL, NULL, @state, @payload, @payloadLength)
+                RETURNING id;
+                """;
+            int id = db.Ado.GetInt(insert,
                 new SugarParameter("@batchId", message.BatchId),
                 new SugarParameter("@serialNumber", message.SerialNumber, ParameterType.String),
                 new SugarParameter("@nodeRecordId", message.NodeRecordId, ParameterType.Int32),
@@ -377,19 +375,29 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 new SugarParameter("@eventName", message.EventName, ParameterType.String),
                 new SugarParameter("@sendTopic", message.SendTopic, ParameterType.String),
                 new SugarParameter("@sendTime", message.SendTime, ParameterType.DateTime),
-                new SugarParameter("@state", (long)message.State));
+                new SugarParameter("@state", (long)message.State),
+                new SugarParameter("@payload", payload.CompressedBytes ?? (object)DBNull.Value, ParameterType.Binary),
+                new SugarParameter("@payloadLength", payload.Utf8Length, ParameterType.Int32));
+            if (id <= 0)
+                throw new InvalidOperationException("插入流程节点消息失败。");
+            return id;
         }
 
-        private static void UpdateMessageMetadata(SqlSugarClient db, FlowNodeMessage message)
+        private static void UpdateMessage(SqlSugarClient db, FlowNodeMessage message)
         {
-            db.Ado.ExecuteCommand("""
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(message.Id);
+            GzipTextPayload payload = GzipTextPayloadCodec.Encode(message.RecvPayload);
+            const string update = $$"""
                 UPDATE FlowNodeMessage SET
                     batch_id = @batchId, serial_number = @serialNumber, node_record_id = @nodeRecordId,
                     node_id = @nodeId, node_name = @nodeName, msg_id = @msgId, event_name = @eventName,
                     send_topic = @sendTopic, send_time = @sendTime, recv_topic = @recvTopic,
-                    recv_time = @recvTime, status_code = @statusCode, status_message = @statusMessage, state = @state
+                    recv_time = @recvTime, status_code = @statusCode, status_message = @statusMessage, state = @state,
+                    {{FlowNodeMessagePayloadStorage.RecvGzipColumnName}} = @payload,
+                    {{FlowNodeMessagePayloadStorage.RecvLengthColumnName}} = @payloadLength
                 WHERE id = @id;
-                """,
+                """;
+            int updated = db.Ado.ExecuteCommand(update,
                 new SugarParameter("@id", message.Id),
                 new SugarParameter("@batchId", message.BatchId),
                 new SugarParameter("@serialNumber", message.SerialNumber, ParameterType.String),
@@ -404,7 +412,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 new SugarParameter("@recvTime", message.RecvTime, ParameterType.DateTime),
                 new SugarParameter("@statusCode", message.StatusCode, ParameterType.Int32),
                 new SugarParameter("@statusMessage", message.StatusMessage, ParameterType.String),
-                new SugarParameter("@state", (long)message.State));
+                new SugarParameter("@state", (long)message.State),
+                new SugarParameter("@payload", payload.CompressedBytes ?? (object)DBNull.Value, ParameterType.Binary),
+                new SugarParameter("@payloadLength", payload.Utf8Length, ParameterType.Int32));
+            if (updated != 1)
+                throw new InvalidOperationException($"FlowNodeMessage Id={message.Id} 的压缩载荷写入失败。");
         }
 
         private static void WriteNodeExecution(SqlSugarClient db, Action writeTiming, Action? writeMessage,
@@ -536,6 +548,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 IsAutoCloseConnection = true
             });
         }
+
+        internal static SqlSugarClient? OpenAnalysisReadClient() => EnsureInitialized() ? CreateReadDb() : null;
 
         public static List<FlowNodeRecord> GetByBatchId(int batchId)
         {
@@ -849,15 +863,33 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         }
 
         internal static ISugarQueryable<FlowRunRecord> SelectFlowRun(ISugarQueryable<FlowRunRecord> runs, int batchId, string? serialNumber)
+            => SelectFlowRunPair(runs, batchId, serialNumber)
+                .OrderByDescending(item => item.StartedTimeUtc).OrderByDescending(item => item.Id).Take(1);
+
+        internal static ISugarQueryable<FlowRunRecord> SelectFlowRunPair(
+            ISugarQueryable<FlowRunRecord> runs, int batchId, string? serialNumber)
         {
-            var query = runs.Where(item => item.BatchId == batchId);
+            // Journal runs without a business batch use zero on node rows. Older summaries lack that mapping.
+            var query = batchId == 0
+                ? runs.Where(item => item.BatchId == 0
+                    || (item.BatchId == null && (item.StartedTimeUtc != null || item.SnapshotId != null)))
+                : runs.Where(item => item.BatchId == batchId);
             // Analysis displays missing and whitespace-only serials as one group.
             if (string.IsNullOrWhiteSpace(serialNumber))
                 query = query.Where($"coalesce({FlowRunIdentitySql.TrimmedKey("serial_number")}, '') = ''");
             else
                 query = query.Where("serial_number COLLATE BINARY = @runSerialNumber", new { runSerialNumber = serialNumber });
 
-            return query.OrderByDescending(item => item.StartedTimeUtc).OrderByDescending(item => item.Id).Take(1);
+            return query;
+        }
+
+        internal static List<T> ReadAnalysisJournal<T>(Func<ISugarQueryable<T>, ISugarQueryable<T>> filter)
+            where T : class, new()
+        {
+            if (!EnsureInitialized())
+                return [];
+            using var db = CreateReadDb();
+            return filter(db.Queryable<T>()).ToList();
         }
 
         internal static List<FlowRunRecord> GetLegacyFlowRuns(string serialNumber)
@@ -877,7 +909,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         }
 
         internal static ISugarQueryable<FlowRunRecord> SelectLegacyFlowRuns(ISugarQueryable<FlowRunRecord> runs, string serialNumber)
-            => runs.Where(item => item.BatchId == null)
+            => runs.Where(item => item.BatchId == null && item.StartedTimeUtc == null && item.SnapshotId == null)
                 .Where("serial_number COLLATE BINARY = @runSerialNumber", new { runSerialNumber = serialNumber })
                 .Take(2);
 
@@ -934,9 +966,19 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             string? flowName,
             string? serialNumber,
             FlowStatus status,
-            long elapsedMs)
+            long elapsedMs) => WaitForFlowRunWrite(QueueFlowRunAsync(templateId, flowName, serialNumber, status, elapsedMs));
+
+        internal static int RecordFlowRun(
+            MeasureBatchModel batch,
+            string? flowName,
+            string? flowKey,
+            string? serialNumber,
+            FlowStatus status,
+            long elapsedMs) => WaitForFlowRunWrite(QueueFlowRunAsync(batch.TId ?? 0, flowName, serialNumber, status, elapsedMs,
+                batch.Id > 0 ? batch.Id : null, flowKey));
+
+        private static int WaitForFlowRunWrite(Task<int> completion)
         {
-            Task<int> completion = QueueFlowRunAsync(templateId, flowName, serialNumber, status, elapsedMs);
             if (TryGetSynchronousWriteResult(completion, _synchronousWriteTimeout, out int result))
                 return result;
 
@@ -950,7 +992,16 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             string? flowName,
             string? serialNumber,
             FlowStatus status,
-            long elapsedMs)
+            long elapsedMs) => QueueFlowRunAsync(templateId, flowName, serialNumber, status, elapsedMs, null, null);
+
+        private static Task<int> QueueFlowRunAsync(
+            int templateId,
+            string? flowName,
+            string? serialNumber,
+            FlowStatus status,
+            long elapsedMs,
+            int? batchId,
+            string? flowKey)
         {
             if (!EnsureInitialized())
                 return Task.FromResult(-1);
@@ -961,6 +1012,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 {
                     TemplateId = templateId,
                     FlowName = flowName,
+                    FlowKey = flowKey,
+                    BatchId = batchId,
                     SerialNumber = serialNumber,
                     Status = status,
                     ElapsedMs = Math.Max(0, elapsedMs),

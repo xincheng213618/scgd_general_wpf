@@ -107,7 +107,8 @@ namespace ProjectARVRPro
                 _windowState = new ResultStatisticsWindowState
                 {
                     HomeAnchorDate = offlineSource.LatestDate, RecordAnchorDate = offlineSource.LatestDate,
-                    FlowAnchorDate = offlineSource.LatestDate, SelectedTabIndex = 1,
+                    CombinedAnchorDate = offlineSource.LatestDate,
+                    FlowAnchorDate = offlineSource.LatestFlowDate ?? offlineSource.LatestDate, SelectedTabIndex = 1,
                 };
             }
             InitializeComponent();
@@ -204,7 +205,7 @@ namespace ProjectARVRPro
             if (dialog.ShowDialog(this) == true) await OpenOfflineAsync(dialog.FolderName);
         }
 
-        private async Task OpenOfflineAsync(string path)
+        private async Task OpenOfflineAsync(string path, string? cacheRoot = null)
         {
             if (_openingOffline || _closed) return;
             _openingOffline = true;
@@ -212,12 +213,38 @@ namespace ProjectARVRPro
             DataSourceText.Text = LocalizedText.Get("正在准备现场只读副本…");
             try
             {
-                Offline.ArvrOfflineDataSource source = await Task.Run(() => Offline.ArvrOfflineDataSource.Open(path));
-                if (_closed) return;
-                new CycleTimeStatisticsWindow(source) { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner }.Show();
+                Offline.ArvrOfflineDataSource source = await Task.Run(() => Offline.ArvrOfflineDataSource.Open(path, cacheRoot));
+                await ShowOfflineCopyAsync(source);
             }
             catch (Exception ex) { if (!_closed) MessageBox.Show(this, LocalizedText.Format($"打开现场数据失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error); }
             finally { DataSourceText.Text = previous; _openingOffline = false; }
+        }
+
+        private async Task ShowOfflineCopyAsync(Offline.ArvrOfflineDataSource source)
+        {
+            CycleTimeStatisticsWindow? child = null;
+            bool published = false;
+            void RememberVisibility(object sender, DependencyPropertyChangedEventArgs args) => published |= args.NewValue is true;
+
+            try
+            {
+                if (_closed) return;
+                child = new CycleTimeStatisticsWindow(source) { WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                child.IsVisibleChanged += RememberVisibility;
+                child.Owner = this;
+                child.Show();
+                published = true;
+            }
+            finally
+            {
+                if (child != null) child.IsVisibleChanged -= RememberVisibility;
+                if (!published)
+                {
+                    try { if (child is { _closed: false }) child.Close(); }
+                    catch (Exception ex) { Log.Warn("关闭未显示的现场数据窗口失败。", ex); }
+                    await Task.Run(source.DiscardUnpublishedImport);
+                }
+            }
         }
 
         private void OfflineMessages_Click(object sender, RoutedEventArgs e)
@@ -471,7 +498,10 @@ namespace ProjectARVRPro
             // In builds before the combined page existed, index 2 meant the flow-query page.
             if (!IsCombinedStatisticsEnabled && selectedTabIndex == 2)
                 selectedTabIndex = 3;
-            StatisticsTabs.SelectedIndex = selectedTabIndex;
+            if (_offlineSource is { LatestBatchDate: null, LatestFlowDate: not null })
+                StatisticsTabs.SelectedItem = FlowQueryTab;
+            else
+                StatisticsTabs.SelectedIndex = selectedTabIndex;
         }
 
         private void CaptureSearchState()
@@ -662,19 +692,17 @@ namespace ProjectARVRPro
 
             try
             {
-                Task<int> countTask = Task.Run(() => _statisticsStore.QueryRecordCount(query));
-                Task<IReadOnlyList<ResultStatisticsRecordRow>> recordsTask = Task.Run(() => _statisticsStore.QueryRecords(query));
-                await Task.WhenAll(countTask, recordsTask);
+                var page = await Task.Run(() => _statisticsStore.QueryRecordPage(query));
 
                 if (loadVersion != _recordLoadVersion)
                     return;
 
                 _recordCache.Clear();
-                ReplaceItems(_recordRows, await recordsTask);
+                ReplaceItems(_recordRows, page.Rows);
                 if (_recordRows.Count > 0)
                     RecordDataGrid.SelectedIndex = 0;
-                _totalRecordCount = await countTask;
-                _currentPage = Math.Clamp(pageNumber, 1, Math.Max(1, GetPageCount()));
+                _totalRecordCount = page.TotalCount;
+                _currentPage = page.PageNumber;
                 UpdatePagination();
                 _recordStatus = _totalRecordCount > RecordPageSize
                     ? $"已查询 {_totalRecordCount:N0} 条批次记录；第 {_currentPage:N0}/{GetPageCount():N0} 页，本页 {_recordRows.Count:N0} 条"
@@ -758,28 +786,16 @@ namespace ProjectARVRPro
 
             try
             {
-                int totalCount;
-                IReadOnlyList<FlowExecutionRecordRow> rows;
-                if (string.IsNullOrWhiteSpace(query.Model))
-                {
-                    Task<int> countTask = Task.Run(() => _statisticsStore.QueryFlowExecutionCount(query));
-                    Task<IReadOnlyList<FlowExecutionRecordRow>> recordsTask = Task.Run(() => _statisticsStore.QueryFlowExecutions(query));
-                    await Task.WhenAll(countTask, recordsTask);
-                    (totalCount, rows) = (await countTask, await recordsTask);
-                }
-                else
-                {
-                    (totalCount, rows) = await Task.Run(() => _statisticsStore.QueryFlowSearchPage(query));
-                }
+                var page = await Task.Run(() => _statisticsStore.QueryFlowPage(query));
 
                 if (loadVersion != _flowLoadVersion)
                     return;
 
-                ReplaceItems(_flowRows, rows);
+                ReplaceItems(_flowRows, page.Rows);
                 if (_flowRows.Count > 0)
                     FlowDataGrid.SelectedIndex = 0;
-                _totalFlowCount = totalCount;
-                _flowCurrentPage = Math.Clamp(pageNumber, 1, Math.Max(1, GetFlowPageCount()));
+                _totalFlowCount = page.TotalCount;
+                _flowCurrentPage = page.PageNumber;
                 UpdateFlowPagination();
                 _flowStatus = _totalFlowCount > FlowPageSize
                     ? $"已查询 {_totalFlowCount:N0} 条流程执行记录；第 {_flowCurrentPage:N0}/{GetFlowPageCount():N0} 页，本页 {_flowRows.Count:N0} 条"
@@ -1387,50 +1403,49 @@ namespace ProjectARVRPro
             plot.Axes.Right.Max = Math.Max(1, averageCtSeconds.Where(double.IsFinite).DefaultIfEmpty(0).Max() * 1.15);
         }
 
-        private void RenderHomeDetailTrend(
+        internal static void RenderHomeDetailTrend(
             ScottPlot.Plot plot,
             IReadOnlyList<ResultStatisticsTrendPoint> points,
             ResultStatisticsPeriodMode mode,
             DateTime from,
             DateTime toExclusive)
         {
-            double[] eventTimes = points.Select(item => item.Time.ToOADate()).ToArray();
-            double[] ctSeconds = points.Select(item => item.AverageCtMilliseconds / 1000d).ToArray();
-            double[] stemXs = new double[points.Count * 3];
-            double[] stemYs = new double[points.Count * 3];
-            for (int index = 0; index < points.Count; index++)
+            int count = points.Count;
+            double[] stemXs = new double[count * 3];
+            double[] stemYs = new double[count * 3];
+            double[] cumulativeXs = new double[count * 2 + 2];
+            double[] cumulativeYs = new double[count * 2 + 2];
+            double maximumCt = count == 0 ? 0 : double.NaN;
+            for (int index = 0; index < count; index++)
             {
-                int offset = index * 3;
-                stemXs[offset] = eventTimes[index];
-                stemXs[offset + 1] = eventTimes[index];
-                stemXs[offset + 2] = double.NaN;
-                stemYs[offset] = 0;
-                stemYs[offset + 1] = ctSeconds[index];
-                stemYs[offset + 2] = double.NaN;
+                ResultStatisticsTrendPoint point = points[index];
+                double time = point.Time.ToOADate();
+                double ct = point.AverageCtMilliseconds / 1000d;
+                int stemOffset = index * 3;
+                stemXs[stemOffset] = time;
+                stemXs[stemOffset + 1] = time;
+                stemXs[stemOffset + 2] = double.NaN;
+                stemYs[stemOffset + 1] = ct;
+                stemYs[stemOffset + 2] = double.NaN;
+
+                int cumulativeOffset = index * 2 + 1;
+                cumulativeXs[cumulativeOffset] = time;
+                cumulativeYs[cumulativeOffset] = index;
+                cumulativeXs[cumulativeOffset + 1] = time;
+                cumulativeYs[cumulativeOffset + 1] = index + 1;
+                if (ct > maximumCt || double.IsNaN(maximumCt))
+                    maximumCt = ct;
             }
 
             ScottPlot.Plottables.Scatter ctPlot = plot.Add.Scatter(stemXs, stemYs);
             ctPlot.LegendText = "逐条整组 CT";
             ctPlot.Color = ScottPlot.Color.FromHex("#4D8DFF");
-            ctPlot.LineWidth = points.Count > 5_000 ? 0.6f : 1f;
+            ctPlot.LineWidth = count > 5_000 ? 0.6f : 1f;
             ctPlot.MarkerSize = 0;
 
-            double rangeStart = from.ToOADate();
-            double rangeEnd = toExclusive.ToOADate();
-            double[] cumulativeXs = new double[points.Count * 2 + 2];
-            double[] cumulativeYs = new double[points.Count * 2 + 2];
-            cumulativeXs[0] = rangeStart;
-            cumulativeYs[0] = 0;
-            for (int index = 0; index < points.Count; index++)
-            {
-                int offset = index * 2 + 1;
-                cumulativeXs[offset] = eventTimes[index];
-                cumulativeYs[offset] = index;
-                cumulativeXs[offset + 1] = eventTimes[index];
-                cumulativeYs[offset + 1] = index + 1;
-            }
-            cumulativeXs[^1] = rangeEnd;
-            cumulativeYs[^1] = points.Count;
+            cumulativeXs[0] = from.ToOADate();
+            cumulativeXs[^1] = toExclusive.ToOADate();
+            cumulativeYs[^1] = count;
 
             ScottPlot.Plottables.Scatter cumulativePlot = plot.Add.Scatter(cumulativeXs, cumulativeYs);
             cumulativePlot.Axes.YAxis = plot.Axes.Right;
@@ -1441,12 +1456,12 @@ namespace ProjectARVRPro
 
             ConfigureHomeTimeAxis(plot, mode, from, toExclusive);
             plot.Axes.Left.Min = 0;
-            plot.Axes.Left.Max = Math.Max(1, ctSeconds.DefaultIfEmpty(0).Max() * 1.15);
+            plot.Axes.Left.Max = Math.Max(1, maximumCt * 1.15);
             plot.Axes.Right.Min = 0;
-            plot.Axes.Right.Max = Math.Max(1, points.Count * 1.05);
+            plot.Axes.Right.Max = Math.Max(1, count * 1.05);
         }
 
-        private void ConfigureHomeTimeAxis(ScottPlot.Plot plot, ResultStatisticsPeriodMode mode, DateTime from, DateTime toExclusive)
+        private static void ConfigureHomeTimeAxis(ScottPlot.Plot plot, ResultStatisticsPeriodMode mode, DateTime from, DateTime toExclusive)
         {
             var ticks = new ScottPlot.TickGenerators.DateTimeAutomatic();
             ticks.LabelFormatter = time =>
@@ -1542,7 +1557,7 @@ namespace ProjectARVRPro
         private async Task ViewSelectedFlowResultAsync()
         {
             (FlowExecutionRecordRow Row, string Json)? loaded = await LoadSelectedFlowResultAsync();
-            if (!loaded.HasValue)
+            if (_closed || !loaded.HasValue)
                 return;
 
             new TestResultViewWindow(loaded.Value.Json)
@@ -1555,7 +1570,7 @@ namespace ProjectARVRPro
         private async void FlowViewJson_Click(object sender, RoutedEventArgs e)
         {
             (FlowExecutionRecordRow Row, string Json)? loaded = await LoadSelectedFlowResultAsync();
-            if (!loaded.HasValue)
+            if (_closed || !loaded.HasValue)
                 return;
 
             var control = new AvalonEditControll();
@@ -1573,6 +1588,9 @@ namespace ProjectARVRPro
 
         private async Task<(FlowExecutionRecordRow Row, string Json)?> LoadSelectedFlowResultAsync()
         {
+            if (_closed)
+                return null;
+
             FlowExecutionRecordRow? row = SelectedFlowRow;
             if (row == null)
             {
@@ -1592,6 +1610,9 @@ namespace ProjectARVRPro
                     Result = row.Result,
                 };
                 string? viewResultJson = await Task.Run(() => _statisticsStore.LoadViewResultJson(result));
+                if (_closed)
+                    return null;
+
                 if (string.IsNullOrEmpty(viewResultJson))
                 {
                     MessageBox.Show(this, LocalizedText.Get("该流程没有可查看的测试结果。"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1602,7 +1623,8 @@ namespace ProjectARVRPro
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, LocalizedText.Format($"读取流程测试结果失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (!_closed)
+                    MessageBox.Show(this, LocalizedText.Format($"读取流程测试结果失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
                 return null;
             }
         }
@@ -1610,7 +1632,7 @@ namespace ProjectARVRPro
         private async Task ViewSelectedItemsAsync()
         {
             ObjectiveTestResultRecord? record = await LoadSelectedRecordAsync();
-            if (record == null)
+            if (_closed || record == null)
                 return;
 
             string json = record.ObjectiveTestResultJson ?? string.Empty;
@@ -1630,7 +1652,7 @@ namespace ProjectARVRPro
         private async void ViewJson_Click(object sender, RoutedEventArgs e)
         {
             ObjectiveTestResultRecord? record = await LoadSelectedRecordAsync();
-            if (record == null)
+            if (_closed || record == null)
                 return;
 
             string json = record.ObjectiveTestResultJson ?? string.Empty;
@@ -1698,13 +1720,7 @@ namespace ProjectARVRPro
                     else
                     {
                         IReadOnlyList<ProjectARVRReuslt> flowResults = _statisticsStore.QueryFlowDetailsForExport(row);
-                        IReadOnlyList<ObjectiveTestCsvRow> rows = ProjectARVRResultCsvExporter.CollectRows(flowResults);
-                        if (rows.Count > 0)
-                            ProjectARVRResultCsvExporter.ExportRows(rows, fileName);
-                        else if (result != null)
-                            ObjectiveTestResultCsvExporter.ExportToCsv(result, fileName);
-                        else
-                            throw new InvalidOperationException("没有可导出的单流程结果或聚合结果。");
+                        ProjectARVRResultCsvExporter.ExportHistoryCsv(flowResults, result, fileName);
                     }
                 });
                 MessageBox.Show(this, LocalizedText.Format($"导出完成：{fileName}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1767,9 +1783,20 @@ namespace ProjectARVRPro
 
         private async Task<ObjectiveTestResultRecord?> LoadSelectedRecordAsync()
         {
-            return TryGetSelectedRecordRow(out ResultStatisticsRecordRow row)
-                ? await LoadRecordAsync(row)
-                : null;
+            if (_closed || !TryGetSelectedRecordRow(out ResultStatisticsRecordRow row))
+                return null;
+
+            try
+            {
+                return await LoadRecordAsync(row);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"读取历史批次结果失败：Id={row.Id}", ex);
+                if (!_closed)
+                    MessageBox.Show(this, LocalizedText.Format($"读取批次记录失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+                return null;
+            }
         }
 
         private async Task<ObjectiveTestResultRecord?> LoadRecordAsync(ResultStatisticsRecordRow row)
@@ -1808,6 +1835,7 @@ namespace ProjectARVRPro
         private async Task LoadFlowDetailsAsync(ResultStatisticsRecordRow row)
         {
             int loadVersion = ++_detailLoadVersion;
+            _details.Clear();
             DetailHeader.Text = LocalizedText.Format($"{row.SN} - 正在读取流程 CT 明细...");
             TimelinePanel.DataContext = CreateEmptyTimeline("正在生成整组时间轴...");
             try
@@ -1851,6 +1879,7 @@ namespace ProjectARVRPro
         private async Task LoadCombinedFlowDetailsAsync(ResultStatisticsCombinedRecordRow row)
         {
             int loadVersion = ++_combinedDetailLoadVersion;
+            _combinedDetails.Clear();
             CombinedDetailHeader.Text = LocalizedText.Format($"{row.SN} - 正在读取 L/R 流程 CT 明细...");
             CombinedTimelinePanel.DataContext = CreateEmptyTimeline("正在生成 L/R 全批次时间轴...");
             try

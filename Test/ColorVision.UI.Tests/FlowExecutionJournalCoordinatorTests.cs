@@ -11,10 +11,13 @@ public sealed class FlowExecutionJournalCoordinatorTests
     [Fact]
     public void ScopeRecordsHeartbeatAttemptIncidentAndFinalOutcome()
     {
+        TimeSpan heartbeatInterval = TimeSpan.FromSeconds(5);
+        var clock = new ManualHeartbeatTimeProvider();
         var journal = new RecordingJournal();
         using var coordinator = new FlowExecutionJournalCoordinator(
             () => journal,
-            TimeSpan.FromMilliseconds(10));
+            heartbeatInterval,
+            clock);
         FlowTemplateSnapshot snapshot =
             FlowTemplateSnapshotFactory.Create(42, [83, 84, 78, 68, 1]);
 
@@ -28,39 +31,41 @@ public sealed class FlowExecutionJournalCoordinatorTests
                     RunKey = "coordinator-run",
                 }));
 
-        Assert.True(SpinWait.SpinUntil(
-            () => Volatile.Read(ref journal.HeartbeatCount) > 0,
-            TimeSpan.FromSeconds(1)));
+        ManualHeartbeatTimer timer = Assert.IsType<ManualHeartbeatTimer>(clock.Timer);
+        Assert.Equal(Timeout.InfiniteTimeSpan, timer.InitialDueTime);
+        Assert.Equal(Timeout.InfiniteTimeSpan, timer.InitialPeriod);
+        Assert.Equal(heartbeatInterval, timer.DueTime);
+        Assert.Equal(heartbeatInterval, timer.Period);
+        TimeSpan finalTick = TimeSpan.FromTicks(1);
+        timer.AdvanceBy(heartbeatInterval - finalTick);
+        Assert.Equal(0, journal.HeartbeatCount);
+        timer.AdvanceBy(finalTick);
+        Assert.Equal(1, journal.HeartbeatCount);
+
+        Action? queuedHeartbeat = null;
+        timer.AdvanceBy(heartbeatInterval, callback => queuedHeartbeat = callback);
+        Action lateHeartbeat = Assert.IsType<Action>(queuedHeartbeat);
+        Assert.Equal(1, journal.HeartbeatCount);
 
         FlowNodeAttempt attempt = Assert.IsType<FlowNodeAttempt>(
             scope.TryBeginAttempt(
                 "node-a",
                 "invocation-a",
                 legacyNodeRecordId: 17));
-        scope.TryCompleteAttempt(
-            attempt,
-            "Failed",
-            "NODE_FAILURE",
-            "simulated");
-        scope.TryCreateIncident(
-            "node-a-failure",
-            "NodeExecutionFailed",
-            "Error",
-            "simulated",
-            "node-a",
-            attempt.Id);
+        var complete = Assert.IsType<Action<FlowNodeAttempt?>>(
+            scope.CaptureObservedNodeCompletion(
+                "invocation-a", "node-a", "node-a", DateTime.UtcNow, "Failed", "NODE_FAILURE", "simulated"));
+        complete(attempt);
 
         Assert.True(scope.TryCompleteRun(
             FlowStatus.Failed,
             321,
             FlowFinalOutcome.Failed));
-        int heartbeatCountAtCompletion =
-            Volatile.Read(ref journal.HeartbeatCount);
-        Thread.Sleep(40);
-
-        Assert.Equal(
-            heartbeatCountAtCompletion,
-            Volatile.Read(ref journal.HeartbeatCount));
+        Assert.Equal(Timeout.InfiniteTimeSpan, timer.DueTime);
+        Assert.Equal(Timeout.InfiniteTimeSpan, timer.Period);
+        timer.AdvanceBy(heartbeatInterval);
+        lateHeartbeat();
+        Assert.Equal(1, journal.HeartbeatCount);
         Assert.Equal("invocation-a", journal.StartedAttempt?.InvocationId);
         Assert.Equal(17, journal.StartedAttempt?.LegacyNodeRecordId);
         Assert.Equal("Failed", journal.CompletedAttempt?.Outcome);
@@ -147,11 +152,13 @@ public sealed class FlowExecutionJournalCoordinatorTests
         using FlowExecutionJournalScope scope = BeginScope(
             coordinator,
             "retryable-completion-failure");
+        DateTime completedTimeUtc = DateTime.UtcNow.AddMinutes(15);
 
         Assert.False(scope.TryCompleteRun(
             FlowStatus.Completed,
             777,
-            FlowFinalOutcome.Succeeded));
+            FlowFinalOutcome.Succeeded,
+            completedTimeUtc));
         Assert.Equal(2, journal.CompleteRunCallCount);
 
         // A caller cannot replace the remembered terminal tuple.
@@ -167,6 +174,8 @@ public sealed class FlowExecutionJournalCoordinatorTests
             FlowFinalOutcome.Succeeded));
         Assert.Equal(3, journal.CompleteRunCallCount);
         Assert.Equal(FlowStatus.Completed, journal.CompletedRun?.Status);
+        Assert.All(journal.CompletionRequests, request => Assert.Equal(completedTimeUtc, request.CompletedTimeUtc));
+        Assert.Equal(completedTimeUtc, journal.CompletedRun?.CompletedTimeUtc);
         Assert.Equal(
             FlowFinalOutcome.Succeeded,
             journal.CompletedRun?.FinalOutcome);
@@ -207,6 +216,63 @@ public sealed class FlowExecutionJournalCoordinatorTests
             }));
     }
 
+    private sealed class ManualHeartbeatTimeProvider : TimeProvider
+    {
+        public ITimer? Timer { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Timer = new ManualHeartbeatTimer(callback, state, dueTime, period);
+            return Timer;
+        }
+    }
+
+    private sealed class ManualHeartbeatTimer(
+        TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) : ITimer
+    {
+        private bool disposed;
+        public TimeSpan InitialDueTime { get; } = dueTime;
+        public TimeSpan InitialPeriod { get; } = period;
+        public TimeSpan DueTime { get; private set; } = dueTime;
+        public TimeSpan Period { get; private set; } = period;
+
+        public bool Change(TimeSpan due, TimeSpan interval)
+        {
+            if (disposed)
+                return false;
+            DueTime = due;
+            Period = interval;
+            return true;
+        }
+
+        public void AdvanceBy(TimeSpan elapsed, Action<Action>? queue = null)
+        {
+            while (!disposed && DueTime != Timeout.InfiniteTimeSpan)
+            {
+                if (elapsed < DueTime)
+                {
+                    DueTime -= elapsed;
+                    return;
+                }
+
+                elapsed -= DueTime;
+                DueTime = Period > TimeSpan.Zero ? Period : Timeout.InfiniteTimeSpan;
+                if (queue == null)
+                    callback(state);
+                else
+                    queue(() => callback(state));
+            }
+        }
+
+        public void Dispose() => disposed = true;
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+
     internal sealed class RecordingJournal : IFlowExecutionJournal
     {
         private long nextId = 100;
@@ -226,7 +292,7 @@ public sealed class FlowExecutionJournalCoordinatorTests
         public int CompleteRunFailuresBeforeSuccess { get; init; }
 
         public int CompleteRunCallCount => CompletionRequests.Count;
-        public List<(FlowStatus Status, long ElapsedMs, FlowFinalOutcome? FinalOutcome)> CompletionRequests { get; } = [];
+        public List<(FlowStatus Status, long ElapsedMs, FlowFinalOutcome? FinalOutcome, DateTime? CompletedTimeUtc)> CompletionRequests { get; } = [];
 
         public FlowRunRecord BeginRun(
             FlowTemplateSnapshot snapshot,
@@ -304,7 +370,7 @@ public sealed class FlowExecutionJournalCoordinatorTests
             DateTime? completedTimeUtc = null,
             FlowFinalOutcome? finalOutcome = null)
         {
-            CompletionRequests.Add((status, elapsedMs, finalOutcome));
+            CompletionRequests.Add((status, elapsedMs, finalOutcome, completedTimeUtc));
             if (CompleteRunCallCount <= CompleteRunFailuresBeforeSuccess)
                 throw new InvalidOperationException("simulated completion failure");
 

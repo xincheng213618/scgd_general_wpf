@@ -46,7 +46,7 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
 
             await RunAdapterChangeAsync(
                 () => NetworkAdapterPriorityService.SetPreferredAsync(adapter.InterfaceIndex),
-                $"已将“{adapter.InterfaceAlias}”设为首选（Metric {NetworkAdapterPriorityService.PreferredMetric}）。",
+                LocalizedText.Format($"已将“{adapter.InterfaceAlias}”设为首选（Metric {NetworkAdapterPriorityService.PreferredMetric}）。"),
                 adapter.InterfaceIndex).ConfigureAwait(true);
         }
 
@@ -66,7 +66,7 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
 
             await RunAdapterChangeAsync(
                 () => NetworkAdapterPriorityService.RestoreAutomaticMetricAsync(adapter.InterfaceIndex),
-                $"已恢复“{adapter.InterfaceAlias}”的自动 Metric。",
+                LocalizedText.Format($"已恢复“{adapter.InterfaceAlias}”的自动 Metric。"),
                 adapter.InterfaceIndex).ConfigureAwait(true);
         }
 
@@ -86,7 +86,7 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
 
             await RunAdapterChangeAsync(
                 () => NetworkAdapterPriorityService.SetDnsAndFlushAsync(adapter.InterfaceIndex),
-                $"已将“{adapter.InterfaceAlias}”的 DNS 设置为 {NetworkAdapterPriorityService.PreferredDnsServer}，并刷新 DNS 缓存。",
+                LocalizedText.Format($"已将“{adapter.InterfaceAlias}”的 DNS 设置为 {NetworkAdapterPriorityService.PreferredDnsServer}，并刷新 DNS 缓存。"),
                 adapter.InterfaceIndex).ConfigureAwait(true);
         }
 
@@ -102,7 +102,7 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
 
         private async Task RefreshAdaptersAsync(string? successMessage = null, int? selectedInterfaceIndex = null)
         {
-            SetBusy(true, "正在读取 IPv4 网卡、DNS 和默认路由……");
+            SetBusy(true, LocalizedText.Get("正在读取 IPv4 网卡、DNS 和默认路由……"));
             try
             {
                 IReadOnlyList<NetworkAdapterInfo> adapters = await NetworkAdapterPriorityService.GetAdaptersAsync().ConfigureAwait(true);
@@ -129,7 +129,7 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
 
         private async Task RunAdapterChangeAsync(Func<Task> changeAction, string successMessage, int selectedInterfaceIndex)
         {
-            SetBusy(true, "正在等待管理员授权并修改网卡设置……");
+            SetBusy(true, LocalizedText.Get("正在等待管理员授权并修改网卡设置……"));
             try
             {
                 await changeAction().ConfigureAwait(true);

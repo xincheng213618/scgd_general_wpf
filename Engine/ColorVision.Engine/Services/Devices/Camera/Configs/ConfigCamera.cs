@@ -69,6 +69,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Configs
 
         public double ExpTimeMinLog { get => Math.Log(ExpTimeMin); set { ExpTimeMin = Math.Pow(Math.E, value); } }
 
+        [JsonIgnore, Browsable(false)]
+        public CameraParameterRange GainRange { get => _gainRange; internal set => SetProperty(ref _gainRange, value); }
+        private CameraParameterRange _gainRange = CameraParameterLimit.CreateDefaultGain();
 
         public int NDPort { get => _NDPort; set { _NDPort = value; OnPropertyChanged(); } }
         private int _NDPort;

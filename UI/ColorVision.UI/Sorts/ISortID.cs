@@ -335,9 +335,22 @@ namespace ColorVision.UI.Sorts
             var moveMethod = collection.GetType().GetMethod(nameof(ObservableCollection<object>.Move), [typeof(int), typeof(int)]);
             if (moveMethod != null)
             {
-                for (int i = 0; i < sortedItems.Count; i++)
+                for (int i = 0; i < sortedItems.Count && i < list.Count; i++)
                 {
-                    var currentIndex = list.IndexOf(sortedItems[i]);
+                    object item = sortedItems[i];
+                    if (ReferenceEquals(list[i], item)) continue;
+
+                    int currentIndex = list.IndexOf(item);
+                    // IndexOf can select an equal row or an occurrence already placed earlier.
+                    if ((currentIndex < i || !ReferenceEquals(list[currentIndex], item)) && item?.GetType().IsValueType != true)
+                    {
+                        for (int index = i + 1; index < list.Count; index++)
+                        {
+                            if (!ReferenceEquals(list[index], item)) continue;
+                            currentIndex = index;
+                            break;
+                        }
+                    }
                     if (currentIndex >= 0 && currentIndex != i)
                         moveMethod.Invoke(collection, [currentIndex, i]);
                 }

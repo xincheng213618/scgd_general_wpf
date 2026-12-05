@@ -237,12 +237,10 @@ class PageContextsTests(unittest.TestCase):
 
         context = build_index_page_context(
             storage=self.storage,
-            get_app_info=self._sample_app_info,
-            get_storage_overview_context=lambda: (
-                overview,
-                {"directory_count": 2, "total_file_count": 8, "top_level_size": 0},
-                {"cache_hit": True, "updated_at_display": "2026-03-31 10:00", "ttl_seconds": 300},
-            ),
+            app_info=self._sample_app_info(),
+            overview=overview,
+            overview_meta={"cache_hit": True, "updated_at_display": "2026-03-31 10:00", "ttl_seconds": 86400},
+            tools_context={"items": [], "summary": {}},
         )
 
         self.assertTrue(context["recent_change_dashboard"])
@@ -256,20 +254,26 @@ class PageContextsTests(unittest.TestCase):
         for index in range(5):
             (self.storage / f"item-{index}.txt").write_text(str(index), encoding="utf-8")
 
-        import storage_browser
-        original = storage_browser._build_listing_item
-        built_items: list[str] = []
+        original_stat = Path.stat
+        original_is_file = Path.is_file
+        inspected_items: set[str] = set()
 
-        def wrapped(entry: Path, relative_path: str):
-            built_items.append(entry.name)
-            return original(entry, relative_path)
+        def track_stat(entry: Path, *args, **kwargs):
+            if entry.parent == self.storage:
+                inspected_items.add(entry.name)
+            return original_stat(entry, *args, **kwargs)
 
-        with patch("storage_browser._build_listing_item", side_effect=wrapped):
+        def track_is_file(entry: Path, *args, **kwargs):
+            if entry.parent == self.storage:
+                inspected_items.add(entry.name)
+            return original_is_file(entry, *args, **kwargs)
+
+        with patch.object(Path, "stat", track_stat), patch.object(Path, "is_file", track_is_file):
             context = build_browse_page_context(self.storage, "", limit=2, offset=1)
 
         self.assertEqual(context["total_count"], 5)
         self.assertEqual([item["name"] for item in context["items"]], ["item-1.txt", "item-2.txt"])
-        self.assertEqual(built_items, ["item-1.txt", "item-2.txt"])
+        self.assertEqual(inspected_items, {"item-1.txt", "item-2.txt"})
 
 
 if __name__ == "__main__":

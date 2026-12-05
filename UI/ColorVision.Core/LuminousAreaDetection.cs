@@ -16,7 +16,10 @@ namespace ColorVision.Core
         Legacy = 1,
 
         [Description("实验：中心亮度比例边界（非几何 FOV）")]
-        FovLuminanceBoundary = 2
+        FovLuminanceBoundary = 2,
+
+        [Description("轮廓（曲边/非四边形）")]
+        CurvedBoundary = 3
     }
 
     public readonly record struct LuminousAreaPoint(double X, double Y);
@@ -52,7 +55,9 @@ namespace ColorVision.Core
             IReadOnlyList<string>? warnings,
             string rawJson = "",
             int nativeReturnCode = 0,
-            string diagnostic = "")
+            string diagnostic = "",
+            FovBoundaryGeometry? boundaryGeometry = null,
+            IReadOnlyList<LuminousAreaPoint>? enclosingQuadrilateral = null)
         {
             Success = success;
             Algorithm = algorithm;
@@ -64,6 +69,8 @@ namespace ColorVision.Core
             RawJson = rawJson;
             NativeReturnCode = nativeReturnCode;
             Diagnostic = diagnostic;
+            BoundaryGeometry = boundaryGeometry;
+            EnclosingQuadrilateral = enclosingQuadrilateral ?? Array.Empty<LuminousAreaPoint>();
         }
 
         public bool Success { get; }
@@ -91,6 +98,12 @@ namespace ColorVision.Core
         public string Diagnostic { get; }
 
         public bool HasValidCorners => Success && LuminousAreaResultParser.TryValidateOrderedCorners(Corners, out _);
+        public FovBoundaryGeometry? BoundaryGeometry { get; }
+        public IReadOnlyList<LuminousAreaPoint> Contour => BoundaryGeometry?.Contour ?? Array.Empty<LuminousAreaPoint>();
+        public LuminousAreaPoint? ContourCenter => BoundaryGeometry?.Center;
+        /// <summary>Enclosing vertices in LT, RT, RB, LB order, in full-image coordinates.</summary>
+        public IReadOnlyList<LuminousAreaPoint> EnclosingQuadrilateral { get; }
+        public bool HasValidContour => Success && Contour.Count >= 3 && EnclosingQuadrilateral.Count == 4;
 
         public static LuminousAreaDetectionResult CreateFailure(string algorithm, string failureReason, int nativeReturnCode = 0, string diagnostic = "", string rawJson = "") =>
             new(false, algorithm, null, null, null, failureReason, null, rawJson, nativeReturnCode, diagnostic);
@@ -405,7 +418,7 @@ namespace ColorVision.Core
             return true;
         }
 
-        private static IReadOnlyList<LuminousAreaPoint> OrderCorners(IReadOnlyList<LuminousAreaPoint> corners)
+        internal static IReadOnlyList<LuminousAreaPoint> OrderCorners(IReadOnlyList<LuminousAreaPoint> corners)
         {
             if (corners.Count != 4)
             {
@@ -604,6 +617,23 @@ namespace ColorVision.Core
 
     public static class LuminousAreaNative
     {
+        public static LuminousAreaDetectionResult DetectCurvedBoundary(HImage image, RoiRect roi)
+        {
+            try
+            {
+                var (detection, boundary) = FovCurvedBoundaryDetector.Detect(image, roi);
+                RoiRect bounds = roi.Width == 0 ? new RoiRect(0, 0, image.cols, image.rows) : roi;
+                IReadOnlyList<LuminousAreaPoint> quadrilateral = LuminousAreaEnclosingQuadrilateral.Calculate(boundary.Contour, bounds);
+                return new LuminousAreaDetectionResult(true, detection.Algorithm, null, detection.Confidence, null,
+                    string.Empty, detection.Warnings, diagnostic: detection.Diagnostic, boundaryGeometry: boundary,
+                    enclosingQuadrilateral: quadrilateral);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+            {
+                return LuminousAreaDetectionResult.CreateFailure("CurvedBoundary", "CurvedBoundaryNotFound", diagnostic: ex.Message);
+            }
+        }
+
         public static LuminousAreaDetectionResult DetectV2(HImage image, RoiRect roi, double minConfidence)
         {
             if (!double.IsFinite(minConfidence) || minConfidence < 0 || minConfidence > 1)

@@ -205,14 +205,34 @@ namespace ColorVision.Solution.Terminal
                 return string.Empty;
 
             var (start, end) = SelectionRange();
+            int displayCount = _lines.Count;
+            if (start.Line >= displayCount)
+                return string.Empty;
+
+            if (start.Line != end.Line)
+                return CopySelectedRows(start, end, displayCount);
+
             var text = new StringBuilder();
-            for (int index = start.Line; index <= end.Line && index < _lines.Count; index++)
+            _lines[start.Line].AppendText(text, start.Column, end.Column);
+            return text.ToString();
+        }
+
+        private string CopySelectedRows((int Line, int Column) start, (int Line, int Column) end, int displayCount)
+        {
+            // Intermediate display segments are soft wraps of the same source row.
+            var (firstRow, firstColumn) = _lines.GetSourcePosition(start.Line, start.Column);
+            bool endPastBuffer = end.Line >= displayCount;
+            var (lastRow, lastColumn) = endPastBuffer
+                ? (_sourceLines.Count - 1, _sourceLines[^1].Length)
+                : _lines.GetSourcePosition(end.Line, end.Column);
+            var text = new StringBuilder();
+            for (int row = firstRow; row <= lastRow; row++)
             {
-                var line = _lines[index];
-                int from = index == start.Line ? start.Column : 0;
-                int to = index == end.Line ? end.Column : line.Length;
+                TerminalLine line = _sourceLines[row];
+                int from = row == firstRow ? firstColumn : 0;
+                int to = row == lastRow ? lastColumn : line.Length;
                 line.AppendText(text, from, to);
-                if (index < end.Line && !line.IsWrapped)
+                if ((row < lastRow || endPastBuffer) && !line.IsWrapped)
                     text.AppendLine();
             }
             return text.ToString();

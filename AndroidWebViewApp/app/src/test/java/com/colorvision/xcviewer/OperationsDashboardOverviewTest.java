@@ -48,7 +48,7 @@ public class OperationsDashboardOverviewTest {
                 OperationsDashboardOverview.directConnectionState(false));
         assertEquals("现场直连（临时） · 中继恢复后自动切回",
                 OperationsDashboardOverview.directConnectionState(true));
-        assertEquals("固定中继在线 · 电脑未上线",
+        assertEquals("固定中继可达 · 等待电脑更新签名状态",
                 OperationsDashboardOverview.remoteConnectionState(false, true));
         assertEquals("固定中继（临时） · 直连恢复后自动切回",
                 OperationsDashboardOverview.remoteConnectionState(true, false));

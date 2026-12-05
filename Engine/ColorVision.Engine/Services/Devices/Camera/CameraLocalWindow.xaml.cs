@@ -14,6 +14,7 @@ using FlowEngineLib.Algorithm;
 using log4net;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -25,6 +26,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CameraLocalWindow));
         private readonly CameraRealtimeFramePipeline _localRealtimePipeline = new();
+        private readonly CameraPseudoColorRangePreference _pseudoColorRangePreference;
         private bool _disposed;
         private bool _isConnected;
         private bool _isRefreshingCameraIds;
@@ -32,9 +34,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private readonly DeviceConfigurationTarget _configurationTarget;
         private readonly LocalCameraNode? _sourceNode;
         private bool _isInitializingNodeSettings;
+        private bool _updatingCalibrationTemplates;
         private bool _isCapturing;
         private bool _synchronizingSession;
-        private bool _hasDisplayedCapture;
         private readonly string _captureComparisonSession = Guid.NewGuid().ToString("N");
         private int _captureComparisonIndex;
 
@@ -71,6 +73,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             ApplyNodeSettingsToWindow();
             InitializeComponent();
             FovImageViewRunner.BindCamera(ImageView, Device);
+            _pseudoColorRangePreference = new(ImageView.EditorContext.ProcessingContext.DisplayEffects.PseudoColor, Device.DisplayConfig);
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
             DataContext = Device;
             Closed += (_, _) => Dispose();
@@ -109,13 +112,15 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void CaptureSettings_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
+            if (sender is Configs.ConfigCamera && e.PropertyName == nameof(Configs.ConfigCamera.Name)) return;
+
             if (sender is DisplayCameraConfig displayConfig
                 && e.PropertyName is null or "" or nameof(DisplayCameraConfig.LocalVideoRoi) or nameof(DisplayCameraConfig.LocalVideoTransform))
                 _localRealtimePipeline.SetPreviewGeometry(displayConfig.LocalVideoRoi, displayConfig.LocalVideoTransform);
 
             if (e.PropertyName is nameof(DisplayCameraConfig.UseHikMvs) or nameof(Configs.ConfigCamera.CameraModel) or nameof(Configs.ConfigCamera.CameraMode))
                 Dispatcher.BeginInvoke(() => { if (!_disposed) UpdateConnectionState(Device.CameraBackend.LocalOwned); });
-            if (_sourceNode == null || _isInitializingNodeSettings)
+            if (_sourceNode == null || _isInitializingNodeSettings || e.PropertyName == nameof(DisplayCameraConfig.PseudoColorAutoRange))
             {
                 return;
             }
@@ -128,8 +133,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             m_eCameraMode = Device.Config.CameraMode;
             m_etakeImageMode = Device.Config.TakeImageMode;
             m_nBppIndex = Device.Config.ImageBpp == ImageBpp.bpp16 ? 1 : 0;
-
-            Device.LocalCameraSession.EnsureInitialized();
 
             cb_CM_TYPE.SelectedIndex = (int)m_eCameraMdl;
             cb_CM_MODE.SelectedIndex = (int)m_eCameraMode;
@@ -151,8 +154,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 AttachLiveCallback();
             }
             UpdateConnectionState(isConnected || Device.CameraBackend.LocalOwned);
-            UpdateCalibrationTemplateOptions();
-            SelectNodeCalibrationTemplate();
+            UpdateCalibrationTemplateOptions(Device.PhyCamera?.CalibrationParams);
             _isInitializingNodeSettings = false;
             UpdateNodeSettingsFromWindow();
             NodeContextHint.Visibility = _sourceNode == null ? Visibility.Collapsed : Visibility.Visible;
@@ -176,20 +178,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Device.DisplayConfig.SaveLocalCaptureFiles = _sourceNode.SaveFiles;
         }
 
-        private void SelectNodeCalibrationTemplate()
-        {
-            if (_sourceNode == null || ComboxCalibrationTemplate.Items.Count == 0)
-            {
-                return;
-            }
-
-            string templateName = _sourceNode.CalibTempName;
-            int selectedIndex = ComboxCalibrationTemplate.Items.Cast<TemplateModel<CalibrationParam>>()
-                .Select((item, index) => (item, index))
-                .FirstOrDefault(entry => string.Equals(entry.item.Key, templateName, StringComparison.Ordinal)).index;
-            ComboxCalibrationTemplate.SelectedIndex = string.IsNullOrWhiteSpace(templateName) ? 0 : selectedIndex;
-        }
-
         private void UpdateNodeSettingsFromWindow()
         {
             if (_sourceNode == null || _isInitializingNodeSettings)
@@ -203,9 +191,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             _sourceNode.FlipMode = Device.DisplayConfig.FlipMode;
             _sourceNode.IsAutoExp = Device.Config.IsAutoExpose;
             _sourceNode.SaveFiles = Device.DisplayConfig.SaveLocalCaptureFiles;
-            _sourceNode.CalibTempName = ComboxCalibrationTemplate.SelectedItem is TemplateModel<CalibrationParam> template && template.Value.Id >= 0
-                ? template.Key
-                : string.Empty;
         }
 
         private bool _isInitializingCameraIdSelection;
@@ -233,7 +218,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
             cb_bpp.IsEnabled = canConfigure;
 
             bool canCapture = isConnected && !busy && !awaitingClose;
-            btn_Meas.IsEnabled = canCapture;
+            string? calibrationError = GetMissingCalibrationMessage();
+            CalibrationAvailabilityText.Text = calibrationError ?? string.Empty;
+            CalibrationAvailabilityText.Visibility = calibrationError == null ? Visibility.Collapsed : Visibility.Visible;
+            btn_Meas.IsEnabled = canCapture && calibrationError == null;
             btn_CalAutoExp.IsEnabled = canCapture;
             HikCaptureTestButton.IsEnabled = canConfigure;
         }
@@ -281,26 +269,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             return true;
         }
 
-        private void RefreshChannelsFromCamera()
-        {
-            if (m_hCamHandle == IntPtr.Zero)
-            {
-                return;
-            }
-
-            UInt32 channelCount = 0;
-            int result = cvCameraCSLib.CM_GetChannels(m_hCamHandle, ref channelCount);
-            if (result != cvErrorDefine.CV_ERR_SUCCESS)
-            {
-                log.Error(LocalCameraCaptureService.CreateNativeException("查询本地相机通道失败", result));
-                return;
-            }
-
-            bool isThreeChannel = channelCount == 3;
-            cb_Channels.SelectedIndex = isThreeChannel ? 1 : 0;
-            Device.Config.Channel = isThreeChannel ? ImageChannel.Three : ImageChannel.One;
-        }
-
         private string ResolvePreferredCameraId(IReadOnlyList<string> cameraIds)
         {
             return LocalCameraSession.SelectCameraId(cameraIds, Device.Config.CameraID, Device.Config.CameraCode);
@@ -331,7 +299,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 {
                     cb_CM_ID.SelectedItem = cameraIds.FirstOrDefault(id => id.Equals(preferredCameraId, StringComparison.OrdinalIgnoreCase));
                     cb_CM_ID.Text = preferredCameraId;
-                    ReportCameraSettingFailure(cvCameraCSLib.CM_SetCameraID(m_hCamHandle, preferredCameraId), "设置本地相机 ID 失败");
                 }
             }
             finally
@@ -516,31 +483,53 @@ namespace ColorVision.Engine.Services.Devices.Camera
             return Device.Config.Channel == ImageChannel.Three ? 3 : 1;
         }
 
-        private void UpdateCalibrationTemplateOptions()
+        internal void UpdateCalibrationTemplateOptions(ObservableCollection<TemplateModel<CalibrationParam>>? templates)
         {
-            ComboxCalibrationTemplate.ItemsSource = (Device.PhyCamera?.CalibrationParams).CreateEmpty();
+            var options = templates.CreateEmpty();
+            int selectedIndex = Math.Clamp(Device.DisplayConfig.CalibrationTemplateIndex, 0, options.Count - 1);
+            if (_sourceNode is { } node)
+            {
+                string name = node.CalibTempName;
+                selectedIndex = string.IsNullOrWhiteSpace(name) ? 0 : options
+                    .Select((item, index) => (item, index))
+                    .Where(entry => IsNamedCalibration(entry.item, name))
+                    .Select(entry => entry.index)
+                    .DefaultIfEmpty(-1).First();
+            }
+
+            _updatingCalibrationTemplates = true;
+            try
+            {
+                ComboxCalibrationTemplate.ItemsSource = options;
+                ComboxCalibrationTemplate.SelectedIndex = selectedIndex;
+            }
+            finally { _updatingCalibrationTemplates = false; }
             btn_EditCalibrationTemplate.IsEnabled = Device.PhyCamera != null;
-
-            int itemCount = ComboxCalibrationTemplate.Items.Count;
-            int selectedIndex = itemCount <= 0
-                ? -1
-                : Math.Max(0, Math.Min(Device.DisplayConfig.CalibrationTemplateIndex, itemCount - 1));
-
-            ComboxCalibrationTemplate.SelectedIndex = selectedIndex;
+            ApplyCalibrationSelection(updateNode: false);
         }
 
-        private CalibrationParam? GetSelectedCalibrationTemplate()
+        private static bool IsNamedCalibration(TemplateModel<CalibrationParam> item, string name) =>
+            item.Value.Id >= 0 && string.Equals(item.Key, name, StringComparison.Ordinal);
+
+        private string? GetMissingCalibrationMessage()
         {
-            return ComboxCalibrationTemplate.SelectedValue as CalibrationParam;
+            string? name = _sourceNode?.CalibTempName;
+            if (string.IsNullOrWhiteSpace(name) || (ComboxCalibrationTemplate.SelectedItem is TemplateModel<CalibrationParam> item && IsNamedCalibration(item, name)))
+                return null;
+            return EngineLocalization.Format($"找不到校正模板：{name}");
+        }
+
+        internal CalibrationParam? GetSelectedCalibrationTemplate()
+        {
+            if (GetMissingCalibrationMessage() is { } error) throw new InvalidOperationException(error);
+            return (ComboxCalibrationTemplate.SelectedItem as TemplateModel<CalibrationParam>)?.Value;
         }
 
         private void cb_CM_TYPE_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (Device.CameraBackend.LocalOwned) return;
-            if (m_hCamHandle == IntPtr.Zero) return;
+            if (Device.CameraBackend.LocalOwned || cb_CM_TYPE.SelectedIndex < 0) return;
             m_eCameraMdl = (CameraModel)cb_CM_TYPE.SelectedIndex;
             Device.Config.CameraModel = m_eCameraMdl;
-            ReportCameraSettingFailure(cvCameraCSLib.CM_SetCameraModel(m_hCamHandle, m_eCameraMdl, m_eCameraMode), "设置本地相机型号失败", showMessage: true);
         }
 
         private void cb_CM_ID_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -551,19 +540,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 return;
             }
 
-            if (m_hCamHandle == IntPtr.Zero) return;
             string cameraId = cb_CM_ID.SelectedItem switch
             {
                 ComboBoxItem item => item.Content?.ToString()?.Trim() ?? string.Empty,
                 string selectedCameraId => selectedCameraId.Trim(),
                 _ => GetSelectedCameraId()
             };
-            int result = cvCameraCSLib.CM_SetCameraID(m_hCamHandle, cameraId);
-            if (result != cvErrorDefine.CV_ERR_SUCCESS)
-            {
-                ReportCameraSettingFailure(result, "设置本地相机 ID 失败", showMessage: true);
-                return;
-            }
             SaveDeviceConfig(() => Device.Config.CameraID = cameraId);
         }
 
@@ -768,17 +750,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             };
         }
 
-        private void FitFirstCaptureToWindow()
-        {
-            if (_hasDisplayedCapture)
-            {
-                return;
-            }
-
-            _hasDisplayedCapture = true;
-            ImageView.UpdateZoomAndScale();
-        }
-
         private CameraRunParam BuildLocalCameraParameters()
         {
             int averageCount = Math.Max(1, Device.DisplayConfig.AvgCount);
@@ -799,7 +770,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             srcrawArray = rawData;
             rawArray = preview.CieData;
             preview.Show(ImageView, copyBitmap: false);
-            FitFirstCaptureToWindow();
         }
 
         private async void btn_CalAutoExp_Click(object sender, RoutedEventArgs e)
@@ -829,7 +799,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 srcrawArray = Array.Empty<byte>();
                 // The preview owns its bitmap; the native/flow frame is already released.
                 preview.Show(ImageView);
-                FitFirstCaptureToWindow();
             }
             catch (Exception ex) { MessageBox1.Show(Application.Current.GetActiveWindow(), ex.Message, "ColorVision"); }
             finally { _isCapturing = false; UpdateConnectionState(Device.CameraBackend.LocalOwned); }
@@ -861,25 +830,50 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void btn_reset_Click(object sender, RoutedEventArgs e)
         {
-            int nErr = cvErrorDefine.CV_ERR_UNKNOWN;
-
-            if ((nErr = cvCameraCSLib.CM_Reset(m_hCamHandle, 1000)) != cvErrorDefine.CV_ERR_SUCCESS)
+            try
             {
-                string szMsg = "";
-                cvCameraCSLib.CM_GetErrorMessage(nErr, ref szMsg);
-                MessageBox.Show(szMsg);
-                btn_Connect.IsEnabled = true;
-                return;
+                if (m_eCameraMdl != CameraModel.QHY_USB)
+                    throw LocalCameraCaptureService.CreateNativeException(Properties.Resources.CameraReset, cvErrorDefine.CV_ERR_CAM_TYPE_NOT);
+
+                var session = Device.LocalCameraSession;
+                lock (session.SyncRoot)
+                {
+                    IntPtr handle = session.EnsureInitialized();
+                    int result = cvCameraCSLib.CM_SetCameraModel(handle, m_eCameraMdl, m_eCameraMode);
+                    if (result == cvErrorDefine.CV_ERR_SUCCESS)
+                        result = cvCameraCSLib.CM_SetCameraID(handle, ResolveWindowCameraId(GetSelectedCameraId()));
+                    if (result == cvErrorDefine.CV_ERR_SUCCESS)
+                        result = cvCameraCSLib.CM_Reset(handle, 1000);
+                    if (result != cvErrorDefine.CV_ERR_SUCCESS)
+                        throw LocalCameraCaptureService.CreateNativeException(Properties.Resources.CameraReset, result);
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Error("Local camera reset failed.", ex);
+                MessageBox1.Show(Application.Current.GetActiveWindow(), ex.Message, "ColorVision");
             }
         }
 
         private void ComboxCalibrationTemplate_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (!_updatingCalibrationTemplates) ApplyCalibrationSelection(updateNode: true);
+        }
+
+        private void ApplyCalibrationSelection(bool updateNode)
+        {
+            var selected = ComboxCalibrationTemplate.SelectedItem as TemplateModel<CalibrationParam>;
+            if (updateNode && _sourceNode != null && selected != null)
+                _sourceNode.CalibTempName = selected.Value.Id >= 0 ? selected.Key : string.Empty;
+
             IEnumerable<GroupResource> groups = Device.PhyCamera?.VisualChildren.OfType<GroupResource>() ?? Enumerable.Empty<GroupResource>();
-            CalibrationGroupGainResolver.Synchronize(Device.DisplayConfig, ComboxCalibrationTemplate.SelectedValue as CalibrationParam, groups);
-            Device.DisplayConfig.CalibrationTemplateIndex = ComboxCalibrationTemplate.SelectedIndex;
-            UpdateNodeSettingsFromWindow();
-            SaveDisplayConfig();
+            CalibrationGroupGainResolver.Synchronize(Device.DisplayConfig, selected?.Value, groups);
+            if (selected != null || _sourceNode == null)
+            {
+                Device.DisplayConfig.CalibrationTemplateIndex = ComboxCalibrationTemplate.SelectedIndex;
+                SaveDisplayConfig();
+            }
+            UpdateConnectionState(_isConnected);
         }
 
         private void EditCalibrationTemplate_Click(object sender, RoutedEventArgs e)
@@ -897,21 +891,16 @@ namespace ColorVision.Engine.Services.Devices.Camera
             };
             windowTemplate.ShowDialog();
 
-            UpdateCalibrationTemplateOptions();
+            UpdateCalibrationTemplateOptions(Device.PhyCamera?.CalibrationParams);
         }
 
         private void cb_CM_MODE_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (m_hCamHandle == IntPtr.Zero) return;
+            if (Device.CameraBackend.LocalOwned || cb_CM_MODE.SelectedIndex < 0 ||
+                m_eCameraMode == (CameraMode)cb_CM_MODE.SelectedIndex) return;
             m_eCameraMode = (CameraMode)cb_CM_MODE.SelectedIndex;
             Device.Config.CameraMode = m_eCameraMode;
-            int result = cvCameraCSLib.CM_SetCameraModel(m_hCamHandle, m_eCameraMdl, m_eCameraMode);
-            if (result != cvErrorDefine.CV_ERR_SUCCESS)
-            {
-                ReportCameraSettingFailure(result, "设置本地相机模式失败", showMessage: true);
-                return;
-            }
-            RefreshChannelsFromCamera();
+            cb_Channels.SelectedIndex = m_eCameraMode == CameraMode.LV_MODE ? 0 : 1;
         }
 
         private void checkBox1_CheckedChanged(object sender, RoutedEventArgs e)
@@ -1002,6 +991,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Device.DisplayConfig.PropertyChanged -= CaptureSettings_PropertyChanged;
             Device.Config.PropertyChanged -= CaptureSettings_PropertyChanged;
             _localRealtimePipeline.Dispose();
+            _pseudoColorRangePreference.Dispose();
             ImageView.Dispose();
             rawArray = null;
             srcrawArray = null;

@@ -39,9 +39,9 @@ internal static class SchedulerTaskExporter
         sb.AppendLine("═══════════════════════════════════════════════════════════════");
         sb.AppendLine("总体统计");
         sb.AppendLine("═══════════════════════════════════════════════════════════════");
-        var totalRuns = tasks.Sum(t => t.RunCount);
-        var totalSuccess = tasks.Sum(t => t.SuccessCount);
-        var totalFailure = tasks.Sum(t => t.FailureCount);
+        long totalRuns = tasks.Sum(t => (long)t.RunCount);
+        long totalSuccess = tasks.Sum(t => (long)t.SuccessCount);
+        long totalFailure = tasks.Sum(t => (long)t.FailureCount);
         var avgExecutionTime = tasks.Where(t => t.AverageExecutionTimeMs > 0).Average(t => (double?)t.AverageExecutionTimeMs) ?? 0;
 
         sb.AppendLine($"总执行次数: {totalRuns}");

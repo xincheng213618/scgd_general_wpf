@@ -57,14 +57,15 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 flipMode);
         }
 
-        internal static void FlipRaw(
+        internal static unsafe void FlipRaw(
             IntPtr pointer,
             int byteLength,
             int width,
             int height,
             int bitsPerChannel,
             int channels,
-            CVImageFlipMode flipMode)
+            CVImageFlipMode flipMode,
+            IntPtr destination = default)
         {
             if (pointer == IntPtr.Zero) throw new ArgumentException("RAW pointer is null.", nameof(pointer));
             if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException(nameof(width), "Image dimensions must be positive.");
@@ -82,8 +83,52 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 throw new ArgumentException($"RAW buffer is too small: required {requiredLength}, actual {byteLength}.", nameof(byteLength));
             }
 
-            using Mat image = Mat.FromPixelData(height, width, type, pointer);
-            Cv2.Flip(image, image, ToOpenCvFlipMode(flipMode));
+            bool copyToDestination = destination != IntPtr.Zero && destination != pointer;
+            if (copyToDestination)
+            {
+                FlipRawBands(pointer, destination, width, height, requiredLength / height, type, flipMode);
+            }
+            else
+            {
+                using Mat image = Mat.FromPixelData(height, width, type, pointer);
+                Cv2.Flip(image, image, ToOpenCvFlipMode(flipMode));
+            }
+
+            if (copyToDestination && byteLength > requiredLength)
+            {
+                // The image has no row padding. Preserve any bytes after its pixels.
+                int tailBytes = byteLength - requiredLength;
+                Buffer.MemoryCopy((byte*)pointer + requiredLength, (byte*)destination + requiredLength, tailBytes, tailBytes);
+            }
+        }
+
+        private static unsafe void FlipRawBands(IntPtr source, IntPtr destination, int width, int height,
+            int rowBytes, MatType type, CVImageFlipMode flipMode)
+        {
+            int workers = Math.Min(Math.Min(4, Environment.ProcessorCount), height);
+            OpenCvSharp.FlipMode cvFlip = ToOpenCvFlipMode(flipMode);
+            Parallel.For(0, workers, new ParallelOptions { TaskScheduler = TaskScheduler.Default }, worker =>
+            {
+                int first = (int)((long)worker * height / workers);
+                int end = (int)((long)(worker + 1) * height / workers);
+                if (flipMode == CVImageFlipMode.X)
+                {
+                    for (int row = first; row < end; row++)
+                    {
+                        ReadOnlySpan<byte> input = new((byte*)source + (height - 1 - row) * rowBytes, rowBytes);
+                        Span<byte> output = new((byte*)destination + row * rowBytes, rowBytes);
+                        input.CopyTo(output);
+                    }
+                    return;
+                }
+
+                // A both-axis flip reverses the band's rows as well as their pixels.
+                int sourceRow = flipMode == CVImageFlipMode.XY ? height - end : first;
+                int rows = end - first;
+                using Mat inputBand = Mat.FromPixelData(rows, width, type, source + sourceRow * rowBytes);
+                using Mat outputBand = Mat.FromPixelData(rows, width, type, destination + first * rowBytes);
+                Cv2.Flip(inputBand, outputBand, cvFlip);
+            });
         }
 
         internal static void FlipPlanarCie(
@@ -110,6 +155,20 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             {
                 FlipCieRows(pointer, rowBytes, height, channels);
                 return;
+            }
+
+            if (requiredLength >= ParallelCieMinimumBytes && Environment.ProcessorCount > 1)
+            {
+                if (flipMode == CVImageFlipMode.XY && channels == 3)
+                {
+                    ReverseCiePlanes(pointer, planeBytes / sizeof(uint), channels);
+                    return;
+                }
+                if (flipMode == CVImageFlipMode.Y && rowBytes is >= 1024 and <= 64 * 1024 && height >= 8)
+                {
+                    ReverseCieRows(pointer, width, height, channels);
+                    return;
+                }
             }
 
             OpenCvSharp.FlipMode openCvFlipMode = ToOpenCvFlipMode(flipMode);
@@ -149,6 +208,26 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 {
                     ArrayPool<byte>.Shared.Return(rented);
                 }
+            });
+        }
+
+        private static unsafe void ReverseCiePlanes(IntPtr pointer, int planeSamples, int channels)
+        {
+            // Reversing every word in a plane exchanges its rows and columns in one pass.
+            Parallel.For(0, channels, new ParallelOptions { TaskScheduler = TaskScheduler.Default }, plane =>
+                new Span<uint>((uint*)pointer + plane * planeSamples, planeSamples).Reverse());
+        }
+
+        private static unsafe void ReverseCieRows(IntPtr pointer, int width, int height, int channels)
+        {
+            int rows = height * channels;
+            int workers = Math.Min(4, Environment.ProcessorCount);
+            Parallel.For(0, workers, new ParallelOptions { TaskScheduler = TaskScheduler.Default }, worker =>
+            {
+                int first = (int)((long)worker * rows / workers);
+                int end = (int)((long)(worker + 1) * rows / workers);
+                for (int row = first; row < end; row++)
+                    new Span<uint>((uint*)pointer + row * width, width).Reverse();
             });
         }
 

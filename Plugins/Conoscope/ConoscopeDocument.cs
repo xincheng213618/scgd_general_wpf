@@ -48,9 +48,15 @@ namespace Conoscope
     /// </summary>
     internal sealed class ConoscopeDocument : IDisposable
     {
-        // Older supported hosts provide the reader without the metadata-only probe.
+        // Optional reader capabilities keep older supported hosts on their existing paths.
         private static readonly Func<string, int>? readReplayableRawChannelCount = typeof(CalibratedRawFileReader)
             .GetMethod("ReadReplayableChannelCount", [typeof(string)])?.CreateDelegate<Func<string, int>>();
+        private static readonly Func<CalibratedRawFileReader, int, CancellationToken, (Mat Pixels, float[] Exposure)>? readRawChannelMat =
+            typeof(CalibratedRawFileReader).GetMethod(nameof(CalibratedRawFileReader.ReadChannelMat), [typeof(int), typeof(CancellationToken)])
+                ?.CreateDelegate<Func<CalibratedRawFileReader, int, CancellationToken, (Mat Pixels, float[] Exposure)>>();
+        private static readonly Func<CalibratedRawFileReader, CancellationToken, (Mat X, Mat Z)?>? tryReadRawXzMats =
+            typeof(CalibratedRawFileReader).GetMethod(nameof(CalibratedRawFileReader.TryReadXzMats), [typeof(CancellationToken)])
+                ?.CreateDelegate<Func<CalibratedRawFileReader, CancellationToken, (Mat X, Mat Z)?>>();
 
         private readonly ILog log;
         private readonly object loadSync = new();
@@ -109,7 +115,14 @@ namespace Conoscope
             var raw = new CalibratedRawFileReader(fileName);
             if (raw.Channels == 3) return raw;
             raw.Dispose();
-            throw new InvalidDataException("Conoscope 需要完整的 XYZ 三通道色度数据。");
+            throw new InvalidDataException(Properties.Resources.SourceRequiresXyzChannels);
+        }
+
+        private static ConoscopeCvcieSource OpenCvcieSource(string fileName)
+        {
+            if (!string.Equals(Path.GetExtension(fileName), ".cvcie", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(Properties.Resources.SourceRequiresCvcieOrCalibratedCvraw);
+            return new ConoscopeCvcieSource(fileName);
         }
 
         public event EventHandler<ConoscopeDocumentChangedEventArgs>? Changed;
@@ -143,90 +156,59 @@ namespace Conoscope
             return OpenAsync(request.FileName, request.ExposureSummary, request.Options, request.ApplyPreprocess);
         }
 
-        public void Reload(ConoscopePreprocessOptions options)
+        public bool Reload(ConoscopePreprocessOptions options, bool applyPreprocess = false)
         {
-            string fileName = FileName;
-            if (string.IsNullOrWhiteSpace(fileName))
+            string fileName;
+            LoadRequest request;
+            lock (loadSync)
             {
-                return;
+                if (string.IsNullOrWhiteSpace(FileName) || IsLoading) return false;
+                fileName = FileName;
+                request = BeginLoad();
             }
 
-            CancelPendingLoad();
-            ClearData(cancelPendingLoad: false);
-
-            Mat? x = null;
-            Mat? y = null;
-            Mat? z = null;
+            DeferredLoadResult? candidate = null;
             try
             {
-                using CalibratedRawFileReader? rawSource = OpenRawSource(fileName);
-                using (CVCIEFile file = ReadChannel(fileName, 0, rawSource))
+                string? exposureSummary;
+                using (CalibratedRawFileReader? rawSource = OpenRawSource(fileName))
+                using (ConoscopeCvcieSource? cieSource = rawSource == null ? OpenCvcieSource(fileName) : null)
                 {
-                    x = CreateMat(file);
+                    Mat y = ReadChannelMat(1, rawSource, cieSource, out exposureSummary, request.Cancellation.Token);
+                    try
+                    {
+                        ClampIfEnabled(y, options);
+                    }
+                    catch
+                    {
+                        y.Dispose();
+                        throw;
+                    }
+
+                    // The deferred loader owns Y from here and frees all
+                    // candidate channels if reading or preprocessing fails.
+                    candidate = LoadDeferredChannels(rawSource, cieSource, options, applyPreprocess, y, request.Cancellation.Token, log);
                 }
 
-                int cols;
-                int rows;
-                int bpp;
-                using (CVCIEFile file = ReadChannel(fileName, 1, rawSource))
-                {
-                    y = CreateMat(file);
-                    ExposureSummary ??= FormatExposureSummary(file);
-                    cols = file.Cols;
-                    rows = file.Rows;
-                    bpp = file.Bpp;
-                }
+                string optionsJson = Newtonsoft.Json.JsonConvert.SerializeObject(options);
+                string processingDescription = applyPreprocess
+                    ? $"AppliedPreprocess; Options={optionsJson}"
+                    : $"ReloadedSource; ClampNonPositive={options.ClampNonPositiveXyz}; Options={optionsJson}";
+                if (!TryCommitFull(request, fileName, exposureSummary, candidate, processingDescription))
+                    return false;
 
-                using (CVCIEFile file = ReadChannel(fileName, 2, rawSource))
-                {
-                    z = CreateMat(file);
-                }
-
-                int clampedX = ClampIfEnabled(x, options);
-                int clampedY = ClampIfEnabled(y, options);
-                int clampedZ = ClampIfEnabled(z, options);
-                if (clampedX + clampedY + clampedZ > 0)
-                {
-                    log.Warn($"加载时已将 XYZ<=0 修正为 {options.PositiveFloor}: X={clampedX}, Y={clampedY}, Z={clampedZ}");
-                }
-
-                X = x;
-                Y = y;
-                Z = z;
-                ProcessingDescription = $"ReloadedSource; ClampNonPositive={options.ClampNonPositiveXyz}; Options={Newtonsoft.Json.JsonConvert.SerializeObject(options)}";
-                x = null;
-                y = null;
-                z = null;
-                MarkDataChanged();
-                log.Info($"已加载 CIE XYZ 数据: {cols}x{rows}, Bpp={bpp}");
+                candidate = null;
+                if (LoadError != null && IsCurrent(request)) SetLoadState(false, null);
+                return true;
+            }
+            catch (OperationCanceledException) when (request.Cancellation.IsCancellationRequested)
+            {
+                return false;
             }
             finally
             {
-                x?.Dispose();
-                y?.Dispose();
-                z?.Dispose();
-            }
-        }
-
-        public void ApplyPreprocess(ConoscopePreprocessOptions options)
-        {
-            Mat? x = X;
-            Mat? y = Y;
-            Mat? z = Z;
-            try
-            {
-                ConoscopePreprocessPipeline.Apply(ref x, ref y, ref z, options, log);
-                ProcessingDescription = $"AppliedPreprocess; Options={Newtonsoft.Json.JsonConvert.SerializeObject(options)}";
-            }
-            finally
-            {
-                // The pipeline publishes each successfully replaced channel through
-                // its ref argument. Keep the document on valid Mats even if a later
-                // channel fails instead of retaining a disposed reference.
-                X = x;
-                Y = y;
-                Z = z;
-                MarkDataChanged();
+                candidate?.Dispose();
+                Release(request);
             }
         }
 
@@ -248,6 +230,7 @@ namespace Conoscope
             bool initialDisplayCompleted = false;
             Stopwatch totalStopwatch = new();
             CalibratedRawFileReader? rawSource = null;
+            ConoscopeCvcieSource? cieSource = null;
 
             try
             {
@@ -256,10 +239,13 @@ namespace Conoscope
                 request.Cancellation.Token.ThrowIfCancellationRequested();
                 totalStopwatch.Start();
 
-                rawSource = await Task.Run(() => OpenRawSource(fileName), request.Cancellation.Token);
-
                 InitialLoadResult initial = await Task.Run(
-                    () => LoadInitialChannel(fileName, rawSource, options, applyPreprocess, request.Cancellation.Token),
+                    () =>
+                    {
+                        rawSource = OpenRawSource(fileName);
+                        if (rawSource == null) cieSource = OpenCvcieSource(fileName);
+                        return LoadInitialChannel(rawSource, cieSource, options, applyPreprocess, request.Cancellation.Token);
+                    },
                     request.Cancellation.Token);
 
                 if (!initial.RequiresJointPreprocess)
@@ -286,7 +272,7 @@ namespace Conoscope
                 // into the delegate and its finally block must run even if cancellation
                 // happens before the work is scheduled.
                 DeferredLoadResult deferred = await Task.Run(
-                    () => LoadDeferredChannels(fileName, rawSource, options, applyPreprocess, jointY, request.Cancellation.Token));
+                    () => LoadDeferredChannels(rawSource, cieSource, options, applyPreprocess, jointY, request.Cancellation.Token));
 
                 if (deferred.Y != null)
                 {
@@ -338,6 +324,7 @@ namespace Conoscope
             finally
             {
                 rawSource?.Dispose();
+                cieSource?.Dispose();
                 if (gateAcquired)
                 {
                     loadGate.Release();
@@ -349,8 +336,8 @@ namespace Conoscope
         }
 
         private static InitialLoadResult LoadInitialChannel(
-            string fileName,
             CalibratedRawFileReader? rawSource,
+            ConoscopeCvcieSource? cieSource,
             ConoscopePreprocessOptions options,
             bool applyPreprocess,
             CancellationToken cancellationToken)
@@ -359,13 +346,15 @@ namespace Conoscope
             Mat? y = null;
             try
             {
-                using CVCIEFile file = ReadChannel(fileName, 1, rawSource, cancellationToken);
-                y = CreateMat(file);
+                bool requiresJointPreprocess = applyPreprocess && options.DustRemovalEnabled;
+                y = ReadChannelMat(1, rawSource, cieSource, out string? exposureSummary, cancellationToken);
+                if (!requiresJointPreprocess) cieSource?.ReleaseForPreview();
+                int cols = y.Cols;
+                int rows = y.Rows;
                 cancellationToken.ThrowIfCancellationRequested();
                 ClampIfEnabled(y, options);
                 double loadMilliseconds = stopwatch.Elapsed.TotalMilliseconds;
 
-                bool requiresJointPreprocess = applyPreprocess && options.DustRemovalEnabled;
                 double preprocessMilliseconds = 0;
                 if (applyPreprocess && !requiresJointPreprocess)
                 {
@@ -377,9 +366,9 @@ namespace Conoscope
                 cancellationToken.ThrowIfCancellationRequested();
                 InitialLoadResult result = new(
                     y!,
-                    FormatExposureSummary(file),
-                    file.Cols,
-                    file.Rows,
+                    exposureSummary,
+                    cols,
+                    rows,
                     loadMilliseconds,
                     preprocessMilliseconds,
                     applyPreprocess,
@@ -394,12 +383,13 @@ namespace Conoscope
         }
 
         private static DeferredLoadResult LoadDeferredChannels(
-            string fileName,
             CalibratedRawFileReader? rawSource,
+            ConoscopeCvcieSource? cieSource,
             ConoscopePreprocessOptions options,
             bool applyPreprocess,
             Mat? jointY,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            ILog? log = null)
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
             Mat? x = null;
@@ -408,23 +398,19 @@ namespace Conoscope
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                using (CVCIEFile file = ReadChannel(fileName, 0, rawSource, cancellationToken))
-                {
-                    x = CreateMat(file);
-                }
+                if (rawSource != null && tryReadRawXzMats?.Invoke(rawSource, cancellationToken) is { } pair)
+                    (x, z) = pair;
+                x ??= ReadChannelMat(0, rawSource, cieSource, out _, cancellationToken);
                 ClampIfEnabled(x, options);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                using (CVCIEFile file = ReadChannel(fileName, 2, rawSource, cancellationToken))
-                {
-                    z = CreateMat(file);
-                }
+                z ??= ReadChannelMat(2, rawSource, cieSource, out _, cancellationToken);
                 ClampIfEnabled(z, options);
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (applyPreprocess && y != null)
                 {
-                    ConoscopePreprocessPipeline.Apply(ref x, ref y, ref z, options);
+                    ConoscopePreprocessPipeline.Apply(ref x, ref y, ref z, options, log);
                 }
                 else if (applyPreprocess)
                 {
@@ -448,46 +434,28 @@ namespace Conoscope
             }
         }
 
-        private static CVCIEFile ReadChannel(
-            string fileName,
-            int channelIndex,
-            CalibratedRawFileReader? rawSource,
-            CancellationToken cancellationToken = default)
+        private static Mat ReadChannelMat(int channelIndex, CalibratedRawFileReader? rawSource, ConoscopeCvcieSource? cieSource,
+            out string? exposureSummary, CancellationToken cancellationToken = default)
         {
-            if (rawSource != null) return rawSource.ReadChannel(channelIndex, cancellationToken);
-            if (!string.Equals(Path.GetExtension(fileName), ".cvcie", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Conoscope 需要 CVCIE 或带有可重放色度校正参数的 CVRAW 文件。");
-            bool channelRead = CVFileUtil.ReadCIEFileChannel(fileName, channelIndex, out CVCIEFile file, cancellationToken);
-            try
+            if (cieSource != null)
             {
-                if (file.Bpp != 32)
-                {
-                    throw new InvalidDataException($"Conoscope only supports 32-bit float CVCIE data. Bpp={file.Bpp}.");
-                }
-
-                if (file.Channels < 3)
-                {
-                    throw new InvalidDataException($"Conoscope CVCIE data requires at least 3 channels. Channels={file.Channels}.");
-                }
-
-                long channelSize = checked((long)file.Rows * file.Cols * sizeof(float));
-                if (channelSize > int.MaxValue)
-                {
-                    throw new InvalidDataException("CVCIE channel data is too large.");
-                }
-
-                if (!channelRead || file.Data == null || file.Data.Length != (int)channelSize)
-                {
-                    throw new InvalidDataException("CVCIE data length is insufficient for X/Y/Z channels.");
-                }
-
-                return file;
+                exposureSummary = channelIndex == 1 ? FormatExposureSummary(cieSource.Exposure) : null;
+                return cieSource.ReadChannel(channelIndex, cancellationToken);
             }
-            catch
+            if (rawSource != null && readRawChannelMat != null)
             {
-                file.Dispose();
-                throw;
+                var (pixels, exposure) = readRawChannelMat(rawSource, channelIndex, cancellationToken);
+                try
+                {
+                    exposureSummary = channelIndex == 1 ? FormatExposureSummary(exposure) : null;
+                    return pixels;
+                }
+                catch { pixels.Dispose(); throw; }
             }
+
+            using CVCIEFile file = rawSource!.ReadChannel(channelIndex, cancellationToken);
+            exposureSummary = channelIndex == 1 ? FormatExposureSummary(file.Exp) : null;
+            return CreateMat(file);
         }
 
         private static unsafe Mat CreateMat(CVCIEFile file)
@@ -506,17 +474,17 @@ namespace Conoscope
                 : XyzClampProcessor.ClampNonPositive(channel, options.PositiveFloor);
         }
 
-        private static string? FormatExposureSummary(CVCIEFile file)
+        private static string? FormatExposureSummary(float[]? exposure)
         {
-            if (file.Exp == null || file.Exp.Length == 0)
+            if (exposure == null || exposure.Length == 0)
             {
                 return null;
             }
 
-            string[] values = new string[file.Exp.Length];
-            for (int index = 0; index < file.Exp.Length; index++)
+            string[] values = new string[exposure.Length];
+            for (int index = 0; index < exposure.Length; index++)
             {
-                values[index] = file.Exp[index].ToString("F0");
+                values[index] = exposure[index].ToString("F0");
             }
 
             return string.Join(",", values);
@@ -559,7 +527,7 @@ namespace Conoscope
             }
         }
 
-        private bool TryCommitFull(LoadRequest request, string fileName, string? exposureSummary, DeferredLoadResult data)
+        private bool TryCommitFull(LoadRequest request, string fileName, string? exposureSummary, DeferredLoadResult data, string? processingDescription = null)
         {
             lock (loadSync)
             {
@@ -576,6 +544,7 @@ namespace Conoscope
                 X = data.X;
                 Y = data.Y;
                 Z = data.Z;
+                if (processingDescription != null) ProcessingDescription = processingDescription;
                 MarkDataChanged();
                 return true;
             }

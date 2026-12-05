@@ -22,6 +22,7 @@
     </ResourceDictionary.MergedDictionaries>
 
     <workspace:DocumentTabPinStateConverter x:Key="DocumentTabPinStateConverter" />
+    <chrome:WorkspaceNewTabButtonEnabledConverter x:Key="WorkspaceNewTabButtonEnabledConverter" />
 
     <Style TargetType="{x:Type controls:DetachedAnchorableWindow}">
         <Setter Property="Background" Value="{DynamicResource GlobalBackground}" />
@@ -144,7 +145,7 @@
     </DataTemplate>
 
     <Style TargetType="{x:Type controls:AnchorablePaneTitle}">
-        <Setter Property="Background" Value="{DynamicResource GlobalBackground}" />
+        <Setter Property="Background" Value="{DynamicResource DockingChromeBackground}" />
         <Setter Property="Foreground" Value="{DynamicResource DockingMutedTextBrush}" />
         <Setter Property="Height" Value="28" />
         <Setter Property="Template">
@@ -282,7 +283,7 @@
                         </Trigger>
                         <DataTrigger Binding="{Binding IsActive}" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource DockingTextBrush}" />
-                            <Setter Property="BorderBrush" Value="{DynamicResource DockingAccentBrush}" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource DockingActivePaneBorderBrush}" />
                         </DataTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.5" />
@@ -320,7 +321,7 @@
                                     Command="{x:Static workspace:DocumentTabPinManager.ToggleCommand}"
                                     CommandParameter="{Binding}"
                                     ToolTip="{Binding Tag.ToggleText, RelativeSource={RelativeSource Self}}"
-                                    AutomationProperties.Name="{Binding Tag.ToggleText, RelativeSource={RelativeSource Self}}">
+                                    AutomationProperties.Name="{Binding Tag.ToggleText, RelativeSource={RelativeSource Self}, TargetNullValue='', FallbackValue=''}">
                                     <TextBlock x:Name="PinGlyph" Style="{StaticResource DockingCaptionGlyphStyle}" Text="&#xE718;" />
                                 </Button>
                                 <!-- Hidden, not collapsed, for ordinary unselected tabs: hover never changes their width. -->
@@ -396,7 +397,7 @@
                             </Grid.ColumnDefinitions>
                             <!-- The pane owns the joining line and its rounded ends. Keep
                                  the strip background above that shared pixel row. -->
-                            <Border Grid.ColumnSpan="2" Margin="0,0,0,1" Background="{DynamicResource DockingChromeBackground}" />
+                            <Border Grid.ColumnSpan="2" Margin="0,0,0,1" Background="{DynamicResource DockingTabStripBackground}" />
                             <!-- Keep the blank-strip menu behind the transparent tab panel. A document tab then routes
                                  directly to its own DropDownControlArea instead of being intercepted by a parent area. -->
                             <controls:DropDownControlArea x:Name="TabStrip" Grid.Column="0"
@@ -406,8 +407,19 @@
                                 Style="{DynamicResource DropDownControlArea}">
                                 <Border Background="Transparent" />
                             </controls:DropDownControlArea>
-                            <chrome:StableDocumentPaneTabPanel x:Name="HeaderPanel" Grid.Column="0" Panel.ZIndex="1"
-                                IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
+                            <chrome:DocumentTabStripPanel Grid.Column="0" Panel.ZIndex="1">
+                                <chrome:StableDocumentPaneTabPanel x:Name="HeaderPanel"
+                                    IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
+                                <Button x:Name="NewTabButton" Margin="8,0,2,0"
+                                        Style="{StaticResource DockingCaptionButtonStyle}" Focusable="True" Visibility="Collapsed"
+                                        Command="{x:Static workspace:WorkspaceTabCommands.NewTab}"
+                                        CommandTarget="{Binding Model.Root.Manager, RelativeSource={RelativeSource TemplatedParent}}"
+                                        CommandParameter="{Binding Model, RelativeSource={RelativeSource TemplatedParent}}"
+                                        ToolTip="{x:Static workspace:WorkspaceTabCommands.NewTabTitle}"
+                                        AutomationProperties.Name="{x:Static workspace:WorkspaceTabCommands.NewTabTitle}">
+                                    <TextBlock Style="{StaticResource DockingCaptionGlyphStyle}" Text="&#xE710;" />
+                                </Button>
+                            </chrome:DocumentTabStripPanel>
                             <controls:DropDownButton x:Name="MenuDropDownButton" Grid.Column="1" Margin="3,0,2,0"
                                 ToolTip="{x:Static properties:Resources.Active_Files}" AutomationProperties.Name="{x:Static properties:Resources.Active_Files}"
                                 Style="{StaticResource DockingDropDownButtonStyle}">
@@ -443,11 +455,27 @@
                             <Setter TargetName="OverflowLine" Property="Visibility" Value="Visible" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding SelectedItem.IsActive, RelativeSource={RelativeSource Self}}" Value="True">
-                            <Setter TargetName="DocumentPaneBorder" Property="BorderBrush" Value="{DynamicResource DockingAccentBrush}" />
+                            <Setter TargetName="DocumentPaneBorder" Property="BorderBrush" Value="{DynamicResource DockingActivePaneBorderBrush}" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding IsSelectedTabAtStart, ElementName=HeaderPanel}" Value="True">
                             <Setter TargetName="DocumentPaneBorder" Property="CornerRadius" Value="0,4,4,4" />
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding Model.Root.Manager, RelativeSource={RelativeSource Self}, Converter={StaticResource WorkspaceNewTabButtonEnabledConverter}}" Value="True">
+                            <Setter TargetName="NewTabButton" Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Model.ChildrenCount, RelativeSource={RelativeSource Self}}" Value="0">
+                            <Setter TargetName="TabStripSurface" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="DocumentPaneBorder" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="MenuDropDownButton" Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding Model.ChildrenCount, RelativeSource={RelativeSource Self}}" Value="0" />
+                                <Condition Binding="{Binding Model.Root.Manager, RelativeSource={RelativeSource Self}, Converter={StaticResource WorkspaceNewTabButtonEnabledConverter}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="TabStripSurface" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="DocumentPaneBorder" Property="Visibility" Value="Visible" />
+                        </MultiDataTrigger>
                         <DataTrigger Binding="{Binding Model.ShowHeader, RelativeSource={RelativeSource Self}}" Value="False">
                             <!-- At startup the items host must materialize the selected
                                  editor even when this pane has no visible tab strip. -->
@@ -457,10 +485,6 @@
                             <Setter TargetName="DocumentPaneBorder" Property="Margin" Value="0" />
                             <Setter TargetName="DocumentPaneBorder" Property="BorderThickness" Value="1" />
                             <Setter TargetName="DocumentPaneBorder" Property="CornerRadius" Value="4" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding Model.ChildrenCount, RelativeSource={RelativeSource Self}}" Value="0">
-                            <Setter TargetName="TabStripSurface" Property="Visibility" Value="Collapsed" />
-                            <Setter TargetName="DocumentPaneBorder" Property="Visibility" Value="Collapsed" />
                         </DataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -498,12 +522,12 @@
                         </MultiTrigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource DockingTextBrush}" />
-                            <Setter Property="Background" Value="{DynamicResource GlobalBackground}" />
+                            <Setter Property="Background" Value="{DynamicResource DockingChromeBackground}" />
                             <Setter Property="BorderBrush" Value="{DynamicResource DockingBorderBrush}" />
                             <Setter Property="Panel.ZIndex" Value="1" />
                         </Trigger>
                         <DataTrigger Binding="{Binding IsActive}" Value="True">
-                            <Setter Property="BorderBrush" Value="{DynamicResource DockingAccentBrush}" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource DockingActivePaneBorderBrush}" />
                         </DataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -544,12 +568,12 @@
 
     <Style x:Key="DockingToolPaneStyle" TargetType="{x:Type controls:LayoutAnchorablePaneControl}"
            BasedOn="{StaticResource AvalonDockThemeVs2013AnchorablePaneControlStyle}">
-        <Setter Property="Background" Value="{DynamicResource GlobalBackground}" />
+        <Setter Property="Background" Value="{DynamicResource DockingChromeBackground}" />
         <Setter Property="ItemContainerStyle" Value="{StaticResource DockingToolTabStyle}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type controls:LayoutAnchorablePaneControl}">
-                    <Grid Background="{DynamicResource GlobalBackground}" ClipToBounds="True" SnapsToDevicePixels="True" KeyboardNavigation.TabNavigation="Local">
+                    <Grid Background="{DynamicResource DockingChromeBackground}" ClipToBounds="True" SnapsToDevicePixels="True" KeyboardNavigation.TabNavigation="Local">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
@@ -559,15 +583,15 @@
                             <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"
                                 KeyboardNavigation.DirectionalNavigation="Contained" KeyboardNavigation.TabIndex="2" KeyboardNavigation.TabNavigation="Cycle" />
                         </chrome:DockingSurfaceBorder>
-                        <Grid x:Name="ToolTabStrip" Grid.Row="1" Background="{DynamicResource DockingChromeBackground}">
+                        <Grid x:Name="ToolTabStrip" Grid.Row="1" Background="{DynamicResource DockingTabStripBackground}">
                             <Border x:Name="ToolTabStripLine" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DockingBorderBrush}" />
                             <controls:AnchorablePaneTabPanel x:Name="HeaderPanel" IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
                         </Grid>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <DataTrigger Binding="{Binding SelectedItem.IsActive, RelativeSource={RelativeSource Self}}" Value="True">
-                            <Setter TargetName="ToolPaneBorder" Property="BorderBrush" Value="{DynamicResource DockingAccentBrush}" />
-                            <Setter TargetName="ToolTabStripLine" Property="BorderBrush" Value="{DynamicResource DockingAccentBrush}" />
+                            <Setter TargetName="ToolPaneBorder" Property="BorderBrush" Value="{DynamicResource DockingActivePaneBorderBrush}" />
+                            <Setter TargetName="ToolTabStripLine" Property="BorderBrush" Value="{DynamicResource DockingActivePaneBorderBrush}" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding Items.Count, RelativeSource={RelativeSource Self}}" Value="1">
                             <!-- Keep the items host in layout so its selection binding can

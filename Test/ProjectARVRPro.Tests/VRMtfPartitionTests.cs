@@ -1,8 +1,12 @@
+using ColorVision.Database;
+using ColorVision.Engine;
+using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.MTF;
 using ProjectARVRPro.Process.MTF.VRPartition;
+using SqlSugar;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -27,7 +31,7 @@ public sealed class VRMtfPartitionTests
         }
         var source = Enumerable.Range(0, 900).Select(index => new MTFItem
         {
-            name = $"P_{index + 1}", mtfValue = index
+            name = $"P_{index + 1}", mtfValue = index / 1000d
         }).Reverse().ToArray();
 
         VRMtfPartitionViewTestResult result = VRMtfPartitionCalculator.Calculate(source, config, default);
@@ -41,9 +45,9 @@ public sealed class VRMtfPartitionTests
             string name = ((char)('A' + region)).ToString();
             Assert.Equal(counts[region], result.RegionPointCounts[name]);
             Assert.Equal(counts[region], result.PointRegions.Count(item => item == region));
-            Assert.Equal(minima[region], Find(result, $"Region_{name}_Min").Value);
-            Assert.Equal(maxima[region], Find(result, $"Region_{name}_Max").Value);
-            Assert.Equal(449.5, Find(result, $"Region_{name}_Average").Value);
+            Assert.Equal(minima[region] / 1000, Find(result, $"Region_{name}_Min").Value);
+            Assert.Equal(maxima[region] / 1000, Find(result, $"Region_{name}_Max").Value);
+            Assert.Equal(0.4495, Find(result, $"Region_{name}_Average").Value, 10);
         }
     }
 
@@ -56,10 +60,12 @@ public sealed class VRMtfPartitionTests
         config.RecipeConfig.Region_A_Min.Fix = 2;
         config.RecipeConfig.Region_A_Min.B = 0.1;
         var source = Enumerable.Range(0, 25).Select(index => new MTFItem { name = $"P_{index + 1}", mtfValue = 0.5 }).ToArray();
+        source[0].mtfValue = 1.2;
         var result = VRMtfPartitionCalculator.Calculate(source, config, default);
         var configured = Find(result, "Region_A_Min");
 
-        Assert.Equal(1.1, configured.Value, 10);
+        Assert.Equal(1.2, result.Items[0].Value);
+        Assert.Equal(1, configured.Value);
         Assert.False(configured.TestResult);
         Assert.Equal(0.5, Find(result, "Region_B_Min").Value);
         Assert.Equal(string.Empty, configured.Unit);
@@ -71,7 +77,7 @@ public sealed class VRMtfPartitionTests
         ObjectiveTestCsvRow row = Assert.Single(rows, item => item.TestItem == "Region_A_Min");
         Assert.Equal("VRMTFV", row.TestScreen);
         Assert.Equal("fail", row.TestResult);
-        Assert.Equal("1.100", row.MetricValue);
+        Assert.Equal("1.000", row.MetricValue);
         Assert.Equal(37, rows.Count);
 
         var destination = new ObjectiveTestResult();
@@ -80,7 +86,7 @@ public sealed class VRMtfPartitionTests
         try
         {
             ObjectiveTestResultCsvExporter.ExportToCsv(destination, path);
-            Assert.Contains("VRMTFV,Region_A_Min,1.1,,2,0,fail", File.ReadAllLines(path));
+            Assert.Contains("VRMTFV,Region_A_Min,1,,2,0,fail", File.ReadAllLines(path));
         }
         finally { File.Delete(path); }
 
@@ -130,8 +136,10 @@ public sealed class VRMtfPartitionTests
         Assert.Throws<ArgumentException>(() => VRMtfPartitionCalculator.Calculate(points, config, default));
     }
 
-    [Fact]
-    public async Task FailedMeasurementClearsItsOldOutputWithoutRemovingOtherInstances()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedMeasurementClearsItsOldOutputWithoutRemovingOtherInstances(bool flowFailed)
     {
         var process = new VRMtfPartitionProcess();
         var destination = new ObjectiveTestResult();
@@ -142,11 +150,94 @@ public sealed class VRMtfPartitionTests
         context.ObjectiveTestResult = destination;
         context.Result = new ProjectARVRReuslt { ViewResultJson = "old", Result = true };
 
-        Assert.False(await process.Execute(context));
+        if (flowFailed) context.Result.Msg = "capture failed";
+        Assert.False(flowFailed ? await process.ExecuteFailure(context) : await process.Execute(context));
+        if (flowFailed) Assert.Equal("capture failed", context.Result.Msg);
         Assert.False(destination.DynamicTestResults.ContainsKey("vrmtfh"));
         Assert.Single(destination.DynamicTestResults);
         Assert.False(context.Result.Result);
+        Assert.False(destination.TotalResult);
         Assert.Equal(string.Empty, context.Result.ViewResultJson);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(null)]
+    public async Task PartitionChecksOnlyTheNamedMastersStatusBeforeUsingItsCompleteGrid(int? resultCode)
+    {
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("cv-vr-mtf-status-");
+        const int batchId = 31;
+        try
+        {
+            string path = Path.Combine(fixture.FullName, "grid.json");
+            File.WriteAllText(path, JsonConvert.SerializeObject(new { result = Points(25) }));
+            using (var database = Open())
+            {
+                database.CodeFirst.InitTables(typeof(MeasureResultImgModel), typeof(AlgResultMasterModel), typeof(DetailCommonModel));
+                int selectedId = database.Insertable(new AlgResultMasterModel
+                {
+                    BatchId = batchId, ImgFileType = ViewResultAlgType.MTF, version = "2.0", TName = "Grid-H", ResultCode = resultCode,
+                    CreateDate = new DateTime(2026, 1, 1),
+                }).ExecuteReturnIdentity();
+                database.Insertable(new DetailCommonModel
+                {
+                    PId = selectedId, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path }),
+                }).ExecuteCommand();
+                database.Insertable(new AlgResultMasterModel
+                {
+                    BatchId = batchId, ImgFileType = ViewResultAlgType.MTF, version = "2.0", TName = "Grid-V", ResultCode = 7,
+                    CreateDate = new DateTime(2026, 1, 1),
+                }).ExecuteCommand();
+            }
+
+            var process = new VRMtfPartitionProcess();
+            var config = SmallGrid();
+            config.ResultName = " grid-h ";
+            process.SetProcessConfig(JsonConvert.SerializeObject(config));
+            var other = new ObservableCollection<ObjectiveTestItem> { new() { Value = 2 } };
+            var context = new IProcessExecutionContext(Open)
+            {
+                Batch = new MeasureBatchModel { Id = batchId },
+                Result = new ProjectARVRReuslt { Result = true, ViewResultJson = "old snapshot" },
+                ObjectiveTestResult = new ObjectiveTestResult(),
+            };
+            context.ObjectiveTestResult.DynamicTestResults["vrmtfh"] = [new ObjectiveTestItem { Name = "old" }];
+            context.ObjectiveTestResult.DynamicTestResults["VRMTFV"] = other;
+
+            if (resultCode == -1)
+            {
+                Assert.False(await process.Execute(context));
+                Assert.False(context.Result.Result);
+                Assert.False(context.ObjectiveTestResult.TotalResult);
+                Assert.Contains("执行码 -1", context.Result.Msg);
+                Assert.Empty(context.Result.ViewResultJson!);
+                Assert.Empty(process.GetObjectiveCsvRows(context.Result));
+                Assert.Same(other, Assert.Single(context.ObjectiveTestResult.DynamicTestResults).Value);
+            }
+            else
+            {
+                Assert.True(await process.Execute(context));
+                Assert.True(context.Result.Result);
+                var results = context.ObjectiveTestResult.DynamicTestResults;
+                Assert.Equal(37, results["VRMTFH"].Count);
+                Assert.Equal(0d, results["VRMTFH"][0].Value);
+                Assert.Same(other, results["VRMTFV"]);
+            }
+        }
+        finally
+        {
+            foreach (FileInfo file in fixture.EnumerateFiles()) file.Delete();
+            fixture.Delete();
+        }
+
+        SqlSugarClient Open() => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={Path.Combine(fixture.FullName, "batch.db")};Pooling=False",
+            DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true,
+            InitKeyType = InitKeyType.Attribute,
+        });
     }
 
     [Fact]

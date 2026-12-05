@@ -2,9 +2,11 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:reskeys="clr-namespace:AvalonDock.Themes.VS2013.Themes;assembly=AvalonDock.Themes.VS2013">
     <SolidColorBrush x:Key="DockingChromeBackground" Color="{DynamicResource CV.Color.Docking.Chrome}" />
+    <SolidColorBrush x:Key="DockingTabStripBackground" Color="{DynamicResource CV.Color.Docking.TabStrip}" />
     <SolidColorBrush x:Key="DockingSurfaceBackground" Color="{DynamicResource CV.Color.Docking.Surface}" />
     <SolidColorBrush x:Key="DockingBorderBrush" Color="{DynamicResource CV.Color.Docking.Border}" />
     <SolidColorBrush x:Key="DockingAccentBrush" Color="{DynamicResource CV.Color.Docking.Accent}" />
+    <SolidColorBrush x:Key="DockingActivePaneBorderBrush" Color="{DynamicResource CV.Color.Docking.Accent}" Opacity="0.58" />
     <SolidColorBrush x:Key="DockingTextBrush" Color="{DynamicResource CV.Color.Docking.Text}" />
     <SolidColorBrush x:Key="DockingMutedTextBrush" Color="{DynamicResource CV.Color.Docking.MutedText}" />
     <SolidColorBrush x:Key="DockingHoverBrush" Color="{DynamicResource CV.Color.Docking.Hover}" />

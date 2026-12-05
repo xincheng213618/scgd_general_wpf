@@ -132,6 +132,28 @@ public class AlgorithmResultImageDimensionsTests
         Assert.False(found);
     }
 
+    [Fact]
+    public void AmbiguousFirstPathStillLetsTheNextPathResolveItsOwnSize()
+    {
+        const string ambiguousPath = @"C:\images\first.cvraw";
+        const string resolvedPath = @"C:\images\second.cvraw";
+        MeasureResultImgModel[] results =
+        [
+            CreateResult(1, ambiguousPath, 1920, 1080),
+            CreateResult(1, ambiguousPath, 1920, 1080),
+            new() { FileUrl = ambiguousPath, ImgFrameInfo = "invalid" },
+            CreateResult(1, ambiguousPath, 1280, 720),
+            CreateResult(2, resolvedPath, 9680, 5460),
+        ];
+
+        bool found = AlgorithmResultImageDimensions.TrySelectFromMeasureResults(
+            results, [ambiguousPath, resolvedPath], expectedZIndex: 1, out int width, out int height);
+
+        Assert.True(found);
+        Assert.Equal(9680, width);
+        Assert.Equal(5460, height);
+    }
+
     private static MeasureResultImgModel CreateResult(int zIndex, string fileUrl, int width, int height)
     {
         return new MeasureResultImgModel

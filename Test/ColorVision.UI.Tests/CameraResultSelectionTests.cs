@@ -1,12 +1,14 @@
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Messages;
+using ColorVision.Engine.Media;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.Results;
+using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.Themes;
@@ -303,6 +305,74 @@ public sealed partial class CameraResultSelectionTests
         for (int number = 1; number <= rows; number++)
             db.Insertable(new MeasureResultImgModel { DeviceCode = cameraCode, Result = $"{label}-{number}" }).ExecuteReturnIdentity();
         return db;
+    }
+
+    [Theory]
+    [InlineData("memory", false)]
+    [InlineData("png", false)]
+    [InlineData("png", true)]
+    [InlineData("cvraw", false)]
+    public async Task AutomaticCaptureFitsAnEmptyViewAndPreservesZoomAndPanWhenAnImageIsOpen(string kind, bool trimHistory)
+    {
+        await WpfTestHost.Invoke(async () =>
+        {
+            using var fixture = new ResultViewFixture();
+            ViewCamera.Config.AutoRefreshView = true;
+            if (trimHistory) ViewCamera.Config.MaxHistoryCount = 1;
+            ImageView view = fixture.View.ImageView;
+            Window window = new() { Content = fixture.View, Width = 800, Height = 600, ShowActivated = false, ShowInTaskbar = false };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                Matrix customView = new(2, 0, 0, 2, 17, 23);
+                view.Zoombox1.RestoreView(customView);
+                await ShowCaptureAsync(1);
+                Assert.NotEqual(customView, view.Zoombox1.ContentMatrix);
+
+                ImageSource firstCapture = view.ViewBitmapSource;
+                view.Zoombox1.RestoreView(customView);
+                await ShowCaptureAsync(2);
+                Assert.NotSame(firstCapture, view.ViewBitmapSource);
+                Assert.Equal(customView, view.Zoombox1.ContentMatrix);
+
+                fixture.SelectResult(3, fixture.ValidImage);
+                await view.ImageOpenCompletion;
+                window.UpdateLayout();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Assert.NotEqual(customView, view.Zoombox1.ContentMatrix);
+            }
+            finally { window.Close(); }
+
+            async Task ShowCaptureAsync(int id)
+            {
+                if (kind == "memory")
+                {
+                    fixture.View.ShowLocalResult(null, new LocalCameraPreview
+                    {
+                        Bitmap = new WriteableBitmap(8 * id, 6, 96, 96, PixelFormats.Gray8, null),
+                        CieData = [], Exposure = [], Metadata = new(), Parameters = new(),
+                    }, forceDisplay: true, focusFrame: false);
+                }
+                else
+                {
+                    string path = Path.Combine(fixture.DirectoryPath, $"capture-{id}.{kind}");
+                    if (kind == "cvraw")
+                    {
+                        view.IEditorToolFactory.IImageOpens.TryAdd(".cvraw", new CVRawOpen(view.EditorContext));
+                        using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(8 * id, 6, 8, 1);
+                        Assert.True(CVFileUtil.WriteCVRaw(path, raw));
+                    }
+                    else File.Copy(fixture.ValidImage, path);
+
+                    fixture.View.ShowResult(new MeasureResultImgModel { Id = id, FileUrl = path });
+                    await view.ImageOpenCompletion;
+                }
+                window.UpdateLayout();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Assert.NotNull(view.ViewBitmapSource);
+            }
+        });
     }
 
     [Theory]

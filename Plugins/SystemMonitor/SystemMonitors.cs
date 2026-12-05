@@ -181,6 +181,7 @@ namespace ColorVision.UI.Configs
         private readonly object _timerLock = new();
         private Timer? _timer;
         private int _activeDetailViewCount;
+        private int _processSampleInProgress;
         private readonly double _totalRAMGB;
 
         public SystemMonitorSetting Config { get; set; }
@@ -603,27 +604,51 @@ namespace ColorVision.UI.Configs
 
             bool isDetailViewActive = IsDetailViewActive;
             bool updateUptime = isDetailViewActive || Config.IsShowUptime;
-            if (isDetailViewActive || updateUptime)
+            if (updateUptime && Application.Current?.Dispatcher is { } dispatcher)
             {
-                Application.Current?.Dispatcher.BeginInvoke(() =>
+                int? threadCount = null;
+                int? handleCount = null;
+                bool ownsProcessSample = isDetailViewActive &&
+                    Interlocked.CompareExchange(ref _processSampleInProgress, 1, 0) == 0;
+                try
                 {
-                    if (updateUptime)
-                        GetUptime = FormatDuration(SystemHelper.GetUptime());
-
-                    if (isDetailViewActive)
+                    if (ownsProcessSample)
                     {
-                        var osTs = TimeSpan.FromMilliseconds(Environment.TickCount64);
-                        OSUptime = FormatDuration(osTs);
-
                         try
                         {
-                            var proc = Process.GetCurrentProcess();
-                            ThreadCount = proc.Threads.Count;
-                            HandleCount = proc.HandleCount;
+                            using var proc = Process.GetCurrentProcess();
+                            threadCount = proc.Threads.Count;
+                            handleCount = proc.HandleCount;
                         }
                         catch { }
                     }
-                });
+
+                    dispatcher.BeginInvoke(() =>
+                    {
+                        GetUptime = FormatDuration(SystemHelper.GetUptime());
+                        if (isDetailViewActive)
+                        {
+                            var osTs = TimeSpan.FromMilliseconds(Environment.TickCount64);
+                            OSUptime = FormatDuration(osTs);
+                            if (!_isDisposed && IsDetailViewActive)
+                            {
+                                try
+                                {
+                                    if (threadCount is int threads)
+                                        ThreadCount = threads;
+                                    if (handleCount is int handles)
+                                        HandleCount = handles;
+                                }
+                                catch { }
+                            }
+                        }
+                    });
+                }
+                finally
+                {
+                    if (ownsProcessSample)
+                        Volatile.Write(ref _processSampleInProgress, 0);
+                }
             }
 
             bool updateRAM = isDetailViewActive || Config.IsShowRAM;

@@ -1,9 +1,12 @@
 using ColorVision.Database;
 using Microsoft.Data.Sqlite;
+using Newtonsoft.Json;
 using SqlSugar;
 using System.Data;
 using System.IO;
 using System.IO.Compression;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Text;
 
 namespace ProjectARVRPro
@@ -15,6 +18,7 @@ namespace ProjectARVRPro
     internal static class ResultJsonPayloadStorage
     {
         private static readonly object DatabaseMaintenanceGate = new();
+        private static readonly Encoding ObjectivePayloadEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
         internal const string ViewResultColumnName = "ViewResultJsonGzip";
         internal const string ObjectiveResultColumnName = "ObjectiveTestResultJsonGzip";
@@ -22,6 +26,7 @@ namespace ProjectARVRPro
         private const string ViewResultTableName = "ARVRReuslt";
         private const string ObjectiveResultTableName = "ObjectiveTestResultRecord";
         private const int BulkDecodeBufferLength = 16 * 1024;
+        private const int LargeDecodeBlockLength = 32 * 1024;
 
         internal static T RunDatabaseMaintenance<T>(Func<T> action)
         {
@@ -246,6 +251,22 @@ namespace ProjectARVRPro
             }
         }
 
+        internal static byte[]? CompressObjectiveTestResult(ObjectiveTestResult result)
+        {
+            // Keep the original text writer for custom serializers and result types.
+            if (JsonConvert.DefaultSettings != null || result.GetType() != typeof(ObjectiveTestResult))
+                return Compress(JsonConvert.SerializeObject(result));
+
+            using var output = new MemoryStream();
+            using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
+            using (var text = new StreamWriter(gzip, ObjectivePayloadEncoding, bufferSize: 1024, leaveOpen: true))
+            using (var json = new JsonTextWriter(text) { CloseOutput = false })
+            {
+                JsonSerializer.Create().Serialize(json, result);
+            }
+            return output.ToArray();
+        }
+
         internal static byte[]? Compress(string? json)
         {
             if (string.IsNullOrEmpty(json))
@@ -285,7 +306,12 @@ namespace ProjectARVRPro
 
             using var reader = OpenGzipText(payload, detectEncodingFromByteOrderMarks);
             if (decodeBuffer is not { Length: > 0 })
-                return reader.ReadToEnd();
+            {
+                // The last member's ISIZE only selects the decode path. The reader determines the actual length.
+                bool large = payload.Length >= sizeof(uint)
+                    && BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(payload.Length - sizeof(uint))) >= LargeDecodeBlockLength * 2;
+                return large ? ReadLargeGzipText(reader) : reader.ReadToEnd();
+            }
 
             // Decode most bulk payloads straight into the shared buffer and allocate only the final string.
             int count = reader.ReadBlock(decodeBuffer, 0, decodeBuffer.Length);
@@ -299,6 +325,39 @@ namespace ProjectARVRPro
                 count = reader.Read(decodeBuffer, 0, decodeBuffer.Length);
             } while (count > 0);
             return json.ToString();
+        }
+
+        private static string ReadLargeGzipText(StreamReader reader)
+        {
+            var blocks = new List<char[]>();
+            int length = 0;
+            try
+            {
+                int count;
+                do
+                {
+                    char[] block = ArrayPool<char>.Shared.Rent(LargeDecodeBlockLength);
+                    blocks.Add(block);
+                    count = reader.ReadBlock(block, 0, LargeDecodeBlockLength);
+                    length = checked(length + count);
+                }
+                while (count == LargeDecodeBlockLength);
+
+                return string.Create(length, blocks, static (destination, rentedBlocks) =>
+                {
+                    foreach (char[] block in rentedBlocks)
+                    {
+                        int count = Math.Min(LargeDecodeBlockLength, destination.Length);
+                        block.AsSpan(0, count).CopyTo(destination);
+                        destination = destination[count..];
+                    }
+                });
+            }
+            finally
+            {
+                foreach (char[] block in blocks)
+                    ArrayPool<char>.Shared.Return(block, clearArray: true);
+            }
         }
 
         private static void EnsureBlobColumn(SqlSugarClient db, string tableName, string columnName)
@@ -315,18 +374,12 @@ namespace ProjectARVRPro
             ArgumentNullException.ThrowIfNull(db);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(id);
 
-            if (payload == null)
-            {
-                db.Ado.ExecuteCommand(
-                    $"UPDATE \"{tableName}\" SET \"{columnName}\" = NULL WHERE \"Id\" = @id;",
-                    new SugarParameter("@id", id));
-                return;
-            }
-
-            db.Ado.ExecuteCommand(
+            int updatedRows = db.Ado.ExecuteCommand(
                 $"UPDATE \"{tableName}\" SET \"{columnName}\" = @payload WHERE \"Id\" = @id;",
-                new SugarParameter("@payload", payload, System.Data.DbType.Binary),
+                new SugarParameter("@payload", payload ?? (object)DBNull.Value, System.Data.DbType.Binary),
                 new SugarParameter("@id", id));
+            if (updatedRows != 1)
+                throw new InvalidOperationException($"无法保存 {tableName} 编号 {id} 的结果载荷，{columnName} 更新了 {updatedRows} 行。");
         }
 
         private static string? LoadPayload(SqlSugarClient db, string tableName, string columnName, int id)

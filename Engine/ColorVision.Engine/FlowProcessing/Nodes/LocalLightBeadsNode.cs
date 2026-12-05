@@ -93,12 +93,13 @@ public sealed class LocalLightBeadsNode : LocalFlowNodeBase
     protected override LocalNodeExecutionResult ExecuteLocal(CVStartCFC action)
     {
         Parameters parameters = GetExecutionParameters<Parameters>(action);
-        bool ownsFrame = !action.TryGetCurrentFrame(out LocalFlowFrame? frame) || frame == null;
+        bool ownsFrame = !TryGetCurrentInputImageFrame(action, out int imageMasterId, out _, out LocalFlowFrame? frame);
         if (ownsFrame)
         {
             string path = ResolveInputImageFilePath(action, 0);
             if (string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("请连接相机、校正或加载图片节点。 ");
             frame = LocalFrameFileService.Load(path);
+            frame.MasterId = imageMasterId;
         }
         try
         {

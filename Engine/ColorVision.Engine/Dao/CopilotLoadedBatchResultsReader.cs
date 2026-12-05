@@ -183,7 +183,7 @@ public sealed class CopilotLoadedBatchResultsReader
     private static void ValidateCapturedSource(CapturedSource captured)
     {
         if (!IsRegistered(captured.Entry) || !ReferenceEquals(captured.Images, captured.Page.ViewResultImages) || !ReferenceEquals(captured.Algorithms, captured.Page.ViewResultAlgs)
-            || !SameMembers(captured.ImageRows, captured.Images.ToArray()) || !SameMembers(captured.AlgorithmRows, captured.Algorithms.ToArray()))
+            || !SameMembers(captured.ImageRows, captured.Images) || !SameMembers(captured.AlgorithmRows, captured.Algorithms))
             throw Changed();
     }
 
@@ -206,17 +206,28 @@ public sealed class CopilotLoadedBatchResultsReader
             if (Entries.Remove(entry)) _generation++;
     }
 
-    private static void ValidateRows<T>(T[] rows) where T : class
+    private static HashSet<T> ValidateRows<T>(IReadOnlyCollection<T> rows) where T : class
     {
-        var unique = new HashSet<T>(ReferenceEqualityComparer.Instance);
+        var unique = new HashSet<T>(rows.Count, ReferenceEqualityComparer.Instance);
         foreach (var row in rows)
             if (row == null || !unique.Add(row)) throw InvalidInventory();
+        return unique;
     }
 
-    private static bool SameMembers<T>(T[] before, T[] after) where T : class
+    private static bool SameMembers<T>(T[] before, ObservableCollection<T> after) where T : class
     {
-        ValidateRows(after);
-        return before.Length == after.Length && new HashSet<T>(before, ReferenceEqualityComparer.Instance).SetEquals(after);
+        if (before.Length == after.Count)
+        {
+            int index = 0;
+            while (index < before.Length && ReferenceEquals(before[index], after[index]))
+                index++;
+            // The snapshot was already checked for null and duplicate references.
+            if (index == before.Length) return true;
+        }
+
+        // Reordering is valid, but invalid inventories still take precedence over membership changes.
+        HashSet<T> current = ValidateRows(after);
+        return before.Length == current.Count && current.IsSupersetOf(before);
     }
     private static CopilotLoadedBatchResultsSourceChangedException Changed() => new("The registered batch detail source changed. Discover the loaded sources again.");
     private static CopilotLoadedBatchResultsSourceInvalidException InvalidInventory() => new("A loaded batch result collection contains a null or duplicate object reference, or is unavailable.");

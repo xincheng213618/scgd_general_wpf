@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="operations_problem_center_loading">正在读取问题…</string>
+    <string name="operations_problem_center_refreshing">正在更新问题…</string>
+    <string name="operations_problem_center_load_failed">暂时无法读取问题</string>
+    <string name="operations_problem_center_refresh_failed">刷新失败，仍显示上次结果</string>
+    <string name="operations_problem_center_retry">重试</string>
+    <string name="operations_problem_center_retry_accessibility">重试读取问题</string>
+</resources>

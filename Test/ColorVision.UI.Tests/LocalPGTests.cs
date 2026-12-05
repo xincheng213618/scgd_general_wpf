@@ -71,6 +71,24 @@ public sealed class LocalPGTests
     }
 
     [Fact]
+    public void GecsParserKeepsFollowingFramesWhenAnAcceptedOrInvalidFrameIsConsumed()
+    {
+        var command = Assert.Single(Protocol().Build(new[] { new { Name = "CM_StartPG" } }));
+        var parser = command.CreateResponseParser!();
+        byte[] expected = LocalPGProtocol.Packet("PG,01,POWER,ON,END,OK");
+        byte[] invalid = LocalPGProtocol.Packet("PG,01,POWER,ON,END,OK");
+        invalid[^1] = 0;
+        byte[] stream = LocalPGProtocol.Packet("ALIVE,01").Concat(expected).Concat(invalid).Concat(expected).ToArray();
+
+        byte[] accepted = Assert.IsType<byte[]>(parser.Receive(stream));
+        Assert.Equal(expected, accepted);
+        Assert.Throws<System.IO.InvalidDataException>(() => parser.Receive(ReadOnlySpan<byte>.Empty));
+        accepted[6] = 0; // A returned packet must not change the buffered response.
+        Assert.Equal(expected, parser.Receive(ReadOnlySpan<byte>.Empty));
+        Assert.Null(parser.Receive(ReadOnlySpan<byte>.Empty));
+    }
+
+    [Fact]
     public void MeasurementRequiresAllRailsAndParsesInvariantNumbers()
     {
         var original = CultureInfo.CurrentCulture;

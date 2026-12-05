@@ -748,6 +748,57 @@ public class BatchImageProcessingTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchRawLoadsThePublishedSnapshotIntoIndependentEditablePixels(bool memoryOnly)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"colorvision-batch-native-{Guid.NewGuid():N}.cvraw");
+        bool wasEnabled = CVFileReadCache.IsEnabled;
+        try
+        {
+            CVFileReadCache.Release();
+            CVFileReadCache.IsEnabled = memoryOnly;
+            var saveMode = memoryOnly ? CVFileSaveMode.MemoryOnly : CVFileSaveMode.Synchronous;
+            byte[] expected = Enumerable.Range(0, 12).Select(value => (byte)value).ToArray();
+            using CVCIEFile file = new()
+            {
+                Version = 2, Rows = 1, Cols = 2, Channels = 3, Bpp = 16, Exp = [1, 1, 1],
+                Data = expected,
+            };
+            Assert.True(CVFileUtil.WriteCVRaw(path, file, saveMode));
+            CVFileMetadata.SetProperty(path, "future", 7, [77, 88]);
+            Assert.Equal(!memoryOnly, File.Exists(path));
+            CVFileReadCache.IsEnabled = true;
+            if (!memoryOnly) Assert.Null(CVFileReadCache.GetCachedLength(path));
+
+            var loader = new CVRawBatchImageLoader();
+            using Mat image = loader.Load(path);
+            Assert.Equal(MatType.CV_16UC3, image.Type());
+            Assert.NotNull(CVFileReadCache.GetCachedLength(path));
+            var firstBytes = new byte[12];
+            Marshal.Copy(image.Data, firstBytes, 0, firstBytes.Length);
+            Assert.Equal(expected, firstBytes);
+
+            Marshal.WriteByte(image.Data, 0, 255);
+            using Mat second = loader.Load(path);
+            Assert.Equal(0, Marshal.ReadByte(second.Data));
+
+            file.Data = expected[..^1];
+            Assert.True(CVFileUtil.WriteCVRaw(path, file, saveMode));
+            Assert.Throws<InvalidOperationException>(() => loader.Load(path));
+            file.Data = [.. expected, 77, 88];
+            Assert.True(CVFileUtil.WriteCVRaw(path, file, saveMode));
+            Assert.Throws<InvalidOperationException>(() => loader.Load(path));
+        }
+        finally
+        {
+            CVFileReadCache.Release();
+            CVFileReadCache.IsEnabled = wasEnabled;
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
     [InlineData("sample.cvcie", true, true)]
     [InlineData("sample.cvcie", false, false)]
     [InlineData("sample.CVCIE", true, true)]
@@ -863,6 +914,173 @@ public class BatchImageProcessingTests
             File.Delete(sourcePath);
             File.Delete(path);
             directory.Delete();
+        }
+    }
+
+    [Fact]
+    public void BatchCieMapsLargeEmbeddedFloatAndKeepsOwnedPixelsAfterClosingFile()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-BatchMappedCie-");
+        string path = Path.Combine(directory.FullName, "capture.CVCIE");
+        string associatedName = directory.Name + ".tiff";
+        string associatedPath = Path.Combine(directory.FullName, associatedName);
+        const int width = 2049, height = 2048;
+        const long payloadBytes = (long)width * height * sizeof(double);
+        try
+        {
+            using CVCIEFile file = new()
+            {
+                Version = 3, FileExtType = CVType.CIE, Cols = width, Rows = height, Bpp = 64, Channels = 1,
+                SrcFileName = associatedName, Exp = [1], Gain = 1
+            };
+            Assert.True(CVFileUtil.WriteCIEFile(path, file, payloadBytes, stream =>
+            {
+                using BinaryWriter writer = new(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+                writer.Write(-3d);
+                writer.Write(5d);
+                stream.Seek(payloadBytes - 2 * sizeof(double) - 1, SeekOrigin.Current);
+                stream.WriteByte(0);
+            }));
+
+            bool canMap;
+            using (FileStream stream = File.OpenRead(path))
+            {
+                int headerEnd = CVFileUtil.ReadCIEFileHeader(stream, out CVCIEFile header);
+                using (header)
+                using (var mapping = CvcieDiskPixels.TryLocate(stream, header, headerEnd, out _)?.TryMapFixedVolume(payloadBytes))
+                    canMap = mapping != null;
+            }
+            var loader = new CVRawBatchImageLoader();
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            using Mat embedded = loader.Load(path);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            if (canMap)
+                Assert.True(allocated < payloadBytes / 4, $"Embedded float read allocated {allocated} managed bytes.");
+
+            using Mat associated = new(2, 3, MatType.CV_8UC1, new Scalar(47));
+            Assert.True(Cv2.ImWrite(associatedPath, associated));
+            using Mat preferred = loader.Load(path);
+            File.Delete(path);
+            File.Delete(associatedPath);
+
+            Assert.Equal((height, width, MatType.CV_8UC1), (embedded.Rows, embedded.Cols, embedded.Type()));
+            Assert.Equal((byte)0, embedded.At<byte>(0, 0));
+            Assert.Equal((byte)255, embedded.At<byte>(0, 1));
+            Assert.Equal((byte)96, embedded.At<byte>(height - 1, width - 1));
+            AssertMatsEqual(associated, preferred);
+        }
+        finally
+        {
+            File.Delete(associatedPath);
+            File.Delete(path);
+            Directory.Delete(directory.FullName);
+        }
+    }
+
+    [Fact]
+    public void BatchCieMapsLargeAssociatedTiffAndFallsBackWhenItIsCorrupt()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-BatchMappedTiff-");
+        string path = Path.Combine(directory.FullName, "capture.cvcie");
+        string tiffPath = Path.Combine(directory.FullName, "associated.tiff");
+        const int encodedBytes = 64 * 1024 * 1024 + 17;
+        try
+        {
+            using CVCIEFile file = new()
+            {
+                Version = 2, FileExtType = CVType.CIE, Cols = 2, Rows = 2, Bpp = 8, Channels = 1,
+                SrcFileName = Path.GetFileName(tiffPath), Exp = [1], Gain = 1, Data = [12, 34, 56, 78]
+            };
+            Assert.True(CVFileUtil.WriteCIEFile(path, file));
+            using Mat expected = new(2, 3, MatType.CV_16UC3, new Scalar(1234, 4567, 61234));
+            Assert.True(Cv2.ImWrite(tiffPath, expected));
+            using (FileStream stream = File.OpenWrite(tiffPath))
+                stream.SetLength(encodedBytes);
+
+            bool canMap;
+            using (FileStream stream = File.OpenRead(tiffPath))
+            using (var mapping = new CvcieDiskPixels(stream.SafeFileHandle, 0).TryMapFixedVolume(encodedBytes))
+                canMap = mapping != null;
+
+            var loader = new CVRawBatchImageLoader();
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            using Mat associated = loader.Load(path);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            if (canMap)
+                Assert.True(allocated < encodedBytes / 4, $"Associated TIFF read allocated {allocated} managed bytes.");
+
+            // Keep the classic TIFF signature but point past the end of the encoded file.
+            using (FileStream stream = File.Open(tiffPath, FileMode.Open, FileAccess.Write, FileShare.None))
+                stream.Write([0x49, 0x49, 0x2a, 0, 0xf0, 0xff, 0xff, 0xff]);
+            using Mat fallback = loader.Load(path);
+            File.Delete(tiffPath);
+            File.Delete(path);
+
+            AssertMatsEqual(expected, associated);
+            Assert.Equal((2, 2, MatType.CV_8UC1), (fallback.Rows, fallback.Cols, fallback.Type()));
+            Assert.Equal((byte)12, fallback.At<byte>(0, 0));
+            Assert.Equal((byte)78, fallback.At<byte>(1, 1));
+        }
+        finally
+        {
+            File.Delete(tiffPath);
+            File.Delete(path);
+            Directory.Delete(directory.FullName);
+        }
+    }
+
+    [Fact]
+    public void BatchCieLoadsAssociatedRawIntoIndependentEditablePixels()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-BatchDirectRaw-");
+        string path = Path.Combine(directory.FullName, "capture.cvcie");
+        string rawPath = Path.Combine(directory.FullName, "associated.CVRAW");
+        const int width = 1281, height = 1200;
+        try
+        {
+            byte[] payload = new byte[width * height * 3 * sizeof(ushort)];
+            Span<ushort> samples = MemoryMarshal.Cast<byte, ushort>(payload.AsSpan());
+            samples[0] = 1234;
+            samples[1] = 4567;
+            samples[^1] = 61234;
+            using CVCIEFile raw = new()
+            {
+                Version = 3, FileExtType = CVType.Raw, Rows = height, Cols = width,
+                Bpp = 16, Channels = 3, Exp = [1, 1, 1], Gain = 1, Data = payload
+            };
+            Assert.True(CVFileUtil.WriteCVRaw(rawPath, raw));
+            using CVCIEFile cie = new()
+            {
+                Version = 2, FileExtType = CVType.CIE, Rows = 2, Cols = 2,
+                Bpp = 8, Channels = 1, Exp = [1], Gain = 1, Data = [12, 34, 56, 78],
+                SrcFileName = Path.GetFileName(rawPath)
+            };
+            Assert.True(CVFileUtil.WriteCIEFile(path, cie));
+
+            var loader = new CVRawBatchImageLoader();
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            using Mat edited = loader.Load(path);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            Assert.True(allocated < payload.Length / 4, $"Associated RAW read allocated {allocated} managed bytes.");
+            Assert.Equal((height, width, MatType.CV_16UC3), (edited.Rows, edited.Cols, edited.Type()));
+            using Mat editedChannels = edited.Reshape(1);
+            Assert.Equal((ushort)1234, editedChannels.At<ushort>(0, 0));
+            editedChannels.Set(0, 0, (ushort)4321);
+
+            using Mat reloaded = loader.Load(path);
+            using Mat equalChannels = reloaded.Reshape(1);
+            File.Delete(path);
+            File.Delete(rawPath);
+            Assert.Equal((ushort)4321, editedChannels.At<ushort>(0, 0));
+            Assert.Equal((ushort)1234, equalChannels.At<ushort>(0, 0));
+            Assert.Equal((ushort)4567, equalChannels.At<ushort>(0, 1));
+            Assert.Equal((ushort)61234, equalChannels.At<ushort>(height - 1, width * 3 - 1));
+        }
+        finally
+        {
+            File.Delete(rawPath);
+            File.Delete(path);
+            Directory.Delete(directory.FullName);
         }
     }
 

@@ -24,6 +24,7 @@ using Newtonsoft.Json;
 using ProjectARVRPro.Exports;
 using ProjectARVRPro.ImageExport;
 using ProjectARVRPro.LegacyARVR;
+using ProjectARVRPro.PluginConfig;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Services;
 using SqlSugar;
@@ -42,6 +43,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace ProjectARVRPro
 {
@@ -104,6 +106,7 @@ namespace ProjectARVRPro
 
         ObjectiveTestResult ObjectiveTestResult { get; set; } = new ObjectiveTestResult();
         private int ObjectiveTestResultRecordId;
+        private ProjectARVRReuslt? _lastObjectiveSummaryStep;
         private string _objectiveSessionSerialNumber = string.Empty;
         private bool _objectiveSessionCompleted;
         private (int Code, string Message)? _firstFlowFailure;
@@ -149,6 +152,8 @@ namespace ProjectARVRPro
         private bool _isFlowLifecycleActive;
         private bool _isFlowCompletionPending;
         private bool _runAllSessionPrepared;
+        private LegacySocketFlowStart? _pendingLegacySocketFlowStart;
+        private TemplateModel<FlowParam>? _legacySocketRetryTemplate;
         internal bool IsResultExportPending { get; private set; }
         internal bool IsCompletingFlowBatch => BatchFinalization.IsCompleting || BatchFinalization.CloseRequested;
         internal int? CurrentFlowResultBatchId => CurrentFlowResult is { BatchId: > 0 } result ? result.BatchId : null;
@@ -164,14 +169,15 @@ namespace ProjectARVRPro
             || _isFlowLifecycleActive
             || _isRunAllRunning
             || IsResultExportPending
-            || _runAllSessionPrepared;
+            || _runAllSessionPrepared
+            || _pendingLegacySocketFlowStart != null;
 
-        private bool CanInitializeTestSession => !_isDisposed && _luxSession == null && !IsJsonVidRunning
-            && !IsResultExportPending && !IsCompletingFlowBatch;
+        internal bool IsTestConfigurationBusy => IsTestExecutionBusy
+            || (SocketControl.Current.Stream is { CanWrite: true } stream && _switchPgAcknowledgement.HasPendingForStream(stream));
 
         public string InitTest(string? serialNumber)
         {
-            if (!CanInitializeTestSession)
+            if (IsTestExecutionBusy)
             {
                 if (IsResultExportPending || IsCompletingFlowBatch)
                     log.Warn("正在保存测试结果，暂不初始化下一次测试");
@@ -199,13 +205,15 @@ namespace ProjectARVRPro
         private string InitializeTestSession(string? serialNumber)
         {
             ResetStepProgress();
-            ObjectiveTestResult = new ObjectiveTestResult { SessionStartTime = DateTime.Now };
+            ObjectiveTestResult = global::ProjectARVRPro.ObjectiveTestResult.StartSession(DateTime.Now);
             ObjectiveTestResultRecordId = 0;
+            _lastObjectiveSummaryStep = null;
             _objectiveSessionCompleted = false;
             _firstFlowFailure = null;
             _lastFlowFailureMessage = string.Empty;
             _currentFlowProcess = null;
             _currentFlowTemplateId = 0;
+            _legacySocketRetryTemplate = null;
             _currentFlowBatch = null;
             ClearSocketSwitchSession();
             _pendingSwitchRequestedAt = null;
@@ -231,8 +239,8 @@ namespace ProjectARVRPro
 
         internal (string SerialNumber, int StepIndex, Action? AfterSend) PrepareSocketTestSession(NetworkStream stream, string? serialNumber)
         {
-            Dispatcher.VerifyAccess();
-            if (!CanInitializeTestSession)
+            VerifyAccess();
+            if (IsTestExecutionBusy)
                 return (serialNumber?.Trim() ?? string.Empty, -2, null);
 
             int firstStepIndex = FindNextEnabledProcessIndex(-1);
@@ -245,6 +253,38 @@ namespace ProjectARVRPro
             SocketControl.Current.Stream = stream;
             int externalIndex = firstStepIndex + GetProcessEnableSocket.GetIndexOffset();
             return (resolvedSerialNumber, externalIndex, PrepareSocketSwitch(stream, firstStepIndex, process));
+        }
+
+        private sealed record LegacySocketFlowStart(NetworkStream Stream, TemplateModel<FlowParam> Template);
+
+        internal bool TryQueueLegacySocketFlow(NetworkStream stream, TemplateModel<FlowParam> template)
+        {
+            VerifyAccess();
+            if (IsTestExecutionBusy)
+                return false;
+
+            var start = new LegacySocketFlowStart(stream, template);
+            _pendingLegacySocketFlowStart = start;
+            var dispatch = Application.Current.Dispatcher.BeginInvoke(() => DispatchLegacySocketFlow(start));
+            if (dispatch.Status != DispatcherOperationStatus.Aborted)
+                return true;
+
+            _pendingLegacySocketFlowStart = null;
+            return false;
+        }
+
+        private void DispatchLegacySocketFlow(LegacySocketFlowStart start)
+        {
+            if (!ReferenceEquals(_pendingLegacySocketFlowStart, start))
+                return;
+
+            _pendingLegacySocketFlowStart = null;
+            if (!ReferenceEquals(this, ProjectWindowInstance.WindowInstance) || IsTestExecutionBusy || !start.Stream.CanWrite)
+                return;
+
+            SocketControl.Current.Stream = start.Stream;
+            FlowTemplate.SelectedItem = start.Template;
+            _ = RunSingleTemplateAsync(start.Template, legacySocketFlow: true);
         }
 
         private Action PrepareSocketSwitch(NetworkStream stream, int stepIndex, ProcessMeta process)
@@ -415,7 +455,7 @@ namespace ProjectARVRPro
 
         public async Task<bool> TryStartNextTemplateAsync(CancellationToken cancellationToken = default)
         {
-            if (_luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return false;
+            if (_pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return false;
             if (IsSwitchRun)
             {
                 log.Warn("重复触发PG，忽略本次请求");
@@ -743,8 +783,13 @@ namespace ProjectARVRPro
 
         public Task Refresh()
         {
-            if (FlowTemplate.SelectedItem is not TemplateModel<FlowParam> template) return Task.CompletedTask;
+            if (FlowTemplate.SelectedItem is TemplateModel<FlowParam> template)
+                LoadFlowGraph(template);
+            return Task.CompletedTask;
+        }
 
+        private void LoadFlowGraph(TemplateModel<FlowParam> template)
+        {
             Stopwatch refreshTiming = Stopwatch.StartNew();
             MqttRCService.GetInstance().QueryServices();
             _currentRefreshServicesMs = refreshTiming.Elapsed.TotalMilliseconds;
@@ -774,7 +819,6 @@ namespace ProjectARVRPro
             _flowNodeExecutionRecorder.AttachNodes(flowNodes);
             _currentRefreshTotalMs = refreshTiming.Elapsed.TotalMilliseconds;
             _currentRefreshAttachNodesMs = _currentRefreshTotalMs - loadedAt;
-            return Task.CompletedTask;
         }
 
         private void CaptureRuntimeEstimate(TemplateModel<FlowParam> template, ProcessMeta? processMeta)
@@ -890,25 +934,32 @@ namespace ProjectARVRPro
 
         public async Task RunTemplate()
         {
-            if (_luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
+            if (_pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
             if (FlowTemplate.SelectedItem is not TemplateModel<FlowParam> template)
                 return;
 
+            await RunSingleTemplateAsync(template, legacySocketFlow: false);
+        }
+
+        private async Task RunSingleTemplateAsync(TemplateModel<FlowParam> template, bool legacySocketFlow)
+        {
             ProcessMeta? processMeta = ProcessManager.FindProcessMetaForTemplate(template.Key);
             ProcessMeta? cameraOverrideMeta = ProcessManager.FindUniqueProcessMetaForTemplate(template.Key);
             await TryRunTemplate(
                 template,
                 processMeta,
-                applyCameraParameterOverride: ReferenceEquals(processMeta, cameraOverrideMeta));
+                applyCameraParameterOverride: ReferenceEquals(processMeta, cameraOverrideMeta),
+                legacySocketFlow: legacySocketFlow);
         }
 
         private async Task<bool> TryRunTemplate(
             TemplateModel<FlowParam> flowTemplate,
             ProcessMeta? runProcessMeta,
             bool applyCameraParameterOverride = true,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool legacySocketFlow = false)
         {
-            if (_isFlowStartPending || flowControl.IsFlowRun || _isFlowLifecycleActive || _isRunAllRunning || IsResultExportPending)
+            if (_pendingLegacySocketFlowStart != null || _isFlowStartPending || flowControl.IsFlowRun || _isFlowLifecycleActive || _isRunAllRunning || IsResultExportPending)
             {
                 log.Info("当前flowControl存在流程执行或正在处理流程结果");
                 return false;
@@ -930,9 +981,10 @@ namespace ProjectARVRPro
                 {
                     InitializeTestSession(currentSerialNumber);
                 }
+                _legacySocketRetryTemplate = legacySocketFlow ? flowTemplate : null;
                 TryCount++;
                 _currentFlowTemplateId = flowTemplate.Id;
-                CurrentFlowResult = new ProjectARVRReuslt();
+                CurrentFlowResult = new ProjectARVRReuslt { ObjectiveSessionKey = ObjectiveTestResult.ObjectiveSessionKey };
                 CurrentFlowResult.SN = ProjectARVRProConfig.Instance.SN;
                 CurrentFlowResult.Model = flowTemplate.Key;
                 ApplyPendingSwitchTiming(CurrentFlowResult);
@@ -955,13 +1007,16 @@ namespace ProjectARVRPro
                 PrepareExecutionStatus();
 
                 CurrentFlowResult.Code = ViewResultManager.Config.CreateFlowCode(ProjectARVRProConfig.Instance.SN, DateTime.Now);
-                _currentFlowProcess = runProcessMeta?.Process ?? ProcessManager.CreateBlankProcess();
+                _currentFlowProcess = runProcessMeta?.GetProcessForExecution() ?? ProcessManager.CreateBlankProcess();
                 ResultProcessResolver.Capture(CurrentFlowResult, _currentFlowProcess);
 
                 ProcessMeta? cameraOverrideMeta = applyCameraParameterOverride ? runProcessMeta : null;
                 CaptureRuntimeEstimate(flowTemplate, cameraOverrideMeta);
 
-                await Refresh();
+                if (legacySocketFlow)
+                    LoadFlowGraph(flowTemplate);
+                else
+                    await Refresh();
                 cancellationToken.ThrowIfCancellationRequested();
 
                 ApplyFlowCameraParameterOverride(cameraOverrideMeta);
@@ -1564,14 +1619,17 @@ namespace ProjectARVRPro
             else if (FlowControlData.EventName == "OverTime")
             {
                 log.Warn("流程运行超时，正在重新尝试");
-                CurrentFlowResult.FlowStatus = FlowStatus.OverTime;
-                CurrentFlowResult.Msg = FlowControlData.Params;
+                CurrentFlowResult.MarkTimedOutAttempt(FlowControlData.Params);
                 TryAttachCapturedImage(CurrentFlowResult, receipt);
                 SaveFlowResult(CurrentFlowResult, receipt);
                 SaveObjectiveTestResultRecord(CurrentFlowResult);
 
+                TemplateModel<FlowParam>? legacyTemplate = _legacySocketRetryTemplate;
                 flowEngine.LoadFromBase64(string.Empty);
-                await Refresh();
+                if (legacyTemplate == null)
+                    await Refresh();
+                else
+                    LoadFlowGraph(legacyTemplate);
 
                 if (TryCount < ProjectARVRProConfig.Instance.TryCountMax)
                 {
@@ -1579,6 +1637,7 @@ namespace ProjectARVRPro
                     await Task.Delay(200);
                     log.Info("重新尝试运行流程");
                     if (_luxSession != null) _ = RunLuxTemplateAsync();
+                    else if (legacyTemplate != null) _ = RunSingleTemplateAsync(legacyTemplate, legacySocketFlow: true);
                     else _ = RunTemplate();
                     return default;
                 }
@@ -1648,7 +1707,7 @@ namespace ProjectARVRPro
                 return false;
             }
 
-            ProjectARVRReuslt result = CurrentFlowResult ?? new ProjectARVRReuslt();
+            ProjectARVRReuslt result = CurrentFlowResult ?? new ProjectARVRReuslt { ObjectiveSessionKey = ObjectiveTestResult.ObjectiveSessionKey };
 
             result.BatchId = receipt!.BatchId;
             result.FlowStatus = FlowStatus.Completed;
@@ -1716,7 +1775,8 @@ namespace ProjectARVRPro
                         objectiveResultSaveStopwatch.Stop();
 
                         long linkSaveMilliseconds = 0;
-                        if (exportConfig.IsSaveLink)
+                        string? sourceImagePath = result.FileName;
+                        if (exportConfig.IsSaveLink && !string.IsNullOrWhiteSpace(sourceImagePath))
                         {
                             Stopwatch linkSaveStopwatch = Stopwatch.StartNew();
                             bool wasExportPending = IsResultExportPending;
@@ -1729,14 +1789,8 @@ namespace ProjectARVRPro
                                     exportConfig.CsvSavePath, exportConfig.AutoCleanupEnabled, exportConfig.MinimumFreeSpaceGB, linkPath);
                                 await linkWrite.EnsureSpaceAsync();
 
-                                if (!Directory.Exists(linkPath))
-                                    Directory.CreateDirectory(linkPath);
-
-                                if (!string.IsNullOrWhiteSpace(result.FileName))
-                                {
-                                    string shortcutName = Path.GetFileNameWithoutExtension(result.FileName) + $"_{result.Model}";
-                                    ColorVision.Common.NativeMethods.ShortcutCreator.CreateShortcut(shortcutName, linkPath, result.FileName, "");
-                                }
+                                Directory.CreateDirectory(linkPath);
+                                ProjectImageExportService.SaveSourceImageShortcut(linkPath, sourceImagePath, result.Model);
                             }
                             catch (Exception ex)
                             {
@@ -1810,6 +1864,8 @@ namespace ProjectARVRPro
 
         private void SaveObjectiveTestResultRecord(ProjectARVRReuslt result, ResultSqliteWriteTiming? timing = null)
         {
+            if (result.Id > 0)
+                _lastObjectiveSummaryStep = result;
             try
             {
                 ObjectiveTestResultRecordId = ViewResultManager.SaveObjectiveTestResult(ObjectiveTestResultRecordId, result, ObjectiveTestResult, timing);
@@ -1823,41 +1879,50 @@ namespace ProjectARVRPro
 
         private void FinalizeObjectiveTestResultRecord()
         {
-            if (ObjectiveTestResultRecordId <= 0)
+            if (_lastObjectiveSummaryStep is not { } lastStep)
                 return;
 
             int recordId = ObjectiveTestResultRecordId;
             DateTime completedAt = DateTime.Now;
+            ObjectiveTestResultRecord? snapshot = null;
+            ViewResultManager? manager = null;
             try
             {
-                if (ViewResultManager.FinalizeObjectiveTestResult(recordId, completedAt) > 0)
+                snapshot = ObjectiveTestResultRecord.Create(lastStep, ObjectiveTestResult);
+                snapshot.Id = recordId;
+                manager = ViewResultManager;
+                if (manager.FinalizeObjectiveTestResult(snapshot, completedAt) > 0)
                 {
-                    log.Info($"最终化 ObjectiveTestResult 记录：{recordId}");
-                    return;
+                    ObjectiveTestResultRecordId = snapshot.Id;
+                    log.Info($"最终化 ObjectiveTestResult 记录：{snapshot.Id}");
                 }
-
-                log.Warn($"最终化 ObjectiveTestResult 记录未更新行，将后台重试：{recordId}");
+                else
+                    log.Warn($"最终化 ObjectiveTestResult 未找到可完成的批次和步骤：{recordId}");
+                return;
             }
             catch (Exception ex)
             {
                 log.Error("最终化 ObjectiveTestResult 记录失败", ex);
             }
 
-            _ = RetryFinalizeObjectiveTestResultRecordAsync(recordId, completedAt);
+            if (manager != null && snapshot != null)
+                _ = RetryFinalizeObjectiveTestResultRecordAsync(manager, snapshot, completedAt);
         }
 
-        private static async Task RetryFinalizeObjectiveTestResultRecordAsync(int recordId, DateTime completedAt)
+        private static async Task RetryFinalizeObjectiveTestResultRecordAsync(ViewResultManager manager,
+            ObjectiveTestResultRecord snapshot, DateTime completedAt)
         {
+            int recordId = snapshot.Id;
             for (int attempt = 1; attempt <= 3; attempt++)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt)).ConfigureAwait(false);
                 try
                 {
-                    if (ViewResultManager.FinalizeObjectiveTestResult(recordId, completedAt) > 0)
-                    {
-                        log.Info($"后台重试最终化 ObjectiveTestResult 记录成功：{recordId}，第 {attempt} 次");
-                        return;
-                    }
+                    if (manager.FinalizeObjectiveTestResult(snapshot, completedAt) > 0)
+                        log.Info($"后台重试最终化 ObjectiveTestResult 记录成功：{snapshot.Id}，第 {attempt} 次");
+                    else
+                        log.Warn($"后台重试最终化 ObjectiveTestResult 未找到可完成的批次和步骤：{recordId}，第 {attempt} 次");
+                    return;
                 }
                 catch (Exception ex)
                 {
@@ -1991,22 +2056,12 @@ namespace ProjectARVRPro
                     await csvWrite.EnsureSpaceAsync();
                     Directory.CreateDirectory(csvOutputDirectory);
 
-                    if (outputConfig.UseLegacyARVROutput)
+                    WriteAutomaticResultCsv(filePath, ObjectiveTestResult, outputConfig.UseLegacyARVROutput, () =>
                     {
-                        var legacyResult = LegacyARVRConverter.ToLegacy(ObjectiveTestResult);
-                        LegacyARVRCsvExporter.ExportToCsv(new List<LegacyARVRObjectiveTestResult> { legacyResult }, filePath);
-                    }
-                    else
-                    {
-                        IReadOnlyList<ProjectARVRReuslt> flowResults = exportFlowResults = ViewResultManager.GetObjectiveTestFlowResults(objectiveRecordId);
+                        exportFlowResults = ViewResultManager.GetObjectiveTestFlowResults(objectiveRecordId);
                         // An extension's CSV extractor can modify its input. Preserve the saved rows for the LUX report.
-                        IReadOnlyList<ObjectiveTestCsvRow> rows = ProjectARVRResultCsvExporter.CollectRows(
-                            usesLuxReport ? flowResults.Select(static result => result.CopyForCsvExport()) : flowResults);
-                        if (rows.Count > 0)
-                            ProjectARVRResultCsvExporter.ExportRows(rows, filePath);
-                        else
-                            ObjectiveTestResultCsvExporter.ExportToCsv(ObjectiveTestResult, filePath);
-                    }
+                        return usesLuxReport ? exportFlowResults.Select(static result => result.CopyForCsvExport()) : exportFlowResults;
+                    });
                 }
                 catch (Exception ex)
                 {
@@ -2051,6 +2106,25 @@ namespace ProjectARVRPro
                 log.Error("生成 ProjectARVRResult 响应失败", ex);
                 return null;
             }
+        }
+
+        internal static string WriteAutomaticResultCsv(string filePath, ObjectiveTestResult result, bool useLegacyOutput,
+            Func<IEnumerable<ProjectARVRReuslt>> getFlowResults)
+        {
+            if (useLegacyOutput)
+            {
+                var legacyResult = LegacyARVRConverter.ToLegacy(result);
+                return AtomicResultFile.WriteUnique(filePath, path => LegacyARVRCsvExporter.WriteCsv([legacyResult], path));
+            }
+
+            IReadOnlyList<ObjectiveTestCsvRow> rows = ProjectARVRResultCsvExporter.CollectRows(getFlowResults());
+            return AtomicResultFile.WriteUnique(filePath, path =>
+            {
+                if (rows.Count > 0)
+                    ProjectARVRResultCsvExporter.WriteRows(rows, path);
+                else
+                    ObjectiveTestResultCsvExporter.WriteCsv(result, path, useUniformityDisplayUnits: true);
+            });
         }
 
         private static void SendCompletedTestResponse(SocketResponse response)
@@ -2226,7 +2300,7 @@ namespace ProjectARVRPro
             }
 
             string serialNumber = batch.Name ?? batch.Code ?? string.Empty;
-            var replayObjective = new ObjectiveTestResult { SessionStartTime = batch.CreateDate ?? DateTime.Now };
+            var replayObjective = global::ProjectARVRPro.ObjectiveTestResult.StartSession(batch.CreateDate ?? DateTime.Now);
 
             var result = new ProjectARVRReuslt
             {
@@ -2234,6 +2308,7 @@ namespace ProjectARVRPro
                 BatchDatabaseKey = databaseKey,
                 Model = flowName,
                 SN = serialNumber,
+                ObjectiveSessionKey = replayObjective.ObjectiveSessionKey,
                 Code = batch.Code ?? string.Empty,
                 FlowStatus = batch.FlowStatus,
                 Result = batch.FlowStatus == FlowStatus.Completed,
@@ -2288,18 +2363,10 @@ namespace ProjectARVRPro
                 }
             }
 
-            ViewResultManager.Save(result, readMeasureResults: id => id == batch.Id
+            replayObjective.TotalResult &= result.Result;
+            ProjectARVRReuslt saved = ViewResultManager.SaveReplayedBatch(result, replayObjective, id => id == batch.Id
                 ? ArvrBatchHistory.ReadCapturedImages(batch, openBatchDatabase) : []);
-            try
-            {
-                replayObjective.TotalResult &= result.Result;
-                ViewResultManager.SaveObjectiveTestResult(0, result, replayObjective);
-            }
-            catch (Exception ex)
-            {
-                log.Error($"保存 ARVR 重放汇总失败：BatchId={batch.Id}", ex);
-            }
-            SelectViewResult(result);
+            SelectViewResult(saved);
         }
 
         private void SelectViewResult(ProjectARVRReuslt result)
@@ -2951,7 +3018,8 @@ namespace ProjectARVRPro
             outputText.Background = result.Result ? Brushes.Lime : Brushes.Red;
             outputText.Document.Blocks.Clear(); // 清除之前的内容
 
-            string outtext = $"Model:{result.Model}  SN:{result.SN}  {DateTime.Now:yyyy/MM//dd HH:mm:ss}";
+            string recordedAt = result.CreateTime == default ? "-" : $"{result.CreateTime:yyyy/MM/dd HH:mm:ss}";
+            string outtext = $"Model:{result.Model}  SN:{result.SN}  {recordedAt}";
             double outputFontSize = outputText.FontSize > 0 ? outputText.FontSize + 1 : 13;
             Run run = new Run(outtext);
             run.Foreground = result.Result ? Brushes.Black : Brushes.White;
@@ -3050,7 +3118,7 @@ namespace ProjectARVRPro
         /// </summary>
         public async Task RunAllAsync()
         {
-            if (_luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
+            if (_pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
             if (_isRunAllRunning)
             {
                 log.Info("一键执行已在运行中，忽略重复调用");
@@ -3087,7 +3155,6 @@ namespace ProjectARVRPro
                     resultReceipt = null;
                     Stopwatch startupTiming = Stopwatch.StartNew();
                     ProcessMeta meta = enabledMetas[i];
-                    _currentFlowProcess = meta.Process;
                     CurrentTestType = ProcessMetas.IndexOf(meta);
 
                     // Do not leave the previous iteration in CurrentFlowResult while preparing
@@ -3096,6 +3163,7 @@ namespace ProjectARVRPro
                     CurrentFlowResult = new ProjectARVRReuslt
                     {
                         SN = ProjectARVRProConfig.Instance.SN,
+                        ObjectiveSessionKey = ObjectiveTestResult.ObjectiveSessionKey,
                         Model = string.IsNullOrWhiteSpace(meta.FlowTemplate) ? meta.Name : meta.FlowTemplate,
                         TestType = CurrentTestType,
                     };
@@ -3106,6 +3174,7 @@ namespace ProjectARVRPro
 
                     log.Info($"一键执行 [{i + 1}/{enabledMetas.Count}]: {meta.Name} ({meta.FlowTemplate})");
 
+                    _currentFlowProcess = meta.GetProcessForExecution();
                     TemplateModel<FlowParam> templateParam = SelectFlowTemplate(meta);
                     _currentFlowTemplateId = templateParam.Id;
                     CurrentFlowResult.Model = templateParam.Key;

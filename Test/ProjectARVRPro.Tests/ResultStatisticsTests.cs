@@ -227,6 +227,131 @@ public sealed class ResultStatisticsTests
     }
 
     [Fact]
+    public void TimelineBuilderOrdersTiedPhasesAndPreservesLegacyRowsInAMeasuredBatch()
+    {
+        DateTime start = new(2026, 9, 4, 21, 25, 9);
+        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
+        ProjectARVRReuslt[] details =
+        [
+            new() { Id = 2, Model = "Legacy", CreateTime = start.AddSeconds(8), RunTime = 1_000 },
+            new()
+            {
+                Id = 1,
+                Model = "Measured",
+                SwitchRequestedAt = start.AddSeconds(1),
+                SwitchAcknowledgedAt = start.AddSeconds(2),
+                FlowStartedAt = start.AddSeconds(1),
+                FlowCompletedAt = start.AddSeconds(4),
+                ResultProcessingCompletedAt = start.AddSeconds(5),
+            },
+        ];
+
+        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, details);
+
+        Assert.True(timeline.HasMeasuredPhases);
+        Assert.Equal(["Measured", "Legacy"], timeline.Rows.Select(row => row.FlowName));
+        Assert.Equal(
+            [ResultTimelinePhaseKind.Unattributed, ResultTimelinePhaseKind.ExternalPictureSwitch,
+                ResultTimelinePhaseKind.FlowExecution, ResultTimelinePhaseKind.ResultProcessing],
+            timeline.Rows[0].Segments.Select(segment => segment.Kind));
+        Assert.Equal(timeline.Rows[0].Segments[1].StartUnits, timeline.Rows[0].Segments[2].StartUnits);
+        Assert.Equal("3.000 s", timeline.Rows[0].ExecutionTimeText);
+        Assert.Equal([2_000d, 1_000d, 2_000d], timeline.Rows[1].Segments.Select(segment => segment.DurationMilliseconds));
+        Assert.Contains("已归因流程 4.000 s · PG应答/切图 1.000 s · 其余处理/空档 6.000 s", timeline.SummaryText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TimelineBuilderKeepsLegacyRowsOrderedByIdAndTime()
+    {
+        DateTime start = new(2026, 9, 4, 21, 25, 9);
+        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
+        ProjectARVRReuslt[] details =
+        [
+            new() { Id = 2, Model = "Rerun", CreateTime = start.AddSeconds(7), RunTime = 1_000 },
+            new() { Id = 1, Model = "Latest", CreateTime = start.AddSeconds(9), RunTime = 1_000 },
+            new() { Id = 1, Model = "Earliest", CreateTime = start.AddSeconds(5), RunTime = 1_000 },
+        ];
+
+        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, details);
+
+        Assert.False(timeline.HasMeasuredPhases);
+        Assert.Equal(["Earliest", "Latest", "Rerun"], timeline.Rows.Select(row => row.FlowName));
+        Assert.Equal([1, 2, 3], timeline.Rows.Select(row => row.FlowSequence));
+    }
+
+    [Fact]
+    public void TimelineBuilderKeepsAnOutOfBatchPgRequestUnattributed()
+    {
+        DateTime start = new(2026, 9, 4, 21, 25, 9);
+        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
+        var flow = new ProjectARVRReuslt
+        {
+            Id = 1,
+            SwitchRequestedAt = start.AddSeconds(-3),
+            SwitchAcknowledgedAt = start.AddSeconds(1),
+            FlowStartedAt = start.AddSeconds(5),
+            FlowCompletedAt = start.AddSeconds(9),
+        };
+
+        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, [flow]);
+
+        Assert.True(timeline.HasMeasuredPhases);
+        Assert.DoesNotContain("PG→执行结束", timeline.SummaryText, StringComparison.Ordinal);
+        ResultTimelineFlowRow row = Assert.Single(timeline.Rows);
+        Assert.DoesNotContain(row.Segments, item => item.Kind == ResultTimelinePhaseKind.ExternalPictureSwitch);
+        Assert.Equal(4_000, row.Segments.Single(item => item.Kind == ResultTimelinePhaseKind.FlowExecution).DurationMilliseconds);
+        Assert.Equal(6_000, row.Segments.Where(item => item.Kind == ResultTimelinePhaseKind.Unattributed).Sum(item => item.DurationMilliseconds));
+    }
+
+    [Fact]
+    public void TimelineBuilderDoesNotInferExecutionOverARecordedOutOfBatchCompletion()
+    {
+        DateTime start = new(2026, 9, 4, 21, 25, 9);
+        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
+        var flow = new ProjectARVRReuslt
+        {
+            Id = 1,
+            Model = "White51_Fast_Test",
+            CreateTime = start.AddSeconds(9),
+            RunTime = 4_000,
+            FlowStartedAt = start.AddSeconds(5),
+            FlowCompletedAt = start.AddSeconds(11),
+        };
+
+        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, [flow]);
+
+        Assert.False(timeline.HasMeasuredPhases);
+        ResultTimelineFlowRow row = Assert.Single(timeline.Rows);
+        Assert.Equal(flow.Model, row.FlowName);
+        Assert.Equal("-", row.ExecutionTimeText);
+        ResultTimelineSegment gap = Assert.Single(row.Segments);
+        Assert.Equal(ResultTimelinePhaseKind.Unattributed, gap.Kind);
+        Assert.Equal(10_000, gap.DurationMilliseconds);
+    }
+
+    [Theory]
+    [InlineData(7, false)]
+    [InlineData(8, true)]
+    public void TimelineBuilderSummarizesConsecutiveButNotOverlappingPgCycles(int secondRequestOffset, bool hasCompleteCycles)
+    {
+        DateTime start = new(2026, 9, 4, 21, 25, 9);
+        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
+        ProjectARVRReuslt[] details =
+        [
+            new() { Id = 1, SwitchRequestedAt = start, FlowStartedAt = start.AddSeconds(2), FlowCompletedAt = start.AddSeconds(8) },
+            new() { Id = 2, SwitchRequestedAt = start.AddSeconds(secondRequestOffset), FlowStartedAt = start.AddSeconds(8), FlowCompletedAt = record.EndTime },
+        ];
+
+        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, details);
+
+        Assert.Equal(hasCompleteCycles, timeline.SummaryText.Contains("PG→执行结束", StringComparison.Ordinal));
+        Assert.True(timeline.HasMeasuredPhases);
+        Assert.Equal(8_000, timeline.Rows.SelectMany(row => row.Segments).Where(item => item.Kind == ResultTimelinePhaseKind.FlowExecution).Sum(item => item.DurationMilliseconds));
+        if (hasCompleteCycles)
+            Assert.Contains("PG→执行结束 10.000 s（含执行 8.000 s）", timeline.SummaryText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TimelineBuilderKeepsLegacyNonFlowTimeUnattributed()
     {
         DateTime start = new(2026, 9, 4, 21, 25, 9);
@@ -592,6 +717,8 @@ public sealed class ResultStatisticsTests
         Assert.Equal(1, statistics.TotalCount);
         Assert.Equal(0, statistics.AverageCtMilliseconds);
         Assert.Equal("0.000 s", statistics.AverageCtText);
+        Assert.Equal(from, Assert.Single(statistics.HourlyRows).Hour);
+        Assert.Equal(from, new ResultStatisticsSample { StartTime = from }.ProductionTime);
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             ResultStatisticsCalculator.Calculate(samples, toExclusive, from, from));
     }
@@ -635,6 +762,32 @@ public sealed class ResultStatisticsTests
         Assert.Equal(["ZZ-AB", "AB-20"], suggestions.Filter(string.Empty, 2));
         Assert.Empty(suggestions.Filter("ab", 0));
         Assert.Empty(suggestions.Filter("missing", 20));
+    }
+
+    [Fact]
+    public void SuggestionFilterFillsFromBothSidesOfThePrefixRangeInOrder()
+    {
+        var suggestions = new ResultStatisticsSuggestions(["z-PG", " PG-Z ", "pg-A", "a-PG", "b-PG", "a-other"]);
+
+        Assert.Equal(["pg-A", "PG-Z", "a-PG"], suggestions.Filter(" PG ", 3));
+        Assert.Equal(["pg-A", "PG-Z", "a-PG", "b-PG", "z-PG"], suggestions.Filter("pg", int.MaxValue));
+        Assert.Equal(["a-PG", "b-PG", "z-PG"], suggestions.Filter("-PG", 5));
+        Assert.Empty(suggestions.Filter("missing", 20));
+    }
+
+    [Fact]
+    public void SuggestionFilterMatchesOrdinalSearchDuringSupplementaryCharacterEntry()
+    {
+        string[] names = ["Z-\U00010428", "\U00010400-C", "a-\U00010400", "\U00010428-A", "\uE001", "ascii"];
+        var suggestions = new ResultStatisticsSuggestions(names);
+        string[] ordered = names.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray();
+        foreach (string filter in new[] { "\uD801", "\U00010428" })
+        {
+            bool IsPrefix(string name) => name.StartsWith(filter, StringComparison.OrdinalIgnoreCase);
+            bool Contains(string name) => name.Contains(filter, StringComparison.OrdinalIgnoreCase);
+            string[] expected = ordered.Where(IsPrefix).Concat(ordered.Where(name => !IsPrefix(name) && Contains(name))).Take(3).ToArray();
+            Assert.Equal(expected, suggestions.Filter(filter, 3));
+        }
     }
 
     [Fact]
@@ -726,6 +879,128 @@ public sealed class ResultStatisticsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void BatchPageUsesCommittedRowsAndReadsTheLastAvailablePageAfterDeletion(bool readOnly)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        DateTime day = new(2026, 9, 19);
+        database.Insert(
+            CreateRecord("SN-A", true, day.AddHours(8), 1_000, "first", null),
+            CreateRecord("SN-A", true, day.AddHours(9), 1_000, "second", true),
+            CreateRecord("SN-A", true, day.AddHours(10), 1_000, "third", true),
+            CreateRecord("SN-A", true, day.AddHours(11), 1_000, "unfinished", false),
+            CreateRecord("SN-A", false, day.AddHours(12), 1_000, "rejected", true),
+            CreateRecord("OTHER", true, day.AddHours(13), 1_000, "other", true));
+        var store = new ResultStatisticsDataStore(database.Path, readOnly);
+        store.InitializeSchema();
+        ResultStatisticsQuery Query(string sn) => new()
+        {
+            From = day, ToExclusive = day.AddDays(1), SN = sn, Result = true, PageNumber = 3, PageSize = 1,
+        };
+
+        using var writer = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database.Path, Pooling = false }.ToString());
+        writer.Open();
+        using var transaction = writer.BeginTransaction();
+        using var delete = writer.CreateCommand();
+        delete.Transaction = transaction;
+        delete.CommandText = "DELETE FROM ObjectiveTestResultRecord WHERE LastModel = 'third'";
+        Assert.Equal(1, delete.ExecuteNonQuery());
+
+        var beforeCommit = store.QueryRecordPage(Query("SN-A"));
+        Assert.Equal(3, beforeCommit.TotalCount);
+        Assert.Equal(3, beforeCommit.PageNumber);
+        Assert.Equal("first", Assert.Single(beforeCommit.Rows).LastModel);
+
+        transaction.Commit();
+
+        var afterCommit = store.QueryRecordPage(Query("SN-A"));
+        Assert.Equal(2, afterCommit.TotalCount);
+        Assert.Equal(2, afterCommit.PageNumber);
+        Assert.Equal("first", Assert.Single(afterCommit.Rows).LastModel);
+
+        var empty = store.QueryRecordPage(Query("missing"));
+        Assert.Equal(1, empty.PageNumber);
+        Assert.Equal(0, empty.TotalCount);
+        Assert.Empty(empty.Rows);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void FlowPageUsesCommittedRowsAndReadsTheLastAvailablePageAfterDeletion(bool readOnly, bool search)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        var store = new ResultStatisticsDataStore(database.Path, readOnly);
+        store.InitializeSchema();
+        DateTime day = new(2026, 11, 25);
+        ProjectARVRReuslt first = Step("Test_%", day.AddHours(1), true);
+        ProjectARVRReuslt second = Step("Test_%", day.AddHours(2), true);
+        ProjectARVRReuslt third = Step("Test_%", day.AddHours(3), true);
+        if (search)
+        {
+            Step("Test_AA", day.AddHours(4), true);
+            Step("Test_%", day.AddHours(5), false);
+            Step("Test_%", day.AddDays(1), true);
+        }
+
+        FlowExecutionQuery Query(int pageNumber = 3, int pageSize = 1) => new()
+        {
+            From = search ? day : DateTime.MinValue,
+            ToExclusive = search ? day.AddDays(1) : DateTime.MaxValue,
+            Model = search ? "_%" : null,
+            Result = search ? true : null,
+            PageNumber = pageNumber,
+            PageSize = pageSize,
+        };
+
+        using var writer = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database.Path, Pooling = false }.ToString());
+        writer.Open();
+        using var transaction = writer.BeginTransaction();
+        using var delete = writer.CreateCommand();
+        delete.Transaction = transaction;
+        delete.CommandText = "DELETE FROM ARVRReuslt WHERE Id = @Id";
+        delete.Parameters.AddWithValue("@Id", third.Id);
+        Assert.Equal(1, delete.ExecuteNonQuery());
+
+        var before = store.QueryFlowPage(Query());
+        Assert.Equal(3, before.TotalCount);
+        Assert.Equal(3, before.PageNumber);
+        Assert.Equal(first.Id, Assert.Single(before.Rows).Id);
+
+        transaction.Commit();
+        var after = store.QueryFlowPage(Query());
+        Assert.Equal(2, after.TotalCount);
+        Assert.Equal(2, after.PageNumber);
+        Assert.Equal(first.Id, Assert.Single(after.Rows).Id);
+
+        var oversized = store.QueryFlowPage(Query(int.MaxValue, pageSize: 2));
+        Assert.Equal(1, oversized.PageNumber);
+        Assert.Equal([second.Id, first.Id], oversized.Rows.Select(row => row.Id));
+
+        delete.Transaction = null;
+        delete.CommandText = "DELETE FROM ARVRReuslt WHERE Id = @FirstId OR Id = @SecondId";
+        delete.Parameters.Clear();
+        delete.Parameters.AddWithValue("@FirstId", first.Id);
+        delete.Parameters.AddWithValue("@SecondId", second.Id);
+        Assert.Equal(2, delete.ExecuteNonQuery());
+
+        var empty = store.QueryFlowPage(Query(int.MaxValue, pageSize: 2));
+        Assert.Equal(1, empty.PageNumber);
+        Assert.Equal(0, empty.TotalCount);
+        Assert.Empty(empty.Rows);
+
+        ProjectARVRReuslt Step(string model, DateTime time, bool result) => database.InsertFlow(new()
+        {
+            SN = "SN-A", Model = model, CreateTime = time, Result = result,
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void RecordPageAndDashboardUseTheSameBoundaryFromHistoryOutsideFilters(bool readOnly)
     {
         using var database = new TemporaryResultDatabase();
@@ -793,7 +1068,7 @@ public sealed class ResultStatisticsTests
         Assert.Equal(1, Assert.Single(monthlyDashboard.Trend).TotalCount);
         Assert.Equal(1, store.QueryFlowExecutionCount(flows));
         Assert.Equal(matchingModel, Assert.Single(store.QueryFlowExecutions(flows)).Model);
-        var search = store.QueryFlowSearchPage(flows);
+        var search = store.QueryFlowPage(flows);
         Assert.Equal(1, search.TotalCount);
         Assert.Equal(matchingModel, Assert.Single(search.Rows).Model);
     }
@@ -978,6 +1253,73 @@ public sealed class ResultStatisticsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void LegacyTimeBoundedStepsContributeToSingleAndCombinedStatistics(bool readOnly)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        DateTime day = new(2026, 11, 25);
+        DateTime leftStart = day.AddSeconds(-40);
+        DateTime rightEnd = day.AddMilliseconds(20_120);
+        const string left = "FRAME_L_235920";
+        const string right = "FRAME_R_000000";
+
+        int leftFirst = Step(left, leftStart, 2_000);
+        int leftLast = Step(left, leftStart.AddSeconds(20), 500);
+        Step(left, leftStart.AddSeconds(21), 90_000);
+        Step(left, leftStart.AddSeconds(1), 91_000, Guid.NewGuid().ToString("N"));
+        Step("other SN", leftStart.AddSeconds(1), 92_000);
+
+        Step(right, day.AddTicks(-1), 93_000);
+        int rightFirst = Step(right, day, 5_000);
+        Step(right, day.AddSeconds(1), 94_000, Guid.NewGuid().ToString("N"));
+        Step(right, rightEnd.AddTicks(1), 95_000);
+        int rightLast = Step(right, rightEnd, 1_000);
+        Step(right, day.AddSeconds(1), 96_000);
+        DateTime earlier = day.AddDays(-3);
+        int predecessorId = Step(right, earlier.AddSeconds(1), 9_000);
+
+        var predecessor = CreateRecord(right, true, earlier, 20_000, "old right", true);
+        predecessor.ResultId = predecessorId;
+        var leftRecord = CreateRecord(left, true, leftStart, 20_000, "left", true);
+        var rightRecord = CreateRecord(right, true, day, 20_120, "right", true);
+        rightRecord.ResultId = rightLast;
+        database.Insert(predecessor, leftRecord, rightRecord);
+        if (readOnly)
+            database.DropFlowSerialIndexes();
+
+        var store = new ResultStatisticsDataStore(database.Path, readOnly);
+        var bothDays = new ResultStatisticsQuery { From = day.AddDays(-1), ToExclusive = day.AddDays(1) };
+        var midnight = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1) };
+        var rows = store.QueryRecords(bothDays).ToDictionary(row => row.SN);
+        Assert.Equal(0, rows[left].ResultId);
+        Assert.Equal(predecessorId, rows[right].PreviousResultId);
+        Assert.Equal([leftFirst, leftLast], store.QueryFlowDetails(rows[left]).Select(step => step.Id));
+        Assert.Equal([rightFirst, rightLast], store.QueryFlowDetails(rows[right]).Select(step => step.Id));
+        Assert.Equal(2, rows[left].FlowCount);
+        Assert.Equal(2_500, rows[left].FlowRunTimeMilliseconds);
+        Assert.Equal(2, rows[right].FlowCount);
+        Assert.Equal(6_000, rows[right].FlowRunTimeMilliseconds);
+
+        var dashboard = store.QueryDashboard(bothDays, ResultStatisticsPeriodMode.Week, day);
+        Assert.Equal(2, dashboard.Summary.FlowRunTimeSampleCount);
+        Assert.Equal(4_250, dashboard.Summary.AverageFlowRunTimeMilliseconds);
+
+        var pair = Assert.Single(store.QueryCombinedRecords(midnight).Rows);
+        Assert.Equal(4, pair.FlowCount);
+        Assert.Equal(8_500, pair.FlowRunTimeMilliseconds);
+        var combined = store.QueryCombinedDashboard(midnight, ResultStatisticsPeriodMode.Day, day);
+        Assert.Equal(1, combined.Summary.FlowRunTimeSampleCount);
+        Assert.Equal(8_500, combined.Summary.AverageFlowRunTimeMilliseconds);
+
+        int Step(string sn, DateTime time, long runTime, string? sessionKey = null) => database.InsertFlow(new()
+        {
+            SN = sn, CreateTime = time, RunTime = runTime, ObjectiveSessionKey = sessionKey,
+        }).Id;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void CombinedDashboardSumsBothSidesAcrossMidnightAndExcludesIncompleteFlowData(bool readOnly)
     {
         using var database = new TemporaryResultDatabase();
@@ -1049,6 +1391,72 @@ public sealed class ResultStatisticsTests
             ObjectiveTestResultRecord record = CreateRecord(sn, pass, start, 20_000, "flow", true);
             record.ResultId = resultId;
             database.Insert(record);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CombinedDayPagingPreservesOwnershipAcrossDateAndPageBoundaries(bool readOnly)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        DateTime day = new(2026, 11, 29);
+        InsertSide("LEGACY_L_235930", day.AddDays(-2), day.AddDays(-2).AddSeconds(5), 100);
+        InsertSide("LEGACY_L_235930", day.AddSeconds(-30), day.AddSeconds(-5), 200);
+        InsertSide("LEGACY_R_000000", day, day.AddSeconds(5), 300, pass: false);
+        InsertSide("CLOCK_L_120010", day.AddHours(12).AddSeconds(10), day.AddHours(12).AddSeconds(20), 400, keyed: true);
+        InsertSide("CLOCK_R_115959", day.AddHours(12).AddSeconds(-1), day.AddHours(12).AddSeconds(5), 500, keyed: true);
+        InsertSide("ORPHAN_L_130000", day.AddHours(13), day.AddHours(13).AddSeconds(10), 600, saveSummary: false);
+        InsertSide("ORPHAN_R_130010", day.AddHours(13).AddSeconds(10), day.AddHours(13).AddSeconds(20), 700);
+        DateTime nextDay = day.AddDays(1);
+        InsertSide("NEXT_L_235945", nextDay.AddSeconds(-15), nextDay.AddSeconds(-5), 800);
+        InsertSide("NEXT_R_235955", nextDay.AddSeconds(-5), nextDay, 900);
+        if (readOnly)
+            database.DropFlowSerialIndexes();
+        var store = new ResultStatisticsDataStore(database.Path, readOnly);
+
+        ResultStatisticsCombinedPage all = ReadEquivalentPage(page: 1, size: 2);
+        Assert.Equal(2, all.TotalCount);
+        Assert.Equal(["CLOCK", "LEGACY"], all.Rows.Select(row => row.SN));
+        Assert.Equal(900, all.Rows[0].FlowRunTimeMilliseconds);
+        Assert.Equal(0, all.Rows[0].CycleTimeMilliseconds);
+        Assert.NotNull(all.Rows[0].Right.ObjectiveSessionKey);
+        Assert.Equal(500, all.Rows[1].FlowRunTimeMilliseconds);
+        Assert.Equal(2, all.Rows[1].Left.ExecutionIndex);
+        Assert.Equal(0, all.Rows[1].Right.ResultId);
+        Assert.Equal(day.AddSeconds(-5), all.Rows[1].LeftEndTime);
+        Assert.Equal("CLOCK", Assert.Single(ReadEquivalentPage(page: 1, size: 1).Rows).SN);
+        Assert.Equal("LEGACY", Assert.Single(ReadEquivalentPage(page: 2, size: 1).Rows).SN);
+        ResultStatisticsCombinedPage pastEnd = ReadEquivalentPage(page: 99, size: 1);
+        Assert.Equal(2, pastEnd.TotalCount);
+        Assert.Empty(pastEnd.Rows);
+        Assert.Equal("LEGACY", Assert.Single(ReadEquivalentPage(page: 1, size: 1, sn: "legacy_R", result: false).Rows).SN);
+
+        ResultStatisticsCombinedPage ReadEquivalentPage(int page, int size, string? sn = null, bool? result = null)
+        {
+            ResultStatisticsCombinedPage ReadFrom(DateTime from) => store.QueryCombinedRecords(new()
+            {
+                From = from, ToExclusive = nextDay, PageNumber = page, PageSize = size, SN = sn, Result = result,
+            });
+            var daily = ReadFrom(day);
+            var extended = ReadFrom(day.AddSeconds(-1));
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(extended), System.Text.Json.JsonSerializer.Serialize(daily));
+            return daily;
+        }
+
+        void InsertSide(string sn, DateTime start, DateTime end, long runtime, bool pass = true, bool keyed = false, bool saveSummary = true)
+        {
+            string? key = keyed ? Guid.NewGuid().ToString("N") : null;
+            var step = database.InsertFlow(new() { SN = sn, ObjectiveSessionKey = key, CreateTime = start.AddSeconds(1), RunTime = runtime });
+            if (!saveSummary)
+                return;
+
+            var row = CreateRecord(sn, pass, start, 0, "flow", true);
+            row.UpdateTime = end;
+            row.ObjectiveSessionKey = key;
+            row.ResultId = keyed ? step.Id : 0;
+            database.Insert(row);
         }
     }
 
@@ -1136,6 +1544,44 @@ public sealed class ResultStatisticsTests
         ResultStatisticsCombinedDashboard dashboard = store.QueryCombinedDashboard(query, mode, day.AddHours(12));
         Assert.Equal(1, dashboard.Summary.TotalCount);
         Assert.Equal(1, dashboard.Summary.FailCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CombinedStatisticsUseRecordedRightCompletionEvenWhenClockMovedBack(bool readOnly)
+    {
+        using var database = new TemporaryResultDatabase();
+        new ResultStatisticsDataStore(database.Path).InitializeSchema();
+        DateTime nextMonth = new(2026, 12, 1);
+        var left = CreateRecord("BODY_L_000005", true, nextMonth.AddSeconds(5), 1_000, "left", true);
+        var right = CreateRecord("BODY_R_235957", true, nextMonth.AddSeconds(-3), 1_000, "right", true);
+        left.ResultId = database.InsertFlow(new() { SN = left.SN, CreateTime = left.UpdateTime, RunTime = 600 }).Id;
+        right.ResultId = database.InsertFlow(new() { SN = right.SN, CreateTime = right.UpdateTime, RunTime = 700 }).Id;
+        database.Insert(left, right);
+
+        var store = new ResultStatisticsDataStore(database.Path, readOnly);
+        var day = new ResultStatisticsQuery { From = right.UpdateTime.Date, ToExclusive = nextMonth };
+        var daily = store.QueryCombinedDashboard(day, ResultStatisticsPeriodMode.Day, right.UpdateTime);
+        var pair = Assert.Single(store.QueryCombinedRecords(day).Rows);
+
+        Assert.Equal(right.UpdateTime, pair.EndTime);
+        Assert.Equal(0, pair.CycleTimeMilliseconds);
+        Assert.Equal(right.UpdateTime, Assert.Single(daily.Trend).Time);
+        Assert.Equal(1, daily.Summary.TotalCount);
+        Assert.Equal(1, daily.Summary.PassCount);
+        Assert.Equal(1, daily.Summary.TodayCount);
+        Assert.Equal(1, daily.Summary.CurrentHourCount);
+        Assert.Equal(0, daily.Summary.AverageCtMilliseconds);
+        Assert.Equal(1, daily.Summary.FlowRunTimeSampleCount);
+        Assert.Equal(1_300, daily.Summary.AverageFlowRunTimeMilliseconds);
+
+        var all = new ResultStatisticsQuery { From = DateTime.MinValue, ToExclusive = DateTime.MaxValue };
+        var monthly = store.QueryCombinedDashboard(all, ResultStatisticsPeriodMode.All, right.UpdateTime);
+        var point = Assert.Single(monthly.Trend);
+        Assert.Equal(new DateTime(2026, 11, 1), point.Time);
+        Assert.Equal(1, point.TotalCount);
+        Assert.Equal(0, point.AverageCtMilliseconds);
     }
 
     [Fact]
@@ -1564,17 +2010,18 @@ public sealed class ResultStatisticsTests
         Assert.Equal("FAIL", firstPage.ResultText);
         Assert.Equal(first.Id, secondPage.Id);
         Assert.Equal(second.Id, Assert.Single(failed).Id);
-        Assert.Equal(second.Id, Assert.Single(store.QueryFlowSearchPage(firstPageQuery).Rows).Id);
-        Assert.Equal(first.Id, Assert.Single(store.QueryFlowSearchPage(secondPageQuery).Rows).Id);
-        var failedSearch = store.QueryFlowSearchPage(failedQuery);
+        Assert.Equal(second.Id, Assert.Single(store.QueryFlowPage(firstPageQuery).Rows).Id);
+        Assert.Equal(first.Id, Assert.Single(store.QueryFlowPage(secondPageQuery).Rows).Id);
+        var failedSearch = store.QueryFlowPage(failedQuery);
         Assert.Equal(1, failedSearch.TotalCount);
         Assert.Equal(second.Id, Assert.Single(failedSearch.Rows).Id);
-        var pastEnd = store.QueryFlowSearchPage(new FlowExecutionQuery
+        var pastEnd = store.QueryFlowPage(new FlowExecutionQuery
         {
             From = firstPageQuery.From, ToExclusive = firstPageQuery.ToExclusive, Model = firstPageQuery.Model, PageNumber = 3, PageSize = 1,
         });
         Assert.Equal(2, pastEnd.TotalCount);
-        Assert.Empty(pastEnd.Rows);
+        Assert.Equal(2, pastEnd.PageNumber);
+        Assert.Equal(first.Id, Assert.Single(pastEnd.Rows).Id);
         Assert.Equal(["Chessboard_Fast_Test", "White255_Fast_Test"], store.QueryFlowNames());
     }
 
@@ -1837,8 +2284,7 @@ public sealed class ResultStatisticsTests
         {
             SqliteConnection.ClearAllPools();
             // Read-only queries can leave SQLite WAL and shared-memory sidecars.
-            foreach (string path in new[] { Path, Path + "-wal", Path + "-shm" })
-                File.Delete(path);
+            TemporarySqliteFileCleanup.DeleteFiles([Path, Path + "-wal", Path + "-shm"]);
             if (Directory.Exists(_directory))
                 Directory.Delete(_directory);
         }

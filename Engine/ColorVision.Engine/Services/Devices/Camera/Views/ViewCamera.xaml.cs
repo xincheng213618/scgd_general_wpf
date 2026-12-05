@@ -40,12 +40,14 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         private int _disposeState;
         private bool _messageSubscribed;
         private IDisposable? _resultSubscription;
+        private CameraPseudoColorRangePreference? _pseudoColorRangePreference;
         private bool _initializationStarted;
         private LocalCameraPreview? localPreview;
         private int localPreviewResultId = -1;
         private DeviceCamera? localPreviewOwner;
         private MySqlConnectedEndpoint? localPreviewEndpoint;
         private bool updatingLocalSelection;
+        private ViewResultImage? capturePreservingViewport;
         private long _previewSelectionVersion;
         private long _historyRevision;
         private bool _isInitialized;
@@ -164,6 +166,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             string deviceCode = Device.Code;
             if (!string.IsNullOrWhiteSpace(deviceCode))
                 ImageView.ConfigurationCode = $"Camera:{deviceCode}";
+            _pseudoColorRangePreference = new(ImageView.EditorContext.ProcessingContext.DisplayEffects.PseudoColor, Device.DisplayConfig);
 
             listView1.ItemsSource = ViewResults;
 
@@ -264,10 +267,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
                 return;
             }
 
-            await OpenHistoryImageAsync(result, version);
+            await OpenHistoryImageAsync(result, version, preserveViewport: ReferenceEquals(result, capturePreservingViewport));
         }
 
-        private async Task OpenHistoryImageAsync(ViewResultImage result, long version)
+        private async Task OpenHistoryImageAsync(ViewResultImage result, long version, bool preserveViewport)
         {
             string path = result.FileUrl;
             Task open = ImageView.ImageOpenCompletion;
@@ -276,7 +279,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             {
                 if (string.IsNullOrWhiteSpace(path))
                     throw new FileNotFoundException("The camera result has no image path.");
-                if (!ImageView.TryOpenImage(path))
+                if (!ImageView.TryOpenImage(path, preserveViewport))
                     throw new NotSupportedException($"Unsupported camera result image format: {Path.GetExtension(path)}");
 
                 open = ImageView.ImageOpenCompletion;
@@ -387,7 +390,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             if (string.IsNullOrWhiteSpace(filePath))
                 ImageView.Clear();
             else
-                ImageView.OpenImage(filePath);
+                ImageView.OpenImage(filePath, preserveViewport: ImageView.ViewBitmapSource != null);
         }
 
         private void listView1_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -432,7 +435,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
                 BeginPreviewSelection();
                 if (!focusFrame) FocusChart.ClearCompletedAutoFocus();
                 preview.Show(ImageView);
-                ImageView.UpdateZoomAndScale();
             }
         }
 
@@ -445,6 +447,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             EnsureInitialized();
 
             bool keepVideo = Device.DisplayConfig.IsLocalVideoOpen;
+            bool hasImage = ImageView.ViewBitmapSource != null;
             bool previousSelectionUpdate = updatingLocalSelection;
             updatingLocalSelection = previousSelectionUpdate || keepVideo;
             try
@@ -467,7 +470,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
                     && (fromRemoteCapture || !ReferenceEquals(databaseEndpoint, localPreviewEndpoint) || model.Id >= localPreviewResultId)
                     && _viewResults.ContainsId(model.Id))
                 {
-                    listView1.SelectedItem = result;
+                    ViewResultImage? previousAutoSelection = capturePreservingViewport;
+                    capturePreservingViewport = hasImage ? result : null;
+                    try { listView1.SelectedItem = result; }
+                    finally { capturePreservingViewport = previousAutoSelection; }
                     listView1.ScrollIntoView(result);
                 }
             }
@@ -611,6 +617,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             localPreview = null;
             localPreviewOwner = null;
             localPreviewEndpoint = null;
+            _pseudoColorRangePreference?.Dispose();
             if (ImageView != null)
             {
                 ImageView.StatusBarItemsChanged -= ImageView_StatusBarItemsChanged;

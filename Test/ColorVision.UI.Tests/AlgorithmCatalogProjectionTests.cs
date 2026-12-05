@@ -55,6 +55,44 @@ public sealed class AlgorithmCatalogProjectionTests
     }
 
     [Fact]
+    public void DescriptorSnapshotsRemainOrderedAndReadOnlyAfterLateRegistration()
+    {
+        AlgorithmCatalog catalog = new();
+        IReadOnlyCollection<AlgorithmDescriptor> empty = catalog.Descriptors;
+        AlgorithmDescriptor firstRegistered = Descriptor("test.snapshot-z", AlgorithmHostCapabilities.Local, new()) with { Name = "Zulu" };
+        AlgorithmDescriptor earlierCategory = Descriptor("test.snapshot-first-category", AlgorithmHostCapabilities.Local, new()) with { Category = "first", Name = "Zulu" };
+        AlgorithmDescriptor earlierName = Descriptor("test.snapshot-a", AlgorithmHostCapabilities.Local, new()) with { Name = "Alpha" };
+
+        catalog.Register(firstRegistered);
+        IReadOnlyCollection<AlgorithmDescriptor> firstSnapshot = catalog.Descriptors;
+        catalog.Register(earlierCategory);
+        catalog.Register(earlierName);
+
+        Assert.Empty(empty);
+        Assert.Equal(firstRegistered.Id, Assert.Single(firstSnapshot).Id);
+        Assert.Throws<NotSupportedException>(() => ((IList<AlgorithmDescriptor>)firstSnapshot)[0] = earlierName);
+        Assert.Equal([earlierCategory.Id, earlierName.Id, firstRegistered.Id], catalog.Descriptors.Select(descriptor => descriptor.Id));
+    }
+
+    [Theory]
+    [InlineData("9007199254740992", "9007199254740993", false)]
+    [InlineData("0.125", "0.125", true)]
+    [InlineData("-0", "0e99", true)]
+    [InlineData("9223372036854775807", "9223372036854775807.0", true)]
+    [InlineData("9223372036854775808.0", "9223372036854775809.0", false)]
+    [InlineData("1e92233720368547758080", "10e92233720368547758079", true)]
+    public void NumericDefaultsCompareExactlyAcrossJsonEncodings(string left, string right, bool equal)
+    {
+        using JsonDocument leftDefaults = JsonDocument.Parse($"{{\"value\":{left}}}");
+        using JsonDocument rightDefaults = JsonDocument.Parse($"{{\"value\":{right}}}");
+        AlgorithmDescriptor descriptor = Descriptor("test.numeric-contract", AlgorithmHostCapabilities.Local, new());
+        AlgorithmDescriptor leftDescriptor = descriptor with { ParameterSchema = descriptor.ParameterSchema with { Defaults = leftDefaults.RootElement } };
+        AlgorithmDescriptor rightDescriptor = descriptor with { ParameterSchema = descriptor.ParameterSchema with { Defaults = rightDefaults.RootElement } };
+
+        Assert.Equal(equal, AlgorithmDescriptorContract.ParameterContractEquals(leftDescriptor, rightDescriptor));
+    }
+
+    [Fact]
     public void CatalogRejectsAmbiguousOrInvalidPresentationMetadata()
     {
         AlgorithmCatalog catalog = new();

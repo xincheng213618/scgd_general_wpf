@@ -5,6 +5,7 @@ using ColorVision.Engine.Services.Types;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
 using ColorVision.Engine.Services.PhySpectrums;
 using ColorVision.UI.Authorizations;
+using Microsoft.Data.Sqlite;
 using Newtonsoft.Json.Linq;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -136,6 +137,68 @@ public sealed class OfflineDeviceConfigurationTests
             {
                 SysResourceDao.Instance = previousResources;
                 PhyLicenseDao.Instance = previousLicenses;
+            }
+        });
+    }
+
+    [Fact]
+    public void LocalSpectrumRenewalRollsBackAllRowsWhenOneWriteFailsAndCanBeRetried()
+    {
+        WithStore(store =>
+        {
+            PhyLicenseDao previous = PhyLicenseDao.Instance;
+            try
+            {
+                var dao = new PhyLicenseDao(store, () => false);
+                PhyLicenseDao.Instance = dao;
+                DateTime created = new(2026, 1, 1);
+                var first = new LicenseModel { MacAddress = "spectrum-1", LiceType = 1, LicenseValue = "old-a", DevCameraId = 10, CreateDate = created };
+                var second = new LicenseModel { MacAddress = "SPECTRUM-1", LiceType = 1, LicenseValue = "old-b", DevCaliId = 20, CreateDate = created };
+                dao.Save(first);
+                dao.Save(second);
+                var original = store.List("device-license").ToArray();
+
+                using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = store.DatabasePath, Pooling = false }.ToString());
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = $"""
+                    CREATE TRIGGER reject_second_license_update BEFORE UPDATE ON local_templates
+                    WHEN OLD.id = {-second.Id - 1}
+                    BEGIN
+                        SELECT RAISE(ABORT, 'second license update rejected');
+                    END;
+                    """;
+                command.ExecuteNonQuery();
+
+                var renewal = new LicenseModel
+                {
+                    MacAddress = "SPECTRUM-1", LiceType = 1, LicenseValue = "renewed",
+                    Model = "SP-NEW", CusTomerName = "test customer", ExpiryDate = created.AddYears(2),
+                };
+                SqliteException error = Assert.Throws<SqliteException>(() => PhySpectrumStore.SaveLicense(renewal, useLocal: true));
+                Assert.Contains("second license update rejected", error.Message);
+                Assert.Equal(original, store.List("device-license").ToArray());
+
+                command.CommandText = "DROP TRIGGER reject_second_license_update;";
+                command.ExecuteNonQuery();
+                PhySpectrumStore.SaveLicense(renewal, useLocal: true);
+
+                var reloaded = new PhyLicenseDao(new LocalTemplateStore(store.DatabasePath), () => false).GetLocal();
+                Assert.Equal(2, reloaded.Count);
+                Assert.Equal(10, reloaded.Single(license => license.Id == first.Id).DevCameraId);
+                Assert.Equal(20, reloaded.Single(license => license.Id == second.Id).DevCaliId);
+                Assert.All(reloaded, license =>
+                {
+                    Assert.Equal(renewal.LicenseValue, license.LicenseValue);
+                    Assert.Equal(renewal.Model, license.Model);
+                    Assert.Equal(renewal.CusTomerName, license.CusTomerName);
+                    Assert.Equal(renewal.ExpiryDate, license.ExpiryDate);
+                    Assert.Equal(created, license.CreateDate);
+                });
+            }
+            finally
+            {
+                PhyLicenseDao.Instance = previous;
             }
         });
     }

@@ -270,26 +270,39 @@ public sealed class LocalGridDistortionNodeTests
         finally { action.RuntimeResources.Dispose(); }
     }
 
-    [Fact]
-    public void UpstreamImageResultTransfersLoadedFrameOnlyAfterSuccessfulPersistence()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UpstreamImageResultTransfersLoadedFrameOnlyAfterSuccessfulPersistence(bool replacesCurrentImage)
     {
         string path = Path.GetTempFileName();
         CVStartCFC action = new("grid-file");
         LocalFlowFrame loaded = CreateFrame();
+        LocalFlowFrame? previous = null;
+        if (replacesCurrentImage)
+        {
+            previous = CreateFrame();
+            previous.MasterId = 40;
+            action.SetCurrentFrame(previous);
+            action.MasterValue(null!, previous.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+        }
         FakeServices services = new()
         {
             GetImageResultHandler = masterId => { Assert.Equal(41, masterId); return new MeasureResultImgModel { FileUrl = path }; },
             LoadFrameHandler = file => { Assert.Equal(path, file); return loaded; },
             PersistHandler = request =>
             {
-                Assert.False(action.TryGetCurrentFrame(out _));
+                action.TryGetCurrentFrame(out LocalFlowFrame? pending);
+                Assert.Same(previous, pending);
                 Assert.Equal(path, request.ImageFilePath);
                 Assert.True(JObject.FromObject(request.Parameters).Value<bool>("ImageRead"));
                 return new() { MasterId = 303, ResultFilePath = @"C:\grid.json" };
             }
         };
-        action.Data["MasterId"] = 41;
-        action.Data["MasterResultType"] = (int)CVCommCore.CVResultType.Camera_Img;
+        new CVTransAction(action).NodeFinished("Camera", JObject.FromObject(new
+        {
+            MasterId = 41, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+        }));
         LocalGridDistortionNode node = new(services);
         node.OnLoadNode(new() { ["ImageFilePath"] = Encoding.UTF8.GetBytes(@"C:\missing-legacy-input.cvraw") });
         try
@@ -299,7 +312,7 @@ public sealed class LocalGridDistortionNodeTests
             Assert.Same(loaded, current);
             Assert.Equal(41, result.SourceMasterId);
         }
-        finally { action.RuntimeResources.Dispose(); File.Delete(path); }
+        finally { action.RuntimeResources.Dispose(); loaded.Dispose(); File.Delete(path); }
     }
 
     [Fact]

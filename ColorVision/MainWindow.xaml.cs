@@ -245,6 +245,8 @@ namespace ColorVision
             WorkspaceManager.DealyLoad.Clear();
 
             CommandBindings.Add(CreateCloseDocumentBinding(DockingManager1));
+            DockingManager1.CommandBindings.Add(CreateNewTabBinding(DockingManager1));
+            InputBindings.Add(new KeyBinding(WorkspaceTabCommands.NewTab, Key.N, ModifierKeys.Control) { CommandTarget = DockingManager1 });
 
             MenuManager.GetInstance().LoadMenuForWindow(MenuItemConstants.MainWindowTarget, Menu1);
             this.LoadHotKeyFromAssembly();

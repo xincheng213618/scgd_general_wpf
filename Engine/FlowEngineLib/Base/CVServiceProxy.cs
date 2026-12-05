@@ -268,7 +268,7 @@ public class CVServiceProxy
 	protected virtual CVMQTTRequest getActionEvent(STNodeOptionEventArgs e)
 	{
 		CVMQTTRequest cVMQTTRequest = null;
-		CVStartCFC cVStartCFC = (CVStartCFC)e.TargetOption.Data;
+		CVStartCFC cVStartCFC = (CVStartCFC)e.Data;
 		CVBaseEventObj baseEvent = getBaseEvent(cVStartCFC);
 		if (baseEvent != null)
 		{

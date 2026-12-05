@@ -161,6 +161,7 @@ public sealed class LocalFindLuminousAreaNodeTests
         Assert.Equal(["OUT"], node.GetAllOutputOptions().Select(option => option.Text));
         Assert.Equal(string.Empty, node.SavePOITempName);
         Assert.Equal(Int32Rect.Empty, node.SearchRegion);
+        Assert.Equal(LocalLuminousAreaMode.FourCorners, node.LocalizationMode);
         Assert.Equal(LocalFindLuminousAreaNode.DefaultMinimumConfidence, node.MinimumConfidence);
         Assert.Null(typeof(LocalFindLuminousAreaNode).GetProperty("BufferLen"));
         Assert.Null(typeof(LocalFindLuminousAreaNode).GetProperty("OIndex"));
@@ -181,6 +182,7 @@ public sealed class LocalFindLuminousAreaNodeTests
         original.SavePOITempName = "POI_W_AUTO";
         original.SearchRegion = new Int32Rect(12, 34, 560, 780);
         original.MinimumConfidence = 0.72;
+        original.LocalizationMode = LocalLuminousAreaMode.CurvedBoundary;
         Dictionary<string, byte[]> state = ParseState(original.GetSaveData());
 
         LocalFindLuminousAreaNode restored = new();
@@ -190,6 +192,7 @@ public sealed class LocalFindLuminousAreaNodeTests
         Assert.Equal(original.SavePOITempName, restored.SavePOITempName);
         Assert.Equal(original.SearchRegion, restored.SearchRegion);
         Assert.Equal(original.MinimumConfidence, restored.MinimumConfidence);
+        Assert.Equal(original.LocalizationMode, restored.LocalizationMode);
     }
 
     [Fact]
@@ -659,6 +662,100 @@ public sealed class LocalFindLuminousAreaNodeTests
     }
 
     [Fact]
+    public void CurvedModePersistsBoundarySeparatelyAndUsesEnvelopeForConfiguredPoi()
+    {
+        CVStartCFC action = CreateRawAction("curved-poi");
+        var detected = CreateSuccessfulCurvedDetection();
+        LocalFindLuminousAreaPersistenceRequest? persisted = null;
+        FakeNodeServices services = new()
+        {
+            DetectCurvedHandler = (_, roi) =>
+            {
+                Assert.Equal((1, 1, 6, 4), (roi.X, roi.Y, roi.Width, roi.Height));
+                return detected;
+            },
+            UpdatePoiTemplateHandler = (name, envelope) =>
+            {
+                Assert.Equal("curve-envelope", name);
+                Assert.Equal(new[] { "LT", "RT", "RB", "LB" }, envelope.Select(point => point.Name));
+                Assert.Equal(detected.EnclosingQuadrilateral, envelope.Select(point => new LuminousAreaPoint(point.X, point.Y)));
+                return LocalLuminousAreaPoiTemplateShape.PolygonFour;
+            },
+            PersistHandler = request =>
+            {
+                persisted = request;
+                Assert.Empty(request.CreateDetails(47));
+                return 47;
+            }
+        };
+        LocalFindLuminousAreaNode node = new(services)
+        {
+            LocalizationMode = LocalLuminousAreaMode.CurvedBoundary,
+            SearchRegion = new Int32Rect(1, 1, 6, 4),
+            MinimumConfidence = 0.9,
+            SavePOITempName = "curve-envelope"
+        };
+        try
+        {
+            var result = node.ExecuteSynchronously(action);
+            Assert.Empty(result.Corners);
+            Assert.Equal(detected.Contour, result.Boundary!.Boundary.Contour);
+            Assert.Equal(1, services.UpdatePoiTemplateCount);
+            Assert.Equal(0, services.DetectCount);
+            Assert.Equal(1, services.PublishCount);
+
+            Assert.NotNull(persisted);
+            Assert.Equal(LocalLuminousAreaResultPersistence.ContourResultVersion, persisted.ResultVersion);
+            JObject parameters = JObject.FromObject(persisted.Parameters);
+            Assert.Equal(JTokenType.Null, parameters["MinimumConfidence"]!.Type);
+            Assert.Equal(new[] { "LT", "RT", "RB", "LB" }, parameters["EnclosingQuadrilateralOrder"]!.Values<string>());
+            var master = new AlgResultMasterModel
+            {
+                ImgFileType = ViewResultAlgType.FindLightArea,
+                version = persisted.ResultVersion,
+                ResultCode = 0,
+                Params = parameters.ToString()
+            };
+            LocalLuminousAreaContourResult history = Assert.IsType<LocalLuminousAreaContourResult>(LocalLuminousAreaResultPersistence.ReadContour(master));
+            Assert.Equal(detected.Contour, history.Boundary.Contour);
+            Assert.Equal(detected.EnclosingQuadrilateral, history.EnclosingQuadrilateral);
+            Assert.Equal(result.FrameId, history.FrameId);
+            Assert.Equal((1, 1, 6, 4), (history.SearchRegion.X, history.SearchRegion.Y, history.SearchRegion.Width, history.SearchRegion.Height));
+            parameters["EnclosingQuadrilateral"] = new JArray();
+            master.Params = parameters.ToString();
+            Assert.Null(LocalLuminousAreaResultPersistence.ReadContour(master));
+        }
+        finally { action.RuntimeResources.Dispose(); }
+    }
+
+    [Fact]
+    public void CurvedModePersistsFailureWithoutLegacyDetailsOrPoiMutation()
+    {
+        CVStartCFC action = CreateRawAction("curved-failure");
+        FakeNodeServices services = new()
+        {
+            DetectCurvedHandler = (_, _) => LuminousAreaDetectionResult.CreateFailure("CurvedBoundary", "IncompleteContour"),
+            PersistHandler = request =>
+            {
+                Assert.Equal(LocalLuminousAreaResultPersistence.ContourResultVersion, request.ResultVersion);
+                Assert.Equal(LocalFindLuminousAreaNode.DetectionFailureResultCode, request.ResultCode);
+                Assert.Empty(request.CreateDetails(48));
+                return 48;
+            }
+        };
+        var node = new LocalFindLuminousAreaNode(services) { LocalizationMode = LocalLuminousAreaMode.CurvedBoundary };
+        try
+        {
+            Assert.Contains("IncompleteContour", Assert.Throws<InvalidOperationException>(() => node.ExecuteSynchronously(action)).Message);
+            Assert.Equal(1, services.PersistCount);
+            Assert.Equal(1, services.PublishCount);
+            Assert.Equal(0, services.UpdatePoiTemplateCount);
+            Assert.False(action.Data.ContainsKey("MasterId"));
+        }
+        finally { action.RuntimeResources.Dispose(); }
+    }
+
+    [Fact]
     public void ConfiguredPoiTemplateUpdatesBeforeResultPersistence()
     {
         CVStartCFC action = CreateRawAction("poi-save-template");
@@ -777,6 +874,78 @@ public sealed class LocalFindLuminousAreaNodeTests
             action.RuntimeResources.Dispose();
             if (File.Exists(filePath)) File.Delete(filePath);
         }
+    }
+
+    [Theory]
+    [InlineData(92, (int)CVCommCore.CVResultType.Camera_Img, true)]
+    [InlineData(92, (int)CVCommCore.CVResultType.Algorithm_Calibration, true)]
+    [InlineData(41, (int)CVCommCore.CVResultType.Camera_Img, false)]
+    [InlineData(0, (int)CVCommCore.CVResultType.Camera_Img, false)]
+    [InlineData(92, (int)ViewResultAlgType.FindLightArea, false)]
+    public void UsesSelectedUpstreamImageAfterNodeFinished(int inputId, int inputType, bool readsFile)
+    {
+        const string localPath = @"C:\capture\previous.png";
+        string inputPath = Path.Combine(Path.GetTempPath(), $"ColorVision-LuminousArea-NewInput-{Guid.NewGuid():N}.png");
+        CVStartCFC original = CreateRawAction("new-upstream-image", localPath);
+        using var resources = original.RuntimeResources;
+        Assert.True(original.TryGetCurrentFrame(out LocalFlowFrame? localFrame));
+        localFrame!.MasterId = 41;
+        original.MasterValue(null, 41, (int)CVCommCore.CVResultType.Camera_Img);
+        var input = new CVStartCFC(original);
+        new CVTransAction(input).NodeFinished("Input", JObject.FromObject(new
+        {
+            MasterId = inputId,
+            MasterResultType = inputType
+        }));
+        var services = new FakeNodeServices
+        {
+            GetImageResultHandler = id => new MeasureResultImgModel { Id = id, FileUrl = inputPath },
+            LoadFrameHandler = path => LocalFrameFileService.Load(path),
+            DetectHandler = (image, _, _) =>
+            {
+                Assert.Equal(readsFile ? 12 : 8, image.cols);
+                return CreateSuccessfulDetection();
+            },
+            PersistHandler = request =>
+            {
+                Assert.Equal(readsFile ? inputPath : localPath, request.ImageFilePath);
+                Assert.Equal(readsFile ? inputId : localFrame.MasterId, JObject.FromObject(request.Parameters).Value<int>("SourceMasterId"));
+                return 193;
+            }
+        };
+        var node = new LocalFindLuminousAreaNode(services);
+        try
+        {
+            if (readsFile) WriteGray8Png(inputPath, 12, 6);
+
+            LocalFindLuminousAreaNodeResultData result = node.ExecuteSynchronously(input);
+
+            Assert.Equal(readsFile ? 1 : 0, services.GetImageResultCount);
+            Assert.Equal(readsFile ? 1 : 0, services.LoadCount);
+            Assert.Equal(readsFile ? inputId : localFrame.MasterId, result.SourceMasterId);
+            Assert.Equal(readsFile ? inputPath : localPath, result.ImageFilePath);
+        }
+        finally
+        {
+            File.Delete(inputPath);
+        }
+    }
+
+    [Fact]
+    public void MissingSelectedImageCannotProduceAResultFromThePreviousFrame()
+    {
+        CVStartCFC action = CreateRawAction("missing-upstream-image");
+        using var resources = action.RuntimeResources;
+        action.MasterValue(null, 92, (int)CVCommCore.CVResultType.Camera_Img);
+        var services = new FakeNodeServices { GetImageResultHandler = _ => null };
+        var node = new LocalFindLuminousAreaNode(services);
+
+        var error = Assert.Throws<InvalidOperationException>(() => node.ExecuteSynchronously(action));
+
+        Assert.Contains("MasterId=92", error.Message);
+        Assert.Equal(1, services.GetImageResultCount);
+        Assert.Equal(0, services.DetectCount);
+        Assert.Equal(0, services.PersistCount);
     }
 
     [Fact]
@@ -1118,6 +1287,17 @@ public sealed class LocalFindLuminousAreaNodeTests
         string.Empty,
         ["Synthetic"]);
 
+    private static LuminousAreaDetectionResult CreateSuccessfulCurvedDetection() => new(
+        true, "CurvedBoundary", null, 0.67, null, string.Empty, null,
+        boundaryGeometry: new FovBoundaryGeometry
+        {
+            Contour = [new(2, 1), new(5, 1), new(6, 2), new(6, 3), new(5, 4), new(2, 4), new(1, 3), new(1, 2)],
+            Center = new(3.5, 2.5),
+            Left = new(1, 2.5), Right = new(6, 2.5), Top = new(3.5, 1), Bottom = new(3.5, 4),
+            DiagonalPoints = [new(2, 1), new(5, 1), new(5, 4), new(2, 4)]
+        },
+        enclosingQuadrilateral: [new(1, 1), new(6, 1), new(6, 4), new(1, 4)]);
+
     private static LocalLuminousAreaCorner[] CreateLocalCorners() =>
     [
         new() { Name = "LT", X = 1, Y = 1 },
@@ -1173,6 +1353,7 @@ public sealed class LocalFindLuminousAreaNodeTests
         public Func<string, LocalFlowFrame> LoadFrameHandler { get; init; } = _ => throw new InvalidOperationException("File loading was not configured.");
         public Func<int, MeasureResultImgModel?> GetImageResultHandler { get; init; } = _ => throw new InvalidOperationException("Image-result loading was not configured.");
         public Func<HImage, RoiRect, double, LuminousAreaDetectionResult> DetectHandler { get; init; } = (_, _, _) => throw new InvalidOperationException("Detection was not configured.");
+        public Func<HImage, RoiRect, LuminousAreaDetectionResult> DetectCurvedHandler { get; init; } = (_, _) => throw new InvalidOperationException("Curved detection was not configured.");
         public Func<string, IReadOnlyList<LocalLuminousAreaCorner>, LocalLuminousAreaPoiTemplateShape> UpdatePoiTemplateHandler { get; init; } = (_, _) => throw new InvalidOperationException("POI-template updating was not configured.");
         public Func<LocalFindLuminousAreaPersistenceRequest, int> PersistHandler { get; init; } = _ => throw new InvalidOperationException("Persistence was not configured.");
         public Action<LocalFindLuminousAreaPublishRequest> PublishHandler { get; init; } = _ => { };
@@ -1201,6 +1382,8 @@ public sealed class LocalFindLuminousAreaNodeTests
             DetectCount++;
             return DetectHandler(image, roi, minimumConfidence);
         }
+
+        public LuminousAreaDetectionResult DetectCurvedBoundary(HImage image, RoiRect roi) => DetectCurvedHandler(image, roi);
 
         public LocalLuminousAreaPoiTemplateShape UpdatePoiTemplate(
             string templateName,

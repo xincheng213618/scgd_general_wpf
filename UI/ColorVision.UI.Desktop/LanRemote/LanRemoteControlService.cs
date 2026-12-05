@@ -600,18 +600,8 @@ refreshStatus();
 
             try
             {
-                string[] lines;
-                using (var stream = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-                {
-                    lines = reader.ReadToEnd()
-                        .Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
-                }
-
-                return lines
-                    .Where(item => !string.IsNullOrWhiteSpace(item))
-                    .TakeLast(count)
-                    .ToList();
+                using var stream = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                return LanRecentLogReader.Read(stream, count);
             }
             catch (Exception ex)
             {

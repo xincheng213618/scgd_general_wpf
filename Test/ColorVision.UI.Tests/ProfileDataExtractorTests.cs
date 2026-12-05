@@ -124,6 +124,27 @@ public sealed class ProfileDataExtractorTests
         });
     }
 
+    [Fact]
+    public void LargeDiagonalPreservesRgb48ChannelsAndSkipsOffImageSamples()
+    {
+        StaTest.Run(() =>
+        {
+            WriteableBitmap bitmap = new(2049, 2049, 96, 96, PixelFormats.Rgb48, null);
+            bitmap.WritePixels(new Int32Rect(1, 1, 1, 1), new ushort[] { 1000, 100, 10 }, 6, 0);
+            bitmap.WritePixels(new Int32Rect(1025, 1025, 1, 1), new ushort[] { 20, 2000, 200 }, 6, 0);
+            bitmap.WritePixels(new Int32Rect(2048, 2048, 1, 1), new ushort[] { 300, 30, 3000 }, 6, 0);
+
+            ProfileData result = ProfileDataExtractor.ExtractAlongPath(
+                [new Point(-1022, -1022), new Point(2048, 2048)], bitmap, totalSteps: 4);
+
+            Assert.True(result.IsMultiChannel);
+            Assert.Equal(new double[] { 1000, 20, 300 }, result.RedChannel);
+            Assert.Equal(new double[] { 100, 2000, 30 }, result.GreenChannel);
+            Assert.Equal(new double[] { 10, 200, 3000 }, result.BlueChannel);
+            AssertValues([358.84, 1202.78, 449.31], result.GrayChannel);
+        });
+    }
+
     private static WriteableBitmap CreateBitmap(
         int width,
         int height,

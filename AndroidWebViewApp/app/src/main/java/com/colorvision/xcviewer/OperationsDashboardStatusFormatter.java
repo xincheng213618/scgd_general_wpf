@@ -6,6 +6,28 @@ final class OperationsDashboardStatusFormatter {
     static final int TONE_ATTENTION = 2;
     static final int TONE_MUTED = 3;
 
+    enum Row {
+        APPLICATION("应用"),
+        FLOW("检测"),
+        DEVICES("设备"),
+        MESSAGES("消息"),
+        ALERTS("告警", "打开问题中心"),
+        PERFORMANCE("性能"),
+        RECOVERY("恢复");
+
+        final String title;
+        final String actionLabel;
+
+        Row(String title) {
+            this(title, "查看详情");
+        }
+
+        Row(String title, String actionLabel) {
+            this.title = title;
+            this.actionLabel = actionLabel;
+        }
+    }
+
     static final class Item {
         final String title;
         final String summary;

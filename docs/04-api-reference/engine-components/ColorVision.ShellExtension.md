@@ -2,17 +2,39 @@
 knowledge_id: "engine.shell-extension"
 knowledge_type: "topic"
 status: "current"
-summary: "Explorer 的 CVRAW/CVCIE COM provider 如何读取像素、生成非测量用途缩略图，以及源码脚本与 ServiceHost 注册的不同副作用和失败边界。"
-aliases: ["文件关联注册","文件关联","FileAssociationHelper","RegisterFileAssociations","资源管理器没有cvraw缩略图","cvcie缩略图颜色不对","缩略图读取会锁文件吗","注册缩略图","卸载缩略图","ColorVision.ShellExtension","CVThumbnailProviderBase","CVRawShellThumbnailProvider","CVCieShellThumbnailProvider","IInitializeWithStream","GetThumbnail","Register.ps1","RegisterThumbnail.ps1"]
-code_paths: ["Engine/ColorVision.ShellExtension","Engine/ColorVision.FileIO/CVFileUtil.cs","ColorVision/Update/Export/FileAssociationHelper.cs","ColorVision/ServiceHost/ServiceHostManagerWindow.xaml.cs","UI/ColorVision.UI/ServiceHost/IColorVisionServiceHostClient.cs","src/ColorVisionServiceHost/ServiceHostCommandHandler.cs","src/ColorVisionServiceHost/Tasks/RegisterThumbnail.ps1","src/ColorVisionServiceHost/Tasks/UnregisterThumbnail.ps1","src/ColorVisionServiceHost/Tasks/RegisterFileAssociations.ps1"]
+summary: "Explorer 的 CVRAW 详细信息、CVRAW/CVCIE 缩略图，以及安装器、ServiceHost 和源码脚本的注册边界。"
+aliases: ["文件关联注册","文件关联","FileAssociationHelper","RegisterFileAssociations","CVRAW 详细信息","CVRAW 资源管理器属性","CVRAW 位深","CvRawPropertyHandler","资源管理器没有cvraw缩略图","cvcie缩略图颜色不对","缩略图读取会锁文件吗","注册缩略图","卸载缩略图","ColorVision.ShellExtension","CVThumbnailProviderBase","CVRawShellThumbnailProvider","CVCieShellThumbnailProvider","IInitializeWithStream","GetThumbnail","Register.ps1","RegisterThumbnail.ps1"]
+code_paths: ["Native/ColorVision.CvRawPropertyHandler","Engine/ColorVision.ShellExtension","Engine/ColorVision.FileIO/CVFileUtil.cs","ColorVision/Update/Export/FileAssociationHelper.cs","ColorVision/ServiceHost/ServiceHostManagerWindow.xaml.cs","UI/ColorVision.UI/ServiceHost/IColorVisionServiceHostClient.cs","src/ColorVisionServiceHost/ServiceHostCommandHandler.cs","src/ColorVisionServiceHost/Tasks/RegisterThumbnail.ps1","src/ColorVisionServiceHost/Tasks/UnregisterThumbnail.ps1","src/ColorVisionServiceHost/Tasks/RegisterFileAssociations.ps1"]
 related: ["engine.index","engine.file-io","platform.service-host","delivery.update"]
 ---
 
-# Explorer 缩略图读取与 COM 注册
+# Explorer 详细信息、缩略图与 COM 注册
 
 `ColorVision.ShellExtension` 将 `.cvraw` / `.cvcie` 的像素转换成 Explorer 缩略图，不参与主程序图像编辑、Flow、结果 overlay 或文件写回。文件头、像素布局与库 API 由 [ColorVision.FileIO](./ColorVision.FileIO.md) 负责；缩略图是便于辨识的显示结果，不能作为 CIE 色彩、检测或标定结果。
 
 工程继承当前 `net10.0-windows` / x64 目标，启用 `EnableComHosting`、`EnableDynamicLoading` 和 unsafe 代码。部署需要同一输出中的 `.comhost.dll`、托管 DLL、FileIO 及 OpenCvSharp 托管/native 依赖。编译成功只证明制品生成，不证明已注册或 Explorer/COM surrogate 已加载正确版本。
+
+## CVRAW 详细信息
+
+Windows x64 全量安装器和新版 `ColorVisionServiceHost` 共用 `%ProgramFiles%\ColorVision System Components\CvRaw`，在此安装并注册 `ColorVision.CvRawPropertyHandler.dll` 和 `ColorVision.CvRaw.propdesc`。完成注册后，可以在 Explorer 中右键 `.cvraw`，进入「属性 → 详细信息」，或用 Explorer 的详细信息窗格查看常用字段。
+
+从旧版进行小版本更新时，更新包按原有流程更新 ServiceHost。新版服务启动后，从自身配套资源补齐已安装电脑的 `.cvraw` 属性注册。系统副本位于主程序更新目录之外。全量安装器和 ServiceHost 共用机器级完成记录和组件锁。CVRAW 系统组件版本 `1` 只在全部注册成功后记录完成，同一版本的后续更新和开机均跳过。出现文件占用或注册失败时，ServiceHost 写日志并留待下次服务启动静默重试，前台不弹窗，也不重启 Explorer。
+
+全量安装器遇到 CVRAW 注册错误时记录原始 HRESULT，主安装可继续。Windows 返回 `INPLACE_S_TRUNCATED` 时，ServiceHost 按属性名称和属性键检查本组件的全部属性。注册仍未齐全时保留本次首次部署的文件供后续检查，完成记录保持缺失。
+
+未登记为每计算机安装的便携目录不会触发注册。发现第三方 `.cvraw` 属性处理器时，ServiceHost 保留现有绑定。新版全量安装器负责卸载组件并清除对应完成记录。仅通过增量升级的旧版 MSI 原本没有这个组件，使用该旧版 MSI 卸载时可能保留扩展。
+
+| 属性 | 取值 |
+| --- | --- |
+| 尺寸、宽度、高度、位深 | Windows 标准图像属性。位深为每像素的总位数，例如三通道 16-bit 为 48 bit。 |
+| 通道数、单通道位深、CVRAW 格式版本 | 从 CVRAW v1、v2、v3 文件头读取。 |
+| 曝光时间、各通道曝光 (ms) | 标准曝光时间在所有通道都有有效且相同的曝光时提供。各通道曝光按文件头的顺序显示，缺失的通道留空。 |
+| 增益、ND 滤镜位置 | 增益为文件头中记录的有限值。ND 表示滤轮位置，优先采用 v3 头中的非负值，其次读取采集记录，位置 0 为有效值。 |
+| 拍摄时间、设备名称、相机厂商、型号、模式和序列号 | 从采集记录读取，拍摄时间使用 Windows 标准日期属性。设备身份及时间以文件内的记录为准。 |
+| 采集通道顺序、平均帧数、传感器裁剪区、光学中心 | 采集通道顺序为采集记录中的通道名称。裁剪区和光学中心基于翻转前的像素坐标，显式记录的全零裁剪区显示为「全幅」。 |
+| 校正模板 | 从校正来源记录读取；模板名称可用于追溯。 |
+
+属性处理器使用 Windows `IPropertyStore` 和 `IInitializeWithStream`。读取文件头、核对像素负载范围后，直接定位附加记录。在尾部有效、主体不超过 256 KiB 且 SHA-256 完整时读取 v1 采集和校正来源记录。缺失或不可读的附加字段返回空值，已有头部字段仍可显示。无效头或截断像素负载不产生图像属性。处理器对文件只读，像素负载和源文件名均跳过。注册后其他 Windows 属性系统客户端也能查询这些值。正式验收需在独立 Windows 环境确认安装、详情页、Explorer 的详细信息窗格和卸载后的实际行为。
 
 ## 输入、读取与资源生命周期
 

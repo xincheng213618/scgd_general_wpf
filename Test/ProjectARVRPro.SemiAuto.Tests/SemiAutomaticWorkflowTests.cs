@@ -8,6 +8,26 @@ namespace ProjectARVRPro.SemiAuto.Tests;
 
 public class SemiAutomaticWorkflowTests
 {
+    [Theory]
+    [InlineData("0", "true", true, true, "Passed", true)]
+    [InlineData("0", "True", false, true, "Passed", false)]
+    [InlineData("0", "true", true, false, "Passed", false)]
+    [InlineData("0", "true", false, false, "Passed", false)]
+    [InlineData("0", "false", true, true, "Failed", false)]
+    [InlineData("-2", "true", true, true, "Failed", false)]
+    [InlineData("0", "", true, true, "Unconfirmed", false)]
+    [InlineData("0", "PASS", true, true, "Unconfirmed", false)]
+    public void FinalStatusRequiresAnExplicitPassAndSuccessfulShutdownAndArchive(
+        string code, string totalResult, bool powerOffSucceeded, bool archiveSucceeded, string verdict, bool isSuccess)
+    {
+        var result = new SemiAutomaticFinalResult(code, totalResult, powerOffSucceeded, archiveSucceeded);
+
+        Assert.Equal(verdict, result.Verdict.ToString());
+        Assert.Equal(powerOffSucceeded, result.PowerOffSucceeded);
+        Assert.Equal(archiveSucceeded, result.ArchiveSucceeded);
+        Assert.Equal(isSuccess, result.IsSuccess);
+    }
+
     [Fact]
     public async Task SuccessfulPgResponseTriggersArvrConfirmationAfterPgCompletes()
     {

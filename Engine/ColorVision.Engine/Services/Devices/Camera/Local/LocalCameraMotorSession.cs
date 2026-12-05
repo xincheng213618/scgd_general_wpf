@@ -21,6 +21,8 @@ internal sealed record LocalMotorSettings(bool Enabled, bool CameraLinkage, FOCU
         config.HomeTimeout, config.DwTimeOut, config.MinPosition, config.MaxPosition, config.FindFuncModel,
         config.VID?.IsUseVID == true, config.VID?.MappingFileName ?? string.Empty);
 
+    internal bool SupportsPowerControl => Controller is FOCUS_COMMUN.VID_SERIAL or FOCUS_COMMUN.SV6100;
+
     internal void Validate()
     {
         if (!Enabled) return;
@@ -40,9 +42,10 @@ internal interface ILocalCameraMotorNative
     int Open(ref IntPtr handle, LocalMotorSettings settings);
     void Configure(IntPtr handle, LocalMotorSettings settings);
     int Close(IntPtr handle);
+    int SetPowerEnabled(IntPtr handle, bool enabled);
     int Move(IntPtr handle, int position, int timeout);
     int GetPosition(IntPtr handle, out int position, int timeout);
-    int Home(IntPtr handle, LocalMotorSettings settings);
+    int Home(IntPtr handle, LocalMotorSettings settings, out ushort statusWord, out int driveErrorCode);
     int Aperture(IntPtr handle, float aperture, int timeout);
     void PrepareFocus(IntPtr cameraHandle, float exposure, float gain);
     int EvaluateFocus(IntPtr cameraHandle, EvaFunc evaluation, out double value, Action<LocalAutoFocusFrame>? preview);
@@ -67,9 +70,25 @@ internal sealed class LocalCameraMotorNative : ILocalCameraMotorNative
         }
     }
     public int Close(IntPtr handle) { lock (nativeSync) return cvCameraCSLib.CM_ShutDown(handle); }
+    public int SetPowerEnabled(IntPtr handle, bool enabled) { lock (nativeSync) return cvCameraCSLib.CM_EnablePower(handle, enabled); }
     public int Move(IntPtr handle, int position, int timeout) { lock (nativeSync) return cvCameraCSLib.CM_MoveAbsPostion(handle, position, (uint)timeout); }
     public int GetPosition(IntPtr handle, out int position, int timeout) { lock (nativeSync) return cvCameraCSLib.CM_GetPosition(handle, out position, (uint)timeout); }
-    public int Home(IntPtr handle, LocalMotorSettings settings) { lock (nativeSync) return cvCameraCSLib.CM_GoHomeEx(handle, (int)settings.HomeWay, (uint)settings.HomeTimeout); }
+    public int Home(IntPtr handle, LocalMotorSettings settings, out ushort statusWord, out int driveErrorCode)
+    {
+        lock (nativeSync)
+        {
+            try
+            {
+                return cvCameraCSLib.CM_GoHomeDetailed(handle, (int)settings.HomeWay, (uint)settings.HomeTimeout, out statusWord, out driveErrorCode);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                statusWord = 0;
+                driveErrorCode = -1;
+                return cvCameraCSLib.CM_GoHomeEx(handle, (int)settings.HomeWay, (uint)settings.HomeTimeout);
+            }
+        }
+    }
     public int Aperture(IntPtr handle, float aperture, int timeout) { lock (nativeSync) return cvCameraCSLib.CM_MoveDiaphragm(handle, aperture, (uint)timeout); }
     public void PrepareFocus(IntPtr cameraHandle, float exposure, float gain)
     {
@@ -101,16 +120,26 @@ internal sealed class LocalCameraMotorNative : ILocalCameraMotorNative
     }
 }
 
-// All instance operations run under the owning LocalCameraSession.SyncRoot.
+// Commands run under the owning LocalCameraSession.SyncRoot. The UI reads PowerEnabled without that lock.
 internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
 {
+    private enum PowerState { Unavailable, Enabled, Released }
+
     private const string VidMappingError = "读取电机 VID 映射失败，请检查映射文件和系数。";
     private static readonly object ownersSync = new();
     private static readonly Dictionary<string, LocalCameraMotorSession> owners = new(StringComparer.OrdinalIgnoreCase);
     private IntPtr handle;
     private LocalMotorSettings? connection;
     private bool ready;
+    private volatile PowerState powerState;
     private string? openError;
+
+    internal bool? PowerEnabled => powerState switch
+    {
+        PowerState.Enabled => true,
+        PowerState.Released => false,
+        _ => null
+    };
 
     internal void Open(MotorConfig config)
     {
@@ -132,6 +161,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
             native.Configure(handle, settings);
             ready = true;
             openError = null;
+            powerState = settings.SupportsPowerControl ? PowerState.Enabled : PowerState.Unavailable;
         }
         catch (Exception error)
         {
@@ -157,6 +187,23 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         return connection;
     }
 
+    internal void SetPowerEnabled(bool enabled)
+    {
+        var settings = RequireOpen();
+        if (!settings.SupportsPowerControl) throw new InvalidOperationException(EngineLocalization.Get("此电机类型不支持切换使能。"));
+        var requestedState = enabled ? PowerState.Enabled : PowerState.Released;
+        if (powerState == requestedState) return;
+        Check(native.SetPowerEnabled(handle, enabled), enabled ? EngineLocalization.Get("使能本地电机") : EngineLocalization.Get("解除本地电机使能"));
+        powerState = requestedState;
+    }
+
+    internal LocalMotorSettings EnsureMotionAllowed()
+    {
+        var settings = RequireOpen();
+        if (powerState == PowerState.Released) throw new InvalidOperationException(EngineLocalization.Get("本地电机已解除使能，请先恢复使能再执行电机操作。"));
+        return settings;
+    }
+
     internal int ReadPosition()
     {
         var settings = RequireOpen();
@@ -166,7 +213,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
 
     internal int Move(int position, bool absolute)
     {
-        var settings = RequireOpen();
+        var settings = EnsureMotionAllowed();
         long target = absolute ? position : (long)ReadPosition() + position;
         if (target < int.MinValue || target > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(position), "目标位置超出电机位置接口的整数范围。");
         Check(native.Move(handle, (int)target, settings.Timeout), "移动本地电机");
@@ -176,7 +223,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
     internal (int Position, double? VidPosition) MoveToVid(double targetMm)
     {
         if (!double.IsFinite(targetMm)) throw new ArgumentException(EngineLocalization.Get("CameraPanel_VidMoveInvalid"), nameof(targetMm));
-        var settings = RequireOpen();
+        var settings = EnsureMotionAllowed();
         var mapping = ReadVidMapping(settings) ?? throw new InvalidOperationException(EngineLocalization.Get("CameraPanel_VidMoveDisabled"));
         int? position;
         try { position = VidMappingCoefficients.FindFirstPosition(mapping, targetMm, settings.Minimum, settings.Maximum); }
@@ -191,13 +238,33 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
 
     internal int Home()
     {
-        Check(native.Home(handle, RequireOpen()), "本地电机回零");
+        var settings = EnsureMotionAllowed();
+        int code = native.Home(handle, settings, out ushort statusWord, out int driveErrorCode);
+        if (code == cvErrorDefine.CV_ERR_MOTOR_GOHOME_DRIVE_FAULT)
+        {
+            string message = driveErrorCode >= 0
+                ? string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("LocalMotor_HomingDriveFault"), driveErrorCode, statusWord)
+                : string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("LocalMotor_HomingDriveFaultCodeUnavailable"), statusWord);
+            throw new InvalidOperationException(message);
+        }
+        if (code == cvErrorDefine.CV_ERR_MOTOR_GOHOME_TIMEOUT)
+        {
+            throw new TimeoutException(string.Format(CultureInfo.CurrentCulture,
+                EngineLocalization.Get("LocalMotor_HomingTimedOut"), settings.HomeTimeout, code));
+        }
+        if (code == cvErrorDefine.CV_ERR_MOTOR_GOHOME)
+        {
+            throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture,
+                EngineLocalization.Get("LocalMotor_HomingFailed"), code));
+        }
+
+        Check(code, EngineLocalization.Get("本地电机回零"));
         return ReadPosition();
     }
 
     internal void Aperture(double aperture)
     {
-        var settings = RequireOpen();
+        var settings = EnsureMotionAllowed();
         if (!double.IsFinite(aperture) || aperture <= 0 || aperture > float.MaxValue) throw new ArgumentOutOfRangeException(nameof(aperture), "光圈必须为大于 0 的有限值。");
         Check(native.Aperture(handle, (float)aperture, settings.Timeout), "设置本地镜头光圈");
     }
@@ -205,7 +272,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
     internal LocalAutoFocusResult AutoFocus(IntPtr cameraHandle, LocalAutoFocusSettings focus, float exposure, float gain, CancellationToken token,
         Action<LocalAutoFocusFrame>? preview = null, Action<int, double?, double?>? progress = null, bool includeVid = true)
     {
-        var settings = RequireOpen();
+        var settings = EnsureMotionAllowed();
         focus.Validate();
         if (!float.IsFinite(exposure) || exposure <= 0 || !float.IsFinite(gain) || gain < 0)
             throw new ArgumentException("对焦曝光须为正有限值，增益须为非负有限值。");
@@ -295,6 +362,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         connection = null;
         ready = false;
         openError = null;
+        powerState = PowerState.Unavailable;
     }
 
     internal static void Check(int code, string operation)

@@ -56,7 +56,7 @@ public partial class CloudDriveWindow : Window
 
     private void AddFiles_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Multiselect = true, Title = LocalizedText.Get("选择要分享的文件"), Filter = "所有文件|*.*" };
+        var dialog = new OpenFileDialog { Multiselect = true, Title = LocalizedText.Get("选择要分享的文件"), Filter = LocalizedText.Get("所有文件|*.*") };
         if (dialog.ShowDialog(this) == true) AddPaths(dialog.FileNames);
     }
 

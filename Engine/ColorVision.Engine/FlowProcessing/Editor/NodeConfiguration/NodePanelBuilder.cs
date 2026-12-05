@@ -91,23 +91,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration
 
         private static Button CreateOpenTemplateEditorButton(ITemplate template, ComboBox comboBox, Action refresh)
         {
-            TextBlock textBlock = new TextBlock
-            {
-                Text = "\uE713",
-                HorizontalAlignment = HorizontalAlignment.Center,
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = 15,
-                Foreground = (Brush)Application.Current.Resources["GlobalTextBrush"]
-            };
-
-            Button button = new Button
-            {
-                Width = 20,
-                Padding = new Thickness(2),
-                BorderThickness = new Thickness(0),
-                Margin = new Thickness(5, 0, 0, 0),
-                Content = textBlock
-            };
+            Button button = FlowNodePropertyEditorRegistration.CreateTemplateManagerButton();
             button.Click += (_, _) =>
             {
                 int selectedIndex = comboBox.SelectedItem is TemplateBase ? comboBox.SelectedIndex : -1;

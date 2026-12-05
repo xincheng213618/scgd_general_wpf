@@ -31,9 +31,7 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 ### 源像素提交与显示发布
 
-静态 PNG/TIFF 的格式解码仍由 ImageEditor 负责。`IAsyncImageOpen.OpenImageAsync` 的 Task 在内容发布完成后结束，兼容的 `OpenImage` 保留旧入口；宿主可等待 `ImageView.ImageOpenCompletion`。换图和清空取消旧请求，迟到的能力准备结果必须释放，不能发布到新图；失败通过完成 Task 返回，格式器日志不等于成功完成。连续帧不使用此静态完成契约。
-
-在图像画布右键选择 **在新窗口中打开图像**，可以在独立的 `ImageView` 中查看当前图像。画布为空或仅有结果占位图时不显示该入口。新窗口有自己的图像生命周期，关闭时释放其 `ImageView`。
+静态 PNG/TIFF 的格式解码仍由 ImageEditor 负责。`IAsyncImageOpen.OpenImageAsync` 的 Task 在内容发布完成后结束，兼容的 `OpenImage` 保留旧入口。宿主调用 `TryOpenImage` 后可等待 `ImageView.ImageOpenCompletion`，旧式同步打开器抛出的异常也会从该 Task 返回，失败后允许重试同一路径。换图和清空取消旧请求。打开器回调触发换图时，新请求拥有当前完成 Task 和工具，旧请求的结果只完成自己的 Task。迟到的能力准备结果必须释放，不能发布到新图。连续帧不使用此静态完成契约。
 
 解码结果 `DecodedImageContent` 独立保存无损样本和可识别参数，浮点 TIFF 的 Gray16 显示代理不作为测量原图。可选 `IImageContentProvider` 在正式发布前验证并组装能力，`ImageDocument` 持有内容和 `IImageContentCapability` 生命周期；ImageEditor 不依赖 Engine。实际编辑、换文件、清空及关闭撤销能力和旧缓冲，参数继续作为只读记录。`SetDisplayLayerSource` 专用于有明确坐标对应的显示/算法层切换，保留内容身份和测量能力；普通 `SetImageSource` 或像素提交仍是内容变更。几何变换没有同步测量坐标的契约，因此同样撤销能力。版本化参数与导出边界见 [CV 图像导出](../engine-components/cv-image-export.md)。
 
@@ -49,7 +47,7 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 源赋值与显示发布要求 UI Dispatcher；`NotifySourcePixelsChanged()` 保留后台生产者的通知入口。帧存储同步退役旧版本、原子失效显示请求，随后算法与图元清理调度到 UI。同步回调为新版本创建的 preview、analysis 或 overlay 必须保留，不能让迟到的旧版本清理将它移除。文档释放后拒绝源赋值，失败的提交也不能重新挂回像素引用。
 
-异步显示请求通过 `BeginRequest()` 捕获 `(DocumentId, SourceRevision, Generation)`，`TryPublish` 只接受仍有效的请求；新的显示选择或文档变更使旧请求失效。单通道提取持有读取租约直到后台读取完成，迟到输出即使仍拥有有效内存，也不能覆盖新的显示选择。`Publish` 是 UI 同步发布边界，不提供文件、像素运算或任意外部回调的整体事务。
+异步显示请求通过 `BeginRequest()` 捕获 `(DocumentId, SourceRevision, Generation)`，`TryPublish` 只接受仍有效的请求。单通道提取在后台持有源帧租约或匹配初始显示的大幅 RGB48 TIFF 不可变像素，后者可直接分块读取。更换源图或提交像素编辑后按当前源取帧，迟到输出也不能覆盖新的显示选择。`Publish` 是 UI 同步发布边界，不提供文件、像素运算或任意外部回调的整体事务。
 
 文档变更会使旧显示和算法范围失效。算法提交的 claim、回滚及重入仲裁由 `ImageOperationCoordinator` 负责。 [统一算法平台](../../02-developer-guide/core-concepts/image-algorithm-platform-v1.md)
 
@@ -86,7 +84,7 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 处理输出也在后台复制成独立冻结位图，并在后台释放 native 输出，不借用或改写已有 `FunctionImage`，以免破坏其它预览或输出仍保留的图像。发布时先通过 `CommitSourcePixels` 提交此次处理对应的冻结源，再通过 `Presentation.Publish` 发布同帧结果。因此当前基准源与显示结果来自同一帧，source revision 仍按帧提交推进；流身份和序号用于调度，不替代文档版本。
 
-提交期间若重入回调又换图、推进版本、重置流、选择新显示或取得新的算法预览，此帧停止发布并重置流状态。`SelectionVersion` 区分显式显示选择与文档失效时清理旧预览的基准恢复，后者不应被当成新选择而阻断正常帧。已有处理结果的帧提交通过精确匹配文档、源引用及下一版本的作用域，延后自身失效清理造成的原图发布，避免单通道或伪彩之间插入全彩图；正常结果和同步回调的新显示均优先，未完成且没有后继选择的提交仍恢复基准源。新选择在该版本创建的显示请求也保留有效性，不能被后置清理当成旧请求作废。
+提交期间若同步回调又换图、推进版本、重置流、选择新显示或取得新的算法预览，新状态优先。显示源变化回调结束时，只有当前文档和画面仍对应本帧才发出 `FramePresented`。`SelectionVersion` 区分显式显示选择与文档失效时清理旧预览的基准恢复，后者不应被当成新选择而阻断正常帧。已有处理结果的帧提交通过精确匹配文档、源引用及下一版本的作用域，延后自身失效清理造成的原图发布，避免单通道或伪彩之间插入全彩图；正常结果和同步回调的新显示均优先，未完成且没有后继选择的提交仍恢复基准源。新选择在该版本创建的显示请求也保留有效性，不能被后置清理当成旧请求作废。
 
 换图、释放、流重置、参数变化、所选通道和调用方的发布条件均参与过期检查。未开启伪彩时，Composite 直接发布冻结源，RGB 单通道则在后台提取对应灰度显示，文档仍保留完整彩色帧。开启伪彩按当前源通道处理，关闭后继续呈现最后一帧的所选通道；通道切换和伪彩参数调整通过 `RefreshCurrent()` 重处理最后的冻结帧。native 处理异常时，仍有效的请求回退到该帧原图，清除旧处理显示。重置不承诺中断正在执行的 native 调用，迟到输出会释放；实时请求仍需已有基准源，缺少基准时先发布原图建立源。上游指标计算见[相机实时链](../../01-user-guide/devices/camera.md#本地视频与实时伪彩)。
 
@@ -118,6 +116,10 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 上下文构造只匹配 `EditorContext`、`DrawEditorContext`、`ImageProcessingContext`、`DrawCanvas`、`TextEditingContext`、`ImageViewConfig` 六种精确类型；选择参数最多且所有参数可解析的 public 构造。它不是通用 DI，不自动匹配基类、任意接口或新增服务。每个视图装配自己的扩展实例，程序集与类型的缓存规则见[UI 扩展发现](./ui-runtime-handoff.md)。
 
 只有实现 `IAlgorithmCatalogBoundMenu` 的菜单走 runtime descriptor/adapter/capability 门禁；不能把该门禁泛化到所有右键菜单或直接 native 工具。后者见[本地 Native 分析](../algorithms/local-native-analysis.md)。
+
+ImageView 画布的右键菜单通过 `MenuAppearance.ShowIcons` 隐藏各级菜单项的前置装饰图标，保留勾选状态、快捷键文字和子菜单箭头。该设置覆盖画布、图元和扩展提供的菜单项。
+
+图像处理提交像素或裁剪替换当前图像后，画布右键菜单显示 **清空**。源文件可重新打开时也显示 **还原原图**。左侧工具栏可直接清空已载入的图像。
 
 `RefreshToolBars` 委托 `EditorToolbarComposer` 移除自己生成的 UI 元素，并从现有工具集合重新装配；它不重扫程序集、重建打开器或发现新加载插件。composer 只拥有 UI 附着，工具实例仍由工厂管理。初始化时工厂早于 `Crosshair` 创建，随后才执行 `IImageComponent.Execute` 等步骤；扩展构造不能假定所有视图服务都已就绪。
 

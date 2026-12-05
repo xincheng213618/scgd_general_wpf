@@ -161,38 +161,14 @@
   </data>  <data name="Sched_ExecHistory" xml:space="preserve">
     <value>Execution History</value>
   </data>
-  <data name="Sched_ExecHistoryTooltip" xml:space="preserve">
-    <value>View execution history of all tasks</value>
-  </data>
   <data name="Sched_ExportCsv" xml:space="preserve">
     <value>Export CSV</value>
-  </data>
-  <data name="Sched_ExportCsvTooltip" xml:space="preserve">
-    <value>Export task list to CSV file</value>
   </data>
   <data name="Sched_ExportJson" xml:space="preserve">
     <value>Export JSON</value>
   </data>
-  <data name="Sched_ExportJsonTooltip" xml:space="preserve">
-    <value>Export task configuration to JSON file</value>
-  </data>
   <data name="Sched_ExportReport" xml:space="preserve">
     <value>Export Report</value>
-  </data>
-  <data name="Sched_ExportReportTooltip" xml:space="preserve">
-    <value>Export execution statistics report</value>
-  </data>
-  <data name="Sched_SuccessFail" xml:space="preserve">
-    <value>Success/Fail</value>
-  </data>
-  <data name="Sched_Priority" xml:space="preserve">
-    <value>Priority</value>
-  </data>
-  <data name="Sched_ExecTimeMs" xml:space="preserve">
-    <value>Execution Time(ms)</value>
-  </data>
-  <data name="Sched_LastResult" xml:space="preserve">
-    <value>Last Result</value>
   </data>
   <data name="Sched_EditTask" xml:space="preserve">
     <value>Edit Task</value>
@@ -203,14 +179,8 @@
   <data name="Sched_PauseTask" xml:space="preserve">
     <value>Pause Task</value>
   </data>
-  <data name="Sched_ResumeTask" xml:space="preserve">
-    <value>Resume Task</value>
-  </data>
   <data name="Sched_DeleteTask" xml:space="preserve">
     <value>Delete Task</value>
-  </data>
-  <data name="Sched_RunNow" xml:space="preserve">
-    <value>Run Now</value>
   </data>
   <data name="Sched_ExecHistoryMenu" xml:space="preserve">
     <value>Execution History</value>
@@ -328,9 +298,6 @@
   </data>
   <data name="Sched_ClearDone" xml:space="preserve">
     <value>Clear completed</value>
-  </data>
-  <data name="Sched_RepeatCount" xml:space="preserve">
-    <value>Repeat Count</value>
   </data>
   <data name="Sched_Interval" xml:space="preserve">
     <value>Interval</value>

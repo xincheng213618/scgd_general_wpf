@@ -160,6 +160,9 @@ namespace ProjectARVRPro.Process.ScreenDefects
             if (!string.IsNullOrWhiteSpace(master.ImgFile))
                 ctx.Result.FileName = master.ImgFile;
 
+            if (master.ResultCode is int resultCode && resultCode != 0)
+                throw new InvalidDataException($"屏幕缺陷检测结果 {master.Id} 执行失败，ResultCode={resultCode}。");
+
             var details = (ReadDetails != null ? ReadDetails(master.Id) : ctx.TryReadDetails(DeatilCommonDao.Instance, master.Id))
                 ?? throw new InvalidDataException($"无法读取屏幕缺陷检测结果 {master.Id} 的明细。");
             var detail = details.MaxBy(detail => detail.Id)

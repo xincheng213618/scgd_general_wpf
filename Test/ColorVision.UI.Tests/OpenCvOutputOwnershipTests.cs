@@ -43,12 +43,11 @@ public sealed class OpenCvOutputOwnershipTests
     }
 
     [Theory]
-    [InlineData(true, AlgorithmImageFormat.Gray8)]
-    [InlineData(false, AlgorithmImageFormat.Bgr24)]
-    public async Task FormatChangingOperationsPublishIndependentPackedPixels(bool canny, AlgorithmImageFormat expectedFormat)
+    [InlineData(true, AlgorithmImageFormat.Gray8, 19, 13)]
+    [InlineData(true, AlgorithmImageFormat.Gray8, 1025, 1027)]
+    [InlineData(false, AlgorithmImageFormat.Bgr24, 19, 13)]
+    public async Task FormatChangingOperationsPublishIndependentPackedPixels(bool canny, AlgorithmImageFormat expectedFormat, int width, int height)
     {
-        const int width = 19;
-        const int height = 13;
         const AlgorithmImageFormat sourceFormat = AlgorithmImageFormat.Bgra64;
         int stride = width * sourceFormat.BytesPerPixel() + 16;
         byte[] padded = new byte[stride * height];
@@ -113,15 +112,17 @@ public sealed class OpenCvOutputOwnershipTests
     }
 
     [Theory]
-    [InlineData(AlgorithmImageFormat.Gray16)]
-    [InlineData(AlgorithmImageFormat.Bgra64)]
-    public async Task HistogramEqualizationMatchesOriginalDepthNormalization(AlgorithmImageFormat format)
+    [InlineData(AlgorithmImageFormat.Gray16, 257, 131, 6)]
+    [InlineData(AlgorithmImageFormat.Bgra64, 257, 131, 6)]
+    [InlineData(AlgorithmImageFormat.Bgr48, 1025, 727, 6)]
+    [InlineData(AlgorithmImageFormat.Bgr48, 1025, 727, 0)]
+    [InlineData(AlgorithmImageFormat.Bgra64, 1025, 727, 6)]
+    [InlineData(AlgorithmImageFormat.Bgra64, 1025, 727, 0)]
+    public async Task HistogramEqualizationMatchesOriginalDepthNormalization(AlgorithmImageFormat format, int width, int height, int padding)
     {
-        const int width = 257;
-        const int height = 131;
         int pixelBytes = format.BytesPerPixel();
         int channels = pixelBytes / sizeof(ushort);
-        int stride = width * pixelBytes + 6;
+        int stride = width * pixelBytes + padding;
         byte[] padded = new byte[stride * height];
         Array.Fill(padded, byte.MaxValue);
         for (int y = 0; y < height; y++)

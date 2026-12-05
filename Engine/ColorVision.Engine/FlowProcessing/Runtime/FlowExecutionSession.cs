@@ -258,10 +258,7 @@ namespace ColorVision.Engine.FlowProcessing
                 ResetNodeTitleProgress();
                 string msg = $"{completedFlowName} {flowControlData.EventName}{Environment.NewLine}{ColorVision.Engine.Properties.Resources.Flow_NodeLabel}{lastNodes}{Environment.NewLine}{flowControlData.Params}{Environment.NewLine}{_stopwatch.ElapsedMilliseconds}ms";
                 lock (_executionStateSync)
-                {
                     _completedErrorNodeKey = completedErrorNodeKey;
-                    _hasCompletedSummary = true;
-                }
                 View.ShowExecutionSummary(msg);
                 if (!View.IsStandalone)
                     FlowEngineManager.BatchProgress = 100;
@@ -302,7 +299,7 @@ namespace ColorVision.Engine.FlowProcessing
                         _stopwatch.ElapsedMilliseconds) { FlowKey = flowKey },
                     journalScope);
             FlowRuntimeActivityRegistry.UpdateFinalOutcome(
-                flowControlData.SerialNumber,
+                flowControlData.ExecutionId,
                 FlowRunFinalizer.ResolveRecordedStatus(finalizedData.FinalOutcome),
                 _stopwatch.ElapsedMilliseconds);
             PublishRunFinalized(finalizedData);
@@ -493,7 +490,6 @@ namespace ColorVision.Engine.FlowProcessing
         private readonly AsyncOperationDrain _pendingNodeExecutionDrain = new();
         private CVCommonNode? _lastFailedNode;
         private string? _completedErrorNodeKey;
-        private bool _hasCompletedSummary;
         private TaskCompletionSource<bool>? _terminalNodeEndCompletion;
         private long _executionGeneration;
 
@@ -557,7 +553,6 @@ namespace ColorVision.Engine.FlowProcessing
             {
                 _lastFailedNode = null;
                 _completedErrorNodeKey = null;
-                _hasCompletedSummary = false;
                 _terminalNodeEndCompletion?.TrySetResult(true);
                 _terminalNodeEndCompletion = null;
             }
@@ -705,8 +700,9 @@ namespace ColorVision.Engine.FlowProcessing
                     _runningNodeNames.TryRemove(algorithmNode.NodeID, out _);
 
                 FlowNodeRecord record = execution.Record;
-                record.EndTime = DateTime.Now;
-                record.ElapsedMs = (long)(record.EndTime.Value - record.StartTime).TotalMilliseconds;
+                DateTime endedAt = DateTime.Now;
+                record.EndTime = endedAt;
+                record.ElapsedMs = (long)(endedAt - record.StartTime).TotalMilliseconds;
                 if (record.ElapsedMs > 0)
                 {
                     _nodeExpectedDurations[algorithmNode.NodeID] = record.ElapsedMs;
@@ -732,8 +728,12 @@ namespace ColorVision.Engine.FlowProcessing
                         nodeMsg.RecvPayload = e.RecvPayload;
                         nodeMsg.StatusCode = e.RecvStatusCode;
                         nodeMsg.StatusMessage = e.RecvStatusMessage;
-                        nodeMsg.State = (e.RecvStatusCode.HasValue && e.RecvStatusCode.Value == 0)
-                            ? FlowMessageState.Success : FlowMessageState.Fail;
+                        nodeMsg.State = e.FailureKind switch
+                        {
+                            FlowFailureKind.Timeout => FlowMessageState.Timeout,
+                            _ when e.RecvStatusCode == 0 => FlowMessageState.Success,
+                            _ => FlowMessageState.Fail,
+                        };
                     }
                     else
                     {
@@ -751,7 +751,7 @@ namespace ColorVision.Engine.FlowProcessing
                     attemptErrorMessage =
                         e.RecvStatusMessage ?? "节点执行已取消。";
                 }
-                else if (e?.RecvStatusCode == 0)
+                else if (e?.RecvStatusCode == 0 && e.FailureKind != FlowFailureKind.Timeout)
                 {
                     attemptOutcome = "Succeeded";
                 }
@@ -771,13 +771,15 @@ namespace ColorVision.Engine.FlowProcessing
                     attemptErrorMessage = e.RecvStatusMessage;
                 }
 
-                Task completionWrite = PersistNodeCompletionAsync(
-                    execution,
-                    algorithmNode,
-                    e,
+                Action<FlowNodeAttempt?>? completeJournal = execution.JournalScope?.CaptureObservedNodeCompletion(
+                    execution.InvocationId,
+                    record.NodeId,
+                    record.NodeName,
+                    endedAt.ToUniversalTime(),
                     attemptOutcome,
                     attemptErrorCode,
                     attemptErrorMessage);
+                Task completionWrite = PersistNodeCompletionAsync(execution, completeJournal);
                 FlowNodeRecordDataBaseHelper.TrackPendingWrite(
                     completionWrite);
 
@@ -828,62 +830,20 @@ namespace ColorVision.Engine.FlowProcessing
             execution.Attempt = execution.JournalScope?.TryBeginAttempt(
                 nodeId,
                 execution.InvocationId,
-                insertId > 0 ? insertId : null);
+                insertId > 0 ? insertId : null,
+                execution.Record.StartTime.ToUniversalTime());
         }
 
         private static async Task PersistNodeCompletionAsync(
             PendingNodeExecution execution,
-            CVCommonNode node,
-            FlowEngineNodeEndEventArgs? e,
-            string attemptOutcome,
-            string? attemptErrorCode,
-            string? attemptErrorMessage)
+            Action<FlowNodeAttempt?>? completeJournal)
         {
             await execution.StartWriteTask.ConfigureAwait(false);
             await FlowNodeRecordDataBaseHelper.UpdateNodeExecutionAsync(
                     execution.Record,
                     execution.Message)
                 .ConfigureAwait(false);
-            WriteNodeCompletionJournal(
-                execution,
-                node,
-                attemptOutcome,
-                attemptErrorCode,
-                attemptErrorMessage);
-        }
-
-        private static void WriteNodeCompletionJournal(
-            PendingNodeExecution execution,
-            CVCommonNode node,
-            string attemptOutcome,
-            string? attemptErrorCode,
-            string? attemptErrorMessage)
-        {
-            execution.JournalScope?.TryCompleteAttempt(
-                execution.Attempt,
-                attemptOutcome,
-                attemptErrorCode,
-                attemptErrorMessage);
-            if (!string.Equals(
-                attemptOutcome,
-                "Succeeded",
-                StringComparison.Ordinal)
-                && !string.Equals(
-                    attemptOutcome,
-                    "Canceled",
-                    StringComparison.Ordinal))
-            {
-                execution.JournalScope?.TryCreateIncident(
-                    $"node-failure:{execution.InvocationId}",
-                    attemptOutcome == "TimedOut"
-                        ? "NodeTimeout"
-                        : "NodeExecutionFailed",
-                    "Error",
-                    $"{node.OnGetDrawTitle()} {attemptOutcome}",
-                    node.NodeID,
-                    execution.Attempt?.Id,
-                    attemptErrorMessage);
-            }
+            completeJournal?.Invoke(execution.Attempt);
         }
 
         private void NodeRunEvent(object sender, FlowEngineNodeRunEventArgs e)
@@ -969,6 +929,15 @@ namespace ColorVision.Engine.FlowProcessing
                 {
                     execution = TakePendingNodeExecution(writeKey, exactQueue);
                     return true;
+                }
+
+                if (writeKey.MessageId.Length > 0)
+                {
+                    NodeExecutionKey unidentifiedKey = writeKey with { MessageId = string.Empty };
+                    execution = _pendingNodeExecutions.TryGetValue(unidentifiedKey, out var unidentifiedQueue)
+                        ? TakePendingNodeExecution(unidentifiedKey, unidentifiedQueue)
+                        : null;
+                    return execution != null;
                 }
 
                 NodeExecutionKey oldestKey = default;
@@ -1320,6 +1289,11 @@ namespace ColorVision.Engine.FlowProcessing
                 if (preProcessFailure != null)
                 {
                     unstartedBatchResult = preProcessFailure;
+                    journalScope?.TryCreateIncident(
+                        "pre-process-failed",
+                        "PreProcessFailed",
+                        "Error",
+                        preProcessFailure);
                     View.ShowExecutionSummary(preProcessFailure);
                     return new FlowRunCoreResult(null, null, StartupFailureReason: preProcessFailure);
                 }
@@ -1422,8 +1396,9 @@ namespace ColorVision.Engine.FlowProcessing
                         // Bounded fallback for journal initialization/snapshot
                         // failures. Record exactly once at the terminal boundary.
                         FlowNodeRecordDataBaseHelper.RecordFlowRun(
-                            preparedBatch.TId ?? 0,
+                            preparedBatch,
                             flowName,
+                            executionSnapshot.FlowKey,
                             sn,
                             unstartedBatchStatus,
                             _stopwatch.ElapsedMilliseconds);
@@ -1519,13 +1494,8 @@ namespace ColorVision.Engine.FlowProcessing
                 FlowControl.Stop();
             }
 
-            bool hasCompletedPresentation;
-            lock (_executionStateSync)
-                hasCompletedPresentation = hasActiveLifecycle
-                    && _runLifecycle.IsActiveRun(CurrentBatch?.Code)
-                    && _hasCompletedSummary;
-            // A stop request during post-processing must preserve the engine result and its diagnostics.
-            if (!hasCompletedPresentation)
+            // The cancellation gate rejects progress while this run still owns its pending node callbacks.
+            if (!hasActiveLifecycle)
                 InvalidateExecutionPresentation();
             ResetNodeTitleProgress();
 

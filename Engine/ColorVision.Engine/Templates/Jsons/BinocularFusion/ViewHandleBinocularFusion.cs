@@ -5,7 +5,9 @@ using ColorVision.Engine.Services;
 using ColorVision.Database;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -14,58 +16,63 @@ namespace ColorVision.Engine.Templates.Jsons.BinocularFusion
 {
     public class ViewHandleBinocularFusion : IResultHandleBase
     {
+        private static readonly object DebugMenuTag = new();
+
         public override List<ViewResultAlgType> CanHandle { get; } = new List<ViewResultAlgType>() { ViewResultAlgType.ARVR_BinocularFusion};
 
-        private static string EscapeCsvField(string field)
-        {
-            if (field.Contains(',' ) || field.Contains('"') || field.Contains('\n'))
-            {
-                field = field.Replace("\"", "\"\"");
-                return $"\"{field}\"";
-            }
-            return field;
-        }
+        private static bool IsFinite(BinocularFusionModel row) =>
+            float.IsFinite(row.CrossMarkCenterX) && float.IsFinite(row.CrossMarkCenterY) &&
+            float.IsFinite(row.XDegree) && float.IsFinite(row.YDegree) && float.IsFinite(row.ZDegree);
 
         public override void SideSave(ViewResultAlg result, string selectedPath)
         {
-            var ViewResults = result.ViewResults.ToSpecificViewResults<BinocularFusionModel>();
+            var rows = result.ViewResults?.ToSpecificViewResults<BinocularFusionModel>();
+            if (rows is not { Count: > 0 } || !rows.All(IsFinite))
+                throw new InvalidDataException($"双目融合结果 {result.Id} 缺少有效测量明细。");
+
             var csvBuilder = new StringBuilder();
-            List<string> header = new() { "id", Properties.Resources.CenterPointX, Properties.Resources.CenterPointY, Properties.Resources.AxisX, Properties.Resources.AxisY, Properties.Resources.AxisZ };
-
-            csvBuilder.AppendLine(string.Join(",", header));
-
-            foreach (var item in ViewResults)
+            using (var writer = new StringWriter(csvBuilder, CultureInfo.InvariantCulture))
+            using (var csv = new CsvHelper.CsvWriter(writer, CultureInfo.InvariantCulture))
             {
-                List<string> content = new List<string>();
-                content.Add(EscapeCsvField(item.Id.ToString()));
-                content.Add(EscapeCsvField(item.CrossMarkCenterX.ToString()));
-                content.Add(EscapeCsvField(item.CrossMarkCenterY.ToString()));
-                content.Add(EscapeCsvField(item.XDegree.ToString()));
-                content.Add(EscapeCsvField(item.YDegree.ToString()));
-                content.Add(EscapeCsvField(item.ZDegree.ToString()));
+                string[] header = ["id", Properties.Resources.CenterPointX, Properties.Resources.CenterPointY, Properties.Resources.AxisX, Properties.Resources.AxisY, Properties.Resources.AxisZ];
+                foreach (string column in header) csv.WriteField(column);
+                csv.NextRecord();
 
-                csvBuilder.AppendLine(string.Join(",", content));
+                CultureInfo culture = CultureInfo.CurrentCulture;
+                foreach (var row in rows)
+                {
+                    csv.WriteField(row.Id.ToString(culture));
+                    csv.WriteField(row.CrossMarkCenterX.ToString(culture));
+                    csv.WriteField(row.CrossMarkCenterY.ToString(culture));
+                    csv.WriteField(row.XDegree.ToString(culture));
+                    csv.WriteField(row.YDegree.ToString(culture));
+                    csv.WriteField(row.ZDegree.ToString(culture));
+                    csv.NextRecord();
+                }
             }
-            csvBuilder.AppendLine();
-            csvBuilder.AppendLine();
-            string filePath = selectedPath + "//" + result.ResultType + ".csv";
-            File.AppendAllText(filePath, csvBuilder.ToString(), Encoding.UTF8);
 
+            csvBuilder.AppendLine().AppendLine();
+            Directory.CreateDirectory(selectedPath);
+            string filePath = Path.Combine(selectedPath, $"{result.ResultType}.csv");
+            File.AppendAllText(filePath, csvBuilder.ToString(), Encoding.UTF8);
         }
 
         public override void Load(ViewResultContext ctx, ViewResultAlg result)
         {
-            if (result.ViewResults == null)
-            {
-                List<BinocularFusionModel> AlgResultModels = result.ReadPersistedDetails(BinocularFusionDao.Instance);
-                result.ViewResults = new ObservableCollection<IViewResult>();
-                foreach (var item in AlgResultModels)
-                {
-                    result.ViewResults.Add(item);
-                }
-                result.ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Debug, Command = new RelayCommand(a => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam() { Type = typeof(AlgorithmBinocularFusion), ImageFilePath = result.FilePath })) });
-            }
+            if (result.ViewResults != null) return;
 
+            if (result.TryReadPersistedDetails(BinocularFusionDao.Instance, out var rows) && rows.Count > 0 && rows.TrueForAll(IsFinite))
+                result.ViewResults = new ObservableCollection<IViewResult>(rows);
+
+            if (!result.ContextMenu.Items.OfType<MenuItem>().Any(item => ReferenceEquals(item.Tag, DebugMenuTag)))
+            {
+                result.ContextMenu.Items.Add(new MenuItem
+                {
+                    Header = Properties.Resources.Debug,
+                    Tag = DebugMenuTag,
+                    Command = new RelayCommand(_ => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam { Type = typeof(AlgorithmBinocularFusion), ImageFilePath = result.FilePath })),
+                });
+            }
         }
 
         public override void Handle(ViewResultContext ctx, ViewResultAlg result)

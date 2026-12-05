@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Ports;
@@ -30,7 +31,9 @@ namespace ThreeAxisControl
         private readonly Brush connected;
         private readonly Brush attention;
         private readonly Brush busy;
-        private readonly SettingsStore settingsStore = new SettingsStore();
+        private readonly SettingsStore settingsStore;
+        private readonly RunLog runLog;
+        private readonly AccountSettingsView accountSettings;
         private ControlSettings settings;
         private bool settingsDirty;
         private bool stopping;
@@ -38,9 +41,13 @@ namespace ThreeAxisControl
         private bool canClose;
         private HeldMove heldMove;
 
-        public MainWindow()
+        internal MainWindow(SettingsStore settingsStore, RunLog runLog, LocalOperatorAccount account)
         {
+            this.settingsStore = settingsStore;
+            this.runLog = runLog;
             InitializeComponent();
+            accountSettings = new AccountSettingsView(account, runLog);
+            AccountTab.Content = accountSettings;
 
             neutral = XyStatus.Foreground;
             connected = CreateBrush(89, 214, 167);
@@ -51,14 +58,15 @@ namespace ThreeAxisControl
             z = new ControllerPanel("MC06-004A", 1, ZConnect, ZStatus, ZLocalIp, ZControllerIp, ZUdp, ZChannel);
             axes = new[]
             {
-                new AxisRow("X", xy, 0, XPosition, XStatus, XStep, XSpeed, XStartSpeed, XAcceleration,
+                new AxisRow("X", xy, 0, XPosition, XStatus, XStep, XScale, XPresets, XSpeed, XStartSpeed, XAcceleration,
                     XMinPosition, XMaxPosition, XMinus, XPlus, "向左", "向右"),
-                new AxisRow("Y", xy, 1, YPosition, YStatus, YStep, YSpeed, YStartSpeed, YAcceleration,
+                new AxisRow("Y", xy, 1, YPosition, YStatus, YStep, YScale, YPresets, YSpeed, YStartSpeed, YAcceleration,
                     YMinPosition, YMaxPosition, YMinus, YPlus, "后退", "前进"),
-                new AxisRow("Z", z, 0, ZPosition, ZAxisStatus, ZStep, ZSpeed, ZStartSpeed, ZAcceleration,
+                new AxisRow("Z", z, 0, ZPosition, ZAxisStatus, ZStep, ZScale, ZPresets, ZSpeed, ZStartSpeed, ZAcceleration,
                     ZMinPosition, ZMaxPosition, ZMinus, ZPlus, "向上", "向下")
             };
             RestoreSettings();
+            WireDistanceControls();
 
             XyConnect.Click += async (_, __) => await ChangeConnectionAsync(xy);
             ZConnect.Click += async (_, __) => await ChangeConnectionAsync(z);
@@ -80,6 +88,11 @@ namespace ThreeAxisControl
             };
             Stop.Click += async (_, __) => await StopAsync();
             CopyLog.Click += (_, __) => CopyOperationLog();
+            OpenLogFolder.Click += (_, __) => OpenOperationLogFolder();
+            runLog.WriteFailed += ShowLogWarning;
+            if (runLog.HasWriteFailure)
+                ShowLogWarning();
+
             ContinuousMode.Checked += (_, __) => SetContinuousNotice(null);
             ContinuousMode.Unchecked += (_, __) => SetContinuousNotice(null);
             ConfigureLimits.Click += (_, __) => MainTabs.SelectedItem = SettingsTab;
@@ -99,7 +112,11 @@ namespace ThreeAxisControl
             pollTimer.Tick += async (_, __) => await PollBothAsync();
             Loaded += StartOnLoaded;
             Closing += CloseControllers;
-            Closed += (_, __) => pollTimer.Stop();
+            Closed += (_, __) =>
+            {
+                pollTimer.Stop();
+                runLog.WriteFailed -= ShowLogWarning;
+            };
 
             Rect workArea = SystemParameters.WorkArea;
             MinWidth = Math.Min(MinWidth, workArea.Width);
@@ -167,6 +184,7 @@ namespace ThreeAxisControl
             if (XyAutoConnect.IsChecked == true || ZAutoConnect.IsChecked == true)
                 Simulation.IsChecked = false;
 
+            RestoreDistanceSettings();
             CaptureSettings();
             settingsDirty = false;
         }
@@ -208,9 +226,7 @@ namespace ThreeAxisControl
             }
             settings.ZUdp = CaptureSetting(settings.ZUdp, NormalizeNumber(ZUdp.Text, ushort.MaxValue));
             settings.ZChannel = CaptureSetting(settings.ZChannel, NormalizeNumber(ZChannel.Text, MaxZChannel));
-            settings.XStep = CaptureSetting(settings.XStep, NormalizeNumber(YStep.Text));
-            settings.YStep = CaptureSetting(settings.YStep, NormalizeNumber(XStep.Text));
-            settings.ZStep = CaptureSetting(settings.ZStep, NormalizeNumber(ZStep.Text));
+            CaptureDistanceSettings();
             settings.XSpeed = CaptureSetting(settings.XSpeed, NormalizeXySpeed(YSpeed.Text));
             settings.YSpeed = CaptureSetting(settings.YSpeed, NormalizeXySpeed(XSpeed.Text));
             settings.ZSpeed = CaptureSetting(settings.ZSpeed, NormalizeNumber(ZSpeed.Text, MaxZSpeed));
@@ -549,9 +565,13 @@ namespace ThreeAxisControl
             int step;
             MotionProfile profile;
             MotionLimits limits;
+            decimal? scale = axis.MicrometersPerPulse;
             var active = continuous ? heldMove : null;
             try
             {
+                if (showMicrometers && !scale.HasValue)
+                    throw new ArgumentException($"请先在设备设置中填写 {axis.Name} 轴位移当量。");
+
                 bool isZ = axis.Controller == z;
                 int? speed = isZ ? ReadNumber(axis.Speed, $"{axis.Name} 轴最高速度", MaxZSpeed)
                     : ReadOptionalNumber(axis.Speed, $"{axis.Name} 轴最高速度");
@@ -561,7 +581,7 @@ namespace ThreeAxisControl
                     throw new ArgumentException($"请在设置页输入 {axis.Name} 轴整数软限位。");
                 limits = new MotionLimits(lower, upper);
                 int? boundary = direction > 0 ? limits.Maximum : limits.Minimum;
-                step = continuous && boundary.HasValue ? 1 : ReadNumber(axis.Step, $"{axis.Name} 轴步长");
+                step = continuous && boundary.HasValue ? 1 : ReadAxisStep(axis);
             }
             catch (ArgumentException ex)
             {
@@ -583,7 +603,8 @@ namespace ThreeAxisControl
             bool sent = false;
             try
             {
-                string speedLabel = profile.MaxSpeed.HasValue ? $"最高速度 {profile.MaxSpeed.Value}" : "沿用当前速度";
+                string speedUnit = panel == z ? "脉冲/秒" : "（控制器参数）";
+                string speedLabel = profile.MaxSpeed.HasValue ? $"最高速度 {profile.MaxSpeed.Value} {speedUnit}" : "沿用当前速度";
                 if (continuous)
                 {
                     var progress = new Progress<int>(pulses =>
@@ -591,14 +612,14 @@ namespace ThreeAxisControl
                         if (heldMove != active || cancellationToken.IsCancellationRequested)
                             return;
                         SetContinuousNotice($"{axis.Name} 轴{directionLabel}，保持按住，松开停止。");
-                        WriteLog($"{axis.Name} · {directionLabel}持续运动 · 首段 {pulses:+#;-#} 脉冲 · {speedLabel}");
+                        WriteLog($"{axis.Name} · {directionLabel}持续运动 · 首段 {FormatTravel(pulses, scale)} · {speedLabel}");
                     });
                     await panel.Session.MoveWhileHeldAsync(axis.Index, direction, step, profile, limits, cancellationToken, progress);
                 }
                 else
                 {
                     int pulses = await panel.Session.MoveRelativeAsync(axis.Index, direction, step, profile, limits, cancellationToken);
-                    WriteLog($"{axis.Name} · {directionLabel}点动 · {pulses:+#;-#} 脉冲 · {speedLabel}");
+                    WriteLog($"{axis.Name} · {directionLabel}点动 · {FormatTravel(pulses, scale)} · {speedLabel}");
                 }
                 sent = true;
             }
@@ -682,6 +703,7 @@ namespace ThreeAxisControl
             bool[] results = await Task.WhenAll(DisconnectOnCloseAsync(xy), DisconnectOnCloseAsync(z));
             if (results.All(success => success))
             {
+                await accountSettings.PendingSave;
                 SaveSettings();
                 canClose = true;
                 _ = Dispatcher.BeginInvoke(new Action(Close));
@@ -711,11 +733,14 @@ namespace ThreeAxisControl
 
         private void UpdateControls()
         {
+            AccountTab.IsEnabled = !closing;
             bool anyConnected = xy.Session.IsConnected || z.Session.IsConnected;
             Simulation.IsEnabled = !anyConnected && !closing && xy.Operation == null && z.Operation == null;
             XyAutoConnect.IsEnabled = !InSimulation && !closing;
             ZAutoConnect.IsEnabled = !InSimulation && !closing;
             ContinuousMode.IsEnabled = heldMove == null && !stopping && !closing;
+            DistanceUnits.IsEnabled = ContinuousMode.IsEnabled;
+            ConfigureDistance.IsEnabled = DistanceUnits.IsEnabled;
             Stop.IsEnabled = anyConnected && !stopping && !closing;
             UpdateConnection(xy);
             UpdateConnection(z);
@@ -742,7 +767,10 @@ namespace ThreeAxisControl
         {
             var panel = axis.Controller;
             var state = panel.States?[axis.Index];
-            axis.Position.Text = state?.Position?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";
+            bool unitAvailable = !showMicrometers || axis.MicrometersPerPulse.HasValue;
+            axis.Position.Text = AxisPositionText(state?.Position, axis.MicrometersPerPulse);
+            axis.Step.IsEnabled = DistanceUnits.IsEnabled && unitAvailable;
+            axis.Presets.IsEnabled = DistanceUnits.IsEnabled && unitAvailable;
             axis.Status.Foreground = neutral;
             if (state == null)
             {
@@ -766,7 +794,7 @@ namespace ThreeAxisControl
             else if (state.Moving == true)
                 axis.Status.Foreground = busy;
 
-            bool ready = !closing && !stopping && heldMove == null && panel.Operation == null && state.Moving != true && state.Alarm != true
+            bool ready = unitAvailable && !closing && !stopping && heldMove == null && panel.Operation == null && state.Moving != true && state.Alarm != true
                 && panel.States.All(value => value.Position.HasValue);
             axis.Minus.IsEnabled = heldMove?.Button == axis.Minus || (ready && state.NegativeLimit != true);
             axis.Plus.IsEnabled = heldMove?.Button == axis.Plus || (ready && state.PositiveLimit != true);
@@ -774,6 +802,7 @@ namespace ThreeAxisControl
 
         private void WriteLog(string message)
         {
+            runLog.Write(message);
             if (Log.Items.Count >= 150)
                 Log.Items.RemoveAt(0);
 
@@ -783,6 +812,24 @@ namespace ThreeAxisControl
             CopyLog.Content = "复制记录";
             CopyLog.IsEnabled = true;
             Log.ScrollIntoView(entry);
+        }
+
+        private void ShowLogWarning()
+        {
+            _ = Dispatcher.BeginInvoke(new Action(() => LogWarning.Visibility = Visibility.Visible));
+        }
+
+        private void OpenOperationLogFolder()
+        {
+            try
+            {
+                Directory.CreateDirectory(runLog.DirectoryPath);
+                using (Process.Start(new ProcessStartInfo(runLog.DirectoryPath) { UseShellExecute = true })) { }
+            }
+            catch (Exception ex) when (ex is Win32Exception || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, $"无法打开日志目录。\n{runLog.DirectoryPath}", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private void CopyOperationLog()
@@ -865,7 +912,7 @@ namespace ThreeAxisControl
         private sealed class AxisRow
         {
             public AxisRow(string name, ControllerPanel controller, int index, TextBlock position, TextBlock status,
-                TextBox step, TextBox speed, TextBox startSpeed, TextBox acceleration, TextBox minimum, TextBox maximum,
+                TextBox step, TextBox scale, WrapPanel presets, TextBox speed, TextBox startSpeed, TextBox acceleration, TextBox minimum, TextBox maximum,
                 Button minus, Button plus, string negativeDirection, string positiveDirection)
             {
                 Name = name;
@@ -874,12 +921,14 @@ namespace ThreeAxisControl
                 Position = position;
                 Status = status;
                 Step = step;
+                Scale = scale;
+                Presets = presets;
                 Speed = speed;
                 StartSpeed = startSpeed;
                 Acceleration = acceleration;
                 Minimum = minimum;
                 Maximum = maximum;
-                Fields = new Control[] { step, speed, startSpeed, acceleration, minimum, maximum };
+                Fields = new Control[] { speed, startSpeed, acceleration, minimum, maximum };
                 Minus = minus;
                 Plus = plus;
                 NegativeDirection = negativeDirection;
@@ -896,6 +945,8 @@ namespace ThreeAxisControl
             public readonly TextBlock Position;
             public readonly TextBlock Status;
             public readonly TextBox Step;
+            public readonly TextBox Scale;
+            public readonly WrapPanel Presets;
             public readonly TextBox Speed;
             public readonly TextBox StartSpeed;
             public readonly TextBox Acceleration;
@@ -906,6 +957,8 @@ namespace ThreeAxisControl
             public readonly Button Plus;
             public readonly string NegativeDirection;
             public readonly string PositiveDirection;
+            public int StepPulses;
+            public decimal? MicrometersPerPulse;
         }
 
         private sealed class HeldMove

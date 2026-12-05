@@ -158,14 +158,35 @@ public sealed class RgbCrossProcess : ProcessWithRecipeBase<RgbCrossProcessConfi
     public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result)
     {
         var saved = ReadSaved(result);
-        if (saved == null) return [];
-        if (saved.Status == "DATA_ERROR") return [new(saved.ExportName, "DataError", saved.Error, "", "", "", "", "DATA_ERROR")];
-        return saved.Points.SelectMany(p => new[] { "R-G", "B-G" }.Select(key =>
+        return saved == null ? [] : CollectCsvRows(saved, saved.ExportName).ToArray();
+    }
+
+    internal static IEnumerable<ObjectiveTestCsvRow> CollectCsvRows(RgbCrossViewResult saved, string screen)
+    {
+        if (saved.Status == "DATA_ERROR")
         {
-            var c = p.Comparisons[key]; var value = c.JudgedValue ?? c.Value;
-            return new ObjectiveTestCsvRow(saved.ExportName, p.Id + "_" + key, value?.ToString("F3", CultureInfo.InvariantCulture) ?? "", value?.ToString("R", CultureInfo.InvariantCulture) ?? "", "px",
-                saved.AppliedRecipe?.Min.ToString("R", CultureInfo.InvariantCulture) ?? "", saved.AppliedRecipe?.Max.ToString("R", CultureInfo.InvariantCulture) ?? "", c.Judgment);
-        })).ToArray();
+            yield return new(screen, "DataError", saved.Error, "", "", "", "", "DATA_ERROR");
+            yield break;
+        }
+
+        string lowerLimit = saved.AppliedRecipe?.Min.ToString("R", CultureInfo.InvariantCulture) ?? "";
+        string upperLimit = saved.AppliedRecipe?.Max.ToString("R", CultureInfo.InvariantCulture) ?? "";
+        foreach (var point in saved.Points ?? [])
+        {
+            if (point == null) continue;
+            foreach (string channel in new[] { "R", "B" })
+            {
+                string key = channel + "-G";
+                var comparison = point.Comparisons?.GetValueOrDefault(key);
+                double? value = comparison == null
+                    ? RgbCrossResultParser.MeasureSeparation(point, channel)
+                    : comparison.JudgedValue ?? comparison.Value;
+                yield return new ObjectiveTestCsvRow(screen, point.Id + "_" + key,
+                    value?.ToString("F3", CultureInfo.InvariantCulture) ?? "",
+                    value?.ToString("R", CultureInfo.InvariantCulture) ?? "", "px",
+                    lowerLimit, upperLimit, comparison?.Judgment ?? "MEASURED");
+            }
+        }
     }
 
     public override void GenText(IProcessExecutionContext ctx, Paragraph paragraph, Brush foreground, double fontSize)

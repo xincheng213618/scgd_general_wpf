@@ -221,15 +221,17 @@ public partial class CieSampleAnalysisView : UserControl
     {
         selectedId ??= Selected?.Sample.Id;
         CieAnalysisSample? reference = _samples.FirstOrDefault(s => s.Id == _referenceId);
+        var rows = new List<CieAnalysisRow>(_samples.Count);
+        foreach (CieAnalysisSample sample in _samples)
+        {
+            CieAnalysisRow? previous = _sampleIndices.TryGetValue(sample.Id, out int previousIndex) ? _rows[previousIndex] : null;
+            rows.Add(new CieAnalysisRow(sample, reference, _settings, previous));
+        }
+        _rows = rows;
         _sampleIndices.Clear();
         _sampleIndices.EnsureCapacity(_samples.Count);
-        _rows = new List<CieAnalysisRow>(_samples.Count);
         for (int index = 0; index < _samples.Count; index++)
-        {
-            CieAnalysisSample sample = _samples[index];
-            _sampleIndices.Add(sample.Id, index);
-            _rows.Add(new CieAnalysisRow(sample, reference, _settings));
-        }
+            _sampleIndices.Add(_samples[index].Id, index);
         RefreshFilter(selectedId);
         EmptyHint.Visibility = _samples.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         double[] differences = _rows.Where(r => !r.IsReference && r.DeltaE00.HasValue).Select(r => r.DeltaE00!.Value).ToArray();

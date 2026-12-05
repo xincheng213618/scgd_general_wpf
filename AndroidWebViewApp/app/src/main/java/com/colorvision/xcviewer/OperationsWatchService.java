@@ -63,6 +63,7 @@ public final class OperationsWatchService extends Service {
     private boolean checkInFlight;
     private boolean checkAgainAfterCurrent;
     private int checkGeneration;
+    private String checkedPairingKey = "";
     private int consecutiveFailures;
     private long firstFailureAtElapsedMilliseconds;
     private boolean offlineConfirmed;
@@ -222,9 +223,6 @@ public final class OperationsWatchService extends Service {
     public void onCreate() {
         super.onCreate();
         preferences = new AppPreferences(this);
-        String persistedState = preferences.getOperationsWatchState();
-        hasCompletedCheck = !persistedState.isEmpty();
-        offlineConfirmed = OperationsWatchHistory.STATE_OFFLINE.equals(persistedState);
         createNotificationChannels(this);
         registerNetworkCallback();
     }
@@ -341,143 +339,81 @@ public final class OperationsWatchService extends Service {
         if (!monitoring || checkInFlight) {
             return;
         }
-        if (!preferences.hasOperationsProfile()) {
+        OperationsProfileRegistry.Profile profile = preferences.activeOperationsProfile();
+        if (profile == null || profile.revoked) {
             stopMonitoring(true);
             return;
         }
 
+        String pairingKey = profile.hostId + "\n" + profile.pairingRevision;
+        if (!pairingKey.equals(checkedPairingKey)) {
+            checkedPairingKey = pairingKey;
+            resetCheckHistory(profile.watchHistory);
+        }
         checkInFlight = true;
         int generation = ++checkGeneration;
-        String hostId = preferences.getOperationsHostId();
+        String deviceId = preferences.getOrCreateDeviceId();
         executor.execute(() -> {
-            if (OperationsConnectionPreference.prefersRelay(
-                    preferences.getOperationsConnectionPreference())) {
-                runRelayPreferredCheck(generation, hostId);
-            } else {
-                runDirectPreferredCheck(generation, hostId);
+            OperationsDirectMonitorRead direct = new OperationsDirectMonitorRead(
+                    path -> getClient(profile, deviceId).get(path));
+            OperationsConnectionProbe.Result result = OperationsConnectionProbe.run(
+                    OperationsConnectionPreference.prefersRelay(profile.connectionPreference),
+                    direct,
+                    () -> getRelayClient(profile, deviceId).getSnapshot(),
+                    System::currentTimeMillis);
+            postCheckCompletion(generation, profile, result, direct.hasMonitor());
+            switch (result.channel) {
+                case DIRECT:
+                case RELAY_FRESH:
+                case RELAY_STALE:
+                    runSecondaryProfileCheck(profile.hostId, deviceId);
+                    break;
+                default:
+                    break;
             }
         });
     }
 
-    private void runDirectPreferredCheck(int generation, String hostId) {
-        String localCode;
-        try {
-            LocalCheck check = readLocalCheck();
-            postCheckCompletion(generation, hostId,
-                    () -> completeSuccessfulCheck(
-                            check.status, check.attentionKey, check.evidence));
-            runSecondaryProfileCheck(hostId);
-            return;
-        } catch (Exception localException) {
-            localCode = errorCode(localException);
-            if (isRevoked(localCode)) {
-                postCheckCompletion(generation, hostId, () -> completeFailedCheck(localCode));
-                return;
-            }
-        }
-
-        try {
-            RelayCheck check = readRelayCheck();
-            postCheckCompletion(generation, hostId, () -> completeRemoteCheck(check));
-            runSecondaryProfileCheck(hostId);
-        } catch (Exception relayException) {
-            String relayCode = errorCode(relayException);
-            Log.w(LOG_TAG, "operations_watch_relay_unavailable code=" + relayCode);
-            postCheckCompletion(generation, hostId,
-                    () -> completeFailedCheck(isRevoked(relayCode) ? relayCode : localCode));
-        }
-    }
-
-    private void runRelayPreferredCheck(int generation, String hostId) {
-        String relayCode;
-        try {
-            RelayCheck check = readRelayCheck();
-            postCheckCompletion(generation, hostId, () -> completeRemoteCheck(check));
-            runSecondaryProfileCheck(hostId);
-            return;
-        } catch (Exception relayException) {
-            relayCode = errorCode(relayException);
-            Log.w(LOG_TAG, "operations_watch_relay_unavailable code=" + relayCode);
-            if (isRevoked(relayCode)) {
-                postCheckCompletion(generation, hostId, () -> completeFailedCheck(relayCode));
-                return;
-            }
-        }
-
-        try {
-            LocalCheck check = readLocalCheck();
-            postCheckCompletion(generation, hostId,
-                    () -> completeSuccessfulCheck(
-                            check.status, check.attentionKey, check.evidence));
-            runSecondaryProfileCheck(hostId);
-        } catch (Exception localException) {
-            String localCode = errorCode(localException);
-            postCheckCompletion(generation, hostId,
-                    () -> completeFailedCheck(isRevoked(localCode) ? localCode : relayCode));
-        }
-    }
-
-    private void postCheckCompletion(int generation, String hostId, Runnable completion) {
+    private void postCheckCompletion(int generation, OperationsProfileRegistry.Profile checked,
+            OperationsConnectionProbe.Result result, boolean hasDirectMonitor) {
         handler.post(() -> {
             if (!monitoring) {
                 return;
             }
+            OperationsProfileRegistry.Profile profile = preferences.activeOperationsProfile();
+            String activeHostId = profile == null || profile.revoked ? "" : profile.hostId;
             if (!OperationsWatchPolicy.isCurrentProfileCheck(
-                    hostId, preferences.getOperationsHostId(), generation, checkGeneration)) {
-                checkInFlight = false;
-                checkAgainAfterCurrent = false;
-                client = null;
-                clientProfileKey = "";
-                relayClient = null;
-                relayClientProfileKey = "";
-                handler.removeCallbacks(scheduledCheck);
-                handler.post(scheduledCheck);
+                    checked.hostId, activeHostId, generation, checkGeneration)
+                    || !matchesCheckedPairing(checked, profile)) {
+                if (generation == checkGeneration) {
+                    checkInFlight = false;
+                    checkAgainAfterCurrent = false;
+                    handler.removeCallbacks(scheduledCheck);
+                    handler.post(scheduledCheck);
+                }
                 return;
             }
-            completion.run();
+            switch (result.channel) {
+                case DIRECT:
+                    completeSuccessfulCheck(profile, hasDirectMonitor
+                            ? result.directResponse.optJSONObject("data") : null);
+                    break;
+                case RELAY_FRESH:
+                case RELAY_STALE:
+                    completeRemoteCheck(profile, OperationsProfileMonitorProbe.relayResult(result.relayResponse,
+                            result.channel == OperationsConnectionProbe.Channel.RELAY_FRESH));
+                    break;
+                case REVOKED:
+                    completeRevokedCheck(profile);
+                    break;
+                case UNAVAILABLE:
+                    completeFailedCheck(profile);
+                    break;
+            }
         });
     }
 
-    private LocalCheck readLocalCheck() throws Exception {
-        JSONObject response = getClient().get("/ops/v1/monitor");
-        JSONObject snapshot = response.optJSONObject("data");
-        if (snapshot == null) {
-            throw new IllegalStateException("incomplete_live_monitor_response");
-        }
-        String attentionKey = OperationsMonitorClassifier.attentionKey(snapshot);
-        return new LocalCheck(
-                OperationsMonitorClassifier.status(snapshot),
-                attentionKey,
-                OperationsMonitorClassifier.evidence(snapshot, attentionKey));
-    }
-
-    private RelayCheck readRelayCheck() throws Exception {
-        JSONObject response = getRelayClient().getSnapshot();
-        JSONObject host = response.optJSONObject("host");
-        if (host == null) {
-            throw new IllegalStateException("incomplete_relay_snapshot");
-        }
-        boolean hostFresh = OperationsRelayPolicy.isHostFresh(
-                host.optLong("signedAt", 0L),
-                System.currentTimeMillis());
-        JSONObject snapshot = host.optJSONObject("snapshot");
-        JSONObject monitor = snapshot == null ? null : snapshot.optJSONObject("monitor");
-        if (!hostFresh || monitor == null) {
-            return new RelayCheck(
-                    hostFresh,
-                    "",
-                    "",
-                    OperationsMonitorEvidenceRevision.Evidence.EMPTY);
-        }
-        String attentionKey = OperationsMonitorClassifier.attentionKey(monitor);
-        return new RelayCheck(
-                true,
-                OperationsMonitorClassifier.status(monitor),
-                attentionKey,
-                OperationsMonitorClassifier.evidence(monitor, attentionKey));
-    }
-
-    private void runSecondaryProfileCheck(String activeHostId) {
+    private void runSecondaryProfileCheck(String activeHostId, String deviceId) {
         long nowMilliseconds = System.currentTimeMillis();
         OperationsProfileRegistry.Profile profile =
                 OperationsBackgroundFleetPolicy.selectSecondaryProfile(
@@ -487,35 +423,41 @@ public final class OperationsWatchService extends Service {
         }
         OperationsProfileMonitorProbe.Result result = OperationsProfileMonitorProbe.check(
                 profile,
-                preferences.getOrCreateDeviceId(),
+                deviceId,
                 FLEET_CONNECT_TIMEOUT_MILLISECONDS,
                 FLEET_READ_TIMEOUT_MILLISECONDS,
                 nowMilliseconds);
-        handler.post(() -> completeSecondaryProfileCheck(profile.hostId, result));
+        handler.post(() -> completeSecondaryProfileCheck(profile, result));
     }
 
     private void completeSecondaryProfileCheck(
-            String hostId, OperationsProfileMonitorProbe.Result result) {
+            OperationsProfileRegistry.Profile checked, OperationsProfileMonitorProbe.Result result) {
         if (!monitoring) {
             return;
         }
+        String hostId = checked.hostId;
         OperationsProfileRegistry.Profile profile = findUsableProfile(hostId);
         if (profile == null) {
             secondaryFailures.remove(hostId);
-            clearAttentionNotification(hostId);
+            return;
+        }
+        if (!matchesCheckedPairing(checked, profile)
+                || preferences.isActiveOperationsPairing(hostId, checked.pairingRevision)) {
             return;
         }
         long nowMilliseconds = System.currentTimeMillis();
         String previousState = OperationsBackgroundFleetPolicy.latestState(
                 profile.watchHistory, nowMilliseconds);
         if (result.revoked) {
+            if (!preferences.markOperationsProfileRevoked(hostId, profile.pairingRevision)) {
+                return;
+            }
             secondaryFailures.remove(hostId);
             clearRemoteWindowSnapshotSecrets(hostId);
             preferences.saveOperationsWatchEvidence(
                     hostId, "", OperationsMonitorEvidenceRevision.Evidence.EMPTY);
             preferences.recordOperationsProfileWatchState(
                     hostId, OperationsWatchHistory.STATE_REVOKED, nowMilliseconds);
-            preferences.markOperationsProfileRevoked(hostId);
             postAttentionNotification(
                     hostId,
                     preferences.getOperationsProfileLabel(hostId),
@@ -531,7 +473,12 @@ public final class OperationsWatchService extends Service {
 
         secondaryFailures.remove(hostId);
         preferences.recordOperationsProfileWatchState(hostId, result.state, nowMilliseconds);
-        String previousAttentionKey = OperationsWatchHistory.attentionKey(previousState);
+        if (OperationsWatchHistory.isMonitorUnavailable(result.state)) {
+            Log.i(LOG_TAG, "operations_watch_secondary_summary_unavailable");
+            return;
+        }
+        String previousAttentionKey = OperationsWatchHistory.previousAttentionKey(
+                profile.watchHistory, nowMilliseconds);
         OperationsMonitorEvidenceRevision.Evidence previousEvidence =
                 preferences.getOperationsWatchEvidence(
                 hostId, previousAttentionKey);
@@ -564,8 +511,8 @@ public final class OperationsWatchService extends Service {
             long nowMilliseconds) {
         long nowElapsedMilliseconds = SystemClock.elapsedRealtime();
         SecondaryFailure failure = secondaryFailures.get(profile.hostId);
-        if (failure == null) {
-            failure = new SecondaryFailure(nowElapsedMilliseconds);
+        if (failure == null || !profile.pairingRevision.equals(failure.pairingRevision)) {
+            failure = new SecondaryFailure(profile.pairingRevision, nowElapsedMilliseconds);
             secondaryFailures.put(profile.hostId, failure);
         } else {
             failure.consecutiveFailures++;
@@ -608,89 +555,48 @@ public final class OperationsWatchService extends Service {
         return null;
     }
 
+    static boolean matchesCheckedPairing(OperationsProfileRegistry.Profile checked,
+            OperationsProfileRegistry.Profile current) {
+        return current != null && !current.revoked && checked.hostId.equals(current.hostId)
+                && checked.pairingRevision.equals(current.pairingRevision);
+    }
+
     private static final class SecondaryFailure {
+        final String pairingRevision;
         final long firstFailureAtElapsedMilliseconds;
         int consecutiveFailures = 1;
 
-        SecondaryFailure(long firstFailureAtElapsedMilliseconds) {
+        SecondaryFailure(String pairingRevision, long firstFailureAtElapsedMilliseconds) {
+            this.pairingRevision = pairingRevision;
             this.firstFailureAtElapsedMilliseconds = firstFailureAtElapsedMilliseconds;
         }
     }
 
-    private static boolean isRevoked(String code) {
-        return !OperationsConnectionPreference.canFallbackAfter(code);
-    }
-
-    private static final class LocalCheck {
-        final String status;
-        final String attentionKey;
-        final OperationsMonitorEvidenceRevision.Evidence evidence;
-
-        LocalCheck(
-                String status,
-                String attentionKey,
-                OperationsMonitorEvidenceRevision.Evidence evidence) {
-            this.status = status;
-            this.attentionKey = attentionKey;
-            this.evidence = evidence;
-        }
-    }
-
-    private static final class RelayCheck {
-        final boolean hostFresh;
-        final String status;
-        final String attentionKey;
-        final OperationsMonitorEvidenceRevision.Evidence evidence;
-
-        RelayCheck(
-                boolean hostFresh,
-                String status,
-                String attentionKey,
-                OperationsMonitorEvidenceRevision.Evidence evidence) {
-            this.hostFresh = hostFresh;
-            this.status = status;
-            this.attentionKey = attentionKey;
-            this.evidence = evidence;
-        }
-    }
-
-    private OperationsApiClient getClient() throws Exception {
-        String profileKey = preferences.getOperationsEndpoint()
-                + "\n" + preferences.getOperationsCertificatePin()
-                + "\n" + preferences.getOperationsHostId();
+    private OperationsApiClient getClient(OperationsProfileRegistry.Profile profile, String deviceId)
+            throws Exception {
+        String profileKey = profile.hostId + "\n" + profile.pairingRevision + "\n" + deviceId;
         if (client == null || !profileKey.equals(clientProfileKey)) {
-            OperationsDeviceIdentity identity =
-                    new OperationsDeviceIdentity(preferences.getOperationsHostId());
             client = new OperationsApiClient(
-                    preferences.getOperationsEndpoint(),
-                    preferences.getOperationsCertificatePin(),
-                    preferences.getOrCreateDeviceId(),
-                    identity);
+                    profile.endpoint, profile.certificatePin, deviceId,
+                    new OperationsDeviceIdentity(profile.hostId));
             clientProfileKey = profileKey;
         }
         return client;
     }
 
-    private OperationsRelayApiClient getRelayClient() throws Exception {
-        String profileKey = preferences.getOperationsHostId()
-                + "\n" + preferences.getOrCreateDeviceId();
+    private OperationsRelayApiClient getRelayClient(
+            OperationsProfileRegistry.Profile profile, String deviceId) throws Exception {
+        String profileKey = profile.hostId + "\n" + profile.pairingRevision + "\n" + deviceId;
         if (relayClient == null || !profileKey.equals(relayClientProfileKey)) {
-            OperationsDeviceIdentity identity =
-                    new OperationsDeviceIdentity(preferences.getOperationsHostId());
             relayClient = new OperationsRelayApiClient(
-                    preferences.getOperationsHostId(),
-                    preferences.getOrCreateDeviceId(),
-                    preferences.getOperationsCertificatePin(),
-                    identity);
+                    profile.hostId, deviceId, profile.certificatePin,
+                    new OperationsDeviceIdentity(profile.hostId));
             relayClientProfileKey = profileKey;
         }
         return relayClient;
     }
 
-    private void completeSuccessfulCheck(
-            String status,
-            String attentionKey,
-            OperationsMonitorEvidenceRevision.Evidence evidence) {
+    private void completeSuccessfulCheck(OperationsProfileRegistry.Profile profile, JSONObject monitor) {
         if (!monitoring) {
             return;
         }
@@ -706,9 +612,22 @@ public final class OperationsWatchService extends Service {
         if (firstOrRecoveredCheck) {
             Log.i(LOG_TAG, "operations_watch_online");
         }
-        String hostId = preferences.getOperationsHostId();
-        String previousAttentionKey = OperationsWatchHistory.attentionKey(
-                preferences.getOperationsWatchState());
+        String hostId = profile.hostId;
+        long nowMilliseconds = System.currentTimeMillis();
+        if (monitor == null) {
+            String state = OperationsWatchHistory.STATE_DIRECT_MONITOR_UNAVAILABLE;
+            preferences.recordOperationsProfileWatchState(hostId, state, nowMilliseconds);
+            updateNotification(OperationsWatchPolicy.successfulCheckNotification(
+                    OperationsWatchHistory.label(state), reconnected), true);
+            scheduleNext(OperationsWatchPolicy.HEALTHY_CHECK_MILLISECONDS);
+            return;
+        }
+
+        String attentionKey = OperationsMonitorClassifier.attentionKey(monitor);
+        OperationsMonitorEvidenceRevision.Evidence evidence =
+                OperationsMonitorClassifier.evidence(monitor, attentionKey);
+        String previousAttentionKey = OperationsWatchHistory.previousAttentionKey(
+                profile.watchHistory, nowMilliseconds);
         OperationsMonitorEvidenceRevision.Evidence previousEvidence =
                 preferences.getOperationsWatchEvidence(hostId, previousAttentionKey);
         preferences.recordOperationsProfileWatchState(
@@ -716,15 +635,16 @@ public final class OperationsWatchService extends Service {
                 attentionKey.isEmpty()
                         ? OperationsWatchHistory.STATE_ONLINE
                         : OperationsWatchHistory.attentionState(attentionKey),
-                System.currentTimeMillis());
-        updateNotification(OperationsWatchPolicy.successfulCheckNotification(status, reconnected), true);
+                nowMilliseconds);
+        updateNotification(OperationsWatchPolicy.successfulCheckNotification(
+                OperationsMonitorClassifier.status(monitor), reconnected), true);
         boolean newEvidence = OperationsWatchPolicy.isEvidenceUpdate(
                 attentionKey, previousAttentionKey, evidence, previousEvidence);
         if (OperationsWatchPolicy.shouldPostAttention(
                 attentionKey, previousAttentionKey, evidence, previousEvidence)) {
             postAttentionNotification(
                     hostId,
-                    preferences.getActiveOperationsProfileLabel(),
+                    preferences.getOperationsProfileLabel(hostId),
                     attentionKey,
                     newEvidence);
         } else if (attentionKey.isEmpty()) {
@@ -734,7 +654,7 @@ public final class OperationsWatchService extends Service {
         scheduleNext(OperationsWatchPolicy.HEALTHY_CHECK_MILLISECONDS);
     }
 
-    private void completeRemoteCheck(RelayCheck check) {
+    private void completeRemoteCheck(OperationsProfileRegistry.Profile profile, OperationsProfileMonitorProbe.Result check) {
         if (!monitoring) {
             return;
         }
@@ -744,78 +664,80 @@ public final class OperationsWatchService extends Service {
         consecutiveFailures = 0;
         firstFailureAtElapsedMilliseconds = 0L;
         offlineConfirmed = false;
-        String attentionKey = check.hostFresh ? check.attentionKey : "";
-        OperationsMonitorEvidenceRevision.Evidence evidence = check.hostFresh
-                ? check.evidence : OperationsMonitorEvidenceRevision.Evidence.EMPTY;
-        String relayState = !attentionKey.isEmpty()
-                ? OperationsWatchHistory.attentionState(attentionKey)
-                : check.hostFresh
-                        ? OperationsWatchHistory.STATE_REMOTE_ONLINE
-                        : OperationsWatchHistory.STATE_REMOTE_WAITING;
-        String hostId = preferences.getOperationsHostId();
-        String previousAttentionKey = OperationsWatchHistory.attentionKey(
-                preferences.getOperationsWatchState());
+        String hostId = profile.hostId;
+        long nowMilliseconds = System.currentTimeMillis();
+        preferences.recordOperationsProfileWatchState(hostId, check.state, nowMilliseconds);
+        boolean hostFresh = !OperationsWatchHistory.STATE_REMOTE_WAITING.equals(check.state);
+        String status = !hostFresh
+                ? "固定中继可达 · 等待电脑更新"
+                : check.monitorStatus.isEmpty()
+                        ? OperationsWatchHistory.label(check.state)
+                        : "固定中继 · " + check.monitorStatus;
+        updateNotification((reconnected && hostFresh ? "连接已恢复 · " : "")
+                + status + " · 刚刚检查", true);
+        if (OperationsWatchHistory.isMonitorUnavailable(check.state)) {
+            Log.i(LOG_TAG, "operations_watch_remote_summary_unavailable");
+            scheduleNext(OperationsWatchPolicy.HEALTHY_CHECK_MILLISECONDS);
+            return;
+        }
+
+        String attentionKey = check.attentionKey;
+        OperationsMonitorEvidenceRevision.Evidence evidence = check.evidence;
+        String previousAttentionKey = OperationsWatchHistory.previousAttentionKey(
+                profile.watchHistory, nowMilliseconds);
         OperationsMonitorEvidenceRevision.Evidence previousEvidence =
                 preferences.getOperationsWatchEvidence(hostId, previousAttentionKey);
-        preferences.recordOperationsProfileWatchState(
-                hostId, relayState, System.currentTimeMillis());
-        String status = check.hostFresh
-                ? check.status.isEmpty()
-                        ? "固定中继在线 · 电脑已连接"
-                        : "固定中继 · " + check.status
-                : "远程中继在线 · 等待电脑上线";
-        updateNotification((reconnected ? "连接已恢复 · " : "") + status + " · 刚刚检查", true);
         boolean newEvidence = OperationsWatchPolicy.isEvidenceUpdate(
                 attentionKey, previousAttentionKey, evidence, previousEvidence);
         if (OperationsWatchPolicy.shouldPostAttention(
                 attentionKey, previousAttentionKey, evidence, previousEvidence)) {
             postAttentionNotification(
                     hostId,
-                    preferences.getActiveOperationsProfileLabel(),
+                    preferences.getOperationsProfileLabel(hostId),
                     attentionKey,
                     newEvidence);
         } else if (attentionKey.isEmpty()) {
             clearAttentionNotification(hostId);
         }
         preferences.saveOperationsWatchEvidence(hostId, attentionKey, evidence);
-        Log.i(LOG_TAG, check.hostFresh
+        Log.i(LOG_TAG, hostFresh
                 ? "operations_watch_remote_online"
                 : "operations_watch_remote_waiting");
         scheduleNext(OperationsWatchPolicy.HEALTHY_CHECK_MILLISECONDS);
     }
 
-    private void completeFailedCheck(String code) {
+    private void completeRevokedCheck(OperationsProfileRegistry.Profile profile) {
+        checkInFlight = false;
+        String hostId = profile.hostId;
+        String revokedLabel = preferences.getOperationsProfileLabel(hostId);
+        if (!preferences.markOperationsProfileRevoked(hostId, profile.pairingRevision)) {
+            scheduleNext(0L);
+            return;
+        }
+        clearRemoteWindowSnapshotSecrets(hostId);
+        preferences.saveOperationsWatchEvidence(
+                hostId, "", OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+        preferences.recordOperationsProfileWatchState(
+                hostId, OperationsWatchHistory.STATE_REVOKED, System.currentTimeMillis());
+        Log.w(LOG_TAG, "operations_watch_pairing_revoked");
+        clearAttentionNotification(hostId);
+        if (preferences.hasOperationsProfile()) {
+            continueWithSelectedProfileAfterRevocation();
+            return;
+        }
+        updateNotificationForTarget("配对授权已失效 · 请打开应用处理", false, revokedLabel);
+        detachNotificationAndStop();
+    }
+
+    private void completeFailedCheck(OperationsProfileRegistry.Profile profile) {
         if (!monitoring) {
             return;
         }
         checkInFlight = false;
+        String hostId = profile.hostId;
         long nowMilliseconds = System.currentTimeMillis();
         long nowElapsedMilliseconds = SystemClock.elapsedRealtime();
         hasCompletedCheck = true;
-        if (code.contains("unknown_or_revoked_device")) {
-            String revokedHostId = preferences.getOperationsHostId();
-            String revokedLabel = preferences.getActiveOperationsProfileLabel();
-            clearRemoteWindowSnapshotSecrets();
-            preferences.saveOperationsWatchEvidence(
-                    revokedHostId,
-                    "",
-                    OperationsMonitorEvidenceRevision.Evidence.EMPTY);
-            preferences.recordOperationsProfileWatchState(
-                    revokedHostId, OperationsWatchHistory.STATE_REVOKED,
-                    nowMilliseconds);
-            preferences.markOperationsProfileRevoked(revokedHostId);
-            Log.w(LOG_TAG, "operations_watch_pairing_revoked");
-            clearAttentionNotification(revokedHostId);
-            if (preferences.hasOperationsProfile()) {
-                continueWithSelectedProfileAfterRevocation();
-                return;
-            }
-            updateNotificationForTarget(
-                    "配对授权已失效 · 请打开应用处理", false, revokedLabel);
-            detachNotificationAndStop();
-            return;
-        }
-
         if (consecutiveFailures == 0) {
             firstFailureAtElapsedMilliseconds = nowElapsedMilliseconds;
         }
@@ -827,7 +749,8 @@ public final class OperationsWatchService extends Service {
                 firstFailureAtElapsedMilliseconds,
                 nowElapsedMilliseconds);
         boolean offlineJustConfirmed = confirmOffline && !offlineConfirmed;
-        String previousState = preferences.getOperationsWatchState();
+        String previousState = OperationsBackgroundFleetPolicy.latestState(
+                profile.watchHistory, nowMilliseconds);
         boolean previousStateOnline = OperationsWatchHistory.isOnlineState(previousState);
         boolean notifyOffline = OperationsWatchPolicy.shouldPostOffline(
                 previousStateOnline,
@@ -838,10 +761,10 @@ public final class OperationsWatchService extends Service {
         }
         if (confirmOffline) {
             preferences.recordOperationsProfileWatchState(
-                    preferences.getOperationsHostId(), OperationsWatchHistory.STATE_OFFLINE,
+                    hostId, OperationsWatchHistory.STATE_OFFLINE,
                     nowMilliseconds);
             preferences.saveOperationsWatchEvidence(
-                    preferences.getOperationsHostId(),
+                    hostId,
                     "",
                     OperationsMonitorEvidenceRevision.Evidence.EMPTY);
             offlineConfirmed = true;
@@ -850,8 +773,8 @@ public final class OperationsWatchService extends Service {
                 + " · " + (retryDelay / 1000L) + " 秒后重试", true);
         if (notifyOffline) {
             postAttentionNotification(
-                    preferences.getOperationsHostId(),
-                    preferences.getActiveOperationsProfileLabel(),
+                    hostId,
+                    preferences.getOperationsProfileLabel(hostId),
                     OperationsWatchPolicy.ATTENTION_OFFLINE,
                     false);
         }
@@ -860,10 +783,6 @@ public final class OperationsWatchService extends Service {
         relayClient = null;
         relayClientProfileKey = "";
         scheduleNext(retryDelay);
-    }
-
-    private void clearRemoteWindowSnapshotSecrets() {
-        clearRemoteWindowSnapshotSecrets(preferences.getOperationsHostId());
     }
 
     private void clearRemoteWindowSnapshotSecrets(String hostId) {
@@ -882,10 +801,6 @@ public final class OperationsWatchService extends Service {
                 file.delete();
             }
         }
-    }
-
-    private static String errorCode(Exception exception) {
-        return exception.getMessage() == null ? "" : exception.getMessage();
     }
 
     private void scheduleNext(long delayMilliseconds) {
@@ -978,14 +893,18 @@ public final class OperationsWatchService extends Service {
         clientProfileKey = "";
         relayClient = null;
         relayClientProfileKey = "";
-        consecutiveFailures = 0;
-        firstFailureAtElapsedMilliseconds = 0L;
-        String persistedState = preferences.getOperationsWatchState();
-        hasCompletedCheck = !persistedState.isEmpty();
-        offlineConfirmed = OperationsWatchHistory.STATE_OFFLINE.equals(persistedState);
         updateNotification("上一台电脑授权失效 · 正在连接当前电脑", true);
         handler.removeCallbacks(scheduledCheck);
         handler.post(scheduledCheck);
+    }
+
+    private void resetCheckHistory(String watchHistory) {
+        consecutiveFailures = 0;
+        firstFailureAtElapsedMilliseconds = 0L;
+        String persistedState = OperationsBackgroundFleetPolicy.latestState(
+                watchHistory, System.currentTimeMillis());
+        hasCompletedCheck = !persistedState.isEmpty();
+        offlineConfirmed = OperationsWatchHistory.STATE_OFFLINE.equals(persistedState);
     }
 
     private void postAttentionNotification(

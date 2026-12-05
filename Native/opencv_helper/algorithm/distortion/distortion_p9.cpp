@@ -5,7 +5,16 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <numeric>
+#include <utility>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <bit>
+#include <immintrin.h>
+#endif
 
 namespace cvcore {
 namespace distortion {
@@ -61,19 +70,107 @@ cv::Mat normalizeTo8U(const cv::Mat& gray)
     return gray8;
 }
 
-cv::Mat makePointMask(const cv::Mat& gray, const DistortionP9Config& config)
+constexpr int grayBandRows = 128;
+
+template <typename Process>
+void forGrayBands(const cv::Mat& image, int bandCount, const Process& process)
+{
+    const auto convert = [&](const cv::Range& bands, std::vector<unsigned char>* completed) {
+        cv::Mat gray;
+        for (int band = bands.start; band < bands.end; ++band) {
+            const int top = band * grayBandRows;
+            const int end = top + std::min(grayBandRows, image.rows - top);
+            const cv::Range rows(top, end);
+            cv::cvtColor(image.rowRange(rows), gray, cv::COLOR_BGR2GRAY);
+            process(gray, rows, band);
+            if (completed) (*completed)[band] = 1;
+        }
+    };
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr unsigned controlMask = 0xFFC0;
+    constexpr unsigned defaultControls = 0x1F80;
+    const int stripes = std::min({bandCount, cv::getNumThreads(), 8});
+    // Preserve the grayscale conversion and threshold rounding on worker threads.
+    if (stripes > 1 && (_mm_getcsr() & controlMask) == defaultControls) {
+        std::vector<unsigned char> completed(bandCount);
+        cv::parallel_for_(cv::Range(0, bandCount), [&](const cv::Range& bands) {
+            if ((_mm_getcsr() & controlMask) == defaultControls) convert(bands, &completed);
+        }, stripes);
+        for (int band = 0; band < bandCount; ++band) {
+            // Finish bands skipped by workers under the caller's controls.
+            if (!completed[band]) convert(cv::Range(band, band + 1), nullptr);
+        }
+        return;
+    }
+#endif
+    convert(cv::Range(0, bandCount), nullptr);
+}
+
+#ifdef _MSC_VER
+#pragma float_control(precise, on, push)
+#endif
+std::pair<double, double> normalizationScale(double minimum, double maximum)
+{
+    // Match the reciprocal, scale and shift operations of OpenCV's CV_8U NORM_MINMAX.
+    const double range = maximum - minimum;
+    const double scale = 255.0 * (range > std::numeric_limits<double>::epsilon() ? 1.0 / range : 0.0);
+    return {scale, 0.0 - minimum * scale};
+}
+#ifdef _MSC_VER
+#pragma float_control(pop)
+#endif
+
+cv::Mat makeBandedPointMask(const cv::Mat& image, const DistortionP9Config& config, bool fixedThreshold)
+{
+    const int bandCount = 1 + (image.rows - 1) / grayBandRows;
+    cv::Mat mask(image.size(), CV_8U);
+    if (fixedThreshold) {
+        forGrayBands(image, bandCount, [&](const cv::Mat& gray, const cv::Range& rows, int) {
+            auto output = mask.rowRange(rows);
+            cv::compare(gray, cv::Scalar(config.threshold), output,
+                config.brightTarget ? cv::CMP_GE : cv::CMP_LE);
+        });
+        return mask;
+    }
+    std::vector<std::pair<double, double>> ranges(bandCount);
+    forGrayBands(image, bandCount, [&](const cv::Mat& gray, const cv::Range&, int band) {
+        cv::minMaxLoc(gray, &ranges[band].first, &ranges[band].second);
+    });
+    double minimum = ranges.front().first, maximum = ranges.front().second;
+    for (const auto& range : ranges) {
+        minimum = std::min(minimum, range.first);
+        maximum = std::max(maximum, range.second);
+    }
+    const auto [scale, shift] = normalizationScale(minimum, maximum);
+    forGrayBands(image, bandCount, [&](const cv::Mat& gray, const cv::Range& rows, int) {
+        auto output = mask.rowRange(rows);
+        gray.convertTo(output, CV_8U, scale, shift);
+    });
+    return mask;
+}
+
+cv::Mat makePointMask(const cv::Mat& image, const DistortionP9Config& config, bool deferOtsu)
 {
     cv::Mat mask;
-    if (config.threshold >= 0.0) {
-        cv::compare(gray, cv::Scalar(config.threshold), mask,
-            config.brightTarget ? cv::CMP_GE : cv::CMP_LE);
+    const bool fixedThreshold = config.threshold >= 0.0;
+    if (image.type() == CV_16UC3 && image.total() >= 4 * 1024 * 1024) {
+        mask = makeBandedPointMask(image, config, fixedThreshold);
     }
     else {
-        cv::Mat gray8 = normalizeTo8U(gray);
+        const cv::Mat gray = toGrayPreserveDepth(image);
+        if (fixedThreshold) {
+            cv::compare(gray, cv::Scalar(config.threshold), mask,
+                config.brightTarget ? cv::CMP_GE : cv::CMP_LE);
+        }
+        else {
+            mask = normalizeTo8U(gray);
+        }
+    }
+    if (!fixedThreshold && !deferOtsu) {
         const int thresholdType = config.brightTarget
             ? (cv::THRESH_BINARY | cv::THRESH_OTSU)
             : (cv::THRESH_BINARY_INV | cv::THRESH_OTSU);
-        cv::threshold(gray8, mask, 0, 255, thresholdType);
+        cv::threshold(mask, mask, 0, 255, thresholdType);
     }
 
     int kernelSize = normalizedOddKernel(config.erodeKernel);
@@ -139,21 +236,158 @@ cv::Mat trimLabelMask(const cv::Mat& mask)
     return labelPixels <= pixels - pixels / 8 ? mask(cv::Rect(0, 0, width, height)) : mask;
 }
 
-std::vector<DistortionP9Point> findCandidates(const cv::Mat& gray, const DistortionP9Config& config)
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+template<bool Greater>
+const uchar* findThresholdSample(const uchar* sample, const uchar* end, int threshold)
 {
-    cv::Mat mask = makePointMask(gray, config);
-    if (mask.empty()) {
-        return {};
+    const auto sign = _mm256_set1_epi8(static_cast<char>(0x80));
+    const auto limit = _mm256_set1_epi8(static_cast<char>(threshold ^ 0x80));
+    for (; end - sample >= 32; sample += 32) {
+        const auto values = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sample));
+        const auto positive = _mm256_cmpgt_epi8(_mm256_xor_si256(values, sign), limit);
+        const auto bits = static_cast<unsigned>(_mm256_movemask_epi8(positive));
+        const auto selected = Greater ? bits : ~bits;
+        if (selected != 0) return sample + std::countr_zero(selected);
+    }
+    while (sample != end && ((*sample > threshold) != Greater)) ++sample;
+    return sample;
+}
+#endif
+
+template<bool OnGray = false, bool Bright = true>
+bool collectRunCandidates(const cv::Mat& mask, const DistortionP9Config& config,
+    std::vector<DistortionP9Point>& candidates, int threshold = 0)
+{
+    constexpr std::size_t runLimit = 64 * 1024;
+    if (mask.total() < 1024 * 1024 || mask.total() > static_cast<std::size_t>(std::numeric_limits<int>::max())) return false;
+
+    struct Run {
+        int start;
+        int end;
+        int row;
+        std::size_t parent;
+    };
+    std::vector<Run> runs;
+    runs.reserve(std::min(runLimit, static_cast<std::size_t>(mask.rows)));
+    const auto rootOf = [&](std::size_t index) {
+        while (runs[index].parent != index) {
+            runs[index].parent = runs[runs[index].parent].parent;
+            index = runs[index].parent;
+        }
+        return index;
+    };
+    std::size_t previousBegin = 0;
+    int rightmost = 0;
+    for (int row = 0; row < mask.rows; ++row) {
+        const std::size_t currentBegin = runs.size();
+        std::size_t previous = previousBegin;
+        const auto* samples = mask.ptr<uchar>(row);
+        const auto* end = samples + mask.cols;
+        for (auto* cursor = samples; cursor < end;) {
+            const uchar* first;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+            if constexpr (OnGray) {
+                first = findThresholdSample<Bright>(cursor, end, threshold);
+                if (first == end) break;
+                cursor = findThresholdSample<!Bright>(first + 1, end, threshold);
+            }
+            else
+#endif
+            {
+                // Thresholding and morphology produce a binary mask with values 0 and 255.
+                first = static_cast<const uchar*>(std::memchr(cursor, 255, end - cursor));
+                if (first == nullptr) break;
+                const auto* hole = static_cast<const uchar*>(std::memchr(first, 0, end - first));
+                cursor = hole != nullptr ? hole : end;
+            }
+            const int left = static_cast<int>(first - samples);
+            const int right = static_cast<int>(cursor - samples);
+            // The ends are exclusive, so equality covers diagonal contact on adjacent rows.
+            while (previous < currentBegin && runs[previous].end < left) ++previous;
+            if (runs.size() == runLimit) return false;
+            std::size_t parent = runs.size();
+            for (std::size_t neighbor = previous;
+                neighbor < currentBegin && runs[neighbor].start <= right; ++neighbor) {
+                const auto root = rootOf(neighbor);
+                if (root < parent) {
+                    if (parent < runs.size()) runs[parent].parent = root;
+                    parent = root;
+                }
+                else if (root > parent) {
+                    runs[root].parent = parent;
+                }
+            }
+            runs.push_back({left, right, row, parent});
+            if constexpr (OnGray) rightmost = std::max(rightmost, right);
+        }
+        previousBegin = currentBegin;
     }
 
-    const cv::Mat labelMask = trimLabelMask(mask);
-    if (labelMask.empty()) return {};
+    if constexpr (OnGray) {
+        if (!runs.empty()) {
+            const int bottom = runs.back().row + 1;
+            const int width = rightmost + (rightmost < mask.cols && (rightmost & 1));
+            const int height = bottom + (bottom < mask.rows && (bottom & 1));
+            // Keep OpenCV labeling for the original small trimmed masks.
+            const std::size_t pixels = static_cast<std::size_t>(width) * height;
+            if (pixels < 1024 * 1024 && pixels <= mask.total() - mask.total() / 8) return false;
+        }
+    }
 
-    cv::Mat labels;
-    cv::Mat stats;
-    cv::Mat centroids;
+    struct Support {
+        int left = std::numeric_limits<int>::max();
+        int right = 0;
+        int top = std::numeric_limits<int>::max();
+        int bottom = 0;
+        int area = 0;
+        std::uint64_t sumX = 0;
+        std::uint64_t sumY = 0;
+        std::uint64_t firstBlock = std::numeric_limits<std::uint64_t>::max();
+    };
+    const std::uint64_t blocksPerRow = (static_cast<std::uint64_t>(mask.cols) + 1) / 2;
+    std::vector<Support> components(runs.size());
+    for (std::size_t i = 0; i < runs.size(); ++i) {
+        const auto& run = runs[i];
+        auto& component = components[rootOf(i)];
+        const int count = run.end - run.start;
+        component.left = std::min(component.left, run.start);
+        component.right = std::max(component.right, run.end);
+        component.top = std::min(component.top, run.row);
+        component.bottom = std::max(component.bottom, run.row + 1);
+        component.area += count;
+        component.sumX += static_cast<std::uint64_t>(count) * (static_cast<std::uint64_t>(run.start) + run.end - 1) / 2;
+        component.sumY += static_cast<std::uint64_t>(count) * run.row;
+        component.firstBlock = std::min(component.firstBlock, blocksPerRow * (run.row / 2) + run.start / 2);
+    }
+
+    std::vector<const Support*> ordered;
+    for (const auto& component : components) {
+        if (component.area == 0) continue;
+        const cv::Rect rect(component.left, component.top, component.right - component.left, component.bottom - component.top);
+        if (isCandidateRect(rect, component.area, config)) ordered.push_back(&component);
+    }
+    // Match the first occupied 2x2 block order of OpenCV's 8-connected labels.
+    std::sort(ordered.begin(), ordered.end(), [](const Support* a, const Support* b) {
+        return a->firstBlock < b->firstBlock;
+    });
+    candidates.reserve(ordered.size());
+    for (const auto* component : ordered) {
+        DistortionP9Point point;
+        point.id = static_cast<int>(candidates.size());
+        point.boundingRect = cv::Rect(component->left, component->top,
+            component->right - component->left, component->bottom - component->top);
+        point.area = component->area;
+        point.center = cv::Point2d(static_cast<double>(component->sumX) / component->area,
+            static_cast<double>(component->sumY) / component->area);
+        candidates.push_back(std::move(point));
+    }
+    return true;
+}
+
+std::vector<DistortionP9Point> collectLabelCandidates(const cv::Mat& labelMask, const DistortionP9Config& config)
+{
+    cv::Mat labels, stats, centroids;
     const int labelCount = cv::connectedComponentsWithStats(labelMask, labels, stats, centroids, 8, CV_32S);
-
     std::vector<DistortionP9Point> candidates;
     candidates.reserve(static_cast<size_t>(std::max(0, labelCount - 1)));
     for (int label = 1; label < labelCount; ++label) {
@@ -174,7 +408,46 @@ std::vector<DistortionP9Point> findCandidates(const cv::Mat& gray, const Distort
         point.center = cv::Point2d(centroids.at<double>(label, 0), centroids.at<double>(label, 1));
         candidates.push_back(std::move(point));
     }
+    return candidates;
+}
 
+std::vector<DistortionP9Point> findCandidates(const cv::Mat& image, const DistortionP9Config& config)
+{
+    bool deferOtsu = false;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    deferOtsu = config.threshold < 0.0 && config.erodeIterations == 0 && config.dilateIterations == 0
+        && image.total() >= 8 * 1024 * 1024
+        && image.total() <= static_cast<std::size_t>(std::numeric_limits<int>::max())
+        && cv::checkHardwareSupport(CV_CPU_AVX2);
+#endif
+    cv::Mat mask = makePointMask(image, config, deferOtsu);
+    if (mask.empty()) return {};
+
+    std::vector<DistortionP9Point> candidates;
+    bool collected = false;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if (deferOtsu) {
+        const int kind = config.brightTarget ? cv::THRESH_BINARY : cv::THRESH_BINARY_INV;
+        const double threshold = cv::threshold(mask, cv::noArray(), 0, 255,
+            kind | cv::THRESH_OTSU | cv::THRESH_DRYRUN);
+        collected = config.brightTarget
+            ? collectRunCandidates<true, true>(mask, config, candidates, static_cast<int>(threshold))
+            : collectRunCandidates<true, false>(mask, config, candidates, static_cast<int>(threshold));
+        _mm256_zeroupper();
+        if (!collected) {
+            // Retain dense-mask fallback when the run budget is exhausted.
+            cv::threshold(mask, mask, threshold, 255, kind);
+        }
+    }
+#endif
+    if (!collected) {
+        const cv::Mat labelMask = trimLabelMask(mask);
+        if (labelMask.empty()) return {};
+        // Trimming trailing background cannot reduce the number of foreground runs.
+        if (deferOtsu || !collectRunCandidates(labelMask, config, candidates)) {
+            candidates = collectLabelCandidates(labelMask, config);
+        }
+    }
     if (config.maxCandidates > 0 && static_cast<int>(candidates.size()) > config.maxCandidates) {
         std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
             return a.area > b.area;
@@ -420,8 +693,7 @@ DistortionP9Result calculateDistortionP9(const cv::Mat& img, const DistortionP9C
     DistortionP9Result result;
     result.imageSize = img.empty() ? cv::Size() : cv::Size(img.cols, img.rows);
 
-    cv::Mat gray = toGrayPreserveDepth(img);
-    if (gray.empty()) {
+    if (img.empty() || (img.channels() != 1 && img.channels() != 3 && img.channels() != 4)) {
         result.statusCode = "invalid_image";
         result.message = "Invalid image or unsupported channel count.";
         return result;
@@ -431,7 +703,7 @@ DistortionP9Result calculateDistortionP9(const cv::Mat& img, const DistortionP9C
     effectiveConfig.expectedRows = std::max(1, effectiveConfig.expectedRows);
     effectiveConfig.expectedCols = std::max(1, effectiveConfig.expectedCols);
 
-    std::vector<DistortionP9Point> candidates = findCandidates(gray, effectiveConfig);
+    std::vector<DistortionP9Point> candidates = findCandidates(img, effectiveConfig);
     result.candidateCount = static_cast<int>(candidates.size());
     result.candidatePoints = candidates;
     assignCandidateNames(result.candidatePoints);

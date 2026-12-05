@@ -1,17 +1,16 @@
 #pragma warning disable
 using System;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace cvColorVision
 {
     public partial class cvCameraCSLib
     {
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetCameraType", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int CM_SetCameraType(IntPtr handle, CameraType eType);
+        public static int CM_SetCameraModel(IntPtr handle, CameraModel eMdl, CameraMode eMode) =>
+            OptionalCameraRuntime.Invoke(eMdl, () => SetCameraModelNative(handle, eMdl, eMode));
 
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetCameraModel", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int CM_SetCameraModel(IntPtr handle, CameraModel eMdl, CameraMode eMode);
+        private static extern int SetCameraModelNative(IntPtr handle, CameraModel eMdl, CameraMode eMode);
 
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetImageBpp", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int CM_SetImageBpp(IntPtr handle, int nBpp);
@@ -23,15 +22,10 @@ namespace cvColorVision
         [DllImport(LIBRARY_CVCAMERA, CharSet = CharSet.Auto, EntryPoint = "CM_SetFlip", CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_SetFlip(IntPtr handle, int flipCode);
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetCfgToJson",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int CM_GetCfgToJson(IntPtr handle, ConfigType eType, StringBuilder jsonCfg, int len, [MarshalAs(UnmanagedType.I1)] bool bDefault);
-
         //新的修改参数
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_UpdateCfgJson", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int UpdateCfgJson(IntPtr handle, ConfigType eType, string jsonCfg);
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetAutoExpTime",CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int CM_GetAutoExpTime(IntPtr handle, float[] exp, float[] Saturat);
         // CV results are ordered by X/Y/Z, independently of filter-wheel traversal order.
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetAutoExpTimeEx", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_GetAutoExpTimeEx(IntPtr handle, float[] exp, float[] saturation);

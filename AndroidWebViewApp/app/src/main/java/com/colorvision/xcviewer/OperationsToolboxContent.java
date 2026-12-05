@@ -27,11 +27,10 @@ final class OperationsToolboxContent {
     private OperationsToolboxContent() {
     }
 
-    static void addTo(
+    static Content addTo(
             Activity activity,
             ThemeManager themeManager,
             LinearLayout target,
-            OperationsToolboxPresentation.ViewModel model,
             ActionHandler actionHandler,
             SectionHandler sectionHandler) {
         TextInputLayout searchField = (TextInputLayout) activity.getLayoutInflater().inflate(
@@ -43,7 +42,7 @@ final class OperationsToolboxContent {
         LinearLayout results = new LinearLayout(activity);
         results.setOrientation(LinearLayout.VERTICAL);
         target.addView(results, matchWidth());
-        renderResults(activity, themeManager, results, model, "",
+        Content content = new Content(activity, themeManager, searchInput, results,
                 actionHandler, sectionHandler);
         searchInput.addTextChangedListener(new TextWatcher() {
             @Override
@@ -52,14 +51,47 @@ final class OperationsToolboxContent {
 
             @Override
             public void onTextChanged(CharSequence text, int start, int before, int count) {
-                renderResults(activity, themeManager, results, model, text.toString(),
-                        actionHandler, sectionHandler);
+                content.render();
             }
 
             @Override
             public void afterTextChanged(Editable editable) {
             }
         });
+        return content;
+    }
+
+    static final class Content {
+        private final Activity activity;
+        private final ThemeManager themeManager;
+        private final TextInputEditText searchInput;
+        private final LinearLayout results;
+        private final ActionHandler actions;
+        private final SectionHandler sections;
+        private OperationsToolboxPresentation.ViewModel model;
+
+        Content(Activity activity, ThemeManager themeManager, TextInputEditText searchInput,
+                LinearLayout results, ActionHandler actions, SectionHandler sections) {
+            this.activity = activity;
+            this.themeManager = themeManager;
+            this.searchInput = searchInput;
+            this.results = results;
+            this.actions = actions;
+            this.sections = sections;
+        }
+
+        void update(OperationsToolboxPresentation.ViewModel model) {
+            this.model = model;
+            render();
+        }
+
+        private void render() {
+            if (model != null) {
+                Editable query = searchInput.getText();
+                renderResults(activity, themeManager, results, model,
+                        query == null ? "" : query.toString(), actions, sections);
+            }
+        }
     }
 
     private static void renderResults(

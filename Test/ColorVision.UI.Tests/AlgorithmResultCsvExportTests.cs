@@ -85,6 +85,49 @@ public sealed class AlgorithmResultCsvExportTests : IDisposable
         Assert.Equal(paths.Order(), Directory.GetFiles(_directory).Order());
     }
 
+    [Fact]
+    public async Task MeasurementNumbersKeepInvariantTextAndEmptyFieldsAcrossBufferFlushes()
+    {
+        const string header = "Artifact,Name,Value,Unit,Channel,Confidence,QualifiersJson";
+        const string artifactName = "metrics";
+        // Fill the first writer buffer through the measurement name; its numeric field starts after a flush.
+        string longName = new('x', 16 * 1024 - header.Length - Environment.NewLine.Length - artifactName.Length - 1);
+        using AlgorithmResult result = Result(new AlgorithmMeasurementArtifact(artifactName,
+        [
+            new(longName, -0.0, "V"),
+            new("nan", double.NaN, "", int.MinValue, double.PositiveInfinity),
+            new("small", double.Epsilon, "A", 2, double.NegativeInfinity),
+        ]));
+
+        string path = Assert.Single(await AlgorithmResultExporter.ExportCsvBundleAsync(result, Path.Combine(_directory, "numbers.csv")));
+        string[] expected = [header, $"metrics,{longName},-0,V,,,", "metrics,nan,NaN,,-2147483648,Infinity,", "metrics,small,5E-324,A,2,-Infinity,"];
+        Assert.Equal(expected, await File.ReadAllLinesAsync(path));
+    }
+
+    [Fact]
+    public async Task TableWritesLiteralAsciiAndKeepsEscapingAcrossTheBufferBoundary()
+    {
+        using JsonDocument text = JsonDocument.Parse("""
+            ["plain", "", "a,b", "a\"b", "x\\y", "\u0070", "中文😀"]
+            """);
+        string longAscii = new('a', 20_000);
+        JsonElement[] values = [.. text.RootElement.EnumerateArray(), JsonSerializer.SerializeToElement(longAscii)];
+        using AlgorithmResult result = Result(new AlgorithmTableArtifact("text",
+            [new("Index", "number"), new("Text", "string"), new("Suffix", "string")],
+            values.Select((value, index) => (IReadOnlyDictionary<string, JsonElement>)new Dictionary<string, JsonElement>
+            {
+                ["Index"] = JsonSerializer.SerializeToElement(index),
+                ["Text"] = value,
+                ["Suffix"] = JsonSerializer.SerializeToElement("ok"),
+            }).ToArray()));
+
+        IReadOnlyList<string> paths = await AlgorithmResultExporter.ExportCsvBundleAsync(result, Path.Combine(_directory, "result.csv"));
+
+        string[] expectedRows = ["Index,Text,Suffix", "0,plain,ok", "1,,ok", "2,\"a,b\",ok", "3,\"a\"\"b\",ok", "4,x\\y,ok",
+            "5,p,ok", "6,中文😀,ok", $"7,{longAscii},ok"];
+        Assert.Equal(string.Join(Environment.NewLine, expectedRows) + Environment.NewLine, await File.ReadAllTextAsync(paths[1]));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

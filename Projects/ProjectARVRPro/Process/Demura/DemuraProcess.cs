@@ -99,7 +99,7 @@ namespace ProjectARVRPro.Process.Demura
                 var masters = ctx.ReadMasterResults();
                 var candidates = CollectImageConvertCandidates(ctx, masters, Config.ImageConvertResultType);
 
-                ApplyCandidate(testResult.W128, FindCandidate(candidates, Config.W128Keyword, Prepared128FileName));
+                string? csvError = ApplyCandidate(testResult.W128, FindCandidate(candidates, Config.W128Keyword, Prepared128FileName));
                 DemuraTestResult? fileResult = await ReadW128FileAsync(testResult.W128).ConfigureAwait(false);
                 if (fileResult != null)
                 {
@@ -114,9 +114,14 @@ namespace ProjectARVRPro.Process.Demura
                 }
                 else
                 {
-                    ApplyCandidate(testResult.W255, FindCandidate(candidates, Config.W255Keyword, Prepared255FileName));
+                    string? w255Error = ApplyCandidate(testResult.W255, FindCandidate(candidates, Config.W255Keyword, Prepared255FileName));
+                    csvError ??= w255Error;
                     bool hasRequiredCsv = testResult.W128.SourceExists && testResult.W255.SourceExists;
-                    if (Config.PrepareDemuraTool)
+                    if (csvError != null)
+                    {
+                        testResult.Message = csvError;
+                    }
+                    else if (Config.PrepareDemuraTool)
                     {
                         if (hasRequiredCsv)
                         {
@@ -130,6 +135,8 @@ namespace ProjectARVRPro.Process.Demura
                 }
 
                 RebuildItems(testResult);
+                if (!Config.ReturnCsvOnly && csvError != null)
+                    AddBoolItem(testResult.Items, "DemuraCsvPixelsFinite", false, csvError);
                 UpdateObjectiveTestResult(ctx.ObjectiveTestResult, Config.Name, testResult.Items);
 
                 ctx.Result.FileName = GetPreviewFileName(testResult);
@@ -291,21 +298,18 @@ namespace ProjectARVRPro.Process.Demura
 
             string workDirectory = BuildWorkDirectory();
             log?.Info($"Demura准备工具目录: source={bundledToolDir}, work={workDirectory}");
-            CopyMissingDirectoryFiles(bundledToolDir, workDirectory);
 
             string csvDirectory = Path.Combine(workDirectory, "csv");
-            Directory.CreateDirectory(csvDirectory);
-
-            string g128 = Path.Combine(csvDirectory, Prepared128FileName);
-            string g255 = Path.Combine(csvDirectory, Prepared255FileName);
             double w128ExposureTime = ValidateExposureTime(Config.W128ExposureTime, "W128");
             double w255ExposureTime = ValidateExposureTime(Config.W255ExposureTime, "W255");
             testResult.W128.ExposureTime = w128ExposureTime;
             testResult.W255.ExposureTime = w255ExposureTime;
-            WriteExposureCalibratedCsv(testResult.W128.SourceFile, g128, w128ExposureTime, "W128", log);
-            WriteExposureCalibratedCsv(testResult.W255.SourceFile, g255, w255ExposureTime, "W255", log);
-            testResult.W128.PreparedFile = g128;
-            testResult.W255.PreparedFile = g255;
+            if (!TryPrepareCalibratedCsv(testResult, csvDirectory, log))
+                return;
+
+            string g128 = testResult.W128.PreparedFile;
+            string g255 = testResult.W255.PreparedFile;
+            CopyMissingDirectoryFiles(bundledToolDir, workDirectory);
 
             string configFile = Path.Combine(workDirectory, "DemuraConfig.ini");
             File.WriteAllText(configFile, BuildDemuraConfig(), Encoding.UTF8);
@@ -325,7 +329,8 @@ namespace ProjectARVRPro.Process.Demura
             testResult.MergedBinFile = mergedBin;
             testResult.ToolPrepared = File.Exists(exeFile) && File.Exists(Path.Combine(workDirectory, "DemuraSaveBin.dll")) && File.Exists(Path.Combine(workDirectory, "GenDemuraCompressionLUT.dll")) && File.Exists(g128) && File.Exists(g255);
 
-            if (Config.GenerateBinWithDll)
+            bool generateBin = Config.GenerateBinWithDll;
+            if (generateBin)
             {
                 try
                 {
@@ -357,24 +362,21 @@ namespace ProjectARVRPro.Process.Demura
 
             if (Config.BurnAfterGenerate)
             {
-                await BurnDemuraBinAsync(testResult, log).ConfigureAwait(false);
+                await BurnDemuraBinAsync(testResult, generateBin, log).ConfigureAwait(false);
             }
         }
 
-        private async Task BurnDemuraBinAsync(DemuraViewTestResult testResult, ILog? log)
+        private async Task BurnDemuraBinAsync(DemuraViewTestResult testResult, bool generateBin, ILog? log)
         {
             testResult.BurnEnabled = true;
             testResult.BurnTargetFileName = GecsProtocol.ResolveDemuraTargetFileName(Config.BurnTargetFileName);
-            testResult.BurnSourceFile = ResolveBurnSourceFile(testResult);
 
             try
             {
-                log?.Info($"Demura烧录开始: source={testResult.BurnSourceFile}, target={testResult.BurnTargetFileName}");
-                if (!File.Exists(testResult.BurnSourceFile))
-                {
-                    SetBurnFailure(testResult, $"烧录源bin不存在：{testResult.BurnSourceFile}", log);
+                if (!TrySelectBurnSource(testResult, generateBin, log))
                     return;
-                }
+
+                log?.Info($"Demura烧录开始: source={testResult.BurnSourceFile}, target={testResult.BurnTargetFileName}");
 
                 DeviceSensor? sensor = FindGeneralSensor();
                 if (sensor == null)
@@ -587,6 +589,32 @@ namespace ProjectARVRPro.Process.Demura
             return string.IsNullOrWhiteSpace(testResult.WorkDirectory) ? configured : Path.Combine(testResult.WorkDirectory, configured);
         }
 
+        internal bool TrySelectBurnSource(DemuraViewTestResult testResult, bool generateBin, ILog? log)
+        {
+            string candidate = ResolveBurnSourceFile(testResult);
+            testResult.BurnSourceFile = candidate;
+            if (!File.Exists(candidate))
+            {
+                SetBurnFailure(testResult, $"烧录源bin不存在：{candidate}", log);
+                return false;
+            }
+
+            if (generateBin && !testResult.BinGenerated)
+            {
+                string candidatePath = Path.GetFullPath(candidate);
+                string[] generatedFiles = [testResult.StaticBinFile, testResult.DynamicBinFile, testResult.MergedBinFile];
+                if (generatedFiles.Any(path => !string.IsNullOrWhiteSpace(path) &&
+                    string.Equals(Path.GetFullPath(path), candidatePath, StringComparison.OrdinalIgnoreCase)))
+                {
+                    testResult.BurnSourceFile = string.Empty;
+                    SetBurnFailure(testResult, $"本轮Demura bin生成未成功，已跳过工作目录产物的烧录：{candidate}", log);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         private static double ValidateExposureTime(double exposureTime, string name)
         {
             if (double.IsNaN(exposureTime) || double.IsInfinity(exposureTime) || exposureTime <= 0)
@@ -595,28 +623,70 @@ namespace ProjectARVRPro.Process.Demura
             return exposureTime;
         }
 
-        private static void WriteExposureCalibratedCsv(string sourceFile, string targetFile, double exposureTime, string name, ILog? log)
+        internal static bool TryPrepareCalibratedCsv(DemuraViewTestResult testResult, string csvDirectory, ILog? log)
         {
+            string g128 = Path.Combine(csvDirectory, Prepared128FileName);
+            string g255 = Path.Combine(csvDirectory, Prepared255FileName);
+            try
+            {
+                int w128Count = 0;
+                int w255Count = 0;
+                // Both input files must validate before either prepared CSV replaces a prior file.
+                AtomicResultFile.Write(g128, staged128 =>
+                {
+                    w128Count = WriteExposureCalibratedCsv(testResult.W128, staged128);
+                    AtomicResultFile.Write(g255, staged255 => w255Count = WriteExposureCalibratedCsv(testResult.W255, staged255));
+                });
+                testResult.W128.PreparedFile = g128;
+                testResult.W255.PreparedFile = g255;
+                log?.Info($"Demura W128 CSV曝光校准完成: source={testResult.W128.SourceFile}, target={g128}, exposure={testResult.W128.ExposureTime}, numericCount={w128Count}");
+                log?.Info($"Demura W255 CSV曝光校准完成: source={testResult.W255.SourceFile}, target={g255}, exposure={testResult.W255.ExposureTime}, numericCount={w255Count}");
+                return true;
+            }
+            catch (InvalidDataException ex)
+            {
+                testResult.Message = ex.Message;
+                log?.Warn(ex.Message);
+                return false;
+            }
+        }
+
+        private static int WriteExposureCalibratedCsv(DemuraCsvFileResult file, string targetFile)
+        {
+            const string numericPattern = @"(?<![A-Za-z0-9_+\-.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?";
             Directory.CreateDirectory(Path.GetDirectoryName(targetFile) ?? ".");
-            int numericCount = 0;
-            using StreamReader reader = new(sourceFile, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            using StreamReader reader = new(file.SourceFile, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             using StreamWriter writer = new(targetFile, false, new UTF8Encoding(false));
 
-            string? line;
-            while ((line = reader.ReadLine()) != null)
+            // G17 needs at most 24 characters with the invariant sign, decimal point and exponent.
+            Span<char> formatted = stackalloc char[32];
+            int numericCount = 0;
+            int lineNumber = 0;
+            while (reader.ReadLine() is string line)
             {
-                string calibratedLine = Regex.Replace(line, @"(?<![A-Za-z0-9_+\-.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", match =>
+                lineNumber++;
+                ReadOnlySpan<char> input = line.AsSpan();
+                int previous = 0;
+                foreach (var match in Regex.EnumerateMatches(input, numericPattern))
                 {
-                    if (!TryParseDouble(match.Value, out double value))
-                        return match.Value;
+                    ReadOnlySpan<char> token = input.Slice(match.Index, match.Length);
+                    if (!TryParseDouble(token, out double value))
+                        continue;
 
+                    double calibrated = value / file.ExposureTime;
+                    if (!double.IsFinite(calibrated)
+                        || !calibrated.TryFormat(formatted, out int written, "G17", CultureInfo.InvariantCulture)
+                        || !TryParseFloat(formatted[..written], out float generatorValue) || !float.IsFinite(generatorValue))
+                        throw new InvalidDataException($"W{file.Gray} CSV 第 {lineNumber} 行的数值 {token.ToString()} 经曝光校准后超出生成器的有限数值范围。");
+
+                    writer.Write(input[previous..match.Index]);
+                    writer.Write(formatted[..written]);
+                    previous = match.Index + match.Length;
                     numericCount++;
-                    return (value / exposureTime).ToString("G17", CultureInfo.InvariantCulture);
-                });
-                writer.WriteLine(calibratedLine);
+                }
+                writer.WriteLine(input[previous..]);
             }
-
-            log?.Info($"Demura {name} CSV曝光校准完成: source={sourceFile}, target={targetFile}, exposure={exposureTime}, numericCount={numericCount}");
+            return numericCount;
         }
 
         private DeviceSensor? FindGeneralSensor()
@@ -790,12 +860,12 @@ flash_address = 0x00003000
                 dynamicItems.Add(item);
         }
 
-        private static void ApplyCandidate(DemuraCsvFileResult result, DemuraFileCandidate? candidate)
+        private static string? ApplyCandidate(DemuraCsvFileResult result, DemuraFileCandidate? candidate)
         {
             if (candidate == null)
             {
                 result.ParseMessage = $"未找到W{result.Gray} CSV。";
-                return;
+                return null;
             }
 
             result.SourceFile = candidate.FilePath;
@@ -806,7 +876,7 @@ flash_address = 0x00003000
             if (!result.SourceExists)
             {
                 result.ParseMessage = "文件不存在。";
-                return;
+                return null;
             }
 
             CsvSummary summary = ReadCsvSummary(candidate.FilePath);
@@ -817,6 +887,12 @@ flash_address = 0x00003000
             result.Max = summary.Max;
             result.Average = summary.Average;
             result.ParseMessage = summary.Message;
+            if (summary.NonfinitePixel == null)
+                return null;
+
+            string error = $"W{result.Gray} CSV 包含非有限数值：{summary.NonfinitePixel}。";
+            result.ParseMessage = error;
+            return error;
         }
 
         private static List<DemuraFileCandidate> CollectImageConvertCandidates(IProcessExecutionContext ctx, List<AlgResultMasterModel> masters, int imageConvertResultType)
@@ -907,7 +983,6 @@ flash_address = 0x00003000
         private static CsvSummary ReadCsvSummary(string filePath)
         {
             CsvSummary summary = new CsvSummary { FileSize = new FileInfo(filePath).Length };
-            double sum = 0;
 
             foreach (string line in File.ReadLines(filePath))
             {
@@ -915,6 +990,11 @@ flash_address = 0x00003000
                 foreach (string token in line.Split(CsvSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 {
                     if (!TryParseDouble(token, out double value)) continue;
+                    if (!double.IsFinite(value))
+                    {
+                        summary.NonfinitePixel ??= token;
+                        continue;
+                    }
 
                     if (summary.ValueCount == 0)
                     {
@@ -928,24 +1008,31 @@ flash_address = 0x00003000
                     }
 
                     summary.ValueCount++;
-                    sum += value;
+                    // Divide before subtracting so large finite pixels cannot overflow an intermediate sum.
+                    summary.Average += value / summary.ValueCount - summary.Average / summary.ValueCount;
                 }
             }
 
-            if (summary.ValueCount > 0)
-                summary.Average = sum / summary.ValueCount;
-            else
+            if (summary.ValueCount == 0)
                 summary.Message = "CSV中未解析到数值。";
 
             return summary;
         }
 
-        private static bool TryParseDouble(string token, out double value)
+        private static bool TryParseDouble(ReadOnlySpan<char> token, out double value)
         {
             if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
                 return true;
 
             return double.TryParse(token, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+        }
+
+        private static bool TryParseFloat(ReadOnlySpan<char> token, out float value)
+        {
+            if (float.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                return true;
+
+            return float.TryParse(token, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
         }
 
         private static string? ResolveBundledToolDirectory()
@@ -1234,11 +1321,10 @@ flash_address = 0x00003000
             {
                 float[] values128 = ReadCsvValues(csv128, inputWidth * inputHeight);
                 float[] values255 = ReadCsvValues(csv255, inputWidth * inputHeight);
-                float[] padded128 = PadData(values128, inputWidth, inputHeight, outputWidth, outputHeight, paddingMode);
-                float[] padded255 = PadData(values255, inputWidth, inputHeight, outputWidth, outputHeight, paddingMode);
-                float[] data = new float[padded128.Length + padded255.Length];
-                Array.Copy(padded128, 0, data, 0, padded128.Length);
-                Array.Copy(padded255, 0, data, padded128.Length, padded255.Length);
+                int planeLength = outputWidth * outputHeight;
+                float[] data = new float[planeLength + planeLength];
+                PadData(values128, inputWidth, inputHeight, data.AsSpan(0, planeLength), outputWidth, paddingMode);
+                PadData(values255, inputWidth, inputHeight, data.AsSpan(planeLength), outputWidth, paddingMode);
                 return data;
             }
 
@@ -1251,10 +1337,12 @@ flash_address = 0x00003000
                 {
                     if (index >= expectedCount) break;
 
-                    foreach (string token in line.Split(CsvSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    ReadOnlySpan<char> input = line.AsSpan();
+                    foreach (Range range in input.SplitAny(CsvSeparators))
                     {
                         if (index >= expectedCount) break;
-                        if (!TryParseFloat(token, out float value)) continue;
+                        ReadOnlySpan<char> token = input[range].Trim();
+                        if (token.IsEmpty || !TryParseFloat(token, out float value)) continue;
                         values[index++] = value <= 0 ? 1.0f : value;
                     }
                 }
@@ -1265,49 +1353,33 @@ flash_address = 0x00003000
                 return values;
             }
 
-            private static bool TryParseFloat(string token, out float value)
+            private static void PadData(float[] source, int sourceWidth, int sourceHeight, Span<float> target, int targetWidth, int paddingMode)
             {
-                if (float.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-                    return true;
-
-                return float.TryParse(token, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
-            }
-
-            private static float[] PadData(float[] data, int sourceWidth, int sourceHeight, int targetWidth, int targetHeight, int paddingMode)
-            {
-                float[] output = new float[targetWidth * targetHeight];
-                for (int y = 0; y < sourceHeight; y++)
-                    Array.Copy(data, y * sourceWidth, output, y * targetWidth, sourceWidth);
-
-                float meanValue = paddingMode == 3 ? Mean(data) : 0;
+                bool extendEdges = paddingMode is 1 or 2;
+                float meanValue = paddingMode == 3 ? Mean(source) : 0;
 
                 for (int y = 0; y < sourceHeight; y++)
                 {
-                    for (int x = sourceWidth; x < targetWidth; x++)
-                    {
-                        output[y * targetWidth + x] = paddingMode switch
-                        {
-                            1 or 2 => data[y * sourceWidth + sourceWidth - 1],
-                            3 => meanValue,
-                            _ => 0
-                        };
-                    }
+                    Span<float> targetRow = target.Slice(y * targetWidth, targetWidth);
+                    source.AsSpan(y * sourceWidth, sourceWidth).CopyTo(targetRow);
+                    Span<float> rightPadding = targetRow[sourceWidth..];
+                    if (extendEdges)
+                        rightPadding.Fill(targetRow[sourceWidth - 1]);
+                    else if (paddingMode == 3)
+                        rightPadding.Fill(meanValue);
                 }
 
-                for (int y = sourceHeight; y < targetHeight; y++)
+                int bottomStart = sourceHeight * targetWidth;
+                if (extendEdges)
                 {
-                    for (int x = 0; x < targetWidth; x++)
-                    {
-                        output[y * targetWidth + x] = paddingMode switch
-                        {
-                            1 or 2 => output[(sourceHeight - 1) * targetWidth + x],
-                            3 => meanValue,
-                            _ => 0
-                        };
-                    }
+                    ReadOnlySpan<float> lastRow = target.Slice(bottomStart - targetWidth, targetWidth);
+                    for (int offset = bottomStart; offset < target.Length; offset += targetWidth)
+                        lastRow.CopyTo(target.Slice(offset, targetWidth));
                 }
-
-                return output;
+                else if (paddingMode == 3)
+                {
+                    target[bottomStart..].Fill(meanValue);
+                }
             }
 
             private static float Mean(float[] data)
@@ -1413,6 +1485,8 @@ flash_address = 0x00003000
             public double Average { get; set; }
 
             public string Message { get; set; } = string.Empty;
+
+            public string? NonfinitePixel { get; set; }
         }
     }
 }

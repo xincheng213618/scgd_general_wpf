@@ -10,6 +10,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -18,6 +20,10 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <immintrin.h>
+#endif
 
 namespace
 {
@@ -380,6 +386,90 @@ bool ToNormalizedGray(const cv::Mat& image, const cvcore::keyboard_led::GrayConf
     return !gray32.empty();
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+bool UsesNearestDetectionRounding()
+{
+    return (_mm_getcsr() & _MM_ROUND_MASK) == _MM_ROUND_NEAREST;
+}
+
+template <typename Sample, bool MaxChannel>
+void FillDetectionGray8(const cv::Mat& image, cv::Mat& gray8, int channel, const cv::Range& rows)
+{
+    const int channels = image.channels();
+    for (int y = rows.start; y < rows.end; ++y) {
+        const auto* input = image.ptr<Sample>(y);
+        auto* output = gray8.ptr<unsigned char>(y);
+        for (int x = 0; x < image.cols; ++x, input += channels) {
+            Sample sample;
+            if constexpr (MaxChannel) {
+                sample = (std::max)({input[0], input[1], input[2]});
+            }
+            else {
+                sample = input[channel];
+            }
+            if constexpr (sizeof(Sample) == 1) {
+                output[x] = sample;
+            }
+            else {
+                // The nearest byte to sample/257 is at least 1/514 away
+                // from a rounding tie. The old float scaling error is smaller.
+                output[x] = static_cast<unsigned char>((sample + 128U) / 257U);
+            }
+        }
+    }
+}
+#endif
+
+bool TryBuildDetectionGray8(const cv::Mat& image, const cv::Rect& searchRoi,
+    const cvcore::keyboard_led::GrayConfig& config, cv::Mat& gray8)
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    using cvcore::keyboard_led::GrayMode;
+    if (image.total() < 256 * 1024 || (image.depth() != CV_8U && image.depth() != CV_16U)
+        || (image.channels() != 1 && image.channels() != 3) || !UsesNearestDetectionRounding()) {
+        return false;
+    }
+    if (image.depth() == CV_16U
+        && reinterpret_cast<std::uintptr_t>(image.data) % alignof(std::uint16_t) != 0) {
+        return false;
+    }
+    const bool maxColor = image.channels() == 3 && config.mode == GrayMode::MaxChannel;
+    const int channel = config.mode == GrayMode::Channel ? config.channel : 0;
+    if ((!maxColor && image.channels() == 3 && config.mode != GrayMode::Channel)
+        || channel < 0 || channel >= image.channels()) {
+        return false;
+    }
+
+    const cv::Mat crop = image(searchRoi);
+    gray8.create(crop.size(), CV_8U);
+    std::atomic<bool> nearestRounding = true;
+    const auto fill = [&](const cv::Range& rows) {
+        if (!UsesNearestDetectionRounding()) {
+            nearestRounding.store(false, std::memory_order_relaxed);
+            return;
+        }
+        if (crop.depth() == CV_8U) {
+            if (maxColor) FillDetectionGray8<unsigned char, true>(crop, gray8, channel, rows);
+            else FillDetectionGray8<unsigned char, false>(crop, gray8, channel, rows);
+        }
+        else {
+            if (maxColor) FillDetectionGray8<std::uint16_t, true>(crop, gray8, channel, rows);
+            else FillDetectionGray8<std::uint16_t, false>(crop, gray8, channel, rows);
+        }
+    };
+    const cv::Range rows(0, crop.rows);
+    if (crop.total() >= 256 * 1024) {
+        cv::parallel_for_(rows, fill, (std::min)({crop.rows, 8, cv::getNumThreads()}));
+    }
+    else {
+        fill(rows);
+    }
+    return nearestRounding.load(std::memory_order_relaxed);
+#else
+    return false;
+#endif
+}
+
 int NormalizedOddKernel(int value)
 {
     if (value <= 1) return 0;
@@ -412,13 +502,14 @@ std::vector<cvcore::keyboard_led::LedDetection> DetectBrightComponents(
         throw std::invalid_argument("Invalid automatic-detection threshold or area limits.");
     }
 
-    cv::Mat gray32;
-    if (!ToNormalizedGray(image, grayConfig, gray32)) {
-        return {};
-    }
-
     cv::Mat gray8;
-    gray32(searchRoi).convertTo(gray8, CV_8U, 255.0);
+    if (!TryBuildDetectionGray8(image, searchRoi, grayConfig, gray8)) {
+        cv::Mat gray32;
+        if (!ToNormalizedGray(image, grayConfig, gray32)) {
+            return {};
+        }
+        gray32(searchRoi).convertTo(gray8, CV_8U, 255.0);
+    }
     cv::Mat mask;
     if (config.threshold < 0.0) {
         cv::threshold(gray8, mask, 0.0, 255.0, cv::THRESH_BINARY | cv::THRESH_OTSU);

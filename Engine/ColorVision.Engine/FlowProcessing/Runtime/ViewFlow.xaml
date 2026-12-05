@@ -13,46 +13,6 @@
              d:DesignHeight="600" d:DesignWidth="1000"
              Background="{DynamicResource GlobalBackground}"
              Initialized="UserControl_Initialized">
-    <UserControl.Resources>
-        <DataTemplate x:Key="FlowStatusBarTemplate">
-            <Grid Margin="6,0,4,0" VerticalAlignment="Center">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="StatusFlowName" MaxWidth="240" Margin="0,0,8,0"
-                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource GlobalTextBrush}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                           Text="{Binding FlowEngineManager.SelectedFlowParam.Name,
-                                          FallbackValue={x:Static properties:Resources.请选择流程模板},
-                                          TargetNullValue={x:Static properties:Resources.请选择流程模板}}"/>
-                <Button x:Name="StatusRunButton" Grid.Column="1" Height="24" Padding="8,0"
-                        VerticalAlignment="Center" Content="{x:Static properties:Resources.ExecutionProcess}"
-                        Command="{Binding RunFlowCommand}"/>
-                <ProgressBar x:Name="StatusFlowProgress" Grid.Column="2" Width="112" Height="6" Margin="8,0,0,0"
-                             VerticalAlignment="Center" Maximum="100" Style="{DynamicResource ProgressBarFlat}"
-                             AutomationProperties.Name="{x:Static properties:Resources.ExecutionProcess}"
-                             Visibility="{Binding IsExecutionActive, Converter={StaticResource bool2VisibilityConverter}}"
-                             IsIndeterminate="{Binding IsExecutionProgressIndeterminate}"
-                             Value="{Binding FlowEngineManager.BatchProgress}"/>
-            </Grid>
-            <DataTemplate.Triggers>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsExecutionActive}" Value="True"/>
-                        <Condition Binding="{Binding FlowEngineManager.BatchProgress}" Value="0"/>
-                    </MultiDataTrigger.Conditions>
-                    <Setter TargetName="StatusFlowProgress" Property="IsIndeterminate" Value="True"/>
-                </MultiDataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
-        <Style x:Key="ExecutionActionButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Height" Value="32"/>
-            <Setter Property="Padding" Value="10,3"/>
-            <Setter Property="Margin" Value="2,0"/>
-        </Style>
-    </UserControl.Resources>
     <Grid x:Name="Grid1">
         <flow:FlowEditorCanvas x:Name="EditorCanvas"
                                PropertyPanelMargin="0,54,10,108">
@@ -104,12 +64,14 @@
                 </Button>
                 <Button Command="{Binding ExportFlowCommand}" Width="34" Height="32"
                         Margin="2,0" Padding="3"
+                        Visibility="{Binding IsStandalone, Converter={StaticResource bool2VisibilityConverter}}"
                         ToolTip="{x:Static properties:Resources.Flow_ExportFlow}">
                     <TextBlock Text="&#xEDE1;" FontFamily="Segoe MDL2 Assets"
                                Foreground="{DynamicResource GlobalTextBrush}" FontSize="16"/>
                 </Button>
                 <Button Command="{Binding ImportFlowCommand}" Width="34" Height="32"
                         Margin="2,0" Padding="3"
+                        Visibility="{Binding IsStandalone, Converter={StaticResource bool2VisibilityConverter}}"
                         ToolTip="{x:Static properties:Resources.Flow_ImportFlow}">
                     <TextBlock Text="&#xE8B5;" FontFamily="Segoe MDL2 Assets"
                                Foreground="{DynamicResource GlobalTextBrush}" FontSize="16"/>
@@ -117,34 +79,26 @@
                 </StackPanel>
             </flow:FlowEditorCanvas.ToolbarContent>
             <flow:FlowEditorCanvas.RightToolbarContent>
-                <StackPanel Orientation="Horizontal">
-                    <Button MinWidth="88" Height="32" Margin="2,0" Padding="8,3"
-                            Click="PreProcessManagementButton_Click"
-                            ToolTip="{x:Static properties:Resources.PreprocessManager}"
-                            AutomationProperties.Name="{x:Static properties:Resources.PreprocessManager}">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Width="18" Height="18"
-                                  Data="M 9.5,2.5 H 16.5 V 15.5 H 9.5 M 1.5,9 H 12 M 8.5,5.5 L 12,9 8.5,12.5"
-                                  Stroke="{DynamicResource GlobalTextBrush}" StrokeThickness="1.3"
-                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                            <TextBlock Text="{engine:EngineLang 预处理}" Margin="6,0,0,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource GlobalTextBrush}"/>
-                        </StackPanel>
-                    </Button>
-                    <Button MinWidth="88" Height="32" Margin="2,0" Padding="8,3"
-                            Click="PostProcessManagementButton_Click"
-                            ToolTip="{x:Static properties:Resources.ProcessHandlingConfig}"
-                            AutomationProperties.Name="{x:Static properties:Resources.ProcessHandlingConfig}">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Width="18" Height="18"
-                                  Data="M 8.5,2.5 H 1.5 V 15.5 H 8.5 M 6,9 H 16.5 M 13,5.5 L 16.5,9 13,12.5"
-                                  Stroke="{DynamicResource GlobalTextBrush}" StrokeThickness="1.3"
-                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                            <TextBlock Text="{engine:EngineLang 后处理}" Margin="6,0,0,0" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource GlobalTextBrush}"/>
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
+                <Button Style="{DynamicResource CV.Button.ToolbarIcon}"
+                        Width="Auto" Height="32" Padding="8,3" Margin="0,0,2,0"
+                        Click="FlowProcessingButton_Click" ToolTip="{engine:EngineLang 流程处理}"
+                        AutomationProperties.Name="{engine:EngineLang 流程处理}">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Width="18" Height="18" VerticalAlignment="Center"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.4" StrokeLineJoin="Round">
+                            <Path.Data>
+                                <GeometryGroup>
+                                    <RectangleGeometry Rect="5.5,1.5,7,4.5" RadiusX="1" RadiusY="1"/>
+                                    <RectangleGeometry Rect="1.5,11.5,6,4.5" RadiusX="1" RadiusY="1"/>
+                                    <RectangleGeometry Rect="10.5,11.5,6,4.5" RadiusX="1" RadiusY="1"/>
+                                    <PathGeometry Figures="M 9,6 V 8.5 M 4.5,11.5 V 8.5 H 13.5 V 11.5"/>
+                                </GeometryGroup>
+                            </Path.Data>
+                        </Path>
+                        <TextBlock Text="{engine:EngineLang 流程处理}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
             </flow:FlowEditorCanvas.RightToolbarContent>
         </flow:FlowEditorCanvas>
 
@@ -213,18 +167,26 @@
                                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                  VerticalContentAlignment="Top" IsReadOnly="True"/>
 
-                        <Border Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                Margin="10,0,0,0" Padding="5" CornerRadius="7"
-                                Background="{DynamicResource GlobalBackground}"
-                                BorderBrush="{DynamicResource GlobalBorderBrush}" BorderThickness="1">
-                            <Button x:Name="ExecutionAnalysisButton" Style="{StaticResource ExecutionActionButtonStyle}"
+                        <Border x:Name="ExecutionAnalysisFrame" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                Margin="8,0,2,0" BorderThickness="1" CornerRadius="6" SnapsToDevicePixels="True"
+                                Background="{DynamicResource CV.Surface.Window}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Workspace}"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.WorkspaceSelection}"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Button x:Name="ExecutionAnalysisButton" Style="{DynamicResource CV.Button.ToolbarIcon}"
+                                    Width="Auto" Height="32" Padding="8,3" BorderThickness="0"
                                     Click="Button_Click_NodeAnalysis" ToolTip="{engine:EngineLang 流程分析}"
                                     AutomationProperties.Name="{engine:EngineLang 流程分析}">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" FontSize="16"
-                                               Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{engine:EngineLang 流程分析}" Margin="6,0,0,0"
-                                               Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{engine:EngineLang 流程分析}" Margin="6,0,0,0" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                         </Border>

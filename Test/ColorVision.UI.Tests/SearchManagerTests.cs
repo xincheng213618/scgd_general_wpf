@@ -127,6 +127,27 @@ public sealed class SearchManagerTests
         Assert.True(result.IsTruncated);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QuotaOnlyTruncatesWhenADistinctIdentityIsMissingFromTheOutput(bool missingIdentity)
+    {
+        var first = new StaticProvider
+        {
+            Items = Enumerable.Range(0, 20).Select(i => Entry($"日志-{i}", $"action.{i}")).ToList(),
+        };
+        first.Items.Add(Entry("日志-超额", "action.shared"));
+        first.Items.Add(Entry("日志-重复", "action.0"));
+        if (missingIdentity) first.Items.Add(Entry("日志-缺失", "action.missing"));
+
+        var second = new SecondStaticProvider { Items = [Entry("日志-另一入口", "ACTION.SHARED")] };
+        SearchQueryResult result = await Create([first, second]).QueryAsync("日志", CancellationToken.None);
+
+        Assert.Equal(21, result.Items.Count);
+        Assert.Equal("日志-另一入口", result.Items[^1].Title);
+        Assert.Equal(missingIdentity, result.IsTruncated);
+    }
+
     [Fact]
     public async Task DisabledTypesAndMissingCommandsAreExcludedWithoutExecutingCommands()
     {

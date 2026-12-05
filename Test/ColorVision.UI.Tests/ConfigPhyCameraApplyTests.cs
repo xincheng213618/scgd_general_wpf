@@ -71,6 +71,109 @@ public sealed class ConfigPhyCameraApplyTests
     }
 
     [Fact]
+    public void PhysicalParameterLimitsKeepThePersistedFieldsAndApplyBothRanges()
+    {
+        const string json = """
+            {
+              "CameraParameterLimit": {
+                "GainMin": 1.5, "GainMax": 30.0, "GainDefault": 8.0,
+                "ExpMin": 0.5, "ExpMax": 2000.0, "ExpDefalut": 75.0
+              }
+            }
+            """;
+        var physical = JsonConvert.DeserializeObject<ConfigPhyCamera>(json)!;
+        var logical = new ConfigCamera();
+
+        Assert.True(physical.CameraParameterLimit.TryValidate(out _));
+        physical.ApplyTo(logical);
+
+        Assert.Equal(1.5f, logical.GainRange.Minimum);
+        Assert.Equal(30f, logical.GainRange.Maximum);
+        Assert.Equal(8f, logical.GainRange.Default);
+        Assert.Equal(0.5, logical.ExpTimeMin);
+        Assert.Equal(2000d, logical.ExpTimeMax);
+        Assert.Equal(75f, physical.CameraParameterLimit.Exposure.Default);
+        Assert.True(JToken.DeepEquals(JObject.Parse(json)["CameraParameterLimit"],
+            JObject.FromObject(physical)["CameraParameterLimit"]));
+
+        var draft = physical.Clone();
+        draft.CameraParameterLimit.Gain.Default = 12;
+        Assert.Equal(8f, physical.CameraParameterLimit.Gain.Default);
+    }
+
+    [Fact]
+    public void InvalidSavedRangesCanBeEditedWithoutBreakingRuntimeSliders()
+    {
+        var physical = new ConfigPhyCamera();
+        physical.CameraParameterLimit.Gain.Minimum = 20;
+        physical.CameraParameterLimit.Exposure.Minimum = 0;
+        var logical = new ConfigCamera();
+
+        Assert.False(physical.CameraParameterLimit.TryValidate(out _));
+        physical.ApplyTo(logical);
+
+        Assert.Equal(20f, logical.GainRange.Default);
+        Assert.Equal(1d, logical.ExpTimeMin);
+        Assert.True(double.IsFinite(logical.ExpTimeMinLog));
+    }
+
+    [Fact]
+    public void ApplyingMotorSettingsPreservesLivePositionAndItsNotifications()
+    {
+        var target = new ConfigCamera();
+        MotorConfig liveMotor = target.MotorConfig;
+        liveMotor.Position = 63;
+        liveMotor.VIDPosition = 1.5;
+        var targetNotifications = new List<string?>();
+        liveMotor.PropertyChanged += (_, args) => targetNotifications.Add(args.PropertyName);
+        var source = new ConfigPhyCamera
+        {
+            MotorConfig = new MotorConfig
+            {
+                IsUseMotor = true,
+                IsCameraLinkage = true,
+                eFOCUSCOMMUN = FOCUS_COMMUN.VID_SERIAL,
+                SzComName = "COM5",
+                BaudRate = 115200,
+                FindFuncModel = FindFuncModel.FindMaxSearch,
+                FocusEarlyStopRatio = 0.2,
+                FocusEarlyStopCount = 4,
+                DwTimeOut = 9000,
+                RunSpeed = 250000,
+                RunAcceleration = 200000,
+                Deceleration = 210000,
+                GoHomeWay = GoHome_WAY.positive_limit,
+                HomeTimeout = 60000,
+                HomeHightSpeed = 3000,
+                HomeLowSpeed = 1500,
+                HomeAcceleration = 220000,
+                MinPosition = 10,
+                MaxPosition = 250000,
+                AutoFocusSaveImageNum = 3,
+                VID = new MotorVID { IsUseVID = true, MappingFileName = "calibration.json", Fit = 4 }
+            }
+        };
+        var sourceNotifications = new List<string?>();
+        source.MotorConfig.PropertyChanged += (_, args) => sourceNotifications.Add(args.PropertyName);
+
+        source.ApplyTo(target);
+
+        Assert.Same(liveMotor, target.MotorConfig);
+        Assert.NotSame(source.MotorConfig.VID, liveMotor.VID);
+        Assert.True(JToken.DeepEquals(JObject.FromObject(source.MotorConfig), JObject.FromObject(liveMotor)));
+        Assert.Equal(63, liveMotor.Position);
+        Assert.Equal(1.5, liveMotor.VIDPosition);
+        Assert.Contains(nameof(MotorConfig.RunSpeed), targetNotifications);
+
+        targetNotifications.Clear();
+        liveMotor.Position = 1195;
+        liveMotor.VIDPosition = 1.75;
+
+        Assert.Equal(new[] { nameof(MotorConfig.Position), nameof(MotorConfig.VIDPosition) }, targetNotifications);
+        Assert.Empty(sourceNotifications);
+    }
+
+    [Fact]
     public void SubmittingPhysicalCameraSettingsPreservesLegacyDebayerConfig()
     {
         const string savedJson = """

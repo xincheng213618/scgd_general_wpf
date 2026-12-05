@@ -6,6 +6,7 @@ using ST.Library.UI.NodeEditor;
 namespace FlowEngineLib;
 
 [STNode("Algorithm", CategoryOrder = 320)]
+[System.Obsolete("Hidden from the node catalog; retained for loading existing flows.")]
 public class AlgorithmEQENode : CVBaseServerNodeHub
 {
 	private static readonly ILog logger = LogManager.GetLogger(typeof(AlgorithmEQENode));

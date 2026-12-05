@@ -254,8 +254,6 @@ class ActivationHttpTests(unittest.TestCase):
         ):
             module = import_module(f"routes.{name}")
             self.enterContext(patch.object(module, "_ctx", module._ctx))
-        cvws = import_module("routes.cvws_api")
-        self.enterContext(patch.object(cvws, "_CVWS_PACKAGE_RE", cvws._CVWS_PACKAGE_RE))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)

@@ -27,6 +27,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         public bool SaveFiles { get; init; }
         public LocalColorCalibrationOutput ColorOutput { get; init; }
         public CancellationToken Stop { get; init; }
+        public bool RequireMeasurementSession { get; init; }
     }
 
     internal sealed class LocalCameraCaptureResult
@@ -76,6 +77,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     if (sessionEntered)
                     {
                         request.Stop.ThrowIfCancellationRequested();
+                        if (request.RequireMeasurementSession && (!device.CameraBackend.LocalOwned
+                            || device.LocalCameraSession.OpenedMode == TakeImageMode.Live))
+                            throw new OperationCanceledException();
                         var captureChannels = GetChannelConfigs(device, device.Config.Channel == ImageChannel.Three ? 3 : 1);
                         FlowNodeTiming.Run("ConnectCamera", () => device.EnsureLocalMeasurementConnected(autoConnect));
                         request.Stop.ThrowIfCancellationRequested();

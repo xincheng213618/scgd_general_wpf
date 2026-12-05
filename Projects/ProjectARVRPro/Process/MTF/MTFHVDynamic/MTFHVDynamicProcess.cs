@@ -46,7 +46,7 @@ namespace ProjectARVRPro.Process.MTF.MTFHVDynamic
                 foreach (var master in (ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults()).Where(m => m.ImgFileType == ViewResultAlgType.MTF && m.version == "2.0"))
                 {
                     var details = ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-                    if (details.Count != 1)
+                    if (MtfRecordStatus.SkipFailed(master, details, MtfResultRole.Grouped, ctx.Log) || details.Count != 1)
                         continue;
 
                     string? path = JsonConvert.DeserializeObject<ResultFile>(details[0].ResultJson)?.ResultFileName;
@@ -60,7 +60,7 @@ namespace ProjectARVRPro.Process.MTF.MTFHVDynamic
                     if (groupData is not JArray groups)
                         throw new InvalidDataException($"MTF 结果 ID {master.Id} 的 resultChild 不是分组列表。");
 
-                    var correction = new MtfRecipeCorrection(master.Params);
+                    var correction = new MtfRecipeCorrection(master, ctx.Log);
                     bool hasMeasuredGroup = false;
                     foreach (var entry in groups)
                     {
@@ -193,8 +193,8 @@ namespace ProjectARVRPro.Process.MTF.MTFHVDynamic
                 Unit = Config.Unit,
                 Value = fixedValue,
                 TestValue = fixedValue.ToString(Config.ShowConfig),
-                LowLimit = recipe.Min,
-                UpLimit = recipe.Max
+                LowLimit = correction.ToRatio(recipe.Min),
+                UpLimit = correction.ToRatio(recipe.Max)
             };
         }
 

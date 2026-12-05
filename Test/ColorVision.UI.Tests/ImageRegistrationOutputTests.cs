@@ -1,11 +1,77 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
+using OpenCvSharp;
 using System.Runtime.InteropServices;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class ImageRegistrationOutputTests
 {
+    [Theory]
+    [InlineData(2063, 2041)]
+    [InlineData(2160, 2000)]
+    public async Task LargeHannRegistrationPreservesOpenCvShiftAndPhotometricReference(int width, int height)
+    {
+        byte[] referencePixels = new byte[width * height];
+        byte[] movingPixels = new byte[referencePixels.Length];
+        const int cellSize = 8, shiftX = 16, shiftY = 8;
+        int cellsPerRow = (width + cellSize - 1) / cellSize;
+        byte[] texture = new byte[cellsPerRow * ((height + cellSize - 1) / cellSize)];
+        new Random(311).NextBytes(texture);
+        // The coarse texture survives the diagnostic downsampling before the full phase estimate.
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+            referencePixels[y * width + x] = texture[y / cellSize * cellsPerRow + x / cellSize];
+        for (int row = 0; row < height - shiftY; row++)
+            referencePixels.AsSpan(row * width, width - shiftX).CopyTo(movingPixels.AsSpan((row + shiftY) * width + shiftX));
+        using Mat referenceInput = Mat.FromPixelData(height, width, MatType.CV_8UC1, referencePixels, width);
+        using Mat movingInput = Mat.FromPixelData(height, width, MatType.CV_8UC1, movingPixels, width);
+        using Mat referenceGray = new();
+        using Mat movingGray = new();
+        referenceInput.ConvertTo(referenceGray, MatType.CV_32FC1, 1d / byte.MaxValue);
+        movingInput.ConvertTo(movingGray, MatType.CV_32FC1, 1d / byte.MaxValue);
+        Point2d expectedShift;
+        double expectedResponse;
+        using (Mat window = new())
+        {
+            Cv2.CreateHanningWindow(window, referenceGray.Size(), MatType.CV_32FC1);
+            expectedShift = Cv2.PhaseCorrelate(referenceGray, movingGray, window, out expectedResponse);
+        }
+
+        using AlgorithmImageBuffer reference = new(width, height, width, AlgorithmImageFormat.Gray8, referencePixels);
+        using AlgorithmImageBuffer moving = new(width, height, width, AlgorithmImageFormat.Gray8, movingPixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageRegistration,
+                new ImageRegistrationParameters { Interpolation = GeometricTransformInterpolation.Nearest }),
+            Inputs =
+            [
+                new AlgorithmInput { Name = "reference", Image = reference, ColorSpace = "encoded-device-values" },
+                new AlgorithmInput { Name = "moving", Image = moving, ColorSpace = "encoded-device-values" },
+            ],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.MultiInput,
+        });
+        Assert.True(result.Status == AlgorithmResultStatus.Succeeded, string.Join(Environment.NewLine, result.Failures.Select(failure => failure.Message)));
+        var measurements = result.GetArtifact<AlgorithmMeasurementArtifact>("image-registration-summary")!.Measurements;
+        Assert.Equal(expectedShift.X, Value("registration.phase_shift_x"));
+        Assert.Equal(expectedShift.Y, Value("registration.phase_shift_y"));
+        Assert.Equal(expectedResponse, Value("registration.phase_response"));
+
+        // OpenCV windowed the owned reference in-place when its dimensions needed no padding.
+        // The photometric comparison must observe the same reference pixels in both cases.
+        AlgorithmImageBuffer registered = result.GetArtifact<AlgorithmImageArtifact>("registered-image")!.Image;
+        AlgorithmImageBuffer mask = result.GetArtifact<AlgorithmImageArtifact>("valid-region-mask")!.Image;
+        using Mat registeredImage = Mat.FromPixelData(height, width, MatType.CV_8UC1, registered.Data.ToArray(), registered.Stride);
+        using Mat maskImage = Mat.FromPixelData(height, width, MatType.CV_8UC1, mask.Data.ToArray(), mask.Stride);
+        using Mat squared = new();
+        registeredImage.ConvertTo(squared, MatType.CV_32FC1, 1d / byte.MaxValue);
+        Cv2.Absdiff(referenceGray, squared, squared);
+        Cv2.Multiply(squared, squared, squared);
+        Assert.Equal(Math.Sqrt(Cv2.Mean(squared, maskImage).Val0), Value("registration.photometric_rmse"), 12);
+
+        double Value(string name) => measurements.Single(value => value.Name == name).Value;
+    }
+
     [Theory]
     [InlineData(AlgorithmImageFormat.Gray16)]
     [InlineData(AlgorithmImageFormat.Bgr48)]

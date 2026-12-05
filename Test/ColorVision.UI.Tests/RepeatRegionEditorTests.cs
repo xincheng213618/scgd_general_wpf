@@ -25,12 +25,13 @@ public sealed class RepeatRegionEditorTests
     [InlineData(-1.2, 0.2, new double[] { -1.2, -1, -0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6 })]
     [InlineData(0.6, -0.2, new double[] { 0.6, 0.4, 0.2, 0, -0.2 })]
     [InlineData(1e-9, 1e-10, new double[] { 1e-9, 1.1e-9, 1.2e-9 })]
+    [InlineData(-1e-28, 1e-28, new double[] { -1e-28, 0, 1e-28 })]
     [InlineData(1.2345678901234567, 1e-16, new double[] { 1.2345678901234567, 1.2345678901234568, 1.2345678901234569 })]
     public void DecimalFillPreservesExpectedStoredValues(double start, double increment, double[] expected)
     {
         var series = new RepeatParameterEditSeries(new RepeatParameterDefinition("Value", "Value", "", 0), expected.Length, null);
         series.Fill(0, expected.Length - 1, start, increment);
-        Assert.Equal(expected, series.Values);
+        Assert.Equal(expected.Select(BitConverter.DoubleToInt64Bits), series.Values.Select(BitConverter.DoubleToInt64Bits));
     }
 
     [Theory]

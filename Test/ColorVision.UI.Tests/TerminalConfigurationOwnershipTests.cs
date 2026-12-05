@@ -3,6 +3,9 @@ using ColorVision.Engine;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.Calibration;
+using ColorVision.Engine.Services.Devices.Camera.Configs;
+using ColorVision.Engine.Services.Devices.SMU.Configs;
+using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
 using ColorVision.Engine.Services.Terminal;
 using ColorVision.Engine.Services.Types;
@@ -21,7 +24,7 @@ namespace ColorVision.UI.Tests;
 public sealed class TerminalConfigurationOwnershipTests
 {
     private const string TerminalCode = "offline-terminal-owner";
-    private const string ChildCode = "offline-new-device";
+    private const string ChildCode = "DEV.Calibration.Default";
     private const string FutureTimestamp = "2026-10-02T12:34:56.1234567+08:00";
 
     [Fact]
@@ -148,16 +151,14 @@ public sealed class TerminalConfigurationOwnershipTests
     });
 
     [Fact]
-    public void ChildCreationRejectsAnOpeningTargetWhenTheOwnerHasBeenRebound() => AsAdministrator(() =>
+    public void ChildCreationRejectsARetiredConfigurationSource() => AsAdministrator(() =>
     {
-        using var fixture = new Fixture();
-        var target = fixture.Terminal.CaptureConfigurationTarget();
+        using var fixture = new Fixture(tenantId: 0);
         int configPreparations = 0;
         var factory = CreateChildFactory((_, _) => configPreparations++);
         fixture.SwitchDatabase();
-        fixture.Terminal.ResourceDatabaseEndpoint = fixture.Replacement;
 
-        Assert.False(TerminalDeviceCreation.TryPersist(fixture.Terminal, target, factory, ChildCode, "new child", out var saved));
+        Assert.Equal(TerminalDeviceCreation.Status.SourceChanged, fixture.CreateRemote(factory, out var saved));
 
         Assert.Null(saved);
         Assert.Equal(0, configPreparations);
@@ -167,25 +168,37 @@ public sealed class TerminalConfigurationOwnershipTests
         Assert.Empty(fixture.ReadChildren("replacement"));
     });
 
-    [Fact]
-    public void ChildCreationUsesTheOriginalParentAndRejectsAnActiveDuplicate() => AsAdministrator(() =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RemoteCreationResolvesOneParentAndAllocatesSuccessiveCodes(bool hasParent) => AsAdministrator(() =>
     {
-        using var fixture = new Fixture();
-        var target = fixture.Terminal.CaptureConfigurationTarget();
+        using var fixture = new Fixture(tenantId: 0);
+        if (!hasParent) fixture.RemoveOriginalTerminal();
         var factory = CreateChildFactory();
 
-        Assert.True(TerminalDeviceCreation.TryPersist(fixture.Terminal, target, factory, ChildCode, "new child", out var saved));
+        Assert.Equal(TerminalDeviceCreation.Status.Saved,
+            fixture.CreateRemote(factory, out var saved, _ => ("live/command", "live/status")));
 
         Assert.NotNull(saved);
-        var child = Assert.Single(fixture.ReadChildren("original"));
-        Assert.Equal(((int?)fixture.Terminal.SysResourceModel.Id, (int)ServiceTypes.Calibration, ChildCode, "new child", fixture.Terminal.SysResourceModel.TenantId),
+        Assert.Equal(!hasParent, saved.NewParent);
+        var rows = fixture.ReadResources("original");
+        var parent = Assert.Single(rows, row => row.Pid == null);
+        var child = Assert.Single(rows, row => row.Pid != null);
+        Assert.Equal(hasParent ? TerminalCode : "SVR.Calibration.Default", parent.Code);
+        Assert.Equal(((int?)parent.Id, (int)ServiceTypes.Calibration, ChildCode, "new child", parent.TenantId),
             (child.Pid, child.Type, child.Code, child.Name, child.TenantId));
-        Assert.Equal(child.Id, saved.Id);
+        Assert.Equal(child.Id, saved.Device.Id);
         var config = JsonConvert.DeserializeObject<DeviceServiceConfig>(child.Value!)!;
-        Assert.Equal((ChildCode, "new child", "original/command", "original/status"),
-            (config.Code, config.Name, config.SendTopic, config.SubscribeTopic));
-        Assert.False(TerminalDeviceCreation.TryPersist(fixture.Terminal, target, factory, ChildCode, "duplicate", out _));
-        Assert.Equal(child.Id, Assert.Single(fixture.ReadChildren("original")).Id);
+        Assert.Equal((ChildCode, "new child"), (config.Code, config.Name));
+        Assert.Equal(hasParent ? ("live/command", "live/status") :
+            ("Calibration/SVR.Calibration.Default/CMD/RC_local", "Calibration/SVR.Calibration.Default/STATUS/RC_local"),
+            (config.SendTopic, config.SubscribeTopic));
+        Assert.Equal(TerminalDeviceCreation.Status.Saved, fixture.CreateRemote(factory, out var next));
+        Assert.Equal("DEV.Calibration.Default1", next!.Device.Code);
+        Assert.Equal(parent.Id, next.Device.Pid);
+        Assert.False(next.NewParent);
+        Assert.Equal(3, fixture.ReadResources("original").Count);
         Assert.Empty(fixture.ReadChildren("replacement"));
         Assert.Equal(0, fixture.ReplacementOpens);
     });
@@ -195,9 +208,8 @@ public sealed class TerminalConfigurationOwnershipTests
     [InlineData(@"E:\LocalPreference", @"E:\LocalPreference")]
     public void ChildCreationUsesTheLocalDataPath(string? configuredPath, string expectedPath) => AsAdministrator(() =>
     {
-        using var fixture = new Fixture();
+        using var fixture = new Fixture(tenantId: 0);
         fixture.SeedDataDevice("original", @"C:\offline-test\original");
-        var terminal = fixture.Terminal;
         Assert.True(DeviceServiceFactoryRegistry.TryGetFactory(ServiceTypes.Calibration, out var factory));
         var configHandler = fixture.CreateLocalConfigHandler();
         if (configuredPath != null)
@@ -207,17 +219,17 @@ public sealed class TerminalConfigurationOwnershipTests
         }
 
         var previous = ConfigService.Instance;
-        SysResourceModel? saved;
+        TerminalDeviceCreation.CreatedDeviceResources? saved;
         try
         {
             ConfigService.SetInstance(configHandler);
-            Assert.True(TerminalDeviceCreation.TryPersist(terminal, terminal.CaptureConfigurationTarget(), factory!, ChildCode, "new calibration", out saved));
+            Assert.Equal(TerminalDeviceCreation.Status.Saved, fixture.CreateRemote(factory!, out saved));
         }
         finally { ConfigService.SetInstance(previous); }
 
         var children = fixture.ReadChildren("original");
         var child = Assert.Single(children, row => row.Code == ChildCode);
-        Assert.Equal(saved!.Id, child.Id);
+        Assert.Equal(saved!.Device.Id, child.Id);
         Assert.Equal(expectedPath, JsonConvert.DeserializeObject<ConfigCalibration>(child.Value!)!.FileServerCfg.DataBasePath);
         var existing = Assert.Single(children, row => row.Code == "offline-existing-data-device");
         Assert.Equal(@"C:\offline-test\original", JsonConvert.DeserializeObject<ConfigCalibration>(existing.Value!)!.FileServerCfg.DataBasePath);
@@ -226,24 +238,23 @@ public sealed class TerminalConfigurationOwnershipTests
     });
 
     [Fact]
-    public void ChildCreationRollsBackIfTheOriginalSourceRetiresAfterInsert() => AsAdministrator(() =>
+    public void FirstCreationRollsBackTheNewParentAndDeviceIfTheSourceRetires() => AsAdministrator(() =>
     {
-        using var fixture = new Fixture();
-        var target = fixture.Terminal.CaptureConfigurationTarget();
-        bool observedInsert = false;
+        using var fixture = new Fixture(tenantId: 0);
+        fixture.RemoveOriginalTerminal();
+        int inserts = 0;
         fixture.AfterOriginalSql = sql =>
         {
             if (!sql.Contains("INSERT", StringComparison.OrdinalIgnoreCase)
                 || !sql.Contains("t_scgd_sys_resource", StringComparison.OrdinalIgnoreCase)) return;
-            observedInsert = true;
-            fixture.SwitchDatabase();
+            if (++inserts == 2) fixture.SwitchDatabase();
         };
 
-        Assert.False(TerminalDeviceCreation.TryPersist(fixture.Terminal, target, CreateChildFactory(), ChildCode, "new child", out var saved));
+        Assert.Equal(TerminalDeviceCreation.Status.SourceChanged, fixture.CreateRemote(CreateChildFactory(), out var saved));
 
-        Assert.True(observedInsert);
+        Assert.Equal(2, inserts);
         Assert.Null(saved);
-        Assert.Empty(fixture.ReadChildren("original"));
+        Assert.Empty(fixture.ReadResources("original"));
         Assert.Empty(fixture.ReadChildren("replacement"));
         Assert.Equal(0, fixture.ReplacementOpens);
     });
@@ -251,23 +262,59 @@ public sealed class TerminalConfigurationOwnershipTests
     [Fact]
     public void ChildCreationUsesTheDefaultLicenseFromItsOwningDatabase() => AsAdministrator(() =>
     {
-        using var fixture = new Fixture(ServiceTypes.SMU);
+        using var fixture = new Fixture(ServiceTypes.SMU, tenantId: 0);
         fixture.SeedLicense("original", "offline-camera-a");
         fixture.SeedLicense("replacement", "offline-camera-b");
-        var terminal = fixture.Terminal;
         var factory = CreateChildFactory(serviceType: ServiceTypes.SMU);
 
-        Assert.True(TerminalDeviceCreation.TryPersist(terminal, terminal.CaptureConfigurationTarget(), factory, ChildCode, "new SMU", out var saved));
+        Assert.Equal(TerminalDeviceCreation.Status.Saved, fixture.CreateRemote(factory, out var saved));
 
         var child = Assert.Single(fixture.ReadChildren("original"));
-        Assert.Equal(child.Id, saved.Id);
+        Assert.Equal(child.Id, saved!.Device.Id);
         Assert.Equal("offline-camera-a", ReadJson(child.Value!).Value<string>(nameof(DeviceServiceConfig.SN)));
         Assert.Empty(fixture.ReadChildren("replacement"));
         Assert.Equal(0, fixture.ReplacementOpens);
     });
 
     [Fact]
-    public void LocalRenameAndChildCreationUseTheAttachedStoreAfterTheGlobalDaoChanges() => AsAdministrator(() =>
+    public void WizardKeepsAnExplicitValidLicenseAndRechecksItAtSave() => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture();
+        var resources = fixture.CreateLocalDao("wizard-licenses");
+        var licenses = new PhyLicenseDao(resources.LocalResourceStore, () => false);
+        var preferred = AddLicense("longest", 90);
+        var alternative = AddLicense("selected", 30);
+        Assert.True(DeviceServiceFactoryRegistry.TryGetFactory(ServiceTypes.Algorithm, out var factory));
+        var draft = new DeviceCreationDraft(factory!);
+        draft.InitializeCameraLicense(preferred.MacAddress!);
+        Assert.False(draft.CaptureChanges().ContainsKey(nameof(DeviceServiceConfig.SN)));
+        draft.Config.SN = alternative.MacAddress!;
+
+        Assert.Equal(TerminalDeviceCreation.Status.Saved, Create(out var saved));
+        Assert.Equal("selected", ReadJson(saved!.Device.Value!).Value<string>(nameof(DeviceServiceConfig.SN)));
+
+        licenses.DeleteById(alternative.Id);
+        Assert.Throws<DeviceCreationValidationException>(() => Create(out _));
+        Assert.Single(resources.GetAllByPid(saved.Parent.Id));
+
+        TerminalDeviceCreation.Status Create(out TerminalDeviceCreation.CreatedDeviceResources? result) =>
+            TerminalDeviceCreation.Persist(resources, null, "service-type:7", factory!, "Algorithm", () => true, out result, draft: draft);
+
+        LicenseModel AddLicense(string serial, int days)
+        {
+            string content = JsonConvert.SerializeObject(new ColorVisionLicense
+            {
+                DeviceMode = "Offline",
+                ExpiryDate = DateTimeOffset.UtcNow.AddDays(days).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)
+            });
+            var license = new LicenseModel { MacAddress = serial, LicenseValue = Convert.ToBase64String(Encoding.UTF8.GetBytes(content)) };
+            licenses.Save(license);
+            return license;
+        }
+    });
+
+    [Fact]
+    public void LocalRenameRetainsItsOwnerButDeviceCreationRejectsAChangedSource() => AsAdministrator(() =>
     {
         using var fixture = new Fixture();
         var original = fixture.CreateLocalDao("local-original");
@@ -288,10 +335,11 @@ public sealed class TerminalConfigurationOwnershipTests
             SysResourceDao.Instance = replacement;
             terminal.Rename("local renamed", target);
             Assert.False(terminal.TryReloadDevices(target));
-            Assert.True(TerminalDeviceCreation.TryPersist(terminal, target, CreateChildFactory(), ChildCode, "local child", out var child));
-            Assert.NotNull(child);
-            Assert.True(child.Id <= -2);
-            Assert.Equal(child.Id, Assert.Single(original.GetAllByPid(first.Id)).Id);
+            Assert.Equal(TerminalDeviceCreation.Status.SourceChanged,
+                TerminalDeviceCreation.Persist(original, null, "service-type:9", CreateChildFactory(), "local child",
+                    () => ReferenceEquals(SysResourceDao.Instance, original), out var saved));
+            Assert.Null(saved);
+            Assert.Empty(original.GetAllByPid(first.Id));
             Assert.Equal("local renamed", original.GetById(first.Id)?.Name);
             Assert.Equal("local-replacement", replacement.GetById(second.Id)?.Name);
             Assert.Empty(replacement.GetAllByPid(second.Id));
@@ -300,9 +348,89 @@ public sealed class TerminalConfigurationOwnershipTests
         finally { SysResourceDao.Instance = previous; }
     });
 
+    [Fact]
+    public void LocalFirstDeviceCreatesOneParentAndLaterDevicesReuseIt() => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture();
+        var local = fixture.CreateLocalDao("first-local-device");
+        var factory = CreateChildFactory(serviceType: ServiceTypes.SMU);
+        TerminalDeviceCreation.Status Create(string name, out TerminalDeviceCreation.CreatedDeviceResources? saved) =>
+            TerminalDeviceCreation.Persist(local, null, "service-type:4", factory, name, () => true, out saved);
+
+        Assert.Equal(TerminalDeviceCreation.Status.Saved, Create("first", out var first));
+        Assert.True(first!.NewParent);
+        Assert.True(SysResourceDao.IsLocalId(first.Parent.Id));
+        Assert.Equal("SVR.SMU.Default", first.Parent.Code);
+        Assert.Equal("DEV.SMU.Default", first.Device.Code);
+        first.Device.IsDelete = true;
+        local.Save(first.Device);
+        Assert.Equal("SMU/SVR.SMU.Default/CMD/RC_local", ReadJson(first.Device.Value!).Value<string>(nameof(DeviceServiceConfig.SendTopic)));
+        first.Parent.IsEnable = false;
+        local.Save(first.Parent);
+        var extraLegacyParent = CreateTerminalRow("legacy", ServiceTypes.SMU);
+        extraLegacyParent.TenantId = 0;
+        local.Save(extraLegacyParent);
+
+        Assert.Equal(TerminalDeviceCreation.Status.Saved, Create("second", out var second));
+        Assert.False(second!.NewParent);
+        Assert.Equal(first.Parent.Id, second.Device.Pid);
+        Assert.Equal("DEV.SMU.Default1", second.Device.Code);
+        Assert.Equal(2, local.GetAllByPid(first.Parent.Id).Count);
+        Assert.Empty(local.GetAllByPid(extraLegacyParent.Id));
+        Assert.Equal(2, local.GetLocal().Count(row => row.Pid == null));
+    });
+
     private static DeviceServiceFactory<DeviceServiceConfig> CreateChildFactory(Action<DeviceServiceConfig, DeviceServiceCreateContext>? configure = null,
         ServiceTypes serviceType = ServiceTypes.Calibration) =>
         new(serviceType, _ => throw new InvalidOperationException("Persistence must complete before device activation."), configure);
+
+    [Fact]
+    public void WizardPersistsEditedSmuAddressWithoutReplacingDeviceCodeOrTopics() => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture();
+        var local = fixture.CreateLocalDao("wizard-smu");
+        Assert.True(DeviceServiceFactoryRegistry.TryGetFactory(ServiceTypes.SMU, out var factory));
+        var draft = new DeviceCreationDraft(factory!);
+        var smu = Assert.IsType<ConfigSMU>(draft.Config);
+        smu.DevType = cvColorVision.Pss_Type.Keithley_2400;
+        smu.SerialPort = "com8";
+
+        Assert.Empty(local.GetLocal());
+        Assert.Equal(TerminalDeviceCreation.Status.Saved,
+            TerminalDeviceCreation.Persist(local, null, "service-type:4", factory!, "Right", () => true,
+                out var created, draft: draft));
+
+        var row = Assert.Single(local.GetAllByPid(created!.Parent.Id));
+        var saved = JsonConvert.DeserializeObject<ConfigSMU>(row.Value!)!;
+        Assert.Equal(("DEV.SMU.Default", "Right", "COM8", "SMU/SVR.SMU.Default/CMD/RC_local"),
+            (saved.Code, saved.Name, saved.Id, saved.SendTopic));
+        Assert.Equal("com8", smu.Id);
+    });
+
+    [Fact]
+    public void WizardResolvesPhysicalCameraFromTheDestinationAndRejectsASecondBinding() => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture();
+        var local = fixture.CreateLocalDao("wizard-camera");
+        const string physicalCode = "offline-physical-camera";
+        var physical = new SysResourceModel { Code = physicalCode, Name = physicalCode, Type = (int)ServiceTypes.PhyCamera,
+            Value = JsonConvert.SerializeObject(new ConfigPhyCamera { CameraID = "offline-serial" }) };
+        local.Save(physical);
+        Assert.True(DeviceServiceFactoryRegistry.TryGetFactory(ServiceTypes.Camera, out var factory));
+        var draft = new DeviceCreationDraft(factory!);
+        var camera = Assert.IsType<ConfigCamera>(draft.Config);
+        camera.CameraCode = physicalCode;
+
+        TerminalDeviceCreation.Status Create(string name, out TerminalDeviceCreation.CreatedDeviceResources? saved) =>
+            TerminalDeviceCreation.Persist(local, null, "service-type:1", factory!, name, () => true, out saved, draft: draft);
+
+        Assert.Equal(TerminalDeviceCreation.Status.Saved, Create(ChildCode, out var created));
+        var config = JsonConvert.DeserializeObject<ConfigCamera>(created!.Device.Value!)!;
+        Assert.Equal((physicalCode, "offline-serial"), (config.CameraCode, config.CameraID));
+
+        Assert.Throws<DeviceCreationValidationException>(() => Create("different-code", out _));
+        Assert.Single(local.GetAllByPid(created.Parent.Id));
+    });
 
     private static MQTTServiceTerminalBase CreateTransport() =>
         (OfflineTransport)RuntimeHelpers.GetUninitializedObject(typeof(OfflineTransport));
@@ -337,7 +465,7 @@ public sealed class TerminalConfigurationOwnershipTests
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-terminal-write-");
         private MySqlConnectedEndpoint active;
 
-        internal Fixture(ServiceTypes serviceType = ServiceTypes.Calibration)
+        internal Fixture(ServiceTypes serviceType = ServiceTypes.Calibration, int tenantId = 7)
         {
             Original = new MySqlConnectedEndpoint(IsCurrent, () =>
             {
@@ -350,8 +478,8 @@ public sealed class TerminalConfigurationOwnershipTests
             active = Original;
             try
             {
-                var first = Seed("original", serviceType);
-                Assert.Equal(first.Id, Seed("replacement", serviceType).Id);
+                var first = Seed("original", serviceType, tenantId);
+                Assert.Equal(first.Id, Seed("replacement", serviceType, tenantId).Id);
                 Terminal = new TerminalService(first, CreateTransport()) { ResourceDatabaseEndpoint = Original };
             }
             catch
@@ -371,6 +499,23 @@ public sealed class TerminalConfigurationOwnershipTests
         private bool IsCurrent(MySqlConnectedEndpoint endpoint) => ReferenceEquals(active, endpoint);
         internal SysResourceDao CreateLocalDao(string store) => new(new LocalTemplateStore(PathFor(store)), () => false);
         internal ConfigHandler CreateLocalConfigHandler() => new() { ConfigFilePath = Path.Combine(directory.FullName, "app-config.json") };
+
+        internal TerminalDeviceCreation.Status CreateRemote(IDeviceServiceFactory factory, out TerminalDeviceCreation.CreatedDeviceResources? saved,
+            Func<SysResourceModel, (string Send, string Subscribe)?>? liveTopics = null) =>
+            TerminalDeviceCreation.Persist(SysResourceDao.Instance, Original, "service-type:1", factory, "new child",
+                () => true, out saved, liveTopics);
+
+        internal void RemoveOriginalTerminal()
+        {
+            using var db = Open("original");
+            db.Deleteable<SysResourceModel>().Where(row => row.Id == Terminal.SysResourceModel.Id).ExecuteCommand();
+        }
+
+        internal List<SysResourceModel> ReadResources(string store)
+        {
+            using var db = Open(store);
+            return db.Queryable<SysResourceModel>().ToList();
+        }
 
         internal SysResourceModel ReadTerminal(string store)
         {
@@ -429,7 +574,7 @@ public sealed class TerminalConfigurationOwnershipTests
             }).ExecuteCommand();
         }
 
-        private SysResourceModel Seed(string store, ServiceTypes serviceType)
+        private SysResourceModel Seed(string store, ServiceTypes serviceType, int tenantId)
         {
             using var db = Open(store);
             db.CodeFirst.InitTables<SysResourceModel>();
@@ -437,6 +582,7 @@ public sealed class TerminalConfigurationOwnershipTests
             db.Ado.ExecuteCommand("INSERT INTO t_scgd_sys_dictionary ([key], pid, val) VALUES (@route, 1, @type)",
                 new { route = $"type-{store}", type = (int)serviceType });
             var row = CreateTerminalRow(store, serviceType);
+            row.TenantId = tenantId;
             row.Id = db.Insertable(row).ExecuteReturnIdentity();
             return row;
         }

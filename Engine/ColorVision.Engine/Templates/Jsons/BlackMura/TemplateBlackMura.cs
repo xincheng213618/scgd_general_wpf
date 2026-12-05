@@ -7,6 +7,8 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
     {
         public static ObservableCollection<TemplateModel<TemplateJsonParam>> Params { get; set; } = new ObservableCollection<TemplateModel<TemplateJsonParam>>();
 
+        public override bool IsRetired => true;
+
         public TemplateBlackMura()
         {
             Title = ColorVision.Engine.Properties.Resources.BlackMuraTemplateManagement;

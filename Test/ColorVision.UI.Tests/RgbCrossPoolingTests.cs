@@ -97,6 +97,7 @@ public sealed class RgbCrossPoolingTests
 
     [Theory]
     [InlineData(37, 31, 0.1)]
+    [InlineData(256, 256, 2.2)]
     [InlineData(1603, 31, 1.0)]
     [InlineData(3203, 31, 2.2)]
     [InlineData(8003, 31, 5.0)]

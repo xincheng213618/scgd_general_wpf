@@ -1,5 +1,7 @@
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Ghost;
+using ProjectARVRPro.Process.OpticCenter;
 using System.IO;
 
 namespace ProjectARVRPro;
@@ -19,12 +21,40 @@ public static class ProjectARVRResultCsvExporter
         ExportRows(CollectRows(results), filePath);
     }
 
+    internal static void ExportHistoryCsv(IEnumerable<ProjectARVRReuslt> results, ObjectiveTestResult? summary, string filePath)
+    {
+        IReadOnlyList<ObjectiveTestCsvRow> rows = new FlowCsvReader().CollectRows(results, out bool hasUnreplayedSteps);
+        if (rows.Count == 0 && summary == null)
+            throw new InvalidOperationException(DisplayText.Get("没有可导出的单流程结果或聚合结果。"));
+
+        if (summary != null && (rows.Count == 0 || hasUnreplayedSteps))
+        {
+            var replayedKeys = rows.Select(row => row.MetricKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            rows = rows.Concat(ObjectiveTestResultCsvExporter.CollectRows(summary, useUniformityDisplayUnits: true)
+                .Where(row => !replayedKeys.Contains(row.MetricKey))).ToArray();
+        }
+
+        if (summary?.DynamicRgbCrossResults is { Count: > 0 } rgbCross)
+        {
+            var existingKeys = rows.Select(row => row.MetricKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missingRgbRows = rgbCross.Where(entry => entry.Value != null)
+                .SelectMany(entry => RgbCrossProcess.CollectCsvRows(entry.Value, entry.Key))
+                .Where(row => existingKeys.Add(row.MetricKey));
+            rows = rows.Concat(missingRgbRows).ToArray();
+        }
+
+        ExportRows(rows, filePath);
+    }
+
     public static void ExportRows(IEnumerable<ObjectiveTestCsvRow> rows, string filePath)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        File.WriteAllLines(filePath, new[] { Header }.Concat(rows.Select(row => row.ToCsvLine())));
+        AtomicResultFile.Write(filePath, stagingPath => WriteRows(rows, stagingPath));
     }
+
+    internal static void WriteRows(IEnumerable<ObjectiveTestCsvRow> rows, string filePath) =>
+        File.WriteAllLines(filePath, new[] { Header }.Concat(rows.Select(row => row.ToCsvLine())));
 
     public static IReadOnlyList<ObjectiveTestResultMetric> CollectMetrics(IEnumerable<ProjectARVRReuslt> results)
         => new FlowCsvReader().CollectMetrics(results);
@@ -53,13 +83,26 @@ public static class ProjectARVRResultCsvExporter
     {
         private readonly Dictionary<(string ProcessType, string? ConfigJson), IProcess> snapshots = [];
 
-        internal IReadOnlyList<ObjectiveTestCsvRow> CollectRows(IEnumerable<ProjectARVRReuslt> results)
+        internal IReadOnlyList<ObjectiveTestCsvRow> CollectRows(IEnumerable<ProjectARVRReuslt> results) =>
+            CollectRows(results, out _);
+
+        internal IReadOnlyList<ObjectiveTestCsvRow> CollectRows(IEnumerable<ProjectARVRReuslt> results, out bool hasUnreplayedSteps)
+        {
+            hasUnreplayedSteps = false;
+            var rows = new List<ObjectiveTestCsvRow>();
+            foreach (var (stepRows, _) in ReadStepRows(results))
+            {
+                hasUnreplayedSteps |= stepRows.Count == 0;
+                rows.AddRange(stepRows);
+            }
+            return rows;
+        }
+
+        private IEnumerable<(IReadOnlyList<ObjectiveTestCsvRow> Rows, bool CanReplaceMetrics)> ReadStepRows(IEnumerable<ProjectARVRReuslt> results)
         {
             ArgumentNullException.ThrowIfNull(results);
 
-            ProcessManager processManager = ProcessManager.GetInstance();
-            IEnumerable<IProcess> processTemplates = templates ?? (IEnumerable<IProcess>)processManager.Processes;
-            var rows = new List<ObjectiveTestCsvRow>();
+            IEnumerable<IProcess> processTemplates = templates ?? (IEnumerable<IProcess>)ProcessManager.GetInstance().Processes;
             foreach (ProjectARVRReuslt result in results.OrderBy(item => item.Id))
             {
                 // Exact replay requires the process and config snapshots captured with the row.
@@ -67,32 +110,64 @@ public static class ProjectARVRResultCsvExporter
                 if ((result.CsvJsonReader == null && string.IsNullOrWhiteSpace(result.ViewResultJson)) ||
                     string.IsNullOrWhiteSpace(result.ProcessTypeFullName) ||
                     string.IsNullOrWhiteSpace(result.ProcessConfigJson))
+                {
+                    yield return ([], false);
                     continue;
+                }
 
-                IProcess? process = ResultProcessResolver.Resolve(result, processTemplates, processManager.GetResultProcessMappings(), snapshots);
-                if (process != null)
-                    rows.AddRange(process.GetObjectiveCsvRows(result));
+                IProcess? process = ResultProcessResolver.ResolveSavedForCsv(result, processTemplates, snapshots);
+                if (process is RingGhostProcess ghost && result.ProcessTypeFullName == typeof(RingGhostProcess).FullName)
+                    yield return ghost.ReadCsvSnapshot(result);
+                else if (process is DragGhostProcess dragGhost && result.ProcessTypeFullName == typeof(DragGhostProcess).FullName)
+                    yield return dragGhost.ReadCsvSnapshot(result);
+                else if (process != null)
+                    yield return (process.GetObjectiveCsvRows(result), false);
+                else
+                    yield return ([], false);
             }
+        }
 
+        internal IReadOnlyList<ObjectiveTestResultMetric> CollectMetrics(IEnumerable<ProjectARVRReuslt> results) =>
+            CollectMetrics(results, out _);
+
+        internal IReadOnlyList<ObjectiveTestResultMetric> CollectMetrics(IEnumerable<ProjectARVRReuslt> results, out bool hasUnreplayedSteps) =>
+            CollectMetricRows(results, out hasUnreplayedSteps).Select(row => new ObjectiveTestResultMetric(row.MetricKey, row.MetricHeader, row.MetricValue)).ToArray();
+
+        private List<ObjectiveTestCsvRow> CollectMetricRows(IEnumerable<ProjectARVRReuslt> results, out bool hasUnreplayedSteps)
+        {
+            hasUnreplayedSteps = false;
+            var rows = new List<ObjectiveTestCsvRow>();
+            var slots = new Dictionary<string, (int Index, int ReplaceableStep)>(StringComparer.OrdinalIgnoreCase);
+            int step = 0;
+            foreach (var (stepRows, canReplace) in ReadStepRows(results))
+            {
+                step++;
+                hasUnreplayedSteps |= stepRows.Count == 0;
+                foreach (ObjectiveTestCsvRow row in stepRows)
+                {
+                    string key = row.MetricKey;
+                    if (slots.TryAdd(key, (rows.Count, canReplace ? step : 0)))
+                    {
+                        rows.Add(row);
+                    }
+                    else if (canReplace)
+                    {
+                        var slot = slots[key];
+                        if (slot.ReplaceableStep > 0 && slot.ReplaceableStep < step)
+                        {
+                            // Keep the original column identity and update only its value from the newer step.
+                            rows[slot.Index] = rows[slot.Index] with { MetricValue = row.MetricValue };
+                            slots[key] = (slot.Index, step);
+                        }
+                    }
+                }
+            }
             return rows;
         }
 
-        internal IReadOnlyList<ObjectiveTestResultMetric> CollectMetrics(IEnumerable<ProjectARVRReuslt> results)
+        internal void CollectMetricValues(IEnumerable<ProjectARVRReuslt> results, Dictionary<string, string> values, out bool hasUnreplayedSteps)
         {
-            var metrics = new List<ObjectiveTestResultMetric>();
-            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (ObjectiveTestCsvRow row in CollectRows(results))
-            {
-                string key = row.MetricKey;
-                if (keys.Add(key))
-                    metrics.Add(new ObjectiveTestResultMetric(key, row.MetricHeader, row.MetricValue));
-            }
-            return metrics;
-        }
-
-        internal void CollectMetricValues(IEnumerable<ProjectARVRReuslt> results, Dictionary<string, string> values)
-        {
-            foreach (ObjectiveTestCsvRow row in CollectRows(results))
+            foreach (ObjectiveTestCsvRow row in CollectMetricRows(results, out hasUnreplayedSteps))
                 values.TryAdd(row.MetricKey, row.MetricValue);
         }
     }

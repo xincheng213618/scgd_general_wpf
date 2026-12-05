@@ -562,10 +562,10 @@
     <value>G 通道曝光時間(ms)</value>
   </data>
   <data name="Bit8" xml:space="preserve">
-    <value>Bit8</value>
+    <value>8 位元</value>
   </data>
   <data name="Bit16" xml:space="preserve">
-    <value>Bit16</value>
+    <value>16 位元</value>
   </data>
   <data name="HDR" xml:space="preserve">
     <value>HDR</value>
@@ -952,4 +952,53 @@
   <data name="{0}必须是整数。" xml:space="preserve"><value>{0}必須是整數。</value></data>
   <data name="{0}必须是有限数值。" xml:space="preserve"><value>{0}必須是有限數值。</value></data>
   <data name="次" xml:space="preserve"><value>次</value></data>
+  <data name="指令" xml:space="preserve"><value>指令</value></data>
+  <data name="打开" xml:space="preserve"><value>開啟</value></data>
+  <data name="是否打开" xml:space="preserve"><value>是否開啟</value></data>
+  <data name="XR类别" xml:space="preserve"><value>XR類別</value></data>
+  <data name="算子XR类别" xml:space="preserve"><value>運算元XR類別</value></data>
+  <data name="XR模板" xml:space="preserve"><value>XR範本</value></data>
+  <data name="XR参数模板" xml:space="preserve"><value>XR引數範本</value></data>
+  <data name="R 曝光(ms)" xml:space="preserve"><value>R 曝光(ms)</value></data>
+  <data name="R 通道曝光时间(ms)" xml:space="preserve"><value>R 通道曝光時間(ms)</value></data>
+  <data name="G 曝光(ms)" xml:space="preserve"><value>G 曝光(ms)</value></data>
+  <data name="G 通道曝光时间(ms)" xml:space="preserve"><value>G 通道曝光時間(ms)</value></data>
+  <data name="B 曝光(ms)" xml:space="preserve"><value>B 曝光(ms)</value></data>
+  <data name="B 通道曝光时间(ms)" xml:space="preserve"><value>B 通道曝光時間(ms)</value></data>
+  <data name="手动开始" xml:space="preserve"><value>手動開始</value></data>
+  <data name="在 A/B 两条执行路径之间手动切换" xml:space="preserve"><value>在 A/B 兩條執行路徑之間手動切換</value></data>
+  <data name="当前路径" xml:space="preserve"><value>當前路徑</value></data>
+  <data name="选择本次流程只执行 A 路径或 B 路径，也可直接点击节点上的 A/B 按钮" xml:space="preserve"><value>選擇本次流程只執行 A 路徑或 B 路徑，也可直接點選節點上的 A/B 按鈕</value></data>
+  <data name="合并值" xml:space="preserve"><value>合併值</value></data>
+  <data name="输出路径" xml:space="preserve"><value>輸出路徑</value></data>
+  <data name="以指定状态立即结束当前流程" xml:space="preserve"><value>以指定狀態立即結束當前流程</value></data>
+  <data name="结束状态" xml:space="preserve"><value>結束狀態</value></data>
+  <data name="Completed、Failed、Canceled 或 OverTime" xml:space="preserve"><value>Completed、Failed、Canceled 或 OverTime</value></data>
+  <data name="原因" xml:space="preserve"><value>原因</value></data>
+  <data name="写入流程结果的结束原因" xml:space="preserve"><value>寫入流程結果的結束原因</value></data>
+  <data name="整理长连线或交叉连线，不改变流程信号" xml:space="preserve"><value>整理長連線或交叉連線，不改變流程訊號</value></data>
+  <data name="根据流程状态或 Data 字段自动选择 TRUE/FALSE 路径" xml:space="preserve"><value>根據流程狀態或 Data 欄位自動選擇 TRUE/FALSE 路徑</value></data>
+  <data name="条件来源" xml:space="preserve"><value>條件來源</value></data>
+  <data name="按流程状态或 Data 字段进行判断" xml:space="preserve"><value>按流程狀態或 Data 欄位進行判斷</value></data>
+  <data name="期望状态" xml:space="preserve"><value>期望狀態</value></data>
+  <data name="条件来源为 FlowStatus 时使用" xml:space="preserve"><value>條件來源為 FlowStatus 時使用</value></data>
+  <data name="数据键" xml:space="preserve"><value>資料鍵</value></data>
+  <data name="条件来源为 DataField 时读取的 Data 字段名称" xml:space="preserve"><value>條件來源為 DataField 時讀取的 Data 欄位名稱</value></data>
+  <data name="比较方式" xml:space="preserve"><value>比較方式</value></data>
+  <data name="Data 字段的比较方式" xml:space="preserve"><value>Data 欄位的比較方式</value></data>
+  <data name="比较值" xml:space="preserve"><value>比較值</value></data>
+  <data name="Equal、大小比较和 Contains 使用的目标值" xml:space="preserve"><value>Equal、大小比較和 Contains 使用的目標值</value></data>
+  <data name="接收 A/B 任意一条路径的有效结果并继续执行" xml:space="preserve"><value>接收 A/B 任意一條路徑的有效結果並繼續執行</value></data>
+  <data name="自定义电压，单位 V" xml:space="preserve"><value>自定義電壓，單位 V</value></data>
+  <data name="自定义电流，单位 mA，与服务请求保持一致" xml:space="preserve"><value>自定義電流，單位 mA，與服務請求保持一致</value></data>
+  <data name="模板名称" xml:space="preserve"><value>範本名稱</value></data>
+  <data name="CAD映射类型" xml:space="preserve"><value>CAD對映型別</value></data>
+  <data name="CAD点文件" xml:space="preserve"><value>CAD點檔案</value></data>
+  <data name="算子类别" xml:space="preserve"><value>運算元類別</value></data>
+  <data name="自定义SN" xml:space="preserve"><value>自定義SN</value></data>
+  <data name="线缺陷启用/AOI总成" xml:space="preserve"><value>線缺陷啟用/AOI總成</value></data>
+  <data name="点缺陷启用/AOI总成" xml:space="preserve"><value>點缺陷啟用/AOI總成</value></data>
+  <data name="Mura启用/AOI总成" xml:space="preserve"><value>Mura啟用/AOI總成</value></data>
+  <data name="合规类别" xml:space="preserve"><value>合規類別</value></data>
+  <data name="是否中断" xml:space="preserve"><value>是否中斷</value></data>
 </root>

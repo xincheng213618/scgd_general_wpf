@@ -127,6 +127,11 @@ namespace ColorVision.ImageEditor.Cie
                 [CieDiagramKind.Cie1976uv] = Cie1976uv
             };
 
+        internal static bool IsBuiltIn(CieDiagramProfile profile)
+        {
+            return Profiles.TryGetValue(profile.Kind, out CieDiagramProfile? builtIn) && ReferenceEquals(profile, builtIn);
+        }
+
         public static CieDiagramProfile Get(CieDiagramKind kind)
         {
             if (Profiles.TryGetValue(kind, out CieDiagramProfile? profile))

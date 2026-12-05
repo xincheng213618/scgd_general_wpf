@@ -1,5 +1,7 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms;
+using ColorVision.ImageEditor.Output;
+using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -7,6 +9,51 @@ namespace ColorVision.UI.Tests;
 
 public sealed class AlgorithmAnalysisImagePresentationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreviewExportPublishesOnlyCompleteImagesAndPreservesAnExistingTarget(bool tiff)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-PreviewExport-");
+        string path = Path.Combine(directory.FullName, tiff ? "preview.tiff" : "preview.png");
+        try
+        {
+            WpfTestHost.Invoke(() =>
+            {
+                Assert.Throws<NotSupportedException>(() => ImageSnapshotEncoder.SaveEncoderAtomically(CreateEncoder(), path, overwrite: false));
+                Assert.Empty(directory.EnumerateFiles());
+
+                File.WriteAllText(path, "prior preview");
+                Assert.Throws<IOException>(() => ImageSnapshotEncoder.SaveEncoderAtomically(CreateEncoder(withFrame: true), path, overwrite: false));
+                Assert.Equal("prior preview", File.ReadAllText(path));
+                Assert.Equal(path, Assert.Single(directory.EnumerateFiles()).FullName);
+
+                File.Delete(path);
+                ImageSnapshotEncoder.SaveEncoderAtomically(CreateEncoder(withFrame: true), path, overwrite: false);
+                using FileStream stream = File.OpenRead(path);
+                BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                BitmapFrame decoded = Assert.Single(decoder.Frames);
+                byte[] pixel = new byte[1];
+                decoded.CopyPixels(pixel, 1, 0);
+                Assert.Equal(new byte[] { 137 }, pixel);
+                Assert.Equal(path, Assert.Single(directory.EnumerateFiles()).FullName);
+            });
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles()) file.Delete();
+            directory.Delete();
+        }
+
+        BitmapEncoder CreateEncoder(bool withFrame = false)
+        {
+            BitmapEncoder encoder = tiff ? new TiffBitmapEncoder() : new PngBitmapEncoder();
+            if (withFrame)
+                encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1, 1, 96, 96, PixelFormats.Gray8, null, new byte[] { 137 }, 1)));
+            return encoder;
+        }
+    }
+
     [Fact]
     public async Task PaddedBgr48PreviewRetainsTheOriginalBitDepthAfterTheSourceIsDisposed()
     {

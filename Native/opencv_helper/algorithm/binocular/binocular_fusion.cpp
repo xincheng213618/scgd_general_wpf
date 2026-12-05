@@ -4,10 +4,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 #include <tuple>
 #include <utility>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <xmmintrin.h>
+#endif
 
 namespace cvcore {
 namespace binocular {
@@ -95,7 +100,38 @@ bool prepareRoi(const cv::Size& imageSize, const cv::Rect& requested, cv::Rect& 
     return effective.width > 0 && effective.height > 0;
 }
 
-bool toGray8(const cv::Mat& image, cv::Mat& gray8)
+constexpr int GrayRowAlignment = 64;
+
+cv::Range grayRowsForRoi(const cv::Mat& image, const cv::Rect& roi, int blurKernel)
+{
+    const cv::Range full(0, image.rows);
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr unsigned controlMask = 0xffc0U, defaultControls = 0x1f80U;
+    // Keep the original OpenCV conversion under directed rounding.
+    if ((_mm_getcsr() & controlMask) != defaultControls) return full;
+#else
+    return full;
+#endif
+    if (image.depth() != CV_16U || (image.channels() != 3 && image.channels() != 4)
+        || roi.empty() || image.total() < 2 * 1024 * 1024
+        || image.total() > (std::numeric_limits<int>::max)()) {
+        return full;
+    }
+
+    const int radius = blurKernel / 2;
+    const int roiBottom = roi.y + roi.height;
+    const int haloTop = roi.y - std::min(radius, roi.y);
+    const int haloBottom = roiBottom + std::min(radius, image.rows - roiBottom);
+    // The blur needs a parent view. Align its stored rows so the continuous
+    // Float32-to-Gray8 conversion keeps the original SIMD body and tail.
+    const int start = haloTop - haloTop % GrayRowAlignment;
+    const int end = haloBottom + std::min((GrayRowAlignment - haloBottom % GrayRowAlignment) % GrayRowAlignment,
+        image.rows - haloBottom);
+    return (end - start) * std::int64_t{4} <= image.rows * std::int64_t{3}
+        ? cv::Range(start, end) : full;
+}
+
+bool toGray8(const cv::Mat& image, cv::Range retainedRows, cv::Mat& gray8)
 {
     if (image.empty() || (image.channels() != 1 && image.channels() != 3 && image.channels() != 4)) {
         return false;
@@ -114,25 +150,115 @@ bool toGray8(const cv::Mat& image, cv::Mat& gray8)
         return true;
     }
 
-    cv::Mat floatImage;
-    image.convertTo(floatImage, CV_MAKETYPE(CV_32F, image.channels()));
     cv::Mat gray32;
-    if (floatImage.channels() == 1) {
-        gray32 = floatImage;
-    }
-    else if (floatImage.channels() == 3) {
-        cv::cvtColor(floatImage, gray32, cv::COLOR_BGR2GRAY);
-    }
-    else {
-        cv::cvtColor(floatImage, gray32, cv::COLOR_BGRA2GRAY);
-    }
-    if (!cv::checkRange(gray32, true, nullptr)) {
-        return false;
-    }
-
     double minValue = 0.0;
     double maxValue = 0.0;
-    cv::minMaxLoc(gray32, &minValue, &maxValue);
+    constexpr size_t bandPixelBudget = 512 * 1024;
+    if (image.depth() == CV_16U && image.channels() > 1 && image.total() > bandPixelBudget) {
+        // Measure the same full-image float grayscale extrema while its
+        // intermediate color conversion stays within a single row band.
+        const int conversion = image.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY;
+        const int bandRows = std::max(1, static_cast<int>(bandPixelBudget / image.cols));
+        gray32.create(retainedRows.size(), image.cols, CV_32F);
+        struct BandExtrema {
+            double minimum = std::numeric_limits<double>::max();
+            double maximum = std::numeric_limits<double>::lowest();
+            bool complete = false;
+        };
+        const int bandCount = 1 + (image.rows - 1) / bandRows;
+        constexpr int maximumStripes = 4;
+        int stripeCount = 1;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const auto compatibleWorker = [] {
+            constexpr unsigned controlMask = 0xffc0U, defaultControls = 0x1f80U;
+            return (_mm_getcsr() & controlMask) == defaultControls
+                && cv::useOptimized() && cv::ipp::useIPP() && !cv::ipp::useIPP_NotExact();
+        };
+        // Alternate OpenCV dispatch can round luma differently on worker calls.
+        if (image.total() >= 8 * 1024 * 1024 && compatibleWorker()) {
+            const int limit = retainedRows.size() == image.rows ? maximumStripes : 2;
+            stripeCount = std::min({bandCount, cv::getNumThreads(), limit});
+        }
+#endif
+        std::array<BandExtrema, maximumStripes> extrema;
+        const auto convertStripe = [&](int stripe) {
+            const int first = static_cast<int>(std::int64_t{stripe} * bandCount / stripeCount);
+            const int last = static_cast<int>(std::int64_t{stripe + 1} * bandCount / stripeCount);
+            auto& summary = extrema[stripe];
+            cv::Mat floatBand;
+            cv::Mat temporaryGray;
+            for (int index = first; index < last; ++index) {
+                const int top = index * bandRows;
+                const int bottom = top + std::min(bandRows, image.rows - top);
+                image.rowRange(top, bottom).convertTo(floatBand, CV_32F);
+                const int keepTop = std::max(top, retainedRows.start);
+                const int keepBottom = std::min(bottom, retainedRows.end);
+                const bool keepBand = keepTop == top && keepBottom == bottom && bottom - top < gray32.rows;
+                cv::Mat grayBand;
+                if (keepBand) {
+                    grayBand = gray32.rowRange(top - retainedRows.start, bottom - retainedRows.start);
+                }
+                else {
+                    if (temporaryGray.empty()) {
+                        temporaryGray.create(1, (bandRows + 1) * image.cols + GrayRowAlignment - 1, CV_32F);
+                    }
+                    // Match the full-width band's address alignment with bounded padding.
+                    const auto offset = (std::int64_t{top} * image.cols) % GrayRowAlignment;
+                    // The guard row keeps the destination a real submatrix.
+                    const cv::Mat bandStorage(bottom - top + 1, image.cols, CV_32F, temporaryGray.ptr<float>() + offset);
+                    grayBand = bandStorage.rowRange(0, bottom - top);
+                }
+                cv::cvtColor(floatBand, grayBand, conversion);
+                if (!keepBand && keepTop < keepBottom) {
+                    grayBand.rowRange(keepTop - top, keepBottom - top).copyTo(
+                        gray32.rowRange(keepTop - retainedRows.start, keepBottom - retainedRows.start));
+                }
+                double bandMinimum = 0.0, bandMaximum = 0.0;
+                cv::minMaxLoc(grayBand, &bandMinimum, &bandMaximum);
+                summary.minimum = std::min(summary.minimum, bandMinimum);
+                summary.maximum = std::max(summary.maximum, bandMaximum);
+            }
+            summary.complete = true;
+        };
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        if (stripeCount > 1) {
+            cv::parallel_for_(cv::Range(0, stripeCount), [&](const cv::Range& work) {
+                if (compatibleWorker()) {
+                    for (int stripe = work.start; stripe < work.end; ++stripe) convertStripe(stripe);
+                }
+            }, stripeCount);
+        }
+#endif
+        minValue = std::numeric_limits<double>::max();
+        maxValue = std::numeric_limits<double>::lowest();
+        for (int stripe = 0; stripe < stripeCount; ++stripe) {
+            if (!extrema[stripe].complete) convertStripe(stripe);
+            minValue = std::min(minValue, extrema[stripe].minimum);
+            maxValue = std::max(maxValue, extrema[stripe].maximum);
+        }
+    }
+    else if (image.depth() == CV_16U && image.channels() == 1) {
+        gray32 = image;
+        cv::minMaxLoc(gray32, &minValue, &maxValue);
+    }
+    else {
+        cv::Mat floatImage;
+        image.convertTo(floatImage, CV_MAKETYPE(CV_32F, image.channels()));
+        if (floatImage.channels() == 1) {
+            gray32 = floatImage;
+        }
+        else if (floatImage.channels() == 3) {
+            cv::cvtColor(floatImage, gray32, cv::COLOR_BGR2GRAY);
+        }
+        else {
+            cv::cvtColor(floatImage, gray32, cv::COLOR_BGRA2GRAY);
+        }
+        if (!cv::checkRange(gray32, true, nullptr)) {
+            return false;
+        }
+
+        cv::minMaxLoc(gray32, &minValue, &maxValue);
+    }
     if (maxValue - minValue <= Epsilon) {
         gray8 = cv::Mat(gray32.size(), CV_8U, cv::Scalar(0));
     }
@@ -227,7 +353,29 @@ cv::Mat makeBrightMask(
     return mask;
 }
 
-double calculateCrossShapeScore(const cv::Mat& labels, int label, const cv::Rect& rect, int area)
+cv::Rect boundingLabels(const cv::Mat& mask)
+{
+    const cv::Rect whole(0, 0, mask.cols, mask.rows);
+    const auto pixels = mask.total();
+    if (pixels < 1024 * 1024
+        || (mask.ptr<uchar>(0)[0] && mask.ptr<uchar>(mask.rows - 1)[mask.cols - 1])
+        || (mask.ptr<uchar>(0)[mask.cols - 1] && mask.ptr<uchar>(mask.rows - 1)[0])) {
+        return whole;
+    }
+    const cv::Rect foreground = cv::boundingRect(mask);
+    if (foreground.empty()) return {};
+
+    // Keep the 2×2 block grid used by the eight-connected Spaghetti labeler aligned.
+    const cv::Point end = foreground.br();
+    const int left = foreground.x - foreground.x % 2;
+    const int top = foreground.y - foreground.y % 2;
+    const int right = end.x + ((end.x < mask.cols) && (end.x & 1));
+    const int bottom = end.y + ((end.y < mask.rows) && (end.y & 1));
+    const auto croppedPixels = static_cast<std::size_t>(right - left) * (bottom - top);
+    return croppedPixels <= pixels - pixels / 4 ? cv::Rect(left, top, right - left, bottom - top) : whole;
+}
+
+double calculateCrossShapeScore(const cv::Mat& labels, int label, const cv::Rect& rect, int area, const cv::Point& labelOrigin)
 {
     if (rect.width <= 0 || rect.height <= 0 || area <= 0) {
         return 0.0;
@@ -243,11 +391,11 @@ double calculateCrossShapeScore(const cv::Mat& labels, int label, const cv::Rect
     int cornerRegionPixels = 0;
 
     for (int y = rect.y; y < rect.y + rect.height; ++y) {
-        const int* labelRow = labels.ptr<int>(y);
+        const int* labelRow = labels.ptr<int>(y - labelOrigin.y);
         for (int x = rect.x; x < rect.x + rect.width; ++x) {
             const bool inArmRegion = std::abs(x - centerX) <= verticalHalfWidth ||
                 std::abs(y - centerY) <= horizontalHalfHeight;
-            const bool isForeground = labelRow[x] == label;
+            const bool isForeground = labelRow[x - labelOrigin.x] == label;
             if (inArmRegion) {
                 ++armRegionPixels;
             }
@@ -280,16 +428,17 @@ cv::Point2d calculateWeightedCenter(
     const cv::Mat& labels,
     int label,
     const cv::Rect& rect,
-    double threshold)
+    double threshold,
+    const cv::Point& labelOrigin)
 {
     double sumWeight = 0.0;
     double sumX = 0.0;
     double sumY = 0.0;
     for (int y = rect.y; y < rect.y + rect.height; ++y) {
-        const int* labelRow = labels.ptr<int>(y);
+        const int* labelRow = labels.ptr<int>(y - labelOrigin.y);
         const uchar* grayRow = gray.ptr<uchar>(y);
         for (int x = rect.x; x < rect.x + rect.width; ++x) {
-            if (labelRow[x] != label) {
+            if (labelRow[x - labelOrigin.x] != label) {
                 continue;
             }
             const double weight = std::max(1.0, grayRow[x] - threshold + 1.0);
@@ -313,10 +462,15 @@ CandidateDetection detectCandidates(
     CandidateDetection detection;
     cv::Mat mask = makeBrightMask(grayRoi, config, detection.threshold);
 
+    const cv::Rect labelBounds = boundingLabels(mask);
+    if (labelBounds.empty()) return detection;
+    const cv::Point labelOrigin = labelBounds.tl();
     cv::Mat labels;
     cv::Mat stats;
     cv::Mat centroids;
-    const int labelCount = cv::connectedComponentsWithStats(mask, labels, stats, centroids, 8, CV_32S);
+    const int labelCount = cv::connectedComponentsWithStats(
+        mask(labelBounds), labels, stats, centroids, 8, CV_32S, cv::CCL_SPAGHETTI);
+    mask.release();
     detection.candidates.reserve(static_cast<size_t>(std::min(
         std::max(0, labelCount - 1), config.maxCandidates * 2)));
 
@@ -334,8 +488,8 @@ CandidateDetection detectCandidates(
         }
 
         const cv::Rect localRect(
-            stats.at<int>(label, cv::CC_STAT_LEFT),
-            stats.at<int>(label, cv::CC_STAT_TOP),
+            stats.at<int>(label, cv::CC_STAT_LEFT) + labelOrigin.x,
+            stats.at<int>(label, cv::CC_STAT_TOP) + labelOrigin.y,
             stats.at<int>(label, cv::CC_STAT_WIDTH),
             stats.at<int>(label, cv::CC_STAT_HEIGHT));
         const double aspectScore = static_cast<double>(std::min(localRect.width, localRect.height)) /
@@ -344,13 +498,14 @@ CandidateDetection detectCandidates(
             continue;
         }
 
-        const double shapeScore = calculateCrossShapeScore(labels, label, localRect, area);
+        const double shapeScore = calculateCrossShapeScore(labels, label, localRect, area, labelOrigin);
         if (shapeScore < MinimumCrossShapeScore) {
             continue;
         }
 
         BinocularCrossCandidate candidate;
-        candidate.center = calculateWeightedCenter(grayRoi, labels, label, localRect, detection.threshold) +
+        // Accumulate in the original ROI coordinates to preserve the weighted sum.
+        candidate.center = calculateWeightedCenter(grayRoi, labels, label, localRect, detection.threshold, labelOrigin) +
             cv::Point2d(roiOffset.x, roiOffset.y);
         candidate.boundingRect = localRect + roiOffset;
         candidate.area = area;
@@ -671,15 +826,19 @@ BinocularFusionResult calculateBinocularFusion(
         return result;
     }
 
+    bool roiClipped = false;
+    cv::Rect searchRoi;
+    const bool validRoi = prepareRoi(image.size(), roi, searchRoi, roiClipped);
+    const auto retainedRows = grayRowsForRoi(image, searchRoi, config.blurKernel);
     cv::Mat gray8;
-    if (!toGray8(image, gray8)) {
+    if (!toGray8(image, retainedRows, gray8)) {
         result.statusCode = "invalid_image";
         result.message = "Image is empty, contains non-finite data, or has an unsupported channel count.";
         return result;
     }
 
-    bool roiClipped = false;
-    if (!prepareRoi(gray8.size(), roi, result.searchRoi, roiClipped)) {
+    result.searchRoi = searchRoi;
+    if (!validRoi) {
         result.statusCode = "invalid_roi";
         result.message = "ROI must have a positive intersection with the image.";
         return result;
@@ -710,8 +869,9 @@ BinocularFusionResult calculateBinocularFusion(
     result.imageDistance = calculateImageDistance(config);
 
     try {
+        const auto retainedSearch = result.searchRoi - cv::Point(0, retainedRows.start);
         const CandidateDetection detection = detectCandidates(
-            gray8(result.searchRoi), result.searchRoi.tl(), config);
+            gray8(retainedSearch), result.searchRoi.tl(), config);
         result.candidates = detection.candidates;
         if (detection.truncated) {
             result.warnings.push_back("Candidate count exceeded maxCandidates; only the strongest shape/area candidates were retained.");

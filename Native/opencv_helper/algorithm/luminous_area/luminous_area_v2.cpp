@@ -1,9 +1,11 @@
 #include "luminous_area_v2.h"
+#include "../area_resize.h"
 #include <opencv2/geometry.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <iterator>
 #include <limits>
@@ -14,6 +16,13 @@
 #include <utility>
 
 #include <opencv2/imgproc.hpp>
+
+#if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
+#include <emmintrin.h>
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <immintrin.h>
+#endif
+#endif
 
 namespace cvnative::luminous
 {
@@ -231,71 +240,97 @@ bool TouchesBorder(const std::vector<cv::Point>& contour, const cv::Size& size)
         || bounds.br().x >= size.width - 1 || bounds.br().y >= size.height - 1;
 }
 
-// A rasterized convex polygon has one filled span per row. Apply the exact
-// ellipse-kernel erosion/intersection and dilation/union to those spans.
-// Fall back when the raster is not row-convex; keep OpenCV's morphology border
-// values (255 for erosion and 0 for dilation), including clipped polygons.
-bool PolygonBandsFromSpans(const cv::Mat& mask, const cv::Mat& kernel, cv::Mat& inner, cv::Mat& outer)
+// The convex raster is eligible when each row has one span and adjacent spans
+// form an eight-connected component. The centered ellipse only expands those
+// spans, so its dilation has one span per row as well.
+#if defined(_MSC_VER)
+#pragma float_control(precise, on, push)
+#endif
+bool PolygonContrastFromSpans(const cv::Mat& gray, const cv::Mat& mask,
+    const cv::Mat& kernel, double& contrast)
 {
     std::vector<cv::Vec2i> spans(mask.rows, cv::Vec2i(-1, -1));
+    int preceding = -1;
     for (int y = 0; y < mask.rows; ++y) {
         const uchar* row = mask.ptr<uchar>(y);
-        // The polygon raster contains only 0 and 255. Search its solid spans
-        // with byte scans instead of testing every interior pixel separately.
         const auto* first = static_cast<const uchar*>(std::memchr(row, 255, mask.cols));
         if (first == nullptr) continue;
         const int left = static_cast<int>(first - row);
         int right = mask.cols - 1;
         while (row[right] == 0) --right;
         if (std::memchr(first, 0, right - left + 1) != nullptr) return false;
+        if (preceding >= 0 && (preceding != y - 1
+            || left > spans[preceding][1] + 1 || right + 1 < spans[preceding][0])) return false;
         spans[y] = {left, right};
+        preceding = y;
     }
-    const int rx = kernel.cols / 2, ry = kernel.rows / 2;
-    std::vector<cv::Vec3i> support;
+
+    const int radius = kernel.cols / 2;
+    std::vector<int> halfWidths(kernel.rows);
     for (int y = 0; y < kernel.rows; ++y) {
-        const uchar* row = kernel.ptr<uchar>(y);
-        int left = 0;
-        while (left < kernel.cols && row[left] == 0) ++left;
-        if (left == kernel.cols) continue;
-        int right = kernel.cols - 1;
-        while (row[right] == 0) --right;
-        // The caller uses an ellipse; each kernel row must contain the anchor.
-        if (left > rx || right < rx) return false;
-        for (int x = left; x <= right; ++x) if (row[x] == 0) return false;
-        support.emplace_back(y - ry, left - rx, right - rx);
+        const auto* row = kernel.ptr<uchar>(y);
+        int halfWidth = radius;
+        while (row[radius + halfWidth] == 0) --halfWidth;
+        halfWidths[y] = halfWidth;
     }
-    inner = cv::Mat::zeros(mask.size(), CV_8U);
-    outer = cv::Mat::zeros(mask.size(), CV_8U);
-    std::vector<cv::Vec2i> intervals;
-    intervals.reserve(support.size());
+
+    struct SpanMean
+    {
+        double sum = 0.0;
+        int count = 0;
+
+        void add(const float* row, int first, int last)
+        {
+            if (first > last) return;
+            for (int x = first; x <= last; ++x) sum += row[x];
+            count += last - first + 1;
+        }
+
+        double mean() const { return sum * (count ? 1.0 / count : 0.0); }
+    };
+    SpanMean inside;
+    SpanMean outside;
+    const int lastColumn = mask.cols - 1;
     for (int y = 0; y < mask.rows; ++y) {
-        int erodedLeft = 0, erodedRight = mask.cols - 1;
-        intervals.clear();
-        for (const cv::Vec3i& k : support) {
-            const int sourceY = y + k[0];
-            if (sourceY < 0 || sourceY >= mask.rows) continue;
-            const cv::Vec2i s = spans[sourceY];
-            if (s[0] < 0) { erodedRight = -1; continue; }
-            if (s[0] > 0) erodedLeft = std::max(erodedLeft, s[0] - k[1]);
-            if (s[1] < mask.cols - 1) erodedRight = std::min(erodedRight, s[1] - k[2]);
-            const int left = std::max(0, s[0] - k[2]);
-            const int right = std::min(mask.cols - 1, s[1] - k[1]);
-            if (left <= right) intervals.emplace_back(left, right);
+        int innerLeft = 0, innerRight = lastColumn;
+        int outerLeft = mask.cols, outerRight = -1;
+        const int first = std::max(0, y - radius);
+        const int last = std::min(mask.rows - 1, y + radius);
+        for (int yy = first; yy <= last; ++yy) {
+            const cv::Vec2i span = spans[yy];
+            if (span[0] < 0) {
+                innerRight = -1;
+                continue;
+            }
+            const int halfWidth = halfWidths[yy - y + radius];
+            // Outside the crop, erosion sees foreground and dilation sees background.
+            if (span[0] > 0) innerLeft = std::max(innerLeft, span[0] + halfWidth);
+            if (span[1] < lastColumn) innerRight = std::min(innerRight, span[1] - halfWidth);
+            outerLeft = std::min(outerLeft, span[0] - halfWidth);
+            outerRight = std::max(outerRight, span[1] + halfWidth);
         }
-        if (erodedLeft <= erodedRight) std::fill_n(inner.ptr<uchar>(y) + erodedLeft, erodedRight - erodedLeft + 1, uchar(255));
-        std::sort(intervals.begin(), intervals.end(), [](const cv::Vec2i& a, const cv::Vec2i& b) { return a[0] < b[0]; });
-        int left = -1, right = -1;
-        auto flush = [&] { if (left >= 0) std::fill_n(outer.ptr<uchar>(y) + left, right - left + 1, uchar(255)); };
-        for (const cv::Vec2i& span : intervals) {
-            if (left < 0) { left = span[0]; right = span[1]; }
-            else if (span[0] <= right + 1) right = std::max(right, span[1]);
-            else { flush(); left = span[0]; right = span[1]; }
+        // Keep the same row-major double accumulation and reciprocal as the masked mean.
+        const float* row = gray.ptr<float>(y);
+        inside.add(row, innerLeft, innerRight);
+        outerLeft = std::max(0, outerLeft);
+        outerRight = std::min(lastColumn, outerRight);
+        const cv::Vec2i span = spans[y];
+        if (span[0] < 0) {
+            outside.add(row, outerLeft, outerRight);
         }
-        flush();
+        else {
+            outside.add(row, outerLeft, std::min(outerRight, span[0] - 1));
+            outside.add(row, std::max(outerLeft, span[1] + 1), outerRight);
+        }
     }
+    const double insideMean = inside.mean();
+    contrast = insideMean - (outside.count ? outside.mean() : insideMean);
     return true;
 }
 
+#if defined(_MSC_VER)
+#pragma float_control(pop)
+#endif
 using RasterizedQuad = std::array<int, 2 * kSideCount>;
 
 double PolygonContrast(const cv::Mat& gray, const RasterizedQuad& quad)
@@ -323,12 +358,12 @@ double PolygonContrast(const cv::Mat& gray, const RasterizedQuad& quad)
     cv::Mat mask = cv::Mat::zeros(bounds.size(), CV_8U);
     cv::fillConvexPoly(mask, polygon.data(), static_cast<int>(polygon.size()), cv::Scalar(255));
     const cv::Mat kernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(radius * 2 + 1, radius * 2 + 1));
+    double contrast;
+    if (PolygonContrastFromSpans(localGray, mask, kernel, contrast)) return contrast;
     cv::Mat inner;
     cv::Mat outer;
-    if (!PolygonBandsFromSpans(mask, kernel, inner, outer)) {
-        cv::erode(mask, inner, kernel);
-        cv::dilate(mask, outer, kernel);
-    }
+    cv::erode(mask, inner, kernel);
+    cv::dilate(mask, outer, kernel);
     outer.setTo(0, mask);
 
     const double inside = cv::mean(localGray, inner.empty() ? mask : inner)[0];
@@ -406,12 +441,57 @@ std::array<cv::Point2f, 4> RobustBoxFromContour(const std::vector<cv::Point>& co
     });
 }
 
-cv::Point CropBinarySupport(cv::Mat& binary, const cv::Mat& kernel)
+void ProjectThresholdMaxima(const cv::Mat& image, cv::Mat& columns, cv::Mat& rows)
 {
-    cv::Rect bounds = cv::boundingRect(binary);
-    if (bounds.empty()) {
-        return {};
+#if (defined(_M_X64) && !defined(_M_ARM64EC)) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
+    columns = cv::Mat::zeros(1, image.cols, CV_8U);
+    rows.create(image.rows, 1, CV_8U);
+    uchar* columnValues = columns.ptr<uchar>();
+    uchar* rowValues = rows.ptr<uchar>();
+    for (int y = 0; y < image.rows; ++y) {
+        const uchar* input = image.ptr<uchar>(y);
+        __m128i maximum = _mm_setzero_si128();
+        int x = 0;
+        for (; x <= image.cols - 16; x += 16) {
+            const auto samples = _mm_loadu_si128(reinterpret_cast<const __m128i*>(input + x));
+            auto* column = reinterpret_cast<__m128i*>(columnValues + x);
+            _mm_storeu_si128(column, _mm_max_epu8(_mm_loadu_si128(column), samples));
+            maximum = _mm_max_epu8(maximum, samples);
+        }
+        maximum = _mm_max_epu8(maximum, _mm_srli_si128(maximum, 8));
+        maximum = _mm_max_epu8(maximum, _mm_srli_si128(maximum, 4));
+        maximum = _mm_max_epu8(maximum, _mm_srli_si128(maximum, 2));
+        maximum = _mm_max_epu8(maximum, _mm_srli_si128(maximum, 1));
+        uchar rowMaximum = static_cast<uchar>(_mm_cvtsi128_si32(maximum));
+        for (; x < image.cols; ++x) {
+            columnValues[x] = std::max(columnValues[x], input[x]);
+            rowMaximum = std::max(rowMaximum, input[x]);
+        }
+        rowValues[y] = rowMaximum;
     }
+#else
+    cv::reduce(image, columns, 0, cv::REDUCE_MAX);
+    cv::reduce(image, rows, 1, cv::REDUCE_MAX);
+#endif
+}
+
+cv::Rect FindThresholdSupport(const cv::Mat& columns, const cv::Mat& rows, double threshold, const cv::Mat& kernel)
+{
+    const int cutoff = cvFloor(threshold);
+    const auto extent = [&](const cv::Mat& maxima) {
+        const uchar* values = maxima.ptr<uchar>();
+        const int size = static_cast<int>(maxima.total());
+        const auto foreground = [=](uchar value) { return value > cutoff; };
+        const int first = static_cast<int>(std::find_if(values, values + size, foreground) - values);
+        if (first == size) return std::pair{size, size};
+        int last = size;
+        while (values[last - 1] <= cutoff) --last;
+        return std::pair{first, last};
+    };
+    const auto [left, right] = extent(columns);
+    if (left == right) return {};
+    const auto [top, bottom] = extent(rows);
+    cv::Rect bounds(left, top, right - left, bottom - top);
     // Opening has two passes; closing with two iterations has four.
     // Keep their entire dependency footprint, including image-edge clipping.
     const int padding = 6 * (kernel.cols / 2) + 2;
@@ -419,11 +499,150 @@ cv::Point CropBinarySupport(cv::Mat& binary, const cv::Mat& kernel)
     bounds.y -= padding;
     bounds.width += padding * 2;
     bounds.height += padding * 2;
-    bounds &= cv::Rect(0, 0, binary.cols, binary.rows);
-    if (bounds.size() != binary.size()) {
-        binary = binary(bounds);
+    bounds &= cv::Rect(0, 0, columns.cols, rows.rows);
+    return bounds;
+}
+
+#if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
+template<bool useAvx2 = false>
+void MorphPackedBinary(cv::Mat& mask, const cv::Mat& kernel)
+{
+    // Pad on both sides with a zero word. Erosion applies the same
+    // dilation to the complement, including its complement border.
+    const int words = (mask.cols + 63) / 64;
+    const int stride = words + 2;
+    const auto size = static_cast<std::size_t>(stride) * (mask.rows + 2);
+    std::vector<std::uint64_t> front(size);
+    std::vector<std::uint64_t> back(size);
+    const auto row = [stride](std::vector<std::uint64_t>& values, int y) {
+        return values.data() + static_cast<std::size_t>(y + 1) * stride + 1;
+    };
+    const int whole = mask.cols / 64;
+    const int remainder = mask.cols % 64;
+    const std::uint64_t edge = remainder == 0 ? ~std::uint64_t{0} : (std::uint64_t{1} << remainder) - 1;
+    for (int y = 0; y < mask.rows; ++y) {
+        const uchar* input = mask.ptr<uchar>(y);
+        auto* output = row(front, y);
+        for (int word = 0; word < whole; ++word) {
+            const auto* bytes = reinterpret_cast<const __m128i*>(input + word * 64);
+            output[word] = static_cast<std::uint64_t>(_mm_movemask_epi8(_mm_loadu_si128(bytes)))
+                | (static_cast<std::uint64_t>(_mm_movemask_epi8(_mm_loadu_si128(bytes + 1))) << 16)
+                | (static_cast<std::uint64_t>(_mm_movemask_epi8(_mm_loadu_si128(bytes + 2))) << 32)
+                | (static_cast<std::uint64_t>(_mm_movemask_epi8(_mm_loadu_si128(bytes + 3))) << 48);
+        }
+        for (int index = 0; index < remainder; ++index) {
+            output[whole] |= static_cast<std::uint64_t>(input[whole * 64 + index] != 0) << index;
+        }
     }
-    return bounds.tl();
+
+    const int rx = kernel.cols / 2;
+    const int ry = kernel.rows / 2;
+    // Each row of the centered ellipse contains a solid symmetric run.
+    std::vector<int> halfWidths(kernel.rows);
+    for (int y = 0; y < kernel.rows; ++y) {
+        const auto* support = kernel.ptr<uchar>(y);
+        int radius = rx;
+        while (support[rx + radius] == 0) --radius;
+        halfWidths[y] = radius;
+    }
+    // Opening then closing with two iterations applies E D D D E E.
+    for (const bool erode : {true, false, false, false, true, true}) {
+        if (erode) {
+            for (int y = 0; y < mask.rows; ++y) {
+                auto* input = row(front, y);
+                for (int word = 0; word < words; ++word) input[word] = ~input[word];
+                input[words - 1] &= edge;
+            }
+        }
+        for (int y = 0; y < mask.rows; ++y) {
+            auto* output = row(back, y);
+            std::fill_n(output, words, std::uint64_t{0});
+            const int first = std::max(0, ry - y);
+            const int last = std::min(kernel.rows, mask.rows + ry - y);
+            for (int k = first; k < last; ++k) {
+                const auto* input = row(front, y + k - ry);
+                const int radius = halfWidths[k];
+                int word = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+                if constexpr (useAvx2) {
+                    for (; word + 4 <= words; word += 4) {
+                        const auto center = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + word));
+                        const auto left = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + word - 1));
+                        const auto right = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + word + 1));
+                        auto combined = center;
+                        for (int shift = 1; shift <= radius; ++shift) {
+                            const auto nearCount = _mm_cvtsi32_si128(shift);
+                            const auto farCount = _mm_cvtsi32_si128(64 - shift);
+                            const auto high = _mm256_or_si256(_mm256_sll_epi64(center, nearCount), _mm256_srl_epi64(left, farCount));
+                            const auto low = _mm256_or_si256(_mm256_srl_epi64(center, nearCount), _mm256_sll_epi64(right, farCount));
+                            combined = _mm256_or_si256(combined, _mm256_or_si256(high, low));
+                        }
+                        auto* target = reinterpret_cast<__m256i*>(output + word);
+                        _mm256_storeu_si256(target, _mm256_or_si256(combined, _mm256_loadu_si256(target)));
+                    }
+                }
+#endif
+                for (; word < words; ++word) {
+                    const auto center = input[word];
+                    auto dilated = center;
+                    for (int shift = 1; shift <= radius; ++shift) {
+                        dilated |= (center << shift) | (input[word - 1] >> (64 - shift));
+                        dilated |= (center >> shift) | (input[word + 1] << (64 - shift));
+                    }
+                    output[word] |= dilated;
+                }
+            }
+            if (erode) {
+                for (int word = 0; word < words; ++word) output[word] = ~output[word];
+            }
+            output[words - 1] &= edge;
+        }
+        front.swap(back);
+    }
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if constexpr (useAvx2) _mm256_zeroupper();
+#endif
+    const auto bitPositions = _mm_set_epi8(-128, 64, 32, 16, 8, 4, 2, 1, -128, 64, 32, 16, 8, 4, 2, 1);
+    for (int y = 0; y < mask.rows; ++y) {
+        auto* output = mask.ptr<uchar>(y);
+        const auto* input = row(front, y);
+        for (int word = 0; word < whole; ++word) {
+            auto* bytes = reinterpret_cast<__m128i*>(output + word * 64);
+            for (int section = 0; section < 4; ++section) {
+                const auto pair = input[word] >> (section * 16);
+                const auto repeated = _mm_unpacklo_epi64(
+                    _mm_set1_epi8(static_cast<char>(pair)), _mm_set1_epi8(static_cast<char>(pair >> 8)));
+                _mm_storeu_si128(bytes + section, _mm_cmpeq_epi8(_mm_and_si128(repeated, bitPositions), bitPositions));
+            }
+        }
+        for (int index = 0; index < remainder; ++index) {
+            output[whole * 64 + index] = static_cast<uchar>(255 * ((input[whole] >> index) & 1));
+        }
+    }
+}
+
+#endif
+
+// Pack 64 binary pixels into each word for the large ellipse morphology passes.
+bool TryMorphPackedBinary(cv::Mat& mask, const cv::Mat& kernel)
+{
+#if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__)
+    // The byte path avoids packing overhead on small supports.
+    if (kernel.cols > 11) return false;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    const std::size_t vectorThreshold = kernel.cols >= 5 ? 500'000 : 1'250'000;
+    if (mask.cols >= 256 && mask.total() >= vectorThreshold && cv::checkHardwareSupport(CV_CPU_AVX2)) {
+        MorphPackedBinary<true>(mask, kernel);
+        return true;
+    }
+#endif
+    if (mask.total() < 3'000'000) return false;
+    MorphPackedBinary(mask, kernel);
+    return true;
+#else
+    return false;
+#endif
 }
 
 std::vector<CoarseCandidate> FindCoarseCandidates(
@@ -443,6 +662,7 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
     {
         int sigmaIndex;
         double threshold;
+        cv::Rect support;
     };
     static constexpr std::array<double, 3> sigmas{ 0.8, 1.6, 3.0 };
     std::array<Scale, sigmas.size()> scales;
@@ -468,8 +688,13 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
             thresholds.end());
         const int radius = std::max(1, cvRound(sigma * 1.5));
         scale.kernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(radius * 2 + 1, radius * 2 + 1));
+        // A row or column intersects a threshold mask exactly when its maximum
+        // exceeds the threshold. Compute all observation crops without full masks.
+        cv::Mat columns;
+        cv::Mat rows;
+        ProjectThresholdMaxima(scale.blurred, columns, rows);
         for (double threshold : thresholds) {
-            tasks.push_back({ sigmaIndex, threshold });
+            tasks.push_back({sigmaIndex, threshold, FindThresholdSupport(columns, rows, threshold * 255.0, scale.kernel)});
         }
     }
 
@@ -508,18 +733,21 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
 
     std::vector<std::vector<CoarseCandidate>> observations(tasks.size());
     const auto evaluate = [&](int taskIndex) {
-        const int sigmaIndex = tasks[taskIndex].sigmaIndex;
-        const double threshold = tasks[taskIndex].threshold;
-        const cv::Mat& blurred = scales[sigmaIndex].blurred;
-        const cv::Mat& kernel = scales[sigmaIndex].kernel;
+        const Observation& task = tasks[taskIndex];
+        const int sigmaIndex = task.sigmaIndex;
+        Scale& scale = scales[sigmaIndex];
+        const cv::Mat& kernel = scale.kernel;
         auto& candidates = observations[taskIndex];
+        if (task.support.empty()) return;
         cv::Mat binary;
-        cv::threshold(blurred, binary, threshold * 255.0, 255, cv::THRESH_BINARY);
-        const cv::Point binaryOffset = CropBinarySupport(binary, kernel);
+        const cv::Point binaryOffset = task.support.tl();
+        cv::threshold(scale.blurred(task.support), binary, task.threshold * 255.0, 255, cv::THRESH_BINARY);
         // Treat the cropped view as an independent image at the morphology border.
         constexpr int borderType = cv::BORDER_CONSTANT | cv::BORDER_ISOLATED;
-        cv::morphologyEx(binary, binary, cv::MORPH_OPEN, kernel, cv::Point(-1, -1), 1, borderType);
-        cv::morphologyEx(binary, binary, cv::MORPH_CLOSE, kernel, cv::Point(-1, -1), 2, borderType);
+        if (!TryMorphPackedBinary(binary, kernel)) {
+            cv::morphologyEx(binary, binary, cv::MORPH_OPEN, kernel, cv::Point(-1, -1), 1, borderType);
+            cv::morphologyEx(binary, binary, cv::MORPH_CLOSE, kernel, cv::Point(-1, -1), 2, borderType);
+        }
 
         std::vector<std::vector<cv::Point>> contours;
         cv::findContours(binary, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_NONE, binaryOffset);
@@ -1452,7 +1680,10 @@ FindLuminousAreaV2Result FindLuminousAreaV2(
         // Downsample before color conversion and CV_32F normalization. A typical
         // 61 MP, 16-bit RGB frame otherwise needs another ~244 MB just for the
         // temporary full-resolution float gray image.
-        cv::resize(image, processingImage, cv::Size(), processingScale, processingScale, cv::INTER_AREA);
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        if (!cvnative::area_resize::TryResizeIntegerArea(image, processingImage, processingScale))
+#endif
+            cv::resize(image, processingImage, cv::Size(), processingScale, processingScale, cv::INTER_AREA);
     }
     else {
         processingImage = image;

@@ -16,7 +16,11 @@ related: ["ui.discovery","ui.menus","ui.hotkeys","ui.search","ui.status-bar","ui
 
 默认停靠布局左侧显示设备控制，中间显示工作流程和已注册的设备视图。可从“视图”打开解决方案资源管理器、日志和 Copilot，或选择“重置窗口布局”恢复默认布局。
 
-底部状态栏随当前文档显示操作和信息。工作流程页显示当前已加载的流程名称和“执行流程”，运行时显示与流程页一致的进度。相机页显示当前图像的尺寸、通道和位深，选中其他文档或清除图像后更新状态栏。
+点击“+”可在该窗格新建标签页。标签都能显示时，“+”在最后一个标签后面。标签溢出时，“+”固定在右侧标签列表按钮旁。主窗口按 `Ctrl+N` 会在当前文档窗格新建标签页。拥有自身 `Ctrl+N` 操作的编辑器或面板可优先处理按键。创建工程请使用“文件 → 新建工程”。
+
+新标签页中央提供地址栏，以及“打开文件”和“浏览文件夹”两个入口。输入完整的 Windows 路径或 HTTP/HTTPS 地址后，按 `Enter` 或点击右箭头打开。文件使用应用注册的打开方式，文件夹在独立的浏览标签页显示。首次访问网页时初始化 WebView2，网页在当前标签页打开，仅输入主机名时使用 HTTPS。地址栏随即移至顶部，与后退、前进和刷新按钮并排。
+
+底部状态栏显示当前文档提供的操作和信息。相机页显示当前图像的尺寸、通道和位深，选中其他文档或清除图像后更新状态栏。
 
 点击主窗口状态栏最右侧的铃铛，或选择“视图 → 通知”，可打开通知面板。首次打开时面板停靠在右侧。可用标题栏图钉在固定和自动隐藏之间切换，自动隐藏时从右侧竖排“通知”标签展开，关闭后也可从原入口重新打开。当前显示“总数为 0”和空状态，“全部消除”保持禁用，尚未接入通知来源。
 
@@ -83,7 +87,9 @@ related: ["ui.discovery","ui.menus","ui.hotkeys","ui.search","ui.status-bar","ui
 
 自动隐藏栏用色条标出当前展开的工具页。工具标题可通过 `IDockPanelTitleActionProvider.TitleActions` 提供面板命令，例如 `DisPlayControlPanel` 的设备配置和控制管理。
 
-主程序与 Spectrum 共用 `UI/ColorVision.Solution/Themes/AvalonDockTheme.cs`。颜色取 `GlobalBackground`、`DockingChromeBackground` 和 `DockingSurfaceBackground`，边框和标签实现见 `DockingSurfaceBorder`、`DockingTabBorder`。主程序继续提供 `ColorVision.AvalonDockTheme`、`/ColorVision;component/Themes/` 入口及公开控件类型转发。
+主程序的菜单、设备侧栏和状态栏使用 `CV.Surface.WorkspaceChrome`，文档窗格使用独立底色。设备标题透出侧栏底色，展开后用紫色细边标记选中的卡片。键盘导航时，设备标题以左侧短线提示焦点，图钉以底色提示焦点。设备卡片、图像工具栏和设备结果工具栏的设置按钮共用小齿轮和淡色圆角底。选中的工具标签延续工具窗格底色，工作流卡片通过描边按钮呈现「执行流程」。
+
+主程序与 Spectrum 共用 `UI/ColorVision.Solution/Themes/AvalonDockTheme.cs`。停靠模板为窗格、内容区和标签栏分别提供底色，活动窗格与当前标签共用淡色的强调边框，其余窗格用中性边框分隔。边框和标签实现见 `DockingSurfaceBorder`、`DockingTabBorder`。主程序继续提供 `ColorVision.AvalonDockTheme`、`/ColorVision;component/Themes/` 入口及公开控件类型转发。
 
 主题按 VS2013 基础字典、深浅调色板、窗格模板、停靠指示器模板的顺序合并。`AvalonDockGripTemplates.xaml` 用 `ColorVisionBaseDockingManagerStyle` 引用上游基础样式。在现代模板之后重新合并上游通用字典可能覆盖浮窗样式。
 

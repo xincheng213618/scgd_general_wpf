@@ -42,15 +42,53 @@ public sealed class StripeMtfLocatorTests
         foreach (var row in result["result"]!) Assert.Equal(2.0 / 3, row.Value<double>("mtfValue"), 12);
     }
 
-    private static Mat PatternWithDarkTexture(int bits = 16, double exposure = 1)
+    [Fact]
+    public void BatchPreservesRequestedOrderAndReportsTheFirstInvalidRegion()
     {
-        using Mat source = new(280, 340, MatType.CV_16UC1);
-        int rows = source.Rows, columns = source.Cols;
+        const int width = 400, height = 300;
+        using Mat chart = PatternWithDarkTexture(columns: width, rows: height, target: new Rect(100, 50, 200, 200));
+        using Mat image = new(height * 3, width * 3, MatType.CV_16UC1);
+        MtfRoi[] regions = Enumerable.Range(0, 9)
+            .Select(index => new MtfRoi($"Target {index}", index % 3 * width, index / 3 * height, width, height))
+            .Reverse().ToArray();
+        foreach (MtfRoi region in regions)
+        {
+            using Mat tile = new(image, new Rect(region.x, region.y, region.w, region.h));
+            chart.CopyTo(tile);
+        }
+
+        HImage frame = Borrow(image);
+        StripeMtfParameters options = new() { Threshold = 40000 };
+        var result = StripeMtfAnalyzer.Calculate(frame, options, regions);
+        Assert.Equal(regions.SelectMany(region => Enumerable.Repeat(region.name, 4)),
+            result["result"]!.Select(row => row.Value<string>("name")));
+        Assert.Equal(regions.Select(region => region.name),
+            result["resultChild"]!.Select(group => group.Value<string>("name")));
+
+        using (Mat ring = new(image, new Rect(regions[1].x, regions[1].y, width, height)))
+        {
+            ring.SetTo(Scalar.All(0));
+            Cv2.Rectangle(ring, new Rect(78, 54, 244, 192), Scalar.All(65535), 6);
+        }
+        using (Mat blank = new(image, new Rect(regions[6].x, regions[6].y, width, height)))
+            blank.SetTo(Scalar.All(0));
+
+        var first = Assert.Throws<InvalidOperationException>(() => StripeMtfAnalyzer.Calculate(frame, options, [regions[1]]));
+        var later = Assert.Throws<InvalidOperationException>(() => StripeMtfAnalyzer.Calculate(frame, options, [regions[6]]));
+        var batch = Assert.Throws<InvalidOperationException>(() => StripeMtfAnalyzer.Calculate(frame, options, regions));
+        Assert.NotEqual(first.Message, later.Message);
+        Assert.Equal(first.Message, batch.Message);
+    }
+
+    private static Mat PatternWithDarkTexture(int bits = 16, double exposure = 1, int columns = 340, int rows = 280, Rect? target = null)
+    {
+        using Mat source = new(rows, columns, MatType.CV_16UC1);
+        Rect bounds = target ?? new Rect(80, 40, 200, 200);
         for (int y = 0; y < rows; y++)
             for (int x = 0; x < columns; x++)
             {
-                bool inside = x is >= 80 and < 280 && y is >= 40 and < 240;
-                bool horizontal = (x < 180) == (y < 140);
+                bool inside = bounds.X <= x && x < bounds.Right && bounds.Y <= y && y < bounds.Bottom;
+                bool horizontal = (x < bounds.X + bounds.Width / 2) == (y < bounds.Y + bounds.Height / 2);
                 source.Set(y, x, (ushort)(inside ? ((horizontal ? y : x) / 6 % 2 == 0 ? 50000 : 10000) : 500 + (x * 73 + y * 37) % 1000));
             }
         Mat image = new();

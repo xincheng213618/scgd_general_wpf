@@ -1,4 +1,7 @@
 using ICSharpCode.AvalonEdit.Document;
+using System.Globalization;
+using System.IO;
+using System.Text;
 using AvalonTextEditor = ICSharpCode.AvalonEdit.TextEditor;
 
 namespace ColorVision.Solution.Editor.AvalonEditor;
@@ -85,15 +88,23 @@ internal static class EditorTextOperations
         int count = last.LineNumber - firstNumber + 1;
         var rangeFirst = direction < 0 ? neighbor : first;
         var rangeLast = direction < 0 ? last : neighbor;
-        var contents = Enumerable.Range(rangeFirst.LineNumber, count + 1).Select(editor.Document.GetLineByNumber).Select(l => editor.Document.GetText(l)).ToList();
-        // Preserve each destination line's delimiter, including a final line without a newline.
-        var delimiters = Enumerable.Range(rangeFirst.LineNumber, count + 1).Select(editor.Document.GetLineByNumber)
-            .Select(l => editor.Document.GetText(l.EndOffset, l.DelimiterLength)).ToArray();
-        if (direction < 0) { string value = contents[0]; contents.RemoveAt(0); contents.Add(value); }
-        else { string value = contents[^1]; contents.RemoveAt(contents.Count - 1); contents.Insert(0, value); }
-        string replacement = string.Concat(contents.Select((value, index) => value + delimiters[index]));
+        var document = editor.Document;
         int offset = rangeFirst.Offset;
-        editor.Document.Replace(offset, rangeLast.Offset + rangeLast.TotalLength - offset, replacement);
+        int length = rangeLast.Offset + rangeLast.TotalLength - offset;
+        var replacement = new StringBuilder(length);
+        using var writer = new StringWriter(replacement, CultureInfo.InvariantCulture);
+        var source = direction < 0 ? rangeFirst.NextLine! : rangeLast;
+        // Rotate the contents while keeping the delimiter at each destination line.
+        for (var destination = rangeFirst; ; destination = destination.NextLine!)
+        {
+            document.WriteTextTo(writer, source.Offset, source.Length);
+            if (destination.DelimiterLength > 0)
+                document.WriteTextTo(writer, destination.EndOffset, destination.DelimiterLength);
+            if (destination == rangeLast)
+                break;
+            source = source == rangeLast ? rangeFirst : source.NextLine!;
+        }
+        document.Replace(offset, length, replacement.ToString());
         var newFirst = editor.Document.GetLineByNumber(firstNumber + direction);
         var newLast = editor.Document.GetLineByNumber(firstNumber + direction + count - 1);
         if (selected) editor.Select(newFirst.Offset, newLast.EndOffset - newFirst.Offset);

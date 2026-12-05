@@ -22,23 +22,24 @@
         <Style BasedOn="{StaticResource TextBox.Small}" TargetType="{x:Type TextBox}" />
     </UserControl.Resources>
     <StackPanel>
-        <DockPanel Margin="0,0,5,0">
-            <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
+        <displayUi:DisplayControlHeader x:Name="DisplayHeaderRow">
+            <DockPanel Margin="0,0,5,0">
+                <displayUi:DisplayControlHeaderActions DockPanel.Dock="Right">
+                    <Button Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
+                </displayUi:DisplayControlHeaderActions>
 
-            <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
-
-            <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{StaticResource ButtonPageControl1}" ToolTip="{Binding DService.DeviceStatus}" />
-        </DockPanel>
-        <Border x:Name="DisPlayBorder" Style="{DynamicResource BorderModuleArea}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
-            <StackPanel Margin="5">
+                <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" ToolTip="{Binding DService.DeviceStatus}" />
+            </DockPanel>
+        </displayUi:DisplayControlHeader>
+        <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
+            <StackPanel>
                 <TextBlock x:Name="TextBlockUnknow" HorizontalAlignment="Left" Text="{x:Static properties:Resources.UnknownStatus}" />
                 <Button x:Name="ButtonUnauthorized" HorizontalAlignment="Left" Margin="0,0,0,3" Command="{Binding EditCommand}" Content="{Binding LicenseFailureText}" />
                 <TextBlock x:Name="TextBlockOffLine" HorizontalAlignment="Left" Text="{x:Static properties:Resources.offline}" />
                 <DockPanel x:Name="StackPanelContent" Margin="0,0,0,3" LastChildFill="False">
                     <Button x:Name="ButtonSourceMeter1" DockPanel.Dock="Left" HorizontalAlignment="Left" Height="24" VerticalAlignment="Center" Click="ButtonSourceMeter1_Click" Content="{x:Static properties:Resources.Open}" />
-                    <Button x:Name="ConfigureButton" DockPanel.Dock="Left" Margin="5,0,0,0" Width="24" Height="24" Padding="2" VerticalAlignment="Center" Command="{Binding EditCommand}" ToolTip="{i18n:EngineLang Key='修改源表配置'}" AutomationProperties.Name="{i18n:EngineLang Key='修改源表配置'}">
-                        <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="14" HorizontalAlignment="Center"/>
-                    </Button>
+                    <Button x:Name="ConfigureButton" DockPanel.Dock="Left" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
+                            Command="{Binding EditCommand}" ToolTip="{i18n:EngineLang Key='修改源表配置'}" AutomationProperties.Name="{i18n:EngineLang Key='修改源表配置'}" />
                 </DockPanel>
                 <StackPanel x:Name="StackPanelOpen">
 
@@ -86,10 +87,8 @@
                     <StackPanel x:Name="StackPanelVITemplate">
                         <DockPanel>
                             <Button x:Name="VIScanButton" Margin="5,0,0,0" Click="VIScan_Click" Content="{x:Static properties:Resources.Scan}" DockPanel.Dock="Right" />
-                            <Grid Width="20" Margin="5,0,0,0" HorizontalAlignment="Left" DockPanel.Dock="Right">
-                                <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{DynamicResource GlobalTextBrush}" Text="&#xE713;" />
-                                <Button Width="20" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" Click="MenuItem_Template" Tag="SMUParam" />
-                            </Grid>
+                            <Button Margin="5,0,0,0" HorizontalAlignment="Left" DockPanel.Dock="Right" Style="{DynamicResource CV.Button.SettingsIcon}"
+                                    Click="MenuItem_Template" Tag="SMUParam" ToolTip="{x:Static properties:Resources.Template}" />
                             <ComboBox x:Name="ComboxVITemplate" Margin="0,0,0,0" DisplayMemberPath="Key" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}" />
                         </DockPanel>
                     </StackPanel>

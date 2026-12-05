@@ -50,20 +50,21 @@ namespace ColorVision.Engine.Services.Devices.Camera
         internal CameraBackendState CameraBackend { get; }
         private readonly object previewSync = new();
         private readonly record struct PendingLocalPreview(ViewCamera View, MeasureResultImgModel? Model,
-            LocalCameraPreview Preview, bool Force, bool FocusFrame, MySqlConnectedEndpoint? Endpoint);
+            LocalCameraPreview Preview, bool Force, bool FocusFrame, MySqlConnectedEndpoint? Endpoint, Func<bool>? IsCurrent);
         private PendingLocalPreview? pendingPreview;
         private bool previewQueued;
         private long previewVersion;
 
         internal void PublishLocalPreview(LocalFlowFrame frame, MeasureResultImgModel? model, bool forceDisplay, bool focusFrame = false,
-            MySqlConnectedEndpoint? databaseEndpoint = null)
-            => PublishLocalPreview(frame, LocalCameraPreview.Create, model, forceDisplay, focusFrame, databaseEndpoint);
+            MySqlConnectedEndpoint? databaseEndpoint = null, Func<bool>? isCurrent = null)
+            => PublishLocalPreview(frame, LocalCameraPreview.Create, model, forceDisplay, focusFrame, databaseEndpoint, isCurrent);
 
         private void PublishLocalPreview<T>(T source, Func<T, LocalCameraPreview> createPreview, MeasureResultImgModel? model,
-            bool forceDisplay, bool focusFrame, MySqlConnectedEndpoint? databaseEndpoint = null)
+            bool forceDisplay, bool focusFrame, MySqlConnectedEndpoint? databaseEndpoint = null, Func<bool>? isCurrent = null)
         {
             ViewCamera? view = ExistingView;
             if (IsDisposed || !_view.IsVisible || Application.Current == null || view == null) return;
+            if (isCurrent?.Invoke() == false) return;
             if (databaseEndpoint != null && !OwnsResultDatabase(databaseEndpoint)) return;
             // Skip the full RAW/CIE snapshot for automatic captures while refresh is disabled.
             if (!forceDisplay && !ViewCameraConfig.Instance.AutoRefreshView) return;
@@ -76,7 +77,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 {
                     if (IsDisposed || !_view.IsVisible || !ReferenceEquals(ExistingView, view) || version != Volatile.Read(ref previewVersion)) return;
                     if (databaseEndpoint != null && !OwnsResultDatabase(databaseEndpoint)) return;
-                    pendingPreview = new(view, model, preview, forceDisplay, focusFrame, databaseEndpoint);
+                    if (isCurrent?.Invoke() == false) return;
+                    pendingPreview = new(view, model, preview, forceDisplay, focusFrame, databaseEndpoint, isCurrent);
                     if (previewQueued) return;
                     previewQueued = true;
                 }
@@ -90,6 +92,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                         previewQueued = false;
                     }
                     if (IsDisposed || !_view.IsVisible || pending is not { } update || !ReferenceEquals(ExistingView, update.View)) return;
+                    if (update.IsCurrent?.Invoke() == false) return;
                     if (update.Endpoint != null && !OwnsResultDatabase(update.Endpoint)) return;
                     try { update.View.ShowLocalResult(update.Model, update.Preview, update.Force, update.FocusFrame, update.Endpoint); }
                     catch (Exception ex) { MQTTServiceBase.log.Error("本地相机预览显示失败。", ex); }
@@ -102,14 +105,15 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         internal void SaveAcquisitionSettings(CameraAcquisitionSettingsDraft draft)
         {
+            var audit = new DeviceConfigurationAudit(DisplayConfig, CameraAcquisitionSettingsDraft.EditableProperties);
             applyingAcquisitionSettings = true;
             try
             {
-                draft.Apply(DisplayConfig, () =>
+                if (draft.Apply(DisplayConfig, () =>
                 {
                     if (!ConfigHandler.GetInstance().TrySave(DisplayConfigManager.Instance, out string error))
                         throw new InvalidOperationException(error);
-                });
+                })) audit.LogDisplayChanges(Code);
             }
             finally { applyingAcquisitionSettings = false; }
         }
@@ -142,6 +146,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 OnPropertyChanged(nameof(RoutesLocally));
                 OnPropertyChanged(nameof(ServiceControlsEnabled));
                 OnPropertyChanged(nameof(MotorReadoutAvailable));
+                PhyCameras.PhyCameraManager.Current?.RefreshOpenedCameraStatus();
             });
         }
 

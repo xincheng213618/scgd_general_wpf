@@ -203,8 +203,13 @@ namespace ColorVision.ImageEditor.BatchProcessing
             }
 
             string relative = Path.GetRelativePath(item.SourceRoot, sourceDirectory);
-            return relative == "." ? directory : Path.Combine(directory, relative);
+            return relative == "." || !IsRelativePathWithinRoot(relative) ? directory : Path.Combine(directory, relative);
         }
 
+        // Accepts the normalized result of Path.GetRelativePath.
+        internal static bool IsRelativePathWithinRoot(string relative)
+            => !Path.IsPathRooted(relative) && relative != ".."
+                && !(relative.Length >= 3 && relative[0] == '.' && relative[1] == '.'
+                    && (relative[2] == Path.DirectorySeparatorChar || relative[2] == Path.AltDirectorySeparatorChar));
     }
 }

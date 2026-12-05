@@ -4,8 +4,8 @@ knowledge_type: "index"
 status: "current"
 summary: "路由 Engine 模板中的 ROI、POI、Matching 共享构件并区分统一算法平台。"
 aliases: ["ROI POI Matching如何复用","TemplateRoi","TemplatePoi","TemplateMatch"]
-code_paths: ["Engine/ColorVision.Engine/Templates/FindLightArea","Engine/ColorVision.Engine/Templates/POI","Engine/ColorVision.Engine/Templates/Matching"]
-related: ["algorithms.index","algorithms.roi-routes","algorithms.poi-routes","algorithms.matching","algorithms.platform"]
+code_paths: ["Engine/ColorVision.Engine/Templates/POI","Engine/ColorVision.Engine/Templates/Matching"]
+related: ["algorithms.index","algorithms.roi-routes","algorithms.find-light-area","algorithms.poi-routes","algorithms.matching","algorithms.platform"]
 ---
 
 # Engine 模板共享构件
@@ -16,7 +16,7 @@ related: ["algorithms.index","algorithms.roi-routes","algorithms.poi-routes","al
 
 | 任务 | 模板与源码入口 | 边界 |
 | --- | --- | --- |
-| 发光区、区域定位与裁剪 | [ROI](./roi.md)、`TemplateRoi` | 传统参数与本地算法路径分开核对 |
+| 发光区、区域定位与裁剪 | [发光区定位](../templates/find-light-area.md)、[ROI](./roi.md)、`TemplateRoi` | 传统参数与本地算法路径分开核对 |
 | 点集构建、过滤、修正和复用 | [POI](./poi.md)、[POI 模板](../templates/poi-template.md) | `TemplatePoi`、`PoiParam`、`PoiPoint` 被多个算法族使用 |
 | 模板图匹配和 AOI 四角结果 | [Matching](../templates/matching-template.md) | 旧 `AlgorithmTMNode` 分别持有参数模板名与 `TemplateFile`，不附带 POI 模板选择；本地模板匹配使用节点内置配置 |
 | 编排进流程 | [Flow 接入](../templates/flow-engine.md)、[PropertyGrid](../../ui-components/property-grid.md) | 节点执行、参数编辑与模板持久化是不同契约 |

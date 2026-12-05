@@ -1,6 +1,8 @@
 using ColorVision.Common.MVVM;
 using ColorVision.UI;
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
+using SharedResources = ColorVision.UI.Properties.Resources;
 
 namespace ColorVision.Update
 {
@@ -8,8 +10,8 @@ namespace ColorVision.Update
     {
         public static ApplicationSnapshotConfig Instance => ConfigService.Instance.GetRequiredService<ApplicationSnapshotConfig>();
 
-        [ConfigSetting(Order = 510, Section = ConfigSettingConstants.SectionUpdates, Description = "CreateSnapshotBeforeUpdateDescription")]
-        [DisplayName("CreateSnapshotBeforeUpdate")]
+        [ConfigSetting(Order = 510, Section = ConfigSettingConstants.SectionUpdates)]
+        [Display(Name = nameof(SharedResources.CreateSnapshotBeforeUpdate), Description = nameof(SharedResources.CreateSnapshotBeforeUpdateDescription), ResourceType = typeof(SharedResources))]
         public bool CreateSnapshotBeforeUpdate
         {
             get => _createSnapshotBeforeUpdate;

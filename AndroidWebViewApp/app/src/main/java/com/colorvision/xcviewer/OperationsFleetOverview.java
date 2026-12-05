@@ -18,6 +18,7 @@ final class OperationsFleetOverview {
                 ? Collections.emptyList() : profiles;
         int attention = 0;
         int unavailable = 0;
+        int summaryUnavailable = 0;
         int stable = 0;
         int unchecked = 0;
         int revoked = 0;
@@ -39,6 +40,9 @@ final class OperationsFleetOverview {
                     break;
                 case CATEGORY_UNAVAILABLE:
                     unavailable++;
+                    break;
+                case CATEGORY_SUMMARY_UNAVAILABLE:
+                    summaryUnavailable++;
                     break;
                 case CATEGORY_STABLE:
                     stable++;
@@ -78,6 +82,7 @@ final class OperationsFleetOverview {
         List<String> summaryParts = new ArrayList<>();
         addSummaryPart(summaryParts, "需关注", attention);
         addSummaryPart(summaryParts, "暂不可达", unavailable);
+        addSummaryPart(summaryParts, "摘要不可用", summaryUnavailable);
         addSummaryPart(summaryParts, "稳定", stable);
         addSummaryPart(summaryParts, "待巡检", unchecked);
         addSummaryPart(summaryParts, "授权失效", revoked);
@@ -125,6 +130,9 @@ final class OperationsFleetOverview {
             return new ProfileState(CATEGORY_UNAVAILABLE, state, 60,
                     ACTION_OPEN, "检查首要电脑");
         }
+        if (OperationsWatchHistory.isMonitorUnavailable(state)) {
+            return new ProfileState(CATEGORY_SUMMARY_UNAVAILABLE, state, 0, ACTION_NONE, "");
+        }
         if (OperationsWatchHistory.STATE_ONLINE.equals(state)
                 || OperationsWatchHistory.STATE_REMOTE_ONLINE.equals(state)) {
             return new ProfileState(CATEGORY_STABLE, state, 0, ACTION_NONE, "");
@@ -159,6 +167,7 @@ final class OperationsFleetOverview {
 
     private static final String CATEGORY_ATTENTION = "attention";
     private static final String CATEGORY_UNAVAILABLE = "unavailable";
+    private static final String CATEGORY_SUMMARY_UNAVAILABLE = "summary_unavailable";
     private static final String CATEGORY_STABLE = "stable";
     private static final String CATEGORY_UNCHECKED = "unchecked";
     private static final String CATEGORY_REVOKED = "revoked";

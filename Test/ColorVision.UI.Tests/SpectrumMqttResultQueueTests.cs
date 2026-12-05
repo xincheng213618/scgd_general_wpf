@@ -398,6 +398,35 @@ public sealed class SpectrumMqttResultQueueTests
     }
 
     [Fact]
+    public async Task ContinuousMqttPresentationAndRawExportReadTheNotifyingDevicesRelativeSpectrum()
+    {
+        IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
+        var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
+        var control = new MQTTControl(transport);
+        var presented = new TaskCompletionSource<ViewResultSpectrum>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stores = new EqeDatabases();
+        string samples = stores.WriteSamples("[1,2,3,4]");
+        using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (_, id) => new SpectumResultEntity
+        {
+            Id = id, IntTime = 14, fSpect1 = 500, fSpect2 = 503, fInterval = 1,
+            fPL_file_name = Path.GetFileName(samples),
+        }, () => new Version(4, 0, 1, 105), _ => result => presented.TrySetResult(result), stores.Original));
+        spectrum.Device.Config.FileServerCfg.DataBasePath = Path.GetDirectoryName(samples)!;
+
+        Assert.True(await control.Connect().WaitAsync(Deadline));
+        try
+        {
+            MsgReturn reply = spectrum.Reply("GetDataAuto", 102, new JObject { ["MasterId"] = 23 });
+            await client.ReplyAsync(spectrum.Service.SubscribeTopic, reply).WaitAsync(Deadline);
+            ViewResultSpectrum result = await presented.Task.WaitAsync(Deadline);
+            Assert.Equal(23, result.Id);
+            Assert.Equal(new float[] { 1, 2, 3, 4 }, result.fPL);
+            Assert.Equal(new float[] { 1, 2, 3, 4 }, result.CreateRawExportRecord(false).Samples);
+        }
+        finally { await control.DisconnectAsyncClient().WaitAsync(Deadline); }
+    }
+
+    [Fact]
     public async Task PersistedSamplesLoadOffDispatcherAndStayWithTheAdmittedView()
     {
         IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();

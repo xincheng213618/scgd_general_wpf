@@ -102,4 +102,39 @@ public class SensorCommandTextFormatterTests
 
         Assert.Equal("02 FF 30 30", hex);
     }
+
+    [Fact]
+    public void EditableHexEchoDistinguishesPrintedTokensFromActualBytes()
+    {
+        const string hex = "02 50 47 2C 4F 4E 5B 4C 46 5D 5B 0D 0A FF";
+        string echo = SensorCommandTextFormatter.ToEditableEcho(hex, SensorCmdType.Hex);
+
+        Assert.Equal("[STX]PG,ON[[LF][[[CR][LF][FF]", echo);
+        Assert.Equal(hex, SensorCommandTextFormatter.EditableEchoToHex(echo, SensorCmdType.Hex));
+        Assert.Equal("41 42", SensorCommandTextFormatter.EditableEchoToHex("AB", SensorCmdType.Hex));
+    }
+
+    [Theory]
+    [InlineData(SensorCmdType.Ascii, "OK\r\n", "OK[CR][LF]")]
+    [InlineData(SensorCmdType.UTF8, "中文\r\n", "中文[CR][LF]")]
+    [InlineData(SensorCmdType.GBK, "中文\t", "中文[TAB]")]
+    [InlineData(SensorCmdType.UTF7, "A+\r\n", "A+[CR][LF]")]
+    public void EditableTextEchoKeepsTheSelectedTextEncoding(SensorCmdType type, string text, string expectedEcho)
+    {
+        string echo = SensorCommandTextFormatter.ToEditableEcho(text, type);
+
+        Assert.Equal(expectedEcho, echo);
+        Assert.Equal(SensorCommandTextFormatter.ConvertEncoding(text, type, SensorCmdType.Hex),
+            SensorCommandTextFormatter.EditableEchoToHex(echo, type));
+    }
+
+    [Fact]
+    public void EditableUtf7EchoRoundTripsSharedShiftSequences()
+    {
+        const string text = "中\u0001文";
+        string echo = SensorCommandTextFormatter.ToEditableEcho(text, SensorCmdType.UTF7);
+
+        Assert.Equal(SensorCommandTextFormatter.ConvertEncoding(text, SensorCmdType.UTF7, SensorCmdType.Hex),
+            SensorCommandTextFormatter.EditableEchoToHex(echo, SensorCmdType.UTF7));
+    }
 }

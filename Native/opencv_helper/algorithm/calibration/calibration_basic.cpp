@@ -11,22 +11,26 @@
 #include <share.h>
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-#include <emmintrin.h>
-#include <smmintrin.h>
-#include <tmmintrin.h>
+#include <immintrin.h>
 #endif
 
 #include <algorithm>
+#include <atomic>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <fstream>
 #include <limits>
+#include <optional>
+#include <semaphore>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -259,6 +263,190 @@ struct DsnuOperation {
     }
 };
 
+class SparseDsnu {
+public:
+    static std::unique_ptr<SparseDsnu> create(const std::vector<std::uint16_t>& values)
+    {
+        auto result = begin(values.size(), [&](std::size_t index, std::uint16_t& value) {
+            value = values[index];
+            return true;
+        });
+        if (!result || !result->append(values, 0)) return nullptr;
+        return result;
+    }
+
+    template<typename ReadSample>
+    static std::unique_ptr<SparseDsnu> begin(std::size_t count, const ReadSample& read)
+    {
+        constexpr std::size_t minimumSamples = 4 * 1024 * 1024;
+        constexpr std::size_t probeCount = 64;
+        if (count < minimumSamples || count > UINT32_MAX) return nullptr;
+
+        std::array<std::uint16_t, probeCount> probes;
+        const auto probeStep = count / probes.size();
+        for (std::size_t i = 0; i < probes.size(); ++i) {
+            if (!read(i * probeStep + probeStep / 2, probes[i])) return nullptr;
+        }
+        auto middle = probes.begin() + probes.size() / 2;
+        std::nth_element(probes.begin(), middle, probes.end());
+        const auto common = *middle;
+        const auto matchingProbes = static_cast<std::size_t>(std::count(probes.begin(), probes.end(), common));
+        if (matchingProbes < probeCount * 3 / 4) return nullptr;
+
+        auto result = std::make_unique<SparseDsnu>();
+        result->common_ = common;
+        result->count_ = count;
+        return result;
+    }
+
+    bool append(std::span<const std::uint16_t> values, std::size_t first)
+    {
+        const auto maxExceptions = count_ / 128;
+        const auto appendException = [&](std::size_t index) {
+            if (exceptions_.size() == maxExceptions) return false;
+            exceptions_.push_back({static_cast<std::uint32_t>(first + index), values[index]});
+            return true;
+        };
+        std::size_t i = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const auto expected = _mm_set1_epi16(std::bit_cast<std::int16_t>(common_));
+        for (; values.size() - i >= 16; i += 16) {
+            const auto firstSamples = _mm_cmpeq_epi16(expected,
+                _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.data() + i)));
+            const auto secondSamples = _mm_cmpeq_epi16(expected,
+                _mm_loadu_si128(reinterpret_cast<const __m128i*>(values.data() + i + 8)));
+            if (_mm_movemask_epi8(_mm_and_si128(firstSamples, secondSamples)) == 0xFFFF) continue;
+
+            // Keep one bit per changed 16-bit lane across the two vectors.
+            auto changed = static_cast<unsigned>(~_mm_movemask_epi8(firstSamples)) & 0x5555U;
+            changed |= (static_cast<unsigned>(~_mm_movemask_epi8(secondSamples)) & 0x5555U) << 16;
+            for (; changed != 0; changed &= changed - 1) {
+                if (!appendException(i + std::countr_zero(changed) / 2)) return false;
+            }
+        }
+#endif
+        for (; i < values.size(); ++i) {
+            if (values[i] != common_ && !appendException(i)) return false;
+        }
+        return true;
+    }
+
+    bool prefixFitsByte(std::size_t count) const noexcept
+    {
+        return common_ <= UINT8_MAX && std::all_of(exceptions_.cbegin(), find(count),
+            [](const Exception& entry) { return entry.value <= UINT8_MAX; });
+    }
+
+    template<typename Offset = std::uint16_t>
+    std::vector<Offset> expandPrefix(std::size_t count) const
+    {
+        std::vector<Offset> destination(count_, static_cast<Offset>(common_));
+        for (const auto& entry : exceptions_) {
+            if (entry.index >= count) break;
+            destination[entry.index] = static_cast<Offset>(entry.value);
+        }
+        return destination;
+    }
+
+    std::size_t size() const noexcept { return count_; }
+
+    std::uint64_t footprintBytes() const noexcept
+    {
+        return sizeof(*this) + static_cast<std::uint64_t>(exceptions_.capacity()) * sizeof(Exception);
+    }
+
+    template<typename Pixel>
+    void apply(const Pixel* source, Pixel* destination, std::size_t count,
+        std::size_t first, std::size_t stride) const noexcept
+    {
+        if (count == 0) return;
+        const auto last = first + (count - 1) * stride;
+        std::size_t done = 0;
+        for (auto entry = find(first); entry != exceptions_.end() && entry->index <= last; ++entry) {
+            const auto relative = entry->index - first;
+            if (relative % stride != 0) continue;
+            const auto index = relative / stride;
+            applyCommon(source + done, destination + done, index - done);
+            const auto sample = source[index];
+            destination[index] = sample < entry->value ? Pixel{} : static_cast<Pixel>(sample - entry->value);
+            done = index + 1;
+        }
+        applyCommon(source + done, destination + done, count - done);
+    }
+
+    bool matches(const std::uint16_t* source, std::size_t first, std::size_t count) const noexcept
+    {
+        const auto end = first + count;
+        std::size_t done = 0;
+        for (auto entry = find(first); entry != exceptions_.end() && entry->index < end; ++entry) {
+            const auto index = entry->index - first;
+            if (!matchesCommon(source + done, index - done) || source[index] != entry->value) return false;
+            done = index + 1;
+        }
+        return matchesCommon(source + done, count - done);
+    }
+
+private:
+    struct Exception {
+        std::uint32_t index;
+        std::uint16_t value;
+    };
+
+    std::vector<Exception>::const_iterator find(std::size_t index) const noexcept
+    {
+        return std::lower_bound(exceptions_.cbegin(), exceptions_.cend(), index,
+            [](const Exception& entry, std::size_t target) { return entry.index < target; });
+    }
+
+    template<typename Pixel>
+    void applyCommon(const Pixel* source, Pixel* destination, std::size_t count) const noexcept
+    {
+        if (count == 0) return;
+        if (common_ == 0) {
+            if (source != destination) std::memcpy(destination, source, count * sizeof(Pixel));
+            return;
+        }
+        std::size_t i = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        constexpr auto maximum = (std::numeric_limits<Pixel>::max)();
+        const auto correction = static_cast<Pixel>((std::min)(common_, static_cast<std::uint16_t>(maximum)));
+        constexpr auto lanes = sizeof(__m128i) / sizeof(Pixel);
+        for (; count - i >= lanes; i += lanes) {
+            const auto samples = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source + i));
+            __m128i corrected;
+            if constexpr (std::is_same_v<Pixel, std::uint8_t>) {
+                corrected = _mm_subs_epu8(samples, _mm_set1_epi8(std::bit_cast<char>(correction)));
+            }
+            else {
+                corrected = _mm_subs_epu16(samples, _mm_set1_epi16(std::bit_cast<std::int16_t>(correction)));
+            }
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(destination + i), corrected);
+        }
+#endif
+        for (; i < count; ++i) {
+            const auto sample = source[i];
+            destination[i] = sample < common_ ? Pixel{} : static_cast<Pixel>(sample - common_);
+        }
+    }
+
+    bool matchesCommon(const std::uint16_t* source, std::size_t count) const noexcept
+    {
+        std::size_t i = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const auto common = _mm_set1_epi16(std::bit_cast<std::int16_t>(common_));
+        for (; count - i >= 8; i += 8) {
+            const auto values = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source + i));
+            if (_mm_movemask_epi8(_mm_cmpeq_epi16(values, common)) != 0xFFFF) return false;
+        }
+#endif
+        return std::all_of(source + i, source + count, [this](auto value) { return value == common_; });
+    }
+
+    std::uint16_t common_ = 0;
+    std::size_t count_ = 0;
+    std::vector<Exception> exceptions_;
+};
+
 bool hasFiniteNonnegativeGains(const std::vector<float>& gains)
 {
     std::size_t index = 0;
@@ -356,41 +544,39 @@ bool hasSparseCroppedDarkCorrection(const std::uint16_t* source, const std::uint
 }
 #endif
 
-// Store exact IEEE float bits as 24-bit deltas within small blocks. Blocks with
-// a wider bit range stay 32-bit; this never quantizes gains or changes arithmetic.
+// Store exact IEEE float bits as 20- or 24-bit deltas within small blocks.
+// Wider blocks retain their original 32-bit samples.
 class PackedUniformity {
+    static constexpr std::size_t blockSize = 256;
+    static_assert(blockSize % 4 == 0);
+    static constexpr std::uint32_t narrowDeltaMask = 0xFFFFFU;
+    static constexpr std::uint32_t narrowFlag = 1U;
+
+    struct Block {
+        std::uint32_t base;
+        // Only the last block can be partial. Every block starts at an even byte
+        // offset, leaving the low bit available for the 20-bit layout.
+        std::uint32_t location;
+        constexpr std::uint32_t byteOffset() const noexcept { return location & ~narrowFlag; }
+        constexpr bool narrow() const noexcept { return (location & narrowFlag) != 0; }
+    };
+    static_assert(sizeof(Block) == 2 * sizeof(std::uint32_t));
+
 public:
+    static constexpr std::size_t streamSamples = 4 * 1024 * 1024 / sizeof(float);
+
     static std::unique_ptr<PackedUniformity> create(const std::vector<float>& values)
     {
-        if (values.size() < 16ULL * 1024 * 1024
-            || values.size() > (UINT32_MAX - sizeof(std::uint32_t)) / sizeof(float)) return nullptr;
+        if (!eligible(values.size())) return nullptr;
         auto result = std::make_unique<PackedUniformity>();
         result->count_ = values.size();
         result->blocks_.resize((values.size() + blockSize - 1) / blockSize);
-        const auto blockCount = static_cast<std::uint32_t>(result->blocks_.size());
-#if defined(_M_X64) && !defined(_M_ARM64EC)
-        const bool useSse41 = cv::checkHardwareSupport(CV_CPU_SSE4_1);
-        const bool useSsse3 = cv::checkHardwareSupport(CV_CPU_SSSE3);
-#else
-        constexpr bool useSse41 = false, useSsse3 = false;
-#endif
-        parallelRows(blockCount, [&](std::uint32_t first, std::uint32_t end) {
-            for (auto block = first; block < end; ++block) {
-                const auto begin = static_cast<std::size_t>(block) * blockSize;
-                const auto count = (std::min)(blockSize, values.size() - begin);
-                result->blocks_[block].base = packedBase(values.data() + begin, count, useSse41);
-            }
-        });
-        std::size_t bytes = 0;
-        for (std::size_t block = 0; block < result->blocks_.size(); ++block) {
-            auto& header = result->blocks_[block];
-            header.offset = static_cast<std::uint32_t>(bytes);
-            bytes += (std::min)(blockSize, values.size() - block * blockSize)
-                * (header.base == UINT32_MAX ? sizeof(float) : 3);
-        }
-        const auto originalBytes = values.size() * sizeof(float);
-        // Limit decoding to large maps with at least 20% less table traffic.
-        if (bytes + result->blocks_.size() * sizeof(Block) > originalBytes - originalBytes / 5) return nullptr;
+        result->allowNarrow_ = supportsNarrowBlocks();
+        const auto measured = measureBlocks(values, result->blocks_, result->allowNarrow_);
+        // This path holds the full float table while packing. Retain the
+        // prior eligibility rule so a formerly dense load does not peak higher.
+        if (!worthPacking(values.size(), measured.legacyBytes, result->blocks_.size())) return nullptr;
+        const auto bytes = measured.encodedBytes;
         result->byteCount_ = bytes + sizeof(std::uint32_t);
         if (cv::getNumThreads() >= 4) {
             // Parallel packing writes every payload byte. Initialize just the
@@ -403,35 +589,77 @@ public:
             // those workers fault in the pages while packing.
             result->bytes_ = std::make_unique<std::uint8_t[]>(result->byteCount_);
         }
-        parallelRows(blockCount, [&](std::uint32_t first, std::uint32_t end) {
-            for (auto block = first; block < end; ++block) {
-                const auto header = result->blocks_[block];
-                const auto begin = static_cast<std::size_t>(block) * blockSize;
-                const auto count = (std::min)(blockSize, values.size() - begin);
-                auto* destination = result->bytes_.get() + header.offset;
-                if (header.base == UINT32_MAX) {
-                    std::memcpy(destination, values.data() + begin, count * sizeof(float));
-                }
-                else {
-                    writeDeltas(values.data() + begin, count, header.base, destination, useSsse3);
-                }
-            }
-        });
+        encodeBlocks(values, result->blocks_, result->bytes_.get());
         return result;
+    }
+
+    template<typename ReadBlock>
+    static std::unique_ptr<PackedUniformity> beginStream(std::size_t count, const ReadBlock& read)
+    {
+        if (!eligible(count)) return nullptr;
+        const auto blocks = (count + blockSize - 1) / blockSize;
+        constexpr std::uint64_t probes = 64;
+        const auto step = blocks / probes;
+        std::array<float, blockSize> sample;
+        const bool allowNarrow = supportsNarrowBlocks();
+        const std::uint64_t minimumBits = allowNarrow ? 20 : 24;
+        std::uint64_t estimatedBits = probes * minimumBits;
+        // Estimate each unprobed block at the smallest supported width.
+        // Actual encoded bytes are checked as the file is processed.
+        for (std::size_t probe = 0; probe < probes; ++probe) {
+            const auto first = (probe * step + step / 2) * blockSize;
+            if (!read(first, std::span(sample))) return nullptr;
+            const auto block = describeBlock(sample.data(), sample.size(), false, allowNarrow);
+            estimatedBits += blockBitWidth(block) - minimumBits;
+            const auto estimate = static_cast<std::uint64_t>(count) * estimatedBits / (probes * 8);
+            if (!worthPacking(count, static_cast<std::size_t>(estimate), blocks)) return nullptr;
+        }
+        auto result = std::make_unique<PackedUniformity>();
+        result->count_ = count;
+        result->allowNarrow_ = allowNarrow;
+        result->blocks_.resize(blocks);
+        result->chunks_.reserve((count + streamSamples - 1) / streamSamples);
+        return result;
+    }
+
+    bool append(std::span<const float> values)
+    {
+        const auto start = chunks_.size() * streamSamples;
+        const auto firstBlock = start / blockSize;
+        const auto blockCount = (values.size() + blockSize - 1) / blockSize;
+        auto blocks = std::span(blocks_).subspan(firstBlock, blockCount);
+        const auto packedBytes = measureBlocks(values, blocks, allowNarrow_).encodedBytes;
+        constexpr std::size_t padding = sizeof(std::uint32_t);
+        const auto remaining = count_ - start - values.size();
+        const auto remainingBytes = allowNarrow_ ? (remaining * 5 + 1) / 2 : remaining * 3;
+        const auto minimumBytes = byteCount_ - chunks_.size() * padding + packedBytes + remainingBytes;
+        if (!worthPacking(count_, minimumBytes, blocks_.size())) return false;
+
+        auto buffer = std::make_unique_for_overwrite<std::uint8_t[]>(packedBytes + padding);
+        std::memset(buffer.get() + packedBytes, 0, padding);
+        encodeBlocks(values, blocks, buffer.get());
+        byteCount_ += packedBytes + padding;
+        chunks_.push_back(std::move(buffer));
+        return true;
     }
 
     std::size_t size() const noexcept { return count_; }
     std::uint64_t footprintBytes() const noexcept
     {
-        return sizeof(*this) + byteCount_ + static_cast<std::uint64_t>(blocks_.capacity()) * sizeof(Block);
+        return sizeof(*this) + byteCount_ + static_cast<std::uint64_t>(blocks_.capacity()) * sizeof(Block)
+            + chunks_.capacity() * sizeof(std::unique_ptr<std::uint8_t[]>);
     }
 
     float at(std::size_t index) const noexcept
     {
-        const auto header = blocks_[index / blockSize];
+        const auto block = index / blockSize;
+        const auto header = blocks_[block];
+        const auto* data = blockData(block) + header.byteOffset();
+        const auto item = index % blockSize;
+        if (header.narrow()) return std::bit_cast<float>(header.base + readNarrowDelta(data, item));
         const bool packed = header.base != UINT32_MAX;
         std::uint32_t bits;
-        std::memcpy(&bits, bytes_.get() + header.offset + (index % blockSize) * (packed ? 3 : 4), sizeof(bits));
+        std::memcpy(&bits, data + item * (packed ? 3 : 4), sizeof(bits));
         if (packed) bits = (bits & 0xFFFFFFU) + header.base;
         return std::bit_cast<float>(bits);
     }
@@ -440,20 +668,36 @@ public:
     {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
         const bool useSsse3 = cv::checkHardwareSupport(CV_CPU_SSSE3);
+        const bool useAvx2 = cv::checkHardwareSupport(CV_CPU_AVX2);
         const auto unpack = _mm_setr_epi8(0, 1, 2, -1, 3, 4, 5, -1, 6, 7, 8, -1, 9, 10, 11, -1);
 #endif
         for (std::size_t done = 0; done < count;) {
             const auto index = first + done;
-            const auto block = blocks_[index / blockSize];
+            const auto blockIndex = index / blockSize;
+            const auto block = blocks_[blockIndex];
+            const auto* data = blockData(blockIndex) + block.byteOffset();
             const auto offset = index % blockSize;
             const auto length = (std::min)(blockSize - offset, count - done);
             const auto* input = source + done;
-            if (block.base == UINT32_MAX) {
-                const auto* stored = bytes_.get() + block.offset + offset * sizeof(float);
+            if (block.narrow()) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+                if (useAvx2) {
+                    if (!matchesNarrowBlock(input, data, offset, length, block.base)) return false;
+                    done += length;
+                    continue;
+                }
+#endif
+                for (std::size_t item = 0; item < length; ++item) {
+                    if (std::bit_cast<std::uint32_t>(input[item]) != block.base + readNarrowDelta(data, offset + item))
+                        return false;
+                }
+            }
+            else if (block.base == UINT32_MAX) {
+                const auto* stored = data + offset * sizeof(float);
                 if (std::memcmp(input, stored, length * sizeof(float)) != 0) return false;
             }
             else {
-                const auto* stored = bytes_.get() + block.offset + offset * 3;
+                const auto* stored = data + offset * 3;
                 std::size_t item = 0;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
                 if (useSsse3) {
@@ -487,6 +731,14 @@ public:
         std::size_t stride, const Offset* offsets = nullptr) const
     {
         if (stride != 1) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+            if constexpr (!Fused && std::is_same_v<Pixel, std::uint16_t>) {
+                if (stride == 3 && allowNarrow_ && cv::checkHardwareSupport(CV_CPU_AVX2)) {
+                    applyStrided16(source, destination, count, first);
+                    return;
+                }
+            }
+#endif
             constexpr auto maximum = (std::numeric_limits<Pixel>::max)();
             for (std::size_t index = 0; index < count; ++index) {
                 auto value = source[index];
@@ -498,20 +750,37 @@ public:
         }
 #if defined(_M_X64) && !defined(_M_ARM64EC)
         const bool useSsse3 = std::is_same_v<Pixel, std::uint16_t> && cv::checkHardwareSupport(CV_CPU_SSSE3);
+        const bool useAvx2 = useSsse3 && cv::checkHardwareSupport(CV_CPU_AVX2);
 #endif
         for (std::size_t done = 0; done < count;) {
             const auto index = first + done;
-            const auto header = blocks_[index / blockSize];
+            const auto block = index / blockSize;
+            const auto header = blocks_[block];
+            const auto* data = blockData(block) + header.byteOffset();
             const auto offset = index % blockSize;
             const auto length = (std::min)(blockSize - offset, count - done);
             const auto* dark = offsets;
             if constexpr (Fused) dark += done;
-            if (header.base == UINT32_MAX) {
+            if (header.narrow()) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+                if constexpr (std::is_same_v<Pixel, std::uint16_t>) {
+                    constexpr auto maximumGainBits = std::bit_cast<std::uint32_t>((std::numeric_limits<float>::max)());
+                    if (useAvx2 && header.base <= maximumGainBits - narrowDeltaMask) {
+                        applyNarrow16Block<Fused, SkipDarkZeros>(
+                            source + done, destination + done, length, data, header.base, dark, offset);
+                        done += length;
+                        continue;
+                    }
+                }
+#endif
+                applyBlock<Fused, true, true>(source + done, destination + done, length, data, header.base, dark, offset);
+            }
+            else if (header.base == UINT32_MAX) {
                 applyBlock<Fused, false>(source + done, destination + done, length,
-                    bytes_.get() + header.offset + offset * 4, 0, dark);
+                    data + offset * 4, 0, dark);
             }
             else {
-                const auto* factors = bytes_.get() + header.offset + offset * 3;
+                const auto* factors = data + offset * 3;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
                 if constexpr (std::is_same_v<Pixel, std::uint16_t>) {
                     // The full packed range must represent finite nonnegative floats.
@@ -568,7 +837,98 @@ public:
     }
 
 private:
-    static std::uint32_t packedBase(const float* values, std::size_t count, [[maybe_unused]] bool useSse41) noexcept
+    static bool supportsNarrowBlocks()
+    {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        return cv::checkHardwareSupport(CV_CPU_AVX2);
+#else
+        return false;
+#endif
+    }
+
+    static constexpr std::uint64_t blockBitWidth(const Block& block) noexcept
+    {
+        if (block.narrow()) return 20;
+        return block.base == UINT32_MAX ? 32 : 24;
+    }
+
+    struct EncodedSize {
+        std::size_t encodedBytes = 0;
+        std::size_t legacyBytes = 0;
+    };
+
+    static EncodedSize measureBlocks(std::span<const float> values, std::span<Block> blocks, bool allowNarrow)
+    {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const bool useSse41 = cv::checkHardwareSupport(CV_CPU_SSE4_1);
+#else
+        constexpr bool useSse41 = false;
+#endif
+        parallelRows(static_cast<std::uint32_t>(blocks.size()), [&](std::uint32_t first, std::uint32_t end) {
+            for (auto block = first; block < end; ++block) {
+                const auto begin = static_cast<std::size_t>(block) * blockSize;
+                const auto count = (std::min)(blockSize, values.size() - begin);
+                blocks[block] = describeBlock(values.data() + begin, count, useSse41, allowNarrow);
+            }
+        });
+        EncodedSize size;
+        for (std::size_t block = 0; block < blocks.size(); ++block) {
+            auto& header = blocks[block];
+            header.location |= static_cast<std::uint32_t>(size.encodedBytes);
+            const auto count = (std::min)(blockSize, values.size() - block * blockSize);
+            const auto legacyBytes = count * (header.base == UINT32_MAX ? 4 : 3);
+            size.encodedBytes += header.narrow() ? (count * 5 + 1) / 2 : legacyBytes;
+            size.legacyBytes += legacyBytes;
+        }
+        return size;
+    }
+
+    static void encodeBlocks(std::span<const float> values, std::span<const Block> blocks, std::uint8_t* bytes)
+    {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        const bool useSsse3 = cv::checkHardwareSupport(CV_CPU_SSSE3);
+#else
+        constexpr bool useSsse3 = false;
+#endif
+        parallelRows(static_cast<std::uint32_t>(blocks.size()), [&](std::uint32_t first, std::uint32_t end) {
+            for (auto block = first; block < end; ++block) {
+                const auto header = blocks[block];
+                const auto begin = static_cast<std::size_t>(block) * blockSize;
+                const auto count = (std::min)(blockSize, values.size() - begin);
+                auto* destination = bytes + header.byteOffset();
+                if (header.narrow()) {
+                    writeNarrowDeltas(values.data() + begin, count, header.base, destination);
+                }
+                else if (header.base == UINT32_MAX) {
+                    std::memcpy(destination, values.data() + begin, count * sizeof(float));
+                }
+                else {
+                    writeDeltas(values.data() + begin, count, header.base, destination, useSsse3);
+                }
+            }
+        });
+    }
+
+    static bool eligible(std::size_t count) noexcept
+    {
+        return count >= 16ULL * 1024 * 1024
+            && count <= (UINT32_MAX - sizeof(std::uint32_t)) / sizeof(float);
+    }
+
+    static bool worthPacking(std::size_t count, std::size_t payload, std::size_t blocks) noexcept
+    {
+        const auto original = count * sizeof(float);
+        // Limit decoding to large maps with at least 20% less table traffic.
+        return static_cast<std::uint64_t>(payload) + blocks * sizeof(Block) <= original - original / 5;
+    }
+
+    const std::uint8_t* blockData(std::size_t block) const noexcept
+    {
+        return bytes_ ? bytes_.get() : chunks_[block / (streamSamples / blockSize)].get();
+    }
+
+    static Block describeBlock(const float* values, std::size_t count,
+        [[maybe_unused]] bool useSse41, bool allowNarrow) noexcept
     {
         std::uint32_t low = UINT32_MAX, high = 0;
         std::size_t index = 0;
@@ -595,8 +955,134 @@ private:
             low = (std::min)(low, bits);
             high = (std::max)(high, bits);
         }
-        return high - low <= 0xFFFFFFU && low != UINT32_MAX ? low : UINT32_MAX;
+        const auto spread = high - low;
+        if (spread > 0xFFFFFFU || low == UINT32_MAX) return {UINT32_MAX, 0};
+        return {low, allowNarrow && spread <= narrowDeltaMask ? narrowFlag : 0U};
     }
+
+    static std::uint32_t readNarrowDelta(const std::uint8_t* data, std::size_t index) noexcept
+    {
+        // Each chunk includes padding for the unaligned read at its end.
+        std::uint32_t pair;
+        std::memcpy(&pair, data + index * 5 / 2, sizeof(pair));
+        return (pair >> ((index % 2) * 4)) & narrowDeltaMask;
+    }
+
+    static void writeNarrowDeltas(const float* values, std::size_t count, std::uint32_t base,
+        std::uint8_t* destination) noexcept
+    {
+        std::size_t index = 0;
+        for (; index + 1 < count; index += 2) {
+            const auto low = std::bit_cast<std::uint32_t>(values[index]) - base;
+            const auto high = std::bit_cast<std::uint32_t>(values[index + 1]) - base;
+            const auto pair = static_cast<std::uint64_t>(low) | (static_cast<std::uint64_t>(high) << 20);
+            std::memcpy(destination + index * 5 / 2, &pair, 5);
+        }
+        if (index < count) {
+            const auto last = std::bit_cast<std::uint32_t>(values[index]) - base;
+            std::memcpy(destination + index * 5 / 2, &last, 3);
+        }
+    }
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    static __m256i unpackNarrow8(const std::uint8_t* bytes) noexcept
+    {
+        // The two 16-byte loads span exactly eight 20-bit deltas.
+        const auto head = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes));
+        const auto tail = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes + 4));
+        const auto packed = _mm256_inserti128_si256(_mm256_castsi128_si256(head), tail, 1);
+        const auto select = _mm256_setr_epi8(
+            0, 1, 2, -1, 2, 3, 4, -1, 5, 6, 7, -1, 7, 8, 9, -1,
+            6, 7, 8, -1, 8, 9, 10, -1, 11, 12, 13, -1, 13, 14, 15, -1);
+        const auto shift = _mm256_setr_epi32(0, 4, 0, 4, 0, 4, 0, 4);
+        return _mm256_and_si256(_mm256_srlv_epi32(_mm256_shuffle_epi8(packed, select), shift),
+            _mm256_set1_epi32(narrowDeltaMask));
+    }
+
+    static void storeNarrow8(__m128i samples, __m256i deltas, __m256i base, std::uint16_t* output)
+    {
+        const auto gains = _mm256_castsi256_ps(_mm256_add_epi32(deltas, base));
+        const auto numeric = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(samples));
+        const auto corrected = _mm256_mul_ps(numeric, gains);
+        const auto scaled = _mm256_cvttps_epi32(_mm256_min_ps(corrected, _mm256_set1_ps(65535.0F)));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(output),
+            _mm_packus_epi32(_mm256_castsi256_si128(scaled), _mm256_extracti128_si256(scaled, 1)));
+    }
+
+    static void applyNarrowStride3(const std::uint16_t* source, std::uint16_t* destination,
+        std::size_t length, const std::uint8_t* data, std::size_t offset, std::uint32_t base)
+    {
+        const bool odd = offset % 2 != 0;
+        // Every third sample advances by alternating 7 and 8 packed bytes.
+        const auto offsets = odd ? _mm256_setr_epi32(0, 8, 15, 23, 30, 38, 45, 53)
+                                 : _mm256_setr_epi32(0, 7, 15, 22, 30, 37, 45, 52);
+        const auto shift = _mm256_xor_si256(_mm256_setr_epi32(0, 4, 0, 4, 0, 4, 0, 4),
+            _mm256_set1_epi32(odd ? 4 : 0));
+        const auto bases = _mm256_set1_epi32(std::bit_cast<std::int32_t>(base));
+        const auto mask = _mm256_set1_epi32(narrowDeltaMask);
+        std::size_t item = 0;
+        for (; length - item >= 8; item += 8) {
+            const auto* factor = data + (offset + item * 3) * 5 / 2;
+            const auto packed = _mm256_i32gather_epi32(reinterpret_cast<const int*>(factor), offsets, 1);
+            const auto deltas = _mm256_and_si256(_mm256_srlv_epi32(packed, shift), mask);
+            storeNarrow8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(source + item)), deltas, bases,
+                destination + item);
+        }
+        for (; item < length; ++item) {
+            const auto gain = std::bit_cast<float>(base + readNarrowDelta(data, offset + item * 3));
+            const float value = source[item] * gain;
+            destination[item] = value > 65535.0F ? std::uint16_t{65535} : static_cast<std::uint16_t>(value);
+        }
+    }
+
+    __declspec(noinline) void applyStrided16(const std::uint16_t* source, std::uint16_t* destination,
+        std::size_t count, std::size_t first) const
+    {
+        constexpr auto maximumGainBits = std::bit_cast<std::uint32_t>((std::numeric_limits<float>::max)());
+        for (std::size_t done = 0; done < count;) {
+            const auto sample = first + done * 3;
+            const auto block = sample / blockSize;
+            const auto offset = sample % blockSize;
+            const auto length = (std::min)(count - done, 1 + (blockSize - 1 - offset) / 3);
+            const auto header = blocks_[block];
+            if (header.narrow() && header.base <= maximumGainBits - narrowDeltaMask) {
+                applyNarrowStride3(source + done, destination + done, length,
+                    blockData(block) + header.byteOffset(), offset, header.base);
+            }
+            else {
+                for (std::size_t item = 0; item < length; ++item) {
+                    const float value = source[done + item] * at(sample + item * 3);
+                    destination[done + item] = value > 65535.0F
+                        ? std::uint16_t{65535} : static_cast<std::uint16_t>(value);
+                }
+            }
+            done += length;
+        }
+    }
+
+    __declspec(noinline) static bool matchesNarrowBlock(const float* input, const std::uint8_t* data,
+        std::size_t offset, std::size_t length, std::uint32_t base) noexcept
+    {
+        std::size_t item = 0;
+        const auto equal = [&](std::size_t i) {
+            return std::bit_cast<std::uint32_t>(input[i]) == base + readNarrowDelta(data, offset + i);
+        };
+        if (offset % 2 != 0) {
+            if (!equal(item)) return false;
+            ++item;
+        }
+        const auto packedBase = _mm256_set1_epi32(std::bit_cast<std::int32_t>(base));
+        for (; length - item >= 8; item += 8) {
+            const auto expected = _mm256_add_epi32(unpackNarrow8(data + (offset + item) / 2 * 5), packedBase);
+            const auto actual = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(input + item));
+            if (_mm256_movemask_epi8(_mm256_cmpeq_epi32(expected, actual)) != -1) return false;
+        }
+        for (; item < length; ++item) {
+            if (!equal(item)) return false;
+        }
+        return true;
+    }
+#endif
 
     static void writeDeltas(const float* values, std::size_t count, std::uint32_t base,
         std::uint8_t* destination, [[maybe_unused]] bool useSsse3) noexcept
@@ -631,26 +1117,46 @@ private:
         }
     }
 
-    template<bool Fused, bool Packed, typename Pixel, typename Offset>
+    template<bool Fused, bool Packed, bool Narrow = false, typename Pixel, typename Offset>
     static void applyBlock(const Pixel* source, Pixel* destination, std::size_t count,
-        const std::uint8_t* factors, std::uint32_t base, const Offset* offsets)
+        const std::uint8_t* factors, std::uint32_t base, const Offset* offsets, std::size_t factorStart = 0)
     {
         constexpr auto maximum = (std::numeric_limits<Pixel>::max)();
-        for (std::size_t index = 0; index < count; ++index) {
-            std::uint32_t bits;
-            std::memcpy(&bits, factors + index * (Packed ? 3 : 4), sizeof(bits));
-            if constexpr (Packed) bits = (bits & 0xFFFFFFU) + base;
+        const auto store = [&](std::size_t index, std::uint32_t bits) {
             auto value = source[index];
             if constexpr (Fused) value = value < offsets[index] ? Pixel{} : static_cast<Pixel>(value - offsets[index]);
             const float corrected = std::bit_cast<float>(bits) * value;
             destination[index] = corrected > static_cast<float>(maximum) ? maximum : static_cast<Pixel>(corrected);
+        };
+        std::size_t index = 0;
+        if constexpr (Narrow) {
+            if (count != 0 && factorStart % 2 != 0) {
+                store(index++, base + readNarrowDelta(factors, factorStart));
+            }
+            for (; count - index >= 2; index += 2) {
+                // Read both 20-bit values in one word. The chunk padding
+                // permits the final three bytes of this unaligned load.
+                std::uint64_t pair;
+                std::memcpy(&pair, factors + (factorStart + index) / 2 * 5, sizeof(pair));
+                store(index, base + (static_cast<std::uint32_t>(pair) & narrowDeltaMask));
+                store(index + 1, base + (static_cast<std::uint32_t>(pair >> 20) & narrowDeltaMask));
+            }
+            if (index < count) store(index, base + readNarrowDelta(factors, factorStart + index));
+        }
+        else {
+            for (; index < count; ++index) {
+                std::uint32_t bits;
+                std::memcpy(&bits, factors + index * (Packed ? 3 : 4), sizeof(bits));
+                if constexpr (Packed) bits = (bits & 0xFFFFFFU) + base;
+                store(index, bits);
+            }
         }
     }
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
-    template<bool Fused, bool SkipDarkZeros, bool UseSsse3, typename Offset>
+    template<bool Fused, bool SkipDarkZeros, bool UseSsse3, bool Narrow = false, typename Offset>
     static void applyPacked16Block(const std::uint16_t* source, std::uint16_t* destination, std::size_t count,
-        const std::uint8_t* factors, std::uint32_t base, const Offset* offsets)
+        const std::uint8_t* factors, std::uint32_t base, const Offset* offsets, std::size_t factorStart = 0)
     {
         static_assert(!SkipDarkZeros || (Fused && std::is_same_v<Offset, std::uint8_t>));
         const auto zero = _mm_setzero_si128();
@@ -660,12 +1166,18 @@ private:
         const auto maximum = _mm_set1_ps(65535.0F);
         const auto bias = _mm_set1_epi32(32768);
         const auto sign = _mm_set1_epi16(-32768);
-        const auto scale = [&](const __m128i samples, const __m128i packed, const __m128i select) {
-            const auto bits = _mm_add_epi32(_mm_shuffle_epi8(packed, select), baseBits);
+        const auto scale = [&](const __m128i samples, const __m128i deltas) {
+            const auto bits = _mm_add_epi32(deltas, baseBits);
             const auto corrected = _mm_mul_ps(_mm_cvtepi32_ps(samples), _mm_castsi128_ps(bits));
             return _mm_sub_epi32(_mm_cvttps_epi32(_mm_min_ps(corrected, maximum)), bias);
         };
         std::size_t index = 0;
+        if constexpr (Narrow) {
+            if (factorStart % 2 != 0) {
+                applyBlock<Fused, true, true>(source, destination, 1, factors, base, offsets, factorStart);
+                ++index;
+            }
+        }
         for (; count - index >= 8; index += 8) {
             auto values = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source + index));
             if constexpr (Fused) {
@@ -695,37 +1207,63 @@ private:
                     for (; active != 0; active &= active - 1) {
                         const auto lane = std::countr_zero(active) / 2;
                         const auto sample = index + lane;
-                        applyBlock<false, true>(darkSamples + lane, destination + sample, 1,
-                            factors + sample * 3, base, offsets + sample);
+                        if constexpr (Narrow) {
+                            applyBlock<false, true, true>(darkSamples + lane, destination + sample, 1,
+                                factors, base, offsets + sample, factorStart + sample);
+                        }
+                        else {
+                            applyBlock<false, true>(darkSamples + lane, destination + sample, 1,
+                                factors + sample * 3, base, offsets + sample);
+                        }
                     }
                     continue;
                 }
             }
 
-            if constexpr (UseSsse3) {
+            if constexpr (Narrow) {
+                const auto* packed = factors + (factorStart + index) / 2 * 5;
+                storeNarrow8(values, unpackNarrow8(packed),
+                    _mm256_set1_epi32(std::bit_cast<std::int32_t>(base)), output);
+            }
+            else if constexpr (UseSsse3) {
                 const auto* packed = factors + index * 3;
                 // The two 16-byte loads cover exactly the group's 24 bytes.
                 const auto low = scale(_mm_unpacklo_epi16(values, zero),
-                    _mm_loadu_si128(reinterpret_cast<const __m128i*>(packed)), lowBytes);
+                    _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(packed)), lowBytes));
                 const auto high = scale(_mm_unpackhi_epi16(values, zero),
-                    _mm_loadu_si128(reinterpret_cast<const __m128i*>(packed + 8)), highBytes);
+                    _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(packed + 8)), highBytes));
                 _mm_storeu_si128(reinterpret_cast<__m128i*>(output), _mm_xor_si128(_mm_packs_epi32(low, high), sign));
             }
             else {
                 applyBlock<Fused, true>(source + index, output, 8, factors + index * 3, base, offsets + index);
             }
         }
-        applyBlock<Fused, true>(source + index, destination + index, count - index, factors + index * 3, base,
-            Fused ? offsets + index : nullptr);
+        if constexpr (Narrow) {
+            applyBlock<Fused, true, true>(source + index, destination + index, count - index, factors, base,
+                Fused ? offsets + index : nullptr, factorStart + index);
+        }
+        else {
+            applyBlock<Fused, true>(source + index, destination + index, count - index, factors + index * 3, base,
+                Fused ? offsets + index : nullptr);
+        }
+    }
+
+    template<bool Fused, bool SkipDarkZeros, typename Offset>
+    __declspec(noinline) static void applyNarrow16Block(const std::uint16_t* source, std::uint16_t* destination,
+        std::size_t count, const std::uint8_t* factors, std::uint32_t base,
+        const Offset* offsets, std::size_t factorStart)
+    {
+        applyPacked16Block<Fused, SkipDarkZeros, true, true>(
+            source, destination, count, factors, base, offsets, factorStart);
     }
 #endif
 
-    static constexpr std::size_t blockSize = 256;
-    struct Block { std::uint32_t base, offset; };
     std::size_t count_ = 0;
     std::vector<Block> blocks_;
     std::unique_ptr<std::uint8_t[]> bytes_;
+    std::vector<std::unique_ptr<std::uint8_t[]>> chunks_;
     std::size_t byteCount_ = 0;
+    bool allowNarrow_ = false;
 };
 
 template <typename TCorrection, typename TOperation, typename TPixel>
@@ -742,14 +1280,16 @@ bool applyRows(
     std::size_t correctionRowStride,
     std::size_t correctionElementStride,
     const PackedUniformity* packed,
+    const SparseDsnu* sparseDsnu,
     std::string& error)
 {
+    const auto correctionCount = packed ? packed->size() : (sparseDsnu ? sparseDsnu->size() : correction.size());
     if (!validateSpan<TPixel>(
             pixelCount, pixelBase, pixelRowStride, rows, rowWidth, 1, "RAW source buffer", error)
         || !validateSpan<TPixel>(
             pixelCount, pixelBase, pixelRowStride, rows, rowWidth, 1, "RAW destination buffer", error)
         || !validateSpan<TCorrection>(
-            packed ? packed->size() : correction.size(), correctionBase, correctionRowStride, rows, rowWidth,
+            correctionCount, correctionBase, correctionRowStride, rows, rowWidth,
             correctionElementStride, "Calibration map", error)) {
         return false;
     }
@@ -760,6 +1300,7 @@ bool applyRows(
             auto* destinationRow = destinationPixels + pixelBase + static_cast<std::size_t>(row) * pixelRowStride;
             const auto correctionIndex = correctionBase + static_cast<std::size_t>(row) * correctionRowStride;
             if (packed) packed->apply<false>(sourceRow, destinationRow, rowWidth, correctionIndex, correctionElementStride);
+            else if (sparseDsnu) sparseDsnu->apply(sourceRow, destinationRow, rowWidth, correctionIndex, correctionElementStride);
             else TOperation::apply(sourceRow, destinationRow, rowWidth, correction.data() + correctionIndex, correctionElementStride);
         }
     });
@@ -922,13 +1463,39 @@ bool loadMap(
     return true;
 }
 
+void extendUniformitySpans(std::span<const float> gains, std::size_t firstGain, std::size_t rowSamples,
+    std::span<NonzeroSampleSpan> spans)
+{
+    for (std::size_t done = 0; done < gains.size();) {
+        const auto index = firstGain + done;
+        const auto column = index % rowSamples;
+        const auto count = (std::min)(rowSamples - column, gains.size() - done);
+        const auto* row = gains.data() + done;
+        auto& span = spans[index / rowSamples];
+        done += count;
+        std::size_t first = 0, end = count;
+        if (span.first == rowSamples) {
+            while (first < end && row[first] == 0.0F) ++first;
+            if (first == end) continue;
+            span.first = column + first;
+        }
+        while (end > first && row[end - 1] == 0.0F) --end;
+        if (end > first) span.end = column + end;
+    }
+}
+
 template <typename TCorrection, typename TOperation>
 class MapCalibration final : public CalibrationItem {
 public:
-    MapCalibration(CalibrationType type, MapHeader header, std::vector<TCorrection> correction)
+    MapCalibration(CalibrationType type, MapHeader header, std::vector<TCorrection> correction,
+        std::unique_ptr<SparseDsnu> sparseDsnu = {},
+        std::unique_ptr<PackedUniformity> packedUniformity = {},
+        std::vector<NonzeroSampleSpan> spans = {})
         : type_(type)
         , header_(header)
         , correction_(std::move(correction))
+        , packedUniformity_(std::move(packedUniformity))
+        , sparseDsnu_(std::move(sparseDsnu))
     {
         if constexpr (std::is_same_v<TOperation, UniformityOperation>) {
             bool validateGains = header_.sourceBitsPerChannel == 8 && header_.channels == 3;
@@ -943,18 +1510,16 @@ public:
                 // Zero gains at the optical field's edges always produce zero,
                 // including after DSNU. Find their bounds once, not per frame.
                 const auto rowSamples = static_cast<std::size_t>(header_.width) * header_.channels;
-                std::vector<NonzeroSpan> spans(header_.height);
-                bool hasZeroEdges = false;
-                for (std::uint32_t row = 0; row < header_.height; ++row) {
-                    const auto* factors = correction_.data() + row * rowSamples;
-                    std::size_t first = 0, end = rowSamples;
-                    while (first < end && factors[first] == 0.0F) ++first;
-                    while (end > first && factors[end - 1] == 0.0F) --end;
-                    spans[row] = {first, end};
-                    hasZeroEdges = hasZeroEdges || first != 0 || end != rowSamples;
+                if (!packedUniformity_) {
+                    spans.resize(header_.height, NonzeroSpan{rowSamples, rowSamples});
+                    extendUniformitySpans(correction_, 0, rowSamples, spans);
                 }
-                if (hasZeroEdges) nonzeroSpans_ = std::move(spans);
-                packedUniformity_ = PackedUniformity::create(correction_);
+                if (std::any_of(spans.begin(), spans.end(), [&](const NonzeroSpan& span) {
+                    return span.first != 0 || span.end != rowSamples;
+                })) {
+                    nonzeroSpans_ = std::move(spans);
+                }
+                if (!packedUniformity_) packedUniformity_ = PackedUniformity::create(correction_);
                 if (packedUniformity_) std::vector<TCorrection>().swap(correction_);
             }
         }
@@ -973,7 +1538,8 @@ public:
         return sizeof(*this)
             + static_cast<std::uint64_t>(correction_.capacity()) * sizeof(TCorrection)
             + static_cast<std::uint64_t>(nonzeroSpans_.capacity()) * sizeof(NonzeroSpan)
-            + (packedUniformity_ ? packedUniformity_->footprintBytes() : 0);
+            + (packedUniformity_ ? packedUniformity_->footprintBytes() : 0)
+            + (sparseDsnu_ ? sparseDsnu_->footprintBytes() : 0);
     }
 
     bool tryApplyWithNext(
@@ -983,6 +1549,9 @@ public:
 
     bool tryApplyWithNextTo(const CalibrationItem& next, const ImageView& raw,
         const ImageView& destination, const ExecutionOptions& options) const override;
+
+    bool tryApplyWithDefectsTo(const CalibrationItem& defects, const CalibrationItem& uniformity,
+        const ImageView& source, const ImageView& destination, const ExecutionOptions& options) const override;
 
     BgrNonzeroRows nonzeroBgrRows(const ImageView& raw, const ExecutionOptions& options) const noexcept override
     {
@@ -1002,6 +1571,10 @@ public:
     bool tryApplyWithFlip(const ImageView& raw, const ExecutionOptions& options) const override
     {
         if (options.rawOutputFlip != 0 || !matchesFullBgr16(raw, options)) return false;
+        if (sparseDsnu_) {
+            applySparseVertical16(raw, nullptr);
+            return true;
+        }
         const auto* pixels = reinterpret_cast<const std::uint16_t*>(raw.data);
         if (packedUniformity_) {
             packedUniformity_->applyVertical<false>(raw);
@@ -1071,10 +1644,11 @@ public:
             return false;
         }
 
-        // Legacy ROI modes intentionally touch only a subset of the RAW image.
-        // Preserve all untouched bytes before applying that subset. The normal
-        // full-frame V1 path writes every sample directly and performs no copy.
-        if (hasLegacyRoi(options, header_.width, header_.height)) {
+        // A V1 map matching an already-cropped mono or packed BGR buffer writes every sample.
+        // Legacy layouts or larger buffers may leave samples untouched.
+        const bool writesEntireCrop = header_.version == 1 && options.interleavedBgr && options.rgbType == 0
+            && source.channels == header_.channels && source.width == options.roi[2] && source.height == options.roi[3];
+        if (!writesEntireCrop && hasLegacyRoi(options, header_.width, header_.height)) {
             std::memcpy(destination.data, source.data, requiredBytes);
         }
         if (source.bitsPerChannel == 8) {
@@ -1094,6 +1668,16 @@ private:
     template<bool distinctOutput>
     void applyFusedMapRows16(const ImageView& raw,
         const MapCalibration<float, UniformityOperation>& uniformity, std::uint16_t* pixels) const;
+
+    void applySparseFused16(const MapCalibration<float, UniformityOperation>& uniformity,
+        const std::uint16_t* source, std::uint16_t* destination, std::size_t first, std::size_t count) const;
+
+    void applySparseVertical16(const ImageView& raw,
+        const MapCalibration<float, UniformityOperation>* uniformity) const;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    void applySparseMirrored16(const ImageView& raw,
+        const MapCalibration<float, UniformityOperation>& uniformity, bool flipRows) const;
+#endif
 
     template<bool distinctOutput>
     bool tryApplyCroppedBgr16(
@@ -1210,7 +1794,7 @@ private:
 
         return applyRows<TCorrection, TOperation>(
             sourcePixels, destinationPixels, pixelCount, 0, pixelRowStride, rows, rowWidth, correction_,
-            correctionBase, header_.width, 1, packedUniformity_.get(), error);
+            correctionBase, header_.width, 1, packedUniformity_.get(), sparseDsnu_.get(), error);
     }
 
     template <typename TPixel>
@@ -1260,7 +1844,7 @@ private:
 
         return applyRows<TCorrection, TOperation>(
             sourcePixels, destinationPixels, pixelCount, 0, rowWidth, raw.height, rowWidth, correction_,
-            correctionBase, correctionRowStride, 1, packedUniformity_.get(), error);
+            correctionBase, correctionRowStride, 1, packedUniformity_.get(), sparseDsnu_.get(), error);
     }
 
     template <typename TPixel>
@@ -1289,7 +1873,7 @@ private:
 
         return applyRows<TCorrection, TOperation>(
             sourcePixels, destinationPixels, pixelCount, 0, rowWidth, rows, rowWidth, correction_,
-            correctionBase, correctionRowStride, 3, packedUniformity_.get(), error);
+            correctionBase, correctionRowStride, 3, packedUniformity_.get(), sparseDsnu_.get(), error);
     }
 
     template <typename TPixel>
@@ -1321,7 +1905,7 @@ private:
             if (!applyRows<TCorrection, TOperation>(
                     sourcePixels, destinationPixels, pixelCount, plane * pixelsPerPlane, rowWidth, rows, rowWidth,
                     correction_, correctionPixelBase + correctionChannel,
-                    correctionRowStride, 3, packedUniformity_.get(), error)) {
+                    correctionRowStride, 3, packedUniformity_.get(), sparseDsnu_.get(), error)) {
                 return false;
             }
         }
@@ -1334,7 +1918,9 @@ private:
     using NonzeroSpan = NonzeroSampleSpan;
     std::vector<NonzeroSpan> nonzeroSpans_;
     std::unique_ptr<PackedUniformity> packedUniformity_;
+    std::unique_ptr<SparseDsnu> sparseDsnu_;
     bool hasSafeGains_ = false;
+    static constexpr std::size_t sparseBlockSamples = 2048;
 };
 
 template <typename TCorrection>
@@ -1459,6 +2045,125 @@ void applyFusedMono16(const ImageView& raw, const TOffset* offsets, const float*
 #endif
 
 template <typename TCorrection, typename TOperation>
+void MapCalibration<TCorrection, TOperation>::applySparseFused16(
+    const MapCalibration<float, UniformityOperation>& uniformity,
+    const std::uint16_t* source, std::uint16_t* destination, std::size_t first, std::size_t count) const
+{
+    const auto* packed = uniformity.packedUniformity_.get();
+    for (std::size_t done = 0; done < count;) {
+        const auto length = (std::min)(sparseBlockSamples, count - done);
+        auto* block = destination + done;
+        // Finish both stages while the corrected samples are in the CPU cache.
+        sparseDsnu_->apply(source + done, block, length, first + done, 1);
+        if (packed) packed->apply<false>(block, block, length, first + done, 1);
+        else UniformityOperation::apply(block, block, length, uniformity.correction_.data() + first + done, 1);
+        done += length;
+    }
+}
+
+template <typename TCorrection, typename TOperation>
+void MapCalibration<TCorrection, TOperation>::applySparseVertical16(const ImageView& raw,
+    const MapCalibration<float, UniformityOperation>* uniformity) const
+{
+    auto* pixels = reinterpret_cast<std::uint16_t*>(raw.data);
+    const auto rowSamples = static_cast<std::size_t>(raw.width) * raw.channels;
+    const auto apply = [&](const std::uint16_t* source, std::uint16_t* destination,
+        std::size_t first, std::size_t count) {
+        if (uniformity) applySparseFused16(*uniformity, source, destination, first, count);
+        else sparseDsnu_->apply(source, destination, count, first, 1);
+    };
+    parallelRows(raw.height / 2 + raw.height % 2, [&](std::uint32_t first, std::uint32_t end) {
+        std::array<std::uint16_t, sparseBlockSamples> topValues;
+        for (auto row = first; row < end; ++row) {
+            const auto top = static_cast<std::size_t>(row) * rowSamples;
+            const auto bottom = static_cast<std::size_t>(raw.height - 1 - row) * rowSamples;
+            if (top == bottom) {
+                apply(pixels + top, pixels + top, top, rowSamples);
+                continue;
+            }
+            for (std::size_t column = 0; column < rowSamples; column += topValues.size()) {
+                const auto count = (std::min)(topValues.size(), rowSamples - column);
+                // Save corrected top samples before writing the corrected bottom samples in their place.
+                apply(pixels + top + column, topValues.data(), top + column, count);
+                apply(pixels + bottom + column, pixels + top + column, bottom + column, count);
+                std::memcpy(pixels + bottom + column, topValues.data(), count * sizeof(std::uint16_t));
+            }
+        }
+    });
+}
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+void reverseBgr16(const std::uint16_t* source, std::uint16_t* destination, std::size_t pixels)
+{
+    // Eight BGR48 pixels occupy exactly three vectors. Reverse whole
+    // six-byte pixels inside the block, preserving their three channels.
+    static constexpr auto masks = [] {
+        std::array<std::array<std::array<std::int8_t, 16>, 3>, 3> table{};
+        for (auto& output : table)
+            for (auto& input : output) input.fill(-1);
+        for (int byte = 0; byte < 48; ++byte) {
+            const int input = (7 - byte / 6) * 6 + byte % 6;
+            table[byte / 16][input / 16][byte % 16] = static_cast<std::int8_t>(input % 16);
+        }
+        return table;
+    }();
+    const auto select = [](const __m128i data, int out, int in) {
+        return _mm_shuffle_epi8(data,
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(masks[out][in].data())));
+    };
+    std::size_t i = 0;
+    for (; pixels - i >= 8; i += 8) {
+        const auto* input = reinterpret_cast<const __m128i*>(source + i * 3);
+        auto* output = reinterpret_cast<__m128i*>(destination + (pixels - i - 8) * 3);
+        const auto low = _mm_loadu_si128(input);
+        const auto middle = _mm_loadu_si128(input + 1);
+        const auto high = _mm_loadu_si128(input + 2);
+        _mm_storeu_si128(output, _mm_or_si128(select(middle, 0, 1), select(high, 0, 2)));
+        _mm_storeu_si128(output + 1, _mm_or_si128(_mm_or_si128(select(low, 1, 0), select(middle, 1, 1)),
+            select(high, 1, 2)));
+        _mm_storeu_si128(output + 2, _mm_or_si128(select(low, 2, 0), select(middle, 2, 1)));
+    }
+    for (; i < pixels; ++i) {
+        std::memcpy(destination + (pixels - i - 1) * 3, source + i * 3, 3 * sizeof(std::uint16_t));
+    }
+}
+
+template <typename TCorrection, typename TOperation>
+void MapCalibration<TCorrection, TOperation>::applySparseMirrored16(const ImageView& raw,
+    const MapCalibration<float, UniformityOperation>& uniformity, bool flipRows) const
+{
+    constexpr std::size_t blockPixels = 512;
+    const auto width = static_cast<std::size_t>(raw.width);
+    const auto rowSamples = width * 3;
+    auto* pixels = reinterpret_cast<std::uint16_t*>(raw.data);
+    const auto rowCount = flipRows ? raw.height / 2 + raw.height % 2 : raw.height;
+    parallelRows(rowCount, [&](std::uint32_t first, std::uint32_t end) {
+        std::array<std::uint16_t, blockPixels * 3> left, right;
+        for (auto row = first; row < end; ++row) {
+            const auto paired = flipRows ? raw.height - 1 - row : row;
+            const auto firstRow = static_cast<std::size_t>(row) * rowSamples;
+            const auto secondRow = static_cast<std::size_t>(paired) * rowSamples;
+            const auto columns = row == paired ? width / 2 : width;
+            for (std::size_t column = 0; column < columns;) {
+                const auto count = (std::min)(blockPixels, columns - column);
+                const auto a = firstRow + 3 * column;
+                const auto b = secondRow + 3 * (width - column - count);
+                applySparseFused16(uniformity, pixels + a, left.data(), a, count * 3);
+                applySparseFused16(uniformity, pixels + b, right.data(), b, count * 3);
+                reverseBgr16(left.data(), pixels + b, count);
+                reverseBgr16(right.data(), pixels + a, count);
+                column += count;
+            }
+            if (row == paired && width % 2 != 0) {
+                const auto center = firstRow + columns * 3;
+                applySparseFused16(uniformity, pixels + center, pixels + center, center, 3);
+            }
+        }
+    });
+}
+#endif
+
+template <typename TCorrection, typename TOperation>
 template<bool distinctOutput>
 bool MapCalibration<TCorrection, TOperation>::tryApplyCroppedBgr16(
     const MapCalibration<float, UniformityOperation>& uniformity,
@@ -1513,6 +2218,10 @@ bool MapCalibration<TCorrection, TOperation>::tryApplyCroppedBgr16(
                 std::memset(rowPixels + limit, 0, (rawRowSamples - limit) * sizeof(std::uint16_t));
             }
             if (start == limit) continue;
+            if (sparseDsnu_) {
+                applySparseFused16(uniformity, rowInput + start, rowPixels + start, mapBase + start, limit - start);
+                continue;
+            }
             if (packed) {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
                 if constexpr (std::is_same_v<TCorrection, std::uint8_t>) {
@@ -1576,7 +2285,19 @@ bool MapCalibration<TCorrection, TOperation>::tryApplyWithNext(
             return tryApplyCroppedBgr16<false>(*uniformity, raw,
                 reinterpret_cast<std::uint16_t*>(raw.data), options);
         }
-        if (options.rawOutputFlip != -99 && options.rawOutputFlip != 0) return false;
+        if (options.rawOutputFlip != -99 && options.rawOutputFlip != 0) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+            if ((options.rawOutputFlip == 1 || options.rawOutputFlip == -1)
+                && sparseDsnu_ && uniformity->packedUniformity_ && raw.channels == 3
+                && uniformity->nonzeroSpans_.empty()
+                && reinterpret_cast<std::uintptr_t>(raw.data) % alignof(std::uint16_t) == 0
+                && cv::checkHardwareSupport(CV_CPU_SSSE3)) {
+                applySparseMirrored16(raw, *uniformity, options.rawOutputFlip == -1);
+                return true;
+            }
+#endif
+            return false;
+        }
         if (raw.channels == 1) {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
             if (uniformity->hasSafeGains_) {
@@ -1597,6 +2318,10 @@ bool MapCalibration<TCorrection, TOperation>::tryApplyWithNext(
 
         auto* pixels = reinterpret_cast<std::uint16_t*>(raw.data);
         if (options.rawOutputFlip == 0) {
+            if (sparseDsnu_) {
+                applySparseVertical16(raw, uniformity);
+                return true;
+            }
             const auto* offsets = correction_.data();
             const auto* factors = uniformity->correction_.data();
             const auto* packed = uniformity->packedUniformity_.get();
@@ -1669,6 +2394,11 @@ void MapCalibration<TCorrection, TOperation>::applyFusedMapRows16(
                 : uniformity.nonzeroSpans_[row];
             std::memset(pixels + base, 0, span.first * sizeof(std::uint16_t));
             std::memset(pixels + base + span.end, 0, (rowSamples - span.end) * sizeof(std::uint16_t));
+            if (sparseDsnu_) {
+                applySparseFused16(uniformity, input + base + span.first, pixels + base + span.first,
+                    base + span.first, span.end - span.first);
+                continue;
+            }
             if (packed) {
 #if defined(_M_X64) && !defined(_M_ARM64EC)
                 if constexpr (std::is_same_v<TCorrection, std::uint8_t>) {
@@ -1784,6 +2514,16 @@ struct DefectPoint {
     std::uint32_t column = 0;
 };
 
+template<typename Sample>
+Sample defectMedian(std::span<Sample> neighborhood)
+{
+    std::sort(neighborhood.begin(), neighborhood.end());
+    const auto middle = neighborhood.size() / 2;
+    return neighborhood.size() % 2 == 0
+        ? static_cast<Sample>((static_cast<unsigned int>(neighborhood[middle - 1]) + neighborhood[middle]) / 2)
+        : neighborhood[middle];
+}
+
 class DefectPointCalibration final : public CalibrationItem {
 public:
     DefectPointCalibration(CalibrationType type, std::vector<DefectPoint> points)
@@ -1838,13 +2578,16 @@ public:
         return apply(destination, nullptr, options, error);
     }
 
-private:
-    template <typename TPixel>
-    void correct(TPixel* data, const ImageView& raw, const ExecutionOptions& options)
-    {
-        std::vector<TPixel> neighborhood;
-        neighborhood.reserve(49);
+    struct Window {
+        std::uint32_t x1, y1, x2, y2;
+        std::size_t firstSample;
+    };
 
+    std::size_t pointCount() const noexcept { return points_.size(); }
+
+    template<typename Visit>
+    void visitWindows(const ImageView& raw, const ExecutionOptions& options, const Visit& visit) const
+    {
         for (const auto& point : points_) {
             // Unlike the legacy object, use a local coordinate. cvCamera
             // subtracted ROI offsets from its stored point on every call,
@@ -1864,28 +2607,111 @@ private:
             const auto destinationPixel =
                 (static_cast<std::size_t>(row) * raw.width + static_cast<std::size_t>(column))
                 * raw.channels;
+            visit(Window{x1, y1, x2, y2, destinationPixel});
+        }
+    }
+
+private:
+    template <typename TPixel>
+    void correct(TPixel* data, const ImageView& raw, const ExecutionOptions& options)
+    {
+        std::vector<TPixel> neighborhood;
+        neighborhood.reserve(49);
+        visitWindows(raw, options, [&](const Window& window) {
             for (std::uint32_t channel = 0; channel < raw.channels; ++channel) {
                 neighborhood.clear();
-                for (auto y = y1; y <= y2; ++y) {
-                    for (auto x = x1; x <= x2; ++x) {
+                for (auto y = window.y1; y <= window.y2; ++y) {
+                    for (auto x = window.x1; x <= window.x2; ++x) {
                         const auto index = (static_cast<std::size_t>(y) * raw.width + x)
                             * raw.channels + channel;
                         neighborhood.push_back(data[index]);
                     }
                 }
-                std::sort(neighborhood.begin(), neighborhood.end());
-                const auto middle = neighborhood.size() / 2;
-                data[destinationPixel + channel] = neighborhood.size() % 2 == 0
-                    ? static_cast<TPixel>((static_cast<unsigned int>(neighborhood[middle - 1])
-                        + neighborhood[middle]) / 2)
-                    : neighborhood[middle];
+                data[window.firstSample + channel] = defectMedian(std::span(neighborhood));
             }
-        }
+        });
     }
 
     CalibrationType type_;
     std::vector<DefectPoint> points_;
 };
+
+template<typename TCorrection, typename TOperation>
+bool MapCalibration<TCorrection, TOperation>::tryApplyWithDefectsTo(const CalibrationItem& defectItem,
+    const CalibrationItem& uniformityItem, const ImageView& raw, const ImageView& destination,
+    const ExecutionOptions& options) const
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if constexpr (!std::is_same_v<TOperation, DsnuOperation>) {
+        return false;
+    }
+    else {
+        constexpr std::size_t maximumRepairs = 512;
+        constexpr unsigned controlBits = 0xffc0U, defaultControls = 0x1f80U;
+        // The final sparse gain writes run on the caller instead of the row workers.
+        if ((_mm_getcsr() & controlBits) != defaultControls) return false;
+        const auto* defects = dynamic_cast<const DefectPointCalibration*>(&defectItem);
+        const auto* uniformity = dynamic_cast<const MapCalibration<float, UniformityOperation>*>(&uniformityItem);
+        if (!sparseDsnu_ || !defects || defects->pointCount() > maximumRepairs || !uniformity
+            || !uniformity->packedUniformity_ || options.rawOutputFlip != -99
+            || !matchesFullBgr16(raw, options) || !uniformity->matchesFullBgr16(raw, options)) {
+            return false;
+        }
+
+        struct Repair {
+            std::size_t sample;
+            std::array<std::uint16_t, 3> values;
+        };
+        std::array<Repair, maximumRepairs> repairs;
+        auto end = repairs.begin();
+        const auto find = [&](std::size_t sample) {
+            return std::lower_bound(repairs.begin(), end, sample,
+                [](const Repair& repair, std::size_t key) { return repair.sample < key; });
+        };
+        const auto* input = reinterpret_cast<const std::uint16_t*>(raw.data);
+        // Resolve only the DSNU-corrected samples used by the ordered repairs.
+        // A later window must see any earlier replacement within its footprint.
+        defects->visitWindows(raw, options, [&](const DefectPointCalibration::Window& window) {
+            std::array<std::uint16_t, 49 * 3> neighborhood;
+            const std::size_t rowSamples = (window.x2 - window.x1 + 1) * 3;
+            std::size_t samples = 0;
+            for (auto row = window.y1; row <= window.y2; ++row) {
+                const auto first = (static_cast<std::size_t>(row) * raw.width + window.x1) * 3;
+                auto* corrected = neighborhood.data() + samples;
+                sparseDsnu_->apply(input + first, corrected, rowSamples, first, 1);
+                for (auto earlier = find(first); earlier != end && earlier->sample < first + rowSamples; ++earlier) {
+                    std::copy(earlier->values.begin(), earlier->values.end(), corrected + (earlier->sample - first));
+                }
+                samples += rowSamples;
+            }
+            Repair replacement{window.firstSample, {}};
+            std::array<std::uint16_t, 49> channelSamples;
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                for (std::size_t i = 0; i < samples / 3; ++i) {
+                    channelSamples[i] = neighborhood[3 * i + channel];
+                }
+                replacement.values[channel] = defectMedian(std::span(channelSamples.data(), samples / 3));
+            }
+            auto slot = find(replacement.sample);
+            if (slot == end || slot->sample != replacement.sample) {
+                std::move_backward(slot, end, end + 1);
+                ++end;
+            }
+            *slot = replacement;
+        });
+
+        auto* output = reinterpret_cast<std::uint16_t*>(destination.data);
+        applyFusedMapRows16<true>(raw, *uniformity, output);
+        for (auto repair = repairs.begin(); repair != end; ++repair) {
+            uniformity->packedUniformity_->template apply<false>(
+                repair->values.data(), output + repair->sample, repair->values.size(), repair->sample, 1);
+        }
+        return true;
+    }
+#else
+    return false;
+#endif
+}
 
 class LineArityCalibration final : public CalibrationItem {
 public:
@@ -2066,7 +2892,7 @@ std::unique_ptr<CalibrationItem> loadDefectPoints(
     return std::make_unique<DefectPointCalibration>(type, std::move(points));
 }
 
-bool offsetsFitByte(const std::vector<std::uint16_t>& values)
+bool offsetsFitByte(std::span<const std::uint16_t> values)
 {
     std::size_t index = 0;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
@@ -2085,32 +2911,54 @@ bool offsetsFitByte(const std::vector<std::uint16_t>& values)
         if (_mm_movemask_epi8(_mm_cmpeq_epi8(high, zero)) != 0xFFFF) return false;
     }
 #endif
-    return std::all_of(values.cbegin() + index, values.cend(), [](auto value) { return value <= 255; });
+    return std::all_of(values.begin() + index, values.end(), [](auto value) { return value <= UINT8_MAX; });
 }
 
-std::unique_ptr<CalibrationItem> makeDsnu(const MapHeader& header, std::vector<std::uint16_t> values)
+void packByteOffsets(std::span<const std::uint16_t> values, std::uint8_t* destination)
 {
-    // Keep the file format and every offset unchanged. Small dark offsets need
-    // only one byte in the shared cache and in the per-frame memory stream.
+    std::size_t index = 0;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    for (; values.size() - index >= 16; index += 16) {
+        const auto* offsets = values.data() + index;
+        const auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(offsets));
+        const auto high = _mm_loadu_si128(reinterpret_cast<const __m128i*>(offsets + 8));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(destination + index), _mm_packus_epi16(low, high));
+    }
+#endif
+    std::transform(values.begin() + index, values.end(), destination + index, [](auto value) {
+        return static_cast<std::uint8_t>(value);
+    });
+}
+
+std::unique_ptr<CalibrationItem> makeDenseDsnu(const MapHeader& header, std::vector<std::uint16_t> values)
+{
+    // Small dark offsets need only one byte in the shared cache and in the per-frame memory stream.
     if (offsetsFitByte(values)) {
         std::vector<std::uint8_t> compact(values.size());
-        std::size_t index = 0;
-#if defined(_M_X64) && !defined(_M_ARM64EC)
-        for (; values.size() - index >= 16; index += 16) {
-            const auto* offsets = values.data() + index;
-            const auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(offsets));
-            const auto high = _mm_loadu_si128(reinterpret_cast<const __m128i*>(offsets + 8));
-            _mm_storeu_si128(reinterpret_cast<__m128i*>(compact.data() + index), _mm_packus_epi16(low, high));
-        }
-#endif
-        std::transform(values.cbegin() + index, values.cend(), compact.begin() + index, [](auto value) {
-            return static_cast<std::uint8_t>(value);
-        });
+        packByteOffsets(values, compact.data());
         return std::make_unique<MapCalibration<std::uint8_t, DsnuOperation>>(
             CalibrationType::Dsnu, header, std::move(compact));
     }
     return std::make_unique<MapCalibration<std::uint16_t, DsnuOperation>>(
         CalibrationType::Dsnu, header, std::move(values));
+}
+
+std::unique_ptr<CalibrationItem> makeDsnu(const MapHeader& header, std::vector<std::uint16_t> values)
+{
+    if (header.version == 1 && header.sourceBitsPerChannel == 16 && header.channels == 3) {
+        std::unique_ptr<SparseDsnu> sparse;
+        try {
+            sparse = SparseDsnu::create(values);
+        }
+        catch (const std::bad_alloc&) {
+            // The original dense map is still available.
+        }
+        if (sparse) {
+            return std::make_unique<MapCalibration<std::uint16_t, DsnuOperation>>(
+                CalibrationType::Dsnu, header, std::vector<std::uint16_t>{}, std::move(sparse));
+        }
+    }
+    return makeDenseDsnu(header, std::move(values));
 }
 
 std::unique_ptr<CalibrationItem> loadDsnu(
@@ -2136,50 +2984,72 @@ std::unique_ptr<CalibrationItem> loadUniformity(
         CalibrationType::Uniformity, header, std::move(values));
 }
 
+class MapSourceHash {
+public:
+    bool begin(const MapFileLayout& layout, std::string& error)
+    {
+        BCRYPT_ALG_HANDLE provider = nullptr;
+        if (BCryptOpenAlgorithmProvider(&provider, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) {
+            error = "Unable to open calibration SHA-256 provider";
+            return false;
+        }
+        algorithm_.reset(provider);
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        if (BCryptCreateHash(provider, &hash, nullptr, 0, nullptr, 0, 0) != 0) {
+            error = "Unable to initialize calibration SHA-256";
+            return false;
+        }
+        hash_.reset(hash);
+        if (!feed(layout.originalPrefix.data(), static_cast<ULONG>(layout.dataOffset))) {
+            error = "Unable to hash calibration file header";
+            return false;
+        }
+        return true;
+    }
+
+    bool update(const void* bytes, ULONG count, std::string& error)
+    {
+        if (feed(bytes, count)) return true;
+        error = "Unable to hash calibration file payload";
+        return false;
+    }
+
+    bool finish(CalibrationFileDigest& digest, std::string& error)
+    {
+        if (BCryptFinishHash(hash_.get(), digest.data(), static_cast<ULONG>(digest.size()), 0) == 0)
+            return true;
+        error = "Unable to finish calibration SHA-256";
+        return false;
+    }
+
+private:
+    bool feed(const void* bytes, ULONG count) const
+    {
+        auto* data = const_cast<std::uint8_t*>(static_cast<const std::uint8_t*>(bytes));
+        return BCryptHashData(hash_.get(), data, count, 0) == 0;
+    }
+
+    std::unique_ptr<void, decltype([](void* handle) { BCryptCloseAlgorithmProvider(handle, 0); })> algorithm_;
+    std::unique_ptr<void, decltype([](void* handle) { BCryptDestroyHash(handle); })> hash_;
+};
+
 bool hashMapSource(
     const MapFileLayout& layout,
     const void* values,
     CalibrationFileDigest& digest,
     std::string& error)
 {
-    BCRYPT_ALG_HANDLE provider = nullptr;
-    if (BCryptOpenAlgorithmProvider(&provider, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) {
-        error = "Unable to open calibration SHA-256 provider";
-        return false;
-    }
-    const std::unique_ptr<void, decltype([](void* handle) { BCryptCloseAlgorithmProvider(handle, 0); })> algorithm(provider);
-    BCRYPT_HASH_HANDLE hash = nullptr;
-    if (BCryptCreateHash(provider, &hash, nullptr, 0, nullptr, 0, 0) != 0) {
-        error = "Unable to initialize calibration SHA-256";
-        return false;
-    }
-    const std::unique_ptr<void, decltype([](void* handle) { BCryptDestroyHash(handle); })> hashing(hash);
-
-    auto update = [&](const void* data, ULONG count) {
-        auto* bytes = const_cast<std::uint8_t*>(static_cast<const std::uint8_t*>(data));
-        return BCryptHashData(hash, bytes, count, 0) == 0;
-    };
-    if (!update(layout.originalPrefix.data(), static_cast<ULONG>(layout.dataOffset))) {
-        error = "Unable to hash calibration file header";
-        return false;
-    }
-
+    MapSourceHash hash;
+    if (!hash.begin(layout, error)) return false;
     constexpr std::uint64_t chunkBytes = 32 * 1024 * 1024;
     const auto* bytes = static_cast<const std::uint8_t*>(values);
     for (std::uint64_t remaining = layout.byteCount; remaining != 0;) {
         const auto count = static_cast<ULONG>((std::min)(remaining, chunkBytes));
-        if (!update(bytes, count)) {
-            error = "Unable to hash calibration file payload";
-            return false;
-        }
+        if (!hash.update(bytes, count, error)) return false;
         bytes += count;
         remaining -= count;
     }
-    if (BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) != 0) {
-        error = "Unable to finish calibration SHA-256";
-        return false;
-    }
-    return true;
+    return hash.finish(digest, error);
 }
 
 class OpenedMapSource final : public VerifiedMapSource {
@@ -2220,6 +3090,16 @@ public:
         error.clear();
         try {
             if (type_ == CalibrationType::Dsnu) {
+                if (layout_.header.version == 1 && layout_.header.sourceBitsPerChannel == 16
+                    && layout_.header.channels == 3) {
+                    try {
+                        if (auto item = tryLoadSparseDsnu(digest, error)) return item;
+                    }
+                    catch (const std::bad_alloc&) {
+                        // The dense loader can still use the original representation.
+                    }
+                    if (!error.empty()) return nullptr;
+                }
                 std::vector<std::uint16_t> values;
                 CalibrationFileDigest current{};
                 if (!loadAndHash(values, current, error)) return nullptr;
@@ -2228,6 +3108,15 @@ public:
                 return item;
             }
 
+            if (layout_.header.version == 1 && layout_.header.sourceBitsPerChannel == 16
+                && layout_.header.channels == 3) {
+                try {
+                    if (auto item = tryLoadPackedUniformity(digest, error)) return item;
+                }
+                catch (const std::bad_alloc&) {
+                }
+                if (!error.empty()) return nullptr;
+            }
             std::vector<float> values;
             CalibrationFileDigest current{};
             if (!loadAndHash(values, current, error)) return nullptr;
@@ -2246,6 +3135,212 @@ public:
     }
 
 private:
+    std::unique_ptr<CalibrationItem> tryLoadPackedUniformity(CalibrationFileDigest& digest, std::string& error)
+    {
+        if (layout_.byteCount > static_cast<std::uint64_t>((std::numeric_limits<std::ptrdiff_t>::max)())) return nullptr;
+        auto packed = PackedUniformity::beginStream(layout_.valueCount,
+            [&](std::size_t first, std::span<float> sample) {
+                return seekAndRead(stream_, layout_.dataOffset + first * sizeof(float),
+                    sample.data(), sample.size_bytes(), error);
+            });
+        if (!packed) return nullptr;
+        if (_fseeki64(stream_.get(), static_cast<std::int64_t>(layout_.dataOffset), SEEK_SET) != 0) {
+            error = "Unable to seek in calibration file";
+            return nullptr;
+        }
+
+        const auto rowSamples = static_cast<std::size_t>(layout_.header.width) * layout_.header.channels;
+        std::vector<NonzeroSampleSpan> spans(layout_.header.height, {rowSamples, rowSamples});
+        CalibrationFileDigest current{};
+        std::optional<bool> streamed;
+        constexpr std::uint64_t minimumConcurrentHashBytes = 128ULL * 1024 * 1024;
+        if (layout_.byteCount >= minimumConcurrentHashBytes && cv::getNumThreads() >= 4) {
+            streamed = packAndHashConcurrently(*packed, spans, rowSamples, current, error);
+        }
+        if (!streamed.has_value()) {
+            streamed = packAndHash(*packed, spans, rowSamples, current, error);
+        }
+        if (!*streamed) return nullptr;
+
+        auto item = std::make_unique<MapCalibration<float, UniformityOperation>>(
+            CalibrationType::Uniformity, layout_.header, std::vector<float>{}, nullptr, std::move(packed), std::move(spans));
+        digest = current;
+        return item;
+    }
+
+    bool readUniformityChunk(float* destination, std::size_t bytes, std::string& error)
+    {
+        if (std::fread(destination, 1, bytes, stream_.get()) == bytes) return true;
+        error = "Calibration file ended before all data was read";
+        return false;
+    }
+
+    bool checkUniformityEnd(std::string& error)
+    {
+        const auto end = checkEnd(error);
+        if (end == MapSourceMatch::Different) {
+            error = "Calibration map length/header does not match V0 or V1 format";
+        }
+        return end == MapSourceMatch::Equal;
+    }
+
+    bool packAndHash(PackedUniformity& packed, std::span<NonzeroSampleSpan> spans,
+        std::size_t rowSamples, CalibrationFileDigest& digest, std::string& error)
+    {
+        constexpr auto capacity = PackedUniformity::streamSamples;
+        auto scratch = std::make_unique_for_overwrite<float[]>(capacity);
+        MapSourceHash hash;
+        if (!hash.begin(layout_, error)) return false;
+        for (std::size_t first = 0; first < layout_.valueCount;) {
+            const auto count = (std::min)(capacity, layout_.valueCount - first);
+            const std::span<const float> block(scratch.get(), count);
+            if (!readUniformityChunk(scratch.get(), block.size_bytes(), error)
+                || !packed.append(block)) return false;
+            extendUniformitySpans(block, first, rowSamples, spans);
+            if (!hash.update(block.data(), static_cast<ULONG>(block.size_bytes()), error)) return false;
+            first += count;
+        }
+        return checkUniformityEnd(error) && hash.finish(digest, error);
+    }
+
+    // Each published buffer stays immutable until the SHA-256 worker releases it.
+    // The caller keeps ownership of the stream and packs the same bytes in order.
+    std::optional<bool> packAndHashConcurrently(PackedUniformity& packed, std::span<NonzeroSampleSpan> spans,
+        std::size_t rowSamples, CalibrationFileDigest& digest, std::string& error)
+    {
+        constexpr auto capacity = PackedUniformity::streamSamples;
+        std::array<std::unique_ptr<float[]>, 2> buffers;
+        // An extra token permits the stop/error wake even when both slots are free.
+        std::counting_semaphore<3> ready(0), released(2);
+        std::atomic<bool> hashFailed = false;
+        std::string hashError;
+        std::exception_ptr hashException;
+        std::jthread worker;
+        try {
+            for (auto& buffer : buffers) buffer = std::make_unique_for_overwrite<float[]>(capacity);
+            worker = std::jthread([&](std::stop_token stop) {
+                const std::stop_callback wakeOnStop(stop, [&] { ready.release(); });
+                try {
+                    MapSourceHash hash;
+                    if (hash.begin(layout_, hashError)) {
+                        for (std::size_t first = 0, slot = 0; first < layout_.valueCount; slot ^= 1) {
+                            ready.acquire();
+                            if (stop.stop_requested()) return;
+                            const auto count = (std::min)(capacity, layout_.valueCount - first);
+                            const auto bytes = static_cast<ULONG>(count * sizeof(float));
+                            if (!hash.update(buffers[slot].get(), bytes, hashError)) break;
+                            first += count;
+                            released.release();
+                        }
+                        if (hashError.empty() && hash.finish(digest, hashError)) return;
+                    }
+                }
+                catch (...) {
+                    hashException = std::current_exception();
+                }
+                hashFailed.store(true, std::memory_order_release);
+                released.release();
+            });
+        }
+        catch (const std::bad_alloc&) {
+            return std::nullopt;
+        }
+        catch (const std::system_error&) {
+            return std::nullopt;
+        }
+
+        for (std::size_t first = 0, slot = 0; first < layout_.valueCount; slot ^= 1) {
+            released.acquire();
+            if (hashFailed.load(std::memory_order_acquire)) break;
+            const auto count = (std::min)(capacity, layout_.valueCount - first);
+            const std::span<const float> block(buffers[slot].get(), count);
+            if (!readUniformityChunk(buffers[slot].get(), block.size_bytes(), error)) return false;
+            ready.release();
+            if (!packed.append(block)) return false;
+            extendUniformitySpans(block, first, rowSamples, spans);
+            first += count;
+        }
+
+        worker.join();
+        if (hashException) std::rethrow_exception(hashException);
+        if (!hashError.empty()) {
+            error = std::move(hashError);
+            return false;
+        }
+        return checkUniformityEnd(error);
+    }
+
+    std::unique_ptr<CalibrationItem> tryLoadSparseDsnu(CalibrationFileDigest& digest, std::string& error)
+    {
+        if (layout_.byteCount > static_cast<std::uint64_t>((std::numeric_limits<std::ptrdiff_t>::max)())) return nullptr;
+        constexpr std::size_t sampleBytes = sizeof(std::uint16_t);
+        auto sparse = SparseDsnu::begin(layout_.valueCount, [&](std::size_t index, std::uint16_t& value) {
+            return seekAndRead(stream_, layout_.dataOffset + index * sampleBytes, &value, sampleBytes, error);
+        });
+        if (!sparse) return nullptr;
+        if (_fseeki64(stream_.get(), static_cast<std::int64_t>(layout_.dataOffset), SEEK_SET) != 0) {
+            error = "Unable to seek in calibration file";
+            return nullptr;
+        }
+
+        // Build the exceptions and hash the original bytes from one reusable buffer.
+        constexpr std::size_t chunkBytes = 4 * 1024 * 1024;
+        const auto capacity = (std::min)(layout_.valueCount, chunkBytes / sampleBytes);
+        auto scratch = std::make_unique_for_overwrite<std::uint16_t[]>(capacity);
+        MapSourceHash hash;
+        if (!hash.begin(layout_, error)) return nullptr;
+        std::vector<std::uint16_t> dense;
+        std::vector<std::uint8_t> compact;
+        for (std::size_t first = 0; first < layout_.valueCount;) {
+            const auto count = (std::min)(capacity, layout_.valueCount - first);
+            const auto bytes = count * sampleBytes;
+            auto* chunk = sparse ? scratch.get() : dense.data() + first;
+            if (std::fread(chunk, 1, bytes, stream_.get()) != bytes) {
+                error = "Calibration file ended before all data was read";
+                return nullptr;
+            }
+            if (sparse && !sparse->append({chunk, count}, first)) {
+                // At the last chunk the full range is known, so a byte map can
+                // be completed directly without a temporary 16-bit map.
+                if (count == layout_.valueCount - first && sparse->prefixFitsByte(first)
+                    && offsetsFitByte({chunk, count})) {
+                    compact = sparse->expandPrefix<std::uint8_t>(first);
+                    packByteOffsets({chunk, count}, compact.data() + first);
+                }
+                else {
+                    dense = sparse->expandPrefix(first);
+                    std::memcpy(dense.data() + first, chunk, bytes);
+                    chunk = dense.data() + first;
+                    scratch.reset();
+                }
+                sparse.reset();
+            }
+            if (!hash.update(chunk, static_cast<ULONG>(bytes), error)) return nullptr;
+            first += count;
+        }
+        const auto end = checkEnd(error);
+        if (end == MapSourceMatch::Different) {
+            error = "Calibration map length/header does not match V0 or V1 format";
+        }
+        CalibrationFileDigest current{};
+        if (end != MapSourceMatch::Equal || !hash.finish(current, error)) return nullptr;
+
+        std::unique_ptr<CalibrationItem> item;
+        if (!compact.empty()) {
+            item = std::make_unique<MapCalibration<std::uint8_t, DsnuOperation>>(
+                CalibrationType::Dsnu, layout_.header, std::move(compact));
+        }
+        else if (sparse) {
+            item = std::make_unique<MapCalibration<std::uint16_t, DsnuOperation>>(
+                CalibrationType::Dsnu, layout_.header, std::vector<std::uint16_t>{}, std::move(sparse));
+        }
+        else {
+            item = makeDenseDsnu(layout_.header, std::move(dense));
+        }
+        digest = current;
+        return item;
+    }
+
     MapSourceMatch checkEnd(std::string& error) const
     {
         if (std::fgetc(stream_.get()) != EOF) return MapSourceMatch::Different;
@@ -2274,7 +3369,8 @@ private:
         // dimensions, the fixed element width, channel count and source depth.
         if (item.header_ != layout_.header) return MapSourceMatch::Different;
         const auto* packed = item.packedUniformity_.get();
-        const auto count = packed != nullptr ? packed->size() : item.correction_.size();
+        const auto* sparseDsnu = item.sparseDsnu_.get();
+        const auto count = packed ? packed->size() : (sparseDsnu ? sparseDsnu->size() : item.correction_.size());
         if (count != layout_.valueCount) return MapSourceMatch::Different;
         if (_fseeki64(stream_.get(), static_cast<std::int64_t>(layout_.dataOffset), SEEK_SET) != 0) {
             error = "Unable to seek in calibration file";
@@ -2300,7 +3396,9 @@ private:
                         : std::memcmp(input, item.correction_.data() + first, bytes) == 0;
                 }
                 else {
-                    matches = std::memcmp(input, item.correction_.data() + first, bytes) == 0;
+                    matches = sparseDsnu != nullptr
+                        ? sparseDsnu->matches(input, first, length)
+                        : std::memcmp(input, item.correction_.data() + first, bytes) == 0;
                 }
                 if (!matches) return MapSourceMatch::Different;
             }

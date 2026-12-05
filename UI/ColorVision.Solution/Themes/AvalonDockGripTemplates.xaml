@@ -262,7 +262,7 @@
         <Setter Property="Width" Value="36" />
         <Setter Property="Height" Value="28" />
         <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True" />
-        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}, TargetNullValue={display:DisplayText Key='操作'}, FallbackValue={display:DisplayText Key='操作'}}" />
     </Style>
 
     <Style TargetType="{x:Type avalonDockControls:LayoutDocumentFloatingWindowControl}">

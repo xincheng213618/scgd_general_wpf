@@ -141,38 +141,14 @@
   </data>  <data name="Sched_ExecHistory" xml:space="preserve">
     <value>执行历史</value>
   </data>
-  <data name="Sched_ExecHistoryTooltip" xml:space="preserve">
-    <value>查看所有任务的执行历史记录</value>
-  </data>
   <data name="Sched_ExportCsv" xml:space="preserve">
     <value>导出CSV</value>
-  </data>
-  <data name="Sched_ExportCsvTooltip" xml:space="preserve">
-    <value>导出任务列表到CSV文件</value>
   </data>
   <data name="Sched_ExportJson" xml:space="preserve">
     <value>导出JSON</value>
   </data>
-  <data name="Sched_ExportJsonTooltip" xml:space="preserve">
-    <value>导出任务配置到JSON文件</value>
-  </data>
   <data name="Sched_ExportReport" xml:space="preserve">
     <value>导出报告</value>
-  </data>
-  <data name="Sched_ExportReportTooltip" xml:space="preserve">
-    <value>导出执行统计报告</value>
-  </data>
-  <data name="Sched_SuccessFail" xml:space="preserve">
-    <value>成功/失败</value>
-  </data>
-  <data name="Sched_Priority" xml:space="preserve">
-    <value>优先级</value>
-  </data>
-  <data name="Sched_ExecTimeMs" xml:space="preserve">
-    <value>执行时间(ms)</value>
-  </data>
-  <data name="Sched_LastResult" xml:space="preserve">
-    <value>最后结果</value>
   </data>
   <data name="Sched_EditTask" xml:space="preserve">
     <value>编辑任务</value>
@@ -183,14 +159,8 @@
   <data name="Sched_PauseTask" xml:space="preserve">
     <value>暂停任务</value>
   </data>
-  <data name="Sched_ResumeTask" xml:space="preserve">
-    <value>继续任务</value>
-  </data>
   <data name="Sched_DeleteTask" xml:space="preserve">
     <value>删除任务</value>
-  </data>
-  <data name="Sched_RunNow" xml:space="preserve">
-    <value>立即执行</value>
   </data>
   <data name="Sched_ExecHistoryMenu" xml:space="preserve">
     <value>执行历史</value>
@@ -308,9 +278,6 @@
   </data>
   <data name="Sched_LegacyIntervalForeverPaused" xml:space="preserve">
     <value>为保证安全，旧版本的“每日间隔 + 永久”任务已暂停。本版本会按配置的间隔重复执行，而不是每天只执行一次。请检查后手动恢复：&#xA;{0}</value>
-  </data>
-  <data name="Sched_RepeatCount" xml:space="preserve">
-    <value>重复次数</value>
   </data>
   <data name="Sched_Interval" xml:space="preserve">
     <value>间隔时间</value>

@@ -100,9 +100,6 @@
   <data name="EnableDatabase" xml:space="preserve">
     <value>启用数据库</value>
   </data>
-  <data name="MysqlConnection" xml:space="preserve">
-    <value>Mysql连接</value>
-  </data>
   <data name="MysqlConnectionConfiguration" xml:space="preserve">
     <value>Mysql连接配置</value>
   </data>
@@ -144,104 +141,11 @@
   </data>  <data name="Query" xml:space="preserve">
     <value>查询</value>
   </data>
-  <data name="MenuEntityBrowser" xml:space="preserve">
-    <value>数据库浏览器</value>
-  </data>
   <data name="MenuMySqlInitTables" xml:space="preserve">
     <value>初始化 MySQL 表</value>
   </data>
-  <data name="DB_Browser_Title" xml:space="preserve">
-    <value>数据库浏览器</value>
-  </data>
-  <data name="DB_DataSource" xml:space="preserve">
-    <value>数据源</value>
-  </data>
-  <data name="DB_Refresh" xml:space="preserve">
-    <value>刷新</value>
-  </data>
-  <data name="DB_New" xml:space="preserve">
-    <value>新增</value>
-  </data>
-  <data name="DB_Save" xml:space="preserve">
-    <value>保存</value>
-  </data>
-  <data name="DB_Undo" xml:space="preserve">
-    <value>撤销</value>
-  </data>
-  <data name="DB_Delete" xml:space="preserve">
-    <value>删除</value>
-  </data>
-  <data name="DB_Search" xml:space="preserve">
-    <value>搜索</value>
-  </data>
   <data name="DB_Query" xml:space="preserve">
     <value>查询</value>
-  </data>
-  <data name="DB_Clear" xml:space="preserve">
-    <value>清空</value>
-  </data>
-  <data name="DB_SelectTable" xml:space="preserve">
-    <value>请选择一个表</value>
-  </data>
-  <data name="DB_ExpandHint" xml:space="preserve">
-    <value>从左侧展开数据源、库和表。</value>
-  </data>
-  <data name="DB_NoData" xml:space="preserve">
-    <value>暂无数据</value>
-  </data>
-  <data name="DB_RecordCount" xml:space="preserve">
-    <value>{0} 条记录</value>
-  </data>
-  <data name="DB_Page" xml:space="preserve">
-    <value>第</value>
-  </data>
-  <data name="DB_PageSuffix" xml:space="preserve">
-    <value>页</value>
-  </data>
-  <data name="DB_Ready" xml:space="preserve">
-    <value>就绪</value>
-  </data>
-  <data name="DB_ConfirmDelete" xml:space="preserve">
-    <value>确认删除</value>
-  </data>
-  <data name="DB_ConfirmDeleteRows" xml:space="preserve">
-    <value>确定删除表 {0} 中的选中行吗？</value>
-  </data>
-  <data name="DB_DeleteSuccess" xml:space="preserve">
-    <value>删除成功</value>
-  </data>
-  <data name="DB_DeleteFailed" xml:space="preserve">
-    <value>删除失败: {0}</value>
-  </data>
-  <data name="DB_InsertSuccess" xml:space="preserve">
-    <value>新增成功</value>
-  </data>
-  <data name="DB_InsertFailed" xml:space="preserve">
-    <value>新增失败: {0}</value>
-  </data>
-  <data name="DB_SaveComplete" xml:space="preserve">
-    <value>保存完成: {0}</value>
-  </data>
-  <data name="DB_SaveFailed" xml:space="preserve">
-    <value>保存失败: {0}</value>
-  </data>
-  <data name="DB_Undone" xml:space="preserve">
-    <value>已撤销未保存更改</value>
-  </data>
-  <data name="DB_SelectRowFirst" xml:space="preserve">
-    <value>请先选择一行</value>
-  </data>
-  <data name="DB_Inserting" xml:space="preserve">
-    <value>插入中...</value>
-  </data>
-  <data name="DB_Saving" xml:space="preserve">
-    <value>保存中...</value>
-  </data>
-  <data name="DB_Deleting" xml:space="preserve">
-    <value>删除中...</value>
-  </data>
-  <data name="DB_Loading" xml:space="preserve">
-    <value>加载中...</value>
   </data>
   <data name="DB_Querying" xml:space="preserve">
     <value>查询中...</value>
@@ -252,24 +156,6 @@
   <data name="DB_QueryComplete" xml:space="preserve">
     <value>查询完成: {0}</value>
   </data>
-  <data name="DB_NoDataSource" xml:space="preserve">
-    <value>没有注册数据库浏览器数据源</value>
-  </data>
-  <data name="DB_LoadFailed" xml:space="preserve">
-    <value>加载失败</value>
-  </data>
-  <data name="DB_NoDatabase" xml:space="preserve">
-    <value>没有可浏览的库</value>
-  </data>
-  <data name="DB_NoTable" xml:space="preserve">
-    <value>没有数据表</value>
-  </data>
-  <data name="DB_NoInsertableColumn" xml:space="preserve">
-    <value>当前表没有可插入的列。</value>
-  </data>
-  <data name="DB_PrimaryKey" xml:space="preserve">
-    <value>主键</value>
-  </data>
   <data name="DB_AdvancedQuery" xml:space="preserve">
     <value>高级查询</value>
   </data>
@@ -278,9 +164,6 @@
   </data>
   <data name="DB_TruncateTable" xml:space="preserve">
     <value>截断表</value>
-  </data>
-  <data name="DB_Add" xml:space="preserve">
-    <value>+ 添加</value>
   </data>
   <data name="DB_AddAll" xml:space="preserve">
     <value>全部添加</value>
@@ -327,27 +210,6 @@
   <data name="DB_Success" xml:space="preserve">
     <value>成功</value>
   </data>
-  <data name="DB_ProviderIdEmpty" xml:space="preserve">
-    <value>ProviderId 不能为空。</value>
-  </data>
-  <data name="DB_DbIdEmpty" xml:space="preserve">
-    <value>数据库标识符不能为空。</value>
-  </data>
-  <data name="DB_PageSize10" xml:space="preserve">
-    <value>10 条/页</value>
-  </data>
-  <data name="DB_PageSize20" xml:space="preserve">
-    <value>20 条/页</value>
-  </data>
-  <data name="DB_PageSize50" xml:space="preserve">
-    <value>50 条/页</value>
-  </data>
-  <data name="DB_PageSize100" xml:space="preserve">
-    <value>100 条/页</value>
-  </data>
-  <data name="DB_EditRow" xml:space="preserve">
-    <value>编辑行</value>
-  </data>
   <data name="DB_SelectFilterField" xml:space="preserve">
     <value>选择筛选字段</value>
   </data>
@@ -362,9 +224,6 @@
   </data>
   <data name="DB_FilterValueColumn" xml:space="preserve">
     <value>值</value>
-  </data>
-  <data name="DB_NoFilterConditions" xml:space="preserve">
-    <value>尚未添加筛选条件</value>
   </data>
   <data name="DB_MaxResults" xml:space="preserve">
     <value>最多返回</value>

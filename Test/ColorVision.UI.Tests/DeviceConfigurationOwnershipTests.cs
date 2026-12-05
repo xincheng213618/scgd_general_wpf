@@ -4,10 +4,15 @@ using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Devices.Calibration;
+using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Types;
 using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.UI.Authorizations;
+using log4net;
+using log4net.Appender;
+using log4net.Core;
+using log4net.Repository.Hierarchy;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
@@ -23,6 +28,69 @@ namespace ColorVision.UI.Tests;
 public sealed class DeviceConfigurationOwnershipTests
 {
     private const string OriginalCode = "offline-config-owner";
+
+    [Fact]
+    public void DeviceConfigurationAuditRecordsPersistedChangesAndRedactsLicenseValues() => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture(ServiceTypes.FilterWheel);
+        var previousConfig = ConfigService.Instance;
+        var handler = new ConfigHandler { IsAutoSave = false };
+        TestEnvironment.SetConfig(handler);
+        var logger = (Logger)LogManager.GetLogger(typeof(DeviceConfigurationAudit)).Logger;
+        var hierarchy = (Hierarchy)logger.Repository;
+        bool wasConfigured = hierarchy.Configured;
+        var previousLevel = logger.Level;
+        var appender = new MemoryAppender();
+        hierarchy.Configured = true;
+        logger.Level = Level.Info;
+        logger.AddAppender(appender);
+        try
+        {
+            using var device = new DeviceCfwPort(fixture.ReadRow("original"))
+            {
+                ResultDatabaseEndpoint = fixture.Original, RestartRequest = fixture.RecordRestart
+            };
+            device.CommitConfiguration(() =>
+            {
+                device.Config.IsAutoOpen = false;
+                device.Config.SN = "license-value-must-not-appear";
+            });
+            var audit = new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
+            device.DisplayConfig.UseLocalCfwPort = true;
+            audit.SaveDisplaySettings(device.Code, handler);
+            new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)])
+                .SaveDisplaySettings(device.Code, handler);
+            var failedSave = new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
+            File.WriteAllText(handler.ConfigFilePath, string.Empty);
+            device.DisplayConfig.UseLocalCfwPort = false;
+            failedSave.SaveDisplaySettings(device.Code, handler);
+
+            var events = appender.GetEvents().Select(entry => JObject.Parse(entry.RenderedMessage)).ToArray();
+            Assert.Equal(2, events.Length);
+            Assert.All(events, entry =>
+            {
+                Assert.Equal("SettingsChanged", entry.Value<string>("Event"));
+                Assert.Equal(OriginalCode, entry.Value<string>("DeviceCode"));
+            });
+            var serviceChanges = Assert.IsType<JArray>(events[0]["Changes"]).ToDictionary(change => change.Value<string>("Setting")!);
+            Assert.Equal(2, serviceChanges.Count);
+            Assert.True(serviceChanges["ConfigCfwPort.IsAutoOpen"].Value<bool>("PreviousValue"));
+            Assert.False(serviceChanges["ConfigCfwPort.IsAutoOpen"].Value<bool>("Value"));
+            Assert.Equal("[REDACTED]", serviceChanges["ConfigCfwPort.SN"].Value<string>("Value"));
+            var displayChange = Assert.Single(Assert.IsType<JArray>(events[1]["Changes"]));
+            Assert.Equal("DisplayCfwPortConfig.UseLocalCfwPort", displayChange.Value<string>("Setting"));
+            Assert.False(displayChange.Value<bool>("PreviousValue"));
+            Assert.True(displayChange.Value<bool>("Value"));
+        }
+        finally
+        {
+            logger.RemoveAppender(appender);
+            appender.Close();
+            logger.Level = previousLevel;
+            hierarchy.Configured = wasConfigured;
+            TestEnvironment.SetConfig(previousConfig);
+        }
+    });
 
     [Theory]
     [InlineData("current")]
@@ -201,6 +269,100 @@ public sealed class DeviceConfigurationOwnershipTests
     });
 
     [Fact]
+    public void RenamingDeviceChangesOnlyTheStoredAndLiveNamesWithoutRestarting() => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture();
+        using var device = fixture.CreateDevice();
+        DeviceConfigurationTarget target = device.CaptureConfigurationTarget();
+        device.Config.SN = "in-memory SN";
+        var latest = JObject.Parse("""
+            {"Name":"original name","Code":"offline-config-owner","SN":"latest stored SN","FutureSetting":{"Port":5,"Values":[1,null,3]}}
+            """);
+        fixture.WriteConfiguration(latest.ToString(Formatting.None));
+        var liveChanges = new List<string?>();
+        device.PropertyChanged += (_, args) => liveChanges.Add(args.PropertyName);
+
+        device.RenameDevice("new device name", target);
+
+        SysResourceModel saved = fixture.ReadRow("original");
+        Assert.Equal((OriginalCode, "new device name", "original-remark"), (saved.Code, saved.Name, saved.Remark));
+        latest[nameof(DeviceServiceConfig.Name)] = "new device name";
+        Assert.True(JToken.DeepEquals(latest, JObject.Parse(saved.Value!)));
+        Assert.Equal((OriginalCode, saved.Name), (device.Code, device.Name));
+        Assert.Equal((OriginalCode, saved.Name, "in-memory SN"), (device.Config.Code, device.Config.Name, device.Config.SN));
+        Assert.Contains(nameof(DeviceService.Name), liveChanges);
+        Assert.Equal("replacement name", fixture.ReadRow("replacement").Name);
+        Assert.Equal(0, fixture.ReplacementOpens);
+        Assert.Empty(fixture.Restarts);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RenamingDeviceRequiresCurrentPermissionAndConfigurationTarget(bool retireTarget) => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture();
+        using var device = fixture.CreateDevice();
+        DeviceConfigurationTarget target = device.CaptureConfigurationTarget();
+        if (retireTarget)
+        {
+            fixture.RetireOriginal();
+            device.ResultDatabaseEndpoint = fixture.Replacement;
+            Assert.ThrowsAny<InvalidOperationException>(() => device.RenameDevice("rejected name", target));
+        }
+        else
+        {
+            Authorization.Instance.PermissionMode = PermissionMode.User;
+            Assert.Throws<AccessDeniedException>(() => device.RenameDevice("rejected name", target));
+        }
+
+        Assert.Equal(("original name", "original name"), (device.Name, device.Config.Name));
+        SysResourceModel saved = fixture.ReadRow("original"), replacement = fixture.ReadRow("replacement");
+        Assert.Equal((OriginalCode, "original name", "{}"), (saved.Code, saved.Name, saved.Value));
+        Assert.Equal((OriginalCode, "replacement name", "{}"), (replacement.Code, replacement.Name, replacement.Value));
+        Assert.Equal(0, fixture.OriginalOpens);
+        Assert.Equal(0, fixture.ReplacementOpens);
+        Assert.Empty(fixture.Restarts);
+    });
+
+    [Fact]
+    public void RenamingLocalDeviceUsesItsCapturedStoreAfterTheGlobalStoreChanges() => AsAdministrator(() =>
+    {
+        using var fixture = new Fixture();
+        var original = new SysResourceDao(new LocalTemplateStore(fixture.PathFor("local-original")), () => false);
+        var replacement = new SysResourceDao(new LocalTemplateStore(fixture.PathFor("local-replacement")), () => false);
+        SysResourceModel first = Resource("original"), other = Resource("replacement");
+        original.Save(first);
+        replacement.Save(other);
+        Assert.True(first.Id <= -2);
+        Assert.Equal(first.Id, other.Id);
+        SysResourceDao previous = SysResourceDao.Instance;
+        try
+        {
+            SysResourceDao.Instance = original;
+            using var device = new DeviceService<OfflineConfiguration>(first) { RestartRequest = fixture.RecordRestart };
+            DeviceConfigurationTarget target = device.CaptureConfigurationTarget();
+            SysResourceDao.Instance = replacement;
+            var latest = original.GetById(first.Id)!;
+            latest.Value = """{"SN":"latest local SN","DriverData":{"Mode":2}}""";
+            original.Save(latest);
+
+            device.RenameDevice("local renamed device", target);
+
+            SysResourceModel saved = original.GetById(first.Id)!;
+            Assert.Equal((OriginalCode, "local renamed device"), (saved.Code, saved.Name));
+            var expected = JObject.Parse(latest.Value!);
+            expected[nameof(DeviceServiceConfig.Name)] = saved.Name;
+            Assert.True(JToken.DeepEquals(expected, JObject.Parse(saved.Value!)));
+            Assert.Equal((saved.Name, saved.Name), (device.Name, device.Config.Name));
+            SysResourceModel untouched = replacement.GetById(other.Id)!;
+            Assert.Equal((OriginalCode, "replacement name", "{}"), (untouched.Code, untouched.Name, untouched.Value));
+            Assert.Empty(fixture.Restarts);
+        }
+        finally { SysResourceDao.Instance = previous; }
+    });
+
+    [Fact]
     public void RetiredDeviceCannotSaveOrRestartUsingACollidingResourceFromTheNewDatabase() => AsAdministrator(() =>
     {
         using var fixture = new Fixture();
@@ -363,6 +525,13 @@ public sealed class DeviceConfigurationOwnershipTests
         {
             using var db = Open(store);
             return db.Queryable<SysResourceModel>().InSingle(first.Id);
+        }
+
+        internal void WriteConfiguration(string value)
+        {
+            using var db = Open("original");
+            Assert.Equal(1, db.Updateable<SysResourceModel>().SetColumns(row => row.Value == value)
+                .Where(row => row.Id == first.Id).ExecuteCommand());
         }
 
         private SysResourceModel Seed(string store)

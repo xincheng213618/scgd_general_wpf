@@ -194,7 +194,15 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public async Task InitializeAsync()
         {
-            Icon = await MarketplaceClient.GetPluginIconAsync(IconUrl);
+            string? iconUrl = IconUrl;
+            if (iconUrl is { Length: > 1 } && iconUrl[0] == '/' && iconUrl[1] is not ('/' or '\\')
+                && Uri.TryCreate(_sourceUrl, UriKind.Absolute, out Uri? source)
+                && Uri.TryCreate(source, iconUrl, out Uri? resolvedIcon))
+            {
+                iconUrl = resolvedIcon.AbsoluteUri;
+            }
+
+            Icon = await MarketplaceClient.GetPluginIconAsync(iconUrl);
         }
 
         private void OpenProjectUrl()

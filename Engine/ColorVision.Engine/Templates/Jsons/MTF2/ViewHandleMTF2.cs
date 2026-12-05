@@ -1,15 +1,14 @@
 ﻿#pragma warning disable CA1725,CS8601,CS8602,CS8604
 
 using ColorVision.Common.MVVM;
-using ColorVision.Common.Utilities;
 using ColorVision.Database;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Results;
 using ColorVision.ImageEditor.Draw;
-using ColorVision.Solution.Editor.AvalonEditor;
 using log4net;
 using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -73,8 +72,12 @@ namespace ColorVision.Engine.Templates.Jsons.MTF2
         public MTFDetailViewReslut(DetailCommonModel detailCommonModel)
         {
             DetailCommonModel = detailCommonModel;
+            ReadResultFile();
+        }
 
-            var restfile = JsonConvert.DeserializeObject<ResultFile>(detailCommonModel.ResultJson);
+        internal void ReadResultFile()
+        {
+            var restfile = JsonConvert.DeserializeObject<ResultFile>(DetailCommonModel.ResultJson);
             ResultFileName = restfile?.ResultFileName;
 
             if (File.Exists(ResultFileName))
@@ -96,6 +99,7 @@ namespace ColorVision.Engine.Templates.Jsons.MTF2
     public class ViewHandleMTF2 : IResultHandleBase
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ViewHandleMTF2));
+        private static readonly object DebugMenuTag = new();
 
         public override string Name => "MTF";
 
@@ -110,14 +114,24 @@ namespace ColorVision.Engine.Templates.Jsons.MTF2
         public override void SideSave(ViewResultAlg result, string selectedPath)
         {
             var details = result.ViewResults?.ToSpecificViewResults<MTFDetailViewReslut>();
-            if (details?.Count != 1 || details[0].MTFResult is not { } data)
+            if (details?.Count != 1 || details[0].MTFResult is not { } data || !HasExportData(data))
                 throw new InvalidDataException($"MTF 结果 {result.Id} 缺少可导出的明细。");
 
-            IEnumerable<string?[]> rows = data.resultChild is { } grouped
+            IEnumerable<string?[]> rows = data.resultChild is { Count: > 0 } grouped
                 ? GetGroupedExportRows(grouped)
-                : (data.result ?? throw new InvalidDataException($"MTF 结果 {result.Id} 缺少可导出的测点。"))
+                : (data.result ?? [])
                     .Select(item => new[] { item.name, item.x.ToString(), item.y.ToString(), item.w.ToString(), item.h.ToString(), item.mtfValue?.ToString() });
             AlgorithmSideDataFiles.WriteCsv(result, selectedPath, $"{result.Batch}{result.ResultType}.csv", ["name", "x", "y", "w", "h", "mtfValue"], rows);
+        }
+
+        private static List<MTFItem>? GetFlatItems(MTFResult? data) =>
+            data?.result is { } items && items.TrueForAll(item => item != null) ? items : null;
+
+        private static bool HasExportData(MTFResult? data)
+        {
+            if (data?.resultChild is { Count: > 0 } groups)
+                return groups.TrueForAll(group => group != null && group.childRects?.TrueForAll(rect => rect != null) != false);
+            return data?.result != null ? GetFlatItems(data) != null : data?.resultChild != null;
         }
 
         private static IEnumerable<string?[]> GetGroupedExportRows(IEnumerable<ResultChildItem> groups)
@@ -135,124 +149,86 @@ namespace ColorVision.Engine.Templates.Jsons.MTF2
 
         public override void Load(ViewResultContext ctx, ViewResultAlg result)
         {
-            if (result.ViewResults == null)
+            if (result.ViewResults != null) return;
+            MTFDetailViewReslut? detail = null;
+            if (result.TryReadPersistedDetails(DeatilCommonDao.Instance, out var detailCommonModels) && detailCommonModels.Count > 0)
             {
-                List<DetailCommonModel> detailCommonModels = result.ReadPersistedDetails(DeatilCommonDao.Instance);
-                log.Info($"查询到 {detailCommonModels.Count} 条 DetailCommonModel 记录，Pid={result.Id}");
-                result.ViewResults = new ObservableCollection<IViewResult>();
-
-                if (detailCommonModels.Count > 0)
+                detail = new MTFDetailViewReslut { DetailCommonModel = detailCommonModels[0] };
+                try { detail.ReadResultFile(); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
                 {
-                    MTFDetailViewReslut mtfresult = new MTFDetailViewReslut(detailCommonModels[0]);
-                    result.ViewResults.Add(mtfresult);
-
-                    RelayCommand SelectrelayCommand = new RelayCommand(a =>
-                    {
-                        PlatformHelper.OpenFolderAndSelectFile(mtfresult.ResultFileName);
-
-                    }, a => File.Exists(mtfresult.ResultFileName));
-
-                    RelayCommand OpenrelayCommand = new RelayCommand(a =>
-                    {
-                        AvalonEditWindow avalonEditWindow = new AvalonEditWindow(mtfresult.ResultFileName) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                        avalonEditWindow.ShowDialog();
-                    }, a => File.Exists(mtfresult.ResultFileName));
-
-
-                    result.ContextMenu.Items.Add(new MenuItem() { Header = string.Format(Properties.Resources.SelectResultSetFormat, "2.0"), Command = SelectrelayCommand });
-                    result.ContextMenu.Items.Add(new MenuItem() { Header = string.Format(Properties.Resources.OpenResultSetFormat, "2.0"), Command = OpenrelayCommand });
-
-
-
-                    void ExportToPoi()
-                    {
-                        int old1 = TemplatePoi.Params.Count;
-                        TemplatePoi templatePoi1 = new TemplatePoi();
-                        templatePoi1.ImportTemp = new PoiParam() { Name = templatePoi1.NewCreateFileName("poi") };
-                        templatePoi1.ImportTemp.Height = 400;
-                        templatePoi1.ImportTemp.Width = 300;
-                        templatePoi1.ImportTemp.PoiConfig.BackgroundFilePath = result.FilePath;
-                        foreach (var item in mtfresult.MTFResult.result)
-                        {
-                            PoiPoint poiPoint = new PoiPoint()
-                            {
-                                Name = item.name,
-                                PixX = item.x,
-                                PixY = item.y,
-                                PixHeight =item.w,
-                                PixWidth = item.h,
-                                PointType = PoiShape.Rect,
-                                Id = item.id
-                            };
-                            templatePoi1.ImportTemp.PoiPoints.Add(poiPoint);
-                        }
-
-
-                        templatePoi1.OpenCreate();
-                        int next1 = TemplatePoi.Params.Count;
-                        if (next1 == old1 + 1)
-                        {
-                            new EditPoiParam(TemplatePoi.Params[next1 - 1].Value).ShowDialog();
-                        }
-                    }
-                    RelayCommand ExportToPoiCommand = new RelayCommand(a => ExportToPoi());
-                    result.ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.CreateToPOI, Command = ExportToPoiCommand });
+                    log.Warn($"无法读取 MTF 2.0 结果 {result.Id} 的明细。", error);
                 }
-
-                result.ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Debug, Command = new RelayCommand(a => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam() { Type = typeof(AlgorithmMTF2), ImageFilePath = result.FilePath })) });
             }
+            result.SetResultFileCommands(detail?.ResultFileName, string.Format(Properties.Resources.SelectResultSetFormat, "2.0"),
+                string.Format(Properties.Resources.OpenResultSetFormat, "2.0"));
+
+            if (detail?.MTFResult is { } data && HasExportData(data))
+            {
+                result.ViewResults = new ObservableCollection<IViewResult> { detail };
+                if (GetFlatItems(data) is { Count: > 0 } items)
+                    result.ContextMenu.Items.Add(new MenuItem { Header = Properties.Resources.CreateToPOI, Command = new RelayCommand(_ => ExportToPoi(result, items)) });
+            }
+            if (!result.ContextMenu.Items.OfType<MenuItem>().Any(item => ReferenceEquals(item.Tag, DebugMenuTag)))
+                result.ContextMenu.Items.Add(new MenuItem { Header = Properties.Resources.Debug, Tag = DebugMenuTag, Command = new RelayCommand(_ => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam { Type = typeof(AlgorithmMTF2), ImageFilePath = result.FilePath })) });
+        }
+
+        private static void ExportToPoi(ViewResultAlg result, IEnumerable<MTFItem> items)
+        {
+            int previousCount = TemplatePoi.Params.Count;
+            var template = new TemplatePoi();
+            var points = new PoiParam { Name = template.NewCreateFileName("poi"), Height = 400, Width = 300 };
+            points.PoiConfig.BackgroundFilePath = result.FilePath;
+            foreach (var item in items)
+            {
+                points.PoiPoints.Add(new PoiPoint
+                {
+                    Name = item.name, PixX = item.x, PixY = item.y, PixHeight = item.w, PixWidth = item.h,
+                    PointType = PoiShape.Rect, Id = item.id,
+                });
+            }
+            template.ImportTemp = points;
+            template.OpenCreate();
+            if (TemplatePoi.Params.Count == previousCount + 1)
+                new EditPoiParam(TemplatePoi.Params[^1].Value).ShowDialog();
         }
 
         public override void Handle(ViewResultContext ctx, ViewResultAlg result)
         {
             OpenSourceImage(ctx, result);
 
-            if (result.ViewResults.Count == 1)
+            List<MTFItem>? items = result.ViewResults is { Count: 1 } && result.ViewResults[0] is MTFDetailViewReslut detail
+                ? GetFlatItems(detail.MTFResult) : null;
+            if (items == null)
             {
-                if (result.ViewResults[0] is MTFDetailViewReslut mTFDetailViewReslut)
-                {
-                    int id = 0;
-                    if (mTFDetailViewReslut.MTFResult.result.Count != 0)
-                    {
-                        foreach (var item in mTFDetailViewReslut.MTFResult.result)
-                        {
-                            id++;
-                            DVRectangleText Rectangle = new();
-                            Rectangle.Attribute.Rect = new Rect(item.x,item.y,item.w,item.h);
-                            Rectangle.Attribute.Brush = Brushes.Transparent;
-                            Rectangle.Attribute.Pen = new Pen(Brushes.Red, OverlayPenThickness);
-                            Rectangle.Attribute.Id = id;
-                            Rectangle.Attribute.Text = item.name;
-                            Rectangle.Attribute.FontSize = OverlayFontSize;
-                            Rectangle.Attribute.Msg = FormatNumber(item.mtfValue);
-                            Rectangle.Render();
-                            ctx.ImageView.AddVisual(Rectangle);
-                        }
-                    }
-
-                    List<string> header = new() {"mtfvalue", "name", "x","y","w","h" };
-                    List<string> bdHeader = new() { "mtfValue" ,"name", "x", "y", "w", "h"};
-
-                    if (ctx.ListView.View is GridView gridView)
-                    {
-                        ctx.LeftGridViewColumnVisibilitys.Clear();
-                        gridView.Columns.Clear();
-                        for (int i = 0; i < header.Count; i++)
-                            gridView.Columns.Add(new GridViewColumn() { Header = header[i], DisplayMemberBinding = new Binding(bdHeader[i]) });
-                        ctx.ListView.ItemsSource = mTFDetailViewReslut?.MTFResult?.result;
-                    }
-                }
-            }
-            else
-            {
-
+                ctx.ListView.ItemsSource = null;
+                return;
             }
 
+            for (int index = 0; index < items.Count; index++)
+            {
+                MTFItem item = items[index];
+                if (item.w < 0 || item.h < 0) continue;
+                DVRectangleText rectangle = new();
+                rectangle.Attribute.Rect = new Rect(item.x, item.y, item.w, item.h);
+                rectangle.Attribute.Brush = Brushes.Transparent;
+                rectangle.Attribute.Pen = new Pen(Brushes.Red, OverlayPenThickness);
+                rectangle.Attribute.Id = index + 1;
+                rectangle.Attribute.Text = item.name;
+                rectangle.Attribute.FontSize = OverlayFontSize;
+                rectangle.Attribute.Msg = FormatNumber(item.mtfValue);
+                rectangle.Render();
+                ctx.ImageView.AddVisual(rectangle);
+            }
 
-
+            if (ctx.ListView.View is GridView gridView)
+            {
+                ctx.LeftGridViewColumnVisibilitys.Clear();
+                gridView.Columns.Clear();
+                foreach (string property in new[] { "mtfValue", "name", "x", "y", "w", "h" })
+                    gridView.Columns.Add(new GridViewColumn { Header = property == "mtfValue" ? "mtfvalue" : property, DisplayMemberBinding = new Binding(property) });
+                ctx.ListView.ItemsSource = items;
+            }
         }
-
-
-
     }
 }

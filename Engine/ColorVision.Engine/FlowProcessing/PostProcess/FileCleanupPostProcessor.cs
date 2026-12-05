@@ -63,28 +63,41 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
                 return true;
             }
 
-            if (string.IsNullOrWhiteSpace(Config.FolderPath))
+            string configuredFolder = Config.FolderPath;
+            if (string.IsNullOrWhiteSpace(configuredFolder))
             {
                 log.Warn("FileCleanupPostProcessor: 文件夹路径未配置");
-                return true; // Don't fail the batch
-            }
-
-            if (!Directory.Exists(Config.FolderPath))
-            {
-                log.Warn($"FileCleanupPostProcessor: 文件夹不存在 {Config.FolderPath}");
-                return true; // Don't fail the batch
+                return false;
             }
 
             try
             {
+                string rootFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configuredFolder));
+                if (!Directory.Exists(rootFolder))
+                {
+                    log.Warn($"FileCleanupPostProcessor: 无法访问清理目录 {rootFolder}");
+                    return false;
+                }
+                if ((File.GetAttributes(rootFolder) & FileAttributes.ReparsePoint) != 0)
+                {
+                    log.Warn($"FileCleanupPostProcessor: 清理目录不能是链接或联接点 {rootFolder}");
+                    return false;
+                }
+
                 // Parse file extensions
                 var extensions = ParseExtensions(Config.FileExtensions);
                 
                 // Get all files matching the criteria
-                var searchOption = Config.IncludeSubfolders ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
+                var searchOptions = new EnumerationOptions
+                {
+                    RecurseSubdirectories = Config.IncludeSubfolders,
+                    AttributesToSkip = FileAttributes.ReparsePoint,
+                    IgnoreInaccessible = false,
+                    MatchType = MatchType.Win32
+                };
                 var pattern = string.IsNullOrWhiteSpace(Config.FilePattern) ? "*.*" : Config.FilePattern;
                 
-                var allFiles = Directory.GetFiles(Config.FolderPath, pattern, searchOption);
+                var allFiles = Directory.GetFiles(rootFolder, pattern, searchOptions);
                 
                 // Filter by extensions if specified
                 var files = extensions.Count > 0
@@ -93,58 +106,32 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
 
                 if (files.Count == 0)
                 {
-                    log.Info($"FileCleanupPostProcessor: 文件夹中没有匹配的文件 {Config.FolderPath}");
+                    log.Info($"FileCleanupPostProcessor: 文件夹中没有匹配的文件 {rootFolder}");
                     return true;
                 }
 
-                // Filter by age if specified
-                if (Config.DeleteOlderThanDays > 0)
-                {
-                    var cutoffDate = DateTime.Now.AddDays(-Config.DeleteOlderThanDays);
-                    var filteredFiles = new List<string>();
-                    
-                    foreach (var file in files)
-                    {
-                        try
-                        {
-                            if (File.GetLastWriteTime(file) < cutoffDate)
-                            {
-                                filteredFiles.Add(file);
-                            }
-                        }
-                        catch
-                        {
-                            // Skip files we can't access
-                        }
-                    }
-                    
-                    files = filteredFiles;
-                    
-                    if (files.Count == 0)
-                    {
-                        log.Info($"FileCleanupPostProcessor: 没有早于 {Config.DeleteOlderThanDays} 天的文件");
-                        return true;
-                    }
-                }
-
-                // Create FileInfo objects only for files that passed the filters
+                bool succeeded = true;
+                DateTime? cutoffDate = Config.DeleteOlderThanDays > 0 ? DateTime.Now.AddDays(-Config.DeleteOlderThanDays) : null;
                 var fileInfos = new List<FileInfo>();
                 foreach (var file in files)
                 {
                     try
                     {
-                        fileInfos.Add(new FileInfo(file));
+                        var fileInfo = new FileInfo(file);
+                        DateTime lastWriteTime = fileInfo.LastWriteTime;
+                        if (cutoffDate == null || lastWriteTime < cutoffDate.Value) fileInfos.Add(fileInfo);
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        // Skip files we can't access
+                        succeeded = false;
+                        log.Warn($"读取待清理文件失败: {file}", ex);
                     }
                 }
                 
                 // Sort by last write time
                 fileInfos.Sort((a, b) => b.LastWriteTime.CompareTo(a.LastWriteTime));
 
-                if (Config.KeepRecentFiles > 0 && fileInfos.Count > Config.KeepRecentFiles)
+                if (Config.KeepRecentFiles > 0)
                 {
                     // Remove the most recent files from deletion list
                     fileInfos = fileInfos.Skip(Config.KeepRecentFiles).ToList();
@@ -153,7 +140,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
                 if (fileInfos.Count == 0)
                 {
                     log.Info("FileCleanupPostProcessor: 根据保留规则，没有文件需要删除");
-                    return true;
+                    return succeeded;
                 }
 
                 // Delete files
@@ -166,7 +153,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
                     try
                     {
                         long fileSize = fileInfo.Length;
-                        string folder = fileInfo.DirectoryName;
+                        string? folder = fileInfo.DirectoryName;
                         File.Delete(fileInfo.FullName);
                         deletedSize += fileSize;
                         deletedCount++;
@@ -179,28 +166,27 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
                     }
                     catch (Exception ex)
                     {
-                        log.Warn($"删除文件失败: {fileInfo.Name}", ex);
+                        succeeded = false;
+                        log.Warn($"删除文件失败: {fileInfo.FullName}", ex);
                     }
                 }
 
                 log.Info($"FileCleanupPostProcessor: 清理完成。删除了 {deletedCount} 个文件，释放了 {deletedSize / (1024 * 1024)}MB");
 
                 // Delete empty folders if requested
-                if (Config.DeleteEmptyFolders && foldersToCheck.Count > 0)
-                {
-                    DeleteEmptyFolders(foldersToCheck, Config.FolderPath);
-                }
+                if (Config.DeleteEmptyFolders && foldersToCheck.Count > 0 && !DeleteEmptyFolders(foldersToCheck, rootFolder))
+                    succeeded = false;
 
-                return true;
+                return succeeded;
             }
             catch (Exception ex)
             {
                 log.Error("FileCleanupPostProcessor 执行失败", ex);
-                return true; // Don't fail the batch on errors
+                return false;
             }
         }
 
-        private static void DeleteEmptyFolders(HashSet<string> foldersToCheck, string rootFolder)
+        private static bool DeleteEmptyFolders(HashSet<string> foldersToCheck, string rootFolder)
         {
             // Order folders by depth (deepest first) to delete from bottom up
             var sortedFolders = foldersToCheck
@@ -208,6 +194,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
                 .ToList();
 
             int deletedFolderCount = 0;
+            bool succeeded = true;
 
             foreach (var folder in sortedFolders)
             {
@@ -228,6 +215,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
                 }
                 catch (Exception ex)
                 {
+                    succeeded = false;
                     log.Warn($"删除空文件夹失败: {folder}", ex);
                 }
             }
@@ -236,6 +224,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
             {
                 log.Info($"FileCleanupPostProcessor: 删除了 {deletedFolderCount} 个空文件夹");
             }
+            return succeeded;
         }
 
         private static HashSet<string> ParseExtensions(string extensionsStr)

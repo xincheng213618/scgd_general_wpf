@@ -6,6 +6,7 @@ using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.PhyCameras.Group;
+using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Services.Terminal;
 using ColorVision.Engine.Services.Types;
 using ColorVision.UI;
@@ -32,8 +33,11 @@ namespace ColorVision.Engine.Services
         private static ServiceManager _instance;
         private static readonly object _locker = new();
         private readonly Dispatcher _dispatcher;
+        private readonly Action<ServiceManager>? _applyPendingRcUpdates;
         private long _reloadGeneration;
         private MySqlConnectedEndpoint? _directoryEndpoint;
+        private SysResourceDao? _directoryLocalResources;
+        private volatile bool _hasLoadedDirectory;
         private readonly Dictionary<IDisPlayControl, DeviceService> _copilotDisplayDevices = new();
         private IDisposable? _copilotAgentExtensionRegistration;
         private DeviceService? _currentCopilotDisplayDevice;
@@ -71,8 +75,13 @@ namespace ColorVision.Engine.Services
         public ObservableCollection<DeviceService> LastGenControl { get; set; } = new ObservableCollection<DeviceService>();
 
         public event EventHandler ServiceChanged;
+        internal bool HasLoadedDirectory => _hasLoadedDirectory;
 
-        public ServiceManager() : this(Application.Current.Dispatcher)
+        internal bool OwnsConfigurationSource(SysResourceDao resourceDao, MySqlConnectedEndpoint? endpoint) =>
+            _hasLoadedDirectory && (endpoint == null ? ReferenceEquals(_directoryLocalResources, resourceDao)
+                : ReferenceEquals(_directoryEndpoint, endpoint));
+
+        public ServiceManager() : this(Application.Current.Dispatcher, static manager => MqttRCService.GetInstance().ApplyPendingServiceUpdates(manager))
         {
             DisPlayManager.GetInstance().SelectedControlChanged += DisPlayManager_SelectedControlChanged;
             DeviceServices.CollectionChanged += DeviceServices_CollectionChanged;
@@ -80,7 +89,11 @@ namespace ColorVision.Engine.Services
             MySqlControl.GetInstance().MySqlConnectChanged += MySqlConnectionChanged;
         }
 
-        internal ServiceManager(Dispatcher dispatcher) => _dispatcher = dispatcher;
+        internal ServiceManager(Dispatcher dispatcher, Action<ServiceManager>? applyPendingRcUpdates = null)
+        {
+            _dispatcher = dispatcher;
+            _applyPendingRcUpdates = applyPendingRcUpdates;
+        }
 
         internal void ForgetDeletedDevice(DeviceService device)
         {
@@ -105,6 +118,7 @@ namespace ColorVision.Engine.Services
                     if (device.GetDisplayControl() is IDisPlayControl disPlayControl)
                     {
                         _copilotDisplayDevices[disPlayControl] = device;
+                        DisplayControlNameEditor.Attach(disPlayControl, () => device.Name, device.ShowRenameDeviceDialog);
                         displayControls.Add(disPlayControl);
                     }
                 }
@@ -143,6 +157,7 @@ namespace ColorVision.Engine.Services
                             if (displayControl is IDisPlayControl disPlayControl)
                             {
                                 _copilotDisplayDevices[disPlayControl] = device;
+                                DisplayControlNameEditor.Attach(disPlayControl, () => device.Name, device.ShowRenameDeviceDialog);
                                 displayControls.Add(disPlayControl);
                             }
                         }
@@ -211,7 +226,7 @@ namespace ColorVision.Engine.Services
                 return Task.CompletedTask;
             }
             var source = new ServiceLoadSource(SysResourceDao.Instance, endpoint);
-            return ReloadServicesAsync(() => ReadServiceHierarchy(source), source.IsCurrent);
+            return ReloadServicesAsync(() => ReadServiceHierarchy(source), source.IsCurrent, GenDeviceDisplayControl);
         }
 
         // The directory still belongs to the same workstation database. Keep open device sessions;
@@ -230,7 +245,8 @@ namespace ColorVision.Engine.Services
             _directoryEndpoint = endpoint;
         }
 
-        internal async Task<bool> ReloadServicesAsync(Func<ServiceHierarchySnapshot> read, Func<bool> sourceIsCurrent)
+        internal async Task<bool> ReloadServicesAsync(Func<ServiceHierarchySnapshot> read, Func<bool> sourceIsCurrent,
+            Action? publishDisplayControls = null)
         {
             _dispatcher.VerifyAccess();
             long generation = ++_reloadGeneration;
@@ -251,7 +267,7 @@ namespace ColorVision.Engine.Services
                 return await _dispatcher.InvokeAsync(() =>
                 {
                     if (generation != _reloadGeneration || !sourceIsCurrent()) return false;
-                    ApplyServiceHierarchy(snapshot, totalStopwatch);
+                    ApplyServiceHierarchy(snapshot, totalStopwatch, publishDisplayControls);
                     return true;
                 }, DispatcherPriority.Background).Task.ConfigureAwait(false);
             }
@@ -269,7 +285,8 @@ namespace ColorVision.Engine.Services
         private static void LogReadFailure(Exception error) =>
             log.Error("Failed to read the service hierarchy. Existing services were retained.", error);
 
-        private void ApplyServiceHierarchy(ServiceHierarchySnapshot snapshot, Stopwatch totalStopwatch)
+        private void ApplyServiceHierarchy(ServiceHierarchySnapshot snapshot, Stopwatch totalStopwatch,
+            Action? publishDisplayControls = null)
         {
             _dispatcher.VerifyAccess();
             ClearCurrentCopilotDeviceContext();
@@ -390,7 +407,21 @@ namespace ColorVision.Engine.Services
             }
             long childResourceBuildMs = phaseStopwatch.ElapsedMilliseconds;
             _directoryEndpoint = snapshot.Endpoint;
-            ServiceChanged?.Invoke(this, new EventArgs());
+            _directoryLocalResources = snapshot.LocalResourceDao;
+            _hasLoadedDirectory = true;
+            try
+            {
+                if (publishDisplayControls != null)
+                {
+                    try { _applyPendingRcUpdates?.Invoke(this); }
+                    catch (Exception error) { log.Warn("Failed to apply pending RC updates to the recovered service hierarchy.", error); }
+                    publishDisplayControls();
+                }
+            }
+            finally
+            {
+                ServiceChanged?.Invoke(this, new EventArgs());
+            }
             totalStopwatch.Stop();
             string deviceTimings = string.Join(", ", deviceCreationStats
                 .OrderByDescending(item => item.Value.Milliseconds)

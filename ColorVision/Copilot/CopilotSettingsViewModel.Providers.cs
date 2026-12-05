@@ -28,7 +28,7 @@ namespace ColorVision.Copilot
             foreach (var provider in Providers) provider.Dispose();
             Providers.Clear();
             foreach (var group in Profiles.GroupBy(profile => profile.EffectiveConnectionId))
-                Providers.Add(new CopilotProviderSettings(group, () => MarkSettingsPending("模型设置已修改，点击应用或保存后生效。")));
+                Providers.Add(new CopilotProviderSettings(group, () => MarkSettingsPending(DisplayText.Get("模型设置已修改，点击应用或保存后生效。"))));
             SelectedProvider = Providers.FirstOrDefault(provider => provider.Id == id) ?? Providers.FirstOrDefault();
         }
 
@@ -68,7 +68,7 @@ namespace ColorVision.Copilot
             SelectedProfile = first;
             RebuildProviders();
             IsAddingModel = false;
-            MarkSettingsPending("已添加供应商，可填写连接信息和选择模型，点击应用或保存后生效。");
+            MarkSettingsPending(DisplayText.Get("已添加供应商，可填写连接信息和选择模型，点击应用或保存后生效。"));
         }
 
         public CopilotProfileConfig CreateModelDraft(CopilotProfileConfig? source)
@@ -91,9 +91,9 @@ namespace ColorVision.Copilot
             error = string.Empty;
             var provider = SelectedProvider;
             if (provider == null) return false;
-            if (!draft.IsLocalCodex && string.IsNullOrWhiteSpace(draft.Model)) error = "请输入模型 ID。";
-            else if (provider.Models.Any(model => !ReferenceEquals(model, original) && string.Equals(model.Model, draft.Model, StringComparison.OrdinalIgnoreCase))) error = "此供应商已存在相同模型。";
-            else if (draft.MaxTokens >= (draft.ContextWindowTokens > 0 ? draft.ContextWindowTokens : AgentContextWindowTokens)) error = "最大输出 Token 必须小于上下文窗口（含继承的 Agent 默认值）。";
+            if (!draft.IsLocalCodex && string.IsNullOrWhiteSpace(draft.Model)) error = DisplayText.Get("请输入模型 ID。");
+            else if (provider.Models.Any(model => !ReferenceEquals(model, original) && string.Equals(model.Model, draft.Model, StringComparison.OrdinalIgnoreCase))) error = DisplayText.Get("此供应商已存在相同模型。");
+            else if (draft.MaxTokens >= (draft.ContextWindowTokens > 0 ? draft.ContextWindowTokens : AgentContextWindowTokens)) error = DisplayText.Get("最大输出 Token 必须小于上下文窗口（含继承的 Agent 默认值）。");
             if (error.Length > 0) return false;
             foreach (var model in provider.Models) model.ConnectionId = provider.Id;
             draft.ConnectionId = provider.Id;
@@ -103,7 +103,7 @@ namespace ColorVision.Copilot
             else Profiles[Profiles.IndexOf(original)] = draft;
             SelectedProfile = draft;
             RebuildProviders();
-            MarkSettingsPending("模型配置已更新，点击应用或保存后生效。");
+            MarkSettingsPending(DisplayText.Get("模型配置已更新，点击应用或保存后生效。"));
             return true;
         }
 
@@ -113,7 +113,7 @@ namespace ColorVision.Copilot
             foreach (var model in SelectedProvider.Models) Profiles.Remove(model);
             SelectedProfile = Profiles.FirstOrDefault();
             RebuildProviders();
-            MarkSettingsPending("已删除供应商，点击应用或保存后生效。");
+            MarkSettingsPending(DisplayText.Get("已删除供应商，点击应用或保存后生效。"));
         }
 
         public void DeleteModel(CopilotProfileConfig model)
@@ -122,7 +122,7 @@ namespace ColorVision.Copilot
             Profiles.Remove(model);
             SelectedProfile = SelectedProvider.Models.First(item => !ReferenceEquals(item, model));
             RebuildProviders();
-            MarkSettingsPending("已删除模型，点击应用或保存后生效。");
+            MarkSettingsPending(DisplayText.Get("已删除模型，点击应用或保存后生效。"));
         }
     }
 }

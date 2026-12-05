@@ -22,6 +22,25 @@ public sealed class LocalSmuSessionTests
     private static LocalSmuParameters Point(Channel channel = Channel.A) => new() { Channel = channel, MeasureValue = 5, LimitValue = 10 };
 
     [Theory]
+    [InlineData(2, 9.909999530030929e37, "电流")]
+    [InlineData(-9.91e37, 0.001, "电压")]
+    [InlineData(2, 9e35, "电流")]
+    public async Task OrdinaryPointRejectsOverrangeBeforePublishingAndClosesItsChannel(double voltage, double amperes, string quantity)
+    {
+        var sdk = new FakeNative { PointVoltage = voltage, PointCurrentAmps = amperes };
+        await using var session = new LocalSmuSession(sdk);
+        var config = Config();
+        await session.OpenAsync(config);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => session.CaptureAsync(config, Point(Channel.B), false, false, true));
+        Assert.Contains($"{quantity}测量超量程", error.Message);
+        Assert.Equal(Channel.B, Assert.Single(sdk.ClosedOutputs));
+        Assert.Contains(error.Message.Split('\n')[0], session.GetCommunicationLog(out _));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.CaptureAsync(config, Point(Channel.B), false, false, true, read: true));
+        Assert.Equal(0, sdk.Reads);
+    }
+
+    [Theory]
     [InlineData("current")]
     [InlineData("new-output")]
     [InlineData("reopened")]

@@ -28,19 +28,17 @@ final class OperationsDashboardRefreshPolicy {
         return toolbarActionVisible && !manualRefreshInFlight;
     }
 
-    static boolean showsRemoteToolboxAction(
+    static boolean showsToolboxAction(
             boolean hasOperationsProfile,
             boolean dashboardVisible,
             boolean toolboxDestination,
-            boolean remoteDashboard,
             boolean connectionRecoveryVisible,
-            boolean hasRelayClient) {
+            boolean hasTransportClient) {
         return hasOperationsProfile
                 && dashboardVisible
                 && toolboxDestination
-                && remoteDashboard
                 && !connectionRecoveryVisible
-                && hasRelayClient;
+                && hasTransportClient;
     }
 
     static boolean showsProblemCenterAction(
@@ -94,14 +92,15 @@ final class OperationsDashboardRefreshPolicy {
         if (!success) {
             return "刷新失败 · 连接仍不可达";
         }
+        if (relay && !hostFresh) {
+            return "固定中继可达 · 等待电脑更新签名状态";
+        }
         if (!summaryAvailable) {
             return "刷新未完成 · 实时摘要不可用";
         }
         if (!relay) {
             return "刷新完成 · 现场直连";
         }
-        return hostFresh
-                ? "刷新完成 · 电脑在线"
-                : "刷新完成 · 电脑仍未上线";
+        return "刷新完成 · 电脑在线";
     }
 }

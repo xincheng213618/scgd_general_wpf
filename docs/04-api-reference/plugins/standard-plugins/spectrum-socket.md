@@ -46,8 +46,8 @@ related: ["plugins.spectrum","ui.socket-protocol"]
 | `SpectrumStatus` | 读取 Manager 当前属性；`200` 只表示状态读取成功 | 连接、采集配置及 `WindowOpen`，不含标定 readiness |
 | `SpectrumConnect` | `Params` 去空白并转小写后，只有 `disconnect` 进入断开；其他值（包括空值、空串和拼错的值）都进入连接 | `IsConnected`、`IsCalibrationReady`、`CalibrationStatus` |
 | `SpectrumDarkCalibration` | 已连接；`PerformDarkCalibrationAsync(requireAutomaticControl: true)` 要求自动校零参数中所选的 Shutter 或滤色轮可用并执行暗场；成功返回 `200` | 未设置 |
-| `SpectrumAutoIntTime` | 已连接；`TryGetAutoIntegrationTimeAsync` 成功得到时间并写回 Manager 后返回 `200` | 数值 `IntTime` |
-| `SpectrumMeasure` | 已连接，Manager 再检查标定和采集条件；直接等待本次 `MeasureAsync` 的结果，不从窗口列表找最新记录 | 本次结果的色度等字段，以及响应构造时 Manager 的 `IntTime` |
+| `SpectrumAutoIntTime` | 已连接。`TryGetAutoIntegrationTimeAsync` 成功后，将换算前的自动积分值写入 Manager 的输入配置 | 数值 `IntTime`，启用同步频率时返回换算后的时间 |
+| `SpectrumMeasure` | 已连接，Manager 再检查标定和采集条件。直接等待本次 `MeasureAsync` 的结果 | 本次测量的色度等字段和实际 `IntTime`、`Average` |
 
 除 `SpectrumConnect` 外，当前四个 handler 不使用 `Params`。`SpectrumConnect` 不是严格的参数校验 API，不能用未知参数探测能力而假定不会连接设备。
 
@@ -69,11 +69,11 @@ Socket 校零不回退到人工遮光，复用 [Spectrum 的 Shutter/滤色轮�
 
 三个耗时 handler 同步等待异步 Manager API，并分别建立校零/自动积分 `30` 秒、测量 `60` 秒的 `CancellationTokenSource`。**这是合作式取消触发时间，不是响应或设备停止的硬截止。** native 同步调用不接收该令牌，快门或滤色轮的恢复也不会被它强制中断：
 
-- 校零在 native 暗场调用前检查取消，调用后还等待所选遮光控制器恢复，但没有最终再次检查令牌。自动积分只在进入设备工作时检查取消，之后的 native 自动积分、可选同步频率调整和 `IntTime` 写回没有最终取消检查。两者都可能超过 `30` 秒后仍返回 `200`。
+- 校零在 native 暗场调用前检查取消。成功采暗并恢复光路后，写入暗谱前再次检查。自动积分在调用前和返回后检查，取消时保留原输入。设备操作失败也可能直接返回业务失败。
 - 测量有多个取消检查点，成功捕获后、保存结果前还会检查一次。只有检测到取消并抛出 `OperationCanceledException` 才走取消响应；失败捕获也可能直接走业务失败。同步保存阶段不接收令牌，因此在该阶段触发 `60` 秒取消仍可能提交结果并返回成功。
 - 请求超时、客户端断开或 `-4` 响应都不是设备安全停止证明。已经执行的暗场、快门、滤色轮或其他设备动作不会因令牌取消而自动回滚；设备锁等工作返回后才释放。
 
-自动积分成功表示得到并写回一个时间，不表示可选同步频率调整也成功：`TryGetAutoIntegrationTimeAsync` 对后者失败只记录警告，仍可使用原自动积分值返回 `200`。
+自动积分成功时，返回值为当前设置下可用于采集的积分时间。启用同步频率时在 C# 中换算，并保留换算前的自动积分值作为下次测量输入。同步参数无效会导致操作失败。换算过程无需额外采集一帧亮谱。
 
 ## 测量返回字段与持久化
 
@@ -90,7 +90,8 @@ Socket 校零不回退到人工遮光，复用 [Spectrum 的 Shutter/滤色轮�
 | `ColorPurity` / `Ra` | D65 参考白点的兴奋纯度（0～1）、CIE 13.3 Ra，数值或 null |
 | `IP` | 字符串，带 `%` 后缀 |
 | `Blue` | 字符串，比例乘 `100` 后取两位小数的文本，**不带 `%`**；分母为零时为 `"0"` |
-| `IntTime` | 响应构造时的 `SpectrometerManager.IntTime`，数值；不是从本次结果的不可变快照读取 |
+| `IntTime` | 本次亮谱采集使用的积分时间，单位 ms，数值 |
+| `Average` | 本次亮谱采集使用的平均次数，整数 |
 
 以下是字段类型示例，数值为合成数据；字符串由当前实现的 `ToString()` 产生，不能把示例的小数格式当成跨区域设置的格式保证：
 
@@ -106,7 +107,7 @@ Socket 校零不回退到人工遮光，复用 [Spectrum 的 Shutter/滤色轮�
     "CCT": 6504, "Duv": 0.003,
     "DominantWavelength": 530.2, "PeakWavelength": 531.5,
     "HalfBandwidth": 2.1, "ColorPurity": 0.85, "Ra": 95,
-    "IP": "85%", "Blue": "12.5", "IntTime": 150.5
+    "IP": "85%", "Blue": "12.5", "IntTime": 150.5, "Average": 2
   }
 }
 ```

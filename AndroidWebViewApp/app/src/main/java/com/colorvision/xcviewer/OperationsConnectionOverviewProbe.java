@@ -1,7 +1,5 @@
 package com.colorvision.xcviewer;
 
-import org.json.JSONObject;
-
 final class OperationsConnectionOverviewProbe {
     enum Channel {
         CHECKING,
@@ -20,82 +18,28 @@ final class OperationsConnectionOverviewProbe {
     static Result run(
             boolean relayFirst,
             long nowMilliseconds,
-            DirectCheck directCheck,
-            RelayCheck relayCheck) {
-        if (relayFirst) {
-            Exception relayFailure;
-            try {
-                return relayResult(relayCheck.run(), nowMilliseconds);
-            } catch (Exception ex) {
-                relayFailure = ex;
-                if (!canFallbackAfter(ex)) {
-                    return revoked(null, relayFailure);
-                }
-            }
-            try {
-                directCheck.run();
-                return direct();
-            } catch (Exception directFailure) {
-                return canFallbackAfter(directFailure)
-                        ? unavailable(directFailure, relayFailure)
-                        : revoked(directFailure, relayFailure);
-            }
+            OperationsConnectionProbe.DirectRead directCheck,
+            OperationsConnectionProbe.RelayRead relayCheck) {
+        OperationsConnectionProbe.Result result = OperationsConnectionProbe.run(
+                relayFirst, directCheck, relayCheck, () -> nowMilliseconds);
+        Channel channel;
+        switch (result.channel) {
+            case DIRECT:
+                channel = Channel.DIRECT;
+                break;
+            case RELAY_FRESH:
+            case RELAY_STALE:
+                channel = Channel.RELAY;
+                break;
+            default:
+                channel = Channel.UNAVAILABLE;
+                break;
         }
-
-        Exception directFailure;
-        try {
-            directCheck.run();
-            return direct();
-        } catch (Exception ex) {
-            directFailure = ex;
-            if (!canFallbackAfter(ex)) {
-                return revoked(directFailure, null);
-            }
-        }
-        try {
-            return relayResult(relayCheck.run(), nowMilliseconds);
-        } catch (Exception relayFailure) {
-            return canFallbackAfter(relayFailure)
-                    ? unavailable(directFailure, relayFailure)
-                    : revoked(directFailure, relayFailure);
-        }
-    }
-
-    private static Result relayResult(JSONObject response, long nowMilliseconds) {
-        if (response == null) {
-            throw new IllegalStateException("incomplete_relay_response");
-        }
-        JSONObject host = response.optJSONObject("host");
-        boolean hostFresh = host != null && OperationsRelayPolicy.isHostFresh(
-                host.optLong("signedAt", 0L), nowMilliseconds);
-        return new Result(Channel.RELAY, hostFresh, false, null, null);
-    }
-
-    private static Result direct() {
-        return new Result(Channel.DIRECT, true, false, null, null);
-    }
-
-    private static Result unavailable(Exception directFailure, Exception relayFailure) {
-        return new Result(Channel.UNAVAILABLE, false, false,
-                directFailure, relayFailure);
-    }
-
-    private static Result revoked(Exception directFailure, Exception relayFailure) {
-        return new Result(Channel.UNAVAILABLE, false, true,
-                directFailure, relayFailure);
-    }
-
-    private static boolean canFallbackAfter(Exception exception) {
-        return OperationsConnectionPreference.canFallbackAfter(
-                exception == null ? null : exception.getMessage());
-    }
-
-    interface DirectCheck {
-        void run() throws Exception;
-    }
-
-    interface RelayCheck {
-        JSONObject run() throws Exception;
+        return new Result(channel,
+                result.channel == OperationsConnectionProbe.Channel.DIRECT
+                        || result.channel == OperationsConnectionProbe.Channel.RELAY_FRESH,
+                result.channel == OperationsConnectionProbe.Channel.REVOKED,
+                result.directFailure, result.relayFailure);
     }
 
     static final class Result {

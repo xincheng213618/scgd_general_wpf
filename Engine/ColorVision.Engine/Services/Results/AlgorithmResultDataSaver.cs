@@ -25,7 +25,7 @@ namespace ColorVision.Engine.Services.Results
             if (result == null) return false;
             try
             {
-                return FindHandler(result) != null;
+                return FindExportHandler(result) != null;
             }
             catch (Exception)
             {
@@ -34,22 +34,25 @@ namespace ColorVision.Engine.Services.Results
             }
         }
 
-        public static void Save(ViewResultContext context, ViewResultAlg result, string selectedPath)
+        public static void Save(ViewResultContext context, ViewResultAlg result, string selectedPath) =>
+            SaveCore(context, result, selectedPath);
+
+        private static bool SaveCore(ViewResultContext context, ViewResultAlg result, string selectedPath)
         {
-            var resultHandle = FindHandler(result);
+            var resultHandle = FindExportHandler(result);
             if (resultHandle == null)
-                return;
+                return false;
 
             resultHandle.Load(context, result);
             resultHandle.SideSave(result, selectedPath);
+            return true;
         }
 
         internal static bool TrySave(ViewResultContext context, ViewResultAlg result, string selectedPath)
         {
             try
             {
-                Save(context, result, selectedPath);
-                return true;
+                return SaveCore(context, result, selectedPath);
             }
             catch (Exception error)
             {
@@ -113,9 +116,10 @@ namespace ColorVision.Engine.Services.Results
             result.ContextMenu.Items.Add(saveDataMenuItem);
         }
 
-        private static IResultHandleBase? FindHandler(ViewResultAlg result)
+        private static IResultHandleBase? FindExportHandler(ViewResultAlg result)
         {
-            return ResultHandleRegistry.GetInstance().ResultHandles.FirstOrDefault(item => item.CanHandle1(result));
+            var handler = ResultHandleRegistry.GetInstance().ResultHandles.FirstOrDefault(item => item.CanHandle1(result));
+            return handler is { SupportsSideSave: true } ? handler : null;
         }
     }
 }

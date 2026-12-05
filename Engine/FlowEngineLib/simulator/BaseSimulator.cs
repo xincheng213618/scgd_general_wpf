@@ -119,9 +119,9 @@ internal class BaseSimulator : STNode
 		{
 			return;
 		}
-		if (e.TargetOption.Data != null)
+		if (e.Data != null)
 		{
-			MQActionEvent mQActionEvent = (MQActionEvent)e.TargetOption.Data;
+			MQActionEvent mQActionEvent = (MQActionEvent)e.Data;
 			if (mQActionEvent != null)
 			{
 				SetOptionText(m_in, mQActionEvent.Message);

@@ -117,7 +117,7 @@ namespace ColorVision.Core
                 long validationMs = stage.ElapsedMilliseconds;
                 cancellationToken.ThrowIfCancellationRequested();
                 stage.Restart();
-                string request = JsonSerializer.Serialize(new { files = snapshot, options = settings }, RequestJsonOptions);
+                string request = JsonSerializer.Serialize(new { files = snapshot, options = settings, inputFilesReadLocked = true }, RequestJsonOptions);
                 int code = executeNative(request, actualMode, out output);
                 long nativeMs = stage.ElapsedMilliseconds;
                 cancellationToken.ThrowIfCancellationRequested();
@@ -143,7 +143,6 @@ namespace ColorVision.Core
         {
             if (requested == FileFusionMode.CPU) return requested;
             if (requested == FileFusionMode.Auto) return count >= 5 && cudaAvailable() ? FileFusionMode.GPU : FileFusionMode.CPU;
-            if (count < 5) throw new NotSupportedException("GPU 景深融合至少需要五张图片；2–4 张图片请选择 CPU 或自动模式。");
             if (!cudaAvailable()) throw new NotSupportedException("CUDA 不可用，请选择 CPU 或自动模式。");
             return requested;
         }

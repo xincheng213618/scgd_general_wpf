@@ -36,9 +36,12 @@ namespace ColorVision.Engine.Services.Devices.Sensor
                 EditSensor window = new(this);
                 window.Owner = Application.Current.GetActiveWindow();
                 window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                var audit = new DeviceConfigurationAudit(DisplayConfig, [nameof(DisplaySensorConfig.UseLocalSensor), nameof(DisplaySensorConfig.ConnectTimeout),
+                    nameof(DisplaySensorConfig.DataBits), nameof(DisplaySensorConfig.Parity), nameof(DisplaySensorConfig.StopBits),
+                    nameof(DisplaySensorConfig.DtrEnable), nameof(DisplaySensorConfig.RtsEnable)]);
                 if (window.ShowDialog() == true && TryAdmitConfigurationEdit(window.OpeningConfigurationTarget, window.Owner))
                 {
-                    if (window.Draft.DisplaySettingsChanged) ConfigHandler.GetInstance().Save<DisplayConfigManager>();
+                    if (window.Draft.DisplaySettingsChanged) audit.SaveDisplaySettings(Code, ConfigHandler.GetInstance());
                     if (window.Draft.ServiceSettingsChanged) TryConfigurationAction(window.Owner,
                         () => SaveEditedConfiguration(window.OpeningConfigurationTarget, null));
                 }

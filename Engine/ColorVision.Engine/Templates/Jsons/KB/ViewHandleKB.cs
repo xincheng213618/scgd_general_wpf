@@ -30,7 +30,8 @@ namespace ColorVision.Engine.Templates.Jsons.KB
             if (string.IsNullOrWhiteSpace(result.ResultImagFile))
                 throw new FileNotFoundException($"Keyboard result {result.Id} has no annotated image.");
             var rows = details.OfType<PoiPointResultModel>().Select(item => new[] { item.PoiName, item.Value });
-            AlgorithmSideDataFiles.WriteCsv(result, selectedPath, $"{result.Batch}.csv", ["PoiName", "Value"], rows, result.ResultImagFile);
+            AlgorithmSideDataFiles.WriteCsv(result, selectedPath, $"{result.Batch}.csv", ["PoiName", "Value"], rows, result.ResultImagFile,
+                static stream => DecodeAnnotation(stream));
         }
 
 
@@ -46,17 +47,12 @@ namespace ColorVision.Engine.Templates.Jsons.KB
         {
             if (File.Exists(result.ResultImagFile))
             {
-				using (var stream = File.OpenRead(result.ResultImagFile))
-				{
-					BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-					BitmapSource bitmapSource = decoder.Frames[0];
-					WriteableBitmap writeableBitmap = new WriteableBitmap(bitmapSource);
-
-                    ctx.ImageView.Config.FilePath = result.ResultImagFile;
-                    ctx.ImageView.OpenImage(writeableBitmap); // 你的方法如果支持这样调用
-                    ctx.ImageView.UpdateZoomAndScale();
-                }
-			}
+                using var stream = File.OpenRead(result.ResultImagFile);
+                var bitmap = DecodeAnnotation(stream);
+                ctx.ImageView.Config.FilePath = result.ResultImagFile;
+                ctx.ImageView.OpenImage(bitmap);
+                ctx.ImageView.UpdateZoomAndScale();
+            }
             else
             {
                 OpenSourceImage(ctx, result);
@@ -89,6 +85,14 @@ namespace ColorVision.Engine.Templates.Jsons.KB
                     gridView.Columns.Add(new GridViewColumn() { Header = header[i], DisplayMemberBinding = new Binding(bdHeader[i]) });
                 ctx.ListView.ItemsSource = details;
             }
+        }
+
+        private static WriteableBitmap DecodeAnnotation(Stream stream)
+        {
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            if (decoder.Frames.Count == 0)
+                throw new InvalidDataException("Keyboard annotation contains no readable image frame.");
+            return new WriteableBitmap(decoder.Frames[0]);
         }
     }
 

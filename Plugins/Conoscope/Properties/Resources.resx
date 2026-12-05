@@ -523,24 +523,14 @@
   <data name="MsgSelectExportFolder" xml:space="preserve">
     <value>选择导出文件夹</value>
   </data>
-  <data name="MsgExportDone" xml:space="preserve">
-    <value>导出完成，共导出 {0} 个文件到:
-{1}</value>
-  </data>
   <data name="MsgExportFailed" xml:space="preserve">
     <value>导出失败: {0}</value>
   </data>
   <data name="MsgSelectAzimuthFirst" xml:space="preserve">
     <value>请先选择一个方位角</value>
   </data>
-  <data name="MsgAzimuthExportSuccess" xml:space="preserve">
-    <value>方位角 {0}° 导出成功</value>
-  </data>
   <data name="MsgSelectPolarFirst" xml:space="preserve">
     <value>请先选择一个极角</value>
-  </data>
-  <data name="MsgPolarExportSuccess" xml:space="preserve">
-    <value>极角 {0}° 导出成功</value>
   </data>
   <data name="MsgNoFixedLightSource" xml:space="preserve">
     <value>当前色差基准不是固定光源</value>
@@ -598,15 +588,6 @@
   </data>
   <data name="LabelRefCurve" xml:space="preserve">
     <value>参考曲线</value>
-  </data>
-  <data name="LabelMode" xml:space="preserve">
-    <value>模式</value>
-  </data>
-  <data name="LabelCurrentValue" xml:space="preserve">
-    <value>当前值</value>
-  </data>
-  <data name="LabelGraph" xml:space="preserve">
-    <value>图形</value>
   </data>
   <data name="CbiD65" xml:space="preserve">
     <value>D65 光源</value>
@@ -763,9 +744,6 @@
   </data>
   <data name="MsgSettingsError" xml:space="preserve">
     <value>设置错误: {0}</value>
-  </data>
-  <data name="MsgEnterFilePrefix" xml:space="preserve">
-    <value>请输入文件前缀</value>
   </data>
   <data name="MsgInvalidAzimuthStep" xml:space="preserve">
     <value>方位角步进必须是0.1-180之间的数值</value>
@@ -1196,9 +1174,6 @@
   <data name="MsgNoValidCurve" xml:space="preserve">
     <value>当前曲线没有有效数值，无法保留快照。</value>
   </data>
-  <data name="MsgFixedCrossSectionExportSuccess" xml:space="preserve">
-    <value>固定角度 {0}° 的 H/V 截线已导出。</value>
-  </data>
   <data name="SnapshotSessionHint" xml:space="preserve">
     <value>所有文档共享此会话；关闭图像仍保留快照。导入会话会追加曲线，保存会话可在下次恢复。</value>
   </data>
@@ -1457,5 +1432,32 @@
   </data>
   <data name="AngularRayCounts" xml:space="preserve">
     <value>镜像角度采样 {0}，参考缺测 {1}</value>
+  </data>
+  <data name="CvcieChannelBufferNotContiguous" xml:space="preserve">
+    <value>CVCIE 色度通道需要连续的 Float32 缓冲。</value>
+  </data>
+  <data name="CvcieChannelDataTooLarge" xml:space="preserve">
+    <value>CVCIE 通道数据过大。</value>
+  </data>
+  <data name="CvcieFileChanged" xml:space="preserve">
+    <value>CVCIE 文件已改变，请重新加载：{0}</value>
+  </data>
+  <data name="CvcieIncompleteXyzData" xml:space="preserve">
+    <value>CVCIE 数据长度不足以容纳 X/Y/Z 通道。</value>
+  </data>
+  <data name="CvcieInvalidHeader" xml:space="preserve">
+    <value>CVCIE 数据头无效。</value>
+  </data>
+  <data name="CvcieRequiresColorChannels" xml:space="preserve">
+    <value>Conoscope 的 CVCIE 数据至少需要 3 个通道。Channels={0}。</value>
+  </data>
+  <data name="CvcieRequiresFloat32" xml:space="preserve">
+    <value>Conoscope 仅支持 32 位浮点 CVCIE 数据。Bpp={0}。</value>
+  </data>
+  <data name="SourceRequiresCvcieOrCalibratedCvraw" xml:space="preserve">
+    <value>Conoscope 需要 CVCIE 或带有可重放色度校正参数的 CVRAW 文件。</value>
+  </data>
+  <data name="SourceRequiresXyzChannels" xml:space="preserve">
+    <value>Conoscope 需要完整的 XYZ 三通道色度数据。</value>
   </data>
 </root>

@@ -11,7 +11,7 @@ public class OperationsDashboardAdvisorTest {
         OperationsDashboardAdvisor.Recommendation recommendation =
                 OperationsDashboardAdvisor.staleRemoteSnapshot();
 
-        assertEquals("电脑未上线 · 运行连接自检", recommendation.label);
+        assertEquals("电脑状态已过期 · 运行连接自检", recommendation.label);
         assertEquals(OperationsDashboardAdvisor.ACTION_CONNECTION_CHECK, recommendation.action);
     }
 

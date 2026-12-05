@@ -562,9 +562,10 @@ public class STNodeOption
 			return;
 		}
 		if (!_IsInput && _Owner?.OnOutputDataTransfer(this) == false) return;
+		object data = _Data;
 		foreach (STNodeOption item in m_hs_connected)
 		{
-			item.OnDataTransfer(new STNodeOptionEventArgs(isSponsor: true, this, ConnectionStatus.Connected));
+			item.OnDataTransfer(new STNodeOptionEventArgs(isSponsor: true, this, ConnectionStatus.Connected, data));
 		}
 	}
 

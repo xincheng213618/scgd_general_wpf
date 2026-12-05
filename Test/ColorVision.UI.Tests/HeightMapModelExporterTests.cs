@@ -55,6 +55,32 @@ public sealed class HeightMapModelExporterTests
     }
 
     [Fact]
+    public async Task LargeObjKeepsGridCoordinatesAndNearbyCustomValues()
+    {
+        const int side = 64, count = side * side;
+        var vertices = new Vector3Collection(Enumerable.Range(0, count).Select(index => new Vector3(index % side, index / side, 1)));
+        vertices[side + 1] = new Vector3(MathF.BitIncrement(1), -0.0f, MathF.BitDecrement(1));
+        vertices[^1] = new Vector3(-float.Epsilon, -1, -0.0f);
+        var normals = new Vector3Collection(Enumerable.Repeat(Vector3.UnitZ, count));
+        Vector2[] uvs = Enumerable.Range(0, count).Select(index => new Vector2((index % 256 + 0.5f) / 256, 0.5f)).ToArray();
+        uvs[1].X = MathF.BitDecrement(uvs[1].X);
+        uvs[1024].Y = MathF.BitIncrement(uvs[1024].Y);
+        uvs[^1] = new Vector2(-float.Epsilon, 0.5f);
+        var sample = new HeightMapSample(new byte[count], null, side, side);
+        var geometry = new HeightMapDxGeometry(sample, vertices, normals, new Vector2Collection(uvs), new IntCollection([0, 1, side]), null);
+        using var output = new ExportDirectory();
+        string path = Path.Combine(output.Path, "palette.obj");
+
+        await HeightMapModelExporter.ExportAsync(geometry, null, 1, path, false, CancellationToken.None);
+
+        var expectedPositions = vertices.Select(point => FormattableString.Invariant($"v {(double)point.X:R} {(double)point.Y:R} {(double)point.Z:R}"));
+        var expectedUvs = uvs.Select(point => FormattableString.Invariant($"vt {(double)point.X:R} {(double)(1 - point.Y):R}"));
+        string[] lines = await File.ReadAllLinesAsync(path);
+        Assert.Equal(expectedPositions, lines.Where(line => line.StartsWith("v ", StringComparison.Ordinal)));
+        Assert.Equal(expectedUvs, lines.Where(line => line.StartsWith("vt ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task BinaryStl_HasStandardLengthScaledCoordinatesAndGeometricFaceNormal()
     {
         using var output = new ExportDirectory();

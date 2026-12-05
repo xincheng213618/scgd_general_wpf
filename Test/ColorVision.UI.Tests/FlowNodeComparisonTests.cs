@@ -1,3 +1,4 @@
+using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using SqlSugar;
 using System.IO;
@@ -56,6 +57,187 @@ public sealed class FlowNodeComparisonTests : IDisposable
         Assert.Equal("a-current", source.GetMessagePayloads(currentMessage.Id).RecvPayload);
         Assert.Equal("b-current", new FlowAnalysisDataSource(otherPath).GetMessagePayloads(currentMessage.Id).RecvPayload);
         Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void HistoryKeepsBlankSerialOnlyForAnExactlyLinkedExecution()
+    {
+        string path = Path.Combine(_directory, "blank-linked-serial.db");
+        const string node = "fov";
+        FlowRunRecord currentRun;
+        FlowNodeRecord current, previous;
+        FlowNodeMessage currentMessage, previousMessage;
+        using (SqlSugarClient db = CreateDatabase(path))
+        {
+            currentRun = AddRun(db, 31, "current", "flow-a");
+            (current, currentMessage) = AddNode(db, 31, "current", node, "current");
+            AddRun(db, 32, "previous", "flow-a");
+            (previous, previousMessage) = AddNode(db, 32, "previous", node, "previous");
+            AddRun(db, 32, "foreign", "flow-b");
+            var (_, foreignMessage) = AddNode(db, 32, "foreign", node, "foreign");
+            db.Updateable<FlowNodeMessage>().SetColumns(row => row.SerialNumber == " \t")
+                .Where(row => row.Id == previousMessage.Id || row.Id == foreignMessage.Id).ExecuteCommand();
+            db.Insertable(new FlowNodeMessage { BatchId = 32, NodeId = node, SendTime = _time, SerialNumber = "" }).ExecuteCommand();
+            db.Insertable(new FlowNodeMessage { BatchId = 31, NodeId = node, SendTime = _time, SerialNumber = "", NodeRecordId = previous.Id }).ExecuteCommand();
+            db.Insertable(new FlowNodeMessage { BatchId = 32, NodeId = node, SendTime = _time, SerialNumber = "foreign", NodeRecordId = previous.Id }).ExecuteCommand();
+        }
+
+        var source = new FlowAnalysisDataSource(path);
+        FlowNodeComparisonHistory history = source.GetNodeComparisonHistory(Session(source, current, currentMessage, currentRun), current);
+
+        Assert.True(history.HasFlowIdentity);
+        Assert.Equal(new[] { currentMessage.Id, previousMessage.Id }, history.Messages.Select(message => message.Id).Order());
+        Assert.Equal(previousMessage.Id, Assert.Single(history.BuildRows(), row => row.Record.Id == previous.Id).Message?.Id);
+    }
+
+    [Fact]
+    public void HistoryRequiresAttemptOwnershipWhenFlowsReuseBothBatchAndSerial()
+    {
+        string path = Path.Combine(_directory, "shared-run-pair.db");
+        const int batch = 10;
+        const string serial = "shared";
+        const string node = "fov";
+        FlowRunRecord currentRun;
+        FlowNodeRecord current, previous, legacy;
+        FlowNodeMessage currentMessage, legacyMessage;
+        using (SqlSugarClient db = CreateDatabase(path))
+        {
+            currentRun = AddRun(db, batch, serial, "flow-a");
+            (current, currentMessage) = AddNode(db, batch, serial, node, "current");
+            LinkAttempt(currentRun, current);
+
+            FlowRunRecord previousRun = AddRun(db, batch, serial, "flow-a");
+            FlowNodeMessage unlinkedMessage;
+            (previous, unlinkedMessage) = AddNode(db, batch, serial, node, "unlinked");
+            LinkAttempt(previousRun, previous);
+            db.Updateable<FlowNodeMessage>().SetColumns(row => row.NodeRecordId == null)
+                .Where(row => row.Id == unlinkedMessage.Id).ExecuteCommand();
+
+            FlowRunRecord foreignRun = AddRun(db, batch, serial, "flow-b");
+            var (foreign, _) = AddNode(db, batch, serial, node, "foreign");
+            LinkAttempt(foreignRun, foreign);
+            AddNode(db, batch, serial, node, "no-attempt");
+
+            AddRun(db, null, "legacy", "flow-a");
+            (legacy, legacyMessage) = AddNode(db, 11, "legacy", node, "legacy");
+
+            void LinkAttempt(FlowRunRecord run, FlowNodeRecord row) => db.Insertable(new FlowNodeAttempt
+            {
+                RunRecordId = run.Id, LegacyNodeRecordId = row.Id, NodeId = row.NodeId,
+                InvocationId = Guid.NewGuid().ToString("N"), AttemptNo = 1, StartedTimeUtc = _time,
+            }).ExecuteCommand();
+        }
+
+        byte[] before = File.ReadAllBytes(path);
+        var source = new FlowAnalysisDataSource(path);
+        FlowNodeComparisonHistory history = source.GetNodeComparisonHistory(Session(source, current, currentMessage, currentRun), current);
+        Assert.Equal(new[] { current.Id, previous.Id, legacy.Id }, history.Records.Select(row => row.Id).Order());
+        Assert.Equal(new[] { currentMessage.Id, legacyMessage.Id }, history.Messages.Select(row => row.Id).Order());
+        Assert.Null(Assert.Single(history.BuildRows(), row => row.Record.Id == previous.Id).Message);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Theory]
+    [InlineData("same-product")]
+    [InlineData("\t\u3000")]
+    public void UnbatchedJournalComparisonUsesAttemptsInsteadOfReusedSerials(string serial)
+    {
+        string path = Path.Combine(_directory, "unbatched-run-pair.db");
+        const string node = "fov";
+        FlowRunRecord currentRun;
+        FlowNodeRecord current, previous;
+        FlowNodeMessage currentMessage, previousMessage;
+        using (SqlSugarClient db = CreateDatabase(path))
+        {
+            string previousSerial = string.IsNullOrWhiteSpace(serial) ? string.Empty : serial;
+            currentRun = AddLocalRun(serial, "flow-a");
+            (current, currentMessage) = AddLinkedNode(currentRun, serial);
+            (previous, previousMessage) = AddLinkedNode(AddLocalRun(previousSerial, "flow-a"), previousSerial);
+            AddLinkedNode(AddLocalRun(serial, "flow-b"), serial);
+            AddNode(db, 0, serial, node, "unowned local node");
+
+            AddRun(db, null, serial, "flow-a"); // Old SN-only summaries must yield to exact runs.
+            AddRun(db, 27, serial, "flow-b");
+            AddNode(db, 27, serial, node, "unrelated business batch");
+
+            FlowRunRecord AddLocalRun(string runSerial, string key) => AddRun(db, null, runSerial, key, _time.ToUniversalTime());
+
+            (FlowNodeRecord Record, FlowNodeMessage Message) AddLinkedNode(FlowRunRecord run, string runSerial)
+            {
+                var data = AddNode(db, 0, runSerial, node, "recorded node");
+                db.Insertable(new FlowNodeAttempt
+                {
+                    RunRecordId = run.Id, LegacyNodeRecordId = data.Item1.Id, NodeId = node,
+                    InvocationId = Guid.NewGuid().ToString("N"), AttemptNo = 1, StartedTimeUtc = _time,
+                }).ExecuteCommand();
+                return data;
+            }
+        }
+
+        byte[] before = File.ReadAllBytes(path);
+        var source = new FlowAnalysisDataSource(path);
+        FlowNodeComparisonHistory history = source.GetNodeComparisonHistory(Session(source, current, currentMessage, currentRun), current);
+        Assert.True(history.HasFlowIdentity);
+        Assert.Equal(new[] { current.Id, previous.Id }, history.Records.Select(row => row.Id).Order());
+        Assert.Equal(new[] { currentMessage.Id, previousMessage.Id }, history.Messages.Select(row => row.Id).Order());
+        Assert.All(history.BuildRows(), row => Assert.Equal(row.Record.Id, row.Message?.NodeRecordId));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ComparisonKeepsRunOwnershipWhenCleanupCommitsMidRead(bool offline)
+    {
+        string path = Path.Combine(_directory, "comparison-snapshot.db");
+        const int batch = 10;
+        const string serial = "shared";
+        const string nodeId = "fov";
+        using SqlSugarClient writer = CreateDatabase(path);
+        writer.Ado.ExecuteCommand("PRAGMA journal_mode=WAL");
+        FlowRunRecord currentRun = AddRun(writer, batch, serial, "flow-a");
+        var (current, currentMessage) = AddNode(writer, batch, serial, nodeId, "current");
+        AddRun(writer, 11, "previous", "flow-a");
+        var (previous, previousMessage) = AddNode(writer, 11, "previous", nodeId, "previous");
+        FlowRunRecord foreignRun = AddRun(writer, batch, serial, "flow-b");
+        var (foreign, foreignMessage) = AddNode(writer, batch, serial, nodeId, "foreign");
+        writer.Insertable(new[]
+        {
+            new FlowNodeAttempt { RunRecordId = currentRun.Id, LegacyNodeRecordId = current.Id, NodeId = nodeId, InvocationId = "current", AttemptNo = 1, StartedTimeUtc = _time },
+            new FlowNodeAttempt { RunRecordId = foreignRun.Id, LegacyNodeRecordId = foreign.Id, NodeId = nodeId, InvocationId = "foreign", AttemptNo = 1, StartedTimeUtc = _time },
+        }).ExecuteCommand();
+
+        var source = new FlowAnalysisDataSource(offline ? path : null);
+        using SqlSugarClient reader = offline ? new ReadOnlySqliteDatabase(path).OpenClient() : new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = writer.CurrentConnectionConfig.ConnectionString, DbType = DbType.Sqlite, IsAutoCloseConnection = true,
+        });
+        bool loadingNodes = false;
+        bool cleanupCommitted = false;
+        reader.Aop.OnLogExecuting = (sql, _) =>
+        {
+            if (sql.Contains("FlowNodeRecord", StringComparison.OrdinalIgnoreCase))
+                loadingNodes = true;
+            if (!loadingNodes || cleanupCommitted || !sql.Contains("FlowRunRecord", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            writer.Ado.BeginTran();
+            writer.Deleteable<FlowNodeMessage>().Where(row => row.Id == foreignMessage.Id).ExecuteCommand();
+            writer.Deleteable<FlowNodeAttempt>().Where(row => row.RunRecordId == foreignRun.Id).ExecuteCommand();
+            writer.Deleteable<FlowNodeRecord>().Where(row => row.Id == foreign.Id).ExecuteCommand();
+            writer.Deleteable<FlowRunRecord>().Where(row => row.Id == foreignRun.Id).ExecuteCommand();
+            writer.Ado.CommitTran();
+            cleanupCommitted = true;
+        };
+
+        FlowExecutionAnalysisSession session = Session(source, current, currentMessage, currentRun);
+        FlowNodeComparisonHistory history = source.GetNodeComparisonHistory(session, current, reader);
+
+        Assert.True(cleanupCommitted);
+        Assert.True(history.HasFlowIdentity);
+        Assert.Equal(new[] { current.Id, previous.Id }, history.Records.Select(row => row.Id).Order());
+        Assert.Equal(new[] { currentMessage.Id, previousMessage.Id }, history.Messages.Select(row => row.Id).Order());
+        Assert.Null(reader.Ado.Transaction);
     }
 
     [Fact]
@@ -233,6 +415,25 @@ public sealed class FlowNodeComparisonTests : IDisposable
     }
 
     [Fact]
+    public void HistoryOutcomePreservesStatusPrecedenceAcrossMessages()
+    {
+        var record = new FlowNodeRecord { StartTime = _time, EndTime = _time.AddSeconds(1) };
+        var success = new FlowNodeMessage { State = FlowMessageState.Sent, StatusCode = 0 };
+        var unknown = new FlowNodeMessage { State = FlowMessageState.Sent };
+        var failure = new FlowNodeMessage { State = FlowMessageState.Success, StatusCode = -1 };
+        var timeout = new FlowNodeMessage { State = FlowMessageState.Timeout, StatusCode = 0 };
+        var canceled = new FlowNodeMessage { State = FlowMessageState.Success, StatusCode = -4 };
+
+        Assert.Equal(FlowNodeExecutionOutcome.Succeeded, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [success]));
+        Assert.Equal(FlowNodeExecutionOutcome.Completed, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [success, unknown]));
+        Assert.Equal(FlowNodeExecutionOutcome.Failed, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [success, failure]));
+        Assert.Equal(FlowNodeExecutionOutcome.Failed, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [success, timeout]));
+        Assert.Equal(FlowNodeExecutionOutcome.Canceled, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [failure, timeout, canceled]));
+        record.EndTime = null;
+        Assert.Equal(FlowNodeExecutionOutcome.Failed, FlowExecutionAnalysisPresentation.GetNodeExecutionOutcome(record, [canceled]));
+    }
+
+    [Fact]
     public void LinkedMessagesKeepBatchAndSerialRulesAndTakePrecedenceOverLegacyMatches()
     {
         var record = new FlowNodeRecord
@@ -342,6 +543,7 @@ public sealed class FlowNodeComparisonTests : IDisposable
     public void SelectingAndFilteringBatchesKeepsThePinnedPayload()
     {
         string path = Path.Combine(_directory, "ui.db");
+        string previousSerial = "previous-" + new string('A', 300) + "-long-tail";
         FlowNodeRecord current;
         FlowNodeMessage currentMessage;
         FlowRunRecord run;
@@ -349,8 +551,8 @@ public sealed class FlowNodeComparisonTests : IDisposable
         {
             run = AddRun(db, 10, "current", "flow-a");
             (current, currentMessage) = AddNode(db, 10, "current", "fov", "{\"FOV\":40}");
-            AddRun(db, 11, "previous", "flow-a");
-            AddNode(db, 11, "previous", "fov", "{\"FOV\":42}");
+            AddRun(db, 11, previousSerial, "flow-a");
+            AddNode(db, 11, previousSerial, "fov", "{\"FOV\":42}");
         }
         WpfTestHost.Invoke(() =>
         {
@@ -368,11 +570,14 @@ public sealed class FlowNodeComparisonTests : IDisposable
                 page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
                 Assert.True(operations.ObservedOperation);
                 PumpUntil(() => baseline.Text.Contains("40") && selected.Text.Contains("40") && list.Items.Count == 2);
+                search.Text = $"  {_time:yyyy/MM/dd HH:mm:ss.fff} · COMPLETE · sn CURRENT  ";
+                Assert.Equal(10, Assert.Single(list.Items.Cast<FlowNodeComparisonRow>()).BatchId);
+                search.Clear();
                 list.SelectedItem = list.Items.Cast<FlowNodeComparisonRow>().Single(row => row.BatchId == 11);
                 PumpUntil(() => selected.Text.Contains("42"));
                 Assert.Contains("40", baseline.Text);
-                search.Text = "previous";
-                Assert.Single(list.Items.Cast<FlowNodeComparisonRow>());
+                search.Text = "LoNg-TaIl";
+                Assert.Equal(11, Assert.Single(list.Items.Cast<FlowNodeComparisonRow>()).BatchId);
                 PumpUntil(() => selected.Text.Contains("42"));
                 Assert.Contains("40", baseline.Text);
                 ((Button)page.FindName("BaselineButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -438,9 +643,13 @@ public sealed class FlowNodeComparisonTests : IDisposable
         return db;
     }
 
-    private FlowRunRecord AddRun(SqlSugarClient db, int? batch, string serial, string key)
+    private FlowRunRecord AddRun(SqlSugarClient db, int? batch, string serial, string key, DateTime? startedTimeUtc = null)
     {
-        var run = new FlowRunRecord { BatchId = batch, SerialNumber = serial, TemplateId = 1, FlowKey = key, FlowName = "same-name", CompletedTime = _time, RunKey = Guid.NewGuid().ToString() };
+        var run = new FlowRunRecord
+        {
+            BatchId = batch, SerialNumber = serial, TemplateId = 1, FlowKey = key, FlowName = "same-name",
+            StartedTimeUtc = startedTimeUtc, CompletedTime = _time, RunKey = Guid.NewGuid().ToString(),
+        };
         run.Id = db.Insertable(run).ExecuteReturnIdentity();
         return run;
     }

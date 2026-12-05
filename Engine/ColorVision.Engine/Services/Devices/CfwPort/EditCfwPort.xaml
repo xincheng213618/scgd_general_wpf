@@ -35,6 +35,8 @@
                                  Margin="5,0,0,0" Style="{StaticResource TextBox.Small}"
                                  AutomationProperties.Name="{x:Static properties:Resources.FrameDisplayName}"/>
                     </DockPanel>
+                    <StackPanel x:Name="LocalModeField"/>
+                    <StackPanel x:Name="AutoConnectField" Visibility="{Binding UseLocalCfwPort, Converter={StaticResource bool2VisibilityConverter1}}"/>
                     <StackPanel x:Name="DeviceFields"/>
                     <StackPanel x:Name="LicenseFields" Visibility="{Binding UseLocalCfwPort, Converter={StaticResource bool2VisibilityConverter1}}"/>
                 </StackPanel>

@@ -13,6 +13,9 @@ final class PairingFailurePresentation {
     static final String SECURITY_REJECTED = "security_rejected";
     static final String COMPUTER_UNREACHABLE = "computer_unreachable";
     static final String APPROVAL_REJECTED = "approval_rejected";
+    static final String CLAIM_NOT_FOUND = "claim_not_found";
+    static final String CLAIM_NOT_ACCEPTED = "claim_not_accepted";
+    static final String IDENTITY_UNAVAILABLE = "identity_unavailable";
     static final String UNKNOWN = "unknown";
 
     private PairingFailurePresentation() {
@@ -29,15 +32,18 @@ final class PairingFailurePresentation {
         }
         String message = exception == null || exception.getMessage() == null
                 ? "" : exception.getMessage();
+        if (message.contains("pairing_claim_not_found")) {
+            return CLAIM_NOT_FOUND;
+        }
         if (message.contains("pairing_qr_expired")
-                || message.contains("pairing_challenge_invalid_or_expired")
-                || message.contains("pairing_claim_not_found")) {
+                || message.contains("pairing_challenge_invalid_or_expired")) {
             return EXPIRED_QR;
         }
         if (message.contains("pairing_qr_unsupported")) {
             return UNSUPPORTED_QR;
         }
         if (message.contains("pairing_qr_security_invalid")
+                || message.contains("invalid_pending_operations_pairing")
                 || message.contains("Certificate pin mismatch")
                 || message.contains("invalid_pairing_signature")
                 || message.contains("invalid_pairing_encoding")
@@ -69,6 +75,15 @@ final class PairingFailurePresentation {
         if (APPROVAL_REJECTED.equals(reason)) {
             return "电脑端已拒绝配对";
         }
+        if (CLAIM_NOT_FOUND.equals(reason)) {
+            return "电脑端找不到这次申请";
+        }
+        if (CLAIM_NOT_ACCEPTED.equals(reason)) {
+            return "配对码不可再提交";
+        }
+        if (IDENTITY_UNAVAILABLE.equals(reason)) {
+            return "原设备授权已不可用";
+        }
         if (INVALID_QR.equals(reason)) {
             return "无法识别配对码";
         }
@@ -91,6 +106,15 @@ final class PairingFailurePresentation {
         if (APPROVAL_REJECTED.equals(reason)) {
             return "电脑端拒绝了这台手机。本次设备证明不会保存；需要连接时请重新生成配对码。";
         }
+        if (CLAIM_NOT_FOUND.equals(reason)) {
+            return "电脑端未保留这次申请。请在电脑端生成新的配对码后重新扫描。";
+        }
+        if (CLAIM_NOT_ACCEPTED.equals(reason)) {
+            return "电脑端没有登记这台手机的申请。配对码可能已被使用或过期，请生成新码后重新扫描。";
+        }
+        if (IDENTITY_UNAVAILABLE.equals(reason)) {
+            return "电脑端已撤销原授权，或手机上的设备密钥已变化。请重新扫码配对。";
+        }
         if (INVALID_QR.equals(reason)) {
             return "当前二维码不是有效的 ColorVision 安全配对码。请从电脑端“局域网控制”重新打开二维码。";
         }
@@ -103,10 +127,6 @@ final class PairingFailurePresentation {
                 : "本次二维码和未完成的配对不会保存；设备私钥不会写入二维码或网址。";
     }
 
-    static String secondaryAction(boolean hasExistingProfile) {
-        return hasExistingProfile ? "返回当前电脑" : "返回设置";
-    }
-
     static String primaryAction(String reason) {
         return opensPairingHelp(reason) ? "查看配对步骤" : "重新扫描";
     }
@@ -114,6 +134,7 @@ final class PairingFailurePresentation {
     static boolean opensPairingHelp(String reason) {
         return EXPIRED_QR.equals(reason)
                 || SECURITY_REJECTED.equals(reason)
-                || APPROVAL_REJECTED.equals(reason);
+                || APPROVAL_REJECTED.equals(reason)
+                || IDENTITY_UNAVAILABLE.equals(reason);
     }
 }

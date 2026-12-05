@@ -10,8 +10,8 @@ namespace ColorVision.Engine.Templates.Flow
             string expectedHash,
             string actualHash)
             : base(
-                $"流程“{flowName}”已被其他窗口或客户端修改。"
-                + "请先刷新并确认差异后再保存，当前修改未覆盖数据库内容。")
+                $"流程“{flowName}”的已保存版本与当前画布的编辑基线不同。"
+                + "请先刷新核对已保存的版本。此次保存未覆盖数据库内容。")
         {
             FlowName = flowName;
             ExpectedHash = expectedHash;

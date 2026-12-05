@@ -49,6 +49,44 @@ namespace ColorVision.UI.Desktop.Operations
             _clock = clock ?? (() => DateTimeOffset.UtcNow);
         }
 
+        internal OperationsJob CompleteExecutingJob(
+            OperationsJob job, Func<OperationsDiagnosticBundleResult> create)
+        {
+            string evidence;
+            bool success;
+            try
+            {
+                evidence = create().BundleId;
+                success = true;
+            }
+            catch (Exception ex)
+            {
+                evidence = $"diagnostic_bundle_error:{ex.GetType().Name}";
+                success = false;
+            }
+            return _workStore.CompleteJob(job.JobId, success, evidence) ?? job;
+        }
+
+        internal OperationsJob? ApproveLocalJob(
+            string jobId, OperationsDeviceRegistry registry, Func<OperationsDiagnosticBundleResult> create)
+        {
+            OperationsJob? job = _workStore.GetJob(jobId);
+            if (job == null || job.CapabilityId != OperationsRelayDiagnosticJobs.BundleCapabilityId
+                || job.Status != "awaiting_local_cosign" || !OperationsWorkStore.RequiresLocalCoSign(job))
+                return null;
+            if (OperationsWorkStore.IsSignedRelayDiagnosticBundleJob(job))
+            {
+                OperationsPairedDevice? device = registry.FindActive(job.RequestedByDeviceId);
+                if (device == null || !OperationsRelayDiagnosticJobs.HasRequestingPairing(job, device)
+                    || !device.Scopes.Contains("ops.jobs.create", StringComparer.Ordinal))
+                    return null;
+            }
+            if (_workStore.LocalCoSign(jobId, true) == null)
+                return null;
+            OperationsJob? executing = _workStore.BeginExecution(jobId);
+            return executing == null ? null : CompleteExecutingJob(executing, create);
+        }
+
         public OperationsDiagnosticBundleResult Create(
             Func<object> snapshotProvider,
             OperationsLogDigest logDigest,

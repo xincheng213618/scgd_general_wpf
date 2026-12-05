@@ -1,7 +1,10 @@
 #include "sfr_slanted.h"
 #include <Eigen/Dense>
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <limits>
 
@@ -752,31 +755,41 @@ SlantedEdgeModel fitLowPassEdgeModel(const cv::Mat1d& signal, SlantedEdgeFitWork
     if (!workspace.isValidFor(signal) || signal.cols < 12) return model;
 
     cv::Mat1d localized;
-    // Nine taps, sigma 1.5 px: suppress pixel-scale structure along the profile
-    // only. Its four-pixel radius stays within the existing 12-pixel support guard.
-    cv::GaussianBlur(signal, localized, {9, 1}, 1.5, 0.0, cv::BORDER_REPLICATE);
     const double polarity = cv::mean(signal.colRange(signal.cols - 4, signal.cols))[0]
         >= cv::mean(signal.colRange(0, 4))[0] ? 1.0 : -1.0;
     workspace.loc.resize(signal.rows);
-    for (int y = 0; y < signal.rows; ++y) {
-        const double* row = localized.ptr<double>(y);
-        auto derivative = [&](int x) { return polarity * (row[x + 1] - row[x - 1]) * 0.5; };
-        int peak = 5;
-        double center = derivative(peak);
-        for (int x = 6; x < signal.cols - 5; ++x) {
-            const double candidate = derivative(x);
-            if (candidate > center) {
-                peak = x;
-                center = candidate;
-            }
+    // The 9×1 kernel filters each row independently. Keep only one band of
+    // filtered pixels while scanning derivative peaks in their original order.
+    constexpr int bandRows = 128;
+    for (int top = 0; top < signal.rows; top += bandRows) {
+        const int bottom = std::min(top + bandRows, signal.rows);
+        if (top == 0 && bottom == signal.rows) {
+            cv::GaussianBlur(signal, localized, {9, 1}, 1.5, 0.0, cv::BORDER_REPLICATE);
         }
-        const double left = derivative(peak - 1), right = derivative(peak + 1);
-        const double curvature = left - 2.0 * center + right;
-        if (center <= 0.0 || curvature >= -1e-12) return model;
-        // Subpixel parabola around the derivative maximum, in input-pixel units.
-        const double offset = 0.5 * (left - right) / curvature;
-        if (!std::isfinite(offset) || std::abs(offset) > 0.5) return model;
-        workspace.loc[y] = peak + offset;
+        else {
+            cv::GaussianBlur(signal.rowRange(top, bottom), localized, {9, 1}, 1.5, 0.0,
+                cv::BORDER_REPLICATE | cv::BORDER_ISOLATED);
+        }
+        for (int y = top; y < bottom; ++y) {
+            const double* row = localized.ptr<double>(y - top);
+            auto derivative = [&](int x) { return polarity * (row[x + 1] - row[x - 1]) * 0.5; };
+            int peak = 5;
+            double center = derivative(peak);
+            for (int x = 6; x < signal.cols - 5; ++x) {
+                const double candidate = derivative(x);
+                if (candidate > center) {
+                    peak = x;
+                    center = candidate;
+                }
+            }
+            const double left = derivative(peak - 1), right = derivative(peak + 1);
+            const double curvature = left - 2.0 * center + right;
+            if (center <= 0.0 || curvature >= -1e-12) return model;
+            // Subpixel parabola around the derivative maximum, in input-pixel units.
+            const double offset = 0.5 * (left - right) / curvature;
+            if (!std::isfinite(offset) || std::abs(offset) > 0.5) return model;
+            workspace.loc[y] = peak + offset;
+        }
     }
 
     model.fit = workspace.edgeFitter.fit(workspace.loc);
@@ -948,6 +961,132 @@ SFRMultiChannelResult calculateSlantedEdgeSFRMultiChannel(const cv::Mat& imgIn,
     return result;
 }
 
+namespace {
+
+template<class Sample>
+double decodeFullRangeIntegerChannel(const cv::Mat& source, int channel, double black, double white, cv::Mat1d& signal)
+{
+    const int channels = source.channels();
+    size_t clipped = 0;
+    for (int y = 0; y < source.rows; ++y) {
+        const Sample* input = source.ptr<Sample>(y);
+        double* output = signal.ptr<double>(y);
+        for (int x = 0; x < source.cols; ++x) {
+            const double sample = input[x * channels + channel];
+            output[x] = (sample - black) / white;
+            clipped += sample == 0.0 || sample == white;
+        }
+    }
+    return clipped / static_cast<double>(signal.total());
+}
+
+template <typename Sample>
+Sample readUnsignedSample(const unsigned char* input)
+{
+    // A borrowed CVRAW payload can begin at an odd byte address.
+    Sample value;
+    std::memcpy(&value, input, sizeof(value));
+    return value;
+}
+
+template <typename Sample, int Channels>
+void decodeFullRangeColorRows(const cv::Mat& image, std::array<cv::Mat1d, 3>& output,
+    std::array<std::size_t, 3>& clipped)
+{
+    constexpr auto maxCode = std::numeric_limits<Sample>::max();
+    constexpr double whiteLevel = maxCode;
+    for (int y = 0; y < image.rows; ++y) {
+        const auto* input = image.ptr<unsigned char>(y);
+        double* blue = output[0].ptr<double>(y);
+        double* green = output[1].ptr<double>(y);
+        double* red = output[2].ptr<double>(y);
+        for (int x = 0; x < image.cols; ++x, input += Channels * sizeof(Sample)) {
+            const Sample b = readUnsignedSample<Sample>(input);
+            const Sample g = readUnsignedSample<Sample>(input + sizeof(Sample));
+            const Sample r = readUnsignedSample<Sample>(input + 2 * sizeof(Sample));
+            blue[x] = static_cast<double>(b) / whiteLevel;
+            green[x] = static_cast<double>(g) / whiteLevel;
+            red[x] = static_cast<double>(r) / whiteLevel;
+            clipped[0] += b == 0 || b == maxCode;
+            clipped[1] += g == 0 || g == maxCode;
+            clipped[2] += r == 0 || r == maxCode;
+        }
+    }
+}
+
+void decodeFullRangeColorRows(const cv::Mat& image, std::array<cv::Mat1d, 3>& output,
+    std::array<std::size_t, 3>& clipped)
+{
+    for (auto& plane : output) plane.create(image.size());
+    if (image.depth() == CV_8U) {
+        if (image.channels() == 3) decodeFullRangeColorRows<unsigned char, 3>(image, output, clipped);
+        else decodeFullRangeColorRows<unsigned char, 4>(image, output, clipped);
+    }
+    else {
+        if (image.channels() == 3) decodeFullRangeColorRows<unsigned short, 3>(image, output, clipped);
+        else decodeFullRangeColorRows<unsigned short, 4>(image, output, clipped);
+    }
+}
+
+template <typename Sample>
+void decodeFullRangeColorPlane(const cv::Mat& image, int channel, cv::Mat1d& output)
+{
+    const size_t step = image.channels() * sizeof(Sample);
+    constexpr double whiteLevel = std::numeric_limits<Sample>::max();
+    for (int y = 0; y < image.rows; ++y) {
+        const auto* input = image.ptr<unsigned char>(y) + channel * sizeof(Sample);
+        auto* row = output.ptr<double>(y);
+        for (int x = 0; x < image.cols; ++x, input += step) {
+            row[x] = static_cast<double>(readUnsignedSample<Sample>(input)) / whiteLevel;
+        }
+    }
+}
+
+constexpr int kPlateauWidth = 4;
+
+template <typename Sample>
+void decodeOrientedPlateaus(const cv::Mat& image, int channel, bool rotated, cv::Mat1d& plateaus)
+{
+    const int width = rotated ? image.rows : image.cols;
+    const int height = rotated ? image.cols : image.rows;
+    const size_t pixelBytes = image.channels() * sizeof(Sample);
+    const size_t channelOffset = channel * sizeof(Sample);
+    constexpr double whiteLevel = std::numeric_limits<Sample>::max();
+    // Each 4-column view keeps the original strided row traversal of meanStdDev.
+    plateaus.create(height, 2 * kPlateauWidth);
+    for (int y = 0; y < height; ++y) {
+        auto* output = plateaus.ptr<double>(y);
+        for (int i = 0; i < 2 * kPlateauWidth; ++i) {
+            const int x = i < kPlateauWidth ? i : width - 2 * kPlateauWidth + i;
+            // ROTATE_90_COUNTERCLOCKWISE maps destination (x,y) to source (cols-1-y,x).
+            const auto* row = image.ptr<unsigned char>(rotated ? x : y);
+            const size_t column = rotated ? image.cols - 1 - y : x;
+            output[i] = static_cast<double>(readUnsignedSample<Sample>(row + column * pixelBytes + channelOffset)) / whiteLevel;
+        }
+    }
+}
+
+cv::Mat1d decodeFullRangeLuminance(const cv::Mat& image, std::vector<double>& clipping)
+{
+    cv::Mat1d luminance(image.size());
+    std::array<cv::Mat1d, 3> decoded;
+    std::array<std::size_t, 3> clipped{};
+    constexpr int bandRows = 128;
+    for (int top = 0; top < image.rows;) {
+        const int end = top + std::min(bandRows, image.rows - top);
+        const auto rows = image.rowRange(top, end);
+        decodeFullRangeColorRows(rows, decoded, clipped);
+        cv::Mat band = luminance.rowRange(top, end);
+        band = 0.072 * decoded[0] + 0.715 * decoded[1] + 0.213 * decoded[2];
+        top = end;
+    }
+    const double total = static_cast<double>(image.total());
+    for (const auto count : clipped) clipping.push_back(count / total);
+    return luminance;
+}
+
+} // namespace
+
 std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const SfrAnalysisOptions& options)
 {
     if (image.empty() || (image.channels() != 1 && image.channels() != 3 && image.channels() != 4))
@@ -966,46 +1105,141 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
         !isPositiveFinite(options.maximumFitRms) || options.maximumFitRms > 5.0)
         throw std::invalid_argument("Invalid SFR analysis parameters.");
 
-    std::vector<cv::Mat> inputChannels;
-    if (image.channels() == 1) inputChannels.push_back(image);
-    else cv::split(image, inputChannels);
     std::vector<cv::Mat> decoded;
     std::vector<double> clipping;
     const int channelCount = image.channels() == 1 ? 1 : 3;
-    for (int c = 0; c < channelCount; ++c) {
-        cv::Mat1d signal;
-        inputChannels[c].convertTo(signal, CV_64F);
-        size_t clipped = 0;
-        for (int y = 0; y < signal.rows; ++y) for (int x = 0; x < signal.cols; ++x) {
-            double& value = signal(y, x);
-            if (!std::isfinite(value)) throw std::invalid_argument("Input contains non-finite pixels.");
-            value = (value - options.blackLevel) / (white - options.blackLevel);
-            if (value < -1e-8 || value > 1.0 + 1e-8)
-                throw std::invalid_argument("Pixels exceed the configured black/white levels.");
-            if (value <= 0.0 || value >= 1.0) ++clipped;
-            value = std::clamp(value, 0.0, 1.0);
-            if (options.encoding == "power") value = std::pow(value, options.decodeExponent);
-            else if (options.encoding == "srgb") value = value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
-        }
-        decoded.push_back(signal);
-        clipping.push_back(clipped / static_cast<double>(signal.total()));
+    const bool fullRangeByte = image.depth() == CV_8U && white == 255.0;
+    const bool fullRangeWord = image.depth() == CV_16U && white == 65535.0;
+    const bool fullRangeEncoding = options.blackLevel == 0.0
+        && (options.encoding == "unknown" || options.encoding == "linear");
+    const bool fullRangeInteger = fullRangeEncoding && (fullRangeByte || (fullRangeWord
+        && reinterpret_cast<std::uintptr_t>(image.data) % alignof(unsigned short) == 0
+        && image.step[0] % alignof(unsigned short) == 0));
+    const bool fullRangeColor = channelCount == 3 && fullRangeEncoding && (fullRangeByte || fullRangeWord);
+    const bool streamColor = fullRangeColor && image.total() >= 4 * 1024 * 1024;
+    cv::Mat1d luminance;
+    if (streamColor) {
+        // Keep only luminance and a bounded color band during the first pass.
+        luminance = decodeFullRangeLuminance(image, clipping);
     }
-    cv::Mat1d luminance = channelCount == 1 ? decoded[0] : 0.072 * decoded[0] + 0.715 * decoded[1] + 0.213 * decoded[2];
+    else if (fullRangeColor) {
+        std::array<cv::Mat1d, 3> color;
+        std::array<std::size_t, 3> clipped{};
+        decodeFullRangeColorRows(image, color, clipped);
+        const double total = static_cast<double>(image.total());
+        for (int c = 0; c < channelCount; ++c) {
+            decoded.push_back(std::move(color[c]));
+            clipping.push_back(clipped[c] / total);
+        }
+    }
+    else if (fullRangeInteger) {
+        for (int c = 0; c < channelCount; ++c) {
+            cv::Mat1d signal(image.size());
+            const double fraction = image.depth() == CV_8U
+                ? decodeFullRangeIntegerChannel<unsigned char>(image, c, options.blackLevel, white, signal)
+                : decodeFullRangeIntegerChannel<unsigned short>(image, c, options.blackLevel, white, signal);
+            clipping.push_back(fraction);
+            decoded.push_back(std::move(signal));
+        }
+    }
+    else {
+        std::vector<cv::Mat> inputChannels;
+        if (image.channels() == 1) inputChannels.push_back(image);
+        else cv::split(image, inputChannels);
+        enum class DecodeState : unsigned char { Unseen, Valid, Clipped };
+        std::vector<DecodeState> cachedStates;
+        std::vector<double> cachedValues;
+        const bool decodePower = options.encoding == "power";
+        if (decodePower || options.encoding == "srgb") {
+            const size_t codeCount = image.depth() == CV_8U ? 256 : image.depth() == CV_16U ? 65536 : 0;
+            if (codeCount != 0 && image.total() * channelCount >= codeCount) {
+                // The transfer curve and input levels are shared by all measured channels.
+                cachedStates.resize(codeCount, DecodeState::Unseen);
+                cachedValues.resize(codeCount);
+            }
+        }
+
+        for (int c = 0; c < channelCount; ++c) {
+            cv::Mat1d signal;
+            inputChannels[c].convertTo(signal, CV_64F);
+            size_t clipped = 0;
+            if (cachedStates.empty()) {
+                for (int y = 0; y < signal.rows; ++y) for (int x = 0; x < signal.cols; ++x) {
+                    double& value = signal(y, x);
+                    if (!std::isfinite(value)) throw std::invalid_argument("Input contains non-finite pixels.");
+                    value = (value - options.blackLevel) / (white - options.blackLevel);
+                    if (value < -1e-8 || value > 1.0 + 1e-8)
+                        throw std::invalid_argument("Pixels exceed the configured black/white levels.");
+                    if (value <= 0.0 || value >= 1.0) ++clipped;
+                    value = std::clamp(value, 0.0, 1.0);
+                    if (options.encoding == "power") value = std::pow(value, options.decodeExponent);
+                    else if (options.encoding == "srgb") value = value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+                }
+            }
+            else {
+                for (int y = 0; y < signal.rows; ++y) {
+                    double* row = signal.ptr<double>(y);
+                    for (int x = 0; x < signal.cols; ++x) {
+                        const auto code = static_cast<size_t>(row[x]);
+                        DecodeState& state = cachedStates[code];
+                        if (state == DecodeState::Unseen) {
+                            double value = (row[x] - options.blackLevel) / (white - options.blackLevel);
+                            if (value < -1e-8 || value > 1.0 + 1e-8)
+                                throw std::invalid_argument("Pixels exceed the configured black/white levels.");
+                            state = value <= 0.0 || value >= 1.0 ? DecodeState::Clipped : DecodeState::Valid;
+                            value = std::clamp(value, 0.0, 1.0);
+                            if (decodePower) {
+                                value = std::pow(value, options.decodeExponent);
+                            }
+                            else {
+                                value = value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+                            }
+                            cachedValues[code] = value;
+                        }
+                        row[x] = cachedValues[code];
+                        clipped += state == DecodeState::Clipped;
+                    }
+                }
+            }
+            decoded.push_back(signal);
+            clipping.push_back(clipped / static_cast<double>(signal.total()));
+        }
+    }
+
+    if (!streamColor) luminance = channelCount == 1 ? decoded[0] : 0.072 * decoded[0] + 0.715 * decoded[1] + 0.213 * decoded[2];
     OrientedImage orientedLuminance = orientEdgeVertical(luminance);
+    luminance.release();
+    if (channelCount == 1) decoded[0].release();
     std::vector<SfrChannelAnalysis> output;
+    cv::Mat1d plateaus;
     const std::vector<std::string> names = channelCount == 1 ? std::vector<std::string>{"L"} : std::vector<std::string>{"L", "R", "G", "B"};
     for (const auto& name : names) {
         SfrChannelAnalysis result;
         result.channel = name;
         result.rotated = orientedLuminance.rotated;
         const int index = name == "R" ? 2 : name == "G" ? 1 : 0;
-        cv::Mat1d signal = name == "L" ? std::move(orientedLuminance.image) : applyOrientation(decoded[index], result.rotated);
+        const bool preflightColor = name != "L" && streamColor;
+        cv::Mat1d signal;
+        if (name == "L") {
+            signal = std::move(orientedLuminance.image);
+        }
+        else if (!preflightColor) {
+            signal = applyOrientation(decoded[index], result.rotated);
+            decoded[index].release();
+        }
         result.clippedFraction = name == "L" ? *std::max_element(clipping.begin(), clipping.end()) : clipping[index];
         auto reject = [&](const char* reason) { result.reason = reason; output.push_back(std::move(result)); };
-        if (signal.cols < 40 || signal.rows < 32) { reject("roi_too_small"); continue; }
+        const int width = preflightColor ? (result.rotated ? image.rows : image.cols) : signal.cols;
+        const int height = preflightColor ? (result.rotated ? image.cols : image.rows) : signal.rows;
+        if (width < 40 || height < 32) { reject("roi_too_small"); continue; }
+        if (preflightColor) {
+            if (image.depth() == CV_8U) decodeOrientedPlateaus<unsigned char>(image, index, result.rotated, plateaus);
+            else decodeOrientedPlateaus<unsigned short>(image, index, result.rotated, plateaus);
+        }
+        const cv::Mat1d& plateauSource = preflightColor ? plateaus : signal;
         cv::Scalar leftMean, leftStd, rightMean, rightStd;
-        cv::meanStdDev(signal.colRange(0, 4), leftMean, leftStd);
-        cv::meanStdDev(signal.colRange(signal.cols - 4, signal.cols), rightMean, rightStd);
+        cv::meanStdDev(plateauSource.colRange(0, kPlateauWidth), leftMean, leftStd);
+        cv::meanStdDev(plateauSource.colRange(plateauSource.cols - kPlateauWidth, plateauSource.cols), rightMean, rightStd);
         const double span = rightMean[0] - leftMean[0];
         result.contrast = std::abs(span);
         result.noise = std::sqrt((leftStd[0] * leftStd[0] + rightStd[0] * rightStd[0]) / 2.0);
@@ -1013,6 +1247,13 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
         result.plateausAvailable = true;
         if (result.contrast < options.minimumContrast) { reject("low_contrast_or_no_edge"); continue; }
         if (result.snr < options.minimumSnr) { reject("textured_or_noisy_plateaus"); continue; }
+        if (preflightColor) {
+            // A rejected channel never needs a full decoded plane or its rotated copy.
+            cv::Mat1d channel(image.size());
+            if (image.depth() == CV_8U) decodeFullRangeColorPlane<unsigned char>(image, index, channel);
+            else decodeFullRangeColorPlane<unsigned short>(image, index, channel);
+            signal = applyOrientation(channel, result.rotated);
+        }
         double variation = 0;
         for (int y = 0; y < signal.rows; ++y) for (int x = 1; x < signal.cols - 1; ++x)
             variation += std::abs(signal(y, x + 1) - signal(y, x - 1)) / 2.0;

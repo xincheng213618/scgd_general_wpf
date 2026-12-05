@@ -161,10 +161,10 @@ namespace Conoscope.Core
                 ? null
                 : config.ContrastWhiteReferenceDisplayName;
 
-            TryLoadMat(config.ColorDifferenceReferenceUMatPath, ref colorDifferenceReferenceUMat, "色差 U");
-            TryLoadMat(config.ColorDifferenceReferenceVMatPath, ref colorDifferenceReferenceVMat, "色差 V");
-            TryLoadMat(config.ContrastBlackReferenceYMatPath, ref contrastBlackReferenceYMat, "黑场 Y");
-            TryLoadMat(config.ContrastWhiteReferenceYMatPath, ref contrastWhiteReferenceYMat, "白场 Y");
+            colorDifferenceReferenceUMat = TryLoadMat(config.ColorDifferenceReferenceUMatPath, "色差 U");
+            colorDifferenceReferenceVMat = TryLoadMat(config.ColorDifferenceReferenceVMatPath, "色差 V");
+            contrastBlackReferenceYMat = TryLoadMat(config.ContrastBlackReferenceYMatPath, "黑场 Y");
+            contrastWhiteReferenceYMat = TryLoadMat(config.ContrastWhiteReferenceYMatPath, "白场 Y");
         }
 
         private static string EnsurePersistedFilePath(string configuredPath, string defaultFileName)
@@ -182,21 +182,19 @@ namespace Conoscope.Core
             return Path.Combine(root, defaultFileName);
         }
 
-        private void TryLoadMat(string filePath, ref Mat? target, string label)
+        private static Mat? TryLoadMat(string filePath, string label)
         {
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
-            {
-                return;
-            }
+                return null;
 
             try
             {
-                using Mat loaded = ConoscopeReferenceMatSerializer.Load(filePath);
-                ReplaceMat(ref target, loaded);
+                return ConoscopeReferenceMatSerializer.Load(filePath);
             }
             catch (Exception ex)
             {
                 log.Warn($"加载 {label} 参考矩阵失败: {ex.Message}", ex);
+                return null;
             }
         }
 

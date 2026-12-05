@@ -1,4 +1,5 @@
 using FlowEngineLib;
+using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.Node.Spectrum;
 using Newtonsoft.Json.Linq;
@@ -10,6 +11,67 @@ namespace ColorVision.UI.Tests;
 // Protect the wire contract shared with separately delivered algorithm/device services.
 public sealed class FlowUpstreamProtocolTests
 {
+    [Fact]
+    public void StatusPayloadKeepsTtlFirstAndLeavesTheActionDataUntouched()
+    {
+        var action = new CVStartCFC("status-protocol") { TTL = 42, FlowStatus = StatusTypeEnum.Completed };
+        using var resources = action.RuntimeResources;
+        action.Data.Add("result", new JObject { ["status"] = "完成" });
+        action.Data.Add("ttl", "extension field");
+        for (int index = 0; index < 32; index++) action.Data.Add($"step/{index}", index);
+
+        JObject status = JObject.Parse(action.BuildStatusMsg("SVR.TEST", "DEV.TEST", 7));
+        var parameters = Assert.IsType<JObject>(status["params"]);
+
+        Assert.Equal("Completed", status.Value<string>("EventName"));
+        Assert.Equal("status-protocol", status.Value<string>("SerialNumber"));
+        Assert.Equal("SVR.TEST", status.Value<string>("ServiceName"));
+        Assert.Equal("DEV.TEST", status.Value<string>("DeviceCode"));
+        Assert.Equal(7, status.Value<int>("ZIndex"));
+        Assert.Equal(new[] { "TTL" }.Concat(action.Data.Keys), parameters.Properties().Select(property => property.Name));
+        Assert.Equal(42, parameters.Value<int>("TTL"));
+        Assert.Equal("extension field", parameters.Value<string>("ttl"));
+        Assert.Equal("完成", parameters["result"]!.Value<string>("status"));
+        Assert.Equal(31, parameters.Value<int>("step/31"));
+        Assert.False(action.Data.ContainsKey("TTL"));
+
+        action.Data.Add("TTL", 123);
+        Assert.Throws<ArgumentException>(() => action.BuildStatusMsg("SVR.TEST", "DEV.TEST", 7));
+        Assert.Equal(123, action.Data["TTL"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AlgorithmRequestCopiesSmuDataAndKeepsItsMeasurementIdentity(bool legacyJson) => StaTest.Run(() =>
+    {
+        var action = new CVStartCFC("algorithm-smu-snapshot");
+        using var resources = action.RuntimeResources;
+        action.MasterValue("example.cvraw", 789, 11);
+        var measurement = new SMUResultData(SMUChannelType.B, -0d, double.Epsilon, 321, 200);
+        action.Data["SMUResult"] = legacyJson ? JObject.FromObject(measurement) : measurement;
+        var node = new AlgorithmProbe();
+        node.Create();
+
+        CVBaseEventObj request = node.Build(action);
+        var data = Assert.IsAssignableFrom<AlgorithmParam>(request.Data);
+        var smu = Assert.IsType<SMUResultData>(data.SMUData);
+        Assert.Equal("MTF", request.EventName);
+        Assert.Equal(789, data.MasterId);
+        Assert.Equal(11, data.MasterResultType);
+        Assert.Equal((SMUChannelType.B, 321, 200), (smu.Channel, smu.MasterId, smu.MasterResultType));
+        Assert.Equal(BitConverter.DoubleToInt64Bits(measurement.V), BitConverter.DoubleToInt64Bits(smu.V));
+        Assert.Equal(BitConverter.DoubleToInt64Bits(measurement.I), BitConverter.DoubleToInt64Bits(smu.I));
+        Assert.NotSame(measurement, smu);
+
+        smu.MasterId = -1;
+        smu.I = -1;
+        var next = Assert.IsAssignableFrom<AlgorithmParam>(node.Build(action).Data).SMUData;
+        Assert.NotSame(smu, next);
+        Assert.Equal(321, next.MasterId);
+        Assert.Equal(double.Epsilon, next.I);
+    });
+
     [Fact]
     public void CalcEqeKeepsBothInputResultsAndTheLegacySmuField() => StaTest.Run(() =>
     {
@@ -122,6 +184,11 @@ public sealed class FlowUpstreamProtocolTests
             masterInput[1] = electrical;
             return getBaseEvent(spectrum);
         }
+    }
+
+    private sealed class AlgorithmProbe : AlgorithmNode
+    {
+        internal CVBaseEventObj Build(CVStartCFC action) => getBaseEvent(action);
     }
 
     private sealed class RemoteEqeProbe : SpectrumEQENode

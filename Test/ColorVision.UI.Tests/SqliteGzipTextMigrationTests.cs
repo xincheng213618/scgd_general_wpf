@@ -76,6 +76,24 @@ public sealed class SqliteGzipTextMigrationTests
     }
 
     [Fact]
+    public void LargeDeclaredPayloadMeasuresUndeclaredBytesAndChecksItsTrailer()
+    {
+        string text = new string('测', 400_000) + "🧪";
+        GzipTextPayload payload = GzipTextPayloadCodec.Encode(text);
+        int length = Encoding.UTF8.GetByteCount(text);
+        Assert.Equal(text, GzipTextPayloadCodec.Decode(payload.CompressedBytes, length, length));
+
+        var mismatch = Assert.Throws<InvalidDataException>(() => GzipTextPayloadCodec.Decode(payload.CompressedBytes, length - 4, length));
+        Assert.Contains("长度不一致", mismatch.Message, StringComparison.Ordinal);
+        var oversized = Assert.Throws<InvalidDataException>(() => GzipTextPayloadCodec.Decode(payload.CompressedBytes, length - 6, length - 1));
+        Assert.Contains("超过允许上限", oversized.Message, StringComparison.Ordinal);
+
+        byte[] corrupted = (byte[])payload.CompressedBytes!.Clone();
+        corrupted[^8] ^= 1;
+        Assert.Throws<InvalidDataException>(() => GzipTextPayloadCodec.Decode(corrupted, length, length));
+    }
+
+    [Fact]
     public void PayloadStoreCreatesOnlyNewColumnsAndPersistsNullEmptyAndUnicode()
     {
         using var database = new TemporarySqliteDatabase();

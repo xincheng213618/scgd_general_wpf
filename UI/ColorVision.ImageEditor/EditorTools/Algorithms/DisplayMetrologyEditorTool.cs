@@ -93,7 +93,10 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             if (parameters is EyeboxScanParameters scan && paths.Length != scan.Columns * scan.Rows)
                 throw new InvalidDataException("编辑后的扫描行列数与清单文件数不一致。");
             Guid document = image.DocumentInstanceId;
-            var source = ImageAlgorithmInputFactory.Acquire(image, expectedScope, descriptor.Id == DisplayMetrologyIds.Binocular ? "left" : "source");
+            var luminanceSource = image.LuminanceSource;
+            var source = descriptor.Id == DisplayMetrologyIds.RingGhost
+                ? await ImageAlgorithmInputFactory.AcquireForRingGhostAsync(image, expectedScope, CancellationToken.None)
+                : ImageAlgorithmInputFactory.Acquire(image, expectedScope, descriptor.Id == DisplayMetrologyIds.Binocular ? "left" : "source");
             inputs.Add(source);
             if (!long.TryParse(source.SourceRevision, NumberStyles.Integer, CultureInfo.InvariantCulture, out long revision))
                 throw new InvalidDataException("无法取得当前图像版本。");
@@ -122,6 +125,14 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
                     | (inputs.Count > 1 ? AlgorithmHostCapabilities.MultiInput : 0) | (roi != null ? AlgorithmHostCapabilities.Roi : 0),
                 Progress = new Progress<AlgorithmProgress>(value => progress.Report(value)),
             }, cancellation.Token);
+            if (descriptor.Id == DisplayMetrologyIds.RingGhost && source.ColorSpace == AlgorithmInput.CieLuminance
+                && result.Status == AlgorithmResultStatus.Succeeded && luminanceSource != null
+                && ReferenceEquals(luminanceSource, image.LuminanceSource)
+                && ImageAlgorithmAnalysisSession.IsCurrent(image, document, revision, invocation.InvocationId))
+            {
+                try { result = await luminanceSource.CheckRingGhostSaturationAsync(result, cancellation.Token); }
+                catch { result.Dispose(); throw; }
+            }
             progress.Complete();
             ImageAlgorithmAnalysisSession.CompleteRun(image, invocation.InvocationId, cancellation);
             if (result.Status == AlgorithmResultStatus.Cancelled || cancellation.IsCancellationRequested
@@ -129,7 +140,8 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             { result.Dispose(); return; }
             if (result.Status != AlgorithmResultStatus.Succeeded)
             {
-                string message = string.Join(Environment.NewLine, result.Failures.Select(f => $"[{f.Code}] {f.Message}"));
+                string message = string.Join(Environment.NewLine, result.Failures.Select(f => descriptor.Id == DisplayMetrologyIds.RingGhost
+                    ? LocalizedText.Get(f.Message) : $"[{f.Code}] {f.Message}"));
                 result.Dispose(); throw new InvalidDataException(message);
             }
             presented = AlgorithmAnalysisResultWindowTransaction.TryShow(result, owner,
@@ -186,55 +198,56 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             this.ApplyCaption();
             _presentation = DefaultAlgorithmAnalysisResultPresenter.CreatePresentation(result, title);
-            var content = (DockPanel)DefaultAlgorithmAnalysisResultPresenter.CreateContent(_presentation);
-            content.Background = SystemColors.WindowBrush;
             if (result.AlgorithmId == DisplayMetrologyIds.RingGhost)
             {
-                var details = result.GetArtifact<AlgorithmStructuredDataArtifact>("ring-ghost-measurement")!.Data;
-                string note = details.GetProperty("status").GetString() == "two_candidates_resolved"
-                    ? "已分离两个环状候选。" : "未可靠分离出两个鬼影环；未检出不代表 0 或合格。";
-                note += details.GetProperty("physicalOrderConfirmed").GetBoolean()
-                    ? "阶次按已选择的对应关系标注。" : "候选 A/B 按半径从外到内编号，物理阶次尚未确认。";
-                note += "百分比为区域平均信号比；输入须为经校正的线性亮度信号才能作为 GMR。";
-                var notice = new TextBlock { Text = LocalizedText.Get(note), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(12) };
-                DockPanel.SetDock(notice, Dock.Top); content.Children.Insert(0, notice);
+                SetResourceReference(BackgroundProperty, "GlobalBackground");
+                SetResourceReference(ForegroundProperty, "GlobalTextBrush");
+                Content = DefaultAlgorithmAnalysisResultPresenter.CreateContent(_presentation, RingGhostResultView.Create(result));
             }
-            if (result.AlgorithmId == DisplayMetrologyIds.RgbCrossRegistration)
-            {
-                var export = new Button { Content = LocalizedText.Get("导出十字 JSON"), Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left };
-                export.Click += (_, _) =>
-                {
-                    var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "JSON|*.json", FileName = $"RgbCross_{result.InvocationId:N}.json", OverwritePrompt = false };
-                    if (dialog.ShowDialog(this) != true) return;
-                    try { RgbCrossMeasurementExporter.Export(result, dialog.FileName); }
-                    catch (Exception ex) { MessageBox.Show(this, ex.Message, LocalizedText.Get("导出十字 JSON")); }
-                };
-                DockPanel.SetDock(export, Dock.Top); content.Children.Insert(0, export);
-            }
-
-            var tabs = content.Children.OfType<TabControl>().Single();
-            var summary = new DataTable();
-            summary.Columns.Add("指标"); summary.Columns.Add("数值"); summary.Columns.Add("单位");
-            foreach (var metric in result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements))
-                summary.Rows.Add(Label(metric.Name), metric.Value.ToString("G8", CultureInfo.InvariantCulture), metric.Unit);
-            tabs.Items.Insert(0, new TabItem { Header = LocalizedText.Get("测量汇总"), Content = CreateTable(summary) });
-            int position = 1;
-            foreach (var artifact in result.Artifacts.OfType<AlgorithmTableArtifact>())
-            {
-                var table = new DataTable();
-                foreach (var column in artifact.Columns) table.Columns.Add(column.Name);
-                foreach (var row in artifact.Rows)
-                    table.Rows.Add(artifact.Columns.Select(column => row.TryGetValue(column.Name, out var value) && value.ValueKind != JsonValueKind.Null
-                        ? value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) ? number.ToString("G8", CultureInfo.InvariantCulture) : value.ToString() : "—").ToArray());
-                tabs.Items.Insert(position++, new TabItem { Header = Label(artifact.Name), Content = CreateTable(table) });
-            }
-            tabs.SelectedIndex = 0;
-            RenderOptions.SetBitmapScalingMode(content, BitmapScalingMode.NearestNeighbor);
-            Content = content;
+            else Content = CreateMeasurementTables(_presentation);
             if (draw != null) _overlay = AlgorithmOverlayRenderer.Apply(image, draw, result);
             Closed += (_, _) => Dispose();
         }
         catch { Dispose(); throw; }
+    }
+
+    private DockPanel CreateMeasurementTables(AlgorithmAnalysisResultPresentation presentation)
+    {
+        var result = presentation.Result;
+        var content = (DockPanel)DefaultAlgorithmAnalysisResultPresenter.CreateContent(presentation);
+        content.Background = SystemColors.WindowBrush;
+        if (result.AlgorithmId == DisplayMetrologyIds.RgbCrossRegistration)
+        {
+            var export = new Button { Content = LocalizedText.Get("导出十字 JSON"), Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left };
+            export.Click += (_, _) =>
+            {
+                var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "JSON|*.json", FileName = $"RgbCross_{result.InvocationId:N}.json", OverwritePrompt = false };
+                if (dialog.ShowDialog(this) != true) return;
+                try { RgbCrossMeasurementExporter.Export(result, dialog.FileName); }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, LocalizedText.Get("导出十字 JSON")); }
+            };
+            DockPanel.SetDock(export, Dock.Top); content.Children.Insert(0, export);
+        }
+
+        var tabs = content.Children.OfType<TabControl>().Single();
+        var summary = new DataTable();
+        summary.Columns.Add("指标"); summary.Columns.Add("数值"); summary.Columns.Add("单位");
+        foreach (var metric in result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements))
+            summary.Rows.Add(Label(metric.Name), metric.Value.ToString("G8", CultureInfo.InvariantCulture), metric.Unit);
+        tabs.Items.Insert(0, new TabItem { Header = LocalizedText.Get("测量汇总"), Content = CreateTable(summary) });
+        int position = 1;
+        foreach (var artifact in result.Artifacts.OfType<AlgorithmTableArtifact>())
+        {
+            var table = new DataTable();
+            foreach (var column in artifact.Columns) table.Columns.Add(column.Name);
+            foreach (var row in artifact.Rows)
+                table.Rows.Add(artifact.Columns.Select(column => row.TryGetValue(column.Name, out var value) && value.ValueKind != JsonValueKind.Null
+                    ? value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) ? number.ToString("G8", CultureInfo.InvariantCulture) : value.ToString() : "—").ToArray());
+            tabs.Items.Insert(position++, new TabItem { Header = Label(artifact.Name), Content = CreateTable(table) });
+        }
+        tabs.SelectedIndex = 0;
+        RenderOptions.SetBitmapScalingMode(content, BitmapScalingMode.NearestNeighbor);
+        return content;
     }
 
     public void Dispose()
@@ -280,13 +293,6 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
         "maximum_field_mtf50" => LocalizedText.Get("视场最大 MTF50"), "RGB-displacement" => LocalizedText.Get("RGB 位移明细"), "RGB-cross-separation" => LocalizedText.Get("十字 RGB 分离明细"),
         "binocular-field" => LocalizedText.Get("左右眼分区明细"), "binocular-channel-consistency" => LocalizedText.Get("左右眼颜色通道"),
         "defect-candidates" => LocalizedText.Get("缺陷候选明细"), "stray-light-candidates" => LocalizedText.Get("杂散光候选明细"),
-        "ring-ghost-candidates" => LocalizedText.Get("圆环鬼影测量"), "ring-ghost-quality" => LocalizedText.Get("有效性与测量口径"),
-        "ring-radial-profile" => LocalizedText.Get("径向亮度曲线数据"), "ring_candidate_count" => LocalizedText.Get("可靠分离的环状候选数"),
-        "ring_primary_radius" => LocalizedText.Get("主像环半径"), "ring_primary_mean" => LocalizedText.Get("主像环区平均信号"),
-        "ring_detection_prominence" => LocalizedText.Get("本图弱环检测对比门槛（非合格阈值）"),
-        "ring_candidate_A_percent" => LocalizedText.Get("候选 A / 主像（平均信号比）"),
-        "ring_candidate_B_percent" => LocalizedText.Get("候选 B / 主像（平均信号比）"),
-        "GMR1_percent" => LocalizedText.Get("一阶 / 主像（按所选阶次对应）"), "GMR2_percent" => LocalizedText.Get("二阶 / 主像（按所选阶次对应）"),
         "eyebox-scan" => LocalizedText.Get("Eyebox 采样点"), "field-sfr" => LocalizedText.Get("视场清晰度"), "sfr-curves" => LocalizedText.Get("SFR 曲线数据"),
         _ => name,
     };

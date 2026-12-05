@@ -12,9 +12,10 @@ internal static class AlgorithmSideDataFiles
 {
     private const int MaximumNameAttempts = 128;
     private static readonly ILog Log = LogManager.GetLogger(typeof(AlgorithmSideDataFiles));
+    private static readonly object AppendLock = new();
 
     internal static void WriteCsv(ViewResultAlg result, string directory, string csvName, string[] headers,
-        IEnumerable<string?[]> rows, string? annotatedImagePath = null)
+        IEnumerable<string?[]> rows, string? annotatedImagePath = null, Action<Stream>? validateAnnotatedImage = null)
     {
         Write(result, directory, csvName, path =>
         {
@@ -30,10 +31,53 @@ internal static class AlgorithmSideDataFiles
                     csv.WriteField(value);
                 csv.NextRecord();
             }
-        }, annotatedImagePath);
+        }, annotatedImagePath, validateAnnotatedImage);
     }
 
-    internal static void Write(ViewResultAlg result, string directory, string fileName, Action<string> writeFile, string? annotatedImagePath = null)
+    internal static void AppendCsvRecords(string directory, string fileName, string header, string records)
+    {
+        Directory.CreateDirectory(directory);
+        string filePath = Path.Combine(directory, Tool.SanitizeFileName(fileName));
+        lock (AppendLock)
+        {
+            using FileStream file = new(filePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+            long originalLength = file.Length;
+            string prefix = header + Environment.NewLine;
+            if (originalLength > 0)
+            {
+                using var reader = new StreamReader(file, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+                string? existingHeader = reader.ReadLine();
+                if (reader.CurrentEncoding.CodePage != Encoding.UTF8.CodePage ||
+                    (existingHeader == null ? originalLength != Encoding.UTF8.Preamble.Length : !string.Equals(existingHeader, header, StringComparison.Ordinal)))
+                    throw new InvalidDataException($"现有 CSV 的编码或表头不匹配：{filePath}");
+                if (existingHeader != null)
+                {
+                    file.Position = originalLength - 1;
+                    prefix = file.ReadByte() is '\r' or '\n' ? string.Empty : Environment.NewLine;
+                }
+            }
+
+            file.Position = originalLength;
+            try
+            {
+                if (originalLength == 0) file.Write(Encoding.UTF8.Preamble);
+                file.Write(Encoding.UTF8.GetBytes(prefix + records));
+                file.Flush();
+            }
+            catch (Exception writeError) when (writeError is IOException or UnauthorizedAccessException)
+            {
+                try { file.SetLength(originalLength); }
+                catch (Exception rollbackError) when (rollbackError is IOException or UnauthorizedAccessException)
+                {
+                    throw new IOException($"无法还原算法结果 CSV：{filePath}", new AggregateException(writeError, rollbackError));
+                }
+                throw;
+            }
+        }
+    }
+
+    internal static void Write(ViewResultAlg result, string directory, string fileName, Action<string> writeFile,
+        string? annotatedImagePath = null, Action<Stream>? validateAnnotatedImage = null)
     {
         directory = Path.GetFullPath(directory);
         Directory.CreateDirectory(directory);
@@ -51,8 +95,15 @@ internal static class AlgorithmSideDataFiles
             if (stagedImage != null)
             {
                 using FileStream source = File.OpenRead(annotatedImagePath!);
-                using FileStream destination = new(stagedImage, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                FileAccess access = validateAnnotatedImage == null ? FileAccess.Write : FileAccess.ReadWrite;
+                using FileStream destination = new(stagedImage, FileMode.CreateNew, access, FileShare.None);
                 source.CopyTo(destination);
+                if (validateAnnotatedImage != null)
+                {
+                    destination.Flush();
+                    destination.Position = 0;
+                    validateAnnotatedImage(destination);
+                }
             }
 
             string resultSuffix = $"_result-{result.ResultType}-{result.Id.ToString(CultureInfo.InvariantCulture)}";

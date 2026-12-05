@@ -8,13 +8,16 @@ import {
   HistoryOutlined,
   InfoCircleOutlined,
 } from '@ant-design/icons'
-import { Alert, Avatar, Button, Descriptions, Pagination, Skeleton, Space, Table, Tabs, Tag, Typography } from 'antd'
+import { Avatar, Button, Descriptions, Pagination, Space, Table, Tabs, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useEffect, useState } from 'react'
+import { useCallback } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { getPluginDetail } from '../services/site'
-import type { PluginDetail, PluginVersion } from '../types/site'
+import { PublicResourceStatus } from '../components/PublicResourceStatus'
+import { useAsyncResource } from '../hooks/useAsyncResource'
+import { getPluginDetail, indexedPluginIconUrl } from '../services/site'
+import type { PluginVersion } from '../types/site'
 import { humanSize, shortDate } from '../utils/format'
+import { publicResourceError } from '../utils/publicResourceError'
 import { sanitizeHtml } from '../utils/sanitizeHtml'
 
 function MarkdownPanel({
@@ -111,43 +114,16 @@ export function PluginDetailPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedArchivePage = positivePage(searchParams.get('archive_page'))
-  const searchKey = searchParams.toString()
-  const [plugin, setPlugin] = useState<PluginDetail | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let mounted = true
-    const controller = new AbortController()
-    queueMicrotask(() => {
-      if (!mounted) return
-      setLoading(true)
-      setError('')
-      setPlugin((current) => current?.pluginId === pluginId ? current : null)
-    })
-    const nextParams = new URLSearchParams(searchKey)
-    getPluginDetail(pluginId, {
-      archivePage: positivePage(nextParams.get('archive_page')),
-      archivePageSize,
-    }, controller.signal)
-      .then((payload) => {
-        if (mounted) setPlugin(payload)
-      })
-      .catch((err) => {
-        if (mounted) setError(err instanceof Error ? err.message : '插件详情加载失败')
-      })
-      .finally(() => {
-        if (mounted) setLoading(false)
-      })
-    return () => {
-      mounted = false
-      controller.abort()
-    }
-  }, [pluginId, searchKey])
-
-  if (loading && !plugin) return <Skeleton active paragraph={{ rows: 8 }} />
-  if (error && !plugin) return <Alert type="error" message={error} />
-  if (!plugin) return null
+  const load = useCallback((signal: AbortSignal) => getPluginDetail(pluginId, {
+    archivePage: requestedArchivePage,
+    archivePageSize,
+  }, signal), [pluginId, requestedArchivePage])
+  const { data: plugin, loading, error, reload } = useAsyncResource(Boolean(pluginId), load, {
+    requestKey: pluginId,
+    describeError: publicResourceError,
+  })
+  const status = <PublicResourceStatus loading={loading && !plugin} error={error} onRetry={reload} />
+  if (!plugin) return status
 
   const currentVersions = plugin.versions || []
   const archivedVersions = plugin.archivedVersions || []
@@ -163,10 +139,16 @@ export function PluginDetailPage() {
 
   return (
     <Space direction="vertical" size={16} className="page-stack">
-      {error && <Alert type="error" message={error} showIcon />}
+      {status}
       <section className="plugin-detail-hero">
         <div className="plugin-detail-main">
-          <Avatar className="plugin-detail-avatar" shape="square" size={72} src={plugin.iconUrl || undefined} icon={<AppstoreOutlined />} />
+          <Avatar
+            className="plugin-detail-avatar"
+            shape="square"
+            size={72}
+            src={plugin.iconUrl ? indexedPluginIconUrl(plugin.pluginId, plugin.iconUrl) : undefined}
+            icon={<AppstoreOutlined />}
+          />
           <div className="plugin-detail-copy">
             <Space wrap size={8}>
               <Tag color="blue">插件详情</Tag>

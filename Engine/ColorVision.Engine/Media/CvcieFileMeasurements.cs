@@ -1,3 +1,4 @@
+using ColorVision.Algorithms;
 using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor.Draw;
@@ -5,6 +6,9 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Threading;
 using System.Windows;
 
@@ -19,6 +23,42 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
 {
     private const int PackedByteBudget = 8 * 1024 * 1024;
     private const int SparseRowReadBudget = 4096;
+
+    internal AlgorithmImageBuffer ReadLuminance(double dpiX, double dpiY, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (bitsPerChannel is not (8 or 16 or 32 or 64) || channels is not (1 or 3))
+            throw new NotSupportedException("不支持此 CVCIE 亮度平面布局。");
+        int count = checked(width * height), bytesPerSample = bitsPerChannel / 8;
+        long planeBytes = (long)count * bytesPerSample, offset = channels == 3 ? planeBytes : 0;
+        using FileStream stream = OpenRead(out CVCIEFile header);
+        using (header)
+        {
+            var pixels = CvcieDiskPixels.Locate(stream, header, headerEnd, checked(planeBytes * channels), requireExactLength: false);
+            var data = GC.AllocateUninitializedArray<byte>(checked(count * sizeof(float)));
+            if (bitsPerChannel == 32) pixels.ReadExactly(data, offset, token);
+            else
+            {
+                const int chunkSamples = 64 * 1024;
+                byte[] block = new byte[Math.Min(chunkSamples, count) * bytesPerSample];
+                Span<float> values = MemoryMarshal.Cast<byte, float>(data.AsSpan());
+                for (int first = 0; first < count;)
+                {
+                    int length = Math.Min(chunkSamples, count - first);
+                    pixels.ReadExactly(block.AsSpan(0, length * bytesPerSample), offset + (long)first * bytesPerSample, token);
+                    for (int i = 0; i < length; i++)
+                        values[first + i] = bitsPerChannel switch
+                        {
+                            8 => block[i],
+                            16 => BitConverter.ToUInt16(block, i * sizeof(ushort)),
+                            _ => (float)BitConverter.ToDouble(block, i * sizeof(double)),
+                        };
+                    first += length;
+                }
+            }
+            return new AlgorithmImageBuffer(width, height, checked(width * sizeof(float)), AlgorithmImageFormat.Gray32Float, data, dpiX, dpiY);
+        }
+    }
 
     public PoiMeasurementBuffer Load(CancellationToken token)
     {
@@ -120,6 +160,96 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
         }
     }
 
+    internal (int Channels, PoiMeasurementResult[] Results)? TryCalculateMapped(IReadOnlyList<CvcieFilePoiRequest> requests,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var (_, requiredBytes) = GetLayout();
+        if (requiredBytes < PackedByteBudget || requests.Count == 0) return null;
+        // Near-full reads are faster when streamed into a reusable snapshot.
+        long remainingPixels = (long)width * height / 4;
+        int largeRegions = 0;
+        foreach (CvcieFilePoiRequest request in requests)
+        {
+            token.ThrowIfCancellationRequested();
+            if (request.Region == null && !IsValidPoint(request.Point)) return null;
+            Int32Rect crop = request.Region is { } region ? GetRegionCrop(region.Bounds) : GetPointCrop(request.Point);
+            if (crop.Width == 0 || crop.Height == 0) return null;
+            long cropPixels = (long)crop.Width * crop.Height;
+            remainingPixels -= cropPixels;
+            if (request.Region != null && cropPixels >= 65_536) largeRegions++;
+            if (remainingPixels < 0) return null;
+        }
+
+        using FileStream stream = OpenRead(out CVCIEFile header);
+        using (header)
+        {
+            CvcieDiskPixels pixels = CvcieDiskPixels.Locate(stream, header, headerEnd, requiredBytes, requireExactLength: false);
+            using CvcieDiskPixels.MappedPlane? mapping = pixels.TryMapFixedVolume(requiredBytes);
+            if (mapping == null) return null;
+
+            IntPtr pointer = mapping.Pointer;
+            Func<ClosedPixelRegion, PoiMeasurementResult> measureRegion = region =>
+                PoiMeasurementService.CalculateRegionCore(pointer, width, height, channels,
+                    region.GetRuns(width, height), preserveNonPositiveValues: true);
+            return CalculateBatch(requests, channels, token, measureRegion,
+                points => PoiMeasurementService.CalculateCore(pointer, requiredBytes, width, height,
+                    bitsPerChannel, channels, points, preserveNonPositiveValues: true),
+                parallelRegions: largeRegions >= 4 && Environment.ProcessorCount > 1);
+        }
+    }
+
+    internal static (int Channels, PoiMeasurementResult[] Results) CalculateBatch(IReadOnlyList<CvcieFilePoiRequest> requests,
+        int channels, CancellationToken token, Func<ClosedPixelRegion, PoiMeasurementResult> calculateRegion,
+        Func<IReadOnlyList<PoiMeasurementPoint>, PoiMeasurementResult[]> calculatePoints, bool parallelRegions = false)
+    {
+        var results = new PoiMeasurementResult[requests.Count];
+        ExceptionDispatchInfo?[]? regionErrors = null;
+        if (parallelRegions)
+        {
+            var errors = new ExceptionDispatchInfo?[requests.Count];
+            Parallel.For(0, requests.Count, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 4),
+                TaskScheduler = TaskScheduler.Default,
+                CancellationToken = token,
+            }, index =>
+            {
+                if (requests[index].Region is not { } region) return;
+                try { results[index] = calculateRegion(region); }
+                catch (Exception error) { errors[index] = ExceptionDispatchInfo.Capture(error); }
+            });
+            // Preserve request order and the first region diagnostic before ordinary POI.
+            regionErrors = errors;
+        }
+
+        var standard = new List<PoiMeasurementPoint>();
+        var indices = new List<int>();
+        for (int index = 0; index < requests.Count; index++)
+        {
+            token.ThrowIfCancellationRequested();
+            CvcieFilePoiRequest request = requests[index];
+            if (request.Region is { } region)
+            {
+                try
+                {
+                    if (regionErrors == null) results[index] = calculateRegion(region);
+                    else regionErrors[index]?.Throw();
+                }
+                catch (ArgumentException error) { throw new ArgumentException($"区域 {request.Name}：{error.Message}", error); }
+            }
+            else
+            {
+                standard.Add(request.Point);
+                indices.Add(index);
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        PoiMeasurementResult[] legacy = calculatePoints(standard);
+        for (int index = 0; index < legacy.Length; index++) results[indices[index]] = legacy[index];
+        return (channels, results);
+    }
+
     private (long PlaneBytes, long RequiredBytes) GetLayout()
     {
         long planeBytes = checked((long)width * height * sizeof(float));
@@ -163,12 +293,15 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
         CancellationToken token)
     {
         int rowBytes = crop.Width * sizeof(float);
+        // A full-width crop already has the packed layout within each file plane.
+        int rowsPerRead = crop.Width == width ? crop.Height : 1;
+        int readBytes = rowsPerRead * rowBytes;
         for (int channel = 0; channel < channels; channel++)
         {
-            for (int row = 0; row < crop.Height; row++)
+            for (int row = 0; row < crop.Height; row += rowsPerRead)
             {
                 long offset = channel * planeBytes + ((long)(crop.Y + row) * width + crop.X) * sizeof(float);
-                Span<byte> target = packed.Slice((channel * crop.Height + row) * rowBytes, rowBytes);
+                Span<byte> target = packed.Slice((channel * crop.Height + row) * rowBytes, readBytes);
                 pixels.ReadExactly(target, offset, token);
             }
         }

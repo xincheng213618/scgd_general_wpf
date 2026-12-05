@@ -6,9 +6,15 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <exception>
 #include <limits>
 #include <numeric>
 #include <utility>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <immintrin.h>
+#endif
 
 namespace cvcore {
 namespace ghost {
@@ -21,6 +27,7 @@ constexpr int MaximumMorphologyKernel = 4095;
 constexpr int MaximumSourcePadding = (MaximumMorphologyKernel - 1) / 2;
 constexpr int MaximumBackgroundKernel = 511;
 constexpr int MaximumScaleLevels = 8;
+static_assert(MaximumScaleLevels <= std::numeric_limits<unsigned char>::digits);
 constexpr int ExposureHistogramBins = 4096;
 constexpr double Pi = 3.14159265358979323846;
 
@@ -166,6 +173,64 @@ double clamp01(double value)
     return std::max(0.0, std::min(1.0, value));
 }
 
+template <std::size_t Bins, bool Masked>
+void addHistogramRows(const cv::Mat& gray, const cv::Mat& mask, const cv::Range& rows,
+    std::array<std::uint64_t, Bins>& histogram)
+{
+    for (int y = rows.start; y < rows.end; ++y) {
+        const float* grayRow = gray.ptr<float>(y);
+        const uchar* maskRow = Masked ? mask.ptr<uchar>(y) : nullptr;
+        for (int x = 0; x < gray.cols; ++x) {
+            if constexpr (Masked) {
+                if (maskRow[x] == 0) continue;
+            }
+            const int bin = cvRound(clamp01(grayRow[x]) * static_cast<double>(Bins - 1));
+            ++histogram[static_cast<std::size_t>(std::max(0, std::min(static_cast<int>(Bins) - 1, bin)))];
+        }
+    }
+}
+
+template <std::size_t Bins>
+std::array<std::uint64_t, Bins> makeHistogram(const cv::Mat& gray, const cv::Mat& mask)
+{
+    using Histogram = std::array<std::uint64_t, Bins>;
+    const auto addRows = [&](const cv::Range& rows, Histogram& histogram) {
+        if (mask.empty()) addHistogramRows<Bins, false>(gray, mask, rows, histogram);
+        else addHistogramRows<Bins, true>(gray, mask, rows, histogram);
+    };
+    Histogram histogram{};
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr unsigned controlMask = 0xFFC0;
+    constexpr unsigned defaultControls = 0x1F80;
+    constexpr int maxStripes = 8;
+    const unsigned controls = _mm_getcsr() & controlMask;
+    const int stripes = std::min({gray.rows, cv::getNumThreads(), maxStripes});
+    // cvRound observes each thread's floating-point rounding controls.
+    if (controls == defaultControls && stripes > 1 && gray.total() >= 512 * 1024) {
+        std::vector<Histogram> blocks(static_cast<std::size_t>(stripes));
+        std::array<bool, maxStripes> filled{};
+        const auto fill = [&](int stripe) {
+            const int start = static_cast<int>(static_cast<std::int64_t>(stripe) * gray.rows / stripes);
+            const int end = static_cast<int>(static_cast<std::int64_t>(stripe + 1) * gray.rows / stripes);
+            addRows(cv::Range(start, end), blocks[stripe]);
+            filled[stripe] = true;
+        };
+        cv::parallel_for_(cv::Range(0, stripes), [&](const cv::Range& jobs) {
+            if ((_mm_getcsr() & controlMask) != controls) return;
+            for (int stripe = jobs.start; stripe < jobs.end; ++stripe) fill(stripe);
+        }, stripes);
+        for (int stripe = 0; stripe < stripes; ++stripe) {
+            // Finish stripes skipped by workers under the caller's controls.
+            if (!filled[stripe]) fill(stripe);
+            for (std::size_t i = 0; i < Bins; ++i) histogram[i] += blocks[stripe][i];
+        }
+        return histogram;
+    }
+#endif
+    addRows(cv::Range(0, gray.rows), histogram);
+    return histogram;
+}
+
 double histogramPercentile(const std::array<std::uint64_t, ExposureHistogramBins>& histogram, std::uint64_t total, double percentile)
 {
     if (total == 0) {
@@ -190,17 +255,8 @@ bool normalizeExposureByPercentile(
     double& lowUsed,
     double& highUsed)
 {
-    std::array<std::uint64_t, ExposureHistogramBins> histogram{};
-    std::uint64_t total = 0;
-    for (int y = 0; y < gray32.rows; ++y) {
-        const float* row = gray32.ptr<float>(y);
-        for (int x = 0; x < gray32.cols; ++x) {
-            const int bin = cvRound(clamp01(row[x]) * static_cast<double>(ExposureHistogramBins - 1));
-            histogram[static_cast<size_t>(std::max(0, std::min(ExposureHistogramBins - 1, bin)))]++;
-            total++;
-        }
-    }
-
+    const auto histogram = makeHistogram<ExposureHistogramBins>(gray32, {});
+    const auto total = static_cast<std::uint64_t>(gray32.total());
     lowUsed = histogramPercentile(histogram, total, lowPercentile);
     highUsed = histogramPercentile(histogram, total, highPercentile);
     if (highUsed - lowUsed <= Epsilon) {
@@ -222,28 +278,57 @@ int scaledOddKernel(int baseKernel, double scale)
     return std::min(MaximumBackgroundKernel, kernel);
 }
 
-cv::Mat makeAnalysisResponse(const cv::Mat& gray32, const GhostDetectionConfig& config, int level)
+struct ResponseFilter
+{
+    int kernel = 0;
+    double sigma = 0.0;
+};
+
+ResponseFilter responseFilter(const GhostDetectionConfig& config, int level)
 {
     const double levelScale = std::pow(config.multiScaleFactor, level);
     if (config.backgroundKernel > 1) {
-        cv::Mat background;
-        const int kernel = scaledOddKernel(config.backgroundKernel, levelScale);
-        const double sigma = config.backgroundSigma > 0.0 ? config.backgroundSigma * levelScale : 0.0;
-        cv::GaussianBlur(gray32, background, cv::Size(kernel, kernel), sigma, sigma, cv::BORDER_REPLICATE);
-        cv::Mat response;
-        cv::subtract(gray32, background, response);
-        cv::max(response, 0.0, response);
-        return response;
+        return {
+            scaledOddKernel(config.backgroundKernel, levelScale),
+            config.backgroundSigma > 0.0 ? config.backgroundSigma * levelScale : 0.0
+        };
     }
+    return { level == 0 ? 0 : scaledOddKernel(3, levelScale), 0.0 };
+}
 
-    if (level == 0) {
+cv::Mat makeAnalysisResponse(const cv::Mat& gray32, const ResponseFilter& filter, bool subtractBackground)
+{
+    if (filter.kernel == 0) {
         return gray32;
     }
 
     cv::Mat response;
-    const int kernel = scaledOddKernel(3, levelScale);
-    cv::GaussianBlur(gray32, response, cv::Size(kernel, kernel), 0.0, 0.0, cv::BORDER_REPLICATE);
+    cv::GaussianBlur(gray32, response, cv::Size(filter.kernel, filter.kernel),
+        filter.sigma, filter.sigma, cv::BORDER_REPLICATE);
+    if (subtractBackground) {
+        cv::subtract(gray32, response, response);
+        cv::max(response, 0.0, response);
+    }
     return response;
+}
+
+bool hasManyScaleResponses(const GhostDetectionConfig& config, std::size_t pixels)
+{
+    constexpr int minimumDistinctResponses = 5;
+    if (config.multiScaleLevels < minimumDistinctResponses || pixels < 1024 * 1024) {
+        return false;
+    }
+
+    ResponseFilter previousFilter;
+    int distinct = 0;
+    for (int level = 0; level < config.multiScaleLevels; ++level) {
+        const ResponseFilter filter = responseFilter(config, level);
+        if (level == 0 || filter.kernel != previousFilter.kernel || filter.sigma != previousFilter.sigma) {
+            if (++distinct == minimumDistinctResponses) return true;
+        }
+        previousFilter = filter;
+    }
+    return false;
 }
 
 int normalizedOddKernel(int value)
@@ -269,28 +354,11 @@ void applyMorphology(cv::Mat& mask, int openKernel, int closeKernel)
     }
 }
 
-double automaticOtsuThreshold(const cv::Mat& gray32, const cv::Mat& validMask)
+using OtsuHistogram = std::array<std::uint64_t, 256>;
+constexpr std::uint64_t MaximumExactOtsuPixels = (std::uint64_t{1} << 53) / 255;
+
+double otsuThreshold(const OtsuHistogram& histogram, std::uint64_t total, double weightedSum)
 {
-    std::array<std::uint64_t, 256> histogram{};
-    std::uint64_t total = 0;
-    double weightedSum = 0.0;
-
-    for (int y = 0; y < gray32.rows; ++y) {
-        const float* grayRow = gray32.ptr<float>(y);
-        const uchar* maskRow = validMask.empty() ? nullptr : validMask.ptr<uchar>(y);
-        for (int x = 0; x < gray32.cols; ++x) {
-            if (maskRow != nullptr && maskRow[x] == 0) {
-                continue;
-            }
-
-            const double value = std::max(0.0, std::min(1.0, static_cast<double>(grayRow[x])));
-            const int bin = std::max(0, std::min(255, cvRound(value * 255.0)));
-            histogram[static_cast<size_t>(bin)]++;
-            total++;
-            weightedSum += static_cast<double>(bin);
-        }
-    }
-
     if (total == 0) {
         return 1.0;
     }
@@ -323,6 +391,45 @@ double automaticOtsuThreshold(const cv::Mat& gray32, const cv::Mat& validMask)
     }
 
     return static_cast<double>(bestThreshold) / 255.0;
+}
+
+double otsuThreshold(const OtsuHistogram& histogram)
+{
+    std::uint64_t total = 0;
+    double weightedSum = 0.0;
+    // All integer contributions and intermediate sums fit exactly in double.
+    for (int bin = 0; bin < 256; ++bin) {
+        const auto count = histogram[static_cast<std::size_t>(bin)];
+        total += count;
+        weightedSum += static_cast<double>(count) * bin;
+    }
+    return otsuThreshold(histogram, total, weightedSum);
+}
+
+double automaticOtsuThreshold(const cv::Mat& gray32, const cv::Mat& validMask)
+{
+    if (gray32.total() <= MaximumExactOtsuPixels) {
+        return otsuThreshold(makeHistogram<256>(gray32, validMask));
+    }
+    OtsuHistogram histogram{};
+    std::uint64_t total = 0;
+    double weightedSum = 0.0;
+    for (int y = 0; y < gray32.rows; ++y) {
+        const float* grayRow = gray32.ptr<float>(y);
+        const uchar* maskRow = validMask.empty() ? nullptr : validMask.ptr<uchar>(y);
+        for (int x = 0; x < gray32.cols; ++x) {
+            if (maskRow != nullptr && maskRow[x] == 0) {
+                continue;
+            }
+
+            const double value = std::max(0.0, std::min(1.0, static_cast<double>(grayRow[x])));
+            const int bin = std::max(0, std::min(255, cvRound(value * 255.0)));
+            histogram[static_cast<size_t>(bin)]++;
+            total++;
+            weightedSum += static_cast<double>(bin);
+        }
+    }
+    return otsuThreshold(histogram, total, weightedSum);
 }
 
 cv::Mat thresholdMask(const cv::Mat& gray32, double threshold, int openKernel, int closeKernel)
@@ -457,20 +564,42 @@ std::vector<BrightSource> makeBrightSources(const std::vector<Component>& compon
     return sources;
 }
 
-cv::Mat makeSourceExclusionMask(const cv::Mat& labels, const std::vector<Component>& sources, int padding)
+struct GhostValidity
 {
-    cv::Mat exclusion = cv::Mat::zeros(labels.size(), CV_8U);
+    cv::Mat valid;
+    cv::Mat excluded;
+    cv::Rect excludedBounds;
+};
+
+GhostValidity makeValidGhostMask(const cv::Mat& labels, const std::vector<Component>& sources,
+    int padding, bool retainExcluded)
+{
+    const cv::Size roiSize = labels.size();
+    const cv::Rect full(0, 0, roiSize.width, roiSize.height);
+
+    cv::Rect sourceBounds;
+    for (const auto& source : sources) sourceBounds |= source.boundingRectInRoi;
+    const int x = sourceBounds.x - std::min(sourceBounds.x, padding);
+    const int y = sourceBounds.y - std::min(sourceBounds.y, padding);
+    const auto end = sourceBounds.br();
+    const int right = end.x + std::min(roiSize.width - end.x, padding);
+    const int bottom = end.y + std::min(roiSize.height - end.y, padding);
+    cv::Rect exclusionBounds(x, y, right - x, bottom - y);
+    const auto fullPixels = labels.total();
+    const auto exclusionPixels = static_cast<std::size_t>(exclusionBounds.width) * exclusionBounds.height;
+    if (!retainExcluded || exclusionPixels > fullPixels / 2) exclusionBounds = full;
+
+    // The dilation radius cannot reach beyond these expanded source bounds.
+    cv::Mat exclusion = cv::Mat::zeros(exclusionBounds.size(), CV_8U);
     for (const Component& source : sources) {
         const cv::Rect& rect = source.boundingRectInRoi;
         const cv::Mat labelRoi = labels(rect);
-        cv::Mat exclusionRoi = exclusion(rect);
+        cv::Mat exclusionRoi = exclusion(rect - exclusionBounds.tl());
         for (int row = 0; row < rect.height; ++row) {
             const int* labelRow = labelRoi.ptr<int>(row);
             uchar* exclusionRow = exclusionRoi.ptr<uchar>(row);
             for (int col = 0; col < rect.width; ++col) {
-                if (labelRow[col] == source.label) {
-                    exclusionRow[col] = 255;
-                }
+                if (labelRow[col] == source.label) exclusionRow[col] = 255;
             }
         }
     }
@@ -480,7 +609,174 @@ cv::Mat makeSourceExclusionMask(const cv::Mat& labels, const std::vector<Compone
         const cv::Mat kernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(kernelSize, kernelSize));
         cv::dilate(exclusion, exclusion, kernel);
     }
-    return exclusion;
+    if (exclusionBounds == full) {
+        cv::bitwise_not(exclusion, exclusion);
+        return {std::move(exclusion), {}, {}};
+    }
+    cv::Mat valid(roiSize, CV_8U, cv::Scalar(255));
+    cv::Mat output = valid(exclusionBounds);
+    cv::bitwise_not(exclusion, output);
+    return {std::move(valid), std::move(exclusion), exclusionBounds};
+}
+
+cv::Mat prepareGhostThreshold(const cv::Mat& analysisGray, const GhostDetectionConfig& config,
+    GhostDetectionResult& result)
+{
+    const bool reuseHistogram = config.brightThresholdMode == ThresholdMode::Automatic
+        && config.ghostThresholdMode == ThresholdMode::Automatic
+        && analysisGray.total() >= 1024 * 1024 && analysisGray.total() <= MaximumExactOtsuPixels;
+    OtsuHistogram histogram{};
+    if (reuseHistogram) {
+        histogram = makeHistogram<256>(analysisGray, {});
+        result.brightThresholdUsed = otsuThreshold(histogram);
+    }
+    else {
+        result.brightThresholdUsed = config.brightThresholdMode == ThresholdMode::Fixed
+            ? config.brightThreshold
+            : automaticOtsuThreshold(analysisGray, {});
+    }
+    cv::Mat brightMask = thresholdMask(analysisGray, result.brightThresholdUsed, config.brightOpenKernel, config.brightCloseKernel);
+
+    const ComponentLimits brightLimits = {
+        config.brightMinArea,
+        config.brightMaxArea,
+        config.brightMinSize,
+        config.brightMaxSize
+    };
+    cv::Mat brightLabels;
+    const std::vector<Component> allBrightComponents = findComponents(analysisGray, brightMask, brightLimits, brightLabels);
+    brightMask.release();
+    if (allBrightComponents.empty()) {
+        result.statusCode = "no_bright_sources";
+        result.message = "No bright source matched the configured threshold and size limits.";
+        return {};
+    }
+
+    std::vector<Component> brightComponents = allBrightComponents;
+    selectAndOrderBrightComponents(brightComponents, config.brightGridRows, config.brightGridCols, result.warnings);
+    result.brightSources = makeBrightSources(brightComponents, result.roi, config.brightGridCols);
+    result.referenceBrightMeanIntensity = std::accumulate(
+        result.brightSources.begin(), result.brightSources.end(), 0.0,
+        [](double total, const BrightSource& source) { return total + source.meanIntensity; }) /
+        static_cast<double>(result.brightSources.size());
+
+    auto masks = makeValidGhostMask(brightLabels, allBrightComponents, config.sourceMaskPadding, reuseHistogram);
+    brightLabels.release();
+    cv::Mat validGhostMask = std::move(masks.valid);
+    result.backgroundMeanIntensity = cv::mean(analysisGray, validGhostMask)[0];
+    if (!masks.excluded.empty()) {
+        // The ghost threshold uses the same response with source pixels omitted.
+        const auto excluded = makeHistogram<256>(analysisGray(masks.excludedBounds), masks.excluded);
+        for (std::size_t bin = 0; bin < histogram.size(); ++bin) histogram[bin] -= excluded[bin];
+        result.ghostThresholdUsed = otsuThreshold(histogram);
+        masks.excluded.release();
+    }
+    else {
+        result.ghostThresholdUsed = config.ghostThresholdMode == ThresholdMode::Fixed
+            ? config.ghostThreshold
+            : automaticOtsuThreshold(analysisGray, validGhostMask);
+    }
+    return validGhostMask;
+}
+
+struct GhostScaleMasks
+{
+    cv::Mat combined;
+    std::vector<cv::Mat> individual;
+    std::array<int, MaximumScaleLevels> votesPerBit{};
+    int unique = 0;
+    bool packed = false;
+
+    void reserve(std::size_t levels)
+    {
+        if (!packed) individual.reserve(levels);
+    }
+
+    void clear()
+    {
+        combined.release();
+        individual.clear();
+        unique = 0;
+    }
+};
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+// Each CV_8U pixel is a set of voting scales. Nonzero pixels form the union.
+template<bool Initialize>
+__declspec(noinline) void mergeScaleVotes(cv::Mat& combined, const cv::Mat& thresholdMask,
+    const cv::Mat& validity, unsigned char bit)
+{
+    const auto vote = _mm256_set1_epi8(static_cast<char>(bit));
+    for (int y = 0; y < combined.rows; ++y) {
+        auto* result = combined.ptr<unsigned char>(y);
+        const auto* selected = thresholdMask.ptr<unsigned char>(y);
+        const auto* valid = validity.ptr<unsigned char>(y);
+        int x = 0;
+        for (; x <= combined.cols - 32; x += 32) {
+            const auto chosen = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(selected + x));
+            const auto allowed = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(valid + x));
+            auto flags = _mm256_and_si256(_mm256_and_si256(chosen, allowed), vote);
+            if constexpr (!Initialize) {
+                const auto previous = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(result + x));
+                flags = _mm256_or_si256(flags, previous);
+            }
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(result + x), flags);
+        }
+        for (; x < combined.cols; ++x) {
+            const auto flags = static_cast<unsigned char>(selected[x] & valid[x] & bit);
+            if constexpr (Initialize) result[x] = flags;
+            else result[x] |= flags;
+        }
+    }
+    _mm256_zeroupper();
+}
+#endif
+
+void appendGhostScale(cv::Mat& response, const cv::Mat& validGhostMask, const GhostDetectionConfig& config,
+    int level, double threshold, bool repeated, bool isPredicate, double& previousThreshold, GhostScaleMasks& masks)
+{
+    if (repeated && threshold == previousThreshold) {
+        // Equal masks still contribute one vote per level.
+        if (masks.packed) ++masks.votesPerBit[masks.unique - 1];
+        else masks.individual.push_back(masks.individual.back());
+        response.release();
+        return;
+    }
+    previousThreshold = threshold;
+    cv::Mat scaleMask;
+    if (isPredicate) {
+        scaleMask = std::move(response);
+        applyMorphology(scaleMask, config.ghostOpenKernel, config.ghostCloseKernel);
+    }
+    else {
+        scaleMask = thresholdMask(response, threshold, config.ghostOpenKernel, config.ghostCloseKernel);
+        response.release();
+    }
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if (masks.packed) {
+        const auto bit = static_cast<unsigned char>(1u << masks.unique);
+        if (masks.unique == 0) {
+            masks.combined.create(scaleMask.size(), CV_8U);
+            mergeScaleVotes<true>(masks.combined, scaleMask, validGhostMask, bit);
+        }
+        else {
+            mergeScaleVotes<false>(masks.combined, scaleMask, validGhostMask, bit);
+        }
+        masks.votesPerBit[masks.unique++] = 1;
+        return;
+    }
+#endif
+    cv::bitwise_and(scaleMask, validGhostMask, scaleMask);
+    if (config.multiScaleLevels == 1) {
+        masks.combined = scaleMask;
+    }
+    else if (level == 0) {
+        scaleMask.copyTo(masks.combined);
+    }
+    else {
+        cv::bitwise_or(masks.combined, scaleMask, masks.combined);
+    }
+    masks.individual.push_back(std::move(scaleMask));
 }
 
 std::string gradeForSeverity(double severity, const GhostDetectionConfig& config)
@@ -497,12 +793,68 @@ std::string gradeForSeverity(double severity, const GhostDetectionConfig& config
     return "trace";
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+constexpr auto voteByteMasks = [] {
+    std::array<std::uint64_t, 256> masks{};
+    for (unsigned selected = 0; selected < masks.size(); ++selected) {
+        for (unsigned pixel = 0; pixel < 8; ++pixel) {
+            if (selected & (1u << pixel)) masks[selected] |= std::uint64_t{0xff} << (8 * pixel);
+        }
+    }
+    return masks;
+}();
+
+__declspec(noinline) int countSupportedScales(const Component& component, const cv::Mat& labels,
+    const GhostScaleMasks& masks)
+{
+    constexpr std::uint64_t lowBitInEachByte = 0x0101010101010101;
+    const cv::Rect& rect = component.boundingRectInRoi;
+    const auto target = _mm256_set1_epi32(component.label);
+    std::array<int, MaximumScaleLevels> counts{};
+    for (int y = rect.y; y < rect.y + rect.height; ++y) {
+        const int* labelRow = labels.ptr<int>(y) + rect.x;
+        const auto* voteRow = masks.combined.ptr<unsigned char>(y) + rect.x;
+        int x = 0;
+        for (; x <= rect.width - 8; x += 8) {
+            const auto labelGroup = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(labelRow + x));
+            const unsigned matches = _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpeq_epi32(labelGroup, target)));
+            if (matches == 0) continue;
+            std::uint64_t votes = 0;
+            std::memcpy(&votes, voteRow + x, sizeof(votes));
+            votes &= voteByteMasks[matches];
+            for (int bit = 0; bit < masks.unique; ++bit)
+                counts[bit] += static_cast<int>(__popcnt64(votes & (lowBitInEachByte << bit)));
+        }
+        for (; x < rect.width; ++x) {
+            if (labelRow[x] != component.label) continue;
+            for (int bit = 0; bit < masks.unique; ++bit)
+                counts[bit] += (voteRow[x] >> bit) & 1;
+        }
+    }
+    _mm256_zeroupper();
+
+    const int minimumOverlap = std::max(1, component.area / 10);
+    int supportedScales = 0;
+    for (int bit = 0; bit < masks.unique; ++bit) {
+        if (counts[bit] >= minimumOverlap) supportedScales += masks.votesPerBit[bit];
+    }
+    return supportedScales;
+}
+#endif
+
 double componentScaleSupport(
     const Component& component,
     const cv::Mat& labels,
-    const std::vector<cv::Mat>& scaleMasks)
+    const GhostScaleMasks& masks,
+    int levelCount)
 {
-    if (scaleMasks.empty()) {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if (masks.packed)
+        return static_cast<double>(countSupportedScales(component, labels, masks)) / static_cast<double>(levelCount);
+#endif
+    const auto& scaleMasks = masks.individual;
+    // A single level contains every pixel of each union component.
+    if (scaleMasks.size() <= 1) {
         return 1.0;
     }
 
@@ -528,7 +880,7 @@ std::vector<GhostCandidate> makeGhostCandidates(
     double backgroundMean,
     double referenceBrightMean,
     const cv::Mat& labels,
-    const std::vector<cv::Mat>& scaleMasks,
+    const GhostScaleMasks& scaleMasks,
     const GhostDetectionConfig& config,
     bool& truncated)
 {
@@ -589,7 +941,7 @@ std::vector<GhostCandidate> makeGhostCandidates(
         candidate.distanceToNearestBright = nearestDistance;
         candidate.directionAngleDegrees = directionAngleDegrees;
         candidate.directionConfidence = directionConfidence;
-        candidate.scaleSupport = componentScaleSupport(component, labels, scaleMasks);
+        candidate.scaleSupport = componentScaleSupport(component, labels, scaleMasks, config.multiScaleLevels);
         const double signalConfidence = clamp01(relativeIntensity / 0.25);
         const double peakConfidence = clamp01(candidate.peakRelativeIntensity / 0.40);
         const double baseConfidence = 0.45 * signalConfidence + 0.25 * peakConfidence + 0.30 * candidate.scaleSupport;
@@ -795,62 +1147,120 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
 
         std::vector<cv::Mat> scaleResponses;
         scaleResponses.reserve(static_cast<size_t>(config.multiScaleLevels));
-        for (int level = 0; level < config.multiScaleLevels; ++level) {
-            scaleResponses.push_back(makeAnalysisResponse(grayRoi, config, level));
-        }
-        const cv::Mat& analysisGray = scaleResponses.front();
-        result.backgroundModelUsed = config.backgroundKernel > 1;
-        result.analyzedScaleLevels = static_cast<int>(scaleResponses.size());
-        result.brightThresholdUsed = config.brightThresholdMode == ThresholdMode::Fixed
-            ? config.brightThreshold
-            : automaticOtsuThreshold(analysisGray, {});
-        cv::Mat brightMask = thresholdMask(analysisGray, result.brightThresholdUsed, config.brightOpenKernel, config.brightCloseKernel);
+        const bool subtractBackground = config.backgroundKernel > 1;
+        ResponseFilter previousFilter;
+        std::array<bool, MaximumScaleLevels> repeatedFilters{};
+        const bool compactFixed = config.ghostThresholdMode == ThresholdMode::Fixed
+            && hasManyScaleResponses(config, grayRoi.total());
+        bool streamAutomatic = false;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        constexpr unsigned controlMask = 0xFFC0;
+        constexpr unsigned defaultControls = 0x1F80;
+        // Keep background analysis and directed rounding in the eager order. The reordered calls
+        // can be assigned to different OpenCV workers with different floating-point controls.
+        streamAutomatic = !subtractBackground && config.ghostThresholdMode == ThresholdMode::Automatic
+            && (_mm_getcsr() & controlMask) == defaultControls && hasManyScaleResponses(config, grayRoi.total());
+#endif
 
-        const ComponentLimits brightLimits = {
-            config.brightMinArea,
-            config.brightMaxArea,
-            config.brightMinSize,
-            config.brightMaxSize
-        };
-        cv::Mat brightLabels;
-        const std::vector<Component> allBrightComponents = findComponents(analysisGray, brightMask, brightLimits, brightLabels);
-        if (allBrightComponents.empty()) {
-            result.statusCode = "no_bright_sources";
-            result.message = "No bright source matched the configured threshold and size limits.";
-            return result;
-        }
-
-        std::vector<Component> brightComponents = allBrightComponents;
-        selectAndOrderBrightComponents(brightComponents, config.brightGridRows, config.brightGridCols, result.warnings);
-        result.brightSources = makeBrightSources(brightComponents, result.roi, config.brightGridCols);
-        result.referenceBrightMeanIntensity = std::accumulate(
-            result.brightSources.begin(), result.brightSources.end(), 0.0,
-            [](double total, const BrightSource& source) { return total + source.meanIntensity; }) /
-            static_cast<double>(result.brightSources.size());
-
-        const cv::Mat exclusionMask = makeSourceExclusionMask(brightLabels, allBrightComponents, config.sourceMaskPadding);
+        cv::Mat analysisGray;
         cv::Mat validGhostMask;
-        cv::bitwise_not(exclusionMask, validGhostMask);
-        result.backgroundMeanIntensity = cv::mean(analysisGray, validGhostMask)[0];
-        result.ghostThresholdUsed = config.ghostThresholdMode == ThresholdMode::Fixed
-            ? config.ghostThreshold
-            : automaticOtsuThreshold(analysisGray, validGhostMask);
+        GhostScaleMasks scaleMasks;
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        scaleMasks.packed = streamAutomatic && cv::checkHardwareSupport(CV_CPU_AVX2)
+            && cv::checkHardwareSupport(CV_CPU_POPCNT);
+#endif
+        double previousThreshold = 0.0;
+        GhostDetectionResult staged;
+        std::exception_ptr deferredError;
 
-        cv::Mat ghostMask = cv::Mat::zeros(analysisGray.size(), CV_8U);
-        std::vector<cv::Mat> scaleMasks;
-        scaleMasks.reserve(scaleResponses.size());
-        for (int level = 0; level < static_cast<int>(scaleResponses.size()); ++level) {
-            const double levelThreshold = result.ghostThresholdUsed *
-                std::pow(config.multiScaleThresholdFactor, level);
-            cv::Mat scaleMask = thresholdMask(
-                scaleResponses[static_cast<size_t>(level)],
-                levelThreshold,
-                config.ghostOpenKernel,
-                config.ghostCloseKernel);
-            cv::bitwise_and(scaleMask, validGhostMask, scaleMask);
-            cv::bitwise_or(ghostMask, scaleMask, ghostMask);
-            scaleMasks.push_back(std::move(scaleMask));
+        cv::Mat previousResponse;
+        double previousFixedThreshold = 0.0;
+        for (int level = 0; level < config.multiScaleLevels; ++level) {
+            const auto filter = responseFilter(config, level);
+            const bool repeated = level > 0 && filter.kernel == previousFilter.kernel
+                && filter.sigma == previousFilter.sigma;
+            repeatedFilters[static_cast<size_t>(level)] = repeated;
+            if (!repeated) {
+                previousResponse.release();
+                previousResponse = makeAnalysisResponse(grayRoi, filter, subtractBackground);
+            }
+            if (streamAutomatic) {
+                // Keep source/mask failures deferred until the original sequence of Gaussian filters completes.
+                if (!deferredError) {
+                    try {
+                        if (level == 0) {
+                            analysisGray = previousResponse;
+                            staged = result;
+                            staged.backgroundModelUsed = subtractBackground;
+                            staged.analyzedScaleLevels = config.multiScaleLevels;
+                            validGhostMask = prepareGhostThreshold(analysisGray, config, staged);
+                            if (validGhostMask.empty()) {
+                                analysisGray.release();
+                            }
+                            else {
+                                scaleMasks.reserve(static_cast<size_t>(config.multiScaleLevels));
+                            }
+                        }
+                        if (!validGhostMask.empty()) {
+                            const double threshold = staged.ghostThresholdUsed *
+                                std::pow(config.multiScaleThresholdFactor, level);
+                            cv::Mat currentResponse = previousResponse;
+                            appendGhostScale(currentResponse, validGhostMask, config, level, threshold, repeated, false,
+                                previousThreshold, scaleMasks);
+                        }
+                    }
+                    catch (...) {
+                        deferredError = std::current_exception();
+                        analysisGray.release();
+                        validGhostMask.release();
+                        scaleMasks.clear();
+                    }
+                }
+            }
+            else if (compactFixed && level > 0) {
+                // The known threshold lets us retain a byte predicate in place of a float response.
+                // Keep the initial response for intensity measurements and apply morphology later.
+                const double threshold = config.ghostThreshold *
+                    std::pow(config.multiScaleThresholdFactor, level);
+                if (repeated && level > 1 && threshold == previousFixedThreshold) {
+                    scaleResponses.push_back(scaleResponses.back());
+                }
+                else {
+                    cv::Mat predicate;
+                    cv::compare(previousResponse, cv::Scalar::all(threshold), predicate, cv::CMP_GT);
+                    scaleResponses.push_back(std::move(predicate));
+                }
+                previousFixedThreshold = threshold;
+            }
+            else {
+                scaleResponses.push_back(previousResponse);
+            }
+            previousFilter = filter;
         }
+        previousResponse.release();
+        grayRoi.release();
+
+        if (streamAutomatic) {
+            result = std::move(staged);
+            if (deferredError) std::rethrow_exception(deferredError);
+            if (validGhostMask.empty()) return result;
+        }
+        else {
+            analysisGray = scaleResponses.front();
+            result.backgroundModelUsed = subtractBackground;
+            result.analyzedScaleLevels = static_cast<int>(scaleResponses.size());
+            validGhostMask = prepareGhostThreshold(analysisGray, config, result);
+            if (validGhostMask.empty()) return result;
+
+            scaleMasks.reserve(scaleResponses.size());
+            for (int level = 0; level < static_cast<int>(scaleResponses.size()); ++level) {
+                const auto index = static_cast<size_t>(level);
+                const double threshold = result.ghostThresholdUsed * std::pow(config.multiScaleThresholdFactor, level);
+                appendGhostScale(scaleResponses[index], validGhostMask, config, level, threshold, repeatedFilters[index],
+                    compactFixed && level > 0, previousThreshold, scaleMasks);
+            }
+        }
+        validGhostMask.release();
 
         const ComponentLimits ghostLimits = {
             config.ghostMinArea,
@@ -859,7 +1269,7 @@ GhostDetectionResult detectGhosts(const cv::Mat& image, const GhostDetectionConf
             config.ghostMaxSize
         };
         cv::Mat ghostLabels;
-        const std::vector<Component> ghostComponents = findComponents(analysisGray, ghostMask, ghostLimits, ghostLabels);
+        const std::vector<Component> ghostComponents = findComponents(analysisGray, scaleMasks.combined, ghostLimits, ghostLabels);
         bool truncated = false;
         result.candidates = makeGhostCandidates(
             ghostComponents,

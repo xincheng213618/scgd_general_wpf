@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.FileIO;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace ColorVision.Engine.Services.POI
 {
@@ -43,9 +44,12 @@ namespace ColorVision.Engine.Services.POI
         internal RawColorMeasurementSource? RawSource { get; }
 
         internal PoiMeasurementBuffer(CVCIEFile raw, ColorCalibrationSnapshot snapshot)
+            : this(new RawColorMeasurementSource(raw, snapshot)) { }
+
+        internal PoiMeasurementBuffer(RawColorMeasurementSource raw)
         {
-            RawSource = new RawColorMeasurementSource(raw, snapshot);
-            Width = raw.Cols; Height = raw.Rows; BitsPerChannel = 32; Channels = snapshot.Channels;
+            RawSource = raw;
+            Width = raw.Width; Height = raw.Height; BitsPerChannel = 32; Channels = raw.Channels;
         }
 
         public PoiMeasurementBuffer(byte[] data, int width, int height, int bitsPerChannel, int channels)
@@ -123,10 +127,10 @@ namespace ColorVision.Engine.Services.POI
             => ClosedPixelRegion.Ellipse(new System.Windows.Point(point.X, point.Y), point.Width / 2.0, point.Height / 2.0)
                 .GetRuns(width, height);
 
-        private static unsafe PoiMeasurementResult CalculateRegionCore(IntPtr pointer, int width, int height, int channels,
+        internal static unsafe PoiMeasurementResult CalculateRegionCore(IntPtr pointer, int width, int height, int channels,
             IEnumerable<PixelRowRun> runs, bool preserveNonPositiveValues, int offsetX = 0, int offsetY = 0)
         {
-            float* source = (float*)pointer;
+            byte* source = (byte*)pointer;
             long plane = (long)width * height;
             double x = 0, y = 0, z = 0;
             long count = 0;
@@ -138,12 +142,12 @@ namespace ColorVision.Engine.Services.POI
                 for (int column = run.StartX; column < run.EndX; column++)
                 {
                     long index = offset + column;
-                    if (channels == 1) y += source[index];
+                    if (channels == 1) y += Unsafe.ReadUnaligned<float>(source + index * sizeof(float));
                     else
                     {
-                        x += source[index];
-                        y += source[plane + index];
-                        z += source[plane * 2 + index];
+                        x += Unsafe.ReadUnaligned<float>(source + index * sizeof(float));
+                        y += Unsafe.ReadUnaligned<float>(source + (plane + index) * sizeof(float));
+                        z += Unsafe.ReadUnaligned<float>(source + (plane * 2 + index) * sizeof(float));
                     }
                     count++;
                 }

@@ -89,6 +89,57 @@ public sealed class ChessboardProcessTests
         Assert.DoesNotContain(view.PoixyuvDatas, poi => poi.Name == "first-dark");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedMatchingTemplateCannotUseValidDetailOrFallBackToLocalContrast(bool keyed)
+    {
+        using var inputs = new ChessboardInputs("""{"Y":0}""", """{"result":{"Value":100}}""", templateCode: 7);
+        var context = CreateContext();
+        IProcess process = inputs.CreateProcess(keyed);
+
+        Assert.False(await process.Execute(context));
+        AssertRejected(context, keyed, "执行码 7");
+        Assert.Equal(1, inputs.PoiReads);
+        Assert.Equal(0, inputs.TemplateReads);
+        Assert.Empty(process.GetObjectiveCsvRows(context.Result));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedPoiCannotSupplyLocalContrastEvenWhenItsPointsLookComplete(bool keyed)
+    {
+        using var inputs = new ChessboardInputs("""{"Y":0}""", poiCode: -1);
+        var context = CreateContext();
+
+        Assert.False(await inputs.CreateProcess(keyed).Execute(context));
+        AssertRejected(context, keyed, "执行码 -1");
+        Assert.Equal(0, inputs.PoiReads);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ValidTemplateCanPassWithFailedOptionalPoiAndExcludesItsPoints(bool keyed)
+    {
+        using var inputs = new ChessboardInputs("""{"Y":0}""", """{"result":{"Value":100}}""", poiCode: -1, templateCode: 0);
+        string capture = inputs.AddCaptureWithDifferentPoiImage();
+        var context = CreateContext(capture);
+
+        Assert.True(await inputs.CreateProcess(keyed).Execute(context));
+        Assert.True(context.Result.Result);
+        Assert.Equal(100, GetMeasurement(context, keyed).ChessboardContrast!.Value);
+        Assert.Equal(0, inputs.PoiReads);
+        Assert.Equal(1, inputs.TemplateReads);
+        Assert.Equal(capture, context.Result.FileName);
+        string snapshot = Assert.IsType<string>(context.Result.ViewResultJson);
+        var view = keyed
+            ? JsonConvert.DeserializeObject<ChessboardDynamicViewTestResult>(snapshot)!.ChessboardViewTestResult
+            : JsonConvert.DeserializeObject<ChessboardViewTestResult>(snapshot)!;
+        Assert.Empty(view.PoixyuvDatas);
+    }
+
     [Fact]
     public async Task RejectedDefaultKeyRemovesOnlyItsOwnLegacyProjection()
     {
@@ -114,7 +165,7 @@ public sealed class ChessboardProcessTests
         Assert.Same(independent, context.ObjectiveTestResult.ChessboardTestResult);
     }
 
-    private static IProcessExecutionContext CreateContext() => new(_ => [])
+    private static IProcessExecutionContext CreateContext(string? capture = null) => new(_ => capture == null ? [] : [new MeasureResultImgModel { FileUrl = capture }])
     {
         Batch = new MeasureBatchModel { Id = 1 },
         Result = new ProjectARVRReuslt { ViewResultJson = "stale result" },
@@ -154,8 +205,12 @@ public sealed class ChessboardProcessTests
         private readonly List<PoiPointResultModel> points;
         private readonly List<DetailCommonModel> details = [];
 
-        internal ChessboardInputs(string? darkMeasurement, string? template = null)
+        internal int PoiReads { get; private set; }
+        internal int TemplateReads { get; private set; }
+
+        internal ChessboardInputs(string? darkMeasurement, string? template = null, int? poiCode = null, int? templateCode = null)
         {
+            masters[0].ResultCode = poiCode;
             points =
             [
                 Point("first-dark", 10, 10, darkMeasurement),
@@ -164,10 +219,20 @@ public sealed class ChessboardProcessTests
                 Point("second-dark", 20, 20, """{"Y":3.5}"""),
             ];
             if (template == null) return;
-            masters.Add(new AlgResultMasterModel { Id = 2, ImgFileType = ViewResultAlgType.PoiAnalysis, TName = "Chessboard_Contrast" });
+            masters.Add(new AlgResultMasterModel { Id = 2, ImgFileType = ViewResultAlgType.PoiAnalysis, TName = "Chessboard_Contrast", ResultCode = templateCode });
             string path = Path.Combine(directory.FullName, "contrast.json");
             File.WriteAllText(path, template);
             details.Add(new DetailCommonModel { PId = 2, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path }) });
+        }
+
+        internal string AddCaptureWithDifferentPoiImage()
+        {
+            string capture = Path.Combine(directory.FullName, "capture.cvcie");
+            string poiImage = Path.Combine(directory.FullName, "poi.cvcie");
+            File.WriteAllBytes(capture, [1]);
+            File.WriteAllBytes(poiImage, [2]);
+            masters[0].ImgFile = poiImage;
+            return capture;
         }
 
         internal IProcess CreateProcess(bool keyed, bool correction = false, string outputKey = "Near")
@@ -175,8 +240,8 @@ public sealed class ChessboardProcessTests
             var batch = new ChessboardBatchResults
             {
                 ReadMasters = _ => masters,
-                ReadPoints = _ => points,
-                ReadDetails = _ => details,
+                ReadPoints = _ => { PoiReads++; return points; },
+                ReadDetails = _ => { TemplateReads++; return details; },
             };
             if (!keyed)
             {

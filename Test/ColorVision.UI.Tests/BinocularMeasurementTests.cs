@@ -7,16 +7,18 @@ namespace ColorVision.UI.Tests;
 public sealed class BinocularMeasurementTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PaddedBgr48PreservesEachChannelMeanAndTheSelectedAlignment(bool measureAlignment)
+    [InlineData(false, 2)]
+    [InlineData(true, 0)]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    public async Task PaddedBgr48PreservesEachChannelMeanAndTheSelectedAlignment(bool measureAlignment, int selectedChannel)
     {
         const int width = 321, height = 257, stride = width * 6 + 3;
-        const int grid = 3, spotArea = 25, selectedChannel = 2;
+        const int grid = 3, spotArea = 25;
         ushort[] leftBackground = [3000, 13000, 18000], leftPeak = [50000, 48000, 40000];
         ushort[] rightBackground = [2000, 16000, 8000], rightPeak = [35000, 39000, 62000];
-        using var left = Frame(leftBackground, leftPeak, 0, 0);
-        using var right = Frame(rightBackground, rightPeak, 3, -2);
+        using var left = Frame(leftBackground, leftPeak, 0, 0, 0);
+        using var right = Frame(rightBackground, rightPeak, 3, -2, 2);
         using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
         {
             Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Binocular, new BinocularQualityParameters
@@ -43,7 +45,7 @@ public sealed class BinocularMeasurementTests
             Assert.Equal(measureAlignment, field[cell]["alignmentValid"].GetBoolean());
             if (measureAlignment)
             {
-                Assert.Equal(3, field[cell]["dx_px"].GetDouble(), 10);
+                Assert.Equal(3 + 2 * selectedChannel, field[cell]["dx_px"].GetDouble(), 10);
                 Assert.Equal(-2, field[cell]["dy_px"].GetDouble(), 10);
             }
             for (int channel = 0; channel < 3; channel++)
@@ -75,7 +77,7 @@ public sealed class BinocularMeasurementTests
             return (x * width / grid, (x + 1) * width / grid, y * height / grid, (y + 1) * height / grid);
         }
 
-        static AlgorithmImageBuffer Frame(ushort[] background, ushort[] peak, int dx, int dy)
+        static AlgorithmImageBuffer Frame(ushort[] background, ushort[] peak, int dx, int dy, int channelSpacing)
         {
             var data = new byte[stride * height];
             Array.Fill(data, byte.MaxValue);
@@ -86,9 +88,12 @@ public sealed class BinocularMeasurementTests
                 for (int y = y0; y < y1; y++)
                     for (int x = x0; x < x1; x++)
                     {
-                        var codes = Math.Abs(x - centerX) <= 2 && Math.Abs(y - centerY) <= 2 ? peak : background;
                         for (int channel = 0; channel < 3; channel++)
-                            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(y * stride + (x * 3 + channel) * 2), codes[channel]);
+                        {
+                            bool spot = Math.Abs(x - centerX - channel * channelSpacing) <= 2 && Math.Abs(y - centerY) <= 2;
+                            ushort code = spot ? peak[channel] : background[channel];
+                            BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(y * stride + (x * 3 + channel) * 2), code);
+                        }
                     }
             }
             return new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Bgr48, data);

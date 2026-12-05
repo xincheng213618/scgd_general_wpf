@@ -108,7 +108,6 @@ function Add-ImageExtension {
 Add-PackageExtension '.cvx' 'ColorVision.Launcher.cvx' 'ColorVision Core Update Package' 4 $true $true
 Add-PackageExtension '.cvxp' 'ColorVision.Launcher.cvxp' 'ColorVision Launcher Package' 5 $true $true
 Add-PackageExtension '.lic' 'ColorVision.Launcher.lic' 'ColorVision Launcher Package' 6 $false $false
-Add-PackageExtension '.cvcal' 'ColorVision.Launcher.cvcal' 'ColorVision Launcher Package' 7 $true $true
 
 Add-ThumbnailComClass $cvRawThumbnailClsid 'ColorVision CVRaw Thumbnail Handler'
 Add-ThumbnailComClass $cvCieThumbnailClsid 'ColorVision CVCie Thumbnail Handler'

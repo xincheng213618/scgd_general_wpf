@@ -1,8 +1,16 @@
+using ColorVision.Database;
+using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Nodes;
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Files;
 using FlowEngineLib.Base;
+using Newtonsoft.Json.Linq;
+using SqlSugar;
 using System.IO;
 using System.Text;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
 
@@ -67,6 +75,46 @@ public sealed class LocalCleanupNodeTests
     }
 
     [Fact]
+    public void CleanupPreservesTheSourcePngLoadedIntoTheCurrentFrame() => StaTest.Run(() =>
+    {
+        using var folder = new TestFolder();
+        string input = Path.Combine(folder.Path, "input.png");
+        string cached = Path.Combine(folder.Path, "cached.png");
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null,
+            new byte[] { 1, 2, 3, 4 }, 2)));
+        using (FileStream stream = File.Create(input)) encoder.Save(stream);
+        File.Copy(input, cached);
+        DateTime now = DateTime.UtcNow;
+        File.SetLastWriteTimeUtc(input, now.AddMinutes(-2));
+        File.SetLastWriteTimeUtc(cached, now.AddMinutes(-1));
+
+        var action = new CVStartCFC("cleanup-loaded-image") { PersistResults = false };
+        using var resources = action.RuntimeResources;
+        var loader = new ImageLoadProbe { ImageFileUrl = input };
+        loader.LoadImage(action);
+        Assert.True(action.TryGetCurrentFrame(out var frame));
+        LocalFlowFrame current = Assert.IsType<LocalFlowFrame>(frame);
+        Assert.Equal(Path.GetFullPath(input), current.Metadata.SourceFilePath);
+        Assert.True(string.IsNullOrEmpty(current.CvRawFilePath));
+        Assert.True(string.IsNullOrEmpty(current.CvCieFilePath));
+        Assert.Null(action.Data.GetValueOrDefault("MasterValue"));
+
+        long imageLength = new FileInfo(input).Length;
+        var cleanup = new LocalCleanupNode
+        {
+            FolderPaths = [folder.Path], FileExtensions = ".png", TriggerSizeBytes = imageLength + 1, TargetSizeBytes = imageLength,
+        };
+        FolderCleanupResult result = cleanup.ExecuteSynchronously(action);
+
+        Assert.True(File.Exists(input));
+        Assert.False(File.Exists(cached));
+        Assert.Equal(1, result.ProtectedFiles);
+        Assert.Equal(1, result.DeletedFiles);
+        Assert.Equal(imageLength, result.RemainingBytes);
+    });
+
+    [Fact]
     public void InvalidRootIsRejectedBeforeAnyConfiguredFolderIsChanged()
     {
         using var folder = new TestFolder();
@@ -75,6 +123,68 @@ public sealed class LocalCleanupNodeTests
         Assert.Throws<ArgumentException>(() => FolderCleanupService.Execute([folder.Path, driveRoot], ".cvraw", true, 50, 0));
         Assert.True(File.Exists(file));
         Assert.Throws<ArgumentException>(() => FolderCleanupService.Execute(["relative-cache"], ".cvraw", true, 50, 0));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CleanupProtectsTheSelectedDatabaseImageBeforeDeletingAnyFiles(bool hasImageResult)
+    {
+        using var folder = new TestFolder();
+        string latest = folder.AddFile("latest.cvraw", -3);
+        string previous = folder.AddFile("previous.cvraw", -2);
+        string cached = folder.AddFile("cached.cvraw", -1);
+        string databasePath = Path.Combine(folder.Path, "results.db");
+        var endpoint = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={databasePath};Pooling=False", DbType = DbType.Sqlite,
+            IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
+        }));
+        using var db = endpoint.CreateDbClient();
+        db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel));
+        var original = new CVStartCFC("cleanup-camera-result");
+        using var resources = original.RuntimeResources;
+        var batch = new MeasureBatchModel { Name = original.SerialNumber, Code = original.SerialNumber };
+        FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
+        var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
+        {
+            Width = 1, Height = 1, SourceBpp = 8, Channels = 1, SourceFilePath = previous,
+        }, rawLength: 1, cieLength: 0);
+        original.SetCurrentFrame(frame);
+        frame.MasterId = 101;
+        original.MasterValue(previous, frame.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+
+        int imageId = hasImageResult
+            ? db.Insertable(new MeasureResultImgModel { BatchId = batch.Id, FileUrl = latest }).ExecuteReturnIdentity()
+            : 102;
+        var cameraResult = new CVStartCFC(original);
+        new CVTransAction(cameraResult).NodeFinished("Camera", JObject.FromObject(new
+        {
+            MasterId = imageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img
+        }));
+        Assert.Null(cameraResult.Data.GetValueOrDefault("MasterValue"));
+
+        var node = new LocalCleanupNode { FolderPaths = [folder.Path], FileExtensions = "CVRAW", TriggerSizeBytes = 250, TargetSizeBytes = 200 };
+        using var execution = node.CreateCompatibilityExecution(new CVMQTTRequest { SerialNumber = original.SerialNumber }, null, cameraResult);
+        execution.Bind(cameraResult);
+
+        if (hasImageResult)
+        {
+            execution.Execute();
+            var cleanup = Assert.IsType<FolderCleanupResult>(execution.Complete(cameraResult));
+            Assert.Equal(1, cleanup.DeletedFiles);
+            Assert.False(File.Exists(cached));
+            Assert.Equal(imageId, cameraResult.Data["MasterId"]);
+        }
+        else
+        {
+            var error = Assert.Throws<InvalidOperationException>(execution.Execute);
+            Assert.Contains(imageId.ToString(), error.Message);
+            Assert.True(File.Exists(cached));
+        }
+
+        Assert.True(File.Exists(latest));
+        Assert.True(File.Exists(previous));
     }
 
     [Fact]
@@ -159,6 +269,11 @@ public sealed class LocalCleanupNodeTests
         var action = new CVStartCFC("unconfigured-cleanup");
         try { Assert.Throws<InvalidOperationException>(() => node.ExecuteSynchronously(action)); }
         finally { action.RuntimeResources.Dispose(); }
+    }
+
+    private sealed class ImageLoadProbe : TestMessageBoxNode
+    {
+        public void LoadImage(CVStartCFC action) => ExecuteLocal(action);
     }
 
     private sealed class TestFolder : IDisposable

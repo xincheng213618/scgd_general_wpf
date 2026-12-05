@@ -61,7 +61,7 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
     {
         this.device = device; this.parameters = parameters; this.operation = operation;
         this.zIndex = zIndex; this.nodeId = nodeId;
-        if (operation is not ("GetData" or "EQE.GetData" or "InitDark")) throw new NotSupportedException($"本地光谱流程不支持 {operation}。");
+        if (operation is not ("GetData" or "EQE.GetData" or "InitDark")) throw new NotSupportedException(EngineLocalization.Format($"本地光谱流程不支持 {operation}。"));
         parameters.Validate();
         this.optics = optics ?? device.SnapshotLocalOptics(operation);
         this.licenseSource = autoConnect ? licenseSource ?? device.CaptureOpenLicense(this.optics) : null;
@@ -75,7 +75,7 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
         {
             resultDatabase = LocalFlowResultPersistence.ResolveEndpoint(action);
             if (resultDatabase != null && device.SysResourceModel.Id > 0 && !ReferenceEquals(device.ResultDatabaseEndpoint, resultDatabase))
-                throw new InvalidOperationException("光谱仪与流程批次所属的结果库不一致，请重新启动流程。");
+                throw new InvalidOperationException(EngineLocalization.Get("光谱仪与流程批次所属的结果库不一致，请重新启动流程。"));
         }
     }
 
@@ -86,7 +86,7 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
         {
             cancellation.Token.ThrowIfCancellationRequested();
             device.EnsureLocalSpectrumConnected(optics, licenseSource);
-            if (operation == "InitDark") device.LocalSession.Dark(parameters, optics.Configuration, opticalScope: optics);
+            if (operation == "InitDark") device.LocalSession.Dark(parameters, optics.Configuration, opticalScope: optics, cancellationToken: cancellation.Token);
             else capture = device.CaptureLocalSpectrum(parameters, optics, cancellation.Token);
         }
         finally { Release(); }
@@ -94,16 +94,16 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
 
     public override object Complete(CVStartCFC action)
     {
-        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _)) throw new OperationCanceledException("流程已停止，丢弃本地光谱结果。");
+        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _)) throw new OperationCanceledException(EngineLocalization.Get("流程已停止，丢弃本地光谱结果。"));
         if (operation == "InitDark") return new { Message = "校零完成" };
-        if (capture == null) throw new InvalidOperationException("本地光谱仪未返回结果。");
+        if (capture == null) throw new InvalidOperationException(EngineLocalization.Get("本地光谱仪未返回结果。"));
         var model = LocalSpectrumResultService.SaveFlow(capture, parameters, action, zIndex, resultDatabase);
         action.MasterValue(null, model.Id, 300);
         action.Data["LocalSpectrum"] = capture;
         device.PublishLocalSpectrum(capture, optics, resultDatabase);
         if (model.Id > 0) ResultMessageBus.Default.PublishPersisted(ResultRoutes.Spectrum, ResultKinds.Spectrum, capture.DeviceCode, operation,
             action.SerialNumber, nodeId, zIndex, model.Id, 300, resultDatabase);
-        return new { MasterId = model.Id, MasterResultType = 300, capture.IntegralTime, capture.Data, capture.EqeData };
+        return new { MasterId = model.Id, MasterResultType = 300, capture.IntegralTime, capture.Data, EqeData = capture.CreateFlowEqeData() };
     }
 
     private void Release() { if (Interlocked.Exchange(ref released, 1) == 0) device.SpectrumBackend.EndLocalCommand(); }

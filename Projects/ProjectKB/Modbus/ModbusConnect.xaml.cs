@@ -1,6 +1,4 @@
 ﻿using LocalizedText = global::ProjectKB.DisplayText;
-#pragma warning disable CS4014
-using ColorVision.Common.MVVM;
 using ColorVision.Themes;
 using System.Collections.ObjectModel;
 using System.Windows;
@@ -16,6 +14,8 @@ namespace ProjectKB.Modbus
     /// </summary>
     public partial class ModbusConnect : Window
     {
+        private ModbusConfigurationDraft _draft = null!;
+
         public ModbusConnect()
         {
             InitializeComponent();
@@ -41,56 +41,36 @@ namespace ProjectKB.Modbus
 
         private void Button_Click(object sender, RoutedEventArgs e)
         {
-            if (string.IsNullOrEmpty(ModbusConfig.Name))
-            {
-                ModbusConfig.Name = ModbusConfig.Host +"_" +ModbusConfig.Port;
-            }
-            ModbusConfigs.Remove(ModbusConfig);
-            Task.Run(() =>
-            {
-                ModbusControl.GetInstance().Connect();
-            });
+            ModbusTarget target = _draft.Apply(ModbusSetting.Instance, ModbusConfig);
+            _ = ModbusControl.GetInstance().ConnectToAsync(target);
             Close();
         }
 
-        private void Button_Click_2(object sender, RoutedEventArgs e)
-        {
-            ModbusConfigBackUp.CopyTo(ModbusConfig);
-            Close();
-        }
-
+        private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
 
         public ModbusConfig ModbusConfig { get;set;}
-
-        private ModbusConfig ModbusConfigBackUp { get; set; }
 
         public ObservableCollection<ModbusConfig> ModbusConfigs { get; set; }
 
         private void Window_Initialized(object sender, EventArgs e)
         {
-            ModbusConfig= ModbusSetting.Instance.ModbusConfig;
+            _draft = new ModbusConfigurationDraft(ModbusSetting.Instance);
+            ModbusConfigs = _draft.Profiles;
+            ModbusConfig = ModbusConfigs[0];
             GridModbus.DataContext = ModbusConfig;
-            ModbusConfigBackUp = new ModbusConfig();
-            ModbusConfig.CopyTo(ModbusConfigBackUp);
-            ModbusConfigs = ModbusSetting.Instance.ModbusConfigs;
             ListViewMySql.ItemsSource = ModbusConfigs;
-
-            ModbusConfigs.Insert(0, ModbusConfig);
             ListViewMySql.SelectedIndex = 0;
-
-            Closed += (s, e) =>
-            {
-                ModbusConfigs.Remove(ModbusConfig);
-            };
         }
 
-        private void Button_Click_Test(object sender, RoutedEventArgs e)
+        private async void Button_Click_Test(object sender, RoutedEventArgs e)
         {
-            Task.Run(() =>
+            ModbusTarget target = ModbusTarget.Capture(ModbusConfig);
+            bool connected = await ModbusControl.TestConnectAsync(target);
+            if (IsVisible)
             {
-                bool IsConnect = ModbusControl.TestConnect(ModbusConfig);
-                Dispatcher.BeginInvoke(() => MessageBox.Show(LocalizedText.Format($"连接{(IsConnect ? LocalizedText.Get("成功") : LocalizedText.Get("失败"))}"), "ColorVision"));
-            });
+                string outcome = connected ? LocalizedText.Get("连接成功") : LocalizedText.Get("连接失败");
+                MessageBox.Show(this, $"{outcome}{Environment.NewLine}{target.Host}:{target.Port} {LocalizedText.Get("寄存器地址")} {target.RegisterAddress}", "ColorVision");
+            }
         }
 
         private void Button_Click_Test1(object sender, RoutedEventArgs e)
@@ -118,7 +98,6 @@ namespace ProjectKB.Modbus
             {
                 ModbusConfig = ModbusConfigs[listView.SelectedIndex];
                 GridModbus.DataContext = ModbusConfig;
-                ModbusSetting.Instance.ModbusConfig = ModbusConfig;
             }
         }
 
@@ -133,11 +112,9 @@ namespace ProjectKB.Modbus
 
         private void Button_Click_Copy(object sender, RoutedEventArgs e)
         {
-            ModbusConfig mySqlConfig = new() { };
-            mySqlConfig.Name = mySqlConfig.Name + "_1";
-
-            ModbusConfig.CopyTo(mySqlConfig);
-            ModbusConfigs.Add(mySqlConfig);
+            ModbusConfig copy = ModbusConfigurationDraft.Copy(ModbusConfig);
+            copy.Name += "_1";
+            ModbusConfigs.Add(copy);
         }
 
         private void Button_Click_New(object sender, RoutedEventArgs e)

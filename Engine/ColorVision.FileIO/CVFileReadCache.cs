@@ -94,17 +94,17 @@ namespace ColorVision.FileIO
             }
         }
 
-        /// <summary>Waits for borrowed copies to finish, then frees every cache slot. Files are never deleted.</summary>
+        /// <summary>Waits for ordinary readers, then retires all slots. Returns bytes freed immediately.</summary>
         public static long Release()
         {
             lock (Sync)
             {
-                while (HasReaders()) Monitor.Wait(Sync);
+                while (HasBlockingReaders()) Monitor.Wait(Sync);
                 cacheGeneration++;
                 long released = 0;
                 foreach (CacheEntry entry in Entries.ToArray())
                 {
-                    if (entry.Writers == 0) released = checked(released + entry.Capacity);
+                    if (entry.Readers == 0 && entry.Writers == 0) released = checked(released + entry.Capacity);
                     Retire(entry);
                 }
                 return released;
@@ -121,6 +121,16 @@ namespace ColorVision.FileIO
             if (!IsRaw(filePath)) return OpenFile(filePath);
             string path = Path.GetFullPath(filePath);
             return OpenReadCore(path, populateCache, () => OpenFile(path), publication: null);
+        }
+
+        /// <summary>Opens a read-only snapshot without populating the cache on a miss.</summary>
+        /// <remarks>Release removes the snapshot from lookups and leaves its buffer alive until disposal.
+        /// The retired snapshot still occupies a slot for disk cache fills.</remarks>
+        public static Stream OpenRetainedRead(string filePath)
+        {
+            if (!IsRaw(filePath)) return OpenFile(filePath);
+            string path = Path.GetFullPath(filePath);
+            return OpenReadCore(path, false, () => OpenFile(path), publication: null, deferCacheRelease: true);
         }
 
         /// <summary>Visits contiguous bytes of an open cache snapshot without changing its stream position.</summary>
@@ -159,7 +169,7 @@ namespace ColorVision.FileIO
         }
 
         private static unsafe Stream OpenReadCore(string path, bool populateCache, Func<Stream> openFile, CommittedWrite? publication,
-            bool countLookup = true)
+            bool countLookup = true, bool deferCacheRelease = false)
         {
             bool committedWrite = publication.HasValue;
             CacheEntry entry = null;
@@ -174,7 +184,7 @@ namespace ColorVision.FileIO
                         hits++;
                         existing.HitCount++;
                     }
-                    return Borrow(existing);
+                    return Borrow(existing, deferCacheRelease);
                 }
                 if (isEnabled)
                 {
@@ -622,11 +632,11 @@ namespace ColorVision.FileIO
             return FindOldest(requireIdle: true, diskBackedOnly: true);
         }
 
-        private static bool HasReaders()
+        private static bool HasBlockingReaders()
         {
             foreach (CacheEntry entry in Entries)
             {
-                if (entry.Readers != 0) return true;
+                if (entry.Readers > entry.DeferredReaders) return true;
             }
             return false;
         }
@@ -691,20 +701,22 @@ namespace ColorVision.FileIO
         private static unsafe Stream OpenBuffer(CacheEntry entry, long size, FileAccess access)
             => new UnmanagedMemoryStream((byte*)entry.Buffer.ToPointer(), size, entry.Capacity, access);
 
-        private static Stream Borrow(CacheEntry entry)
+        private static Stream Borrow(CacheEntry entry, bool deferCacheRelease = false)
         {
             Stream memory = OpenBuffer(entry, entry.Tail == null ? entry.Length : entry.Tail.Offset, FileAccess.Read);
-            Stream result = new CachedReadStream(entry, memory, entry.Tail?.Bytes);
+            Stream result = new CachedReadStream(entry, memory, entry.Tail?.Bytes, deferCacheRelease);
             entry.Readers++;
+            if (deferCacheRelease) entry.DeferredReaders++;
             entry.LastAccessSequence = ++accessSequence;
             return result;
         }
 
-        private static void ReleaseReader(CacheEntry entry)
+        private static void ReleaseReader(CacheEntry entry, bool deferCacheRelease)
         {
             lock (Sync)
             {
                 entry.Readers--;
+                if (deferCacheRelease) entry.DeferredReaders--;
                 if (entry.IsRetired && entry.Readers == 0 && entry.Writers == 0)
                 {
                     FreeBuffer(entry);
@@ -721,6 +733,7 @@ namespace ColorVision.FileIO
             internal long Length;
             internal string FilePath;
             internal int Readers;
+            internal int DeferredReaders;
             internal int Writers;
             internal FileTail Tail;
             internal DateTime? DiskLastWriteTimeUtc;
@@ -773,12 +786,14 @@ namespace ColorVision.FileIO
             private readonly byte[] tail;
             private readonly long prefixLength;
             private long position;
-            internal CachedReadStream(CacheEntry entry, Stream memory, byte[] tail)
+            private readonly bool deferCacheRelease;
+            internal CachedReadStream(CacheEntry entry, Stream memory, byte[] tail, bool deferCacheRelease)
             {
                 this.entry = entry;
                 this.memory = memory;
                 this.tail = tail;
                 prefixLength = memory.Length;
+                this.deferCacheRelease = deferCacheRelease;
             }
 
             internal unsafe bool TryUseRange(long offset, int length, Action<ReadOnlySpan<byte>> read)
@@ -790,9 +805,10 @@ namespace ColorVision.FileIO
                     if (current == null || offset < 0 || length <= 0 || offset > prefixLength - length) return false;
                     // A delegate can throw or dispose its stream, and other writers can retire this entry.
                     current.Readers++;
+                    if (deferCacheRelease) current.DeferredReaders++;
                 }
                 try { read(new ReadOnlySpan<byte>((byte*)current.Buffer.ToPointer() + offset, length)); }
-                finally { ReleaseReader(current); }
+                finally { ReleaseReader(current, deferCacheRelease); }
                 return true;
             }
             ~CachedReadStream() { Dispose(false); }
@@ -876,7 +892,7 @@ namespace ColorVision.FileIO
                 if (owned != null)
                 {
                     try { memory.Dispose(); }
-                    finally { ReleaseReader(owned); }
+                    finally { ReleaseReader(owned, deferCacheRelease); }
                 }
                 base.Dispose(disposing);
             }

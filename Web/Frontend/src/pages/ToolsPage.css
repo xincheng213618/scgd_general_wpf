@@ -1,0 +1,267 @@
+.tools-hero h2 {
+  margin-bottom: 0;
+  color: var(--cv-muted-text);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.27;
+}
+
+.tools-hero p {
+  margin: 0;
+  color: var(--cv-muted-text);
+}
+
+.spectrum-download-copy h3 {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.33;
+}
+
+.tools-spectrum-description {
+  max-width: 760px;
+  margin-block: 0 10px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.tools-spectrum-description.spectrum-release-notes {
+  margin-top: 12px;
+}
+
+.tools-spectrum-note {
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.60);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.spectrum-download-card.unavailable :is(h3, .tools-spectrum-description, .tools-spectrum-note) {
+  color: var(--cv-muted-text);
+}
+
+.tools-entry-count {
+  margin-top: 0;
+}
+
+.tools-toolbar {
+  flex-wrap: wrap;
+}
+
+.tools-search {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(320px, 100%);
+  min-height: 32px;
+  padding-inline: 10px;
+  border: 1px solid var(--cv-border-strong);
+  border-radius: 6px;
+  background: var(--cv-surface-strong);
+}
+
+.tools-search:hover {
+  border-color: var(--cv-primary);
+}
+
+.tools-search:focus-within {
+  border-color: var(--cv-primary);
+  box-shadow: 0 0 0 2px var(--cv-primary-soft);
+}
+
+.tools-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  color: var(--cv-text);
+  background: transparent;
+  font: inherit;
+}
+
+.tools-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.tools-search button {
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--cv-muted-text);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tools-search button:focus-visible,
+.tools-type-filter input:focus-visible + span {
+  outline: 2px solid var(--cv-primary);
+  outline-offset: 2px;
+}
+
+.tools-type-filter {
+  display: flex;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--cv-muted);
+}
+
+.tools-type-filter label {
+  position: relative;
+  cursor: pointer;
+}
+
+.tools-type-filter input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.tools-type-filter label span {
+  display: block;
+  padding: 3px 11px;
+  border-radius: 4px;
+  color: var(--cv-muted-text);
+  white-space: nowrap;
+}
+
+.tools-type-filter label:hover span,
+.tools-type-filter input:checked + span {
+  color: var(--cv-text);
+  background: var(--cv-surface-strong);
+}
+
+.tools-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--cv-border);
+  border-radius: 8px;
+  background: var(--cv-surface-strong);
+}
+
+.tools-table {
+  min-width: 760px;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.tools-table :is(th, td) {
+  padding: 10px 14px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.tools-table th {
+  width: 11%;
+  font-size: 13px;
+  background: var(--cv-table-head);
+}
+
+.tools-table th:first-child {
+  width: 38%;
+}
+
+.tools-table th:nth-last-child(2) {
+  width: 15%;
+}
+
+.tools-table :is(th, td):last-child {
+  text-align: right;
+}
+
+.tools-table th:last-child {
+  width: 13%;
+}
+
+.tools-table td {
+  border-top: 1px solid var(--cv-border);
+}
+
+.tools-table tbody tr:hover {
+  background: var(--cv-muted);
+}
+
+.tools-table .file-name-copy {
+  overflow-wrap: anywhere;
+}
+
+.tools-table .tools-table-empty {
+  padding-block: 28px;
+  color: var(--cv-muted-text);
+  text-align: center;
+}
+
+.tools-action,
+.tools-pager :is(button, select) {
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 1px solid var(--cv-border-strong);
+  border-radius: 6px;
+  color: var(--cv-text);
+  background: var(--cv-surface-strong);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.tools-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.tools-download-link,
+.tools-directory-link {
+  border-color: var(--cv-primary);
+  color: var(--cv-primary-strong);
+}
+
+.tools-spectrum-link {
+  min-height: 40px;
+}
+
+.tools-action:hover,
+.tools-pager button:not(:disabled):hover {
+  border-color: var(--cv-primary);
+  color: var(--cv-primary-strong);
+}
+
+.tools-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 16px;
+}
+
+.tools-pager label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tools-pager :is(button, select) {
+  cursor: pointer;
+}
+
+.tools-pager button:disabled {
+  color: var(--cv-muted-text);
+  background: var(--cv-muted);
+  cursor: default;
+}
+
+.tools-table-scroll:focus-visible,
+.tools-action:focus-visible,
+.tools-pager :is(button, select):focus-visible {
+  outline: 2px solid var(--cv-primary);
+  outline-offset: 2px;
+}

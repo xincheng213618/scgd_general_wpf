@@ -8,6 +8,7 @@ using ColorVision.Database;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
+using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.Services;
@@ -20,6 +21,7 @@ using ColorVision.UI.Sorts;
 using ColorVision.Util.Draw.Rectangle;
 using cvColorVision;
 using log4net;
+using MySqlConnector;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
@@ -986,92 +988,100 @@ namespace ColorVision.Engine.Templates.POI
         private void SavePoiParam()
         {
             FlushPendingKeyboardRecalculation();
-            KBJson.KBKeyRects.Clear();
-            Rect rect = new Rect(0, 0, KBJson.Width, KBJson.Height);
-            foreach (var item in DrawingVisualLists)
+            var points = new ObservableCollection<KBKeyRect>();
+            Rect imageBounds = new Rect(0, 0, KBJson.Width, KBJson.Height);
+            foreach (RectangleTextProperties rectangle in DrawingVisualLists.Select(item => item.BaseAttribute).OfType<RectangleTextProperties>())
             {
-                int index = DBIndex.TryGetValue(item, out int value) ? value : 0;
-
-                BaseProperties drawAttributeBase = item.BaseAttribute;
-               if (drawAttributeBase is RectangleTextProperties rectangle)
+                KBKeyRect? point = CreateSavedKeyRectangle(imageBounds, rectangle.Rect, rectangle.Text,
+                    rectangle.Param as KBPoiVMParam ?? new KBPoiVMParam(), PoiConfig, out string? validationError);
+                if (validationError != null)
                 {
-                    if (rectangle.Rect.X <= 0)
-                    {
-                        MessageBox.Show(LocalizedText.Format($"{rectangle.Text} X为0{rectangle.Rect.X}"));
-                        return;
-                    }
-                    if (rectangle.Rect.Y <= 0)
-                    {
-                        MessageBox.Show(LocalizedText.Format($"{rectangle.Text} Y为0{rectangle.Rect.Y}"));
-                        return;
-                    }
-                    if (rectangle.Rect.Width <= 0)
-                    {
-                        MessageBox.Show(LocalizedText.Format($"{rectangle.Text} width为0{rectangle.Rect.Width}"));
-                        return;
-                    }
-                    if (rectangle.Rect.Height <= 0)
-                    {
-                        MessageBox.Show(LocalizedText.Format($"{rectangle.Text} Height为0{rectangle.Rect.Height}"));
-                        return;
-                    }
+                    MessageBox.Show(validationError);
+                    return;
+                }
+                if (point != null) points.Add(point);
+            }
 
-                    Rect rect1 = new Rect(rectangle.Rect.X, rectangle.Rect.Y, rectangle.Rect.Width, rectangle.Rect.Height);
-                    if (!rect.Contains(rect1))
-                        continue;
-                    PoiPoint poiParamData = new()
-                    {
-                        Id = index,
-                        Name = rectangle.Text,
-                        PointType = PoiShape.Rect,
-                        PixX = rectangle.Rect.X + rectangle.Rect.Width / 2,
-                        PixY = rectangle.Rect.Y + rectangle.Rect.Height / 2,
-                        PixWidth = rectangle.Rect.Width,
-                        PixHeight = rectangle.Rect.Height,
-                    };
-                    KBKeyRect kBKeyRect = new KBKeyRect();
-                    if (rectangle.Param is not KBPoiVMParam param)
-                    {
-                        param = new KBPoiVMParam();
-                    }
-                    kBKeyRect.DoHalo = PoiConfig.DefaultDoHalo;
-                    kBKeyRect.DoKey = PoiConfig.DefaultDoKey ;
-
-                    KBHalo kBHalo = new KBHalo();
-                    kBHalo.HaloScale = param.HaloScale;
-                    kBHalo.OffsetX = param.HaloOffsetX;
-                    kBHalo.OffsetY = param.HaloOffsetY;
-                    kBHalo.HaloSize = param.HaloSize;
-                    kBHalo.ThresholdV = param.HaloThreadV;
-                    kBHalo.Move = param.HaloOutMOVE;
-                    kBKeyRect.KBHalo = kBHalo;
-
-
-                    KBKey kBKey = new KBKey();
-                    kBKey.KeyScale = param.KeyScale;
-                    kBKey.OffsetX = param.KeyOffsetX;
-                    kBKey.OffsetY = param.KeyOffsetY;
-                    kBKey.ThresholdV = param.KeyThreadV;
-                    kBKey.Move = param.KeyOutMOVE;
-                    kBKey.Area = param.Area;
-                    kBKeyRect.KBKey = kBKey;
-
-                    kBKeyRect.Height = (int)rectangle.Rect.Height;
-                    kBKeyRect.Width = (int)rectangle.Rect.Width;
-                    kBKeyRect.X = (int)rectangle.Rect.X;
-                    kBKeyRect.Y = (int)rectangle.Rect.Y;
-                    kBKeyRect.Name = rectangle.Text;
-
-                    kBKeyRect.DoKey = true;
-                    KBJson.KBKeyRects.Add(kBKeyRect);
+            try
+            {
+                JObject payload = JObject.FromObject(KBJson);
+                payload["keyRect"] = JArray.FromObject(points);
+                // Count matching rows so saving an unchanged template still succeeds.
+                var connection = new MySqlConnectionStringBuilder(MySqlControl.GetConnectionString()) { UseAffectedRows = false };
+                using var db = new SqlSugarClient(new ConnectionConfig
+                {
+                    ConnectionString = connection.ConnectionString, DbType = SqlSugar.DbType.MySql, IsAutoCloseConnection = true
+                });
+                if (!TrySaveKeyboardTemplateJson(db, TemplateJsonKBParam, payload.ToString(Formatting.None)))
+                {
+                    MessageBox.Show(this, LocalizedText.Get("键盘模板已不存在，请重新选择模板。"), "ColorVision");
+                    return;
                 }
             }
-            TemplateJsonKBParam.JsonValue = JsonConvert.SerializeObject(KBJson);
-            using var Db = new SqlSugarClient(new ConnectionConfig { ConnectionString = MySqlControl.GetConnectionString(), DbType = SqlSugar.DbType.MySql, IsAutoCloseConnection = true });
+            catch (Exception ex)
+            {
+                log.Error("保存键盘模板失败", ex);
+                MessageBox.Show(this, LocalizedText.Get("保存键盘模板失败，请查看日志。"), "ColorVision");
+                return;
+            }
 
-            Db.Updateable(TemplateJsonKBParam.TemplateJsonModel).ExecuteCommand();
+            KBJson.KBKeyRects = points;
+            MessageBox.Show(this, LocalizedText.Get("保存成功"), "ColorVision");
+        }
 
-            MessageBox.Show(WindowHelpers.GetActiveWindow(), LocalizedText.Get("保存成功"), "ColorVision");
+        internal static bool TrySaveKeyboardTemplateJson(SqlSugarClient db, TemplateJsonKBParam template, string json)
+        {
+            ModMasterModel model = template.TemplateJsonModel;
+            if (model.Id <= 0 || db.Updateable<ModMasterModel>().SetColumns(row => row.JsonVal == json)
+                .Where(row => row.Id == model.Id && row.Pid == model.Pid && !row.IsDelete).ExecuteCommand() != 1)
+                return false;
+
+            template.JsonValue = json;
+            return true;
+        }
+
+        internal static KBKeyRect? CreateSavedKeyRectangle(Rect imageBounds, Rect bounds, string name,
+            KBPoiVMParam param, KBPoiConfig config, out string? validationError)
+        {
+            validationError = null;
+            if (bounds.X < 0)
+                validationError = LocalizedText.Format($"{name} X小于0 ({bounds.X})");
+            else if (bounds.Y < 0)
+                validationError = LocalizedText.Format($"{name} Y小于0 ({bounds.Y})");
+            else if (bounds.Width <= 0)
+                validationError = LocalizedText.Format($"{name} width为0{bounds.Width}");
+            else if (bounds.Height <= 0)
+                validationError = LocalizedText.Format($"{name} Height为0{bounds.Height}");
+            if (validationError != null || !imageBounds.Contains(bounds)) return null;
+
+            return new KBKeyRect
+            {
+                X = (int)bounds.X,
+                Y = (int)bounds.Y,
+                Width = (int)bounds.Width,
+                Height = (int)bounds.Height,
+                Name = name,
+                DoKey = config.DefaultDoKey,
+                DoHalo = config.DefaultDoHalo,
+                KBKey = new KBKey
+                {
+                    KeyScale = param.KeyScale,
+                    OffsetX = param.KeyOffsetX,
+                    OffsetY = param.KeyOffsetY,
+                    ThresholdV = param.KeyThreadV,
+                    Move = param.KeyOutMOVE,
+                    Area = param.Area
+                },
+                KBHalo = new KBHalo
+                {
+                    HaloScale = param.HaloScale,
+                    OffsetX = param.HaloOffsetX,
+                    OffsetY = param.HaloOffsetY,
+                    HaloSize = param.HaloSize,
+                    ThresholdV = param.HaloThreadV,
+                    Move = param.HaloOutMOVE
+                }
+            };
         }
 
         private void Button_Save_Click(object sender, RoutedEventArgs e)
@@ -1774,12 +1784,11 @@ namespace ColorVision.Engine.Templates.POI
             if (camera.PhyCamera is not { } phyCamera) return null;
             CalibrationSlotDefinition slot = CalibrationSlotDefinitions.ByKey[nameof(GroupResource.Luminance)];
             var resource = camera.GetCalibrationTemplateResource(templateModel.Value, slot);
-            string? relativePath = resource?.SysResourceModel.Value;
+            string? storedPath = resource?.SysResourceModel.Value;
             // Older keyboard templates can refer to a resource present only in the database.
-            if (resource == null) relativePath = SysResourceDao.Instance.GetById(templateModel.Value.Color.Luminance.Id)?.Value;
-            if (string.IsNullOrWhiteSpace(relativePath)) return null;
-            string path = Path.Combine(phyCamera.Config.FileServerCfg.FileBasePath, phyCamera.Code, "cfg", relativePath);
-            return new(slot.Key, CalibrationType.Luminance, templateModel.Value.Color.Luminance.FilePath, relativePath, path);
+            if (resource == null) storedPath = SysResourceDao.Instance.GetById(templateModel.Value.Color.Luminance.Id)?.Value;
+            if (storedPath == null || !CalibrationFilePaths.TryResolve(phyCamera, storedPath, out string path)) return null;
+            return new(slot.Key, CalibrationType.Luminance, templateModel.Value.Color.Luminance.FilePath, storedPath, path);
         }
 
         private float[] GetKeyboardCalibrationExposure()

@@ -168,7 +168,7 @@
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <BrowseInformation>true</BrowseInformation>
+      <BrowseInformation>false</BrowseInformation>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <OpenMPSupport>true</OpenMPSupport>
       <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
@@ -208,6 +208,7 @@
     <ClInclude Include="algorithm\ghost\ghost_detection.h" />
     <ClInclude Include="algorithm\keyboard_led\keyboard_led.h" />
     <ClInclude Include="algorithm\luminous_area\luminous_area_v2.h" />
+    <ClInclude Include="algorithm\area_resize.h" />
     <ClInclude Include="algorithm\matching\rotated_template_matching.h" />
     <ClInclude Include="algorithm\sfr\sfr_bmw4.h" />
     <ClInclude Include="algorithm\sfr\sfr_slanted.h" />
@@ -238,9 +239,13 @@
     </ClCompile>
     <ClCompile Include="algorithm\calibration\calibration_geometric.cpp">
       <FloatingPointModel>Precise</FloatingPointModel>
+      <!-- The geometric kernels also exceed the legacy IDE browse record limit. -->
+      <BrowseInformation>false</BrowseInformation>
     </ClCompile>
     <ClCompile Include="algorithm\poi\poi_batch.cpp">
       <FloatingPointModel>Precise</FloatingPointModel>
+      <!-- Omitting this file keeps the project below the legacy VS 18 BSCMAKE browse-record limit. -->
+      <BrowseInformation>false</BrowseInformation>
     </ClCompile>
     <ClCompile Include="algorithm\binocular\binocular_fusion.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>

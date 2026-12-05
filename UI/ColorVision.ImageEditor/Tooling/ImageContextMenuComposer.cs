@@ -22,22 +22,10 @@ namespace ColorVision.ImageEditor.Tooling
         internal void HandleOpening(object sender, ContextMenuEventArgs e)
         {
             _context.ContextMenu.Items.Clear();
-            if (!_context.DrawCanvas.HasImage)
+            bool hasImage = _context.DrawCanvas.HasImage;
+            if (hasImage && !TryCreateReferenceLineContextMenu() && _context.IsImageEditMode)
             {
-                CreateStandardContextMenu(hasImage: false);
-                e.Handled = _context.ContextMenu.Items.Count == 0;
-                return;
-            }
-
-            Point mouseDownPoint = Mouse.GetPosition(_context.DrawCanvas);
-
-            if (TryCreateReferenceLineContextMenu())
-            {
-                return;
-            }
-
-            if (_context.IsImageEditMode)
-            {
+                Point mouseDownPoint = Mouse.GetPosition(_context.DrawCanvas);
                 Visual? mouseVisual = _context.DrawCanvas.GetVisual<Visual>(mouseDownPoint);
                 if (mouseVisual is SelectEditorVisual selectEditorVisual && selectEditorVisual.GetVisual(mouseDownPoint) is ISelectVisual selectVisual)
                 {
@@ -49,9 +37,13 @@ namespace ColorVision.ImageEditor.Tooling
                 }
             }
 
-            if (_context.ContextMenu.Items.Count == 0)
+            if (_context.ContextMenu.HasItems)
             {
-                CreateStandardContextMenu(hasImage: true);
+                AddMetadataItems(GetContentItems());
+            }
+            else
+            {
+                CreateStandardContextMenu(hasImage);
             }
 
             e.Handled = _context.ContextMenu.Items.Count == 0;
@@ -133,14 +125,13 @@ namespace ColorVision.ImageEditor.Tooling
             return _context.ContextMenu.Items.Count > 0;
         }
 
+        private List<MenuItemMetadata> GetContentItems()
+            => (_context.ImageView.ImageContentCapability ?? (object?)_context.IImageOpen) is IIEditorToolContextMenu provider
+                ? provider.GetContextMenuItems() : [];
+
         private void CreateStandardContextMenu(bool hasImage)
         {
-            List<MenuItemMetadata> metadata = new();
-            if (hasImage && (_context.ImageView.ImageContentCapability ?? (object?)_context.IImageOpen) is IIEditorToolContextMenu contentMenuProvider)
-            {
-                metadata.AddRange(contentMenuProvider.GetContextMenuItems());
-            }
-
+            List<MenuItemMetadata> metadata = hasImage ? [.. GetContentItems()] : [];
             foreach (var provider in _context.IEditorToolFactory.IIEditorToolContextMenus)
             {
                 if (provider is not IImageOpen)
@@ -149,6 +140,11 @@ namespace ColorVision.ImageEditor.Tooling
                 }
             }
 
+            AddMetadataItems(metadata);
+        }
+
+        private void AddMetadataItems(IEnumerable<MenuItemMetadata> metadata)
+        {
             var groups = metadata.Where(item => item.Visibility == Visibility.Visible && item.OwnerGuid != null)
                 .OrderBy(item => item.Order)
                 .GroupBy(item => item.OwnerGuid!)
@@ -185,7 +181,8 @@ namespace ColorVision.ImageEditor.Tooling
                     }
 
                     if (item.Command == null && !menuItem.HasItems) continue;
-                    if (previousOrder is int order && item.Order - order > 4)
+                    if ((previousOrder is int order && item.Order - order > 4)
+                        || (previousOrder == null && destination.Count > 0 && destination[destination.Count - 1] is not Separator))
                     {
                         destination.Add(new Separator());
                     }

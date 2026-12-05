@@ -45,18 +45,19 @@ internal static class FlowTemplateCoverRenderer
             graphics.TranslateTransform((bitmap.Width - bounds.Width * scale) / 2, (bitmap.Height - bounds.Height * scale) / 2);
             graphics.ScaleTransform(scale, scale);
             graphics.TranslateTransform(-bounds.Left, -bounds.Top);
+            using var connectionPen = new Pen(style.Theme.Border, 1.5f);
             foreach (var edge in canvas.Connections)
             {
                 var source = byId[edge.Output.Node.NodeId];
                 var target = byId[edge.Input.Node.NodeId];
                 var from = PortBounds(source, false, edge.Output.LocalIndex);
                 var to = PortBounds(target, true, edge.Input.LocalIndex);
-                using var pen = new Pen(PortColor(source, false, edge.Output.LocalIndex, style.Theme), 1.5f);
+                connectionPen.Color = PortColor(source, false, edge.Output.LocalIndex, style.Theme);
                 using var path = STNodeEditor.CreateBezierPath(from.Right, from.Top + from.Height / 2,
                     to.Left - 1, to.Top + to.Height / 2, style.Curvature);
-                graphics.DrawPath(pen, path);
+                graphics.DrawPath(connectionPen, path);
             }
-            foreach (var node in nodes) DrawNode(graphics, node, style, scale);
+            DrawNodes(graphics, nodes, style, scale);
         }
         using var output = new MemoryStream();
         bitmap.Save(output, ImageFormat.Png);
@@ -96,50 +97,73 @@ internal static class FlowTemplateCoverRenderer
         for (int y = 0; y < size.Height; y += 20) graphics.DrawLine(y % 100 == 0 ? major : minor, 0, y, size.Width, y);
     }
 
-    private static void DrawNode(Graphics graphics, Node node, FlowTemplateCoverStyle style, float scale)
+    private static void DrawNodes(Graphics graphics, Node[] nodes, FlowTemplateCoverStyle style, float scale)
     {
         var theme = style.Theme;
-        var appearance = node.Appearance;
-        Rectangle bounds = node.Bounds;
-        using var outline = RoundedRectangle(bounds, style.CornerRadius);
+        using var outline = new GraphicsPath();
         using var body = new SolidBrush(theme.Surface);
-        using var title = new SolidBrush(theme.TitleSurface(appearance.TitleColor));
+        using var title = new SolidBrush(theme.Surface);
         using var text = new SolidBrush(theme.Text);
-        using var font = new Font(appearance.FontName, appearance.FontSize, appearance.FontStyle, appearance.FontUnit);
-        using var format = new StringFormat { FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Center };
-        var clip = graphics.Save();
-        graphics.SetClip(outline, CombineMode.Intersect);
-        graphics.FillPath(body, outline);
-        graphics.FillRectangle(title, bounds.Left, bounds.Top, bounds.Width, appearance.TitleHeight);
-        graphics.DrawString(appearance.Title, font, Brushes.White, new RectangleF(bounds.Left, bounds.Top + 2, bounds.Width, appearance.TitleHeight), format);
-        graphics.Restore(clip);
         using var border = new Pen(theme.Border, 1 / scale);
-        graphics.DrawPath(border, outline);
-
-        if (node.Source.Inputs.Count(port => !port.Schema.IsEmpty) > 1)
+        using var portBrush = new SolidBrush(theme.Surface);
+        using var portPen = new Pen(theme.Border);
+        using var format = new StringFormat { FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center };
+        Font? font = null;
+        (string Name, float Size, FontStyle Style, GraphicsUnit Unit) lastFont = default;
+        try
         {
-            format.Alignment = StringAlignment.Near;
-            foreach (var input in node.Source.Inputs.Where(port => !port.Schema.IsEmpty))
+            foreach (var node in nodes)
             {
-                string name = node.Ports?.Inputs.ElementAtOrDefault(input.LocalIndex)?.Name ?? input.Schema.Text;
-                graphics.DrawString(name, font, text, new RectangleF(bounds.Left + 10,
-                    bounds.Top + appearance.TitleHeight + input.LocalIndex * appearance.ItemHeight, Math.Max(0, bounds.Width - 20), appearance.ItemHeight), format);
+                var appearance = node.Appearance;
+                var fontKey = (appearance.FontName, appearance.FontSize, appearance.FontStyle, appearance.FontUnit);
+                if (font == null || fontKey != lastFont)
+                {
+                    Font? previousFont = font;
+                    font = new Font(appearance.FontName, appearance.FontSize, appearance.FontStyle, appearance.FontUnit);
+                    previousFont?.Dispose();
+                    lastFont = fontKey;
+                }
+
+                Rectangle bounds = node.Bounds;
+                SetRoundedRectangle(outline, bounds, style.CornerRadius);
+                title.Color = theme.TitleSurface(appearance.TitleColor);
+                format.Alignment = StringAlignment.Center;
+
+                var clip = graphics.Save();
+                graphics.SetClip(outline, CombineMode.Intersect);
+                graphics.FillPath(body, outline);
+                graphics.FillRectangle(title, bounds.Left, bounds.Top, bounds.Width, appearance.TitleHeight);
+                graphics.DrawString(appearance.Title, font, Brushes.White, new RectangleF(bounds.Left, bounds.Top + 2, bounds.Width, appearance.TitleHeight), format);
+                graphics.Restore(clip);
+                graphics.DrawPath(border, outline);
+
+                if (node.Source.Inputs.Count(port => !port.Schema.IsEmpty) > 1)
+                {
+                    format.Alignment = StringAlignment.Near;
+                    foreach (var input in node.Source.Inputs.Where(port => !port.Schema.IsEmpty))
+                    {
+                        string name = node.Ports?.Inputs.ElementAtOrDefault(input.LocalIndex)?.Name ?? input.Schema.Text;
+                        graphics.DrawString(name, font, text, new RectangleF(bounds.Left + 10,
+                            bounds.Top + appearance.TitleHeight + input.LocalIndex * appearance.ItemHeight, Math.Max(0, bounds.Width - 20), appearance.ItemHeight), format);
+                    }
+                }
+                foreach (var control in appearance.Texts)
+                {
+                    var rect = control.Bounds;
+                    rect.Offset(bounds.Left, bounds.Top + appearance.TitleHeight);
+                    var state = graphics.Save();
+                    graphics.SetClip(rect, CombineMode.Intersect);
+                    format.Alignment = control.Centered ? StringAlignment.Center : StringAlignment.Near;
+                    graphics.DrawString(control.Label, font, text, rect, format);
+                    format.Alignment = StringAlignment.Far;
+                    graphics.DrawString(control.Value, font, text, rect, format);
+                    graphics.Restore(state);
+                }
+                foreach (var port in node.Source.Inputs.Where(port => !port.Schema.IsEmpty)) DrawPort(graphics, node, true, port.LocalIndex, theme, portBrush, portPen);
+                foreach (var port in node.Source.Outputs.Where(port => !port.Schema.IsEmpty)) DrawPort(graphics, node, false, port.LocalIndex, theme, portBrush, portPen);
             }
         }
-        foreach (var control in appearance.Texts)
-        {
-            var rect = control.Bounds;
-            rect.Offset(bounds.Left, bounds.Top + appearance.TitleHeight);
-            var state = graphics.Save();
-            graphics.SetClip(rect, CombineMode.Intersect);
-            format.Alignment = control.Centered ? StringAlignment.Center : StringAlignment.Near;
-            graphics.DrawString(control.Label, font, text, rect, format);
-            format.Alignment = StringAlignment.Far;
-            graphics.DrawString(control.Value, font, text, rect, format);
-            graphics.Restore(state);
-        }
-        foreach (var port in node.Source.Inputs.Where(port => !port.Schema.IsEmpty)) DrawPort(graphics, node, true, port.LocalIndex, theme);
-        foreach (var port in node.Source.Outputs.Where(port => !port.Schema.IsEmpty)) DrawPort(graphics, node, false, port.LocalIndex, theme);
+        finally { font?.Dispose(); }
     }
 
     private static RectangleF PortBounds(Node node, bool input, int index)
@@ -161,25 +185,29 @@ internal static class FlowTemplateCoverRenderer
         return theme.ResolveAccent(color);
     }
 
-    private static void DrawPort(Graphics graphics, Node node, bool input, int index, STNodeVisualTheme theme)
+    private static void DrawPort(Graphics graphics, Node node, bool input, int index, STNodeVisualTheme theme, SolidBrush brush, Pen pen)
     {
         var saved = (input ? node.Ports?.Inputs : node.Ports?.Outputs)?.ElementAtOrDefault(index);
         var defaults = (input ? node.Appearance.Inputs : node.Appearance.Outputs).ElementAtOrDefault(index);
         bool single = saved?.IsSingle ?? defaults?.IsSingle ?? input;
         var rect = PortBounds(node, input, index);
-        using var brush = new SolidBrush(PortColor(node, input, index, theme));
+        Color color = PortColor(node, input, index, theme);
         Type type = (input ? node.Source.Inputs : node.Source.Outputs)[index].DataType;
         if (type == typeof(object))
         {
-            using var pen = new Pen(brush);
+            pen.Color = color;
             if (single) graphics.DrawEllipse(pen, rect); else graphics.DrawRectangle(pen, rect.X, rect.Y, rect.Width, rect.Height);
         }
-        else if (single) graphics.FillEllipse(brush, rect); else graphics.FillRectangle(brush, rect);
+        else
+        {
+            brush.Color = color;
+            if (single) graphics.FillEllipse(brush, rect); else graphics.FillRectangle(brush, rect);
+        }
     }
 
-    private static GraphicsPath RoundedRectangle(Rectangle bounds, int radius)
+    private static void SetRoundedRectangle(GraphicsPath path, Rectangle bounds, int radius)
     {
-        var path = new GraphicsPath();
+        path.Reset();
         int diameter = Math.Min(radius, Math.Min(bounds.Width, bounds.Height) / 2) * 2;
         if (diameter <= 0) path.AddRectangle(bounds);
         else
@@ -190,6 +218,5 @@ internal static class FlowTemplateCoverRenderer
             path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90, 90);
             path.CloseFigure();
         }
-        return path;
     }
 }

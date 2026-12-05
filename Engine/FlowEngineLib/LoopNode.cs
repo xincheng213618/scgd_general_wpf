@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
 using FlowEngineLib.Base;
@@ -25,7 +26,7 @@ public class LoopNode : CVDeviceNode
 
 	private float m_step_val;
 
-	private Dictionary<string, LoopDataModel> m_actionBegin;
+	private readonly ConcurrentDictionary<string, LoopDataModel> m_actionBegin = new();
 
 	private STNodeEditText<string> m_ctrl_editText;
 
@@ -101,7 +102,6 @@ public class LoopNode : CVDeviceNode
 		m_in_start.DataTransfer += m_in_start_DataTransfer;
 		m_in_next.DataTransfer += m_in_next_DataTransfer;
 		m_ctrl_editText = CreateControl(typeof(STNodeEditText<string>), new Rectangle(5, 45, base.Width - 10, OptionItemHeight), "Value:", string.Empty);
-		m_actionBegin = new Dictionary<string, LoopDataModel>();
 		updateUI(null);
 	}
 
@@ -119,49 +119,38 @@ public class LoopNode : CVDeviceNode
 
 	private void stop(CVStartCFC action, bool clearLabel)
 	{
-		if (clearLabel)
-		{
-			updateUI(null);
-		}
-		if (action != null)
-		{
-			if (m_actionBegin.ContainsKey(action.SerialNumber))
-			{
-				m_actionBegin.Remove(action.SerialNumber);
-			}
-		}
-		else
+		if (action == null)
 		{
 			m_actionBegin.Clear();
 		}
+		else if (!m_actionBegin.TryGetValue(action.SerialNumber, out LoopDataModel loop)
+			|| !ReferenceEquals(loop.startCFC.RuntimeResources, action.RuntimeResources)
+			|| !m_actionBegin.TryRemove(new KeyValuePair<string, LoopDataModel>(action.SerialNumber, loop)))
+		{
+			return;
+		}
+		if (clearLabel) updateUI(null);
 	}
 
 	private void m_in_start_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
 		if (HasData(e))
 		{
-			CVStartCFC cVStartCFC = (CVStartCFC)e.TargetOption.Data;
-			if (!m_actionBegin.ContainsKey(cVStartCFC.SerialNumber))
+			CVStartCFC cVStartCFC = (CVStartCFC)e.Data;
+			if (cVStartCFC.IsRunning && !cVStartCFC.HasFinished && !cVStartCFC.RuntimeResources.IsDisposed)
 			{
-				if (cVStartCFC.FlowStatus == StatusTypeEnum.Runing)
+				LoopDataModel loop = new(m_begin_val, m_end_val, m_step_val, cVStartCFC);
+				// A retry can start after the previous run is retired but before its stop signal arrives here.
+				LoopDataModel active = m_actionBegin.AddOrUpdate(cVStartCFC.SerialNumber, loop, (_, current) =>
+					current.startCFC.HasFinished || current.startCFC.RuntimeResources.IsDisposed ? loop : current);
+				if (ReferenceEquals(active, loop))
 				{
-					LoopDataModel loopDataModel = new LoopDataModel(m_begin_val, m_end_val, m_step_val, cVStartCFC);
-					m_actionBegin.Add(cVStartCFC.SerialNumber, loopDataModel);
-					doOutput(loopDataModel);
-				}
-				else
-				{
-					m_op_end.TransferData(e.TargetOption.Data);
+					doOutput(loop);
+					return;
 				}
 			}
-			else
-			{
-				m_op_end.TransferData(e.TargetOption.Data);
-				if (!cVStartCFC.IsRunning)
-				{
-					stop(cVStartCFC, clearLabel: true);
-				}
-			}
+			m_op_end.TransferData(cVStartCFC);
+			if (!cVStartCFC.IsRunning) stop(cVStartCFC, clearLabel: true);
 		}
 		else
 		{
@@ -171,52 +160,36 @@ public class LoopNode : CVDeviceNode
 
 	private void m_in_next_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
-		if (HasData(e))
+		if (HasData(e) && e.Data is CVLoopCFC next && !string.IsNullOrEmpty(next.SerialNumber)
+			&& m_actionBegin.TryGetValue(next.SerialNumber, out LoopDataModel loop) && next.TryAccept(loop.startCFC, NodeName))
 		{
-			CVLoopCFC cVLoopCFC = (CVLoopCFC)e.TargetOption.Data;
-			LoopDataModel curLoop = getCurLoop(cVLoopCFC.SerialNumber);
-			if (curLoop != null)
-			{
-				curLoop.Next();
-				doOutput(curLoop);
-			}
+			loop.Next();
+			doOutput(loop);
 		}
 	}
 
-	private LoopDataModel getCurLoop(string key)
+	internal LoopDataInfo GetLoopVisit(CVStartCFC source)
 	{
-		if (!string.IsNullOrEmpty(key) && m_actionBegin.ContainsKey(key))
-		{
-			return m_actionBegin[key];
-		}
-		return null;
+		if (!m_actionBegin.TryGetValue(source.SerialNumber, out LoopDataModel loop)) return null;
+		CVStartCFC action = loop.startCFC;
+		return action is { IsRunning: true, HasFinished: false } && ReferenceEquals(action.RuntimeResources, source.RuntimeResources)
+			&& action.Data.TryGetValue(NodeName, out object marker) ? marker as LoopDataInfo : null;
 	}
 
 	private void doOutput(LoopDataModel loopData)
 	{
-		LoopDataInfo loopDataInfo = null;
+		CVStartCFC action = loopData.startCFC;
+		if (action.HasFinished || action.RuntimeResources.IsDisposed)
+		{
+			stop(action, clearLabel: false);
+			return;
+		}
 		updateUI(loopData);
-		if (loopData.startCFC.Data.ContainsKey(base.NodeName))
-		{
-			loopDataInfo = loopData.startCFC.Data[base.NodeName] as LoopDataInfo;
-		}
-		else
-		{
-			loopDataInfo = new LoopDataInfo();
-			loopData.startCFC.Data.Add(base.NodeName, loopDataInfo);
-		}
-		loopDataInfo.Step = loopData.m_cur_step;
-		loopData.startCFC.AddTTL(loopData.startTime);
-		if (loopData.IsEnd())
-		{
-			loopDataInfo.HasNext = false;
-			m_op_end.TransferData(loopData.startCFC);
-			stop(loopData.startCFC, clearLabel: false);
-		}
-		else
-		{
-			loopDataInfo.HasNext = true;
-			m_op_end.TransferData(loopData.startCFC);
-		}
+		bool hasNext = !loopData.IsEnd();
+		action.Data[base.NodeName] = new LoopDataInfo(loopData.m_cur_step, hasNext);
+		action.AddTTL(loopData.startTime);
+		// A downstream action retained from an earlier visit must still identify that visit.
+		m_op_end.TransferData(new CVStartCFC(action) { WasDispatched = action.WasDispatched });
+		if (!hasNext) stop(action, clearLabel: false);
 	}
 }

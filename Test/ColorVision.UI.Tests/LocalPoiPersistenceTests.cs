@@ -5,10 +5,12 @@ using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.POI;
+using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using CVCommCore.CVAlgorithm;
 using FlowEngineLib.Base;
+using MQTTMessageLib.Algorithm;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
 using System.IO;
@@ -194,12 +196,19 @@ public sealed class LocalPoiPersistenceTests
             Assert.Equal(reuse ? 1 : 2, imageRows.Count);
             Assert.Equal("capture", imageRows[0].Result);
             Assert.Equal(reuse ? -1 : imageRows[1].Id, result.CalibrationMasterId);
-            Assert.Equal(reuse ? captureId : imageRows[1].Id, frame.MasterId);
+            Assert.Equal(captureId, frame.MasterId);
+            Assert.True(action.TryGetCurrentFrame(out LocalFlowFrame? outputFrame));
+            Assert.Equal(reuse ? captureId : imageRows[1].Id, outputFrame!.MasterId);
+            if (reuse) Assert.Same(frame, outputFrame);
+            else Assert.NotEqual(frame.FrameId, outputFrame.FrameId);
+            Assert.Equal(result.FrameId, outputFrame.FrameId.ToString("N"));
             AlgResultMasterModel poi = Assert.Single(db.Queryable<AlgResultMasterModel>().Where(row => row.Id != layoutId).ToList());
             Assert.Equal(result.PoiMasterId, poi.Id);
             Assert.Equal(batch.Id, poi.BatchId);
             Assert.Equal(rawPath, poi.ImgFile);
-            Assert.Equal(frame.MasterId, JObject.Parse(poi.Params!).Value<int>("CieMasterId"));
+            Assert.Equal(outputFrame.MasterId, JObject.Parse(poi.Params!).Value<int>("CieMasterId"));
+            Assert.True(resources.TryGet(LocalPoiCalculator.ResultResourceKey(result.PoiMasterId), out LocalPoiResultSet? measured));
+            Assert.Equal(result.FrameId, measured!.FrameId);
             Assert.Equal(7, Assert.Single(db.Queryable<PoiPointResultModel>().Where(row => row.Pid == poi.Id).ToList()).PoiId);
         }
         finally
@@ -284,6 +293,95 @@ public sealed class LocalPoiPersistenceTests
         Assert.Equal(1, (int)output["PointCount"]!);
         Assert.True(action.RuntimeResources.TryGet((string)output["ResultHandle"]!, out LocalPoiResultSet? result));
         Assert.Equal(7.25, (double)JObject.FromObject(Assert.Single(result!.Points).Value)["Y"]!);
+    });
+
+    [Theory]
+    [InlineData(typeof(LocalCalibrationNode), false)]
+    [InlineData(typeof(LocalCalibrationRealPoiNode), true)]
+    [InlineData(typeof(LocalPoiNode), false)]
+    [InlineData(typeof(LocalRealPoiNode), true)]
+    public void CalibrationAndPoiFollowTheSelectedImageInput(Type nodeType, bool usesLayoutPort) => WpfTestHost.Invoke(() =>
+    {
+        // Other tests bind TemplatePoi.Params to controls on the shared WPF dispatcher.
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("cv-poi-image-input-");
+        var template = new TemplateModel<PoiParam>("selected-image-test", new PoiParam());
+        template.Value.PoiPoints.Add(new PoiPoint { Id = 1, Name = "center", PointType = PoiShape.Point });
+        try
+        {
+            string databasePath = Path.Combine(folder.FullName, "results.db");
+            var endpoint = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
+            {
+                ConnectionString = $"Data Source={databasePath};Pooling=False", DbType = DbType.Sqlite,
+                IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
+            }));
+            using var db = endpoint.CreateDbClient();
+            db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel));
+            var image = new CVStartCFC("poi-new-camera-image") { PersistResults = false };
+            using var resources = image.RuntimeResources;
+            var batch = new MeasureBatchModel { Name = image.SerialNumber, Code = image.SerialNumber };
+            FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
+
+            LocalFlowFrame previousFrame = CreateCalibratedRaw(100);
+            image.SetCurrentFrame(previousFrame);
+            previousFrame.MasterId = db.Insertable(new MeasureResultImgModel { BatchId = batch.Id }).ExecuteReturnIdentity();
+            image.MasterValue(null, previousFrame.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+            string file = Path.Combine(folder.FullName, "latest.cvraw");
+            using (LocalFlowFrame remoteFrame = CreateCalibratedRaw(250)) LocalFrameFileService.SaveCapture(remoteFrame, file);
+            int newId = db.Insertable(new MeasureResultImgModel { BatchId = batch.Id, FileUrl = file }).ExecuteReturnIdentity();
+            var cameraResult = new CVStartCFC(image);
+            new CVTransAction(cameraResult).NodeFinished("Camera", JObject.FromObject(new
+            {
+                MasterId = newId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img
+            }));
+
+            var node = (LocalFlowNodeBase)Activator.CreateInstance(nodeType)!;
+            if (node is LocalPoiNode poiNode)
+            {
+                TemplatePoi.Params.Add(template);
+                poiNode.POITempName = template.Key;
+            }
+            var layout = new CVStartCFC(image);
+            string layoutHandle = LocalPoiRemappingCalculator.StoreRuntimeLayout(layout, "off-image-branch-layout",
+                [new() { PoiId = 1, Name = "center", PointType = POIPointTypes.SolidPoint, Width = 1, Height = 1 }]);
+            layout.MasterValue(layoutHandle, 0, (int)ViewResultAlgType.BuildPOI);
+            CVStartCFC owner = usesLayoutPort ? layout : cameraResult;
+            using var execution = node.CreateCompatibilityExecution(new CVMQTTRequest { SerialNumber = image.SerialNumber },
+                null, usesLayoutPort ? [cameraResult, layout] : [cameraResult]);
+            execution.Bind(owner);
+            execution.Execute();
+            JObject resultData = JObject.FromObject(execution.Complete(owner)!);
+
+            Assert.True(owner.TryGetCurrentFrame(out LocalFlowFrame? currentFrame));
+            using LocalFlowFrameLease current = currentFrame!.Acquire();
+            Assert.Equal(250, Marshal.ReadInt16(current.RawPointer));
+            Assert.Equal(file, currentFrame.CvRawFilePath);
+            if (node is LocalCalibrationNode) return;
+
+            Assert.Equal(newId, current.MasterId);
+            Assert.True(resources.TryGet(resultData.Value<string>("ResultHandle")!, out LocalPoiResultSet? result));
+            Assert.Equal(250, Assert.IsType<POIResultDataCIEY>(Assert.Single(result!.Points).Value).Y);
+        }
+        finally
+        {
+            if (nodeType == typeof(LocalPoiNode)) TemplatePoi.Params.Remove(template);
+            foreach (FileInfo file in folder.EnumerateFiles()) file.Delete();
+            folder.Delete();
+        }
+
+        static LocalFlowFrame CreateCalibratedRaw(short value)
+        {
+            LocalFlowFrame frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
+            {
+                Width = 1, Height = 1, SourceBpp = 16, Channels = 1, Exposure = [1], IsMirrorReady = true,
+            }, sizeof(ushort), 0);
+            using (LocalFlowFrameLease lease = frame.Acquire()) Marshal.WriteInt16(lease.RawPointer, value);
+            frame.ColorCalibration = new ColorCalibrationSnapshot
+            {
+                Width = 1, Height = 1, RawBpp = 16, Channels = 1, TransformKind = 2,
+                Coefficients = [1, 0, 0, 0, 0, 0, 0, 0, 0], Exposure = [1, 1, 1]
+            };
+            return frame;
+        }
     });
 
     private sealed class RecordingTransaction(string outcome, CancellationTokenSource stop) : ILocalFlowResultTransaction<PoiPointResultModel>

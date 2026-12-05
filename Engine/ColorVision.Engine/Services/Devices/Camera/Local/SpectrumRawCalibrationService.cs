@@ -121,13 +121,13 @@ internal static class SpectrumRawCalibrationService
 
     internal static int Save(LocalFlowFrame frame, ColorCalibrationSnapshot corrected, Func<int> persistResult)
     {
-        ColorCalibrationSnapshot previous = frame.ColorCalibration ?? throw new InvalidOperationException("RAW 缺少色度矩阵。");
+        ColorCalibrationSnapshot input = frame.ColorCalibration ?? throw new InvalidOperationException("RAW 缺少色度矩阵。");
         string path = frame.CvRawFilePath;
         if (string.IsNullOrWhiteSpace(path) || !string.Equals(Path.GetExtension(path), ".cvraw", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("本地相机没有提供 CVRAW 保存路径。");
         // Memory-only camera captures become durable here; existing RAW pixels are never re-written.
         if (!File.Exists(path)) LocalFrameFileService.SaveCapture(frame, path);
-        corrected.UpdateRawFile(path, canReplay: true);
+        ColorCalibrationSnapshot previous = corrected.UpdateRawFile(path, canReplay: true) ?? input;
         int masterId;
         try
         {
@@ -136,7 +136,7 @@ internal static class SpectrumRawCalibrationService
         }
         catch (Exception saveError)
         {
-            try { previous.UpdateRawFile(path, canReplay: true); }
+            try { previous.UpdateRawFile(path, previous.CanReplay); }
             catch (Exception rollbackError) { throw new AggregateException("图像记录保存失败，且 RAW 色度参数恢复失败。", saveError, rollbackError); }
             throw;
         }

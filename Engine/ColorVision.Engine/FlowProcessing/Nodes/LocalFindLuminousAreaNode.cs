@@ -6,6 +6,7 @@ using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Services.Results.LightArea;
 using ColorVision.Engine.Templates.POI;
+using ColorVision.UI;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using Newtonsoft.Json;
@@ -53,6 +54,28 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public float Y { get; init; }
     }
 
+    public enum LocalLuminousAreaMode
+    {
+        [Description("四角（默认）")]
+        FourCorners = 0,
+
+        [Description("轮廓（曲边/非四边形）")]
+        CurvedBoundary = 1
+    }
+
+    internal sealed class LocalLuminousAreaContourResult : IViewResult
+    {
+        public required FovBoundaryGeometry Boundary { get; init; }
+        public required IReadOnlyList<LuminousAreaPoint> EnclosingQuadrilateral { get; init; }
+        public int SourceMasterId { get; init; }
+        public string? FrameId { get; init; }
+        public string? ImageFilePath { get; init; }
+        public string? CameraDeviceCode { get; init; }
+        public string? Diagnostic { get; init; }
+        public RoiRect SearchRegion { get; init; }
+        public double Confidence { get; init; }
+    }
+
     internal sealed class LocalFindLuminousAreaNodeResultData
     {
         public int MasterId { get; init; }
@@ -63,6 +86,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public string Algorithm { get; init; } = string.Empty;
         public double Confidence { get; init; }
         public IReadOnlyList<LocalLuminousAreaCorner> Corners { get; init; } = Array.Empty<LocalLuminousAreaCorner>();
+        public LocalLuminousAreaContourResult? Boundary { get; init; }
         public IReadOnlyList<LuminousAreaSideQuality> SideQuality { get; init; } = Array.Empty<LuminousAreaSideQuality>();
         public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
         public string? SavePoiTemplateName { get; init; }
@@ -76,6 +100,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public required CVStartCFC Action { get; init; }
         public MySqlConnectedEndpoint? DatabaseEndpoint { get; init; }
         public required string Algorithm { get; init; }
+        public string ResultVersion { get; init; } = LocalLuminousAreaResultPersistence.ResultVersion;
         public string? ImageFilePath { get; init; }
         public int ZIndex { get; init; }
         public int TotalTime { get; init; }
@@ -85,7 +110,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public IReadOnlyList<LocalLuminousAreaCorner> Corners { get; init; } = Array.Empty<LocalLuminousAreaCorner>();
 
         public IReadOnlyCollection<AlgResultLightAreaModel> CreateDetails(int masterId) =>
-            LocalLuminousAreaResultPersistence.CreateDetails(masterId, Corners);
+            ResultVersion == LocalLuminousAreaResultPersistence.ContourResultVersion
+                ? [] : LocalLuminousAreaResultPersistence.CreateDetails(masterId, Corners);
     }
 
     internal sealed class LocalFindLuminousAreaPublishRequest
@@ -103,6 +129,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         LocalFlowFrame LoadFrame(string filePath);
         MeasureResultImgModel? GetImageResult(int masterId, MySqlConnectedEndpoint? endpoint);
         LuminousAreaDetectionResult Detect(HImage image, RoiRect roi, double minimumConfidence);
+        LuminousAreaDetectionResult DetectCurvedBoundary(HImage image, RoiRect roi);
         LocalLuminousAreaPoiTemplateShape UpdatePoiTemplate(string templateName, IReadOnlyList<LocalLuminousAreaCorner> corners, MySqlConnectedEndpoint? endpoint);
         int Persist(LocalFindLuminousAreaPersistenceRequest request);
         void Publish(LocalFindLuminousAreaPublishRequest request);
@@ -120,6 +147,9 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public LuminousAreaDetectionResult Detect(HImage image, RoiRect roi, double minimumConfidence) =>
             LuminousAreaNative.DetectV2(image, roi, minimumConfidence);
 
+        public LuminousAreaDetectionResult DetectCurvedBoundary(HImage image, RoiRect roi) =>
+            LuminousAreaNative.DetectCurvedBoundary(image, roi);
+
         public LocalLuminousAreaPoiTemplateShape UpdatePoiTemplate(
             string templateName,
             IReadOnlyList<LocalLuminousAreaCorner> corners,
@@ -133,7 +163,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         {
             ArgumentNullException.ThrowIfNull(request);
             MySqlConnectedEndpoint endpoint = RequireEndpoint(request.DatabaseEndpoint);
-            if (request.ResultCode != 0)
+            if (request.ResultCode != 0 || request.ResultVersion == LocalLuminousAreaResultPersistence.ContourResultVersion)
             {
                 return LocalFlowResultPersistence.SaveAlgorithmResult(
                     request.Action,
@@ -148,7 +178,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     request.Parameters,
                     request.ResultCode,
                     request.Result,
-                    resultVersion: LocalLuminousAreaResultPersistence.ResultVersion);
+                    resultVersion: request.ResultVersion);
             }
             return LocalFlowResultPersistence.SaveAlgorithmResultWithDetails(
                 request.Action,
@@ -162,7 +192,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 request.Parameters,
                 request.CreateDetails,
                 endpoint,
-                resultVersion: LocalLuminousAreaResultPersistence.ResultVersion);
+                resultVersion: request.ResultVersion);
         }
 
         public void Publish(LocalFindLuminousAreaPublishRequest request)
@@ -188,8 +218,34 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
     internal static class LocalLuminousAreaResultPersistence
     {
         internal const string ResultVersion = "RobustV2";
+        internal const string ContourResultVersion = "CurvedBoundary";
 
         private static readonly string[] CornerNames = ["LT", "RT", "RB", "LB"];
+
+        internal static LocalLuminousAreaContourResult? ReadContour(AlgResultMasterModel? master)
+        {
+            if (master?.ImgFileType != ViewResultAlgType.FindLightArea || master.version != ContourResultVersion ||
+                master.ResultCode != 0 || string.IsNullOrWhiteSpace(master.Params)) return null;
+
+            try
+            {
+                LocalLuminousAreaContourResult? result = JsonConvert.DeserializeObject<LocalLuminousAreaContourResult>(master.Params);
+                return result?.Boundary is { } boundary && ValidBoundary(boundary) &&
+                    LuminousAreaResultParser.TryValidateOrderedCorners(result.EnclosingQuadrilateral, out _)
+                    ? result : null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        private static bool ValidBoundary(FovBoundaryGeometry boundary) =>
+            boundary.Contour is { Count: >= 3 } && boundary.Contour.All(IsFinite) &&
+            boundary.DiagonalPoints is { Count: 4 } && boundary.DiagonalPoints.All(IsFinite) &&
+            IsFinite(boundary.Center) && IsFinite(boundary.Left) && IsFinite(boundary.Right) && IsFinite(boundary.Top) && IsFinite(boundary.Bottom);
+
+        private static bool IsFinite(LuminousAreaPoint point) => double.IsFinite(point.X) && double.IsFinite(point.Y);
 
         public static List<AlgResultLightAreaModel> CreateDetails(int masterId, IReadOnlyList<LocalLuminousAreaCorner> corners)
         {
@@ -214,10 +270,10 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
     }
 
-    [STNode("Flow_LocalAlgorithms", "发光区定位", CategoryOrder = 9910, NodeOrder = 10)]
-    [FlowNodeDocumentation("按 RobustV2 定位发光区并拟合四边，输出 LT、RT、RB、LB 四角及置信度。",
-        Usage = "连接相机取图、校正或加载图片节点，按需设置搜索区域和最小置信度；POI保存模板为空时不回写模板。",
-        Notes = "置信度是定位质量评分；低于门限或角点几何无效时拒绝。POI 回写先于结果提交，后续保存失败不会撤销已提交的模板修改。",
+    [STNode("Algorithm", "发光区定位", CategoryOrder = 320)]
+    [FlowNodeDocumentation("定位发光区，输出四角或曲边轮廓及其外接四边形。",
+        Usage = "连接相机取图、校正或加载图片节点，选择定位模式，按需设置搜索区域和 POI 保存模板。",
+        Notes = "最小置信度用于四角模式。轮廓模式回写 POI 时使用外接四边形。POI 回写先于结果提交，后续保存失败不会撤销已提交的模板修改。",
         TopicId = "algorithms.find-light-area")]
     public sealed class LocalFindLuminousAreaNode : LocalFlowNodeBase
     {
@@ -228,10 +284,19 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         private string savePoiTempName = string.Empty;
         private Int32Rect searchRegion = Int32Rect.Empty;
         private double minimumConfidence = DefaultMinimumConfidence;
+        private LocalLuminousAreaMode localizationMode;
         private readonly ILocalFindLuminousAreaNodeServices services;
 
         [Category("本地发光区定位")]
-        [STNodeProperty("POI保存模板", "可选；定位成功后按旧发光区服务契约更新一个 Rect/LTRect 或四个 PolygonFour 模板明细", true)]
+        [STNodeProperty("定位模式", "四角模式拟合四条边；轮廓模式输出曲边或非四边形的闭合轮廓及其外接四边形。", true)]
+        public LocalLuminousAreaMode LocalizationMode
+        {
+            get => localizationMode;
+            set { localizationMode = value; OnPropertyChanged(); }
+        }
+
+        [Category("本地发光区定位")]
+        [STNodeProperty("POI保存模板", "可选；填写时将定位四角或轮廓的外接四边形写入已有模板。模板须为一个 Rect/LTRect 或四个 PolygonFour 明细。", true)]
         [PropertyEditorType(typeof(PoiTemplatePropertiesEditor))]
         public string SavePOITempName
         {
@@ -257,6 +322,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
         [Category("本地发光区定位")]
         [STNodeProperty("最小置信度", "低于该值时拒绝输出四角点；范围 0 到 1", true)]
+        [PropertyVisibility(nameof(LocalizationMode), LocalLuminousAreaMode.FourCorners)]
         public double MinimumConfidence
         {
             get => minimumConfidence;
@@ -277,7 +343,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             this.services = services ?? throw new ArgumentNullException(nameof(services));
         }
 
-        protected override string GetCompactSummaryValue() => $"{MinimumConfidence:0.###}";
+        protected override string GetCompactSummaryValue() =>
+            LocalizationMode == LocalLuminousAreaMode.CurvedBoundary ? "轮廓" : $"{MinimumConfidence:0.###}";
 
         protected override LocalNodeExecutionResult ExecuteLocal(CVStartCFC action)
         {
@@ -287,7 +354,13 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         internal LocalFindLuminousAreaNodeResultData ExecuteSynchronously(CVStartCFC action)
         {
             ArgumentNullException.ThrowIfNull(action);
-            ValidateMinimumConfidence(MinimumConfidence);
+            LocalLuminousAreaMode mode = LocalizationMode;
+            if (mode is not (LocalLuminousAreaMode.FourCorners or LocalLuminousAreaMode.CurvedBoundary))
+                throw new InvalidOperationException($"不支持的发光区定位模式：{mode}。");
+            bool curved = mode == LocalLuminousAreaMode.CurvedBoundary;
+            double minConfidence = MinimumConfidence;
+            if (!curved) ValidateMinimumConfidence(minConfidence);
+            string resultVersion = curved ? LocalLuminousAreaResultPersistence.ContourResultVersion : LocalLuminousAreaResultPersistence.ResultVersion;
             LocalFlowFrame? ownedFrame = null;
             var endpoint = LocalFlowResultPersistence.ResolveEndpoint(action);
             LocalFlowFrame frame = ResolveFrame(action, endpoint, out ownedFrame, out string? imageFile);
@@ -296,18 +369,36 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             {
                 using LocalFlowFrameLease lease = frame.Acquire();
                 if (!lease.IsFlipApplied)
-                    throw new InvalidOperationException("当前图像的方向变换尚未完成，无法生成可供后续映射使用的发光区角点。");
+                    throw new InvalidOperationException("当前图像的方向变换尚未完成，无法生成可供后续映射使用的发光区坐标。");
 
                 RoiRect roi = ResolveRoi(SearchRegion, lease.Metadata.Width, lease.Metadata.Height);
                 HImage image = FlowNodeTiming.Run("PrepareImage", () => CreateBorrowedImage(lease));
                 Stopwatch stopwatch = Stopwatch.StartNew();
-                LuminousAreaDetectionResult detection = FlowNodeTiming.Run("Algorithm", () => services.Detect(image, roi, MinimumConfidence));
+                LuminousAreaDetectionResult detection = FlowNodeTiming.Run("Algorithm", () =>
+                    curved ? services.DetectCurvedBoundary(image, roi) : services.Detect(image, roi, minConfidence));
                 stopwatch.Stop();
                 int totalTime = checked((int)Math.Min(stopwatch.ElapsedMilliseconds, int.MaxValue));
-                LocalLuminousAreaCorner[] corners;
+                LocalLuminousAreaCorner[] corners = [];
+                LocalLuminousAreaContourResult? contour = null;
                 try
                 {
-                    corners = FlowNodeTiming.Run("ValidateResult", () => ValidateDetection(detection, MinimumConfidence));
+                    if (curved)
+                    {
+                        FovBoundaryGeometry boundary = FlowNodeTiming.Run("ValidateResult", () => ValidateContour(detection));
+                        contour = new LocalLuminousAreaContourResult
+                        {
+                            Boundary = boundary,
+                            EnclosingQuadrilateral = detection.EnclosingQuadrilateral,
+                            SourceMasterId = lease.MasterId,
+                            FrameId = lease.FrameId.ToString("N"),
+                            ImageFilePath = imageFile,
+                            CameraDeviceCode = NullIfWhiteSpace(lease.Metadata.DeviceCode),
+                            Diagnostic = NullIfWhiteSpace(detection.Diagnostic),
+                            SearchRegion = roi,
+                            Confidence = detection.Confidence!.Value,
+                        };
+                    }
+                    else corners = FlowNodeTiming.Run("ValidateResult", () => ValidateDetection(detection, minConfidence));
                 }
                 catch (InvalidOperationException validationException)
                 {
@@ -316,6 +407,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                         Action = action,
                         DatabaseEndpoint = endpoint,
                         Algorithm = detection.Algorithm,
+                        ResultVersion = resultVersion,
                         ImageFilePath = imageFile,
                         ZIndex = ZIndex,
                         TotalTime = totalTime,
@@ -324,11 +416,12 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                         Parameters = new
                         {
                             Algorithm = detection.Algorithm,
+                            LocalizationMode = mode.ToString(),
                             SourceMasterId = lease.MasterId,
                             FrameId = lease.FrameId.ToString("N"),
                             ImageFilePath = imageFile,
                             SearchRegion = new { roi.X, roi.Y, roi.Width, roi.Height },
-                            MinimumConfidence,
+                            MinimumConfidence = curved ? (double?)null : minConfidence,
                             Success = false,
                             detection.Confidence,
                             detection.FailureReason,
@@ -361,28 +454,38 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 double confidence = detection.Confidence!.Value;
                 string? savePoiTemplateName = string.IsNullOrWhiteSpace(SavePOITempName) ? null : SavePOITempName.Trim();
                 action.RuntimeResources.StopToken.ThrowIfCancellationRequested();
-                LocalLuminousAreaPoiTemplateShape? savePoiTemplateShape = savePoiTemplateName == null
-                    ? null
-                    : FlowNodeTiming.Run("UpdatePoiTemplate", () => services.UpdatePoiTemplate(savePoiTemplateName, corners, endpoint));
+                LocalLuminousAreaPoiTemplateShape? savePoiTemplateShape = null;
+                if (savePoiTemplateName != null)
+                {
+                    LocalLuminousAreaCorner[] poiCorners = contour == null ? corners : CreateCorners(contour.EnclosingQuadrilateral);
+                    savePoiTemplateShape = FlowNodeTiming.Run("UpdatePoiTemplate", () => services.UpdatePoiTemplate(savePoiTemplateName, poiCorners, endpoint));
+                }
                 int masterId = FlowNodeTiming.Run("PersistResult", () => services.Persist(new LocalFindLuminousAreaPersistenceRequest
                 {
                     Action = action,
                     DatabaseEndpoint = endpoint,
                     Algorithm = detection.Algorithm,
+                    ResultVersion = resultVersion,
                     ImageFilePath = imageFile,
                     ZIndex = ZIndex,
                     TotalTime = totalTime,
                     Parameters = new
                     {
                         Algorithm = detection.Algorithm,
+                        LocalizationMode = mode.ToString(),
                         SourceMasterId = lease.MasterId,
                         FrameId = lease.FrameId.ToString("N"),
                         ImageFilePath = imageFile,
                         SearchRegion = new { roi.X, roi.Y, roi.Width, roi.Height },
-                        MinimumConfidence,
+                        MinimumConfidence = curved ? (double?)null : minConfidence,
                         Confidence = confidence,
-                        CornerOrder = CornerNames,
+                        CornerOrder = curved ? null : CornerNames,
                         Corners = corners,
+                        Boundary = contour?.Boundary,
+                        EnclosingQuadrilateral = contour?.EnclosingQuadrilateral,
+                        EnclosingQuadrilateralOrder = contour == null ? null : CornerNames,
+                        CameraDeviceCode = contour?.CameraDeviceCode,
+                        Diagnostic = contour?.Diagnostic,
                         SavePOITemplate = savePoiTemplateName == null ? null : new
                         {
                             Name = savePoiTemplateName,
@@ -408,7 +511,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     ownedFrame = null;
                 }
                 action.Data["LocalLuminousAreaConfidence"] = confidence;
-                action.Data["LocalLuminousAreaCornerOrder"] = "LT,RT,RB,LB";
+                if (curved) action.Data.Remove("LocalLuminousAreaCornerOrder");
+                else action.Data["LocalLuminousAreaCornerOrder"] = "LT,RT,RB,LB";
                 action.Data["LocalLuminousAreaWarnings"] = detection.Warnings.ToArray();
                 if (savePoiTemplateName != null)
                 {
@@ -434,6 +538,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     Algorithm = detection.Algorithm,
                     Confidence = confidence,
                     Corners = corners,
+                    Boundary = contour,
                     SideQuality = detection.SideQuality,
                     Warnings = detection.Warnings,
                     SavePoiTemplateName = savePoiTemplateName,
@@ -455,16 +560,39 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 EventName = OperatorCode,
                 action.SerialNumber,
                 SearchRegion,
-                MinimumConfidence,
+                LocalizationMode = LocalizationMode.ToString(),
+                MinimumConfidence = LocalizationMode == LocalLuminousAreaMode.CurvedBoundary ? (double?)null : MinimumConfidence,
                 SavePOITempName,
-                Algorithm = "RobustV2"
+                Algorithm = LocalizationMode == LocalLuminousAreaMode.CurvedBoundary ? LocalLuminousAreaResultPersistence.ContourResultVersion : LocalLuminousAreaResultPersistence.ResultVersion
             });
         }
 
         internal static LocalLuminousAreaCorner[] ValidateDetection(LuminousAreaDetectionResult detection, double minimumConfidence)
         {
-            ArgumentNullException.ThrowIfNull(detection);
             ValidateMinimumConfidence(minimumConfidence);
+            ValidateDetectionMetadata(detection, LocalLuminousAreaResultPersistence.ResultVersion);
+            if (detection.Confidence!.Value < minimumConfidence)
+                throw new InvalidOperationException($"发光区定位置信度不足：{detection.Confidence.Value:F3}，要求至少 {minimumConfidence:F3}。");
+            if (detection.Corners.Count != 4 || detection.Corners.Any(point => !double.IsFinite(point.X) || !double.IsFinite(point.Y)))
+                throw new InvalidOperationException($"发光区定位必须返回 4 个有效角点，当前为 {detection.Corners.Count} 个。");
+            if (!LuminousAreaResultParser.TryValidateOrderedCorners(detection.Corners, out string geometryError))
+                throw new InvalidOperationException($"发光区定位四角点无效：{geometryError}");
+            return CreateCorners(detection.Corners);
+        }
+
+        private static FovBoundaryGeometry ValidateContour(LuminousAreaDetectionResult detection)
+        {
+            ValidateDetectionMetadata(detection, LocalLuminousAreaResultPersistence.ContourResultVersion);
+            if (!detection.HasValidContour || detection.BoundaryGeometry == null)
+                throw new InvalidOperationException("发光区定位返回了无效轮廓。");
+            if (!LuminousAreaResultParser.TryValidateOrderedCorners(detection.EnclosingQuadrilateral, out string geometryError))
+                throw new InvalidOperationException($"发光区轮廓的外接四边形无效：{geometryError}");
+            return detection.BoundaryGeometry;
+        }
+
+        private static void ValidateDetectionMetadata(LuminousAreaDetectionResult detection, string expectedAlgorithm)
+        {
+            ArgumentNullException.ThrowIfNull(detection);
             if (!detection.Success)
             {
                 string reason = string.IsNullOrWhiteSpace(detection.FailureReason)
@@ -475,22 +603,19 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 string diagnostic = string.IsNullOrWhiteSpace(detection.Diagnostic) ? string.Empty : $"；{detection.Diagnostic}";
                 throw new InvalidOperationException($"发光区定位失败：{reason}{confidence}{nativeCode}{diagnostic}。");
             }
-            if (!string.Equals(detection.Algorithm, "RobustV2", StringComparison.Ordinal))
+            if (!string.Equals(detection.Algorithm, expectedAlgorithm, StringComparison.Ordinal))
                 throw new InvalidOperationException($"发光区定位返回了不受支持的算法标识：{detection.Algorithm}。");
             if (!detection.Confidence.HasValue || !double.IsFinite(detection.Confidence.Value)
                 || detection.Confidence.Value < 0 || detection.Confidence.Value > 1)
                 throw new InvalidOperationException("发光区定位返回了无效置信度。");
-            if (detection.Confidence.Value < minimumConfidence)
-                throw new InvalidOperationException($"发光区定位置信度不足：{detection.Confidence.Value:F3}，要求至少 {minimumConfidence:F3}。");
-            if (detection.Corners.Count != 4 || detection.Corners.Any(point => !double.IsFinite(point.X) || !double.IsFinite(point.Y)))
-                throw new InvalidOperationException($"发光区定位必须返回 4 个有效角点，当前为 {detection.Corners.Count} 个。");
-            if (!LuminousAreaResultParser.TryValidateOrderedCorners(detection.Corners, out string geometryError))
-                throw new InvalidOperationException($"发光区定位四角点无效：{geometryError}");
+        }
 
+        private static LocalLuminousAreaCorner[] CreateCorners(IReadOnlyList<LuminousAreaPoint> points)
+        {
             LocalLuminousAreaCorner[] corners = new LocalLuminousAreaCorner[CornerNames.Length];
             for (int index = 0; index < corners.Length; index++)
             {
-                LuminousAreaPoint source = detection.Corners[index];
+                LuminousAreaPoint source = points[index];
                 if (source.X < float.MinValue || source.X > float.MaxValue || source.Y < float.MinValue || source.Y > float.MaxValue)
                     throw new InvalidOperationException($"发光区定位角点 {CornerNames[index]} 坐标超出可保存范围。");
                 corners[index] = new LocalLuminousAreaCorner
@@ -584,14 +709,14 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         {
             ownedFrame = null;
             imageFile = null;
-            if (action.TryGetCurrentFrame(out LocalFlowFrame? currentFrame) && currentFrame != null)
+            if (TryGetCurrentInputImageFrame(action, out int masterId, out int masterResultType, out LocalFlowFrame? currentFrame))
             {
                 FlowNodeTiming.Skip("OpenImage");
                 imageFile = currentFrame.ResolveResultImageFilePath();
                 return currentFrame;
             }
 
-            string? fallbackFile = ResolveFallbackFile(action, endpoint, out int sourceMasterId);
+            string? fallbackFile = ResolveFallbackFile(masterId, masterResultType, endpoint);
             if (fallbackFile != null)
             {
                 ownedFrame = FlowNodeTiming.Run("OpenImage", () =>
@@ -599,7 +724,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     if (!File.Exists(fallbackFile)) throw new FileNotFoundException("发光区定位图像文件不存在。", fallbackFile);
                     return services.LoadFrame(fallbackFile);
                 });
-                if (sourceMasterId > 0) ownedFrame.MasterId = sourceMasterId;
+                ownedFrame.MasterId = masterId;
                 imageFile = fallbackFile;
                 return ownedFrame;
             }
@@ -607,15 +732,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             throw new InvalidOperationException("流程中没有可用的上游图像；请连接相机取图、校正或“加载图片”节点。");
         }
 
-        private string? ResolveFallbackFile(CVStartCFC action, MySqlConnectedEndpoint? endpoint, out int sourceMasterId)
+        private string? ResolveFallbackFile(int masterId, int masterResultType, MySqlConnectedEndpoint? endpoint)
         {
-            sourceMasterId = -1;
-            bool hasInput = TryGetInputMasterResult(action, 0, out int masterId, out int masterResultType, out _);
-            if (!hasInput)
-            {
-                masterId = ReadActionInt(action, "MasterId");
-                masterResultType = ReadActionInt(action, "MasterResultType");
-            }
             if (masterId <= 0) return null;
             if (masterResultType is not (int)CVCommCore.CVResultType.Camera_Img
                 and not (int)CVCommCore.CVResultType.Algorithm_Calibration)
@@ -626,7 +744,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
             MeasureResultImgModel imageResult = FlowNodeTiming.Run("ResolveImageResult", () => services.GetImageResult(masterId, endpoint))
                 ?? throw new InvalidOperationException($"找不到 IN 图像结果：MasterId={masterId}。");
-            sourceMasterId = masterId;
             string? firstCandidate = null;
             foreach (string? candidate in new[] { imageResult.FileUrl, imageResult.RawFile })
             {
@@ -649,19 +766,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 throw new InvalidOperationException($"{source}路径无效：{value}", ex);
-            }
-        }
-
-        private static int ReadActionInt(CVStartCFC action, string key)
-        {
-            if (!action.Data.TryGetValue(key, out object? value) || value == null) return -1;
-            try
-            {
-                return Convert.ToInt32(value);
-            }
-            catch
-            {
-                return -1;
             }
         }
 

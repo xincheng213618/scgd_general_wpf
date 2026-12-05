@@ -4,6 +4,7 @@ using ColorVision.ImageEditor.BatchProcessing;
 using System.Globalization;
 using System.IO;
 using System.Resources;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using UiResources = ColorVision.UI.Properties.Resources;
@@ -136,6 +137,17 @@ public sealed class UiLocalizationConsistencyTests
         group.Name = "Customer B";
         Assert.Contains(nameof(DisPlayGroupConfig.DisplayName), changed);
         Assert.Equal("Customer B", group.DisplayName);
+    }
+
+    [Fact]
+    public void ImageDiagnosticsTranslateMultilineFormatsCompiledWithWindowsLineEndings()
+    {
+        using var culture = new CultureScope("en-US");
+        var diagnostic = FormattableStringFactory.Create("测量失败 · 找到 {0} 个候选点，目标 {1} 个 · {2}\r\n{3}", 4, 9, "not_enough_points", "Details");
+
+        string text = ColorVision.ImageEditor.DisplayText.Format(diagnostic, CultureInfo.InvariantCulture);
+
+        Assert.Equal("Measurement Failed · Found 4 candidates, expected 9 · not_enough_points\nDetails", text.ReplaceLineEndings("\n"));
     }
 
     [Fact]

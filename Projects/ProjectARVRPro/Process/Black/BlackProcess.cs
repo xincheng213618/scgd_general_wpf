@@ -13,7 +13,7 @@ namespace ProjectARVRPro.Process.Black
     public class BlackProcess : ProcessWithRecipeBase<BlackProcessConfig, BlackRecipeConfig>
     {
         internal Func<int, List<AlgResultMasterModel>>? ReadMasters { get; init; }
-        internal Func<int, List<PoiPointResultModel>>? ReadPoints { get; init; }
+        internal Func<int, List<PoiPointResultModel>?>? ReadPoints { get; init; }
 
         public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
@@ -32,11 +32,23 @@ namespace ProjectARVRPro.Process.Black
                 if (images.Count > 0)
                     ctx.Result.FileName = images[0].FileUrl;
 
-                foreach (var master in (ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults()).Where(master => master.ImgFileType == ViewResultAlgType.POI_XYZ))
+                var masters = (ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults())
+                    .Where(master => master.ImgFileType == ViewResultAlgType.POI_XYZ).ToList();
+                if (masters.Count == 0)
+                    throw new InvalidDataException("黑场缺少 POI 实测结果。");
+
+                foreach (var master in masters)
                 {
-                    var poiPoints = ReadPoints?.Invoke(master.Id) ?? ctx.ReadDetails(PoiPointResultDao.Instance, master.Id);
+                    if (master.ResultCode is int code && code != 0)
+                        throw new InvalidDataException($"黑场 POI 记录 {master.Id} 执行失败，ResultCode={code}。");
+                }
+
+                foreach (var master in masters)
+                {
+                    var poiPoints = (ReadPoints != null ? ReadPoints(master.Id) : ctx.TryReadDetails(PoiPointResultDao.Instance, master.Id))
+                        ?? throw new InvalidDataException($"无法读取黑场 POI 记录 {master.Id} 的明细。");
                     if (poiPoints.Count == 0)
-                        continue;
+                        throw new InvalidDataException($"黑场 POI 记录 {master.Id} 缺少实测点位。");
 
                     int id = 0;
                     foreach (var item in poiPoints)
@@ -45,25 +57,28 @@ namespace ProjectARVRPro.Process.Black
                         testResult.ViewPoixyuvDatas.Add(poi);
                         testResult.PoixyuvDatas.Add(new PoixyuvData { Id = poi.Id, Name = poi.Name, X = poi.X, Y = poi.Y, Z = poi.Z, x = poi.x, y = poi.y, u = poi.u, v = poi.v, CCT = poi.CCT, Wave = poi.Wave });
                     }
-
-                    if (white != null && Config.IsUsingNing)
-                    {
-                        double whiteLuminance = white.PoixyuvDatas.Sum(point => point.Y);
-                        double blackLuminance = testResult.PoixyuvDatas.Sum(point => point.Y);
-                        double contrast = whiteLuminance / blackLuminance;
-                        ctx.Log.Info($"白画面Sum:{whiteLuminance},黑画面Sum:{blackLuminance},contrast{contrast}");
-                        ApplyContrast(ctx, testResult, contrast);
-                    }
                 }
 
                 if (white == null)
+                {
+                    foreach (var point in testResult.ViewPoixyuvDatas)
+                        ReadMeasuredLuminance(point, $"黑场点位 [{point.Name}]");
                     ctx.Log.Info("计算对比度前需要白画面亮度");
-                else if (!Config.IsUsingNing)
+                }
+                else if (Config.IsUsingNing)
+                {
+                    if (white.PoixyuvDatas is not { Count: > 0 } whitePoints)
+                        throw new InvalidDataException("FOFO 缺少白场实测点位。");
+                    double whiteLuminance = whitePoints.Sum(point => point?.Y ?? double.NaN);
+                    double blackLuminance = testResult.ViewPoixyuvDatas.Sum(point => ReadMeasuredLuminance(point, $"黑场点位 [{point.Name}]"));
+                    ctx.Log.Info($"白画面Sum:{whiteLuminance},黑画面Sum:{blackLuminance}");
+                    ApplyContrast(ctx, testResult, whiteLuminance, blackLuminance);
+                }
+                else
                 {
                     if (white.CenterLunimance == null || !double.IsFinite(white.CenterLunimance.Value))
                         throw new InvalidDataException("FOFO 缺少有效的白场中心亮度。");
-                    double blackLuminance = ReadCenterLuminance(testResult.ViewPoixyuvDatas);
-                    ApplyContrast(ctx, testResult, white.CenterLunimance.Value / blackLuminance);
+                    ApplyContrast(ctx, testResult, white.CenterLunimance.Value, ReadCenterLuminance(testResult.ViewPoixyuvDatas));
                 }
 
                 string snapshot = JsonConvert.SerializeObject(testResult);
@@ -105,7 +120,12 @@ namespace ProjectARVRPro.Process.Black
             if (center == null)
                 throw new InvalidDataException($"缺少已配置黑场中心点 [{key}] 的实测亮度。");
 
-            string? payload = center.POIPointResultModel.Value;
+            return ReadMeasuredLuminance(center, $"黑场中心点 [{key}]");
+        }
+
+        private static double ReadMeasuredLuminance(PoiResultCIExyuvData point, string description)
+        {
+            string? payload = point.POIPointResultModel.Value;
             var luminance = string.IsNullOrWhiteSpace(payload) ? null : JObject.Parse(payload).GetValue("Y", StringComparison.Ordinal);
             bool hasMeasurement = luminance?.Type switch
             {
@@ -114,21 +134,30 @@ namespace ProjectARVRPro.Process.Black
                     CultureInfo.InvariantCulture, out double value) && double.IsFinite(value),
                 _ => false,
             };
-            if (!hasMeasurement || !double.IsFinite(center.Y))
-                throw new InvalidDataException($"黑场中心点 [{key}] 缺少有限的实测亮度 Y。");
+            if (!hasMeasurement || !double.IsFinite(point.Y))
+                throw new InvalidDataException($"{description} 缺少有限的实测亮度 Y。");
 
-            return center.Y;
+            return point.Y;
         }
 
-        private void ApplyContrast(IProcessExecutionContext ctx, BlackTestResult testResult, double contrast)
+        private void ApplyContrast(IProcessExecutionContext ctx, BlackTestResult testResult, double whiteLuminance, double blackLuminance)
         {
+            double contrast = whiteLuminance / blackLuminance;
+            if (!double.IsFinite(whiteLuminance) || !double.IsFinite(blackLuminance) || !double.IsFinite(contrast))
+                throw new InvalidDataException("FOFO 的白场亮度、黑场亮度或比值无效。");
+
             var recipe = Config.RecipeConfig.FOFOContrast;
             double corrected = recipe.Apply(contrast);
-            testResult.FOFOContrast.LowLimit = recipe.Min;
-            testResult.FOFOContrast.UpLimit = recipe.Max;
-            testResult.FOFOContrast.Value = corrected;
-            testResult.FOFOContrast.TestValue = corrected.ToString(Config.FormatString);
-            ctx.Result.Result &= testResult.FOFOContrast.TestResult;
+            if (!double.IsFinite(corrected))
+                throw new InvalidDataException("FOFO 配方修正值无效。");
+
+            var item = new ObjectiveTestItem
+            {
+                Name = nameof(BlackTestResult.FOFOContrast), Unit = "%", LowLimit = recipe.Min, UpLimit = recipe.Max,
+                Value = corrected, TestValue = corrected.ToString(Config.FormatString),
+            };
+            testResult.FOFOContrast = item;
+            ctx.Result.Result &= item.TestResult;
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
@@ -158,7 +187,8 @@ namespace ProjectARVRPro.Process.Black
             BlackViewTestResult testResult = JsonConvert.DeserializeObject<BlackViewTestResult>(ctx.Result.ViewResultJson);
             if (testResult == null) return;
 
-            outtext += $"FOFOContrast:{testResult.FOFOContrast.TestValue}  LowLimit:{testResult.FOFOContrast.LowLimit} UpLimit:{testResult.FOFOContrast.UpLimit},Rsult{(testResult.FOFOContrast.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
+            if (testResult.FOFOContrast is { } contrast)
+                outtext += $"FOFOContrast:{contrast.TestValue}  LowLimit:{contrast.LowLimit} UpLimit:{contrast.UpLimit},Rsult{(contrast.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
             AppendPlainText(paragraph, outtext, foreground, fontSize); return;
         }
 

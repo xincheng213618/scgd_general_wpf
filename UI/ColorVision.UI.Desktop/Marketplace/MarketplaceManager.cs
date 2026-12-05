@@ -18,16 +18,6 @@ namespace ColorVision.UI.Desktop.Marketplace
     public class MarketplaceWindowConfig : WindowConfig
     {
         public static MarketplaceWindowConfig Instance => ConfigService.Instance.GetRequiredService<MarketplaceWindowConfig>();
-
-        /// <summary>
-        /// 是否自动更新插件
-        /// </summary>
-        /// 
-        [ConfigSetting(Order = 999)]
-        [DisplayName("CheckPluginUpdates")]
-        [Description("CheckPluginUpdatesDescription")]
-        public bool IsAutoUpdate { get => _IsAutoUpdate; set { _IsAutoUpdate = value; OnPropertyChanged(); } }
-        private bool _IsAutoUpdate = true;
     }
 
 
@@ -371,20 +361,34 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public async Task<bool> PrefetchCombinedUpdateAsync(CombinedPluginUpdatePlan plan, CancellationToken cancellationToken = default)
         {
-            IReadOnlyList<string> packagePaths = await EnsureCombinedUpdatePackagesAsync(plan, showDownloadWindow: false, cancellationToken).ConfigureAwait(false);
-            return packagePaths.Count == plan.Updates.Count;
+            var prepared = await PrefetchCombinedUpdateWithProofAsync(plan, cancellationToken).ConfigureAwait(false);
+            return prepared.PackagePaths.Count == plan.Updates.Count;
+        }
+
+        public async Task<(IReadOnlyList<string> PackagePaths, IReadOnlyList<OfflinePackageReceipt> OfflineReceipts)> PrefetchCombinedUpdateWithProofAsync(
+            CombinedPluginUpdatePlan plan, CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<MarketplacePreparedPackage> packages = await PrepareCombinedUpdatePackagesAsync(plan, showDownloadWindow: false, cancellationToken).ConfigureAwait(false);
+            return (packages.Select(package => package.Path).ToArray(), packages.Select(package => package.OfflineReceipt).OfType<OfflinePackageReceipt>().ToArray());
         }
 
         public async Task<IReadOnlyList<string>> EnsureCombinedUpdatePackagesAsync(CombinedPluginUpdatePlan plan, bool showDownloadWindow, CancellationToken cancellationToken = default)
         {
+            IReadOnlyList<MarketplacePreparedPackage> packages = await PrepareCombinedUpdatePackagesAsync(plan, showDownloadWindow, cancellationToken).ConfigureAwait(false);
+            return packages.Select(package => package.Path).ToArray();
+        }
+
+        private async Task<IReadOnlyList<MarketplacePreparedPackage>> PrepareCombinedUpdatePackagesAsync(CombinedPluginUpdatePlan plan, bool showDownloadWindow,
+            CancellationToken cancellationToken)
+        {
             if (!plan.IsComplete || !plan.HasUpdates)
-                return Array.Empty<string>();
+                return Array.Empty<MarketplacePreparedPackage>();
 
             List<MarketplacePackageRequest> requests = CreateCombinedUpdateRequests(plan);
             if (requests.Count != plan.Updates.Count)
-                return Array.Empty<string>();
+                return Array.Empty<MarketplacePreparedPackage>();
 
-            return await _packageDownloadService.EnsurePackagesAvailableAsync(
+            return await _packageDownloadService.PreparePackagesAsync(
                 requests,
                 showFailureDialog: false,
                 showDownloadWindow: showDownloadWindow,

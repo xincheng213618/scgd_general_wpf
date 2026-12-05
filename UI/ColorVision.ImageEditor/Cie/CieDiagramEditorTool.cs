@@ -2,9 +2,11 @@ using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor.Draw.Special;
 using System;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media.Imaging;
+using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace ColorVision.ImageEditor.Cie
 {
@@ -87,11 +89,41 @@ namespace ColorVision.ImageEditor.Cie
 
         public static object CreateIcon()
         {
-            return new Image
+            var icon = new Canvas
             {
-                Source = new BitmapImage(new Uri("/ColorVision.ImageEditor;component/Assets/Image/CIE1931xy1.png", UriKind.Relative)),
-                Style = Application.Current.TryFindResource("ToolBarImage") as Style
+                Width = 17,
+                Height = 17,
+                Background = Brushes.Transparent,
+                ToolTip = Properties.Resources.Cie_Title
             };
+            AutomationProperties.SetName(icon, Properties.Resources.Cie_Title);
+
+            var axes = new Path
+            {
+                Data = Geometry.Parse("M 1.75,2 V 15.25 H 15.5"),
+                StrokeThickness = 1.2,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            };
+            axes.SetResourceReference(Shape.StrokeProperty, "IconSolidColorBrush");
+            icon.Children.Add(axes);
+            icon.Children.Add(new Path
+            {
+                Data = Geometry.Parse("M 4.25,13 C 3.3,9.5 3.8,5 5.5,2.6 C 6.5,1.3 7.8,1.8 9.4,3.7 C 11.2,5.9 13.5,8.2 15.25,9.4 Z"),
+                Fill = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0.25, 0),
+                    EndPoint = new Point(0.8, 1),
+                    GradientStops =
+                    {
+                        new GradientStop(Color.FromRgb(67, 173, 110), 0),
+                        new GradientStop(Color.FromRgb(72, 155, 197), 0.5),
+                        new GradientStop(Color.FromRgb(200, 108, 142), 1)
+                    }
+                }
+            });
+            return icon;
         }
     }
 }

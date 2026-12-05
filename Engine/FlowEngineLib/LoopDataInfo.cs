@@ -1,8 +1,24 @@
+using System.Threading;
+
 namespace FlowEngineLib;
 
-internal class LoopDataInfo
+internal sealed class LoopDataInfo
 {
-	public bool HasNext;
+	private static long nextVisitId;
+	private int feedbackAccepted;
 
-	public int Step;
+	public readonly bool HasNext;
+
+	public readonly int Step;
+
+	internal long VisitId { get; }
+
+	internal LoopDataInfo(int step, bool hasNext)
+	{
+		Step = step;
+		HasNext = hasNext;
+		VisitId = Interlocked.Increment(ref nextVisitId);
+	}
+
+	internal bool TryAcceptFeedback() => Interlocked.Exchange(ref feedbackAccepted, 1) == 0;
 }

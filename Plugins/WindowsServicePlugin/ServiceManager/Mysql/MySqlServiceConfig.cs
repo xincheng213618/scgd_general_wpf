@@ -9,6 +9,7 @@ namespace WindowsServicePlugin.ServiceManager
     {
         public const string ConfigAESKey = "ColorVision";
         public const string ConfigAESVector = "ColorVision";
+        internal const string DefaultAppUser = "cv";
 
         public static MySqlServiceConfig Instance => ConfigService.Instance.GetRequiredService<MySqlServiceConfig>();
 
@@ -30,8 +31,8 @@ namespace WindowsServicePlugin.ServiceManager
         public string RootPassword { get => _rootPassword; set { _rootPassword = value ?? string.Empty; OnPropertyChanged(); } }
         private string _rootPassword = string.Empty;
 
-        public string AppUser { get => _appUser; set { _appUser = string.IsNullOrWhiteSpace(value) ? "cv" : value.Trim(); OnPropertyChanged(); } }
-        private string _appUser = "cv";
+        public string AppUser { get => _appUser; set { _appUser = string.IsNullOrWhiteSpace(value) ? DefaultAppUser : value.Trim(); OnPropertyChanged(); } }
+        private string _appUser = DefaultAppUser;
 
         public string AppPassword { get => _appPassword; set { _appPassword = value ?? string.Empty; OnPropertyChanged(); } }
         private string _appPassword = string.Empty;

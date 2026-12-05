@@ -1475,9 +1475,6 @@
   <data name="模型证据原文" xml:space="preserve">
     <value>模型证据原文</value>
   </data>
-  <data name="模型连接" xml:space="preserve">
-    <value>模型连接</value>
-  </data>
   <data name="正在核对运行时文件" xml:space="preserve">
     <value>正在核对运行时文件</value>
   </data>
@@ -1672,9 +1669,6 @@
   </data>
   <data name="选择应用快照进行还原" xml:space="preserve">
     <value>选择应用快照进行还原</value>
-  </data>
-  <data name="选择模型" xml:space="preserve">
-    <value>选择模型</value>
   </data>
   <data name="选择预设后填写密钥，或使用自定义兼容接口。" xml:space="preserve">
     <value>选择预设后填写密钥，或使用自定义兼容接口。</value>
@@ -1924,9 +1918,6 @@
   </data>
   <data name="{0} 可稍后重试，或尝试修复当前版本。" xml:space="preserve">
     <value>{0} 可稍后重试，或尝试修复当前版本。</value>
-  </data>
-  <data name="{0} 失败。{1}{2}{3}{4}已保留安装记录和服务日志供诊断。" xml:space="preserve">
-    <value>{0} 失败。{1}{2}{3}{4}已保留安装记录和服务日志供诊断。</value>
   </data>
   <data name="{0} 无法继续" xml:space="preserve">
     <value>{0} 无法继续</value>
@@ -3712,4 +3703,240 @@
   <data name="ApplicationUpdateWizardNoUpdate" xml:space="preserve"><value>检查完成，当前版本无需更新。点击“下一步”继续安装服务。</value></data>
   <data name="ApplicationUpdateWizardAvailableFormat" xml:space="preserve"><value>发现新版本 {0}。可点击下方按钮更新，更新后仍会进入安装向导；也可点击“下一步”跳过更新。</value></data>
   <data name="ApplicationUpdateWizardFailed" xml:space="preserve"><value>更新下载或启动失败。可重试更新，也可点击“下一步”继续使用当前版本安装。</value></data>
+  <data name="StartupForceCloseWarning" xml:space="preserve"><value>强制结束会中断旧程序，确认退出后自动继续启动。未保存的数据可能丢失。</value></data>
+  <data name="StartupAdditionalInstanceNotice" xml:space="preserve"><value>“直接打开”仅本次允许多开，不修改全局设置。旧进程仍可能占用端口或设备。</value></data>
+  <data name="旧进程检查" xml:space="preserve"><value>旧进程检查</value></data>
+  <data name="本次检查进程：{0}" xml:space="preserve"><value>本次检查进程：{0}</value></data>
+  <data name="旧进程未能结束" xml:space="preserve"><value>旧进程未能结束</value></data>
+  <data name="StartupCloseAccessDeniedAdvice" xml:space="preserve"><value>系统仍拒绝访问。请检查 ColorVision 服务主机；也可用管理员任务管理器结束对应进程后重试。</value></data>
+  <data name="StartupCloseFailureAdvice" xml:space="preserve"><value>请检查 ColorVision 服务主机，或在任务管理器的“详细信息”中按进程号检查。若以管理员身份仍无法结束，请保存其他工作后重启 Windows。</value></data>
+  <data name="StartupInstanceLockBusy" xml:space="preserve"><value>旧进程已检查，但单实例锁仍被占用。可重试结束或直接打开。</value></data>
+  <data name="DeveloperToolsPythonInstallHint" xml:space="preserve"><value>使用官方安装向导；需要在终端输入 python 时，请勾选“添加到 PATH”。</value></data>
+  <data name="DeveloperToolsNodeInstallHint" xml:space="preserve"><value>官方 MSI 包含 npm；使用 nvm、fnm 或 Volta 时，请继续由原版本管理器维护。</value></data>
+  <data name="等待检测" xml:space="preserve"><value>等待检测</value></data>
+  <data name="尚未获取可安装版本。" xml:space="preserve"><value>尚未获取可安装版本。</value></data>
+  <data name="未检测到解释器" xml:space="preserve"><value>未检测到解释器</value></data>
+  <data name="检测到 {0} 处安装" xml:space="preserve"><value>检测到 {0} 处安装</value></data>
+  <data name="未在应用当前 PATH 中找到" xml:space="preserve"><value>未在应用当前 PATH 中找到</value></data>
+  <data name="未在系统登记 PATH 中找到" xml:space="preserve"><value>未在系统登记 PATH 中找到</value></data>
+  <data name="npm 命令路径：{0}" xml:space="preserve"><value>npm 命令路径：{0}</value></data>
+  <data name="正在从官网获取稳定版本…" xml:space="preserve"><value>正在从官网获取稳定版本…</value></data>
+  <data name="官网没有返回稳定版本，请稍后重试。" xml:space="preserve"><value>官网没有返回稳定版本，请稍后重试。</value></data>
+  <data name="已获取 Windows x64 稳定版本。" xml:space="preserve"><value>已获取 Windows x64 稳定版本。</value></data>
+  <data name="获取版本失败：{0}。不会改用未经核验的版本目录。" xml:space="preserve"><value>获取版本失败：{0}。不会改用未经核验的版本目录。</value></data>
+  <data name="DeveloperToolsDownloadIncomplete" xml:space="preserve"><value>下载未完成，请在下载管理器检查错误，或切换官方网站重试。</value></data>
+  <data name="DeveloperToolsUnexpectedDownloadPath" xml:space="preserve"><value>下载服务返回了意外的文件路径，已阻止安装。</value></data>
+  <data name="上网网卡选择" xml:space="preserve"><value>上网网卡选择</value></data>
+  <data name="已连接" xml:space="preserve"><value>已连接</value></data>
+  <data name="是" xml:space="preserve"><value>是</value></data>
+  <data name="否" xml:space="preserve"><value>否</value></data>
+  <data name="已将“{0}”设为首选（Metric {1}）。" xml:space="preserve"><value>已将“{0}”设为首选（Metric {1}）。</value></data>
+  <data name="已恢复“{0}”的自动 Metric。" xml:space="preserve"><value>已恢复“{0}”的自动 Metric。</value></data>
+  <data name="已将“{0}”的 DNS 设置为 {1}，并刷新 DNS 缓存。" xml:space="preserve"><value>已将“{0}”的 DNS 设置为 {1}，并刷新 DNS 缓存。</value></data>
+  <data name="正在读取 IPv4 网卡、DNS 和默认路由……" xml:space="preserve"><value>正在读取 IPv4 网卡、DNS 和默认路由……</value></data>
+  <data name="正在等待管理员授权并修改网卡设置……" xml:space="preserve"><value>正在等待管理员授权并修改网卡设置……</value></data>
+  <data name="读取 IPv4 网卡失败" xml:space="preserve"><value>读取 IPv4 网卡失败</value></data>
+  <data name="设置网卡优先级失败" xml:space="preserve"><value>设置网卡优先级失败</value></data>
+  <data name="恢复自动 Metric 失败" xml:space="preserve"><value>恢复自动 Metric 失败</value></data>
+  <data name="设置 DNS 或刷新缓存失败" xml:space="preserve"><value>设置 DNS 或刷新缓存失败</value></data>
+  <data name="无法启动 Windows PowerShell。" xml:space="preserve"><value>无法启动 Windows PowerShell。</value></data>
+  <data name="已取消管理员授权。" xml:space="preserve"><value>已取消管理员授权。</value></data>
+  <data name="{0}（PowerShell 退出代码 {1}）。" xml:space="preserve"><value>{0}（PowerShell 退出代码 {1}）。</value></data>
+  <data name="{0}：{1}" xml:space="preserve"><value>{0}：{1}</value></data>
+  <data name="+ 添加供应商" xml:space="preserve"><value>+ 添加供应商</value></data>
+  <data name="+ 添加模型" xml:space="preserve"><value>+ 添加模型</value></data>
+  <data name="SSCOM 单个配置最多支持 {0} 条指令。" xml:space="preserve"><value>SSCOM 单个配置最多支持 {0} 条指令。</value></data>
+  <data name="SSCOM 调试预设" xml:space="preserve"><value>SSCOM 调试预设</value></data>
+  <data name="使用本机 Codex 账户，无需填写 API Key。" xml:space="preserve"><value>使用本机 Codex 账户，无需填写 API Key。</value></data>
+  <data name="供应商" xml:space="preserve"><value>供应商</value></data>
+  <data name="供应商名称" xml:space="preserve"><value>供应商名称</value></data>
+  <data name="发送内容" xml:space="preserve"><value>发送内容</value></data>
+  <data name="在能访问官方更新服务的电脑上开启转发。把客户机能访问的本机地址发给对方。" xml:space="preserve"><value>在能访问官方更新服务的电脑上开启转发。把客户机能访问的本机地址发给对方。</value></data>
+  <data name="在需要更新的电脑上填写跳板机地址。添加后，ColorVision 会按更新源列表的顺序尝试连接。" xml:space="preserve"><value>在需要更新的电脑上填写跳板机地址。添加后，ColorVision 会按更新源列表的顺序尝试连接。</value></data>
+  <data name="复制地址" xml:space="preserve"><value>复制地址</value></data>
+  <data name="客户机" xml:space="preserve"><value>客户机</value></data>
+  <data name="已复制本机地址 {0}" xml:space="preserve"><value>已复制本机地址 {0}</value></data>
+  <data name="已添加更新源 {0}" xml:space="preserve"><value>已添加更新源 {0}</value></data>
+  <data name="已移除更新源 {0}" xml:space="preserve"><value>已移除更新源 {0}</value></data>
+  <data name="已配置 TCP {0} 转发" xml:space="preserve"><value>已配置 TCP {0} 转发</value></data>
+  <data name="开启和移除转发时，Windows 会请求管理员授权。" xml:space="preserve"><value>开启和移除转发时，Windows 会请求管理员授权。</value></data>
+  <data name="开启转发" xml:space="preserve"><value>开启转发</value></data>
+  <data name="指令预设" xml:space="preserve"><value>指令预设</value></data>
+  <data name="操作" xml:space="preserve"><value>操作</value></data>
+  <data name="支持视觉（图片输入）" xml:space="preserve"><value>支持视觉（图片输入）</value></data>
+  <data name="无法启动更新跳板配置。" xml:space="preserve"><value>无法启动更新跳板配置。</value></data>
+  <data name="更新源列表已包含 {0}" xml:space="preserve"><value>更新源列表已包含 {0}</value></data>
+  <data name="更新源列表没有 {0}" xml:space="preserve"><value>更新源列表没有 {0}</value></data>
+  <data name="更新跳板" xml:space="preserve"><value>更新跳板</value></data>
+  <data name="最大输出 Token" xml:space="preserve"><value>最大输出 Token</value></data>
+  <data name="服务 IPv4 地址" xml:space="preserve"><value>服务 IPv4 地址</value></data>
+  <data name="未找到可用的本机 IPv4 地址。" xml:space="preserve"><value>未找到可用的本机 IPv4 地址。</value></data>
+  <data name="未配置 TCP {0} 转发" xml:space="preserve"><value>未配置 TCP {0} 转发</value></data>
+  <data name="本机地址" xml:space="preserve"><value>本机地址</value></data>
+  <data name="模型列表" xml:space="preserve"><value>模型列表</value></data>
+  <data name="模型设置" xml:space="preserve"><value>模型设置</value></data>
+  <data name="模板指令 {0} 的发送内容为空。" xml:space="preserve"><value>模板指令 {0} 的发送内容为空。</value></data>
+  <data name="正在处理…" xml:space="preserve"><value>正在处理…</value></data>
+  <data name="此模板没有已启用的指令。" xml:space="preserve"><value>此模板没有已启用的指令。</value></data>
+  <data name="流式响应间隔（秒）" xml:space="preserve"><value>流式响应间隔（秒）</value></data>
+  <data name="测试 SN" xml:space="preserve"><value>测试 SN</value></data>
+  <data name="测试转发" xml:space="preserve"><value>测试转发</value></data>
+  <data name="添加供应商" xml:space="preserve"><value>添加供应商</value></data>
+  <data name="添加供应商以开始配置模型" xml:space="preserve"><value>添加供应商以开始配置模型</value></data>
+  <data name="添加并打开 SSCOM" xml:space="preserve"><value>添加并打开 SSCOM</value></data>
+  <data name="添加更新源" xml:space="preserve"><value>添加更新源</value></data>
+  <data name="移除更新源" xml:space="preserve"><value>移除更新源</value></data>
+  <data name="移除转发" xml:space="preserve"><value>移除转发</value></data>
+  <data name="端口" xml:space="preserve"><value>端口</value></data>
+  <data name="管理模型" xml:space="preserve"><value>管理模型</value></data>
+  <data name="请输入有效的端口号。" xml:space="preserve"><value>请输入有效的端口号。</value></data>
+  <data name="请输入用于测试的 SN。" xml:space="preserve"><value>请输入用于测试的 SN。</value></data>
+  <data name="读取转发状态失败：{0}" xml:space="preserve"><value>读取转发状态失败：{0}</value></data>
+  <data name="调试预设…" xml:space="preserve"><value>调试预设…</value></data>
+  <data name="跳板机" xml:space="preserve"><value>跳板机</value></data>
+  <data name="跳板机 IPv4 地址" xml:space="preserve"><value>跳板机 IPv4 地址</value></data>
+  <data name="转发配置失败（退出码 {0}）。" xml:space="preserve"><value>转发配置失败（退出码 {0}）。</value></data>
+  <data name="连接正常，更新服务版本 {0}" xml:space="preserve"><value>连接正常，更新服务版本 {0}</value></data>
+  <data name="选择指令预设" xml:space="preserve"><value>选择指令预设</value></data>
+  <data name="通用传感器 · PG 常用指令" xml:space="preserve"><value>通用传感器 · PG 常用指令</value></data>
+  <data name="通用传感器 · {0}" xml:space="preserve"><value>通用传感器 · {0}</value></data>
+  <data name="重置表单" xml:space="preserve"><value>重置表单</value></data>
+  <data name="预设会添加到 SSCOM 的「多条字符串发送」列表。" xml:space="preserve"><value>预设会添加到 SSCOM 的「多条字符串发送」列表。</value></data>
+  <data name="首段内容超时（秒）" xml:space="preserve"><value>首段内容超时（秒）</value></data>
+  <data name="高级配置" xml:space="preserve"><value>高级配置</value></data>
+  <data name="默认使用 9998 端口，也可填写 IP:端口。下拉列表显示已配置的地址。" xml:space="preserve"><value>默认使用 9998 端口，也可填写 IP:端口。下拉列表显示已配置的地址。</value></data>
+  <data name="已开启转发。可测试连接后复制地址。" xml:space="preserve"><value>已开启转发。可测试连接后复制地址。</value></data>
+  <data name="已移除转发。" xml:space="preserve"><value>已移除转发。</value></data>
+  <data name="开启更新转发失败" xml:space="preserve"><value>开启更新转发失败</value></data>
+  <data name="移除更新转发失败" xml:space="preserve"><value>移除更新转发失败</value></data>
+  <data name="正在检测本机 Codex…" xml:space="preserve"><value>正在检测本机 Codex…</value></data>
+  <data name="未检测到 Codex，可继续配置 API Key。" xml:space="preserve"><value>未检测到 Codex，可继续配置 API Key。</value></data>
+  <data name="检测超时，请启动或更新 Codex 后重新检测。" xml:space="preserve"><value>检测超时，请启动或更新 Codex 后重新检测。</value></data>
+  <data name="已检测到 Codex，已登录。可使用本机账户，无需 API Key。" xml:space="preserve"><value>已检测到 Codex，已登录。可使用本机账户，无需 API Key。</value></data>
+  <data name="已检测到 Codex，登录后即可使用。" xml:space="preserve"><value>已检测到 Codex，登录后即可使用。</value></data>
+  <data name="Codex 未返回有效的官方登录地址，请在 Codex 桌面版中登录。" xml:space="preserve"><value>Codex 未返回有效的官方登录地址，请在 Codex 桌面版中登录。</value></data>
+  <data name="请在浏览器完成 Codex 登录…" xml:space="preserve"><value>请在浏览器完成 Codex 登录…</value></data>
+  <data name="Codex 登录未完成，请重试或在桌面版中登录。" xml:space="preserve"><value>Codex 登录未完成，请重试或在桌面版中登录。</value></data>
+  <data name="登录已超时，请重新登录。" xml:space="preserve"><value>登录已超时，请重新登录。</value></data>
+  <data name="已选择本机 Codex，点击 Apply 或 Save 后用于聊天。" xml:space="preserve"><value>已选择本机 Codex，点击 Apply 或 Save 后用于聊天。</value></data>
+  <data name="模型设置已修改，点击应用或保存后生效。" xml:space="preserve"><value>模型设置已修改，点击应用或保存后生效。</value></data>
+  <data name="已添加供应商，可填写连接信息和选择模型，点击应用或保存后生效。" xml:space="preserve"><value>已添加供应商，可填写连接信息和选择模型，点击应用或保存后生效。</value></data>
+  <data name="请输入模型 ID。" xml:space="preserve"><value>请输入模型 ID。</value></data>
+  <data name="此供应商已存在相同模型。" xml:space="preserve"><value>此供应商已存在相同模型。</value></data>
+  <data name="最大输出 Token 必须小于上下文窗口（含继承的 Agent 默认值）。" xml:space="preserve"><value>最大输出 Token 必须小于上下文窗口（含继承的 Agent 默认值）。</value></data>
+  <data name="模型配置已更新，点击应用或保存后生效。" xml:space="preserve"><value>模型配置已更新，点击应用或保存后生效。</value></data>
+  <data name="已删除供应商，点击应用或保存后生效。" xml:space="preserve"><value>已删除供应商，点击应用或保存后生效。</value></data>
+  <data name="已删除模型，点击应用或保存后生效。" xml:space="preserve"><value>已删除模型，点击应用或保存后生效。</value></data>
+  <data name="{0}失败：{1}" xml:space="preserve"><value>{0}失败：{1}</value></data>
+  <data name="已于 {0:HH:mm:ss} 保存，所选模型已应用。" xml:space="preserve"><value>已于 {0:HH:mm:ss} 保存，所选模型已应用。</value></data>
+  <data name="检测 Codex" xml:space="preserve"><value>检测 Codex</value></data>
+  <data name="测试 MCP 连接" xml:space="preserve"><value>测试 MCP 连接</value></data>
+  <data name="刷新外部 MCP" xml:space="preserve"><value>刷新外部 MCP</value></data>
+  <data name="测试模型连接" xml:space="preserve"><value>测试模型连接</value></data>
+  <data name="基准测试" xml:space="preserve"><value>基准测试</value></data>
+  <data name="读取基准测试历史失败" xml:space="preserve"><value>读取基准测试历史失败</value></data>
+  <data name="正在测试 CPU 和内存…" xml:space="preserve"><value>正在测试 CPU 和内存…</value></data>
+  <data name="正在保存测试结果…" xml:space="preserve"><value>正在保存测试结果…</value></data>
+  <data name="基准测试失败" xml:space="preserve"><value>基准测试失败</value></data>
+  <data name="无法打开测试结果。{0}" xml:space="preserve"><value>无法打开测试结果。{0}</value></data>
+  <data name="已切换导出参考记录。" xml:space="preserve"><value>已切换导出参考记录。</value></data>
+  <data name="设置导出参考失败" xml:space="preserve"><value>设置导出参考失败</value></data>
+  <data name="导出基准测试结果" xml:space="preserve"><value>导出基准测试结果</value></data>
+  <data name="结果已导出到 {0}" xml:space="preserve"><value>结果已导出到 {0}</value></data>
+  <data name="导出测试结果失败" xml:space="preserve"><value>导出测试结果失败</value></data>
+  <data name="测试已取消。" xml:space="preserve"><value>测试已取消。</value></data>
+  <data name="历史成绩" xml:space="preserve"><value>历史成绩</value></data>
+  <data name="历史成绩（{0}）" xml:space="preserve"><value>历史成绩（{0}）</value></data>
+  <data name="正在保存…" xml:space="preserve"><value>正在保存…</value></data>
+  <data name="正在测试…" xml:space="preserve"><value>正在测试…</value></data>
+  <data name="开始测试" xml:space="preserve"><value>开始测试</value></data>
+  <data name="正在取消测试…" xml:space="preserve"><value>正在取消测试…</value></data>
+  <data name="应用启动 {0:yyyy-MM-dd HH:mm:ss}&#xA;Windows 启动 {1:yyyy-MM-dd HH:mm:ss}（约）" xml:space="preserve"><value>应用启动 {0:yyyy-MM-dd HH:mm:ss}&#xA;Windows 启动 {1:yyyy-MM-dd HH:mm:ss}（约）</value></data>
+  <data name="{0:N1} 分" xml:space="preserve"><value>{0:N1} 分</value></data>
+  <data name="已分享" xml:space="preserve"><value>已分享</value></data>
+  <data name="分享待重试" xml:space="preserve"><value>分享待重试</value></data>
+  <data name="未分享" xml:space="preserve"><value>未分享</value></data>
+  <data name="{0}  ·  导出参考" xml:space="preserve"><value>{0}  ·  导出参考</value></data>
+  <data name="运行测试" xml:space="preserve"><value>运行测试</value></data>
+  <data name="图像处理基准" xml:space="preserve"><value>图像处理基准</value></data>
+  <data name="测量 CPU 与内存处理全幅图像的速度" xml:space="preserve"><value>测量 CPU 与内存处理全幅图像的速度</value></data>
+  <data name="基准测试正在运行" xml:space="preserve"><value>基准测试正在运行</value></data>
+  <data name="打开最近一次成绩" xml:space="preserve"><value>打开最近一次成绩</value></data>
+  <data name="最近一次成绩" xml:space="preserve"><value>最近一次成绩</value></data>
+  <data name="完成测试后，成绩会出现在这里。" xml:space="preserve"><value>完成测试后，成绩会出现在这里。</value></data>
+  <data name="测试历史" xml:space="preserve"><value>测试历史</value></data>
+  <data name="查看成绩" xml:space="preserve"><value>查看成绩</value></data>
+  <data name="设为导出参考" xml:space="preserve"><value>设为导出参考</value></data>
+  <data name="导出 JSON" xml:space="preserve"><value>导出 JSON</value></data>
+  <data name="正在读取测试历史…" xml:space="preserve"><value>正在读取测试历史…</value></data>
+  <data name="导出文件不能覆盖基准测试历史。" xml:space="preserve"><value>导出文件不能覆盖基准测试历史。</value></data>
+  <data name="基准测试历史的数据格式无效或版本不兼容。" xml:space="preserve"><value>基准测试历史的数据格式无效或版本不兼容。</value></data>
+  <data name="找不到所选的基准测试记录。" xml:space="preserve"><value>找不到所选的基准测试记录。</value></data>
+  <data name="读取基准测试历史超时。" xml:space="preserve"><value>读取基准测试历史超时。</value></data>
+  <data name="服务器返回的公开对照数据无效。" xml:space="preserve"><value>服务器返回的公开对照数据无效。</value></data>
+  <data name="服务器返回的成绩信息无效。" xml:space="preserve"><value>服务器返回的成绩信息无效。</value></data>
+  <data name="暂时无法连接性能榜服务，请稍后重试。" xml:space="preserve"><value>暂时无法连接性能榜服务，请稍后重试。</value></data>
+  <data name="连接性能榜服务器超时，请稍后重试。" xml:space="preserve"><value>连接性能榜服务器超时，请稍后重试。</value></data>
+  <data name="性能榜服务器返回了无效数据。" xml:space="preserve"><value>性能榜服务器返回了无效数据。</value></data>
+  <data name="当前没有可用的性能榜地址。" xml:space="preserve"><value>当前没有可用的性能榜地址。</value></data>
+  <data name="无法加密提交密钥。" xml:space="preserve"><value>无法加密提交密钥。</value></data>
+  <data name="无法读取原有分享身份。历史成绩仍保存在本机。" xml:space="preserve"><value>无法读取原有分享身份。历史成绩仍保存在本机。</value></data>
+  <data name="性能榜分享设置正在使用，请稍后重试。" xml:space="preserve"><value>性能榜分享设置正在使用，请稍后重试。</value></data>
+  <data name="无法读取或保存本机的性能榜分享设置。" xml:space="preserve"><value>无法读取或保存本机的性能榜分享设置。</value></data>
+  <data name="服务器拒绝了分享身份或当前请求。" xml:space="preserve"><value>服务器拒绝了分享身份或当前请求。</value></data>
+  <data name="服务器不接受该测试结果，请确认客户端和服务版本。" xml:space="preserve"><value>服务器不接受该测试结果，请确认客户端和服务版本。</value></data>
+  <data name="服务器发现分享身份或记录冲突。" xml:space="preserve"><value>服务器发现分享身份或记录冲突。</value></data>
+  <data name="服务器未提供公开对照接口。" xml:space="preserve"><value>服务器未提供公开对照接口。</value></data>
+  <data name="服务器未提供性能榜分享接口。" xml:space="preserve"><value>服务器未提供性能榜分享接口。</value></data>
+  <data name="提交过于频繁，请稍后重试。" xml:space="preserve"><value>提交过于频繁，请稍后重试。</value></data>
+  <data name="性能榜服务器返回 HTTP {0}。" xml:space="preserve"><value>性能榜服务器返回 HTTP {0}。</value></data>
+  <data name="可用物理内存不足 1 GiB，无法可靠完成全幅图像基准测试。" xml:space="preserve"><value>可用物理内存不足 1 GiB，无法可靠完成全幅图像基准测试。</value></data>
+  <data name="基准项目 {0} 返回了无效计时。" xml:space="preserve"><value>基准项目 {0} 返回了无效计时。</value></data>
+  <data name="成绩已公开分享。" xml:space="preserve"><value>成绩已公开分享。</value></data>
+  <data name="成绩已保存在本机，可以重试分享。" xml:space="preserve"><value>成绩已保存在本机，可以重试分享。</value></data>
+  <data name="测试 {0:yyyy-MM-dd HH:mm:ss}   ·   应用启动 {1:HH:mm:ss}   ·   Windows 启动 {2:MM-dd HH:mm:ss}（约）" xml:space="preserve"><value>测试 {0:yyyy-MM-dd HH:mm:ss}   ·   应用启动 {1:HH:mm:ss}   ·   Windows 启动 {2:MM-dd HH:mm:ss}（约）</value></data>
+  <data name="中位数 {0:N2} ms" xml:space="preserve"><value>中位数 {0:N2} ms</value></data>
+  <data name="CPU · {0} 个逻辑处理器" xml:space="preserve"><value>CPU · {0} 个逻辑处理器</value></data>
+  <data name="内存  {0:N1} GiB" xml:space="preserve"><value>内存  {0:N1} GiB</value></data>
+  <data name="这条历史记录无法按当前标准计分" xml:space="preserve"><value>这条历史记录无法按当前标准计分</value></data>
+  <data name="比标准参考高 {0:N1}%" xml:space="preserve"><value>比标准参考高 {0:N1}%</value></data>
+  <data name="比标准参考低 {0:N1}%" xml:space="preserve"><value>比标准参考低 {0:N1}%</value></data>
+  <data name="与标准参考持平" xml:space="preserve"><value>与标准参考持平</value></data>
+  <data name="标准参考" xml:space="preserve"><value>标准参考</value></data>
+  <data name="示例" xml:space="preserve"><value>示例</value></data>
+  <data name="持平" xml:space="preserve"><value>持平</value></data>
+  <data name="{0:+0.0;-0.0} 分" xml:space="preserve"><value>{0:+0.0;-0.0} 分</value></data>
+  <data name="正在读取公开成绩…" xml:space="preserve"><value>正在读取公开成绩…</value></data>
+  <data name="榜单采用了不同的基准版本。" xml:space="preserve"><value>榜单采用了不同的基准版本。</value></data>
+  <data name="等待其他电脑分享。带有「示例」标记的条目仅用于演示。" xml:space="preserve"><value>等待其他电脑分享。带有「示例」标记的条目仅用于演示。</value></data>
+  <data name="公开成绩 · {0:HH:mm:ss} 更新，有两次成绩时显示分差" xml:space="preserve"><value>公开成绩 · {0:HH:mm:ss} 更新，有两次成绩时显示分差</value></data>
+  <data name="暂时无法读取公开成绩。" xml:space="preserve"><value>暂时无法读取公开成绩。</value></data>
+  <data name="暂时无法刷新，正在显示上次读取的成绩。" xml:space="preserve"><value>暂时无法刷新，正在显示上次读取的成绩。</value></data>
+  <data name="正在重新连接分享服务…" xml:space="preserve"><value>正在重新连接分享服务…</value></data>
+  <data name="正在分享…" xml:space="preserve"><value>正在分享…</value></data>
+  <data name="成绩已提交，公开对比暂不可用。" xml:space="preserve"><value>成绩已提交，公开对比暂不可用。</value></data>
+  <data name="成绩已保存在本机。{0}" xml:space="preserve"><value>成绩已保存在本机。{0}</value></data>
+  <data name="已分享，本机暂时无法记录分享状态。" xml:space="preserve"><value>已分享，本机暂时无法记录分享状态。</value></data>
+  <data name="分享暂未成功，成绩已保存在本机。" xml:space="preserve"><value>分享暂未成功，成绩已保存在本机。</value></data>
+  <data name="已分享，正在打开网页对比。" xml:space="preserve"><value>已分享，正在打开网页对比。</value></data>
+  <data name="已分享。可重试打开对比网页。" xml:space="preserve"><value>已分享。可重试打开对比网页。</value></data>
+  <data name="测试详情 ▴" xml:space="preserve"><value>测试详情 ▴</value></data>
+  <data name="测试详情 ▾" xml:space="preserve"><value>测试详情 ▾</value></data>
+  <data name="打开对比网页" xml:space="preserve"><value>打开对比网页</value></data>
+  <data name="分享成绩" xml:space="preserve"><value>分享成绩</value></data>
+  <data name="重试打开网页" xml:space="preserve"><value>重试打开网页</value></data>
+  <data name="正在重试…" xml:space="preserve"><value>正在重试…</value></data>
+  <data name="重试分享" xml:space="preserve"><value>重试分享</value></data>
+  <data name="整帧内存复制" xml:space="preserve"><value>整帧内存复制</value></data>
+  <data name="16 位红蓝通道交换" xml:space="preserve"><value>16 位红蓝通道交换</value></data>
+  <data name="BayerRG16 转换（合成输入）" xml:space="preserve"><value>BayerRG16 转换（合成输入）</value></data>
+  <data name="全幅像素计算" xml:space="preserve"><value>全幅像素计算</value></data>
+  <data name="基准测试成绩" xml:space="preserve"><value>基准测试成绩</value></data>
+  <data name="基准测试得分" xml:space="preserve"><value>基准测试得分</value></data>
+  <data name="分" xml:space="preserve"><value>分</value></data>
+  <data name="分享后公开硬件配置和得分" xml:space="preserve"><value>分享后公开硬件配置和得分</value></data>
+  <data name="和其他电脑对比" xml:space="preserve"><value>和其他电脑对比</value></data>
+  <data name="显卡" xml:space="preserve"><value>显卡</value></data>
+  <data name="内存 {0:N1} GiB" xml:space="preserve"><value>内存 {0:N1} GiB</value></data>
+  <data name="本机" xml:space="preserve"><value>本机</value></data>
 </root>

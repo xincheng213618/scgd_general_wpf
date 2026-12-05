@@ -6,6 +6,7 @@ using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
+using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -124,6 +125,96 @@ public sealed class CvRawProfileTests
     }
 
     [Fact]
+    public void MixedCvcieProfileMatchesScalarAcrossSamplingBlocks()
+    {
+        const int width = 600, height = 7;
+        string ciePath = Path.Combine(Path.GetTempPath(), $"cv-mixed-profile-{Guid.NewGuid():N}.cvcie");
+        string rawPath = Path.ChangeExtension(ciePath, ".cvraw");
+        try
+        {
+            using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(width, height, 16, 3);
+            using CVCIEFile cie = new()
+            {
+                Version = 2, FileExtType = CVType.CIE, Cols = width, Rows = height, Bpp = 32, Channels = 3,
+                SrcFileName = Path.GetFileName(rawPath), Exp = [1, 1, 1], Data = new byte[width * height * 3 * sizeof(float)],
+            };
+            Span<float> xyz = MemoryMarshal.Cast<byte, float>(cie.Data.AsSpan());
+            for (int i = 0; i < xyz.Length; i++) xyz[i] = (i % 113 - 38) / 31f;
+            xyz[3] = float.NaN;
+            Assert.True(CVFileUtil.WriteCIEFile(rawPath, raw));
+            Assert.True(CVFileUtil.WriteCIEFile(ciePath, cie));
+
+            var option = CvcieProfileSource.CreateOptions(ciePath, 3)[0];
+            using var batched = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(option.Open(default));
+            using var scalar = new ScalarProfileSource(option.Open(default));
+            Assert.Equal(6, batched.RawChannelCount);
+            ImageProfileParameters parameters = new() { SampleSpacingPixels = 0.75 };
+            var invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageProfile, parameters,
+                new PolylineAlgorithmRoi([new(0.15, 0.23), new(width - 1, height - 1)]));
+            var scope = new ImageSelectionScope(Guid.NewGuid(), 1, width, height, 96, 96);
+            var provider = new ImageProfileAlgorithmProvider();
+            using var expected = provider.ExecuteMeasurement(invocation, parameters, scalar, scope, default);
+            using var actual = provider.ExecuteMeasurement(invocation, parameters, batched, scope, default);
+            Assert.Equal(AlgorithmResultStatus.Succeeded, actual.Status);
+            Assert.True(actual.GetArtifact<AlgorithmTableArtifact>()!.Rows.Count > 512);
+            Assert.Equal(JsonSerializer.Serialize(expected.Artifacts, AlgorithmJson.Options),
+                JsonSerializer.Serialize(actual.Artifacts, AlgorithmJson.Options));
+        }
+        finally
+        {
+            File.Delete(ciePath);
+            File.Delete(rawPath);
+        }
+    }
+
+    [Theory]
+    [InlineData(8, 1)]
+    [InlineData(16, 0)]
+    [InlineData(32, 3)]
+    [InlineData(64, 4)]
+    public void StandaloneCvcieProfilesBatchSamplesWithoutChangingResults(int bits, int optionIndex)
+    {
+        const int width = 640, height = 9, channels = 3;
+        int sampleBytes = bits / 8;
+        string path = Path.Combine(Path.GetTempPath(), $"cv-cie-profile-{Guid.NewGuid():N}.cvcie");
+        try
+        {
+            using var file = new CVCIEFile
+            {
+                Version = 2, FileExtType = CVType.CIE, Cols = width, Rows = height, Bpp = bits, Channels = channels,
+                Exp = [1, 1, 1], Data = new byte[width * height * channels * sampleBytes],
+            };
+            for (int i = 0; i < width * height * channels; i++)
+            {
+                Span<byte> sample = file.Data.AsSpan(i * sampleBytes, sampleBytes);
+                switch (bits)
+                {
+                    case 8: sample[0] = (byte)i; break;
+                    case 16: BinaryPrimitives.WriteUInt16LittleEndian(sample, (ushort)(i * 29)); break;
+                    case 32: BinaryPrimitives.WriteSingleLittleEndian(sample, i == 2 ? float.NaN : (i % 123 - 50) / 9f); break;
+                    case 64: BinaryPrimitives.WriteDoubleLittleEndian(sample, i == 3 ? double.PositiveInfinity : (i % 193 - 97) / 13d); break;
+                }
+            }
+            Assert.True(CVFileUtil.WriteCIEFile(path, file));
+            var option = CvcieProfileSource.CreateOptions(path, channels)[optionIndex];
+            using var batched = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(option.Open(default));
+            using var scalar = new ScalarProfileSource(option.Open(default));
+            var parameters = new ImageProfileParameters { SampleSpacingPixels = 0.75 };
+            var invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageProfile, parameters,
+                new PolylineAlgorithmRoi([new(0.15, 0.23), new(width - 1, height - 1)]));
+            var scope = new ImageSelectionScope(Guid.NewGuid(), 1, width, height, 96, 96);
+            var provider = new ImageProfileAlgorithmProvider();
+            using var expected = provider.ExecuteMeasurement(invocation, parameters, scalar, scope, default);
+            using var actual = provider.ExecuteMeasurement(invocation, parameters, batched, scope, default);
+            Assert.Equal(AlgorithmResultStatus.Succeeded, actual.Status);
+            Assert.True(actual.GetArtifact<AlgorithmTableArtifact>()!.Rows.Count > 512);
+            Assert.Equal(JsonSerializer.Serialize(expected.Artifacts, AlgorithmJson.Options),
+                JsonSerializer.Serialize(actual.Artifacts, AlgorithmJson.Options));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void CacheOnlyCalibratedRawSupportsChannelsAndProfileAfterCacheRelease()
     {
         string path = Path.Combine(Path.GetTempPath(), $"cv-profile-memory-{Guid.NewGuid():N}.cvraw");
@@ -141,8 +232,9 @@ public sealed class CvRawProfileTests
             using var channelReader = new CalibratedRawFileReader(path);
             CVFileReadCacheSnapshot opened = CVFileReadCache.GetSnapshot();
             Assert.Equal(1, opened.HitCount - before.HitCount);
-            Assert.Equal(before.ActiveReaders, opened.ActiveReaders);
+            Assert.Equal(before.ActiveReaders + 1, opened.ActiveReaders);
             using var profile = new CvRawProfileSource(path, true);
+            Assert.Equal(2, Assert.Single(CVFileReadCache.GetSnapshot().Entries, entry => entry.FilePath == path).ActiveReaders);
 
             using CVCIEFile replacement = RawColorCalibrationTests.CreateRaw(3, 2, 16, 3);
             Array.Clear(replacement.Data);
@@ -157,6 +249,18 @@ public sealed class CvRawProfileTests
             Buffer.BlockCopy(y.Data, 0, values, 0, y.Data.Length);
             Assert.Equal((float)BitConverter.ToUInt16(raw.Data, sizeof(ushort)), values[0]);
             for (int x = 0; x < 3; x++) Assert.Equal(values[x], profile.Read(x, 0, 4));
+            (int X, int Y)[] pixels = [(2, 1), (0, 0), (1, 0)];
+            double[] batch = new double[pixels.Length * profile.RawChannelCount];
+            profile.ReadPixels(pixels, batch);
+            for (int index = 0; index < pixels.Length; index++)
+            {
+                var (x, row) = pixels[index];
+                int offset = index * profile.RawChannelCount;
+                Assert.Equal(BitConverter.ToUInt16(raw.Data, (row * 3 + x) * 3 * sizeof(ushort)), batch[offset]);
+                Assert.Equal(values[row * 3 + x], batch[offset + 4]);
+            }
+            profile.Dispose();
+            Assert.Equal(2, CVFileReadCache.GetSnapshot().Entries.Where(entry => entry.FilePath == path).Sum(entry => entry.ActiveReaders));
             using CVCIEFile replacementY = replacementReader.ReadChannel(1);
             Assert.Equal(21f, BitConverter.ToSingle(replacementY.Data, 0));
             Assert.False(File.Exists(path));

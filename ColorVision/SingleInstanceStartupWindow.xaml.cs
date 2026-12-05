@@ -20,7 +20,7 @@ public partial class SingleInstanceStartupWindow : Window
     {
         InitializeComponent();
         this.ApplyCaption();
-        _processDescription = string.IsNullOrEmpty(processIds) ? "旧进程检查" : $"本次检查进程：{processIds}";
+        _processDescription = string.IsNullOrEmpty(processIds) ? DisplayText.Get("旧进程检查") : DisplayText.Format($"本次检查进程：{processIds}");
         ProcessesText.Text = _processDescription;
         _coordinator = new SingleInstanceStartupCoordinator(token =>
         {

@@ -1,6 +1,7 @@
 using ColorVision.Themes;
 using ColorVision.UI;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -11,13 +12,17 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 {
     internal partial class FlowIncidentManagementWindow : Window
     {
+        private static readonly log4net.ILog Log = log4net.LogManager.GetLogger(typeof(FlowIncidentManagementWindow));
+        private readonly HashSet<Task> serviceOperations = new();
         private readonly Func<FlowIncidentDetail, bool>? focusFlowNode;
         private readonly bool autoLoad;
         private readonly Func<long, Task<FlowIncidentDetail>>? detailLoader;
+        private readonly Action<string, Exception>? reportError;
         private FlowIncidentService? service;
+        private FlowIncidentQuery? appliedQuery;
         private FlowIncidentPage? currentPage;
         private FlowIncidentDetail? selectedDetail;
-        private int pageNumber = 1;
+        private long? actionNoteIncidentId;
         private bool isBusy;
         private bool isClosed;
         private int selectionVersion;
@@ -27,11 +32,13 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         internal FlowIncidentManagementWindow(
             Func<FlowIncidentDetail, bool>? focusFlowNode = null,
             bool autoLoad = true,
-            Func<long, Task<FlowIncidentDetail>>? detailLoader = null)
+            Func<long, Task<FlowIncidentDetail>>? detailLoader = null,
+            Action<string, Exception>? reportError = null)
         {
             this.focusFlowNode = focusFlowNode;
             this.autoLoad = autoLoad;
             this.detailLoader = detailLoader;
+            this.reportError = reportError;
             InitializeComponent();
             Loaded += Window_Loaded;
             this.ApplyCaption();
@@ -42,53 +49,42 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private async void Window_Initialized(object sender, EventArgs e)
         {
             if (autoLoad)
-                await RefreshAsync(resetPage: true);
+                await RefreshAsync();
         }
 
         private async Task RefreshAsync(
-            bool resetPage,
+            int? requestedPage = null,
             long? preferredIncidentId = null)
         {
             if (isClosed || isBusy)
                 return;
-            if (resetPage)
-                pageNumber = 1;
+            FlowIncidentQuery query = requestedPage is int page && appliedQuery != null
+                ? appliedQuery with { PageNumber = page }
+                : CreateQuery();
 
             SetBusy(true);
             try
             {
-                if (service == null)
+                FlowIncidentService? targetService = service;
+                if (targetService == null)
                 {
-                    var created = await Task.Run(() => new FlowIncidentService());
+                    targetService = await Task.Run(() => new FlowIncidentService());
                     if (isClosed)
                     {
-                        created.Dispose();
+                        _ = DisposeServiceAsync(targetService, Task.CompletedTask);
                         return;
                     }
-                    service = created;
+                    service = targetService;
                 }
-                FlowIncidentQuery query = CreateQuery();
                 FlowIncidentPage result =
-                    await Task.Run(() => service.Query(query));
+                    await RunServiceOperationAsync(() => targetService.Query(query));
                 if (isClosed)
                     return;
-                if (result.Items.Count == 0
-                    && result.TotalCount > 0
-                    && result.PageNumber > result.TotalPages)
-                {
-                    pageNumber = result.TotalPages;
-                    query = CreateQuery();
-                    result = await Task.Run(() => service.Query(query));
-                    if (isClosed)
-                        return;
-                }
+                appliedQuery = query;
                 currentPage = result;
-                pageNumber = Math.Min(result.PageNumber, result.TotalPages);
                 IncidentDataGrid.ItemsSource = result.Items;
                 PageStatusText.Text = EngineLocalization.Format(
-                    $"第 {pageNumber} / {result.TotalPages} 页，共 {result.TotalCount} 条");
-                PreviousPageButton.IsEnabled = pageNumber > 1;
-                NextPageButton.IsEnabled = pageNumber < result.TotalPages;
+                    $"第 {result.PageNumber} / {result.TotalPages} 页，共 {result.TotalCount} 条");
 
                 FlowIncidentListItem? preferred = null;
                 if (preferredIncidentId.HasValue)
@@ -132,7 +128,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 Severity = SeverityFilterTextBox.Text,
                 Kind = KindFilterTextBox.Text,
                 SearchText = SearchTextBox.Text,
-                PageNumber = pageNumber,
                 PageSize = 50,
             };
         }
@@ -149,13 +144,18 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             {
                 return;
             }
+            if (actionNoteIncidentId != selected.IncidentId)
+            {
+                actionNoteIncidentId = selected.IncidentId;
+                ActionNoteTextBox.Clear();
+            }
 
             try
             {
                 var capturedService = service;
                 FlowIncidentDetail detail =
                     detailLoader != null ? await detailLoader(selected.IncidentId)
-                        : await Task.Run(() => capturedService!.GetDetail(selected.IncidentId));
+                        : await RunServiceOperationAsync(() => capturedService!.GetDetail(selected.IncidentId));
                 if (!IsCurrentSelection(version, selected.IncidentId)
                     || detail.Incident.Id != selected.IncidentId)
                     return;
@@ -183,7 +183,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             object sender,
             RoutedEventArgs e)
         {
-            await RefreshAsync(resetPage: true);
+            await RefreshAsync();
         }
 
         private async void SearchTextBox_KeyDown(
@@ -193,69 +193,64 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             if (e.Key != Key.Enter)
                 return;
             e.Handled = true;
-            await RefreshAsync(resetPage: true);
+            await RefreshAsync();
         }
 
         private async void PreviousPageButton_Click(
             object sender,
             RoutedEventArgs e)
         {
-            if (pageNumber <= 1)
-                return;
-            --pageNumber;
-            await RefreshAsync(resetPage: false);
+            if (currentPage is { PageNumber: > 1 } page)
+                await RefreshAsync(page.PageNumber - 1);
         }
 
         private async void NextPageButton_Click(
             object sender,
             RoutedEventArgs e)
         {
-            if (currentPage == null
-                || pageNumber >= currentPage.TotalPages)
-            {
-                return;
-            }
-            ++pageNumber;
-            await RefreshAsync(resetPage: false);
+            if (currentPage is { } page && page.PageNumber < page.TotalPages)
+                await RefreshAsync(page.PageNumber + 1);
         }
 
         private async void AcknowledgeButton_Click(
             object sender,
             RoutedEventArgs e)
         {
-            if (selectedDetail == null || service == null || isBusy)
+            if (selectedDetail == null || service is not { } targetService || isBusy)
                 return;
 
             long incidentId = selectedDetail.Incident.Id;
+            string operatorName = OperatorTextBox.Text;
+            string note = ActionNoteTextBox.Text;
             SetBusy(true);
             try
             {
-                await Task.Run(() =>
-                    service.Acknowledge(
-                        incidentId,
-                        OperatorTextBox.Text,
-                        ActionNoteTextBox.Text));
-                ActionNoteTextBox.Clear();
+                await RunServiceOperationAsync(() => targetService.Acknowledge(incidentId, operatorName, note));
+                if (!isClosed)
+                    ActionNoteTextBox.Clear();
             }
             catch (Exception ex)
             {
-                ShowError("确认 Incident 失败", ex);
+                if (!isClosed)
+                    ShowError("确认 Incident 失败", ex);
                 return;
             }
             finally
             {
-                SetBusy(false);
+                if (!isClosed)
+                    SetBusy(false);
             }
-            await RefreshAsync(resetPage: false, incidentId);
+            await RefreshAsync(currentPage?.PageNumber ?? 1, incidentId);
         }
 
         private async void ResolveButton_Click(
             object sender,
             RoutedEventArgs e)
         {
-            if (selectedDetail == null || service == null || isBusy)
+            if (selectedDetail == null || service is not { } targetService || isBusy)
                 return;
-            if (string.IsNullOrWhiteSpace(ActionNoteTextBox.Text))
+            string note = ActionNoteTextBox.Text;
+            if (string.IsNullOrWhiteSpace(note))
             {
                 MessageBox.Show(
                     this,
@@ -268,33 +263,34 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             }
 
             long incidentId = selectedDetail.Incident.Id;
+            string operatorName = OperatorTextBox.Text;
             SetBusy(true);
             try
             {
-                await Task.Run(() =>
-                    service.Resolve(
-                        incidentId,
-                        OperatorTextBox.Text,
-                        ActionNoteTextBox.Text));
-                ActionNoteTextBox.Clear();
+                await RunServiceOperationAsync(() => targetService.Resolve(incidentId, operatorName, note));
+                if (!isClosed)
+                    ActionNoteTextBox.Clear();
             }
             catch (Exception ex)
             {
-                ShowError("关闭 Incident 失败", ex);
+                if (!isClosed)
+                    ShowError("关闭 Incident 失败", ex);
                 return;
             }
             finally
             {
-                SetBusy(false);
+                if (!isClosed)
+                    SetBusy(false);
             }
-            await RefreshAsync(resetPage: false, incidentId);
+            await RefreshAsync(currentPage?.PageNumber ?? 1, incidentId);
         }
 
         private void OpenRunAnalysisButton_Click(
             object sender,
             RoutedEventArgs e)
         {
-            if (selectedDetail?.Run?.BatchId is not > 0)
+            FlowIncidentDetail? detail = selectedDetail;
+            if (detail?.Run is not { Id: > 0, NodeBatchId: int batchId } run || batchId < 0)
             {
                 MessageBox.Show(
                     this,
@@ -309,10 +305,13 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
             try
             {
+                FlowNodeAttempt? attempt = detail.LinkedAttempt;
                 var window = new FlowExecutionAnalysisWindow(
-                    selectedDetail.Run.BatchId.Value,
-                    selectedDetail.Run.SerialNumber,
-                    selectedDetail.Incident.NodeId)
+                    batchId,
+                    run.SerialNumber,
+                    detail.Incident.NodeId ?? attempt?.NodeId,
+                    runRecordId: run.Id,
+                    nodeRecordId: attempt?.LegacyNodeRecordId)
                 {
                     Owner = this,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -415,6 +414,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     StringComparison.Ordinal);
             AcknowledgeButton.IsEnabled = !isBusy && canAcknowledge;
             ResolveButton.IsEnabled = !isBusy && canResolve;
+            ActionNoteTextBox.IsEnabled = !isBusy && canResolve;
+            PreviousPageButton.IsEnabled = !isBusy && currentPage?.PageNumber > 1;
+            NextPageButton.IsEnabled = !isBusy && currentPage is { } page && page.PageNumber < page.TotalPages;
             OpenRunAnalysisButton.IsEnabled =
                 !isBusy && selectedDetail != null;
             LocateFlowNodeButton.IsEnabled =
@@ -448,7 +450,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             }
             catch (Exception ex)
             {
-                log4net.LogManager.GetLogger(typeof(FlowIncidentManagementWindow)).Warn("注册事故 Copilot 上下文失败", ex);
+                Log.Warn("注册事故 Copilot 上下文失败", ex);
             }
         }
 
@@ -495,6 +497,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private void ShowError(string title, Exception ex)
         {
+            if (reportError != null)
+            {
+                reportError(title, ex);
+                return;
+            }
+
             MessageBox.Show(
                 this,
                 ex.Message,
@@ -503,14 +511,33 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 MessageBoxImage.Error);
         }
 
+        private async Task<T> RunServiceOperationAsync<T>(Func<T> operation)
+        {
+            Task<T> pending = Task.Run(operation);
+            serviceOperations.Add(pending);
+            try { return await pending; }
+            finally { serviceOperations.Remove(pending); }
+        }
+
+        private static async Task DisposeServiceAsync(FlowIncidentService retired, Task pending)
+        {
+            try { await pending.ConfigureAwait(false); }
+            catch (Exception ex) { Log.Warn("事故窗口关闭后，已发出的数据库操作失败。", ex); }
+
+            try { await Task.Run(retired.Dispose).ConfigureAwait(false); }
+            catch (Exception ex) { Log.Warn("释放事故窗口的数据库服务失败。", ex); }
+        }
+
         protected override void OnClosed(EventArgs e)
         {
             isClosed = true;
             ClearDetail();
             copilotContextSession?.Dispose();
             copilotContextSession = null;
-            service?.Dispose();
+            FlowIncidentService? retired = service;
             service = null;
+            if (retired != null)
+                _ = DisposeServiceAsync(retired, Task.WhenAll(serviceOperations));
             Mouse.OverrideCursor = null;
             base.OnClosed(e);
         }

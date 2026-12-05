@@ -48,7 +48,8 @@ public sealed class ResultStorageSpaceManagerTests
             files.Add(".image_Whiteresult.png.123.arvrexport.tmp"),
             files.Add($"{DateTime.Today:yyyy-M-d}TestResults+ProjectARVRPro.xlsx")];
         string[] exports = [files.Add("SN/image_Whiteresult.jpg"), files.Add("SN/image_Whitesource.bmp"),
-            files.Add("TestResults_SN_20200101_120000_.csv"), files.Add("2020-1-1TestResults+ProjectARVRPro.xlsx")];
+            files.Add("TestResults_SN_20200101_120000_.csv"), files.Add("TestResults_SN_20200101_120000__2.csv"),
+            files.Add("2020-1-1TestResults+ProjectARVRPro.xlsx")];
         List<string> warnings = [];
         var manager = new ResultStorageSpaceManager(_ => (0, 10 * GB), warnings.Add);
         using var write = manager.BeginWrite(files.Root, true, 1);
@@ -59,12 +60,43 @@ public sealed class ResultStorageSpaceManagerTests
     }
 
     [Fact]
+    public async Task FindsKnownExportsInHiddenFoldersWithMixedCaseNames()
+    {
+        using var files = new TestFiles();
+        string[] exports =
+        [
+            files.Add("hidden/SN/Image_WhiteRESult.PnG"),
+            files.Add("hidden/SN/Image_WhiteSOURCE.TiFf"),
+            files.Add("hidden/TESTRESULTS_SN_20200101_120000_.CSV"),
+            files.Add("hidden/2020-1-2TeStReSuLtS+daily.XlsX"),
+        ];
+        string[] untouched =
+        [
+            files.Add("hidden/SN/Image_WhiteSOURCE.TiFf.partial"),
+            files.Add("hidden/TestResults_SN_20200101_120000.csv"),
+            files.Add("hidden/2020-2-30TestResults+invalid-date.xlsx"),
+            files.Add("hidden/9999-12-31TestResults+future.xlsx"),
+        ];
+        string hidden = Path.Combine(files.Root, "hidden");
+        File.SetAttributes(hidden, File.GetAttributes(hidden) | FileAttributes.Hidden);
+        File.SetAttributes(exports[0], FileAttributes.Hidden);
+
+        var manager = new ResultStorageSpaceManager(_ => (0, 10 * GB));
+        using var write = manager.BeginWrite(files.Root, true, 1);
+        await write.EnsureSpaceAsync();
+
+        Assert.All(exports, path => Assert.False(File.Exists(path)));
+        Assert.All(untouched, path => Assert.True(File.Exists(path)));
+    }
+
+    [Fact]
     public async Task AllActiveWritesAreProtectedUntilTheirLeasesEnd()
     {
         using var files = new TestFiles();
         string first = files.Add("SN1/image_Whiteresult.png");
         string second = files.Add("SN2/image_Whiteresult.png");
         string csv = files.Add("TestResults_SN2_20200101_120000_.csv");
+        string collision = files.Add("TestResults_SN2_20200101_120000__2.csv");
         var manager = new ResultStorageSpaceManager(_ => (0, 10 * GB));
         using var firstWrite = manager.BeginWrite(files.Root, true, 1, Path.GetDirectoryName(first)!);
         var secondWrite = manager.BeginWrite(files.Root, true, 1, Path.GetDirectoryName(second)!, csv);
@@ -72,11 +104,13 @@ public sealed class ResultStorageSpaceManagerTests
         Assert.True(File.Exists(first));
         Assert.True(File.Exists(second));
         Assert.True(File.Exists(csv));
+        Assert.True(File.Exists(collision));
         secondWrite.Dispose();
         await firstWrite.EnsureSpaceAsync();
         Assert.True(File.Exists(first));
         Assert.False(File.Exists(second));
         Assert.False(File.Exists(csv));
+        Assert.False(File.Exists(collision));
     }
 
     [Fact]

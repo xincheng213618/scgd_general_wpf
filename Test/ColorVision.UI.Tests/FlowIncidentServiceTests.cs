@@ -1,5 +1,6 @@
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
+using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System.IO;
 
@@ -73,6 +74,55 @@ public sealed class FlowIncidentServiceTests
     }
 
     [Fact]
+    public void QueryUsesOneSnapshotAndClampsAfterAnIncidentIsResolved()
+    {
+        WithService((db, service) =>
+        {
+            FlowRunRecord olderRun = InsertRun(db, "older", "older-flow", "Older flow");
+            FlowRunRecord newerRun = InsertRun(db, "newer", "newer-flow", "Newer flow");
+            DateTime now = new(2026, 7, 31, 12, 0, 0, DateTimeKind.Utc);
+            FlowIncident older = InsertIncident(db, olderRun.Id, FlowIncidentStates.Open, "Error", "NodeFailure", "Older", now.AddMinutes(-1));
+            FlowIncident newer = InsertIncident(db, newerRun.Id, FlowIncidentStates.Open, "Error", "NodeFailure", "Newer", now);
+            using var writer = new SqliteConnection(db.CurrentConnectionConfig.ConnectionString);
+            writer.Open();
+            bool wroteDuringQuery = false;
+            db.Aop.OnLogExecuting = (sql, _) =>
+            {
+                if (wroteDuringQuery || !sql.Contains("FlowIncident", StringComparison.OrdinalIgnoreCase)
+                    || !sql.Contains("LIMIT", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                wroteDuringQuery = true;
+                using var transaction = writer.BeginTransaction();
+                using var command = writer.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = """
+                    UPDATE FlowIncident SET state = 'Resolved' WHERE id = $incidentId;
+                    DELETE FROM FlowRunRecord WHERE id = $runId;
+                    """;
+                command.Parameters.AddWithValue("$incidentId", older.Id);
+                command.Parameters.AddWithValue("$runId", olderRun.Id);
+                command.ExecuteNonQuery();
+                transaction.Commit();
+            };
+
+            var query = new FlowIncidentQuery { PageNumber = 2, PageSize = 1 };
+            FlowIncidentPage original = service.Query(query);
+            Assert.True(wroteDuringQuery);
+            Assert.Equal(2, original.TotalCount);
+            Assert.Equal(2, original.PageNumber);
+            FlowIncidentListItem item = Assert.Single(original.Items);
+            Assert.Equal(older.Id, item.IncidentId);
+            Assert.Equal(olderRun.Id, item.Run?.Id);
+
+            FlowIncidentPage corrected = service.Query(query);
+            Assert.Equal(1, corrected.TotalCount);
+            Assert.Equal(1, corrected.PageNumber);
+            Assert.Equal(newer.Id, Assert.Single(corrected.Items).IncidentId);
+        });
+    }
+
+    [Fact]
     public void AcknowledgeAndResolvePersistOperatorNotesAndUtcTimes()
     {
         WithService((db, service) =>
@@ -130,8 +180,10 @@ public sealed class FlowIncidentServiceTests
         });
     }
 
-    [Fact]
-    public void DetailReturnsAssociatedRunEventsAttemptsAndLinkedAttempt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DetailReturnsAssociatedRecordsFromOneSnapshot(bool cleanupDuringRead)
     {
         WithService((db, service) =>
         {
@@ -171,12 +223,45 @@ public sealed class FlowIncidentServiceTests
                 attempt.Id,
                 "node-a");
 
+            bool cleanupRan = false;
+            if (cleanupDuringRead)
+            {
+                db.Aop.OnLogExecuting = (sql, _) =>
+                {
+                    if (cleanupRan || !sql.Contains("FlowRunRecord", StringComparison.OrdinalIgnoreCase))
+                        return;
+
+                    cleanupRan = true;
+                    using var writer = new SqliteConnection(db.CurrentConnectionConfig.ConnectionString);
+                    writer.Open();
+                    using var transaction = writer.BeginTransaction();
+                    using var command = writer.CreateCommand();
+                    command.Transaction = transaction;
+                    command.CommandText = """
+                        DELETE FROM FlowIncident WHERE run_record_id = $runId;
+                        DELETE FROM FlowExecutionEvent WHERE run_record_id = $runId;
+                        DELETE FROM FlowNodeAttempt WHERE run_record_id = $runId;
+                        DELETE FROM FlowRunRecord WHERE id = $runId;
+                        """;
+                    command.Parameters.AddWithValue("$runId", run.Id);
+                    command.ExecuteNonQuery();
+                    transaction.Commit();
+                };
+            }
+
             FlowIncidentDetail detail = service.GetDetail(incident.Id);
 
+            Assert.Equal(incident.Id, detail.Incident.Id);
             Assert.Equal(run.Id, detail.Run?.Id);
             Assert.Equal(executionEvent.Id, Assert.Single(detail.Events).Id);
             Assert.Equal(attempt.Id, Assert.Single(detail.Attempts).Id);
             Assert.Equal(attempt.Id, detail.LinkedAttempt?.Id);
+            if (cleanupDuringRead)
+            {
+                Assert.True(cleanupRan);
+                Assert.Throws<InvalidOperationException>(() => service.GetDetail(incident.Id));
+                Assert.Empty(service.Query().Items);
+            }
         });
     }
 

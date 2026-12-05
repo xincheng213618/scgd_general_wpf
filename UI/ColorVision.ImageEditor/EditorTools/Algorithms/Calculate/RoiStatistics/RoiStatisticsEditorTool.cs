@@ -67,9 +67,9 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
                     runner = RoiStatisticsAlgorithmProvider.CreateDisplayRegionRunner(runtime, region, source);
                     Int32Rect bounds = new(region.MinimumX, region.MinimumY,
                         region.MaximumXExclusive - region.MinimumX, region.MaximumYExclusive - region.MinimumY);
-                    input = ImageAlgorithmInputFactory.AcquireRegion(image, source, bounds);
+                    input = ImageAlgorithmInputFactory.AcquireForRoiStatistics(image, source, bounds);
                 }
-                else input = ImageAlgorithmInputFactory.Acquire(image, expectedScope);
+                else input = ImageAlgorithmInputFactory.AcquireForRoiStatistics(image, expectedScope);
             }
             catch (Exception exception)
             {

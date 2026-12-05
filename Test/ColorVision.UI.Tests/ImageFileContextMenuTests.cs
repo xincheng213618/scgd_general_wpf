@@ -1,15 +1,20 @@
 using ColorVision.Engine.Services;
+using ColorVision.Engine.Media;
+using ColorVision.Engine.Services.Devices.Camera.Local;
+using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.EditorTools.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SFR;
 using ColorVision.ImageEditor.EditorTools.AppCommand;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Draw.Special;
 using ColorVision.ImageEditor.Tooling;
 using ColorVision.Themes;
 using ColorVision.UI.Menus;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
@@ -22,6 +27,7 @@ using System.Windows.Threading;
 using EditorText = ColorVision.ImageEditor.DisplayText;
 using Resources = ColorVision.ImageEditor.Properties.Resources;
 using ZoomContextMenu = ColorVision.ImageEditor.EditorTools.Zoom.ZoomEditorToolContextMenu;
+using MultiImageContextMenu = ColorVision.Solution.MultiImageViewer.ZoomEditorToolContextMenu;
 
 namespace ColorVision.UI.Tests;
 
@@ -85,16 +91,31 @@ public sealed class ImageFileContextMenuTests
                 Assert.True(FindTool(right, "Histogram").IsEnabled);
                 MenuItem[] loaded = OpenCanvasMenu(view);
                 Assert.Contains(loaded, item => item.Command == ApplicationCommands.Open);
-                Assert.Contains(loaded, item => item.Command == ApplicationCommands.Close);
-                Assert.Contains(loaded, item => item.Command == ApplicationCommands.SaveAs);
-                Assert.Contains(loaded, item => item.Command == ApplicationCommands.Print);
+                Assert.DoesNotContain(loaded, item => item.Command == ApplicationCommands.Close
+                    || item.Command == ApplicationCommands.SaveAs || item.Command == ApplicationCommands.Print
+                    || item.Tag is MenuItemMetadata { GuidId: "OpenImageInNewWindow" or "RestoreOriginalImage" });
                 Assert.Contains(loaded, item => Equals(item.Header, Resources.Zoom));
                 Assert.DoesNotContain(loaded, item => item.Tag is MenuItemMetadata { GuidId: "SelectImageFileInFolder" });
-                Assert.Single(loaded, item => item.Tag is MenuItemMetadata { GuidId: "OpenImageInNewWindow" });
+
+                var processing = context.ProcessingContext;
+                processing.DisplayEffects.PseudoColor.IsEnabled = false;
+                var frame = new WriteableBitmap(16, 8, 96, 96, PixelFormats.Gray8, null);
+                long revision = view.ImageRevision;
+                processing.StreamPresentation.Submit(frame, Guid.NewGuid());
+                Assert.Equal(revision + 1, view.ImageRevision);
+                Assert.DoesNotContain(OpenCanvasMenu(view), item => item.Command == ApplicationCommands.Close);
+
+                view.CommitSourcePixels(view.ViewBitmapSource);
+                MenuItem[] edited = OpenCanvasMenu(view);
+                Assert.Single(edited, item => item.Command == ApplicationCommands.Close);
+                Assert.DoesNotContain(edited, item => item.Tag is MenuItemMetadata { GuidId: "RestoreOriginalImage" });
+
+                view.SetImageSource(new WriteableBitmap(8, 8, 96, 96, PixelFormats.Gray8, null));
+                Assert.DoesNotContain(OpenCanvasMenu(view), item => item.Command == ApplicationCommands.Close);
 
                 view.SetImageSource(new ResultImagePlaceholderCache().GetOrCreate(16, 8),
                     enableEditorImageServices: false, configureDefaultLayerController: false);
-                Assert.DoesNotContain(OpenCanvasMenu(view), item => item.Tag is MenuItemMetadata { GuidId: "OpenImageInNewWindow" });
+                Assert.DoesNotContain(OpenCanvasMenu(view), item => item.Command == ApplicationCommands.Close);
 
                 view.Clear();
                 AssertEmptyCanvasMenu(OpenCanvasMenu(view));
@@ -104,6 +125,125 @@ public sealed class ImageFileContextMenuTests
             }
             finally { Application.Current.Resources.MergedDictionaries.Remove(theme); }
         });
+    }
+
+    [Fact]
+    public async Task OpenRawKeepsItsMenusWhenSourceIsLockedAndReferenceLineMenuIsActive()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"cv-menu-{Guid.NewGuid():N}.cvraw");
+        using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(8, 6, 8, 3);
+        Assert.True(CVFileUtil.WriteCVRaw(path, raw));
+        try
+        {
+            await WpfTestHost.Invoke(async () =>
+            {
+                ResourceDictionary theme = AddTestTheme();
+                try
+                {
+                    using ImageView view = new();
+                    view.IEditorToolFactory.IImageOpens[".cvraw"] = new CVRawOpen(view.EditorContext);
+                    Assert.True(view.TryOpenImage(path));
+                    await view.ImageOpenCompletion;
+                    AssertFileCommands(OpenCanvasMenu(view));
+
+                    CVFileReadCache.Release();
+                    using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                    {
+                        Assert.False(CVFileUtil.IsCIEFile(path));
+                        AssertFileCommands(OpenCanvasMenu(view));
+
+                        ToolReferenceLine tool = Assert.IsType<ToolReferenceLine>(view.IEditorToolFactory.GetIEditorTool<ToolReferenceLine>());
+                        tool.IsChecked = true;
+                        MenuItem[] specializedMenu = OpenCanvasMenu(view);
+                        Assert.Contains(specializedMenu, item => Equals(item.Header, Resources.Draw_Lock));
+                        AssertFileCommands(specializedMenu);
+                    }
+
+                    view.Clear();
+                    Assert.DoesNotContain(OpenCanvasMenu(view), item => item.Tag is MenuItemMetadata { GuidId: "CVCIEExport" or "CVRawCalculateCIE" });
+                }
+                finally { Application.Current.Resources.MergedDictionaries.Remove(theme); }
+            });
+        }
+        finally { File.Delete(path); }
+
+        static void AssertFileCommands(MenuItem[] items)
+        {
+            Assert.Single(items, item => item.Tag is MenuItemMetadata { GuidId: "CVCIEExport" });
+            Assert.Single(items, item => item.Tag is MenuItemMetadata { GuidId: "CVRawCalculateCIE" });
+        }
+    }
+
+    [Theory]
+    [InlineData(CVFileSaveMode.Synchronous, true)]
+    [InlineData(CVFileSaveMode.Synchronous, false)]
+    [InlineData(CVFileSaveMode.MemoryOnly, true)]
+    public void SavedCameraPreviewKeepsFileCommandsWithoutDecodingItsRawFileAgain(CVFileSaveMode saveMode, bool withCie)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"cv-capture-menu-{Guid.NewGuid():N}.cvraw");
+        bool cacheEnabled = CVFileReadCache.IsEnabled;
+        try
+        {
+            if (saveMode == CVFileSaveMode.MemoryOnly) CVFileReadCache.IsEnabled = true;
+            WpfTestHost.Invoke(() =>
+            {
+                ResourceDictionary theme = AddTestTheme();
+                try
+                {
+                    using ImageView view = new();
+                    view.IEditorToolFactory.IImageOpens[".cvraw"] = new CVRawOpen(view.EditorContext);
+                    view.IEditorToolFactory.IImageOpens[".cvcie"] = new CVRawOpen(view.EditorContext);
+                    var providers = view.IEditorToolFactory.IIEditorToolContextMenus;
+                    providers.Clear();
+                    providers.Add(new ZoomEditorToolContextMenu(view.Config, view.EditorContext.DrawEditorContext));
+                    providers.Add(new MultiImageContextMenu(view.EditorContext));
+
+                    LocalFrameMetadata metadata = new()
+                    {
+                        Width = 3, Height = 2, Channels = 3, SourceBpp = 8, CieBpp = 32,
+                        Exposure = [10, 10, 10], PrimaryBufferKind = withCie ? LocalFrameBufferKind.CvCie : LocalFrameBufferKind.CvRaw
+                    };
+                    using LocalFlowFrame frame = LocalFlowFrame.Allocate(metadata, 18, withCie ? 18 * sizeof(float) : 0);
+                    using (LocalFlowFrameLease lease = frame.Acquire())
+                    {
+                        Marshal.Copy(Enumerable.Repeat((byte)51, 18).ToArray(), 0, lease.RawPointer, 18);
+                        if (withCie) Marshal.Copy(Enumerable.Repeat(1f, 18).ToArray(), 0, lease.CiePointer, 18);
+                    }
+                    LocalCameraPreview unsavedPreview = LocalCameraPreview.Create(frame);
+                    LocalFrameFileService.SaveCapture(frame, path, saveMode);
+                    LocalCameraPreview preview = LocalCameraPreview.Create(frame);
+                    Task fileOpen = view.ImageOpenCompletion;
+                    preview.Show(view);
+
+                    Assert.Same(fileOpen, view.ImageOpenCompletion);
+                    Assert.Same(view.IEditorToolFactory.IImageOpens[".cvraw"], view.EditorContext.IImageOpen);
+                    Assert.Equal(withCie, view.ImageContentCapability != null);
+                    Assert.Equal(path, view.Config.FilePath);
+                    string?[] ids = OpenCanvasMenu(view).Select(item => (item.Tag as MenuItemMetadata)?.GuidId).ToArray();
+                    Assert.Equal(saveMode == CVFileSaveMode.Synchronous, ids.Contains("SelectImageFileInFolder"));
+                    Assert.Equal(saveMode == CVFileSaveMode.Synchronous, ids.Contains("MultiImageViewerEditor"));
+                    Assert.Contains("CVCIEExport", ids);
+                    Assert.Contains("CVRawCalculateCIE", ids);
+                    Assert.Equal(withCie, ids.Contains("POI"));
+
+                    unsavedPreview.Show(view);
+                    Assert.Empty(view.Config.FilePath);
+                    MenuItem[] unsavedItems = OpenCanvasMenu(view);
+                    Assert.Single(unsavedItems, item => item.Tag is MenuItemMetadata { GuidId: "CVCIEExport" });
+                    Assert.DoesNotContain(unsavedItems, item => item.Tag is MenuItemMetadata
+                    {
+                        GuidId: "SelectImageFileInFolder" or "MultiImageViewerEditor" or "CVRawCalculateCIE"
+                    });
+                }
+                finally { Application.Current.Resources.MergedDictionaries.Remove(theme); }
+            });
+        }
+        finally
+        {
+            CVFileReadCache.Release();
+            CVFileReadCache.IsEnabled = cacheEnabled;
+            File.Delete(path);
+        }
     }
 
     [Fact]
@@ -153,6 +293,12 @@ public sealed class ImageFileContextMenuTests
                         Assert.Equal(Resources.Algorithm_GroupStatistics, category.Header);
                         Assert.Equal(EditorText.Get("ROI 统计..."), Assert.Single(category.Items.OfType<MenuItem>()).Header);
                     });
+
+                var replace = Assert.Single(crop.Items.OfType<MenuItem>(),
+                    item => Equals(item.Header, EditorText.Get("裁剪并替换当前图像")));
+                replace.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.Equal(8, Assert.IsType<WriteableBitmap>(view.ViewBitmapSource).PixelWidth);
+                Assert.Contains(OpenCanvasMenu(view), item => item.Command == ApplicationCommands.Close);
             }
             finally { Application.Current.Resources.MergedDictionaries.Remove(theme); }
         });

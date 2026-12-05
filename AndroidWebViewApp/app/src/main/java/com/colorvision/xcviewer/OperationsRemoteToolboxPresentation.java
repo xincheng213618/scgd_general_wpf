@@ -1,6 +1,5 @@
 package com.colorvision.xcviewer;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -18,54 +17,17 @@ final class OperationsRemoteToolboxPresentation {
             boolean hasRecentRemoteTask,
             int androidSdk,
             long nowMilliseconds) {
-        JSONObject host = response == null ? null : response.optJSONObject("host");
-        JSONObject snapshot = host == null ? null : host.optJSONObject("snapshot");
-        JSONObject monitor = snapshot == null ? null : snapshot.optJSONObject("monitor");
-        JSONObject flow = monitor == null ? null : monitor.optJSONObject("flow");
-        JSONObject mqttService = monitor == null ? null : monitor.optJSONObject("mqttService");
-        JSONArray capabilities = host == null ? null : host.optJSONArray("capabilities");
-        boolean hostFresh = host != null && OperationsRelayPolicy.isHostFresh(
-                host.optLong("signedAt", 0L), nowMilliseconds);
-        boolean flowAvailable = flow != null && flow.optBoolean("available", false);
-        boolean flowActive = flowAvailable && flow.optBoolean("isActive", false);
-
-        boolean canShowWindow = OperationsRelayPolicy.canControlWindow(
-                contains(capabilities, OperationsRelayPolicy.CAPABILITY_SHOW_WINDOW),
-                hostFresh);
-        boolean canMinimizeWindow = OperationsRelayPolicy.canControlWindow(
-                contains(capabilities, OperationsRelayPolicy.CAPABILITY_MINIMIZE_WINDOW),
-                hostFresh);
-        boolean canCancelFlow = contains(
-                capabilities, OperationsRelayPolicy.CAPABILITY_CANCEL_FLOW)
-                && hostFresh
-                && flowAvailable
-                && flowActive
-                && flow.optBoolean("cancelAvailable", false);
-        boolean canRecoverMessage = contains(
-                capabilities, OperationsRelayPolicy.CAPABILITY_RECOVER_MESSAGE_CHANNEL)
-                && hostFresh;
-        boolean canRestartMqtt = OperationsRelayPolicy.canRestartMqttService(
-                contains(capabilities, OperationsRelayPolicy.CAPABILITY_RESTART_MQTT),
-                hostFresh,
-                flowAvailable,
-                flowActive,
-                mqttService != null && mqttService.optBoolean("available", false),
-                mqttService == null ? "unknown" : mqttService.optString("status", "unknown"),
-                mqttService != null && mqttService.optBoolean("maintenanceSupported", false));
-        boolean canRestartApplication = contains(
-                capabilities, OperationsRelayPolicy.CAPABILITY_RESTART_APPLICATION)
-                && hostFresh
-                && flowAvailable
-                && !flowActive;
-        boolean canRequestDiagnostics = contains(
-                capabilities, OperationsRelayPolicy.CAPABILITY_REQUEST_DIAGNOSTICS);
-        boolean canReadFailures = OperationsRelayPolicy.canReadFailureEvidence(
-                contains(capabilities, OperationsRelayPolicy.CAPABILITY_READ_FAILURE_EVIDENCE),
-                hostFresh);
-        boolean canCaptureSnapshot = OperationsRelayPolicy.canCaptureWindowSnapshot(
-                contains(capabilities, OperationsRelayPolicy.CAPABILITY_CAPTURE_WINDOW_SNAPSHOT),
-                hostFresh,
-                androidSdk);
+        OperationsRemoteCapabilityPolicy capabilities = new OperationsRemoteCapabilityPolicy(response, nowMilliseconds);
+        boolean hostFresh = capabilities.fresh;
+        boolean canShowWindow = capabilities.allows(OperationsRelayPolicy.CAPABILITY_SHOW_WINDOW, androidSdk);
+        boolean canMinimizeWindow = capabilities.allows(OperationsRelayPolicy.CAPABILITY_MINIMIZE_WINDOW, androidSdk);
+        boolean canCancelFlow = capabilities.allows(OperationsRelayPolicy.CAPABILITY_CANCEL_FLOW, androidSdk);
+        boolean canRecoverMessage = capabilities.allows(OperationsRelayPolicy.CAPABILITY_RECOVER_MESSAGE_CHANNEL, androidSdk);
+        boolean canRestartMqtt = capabilities.allows(OperationsRelayPolicy.CAPABILITY_RESTART_MQTT, androidSdk);
+        boolean canRestartApplication = capabilities.allows(OperationsRelayPolicy.CAPABILITY_RESTART_APPLICATION, androidSdk);
+        boolean canRequestDiagnostics = capabilities.allows(OperationsRelayPolicy.CAPABILITY_REQUEST_DIAGNOSTICS, androidSdk);
+        boolean canReadFailures = capabilities.allows(OperationsRelayPolicy.CAPABILITY_READ_FAILURE_EVIDENCE, androidSdk);
+        boolean canCaptureSnapshot = capabilities.allows(OperationsRelayPolicy.CAPABILITY_CAPTURE_WINDOW_SNAPSHOT, androidSdk);
 
         List<OperationsToolboxPresentation.Section> sections = new ArrayList<>();
         sections.add(section("窗口与检测",
@@ -209,18 +171,6 @@ final class OperationsRemoteToolboxPresentation {
             String actionId, String title, String summary, boolean enabled) {
         return new OperationsToolboxPresentation.Action(
                 actionId, title, summary, enabled);
-    }
-
-    private static boolean contains(JSONArray values, String expected) {
-        if (values == null) {
-            return false;
-        }
-        for (int index = 0; index < values.length(); index++) {
-            if (expected.equals(values.optString(index))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     static final class ViewModel {

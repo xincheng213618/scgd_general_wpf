@@ -45,6 +45,7 @@
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <!-- Compatibility freeze: keep ScottPlot.WPF 5.0.56 and SkiaSharp 2.88.9; see docs/04-api-reference/ui-components/component-handbook.md. -->
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="System.Management" Version="10.0.15" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
     <PackageReference Include="WpfMath" Version="2.1.0" />
 	</ItemGroup>
@@ -70,6 +71,7 @@
     <None Remove="Assets\Pets\xiaocai.png" />
     <None Remove="Assets\png\background0.png" />
     <None Remove="Assets\png\PowerToy.png" />
+    <None Remove="ToolPlugins\HostBenchmark\BenchmarkOptics.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -98,10 +100,6 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
     <None Update="Assets\Tool\sscom5.13.1.exe">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
-    <None Update="Assets\Tool\UsbTreeView.exe">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
@@ -160,6 +158,7 @@
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
     <Resource Include="Assets\png\PowerToy.png" />
+    <Resource Include="ToolPlugins\HostBenchmark\BenchmarkOptics.png" />
   </ItemGroup>
 
   <Target Name="CopyShellExtensionRuntimeFiles" AfterTargets="Build" Condition="'$(IsCrossTargetingBuild)' != 'true'">
@@ -209,6 +208,32 @@
           DestinationFolder="$(OutputPath)"
           SkipUnchangedFiles="true"
           Condition="'$(ColorVisionIconsSource)' != ''" />
+  </Target>
+
+  <PropertyGroup>
+    <CvRawPropertyHandlerDirectory>$(MSBuildProjectDirectory)\..\Native\ColorVision.CvRawPropertyHandler</CvRawPropertyHandlerDirectory>
+    <CvRawPropertyHandlerSource>$(CvRawPropertyHandlerDirectory)\bin\$(Platform)\$(Configuration)\ColorVision.CvRawPropertyHandler.dll</CvRawPropertyHandlerSource>
+  </PropertyGroup>
+
+  <Target Name="CollectCvRawPropertyHandlerRuntimeFiles" Condition="Exists('$(CvRawPropertyHandlerSource)')">
+    <ItemGroup>
+      <CvRawPropertyHandlerRuntimeFiles Include="$(CvRawPropertyHandlerSource)" />
+      <CvRawPropertyHandlerRuntimeFiles Include="$(CvRawPropertyHandlerDirectory)\ColorVision.CvRaw.propdesc" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CopyCvRawPropertyHandlerRuntimeFiles" AfterTargets="Build" DependsOnTargets="CollectCvRawPropertyHandlerRuntimeFiles">
+    <Copy SourceFiles="@(CvRawPropertyHandlerRuntimeFiles)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="AddCvRawPropertyHandlerRuntimeFilesToPublish" AfterTargets="ComputeFilesToPublish" DependsOnTargets="CollectCvRawPropertyHandlerRuntimeFiles">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(CvRawPropertyHandlerRuntimeFiles)">
+        <RelativePath>%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
   </Target>
 
   <Target Name="CopyServiceHostRuntimeFiles" AfterTargets="Build">

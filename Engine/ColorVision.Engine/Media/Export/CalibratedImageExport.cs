@@ -1,6 +1,7 @@
 using ColorVision.ImageEditor.Tif;
 using OpenCvSharp;
 using System;
+using System.Buffers;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.Intrinsics.X86;
@@ -15,6 +16,8 @@ namespace ColorVision.Engine.Media
     /// <summary>Exports one immutable image-content snapshot, independently of its original file.</summary>
     public static class CalibratedImageExport
     {
+        private const long LargeRgb48PngMinimumPixels = 3840L * 2160;
+
         public static string Save(BitmapSource pixels, ColorVisionTiffParameters? parameters, string fileName)
         {
             ArgumentNullException.ThrowIfNull(pixels);
@@ -36,6 +39,12 @@ namespace ColorVision.Engine.Media
                 : pixelFormat == PixelFormats.Rgb48 ? MatType.CV_16UC3
                 : pixelFormat == PixelFormats.Rgb24 || pixelFormat == PixelFormats.Bgr24 ? MatType.CV_8UC3
                 : throw new NotSupportedException($"Lossless measurement export does not support {pixelFormat}.");
+            if (pixelFormat == PixelFormats.Rgb48 && pixels.IsFrozen && Ssse3.IsSupported
+                && VExportCIE.DefaultPngCompressionLevel == VExportCIE.AutomaticPngCompressionLevel
+                && (long)pixels.PixelWidth * pixels.PixelHeight >= LargeRgb48PngMinimumPixels
+                && string.Equals(Path.GetExtension(fileName), ".png", StringComparison.OrdinalIgnoreCase))
+                return SaveRgb48Png(pixels, copy, fileName, expectedPixelHash);
+
             using Mat image = new(pixels.PixelHeight, pixels.PixelWidth, type);
             int stride = checked((int)image.Step());
             int length = checked(stride * pixels.PixelHeight);
@@ -56,6 +65,51 @@ namespace ColorVision.Engine.Media
             };
             return SaveCore(image, copy, fileName, format, VExportCIE.DefaultTiffCompression,
                 VExportCIE.DefaultPngCompressionLevel, VExportCIE.DefaultJpegQuality, expectedPixelHash);
+        }
+
+        private static string SaveRgb48Png(BitmapSource pixels, ColorVisionTiffParameters? parameters, string fileName,
+            string? expectedPixelHash)
+            => SaveEncodedFile(fileName, temporaryPath =>
+            {
+                // Both readers consume the same frozen snapshot. Keep hashing off the encoding thread when possible.
+                Task<string>? binding = parameters != null && Environment.ProcessorCount > 1
+                    ? Task.Run(() => HashRgb48Pixels(pixels)) : null;
+                string? hash;
+                try { hash = Rgb48PngEncoder.WriteRgb48(temporaryPath, pixels, parameters != null && binding == null); }
+                finally
+                {
+                    if (binding != null) hash = binding.GetAwaiter().GetResult();
+                }
+
+                if (parameters != null)
+                {
+                    parameters.PixelSha256 = hash;
+                    parameters.PixelChannels = 3;
+                    parameters.PixelLayout = "Rgb48";
+                    ApplyExpectedPixelRole(parameters, expectedPixelHash);
+                    PngParameterWriter.Write(temporaryPath, parameters.ToJson(), checkCanonicalTrailer: true);
+                }
+            });
+
+        private static string HashRgb48Pixels(BitmapSource pixels)
+        {
+            int width = pixels.PixelWidth, height = pixels.PixelHeight;
+            int rowBytes = checked(width * 6);
+            int rows = Math.Max(1, (512 * 1024) / rowBytes);
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(rows * rowBytes);
+            try
+            {
+                for (int top = 0; top < height;)
+                {
+                    int count = Math.Min(rows, height - top);
+                    pixels.CopyPixels(new Int32Rect(0, top, width, count), buffer, rowBytes, 0);
+                    hash.AppendData(buffer.AsSpan(0, count * rowBytes));
+                    top += count;
+                }
+                return Convert.ToHexString(hash.GetHashAndReset());
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
         }
 
         private static void CopyRgbPixelsForEncoding(BitmapSource pixels, Mat image, int stride, int rowsPerBlock)
@@ -86,11 +140,7 @@ namespace ColorVision.Engine.Media
 
         internal static string SaveCore(Mat src, ColorVisionTiffParameters? parameters, string fileName,
             ImageFormat format, int tiffCompression, int pngCompression, int jpegQuality, string? expectedPixelHash = null)
-        {
-            string fullPath = Path.GetFullPath(fileName);
-            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-            string temporaryPath = Path.Combine(Path.GetDirectoryName(fullPath)!, $".__colorvision_{Guid.NewGuid():N}{Path.GetExtension(fullPath)}");
-            try
+            => SaveEncodedFile(fileName, temporaryPath =>
             {
                 // PNG has no floating point sample representation. Never let the codec silently quantize XYZ.
                 bool png = IsFormat(format, ImageFormat.Png);
@@ -98,7 +148,7 @@ namespace ColorVision.Engine.Media
                 if (png && depth != MatType.CV_8U && depth != MatType.CV_16U)
                     throw new NotSupportedException("PNG cannot preserve floating point measurement samples; export TIFF instead.");
                 bool largeAutomaticRgb48Png = png && pngCompression == VExportCIE.AutomaticPngCompressionLevel
-                    && depth == MatType.CV_16U && src.Channels() == 3 && (long)src.Cols * src.Rows >= 3840L * 2160;
+                    && depth == MatType.CV_16U && src.Channels() == 3 && (long)src.Cols * src.Rows >= LargeRgb48PngMinimumPixels;
                 bool bindDuringEncoding = parameters != null && largeAutomaticRgb48Png && Environment.ProcessorCount > 1;
                 if (parameters != null && !bindDuringEncoding)
                     BindForExport(parameters, src, expectedPixelHash);
@@ -145,6 +195,16 @@ namespace ColorVision.Engine.Media
                     if (!written) throw new IOException("Unable to encode image.");
                 }
                 else throw new NotSupportedException($"Unsupported export image format: {format}.");
+            });
+
+        private static string SaveEncodedFile(string fileName, Action<string> encode)
+        {
+            string fullPath = Path.GetFullPath(fileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            string temporaryPath = Path.Combine(Path.GetDirectoryName(fullPath)!, $".__colorvision_{Guid.NewGuid():N}{Path.GetExtension(fullPath)}");
+            try
+            {
+                encode(temporaryPath);
                 File.Move(temporaryPath, fullPath, overwrite: true);
                 return fullPath;
             }
@@ -157,6 +217,11 @@ namespace ColorVision.Engine.Media
         private static void BindForExport(ColorVisionTiffParameters parameters, Mat image, string? expectedPixelHash)
         {
             BindPixels(parameters, image);
+            ApplyExpectedPixelRole(parameters, expectedPixelHash);
+        }
+
+        private static void ApplyExpectedPixelRole(ColorVisionTiffParameters parameters, string? expectedPixelHash)
+        {
             if (expectedPixelHash != null && !string.Equals(expectedPixelHash, parameters.PixelSha256, StringComparison.OrdinalIgnoreCase))
                 parameters.PixelRole = "display";
         }

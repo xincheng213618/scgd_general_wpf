@@ -61,6 +61,18 @@ namespace ColorVision.Engine.Templates
             throw new NotImplementedException();
         }
 
+        internal static int FindTemplateIndexByName<T>(IEnumerable<TemplateModel<T>> source, string templateName) where T : ParamBase
+        {
+            ArgumentNullException.ThrowIfNull(source);
+            int index = -1;
+            foreach (TemplateModel<T> template in source)
+            {
+                index = checked(index + 1);
+                if (template.Key == templateName) return index;
+            }
+            return -1;
+        }
+
         public List<int> SaveIndex { get; set; } = new List<int>();
 
         public void SetSaveIndex(int Index)
@@ -289,11 +301,7 @@ namespace ColorVision.Engine.Templates
 
         public ObservableCollection<TemplateModel<T>> TemplateParams { get; set; } = new ObservableCollection<TemplateModel<T>>();
         public override int GetTemplateIndex(string templateName)
-        {
-            return TemplateParams
-                    .Select((template, index) => new { template, index })
-                    .FirstOrDefault(t => t.template.Key == templateName)?.index ?? -1;
-        }
+            => FindTemplateIndexByName(TemplateParams, templateName);
         public override List<string> GetTemplateNames()
         {
             return TemplateParams.Select(a => a.Key).ToList();

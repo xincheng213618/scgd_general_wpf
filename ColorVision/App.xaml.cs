@@ -116,12 +116,6 @@ namespace ColorVision
         private void Application_Startup(object sender, StartupEventArgs e)
         {
             Stopwatch startupPhaseStopwatch = Stopwatch.StartNew();
-            if (Update.ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(AppDomain.CurrentDomain.BaseDirectory))
-            {
-                Environment.Exit(0);
-                return;
-            }
-
             bool IsDebug = Debugger.IsAttached;
             var parser = ArgumentParser.GetInstance();
 
@@ -129,7 +123,16 @@ namespace ColorVision
             parser.AddArgument("restart", true, "r");
             parser.AddArgument(StartupMaintenanceController.ArgumentName);
             parser.AddArgument(StartupMaintenanceController.SkipPluginsArgumentName);
+            parser.AddArgument("export", false, "e");
+            parser.AddArgument("quiet", true, "q");
             parser.Parse();
+            string exportFile = parser.GetValue("export");
+            if (Update.ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(AppDomain.CurrentDomain.BaseDirectory, requestReopen: exportFile == null))
+            {
+                if (exportFile != null) log.Warn("Export could not run while this ColorVision installation is updating.");
+                Environment.Exit(exportFile == null ? 0 : 1);
+                return;
+            }
             StartupMaintenanceMode? maintenanceMode = StartupMaintenanceController.ParseMode(parser.GetValue(StartupMaintenanceController.ArgumentName));
             IReadOnlyList<string> requestedSkipPluginKeys = StartupMaintenanceController.ParseSkippedPluginKeys(parser.GetValue(StartupMaintenanceController.SkipPluginsArgumentName));
             if (maintenanceMode == StartupMaintenanceMode.SkipSelectedPlugins && requestedSkipPluginKeys.Count == 0)
@@ -140,7 +143,7 @@ namespace ColorVision
             Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
 
             string inputFile = parser.GetValue("input");
-            if (Update.StartupUpdatePackageHandler.Classify(inputFile) != Update.StartupUpdatePackageKind.None)
+            if (exportFile == null && Update.StartupUpdatePackageHandler.Classify(inputFile) != Update.StartupUpdatePackageKind.None)
             {
                 if (Update.StartupUpdatePackageHandler.HandleIfUpdatePackage(inputFile))
                 {
@@ -169,27 +172,24 @@ namespace ColorVision
             //Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo("ja");
 
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); // 确保 .NET Core 及以上支持 GBK
-            parser.AddArgument("export", false, "e");
 
-            parser.Parse();
-            string exportFile = parser.GetValue("export");
             if (exportFile != null)
             {
+                bool quiet = parser.GetFlag("quiet");
                 FileExportResult exportResult = FileProcessorFactory.GetInstance().TryExportFile(exportFile);
                 ProgramTimer.StopAndReport();
                 StartupRegistryChecker.CompleteForRecoveryRestart();
-                if (exportResult.Succeeded)
+                if (!exportResult.Succeeded)
                 {
-                    return;
-                }
-                else
-                {
-                    MessageBox.Show(string.IsNullOrWhiteSpace(exportResult.ErrorMessage)
+                    string message = string.IsNullOrWhiteSpace(exportResult.ErrorMessage)
                         ? ColorVision.Properties.Resources.UnsupportedFileFormat
-                        : exportResult.ErrorMessage);
-                    Environment.Exit(0);
-                    return;
+                        : exportResult.ErrorMessage;
+                    if (quiet) log.Error(message);
+                    else MessageBox.Show(message);
                 }
+                if (quiet || !exportResult.Succeeded)
+                    Environment.Exit(exportResult.Succeeded ? 0 : 1);
+                return;
             }
 
             if (StartupFileOpenPolicy.ShouldOpenBeforeMainWindow(inputFile))
@@ -522,7 +522,7 @@ namespace ColorVision
                         cancellationToken.ThrowIfCancellationRequested();
                         // Mutex ownership must stay on the startup UI thread.
                         if (!TryAcquireSingleInstanceMutex())
-                            throw new InvalidOperationException("旧进程已检查，但单实例锁仍被占用。可重试结束或直接打开。");
+                            throw new InvalidOperationException(LocalizedText.Get("StartupInstanceLockBusy"));
                     }, replacement == null ? string.Empty : string.Join("、", replacement.ProcessIds));
                     window.ShowDialog();
                     return window.Result;

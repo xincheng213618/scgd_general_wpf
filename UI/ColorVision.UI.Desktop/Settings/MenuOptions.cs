@@ -18,9 +18,9 @@ namespace ColorVision.UI.Desktop.Settings
             {
                 TextBlock text = new()
                 {
-                    Text = "\uE713", // 使用Unicode字符
-                    FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                    FontSize = 15,
+                    Text = "\uE713",
+                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                    FontSize = 12,
                 };
                 text.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
                 return text;

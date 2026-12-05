@@ -105,6 +105,145 @@ public sealed class KBResultImageDimensionsTests
     }
 
     [Fact]
+    public void HistoricalPreviewOnlyRecoversAndPersistsDimensionsForTheExactBatch()
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("ProjectKB-HistoryDimensions-");
+        const string recordedCode = "original-run";
+        string missingImage = Path.Combine(files.FullName, "annotation.png");
+        try
+        {
+            int batchId = Seed("original", recordedCode, """{"width":17,"height":11}""");
+            int replacementId = Seed("replacement", "Original-run", """{"width":53,"height":31}""");
+            Assert.Equal(batchId, replacementId);
+
+            using var manager = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, Open("kb-results"));
+            manager.Save(new KBItemMaster { BatchId = batchId, Code = recordedCode, ResultImagFile = missingImage }, readMeasureResults: _ => []);
+            manager.LoadAll();
+            KBItemMaster history = Assert.Single(manager.ViewResluts);
+
+            var unowned = ProjectKBWindow.LoadResultImagePresentation(history, readMeasureResults: null, openHistoricalDatabase: () => Open("replacement"));
+            Assert.Null(unowned.Bitmap);
+            Assert.Equal((0, 0), (unowned.Width, unowned.Height));
+            Assert.False(manager.UpdateImageDimensions(history, unowned.Width, unowned.Height));
+            manager.LoadAll();
+            history = Assert.Single(manager.ViewResluts);
+            Assert.Null(history.ImageWidth);
+            Assert.Null(history.ImageHeight);
+
+            int opens = 0;
+            var owned = ProjectKBWindow.LoadResultImagePresentation(history, readMeasureResults: null,
+                openHistoricalDatabase: () => Open(++opens == 1 ? "original" : "replacement"));
+            Assert.Equal(1, opens);
+            Assert.Null(owned.Bitmap);
+            Assert.Equal((17, 11), (owned.Width, owned.Height));
+            Assert.True(manager.UpdateImageDimensions(history, owned.Width, owned.Height));
+
+            manager.LoadAll();
+            KBItemMaster recovered = Assert.Single(manager.ViewResluts);
+            Assert.Equal(17, recovered.ImageWidth);
+            Assert.Equal(11, recovered.ImageHeight);
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
+        }
+
+        SqlSugarClient Open(string name) => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={Path.Combine(files.FullName, name + ".db")};Pooling=False;Default Timeout=5",
+            DbType = SqlSugar.DbType.Sqlite,
+            IsAutoCloseConnection = true,
+            InitKeyType = InitKeyType.Attribute,
+        });
+
+        int Seed(string databaseName, string batchCode, string metadata)
+        {
+            using var db = Open(databaseName);
+            db.CodeFirst.InitTables<MeasureBatchModel>();
+            db.CodeFirst.InitTables<MeasureResultImgModel>();
+            int id = db.Insertable(new MeasureBatchModel { Code = batchCode, Name = batchCode }).ExecuteReturnIdentity();
+            db.Insertable(new MeasureResultImgModel
+            {
+                BatchId = id, FileUrl = missingImage, ImgFrameInfo = metadata, CreateDate = DateTime.Now,
+            }).ExecuteCommand();
+            return id;
+        }
+    }
+
+    [Theory]
+    [InlineData("{\"width\":0,\"height\":11}", 71, 43)]
+    [InlineData("{\"width\":13,\"height\":11}", 0, 0)]
+    [InlineData("{\"width\":71,\"height\":43}", 71, 43)]
+    public void HistoricalPreviewAndSaveRequireOneValidSizeForTheExactFile(string firstMetadata, int expectedWidth, int expectedHeight)
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("ProjectKB-DuplicateImageDimensions-");
+        string exactPath = Path.Combine(files.FullName, "annotation.png");
+        const string batchCode = "same-batch";
+        try
+        {
+            int batchId;
+            using (SqlSugarClient db = Open("images"))
+            {
+                db.CodeFirst.InitTables<MeasureBatchModel, MeasureResultImgModel>();
+                batchId = db.Insertable(new MeasureBatchModel { Code = batchCode, Name = batchCode }).ExecuteReturnIdentity();
+                db.Insertable(new[]
+                {
+                    new MeasureResultImgModel { BatchId = batchId, FileUrl = exactPath, ImgFrameInfo = firstMetadata },
+                    new MeasureResultImgModel { BatchId = batchId, FileUrl = Path.Combine(files.FullName, ".", "annotation.png"), ImgFrameInfo = """{"width":71,"height":43}""" },
+                    new MeasureResultImgModel { BatchId = batchId, FileUrl = Path.Combine(files.FullName, "other.png"), ImgFrameInfo = """{"width":23,"height":29}""" }
+                }).ExecuteCommand();
+            }
+
+            var stored = new KBItemMaster { BatchId = batchId, Code = batchCode, ResultImagFile = exactPath };
+            var presentation = ProjectKBWindow.LoadResultImagePresentation(stored, readMeasureResults: null, openHistoricalDatabase: () => Open("images"));
+            Assert.Null(presentation.Bitmap);
+            Assert.Equal((expectedWidth, expectedHeight), (presentation.Width, presentation.Height));
+
+            var source = new KBFlowResultSource(() => Open("images"), batchId, batchCode);
+            using var manager = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, Open("results"));
+            manager.Save(stored, source.GetImages);
+            manager.LoadAll();
+            KBItemMaster actual = Assert.Single(manager.ViewResluts);
+            Assert.Equal(expectedWidth == 0 ? null : expectedWidth, actual.ImageWidth);
+            Assert.Equal(expectedHeight == 0 ? null : expectedHeight, actual.ImageHeight);
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles())
+                file.Delete();
+            files.Delete();
+        }
+
+        SqlSugarClient Open(string name) => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={Path.Combine(files.FullName, name + ".db")};Pooling=False;Default Timeout=5",
+            DbType = SqlSugar.DbType.Sqlite,
+            IsAutoCloseConnection = true,
+            InitKeyType = InitKeyType.Attribute,
+        });
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void HistoricalPreviewWithoutBatchCodeDoesNotOpenTheCurrentDatabase(string? code)
+    {
+        var history = new KBItemMaster { BatchId = 31, Code = code! };
+        int opens = 0;
+        var presentation = ProjectKBWindow.LoadResultImagePresentation(history, readMeasureResults: null, openHistoricalDatabase: () =>
+        {
+            opens++;
+            throw new InvalidOperationException("Historical database should not be opened.");
+        });
+
+        Assert.Equal(0, opens);
+        Assert.Equal((0, 0), (presentation.Width, presentation.Height));
+        Assert.Null(presentation.Bitmap);
+    }
+
+    [Fact]
     public void TryPopulatePreservesPersistedDimensionsAfterImageDeletion()
     {
         KBItemMaster result = new()
@@ -246,6 +385,50 @@ public sealed class KBResultImageDimensionsTests
         {
             if (File.Exists(filePath))
                 File.Delete(filePath);
+        }
+    }
+
+    [Theory]
+    [InlineData("png")]
+    [InlineData("tiff")]
+    public async Task TryLoadResultBitmapKeepsFirstFramePixelsAfterSourceDeletion(string extension)
+    {
+        string filePath = Path.Combine(Path.GetTempPath(), $"ProjectKB-PixelCopy-{Guid.NewGuid():N}.{extension}");
+        const int width = 2;
+        const int height = 2;
+        const int stride = width * 3;
+        byte[] expectedPixels = [10, 30, 50, 70, 90, 110, 130, 150, 170, 190, 210, 230];
+        try
+        {
+            BitmapEncoder encoder = extension == "png" ? new PngBitmapEncoder() : new TiffBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 144, 120, PixelFormats.Bgr24, null, expectedPixels, stride)));
+            if (encoder is TiffBitmapEncoder)
+            {
+                byte[] secondFramePixels = new byte[expectedPixels.Length];
+                encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 144, 120, PixelFormats.Bgr24, null, secondFramePixels, stride)));
+            }
+
+            using (FileStream output = new(filePath, FileMode.CreateNew))
+                encoder.Save(output);
+
+            WriteableBitmap? bitmap = await Task.Run(() => ProjectKBWindow.TryLoadResultBitmap(filePath));
+            File.Delete(filePath);
+
+            Assert.NotNull(bitmap);
+            Assert.True(bitmap.IsFrozen);
+            Assert.Equal(width, bitmap.PixelWidth);
+            Assert.Equal(height, bitmap.PixelHeight);
+            Assert.Equal(PixelFormats.Bgr24, bitmap.Format);
+            Assert.InRange(bitmap.DpiX, 143.9, 144.1);
+            Assert.InRange(bitmap.DpiY, 119.9, 120.1);
+
+            byte[] actualPixels = new byte[expectedPixels.Length];
+            bitmap.CopyPixels(actualPixels, stride, 0);
+            Assert.Equal(expectedPixels, actualPixels);
+        }
+        finally
+        {
+            File.Delete(filePath);
         }
     }
 

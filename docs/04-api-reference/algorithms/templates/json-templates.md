@@ -127,7 +127,7 @@ JSON 模板将一条参数保存为数据库 `ModMasterModel.JsonVal`，由 `ITe
 | LED 灯条 `LEDStripDetectionV2` | `26` / `LEDStripDetection` |
 | OLED AOI | `28` / `OLED.AOI`；四合一、复判、黑屏分别使用字典 `55`、`56`、`57` 的独立 Code |
 | 双目融合 | `35` / `ARVR.BinocularFusion` |
-| BlackMura | `37` / `BlackMura.Caculate` |
+| BlackMura（已退役） | `37` / `BlackMura.Caculate` |
 | Ghost / FOV / Distortion | `38` / `ghost`，`39` / `FOV`，`40` / `distortion` |
 | AA 构建 POI / 找点 | `41` / `BuildPOI`，`42` / `FindLightArea` |
 | POI 分析 / 十字计算 | `44` / `PoiAnalysis`，`45` / `FindCross` |
@@ -135,6 +135,12 @@ JSON 模板将一条参数保存为数据库 `ModMasterModel.JsonVal`，由 `ITe
 | KB | `150` / `KB`，使用专用编辑器 |
 
 同名算法可同时存在 JSON 与强类型模板。结果显示失败时，沿实际模板、MQTT 事件名、结果 `Version`、`ViewHandle*.CanHandle1` 逐项检查；Schema 索引中的版本不是结果 handler 的匹配条件。结果发现与分发统一见[结果处理链](../../engine-components/result-handoff-chain.md)。
+
+OLED AOI 2.0 历史结果从唯一的数据库明细读取 `ResultFileName`。CSV 保留 `{Batch}{ResultType}.csv` 和每次导出追加一组表头的行为。有分组时优先导出 `resultChild` 中的子矩形、`id` 和三项分组平均值。没有分组时导出 `result` 平面行。明确返回空数组的测量仍可导出表头。
+
+明细缺失、条数不唯一、文件无法读取或数组含无法识别的结果项时，导出报失败且保留已有 CSV。路径已知时可用结果文件菜单排查，修复后可重试。平面行继续用于历史视图的叠图、表格及 POI 创建。
+
+BlackMura 的算法设备调试、历史结果重跑和模板搜索入口已下线。已有流程仍可解析原模板和协议。历史明细需要显式的有限 `lv_max`、`lv_min`。缺失或损坏的任一条明细使整次导出失败，已有 `BlackMura_Calc.csv` 保留原样。修复数据后可对同一结果重试。CSV 沿用原列序和追加方式。实测零亮度正常导出，校正后最大亮度为零时均匀度留空。未提供的 `lv_avg` 和 `za_rel_max` 留空。
 
 ## 验证入口与缺口
 

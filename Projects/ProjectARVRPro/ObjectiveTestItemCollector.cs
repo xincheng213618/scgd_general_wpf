@@ -1,5 +1,7 @@
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
+using System.IO;
 
 namespace ProjectARVRPro
 {
@@ -10,9 +12,36 @@ namespace ProjectARVRPro
             if (string.IsNullOrWhiteSpace(json))
                 return Array.Empty<ObjectiveTestItem>();
 
+            // Every display row requires the exact Name property. An escape can spell Name without the literal text.
+            if (!json.Contains("Name", StringComparison.Ordinal) && !json.Contains('\\') && IsCompleteContainer(json))
+                return Array.Empty<ObjectiveTestItem>();
+
             var items = new List<ObjectiveTestItem>();
             CollectToken(JToken.Parse(json), items);
             return items;
+        }
+
+        private static bool IsCompleteContainer(string json)
+        {
+            using var reader = new JsonTextReader(new StringReader(json));
+            try
+            {
+                if (!reader.Read() || reader.TokenType is not (JsonToken.StartObject or JsonToken.StartArray))
+                    return false;
+
+                reader.Skip();
+                if (reader.Depth != 0 || reader.TokenType is not (JsonToken.EndObject or JsonToken.EndArray))
+                    return false;
+
+                // Validate trailing content just as JToken.Parse does.
+                while (reader.Read()) { }
+                return true;
+            }
+            catch (JsonException)
+            {
+                // Let the usual parser report invalid input.
+                return false;
+            }
         }
 
         private static void CollectToken(JToken token, ICollection<ObjectiveTestItem> items)
@@ -31,7 +60,7 @@ namespace ProjectARVRPro
             {
                 try
                 {
-                    var testItem = obj.ToObject<ObjectiveTestItem>();
+                    var testItem = ReadCanonicalItem(obj) ?? obj.ToObject<ObjectiveTestItem>();
                     if (testItem != null)
                     {
                         items.Add(testItem);
@@ -63,6 +92,32 @@ namespace ProjectARVRPro
 
             foreach (var property in obj.Properties())
                 CollectToken(property.Value, items);
+        }
+
+        private static ObjectiveTestItem? ReadCanonicalItem(JObject obj)
+        {
+            // The generated row has exactly these properties. Leave coercion, aliases and host settings to Newtonsoft.
+            if (obj.Count != 7 || JsonConvert.DefaultSettings != null
+                || obj[nameof(ObjectiveTestItem.Name)] is not JValue { Value: string name }
+                || obj[nameof(ObjectiveTestItem.Value)] is not JValue { Value: double value }
+                || obj[nameof(ObjectiveTestItem.LowLimit)] is not JValue { Value: double lowLimit }
+                || obj[nameof(ObjectiveTestItem.UpLimit)] is not JValue { Value: double upLimit }
+                || obj[nameof(ObjectiveTestItem.TestValue)] is not JValue { Value: string or null } testValue
+                || obj[nameof(ObjectiveTestItem.Unit)] is not JValue { Value: string or null } unit
+                || obj[nameof(ObjectiveTestItem.TestResult)] is not JValue { Value: bool })
+            {
+                return null;
+            }
+
+            return new ObjectiveTestItem
+            {
+                Name = name,
+                Value = value,
+                LowLimit = lowLimit,
+                UpLimit = upLimit,
+                TestValue = (string)testValue.Value!,
+                Unit = (string)unit.Value!,
+            };
         }
 
         private static void AddPoiItems(PoixyuvData poiData, ICollection<ObjectiveTestItem> items)

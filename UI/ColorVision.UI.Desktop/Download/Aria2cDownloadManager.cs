@@ -336,21 +336,26 @@ namespace ColorVision.UI.Desktop.Download
                 token.ThrowIfCancellationRequested();
                 if (!task.Runtime.IsRunning(version) || IsStopping) return;
                 _store.UpdateStatus(task.Id, DownloadStatus.Waiting);
+                bool isOffline = OfflineUpdateFolder.TryResolveDownloadIntegrity(task.Url, task.ExpectedSha256,
+                    out string? offlineSource, out string? expectedSha256, out string? offlineError);
+                if (isOffline && offlineSource == null)
+                    throw new IOException(offlineError);
+
                 // Recover a completed promotion if shutdown/cancellation happened before recording completion.
                 if (task.WorkingPath != null && !File.Exists(task.WorkingPath) && File.Exists(task.SavePath) && task.ContentSha256 != null)
                 {
                     string hash = await DownloadReuseService.ComputeSha256Async(task.SavePath, token).ConfigureAwait(false);
-                    if (hash.Equals(task.ContentSha256, StringComparison.OrdinalIgnoreCase))
+                    if (hash.Equals(task.ContentSha256, StringComparison.OrdinalIgnoreCase)
+                        && (!isOffline || hash.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase)))
                     {
                         long length = new FileInfo(task.SavePath).Length;
                         await CompleteTaskAsync(task, version, length, length).ConfigureAwait(false);
                         return;
                     }
                 }
-                if (OfflineUpdateFolder.TryResolveDownload(task.Url, out string? offlineSource, out string? offlineSha256, out string? offlineError))
+                if (offlineSource != null)
                 {
                     // Offline update folders are copied locally instead of downloaded; aria2 cannot read file: URLs.
-                    if (offlineSource == null) throw new FileNotFoundException(offlineError);
                     await ReassignOccupiedSavePathAsync(task, version).ConfigureAwait(false);
                     _localCopyTasks[task.Id] = task;
                     using var offlineSlot = await _copyGate.EnterAsync(() => Config.MaxConcurrentTasks, token).ConfigureAwait(false);
@@ -359,7 +364,7 @@ namespace ColorVision.UI.Desktop.Download
                     _store.UpdateStatus(task.Id, DownloadStatus.Downloading);
                     var offlineCopy = await LocalFileCopyService.CopyAsync(offlineSource, task.SavePath, offlineLength, progress =>
                         PostUI(() => { if (task.Runtime.IsCurrent(version)) ApplyProgress(task, progress.TotalBytes, progress.CopiedBytes, progress.BytesPerSecond); }),
-                        token, task.ExpectedSha256 ?? offlineSha256).ConfigureAwait(false);
+                        token, expectedSha256).ConfigureAwait(false);
                     task.ContentSha256 = offlineCopy.ContentSha256;
                     _store.UpdateContentHash(task.Id, offlineCopy.ContentSha256);
                     await CompleteTaskAsync(task, version, offlineCopy.TotalBytes, offlineCopy.CompletedBytes).ConfigureAwait(false);
@@ -718,7 +723,8 @@ namespace ColorVision.UI.Desktop.Download
 
         public async Task DeleteRecordsAsync(int[] ids, bool deleteFiles = false)
         {
-            ids = ids.Distinct().ToArray();
+            var selectedIds = new HashSet<int>();
+            ids = ids.Where(selectedIds.Add).ToArray();
             if (ids.Length == 0) return;
             foreach (int id in ids)
                 if (_knownTasks.TryGetValue(id, out var active)) active.Runtime.Stop(delete: true);
@@ -745,7 +751,7 @@ namespace ColorVision.UI.Desktop.Download
             await Task.Run(() => _store.DeleteMany(ids)).ConfigureAwait(false);
             await OnUIAsync(() =>
             {
-                foreach (var task in Tasks.Where(task => ids.Contains(task.Id)).ToArray()) Tasks.Remove(task);
+                foreach (var task in Tasks.Where(task => selectedIds.Contains(task.Id)).ToArray()) Tasks.Remove(task);
             }).ConfigureAwait(false);
             foreach (var entry in entries)
             {
@@ -768,15 +774,14 @@ namespace ColorVision.UI.Desktop.Download
         }
         public async Task ClearAllRecordsAsync()
         {
-            var entries = await Task.Run(_store.GetAllEntries).ConfigureAwait(false);
             // Delete the snapshot, so a download added while clearing is not accidentally removed.
-            await DeleteRecordsAsync(entries.Select(entry => entry.Id).ToArray()).ConfigureAwait(false);
+            int[] ids = await Task.Run(() => _store.GetRecordIds(completedOnly: false)).ConfigureAwait(false);
+            await DeleteRecordsAsync(ids).ConfigureAwait(false);
         }
         public async Task ClearCompletedRecordsAsync()
         {
-            var entries = await Task.Run(_store.GetAllEntries).ConfigureAwait(false);
-            await DeleteRecordsAsync(entries.Where(entry => entry.Status is (int)DownloadStatus.Completed or (int)DownloadStatus.FileDeleted)
-                .Select(entry => entry.Id).ToArray()).ConfigureAwait(false);
+            int[] ids = await Task.Run(() => _store.GetRecordIds(completedOnly: true)).ConfigureAwait(false);
+            await DeleteRecordsAsync(ids).ConfigureAwait(false);
         }
 
         public async Task LoadRecordsAsync(CancellationToken cancellationToken = default)

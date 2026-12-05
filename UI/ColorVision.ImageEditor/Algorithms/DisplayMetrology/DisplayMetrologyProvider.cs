@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,6 +46,8 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             var p = (DisplayMetrologyParameters)context.Parameters;
             if (!p.Validate().IsValid) throw new MeasurementException("invalid_parameters", "参数未通过校验。");
             var first = context.Inputs[0].Image;
+            bool calibratedRingLuminance = context.Descriptor.Id == DisplayMetrologyIds.RingGhost
+                && context.Inputs[0].ColorSpace == AlgorithmInput.CieLuminance;
             if (context.Inputs.Any(i => i.Image.Width < 32 || i.Image.Height < 32))
                 throw new MeasurementException("image_budget_exceeded", "图像最小为 32×32。");
             int frameBudget = context.Descriptor.Id == DisplayMetrologyIds.Dust ? MaximumDustPixels
@@ -68,18 +71,25 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             else if (context.Descriptor.Id == DisplayMetrologyIds.Binocular) MeasureBinocular(context, (BinocularQualityParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Eyebox) MeasureEyebox(context, (EyeboxScanParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Dust) MeasureDust(context, (DustDetectionParameters)p, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(first, (FieldSfrParameters)p, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost)
+            {
+                if (calibratedRingLuminance && first.Format != AlgorithmImageFormat.Gray32Float)
+                    throw new MeasurementException("invalid_luminance_input", "校准亮度输入需要单平面 32 位浮点 Y。");
+                float[] signal = ReadRingSignal(first, p.Channel, calibratedRingLuminance ? 1 : p.DecodeExponent, cancellationToken);
+                MeasureRingGhost(signal, first, (RingGhostMeasurementParameters)p, calibratedRingLuminance, artifacts, cancellationToken);
+            }
+            else if (context.Descriptor.Id == DisplayMetrologyIds.Ghost) MeasureGhost(first, (GhostMeasurementParameters)p, artifacts, cancellationToken);
             else
             {
                 float[] signal = ReadSignal(first, p.Channel, p.DecodeExponent, cancellationToken);
-                if (context.Descriptor.Id == DisplayMetrologyIds.Ghost) MeasureGhost(signal, first.Width, first.Height, (GhostMeasurementParameters)p, artifacts, cancellationToken);
-                else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost) MeasureRingGhost(signal, first, (RingGhostMeasurementParameters)p, artifacts, cancellationToken);
-                else if (context.Descriptor.Id == DisplayMetrologyIds.Defects) MeasureDefects(signal, first.Width, first.Height, (DisplayDefectParameters)p, artifacts, cancellationToken);
-                else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(signal, first.Width, first.Height, (FieldSfrParameters)p, artifacts, cancellationToken);
+                if (context.Descriptor.Id == DisplayMetrologyIds.Defects) MeasureDefects(signal, first.Width, first.Height, (DisplayDefectParameters)p, artifacts, cancellationToken);
                 else throw new MeasurementException("unsupported_algorithm", "不支持的显示计量算法。");
             }
             artifacts.Add(new AlgorithmStructuredDataArtifact("measurement-context", "colorvision.display.context/v1", AlgorithmJson.ToElement(new
             {
-                measurementDomain = "decoded-relative-device-signal", spatialUnit = "pixel", validationScope = "analytical-and-synthetic",
+                measurementDomain = calibratedRingLuminance ? AlgorithmInput.CieLuminance : "decoded-relative-device-signal",
+                spatialUnit = "pixel", validationScope = "analytical-and-synthetic",
                 parameters = context.Invocation.Parameters,
                 inputs = context.Inputs.Select(i => new { i.Name, i.SourceUri, i.SourceRevision, i.ColorSpace }),
                 note = "测量结果不构成现场检出率、绝对亮色度、标准符合性或产品 PASS/FAIL 结论。",
@@ -114,14 +124,20 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         public string Code { get; } = code;
     }
 
-    private static float[]? CreateIntegerSignalDecoder(AlgorithmImageFormat format, double exponent, int entryBudget)
+    private sealed record UShortSignalDecoder(double Exponent, float[] Values);
+    private static UShortSignalDecoder? LatestUShortSignalDecoder;
+
+    private static float[]? CreateIntegerSignalDecoder(AlgorithmImageFormat format, double exponent, int entryBudget, bool validateAlphaSeparately = false)
     {
-        // Alpha and floating-point samples require validation even at excluded reference positions.
-        if (format.IsFloatingPoint() || format.Channels() == 4) return null;
+        // Alpha must be validated even at excluded reference positions.
+        if (format.IsFloatingPoint() || (format.Channels() == 4 && !validateAlphaSeparately)) return null;
         int codes = 1 << format.BitsPerChannel();
         // Callers limit the table by both the available scratch space and the number of samples to decode.
         if (entryBudget < codes) return null;
 
+        bool cacheable = codes == ushort.MaxValue + 1 && exponent != 1;
+        if (cacheable && Volatile.Read(ref LatestUShortSignalDecoder) is { } cached && cached.Exponent == exponent)
+            return cached.Values;
         var decoder = new float[codes];
         double peak = codes - 1;
         bool identity = codes > 256 && exponent == 1;
@@ -130,6 +146,8 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             double sample = code / peak;
             decoder[code] = (float)(identity ? sample : Math.Pow(sample, exponent));
         }
+        // The immutable entries are reusable across channels and integer formats.
+        if (cacheable) Volatile.Write(ref LatestUShortSignalDecoder, new UShortSignalDecoder(exponent, decoder));
         return decoder;
     }
 
@@ -212,9 +230,18 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         if (identity && channels == 1 && Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian
             && image.Width >= Vector256<ushort>.Count)
             return ReadLinearGray16Signal(image, data, token, signal);
+        if (identity && channels == 3 && Avx2.IsSupported && Ssse3.IsSupported && BitConverter.IsLittleEndian
+            && image.Width >= Vector256<int>.Count)
+            return ReadLinearBgr48Signal(image, data, channel, token, signal);
 
         // Amortize the existing double-precision decoder over large nonlinear scans.
-        float[]? decoder = identity ? null : CreateIntegerSignalDecoder(image.Format, exponent, image.Width * image.Height / 4);
+        float[]? decoder = identity ? null : CreateIntegerSignalDecoder(image.Format, exponent, image.Width * image.Height / 4, validateAlphaSeparately: true);
+        if (decoder != null && hasAlpha)
+            return ReadOpaqueUInt16Signal(image, channel, decoder, token, signal);
+        if (decoder != null && BitConverter.IsLittleEndian && Avx2.IsSupported && Ssse3.IsSupported
+            && image.Width >= Vector128<ushort>.Count)
+            return ReadDecodedUInt16Signal(image, channel, channels, decoder, token, signal);
+
         for (int y = 0; y < image.Height; y++)
         {
             token.ThrowIfCancellationRequested();
@@ -232,6 +259,72 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                     throw TransparentInput();
                 double value = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, sizeof(ushort))) / 65535.0;
                 output[x] = (float)(identity ? value : Math.Pow(value, exponent));
+            }
+        }
+        return signal;
+    }
+
+    private static unsafe float[] ReadDecodedUInt16Signal(AlgorithmImageBuffer image, int channel, int channels,
+        float[] decoder, CancellationToken token, float[] signal)
+    {
+        int pixelBytes = channels * sizeof(ushort);
+        int channelOffset = channel * sizeof(ushort);
+        const int lanes = 8, loadBytes = 16;
+        Vector128<byte> firstMask = SelectBgr48ChannelBytes(channelOffset, 0);
+        Vector128<byte> secondMask = SelectBgr48ChannelBytes(channelOffset, loadBytes);
+        Vector128<byte> thirdMask = SelectBgr48ChannelBytes(channelOffset, loadBytes * 2);
+        ReadOnlySpan<byte> data = image.Data.Span;
+        fixed (float* table = decoder)
+        {
+            for (int y = 0; y < image.Height; y++)
+            {
+                token.ThrowIfCancellationRequested();
+                ReadOnlySpan<byte> row = data.Slice(y * image.Stride, image.Width * pixelBytes);
+                Span<float> output = signal.AsSpan(y * image.Width, image.Width);
+                ref byte source = ref MemoryMarshal.GetReference(row);
+                ref float destination = ref MemoryMarshal.GetReference(output);
+                int x = 0;
+                for (; x <= image.Width - lanes; x += lanes)
+                {
+                    int offset = x * pixelBytes;
+                    Vector128<ushort> codes;
+                    if (channels == 1)
+                        codes = Vector128.LoadUnsafe(ref source, (nuint)offset).AsUInt16();
+                    else
+                    {
+                        Vector128<byte> first = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)offset), firstMask);
+                        Vector128<byte> second = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + loadBytes)), secondMask);
+                        Vector128<byte> third = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + loadBytes * 2)), thirdMask);
+                        codes = (first | second | third).AsUInt16();
+                    }
+                    Vector256<float> samples = Avx2.GatherVector256(table, Avx2.ConvertToVector256Int32(codes), sizeof(float));
+                    samples.StoreUnsafe(ref destination, (nuint)x);
+                }
+                for (; x < image.Width; x++)
+                {
+                    ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(x * pixelBytes + channelOffset, sizeof(ushort)));
+                    output[x] = decoder[code];
+                }
+            }
+        }
+        return signal;
+    }
+
+    private static float[] ReadOpaqueUInt16Signal(AlgorithmImageBuffer image, int channel, float[] decoder, CancellationToken token, float[] signal)
+    {
+        const int pixelBytes = 4 * sizeof(ushort);
+        int channelOffset = channel * sizeof(ushort);
+        ReadOnlySpan<byte> data = image.Data.Span;
+        for (int y = 0; y < image.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<byte> row = data.Slice(y * image.Stride, image.Width * pixelBytes);
+            Span<float> output = signal.AsSpan(y * image.Width, image.Width);
+            for (int x = 0, offset = 0; x < output.Length; x++, offset += pixelBytes)
+            {
+                if (BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset + 3 * sizeof(ushort), sizeof(ushort))) != ushort.MaxValue)
+                    throw TransparentInput();
+                output[x] = decoder[BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset + channelOffset, sizeof(ushort)))];
             }
         }
         return signal;
@@ -260,6 +353,58 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                 output[x] = (float)(row[x] / (double)ushort.MaxValue);
         }
         return signal;
+    }
+
+    private static float[] ReadLinearBgr48Signal(AlgorithmImageBuffer image, ReadOnlySpan<byte> data, int channel, CancellationToken token, float[] signal)
+    {
+        int channelOffset = channel * sizeof(ushort);
+        Vector128<byte> firstMask = SelectBgr48ChannelBytes(channelOffset, 0);
+        Vector128<byte> secondMask = SelectBgr48ChannelBytes(channelOffset, Vector128<byte>.Count);
+        Vector128<byte> thirdMask = SelectBgr48ChannelBytes(channelOffset, Vector128<byte>.Count * 2);
+        for (int y = 0; y < image.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<byte> row = data.Slice(y * image.Stride, image.Width * 6);
+            ReadLinearBgr48Row(row, signal.AsSpan(y * image.Width, image.Width), channelOffset, firstMask, secondMask, thirdMask);
+        }
+        return signal;
+    }
+
+    private static void ReadLinearBgr48Row(ReadOnlySpan<byte> row, Span<float> output, int channelOffset,
+        Vector128<byte> firstMask, Vector128<byte> secondMask, Vector128<byte> thirdMask)
+    {
+        const int pixelBytes = 6;
+        int lanes = Vector256<int>.Count;
+        int blockBytes = Vector128<byte>.Count;
+        Vector256<float> peak = Vector256.Create((float)ushort.MaxValue);
+        ref byte source = ref MemoryMarshal.GetReference(row);
+        ref float destination = ref MemoryMarshal.GetReference(output);
+        int x = 0;
+        for (; x <= output.Length - lanes; x += lanes)
+        {
+            int offset = x * pixelBytes;
+            // Eight packed BGR48 pixels occupy exactly three 16-byte loads.
+            Vector128<byte> first = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)offset), firstMask);
+            Vector128<byte> second = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + blockBytes)), secondMask);
+            Vector128<byte> third = Ssse3.Shuffle(Vector128.LoadUnsafe(ref source, (nuint)(offset + blockBytes * 2)), thirdMask);
+            Vector256<int> samples = Avx2.ConvertToVector256Int32((first | second | third).AsUInt16());
+            (Avx.ConvertToVector256Single(samples) / peak).StoreUnsafe(ref destination, (nuint)x);
+        }
+        for (; x < output.Length; x++)
+            output[x] = (float)(BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(x * pixelBytes + channelOffset, sizeof(ushort))) / (double)ushort.MaxValue);
+    }
+
+    private static Vector128<byte> SelectBgr48ChannelBytes(int channelOffset, int loadOffset)
+    {
+        Span<byte> indices = stackalloc byte[Vector128<byte>.Count];
+        for (int lane = 0; lane < Vector128<ushort>.Count; lane++)
+        {
+            int source = lane * 6 + channelOffset - loadOffset;
+            // Shuffle clears output bytes whose selector has its high bit set.
+            indices[lane * 2] = (uint)source < Vector128<byte>.Count ? (byte)source : (byte)0x80;
+            indices[lane * 2 + 1] = (uint)source < Vector128<byte>.Count ? (byte)(source + 1) : (byte)0x80;
+        }
+        return Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(indices));
     }
 
     private static MeasurementException TransparentInput()
@@ -296,16 +441,44 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
 
     private sealed record Component(Rect Bounds, int Area, double Sum, double Peak, double X, double Y);
 
-    // Bounded four-connected flood fill. A budget failure rejects the run, never silently reports a partial defect count.
-    private static List<Component> Components(byte[] mask, float[] signal, int width, int height, CancellationToken token, int[]? scratchQueue = null)
+    private interface IComponentSamples
     {
+        float Read(int index, int x, int y);
+    }
+
+    private readonly struct ArrayComponentSamples(float[] values) : IComponentSamples
+    {
+        public float Read(int index, int x, int y) => values[index];
+    }
+
+    private static List<Component> Components(byte[] mask, float[] signal, int width, int height, CancellationToken token,
+        int[]? scratchQueue = null, byte foregroundMarker = byte.MaxValue)
+        => Components(mask, new ArrayComponentSamples(signal), width, height, token, scratchQueue, foregroundMarker);
+
+    // Bounded four-connected flood fill. A budget failure rejects the run, never silently reports a partial defect count.
+    private static List<Component> Components<TSamples>(byte[] mask, TSamples samples, int width, int height, CancellationToken token,
+        int[]? scratchQueue = null, byte foregroundMarker = byte.MaxValue) where TSamples : struct, IComponentSamples, allows ref struct
+    {
+        const int scanBlockSize = 4096;
         int pixelCount = width * height;
         var components = new List<Component>();
         var queue = scratchQueue ?? new int[pixelCount];
         for (int start = 0; start < pixelCount; start++)
         {
-            if ((start & 4095) == 0) token.ThrowIfCancellationRequested();
-            if (mask[start] == 0) continue;
+            int blockOffset = start & (scanBlockSize - 1);
+            if (blockOffset == 0) token.ThrowIfCancellationRequested();
+            if (mask[start] != foregroundMarker)
+            {
+                // Skip empty spans in raster order without passing a cancellation checkpoint.
+                int count = Math.Min(scanBlockSize - blockOffset, pixelCount - start);
+                int distance = mask.AsSpan(start, count).IndexOf(foregroundMarker);
+                if (distance < 0)
+                {
+                    start += count - 1;
+                    continue;
+                }
+                start += distance;
+            }
             if (components.Count == MaximumComponents) throw new MeasurementException("component_budget_exceeded", "候选区域超过 2048，请检查图案、阈值和噪声水平。");
             int head = 0, tail = 1, minX = width, minY = height, maxX = 0, maxY = 0;
             double sum = 0, peak = 0, sx = 0, sy = 0;
@@ -315,7 +488,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                 if ((head & 4095) == 0) token.ThrowIfCancellationRequested();
                 int index = queue[head++], x = index % width, y = index / width;
                 minX = Math.Min(minX, x); maxX = Math.Max(maxX, x); minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
-                double value = Math.Abs(signal[index]); sum += value; peak = Math.Max(peak, value); sx += value * x; sy += value * y;
+                double value = Math.Abs(samples.Read(index, x, y)); sum += value; peak = Math.Max(peak, value); sx += value * x; sy += value * y;
                 if (x > 0) Visit(index - 1);
                 if (x + 1 < width) Visit(index + 1);
                 if (y > 0) Visit(index - width);
@@ -325,7 +498,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                 sum > 0 ? sx / sum : (minX + maxX) / 2.0, sum > 0 ? sy / sum : (minY + maxY) / 2.0));
             void Visit(int index)
             {
-                if (mask[index] == 0) return;
+                if (mask[index] != foregroundMarker) return;
                 mask[index] = 0; queue[tail++] = index;
             }
         }

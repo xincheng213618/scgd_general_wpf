@@ -5,12 +5,17 @@ using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.W255;
 using ProjectARVRPro.Process.W51;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 
 namespace ProjectARVRPro.Tests;
 
 public sealed class JinxingInspectionXlsxExporterTests
 {
+    private const string WorkerDirectoryVariable = "COLORVISION_JINXING_TEST_DIRECTORY";
+    private const string WorkerGateVariable = "COLORVISION_JINXING_TEST_GATE";
+    private const string WorkerNumberVariable = "COLORVISION_JINXING_TEST_WORKER";
+
     [Fact]
     public void Export_RoundTripsBuiltInWorkbookAndAppendsRows()
     {
@@ -21,10 +26,14 @@ public sealed class JinxingInspectionXlsxExporterTests
         {
             var exporter = new JinxingInspectionXlsxExporter();
             string firstPath = exporter.Export(CreateContext(outputDirectory, "SN-001", 0));
+            int firstStyleCount;
+            int firstFontCount;
             using (FileStream firstInput = File.OpenRead(firstPath))
             using (var firstWorkbook = new XSSFWorkbook(firstInput))
             {
                 Assert.Equal("SN-001", firstWorkbook.GetSheet("雷鸟光机测试结果表").GetRow(2).GetCell(2).StringCellValue);
+                firstStyleCount = firstWorkbook.NumCellStyles;
+                firstFontCount = firstWorkbook.NumberOfFonts;
             }
 
             string secondPath = exporter.Export(CreateContext(outputDirectory, "SN-002", 1));
@@ -35,6 +44,8 @@ public sealed class JinxingInspectionXlsxExporterTests
             using FileStream input = File.OpenRead(secondPath);
             using var workbook = new XSSFWorkbook(input);
             Assert.Equal(2, workbook.NumberOfSheets);
+            Assert.Equal(firstStyleCount, workbook.NumCellStyles);
+            Assert.Equal(firstFontCount, workbook.NumberOfFonts);
 
             ISheet resultSheet = workbook.GetSheet("雷鸟光机测试结果表");
             Assert.NotNull(resultSheet);
@@ -77,6 +88,48 @@ public sealed class JinxingInspectionXlsxExporterTests
     }
 
     [Fact]
+    public void Export_KeepsCustomizedPreviousStylesAndUsesStandardStylesForNewRows()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectARVRPro_Jinxing_Styles_");
+        try
+        {
+            var exporter = new JinxingInspectionXlsxExporter();
+            string path = exporter.Export(CreateContext(directory.FullName, "SN-001", 0));
+            string editedPath = Path.Combine(directory.FullName, "edited.xlsx");
+            using (FileStream input = File.OpenRead(path))
+            using (var workbook = new XSSFWorkbook(input))
+            {
+                IRow row = workbook.GetSheetAt(0).GetRow(2);
+                ICellStyle wrapped = workbook.CreateCellStyle();
+                wrapped.CloneStyleFrom(row.GetCell(0).CellStyle);
+                wrapped.WrapText = true;
+                row.GetCell(0).CellStyle = wrapped;
+                ICellStyle percent = workbook.CreateCellStyle();
+                percent.CloneStyleFrom(row.GetCell(39).CellStyle);
+                percent.DataFormat = workbook.CreateDataFormat().GetFormat("0.000%");
+                row.GetCell(39).CellStyle = percent;
+                using FileStream output = File.Create(editedPath);
+                workbook.Write(output);
+            }
+            File.Move(editedPath, path, overwrite: true);
+
+            exporter.Export(CreateContext(directory.FullName, "SN-002", 1));
+
+            using FileStream resultFile = File.OpenRead(path);
+            using var result = new XSSFWorkbook(resultFile);
+            ISheet sheet = result.GetSheetAt(0);
+            Assert.True(sheet.GetRow(2).GetCell(0).CellStyle.WrapText);
+            Assert.Equal("0.000%", sheet.GetRow(2).GetCell(39).CellStyle.GetDataFormatString());
+            Assert.False(sheet.GetRow(3).GetCell(0).CellStyle.WrapText);
+            Assert.Equal("0.00%", sheet.GetRow(3).GetCell(39).CellStyle.GetDataFormatString());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Export_ConcurrentAppendsFromDifferentInstancesKeepEveryInspection()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("ProjectARVRPro_Jinxing_Concurrent_");
@@ -95,6 +148,73 @@ public sealed class JinxingInspectionXlsxExporterTests
         finally
         {
             DeleteExportDirectory(directory);
+        }
+    }
+
+    [Fact]
+    public async Task Export_CrossProcessAppendsKeepEveryInspection()
+    {
+        string? workerDirectory = Environment.GetEnvironmentVariable(WorkerDirectoryVariable);
+        if (workerDirectory != null)
+        {
+            string gate = Environment.GetEnvironmentVariable(WorkerGateVariable)!;
+            string number = Environment.GetEnvironmentVariable(WorkerNumberVariable)!;
+            using var ready = EventWaitHandle.OpenExisting(gate + number);
+            using var peer = EventWaitHandle.OpenExisting(gate + (number == "1" ? "2" : "1"));
+            ready.Set();
+            Assert.True(peer.WaitOne(TimeSpan.FromSeconds(20)), "The report peer did not reach the export barrier.");
+            new JinxingInspectionXlsxExporter().Export(CreateContext(workerDirectory, $"SN-{number}", 1));
+            return;
+        }
+
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-jinxing-append-process-");
+        string gateName = $"Local\\ColorVision.JinxingAppendTest.{Guid.NewGuid():N}.";
+        using var firstReady = new EventWaitHandle(false, EventResetMode.ManualReset, gateName + "1");
+        using var secondReady = new EventWaitHandle(false, EventResetMode.ManualReset, gateName + "2");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            string path = new JinxingInspectionXlsxExporter().Export(CreateContext(directory.FullName, "SN-0", 0));
+            await Task.WhenAll(
+                RunExportWorkerAsync(directory.FullName, gateName, "1", timeout.Token),
+                RunExportWorkerAsync(Path.Combine(directory.FullName, "."), gateName, "2", timeout.Token));
+
+            Assert.Equal(["SN-0", "SN-1", "SN-2"], ReadSerialNumbers(path).Order(StringComparer.Ordinal));
+            Assert.Equal(path, Assert.Single(Directory.EnumerateFiles(directory.FullName)));
+        }
+        finally
+        {
+            DeleteExportDirectory(directory);
+        }
+    }
+
+    private static async Task RunExportWorkerAsync(string directory, string gate, string number, CancellationToken cancellationToken)
+    {
+        var start = new ProcessStartInfo("dotnet")
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        start.ArgumentList.Add("vstest");
+        start.ArgumentList.Add(typeof(JinxingInspectionXlsxExporterTests).Assembly.Location);
+        start.ArgumentList.Add($"/TestCaseFilter:FullyQualifiedName={typeof(JinxingInspectionXlsxExporterTests).FullName}.{nameof(Export_CrossProcessAppendsKeepEveryInspection)}");
+        start.Environment[WorkerDirectoryVariable] = directory;
+        start.Environment[WorkerGateVariable] = gate;
+        start.Environment[WorkerNumberVariable] = number;
+        using var process = System.Diagnostics.Process.Start(start)!;
+        Task<string> output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        Task<string> error = process.StandardError.ReadToEndAsync(cancellationToken);
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+            Assert.True(process.ExitCode == 0, $"Report worker {number} exited with {process.ExitCode}.\n{await output}\n{await error}");
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync(CancellationToken.None);
+            }
         }
     }
 

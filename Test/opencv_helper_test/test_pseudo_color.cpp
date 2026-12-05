@@ -291,8 +291,22 @@ bool VerifyColorAutoRange(int depth)
     cv::Mat source = storage(cv::Rect(3, 1, 1921, 1081));
     source.setTo(cv::Scalar(44 * scale, 60 * scale, 120 * scale));
     source(cv::Rect(0, 0, 1, 1)).setTo(cv::Scalar(90 * scale, 30 * scale, 20 * scale));
+    source(cv::Rect(5, 17, 1, 1)).setTo(cv::Scalar(3 * scale, 60 * scale, 120 * scale));
+    source(cv::Rect(9, 530, 1, 1)).setTo(cv::Scalar(44 * scale, 7 * scale, 120 * scale));
+    source(cv::Rect(24, 901, 1, 1)).setTo(cv::Scalar(44 * scale, 60 * scale, 11 * scale));
     source(cv::Rect(source.cols - 1, source.rows - 1, 1, 1)).setTo(cv::Scalar(250 * scale, 230 * scale, 200 * scale));
     const HImage view = MakeImageView(source);
+    for (int channel = 0; channel < source.channels(); ++channel) {
+        cv::Mat plane;
+        cv::extractChannel(source, plane, channel);
+        double expectedMin, expectedMax;
+        cv::minMaxLoc(plane, &expectedMin, &expectedMax);
+        uint minimum, maximum;
+        if (M_GetMinMax(view, &minimum, &maximum, channel) != 0 || minimum != expectedMin || maximum != expectedMax) {
+            std::cerr << "Pseudo-color channel range differs on padded color input." << std::endl;
+            return false;
+        }
+    }
     for (const auto conversion : {cv::COLOR_BGR2GRAY, cv::COLOR_RGB2GRAY}) {
         cv::Mat gray;
         cv::cvtColor(source, gray, conversion);

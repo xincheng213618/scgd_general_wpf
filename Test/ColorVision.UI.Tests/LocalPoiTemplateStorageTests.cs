@@ -1,3 +1,4 @@
+using ColorVision.Core;
 using ColorVision.Database;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Templates;
@@ -5,6 +6,7 @@ using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
 using Newtonsoft.Json;
+using SqlSugar;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,6 +20,15 @@ public sealed class LocalPoiTemplateStorageTests
 {
     private static string NewPath() => Path.Combine(Path.GetTempPath(), "ColorVision-local-poi-tests", Guid.NewGuid().ToString("N"), "ColorVision.Local.db");
     private static PoiTemplateStorage Offline(string path) => new(new LocalTemplateStore(path), () => false, () => throw new Exception("Offline mode must never open MySQL."));
+    private static SqlSugarClient OpenServerDatabase(string path) => new(new ConnectionConfig
+    {
+        ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite, IsAutoCloseConnection = true,
+        InitKeyType = InitKeyType.Attribute,
+        ConfigureExternalServices = new ConfigureExternalServices
+        {
+            EntityService = (_, column) => { if (!column.IsPrimarykey) column.IsNullable = true; }
+        }
+    });
     private static PoiParam Sample() => new()
     {
         Id = -1, Name = "中心/边缘模板", Width = 640, Height = 480,
@@ -67,8 +78,108 @@ public sealed class LocalPoiTemplateStorageTests
         Assert.Equal(2, reopened.PoiPoints.Count);
         storage.Delete(value.Id);
         Assert.Empty(storage.Load());
+        Assert.Throws<InvalidDataException>(() => storage.SaveMetadata(masterOnly));
         Assert.Throws<InvalidDataException>(() => storage.Save(value));
+        Assert.Throws<InvalidOperationException>(() => storage.SaveMetadata(Sample()));
         Assert.Empty(storage.Load());
+    }
+
+    [Fact]
+    public void LocalRenamePreservesFlowUpdatedPointCoordinatesAndEditorCorners()
+    {
+        using var files = new FusionFixture();
+        var local = new LocalTemplateStore(Path.Combine(files.Directory, "poi.db"));
+        var storage = new PoiTemplateStorage(local, () => false);
+        var value = new PoiParam { Id = -1, Name = "定位区域" };
+        for (int index = 0; index < 4; index++)
+            value.PoiPoints.Add(new PoiPoint { Name = $"PointInt{index + 1}", PointType = PoiShape.Point });
+        storage.Save(value);
+        var selected = Assert.Single(storage.Load());
+
+        LuminousAreaPoint[] corners = [new(11, 21), new(50, 21), new(50, 51), new(11, 51)];
+        LocalLuminousAreaPoiTemplateUpdater.Update(value.Name, corners, null, storage);
+        var updated = local.ReadByName("poi", value.Name);
+        selected.Name = "重命名区域";
+        storage.SaveMetadata(selected);
+
+        var renamed = local.ReadByName("poi", selected.Name);
+        Assert.Equal(updated.Id, renamed.Id);
+        Assert.Equal(updated.CreatedUtc, renamed.CreatedUtc);
+        Assert.Equal(updated.Payload, renamed.Payload);
+        var saved = Assert.Single(storage.Load());
+        Assert.Equal(selected.Name, saved.Name);
+        Assert.Equal(11, saved.PoiPoints[0].PixX);
+        Assert.Equal((11, 21), (saved.PoiConfig.PointInt1.X, saved.PoiConfig.PointInt1.Y));
+        Assert.Equal((50, 51), (saved.PoiConfig.PointInt3.X, saved.PoiConfig.PointInt3.Y));
+    }
+
+    [Fact]
+    public void ServerRenameKeepsMasterAndDetailDataAndRejectsStaleTargets()
+    {
+        using var files = new FusionFixture();
+        string databasePath = Path.Combine(files.Directory, "server.db");
+        bool connected = true;
+        SqlSugarClient OpenServer() => OpenServerDatabase(databasePath);
+        using var db = OpenServer();
+        db.CodeFirst.InitTables<PoiMasterModel, PoiDetailModel>();
+        var storage = new PoiTemplateStorage(new LocalTemplateStore(Path.Combine(files.Directory, "local.db")), () => connected, OpenServer);
+        var value = Sample();
+        storage.Save(value);
+        var other = Sample();
+        other.Name = "独立模板";
+        storage.Save(other);
+
+        var master = db.Queryable<PoiMasterModel>().First(row => row.Id == value.Id);
+        master.Name = null;
+        master.CreateDate = new DateTime(2002, 3, 4, 12, 30, 0);
+        master.IsEnable = false;
+        master.Remark = "保留的主记录备注";
+        db.Updateable(master).ExecuteCommand();
+        var selected = storage.Load().Single(item => item.Id == value.Id);
+
+        var detail = db.Queryable<PoiDetailModel>().Where(row => row.Pid == value.Id).OrderBy(row => row.Id).First();
+        detail.PixX = 171;
+        detail.IsEnable = false;
+        detail.IsDelete = true;
+        detail.Remark = "保留的点明细备注";
+        db.Updateable(detail).ExecuteCommand();
+
+        var unrelatedLocal = Offline(Path.Combine(files.Directory, "unrelated.db"));
+        selected.Name = "服务器已重命名";
+        unrelatedLocal.SaveMetadata(selected);
+        selected.Name = "服务器再次重命名";
+        storage.SaveMetadata(selected);
+        storage.SaveMetadata(selected);
+
+        var renamed = db.Queryable<PoiMasterModel>().First(row => row.Id == value.Id);
+        Assert.Equal(selected.Name, renamed.Name);
+        Assert.Equal(master.CreateDate, renamed.CreateDate);
+        Assert.Equal(master.IsEnable, renamed.IsEnable);
+        Assert.Equal(master.Remark, renamed.Remark);
+        Assert.Equal(master.CreateDate, selected.TemplateDate);
+        var details = db.Queryable<PoiDetailModel>().Where(row => row.Pid == value.Id).OrderBy(row => row.Id).ToList();
+        Assert.Equal(2, details.Count);
+        Assert.Equal((detail.Id, detail.PixX, detail.IsEnable, detail.IsDelete, detail.Remark),
+            (details[0].Id, details[0].PixX, details[0].IsEnable, details[0].IsDelete, details[0].Remark));
+
+        TemplateOrderSwap.SwapRecords(db, true, value.Id, other.Id, selected.Name, other.Name);
+        string savedName = selected.Name;
+        selected.Name = "过期对象不能改名";
+        Assert.Throws<InvalidDataException>(() => storage.SaveMetadata(selected));
+        Assert.Equal(other.Name, db.Queryable<PoiMasterModel>().First(row => row.Id == value.Id).Name);
+
+        var current = storage.Load().Single(item => item.Id == other.Id);
+        current.Name = "断线对象不能改名";
+        connected = false;
+        Assert.Throws<InvalidOperationException>(() => storage.SaveMetadata(current));
+        connected = true;
+        renamed = db.Queryable<PoiMasterModel>().First(row => row.Id == other.Id);
+        Assert.Equal(savedName, renamed.Name);
+        renamed.IsDelete = true;
+        db.Updateable(renamed).ExecuteCommand();
+        Assert.Throws<InvalidDataException>(() => storage.SaveMetadata(current));
+        Assert.Equal(savedName, db.Queryable<PoiMasterModel>().First(row => row.Id == other.Id).Name);
+        Assert.Empty(unrelatedLocal.Load());
     }
 
     [Fact]
@@ -119,15 +230,7 @@ public sealed class LocalPoiTemplateStorageTests
         string path = NewPath();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         bool connected = true;
-        SqlSugar.SqlSugarClient OpenServer() => new(new SqlSugar.ConnectionConfig
-        {
-            ConnectionString = $"Data Source={path};Pooling=False", DbType = SqlSugar.DbType.Sqlite, IsAutoCloseConnection = true,
-            InitKeyType = SqlSugar.InitKeyType.Attribute,
-            ConfigureExternalServices = new SqlSugar.ConfigureExternalServices
-            {
-                EntityService = (_, column) => { if (!column.IsPrimarykey) column.IsNullable = true; }
-            }
-        });
+        SqlSugarClient OpenServer() => OpenServerDatabase(path);
         using (var db = OpenServer())
         {
             db.CodeFirst.InitTables<PoiMasterModel, PoiDetailModel>();

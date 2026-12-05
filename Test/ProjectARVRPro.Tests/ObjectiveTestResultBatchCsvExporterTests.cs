@@ -1,6 +1,8 @@
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
+using ProjectARVRPro.Process.Distortion;
+using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.MTF.MTF07.MTFH;
@@ -15,6 +17,38 @@ namespace ProjectARVRPro.Tests;
 
 public class ObjectiveTestResultBatchCsvExporterTests
 {
+    [Fact]
+    public void RingGhostMetricReplacementKeepsOtherOwnersAndUnidentifiedHistoryFirstWins()
+    {
+        var unrelated = new DistortionDynamicProcess { Config = new() { Name = "RingGhost" } };
+        var ghost = new RingGhostProcess();
+        ProjectARVRReuslt[] steps =
+        [
+            Step(1, unrelated, """{"Items":[{"Name":"GMR1","Value":3},{"Name":"GMR1","Value":9}]}"""),
+            Step(2, ghost, """{"OutputKey":"RingGhost","Status":"PASS","GMR1":{"Value":0.3},"GMR2":{"Value":0.2}}"""),
+            Step(3, ghost, """{"OutputKey":"RingGhost","Status":"PASS","GMR1":{"Value":0.5},"GMR2":{"Value":0.4}}"""),
+            Step(4, ghost, """{"Status":"DATA_ERROR"}"""),
+            Step(5, ghost, """{"OutputKey":"RingGhost"}"""),
+            Step(6, ghost, """{"OutputKey":"RingGhost","Status":"DATA_ERROR"}"""),
+        ];
+        steps[^1].ProcessTypeFullName = "Legacy.RingGhostProcess";
+        var reader = new ProjectARVRResultCsvExporter.FlowCsvReader([unrelated, ghost]);
+
+        var metrics = reader.CollectMetrics(steps);
+        Assert.Equal(new[] { "RingGhost_GMR1", "RingGhost_GMR2" }, metrics.Select(metric => metric.Header));
+        Assert.Equal(new[] { "3", "0.4" }, metrics.Select(metric => metric.Value));
+        var rows = reader.CollectRows(steps);
+        Assert.Equal(12, rows.Count);
+        Assert.All(rows.Skip(6), row => Assert.Equal("DATA_ERROR", row.TestResult));
+
+        static ProjectARVRReuslt Step(int id, IProcess process, string snapshot)
+        {
+            var step = new ProjectARVRReuslt { Id = id, ViewResultJson = snapshot };
+            ResultProcessResolver.Capture(step, process);
+            return step;
+        }
+    }
+
     [Fact]
     public void Collector_CoversStaticListsKeyedDynamicAndPoiResults()
     {

@@ -81,7 +81,7 @@ public sealed class ManualBranchNode : CVDeviceNode
 
 	private void Input_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
-		object data = e.Status == ConnectionStatus.Connected ? e.TargetOption.Data : null;
+		object data = e.Status == ConnectionStatus.Connected ? e.Data : null;
 		if (SelectedPath == ManualBranchPath.A)
 		{
 			outputA.TransferData(data);

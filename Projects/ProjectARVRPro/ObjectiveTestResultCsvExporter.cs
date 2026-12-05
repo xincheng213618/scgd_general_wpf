@@ -5,14 +5,13 @@ using ProjectARVRPro.Process.OpticCenter;
 using System.Collections;
 using System.ComponentModel;
 using System.Globalization;
-using System.IO;
 using System.Reflection;
 
 namespace ProjectARVRPro
 {
     public static class ObjectiveTestResultCsvExporter
     {
-        private static void CollectRows(object obj, string testScreenName, List<string> rows)
+        private static void CollectRows(object obj, string testScreenName, List<ObjectiveTestCsvRow> rows, bool useUniformityDisplayUnits)
         {
             PropertyInfo[] properties = obj.GetType().GetProperties();
             bool hasMultiplePoiCollections = properties.Count(property => property.PropertyType == typeof(List<PoixyuvData>)) > 1;
@@ -23,7 +22,8 @@ namespace ProjectARVRPro
                     var testItem = (ObjectiveTestItem)property.GetValue(obj);
                     if (testItem != null)
                     {
-                        rows.Add(FormatCsvRow(testScreenName, property.Name, testItem));
+                        double scale = useUniformityDisplayUnits ? ObjectiveTestCsvRowCollector.GetUniformityCsvScale(property, testItem) : 1;
+                        rows.Add(CreateCsvRow(testScreenName, property.Name, testItem, scale));
                     }
                 }
                 else if (property.PropertyType == typeof(List<PoixyuvData>))
@@ -51,7 +51,7 @@ namespace ProjectARVRPro
                         var childObj = property.GetValue(obj);
                         if (childObj != null)
                         {
-                            CollectRows(childObj, testScreenName, rows);
+                            CollectRows(childObj, testScreenName, rows, useUniformityDisplayUnits);
                         }
 
                     }
@@ -74,7 +74,7 @@ namespace ProjectARVRPro
         /// <summary>
         /// 处理集合类型，为每个元素添加序号后缀
         /// </summary>
-        private static void CollectRowsFromList(IList list, string baseTestScreenName, List<string> rows)
+        private static void CollectRowsFromList(IList list, string baseTestScreenName, List<ObjectiveTestCsvRow> rows, bool useUniformityDisplayUnits)
         {
             for (int i = 0; i < list.Count; i++)
             {
@@ -83,12 +83,12 @@ namespace ProjectARVRPro
                 {
                     // 生成带序号的名称，如 MTF1, MTF2, MTF3... 
                     string indexedName = $"{baseTestScreenName}{i + 1}";
-                    CollectRows(item, indexedName, rows);
+                    CollectRows(item, indexedName, rows, useUniformityDisplayUnits);
                 }
             }
         }
 
-        private static void CollectRowsFromKeyedResults<T>(IReadOnlyDictionary<string, T>? results, List<string> rows)
+        private static void CollectRowsFromKeyedResults<T>(IReadOnlyDictionary<string, T>? results, List<ObjectiveTestCsvRow> rows, bool useUniformityDisplayUnits)
         {
             if (results == null)
                 return;
@@ -96,33 +96,47 @@ namespace ProjectARVRPro
             foreach (KeyValuePair<string, T> item in results)
             {
                 if (item.Value is not null)
-                    CollectRows(item.Value, item.Key, rows);
+                    CollectRows(item.Value, item.Key, rows, useUniformityDisplayUnits);
             }
         }
 
 
-        private static string FormatCsvRow(string testScreenName, string propertyName, ObjectiveTestItem testItem)
+        private static ObjectiveTestCsvRow CreateCsvRow(string testScreenName, string propertyName, ObjectiveTestItem testItem, double scale = 1)
         {
             string testResult = testItem.TestResult ? "pass" : "fail";
             string testItemName = string.IsNullOrWhiteSpace(testItem.Name) ? propertyName : testItem.Name;
-            return ObjectiveTestCsvRow.FormatCsvLine(testScreenName, testItemName, FormatNumber(testItem.Value), testItem.Unit,
-                FormatNumber(testItem.LowLimit), FormatNumber(testItem.UpLimit), testResult);
+            return new ObjectiveTestCsvRow(testScreenName, testItemName, FormatNumber(testItem.Value * scale),
+                string.IsNullOrWhiteSpace(testItem.TestValue) ? FormatNumber(testItem.Value) : testItem.TestValue,
+                testItem.Unit ?? string.Empty, FormatNumber(testItem.LowLimit * scale), FormatNumber(testItem.UpLimit * scale), testResult);
         }
 
-        private static void AddPoiRows(string screen, PoixyuvData point, List<string> rows)
+        private static void AddPoiRows(string screen, PoixyuvData point, List<ObjectiveTestCsvRow> rows)
         {
-            rows.Add(ObjectiveTestCsvRow.FormatCsvLine(screen, $"{point.Name}(Lv)", FormatNumber(point.Y), "cd/m2", "0", "0", "None"));
-            rows.Add(ObjectiveTestCsvRow.FormatCsvLine(screen, $"{point.Name}(Cx)", FormatNumber(point.x), "None", "0", "0", "None"));
-            rows.Add(ObjectiveTestCsvRow.FormatCsvLine(screen, $"{point.Name}(Cy)", FormatNumber(point.y), "None", "0", "0", "None"));
-            rows.Add(ObjectiveTestCsvRow.FormatCsvLine(screen, $"{point.Name}(u')", FormatNumber(point.u), "None", "0", "0", "None"));
-            rows.Add(ObjectiveTestCsvRow.FormatCsvLine(screen, $"{point.Name}(v')", FormatNumber(point.v), "None", "0", "0", "None"));
+            rows.Add(CreatePoiRow(screen, $"{point.Name}(Lv)", point.Y, "cd/m2"));
+            rows.Add(CreatePoiRow(screen, $"{point.Name}(Cx)", point.x, "None"));
+            rows.Add(CreatePoiRow(screen, $"{point.Name}(Cy)", point.y, "None"));
+            rows.Add(CreatePoiRow(screen, $"{point.Name}(u')", point.u, "None"));
+            rows.Add(CreatePoiRow(screen, $"{point.Name}(v')", point.v, "None"));
+        }
+
+        private static ObjectiveTestCsvRow CreatePoiRow(string screen, string item, double value, string unit)
+        {
+            string formattedValue = FormatNumber(value);
+            return new ObjectiveTestCsvRow(screen, item, formattedValue, formattedValue, unit, "0", "0", "None");
         }
 
         private static string FormatNumber(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
-        public static void ExportToCsv(ObjectiveTestResult results, string filePath)
+        public static void ExportToCsv(ObjectiveTestResult results, string filePath) =>
+            AtomicResultFile.Write(filePath, stagingPath => WriteCsv(results, stagingPath, useUniformityDisplayUnits: true));
+
+        // The built-in LUX C_ writer uses the historic numeric scale.
+        internal static void WriteCsv(ObjectiveTestResult results, string filePath, bool useUniformityDisplayUnits = false)
+            => ProjectARVRResultCsvExporter.WriteRows(CollectRows(results, useUniformityDisplayUnits), filePath);
+
+        internal static IReadOnlyList<ObjectiveTestCsvRow> CollectRows(ObjectiveTestResult results, bool useUniformityDisplayUnits)
         {
-            var rows = new List<string> { ProjectARVRResultCsvExporter.Header };
+            var rows = new List<ObjectiveTestCsvRow>();
             foreach (var prop in results.GetType().GetProperties())
             {
                 // Skip dynamic dictionaries - handled separately below
@@ -130,6 +144,7 @@ namespace ProjectARVRPro
                     prop.Name == nameof(ObjectiveTestResult.DemuraTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicPoixyuvDatas) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicScreenDefectResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.DynamicRgbCrossResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicMTFHV058TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.MTFH07TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.MTFV07TestResults) ||
@@ -137,6 +152,7 @@ namespace ProjectARVRPro
                     prop.Name == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.ChessboardTestResults))
                     continue;
 
@@ -168,12 +184,12 @@ namespace ProjectARVRPro
                         // 检查是否为泛型集合类型 (如 List<T>)
                         if (childObj is IList list && prop.PropertyType.IsGenericType)
                         {
-                            CollectRowsFromList(list, raw, rows);
+                            CollectRowsFromList(list, raw, rows, useUniformityDisplayUnits);
                         }
                         else
                         {
                             // 非集合类型，保持原有逻辑
-                            CollectRows(childObj, raw, rows);
+                            CollectRows(childObj, raw, rows, useUniformityDisplayUnits);
                         }
                     }
                 }
@@ -189,20 +205,21 @@ namespace ProjectARVRPro
                     {
                         if (testItem != null)
                         {
-                            rows.Add(FormatCsvRow(testScreenName, testItem.Name, testItem));
+                            rows.Add(CreateCsvRow(testScreenName, testItem.Name, testItem));
                         }
                     }
                 }
             }
 
-            CollectRowsFromKeyedResults(results.DynamicMTFHV058TestResults, rows);
-            CollectRowsFromKeyedResults(results.MTFH07TestResults, rows);
-            CollectRowsFromKeyedResults(results.MTFV07TestResults, rows);
-            CollectRowsFromKeyedResults(results.LuminanceChromaticityTestResults, rows);
-            CollectRowsFromKeyedResults(results.LuminanceChromaticityYWTestResults, rows);
-            CollectRowsFromKeyedResults(results.FieldOfViewTestResults, rows);
-            CollectRowsFromKeyedResults(results.RingGhostTestResults, rows);
-            CollectRowsFromKeyedResults(results.ChessboardTestResults, rows);
+            CollectRowsFromKeyedResults(results.DynamicMTFHV058TestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.MTFH07TestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.MTFV07TestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.LuminanceChromaticityTestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.LuminanceChromaticityYWTestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.FieldOfViewTestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.RingGhostTestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.DragGhostTestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.ChessboardTestResults, rows, useUniformityDisplayUnits);
 
             if (results.DynamicPoixyuvDatas != null)
             {
@@ -214,7 +231,7 @@ namespace ProjectARVRPro
                 }
             }
 
-            File.WriteAllLines(filePath, rows);
+            return rows;
         }
     }
 

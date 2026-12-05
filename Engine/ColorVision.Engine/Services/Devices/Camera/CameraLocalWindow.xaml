@@ -119,6 +119,7 @@
                         <TextBlock Width="78" Text="{x:Static properties:Resources.CalibrationTemplate}" />
                         <ComboBox x:Name="ComboxCalibrationTemplate" DisplayMemberPath="Key" SelectedValuePath="Value" SelectionChanged="ComboxCalibrationTemplate_SelectionChanged" />
                     </DockPanel>
+                    <TextBlock x:Name="CalibrationAvailabilityText" Margin="0,0,0,3" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
 
                     <Grid Margin="0,6,0,3">
                         <Grid.ColumnDefinitions>
@@ -140,14 +141,14 @@
                     <StackPanel Margin="0,6,0,0">
                         <DockPanel Margin="0,0,0,3" IsEnabled="{Binding DisplayConfig.IsGainControlledByCalibrationGroup, Converter={StaticResource inverseBooleanConverter}}" ToolTip="{Binding DisplayConfig.GainSourceHint}" ToolTipService.ShowOnDisabled="True">
                             <TextBlock MinWidth="50" Margin="0,0,5,0" Text="{x:Static properties:Resources.Gain}" />
-                            <TextBox MinWidth="60" DockPanel.Dock="Right" Text="{Binding DisplayConfig.Gain, StringFormat=F2, UpdateSourceTrigger=PropertyChanged}" />
-                            <hc:PreviewSlider TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="10" ValueChanged="PreviewSliderLocalGain_ValueChanged1" Value="{Binding DisplayConfig.Gain}" Minimum="{Binding PhyCamera.Config.CameraParameterLimit.GainMin, FallbackValue=0, TargetNullValue=0}" Maximum="{Binding PhyCamera.Config.CameraParameterLimit.GainMax, FallbackValue=100, TargetNullValue=100}" />
+                            <TextBox MinWidth="60" DockPanel.Dock="Right" Text="{local:CameraAcquisitionInput Gain, UpdateSourceTrigger=PropertyChanged}" />
+                            <hc:PreviewSlider TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="10" ValueChanged="PreviewSliderLocalGain_ValueChanged1" Value="{Binding DisplayConfig.Gain}" Minimum="{Binding Config.GainRange.Minimum}" Maximum="{Binding Config.GainRange.Maximum}" />
                         </DockPanel>
 
                         <StackPanel Visibility="{Binding Config.IsExpThree, Converter={StaticResource bool2VisibilityConverter1}}">
                             <DockPanel Margin="0,0,0,3">
                                 <TextBlock MinWidth="50" Margin="0,0,5,0" Text="{x:Static properties:Resources.ExpTime}" />
-                                <TextBox MinWidth="60" DockPanel.Dock="Right" Text="{Binding DisplayConfig.ExpTime, StringFormat=F2, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBox MinWidth="60" DockPanel.Dock="Right" Text="{local:CameraAcquisitionInput ExpTime, UpdateSourceTrigger=PropertyChanged}" />
                                 <hc:PreviewSlider TickFrequency="0.001" IsSnapToTickEnabled="True" SmallChange="0.001" LargeChange="0.01" ValueChanged="PreviewSliderLocalExp_ValueChanged" Value="{Binding DisplayConfig.ExpTimeLog}" Minimum="{Binding Config.ExpTimeMinLog}" Maximum="{Binding Config.ExpTimeMaxLog}" />
                             </DockPanel>
                         </StackPanel>
@@ -155,17 +156,17 @@
                         <StackPanel Visibility="{Binding Config.IsExpThree, Converter={StaticResource bool2VisibilityConverter}}">
                             <DockPanel Margin="0,0,0,3">
                                 <TextBlock MinWidth="50" Margin="0,0,5,0" Text="{x:Static properties:Resources.ExposureRLabel}" />
-                                <TextBox MinWidth="60" DockPanel.Dock="Right" Text="{Binding DisplayConfig.ExpTimeR, StringFormat=F2, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBox MinWidth="60" DockPanel.Dock="Right" Text="{local:CameraAcquisitionInput ExpTimeR, UpdateSourceTrigger=PropertyChanged}" />
                                 <hc:PreviewSlider TickFrequency="0.001" IsSnapToTickEnabled="True" SmallChange="0.001" LargeChange="0.01" Value="{Binding DisplayConfig.ExpTimeRLog}" Minimum="{Binding Config.ExpTimeMinLog}" Maximum="{Binding Config.ExpTimeMaxLog}" />
                             </DockPanel>
                             <DockPanel Margin="0,0,0,3">
                                 <TextBlock MinWidth="50" Margin="0,0,5,0" Text="{x:Static properties:Resources.ExposureGLabel}" />
-                                <TextBox MinWidth="60" DockPanel.Dock="Right" Text="{Binding DisplayConfig.ExpTimeG, StringFormat=F2, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBox MinWidth="60" DockPanel.Dock="Right" Text="{local:CameraAcquisitionInput ExpTimeG, UpdateSourceTrigger=PropertyChanged}" />
                                 <hc:PreviewSlider TickFrequency="0.001" IsSnapToTickEnabled="True" SmallChange="0.001" LargeChange="0.01" Value="{Binding DisplayConfig.ExpTimeGLog}" Minimum="{Binding Config.ExpTimeMinLog}" Maximum="{Binding Config.ExpTimeMaxLog}" />
                             </DockPanel>
                             <DockPanel Margin="0,0,0,3">
                                 <TextBlock MinWidth="50" Margin="0,0,5,0" Text="{x:Static properties:Resources.ExposureBLabel}" />
-                                <TextBox MinWidth="60" DockPanel.Dock="Right" Text="{Binding DisplayConfig.ExpTimeB, StringFormat=F2, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBox MinWidth="60" DockPanel.Dock="Right" Text="{local:CameraAcquisitionInput ExpTimeB, UpdateSourceTrigger=PropertyChanged}" />
                                 <hc:PreviewSlider TickFrequency="0.001" IsSnapToTickEnabled="True" SmallChange="0.001" LargeChange="0.01" Value="{Binding DisplayConfig.ExpTimeBLog}" Minimum="{Binding Config.ExpTimeMinLog}" Maximum="{Binding Config.ExpTimeMaxLog}" />
                             </DockPanel>
                         </StackPanel>

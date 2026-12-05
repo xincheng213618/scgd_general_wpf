@@ -12,6 +12,7 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
     internal sealed class HeightMapDxGeometry
     {
         private const byte VisibleAlphaThreshold = 127;
+        private const int GradientRange = 2 * byte.MaxValue + 1;
         private const int ParallelVertexThreshold = 512 * 1024;
         private const int MaxMeshWorkers = 4;
 
@@ -61,6 +62,13 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
             int cellCount = checked((width - 1) * (height - 1));
             float dx = (float)(worldWidth / (width - 1));
             float dy = (float)(worldHeight / (height - 1));
+            float denominatorX = 255f * dx, denominatorY = 255f * dy;
+            float centeredDenominatorX = 510f * dx, centeredDenominatorY = 510f * dy;
+            // Every gray difference is in [-255, 255]. Large meshes reuse the same slopes.
+            float[]? slopesX = count >= ParallelVertexThreshold ? BuildSlopes(denominatorX, centeredDenominatorX) : null;
+            float[]? slopesY = count >= ParallelVertexThreshold ? BuildSlopes(denominatorY, centeredDenominatorY) : null;
+            byte[] grayValues = sample.Gray;
+            byte[]? sampleAlpha = sample.Alpha;
             HeightMapSample maskSource = transparencySource ?? sample;
             byte[]? mask = maskSource.Alpha;
             // A missing visibility array means every mesh cell is visible.
@@ -73,18 +81,31 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
                 int cellsInRow = visibleCells != null && y + 1 < height ? width - 1 : 0;
                 int visibleInRow = 0;
                 int rowStart = y * width;
+                int topRow = y > 0 ? rowStart - width : rowStart;
+                int bottomRow = y + 1 < height ? rowStart + width : rowStart;
+                float positionY = (height - 1 - y) * dy;
                 for (int x = 0; x < width; x++)
                 {
                     int index = rowStart + x;
-                    byte gray = sample.Gray[index];
-                    positions[index] = new Vector3(x * dx, (height - 1 - y) * dy, gray / 255f);
+                    byte gray = grayValues[index];
+                    positions[index] = new Vector3(x * dx, positionY, gray / 255f);
                     uv[index] = new Vector2((gray + 0.5f) / 256f, 0.5f);
-                    int left = x > 0 && IsVisible(sample, index - 1) ? index - 1 : index;
-                    int right = x + 1 < width && IsVisible(sample, index + 1) ? index + 1 : index;
-                    int top = y > 0 && IsVisible(sample, index - width) ? index - width : index;
-                    int bottom = y + 1 < height && IsVisible(sample, index + width) ? index + width : index;
-                    float gradientX = (sample.Gray[right] - sample.Gray[left]) / (255f * Math.Max(1, right - left) * dx);
-                    float gradientY = (sample.Gray[bottom] - sample.Gray[top]) / (255f * Math.Max(1, (bottom - top) / width) * dy);
+                    int left = x > 0 ? index - 1 : index;
+                    int right = x + 1 < width ? index + 1 : index;
+                    int top = topRow + x;
+                    int bottom = bottomRow + x;
+                    if (sampleAlpha != null)
+                    {
+                        if (sampleAlpha[left] <= VisibleAlphaThreshold) left = index;
+                        if (sampleAlpha[right] <= VisibleAlphaThreshold) right = index;
+                        if (sampleAlpha[top] <= VisibleAlphaThreshold) top = index;
+                        if (sampleAlpha[bottom] <= VisibleAlphaThreshold) bottom = index;
+                    }
+
+                    float gradientX = GetSlope(grayValues[right] - grayValues[left], left != index && right != index,
+                        slopesX, denominatorX, centeredDenominatorX);
+                    float gradientY = GetSlope(grayValues[bottom] - grayValues[top], top != index && bottom != index,
+                        slopesY, denominatorY, centeredDenominatorY);
                     normals[index] = Vector3.Normalize(new Vector3(-gradientX, gradientY, 1));
                     if (x < cellsInRow)
                     {
@@ -159,6 +180,22 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
             return collection.GetInternalArray();
         }
 
+        private static float[] BuildSlopes(float denominator, float centeredDenominator)
+        {
+            float[] slopes = new float[2 * GradientRange];
+            for (int i = 0; i < GradientRange; i++)
+            {
+                int difference = i - byte.MaxValue;
+                slopes[i] = difference / denominator;
+                slopes[GradientRange + i] = difference / centeredDenominator;
+            }
+            return slopes;
+        }
+
+        private static float GetSlope(int difference, bool centered, float[]? slopes, float denominator, float centeredDenominator)
+            => slopes == null ? difference / (centered ? centeredDenominator : denominator)
+                : slopes[(centered ? GradientRange : 0) + difference + byte.MaxValue];
+
         public static HeightMapSample Reduce(HeightMapSample source, int maxWidth, int maxHeight, CancellationToken token)
         {
             (int width, int height) = HeightMapPixelSampler.CalculateFitSize(source.Width, source.Height, maxWidth, maxHeight);
@@ -186,8 +223,6 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
             }
             return new HeightMapSample(gray, alpha, width, height);
         }
-
-        private static bool IsVisible(HeightMapSample sample, int index) => sample.Alpha == null || sample.Alpha[index] > VisibleAlphaThreshold;
 
         private static bool IsCoarseCellVisible(HeightMapSample source, int x, int y, int width, int height)
         {

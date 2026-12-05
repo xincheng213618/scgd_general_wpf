@@ -138,6 +138,9 @@ public enum AlgorithmInputOwnership
 
 public sealed class AlgorithmInput
 {
+    /// <summary>A single plane of calibrated, linear CIE Y luminance.</summary>
+    public const string CieLuminance = "cie-luminance";
+
     public required string Name { get; init; }
 
     public required AlgorithmImageBuffer Image { get; init; }

@@ -4,6 +4,15 @@
     <SolidColorBrush x:Key="CV.Surface.Window"
                      Color="{DynamicResource CV.Color.Surface.Window}" />
 
+    <SolidColorBrush x:Key="CV.Surface.WorkspaceChrome" Color="{DynamicResource CV.Color.Docking.Chrome}" />
+    <SolidColorBrush x:Key="CV.Surface.WorkspaceHover" Color="{DynamicResource CV.Color.Docking.Hover}" />
+    <SolidColorBrush x:Key="CV.Surface.WorkspaceIcon" Color="{DynamicResource CV.Color.Docking.Hover}" Opacity="0.66" />
+    <SolidColorBrush x:Key="CV.Surface.WorkspacePressed" Color="{DynamicResource CV.Color.Docking.Pressed}" />
+    <SolidColorBrush x:Key="CV.Text.WorkspaceMuted" Color="{DynamicResource CV.Color.Docking.MutedText}" />
+    <SolidColorBrush x:Key="CV.Border.Workspace" Color="{DynamicResource CV.Color.Docking.Border}" />
+    <SolidColorBrush x:Key="CV.Border.WorkspaceSelection" Color="{DynamicResource CV.Color.Docking.Accent}" Opacity="0.62" />
+    <SolidColorBrush x:Key="CV.Surface.DeviceCard" Color="{DynamicResource CV.Color.Surface.DeviceCard}" />
+
     <SolidColorBrush x:Key="CV.Surface.Control"
                      Color="{DynamicResource CV.Color.Surface.Control}" />
 

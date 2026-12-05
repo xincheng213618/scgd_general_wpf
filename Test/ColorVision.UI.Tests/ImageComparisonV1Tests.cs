@@ -2,6 +2,7 @@ using ColorVision.Algorithms;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparison;
+using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -52,6 +53,50 @@ public sealed class ImageComparisonV1Tests
         Assert.Equal(6, Measurement(result, "comparison.finite_sample_count"));
         AlgorithmTableArtifact table = result.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!;
         Assert.Equal(new[] { "B", "G", "R" }, table.Rows.Select(row => row["Channel"].GetString()));
+    }
+
+    [Theory]
+    [InlineData(AlgorithmImageFormat.Gray16)]
+    [InlineData(AlgorithmImageFormat.Bgr48)]
+    public async Task SixteenBitMetricsRoundExactSquaredSumsAboveDoubleIntegerPrecision(AlgorithmImageFormat format)
+    {
+        const int side = 1537;
+        int channels = format.Channels(), pixelBytes = format.BytesPerPixel();
+        int stride = side * pixelBytes + 3;
+        byte[] left = new byte[side * stride];
+        byte[] right = new byte[left.Length];
+        Array.Fill(left, byte.MaxValue);
+        int lastPixel = (side - 1) * (stride + pixelBytes);
+        for (int channel = 0; channel < channels; channel++)
+        {
+            left[channel * sizeof(ushort)] -= (byte)(channel + 1);
+            int tail = lastPixel + channel * sizeof(ushort);
+            BinaryPrimitives.WriteUInt16LittleEndian(left.AsSpan(tail), (ushort)(channel + 4));
+            BinaryPrimitives.WriteUInt16LittleEndian(right.AsSpan(tail), ushort.MaxValue);
+        }
+        using AlgorithmImageBuffer reference = new(side, side, stride, format, left);
+        using AlgorithmImageBuffer candidate = new(side, side, stride, format, right);
+        using AlgorithmResult result = await RunAsync(reference, candidate,
+            new ImageComparisonParameters { EnableSsim = false, EnableAlignmentPrecheck = false },
+            outputs: ImageComparisonArtifactOutputs.None);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!.Rows;
+        const ulong pixels = side * side;
+        const ulong maximum = ushort.MaxValue;
+        ulong total = 0;
+        for (int channel = 0; channel < channels; channel++)
+        {
+            ulong first = maximum - (ulong)(channel + 1);
+            ulong last = maximum - (ulong)(channel + 4);
+            ulong exact = (pixels - 2) * maximum * maximum + first * first + last * last;
+            Assert.Equal((double)exact / pixels, rows[channel]["MSE"].GetDouble());
+            total += exact;
+        }
+        ulong count = pixels * (ulong)channels;
+        Assert.Equal((double)total / count, Measurement(result, "comparison.mse"));
+        Assert.Equal(ushort.MaxValue, Measurement(result, "comparison.max_abs_difference"));
+        Assert.Equal((double)count, Measurement(result, "comparison.finite_sample_count"));
     }
 
     [Fact]

@@ -10,6 +10,7 @@ using ST.Library.UI.NodeEditor;
 namespace FlowEngineLib.Node.Camera;
 
 [STNode("相机", CategoryOrder = 200, NodeOrder = 110)]
+[System.Obsolete("Hidden from the node catalog; retained for loading existing flows.")]
 [STNodeSerializationModel("FlowEngineLib.dll|FlowEngineLib.Node.Camera.CVAOI2CameraNode")]
 public class CVAOI2CameraNode : CVBaseServerNodeHub
 {

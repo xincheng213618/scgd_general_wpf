@@ -723,22 +723,18 @@ namespace ColorVision.Recovery
         private StartupRecoveryPluginItem[] GetSelectedPlugins() =>
             Plugins.Where(item => item.IsSelected && !item.IsBackupOnly).ToArray();
 
-        private static void PersistDisabledPlugins(IEnumerable<StartupRecoveryPluginItem> selectedPlugins)
+        private void PersistDisabledPlugins(IEnumerable<StartupRecoveryPluginItem> selectedPlugins)
         {
             PluginLoaderConfig config = PluginLoaderConfig.Instance;
+            var manifestIds = Plugins.Where(item => !item.IsBackupOnly)
+                .Select(item => item.PluginId)
+                .OfType<string>()
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (StartupRecoveryPluginItem item in selectedPlugins)
             {
-                KeyValuePair<string, PluginInfo> existingPair = config.Plugins
-                    .FirstOrDefault(pair =>
-                        string.Equals(pair.Key, item.PluginKey, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(pair.Key, item.DirectoryName, StringComparison.OrdinalIgnoreCase));
-
-                PluginInfo pluginInfo;
-                if (existingPair.Value != null)
-                {
-                    pluginInfo = existingPair.Value;
-                }
-                else
+                string? directoryAlias = item.PluginId != null && manifestIds.Contains(item.DirectoryName) ? null : item.DirectoryName;
+                PluginInfo? pluginInfo = config.FindPlugin(item.PluginId, directoryAlias);
+                if (pluginInfo == null)
                 {
                     pluginInfo = new PluginInfo
                     {

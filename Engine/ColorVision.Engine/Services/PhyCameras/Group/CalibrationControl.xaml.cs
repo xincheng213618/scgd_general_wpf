@@ -24,6 +24,8 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
         public string Title { get; }
         public CalibrationBase Calibration { get; }
         public List<CalibrationResource> Resources { get; }
+        public bool HasLeadingSeparator { get => hasLeadingSeparator; internal set => SetProperty(ref hasLeadingSeparator, value); }
+        private bool hasLeadingSeparator;
         public CalibrationResource? Resource => Resources.FirstOrDefault(resource => resource.Name == Calibration.FilePath);
         public string FileReference
         {
@@ -80,21 +82,12 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
                 }
             }
         }
-
-        /// <summary>
-        /// 将所有选中状态重置为 false
-        /// </summary>
-        public static void ClearSelection(CalibrationParam param)
-        {
-            foreach (var slot in CalibrationSlotDefinitions.AllSlots)
-            {
-                slot.ParamGetter(param).IsSelected = false;
-            }
-        }
     }
 
     public partial class CalibrationControl : UserControl
     {
+        private bool updatingImagingCheckBox;
+
         public CalibrationParam CalibrationParam { get => _CalibrationParam; set { _CalibrationParam = value;} }
         private CalibrationParam _CalibrationParam;
 
@@ -121,8 +114,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
 
         public ObservableCollection<GroupResource> groupResources { get; set; } = new ObservableCollection<GroupResource>();
         public ObservableCollection<CalibrationControlRow> NormalRows { get; } = new();
-        public ObservableCollection<CalibrationControlRow> PrimaryColorRows { get; } = new();
-        public ObservableCollection<CalibrationControlRow> SecondaryColorRows { get; } = new();
+        public ObservableCollection<CalibrationControlRow> ColorRows { get; } = new();
         TempCache TempCache { get; set; } = new TempCache();
 
         /// <summary>
@@ -171,31 +163,29 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
         {
             ComboBoxList.SelectionChanged -= ComboBox_SelectionChanged;
 
+            TempCache.SaveFrom(calibrationParam);
             CalibrationParam = calibrationParam;
             DataContext = CalibrationParam;
-
-            TempCache.SaveFrom(calibrationParam);
-
-            ComboBoxList.Text = calibrationParam.CalibrationMode;
-            ComboBoxList.SelectionChanged += ComboBox_SelectionChanged;
-
-            if (string.IsNullOrWhiteSpace(calibrationParam.CalibrationMode) && groupResources.Count > 0)
+            ComboBoxList.SetCurrentValue(ComboBox.TextProperty, TempCache.Cache ?? string.Empty);
+            if (string.IsNullOrWhiteSpace(TempCache.Cache) && groupResources.Count > 0)
             {
                 ComboBoxList.SelectedIndex = 0;
+                ApplyGroup(groupResources[0]);
             }
-
-            if (ComboBoxList.SelectedValue is GroupResource groupResource)
+            else
             {
-                SyncFileExistence(CalibrationParam, groupResource);
+                var groupResource = ComboBoxList.SelectedItem as GroupResource;
+                if (groupResource != null)
+                    SyncFileExistence(CalibrationParam, groupResource);
                 RefreshRows(groupResource);
             }
+
+            ComboBoxList.SelectionChanged += ComboBox_SelectionChanged;
         }
 
 
         private void UserControl_Initialized(object sender, System.EventArgs e)
         {
-            uploadbutton.DataContext = PhyCamera;
-
             void UpdateDefaultStyle()   
             {
                 string selectedName = CalibrationParam?.CalibrationMode;
@@ -234,66 +224,126 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
 
         private void ComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (sender is ComboBox comboBox)
+            if (ComboBoxList.SelectedItem is GroupResource groupResource)
+                ApplyGroup(groupResource);
+            else
             {
                 ClearAllFilePaths(CalibrationParam);
-
-                if (comboBox.SelectedValue is GroupResource groupResource)
-                {
-                    if (groupResource.Name == TempCache.Cache)
-                    {
-                        TempCache.RestoreTo(CalibrationParam);
-                    }
-                    else
-                    {
-                        TempCache.ClearSelection(CalibrationParam);
-                    }
-
-                    SyncFileExistence(CalibrationParam, groupResource);
-                    SyncFilePathsAndIds(CalibrationParam, groupResource);
-                    RefreshRows(groupResource);
-                }
-                else
-                {
-                    RefreshRows(null);
-                }
+                RefreshRows(null);
             }
+        }
+
+        private void ApplyGroup(GroupResource groupResource)
+        {
+            SyncFileExistence(CalibrationParam, groupResource);
+            SyncFilePathsAndIds(CalibrationParam, groupResource);
+            if (groupResource.Name == TempCache.Cache)
+                TempCache.RestoreTo(CalibrationParam);
+            else
+            {
+                foreach (var slot in CalibrationSlotDefinitions.AllSlots)
+                {
+                    var calibration = slot.ParamGetter(CalibrationParam);
+                    if (calibration.IsSelected)
+                        calibration.IsSelected = false;
+                }
+                UpdateImagingSelection(select: true);
+            }
+            RefreshRows(groupResource);
+        }
+
+        private IEnumerable<CalibrationBase> GetConfiguredImagingCalibrations() => CalibrationSlotDefinitions.NormalSlots
+            .Select(slot => slot.ParamGetter(CalibrationParam))
+            .Where(calibration => !string.IsNullOrWhiteSpace(calibration.FilePath));
+
+        private void UpdateImagingSelection(bool? select)
+        {
+            foreach (var calibration in GetConfiguredImagingCalibrations())
+            {
+                bool selected = select ?? !calibration.IsSelected;
+                if (calibration.IsSelected != selected)
+                    calibration.IsSelected = selected;
+            }
+        }
+
+        private void ToggleImagingSelection(object sender, System.Windows.RoutedEventArgs e)
+        {
+            if (!updatingImagingCheckBox && ComboBoxList.SelectedItem is GroupResource)
+                UpdateImagingSelection(select: !GetConfiguredImagingCalibrations().All(calibration => calibration.IsSelected));
+        }
+
+        private void InvertSelection_Click(object sender, System.Windows.RoutedEventArgs e)
+        {
+            if (ComboBoxList.SelectedItem is GroupResource)
+                UpdateImagingSelection(select: null);
         }
 
         private void RefreshRows(GroupResource? groupResource)
         {
             foreach (var row in NormalRows)
-                PropertyChangedEventManager.RemoveHandler(row.Calibration, SelectionOrderChanged, nameof(CalibrationBase.IsSelected));
+            {
+                PropertyChangedEventManager.RemoveHandler(row.Calibration, ImagingSelectionChanged, nameof(CalibrationBase.IsSelected));
+                PropertyChangedEventManager.RemoveHandler(row.Calibration, ImagingSelectionChanged, nameof(CalibrationBase.FilePath));
+            }
             NormalRows.Clear();
-            PrimaryColorRows.Clear();
-            SecondaryColorRows.Clear();
+            ColorRows.Clear();
 
             if (groupResource == null)
+            {
+                RefreshImagingSelection();
                 return;
+            }
 
             foreach (var slot in CalibrationSlotDefinitions.NormalSlotsFor(CalibrationParam.Normal))
             {
                 var calibration = slot.ParamGetter(CalibrationParam);
                 if (string.IsNullOrWhiteSpace(calibration.FilePath))
                     continue;
-                NormalRows.Add(new CalibrationControlRow(slot, calibration, PhyCamera.VisualChildren.OfType<CalibrationResource>()));
-                if (slot.ServiceType is ServiceTypes.DSNU or ServiceTypes.DarkNoise or ServiceTypes.DefectPoint)
-                    PropertyChangedEventManager.AddHandler(calibration, SelectionOrderChanged, nameof(CalibrationBase.IsSelected));
+                NormalRows.Add(new CalibrationControlRow(slot, calibration, PhyCamera.VisualChildren.OfType<CalibrationResource>())
+                {
+                    HasLeadingSeparator = NormalRows.Count > 0,
+                });
+                PropertyChangedEventManager.AddHandler(calibration, ImagingSelectionChanged, nameof(CalibrationBase.IsSelected));
+                PropertyChangedEventManager.AddHandler(calibration, ImagingSelectionChanged, nameof(CalibrationBase.FilePath));
             }
 
-            foreach (var slot in CalibrationSlotDefinitions.ColorSlots)
+            foreach (var slot in CalibrationSlotDefinitions.ColorSlots.OrderBy(slot => slot.ServiceType is ServiceTypes.Luminance or ServiceTypes.LumFourColor ? 0 : 1))
             {
-                if (string.IsNullOrWhiteSpace(slot.ParamGetter(CalibrationParam).FilePath))
-                    continue;
+                var calibration = slot.ParamGetter(CalibrationParam);
+                if (!string.IsNullOrWhiteSpace(calibration.FilePath))
+                    ColorRows.Add(new CalibrationControlRow(slot, calibration, PhyCamera.VisualChildren.OfType<CalibrationResource>())
+                    {
+                        HasLeadingSeparator = ColorRows.Count > 0,
+                    });
+            }
+            RefreshImagingSelection();
+        }
 
-                ObservableCollection<CalibrationControlRow> target = slot.ServiceType is ServiceTypes.Luminance or ServiceTypes.LumFourColor
-                    ? PrimaryColorRows
-                    : SecondaryColorRows;
-                target.Add(new CalibrationControlRow(slot, slot.ParamGetter(CalibrationParam), PhyCamera.VisualChildren.OfType<CalibrationResource>()));
+        private void ImagingSelectionChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(CalibrationBase.IsSelected))
+                UpdateImagingOrder();
+            RefreshImagingSelection();
+        }
+
+        private void RefreshImagingSelection()
+        {
+            CalibrationBase[] configured = ComboBoxList.SelectedItem is GroupResource ? GetConfiguredImagingCalibrations().ToArray() : [];
+            int selected = configured.Count(calibration => calibration.IsSelected);
+            SelectAllCheckBox.IsEnabled = configured.Length > 0;
+            InvertSelectionButton.IsEnabled = configured.Length > 0;
+            updatingImagingCheckBox = true;
+            try
+            {
+                SelectAllCheckBox.IsChecked = selected == 0 ? false : selected == configured.Length ? true : null;
+            }
+            finally
+            {
+                updatingImagingCheckBox = false;
             }
         }
 
-        private void SelectionOrderChanged(object? sender, PropertyChangedEventArgs e)
+        private void UpdateImagingOrder()
         {
             int index = 0;
             foreach (var slot in CalibrationSlotDefinitions.NormalSlotsFor(CalibrationParam.Normal))
@@ -302,6 +352,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
                 if (row == null) continue;
                 int current = NormalRows.IndexOf(row);
                 if (current != index) NormalRows.Move(current, index);
+                row.HasLeadingSeparator = index > 0;
                 index++;
             }
         }

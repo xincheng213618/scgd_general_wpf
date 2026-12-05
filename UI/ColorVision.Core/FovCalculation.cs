@@ -75,28 +75,8 @@ namespace ColorVision.Core
             {
                 ValidateCalibration(fovDist, cameraDegrees);
                 var boundary = FovCurvedBoundaryDetector.Detect(image, roi);
-                FovBoundaryGeometry geometry = boundary.Geometry;
-                double diagonal1 = PixelDistanceToDegrees(Distance(geometry.DiagonalPoints[3], geometry.DiagonalPoints[1]), fovDist, cameraDegrees);
-                double diagonal2 = PixelDistanceToDegrees(Distance(geometry.DiagonalPoints[0], geometry.DiagonalPoints[2]), fovDist, cameraDegrees);
-                return new FovCalculationResult
-                {
-                    Measurement = new FovMeasurement
-                    {
-                        Corners = Array.Empty<LuminousAreaPoint>(),
-                        Mode = mode,
-                        Boundary = geometry,
-                        FovDist = fovDist,
-                        CameraDegrees = cameraDegrees,
-                        HorizontalFovDegrees = PixelDistanceToDegrees(geometry.Contour.Max(point => point.X) - geometry.Contour.Min(point => point.X), fovDist, cameraDegrees),
-                        VerticalFovDegrees = PixelDistanceToDegrees(geometry.Contour.Max(point => point.Y) - geometry.Contour.Min(point => point.Y), fovDist, cameraDegrees),
-                        DirectionalHorizontalFovDegrees = PixelDistanceToDegrees(Distance(geometry.Left, geometry.Right), fovDist, cameraDegrees),
-                        DirectionalVerticalFovDegrees = PixelDistanceToDegrees(Distance(geometry.Top, geometry.Bottom), fovDist, cameraDegrees),
-                        DiagonalFovDegrees = (diagonal1 + diagonal2) / 2,
-                        LeftDownToRightUpDegrees = diagonal1,
-                        LeftUpToRightDownDegrees = diagonal2
-                    },
-                    Detection = boundary.Detection
-                };
+                return CalculateFromBoundary(boundary.Geometry, fovDist, cameraDegrees,
+                    boundary.Detection.Confidence, boundary.Detection.Diagnostic);
             }
             if (mode != FovMeasurementMode.FourCorners)
                 throw new ArgumentOutOfRangeException(nameof(mode), "Unsupported FOV measurement mode.");
@@ -161,6 +141,46 @@ namespace ColorVision.Core
             Measurement = Calculate(corners, fovDist, cameraDegrees),
             UsedProvidedCorners = true
         };
+
+        public static FovCalculationResult CalculateFromBoundary(
+            FovBoundaryGeometry geometry,
+            double fovDist,
+            double cameraDegrees,
+            double? edgeContrast,
+            string diagnostic)
+        {
+            ArgumentNullException.ThrowIfNull(geometry);
+            ValidateCalibration(fovDist, cameraDegrees);
+            if (geometry.Contour is not { Count: >= 3 } || !geometry.Contour.All(IsFinitePoint)
+                || geometry.DiagonalPoints is not { Count: 4 } || !geometry.DiagonalPoints.All(IsFinitePoint)
+                || !IsFinitePoint(geometry.Center) || !IsFinitePoint(geometry.Left) || !IsFinitePoint(geometry.Right)
+                || !IsFinitePoint(geometry.Top) || !IsFinitePoint(geometry.Bottom))
+                throw new ArgumentException("FOV contour or measurement endpoints are invalid.", nameof(geometry));
+
+            double diagonal1 = PixelDistanceToDegrees(Distance(geometry.DiagonalPoints[3], geometry.DiagonalPoints[1]), fovDist, cameraDegrees);
+            double diagonal2 = PixelDistanceToDegrees(Distance(geometry.DiagonalPoints[0], geometry.DiagonalPoints[2]), fovDist, cameraDegrees);
+            return new FovCalculationResult
+            {
+                Measurement = new FovMeasurement
+                {
+                    Corners = Array.Empty<LuminousAreaPoint>(),
+                    Mode = FovMeasurementMode.CurvedBoundary,
+                    Boundary = geometry,
+                    FovDist = fovDist,
+                    CameraDegrees = cameraDegrees,
+                    HorizontalFovDegrees = PixelDistanceToDegrees(geometry.Contour.Max(point => point.X) - geometry.Contour.Min(point => point.X), fovDist, cameraDegrees),
+                    VerticalFovDegrees = PixelDistanceToDegrees(geometry.Contour.Max(point => point.Y) - geometry.Contour.Min(point => point.Y), fovDist, cameraDegrees),
+                    DirectionalHorizontalFovDegrees = PixelDistanceToDegrees(Distance(geometry.Left, geometry.Right), fovDist, cameraDegrees),
+                    DirectionalVerticalFovDegrees = PixelDistanceToDegrees(Distance(geometry.Top, geometry.Bottom), fovDist, cameraDegrees),
+                    DiagonalFovDegrees = (diagonal1 + diagonal2) / 2,
+                    LeftDownToRightUpDegrees = diagonal1,
+                    LeftUpToRightDownDegrees = diagonal2
+                },
+                Detection = new LuminousAreaDetectionResult(true, "CurvedBoundary", null, edgeContrast, null, string.Empty, null, diagnostic: diagnostic)
+            };
+        }
+
+        private static bool IsFinitePoint(LuminousAreaPoint point) => double.IsFinite(point.X) && double.IsFinite(point.Y);
 
         public static FovMeasurement Calculate(
             IReadOnlyList<LuminousAreaPoint> corners,

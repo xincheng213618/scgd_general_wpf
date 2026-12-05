@@ -16,6 +16,10 @@ public sealed class ImageDocument : IDisposable
     private readonly Dispatcher _dispatcher;
     private ImageSource? _source;
     private ImageSource? _cachedSource;
+    private DecodedImageContent? _content;
+    private ImageSource? _contentDisplaySource;
+    private bool _decodedChannelSourceMatchesDisplay;
+    private bool _hasPixelEdits;
     private int _disposed;
     private long _contentVersion;
     private readonly object _contentSync = new();
@@ -26,8 +30,23 @@ public sealed class ImageDocument : IDisposable
     public Guid Id { get; } = Guid.NewGuid();
     public long Revision => _frames.Revision;
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+    internal bool HasPixelEdits => Volatile.Read(ref _hasPixelEdits);
     public ImageSource? Source => _source;
-    public DecodedImageContent? Content { get; internal set; }
+    public DecodedImageContent? Content
+    {
+        get => _content;
+        internal set => SetDecodedContent(value, channelSourceMatchesDisplay: false);
+    }
+
+    internal void SetDecodedContent(DecodedImageContent? content, bool channelSourceMatchesDisplay)
+    {
+        lock (_contentSync)
+        {
+            _content = content;
+            _contentDisplaySource = content == null ? null : _source;
+            _decodedChannelSourceMatchesDisplay = channelSourceMatchesDisplay;
+        }
+    }
     public ColorVisionTiffParameters? ParameterRecord { get; internal set; }
     internal (ColorVisionTiffParameters Record, double DpiX, double DpiY)? RetainedSnapshotMetadata { get; set; }
     public IImageContentCapability? Capability => Volatile.Read(ref _capability);
@@ -106,7 +125,7 @@ public sealed class ImageDocument : IDisposable
 
     public bool IsCurrent(long revision) => !IsDisposed && _frames.IsCurrent(revision);
 
-    internal void Invalidate(ImageDocumentMutationKind kind)
+    internal void Invalidate(ImageDocumentMutationKind kind, bool? hasPixelEdits = null)
     {
         // In-place producers may notify from their worker after updating pixels. The frame
         // store serializes revision retirement; host cleanup dispatches to the UI separately.
@@ -115,6 +134,9 @@ public sealed class ImageDocument : IDisposable
         long current;
         lock (_contentSync)
         {
+            if (hasPixelEdits is bool edited) Volatile.Write(ref _hasPixelEdits, edited);
+            else if (kind is ImageDocumentMutationKind.ImageSourceReplaced or ImageDocumentMutationKind.ImageCleared)
+                Volatile.Write(ref _hasPixelEdits, false);
             retirement = kind == ImageDocumentMutationKind.DisplayLayerChanged
                 ? (Release: null, Version: ContentVersion) : DetachCapability(true);
             _cachedSource = null;
@@ -147,6 +169,22 @@ public sealed class ImageDocument : IDisposable
             // Retirement callbacks can capture an intermediate source and then replace it.
             // Reconcile that binding too; never hold the content lock across those callbacks.
             Invalidate(ImageDocumentMutationKind.ImageSourceReplaced);
+        }
+    }
+
+    internal BitmapSource? GetOriginalGray32Float()
+        => ReferenceEquals(_contentDisplaySource, _source) && Content?.Pixels is { } original
+            && original.Format == PixelFormats.Gray32Float ? original : null;
+
+    internal (BitmapSource Pixels, ImageSource Source, long Revision)? CaptureFrozenRgb48ChannelSource()
+    {
+        _dispatcher.VerifyAccess();
+        lock (_contentSync)
+        {
+            if (!_decodedChannelSourceMatchesDisplay || !ReferenceEquals(_contentDisplaySource, _source)
+                || _source == null || _content is not { HasIndependentPixelSnapshot: true } decoded)
+                return null;
+            return (decoded.Pixels, _source, Revision);
         }
     }
 

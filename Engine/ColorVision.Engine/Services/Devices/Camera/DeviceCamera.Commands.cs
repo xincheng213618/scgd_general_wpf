@@ -20,6 +20,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
     public partial class DeviceCamera
     {
         internal const int LocalAutoFocusCanceledCode = -2;
+        private object? motorMovePreviewSync;
+        private CancellationTokenSource? motorMovePreview;
+        private long motorMovePreviewVersion;
 
         // Keep the existing command completion contract for timed buttons, POI and scheduled captures.
         // Local commands deliberately never enter MQTT publishing or its timeout timer.
@@ -48,6 +51,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 {
                     if (failure == null)
                     {
+                        if (eventName != "GetPosition") CancelMotorMovePreview();
                         if (pendingCommand != null) await pendingCommand;
                         ObjectDisposedException.ThrowIf(IsDisposed, this);
                         data = await Task.Run(work);
@@ -86,59 +90,123 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         internal MsgRecord CloseLocalCamera() => RunLocalCommand("Close", () =>
         {
+            CancelMotorMovePreview();
             LocalCameraSession.Close(unregisterCallback: true);
             return null;
         });
 
         internal MsgRecord RunLocalMotorCommand(string eventName, Func<LocalCameraMotorSession, int?> operation)
-            => RunLocalCommand(eventName, () => ExecuteLocalMotor(operation));
+            => RunLocalCommand(eventName, () => ExecuteLocalMotor(operation, allowLive: true));
 
-        internal MsgRecord MoveMotorAndCaptureLocally(int target, bool absolute) => RunLocalCommand("Move", () =>
+        internal MsgRecord SetLocalMotorPower(bool enabled) => RunLocalCommand("SetMotorPower", () =>
         {
-            var (position, vid) = LocalCameraSession.UseMotor(motor =>
+            LocalCameraSession.SetMotorPowerEnabled(enabled);
+            return null;
+        });
+
+        internal MsgRecord MoveMotorAndCaptureLocally(int target, bool absolute) => RunLocalMotorMove(motor =>
+        {
+            int reached = motor.Move(target, absolute);
+            return (reached, motor.ConvertVid(reached));
+        });
+
+        internal MsgRecord MoveToVidLocally(double targetMm) => RunLocalMotorMove(motor => motor.MoveToVid(targetMm));
+
+        private MsgRecord RunLocalMotorMove(Func<LocalCameraMotorSession, (int Position, double? VidPosition)> move) => RunLocalCommand("Move", () =>
+        {
+            var (position, vid, capturePreview) = LocalCameraSession.UseMotor(motor =>
             {
-                int reached = motor.Move(target, absolute);
-                return (reached, motor.ConvertVid(reached));
-            });
-            return CompleteMotorMoveWithCapture(position, vid);
+                var reached = move(motor);
+                return (reached.Position, reached.VidPosition, LocalCameraSession.OpenedMode != TakeImageMode.Live);
+            }, allowLive: true);
+            return CompleteMotorMove(position, vid, capturePreview);
         });
 
-        internal MsgRecord MoveToVidLocally(double targetMm) => RunLocalCommand("Move", () =>
+        private object CompleteMotorMove(int position, double? vid, bool capturePreview)
         {
-            var (position, vid) = LocalCameraSession.UseMotor(motor => motor.MoveToVid(targetMm));
-            return CompleteMotorMoveWithCapture(position, vid);
-        });
-
-        private object CompleteMotorMoveWithCapture(int position, double? vid)
-        {
+            var result = new { nPosition = position, VidPos = vid };
             PublishLocalMotorPosition(position, vid);
-            try
+            if (!capturePreview) return result;
+            object sync = LazyInitializer.EnsureInitialized(ref motorMovePreviewSync);
+            CancellationTokenSource preview;
+            long version;
+            lock (sync)
             {
-                LocalCameraCaptureResult capture = LocalCameraCaptureService.Capture(new LocalCameraCaptureRequest
-                {
-                    Device = this, CameraParameters = BuildLocalCameraParameters(), SaveFiles = false, FlipMode = DisplayConfig.FlipMode
-                });
-                using (capture.Frame) PublishLocalPreview(capture.Frame, null, forceDisplay: true);
+                if (IsDisposed) return result;
+                motorMovePreview?.Cancel();
+                motorMovePreview = preview = new CancellationTokenSource();
+                version = Interlocked.Increment(ref motorMovePreviewVersion);
             }
-            catch (Exception ex)
-            {
-                MQTTServiceBase.log.Warn($"[LocalMotor] Camera={Code} Position={position} capture after motor move failed.", ex);
-                throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture,
-                    EngineLocalization.Get("CameraPanel_MotorMoveCaptureFailed"), position, ex.Message), ex);
-            }
-            return new { nPosition = position, VidPos = vid };
-        }
-
-        internal object? ExecuteLocalMotor(Func<LocalCameraMotorSession, int?> operation)
-        {
-            var result = LocalCameraSession.UseMotor(motor =>
-            {
-                int? position = operation(motor);
-                return position.HasValue ? new { nPosition = position.Value, VidPos = motor.ConvertVid(position.Value) } : null;
-            });
-            if (result != null) PublishLocalMotorPosition(result.nPosition, result.VidPos);
+            _ = Task.Run(() => CaptureMotorMovePreview(position, preview, sync, version));
             return result;
         }
+
+        private void CancelMotorMovePreview()
+        {
+            if (Volatile.Read(ref motorMovePreviewSync) is not { } sync) return;
+            lock (sync)
+            {
+                Interlocked.Increment(ref motorMovePreviewVersion);
+                motorMovePreview?.Cancel();
+            }
+        }
+
+        private void CaptureMotorMovePreview(int position, CancellationTokenSource preview, object sync, long version)
+        {
+            CancellationToken stop = preview.Token;
+            bool IsCurrent() => !IsDisposed && version == Volatile.Read(ref motorMovePreviewVersion)
+                && CameraBackend.LocalOwned && !CameraBackend.VideoOwned && CameraBackend.Status != DeviceStatusType.LiveOpened;
+            try
+            {
+                stop.ThrowIfCancellationRequested();
+                LocalCameraCaptureResult capture = LocalCameraCaptureService.Capture(new LocalCameraCaptureRequest
+                {
+                    Device = this, CameraParameters = BuildLocalCameraParameters(), SaveFiles = false,
+                    FlipMode = DisplayConfig.FlipMode, Stop = stop, RequireMeasurementSession = true
+                });
+                using LocalFlowFrame frame = capture.Frame;
+                stop.ThrowIfCancellationRequested();
+                PublishLocalPreview(frame, null, forceDisplay: true, isCurrent: IsCurrent);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (!IsCurrent()) return;
+                MQTTServiceBase.log.Warn($"[LocalMotor] Camera={Code} Position={position} capture after motor move failed.", ex);
+                Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    if (!IsCurrent()) return;
+                    HandyControl.Controls.Growl.Warning(string.Format(CultureInfo.CurrentCulture,
+                        EngineLocalization.Get("CameraPanel_MotorMoveCaptureFailed"), position, ex.Message));
+                });
+            }
+            finally
+            {
+                lock (sync)
+                {
+                    if (ReferenceEquals(motorMovePreview, preview)) motorMovePreview = null;
+                    preview.Dispose();
+                }
+            }
+        }
+
+        internal object? ExecuteLocalMotor(Func<LocalCameraMotorSession, int?> operation, bool allowLive = false)
+            => LocalCameraSession.UseMotor(motor =>
+            {
+                if (operation(motor) is not int position) return null;
+
+                double? vidPosition = null;
+                try
+                {
+                    vidPosition = motor.ConvertVid(position);
+                    return new { nPosition = position, VidPos = vidPosition };
+                }
+                finally
+                {
+                    // The position read from the drive remains valid if VID conversion fails.
+                    PublishLocalMotorPosition(position, vidPosition);
+                }
+            }, allowLive);
 
         private void PublishLocalMotorPosition(int position, double? vidPosition)
         {

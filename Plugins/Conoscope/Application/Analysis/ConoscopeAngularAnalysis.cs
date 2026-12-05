@@ -17,6 +17,20 @@ namespace Conoscope.ApplicationServices.Analysis
         public const double RadialStepDegrees = 0.1;
         public const int AzimuthSampleCount = 360;
 
+        internal static Func<int, int, ConoscopeXyzValue> CreateLuminanceReader(OpenCvSharp.Mat heldY)
+        {
+            if (heldY.Empty() || heldY.Type() != OpenCvSharp.MatType.CV_32FC1)
+                return (x, y) => new(0, heldY.At<float>(y, x), 0);
+
+            int width = heldY.Cols;
+            int height = heldY.Rows;
+            // The caller keeps this Mat header alive for the whole analysis.
+            var luminance = heldY.GetUnsafeGenericIndexer<float>();
+            return (x, y) => new(0, (uint)x < (uint)width && (uint)y < (uint)height
+                ? luminance[y, x]
+                : heldY.At<float>(y, x), 0);
+        }
+
         public static IReadOnlyList<ConoscopeAngularCurve> Analyze(ConoscopeExportContext source, CancellationToken cancellationToken = default,
             ConoscopeAngularAnalysisOptions? options = null)
         {
@@ -31,8 +45,10 @@ namespace Conoscope.ApplicationServices.Analysis
             cancellationToken.ThrowIfCancellationRequested();
             options ??= new();
             options.Validate(source.MaxAngle);
+            bool mirrorEnabled = options.MirrorDirection != ConoscopeMirrorDirection.None;
+            double emitterArea = options.Quantity == ConoscopeAngularQuantity.LuminousIntensity ? options.AreaSquareMeters : 0;
             // Resolve the default rectangle once, without allocating a region for every ray.
-            if (options.MirrorDirection != ConoscopeMirrorDirection.None)
+            if (mirrorEnabled)
                 options = options with { MirrorRegion = options.GetMirrorRegion(source.MaxAngle) };
             int intervals = (int)Math.Ceiling(source.MaxAngle / RadialStepDegrees);
             if (intervals > 1 && source.MaxAngle - (intervals - 1) * RadialStepDegrees <= 1e-10) intervals--;
@@ -56,7 +72,8 @@ namespace Conoscope.ApplicationServices.Analysis
                 for (int index = 0; index < positions.Length; index++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    values[index] = Sample(positions[index], cos, sin, ref mirrored, ref unavailable);
+                    double theta = positions[index];
+                    values[index] = Sample(theta, theta * source.PixelsPerDegree, cos, sin, GetIntensityScale(theta), ref mirrored, ref unavailable);
                 }
                 curves.Add(new(azimuth, sharedPositions, Array.AsReadOnly(values), mirrored, unavailable));
             }
@@ -73,13 +90,16 @@ namespace Conoscope.ApplicationServices.Analysis
             for (int index = 0; index < radii.Length; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                double theta = radii[index];
+                double radiusPixels = theta * source.PixelsPerDegree;
+                double intensityScale = GetIntensityScale(theta);
                 // At the pole all azimuths refer to the same point; avoid rounding it 360 times.
-                double average = index == 0 ? Sample(0, 1, 0, ref meanMirrored, ref meanUnavailable) : 0;
+                double average = index == 0 ? Sample(theta, radiusPixels, 1, 0, intensityScale, ref meanMirrored, ref meanUnavailable) : 0;
                 if (index != 0)
                 {
                     for (int azimuth = 0; azimuth < AzimuthSampleCount; azimuth++)
                     {
-                        double value = Sample(radii[index], cosines[azimuth], sines[azimuth], ref meanMirrored, ref meanUnavailable);
+                        double value = Sample(theta, radiusPixels, cosines[azimuth], sines[azimuth], intensityScale, ref meanMirrored, ref meanUnavailable);
                         // A partial ring is not a 360-degree mean. Preserve its missing coverage.
                         if (!double.IsFinite(value)) { average = double.NaN; continue; }
                         average += value / AzimuthSampleCount;
@@ -92,30 +112,37 @@ namespace Conoscope.ApplicationServices.Analysis
             curves.Add(new(null, sharedPositions, Array.AsReadOnly(mean), meanMirrored, meanUnavailable));
             return curves.AsReadOnly();
 
-            double Sample(double theta, double cos, double sin, ref int mirrored, ref int unavailable)
+            double GetIntensityScale(double theta)
             {
-                double angleX = theta * cos, angleY = theta * sin;
-                bool replaced = options.TryMirror(angleX, angleY, source.MaxAngle, out double referenceX, out double referenceY);
-                // Keep the default multiplication order to preserve previously published samples bit for bit.
-                double value = replaced ? ReadLuminance(source, referenceX, referenceY, 1, 1)
-                    : ReadLuminance(source, theta, theta, cos, sin);
-                if (replaced)
+                if (emitterArea == 0)
+                    return 1;
+                double projection = Math.Abs(theta) >= 90 ? 0 : Math.Cos(theta * Math.PI / 180);
+                return emitterArea * projection;
+            }
+
+            double Sample(double theta, double radiusPixels, double cos, double sin, double intensityScale,
+                ref int mirrored, ref int unavailable)
+            {
+                double value;
+                if (mirrorEnabled && options.TryMirror(theta * cos, theta * sin, source.MaxAngle, out double referenceX, out double referenceY))
                 {
+                    value = ReadLuminance(source, referenceX * source.PixelsPerDegree, referenceY * source.PixelsPerDegree);
                     if (double.IsFinite(value)) mirrored++;
                     else unavailable++;
                 }
-                if (options.Quantity == ConoscopeAngularQuantity.LuminousIntensity && double.IsFinite(value))
+                else
                 {
-                    double projection = Math.Abs(theta) >= 90 ? 0 : Math.Cos(theta * Math.PI / 180);
-                    value *= options.AreaSquareMeters * projection;
+                    // Multiply the polar radius by the pixel scale before applying the ray direction.
+                    value = ReadLuminance(source, radiusPixels * cos, radiusPixels * sin);
                 }
+                value *= intensityScale;
                 return double.IsFinite(value) ? value : double.NaN;
             }
         }
 
-        private static double ReadLuminance(ConoscopeExportContext source, double thetaX, double thetaY, double cos, double sin)
+        private static double ReadLuminance(ConoscopeExportContext source, double offsetX, double offsetY)
         {
-            double x = source.Center.X + thetaX * source.PixelsPerDegree * cos, y = source.Center.Y - thetaY * source.PixelsPerDegree * sin;
+            double x = source.Center.X + offsetX, y = source.Center.Y - offsetY;
             const double roundoff = 1e-9;
             if (x < -roundoff || y < -roundoff || x > source.ImageWidth - 1 + roundoff || y > source.ImageHeight - 1 + roundoff)
                 return double.NaN;
@@ -134,7 +161,7 @@ namespace Conoscope.ApplicationServices.Analysis
                 if (fx > 0) lower = lower * (1 - fx) + source.ReadXyz(right, bottom).Y * fx;
                 value = upper * (1 - fy) + lower * fy;
             }
-            return double.IsFinite(value) ? value : double.NaN;
+            return value;
         }
     }
 }

@@ -1,37 +1,8 @@
-using ColorVision.Common.ThirdPartyApps;
 using ColorVision.UI.Menus;
 using System.Windows;
 
 namespace WindowsServicePlugin.ServiceManager
 {
-    public class ServiceManagerAppProvider : IThirdPartyAppProvider
-    {
-        public IEnumerable<ThirdPartyAppInfo> GetThirdPartyApps()
-        {
-            return new List<ThirdPartyAppInfo>
-            {
-                new ThirdPartyAppInfo
-                {
-                    Name = "服务管理器",
-                    Group = "内部工具",
-                    Category = ThirdPartyAppCategory.Internal,
-                    Order = 3,
-                    IconGlyph = ThirdPartyAppIconGlyphs.ServiceManager,
-                    LaunchAction = OpenServiceManagerWindow,
-                }
-            };
-        }
-
-        internal static void OpenServiceManagerWindow()
-        {
-            new ServiceManagerWindow
-            {
-                Owner = Application.Current.GetActiveWindow(),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            }.Show();
-        }
-    }
-
     public class MenuServiceManager : MenuItemBase
     {
         public override string OwnerGuid => MenuItemConstants.Help;
@@ -39,6 +10,13 @@ namespace WindowsServicePlugin.ServiceManager
         public override int Order => 0;
         public override string Header => LocalizedMenuAccessKey.Format(WindowsServicePlugin.Properties.Resources.ServiceManager, 'M');
 
-        public override void Execute() => ServiceManagerAppProvider.OpenServiceManagerWindow();
+        public override void Execute()
+        {
+            new ServiceManagerWindow
+            {
+                Owner = Application.Current.GetActiveWindow(),
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            }.Show();
+        }
     }
 }

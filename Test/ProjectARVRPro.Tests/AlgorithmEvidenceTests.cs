@@ -3,6 +3,7 @@ using ColorVision.Core;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.ImageEditor.Algorithms.Evidence;
 using ProjectARVRPro.AlgorithmEvidence;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Controls;
@@ -147,7 +148,7 @@ public sealed class AlgorithmEvidenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+            RunOnSimplifiedChineseStaThread(() =>
             {
                 string source = Path.Combine(directory, "source.png");
                 PngBitmapEncoder encoder = new();
@@ -208,7 +209,7 @@ public sealed class AlgorithmEvidenceTests
         string secondLocalSource = Path.Combine(directory, "second-local.png");
         try
         {
-            ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+            RunOnSimplifiedChineseStaThread(() =>
             {
                 PngBitmapEncoder encoder = new();
                 encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray16, null,
@@ -300,7 +301,7 @@ public sealed class AlgorithmEvidenceTests
         Directory.CreateDirectory(directory);
         try
         {
-            ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+            RunOnSimplifiedChineseStaThread(() =>
             {
                 string first = Path.Combine(directory, "first.png"), second = Path.Combine(directory, "second.png");
                 foreach (string path in new[] { first, second })
@@ -357,6 +358,20 @@ public sealed class AlgorithmEvidenceTests
             foreach (string file in Directory.EnumerateFiles(directory)) File.Delete(file);
             Directory.Delete(directory);
         }
+    }
+
+    private static void RunOnSimplifiedChineseStaThread(Action action)
+    {
+        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+        {
+            CultureInfo previous = CultureInfo.CurrentUICulture;
+            try
+            {
+                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
+                action();
+            }
+            finally { CultureInfo.CurrentUICulture = previous; }
+        });
     }
 
     private static void Complete(Task task)

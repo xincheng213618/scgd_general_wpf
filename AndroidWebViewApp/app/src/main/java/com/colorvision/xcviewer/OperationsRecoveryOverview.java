@@ -24,7 +24,7 @@ final class OperationsRecoveryOverview {
     }
 
     static String automaticRetryNote() {
-        return "停留在此页面时每 30 秒自动重试；离开后后台守护仍会保留配对并继续检查。";
+        return "停留在此页面时每 30 秒自动重试。已启用后台守护时，离开页面后仍会继续检查。";
     }
 
     private static String compactReason(String value) {

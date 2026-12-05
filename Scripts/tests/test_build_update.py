@@ -331,6 +331,43 @@ class RuntimeDiagnosticsPackageTests(unittest.TestCase):
         self.assertEqual({"Host.dll": b"host"}, self._read_zip(full_zip))
         self.assertEqual({"Host.dll": b"host"}, self._read_zip(incremental_zip))
 
+    def test_full_and_incremental_packages_exclude_optional_camera_runtimes(self) -> None:
+        native_folder = self.new_directory / "runtimes" / "win-x64" / "native"
+        native_folder.mkdir(parents=True)
+        (self.new_directory / "NNcam.DLL").write_bytes(b"stale root camera runtime")
+        (native_folder / "toupcam.dll").write_bytes(b"stale nested camera runtime")
+        (native_folder / "IKapC.dll").write_bytes(b"stale IKap camera runtime")
+        (native_folder / "qhyccd.dll").write_bytes(b"required camera runtime")
+
+        baseline = self.root / "old.zip"
+        create_full_zip(self.old_directory, baseline)
+        full_zip = self.root / "full.zip"
+        create_full_zip(self.new_directory, full_zip)
+        incremental_zip = self.root / "incremental.cvx"
+        make_incremental_zip(baseline, self.new_directory, incremental_zip)
+
+        expected = {"runtimes/win-x64/native/qhyccd.dll": b"required camera runtime"}
+        self.assertEqual(expected, self._read_zip(full_zip))
+        self.assertEqual(expected, self._read_zip(incremental_zip))
+
+    def test_full_and_incremental_packages_exclude_stale_spectrometer_driver_tool(self) -> None:
+        tools = self.new_directory / "Tools" / "Spectrum"
+        tools.mkdir(parents=True)
+        (tools / "zadig-2.4.exe").write_bytes(b"legacy tool")
+        (tools / "zadig-NOTICE.txt").write_bytes(b"legacy notice")
+        (tools / "other.exe").write_bytes(b"other tool")
+
+        baseline = self.root / "old.zip"
+        create_full_zip(self.old_directory, baseline)
+        full_zip = self.root / "full.zip"
+        create_full_zip(self.new_directory, full_zip)
+        incremental_zip = self.root / "incremental.cvx"
+        make_incremental_zip(baseline, self.new_directory, incremental_zip)
+
+        expected = {"Tools/Spectrum/other.exe": b"other tool"}
+        self.assertEqual(expected, self._read_zip(full_zip))
+        self.assertEqual(expected, self._read_zip(incremental_zip))
+
     @staticmethod
     def _read_zip(path: Path) -> dict[str, bytes]:
         with zipfile.ZipFile(path, "r") as archive:

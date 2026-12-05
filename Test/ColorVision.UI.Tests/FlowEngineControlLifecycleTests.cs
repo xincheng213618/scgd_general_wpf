@@ -392,6 +392,44 @@ public class FlowEngineControlLifecycleTests
     }
 
     [Fact]
+    public void TokenRefreshUsesOneRegistrationSnapshotAcrossCallbacks() => StaTest.Run(() =>
+    {
+        var manager = new FlowNodeManager();
+        var trigger = CreateServerNode("Service.Test", "S01", "D01");
+        var departing = CreateServerNode("Service.Test", "S01", "D01");
+        var arriving = CreateServerNode("Service.Test", "S01", "D01");
+        var departingRegistration = new DeviceNode(departing);
+        var arrivingRegistration = new DeviceNode(arriving);
+        manager.AddDevice(new DeviceNode(trigger));
+        manager.AddDevice(departingRegistration);
+        UpdateDevices(manager, ("Service.Test", "S01", "D01", "warm"));
+
+        trigger.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != nameof(trigger.Token) || trigger.Token != "before-change") return;
+            Task.Run(() =>
+            {
+                Assert.True(manager.RemoveDevice(departingRegistration));
+                manager.AddDevice(arrivingRegistration);
+            }).WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        };
+
+        UpdateDevices(manager, ("Service.Test", "S01", "D01", "before-change"));
+        Assert.Equal("before-change", departing.Token);
+        Assert.NotEqual("before-change", arriving.Token);
+
+        UpdateDevices(manager, ("Service.Test", "S01", "D01", "after-change"));
+        Assert.Equal("before-change", departing.Token);
+        Assert.Equal("after-change", trigger.Token);
+        Assert.Equal("after-change", arriving.Token);
+
+        manager.ClearDevice();
+        UpdateDevices(manager, ("Service.Test", "S01", "D01", "cleared"));
+        Assert.Equal("after-change", trigger.Token);
+        Assert.Equal("after-change", arriving.Token);
+    });
+
+    [Fact]
     public void RemovingResolvedAnonymousServerRemovesItsOriginalRegistration()
     {
         StaTest.Run(() =>
@@ -415,6 +453,54 @@ public class FlowEngineControlLifecycleTests
 
             Assert.Equal("removed", server.Token);
         });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedDeviceRemovalKeepsCompletedMembershipChangesVisible(bool removeBatch) => StaTest.Run(() =>
+    {
+        var manager = new FlowNodeManager();
+        var departing = CreateServerNode("Service.Test", "S01", "D01");
+        var retained = CreateServerNode("Service.Test", "S01", "D02");
+        var departingRegistration = new DeviceNode(departing);
+        var failure = new InvalidOperationException("Device equality failed.");
+        manager.AddDevice(departingRegistration);
+        manager.AddDevice(new InspectingDeviceRegistration(retained, () =>
+        {
+            Refresh("during-removal");
+            Assert.Equal("warm", departing.Token);
+            Assert.Equal("during-removal", retained.Token);
+            throw failure;
+        }));
+        Refresh("warm");
+
+        Action remove = removeBatch
+            ? () => manager.RemoveDevices([departingRegistration, new DeviceNode("absent", "Service.Test")])
+            : () => manager.RemoveDevice(departingRegistration);
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(remove));
+
+        Refresh("after-removal");
+        Assert.Equal("warm", departing.Token);
+        Assert.Equal("after-removal", retained.Token);
+
+        void Refresh(string token) => UpdateDevices(manager,
+            ("Service.Test", "S01", "D01", token), ("Service.Test", "S01", "D02", token));
+    });
+
+    private sealed class InspectingDeviceRegistration(CVBaseServerNode node, Action onCompare) : DeviceNode(node)
+    {
+        public override bool Equals(object? other)
+        {
+            onCompare();
+            return base.Equals(other);
+        }
+
+        public override int GetHashCode()
+        {
+            onCompare();
+            return base.GetHashCode();
+        }
     }
 
     [Fact]

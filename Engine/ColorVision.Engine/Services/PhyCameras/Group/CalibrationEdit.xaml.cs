@@ -166,6 +166,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
 
         private void ShowGroup(GroupResource? group)
         {
+            CommitGroupNumbers();
             StackPanelCab.DataContext = group;
             NormalRows.Clear();
             PrimaryColorRows.Clear();
@@ -377,7 +378,21 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
         private void Window_Closing(object? sender, CancelEventArgs e)
         {
             if (isExporting)
+            {
                 e.Cancel = true;
+                return;
+            }
+            CommitGroupNumbers();
+        }
+
+        private void CommitGroupNumbers()
+        {
+            foreach (var editor in new[] { NdTextBox, ApertureTextBox, FocalLengthTextBox, FocusDistanceTextBox })
+            {
+                var binding = editor.GetBindingExpression(TextBox.TextProperty);
+                if (binding?.IsDirty == true)
+                    binding.UpdateSource();
+            }
         }
 
         private void TextBox_LostFocus(object sender, RoutedEventArgs e)

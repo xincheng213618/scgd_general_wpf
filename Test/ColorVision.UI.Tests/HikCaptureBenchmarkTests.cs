@@ -39,33 +39,135 @@ public sealed class HikCaptureBenchmarkTests
     }
 
     [Theory]
+    [InlineData(7u, 23u)]
+    [InlineData(7u, null)]
+    [InlineData(23u, null)]
+    public void Adc16SelectionUsesCurrentAndAdvertisedSymbolicNames(uint current, uint? supported)
+    {
+        MyCamera.MVCC_ENUMVALUE adc = new()
+        {
+            nCurValue = current, nSupportedNum = 2, nSupportValue = [7, supported ?? 16, 23]
+        };
+
+        var target = HikCaptureBenchmark.SelectAdc16(adc, value => (MyCamera.MV_OK, value == 23 ? "ADCBitDepth_16" : "ADCBitDepth_12"));
+
+        Assert.Equal(current == 23 ? current : supported, target);
+    }
+
+    [Fact]
+    public void Adc16SelectionSkipsUnavailableSymbolicsAndPropagatesUnexpectedErrors()
+    {
+        MyCamera.MVCC_ENUMVALUE adc = new() { nCurValue = 7, nSupportedNum = 2, nSupportValue = [7, 23] };
+
+        Assert.Null(HikCaptureBenchmark.SelectAdc16(adc, _ => (MyCamera.MV_E_GC_ACCESS, null)));
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            HikCaptureBenchmark.SelectAdc16(adc, _ => (MyCamera.MV_E_GC_GENERIC, null)));
+        Assert.Contains("0x80000100", failure.Message);
+    }
+
+    [Fact]
+    public void AdcChangingTheCurrentPixelFormatRetainsTheOriginalColorPhase()
+    {
+        MyCamera.MVCC_ENUMVALUE formats = new()
+        {
+            nCurValue = (uint)PixelType.PixelType_Gvsp_Mono16, nSupportedNum = 3,
+            nSupportValue = [(uint)PixelType.PixelType_Gvsp_Mono16, (uint)PixelType.PixelType_Gvsp_BayerRG16, (uint)PixelType.PixelType_Gvsp_BayerBG16]
+        };
+
+        var selected = HikCaptureBenchmark.SelectFormat(formats, (uint)PixelType.PixelType_Gvsp_BayerRG12);
+
+        Assert.Equal(PixelType.PixelType_Gvsp_BayerRG16, selected.Source);
+        Assert.Equal("RGB48", selected.OutputFormat);
+    }
+
+    [Theory]
     [InlineData(PixelType.PixelType_Gvsp_Mono8, PixelType.PixelType_Gvsp_Mono16, 1u, "frame.mono16.raw")]
     [InlineData(PixelType.PixelType_Gvsp_BayerRG12, PixelType.PixelType_Gvsp_BayerRG16, 3u, "frame.bayer16.raw")]
     public void OutputAndRawExportFollowTheSensorFormat(PixelType current, PixelType expected, uint channels, string rawFile)
     {
         MyCamera.MVCC_ENUMVALUE formats = new()
         {
-            nCurValue = (uint)current, nSupportedNum = 3,
-            nSupportValue = [(uint)expected, (uint)PixelType.PixelType_Gvsp_BayerBG16, (uint)PixelType.PixelType_Gvsp_Mono16]
+            nCurValue = (uint)current, nSupportedNum = 4,
+            nSupportValue = [(uint)expected, (uint)PixelType.PixelType_Gvsp_BayerRG12,
+                (uint)PixelType.PixelType_Gvsp_BayerBG16, (uint)PixelType.PixelType_Gvsp_Mono16]
         };
         var selected = HikCaptureBenchmark.SelectFormat(formats);
 
         Assert.Equal(expected, selected.Source);
         Assert.Equal(channels, selected.Channels);
+        Assert.Null(selected.ExpandedBayerFormat);
         Assert.Equal(rawFile, selected.RawFileName);
         Assert.Equal(channels == 1 ? "Mono16" : "RGB48", selected.OutputFormat);
         Assert.Equal(checked(4 * 2 * (int)channels * 2), HikCaptureBenchmark.OutputLength(4, 2, channels));
     }
 
+    [Theory]
+    [InlineData(PixelType.PixelType_Gvsp_BayerRG8, PixelType.PixelType_Gvsp_BayerRG12, PixelType.PixelType_Gvsp_BayerRG16, "RGGB")]
+    [InlineData(PixelType.PixelType_Gvsp_BayerGR8, PixelType.PixelType_Gvsp_BayerGR12, PixelType.PixelType_Gvsp_BayerGR16, "GRBG")]
+    [InlineData(PixelType.PixelType_Gvsp_BayerGB8, PixelType.PixelType_Gvsp_BayerGB12, PixelType.PixelType_Gvsp_BayerGB16, "GBRG")]
+    [InlineData(PixelType.PixelType_Gvsp_BayerBG8, PixelType.PixelType_Gvsp_BayerBG12, PixelType.PixelType_Gvsp_BayerBG16, "BGGR")]
+    public void AdvertisedUnpackedBayer12PreservesThePhaseAndRgb48Output(PixelType current, PixelType fallback, PixelType expanded, string phase)
+    {
+        MyCamera.MVCC_ENUMVALUE formats = new()
+        {
+            nCurValue = (uint)current, nSupportedNum = 2,
+            nSupportValue = [(uint)current, (uint)fallback]
+        };
+
+        var selected = HikCaptureBenchmark.SelectFormat(formats);
+
+        Assert.Equal(fallback, selected.Source);
+        Assert.Equal(expanded, selected.ExpandedBayerFormat);
+        Assert.Equal(12, selected.SourceBits);
+        Assert.Equal(phase, selected.BayerPattern);
+        Assert.Equal("RGB48", selected.OutputFormat);
+        Assert.Equal("frame.bayer12.raw", selected.RawFileName);
+    }
+
     [Fact]
-    public void UnknownSensorPhaseWithMultipleBayerCandidatesIsRejected()
+    public void Bayer12ExpansionLeftAlignsAllSampleBits()
+    {
+        ushort[] source = [0xF000, 1, 0xA800, 0x0FFF];
+        ushort[] output = new ushort[source.Length];
+
+        HikCaptureBenchmark.ExpandBayer12To16(source, output);
+
+        Assert.Equal(new ushort[] { 0, 16, 0x8000, 0xFFF0 }, output);
+    }
+
+    [Fact]
+    public void Bayer12ExpansionRejectsMismatchedBufferLengths()
+    {
+        Assert.Throws<ArgumentException>(() => HikCaptureBenchmark.ExpandBayer12To16(new ushort[2], new ushort[1]));
+    }
+
+    [Theory]
+    [InlineData(PixelType.PixelType_Gvsp_BayerRG16, PixelType.PixelType_Gvsp_BayerBG16)]
+    [InlineData(PixelType.PixelType_Gvsp_BayerRG12, PixelType.PixelType_Gvsp_BayerBG12)]
+    public void UnknownSensorPhaseWithMultipleBayerCandidatesIsRejected(PixelType first, PixelType second)
     {
         MyCamera.MVCC_ENUMVALUE formats = new()
         {
             nCurValue = (uint)PixelType.PixelType_Gvsp_RGB8_Packed, nSupportedNum = 2,
-            nSupportValue = [(uint)PixelType.PixelType_Gvsp_BayerRG16, (uint)PixelType.PixelType_Gvsp_BayerBG16]
+            nSupportValue = [(uint)first, (uint)second]
         };
         Assert.Throws<InvalidOperationException>(() => HikCaptureBenchmark.SelectFormat(formats));
+    }
+
+    [Theory]
+    [InlineData(PixelType.PixelType_Gvsp_BayerRG12, PixelType.PixelType_Gvsp_BayerRG8)]
+    [InlineData(PixelType.PixelType_Gvsp_RGB8_Packed, PixelType.PixelType_Gvsp_BayerRG12)]
+    public void SelectsARecognizedCurrentOrUniqueAdvertisedBayer12(PixelType current, PixelType advertised)
+    {
+        MyCamera.MVCC_ENUMVALUE formats = new()
+        {
+            nCurValue = (uint)current, nSupportedNum = 1, nSupportValue = [(uint)advertised]
+        };
+
+        var selected = HikCaptureBenchmark.SelectFormat(formats);
+
+        Assert.Equal(PixelType.PixelType_Gvsp_BayerRG12, selected.Source);
+        Assert.Equal(PixelType.PixelType_Gvsp_BayerRG16, selected.ExpandedBayerFormat);
     }
 
     [Theory]
@@ -95,11 +197,12 @@ public sealed class HikCaptureBenchmarkTests
 
     [Theory]
     [InlineData("frame.mono16.raw")]
+    [InlineData("frame.bayer12.raw")]
     [InlineData("frame.bayer16.raw")]
     public void RawExportKeepsExactSourceBytesAndTheDeclaredEntry(string rawFile)
     {
         string path = Path.Combine(Path.GetTempPath(), $"HikRawTest-{Guid.NewGuid():N}.zip");
-        bool color = rawFile == "frame.bayer16.raw";
+        bool color = rawFile != "frame.mono16.raw";
         byte[] payload = color ? new byte[512 * 512 * sizeof(ushort)] : [0, 1, 128, 255, 0, 0, 12, 34];
         byte[] reference = color ? new byte[payload.Length * 3] : [];
         if (color)

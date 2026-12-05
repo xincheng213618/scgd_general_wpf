@@ -41,20 +41,9 @@ public partial class EditPG : Window
         InitializeComponent();
         this.ApplyCaption();
         DataContext = this;
-        foreach (string name in new[] { nameof(ConfigPG.Name), nameof(ConfigPG.IsAutoOpen) })
-        {
-            var field = PropertyEditorHelper.GenProperties(EditConfig, name, Properties.Resources.ResourceManager);
-            field.Margin = new Thickness(0, 3, 0, 3);
-            field.MinHeight = 28;
-            DeviceFields.Children.Add(field);
-        }
-        foreach (string name in new[] { nameof(DisplayPGConfig.UseLocalPG), nameof(DisplayPGConfig.ConnectTimeout), nameof(DisplayPGConfig.CommandTimeout) })
-        {
-            var field = PropertyEditorHelper.GenProperties(Draft.DisplayConfig, name, Properties.Resources.ResourceManager);
-            field.Margin = new Thickness(0, 3, 0, 3);
-            field.MinHeight = 28;
-            LocalFields.Children.Add(field);
-        }
+        AddFields(DeviceFields, EditConfig, nameof(ConfigPG.Name));
+        AddFields(AutoConnectField, EditConfig, nameof(ConfigPG.IsAutoOpen));
+        AddFields(LocalFields, Draft.DisplayConfig, nameof(DisplayPGConfig.UseLocalPG), nameof(DisplayPGConfig.ConnectTimeout), nameof(DisplayPGConfig.CommandTimeout));
         PgCategory.ItemsSource = categories.Append(EditConfig.Category).Where(name => !string.IsNullOrWhiteSpace(name)).Distinct().ToArray();
         SerialBaudRate.ItemsSource = new[] { 300, 600, 1200, 2400, 4800, 9600, 14400, 19200, 38400, 57600, 115200, 230400, 460800, 921600 };
         I2CSpeed.ItemsSource = new Dictionary<CH341_Stream_Speed, string>
@@ -64,6 +53,17 @@ public partial class EditPG : Window
             [CH341_Stream_Speed.CH341_400KHZ] = "400 kHz",
             [CH341_Stream_Speed.CH341_750KHZ] = "750 kHz"
         };
+    }
+
+    private static void AddFields(Panel panel, object config, params string[] names)
+    {
+        foreach (string name in names)
+        {
+            var field = PropertyEditorHelper.GenProperties(config, name, Properties.Resources.ResourceManager);
+            field.Margin = new Thickness(0, 3, 0, 3);
+            field.MinHeight = 28;
+            panel.Children.Add(field);
+        }
     }
 
     private static IEnumerable<string> GetCategories(DevicePG device)

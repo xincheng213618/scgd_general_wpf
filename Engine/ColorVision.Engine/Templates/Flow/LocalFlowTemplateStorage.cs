@@ -48,6 +48,13 @@ public sealed class LocalFlowTemplateStorage
         return Decode(documents.Read(Kind, ConvertId(id)));
     }
 
+    internal FlowParam? Find(int id)
+    {
+        if (!IsLocalId(id)) throw new ArgumentOutOfRangeException(nameof(id));
+        var document = documents.Find(Kind, ConvertId(id));
+        return document == null ? null : Decode(document);
+    }
+
     private FlowParam Decode(LocalTemplateDocument document)
     {
         if (document.SchemaVersion != 1) throw new InvalidDataException($"不支持的本地流程版本：{document.SchemaVersion}");

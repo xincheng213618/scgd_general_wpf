@@ -1,4 +1,6 @@
 using ColorVision.UI.Desktop.Settings;
+using ColorVision.Update;
+using Newtonsoft.Json.Linq;
 using System.Globalization;
 using System.Reflection;
 using System.Windows.Controls;
@@ -47,18 +49,18 @@ public sealed class SettingSearchProviderTests
     }
 
     [Fact]
-    public void StartupUpdateSearchMatchesTheSingleAggregatedWindowEntryWithoutReadingFlags()
+    public void StartupUpdateSearchMatchesTheSingleSettingBoundToTheApplicationConfig()
     {
-        var application = new AutoUpdateConfig();
-        var plugin = new MarketplaceWindowConfig();
-        IReadOnlyList<ISearch> results = Build(
-        [
-            new() { Source = application, BindingName = nameof(AutoUpdateConfig.IsAutoUpdate), Name = "App updates" },
-            new() { Source = plugin, BindingName = nameof(MarketplaceWindowConfig.IsAutoUpdate), Name = "Plugin updates" }
-        ], _ => { });
-        ISearch result = Assert.Single(results);
-        Assert.Equal("setting:startup-check-updates", result.GuidId);
-        Assert.Equal(0, application.Reads + plugin.Reads);
+        var application = new AutoUpdateConfig { IsAutoUpdate = false };
+        ConfigSettingMetadata[] settings =
+        [new() { Source = application, BindingName = nameof(AutoUpdateConfig.IsAutoUpdate), Section = ConfigSettingConstants.SectionUpdates }];
+
+        SettingEntry entry = Assert.Single(SettingEntryCatalog.Create(settings));
+        Assert.Same(application, entry.Metadata.Source);
+        Assert.Equal(nameof(AutoUpdateConfig.IsAutoUpdate), entry.PropertyInfo?.Name);
+        Assert.False(Assert.IsType<bool>(entry.PropertyInfo!.GetValue(entry.Metadata.Source)));
+        Assert.Equal("setting:startup-check-updates", entry.Id);
+        Assert.Equal(entry.Id, Assert.Single(Build(settings, _ => { })).GuidId);
     }
 
     [Fact]
@@ -74,6 +76,39 @@ public sealed class SettingSearchProviderTests
         result.Command.Execute(null);
         Assert.Equal(result.GuidId, destination);
         Assert.Equal(0, values.Reads + values.Writes);
+    }
+
+    [Fact]
+    public void SettingsAuditKeepsChangedValuesAndRedactsSensitiveFields()
+    {
+        var values = new AuditedSettings();
+        ConfigSettingMetadata[] metadata =
+        [
+            new() { BindingName = nameof(AuditedSettings.FlowEndDelayMilliseconds), Source = values },
+            new() { BindingName = nameof(AuditedSettings.PairingToken), Source = values },
+            new() { BindingName = nameof(AuditedSettings.Enabled), Source = values }
+        ];
+        SettingChangeAudit audit = SettingChangeAudit.Capture(SettingEntryCatalog.Create(metadata));
+        Assert.Empty(audit.GetChanges());
+
+        values.FlowEndDelayMilliseconds = 0;
+        values.PairingToken = "fixture-token-after";
+        values.InternalCounter++;
+        JArray changes = audit.GetChanges();
+
+        Assert.Collection(changes,
+            delay =>
+            {
+                Assert.EndsWith(".FlowEndDelayMilliseconds", delay.Value<string>("Setting"));
+                Assert.Equal(300, delay.Value<int>("PreviousValue"));
+                Assert.Equal(0, delay.Value<int>("Value"));
+            },
+            token =>
+            {
+                Assert.EndsWith(".PairingToken", token.Value<string>("Setting"));
+                Assert.Equal("[REDACTED]", token.Value<string>("PreviousValue"));
+                Assert.Equal("[REDACTED]", token.Value<string>("Value"));
+            });
     }
 
     private static IReadOnlyList<ISearch> Build(IEnumerable<ConfigSettingMetadata> metadata, Action<string> navigate)
@@ -95,21 +130,11 @@ public sealed class SettingSearchProviderTests
         public UnconstructedPage() { ConstructorCalls++; throw new InvalidOperationException("Do not construct UI to index it."); }
     }
 
-    private sealed class AutoUpdateConfig
-    {
-        public int Reads;
-        public bool IsAutoUpdate { get { Reads++; throw new InvalidOperationException(); } set { } }
-    }
-
-    private sealed class MarketplaceWindowConfig
-    {
-        public int Reads;
-        public bool IsAutoUpdate { get { Reads++; throw new InvalidOperationException(); } set { } }
-    }
-
-    private sealed class SafeSettings
+    private sealed class AuditedSettings
     {
         public bool Enabled { get; set; }
-        public string LogLevel { get; set; } = "INFO";
+        public int FlowEndDelayMilliseconds { get; set; } = 300;
+        public string PairingToken { get; set; } = "fixture-token-before";
+        public int InternalCounter { get; set; }
     }
 }

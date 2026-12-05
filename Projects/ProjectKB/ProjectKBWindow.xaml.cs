@@ -25,9 +25,12 @@ using log4net;
 using Newtonsoft.Json;
 using ProjectKB.Auth;
 using ProjectKB.Modbus;
+using SqlSugar;
 using ST.Library.UI.NodeEditor;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -60,8 +63,8 @@ namespace ProjectKB
         private const int CenterDistanceLcNeighborhoodVersion = 2;
         private const double LegacyLcNeighborhoodPaddingPixels = 300;
         private static readonly Regex OutputDetailHeaderRegex = new(@"^\s*按键\s+\(PT\)\s+亮度\s+\(Lv\)\s+局部对比度\s+\(LC\)\s*$", RegexOptions.CultureInvariant);
-        private static readonly Regex OutputDetailRowRegex = new(@"^\s*(?<key>\[[^\]\r\n]+\])\s+(?<lv>\S+)\s+(?<lc>\S+%)\s*(?<result>Fail)?\s*$", RegexOptions.CultureInvariant);
-        private readonly SemaphoreSlim _refreshGate = new(1, 1);
+        private static readonly Regex OutputDetailRowRegex = new(@"^\s*(?<key>\[[^\r\n]+\])\s+(?<lv>\S+)\s+(?<lc>\S+%)\s*(?<result>Fail)?\s*$", RegexOptions.CultureInvariant);
+        private readonly KBFlowGraphRefresh _flowGraphRefresh = new();
         private readonly FlowNodeExecutionRecorder _flowNodeExecutionRecorder = new();
         private readonly KBMesWipState _mesWip = new();
         private readonly CancellationTokenSource _lifetimeCancellation = new();
@@ -264,8 +267,9 @@ namespace ProjectKB
 
         private void ProjectKBWindow_StatusChanged(object? sender, EventArgs e)
         {
-            if (ModbusControl.GetInstance().CurrentValue == 1)
+            if (sender is ModbusControl controller && controller.CurrentValue == 1)
             {
+                ModbusStation station = controller.CaptureStation();
                 Application.Current.Dispatcher.BeginInvoke(async () =>
                 {
                     if (ProjectKBConfig.Instance.IgnoreAutoRunWhenSnEmpty && string.IsNullOrWhiteSpace(SNtextBox.Text))
@@ -273,12 +277,12 @@ namespace ProjectKB
                         const string message = "PLC自动触发已忽略：SN为空，未执行流程。";
                         log.Warn(message);
                         ExecutionStatus.Status = FlowExecutionStatusInfo.Notice(message);
-                        _ = ModbusControl.GetInstance().SetRegisterValue(0);
+                        _ = station.WriteAsync(0);
                         return;
                     }
 
                     log.Info("触发拍照，执行流程");
-                    await RunTemplate();
+                    await RunTemplateAsync(station);
                 });
             }
         }
@@ -338,7 +342,8 @@ namespace ProjectKB
                 try
                 {
                     await Refresh().WaitAsync(RefreshAfterRestartTimeout);
-                    ExecutionStatus.Status = FlowExecutionStatusInfo.Notice("服务重启完成，当前流程已刷新");
+                    if (!_isDisposed)
+                        ExecutionStatus.Status = FlowExecutionStatusInfo.Notice("服务重启完成，当前流程已刷新");
                 }
                 catch (TimeoutException ex)
                 {
@@ -388,7 +393,7 @@ namespace ProjectKB
                     RecipeManager.Save();
 
                 }
-                Refresh();
+                _ = Refresh();
             };
             timer = new Timer(TimeRun, null, 0, 500);
             timer.Change(Timeout.Infinite, 500); // 停止定时器
@@ -403,19 +408,33 @@ namespace ProjectKB
 
         public Task Refresh()
         {
-            return FlowTemplate.SelectedItem is TemplateModel<FlowParam> template
-                ? Refresh(template)
-                : Task.CompletedTask;
+            if (!Dispatcher.CheckAccess())
+                return Dispatcher.InvokeAsync(Refresh).Task.Unwrap();
+
+            return _isDisposed ? Task.CompletedTask : _flowGraphRefresh.RequestAsync(IsFlowBusy, LoadSelectedFlowGraph);
         }
 
-        private async Task Refresh(TemplateModel<FlowParam> template)
+        private bool IsFlowBusy => _isFlowStartPending || _isFlowLifecycleActive || flowControl?.IsFlowRun == true;
+
+        private void ApplyPendingFlowRefresh()
         {
-            await _refreshGate.WaitAsync();
+            if (!_isDisposed)
+                _flowGraphRefresh.ApplyPending(IsFlowBusy, LoadSelectedFlowGraph);
+        }
+
+        private void LoadSelectedFlowGraph()
+        {
+            if (FlowTemplate.SelectedItem is TemplateModel<FlowParam> template)
+                LoadFlowGraph(template.Value.DataBase64);
+        }
+
+        private void LoadFlowGraph(string graphData)
+        {
             try
             {
                 if (!EnsureFlowEngineAvailable()) return;
 
-                await RefreshCoreAsync(template);
+                LoadFlowGraphCore(graphData);
             }
             catch (ObjectDisposedException ex)
             {
@@ -424,7 +443,7 @@ namespace ProjectKB
 
                 try
                 {
-                    await RefreshCoreAsync(template);
+                    LoadFlowGraphCore(graphData);
                 }
                 catch (Exception retryEx)
                 {
@@ -437,24 +456,20 @@ namespace ProjectKB
                 log.Error("刷新流程失败", ex);
                 ClearFlowSafely();
             }
-            finally
-            {
-                _refreshGate.Release();
-            }
         }
 
-        private Task RefreshCoreAsync(TemplateModel<FlowParam> template)
+        private void LoadFlowGraphCore(string graphData)
         {
-            if (!EnsureFlowEngineAvailable()) return Task.CompletedTask;
+            if (!EnsureFlowEngineAvailable()) return;
 
             MqttRCService.GetInstance().QueryServices();
             foreach (CVCommonNode node in STNodeEditorMain.Nodes.OfType<CVCommonNode>())
                 node.nodeRunEvent -= UpdateMsg;
             _flowNodeExecutionRecorder.DetachNodes();
 
-            flowEngine.LoadFromBase64(template.Value.DataBase64, MqttRCService.GetInstance().ServiceTokens);
+            flowEngine.LoadFromBase64(graphData, MqttRCService.GetInstance().ServiceTokens);
 
-            if (!EnsureFlowEngineAvailable()) return Task.CompletedTask;
+            if (!EnsureFlowEngineAvailable()) return;
             CVCommonNode[] flowNodes = STNodeEditorMain.Nodes.OfType<CVCommonNode>().ToArray();
             foreach (CVCommonNode item in flowNodes)
             {
@@ -462,7 +477,6 @@ namespace ProjectKB
                 item.nodeRunEvent += UpdateMsg;
             }
             _flowNodeExecutionRecorder.AttachNodes(flowNodes);
-            return Task.CompletedTask;
         }
 
         private bool EnsureFlowEngineAvailable()
@@ -590,19 +604,21 @@ namespace ProjectKB
             await RunTemplate();
         }
 
-        public async Task RunTemplate()
+        public Task RunTemplate() => RunTemplateAsync(triggerStation: null);
+
+        private async Task RunTemplateAsync(ModbusStation? triggerStation)
         {
             if (_isDisposed)
                 return;
 
             if (!Dispatcher.CheckAccess())
             {
-                Task dispatchedTask = await Dispatcher.InvokeAsync(RunTemplate);
+                Task dispatchedTask = await Dispatcher.InvokeAsync(() => RunTemplateAsync(triggerStation));
                 await dispatchedTask;
                 return;
             }
 
-            if (_isFlowStartPending || _isFlowLifecycleActive || flowControl?.IsFlowRun == true)
+            if (IsFlowBusy)
             {
                 log.Info("当前存在流程执行或正在处理流程结果");
                 return;
@@ -613,30 +629,34 @@ namespace ProjectKB
             _isFlowStartPending = true;
             try
             {
-                _currentFlowTemplateId = template.Id;
-                FlowName = template.Key;
+                ModbusStation station = triggerStation ?? ModbusControl.GetInstance().CaptureStation();
+                int templateId = template.Id;
+                string flowName = template.Key;
+                string graphData = template.Value.DataBase64;
+                _currentFlowTemplateId = templateId;
+                FlowName = flowName;
+                KBRecipeSnapshot recipeSnapshot = KBRecipeSnapshot.Capture(flowName, RecipeManager.SetCurrentTemplate(flowName));
                 PrepareExecutionStatus();
                 string serialNumber = SNtextBox.Text;
                 _mesWip.BeginRun(serialNumber, Summary.Stage);
                 LastFlowTime = await Task.Run(
                     () => FlowNodeRecordDataBaseHelper.GetLastCompletedFlowElapsed(
-                        new FlowIdentity(template.Id, template.Key, template.Key)));
+                        new FlowIdentity(templateId, flowName, flowName)));
                 if (_isDisposed)
                     return;
 
                 CurrentFlowResult = new KBItemMaster
                 {
-                    ProductionSessionId = KBProductionDataStore.Instance.EnsureCurrentSession(Summary, template.Key, DateTime.Now),
-                    Model = template.Key,
+                    ProductionSessionId = KBProductionDataStore.Instance.EnsureCurrentSession(Summary, flowName, DateTime.Now),
+                    Model = flowName,
                     SN = serialNumber,
                     Code = DateTime.Now.ToString("yyyyMMdd'T'HHmmss.fffffff"),
                     FlowStatus = FlowStatus.Ready,
+                    RecipeSnapshot = recipeSnapshot,
+                    IsResultPayloadLoaded = true,
                 };
 
-                KBRecipeConfig currentRecipe = RecipeManager.SetCurrentTemplate(FlowName);
-                CurrentFlowResult.RecipeSnapshot = KBRecipeSnapshot.Capture(FlowName, currentRecipe);
-                CurrentFlowResult.IsResultPayloadLoaded = true;
-                await Refresh(template);
+                LoadFlowGraph(graphData);
                 if (_isDisposed)
                     return;
 
@@ -645,42 +665,36 @@ namespace ProjectKB
                     return;
                 if (!preprocessingSucceeded)
                 {
-                    CurrentFlowResult.FlowStatus = FlowStatus.Failed;
-                    CurrentFlowResult.Msg = "PreProcessFailed";
-                    ShowExecutionResult("Failed", CurrentFlowResult.Msg);
+                    const string failureReason = "PreProcessFailed";
+                    ShowExecutionResult("Failed", failureReason);
+                    Exception? historyError = SavePreprocessingFailure(CurrentFlowResult, ViewResultManager, failureReason);
+                    if (historyError != null && !_isDisposed)
+                        ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(LocalizedText.Get("本地检测历史写入失败"), historyError.Message);
                     return;
                 }
 
-                flowControl ??= new FlowControl(MQTTControl.GetInstance(), flowEngine);
-                flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-                flowControl.FlowCompleted += FlowControl_FlowCompleted;
+                FlowControl control = flowControl ??= new FlowControl(MQTTControl.GetInstance(), flowEngine);
+                control.FlowCompleted -= FlowControl_FlowCompleted;
+                control.FlowCompleted += FlowControl_FlowCompleted;
                 Interlocked.Exchange(ref _pendingUiUpdate, 0);
                 stopwatch.Reset();
                 stopwatch.Start();
                 _hasExecutionTiming = true;
-                KBFlowBatchReceipt receipt = CreateCurrentFlowBatch();
+                KBFlowBatchReceipt receipt = CreateCurrentFlowBatch(station);
                 _isFlowLifecycleActive = true;
 
-                bool started = await receipt.StartAsync(flowControl, _lifetimeCancellation.Token);
+                CancellationToken lifetime = _lifetimeCancellation.Token;
+                bool started = await StartCapturedFlowAsync(receipt, () => receipt.StartAsync(control, lifetime),
+                    data => HandleOwnedFlowCompletedAsync(control, data), lifetime);
                 if (_isDisposed)
                 {
-                    flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-                    if (started && flowControl.IsFlowRun)
-                        flowControl.Stop();
+                    control.FlowCompleted -= FlowControl_FlowCompleted;
+                    if (started && control.IsFlowRun)
+                        control.Stop();
                     return;
                 }
                 if (!started)
-                {
-                    flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-                    await HandleFlowCompletedAsync(new FlowControlData
-                    {
-                        EventName = "Failed",
-                        Status = StatusTypeEnum.Failed,
-                        SerialNumber = CurrentFlowResult.Code,
-                        Params = "FlowStartRejected"
-                    });
                     return;
-                }
                 if (ReferenceEquals(_currentFlowBatch, receipt))
                     timer.Change(0, 500); // 启动定时器
             }
@@ -714,11 +728,40 @@ namespace ProjectKB
                 _isFlowStartPending = false;
                 if (!_isFlowLifecycleActive)
                     _mesWip.EndRun();
+                ApplyPendingFlowRefresh();
             }
         }
 
+        internal static async Task<bool> StartCapturedFlowAsync(KBFlowBatchReceipt receipt, Func<Task<bool>> start,
+            Func<FlowControlData, Task> completeFailure, CancellationToken lifetime)
+        {
+            string reason;
+            try
+            {
+                if (await start()) return true;
+                reason = "FlowStartRejected";
+            }
+            catch (Exception ex) when (!lifetime.IsCancellationRequested)
+            {
+                log.Error("运行流程失败", ex);
+                reason = ex.Message;
+            }
+
+            if (!lifetime.IsCancellationRequested)
+            {
+                await completeFailure(new FlowControlData
+                {
+                    EventName = "Failed",
+                    Status = StatusTypeEnum.Failed,
+                    SerialNumber = receipt.Code,
+                    Params = reason,
+                });
+            }
+            return false;
+        }
+
         private KBFlowBatchReceipt? _currentFlowBatch;
-        private KBFlowBatchReceipt CreateCurrentFlowBatch()
+        private KBFlowBatchReceipt CreateCurrentFlowBatch(ModbusStation station)
         {
             var batch = new MeasureBatchModel
             {
@@ -727,7 +770,7 @@ namespace ProjectKB
                 Code = CurrentFlowResult.Code,
                 CreateDate = DateTime.Now,
             };
-            KBFlowBatchReceipt receipt = KBFlowBatchReceipt.Insert(batch);
+            KBFlowBatchReceipt receipt = KBFlowBatchReceipt.Insert(batch, station);
             _currentFlowBatch = receipt;
             CurrentFlowResult.BatchId = receipt.BatchId;
             _flowNodeExecutionRecorder.StartRun(receipt.BatchId, receipt.Code);
@@ -769,11 +812,11 @@ namespace ProjectKB
         private Task HandleOwnedFlowCompletedAsync(object? sender, FlowControlData flowControlData)
         {
             if (_isDisposed || flowControl == null || !ReferenceEquals(sender, flowControl) || _currentFlowBatch is not { } receipt ||
-                !string.Equals(receipt.Code, flowControlData.SerialNumber, StringComparison.Ordinal))
+                !receipt.TryClaimCompletion(flowControlData.SerialNumber))
                 return Task.CompletedTask;
 
             flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-            return HandleFlowCompletedAsync(flowControlData);
+            return HandleFlowCompletedAsync(flowControlData, receipt);
         }
 
         private async Task FinalizeCurrentFlowRunAsync(FlowControlData flowControlData, KBFlowBatchReceipt? receipt)
@@ -781,7 +824,6 @@ namespace ProjectKB
             if (receipt == null || !ReferenceEquals(_currentFlowBatch, receipt))
                 return;
 
-            _currentFlowBatch = null;
             string serialNumber = receipt.Code;
             flowControlData.SerialNumber = serialNumber;
             long elapsedMilliseconds = Math.Max(0, stopwatch.ElapsedMilliseconds);
@@ -790,34 +832,74 @@ namespace ProjectKB
 
             try
             {
-                receipt.WriteOutcome(flowControlData.FlowStatus, elapsedMilliseconds,
-                    flowControlData.Params ?? flowControlData.Message ?? flowControlData.EventName);
-            }
-            catch (Exception ex)
-            {
-                log.Error($"回写流程批次失败 => batchId={receipt.BatchId}, serialNumber={serialNumber}", ex);
-            }
+                try
+                {
+                    receipt.WriteOutcome(flowControlData.FlowStatus, elapsedMilliseconds,
+                        flowControlData.Params ?? flowControlData.Message ?? flowControlData.EventName);
+                }
+                catch (Exception ex)
+                {
+                    log.Error($"回写流程批次失败 => batchId={receipt.BatchId}, serialNumber={serialNumber}", ex);
+                }
 
-            FlowNodeRecordDataBaseHelper.RecordFlowRun(_currentFlowTemplateId, FlowName, serialNumber,
-                flowControlData.FlowStatus, elapsedMilliseconds);
+                try
+                {
+                    FlowNodeRecordDataBaseHelper.RecordFlowRun(_currentFlowTemplateId, FlowName, serialNumber,
+                        flowControlData.FlowStatus, elapsedMilliseconds);
+                }
+                catch (Exception ex)
+                {
+                    log.Error($"写入流程运行统计失败 => batchId={receipt.BatchId}, serialNumber={serialNumber}", ex);
+                }
 
-            try
-            {
-                await _flowNodeExecutionRecorder.CompleteRunAsync(
-                    serialNumber,
-                    flushTimeout: TimeSpan.FromSeconds(5));
+                try
+                {
+                    await _flowNodeExecutionRecorder.CompleteRunAsync(serialNumber, flushTimeout: TimeSpan.FromSeconds(5));
+                }
+                catch (Exception ex)
+                {
+                    log.Error($"结束流程节点统计失败 => batchId={receipt.BatchId}, serialNumber={serialNumber}", ex);
+                }
             }
-            catch (Exception ex)
+            finally
             {
-                log.Error($"结束流程节点统计失败 => batchId={receipt.BatchId}, serialNumber={serialNumber}", ex);
+                if (ReferenceEquals(_currentFlowBatch, receipt))
+                    _currentFlowBatch = null;
             }
         }
 
-        private async Task HandleFlowCompletedAsync(FlowControlData flowControlData)
+        internal static Exception? SavePreprocessingFailure(KBItemMaster result, ViewResultManager history, string failureReason)
         {
-            var receipt = _currentFlowBatch;
-            var source = receipt?.Source;
-            IReadOnlyList<MeasureResultImgModel> ReadImages(int batchId) => source?.GetImages(batchId) ?? [];
+            result.FlowStatus = FlowStatus.Failed;
+            result.Msg = failureReason;
+            return TrySaveFailedFlowHistory(() => history.Save(result));
+        }
+
+        internal static async Task<Exception?> SaveFailedFlowHistoryAndFinalizeAsync(Action saveHistory, Func<Task> finalize)
+        {
+            Exception? historyError = TrySaveFailedFlowHistory(saveHistory);
+            await finalize();
+            return historyError == null ? null : TrySaveFailedFlowHistory(saveHistory);
+        }
+
+        private static Exception? TrySaveFailedFlowHistory(Action saveHistory)
+        {
+            try
+            {
+                saveHistory();
+                return null;
+            }
+            catch (Exception ex)
+            {
+                log.Error("写入本地检测历史失败", ex);
+                return ex;
+            }
+        }
+
+        private async Task HandleFlowCompletedAsync(FlowControlData flowControlData, KBFlowBatchReceipt receipt)
+        {
+            var source = receipt.Source;
+            IReadOnlyList<MeasureResultImgModel> ReadImages(int batchId) => source.GetImages(batchId);
             bool isCompleted = flowControlData.EventName == "Completed";
             bool isOverTime = flowControlData.EventName == "OverTime";
             try
@@ -838,17 +920,16 @@ namespace ProjectKB
                 {
                     string failureMessage = flowControlData.Params ?? flowControlData.Message ?? flowControlData.EventName;
                     CurrentFlowResult.Msg = failureMessage;
+                    CurrentFlowResult.FlowStatus = flowControlData.FlowStatus;
                     if (isOverTime)
                     {
                         log.Info("流程运行超时，正在重新尝试");
-                        CurrentFlowResult.FlowStatus = FlowStatus.OverTime;
                     }
                     else
                     {
                         log.Error("流程运行失败" + flowControlData.EventName + Environment.NewLine + failureMessage);
-                        CurrentFlowResult.FlowStatus = FlowStatus.Failed;
 
-                        if (source != null && failureMessage.Contains("SDK return failed", StringComparison.Ordinal))
+                        if (failureMessage.Contains("SDK return failed", StringComparison.Ordinal))
                         {
                             try
                             {
@@ -865,23 +946,27 @@ namespace ProjectKB
                     }
 
                     CurrentFlowResult.RunTime = Math.Max(0, stopwatch.ElapsedMilliseconds);
-                    ViewResultManager.Save(CurrentFlowResult, readMeasureResults: ReadImages);
                     ShowExecutionResult(flowControlData.EventName, failureMessage);
 
-                    // 先让失败状态完成一次 UI 渲染，再等待节点统计写入和批次落库。
-                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                    KBItemMaster result = CurrentFlowResult;
+                    Exception? historyError = await SaveFailedFlowHistoryAndFinalizeAsync(
+                        () => ViewResultManager.Save(result, readMeasureResults: ReadImages),
+                        async () =>
+                        {
+                            // 先让失败状态完成一次 UI 渲染，再等待节点统计写入和批次落库。
+                            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                            await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
+                        });
+                    if (historyError != null && !_isDisposed)
+                        ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(LocalizedText.Get("本地检测历史写入失败"), historyError.Message);
                 }
-
-                await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
-
-                if (!isCompleted)
-                    ViewResultManager.Save(CurrentFlowResult, readMeasureResults: ReadImages);
 
                 if (isCompleted)
                 {
+                    await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
                     try
                     {
-                        await Dispatcher.InvokeAsync(() => ProcessResultAsync(source)).Task.Unwrap();
+                        await Dispatcher.InvokeAsync(() => ProcessResultAsync(receipt)).Task.Unwrap();
                     }
                     catch (Exception ex)
                     {
@@ -891,30 +976,37 @@ namespace ProjectKB
                 else if (isOverTime)
                 {
                     ClearFlowSafely();
-                    await Refresh();
+                    _ = Refresh();
                 }
             }
             finally
             {
                 _mesWip.EndRun();
                 _isFlowLifecycleActive = false;
+                ApplyPendingFlowRefresh();
             }
         }
 
         KBItemMaster CurrentFlowResult { get; set; }
 
         #endregion
-        private async Task ProcessResultAsync(KBFlowResultSource? source)
+        private async Task ProcessResultAsync(KBFlowBatchReceipt receipt)
         {
+            KBFlowResultSource source = receipt.Source;
             KBItemMaster KBItemMaster = CurrentFlowResult;
             KBRecipeConfig resultRecipe = KBItemMaster.RecipeSnapshot?.Recipe ?? RecipeConfig;
             KBItemMaster.CreateTime = DateTime.Now;
-            IReadOnlyList<MeasureResultImgModel> ReadImages(int batchId) => source?.GetImages(batchId) ?? [];
+            IReadOnlyList<MeasureResultImgModel> ReadImages(int batchId) => source.GetImages(batchId);
 
             KBFlowMeasurements? measurements;
             try
             {
-                measurements = source == null ? null : await Task.Run(source.ReadMeasurements);
+                measurements = await Task.Run(source.ReadMeasurements);
+            }
+            catch (InvalidDataException ex)
+            {
+                SaveResultProcessingFailure(KBItemMaster, ex.Message, ReadImages);
+                return;
             }
             catch (Exception ex)
             {
@@ -927,46 +1019,47 @@ namespace ProjectKB
                 SaveResultProcessingFailure(KBItemMaster, LocalizedText.Get("找不到本次流程的原始批次，请检查流程配置。"), ReadImages);
                 return;
             }
-            foreach (var (item, templateJson) in measurements.Keyboards)
+            AlgResultMasterModel keyboardResult = measurements.Keyboard;
+            KBItemMaster.KBTemplate = keyboardResult.TName;
+            KBJson? keyboard = null;
+            try
             {
-                KBItemMaster.KBTemplate = item.TName;
-
-                KBJson? keyboard = null;
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(templateJson))
-                        keyboard = JsonConvert.DeserializeObject<KBJson>(templateJson);
-                }
-                catch (JsonException ex)
-                {
-                    log.Warn($"无法读取键位模板 {item.TName}", ex);
-                }
-
-                if (keyboard?.KBKeyRects is not { Count: > 0 } keys || keys.Any(key => key == null))
-                {
-                    SaveResultProcessingFailure(KBItemMaster, LocalizedText.Format($"键位模板“{item.TName}”缺失、为空或无法读取，请检查流程配置。"), ReadImages);
-                    return;
-                }
-
-                foreach (var keyRect in keys)
-                    KBItemMaster.Items.Add(new KBItem { Name = keyRect.Name, KBKeyRect = keyRect });
-                KBItemMaster.ResultImagFile = item.ResultImagFile;
+                if (!string.IsNullOrWhiteSpace(measurements.TemplateJson))
+                    keyboard = JsonConvert.DeserializeObject<KBJson>(measurements.TemplateJson);
             }
-
-            if (KBItemMaster.Items.Count == 0)
+            catch (JsonException ex)
             {
-                SaveResultProcessingFailure(KBItemMaster, LocalizedText.Get("找不到对映的按键，请检查流程配置是否计算KB模板"), ReadImages);
+                log.Warn($"无法读取键位模板 {keyboardResult.TName}", ex);
+            }
+            if (keyboard?.KBKeyRects is not { Count: > 0 } keyRects || keyRects.Any(key => key == null))
+            {
+                SaveResultProcessingFailure(KBItemMaster, LocalizedText.Format($"键位模板“{keyboardResult.TName}”缺失、为空或无法读取，请检查流程配置。"), ReadImages);
                 return;
             }
 
-            IReadOnlyList<KBItem> unmeasured = KBMeasurementResults.ApplyLuminance(KBItemMaster.Items, measurements.Points, ProjectKBConfig.Instance.KBLVSacle);
+            foreach (var keyRect in keyRects)
+                KBItemMaster.Items.Add(new KBItem { Name = keyRect.Name, KBKeyRect = keyRect });
+            KBItemMaster.ResultImagFile = keyboardResult.ResultImagFile;
+
+            var luminance = KBMeasurementResults.ApplyLuminance(KBItemMaster.Items, measurements.Points, ProjectKBConfig.Instance.KBLVSacle);
+            var unmeasured = luminance.UnmeasuredKeys;
             if (unmeasured.Count > 0)
             {
                 foreach (KBItem key in unmeasured)
                     key.Result = false;
                 KBItemMaster.NbrFailPoints = unmeasured.Count;
-                string keys = string.Join("、", unmeasured.Take(5).Select(key => key.Name));
-                SaveResultProcessingFailure(KBItemMaster, LocalizedText.Format($"缺少有效的按键亮度数据（{unmeasured.Count}/{KBItemMaster.Items.Count}）。请检查 POI 结果与键位模板的名称及宽度。键位：{keys}"), ReadImages);
+                string message;
+                if (luminance.ConflictingKeys.Count > 0)
+                {
+                    string conflicts = string.Join("、", luminance.ConflictingKeys.Take(5).Select(key => $"{key.Name} ({key.KBKeyRect.Width})"));
+                    message = LocalizedText.Format($"按键亮度实测值冲突（{luminance.ConflictingKeys.Count} 个键位）。请检查本批次同名同宽的 POI 数据。冲突键位：{conflicts}");
+                }
+                else
+                {
+                    string keys = string.Join("、", unmeasured.Take(5).Select(key => key.Name));
+                    message = LocalizedText.Format($"缺少有效的按键亮度数据（{unmeasured.Count}/{KBItemMaster.Items.Count}）。请检查 POI 结果与键位模板的名称及宽度。键位：{keys}");
+                }
+                SaveResultProcessingFailure(KBItemMaster, message, ReadImages);
                 return;
             }
 
@@ -1006,9 +1099,6 @@ namespace ProjectKB
             KBItemMaster.LvUniformity = KBItemMaster.MaxLv == 0 ? 0 : KBItemMaster.MinLv / KBItemMaster.MaxLv;
             BacklightAutotuneService.Apply(KBItemMaster, resultRecipe);
 
-
-            CalCulLc(KBItemMaster.Items, keyLcNeighborhoodRadiusPixels);
-
             KBItemMaster.Result = true;
 
             if (resultRecipe.EnableKeyLvLimit)
@@ -1039,58 +1129,54 @@ namespace ProjectKB
 
             KBItemMaster.Exposure = "50";
 
-            ViewResultManager.Save(KBItemMaster, readMeasureResults: ReadImages);
-
-            if (ViewResultManager.Config.SaveText)
+            KBResultHistorySaveFailure? historyFailure = ViewResultManager.SaveCompletedResult(KBItemMaster, ReadImages);
+            if (historyFailure != null)
             {
-                string resultPath = Path.Combine(ViewResultManager.Config.TextSavePath, Tool.SanitizeFileName($"{KBItemMaster.SN}-{KBItemMaster.CreateTime:yyyyMMddHHmmssffff}.txt"));
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(resultPath))!);
-                string result = $"{KBItemMaster.SN},{(KBItemMaster.Result ? "Pass" : "Fail")}, ,";
-                log.Info($"结果正在写入{resultPath},result:{result}");
-                File.WriteAllText(resultPath, result);
+                string title = LocalizedText.Get(historyFailure.RecordCommitted
+                    ? "本地检测历史已保存，结果列表刷新失败"
+                    : "本地检测历史写入失败");
+                string verdict = KBItemMaster.Result ? "PASS" : "FAIL";
+                string details = $"{LocalizedText.Get("产品判定")} {verdict}{Environment.NewLine}{historyFailure.Error.Message}";
+                log.Error($"{title}，检测号 {KBItemMaster.Code}", historyFailure.Error);
+                if (!_isDisposed)
+                {
+                    ShowExecutionResult("Failed", $"{title}{Environment.NewLine}{details}");
+                    MessageBox.Show(this, details, title);
+                }
+                return;
             }
 
-
-            if (ViewResultManager.Config.SaveSummary)
+            var outputFailures = KBResultFileOutputs.Write(KBItemMaster, ViewResultManager.Config, BuildSummaryText, log.Info);
+            if (outputFailures.Count > 0)
             {
-                try
+                foreach (KBResultFileOutputFailure failure in outputFailures)
+                    log.Error(failure.Details, failure.Error);
+
+                bool blocksCompletion = outputFailures.Any(failure => failure.BlocksCompletion);
+                if (!_isDisposed)
                 {
-                    string invalidChars2 = new string(Path.GetInvalidFileNameChars()) + new string(Path.GetInvalidPathChars());
-                    string regexPattern2 = $"[{Regex.Escape(invalidChars2)}]";
-                    string safeModel = Regex.Replace(KBItemMaster.Model ?? string.Empty, regexPattern2, "");
-                    string summaryDir = Path.Combine(ViewResultManager.Config.SummarySavePath, safeModel);
-                    Directory.CreateDirectory(summaryDir);
-                    string summaryPath = Path.Combine(summaryDir, Tool.SanitizeFileName($"{KBItemMaster.SN}-{KBItemMaster.CreateTime:yyyyMMddHHmmssffff}.txt"));
-                    string summaryText = BuildSummaryText(KBItemMaster);
-                    log.Info($"Summary 正在写入 {summaryPath}");
-                    File.WriteAllText(summaryPath, summaryText);
+                    string title = LocalizedText.Get("本地结果文件写入失败");
+                    string details = string.Join(Environment.NewLine, outputFailures.Select(failure => failure.Details));
+                    if (blocksCompletion)
+                    {
+                        ShowExecutionResult("Failed", $"{title}{Environment.NewLine}{details}");
+                        MessageBox.Show(this, details, title);
+                    }
+                    else
+                    {
+                        ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(title, details);
+                    }
                 }
-                catch (Exception ex)
-                {
-                    log.Error("写入 Summary 失败", ex);
-                }
+
+                if (blocksCompletion)
+                    return;
             }
 
-            Application.Current.Dispatcher.Invoke(() =>
-            {
-                if (ViewResultManager.Config.AutoSaveLvCsv)
-                {
-                    string lvCsvPath = ViewResultManager.BuildCsvPath(KBItemMaster, ViewResultManager.Config.CsvSavePath, KBCsvDataType.Lv);
-                    string savedPath = KBItemMaster.SaveDailyCsv(lvCsvPath, KBCsvDataType.Lv, ViewResultManager.Config.AppendFalloutSummary);
-                    log.Info($"writecsv:{savedPath}");
-                }
-
-                if (ViewResultManager.Config.AutoSaveLcCsv)
-                {
-                    string lcCsvPath = ViewResultManager.BuildCsvPath(KBItemMaster, ViewResultManager.Config.LcCsvSavePath, KBCsvDataType.Lc);
-                    string savedPath = KBItemMaster.SaveDailyCsv(lcCsvPath, KBCsvDataType.Lc, ViewResultManager.Config.AppendFalloutSummary);
-                    log.Info($"writecsv:{savedPath}");
-                }
-            });
             string stage = Summary.Stage;
-            bool hasWipApproval = _mesWip.ConsumeRunApproval(KBItemMaster.SN, stage);
-            log.Info($"UseMes{Summary.UseMes} IsCheckWIP{hasWipApproval}");
-            if (Summary.UseMes && hasWipApproval)
+            KBMesWipApproval wipApproval = _mesWip.ConsumeRunApproval(KBItemMaster.SN, stage);
+            bool useMes = Summary.UseMes;
+            log.Info($"UseMes{useMes} CheckWIP{wipApproval.Status}");
+            if (useMes && wipApproval.Status == KBMesWipApprovalStatus.Approved)
             {
                 try
                 {
@@ -1115,11 +1201,31 @@ namespace ProjectKB
                 }
 
             }
-            Application.Current.Dispatcher.BeginInvoke(() =>
+            else if (useMes)
             {
-                log.Debug("流程执行结束，设置寄存器为0，触发移动");
-                ModbusControl.GetInstance().SetRegisterValue(0);
-            });
+                string reason = LocalizedText.Get(wipApproval.Status switch
+                {
+                    KBMesWipApprovalStatus.Pending => "匹配的 MES 审核仍在等待回执。",
+                    KBMesWipApprovalStatus.Rejected => "匹配的 MES 审核未通过。",
+                    KBMesWipApprovalStatus.Unavailable => "匹配的 MES 审核调用失败或未返回有效回执。",
+                    _ => "本轮没有匹配的 MES 审核。",
+                });
+                if (!string.IsNullOrWhiteSpace(wipApproval.Detail))
+                    reason += Environment.NewLine + wipApproval.Detail;
+
+                string title = LocalizedText.Get("MES 未上报");
+                log.Warn($"{title}，检测号 {KBItemMaster.Code}{Environment.NewLine}{reason}");
+                if (!_isDisposed)
+                    ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(title, reason);
+            }
+            if (receipt.Station is ModbusStation station)
+            {
+                Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    log.Debug($"流程执行结束，设置 {station.Target.Host}:{station.Target.Port} 寄存器 {station.Target.RegisterAddress} 为0");
+                    _ = station.WriteAsync(0);
+                });
+            }
 
             if (_isDisposed)
                 return;
@@ -1133,13 +1239,29 @@ namespace ProjectKB
 
         private void SaveResultProcessingFailure(KBItemMaster result, string message, Func<int, IReadOnlyList<MeasureResultImgModel>> readImages)
         {
+            Exception? historyError = PublishResultProcessingFailure(result, message,
+                reason => ShowExecutionResult("Failed", reason), item => ViewResultManager.Save(item, readMeasureResults: readImages));
+            log.Warn(message);
+            if (_isDisposed)
+                return;
+
+            if (historyError != null)
+            {
+                string historyMessage = LocalizedText.Get("本地检测历史写入失败");
+                ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(historyMessage, historyError.Message);
+                message = $"{message}{Environment.NewLine}{historyMessage}{Environment.NewLine}{historyError.Message}";
+            }
+            MessageBox.Show(Application.Current.GetActiveWindow(), message, "ColorVision");
+        }
+
+        internal static Exception? PublishResultProcessingFailure(KBItemMaster result, string message,
+            Action<string> showFailure, Action<KBItemMaster> saveHistory)
+        {
             result.FlowStatus = FlowStatus.Failed;
             result.Result = false;
             result.Msg = message;
-            ViewResultManager.Save(result, readMeasureResults: readImages);
-            ShowExecutionResult("Failed", message);
-            log.Warn(message);
-            MessageBox.Show(Application.Current.GetActiveWindow(), message, "ColorVision");
+            showFailure(message);
+            return TrySaveFailedFlowHistory(() => saveHistory(result));
         }
 
         public static bool IsPointInCircle(double px, double py, double centerX, double centerY, double r)
@@ -1211,14 +1333,16 @@ namespace ProjectKB
             List<KBItem> items = kBItems.ToList();
             if (items.Count == 0) return;
 
+            bool debugEnabled = log.IsDebugEnabled;
             foreach (var item in items)
             {
                 IReadOnlyList<KBItem> round = GetLcNeighbors(items, item, neighborhoodRadiusPixels);
-                List<string> strings = round.Select(keys => keys.Name).ToList();
-                log.Debug($"Round Key {item.Name}: {string.Join(",", strings)}");
+                if (debugEnabled)
+                    log.Debug($"Round Key {item.Name}: {string.Join(",", round.Select(key => key.Name))}");
 
                 double averagelv = round.Count > 0 ? round.Average(item => item.Lv) : 0;
-                log.Debug($"Round Key {item.Name}: averagelv{averagelv}");
+                if (debugEnabled)
+                    log.Debug($"Round Key {item.Name}: averagelv{averagelv}");
                 if (averagelv == 0)
                 {
                     item.Lc = 0;
@@ -1320,22 +1444,7 @@ namespace ProjectKB
             paragraph.Inlines.Add(run);
 
             outputText.Document.Blocks.Add(paragraph);
-            outtext = string.Empty;
-
-            paragraph = new Paragraph();
-
-            AppendOutputLine(paragraph, $"{"按键 (PT)",-20} {"亮度 (Lv)",-12} {"局部对比度 (LC)",12}", normalTextBrush);
-
-            foreach (var item in kmitemmaster.Items)
-            {
-                string formattedString = $"[{item.Name}]";
-                bool isFailureLine = IsKeyFailure(item, recipe) || !item.Result;
-                string resultText = isFailureLine ? "Fail" : string.Empty;
-
-                string line = $"{formattedString,-20} {item.Lv,-12:F2} {item.Lc * 100,12:F2}%  {resultText}";
-                AppendOutputLine(paragraph, line, normalTextBrush, isFailureLine);
-            }
-            outputText.Document.Blocks.Add(paragraph);
+            outputText.Document.Blocks.Add(CreateKeyDetailsParagraph(kmitemmaster, recipe, normalTextBrush));
 
             bool minLvFailure = recipe?.EnableKeyLvLimit == true && BacklightAutotuneService.GetOriginalMinLv(kmitemmaster) < recipe.MinKeyLv;
             bool maxLvFailure = recipe?.EnableKeyLvLimit == true && kmitemmaster.MaxLv > recipe.MaxKeyLv;
@@ -1402,36 +1511,50 @@ namespace ProjectKB
                 : $"Recipe快照 (Recipe Snapshot): {name}（运行时记录）";
         }
 
-        private static void AppendOutputLine(Paragraph paragraph, string line, Brush normalTextBrush, bool highlightFailure = false)
+        internal static Paragraph CreateKeyDetailsParagraph(KBItemMaster result, KBRecipeConfig? recipe, Brush normalTextBrush)
         {
-            const string failText = "Fail";
+            Paragraph paragraph = new();
+            var normalText = new StringBuilder();
+            CultureInfo culture = CultureInfo.CurrentCulture;
+            AppendOutputLine(paragraph, $"{"按键 (PT)",-20} {"亮度 (Lv)",-12} {"局部对比度 (LC)",12}", normalTextBrush);
 
-            if (highlightFailure && line.EndsWith(failText, StringComparison.Ordinal))
+            foreach (KBItem item in result.Items)
             {
-                string prefix = line[..^failText.Length];
-                Run normalRun = new Run(prefix)
+                string formattedName = $"[{item.Name}]";
+                normalText.Append(culture, $"{formattedName,-20} {item.Lv,-12:F2} {item.Lc * 100,12:F2}%  ");
+                if (!IsKeyFailure(item, recipe) && item.Result)
                 {
-                    Foreground = normalTextBrush
-                };
-                normalRun.FontSize += 1;
-                paragraph.Inlines.Add(normalRun);
+                    normalText.AppendLine();
+                    continue;
+                }
 
-                Run failRun = new Run(failText + Environment.NewLine)
-                {
-                    Foreground = Brushes.Yellow,
-                    FontWeight = FontWeights.Bold
-                };
-                failRun.FontSize += 1;
-                paragraph.Inlines.Add(failRun);
-                return;
+                FlushNormalText();
+                Run failure = CreateOutputRun("Fail" + Environment.NewLine, Brushes.Yellow);
+                failure.FontWeight = FontWeights.Bold;
+                paragraph.Inlines.Add(failure);
             }
 
-            Run run = new Run(line + Environment.NewLine)
+            FlushNormalText();
+            return paragraph;
+
+            void FlushNormalText()
             {
-                Foreground = normalTextBrush
-            };
+                if (normalText.Length == 0) return;
+                paragraph.Inlines.Add(CreateOutputRun(normalText.ToString(), normalTextBrush));
+                normalText.Clear();
+            }
+        }
+
+        private static void AppendOutputLine(Paragraph paragraph, string line, Brush normalTextBrush)
+        {
+            paragraph.Inlines.Add(CreateOutputRun(line + Environment.NewLine, normalTextBrush));
+        }
+
+        private static Run CreateOutputRun(string text, Brush foreground)
+        {
+            Run run = new(text) { Foreground = foreground };
             run.FontSize += 1;
-            paragraph.Inlines.Add(run);
+            return run;
         }
 
         private void OutputText_Copy(object sender, ExecutedRoutedEventArgs e)
@@ -1601,8 +1724,7 @@ namespace ProjectKB
             ViewResultManager.ViewReslutsSelectedIndex = -1;
             ViewResluts.Clear();
             ImageView.Clear();
-            outputText.Document.Blocks.Clear();
-            outputText.SetResourceReference(Control.BackgroundProperty, "RegionBrush");
+            ClearResultText(outputText);
         }
 
         private async void listView1_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -1611,21 +1733,15 @@ namespace ProjectKB
             if (sender is not ListView listView) return;
 
             int requestId = Interlocked.Increment(ref _resultImageRequestId);
-            if (listView.SelectedItem is not KBItemMaster kBItem)
+            var kBItem = listView.SelectedItem as KBItemMaster;
+            if (!TryLoadSelectedResult(kBItem, outputText, result => ViewResultManager.LoadResultPayload(result), out Exception? error))
             {
                 ClearResultImageSurface();
-                return;
-            }
-
-            try
-            {
-                ViewResultManager.LoadResultPayload(kBItem);
-            }
-            catch (Exception ex)
-            {
-                ClearResultImageSurface();
-                log.Error($"读取 KB 历史结果失败，Id={kBItem.Id}", ex);
-                MessageBox.Show(this, LocalizedText.Format($"结果明细读取失败：{ex.Message}"), "ProjectKB");
+                if (error != null)
+                {
+                    log.Error($"读取 KB 历史结果失败，Id={kBItem!.Id}", error);
+                    MessageBox.Show(this, LocalizedText.Format($"结果明细读取失败：{error.Message}"), "ProjectKB");
+                }
                 return;
             }
             listView.ScrollIntoView(kBItem);
@@ -1681,6 +1797,32 @@ namespace ProjectKB
             }
         }
 
+        internal static bool TryLoadSelectedResult([NotNullWhen(true)] KBItemMaster? result, RichTextBox details,
+            Action<KBItemMaster> loadPayload, out Exception? error)
+        {
+            error = null;
+            if (result != null)
+            {
+                try
+                {
+                    loadPayload(result);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+            }
+            ClearResultText(details);
+            return false;
+        }
+
+        private static void ClearResultText(RichTextBox details)
+        {
+            details.Document.Blocks.Clear();
+            details.Background = Brushes.Transparent;
+        }
+
         internal static void DetachResultListView(ListView listView, SelectionChangedEventHandler selectionChangedHandler)
         {
             listView.SelectionChanged -= selectionChangedHandler;
@@ -1715,7 +1857,8 @@ namespace ProjectKB
                         return null;
                     }
 
-                    BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                    // The WriteableBitmap copies the first frame while the source stream is open.
+                    BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.None);
                     if (decoder.Frames.Count == 0) return null;
 
                     WriteableBitmap bitmap = new(decoder.Frames[0]);
@@ -1754,8 +1897,8 @@ namespace ProjectKB
 
         private static bool IsFileSharingViolation(IOException exception) => (exception.HResult & 0xFFFF) is 32 or 33;
 
-        private static (WriteableBitmap? Bitmap, int Width, int Height) LoadResultImagePresentation(KBItemMaster result,
-            Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults)
+        internal static (WriteableBitmap? Bitmap, int Width, int Height) LoadResultImagePresentation(KBItemMaster result,
+            Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults, Func<SqlSugarClient>? openHistoricalDatabase = null)
         {
             WriteableBitmap? bitmap = File.Exists(result.ResultImagFile)
                 ? TryLoadResultBitmap(result.ResultImagFile)
@@ -1767,7 +1910,7 @@ namespace ProjectKB
                 return (null, result.ImageWidth!.Value, result.ImageHeight!.Value);
 
             bool found = KBResultImageDimensions.TryReadFromFile(result.ResultImagFile, out int width, out int height)
-                || KBResultImageDimensions.TryReadFromMeasureResults(result.BatchId, result.ResultImagFile, out width, out height, readMeasureResults);
+                || KBResultImageDimensions.TryReadFromMeasureResults(result, out width, out height, readMeasureResults, openHistoricalDatabase);
             return found ? (null, width, height) : (null, 0, 0);
         }
 
@@ -1817,15 +1960,21 @@ namespace ProjectKB
             ImageView.ImageShow.Clear();
             ClearKeyOverlayState();
             _displayedKeyResult = result;
+            RenderHistoryKeyOverlays(result, ImageView.ImageShow, _keyVisuals);
+        }
 
+        internal static void RenderHistoryKeyOverlays(KBItemMaster result, DrawCanvas canvas, Dictionary<KBItem, DVRectangle> keyVisuals)
+        {
             KBItem? brightestKey = result.Items.Where(item => item.Result).OrderByDescending(item => item.Lv).FirstOrDefault();
             KBItem? darkestKey = result.Items.Where(item => item.Result).OrderBy(item => item.Lv).FirstOrDefault();
 
             foreach (KBItem item in result.Items)
             {
+                if (item.KBKeyRect is not { Width: > 0, Height: > 0 } geometry) continue;
+
                 RectangleProperties rectangleProperties = new()
                 {
-                    Rect = new Rect(item.KBKeyRect.X, item.KBKeyRect.Y, item.KBKeyRect.Width, item.KBKeyRect.Height),
+                    Rect = new Rect(geometry.X, geometry.Y, geometry.Width, geometry.Height),
                     Pen = CreateDefaultKeyPen(item, darkestKey, brightestKey),
                     Brush = Brushes.Transparent,
                     Name = item.Name,
@@ -1834,8 +1983,8 @@ namespace ProjectKB
 
                 DVRectangle rectangle = new(rectangleProperties) { Tag = item };
                 rectangle.Render();
-                ImageView.ImageShow.AddOverlayVisual(rectangle);
-                _keyVisuals[item] = rectangle;
+                canvas.AddOverlayVisual(rectangle);
+                keyVisuals[item] = rectangle;
             }
         }
 
@@ -1849,15 +1998,18 @@ namespace ProjectKB
 
         internal static Pen CreateSelectedKeyPen() => new(Brushes.Lime, 12);
 
+        internal static KBItem? HitTestDisplayedKey(IReadOnlyDictionary<KBItem, DVRectangle> keyVisuals, Point point) => keyVisuals
+            .Where(pair => pair.Value.Rect.Contains(point))
+            .OrderBy(pair => pair.Value.Rect.Width * pair.Value.Rect.Height)
+            .Select(pair => pair.Key)
+            .FirstOrDefault();
+
         private void ImageCanvas_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             if (_displayedKeyResult == null) return;
 
             Point point = e.GetPosition(ImageView.EditorContext.DrawEditorContext.DrawCanvas);
-            KBItem? selectedKey = _displayedKeyResult.Items
-                .Where(item => new Rect(item.KBKeyRect.X, item.KBKeyRect.Y, item.KBKeyRect.Width, item.KBKeyRect.Height).Contains(point))
-                .OrderBy(item => item.KBKeyRect.Width * item.KBKeyRect.Height)
-                .FirstOrDefault();
+            KBItem? selectedKey = HitTestDisplayedKey(_keyVisuals, point);
 
             if (selectedKey == null)
             {
@@ -1879,6 +2031,7 @@ namespace ProjectKB
 
             IReadOnlyList<KBItem> neighbors = GetDisplayedLcNeighbors(
                 _displayedKeyResult,
+                _keyVisuals.Keys,
                 selectedKey,
                 out Point neighborhoodCenter,
                 out double radiusPixels,
@@ -1936,8 +2089,9 @@ namespace ProjectKB
             ImageView.ImageShow.ApplyLayoutScaleToVisuals();
         }
 
-        private static IReadOnlyList<KBItem> GetDisplayedLcNeighbors(
+        internal static IReadOnlyList<KBItem> GetDisplayedLcNeighbors(
             KBItemMaster result,
+            IEnumerable<KBItem> displayedKeys,
             KBItem selectedKey,
             out Point neighborhoodCenter,
             out double radiusPixels,
@@ -1949,7 +2103,7 @@ namespace ProjectKB
                     selectedKey.KBKeyRect.X + selectedKey.KBKeyRect.Width / 2d,
                     selectedKey.KBKeyRect.Y + selectedKey.KBKeyRect.Height / 2d);
                 neighborhoodMode = $"CenterDistance/{radiusMm:F2}mm/{pixelsPerMillimeter:F4}px-per-mm";
-                return GetLcNeighbors(result.Items, selectedKey, radiusPixels);
+                return GetLcNeighbors(displayedKeys, selectedKey, radiusPixels);
             }
 
             double centerX = selectedKey.KBKeyRect.X + selectedKey.KBKeyRect.Width / 2;
@@ -1958,7 +2112,7 @@ namespace ProjectKB
             neighborhoodCenter = new Point(centerX, centerY);
             radiusPixels = legacyRadiusPixels;
             neighborhoodMode = "Legacy/WholeRectangle/KeyWidth+300px";
-            return result.Items
+            return displayedKeys
                 .Where(candidate => !ReferenceEquals(candidate, selectedKey) && IsRectInCircle(candidate, centerX, centerY, legacyRadiusPixels))
                 .ToList();
         }
@@ -2055,11 +2209,17 @@ namespace ProjectKB
             window.Show();
         }
 
-        private MeasureBatchModel? GetSelectedMeasureBatch()
+        private MeasureBatchModel? GetSelectedMeasureBatch() => ResolveAnalysisBatch(
+            listView1.SelectedItem as KBItemMaster, id => BatchResultMasterDao.Instance.GetById(id));
+
+        internal static MeasureBatchModel? ResolveAnalysisBatch(KBItemMaster? result, Func<int, MeasureBatchModel?> readBatch)
         {
-            return listView1.SelectedItem is KBItemMaster item && item.BatchId > 0
-                ? BatchResultMasterDao.Instance.GetById(item.BatchId)
-                : null;
+            if (result is not { BatchId: > 0 } || string.IsNullOrWhiteSpace(result.Code))
+                return null;
+
+            MeasureBatchModel? batch = readBatch(result.BatchId);
+            // The local analysis store uses the full batch code as the run's serial number.
+            return batch?.Id == result.BatchId && string.Equals(batch.Code, result.Code, StringComparison.Ordinal) ? batch : null;
         }
 
         private void ContextMenu_Opened(object sender, RoutedEventArgs e)
@@ -2097,6 +2257,7 @@ namespace ProjectKB
             if (_isDisposed) return;
             _isDisposed = true;
             _lifetimeCancellation.Cancel();
+            _flowGraphRefresh.Close();
 
             Interlocked.Increment(ref _resultImageRequestId);
             DetachResultListView(listView1, listView1_SelectionChanged);
@@ -2148,6 +2309,7 @@ namespace ProjectKB
             var check = _mesWip.BeginCheck(serialNumber, stage);
             if (!Summary.UseMes)
             {
+                check.MarkNotRequested();
                 config.SNlocked = true;
                 return;
             }
@@ -2165,7 +2327,7 @@ namespace ProjectKB
                 if (_isDisposed)
                     return;
 
-                check.IsApproved = result == "N";
+                check.Complete(result);
                 if (!Summary.UseMes || !_mesWip.IsCurrentInputCheck(check, Summary.Stage))
                     return;
 
@@ -2180,6 +2342,7 @@ namespace ProjectKB
             }
             catch (Exception ex)
             {
+                check.Fail(ex.Message);
                 log.Error("CheckWIP 调用失败", ex);
             }
             finally

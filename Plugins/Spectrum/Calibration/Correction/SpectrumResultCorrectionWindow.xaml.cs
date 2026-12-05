@@ -290,7 +290,7 @@ public partial class SpectrumResultCorrectionWindow : Window
         if (BrightnessRatioTextBox == null)
             return;
 
-        BrightnessRatioTextBox.Text = TryParse(TargetBrightnessTextBox?.Text, out double target) && target > 0 && _result.fPh > 0
+        BrightnessRatioTextBox.Text = TryParse((TargetBrightnessTextBox?.Text).AsSpan(), out double target) && target > 0 && _result.fPh > 0
             ? (target / _result.fPh).ToString("G10", CultureInfo.CurrentCulture)
             : string.Empty;
     }
@@ -308,19 +308,28 @@ public partial class SpectrumResultCorrectionWindow : Window
     {
         if (string.IsNullOrWhiteSpace(text)) throw new FormatException("光谱文本为空。");
         List<(double Wavelength, double Value)> rows = [];
-        string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
-        for (int index = 0; index < lines.Length; index++)
+        ReadOnlySpan<char> remaining = text.AsSpan();
+        int lineNumber = 0;
+        while (!remaining.IsEmpty)
         {
-            string line = lines[index].Trim().TrimStart('\uFEFF');
-            if (line.Length == 0) continue;
-            string[] columns = line.Contains('\t')
-                ? line.Split('\t', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                : line.Contains(';')
-                    ? line.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                    : line.Split([',', ' '], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            if (columns.Length != 2 || !TryParse(columns[0], out double wavelength) || !TryParse(columns[1], out double value))
-                throw new FormatException($"第 {index + 1} 行必须包含有效的波长和值两列。");
-            if (value < 0) throw new FormatException($"第 {index + 1} 行的光谱值不能为负数。");
+            lineNumber++;
+            int end = remaining.IndexOfAny('\r', '\n');
+            ReadOnlySpan<char> line = end < 0 ? remaining : remaining[..end];
+            if (end < 0)
+                remaining = default;
+            else
+            {
+                int next = end + 1;
+                if (remaining[end] == '\r' && next < remaining.Length && remaining[next] == '\n')
+                    next++;
+                remaining = remaining[next..];
+            }
+
+            line = line.Trim().TrimStart('\uFEFF');
+            if (line.IsEmpty) continue;
+            if (!TryParseSpectrumRow(line, out double wavelength, out double value))
+                throw new FormatException($"第 {lineNumber} 行必须包含有效的波长和值两列。");
+            if (value < 0) throw new FormatException($"第 {lineNumber} 行的光谱值不能为负数。");
             if (rows.Count > 0 && wavelength <= rows[^1].Wavelength)
                 throw new FormatException("标准光谱波长必须严格递增。");
             rows.Add((wavelength, value));
@@ -329,18 +338,31 @@ public partial class SpectrumResultCorrectionWindow : Window
         return rows;
     }
 
+    private static bool TryParseSpectrumRow(ReadOnlySpan<char> line, out double wavelength, out double value)
+    {
+        wavelength = default;
+        value = default;
+        ReadOnlySpan<char> separators = line.Contains('\t') ? "\t" : line.Contains(';') ? ";" : ", ";
+        Span<System.Range> columns = stackalloc System.Range[3];
+        int count = line.SplitAny(columns, separators, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return count == 2 && TryParse(line[columns[0]], out wavelength) && TryParse(line[columns[1]], out value);
+    }
+
     private static double[] CreateWavelengths() => Enumerable.Range(0, 4001).Select(index => 380d + 0.1d * index).ToArray();
 
     private static double ParsePositive(string text, string name)
     {
-        if (!TryParse(text, out double value) || value <= 0) throw new FormatException($"{name}必须为有限正数。");
+        if (!TryParse(text.AsSpan(), out double value) || value <= 0) throw new FormatException($"{name}必须为有限正数。");
         return value;
     }
 
-    private static bool TryParse(string? text, out double value) =>
-        (double.TryParse(text?.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out value)
-         || double.TryParse(text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-        && double.IsFinite(value);
+    private static bool TryParse(ReadOnlySpan<char> text, out double value)
+    {
+        text = text.Trim();
+        return (double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value)
+            || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+            && double.IsFinite(value);
+    }
 
     private void ShowError(string title, Exception exception)
     {

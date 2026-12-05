@@ -10,7 +10,7 @@
     </UserControl.Resources>
 
     <StackPanel>
-        <ToggleButton Margin="0,0,0,2" IsChecked="{Binding IsEnabled, Mode=TwoWay}">
+        <ToggleButton x:Name="EffectToggle" Margin="0,0,0,2" IsChecked="{Binding IsEnabled, Mode=TwoWay}">
             <Image Margin="-5" Source="/ColorVision.ImageEditor;component/Assets/png/PowerToy.png" Style="{StaticResource ToolBarImage}" />
         </ToggleButton>
         <Grid Height="120" Visibility="{Binding IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">

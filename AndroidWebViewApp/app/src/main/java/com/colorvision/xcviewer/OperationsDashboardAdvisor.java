@@ -17,7 +17,7 @@ final class OperationsDashboardAdvisor {
     }
 
     static Recommendation staleRemoteSnapshot() {
-        return new Recommendation("电脑未上线 · 运行连接自检", ACTION_CONNECTION_CHECK);
+        return new Recommendation("电脑状态已过期 · 运行连接自检", ACTION_CONNECTION_CHECK);
     }
 
     static Recommendation unavailable() {

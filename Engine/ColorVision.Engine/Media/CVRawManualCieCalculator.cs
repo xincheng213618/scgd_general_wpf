@@ -4,6 +4,7 @@ using ColorVision.FileIO;
 using ColorVision.Core;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.UI;
+using FlowEngineLib.Algorithm;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
@@ -33,57 +34,57 @@ namespace ColorVision.Engine.Media
 
         public static CVRawManualCieConfig Instance => ConfigService.Instance.GetRequiredService<CVRawManualCieConfig>();
 
-        [Display(Name = nameof(Gain_x), GroupName = "Engine_PG_InputNormalization", Description = "Engine_PG_GainXDesc", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_InputNormalization), Description = nameof(Properties.Resources.Engine_PG_GainXDesc), ResourceType = typeof(Properties.Resources))]
         public double Gain_x { get; set; } = 1d;
 
-        [Display(Name = nameof(Gain_y), GroupName = "Engine_PG_InputNormalization", Description = "Engine_PG_GainYDesc", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_InputNormalization), Description = nameof(Properties.Resources.Engine_PG_GainYDesc), ResourceType = typeof(Properties.Resources))]
         public double Gain_y { get; set; } = 1d;
 
-        [Display(Name = nameof(Gain_z), GroupName = "Engine_PG_InputNormalization", Description = "Engine_PG_GainZDesc", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_InputNormalization), Description = nameof(Properties.Resources.Engine_PG_GainZDesc), ResourceType = typeof(Properties.Resources))]
         public double Gain_z { get; set; } = 1d;
 
-        [Display(Name = nameof(Texp_x), GroupName = "Engine_PG_InputNormalization", Description = "Engine_PG_TexpXDesc", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_InputNormalization), Description = nameof(Properties.Resources.Engine_PG_TexpXDesc), ResourceType = typeof(Properties.Resources))]
         public double Texp_x { get; set; }
 
-        [Display(Name = nameof(Texp_y), GroupName = "Engine_PG_InputNormalization", Description = "Engine_PG_TexpYDesc", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_InputNormalization), Description = nameof(Properties.Resources.Engine_PG_TexpYDesc), ResourceType = typeof(Properties.Resources))]
         public double Texp_y { get; set; }
 
-        [Display(Name = nameof(Texp_z), GroupName = "Engine_PG_InputNormalization", Description = "Engine_PG_TexpZDesc", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_InputNormalization), Description = nameof(Properties.Resources.Engine_PG_TexpZDesc), ResourceType = typeof(Properties.Resources))]
         public double Texp_z { get; set; }
 
-        [Display(GroupName = "Engine_PG_MatrixXRow", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_MatrixXRow), ResourceType = typeof(Properties.Resources))]
         [DisplayName("a")]
         public double A { get; set; } = DefaultA;
 
-        [Display(GroupName = "Engine_PG_MatrixXRow", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_MatrixXRow), ResourceType = typeof(Properties.Resources))]
         [DisplayName("b")]
         public double B { get; set; } = DefaultB;
 
-        [Display(GroupName = "Engine_PG_MatrixXRow", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_MatrixXRow), ResourceType = typeof(Properties.Resources))]
         [DisplayName("c")]
         public double C { get; set; } = DefaultC;
 
-        [Display(GroupName = "Engine_PG_MatrixYRow", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_MatrixYRow), ResourceType = typeof(Properties.Resources))]
         [DisplayName("d")]
         public double D { get; set; } = DefaultD;
 
-        [Display(GroupName = "Engine_PG_MatrixYRow", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_MatrixYRow), ResourceType = typeof(Properties.Resources))]
         [DisplayName("e")]
         public double E { get; set; } = DefaultE;
 
-        [Display(GroupName = "Engine_PG_MatrixYRow", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_MatrixYRow), ResourceType = typeof(Properties.Resources))]
         [DisplayName("f")]
         public double F { get; set; } = DefaultF;
 
-        [Display(GroupName = "Engine_PG_MatrixZRow", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_MatrixZRow), ResourceType = typeof(Properties.Resources))]
         [DisplayName("g")]
         public double G { get; set; } = DefaultG;
 
-        [Display(GroupName = "Engine_PG_MatrixZRow", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_MatrixZRow), ResourceType = typeof(Properties.Resources))]
         [DisplayName("h")]
         public double H { get; set; } = DefaultH;
 
-        [Display(GroupName = "Engine_PG_MatrixZRow", ResourceType = typeof(Properties.Resources))]
+        [Display(GroupName = nameof(Properties.Resources.Engine_PG_MatrixZRow), ResourceType = typeof(Properties.Resources))]
         [DisplayName("i")]
         public double I { get; set; } = DefaultI;
 
@@ -123,7 +124,17 @@ namespace ColorVision.Engine.Media
             }
         }
 
-        public static CalculationResult Calculate(CVCIEFile rawFile, CVRawManualCieConfig config)
+        internal static CalculationResult CalculateAndSave(string filePath, CVCIEFile rawFile, CVRawManualCieConfig config)
+        {
+            ColorCalibrationSnapshot? previous = ColorCalibrationSnapshot.ReadOptionalRaw(filePath, CVFileMetadata.Read(filePath),
+                new(rawFile.Cols, rawFile.Rows, rawFile.Bpp, rawFile.Channels));
+            var result = Calculate(rawFile, config, previous?.InterleavedBgr ?? true);
+            var snapshot = result.Snapshot with { AppliedRawFlip = previous?.AppliedRawFlip ?? CVImageFlipMode.None };
+            snapshot.UpdateRawFile(filePath, canReplay: true);
+            return result with { Snapshot = snapshot };
+        }
+
+        public static CalculationResult Calculate(CVCIEFile rawFile, CVRawManualCieConfig config, bool interleavedBgr = true)
         {
             ArgumentNullException.ThrowIfNull(rawFile);
             ArgumentNullException.ThrowIfNull(config);
@@ -193,35 +204,36 @@ namespace ColorVision.Engine.Media
             byte[] xyzData = GC.AllocateUninitializedArray<byte>(checked(pixelCount * 3 * sizeof(float)));
             RawColorTransformV1 transform = RawColorTransformV1.Create();
             transform.CalibrationType = 8;
+            transform.InterleavedBgr = interleavedBgr ? 1 : 0;
             transform.Coefficients = [xFrom0, xFrom1, xFrom2, yFrom0, yFrom1, yFrom2, zFrom0, zFrom1, zFrom2];
             if (rawFile.Bpp == 8)
-                CalculateXyz<byte>(rawFile.Data, xyzData, pixelCount, transform.Coefficients);
+                CalculateXyz<byte>(rawFile.Data, xyzData, pixelCount, transform.Coefficients, interleavedBgr);
             else
-                CalculateXyz<ushort>(rawFile.Data, xyzData, pixelCount, transform.Coefficients);
+                CalculateXyz<ushort>(rawFile.Data, xyzData, pixelCount, transform.Coefficients, interleavedBgr);
 
             var snapshot = ColorCalibrationSnapshot.Create(transform, rawFile.Cols, rawFile.Rows, rawFile.Bpp, exposure, "Manual CIE");
             return new CalculationResult(xyzData, rawFile.Cols, rawFile.Rows, exposure, snapshot);
         }
 
-        private static void CalculateXyz<T>(byte[] raw, byte[] xyz, int pixelCount, double[] coefficients)
+        private static void CalculateXyz<T>(byte[] raw, byte[] xyz, int pixelCount, double[] coefficients, bool interleavedBgr)
             where T : unmanaged, INumberBase<T>
         {
             const int pixelsPerChunk = 256 * 1024;
             int workers = Math.Min(8, Math.Min(Environment.ProcessorCount, pixelCount / pixelsPerChunk));
             if (workers <= 1)
             {
-                WriteXyzRange<T>(raw, xyz, pixelCount, coefficients, 0, pixelCount);
+                WriteXyzRange<T>(raw, xyz, pixelCount, coefficients, interleavedBgr, 0, pixelCount);
                 return;
             }
 
-            // Each chunk reads packed BGR and owns a disjoint range in every output plane.
+            // Each chunk owns a disjoint range in every output plane.
             int chunks = (pixelCount - 1) / pixelsPerChunk + 1;
             try
             {
                 Parallel.For(0, chunks, new ParallelOptions { MaxDegreeOfParallelism = workers }, chunk =>
                 {
                     int start = chunk * pixelsPerChunk;
-                    WriteXyzRange<T>(raw, xyz, pixelCount, coefficients, start, Math.Min(pixelsPerChunk, pixelCount - start));
+                    WriteXyzRange<T>(raw, xyz, pixelCount, coefficients, interleavedBgr, start, Math.Min(pixelsPerChunk, pixelCount - start));
                 });
             }
             catch (AggregateException error) when (error.InnerExceptions.All(exception => exception is InvalidOperationException))
@@ -231,10 +243,15 @@ namespace ColorVision.Engine.Media
             }
         }
 
-        private static void WriteXyzRange<T>(byte[] raw, byte[] xyz, int pixelCount, double[] coefficients, int start, int count)
+        private static void WriteXyzRange<T>(byte[] raw, byte[] xyz, int pixelCount, double[] coefficients, bool interleavedBgr, int start, int count)
             where T : unmanaged, INumberBase<T>
         {
-            ReadOnlySpan<T> source = MemoryMarshal.Cast<byte, T>(raw.AsSpan()).Slice(start * 3, count * 3);
+            ReadOnlySpan<T> source = MemoryMarshal.Cast<byte, T>(raw.AsSpan());
+            int stride = interleavedBgr ? 3 : 1;
+            int firstPixel = start * stride;
+            var redChannel = source[(firstPixel + (interleavedBgr ? 2 : 0))..];
+            var greenChannel = source[(firstPixel + (interleavedBgr ? 1 : pixelCount))..];
+            var blueChannel = source[(firstPixel + (interleavedBgr ? 0 : pixelCount * 2))..];
             Span<float> xyzPlanes = MemoryMarshal.Cast<byte, float>(xyz.AsSpan());
             Span<float> x = xyzPlanes.Slice(start, count);
             Span<float> y = xyzPlanes.Slice(pixelCount + start, count);
@@ -242,11 +259,11 @@ namespace ColorVision.Engine.Media
             double xFrom0 = coefficients[0], xFrom1 = coefficients[1], xFrom2 = coefficients[2];
             double yFrom0 = coefficients[3], yFrom1 = coefficients[4], yFrom2 = coefficients[5];
             double zFrom0 = coefficients[6], zFrom1 = coefficients[7], zFrom2 = coefficients[8];
-            for (int index = 0, packed = 0; index < count; index++, packed += 3)
+            for (int index = 0, sample = 0; index < count; index++, sample += stride)
             {
-                double red = double.CreateChecked(source[packed + 2]);
-                double green = double.CreateChecked(source[packed + 1]);
-                double blue = double.CreateChecked(source[packed]);
+                double red = double.CreateChecked(redChannel[sample]);
+                double green = double.CreateChecked(greenChannel[sample]);
+                double blue = double.CreateChecked(blueChannel[sample]);
                 x[index] = ToFiniteSingle(xFrom0 * red + xFrom1 * green + xFrom2 * blue);
                 y[index] = ToFiniteSingle(yFrom0 * red + yFrom1 * green + yFrom2 * blue);
                 z[index] = ToFiniteSingle(zFrom0 * red + zFrom1 * green + zFrom2 * blue);

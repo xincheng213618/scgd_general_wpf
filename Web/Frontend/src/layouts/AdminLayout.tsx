@@ -12,21 +12,18 @@ import {
   InboxOutlined,
   LogoutOutlined,
   LockOutlined,
-  MoonOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
-  SunOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons'
 import type { ProSettings } from '@ant-design/pro-components'
 import { PageContainer, ProLayout } from '@ant-design/pro-components'
-import { App, Button, Dropdown, Segmented, Space, Spin } from 'antd'
+import { App, Button, Dropdown, Space, Spin } from 'antd'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { logout } from '../services/auth'
-import type { ThemeMode } from '../types/admin'
 import type { AuthSession, AuthSessionUpdater } from '../types/site'
 import { canOpenAdminRoute } from '../utils/permissions'
 
@@ -173,16 +170,10 @@ const proSettings: Partial<ProSettings> = {
 
 export function AdminLayout({
   children,
-  mode,
-  setMode,
-  resolvedTheme,
   session,
   onSessionChanged,
 }: {
   children: ReactNode
-  mode: ThemeMode
-  setMode: (mode: ThemeMode) => void
-  resolvedTheme: 'light' | 'dark'
   session: AuthSession | null
   onSessionChanged: AuthSessionUpdater
 }) {
@@ -221,10 +212,10 @@ export function AdminLayout({
       location={{ pathname: location.pathname }}
       token={{
         header: {
-          colorBgHeader: resolvedTheme === 'dark' ? '#111827' : '#ffffff',
+          colorBgHeader: '#ffffff',
         },
         sider: {
-          colorMenuBackground: resolvedTheme === 'dark' ? '#111827' : '#ffffff',
+          colorMenuBackground: '#ffffff',
         },
       }}
       menuItemRender={(item, dom) => {
@@ -233,18 +224,6 @@ export function AdminLayout({
       }}
       onMenuHeaderClick={() => navigate('/admin')}
       actionsRender={() => [
-        <Segmented
-          key="theme"
-          aria-label="主题模式"
-          size="small"
-          value={mode}
-          onChange={(value) => setMode(value as ThemeMode)}
-          options={[
-            { label: '跟随', value: 'system' },
-            { label: <SunOutlined />, value: 'light' },
-            { label: <MoonOutlined />, value: 'dark' },
-          ]}
-        />,
         <Dropdown
           key="user"
           menu={{

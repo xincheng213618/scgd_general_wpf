@@ -20,6 +20,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
 {
     public record FindLuminousArea(ImageProcessingContext ImageContext, DrawEditorContext DrawContext)
     {
+        private static readonly string[] CornerNames = ["左上 LT", "右上 RT", "右下 RB", "左下 LB"];
+
         public void Execute(FindLuminousAreaCorner findLuminousAreaCorner, RoiRect roiRect)
         {
             AlgorithmResultOverlay.ClearTagged(DrawContext, AlgorithmResultOverlay.FindLuminousAreaTag);
@@ -46,55 +48,53 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
                     if (!ImageContext.IsCurrentImageRevision(revision) ||
                         !AlgorithmResultOverlay.IsCurrentRequest(DrawContext, AlgorithmResultOverlay.FindLuminousAreaTag, requestId)) return;
 
-                    if (!detectionResult.HasValidCorners)
+                    if (!detectionResult.HasValidCorners && !detectionResult.HasValidContour)
                     {
                         MessageBox.Show(LuminousAreaDetector.GetFailureMessage(detectionResult), LocalizedText.Get("发光区定位"), MessageBoxButton.OK, MessageBoxImage.Warning);
                         return;
                     }
 
-                    double pixelToDipX = LuminousAreaDetector.GetPixelToDipScale(
-                        ImageContext.Config.GetProperties<double>(ImageViewPropertyKeys.DpiX));
-                    double pixelToDipY = LuminousAreaDetector.GetPixelToDipScale(
-                        ImageContext.Config.GetProperties<double>(ImageViewPropertyKeys.DpiY));
-                    Point[] corners = detectionResult.Corners
-                        .Select(corner => new Point(corner.X * pixelToDipX, corner.Y * pixelToDipY))
-                        .ToArray();
-                    double zoom = AlgorithmResultOverlay.GetZoom(DrawContext);
-                    AlgorithmResultOverlay.AddPolygon(
-                        DrawContext,
-                        corners,
-                        new Pen(Brushes.DeepSkyBlue, 1.5 / zoom),
-                        AlgorithmResultOverlay.FindLuminousAreaTag);
-
-                    Point center = new(corners.Average(point => point.X), corners.Average(point => point.Y));
-                    double topLength = (corners[1] - corners[0]).Length;
-                    double leftLength = (corners[3] - corners[0]).Length;
-                    double armLength = Math.Clamp(Math.Min(topLength, leftLength) * 0.08, 24 / zoom, 240 / zoom);
-                    Vector topDirection = corners[1] - corners[0];
-                    if (topDirection.Length > 0)
-                    {
-                        topDirection.Normalize();
-                        Vector verticalDirection = new(-topDirection.Y, topDirection.X);
-                        Pen crossPen = new(Brushes.DeepSkyBlue, 1.5 / zoom);
-                        AlgorithmResultOverlay.AddLine(DrawContext, center - topDirection * armLength, center + topDirection * armLength, crossPen, AlgorithmResultOverlay.FindLuminousAreaTag);
-                        AlgorithmResultOverlay.AddLine(DrawContext, center - verticalDirection * armLength, center + verticalDirection * armLength, crossPen.CloneCurrentValue(), AlgorithmResultOverlay.FindLuminousAreaTag);
-                    }
-
+                    RenderResult(detectionResult);
                     ShowResultDialog(detectionResult, roiRect, imageWidth, imageHeight);
                 });
             });
+        }
+
+        private void RenderResult(LuminousAreaDetectionResult result)
+        {
+            if (result.HasValidContour)
+            {
+                LuminousAreaOverlayRenderer.RenderContour(ImageContext, DrawContext, result.Contour, result.EnclosingQuadrilateral);
+                return;
+            }
+
+            const string tag = AlgorithmResultOverlay.FindLuminousAreaTag;
+            double pixelToDipX = LuminousAreaDetector.GetPixelToDipScale(ImageContext.Config.GetProperties<double>(ImageViewPropertyKeys.DpiX));
+            double pixelToDipY = LuminousAreaDetector.GetPixelToDipScale(ImageContext.Config.GetProperties<double>(ImageViewPropertyKeys.DpiY));
+            Point Position(LuminousAreaPoint point) => new(point.X * pixelToDipX, point.Y * pixelToDipY);
+            double zoom = AlgorithmResultOverlay.GetZoom(DrawContext);
+            Pen pen = new(Brushes.DeepSkyBlue, 1.5 / zoom);
+            Point[] corners = result.Corners.Select(Position).ToArray();
+            AlgorithmResultOverlay.AddPolygon(DrawContext, corners, pen, tag);
+
+            Point center = new(corners.Average(point => point.X), corners.Average(point => point.Y));
+            Vector topDirection = corners[1] - corners[0];
+            double leftLength = (corners[3] - corners[0]).Length;
+            double armLength = Math.Clamp(Math.Min(topDirection.Length, leftLength) * 0.08, 24 / zoom, 240 / zoom);
+            if (topDirection.Length > 0)
+            {
+                topDirection.Normalize();
+                Vector verticalDirection = new(-topDirection.Y, topDirection.X);
+                AlgorithmResultOverlay.AddLine(DrawContext, center - topDirection * armLength, center + topDirection * armLength, pen, tag);
+                AlgorithmResultOverlay.AddLine(DrawContext, center - verticalDirection * armLength, center + verticalDirection * armLength, pen.CloneCurrentValue(), tag);
+            }
         }
 
         internal static string BuildResultMessage(LuminousAreaDetectionResult result, RoiRect roi, int imageWidth, int imageHeight)
         {
             ArgumentNullException.ThrowIfNull(result);
 
-            string[] cornerNames = ["左上 LT", "右上 RT", "右下 RB", "左下 LB"];
-            double centerX = result.Corners.Average(point => point.X);
-            double centerY = result.Corners.Average(point => point.Y);
-            LuminousAreaPoint lt = result.Corners[0];
-            LuminousAreaPoint rt = result.Corners[1];
-            double angle = Math.Atan2(rt.Y - lt.Y, rt.X - lt.X) * 180 / Math.PI;
+            bool contourMode = result.HasValidContour;
             MRect bounds = LuminousAreaDetector.GetBoundingRect(result);
 
             StringBuilder message = new();
@@ -105,16 +105,33 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
             message.AppendLine(roi.Width > 0 && roi.Height > 0
                 ? $"搜索区域：X={roi.X}, Y={roi.Y}, W={roi.Width}, H={roi.Height}"
                 : "搜索区域：全图");
-            message.AppendLine($"中心：({centerX:F3}, {centerY:F3}) px");
-            message.AppendLine($"旋转角度：{angle:F4}°");
-            message.AppendLine($"可信度：{(result.Confidence.HasValue ? result.Confidence.Value.ToString("F3") : "N/A")}");
+            if (contourMode)
+            {
+                if (result.ContourCenter is LuminousAreaPoint center)
+                    message.AppendLine($"轮廓中心：({center.X:F3}, {center.Y:F3}) px");
+
+                message.AppendLine($"轮廓点数：{result.Contour.Count}");
+            }
+            else
+            {
+                double centerX = result.Corners.Average(point => point.X);
+                double centerY = result.Corners.Average(point => point.Y);
+                LuminousAreaPoint lt = result.Corners[0];
+                LuminousAreaPoint rt = result.Corners[1];
+                double angle = Math.Atan2(rt.Y - lt.Y, rt.X - lt.X) * 180 / Math.PI;
+                message.AppendLine($"中心：({centerX:F3}, {centerY:F3}) px");
+                message.AppendLine($"旋转角度：{angle:F4}°");
+            }
+            string confidenceLabel = contourMode ? "最弱弧边缘对比度（参考）" : "可信度";
+            message.AppendLine($"{confidenceLabel}：{(result.Confidence.HasValue ? result.Confidence.Value.ToString("F3") : "N/A")}");
             message.AppendLine($"外接矩形：X={bounds.X}, Y={bounds.Y}, W={bounds.Width}, H={bounds.Height}");
             message.AppendLine();
-            message.AppendLine("四角坐标（原图像素）：");
-            for (int index = 0; index < result.Corners.Count; index++)
+            message.AppendLine(contourMode ? "外接四边形（橙色虚线，原图像素）：" : "四角坐标（原图像素）：");
+            IReadOnlyList<LuminousAreaPoint> corners = contourMode ? result.EnclosingQuadrilateral : result.Corners;
+            for (int index = 0; index < corners.Count; index++)
             {
-                LuminousAreaPoint corner = result.Corners[index];
-                message.AppendLine($"  {cornerNames[index]}：({corner.X:F3}, {corner.Y:F3})");
+                LuminousAreaPoint corner = corners[index];
+                message.AppendLine($"  {CornerNames[index]}：({corner.X:F3}, {corner.Y:F3})");
             }
 
             if (result.SideQuality.Count > 0)
@@ -230,7 +247,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
             var menuItem = new MenuItem { Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea + "..." };
             menuItem.Click += (s, e) =>
             {
-                FindLuminousAreaCorner findLuminousAreaCorner = new FindLuminousAreaCorner();
+                FindLuminousAreaOptions findLuminousAreaCorner = new();
                 var PropertyEditorWindow = new PropertyEditorWindow(findLuminousAreaCorner) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
                 PropertyEditorWindow.Submitted += (_, _) =>
                 {
@@ -251,7 +268,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
 
             RelayCommand FindLuminousAreaCommand = new(o =>
             {
-                FindLuminousAreaCorner findLuminousAreaCorner = new FindLuminousAreaCorner();
+                FindLuminousAreaOptions findLuminousAreaCorner = new();
                 var PropertyEditorWindow = new PropertyEditorWindow(findLuminousAreaCorner) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
                 PropertyEditorWindow.Submitted += (_, _) =>
                 {

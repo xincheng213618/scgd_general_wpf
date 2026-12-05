@@ -10,6 +10,7 @@
 #include <opencv2/geometry.hpp>
 #include <nlohmann/json.hpp>
 #include "../../Native/include/opencv_media_export.h"
+#include "../../Native/opencv_helper/algorithm/area_resize.h"
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -698,9 +699,52 @@ static bool validateLuminousV2DegradedSuccess(
     return true;
 }
 
+static bool VerifyIntegerAreaResize()
+{
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if (!cv::checkHardwareSupport(CV_CPU_AVX2) || (cv::ipp::useIPP() && cv::ipp::useIPP_NotExact())) return true;
+    constexpr int width = 3457;
+    constexpr int height = 2317;
+    constexpr double scale = 1600.0 / width;
+    cv::RNG rng(0x51A8E5);
+    for (const int type : {CV_8UC1, CV_16UC1, CV_8UC3, CV_8UC4, CV_16UC3}) {
+        cv::Mat backing(height + 4, width + 7, type);
+        cv::Mat input = backing(cv::Rect(3, 2, width, height));
+        rng.fill(input, cv::RNG::UNIFORM, 0.0, CV_MAT_DEPTH(type) == CV_16U ? 65536.0 : 256.0);
+        cv::Mat reference, actual;
+        cv::resize(input, reference, cv::Size(), scale, scale, cv::INTER_AREA);
+        if (!cvnative::area_resize::TryResizeIntegerArea(input, actual, scale)
+            || reference.size() != actual.size() || cv::norm(reference, actual, cv::NORM_INF) != 0.0) {
+            std::cerr << "V2 area resize changed pixels for OpenCV type " << type << std::endl;
+            return false;
+        }
+        for (const auto destination : {cv::Size(1600, 1072), cv::Size(583, height / 7)}) {
+            cv::resize(input, reference, destination, 0, 0, cv::INTER_AREA);
+            if (!cvnative::area_resize::TryResizeIntegerArea(input, actual, destination)
+                || reference.size() != actual.size() || cv::norm(reference, actual, cv::NORM_INF) != 0.0) {
+                std::cerr << "Explicit area resize changed pixels for OpenCV type " << type << std::endl;
+                return false;
+            }
+        }
+
+        const unsigned int previousControl = _mm_getcsr();
+        _mm_setcsr((previousControl & ~_MM_ROUND_MASK) | _MM_ROUND_DOWN);
+        const bool accepted = cvnative::area_resize::TryResizeIntegerArea(input, actual, scale);
+        const bool acceptedExplicit = cvnative::area_resize::TryResizeIntegerArea(input, actual, cv::Size(1600, 1072));
+        _mm_setcsr(previousControl);
+        if (accepted || acceptedExplicit) {
+            std::cerr << "V2 area resize must defer directed rounding to OpenCV" << std::endl;
+            return false;
+        }
+    }
+#endif
+    return true;
+}
+
 bool RunLuminousAreaV2SyntheticTests()
 {
     std::cout << "M_FindLuminousAreaV2 synthetic regression..." << std::endl;
+    if (!VerifyIntegerAreaResize()) return false;
     const std::array<cv::Point2f, 4> expected{
         cv::Point2f(153.0f, 126.0f),
         cv::Point2f(746.0f, 96.0f),
@@ -767,6 +811,22 @@ bool RunLuminousAreaV2SyntheticTests()
                 std::cerr << "V2 complete result changed with concurrent callers" << std::endl;
                 return false;
             }
+        }
+    }
+
+    // Broad supports exercise packed morphology at both working sizes.
+    const std::array<cv::Point2f, 4> packedExpected{
+        cv::Point2f(73.0f, 61.0f), cv::Point2f(2201.0f, 49.0f),
+        cv::Point2f(2259.0f, 1683.0f), cv::Point2f(52.0f, 1719.0f)
+    };
+    cv::Mat packedImage = createRobustLuminousFixture(2299, 1771, packedExpected, false);
+    for (const int processingSize : {1600, 4096}) {
+        json packedOutput;
+        int packedCode = 0;
+        if (!callLuminousV2(packedImage, RoiRect{}, {{"MaxProcessingSize", processingSize}}, packedOutput, packedCode)
+            || !validateLuminousV2Success(packedOutput, packedExpected, 8.0)) {
+            std::cerr << "V2 large binary-support regression failed at " << processingSize << std::endl;
+            return false;
         }
     }
 
@@ -1156,6 +1216,55 @@ bool smokeFreeResultAcceptsNull()
     return FreeResult(nullptr) == 0;
 }
 
+bool smokeGhostAutomaticHistogramsMatchAcrossThreads()
+{
+    const RoiRect roi{23, 31, 1201, 947};
+    cv::Mat image(1001, 1283, CV_16UC1, cv::Scalar(65535));
+    cv::Mat chart = image(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+    for (int y = 0; y < chart.rows; ++y) {
+        auto* row = chart.ptr<std::uint16_t>(y);
+        for (int x = 0; x < chart.cols; ++x) {
+            row[x] = static_cast<std::uint16_t>(2000 + (x * 17 + y * 23) % 3300);
+        }
+    }
+    cv::circle(chart, {150, 192}, 22, cv::Scalar(62000), cv::FILLED);
+    cv::circle(chart, {450, 286}, 10, cv::Scalar(20200), cv::FILLED);
+    cv::circle(chart, {605, 471}, 9, cv::Scalar(15400), cv::FILLED);
+    const json config{
+        {"normalizeExposure", true}, {"exposureHighPercentile", 0.999},
+        {"brightMinArea", 600}, {"brightMaxArea", 2000},
+        {"ghostMinArea", 25}, {"ghostMaxArea", 1200}, {"sourceMaskPadding", 3}
+    };
+    struct RestoreThreadCount {
+        int previous = cv::getNumThreads();
+        ~RestoreThreadCount() { cv::setNumThreads(previous); }
+    } restoreThreadCount;
+    const auto run = [&](int threads, const json& options) {
+        cv::setNumThreads(threads);
+        char* result = nullptr;
+        const auto text = options.dump();
+        const int code = M_DetectGhosts(createHImageFromMat(image), roi, text.c_str(), &result);
+        const std::string output = code > 0 && result != nullptr ? result : "";
+        FreeResult(result);
+        return output;
+    };
+    const auto serial = run(1, config);
+    const auto parallel = run(8, config);
+    const auto output = json::parse(serial, nullptr, false);
+    bool passed = serial == parallel && output.is_object() && output.value("success", false)
+        && output.value("exposureNormalized", false) && output.at("brightSources").size() == 1
+        && output.at("candidates").size() == 1;
+    if (passed) {
+        // Fix only the bright threshold to exercise the full masked histogram.
+        auto reference = config;
+        reference["brightThresholdMode"] = "fixed";
+        reference["brightThreshold"] = output.at("brightThresholdUsed");
+        passed = serial == run(8, reference);
+    }
+    std::cout << "P2 Ghost automatic histograms: " << (passed ? "PASS" : "FAIL") << std::endl;
+    return passed;
+}
+
 bool smokeCalArtculationInvalidImageDoesNotThrow()
 {
     HImage invalid{};
@@ -1195,23 +1304,30 @@ bool smokeCalArtculationUsesRawPixelScale()
 bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
 {
     cv::RNG random(680280);
-    for (int type : {CV_8UC1, CV_8UC3}) {
-        cv::Mat storage(633, 826, type);
-        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(256));
-        cv::Mat image = storage(cv::Rect(9, 4, 767, 568));
+    const auto checkRois = [&](int type, int width, int height) {
+        cv::Mat storage(height + 65, width + 59, type);
+        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(CV_MAT_DEPTH(type) == CV_8U ? 256 : 2001));
+        cv::Mat image = storage(cv::Rect(9, 4, width, height));
         const cv::Mat original = image.clone();
         const HImage input = createHImageFromMat(image);
         const cv::Mat view(image.rows, image.cols, type, image.data, image.step);
-        for (const auto& roi : {RoiRect{13, 17, 717, 463}, RoiRect{-14, 35, 720, 502}}) {
+        const RoiRect regions[] = {{13, 17, width - 50, height - 105}, {-14, 35, width - 47, height - 66}};
+        for (const auto& roi : regions) {
             const cv::Rect bounds = cv::Rect(roi.x, roi.y, roi.width, roi.height)
                 & cv::Rect(0, 0, image.cols, image.rows);
             const cv::Mat area = view(bounds);
             cv::Mat gray;
-            if (type == CV_8UC3) {
-                cv::cvtColor(area, gray, cv::COLOR_BGR2GRAY);
+            if (area.channels() > 1) {
+                cv::cvtColor(area, gray, area.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY);
             }
             else {
                 gray = area;
+            }
+            cv::Scalar grayMean, grayDeviation;
+            cv::meanStdDev(gray, grayMean, grayDeviation);
+            if (M_CalArtculation(input, StandardDeviation, roi) != grayDeviation[0]
+                || M_CalArtculation(input, Variance, roi) != grayDeviation[0] * grayDeviation[0]) {
+                return false;
             }
             cv::Mat laplacian;
             cv::Laplacian(gray, laplacian, CV_32F, 3);
@@ -1223,11 +1339,117 @@ bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
                 return false;
             }
         }
-        if (cv::norm(image, original, cv::NORM_INF) != 0) {
+        return cv::norm(image, original, cv::NORM_INF) == 0;
+    };
+    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3, CV_16UC4}) {
+        if (!checkRois(type, 767, 568)) return false;
+    }
+    // The padded color ROIs exceed the banded conversion threshold and cross several band boundaries.
+    for (int type : {CV_8UC3, CV_8UC4, CV_16UC3, CV_16UC4}) {
+        if (!checkRois(type, 2431, 2037)) return false;
+    }
+    // A full-scale vertical stripe has a maximum magnitude at every pixel.
+    // Check the widest SIMD row and the original variance path beyond its exact reduction range.
+    cv::Mat extreme(7, 65536, CV_16UC1);
+    for (int y = 0; y < extreme.rows; ++y) {
+        auto* row = extreme.ptr<std::uint16_t>(y);
+        for (int x = 0; x < extreme.cols; ++x) row[x] = (x & 1) ? 65535 : 0;
+    }
+    cv::Mat laplacian;
+    cv::Laplacian(extreme, laplacian, CV_32F, 3);
+    cv::Scalar mean, stddev;
+    cv::meanStdDev(laplacian, mean, stddev);
+    const HImage input = createHImageFromMat(extreme);
+    return M_CalArtculation(input, Laplacian, {0, 0, 0, 0}) == cv::mean(cv::abs(laplacian))[0]
+        && M_CalArtculation(input, VarianceOfLaplacian, {0, 0, 0, 0}) == stddev[0] * stddev[0];
+}
+
+bool smokeCalArtculationTenengradMatchesFullFrameReduction()
+{
+    cv::RNG random(184325);
+    const auto checkRois = [&](int type, int width, int height) {
+        const double upper = CV_MAT_DEPTH(type) == CV_8U ? 256.0 : 65536.0;
+        cv::Mat storage(height + 18, width + 24, type);
+        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(upper));
+        cv::Mat image = storage(cv::Rect(9, 4, width, height));
+        const cv::Mat original = image.clone();
+        const HImage input = createHImageFromMat(image);
+        const cv::Mat view(image.rows, image.cols, type, image.data, image.step);
+        const RoiRect regions[] = {{0, 0, width, height}, {-17, 27, width - 62, height - 62}};
+        for (const auto& roi : regions) {
+            const cv::Rect bounds = cv::Rect(roi.x, roi.y, roi.width, roi.height)
+                & cv::Rect(0, 0, view.cols, view.rows);
+            cv::Mat gray = view(bounds);
+            if (gray.channels() > 1) {
+                cv::Mat converted;
+                cv::cvtColor(gray, converted, gray.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY);
+                gray = std::move(converted);
+            }
+            cv::Mat horizontal, vertical, magnitude;
+            cv::Sobel(gray, horizontal, CV_32F, 1, 0, 3);
+            cv::Sobel(gray, vertical, CV_32F, 0, 1, 3);
+            cv::magnitude(horizontal, vertical, magnitude);
+            if (M_CalArtculation(input, Tenengrad, roi) != cv::mean(magnitude)[0]) return false;
+        }
+        return cv::norm(image, original, cv::NORM_INF) == 0.0;
+    };
+    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3}) {
+        if (!checkRois(type, 1093, 763)) return false;
+    }
+    // Large integer color inputs use grayscale bands with Sobel halo rows.
+    for (int type : {CV_8UC3, CV_8UC4, CV_16UC3, CV_16UC4}) {
+        if (!checkRois(type, 2433, 2243)) return false;
+    }
+    return true;
+}
+
+bool smokeCalArtculationSquaredGradientMatchesOpenCv()
+{
+    const auto matches = [](const cv::Mat& gray, HImage input, RoiRect roi) {
+        cv::Mat horizontal;
+        cv::Mat vertical;
+        cv::subtract(gray.colRange(1, gray.cols), gray.colRange(0, gray.cols - 1), horizontal, cv::noArray(), CV_32F);
+        cv::subtract(gray.rowRange(1, gray.rows), gray.rowRange(0, gray.rows - 1), vertical, cv::noArray(), CV_32F);
+        cv::multiply(horizontal, horizontal, horizontal);
+        cv::multiply(vertical, vertical, vertical);
+        const double energy = cv::mean(horizontal)[0] + cv::mean(vertical)[0];
+        const double frequency = std::sqrt(energy);
+        const double rounding = 2.0 * std::numeric_limits<double>::epsilon() * frequency;
+        return M_CalArtculation(input, EnergyOfGradient, roi) == energy
+            && nearlyEqual(M_CalArtculation(input, SpatialFrequency, roi), frequency, rounding);
+    };
+
+    cv::RNG random(794823);
+    for (int type : {CV_8UC1, CV_8UC3, CV_16UC1, CV_16UC3}) {
+        const double upper = CV_MAT_DEPTH(type) == CV_8U ? 256.0 : 65536.0;
+        cv::Mat storage(611, 817, type);
+        random.fill(storage, cv::RNG::UNIFORM, cv::Scalar::all(0), cv::Scalar::all(upper));
+        cv::Mat image = storage(cv::Rect(9, 3, 781, 571));
+        const cv::Mat original = image.clone();
+        const HImage input = createHImageFromMat(image);
+        const RoiRect roi{-17, 27, 744, 491};
+        cv::Mat gray = image(cv::Rect(0, 27, 727, 491));
+        if (gray.channels() == 3) {
+            cv::Mat converted;
+            cv::cvtColor(gray, converted, cv::COLOR_BGR2GRAY);
+            gray = std::move(converted);
+        }
+
+        if (!matches(gray, input, roi) || cv::norm(image, original, cv::NORM_INF) != 0.0) {
             return false;
         }
     }
-    return true;
+
+    const RoiRect full{0, 0, 0, 0};
+    // Full-range 16-bit squares expose the rounded scalar tail of cv::mean.
+    cv::Mat fullRange(703, 1129, CV_16UC1);
+    cv::RNG(721).fill(fullRange, cv::RNG::UNIFORM, 0, 65536);
+    if (!matches(fullRange, createHImageFromMat(fullRange), full)) return false;
+
+    // This sum exceeds the exact double-integer range and keeps the original reduction.
+    cv::Mat extreme(1441, 2049, CV_16UC1);
+    for (int x = 0; x < extreme.cols; ++x) extreme.col(x).setTo((x & 1) ? 65535 : 0);
+    return matches(extreme, createHImageFromMat(extreme), full);
 }
 
 bool smokeCalArtculationGray32FloatDoesNotMutateSource()
@@ -1248,6 +1470,40 @@ bool smokeCalArtculationGray32FloatDoesNotMutateSource()
         && std::isnan(image.at<float>(0, 1))
         && image.at<float>(0, 0) == 1.0f
         && image.at<float>(1, 2) == 9.0f;
+}
+
+bool smokeCalArtculationGray32FloatKeepsRoiAndNaNs()
+{
+    cv::Mat image(741, 1031, CV_32FC1);
+    cv::RNG random(661327);
+    random.fill(image, cv::RNG::UNIFORM, -1000.0, 4500.0);
+    const HImage input = createHImageFromMat(image);
+    const auto matches = [&](const RoiRect& roi) {
+        cv::Mat gray = image(cv::Rect(roi.x, roi.y, roi.width, roi.height)).clone();
+        cv::patchNaNs(gray, 0.0f);
+        cv::Scalar mean, deviation;
+        cv::meanStdDev(gray, mean, deviation);
+        cv::Mat laplacian, horizontal, vertical, magnitude;
+        cv::Laplacian(gray, laplacian, CV_32F, 3);
+        cv::Sobel(gray, horizontal, CV_32F, 1, 0, 3);
+        cv::Sobel(gray, vertical, CV_32F, 0, 1, 3);
+        cv::magnitude(horizontal, vertical, magnitude);
+        return M_CalArtculation(input, Variance, roi) == deviation[0] * deviation[0]
+            && M_CalArtculation(input, Laplacian, roi) == cv::mean(cv::abs(laplacian))[0]
+            && M_CalArtculation(input, Tenengrad, roi) == cv::mean(magnitude)[0];
+    };
+
+    const RoiRect rows = {0, 9, image.cols, 713};
+    const RoiRect interior = {11, 13, image.cols - 34, image.rows - 29};
+    if (!matches(rows) || !matches(interior)) return false;
+
+    // The last sample of the contiguous ROI lies in its scalar tail.
+    image.at<float>(rows.y + rows.height - 1, image.cols - 1) = std::numeric_limits<float>::quiet_NaN();
+    if (!matches(rows)) return false;
+    image.at<float>(53, 61) = std::numeric_limits<float>::quiet_NaN();
+    const cv::Mat original = image.clone();
+    return matches(rows) && matches(interior)
+        && std::equal(image.datastart, image.dataend, original.datastart);
 }
 
 bool smokeGetMinMaxClearsOutputsOnFailure()
@@ -1855,21 +2111,26 @@ bool smokeDistortionP9ReportsExtraCandidateWarning()
 
 bool smokeDistortionP9KeepsForegroundLabelOrder()
 {
-    cv::Mat storage(1237, 1580, CV_16UC1, cv::Scalar(321));
-    cv::Mat image = storage(cv::Rect(7, 3, 1561, 1231));
+    constexpr RoiRect largeRoi{41, 39, 3291, 2901};
+    constexpr RoiRect compactRoi{41, 39, 1000, 740};
+    const cv::Rect imageBounds(7, 3, 3341, 2961);
+    cv::Mat storage(2987, 3380, CV_16UC1, cv::Scalar(321));
+    cv::Mat image = storage(imageBounds);
     for (int y : {126, 345, 580}) {
         for (int x : {150, 414, 687}) {
             cv::circle(image, cv::Point(x, y), 35, cv::Scalar(53000), -1);
             cv::circle(image, cv::Point(x + 7, y + 2), 32, cv::Scalar(53000), -1);
         }
     }
-    cv::circle(image, cv::Point(820, 233), 17, cv::Scalar(53000), -1);
-    cv::circle(image, cv::Point(915, 287), 17, cv::Scalar(53000), -1);
+    // Equal-area components enter the same 2-row label block in reverse pixel-row order.
+    image(cv::Rect(803, 234, 34, 34)).setTo(cv::Scalar(53000));
+    image(cv::Rect(898, 233, 34, 34)).setTo(cv::Scalar(53000));
+    // The large ROI keeps this speck in the label mask, but the size filter rejects it.
+    image.at<ushort>(2908, 3301) = 53000;
     const cv::Mat original = storage.clone();
-    const HImage input = createHImageFromMat(image);
-    const auto detect = [&](const RoiRect& roi, const char* config) {
+    const auto detect = [](const HImage& source, const RoiRect& roi, const char* config) {
         char* result = nullptr;
-        const int length = M_CalDistortionP9(input, roi, config, &result);
+        const int length = M_CalDistortionP9(source, roi, config, &result);
         json output;
         if (length > 0 && result != nullptr) {
             output = json::parse(result, result + length - 1, nullptr, false);
@@ -1877,20 +2138,38 @@ bool smokeDistortionP9KeepsForegroundLabelOrder()
         FreeResult(result);
         return output;
     };
-    for (const auto* config : {R"({"minRectSize":10})", R"({"threshold":20000,"minRectSize":10})"}) {
-        json large = detect({41, 39, 1501, 1181}, config);
-        json reference = detect({41, 39, 1000, 740}, config);
-        if (!large.is_object() || !reference.is_object()
-            || !large.value("success", false) || large.value("candidateCount", 0) != 11) {
-            return false;
-        }
-        large.erase("image");
-        reference.erase("image");
-        if (large != reference) {
-            return false;
+    // The large color ROI uses bands, while the compact ROI keeps the full-frame conversion.
+    cv::Mat colorStorage;
+    cv::cvtColor(storage, colorStorage, cv::COLOR_GRAY2BGR);
+    cv::add(colorStorage, cv::Scalar(21, 73, 191), colorStorage);
+    const cv::Mat colorOriginal = colorStorage.clone();
+    const cv::Mat colorImage = colorStorage(imageBounds);
+    for (const cv::Mat& source : {image, colorImage}) {
+        const HImage input = createHImageFromMat(source);
+        for (const auto* config : {R"({"minRectSize":10})", R"({"threshold":20000,"minRectSize":10})"}) {
+            json large = detect(input, largeRoi, config);
+            json reference = detect(input, compactRoi, config);
+            if (!large.is_object() || !reference.is_object()
+                || !large.value("success", false) || large.value("candidateCount", 0) != 11) {
+                return false;
+            }
+            large.erase("image");
+            reference.erase("image");
+            if (large != reference) return false;
         }
     }
-    return cv::norm(storage, original, cv::NORM_INF) == 0.0;
+    if (cv::norm(storage, original, cv::NORM_INF) != 0.0
+        || cv::norm(colorStorage, colorOriginal, cv::NORM_INF) != 0.0) return false;
+
+    // Automatic thresholding must leave the borrowed 8-bit pixels intact.
+    cv::Mat byteStorage;
+    storage.convertTo(byteStorage, CV_8U, 1.0 / 256.0);
+    const cv::Mat byteOriginal = byteStorage.clone();
+    const cv::Mat byteImage = byteStorage(imageBounds);
+    const json byteResult = detect(createHImageFromMat(byteImage), largeRoi, R"({"minRectSize":10})");
+    return byteResult.is_object() && byteResult.value("success", false)
+        && byteResult.value("candidateCount", 0) == 11
+        && cv::norm(byteStorage, byteOriginal, cv::NORM_INF) == 0.0;
 }
 
 std::filesystem::path findDesktopDistortionP9Fixture()
@@ -2247,12 +2526,13 @@ void appendComponentsReference(
         }
 
         cv::Mat componentMask;
-        cv::compare(labels, label, componentMask, cv::CMP_EQ);
+        cv::compare(labels(rect), label, componentMask, cv::CMP_EQ);
 
-        cv::Scalar mean = cv::mean(signedDelta, componentMask);
+        const cv::Mat componentDelta = signedDelta(rect);
+        cv::Scalar mean = cv::mean(componentDelta, componentMask);
         double minDelta = 0.0;
         double maxDelta = 0.0;
-        cv::minMaxLoc(signedDelta, &minDelta, &maxDelta, nullptr, nullptr, componentMask);
+        cv::minMaxLoc(componentDelta, &minDelta, &maxDelta, nullptr, nullptr, componentMask);
 
         const double maxDeltaAbs = (std::max)(std::abs(minDelta), std::abs(maxDelta));
         const double severity = maxDeltaAbs * std::sqrt(static_cast<double>(area));
@@ -2831,6 +3111,35 @@ bool runSurfaceDefectEquivalenceCase(const SurfaceDefectTestCase& testCase, Surf
     return true;
 }
 
+SurfaceDefectTestCase makeLargeSurfaceDefectComponentCase(bool includeIsolatedPixels)
+{
+    SurfaceDefectTestCase testCase;
+    testCase.name = includeIsolatedPixels ? "large-roi-area-filtered-labels" : "large-roi-few-labels";
+    testCase.image = cv::Mat(1050, 1060, CV_8UC1, cv::Scalar(128));
+    testCase.roi = { 5, 7, 1043, 1031 };
+    cv::Mat roi = testCase.image(cv::Rect(5, 7, 1043, 1031));
+    if (includeIsolatedPixels) {
+        for (int y = 12; y < 1000; y += 12) {
+            for (int x = 12; x < 1000; x += 12) {
+                roi.at<unsigned char>(y, x) = 224;
+            }
+        }
+    }
+
+    // Keep irregular components at both ROI edges and an oversized component.
+    cv::rectangle(roi, cv::Rect(0, 23, 6, 7), cv::Scalar(224), cv::FILLED);
+    cv::rectangle(roi, cv::Rect(4, 27, 5, 3), cv::Scalar(206), cv::FILLED);
+    cv::rectangle(roi, cv::Rect(roi.cols - 6, roi.rows - 11, 6, 7), cv::Scalar(212), cv::FILLED);
+    cv::rectangle(roi, cv::Rect(1008, 1005, 13, 11), cv::Scalar(224), cv::FILLED);
+    testCase.config.scales = { 31 };
+    testCase.config.enableDark = false;
+    testCase.config.brightThreshold = 0.2;
+    testCase.config.closeKernel = 1;
+    testCase.config.minArea = 4;
+    testCase.config.maxArea = 80;
+    return testCase;
+}
+
 std::vector<SurfaceDefectTestCase> buildSurfaceDefectEquivalenceCases()
 {
     std::vector<SurfaceDefectTestCase> cases;
@@ -2838,6 +3147,24 @@ std::vector<SurfaceDefectTestCase> buildSurfaceDefectEquivalenceCases()
     cases.push_back(makeSurfaceDefectBgrCase());
     cases.push_back(makeSurfaceDefectRoi16BitCase());
     cases.push_back(makeSurfaceDefectNonContiguousSelectionCase());
+    auto largeRoi = makeSurfaceDefectRoi16BitCase();
+    largeRoi.name = "large-roi-16bit-dark-border";
+    cv::Mat padded;
+    cv::copyMakeBorder(largeRoi.image, padded, 11, 211, 17, 233, cv::BORDER_CONSTANT, cv::Scalar::all(0));
+    largeRoi.image = std::move(padded);
+    // Large enough for the fused residual, with a partial vector at the end.
+    largeRoi.roi = { 7, 5, 651, 515 };
+    cases.push_back(std::move(largeRoi));
+    cases.push_back(makeLargeSurfaceDefectComponentCase(false));
+    cases.push_back(makeLargeSurfaceDefectComponentCase(true));
+    auto closedRoi = makeLargeSurfaceDefectComponentCase(false);
+    closedRoi.name = "large-roi-cross-closing-and-reused-labels";
+    closedRoi.config.scales = { 19, 31 };
+    closedRoi.config.closeKernel = 3;
+    closedRoi.config.enableDark = true;
+    cv::rectangle(closedRoi.image, cv::Rect(5, 7, 5, 8), cv::Scalar(45), cv::FILLED);
+    cv::rectangle(closedRoi.image, cv::Rect(10, 10, 4, 5), cv::Scalar(70), cv::FILLED);
+    cases.push_back(std::move(closedRoi));
     return cases;
 }
 
@@ -2905,7 +3232,27 @@ std::vector<SurfaceDefectBenchmarkRow> runSurfaceDefectBenchmarks()
 
 bool runSurfaceDefectEquivalenceTests()
 {
-    const std::vector<SurfaceDefectTestCase> cases = buildSurfaceDefectEquivalenceCases();
+    auto cases = buildSurfaceDefectEquivalenceCases();
+    SurfaceDefectTestCase ranked;
+    ranked.name = "capped-equal-severity-grid";
+    ranked.image = makeSurfaceDefectBenchmarkImage(96, 28, 10, 96);
+    ranked.config.scales = { 13, 19 };
+    ranked.config.brightThreshold = 0.042;
+    ranked.config.darkThreshold = 0.042;
+    ranked.config.minArea = 8;
+    ranked.config.openKernel = 1;
+    ranked.config.closeKernel = 3;
+    ranked.config.maxDefects = 127;
+    ranked.config.mergeDistance = 2;
+
+    SurfaceDefectTestCase spatial = ranked;
+    spatial.name = "uncapped-cross-scale-grid";
+    spatial.image = makeSurfaceDefectBenchmarkImage(32, 28, 10, 32);
+    spatial.config.maxDefects = 0;
+    spatial.config.mergeDistance = 1;
+    cases.push_back(std::move(ranked));
+    cases.push_back(std::move(spatial));
+
     SurfaceDefectDiffReport aggregate;
     for (const SurfaceDefectTestCase& testCase : cases) {
         if (!runSurfaceDefectEquivalenceCase(testCase, aggregate)) {
@@ -3023,13 +3370,15 @@ bool smokeConvertImageHandlesStrideAndOwnedBuffer()
 
 bool smokeRemoveMoireMatchesSeparateWorkBuffers()
 {
+    struct Case { int width; int height; int type; };
+    const Case cases[] = {{47, 35, CV_16UC3}, {47, 35, CV_32FC1}, {4099, 2049, CV_16UC3}};
     cv::RNG random(5138);
-    for (int type : { CV_16UC3, CV_32FC1 }) {
-        cv::Mat backing(37, 51, type);
+    for (const auto& [width, height, type] : cases) {
+        cv::Mat backing(height + 2, width + 4, type);
         if (type == CV_16UC3) random.fill(backing, cv::RNG::UNIFORM, 0, 65536);
         else random.fill(backing, cv::RNG::UNIFORM, -1000, 1000);
         const cv::Mat saved = backing.clone();
-        const cv::Mat region = backing(cv::Rect(2, 1, 47, 35));
+        const cv::Mat region = backing(cv::Rect(2, 1, width, height));
         const HImage image = createHImageFromMat(region);
         const cv::Mat source = HImageToMatView(image);
 
@@ -3078,9 +3427,9 @@ bool smokeFindLightBeadsKeepsDarkCandidateCoordinates()
     const cv::Mat original = image.clone();
     const HImage input = createHImageFromMat(image);
     const RoiRect roi{39, 53, 279, 198};
-    const auto detect = [&](const char* config) {
+    const auto detect = [&](HImage inputImage, const char* config) {
         char* result = nullptr;
-        const int length = M_FindLightBeads(input, roi, config, &result);
+        const int length = M_FindLightBeads(inputImage, roi, config, &result);
         json output;
         if (length > 0 && result != nullptr) {
             output = json::parse(result, result + length - 1, nullptr, false);
@@ -3094,7 +3443,8 @@ bool smokeFindLightBeadsKeepsDarkCandidateCoordinates()
         "CenterCount": 11, "Centers": [[126,84],[105,84],[84,84],[63,84],[126,62],[84,62],[63,62],[126,40],[105,40],[84,40],[63,40]],
         "ExpectedCount": 12, "MissingCount": 1
     })");
-    if (detect(R"({"Threshold":30,"MinSize":2,"MaxSize":24,"Rows":3,"Cols":4})") != expected) {
+    constexpr auto withDark = R"({"Threshold":30,"MinSize":2,"MaxSize":24,"Rows":3,"Cols":4})";
+    if (detect(input, withDark) != expected) {
         return false;
     }
 
@@ -3103,15 +3453,23 @@ bool smokeFindLightBeadsKeepsDarkCandidateCoordinates()
     withoutDark["BlackCenters"] = json::array();
     withoutDark["ExpectedCount"] = 0;
     withoutDark["MissingCount"] = 0;
-    return detect(R"({"Threshold":20,"MinSize":2,"MaxSize":0,"Rows":0,"Cols":0})") == withoutDark
-        && cv::norm(image, original, cv::NORM_INF) == 0.0;
+    cv::Mat color16;
+    cv::cvtColor(image, color16, cv::COLOR_GRAY2BGR);
+    color16.convertTo(color16, CV_16U, 257.0);
+    const cv::Mat originalColor16 = color16.clone();
+    return detect(input, R"({"Threshold":20,"MinSize":2,"MaxSize":0,"Rows":0,"Cols":0})") == withoutDark
+        && cv::norm(image, original, cv::NORM_INF) == 0.0
+        && detect(createHImageFromMat(color16), withDark) == expected
+        && cv::norm(color16, originalColor16, cv::NORM_INF) == 0.0;
 }
 
 bool smokeDetectKeyRegionsKeepsOrderAndCoordinates()
 {
     for (int type : {CV_16UC3, CV_16UC4}) {
-        cv::Mat storage(1056, 1294, type, cv::Scalar(50, 100, 300, 401));
-        cv::Mat image = storage(cv::Rect(7, 2, 1277, 1051));
+        // Cover both the large packed mask and the smaller byte-mask fallback.
+        const cv::Size size = type == CV_16UC3 ? cv::Size(2263, 2049) : cv::Size(1277, 1051);
+        cv::Mat storage(size.height + 5, size.width + 17, type, cv::Scalar(50, 100, 300, 401));
+        cv::Mat image = storage(cv::Rect(cv::Point(7, 2), size));
         json expected = json::array();
         for (int y : {160, 385, 610}) {
             for (int x : {160, 439, 721, 993}) {
@@ -3121,7 +3479,7 @@ bool smokeDetectKeyRegionsKeepsOrderAndCoordinates()
         }
         const cv::Mat original = storage.clone();
         const HImage input = createHImageFromMat(image);
-        const RoiRect roi{42, 32, 1172, 945};
+        const RoiRect roi = type == CV_16UC3 ? RoiRect{42, 32, 2189, 1997} : RoiRect{42, 32, 1172, 945};
         for (int threshold : {-1, 100}) {
             const std::string config = json{
                 {"Threshold", threshold}, {"MinArea", 100}, {"MaxArea", 0}, {"MarginRatio", 0.05}
@@ -3140,6 +3498,40 @@ bool smokeDetectKeyRegionsKeepsOrderAndCoordinates()
         }
         if (cv::norm(storage, original, cv::NORM_INF) != 0.0) {
             return false;
+        }
+    }
+    return true;
+}
+
+bool smokeLegacyLuminousLargeMasksKeepGeometry()
+{
+    for (int type : {CV_16UC3, CV_8UC1}) {
+        cv::Mat original(2081, 2294, type, cv::Scalar::all(0));
+        const cv::Scalar bright = type == CV_16UC3 ? cv::Scalar(41000, 52000, 62000) : cv::Scalar(220);
+        cv::rectangle(original, {607, 471}, {1512, 1200}, bright, cv::FILLED);
+        const RoiRect roi{53, 37, 2175, 2013};
+
+        for (const bool rotated : {true, false}) {
+            cv::Mat storage = original.clone();
+            cv::Mat image = storage(cv::Rect(0, 0, 2281, 2081));
+            const auto config = json{{"Threshold", rotated ? 20 : -1}, {"UseRotatedRect", rotated}}.dump();
+            const auto expected = rotated
+                ? json{{"Corners", {{549.0, 429.0}, {549.0, 1168.0}, {1464.0, 1168.0}, {1464.0, 429.0}}}}
+                : json{{"Height", 738}, {"Width", 914}, {"X", 550}, {"Y", 430}};
+            char* result = nullptr;
+            const int length = M_FindLuminousArea(createHImageFromMat(image), roi, config.c_str(), &result);
+            json output;
+            if (length > 0 && result != nullptr) output = json::parse(result, result + length - 1, nullptr, false);
+            FreeResult(result);
+            if (output != expected) return false;
+
+            cv::Mat expectedStorage = original.clone();
+            if (type == CV_8UC1) {
+                cv::Mat gray = expectedStorage(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+                cv::GaussianBlur(gray, gray, cv::Size(5, 5), 0);
+                cv::createCLAHE(2.0, cv::Size(8, 8))->apply(gray, gray);
+            }
+            if (cv::norm(storage, expectedStorage, cv::NORM_INF) != 0.0) return false;
         }
     }
     return true;
@@ -3424,7 +3816,7 @@ bool smokeFusionReturnsOwnedHImage()
     json files = json::array({ imagePath.string() });
     HImage outImage{};
     const int ret = M_Fusion(files.dump().c_str(), &outImage);
-    const bool ok = ret == 0
+    bool ok = ret == 0
         && outImage.pData != nullptr
         && outImage.rows == image.rows
         && outImage.cols == image.cols
@@ -3433,7 +3825,148 @@ bool smokeFusionReturnsOwnedHImage()
         && outImage.stride >= image.cols * image.channels();
 
     M_FreeHImageData(outImage.pData);
+    if (ok) {
+        // The color offsets keep every frame's grayscale texture identical.
+        // With equal focus weights, the symmetric offsets average to zero.
+        constexpr int width = 833, height = 643;
+        cv::Mat expected(height, width, CV_8UC3);
+        for (int y = 0; y < height; ++y) {
+            auto* row = expected.ptr<cv::Vec3b>(y);
+            for (int x = 0; x < width; ++x) {
+                const auto value = static_cast<uchar>(40 + (x / 17 * 13 + y / 13 * 37) % 160);
+                row[x] = cv::Vec3b(value, value, value);
+            }
+        }
+        files.clear();
+        cv::Mat sample(height, width, CV_8UC3);
+        for (const int offset : {-1, 0, 1, -2, 2}) {
+            cv::add(expected, cv::Scalar(9 * offset, -7 * offset, 10 * offset), sample);
+            const auto path = imageDir / ("fusion_stack_" + std::to_string(files.size()) + ".png");
+            if (!cv::imwrite(path.string(), sample)) {
+                ok = false;
+                break;
+            }
+            files.push_back(path.string());
+            if (files.size() != 3 && files.size() != 5) continue;
+
+            HImage stacked{};
+            ok = M_Fusion(files.dump().c_str(), &stacked) == 0 && stacked.pData
+                && stacked.rows == height && stacked.cols == width && stacked.channels == 3
+                && stacked.depth == 8 && stacked.stride >= width * 3;
+            if (ok) {
+                const cv::Mat result(height, width, CV_8UC3, stacked.pData, stacked.stride);
+                ok = cv::norm(expected, result, cv::NORM_INF) == 0.0;
+            }
+            M_FreeHImageData(stacked.pData);
+            if (!ok) break;
+        }
+    }
     fs::remove_all(imageDir);
+    return ok;
+}
+
+bool smokeFusionKeepsFocusAcrossBands()
+{
+    namespace fs = std::filesystem;
+
+    // Odd width exercises both the vector blend and its scalar tail. The
+    // isolated stripes reach across internal bands and touch both image edges.
+    constexpr int width = 2731;
+    constexpr int height = 1603;
+    constexpr int stripeRows[] = { 0, 157, 322, 797, 1442, height - 1 };
+    constexpr uchar background = 27;
+    constexpr uchar stripe = 231;
+    constexpr uchar flat = 105;
+    constexpr uchar mean = (background + flat) / 2;
+    cv::Mat textured(height, width, CV_8UC1, cv::Scalar(background));
+    for (const int row : stripeRows) {
+        textured.row(row).setTo(cv::Scalar(stripe));
+    }
+    const cv::Mat textureless(height, width, CV_8UC1, cv::Scalar(flat));
+
+    const fs::path imageDir = fs::temp_directory_path()
+        / ("colorvision_native_fusion_bands_" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(imageDir);
+    const fs::path texturedPath = imageDir / "stripes.bmp";
+    const fs::path texturelessPath = imageDir / "flat.bmp";
+    HImage output{};
+    bool ok = cv::imwrite(texturedPath.string(), textured) && cv::imwrite(texturelessPath.string(), textureless);
+    if (ok) {
+        const json files = json::array({ texturedPath.string(), texturelessPath.string() });
+        ok = M_Fusion(files.dump().c_str(), &output) == 0
+            && output.pData && output.rows == height && output.cols == width
+            && output.channels == 1 && output.depth == 8 && output.stride == width;
+    }
+    if (ok) {
+        const cv::Mat actual(height, width, CV_8UC1, output.pData, output.stride);
+        for (int row = 0; row < height; ++row) {
+            // The two five-row box filters extend a stripe's focus by four
+            // rows in each direction. Beyond that support, both weights vanish.
+            const bool hasFocus = std::any_of(std::begin(stripeRows), std::end(stripeRows),
+                [row](int stripeRow) { return std::abs(row - stripeRow) <= 4; });
+            const uchar expected = hasFocus ? textured.ptr<uchar>(row)[0] : mean;
+            const auto* samples = actual.ptr<uchar>(row);
+            if (!std::all_of(samples, samples + width, [expected](uchar value) { return value == expected; })) {
+                std::cerr << "M_Fusion focus-band mismatch at row " << row << std::endl;
+                ok = false;
+                break;
+            }
+        }
+    }
+    M_FreeHImageData(output.pData);
+    std::error_code cleanupError;
+    fs::remove(texturedPath, cleanupError);
+    fs::remove(texturelessPath, cleanupError);
+    fs::remove(imageDir, cleanupError);
+    return ok;
+}
+
+bool smokeFusionKeepsConfidenceAcrossBands()
+{
+    namespace fs = std::filesystem;
+    constexpr int height = 1603;
+    const fs::path directory = fs::temp_directory_path()
+        / ("colorvision_native_fusion_confidence_" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(directory);
+    const fs::path stripesPath = directory / "stripes.bmp";
+    const fs::path flatPath = directory / "flat.bmp";
+    std::vector<cv::Vec3b> reference(height);
+    bool ok = true;
+    // Each row is horizontally constant. The narrow image uses the whole-frame
+    // path and gives an independent reference for the same confidence profile.
+    for (const int width : {73, 8203}) {
+        cv::Mat textured(height, width, CV_8UC3, cv::Scalar(41, 51, 32));
+        const cv::Mat flat(height, width, CV_8UC3, cv::Scalar(158, 104, 73));
+        for (const int row : {0, 158, 160, 317, 642, 1281, height - 1})
+            textured.row(row).setTo(cv::Scalar(197, 226, 173));
+        HImage output{};
+        if (cv::imwrite(stripesPath.string(), textured) && cv::imwrite(flatPath.string(), flat)) {
+            const auto path = flatPath.string();
+            const json files = json::array({path, path, stripesPath.string(), path, path, path});
+            ok = M_Fusion(files.dump().c_str(), &output) == 0 && output.pData
+                && output.rows == height && output.cols == width && output.channels == 3
+                && output.depth == 8 && output.stride == width * 3;
+        }
+        else ok = false;
+        if (ok) {
+            const cv::Mat actual(height, width, CV_8UC3, output.pData, output.stride);
+            for (int row = 0; row < height; ++row) {
+                const auto* pixels = actual.ptr<cv::Vec3b>(row);
+                if (width == 73) reference[row] = pixels[0];
+                if (!std::all_of(pixels, pixels + width, [&](const cv::Vec3b& pixel) { return pixel == reference[row]; })) {
+                    std::cerr << "M_Fusion confidence-band mismatch at row " << row << std::endl;
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        M_FreeHImageData(output.pData);
+        if (!ok) break;
+    }
+    std::error_code cleanupError;
+    fs::remove(stripesPath, cleanupError);
+    fs::remove(flatPath, cleanupError);
+    fs::remove(directory, cleanupError);
     return ok;
 }
 
@@ -3880,9 +4413,17 @@ int main(int argc, char* argv[])
             && smokeConvertImageClearsOutputsOnFailure()
             && smokeFindLightBeadsKeepsDarkCandidateCoordinates()
             && smokeDetectKeyRegionsKeepsOrderAndCoordinates()
+            && smokeLegacyLuminousLargeMasksKeepGeometry()
             && smokeDrawPoiImageInvalidArgsClearOutput()
             && smokeDrawPoiImageWritesOwnedPackedOutput()
             && smokeCalArtculationLaplacianMatchesFullFrameReduction()
+            && smokeCalArtculationTenengradMatchesFullFrameReduction()
+            && smokeCalArtculationSquaredGradientMatchesOpenCv()
+            && smokeCalArtculationGray32FloatDoesNotMutateSource()
+            && smokeCalArtculationGray32FloatKeepsRoiAndNaNs()
+            && smokeFusionReturnsOwnedHImage()
+            && smokeFusionKeepsFocusAcrossBands()
+            && smokeFusionKeepsConfidenceAcrossBands()
             && smokeRemoveMoireMatchesSeparateWorkBuffers();
         std::cout << "Image helper focused tests: " << (passed ? "PASS" : "FAIL") << std::endl;
         return passed ? 0 : 1;
@@ -3918,7 +4459,7 @@ int main(int argc, char* argv[])
     }
 
     if (argc == 2 && std::string(argv[1]) == "--p2-only") {
-        return RunP2AlgorithmTests() ? 0 : 1;
+        return (RunP2AlgorithmTests() && smokeGhostAutomaticHistogramsMatchAcrossThreads()) ? 0 : 1;
     }
     if (argc == 2 && std::string(argv[1]) == "--native-log") {
         return RunNativeLoggingTests() ? 0 : 1;
@@ -4006,8 +4547,18 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    if (!smokeCalArtculationGray32FloatDoesNotMutateSource()) {
-        std::cerr << "M_CalArtculation Gray32Float source mutation test failed" << std::endl;
+    if (!smokeCalArtculationTenengradMatchesFullFrameReduction()) {
+        std::cerr << "M_CalArtculation Tenengrad reduction test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeCalArtculationSquaredGradientMatchesOpenCv()) {
+        std::cerr << "M_CalArtculation squared gradient test failed" << std::endl;
+        return 1;
+    }
+
+    if (!smokeCalArtculationGray32FloatDoesNotMutateSource() || !smokeCalArtculationGray32FloatKeepsRoiAndNaNs()) {
+        std::cerr << "M_CalArtculation Gray32Float ROI or source mutation test failed" << std::endl;
         return 1;
     }
 
@@ -4101,6 +4652,11 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    if (!smokeLegacyLuminousLargeMasksKeepGeometry()) {
+        std::cerr << "M_FindLuminousArea large mask geometry test failed" << std::endl;
+        return 1;
+    }
+
     if (!smokeDrawPoiImageInvalidArgsClearOutput()) {
         std::cerr << "M_DrawPoiImage invalid-args clear test failed" << std::endl;
         return 1;
@@ -4131,6 +4687,11 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    if (!smokeFusionKeepsFocusAcrossBands() || !smokeFusionKeepsConfidenceAcrossBands()) {
+        std::cerr << "M_Fusion band test failed" << std::endl;
+        return 1;
+    }
+
     if (!smokeStitchImagesReturnsOwnedHImage()) {
         std::cerr << "M_StitchImages ownership test failed" << std::endl;
         return 1;
@@ -4146,7 +4707,7 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    if (!RunP2AlgorithmTests()) {
+    if (!RunP2AlgorithmTests() || !smokeGhostAutomaticHistogramsMatchAcrossThreads()) {
         std::cerr << "P2 native algorithm regression tests failed" << std::endl;
         return 1;
     }

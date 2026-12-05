@@ -3,6 +3,8 @@ using System.IO;
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
+using ColorVision.Engine.FlowProcessing;
 
 namespace ProjectKB
 {
@@ -16,7 +18,10 @@ namespace ProjectKB
     {
         private const string FalloutLabel = "Fallout=";
         private static readonly SearchValues<char> RecordDelimiters = SearchValues.Create("\"\r\n");
+        private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
         private static readonly object CsvWriteGate = new();
+        private static readonly Regex DailyCsvName = new(@"_[0-9]{8}(?:_[0-9A-F]{12})?-(LV|LC)\.csv\z",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
         public static void SaveCsv(this KBItemMaster KBItems, string FileName, KBCsvDataType dataType, bool appendFalloutSummary = false)
             => WriteCsv(KBItems, FileName, dataType, appendFalloutSummary, automatic: false);
@@ -24,8 +29,28 @@ namespace ProjectKB
         internal static string SaveDailyCsv(this KBItemMaster item, string fileName, KBCsvDataType dataType, bool appendFalloutSummary)
             => WriteCsv(item, fileName, dataType, appendFalloutSummary, automatic: true);
 
+        internal static string? GetCsvExportBlockReason(this KBItemMaster item)
+            => item.FlowStatus is FlowStatus.Failed or FlowStatus.OverTime or FlowStatus.Canceled
+                ? DisplayText.Get("此流程未完成检测，无法导出测量 CSV。")
+                : null;
+
+        internal static string? GetCsvDetailsBlockReason(this KBItemMaster item)
+            => item.FlowStatus == FlowStatus.Completed && item.Items is not { Count: > 0 }
+                ? DisplayText.Get("该检测记录缺少按键测量明细，无法导出 CSV。")
+                : KBResultPayloadStorage.GetInvalidItemsReason(item.Items);
+
         private static string WriteCsv(KBItemMaster item, string fileName, KBCsvDataType dataType, bool appendFalloutSummary, bool automatic)
         {
+            if ((item.GetCsvExportBlockReason() ?? item.GetCsvDetailsBlockReason()) is string reason)
+                throw new InvalidDataException(reason);
+
+            string destination = Path.GetFullPath(fileName);
+            string primaryDestination = destination;
+            string type = dataType == KBCsvDataType.Lv ? "LV" : "LC";
+            Match namedType = DailyCsvName.Match(Path.GetFileName(destination));
+            if (namedType.Success && !string.Equals(namedType.Groups[1].Value, type, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"目标 CSV 文件名标记为 {namedType.Groups[1].Value}，请选择用于 {type} 导出的文件。{Environment.NewLine}{destination}");
+
             // LvFailures 是单键亮度上下限失败的按键数量
             // LocalContrastFailures 是局部对比度上下限失败的按键数量
             // DarkKeyLocalContrast 是最暗Key的Lc
@@ -129,52 +154,118 @@ namespace ProjectKB
             values.Add(string.Empty);
             values.Add(string.Empty);
 
-            string destination = Path.GetFullPath(fileName);
             string directory = Path.GetDirectoryName(destination)!;
-            // Serialize read, append and replacement across automatic and manual exports.
+            // Serialize this process's automatic and manual exports before acquiring a destination lease.
             lock (CsvWriteGate)
             {
                 if (automatic)
                     Directory.CreateDirectory(directory);
 
-                List<ReadOnlyMemory<char>>? records = LoadAppendableRecords(destination, newHeaders);
-                if (records == null && automatic)
+                string model = item.Model ?? string.Empty;
+                bool isModelPartition = false;
+                while (true)
                 {
-                    string layout = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(newHeaders)))[..12];
-                    string stem = Path.GetFileNameWithoutExtension(destination);
-                    string typeSuffix = dataType == KBCsvDataType.Lv ? "-LV" : "-LC";
-                    int suffixStart = stem.EndsWith(typeSuffix, StringComparison.OrdinalIgnoreCase) ? stem.Length - typeSuffix.Length : stem.Length;
-                    destination = Path.Combine(directory, $"{stem[..suffixStart]}_{layout}{stem[suffixStart..]}{Path.GetExtension(destination)}");
-                    records = LoadAppendableRecords(destination, newHeaders);
+                    // Keep the read and replacement under the same lease, including for a new file.
+                    using FileStream lease = AcquireCsvWriteLease(destination);
+                    List<ReadOnlyMemory<char>>? records = LoadAppendableRecords(destination, newHeaders);
+                    if (records == null)
+                    {
+                        if (!automatic || destination != primaryDestination)
+                            throw new IOException($"现有 CSV 的表头与本次结果不同，请选择新的文件名或移动原文件。{Environment.NewLine}{destination}");
+
+                        destination = BuildPartitionPath(primaryDestination, type, newHeaders);
+                        continue;
+                    }
+
+                    if (namedType.Success && HasDifferentModel(records, model))
+                    {
+                        if (!automatic)
+                            throw new IOException($"日报文件中已有其他机种的记录，请选择新的文件名。{Environment.NewLine}{destination}");
+                        if (isModelPartition)
+                            throw new IOException($"日报文件中已有其他机种的记录，请检查导出目录。{Environment.NewLine}{destination}");
+
+                        string identity = $"{model.Length.ToString(CultureInfo.InvariantCulture)}:{model}{newHeaders}";
+                        destination = BuildPartitionPath(primaryDestination, type, identity);
+                        isModelPartition = true;
+                        continue;
+                    }
+
+                    records.Add(string.Join(",", values).AsMemory());
+                    if (appendFalloutSummary)
+                        records.Add(BuildFalloutSummary(records, properties.IndexOf("Result")).AsMemory());
+
+                    // Stage beside the destination to keep replacement on the same volume.
+                    string stagingPath = Path.Combine(directory, $".{Guid.NewGuid():N}.kbcsv.tmp");
+                    try
+                    {
+                        using (var writer = new StreamWriter(stagingPath, append: false, Encoding.UTF8))
+                        {
+                            writer.WriteLine(newHeaders);
+                            foreach (ReadOnlyMemory<char> record in records)
+                                writer.WriteLine(record.Span);
+                        }
+                        File.Move(stagingPath, destination, overwrite: true);
+                    }
+                    finally
+                    {
+                        if (File.Exists(stagingPath))
+                            File.Delete(stagingPath);
+                    }
+
+                    return destination;
                 }
+            }
+        }
 
-                if (records == null)
-                    throw new IOException($"现有 CSV 的表头与本次结果不同，请选择新的文件名或移动原文件。{Environment.NewLine}{destination}");
+        internal static string BuildCsvWriteLeasePath(string destination)
+        {
+            string fileName = Path.GetFileName(destination).ToUpperInvariant();
+            string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fileName)));
+            return Path.Combine(Path.GetDirectoryName(destination)!, $".kbcsv-{key}.lock");
+        }
 
-                records.Add(string.Join(",", values).AsMemory());
-                if (appendFalloutSummary)
-                    records.Add(BuildFalloutSummary(records, properties.IndexOf("Result")).AsMemory());
-
-                // Stage beside the destination to keep replacement on the same volume.
-                string stagingPath = Path.Combine(directory, $".{Guid.NewGuid():N}.kbcsv.tmp");
+        private static FileStream AcquireCsvWriteLease(string destination)
+        {
+            const int retryCount = 20;
+            const int retryDelayMilliseconds = 50;
+            string leasePath = BuildCsvWriteLeasePath(destination);
+            for (int attempt = 0; ; attempt++)
+            {
                 try
                 {
-                    using (var writer = new StreamWriter(stagingPath, append: false, Encoding.UTF8))
-                    {
-                        writer.WriteLine(newHeaders);
-                        foreach (ReadOnlyMemory<char> record in records)
-                            writer.WriteLine(record.Span);
-                    }
-                    File.Move(stagingPath, destination, overwrite: true);
+                    // Windows closes and removes the exclusive file together to avoid handover races.
+                    return new FileStream(leasePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
                 }
-                finally
+                catch (IOException ex) when ((ex.HResult & 0xFFFF) is 32 or 33)
                 {
-                    if (File.Exists(stagingPath))
-                        File.Delete(stagingPath);
-                }
+                    if (attempt == retryCount)
+                        throw new IOException($"同一 CSV 正在导出，请稍后重试。{Environment.NewLine}{destination}", ex);
 
-                return destination;
+                    Thread.Sleep(retryDelayMilliseconds);
+                }
             }
+        }
+
+        private static string BuildPartitionPath(string path, string type, string partitionKey)
+        {
+            string partitionHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(partitionKey)))[..12];
+            string stem = Path.GetFileNameWithoutExtension(path);
+            string typeSuffix = $"-{type}";
+            int suffixStart = stem.EndsWith(typeSuffix, StringComparison.OrdinalIgnoreCase) ? stem.Length - typeSuffix.Length : stem.Length;
+            return Path.Combine(Path.GetDirectoryName(path)!, $"{stem[..suffixStart]}_{partitionHash}{stem[suffixStart..]}{Path.GetExtension(path)}");
+        }
+
+        private static bool HasDifferentModel(List<ReadOnlyMemory<char>> records, string model)
+        {
+            foreach (ReadOnlyMemory<char> record in records)
+            {
+                ReadOnlySpan<char> remaining = record.Span;
+                ReadOnlySpan<char> id = DecodeCsvField(TakeCsvField(ref remaining, out bool hasModel));
+                if (!hasModel || !int.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)) continue;
+                ReadOnlySpan<char> recordedModel = DecodeCsvField(TakeCsvField(ref remaining, out _));
+                if (!recordedModel.IsWhiteSpace() && !recordedModel.Equals(model, StringComparison.Ordinal)) return true;
+            }
+            return false;
         }
 
         private static string GetLimitProfile(KBRecipeSnapshot? snapshot)
@@ -194,12 +285,58 @@ namespace ProjectKB
                 : selector(recipe).ToString("F2", CultureInfo.InvariantCulture);
         }
 
+        private static string ReadExistingCsv(string fileName)
+        {
+            using FileStream input = File.OpenRead(fileName);
+            Span<byte> prefix = stackalloc byte[4];
+            int bytesRead = input.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
+            Encoding encoding = prefix[..bytesRead] switch
+            {
+                [0xFF, 0xFE, 0, 0] => new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true),
+                [0, 0, 0xFE, 0xFF] => new UTF32Encoding(bigEndian: true, byteOrderMark: true, throwOnInvalidCharacters: true),
+                [0xFF, 0xFE, ..] => new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true),
+                [0xFE, 0xFF, ..] => new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true),
+                _ => StrictUtf8,
+            };
+            input.Position = 0;
+            // Automatic BOM detection can replace a strict decoder with a replacement-fallback encoding.
+            using var reader = new StreamReader(input, encoding, detectEncodingFromByteOrderMarks: false);
+            try
+            {
+                const int minPooledBytes = 64 * 1024;
+                const int maxPooledBytes = 4 * 1024 * 1024;
+                long byteLength = input.Length;
+                if (byteLength is < minPooledBytes or > maxPooledBytes)
+                    return reader.ReadToEnd();
+
+                // UTF-8, UTF-16 and UTF-32 produce at most one UTF-16 character per input byte.
+                int capacity = (int)byteLength;
+                char[] buffer = ArrayPool<char>.Shared.Rent(capacity);
+                try
+                {
+                    int count = reader.ReadBlock(buffer, 0, capacity);
+                    if (count < capacity || reader.Peek() < 0)
+                        return new string(buffer, 0, count);
+
+                    return string.Concat(buffer.AsSpan(0, count), reader.ReadToEnd().AsSpan());
+                }
+                finally
+                {
+                    ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+                }
+            }
+            catch (DecoderFallbackException ex)
+            {
+                throw new IOException($"现有 CSV 包含无效的 {encoding.WebName} 编码字节，请修复文件或选择新的文件名。{Environment.NewLine}{fileName}", ex);
+            }
+        }
+
         private static List<ReadOnlyMemory<char>>? LoadAppendableRecords(string fileName, string headers)
         {
             string csv;
             try
             {
-                csv = File.ReadAllText(fileName, Encoding.UTF8);
+                csv = ReadExistingCsv(fileName);
             }
             catch (FileNotFoundException)
             {

@@ -211,7 +211,7 @@
                                         <StackPanel>
                                             <DockPanel Margin="0,2" >
                                                 <Button Content="{x:Static properties:Resources.FindLuminousAreaCorners}" Margin="5,0,0,0" ToolTip="{x:Static properties:Resources.RunOnce}"  Click="FindLuminousAreaCorner_Click"   />
-                                                <Button Grid.Column="1" Margin="5,1,5,0" HorizontalAlignment="Left" Command="{Binding PoiConfig.FindLuminousAreaCornerEditCommand}" Padding="2" Height="25" Width="25" >
+                                                <Button Grid.Column="1" Margin="5,1,5,0" HorizontalAlignment="Left" Command="{Binding PoiConfig.FindLuminousAreaCornerEditCommand}" Height="25" Width="25" Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}">
                                                     <Button.Triggers>
                                                         <EventTrigger RoutedEvent="Button.Click">
                                                             <BeginStoryboard>
@@ -221,7 +221,7 @@
                                                             </BeginStoryboard>
                                                         </EventTrigger>
                                                     </Button.Triggers>
-                                                    <TextBlock Text="&#xE713;"  HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" RenderTransformOrigin="0.5,0.5" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}">
+                                                    <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
                                                         <TextBlock.RenderTransform>
                                                             <RotateTransform x:Name="rotateTransform121"/>
                                                         </TextBlock.RenderTransform>
@@ -433,9 +433,7 @@
                             <Button x:Name="button2" Margin="5"  Height="30" Width="100" FontWeight="Bold" HorizontalAlignment="Left"  Content="{x:Static properties:Resources.Draw}" Click="Button2_Click"/>
                             <DockPanel Margin="5,2">
                                 <Button Content="{x:Static properties:Resources.AutoDetectKeyRegions}" Click="DetectKeyRegions_Click" ToolTip="{x:Static properties:Resources.AutoDetectKeyRegionsToolTip}" Style="{StaticResource ButtonDefault.Small}" />
-                                <Button Margin="5,0,0,0" HorizontalAlignment="Left" Command="{Binding PoiConfig.DetectKeyRegionsEditCommand}" Padding="2" Height="25" Width="25" >
-                                    <TextBlock Text="&#xE713;" HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" RenderTransformOrigin="0.5,0.5" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}"/>
-                                </Button>
+                                <Button Margin="5,0,0,0" HorizontalAlignment="Left" Command="{Binding PoiConfig.DetectKeyRegionsEditCommand}" Height="25" Width="25" Style="{DynamicResource CV.Button.SettingsIcon}"/>
                             </DockPanel>
                         </StackPanel>
 

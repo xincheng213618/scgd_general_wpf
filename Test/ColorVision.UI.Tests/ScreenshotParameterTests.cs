@@ -2,6 +2,7 @@ using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Output;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.ImageEditor.Draw.Ruler;
 using Newtonsoft.Json.Linq;
@@ -69,6 +70,53 @@ public sealed class ScreenshotParameterTests
                 Assert.Equal((outputWidth, outputHeight), (frame.PixelWidth, frame.PixelHeight));
                 byte[] actual = new byte[expected.Length];
                 new FormatConvertedBitmap(frame, PixelFormats.Pbgra32, null, 0).CopyPixels(actual, outputWidth * 4, 0);
+                Assert.Equal(expected, actual);
+            });
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task LargeEditableRgb48HalfPngPreservesTheCapturedWicColors()
+    {
+        const int width = 4096, height = 5462, firstRow = 2728, rowCount = 8;
+        const int inputStride = width * 6, outputStride = width * 2;
+        string path = Path.Combine(Path.GetTempPath(), $"cv-rgb48-half-{Guid.NewGuid():N}.png");
+        using SnapshotImageBufferPool pool = new();
+        var (captured, expected) = WpfTestHost.Invoke(() =>
+        {
+            byte[] pixels = new byte[inputStride * rowCount];
+            new Random(833).NextBytes(pixels);
+            WriteableBitmap source = new(width, height, 96, 96, PixelFormats.Rgb48, null);
+            var region = new Int32Rect(0, firstRow, width, rowCount);
+            source.WritePixels(region, pixels, inputStride, 0);
+            ImageViewSnapshot result = ImageViewSnapshot.Create(new DrawingGroup(), pool.Capture(source),
+                width, height, 96, 96, new Size(width, height));
+
+            BitmapSource strip = BitmapSource.Create(width, rowCount, 96, 96, PixelFormats.Rgb48, null, pixels, inputStride);
+            BitmapSource reference = new TransformedBitmap(strip, new ScaleTransform(0.5, 0.5));
+            if (reference.Format != PixelFormats.Pbgra32)
+                reference = new FormatConvertedBitmap(reference, PixelFormats.Pbgra32, null, 0);
+            byte[] output = new byte[outputStride * rowCount / 2];
+            reference.CopyPixels(output, outputStride, 0);
+
+            Array.Clear(pixels);
+            source.WritePixels(region, pixels, inputStride, 0);
+            return (result, output);
+        });
+
+        using ImageViewSnapshot snapshot = captured;
+        try
+        {
+            await ImageView.SaveSnapshotWithOptionsAsync(snapshot, path, new() { ScaleDivisor = 2 });
+            WpfTestHost.Invoke(() =>
+            {
+                using var stream = File.OpenRead(path);
+                BitmapSource decoded = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+                Assert.Equal((width / 2, height / 2), (decoded.PixelWidth, decoded.PixelHeight));
+                byte[] actual = new byte[expected.Length];
+                new FormatConvertedBitmap(decoded, PixelFormats.Pbgra32, null, 0).CopyPixels(
+                    new Int32Rect(0, firstRow / 2, width / 2, rowCount / 2), actual, outputStride, 0);
                 Assert.Equal(expected, actual);
             });
         }

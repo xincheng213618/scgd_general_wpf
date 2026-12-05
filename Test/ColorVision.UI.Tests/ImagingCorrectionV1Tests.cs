@@ -180,6 +180,192 @@ public sealed class ImagingCorrectionV1Tests
         Assert.Equal(clippedSamples, Measurement(result, "imaging-correction.clipped_low_samples"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DarkReferenceRejectsTheExactSaturationCodeUnlessThresholdIsHigher(bool thresholdAboveCode)
+    {
+        using AlgorithmImageBuffer source = UShortBuffer(3, 1, [60000, 60000, 60000]);
+        using AlgorithmImageBuffer dark = UShortBuffer(3, 1, [30000, 30001, 30002]);
+        double boundary = 30001 / 65535d;
+        using AlgorithmResult result = await RunAsync(source, new ImagingCorrectionParameters
+        {
+            EnableDarkFrame = true,
+            ReferenceSaturationThresholdNormalized = thresholdAboveCode ? Math.BitIncrement(boundary) : boundary,
+            MinimumValidReferenceFraction = 0,
+            InvalidReferencePolicy = InvalidReferencePixelPolicy.PreserveSource,
+        }, [Input("dark-frame", dark)]);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(new ushort[] { 30000, thresholdAboveCode ? (ushort)29999 : (ushort)60000, 60000 },
+            ReadUShorts(Image(result, "corrected-image")));
+        Assert.Equal(new byte[] { 255, thresholdAboveCode ? (byte)255 : (byte)0, 0 },
+            Image(result, "correction-validity-mask").Data.ToArray());
+        var stage = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("imaging-correction-stages")!.Rows,
+            row => row["Stage"].GetString() == "dark-frame");
+        Assert.Equal(thresholdAboveCode ? 2 : 1, stage["ValidSamples"].GetInt64());
+        double lower = 30000 / 65535d;
+        Assert.Equal(thresholdAboveCode ? (lower + boundary) / 2 : lower, stage["Target0"].GetDouble());
+    }
+
+    [Fact]
+    public async Task PaddedBgra64DarkKeepsPerChannelCountsAndRasterOrderMeans()
+    {
+        const int width = 3, height = 2, packedStride = width * 8, darkStride = packedStride + 1;
+        const int boundary = 30001;
+        ushort[] darkCodes =
+        [
+            30000, 13, 101, 65535,   1, boundary, 209, 65535,  boundary, 774, 30000, 65535,
+            923, 21, 30002, 65535,   30002, 881, 23, 65535,   83, 16385, 11, 65535,
+        ];
+        byte[] sourcePixels = new byte[height * packedStride], darkPixels = new byte[height * darkStride];
+        Array.Fill(darkPixels, byte.MaxValue);
+        for (int index = 0; index < darkCodes.Length; index++)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(sourcePixels.AsSpan(index * 2), index % 4 == 3 ? (ushort)77 : (ushort)40000);
+            BinaryPrimitives.WriteUInt16LittleEndian(darkPixels.AsSpan(index / (width * 4) * darkStride + index % (width * 4) * 2), darkCodes[index]);
+        }
+        using var source = new AlgorithmImageBuffer(width, height, packedStride, AlgorithmImageFormat.Bgra64, sourcePixels);
+        using var dark = new AlgorithmImageBuffer(width, height, darkStride, AlgorithmImageFormat.Bgra64, darkPixels);
+        using AlgorithmResult result = await RunAsync(source, new ImagingCorrectionParameters
+        {
+            EnableDarkFrame = true,
+            ReferenceSaturationThresholdNormalized = Normalize(boundary),
+            MinimumValidReferenceFraction = 0,
+        }, [Input("dark-frame", dark)]);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(new byte[] { 255, 0, 0, 0, 0, 255 }, Image(result, "correction-validity-mask").Data.ToArray());
+        var stage = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("imaging-correction-stages")!.Rows,
+            row => row["Stage"].GetString() == "dark-frame");
+        Assert.Equal(2, stage["ValidPixels"].GetInt64());
+        Assert.Equal(14, stage["ValidSamples"].GetInt64());
+        Assert.Equal(4, stage["InvalidSamples"].GetInt64());
+        Assert.Equal((Normalize(30000) + Normalize(1) + Normalize(923) + Normalize(83)) / 4, stage["Target0"].GetDouble());
+        Assert.Equal((Normalize(13) + Normalize(774) + Normalize(21) + Normalize(881) + Normalize(16385)) / 5, stage["Target1"].GetDouble());
+        Assert.Equal((Normalize(101) + Normalize(209) + Normalize(30000) + Normalize(23) + Normalize(11)) / 5, stage["Target2"].GetDouble());
+
+        static double Normalize(ushort sample) => sample / 65535d;
+    }
+
+    [Fact]
+    public async Task PaddedGray16FlatFieldKeepsStrictBoundsAndRasterOrderTargets()
+    {
+        using AlgorithmImageBuffer source = UShortBuffer(3, 2, [9000, 9000, 9000, 9000, 9000, 9000]);
+        using AlgorithmImageBuffer dark = UShortBuffer(3, 2, [1000, 1000, 1000, 1000, 2000, 2200]);
+        byte[] paddedFlat = new byte[14];
+        Array.Fill(paddedFlat, byte.MaxValue);
+        ushort[] flatCodes = [3000, 3001, 5000, 8000, 5000, 8001];
+        for (int index = 0; index < flatCodes.Length; index++)
+            BinaryPrimitives.WriteUInt16LittleEndian(paddedFlat.AsSpan(index / 3 * 7 + index % 3 * 2), flatCodes[index]);
+        using AlgorithmImageBuffer flat = new(3, 2, 7, AlgorithmImageFormat.Gray16, paddedFlat);
+
+        using AlgorithmResult result = await RunAsync(source, new ImagingCorrectionParameters
+        {
+            EnableDarkFrame = true,
+            EnableFlatField = true,
+            ReferenceZeroThresholdNormalized = Response(3000, 1000),
+            ReferenceSaturationThresholdNormalized = 8000 / 65535d,
+        }, [Input("dark-frame", dark), Input("flat-field", flat)]);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(new byte[] { 0, 255, 255, 0, 255, 0 }, Image(result, "correction-validity-mask").Data.ToArray());
+        var stage = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("imaging-correction-stages")!.Rows,
+            row => row["Stage"].GetString() == "flat-field");
+        Assert.Equal(3, stage["ValidPixels"].GetInt64());
+        Assert.Equal(3, stage["ValidSamples"].GetInt64());
+        Assert.Equal((Response(3001, 1000) + Response(5000, 1000) + Response(5000, 2000)) / 3,
+            stage["Target0"].GetDouble());
+
+        static double Response(ushort flat, ushort dark) => flat / 65535d - dark / 65535d;
+    }
+
+
+    [Theory]
+    [InlineData(AlgorithmImageFormat.Bgra64, InvalidReferencePixelPolicy.FillConstant)]
+    [InlineData(AlgorithmImageFormat.Bgr48, InvalidReferencePixelPolicy.FillConstant)]
+    [InlineData(AlgorithmImageFormat.Bgr48, InvalidReferencePixelPolicy.PreserveSource)]
+    public async Task LargePaddedUInt16ColorFlatFieldPreservesExactClampsAndValidity(
+        AlgorithmImageFormat format, InvalidReferencePixelPolicy invalidPolicy)
+    {
+        int width = format == AlgorithmImageFormat.Bgr48 ? 1051 : 521;
+        int height = format == AlgorithmImageFormat.Bgr48 ? 1001 : 513;
+        int channels = format.Channels(), pixelBytes = format.BytesPerPixel();
+        int packedBytes = width * pixelBytes, sourceStride = packedBytes + 3, flatStride = packedBytes + 5;
+        const double peak = ushort.MaxValue, zero = 1000 / peak, fill = 0.5;
+        double saturation = Math.BitIncrement(64512 / peak);
+        ushort[] referenceCodes = [1000, 1001, 8000, 27000, 42021, 64512, 64513, 19005, 47111, 2000];
+        byte[] sourceBytes = new byte[sourceStride * height], flatBytes = new byte[flatStride * height];
+        byte[] expected = new byte[packedBytes * height], expectedMask = new byte[width * height];
+        double[] targets = new double[3];
+        int[] counts = new int[3];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                for (int channel = 0; channel < channels; channel++)
+                {
+                    int offset = x * pixelBytes + channel * sizeof(ushort);
+                    ushort sample = (ushort)((179 * x + 251 * y + 5119 * channel) & ushort.MaxValue);
+                    ushort reference = channel == 3 ? ushort.MaxValue : referenceCodes[(x + 3 * y + channel) % referenceCodes.Length];
+                    BinaryPrimitives.WriteUInt16LittleEndian(sourceBytes.AsSpan(y * sourceStride + offset), sample);
+                    BinaryPrimitives.WriteUInt16LittleEndian(flatBytes.AsSpan(y * flatStride + offset), reference);
+                    double normalized = reference / peak;
+                    if (channel < 3 && normalized > zero && normalized < saturation)
+                    {
+                        counts[channel]++;
+                        targets[channel] += normalized;
+                    }
+                }
+        for (int channel = 0; channel < 3; channel++) targets[channel] /= counts[channel];
+
+        int invalid = 0, clipped = 0;
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                bool valid = true;
+                for (int channel = 0; channel < channels; channel++)
+                {
+                    int offset = x * pixelBytes + channel * sizeof(ushort);
+                    ushort sample = BinaryPrimitives.ReadUInt16LittleEndian(sourceBytes.AsSpan(y * sourceStride + offset));
+                    if (channel < 3)
+                    {
+                        double response = BinaryPrimitives.ReadUInt16LittleEndian(flatBytes.AsSpan(y * flatStride + offset)) / peak;
+                        bool included = response > zero && response < saturation;
+                        valid &= included;
+                        double value = included ? (sample / peak) * Math.Clamp(targets[channel] / response, 0.25, 3) : fill;
+                        if (value > 1) clipped++;
+                        if (included || invalidPolicy == InvalidReferencePixelPolicy.FillConstant)
+                            sample = (ushort)Math.Round(Math.Clamp(value, 0, 1) * peak, MidpointRounding.AwayFromZero);
+                    }
+                    BinaryPrimitives.WriteUInt16LittleEndian(expected.AsSpan(y * packedBytes + offset), sample);
+                }
+                expectedMask[y * width + x] = valid ? byte.MaxValue : (byte)0;
+                if (!valid) invalid++;
+            }
+
+        using AlgorithmImageBuffer source = new(width, height, sourceStride, format, sourceBytes);
+        using AlgorithmImageBuffer flat = new(width, height, flatStride, format, flatBytes);
+        using AlgorithmResult result = await RunAsync(source, new ImagingCorrectionParameters
+        {
+            EnableFlatField = true, ReferenceZeroThresholdNormalized = zero, ReferenceSaturationThresholdNormalized = saturation,
+            MinimumValidReferenceFraction = 0.3, MinimumGain = 0.25, MaximumGain = 3,
+            InvalidReferencePolicy = invalidPolicy, InvalidReferenceFillNormalized = fill,
+        }, [Input("flat-field", flat)]);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(expected, Image(result, "corrected-image").Data.ToArray());
+        Assert.Equal(expectedMask, Image(result, "correction-validity-mask").Data.ToArray());
+        Assert.Equal(invalid, Measurement(result, "imaging-correction.invalid_pixel_count"));
+        Assert.Equal(clipped, Measurement(result, "imaging-correction.clipped_high_samples"));
+        var stage = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("imaging-correction-stages")!.Rows,
+            row => row["Stage"].GetString() == "flat-field");
+        Assert.Equal(width * height - invalid, stage["ValidPixels"].GetInt64());
+        Assert.Equal(counts.Sum(), stage["ValidSamples"].GetInt64());
+        Assert.Equal(width * height * 3 - counts.Sum(), stage["InvalidSamples"].GetInt64());
+        Assert.Equal(targets[0], stage["Target0"].GetDouble());
+        Assert.Equal(targets[1], stage["Target1"].GetDouble());
+        Assert.Equal(targets[2], stage["Target2"].GetDouble());
+    }
+
     [Fact]
     public async Task ZeroAndSaturatedReferencesFollowStructuredPoliciesAndRangeRules()
     {
@@ -529,20 +715,41 @@ public sealed class ImagingCorrectionV1Tests
         }
     }
 
-    [Fact]
-    public void ReferenceImageLoadingSharesReadersAndReturnsAnIndependentIdentifiedSnapshot()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReferenceImageLoadingSharesReadersAndReturnsAnIndependentIdentifiedSnapshot(bool largeTiff)
     {
         string directory = Path.Combine(Path.GetTempPath(), $"colorvision-reference-snapshot-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, "reference.png");
+        string path = Path.Combine(directory, largeTiff ? "reference.tiff" : "reference.png");
+        byte[] pixels = [10, 20, 30, 40];
         try
         {
-            WpfTestHost.Invoke(() => SaveGray8Png(path, 2, 2, [10, 20, 30, 40]));
-            byte[] encoded = File.ReadAllBytes(path);
-            string checksum = "sha256:" + Convert.ToHexString(SHA256.HashData(encoded)).ToLowerInvariant();
+            WpfTestHost.Invoke(() =>
+            {
+                if (!largeTiff)
+                {
+                    SaveGray8Png(path, 2, 2, pixels);
+                    return;
+                }
+
+                BitmapSource source = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null, pixels, 2);
+                var encoder = new TiffBitmapEncoder { Compression = TiffCompressOption.None };
+                encoder.Frames.Add(BitmapFrame.Create(source));
+                using FileStream stream = File.Open(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                encoder.Save(stream);
+                stream.SetLength(64L * 1024 * 1024 + 7);
+                stream.Position = stream.Length - 1;
+                stream.WriteByte(43);
+            });
             AlgorithmInput input;
+            string checksum;
             using (FileStream reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                checksum = "sha256:" + Convert.ToHexString(SHA256.HashData(reader)).ToLowerInvariant();
                 input = WpfTestHost.Invoke(() => AlgorithmReferenceImageLoader.LoadTransferred("flat-field", path));
+            }
             using (input.Image)
             {
                 Assert.Equal("flat-field", input.Name);
@@ -550,10 +757,14 @@ public sealed class ImagingCorrectionV1Tests
                 Assert.Equal(AlgorithmInputOwnership.Transferred, input.Ownership);
                 Assert.Equal("encoded-device-values", input.ColorSpace);
                 Assert.Equal(AlgorithmImageFormat.Gray8, input.Image.Format);
+                Assert.Equal(2, input.Image.Width);
+                Assert.Equal(2, input.Image.Height);
+                Assert.InRange(input.Image.DpiX, 95.9, 96.1);
+                Assert.InRange(input.Image.DpiY, 95.9, 96.1);
                 Assert.Equal(checksum, input.Checksum);
                 using (FileStream writer = File.Open(path, FileMode.Truncate, FileAccess.Write, FileShare.None))
                     writer.Write(new byte[] { 0, 1, 2 });
-                Assert.Equal(new byte[] { 10, 20, 30, 40 }, input.Image.Data.ToArray());
+                Assert.Equal(pixels, input.Image.Data.ToArray());
                 Assert.Equal(checksum, input.Checksum);
             }
         }

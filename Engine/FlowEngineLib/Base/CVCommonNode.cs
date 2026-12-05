@@ -3,6 +3,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Threading;
 using FlowEngineLib.MQTT;
 using ST.Library.UI;
 using ST.Library.UI.NodeEditor;
@@ -28,6 +29,10 @@ public partial class CVCommonNode : STNode
 	protected int OptionItemHeight;
 
 	protected bool _ignoreErrors;
+
+	private NodeIdSnapshot cachedNodeId;
+
+	private sealed record NodeIdSnapshot(Guid Guid, string Text);
 
 	[STNodeProperty("服务名称", "服务名称", false, false)]
 	public string NodeName
@@ -64,7 +69,15 @@ public partial class CVCommonNode : STNode
 	{
 		get
 		{
-			return base.Guid.ToString();
+			Guid guid = base.Guid;
+			NodeIdSnapshot snapshot = Volatile.Read(ref cachedNodeId);
+			if (snapshot != null && snapshot.Guid == guid)
+				return snapshot.Text;
+
+			// Loading and pasting may both change the Guid without setting NodeID.
+			string text = guid.ToString();
+			Volatile.Write(ref cachedNodeId, new NodeIdSnapshot(guid, text));
+			return text;
 		}
 		set
 		{
@@ -263,7 +276,7 @@ public partial class CVCommonNode : STNode
 	{
 		if (e.Status == ConnectionStatus.Connected)
 		{
-			return e.TargetOption.Data != null;
+			return e.Data != null;
 		}
 		return false;
 	}

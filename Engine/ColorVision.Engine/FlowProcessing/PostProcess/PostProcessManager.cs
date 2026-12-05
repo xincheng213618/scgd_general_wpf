@@ -159,13 +159,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
             SavePersistedMetas();
         }
 
-        public void Edit()
-        {
-            BindLegacyTemplateNames();
-            PostProcessManagerWindow processManagerWindow = new PostProcessManagerWindow() { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            processManagerWindow.DataContext = this;
-            processManagerWindow.ShowDialog();
-        }
+        public void Edit() => Editor.FlowProcessingManagerWindow.Open(postProcessManager: this);
 
         private void AddMeta()
         {
@@ -439,7 +433,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
                 : string.Equals(meta.TemplateName, flowName, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
-        private void BindLegacyTemplateNames(TemplateModel<FlowParam>? renamingTemplate = null)
+        internal void BindLegacyTemplateNames(TemplateModel<FlowParam>? renamingTemplate = null)
         {
             var bindings = new List<(PostProcessMeta Meta, string FlowKey)>();
             foreach (PostProcessMeta meta in ProcessMetas)

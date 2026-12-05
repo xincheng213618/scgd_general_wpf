@@ -46,7 +46,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         private readonly Func<MySqlConnectedEndpoint, int, SpectumResultEntity?> _lookupResult;
         private readonly Func<Version> _serviceVersion;
         private readonly Func<DeviceSpectrum, Action<ViewResultSpectrum>?> _capturePresentation;
-        private readonly Func<SpectumResultEntity, ViewResultSpectrum> _materializePersistedResult;
+        private readonly Func<SpectumResultEntity, ViewResultSpectrum>? _materializePersistedResult;
         private bool _resultDrainScheduled;
         private bool _resultBacklogReported;
         private volatile bool _retired;
@@ -234,7 +234,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             _lookupResult = lookupResult;
             _serviceVersion = serviceVersion;
             _capturePresentation = capturePresentation;
-            _materializePersistedResult = materializePersistedResult ?? (static model => new ViewResultSpectrum(model));
+            _materializePersistedResult = materializePersistedResult;
             MQTTControl.SubscribeCache(SubscribeTopic);
             MsgReturnReceived += ReceiveRemoteNotification;
         }
@@ -268,13 +268,14 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         {
             MySqlConnectedEndpoint? endpoint = owner.ResultDatabaseEndpoint;
             if (endpoint?.IsCurrent == true && MsgReturn.TryReadInteger(data?["MasterId"], out int id) && id > 0)
-                EnqueueResult(new(owner, eventName, id, null, endpoint));
+                EnqueueResult(new(owner, eventName, id, null, endpoint, FileRoots: owner.CaptureSpectrumMeasurementFileRoots()));
         }
 
         internal void EnqueueOwnedResult(DeviceSpectrum owner, string eventName, int masterId,
             MySqlConnectedEndpoint endpoint, Func<bool> ownsSource, Lazy<Task<SpectumResultEntity?>>? lookup = null)
         {
-            var notice = new ResultNotice(owner, eventName, masterId, null, endpoint, ownsSource, lookup);
+            var notice = new ResultNotice(owner, eventName, masterId, null, endpoint, ownsSource, lookup,
+                owner.CaptureSpectrumMeasurementFileRoots());
             if (IsSingleMeasurement(eventName) && masterId > 0 && CanPresentRemoteResult(notice)) EnqueueResult(notice);
         }
 
@@ -323,9 +324,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
                     SpectumResultEntity? model = notice.Lookup is { } lookup
                         ? await lookup.Value.ConfigureAwait(false) : _lookupResult(notice.Endpoint!, notice.MasterId);
-                    if (model == null || (notice.OwnsSource != null && !MatchesResultDevice(model, notice.Owner.Code))) continue;
+                    if (model == null || !MatchesResultDevice(model, notice.Owner.Code)) continue;
                     log.Info($"{notice.EventName} MasterId:{model.Id}");
-                    await PresentResultAsync(notice, () => _materializePersistedResult(model), model.IntTime ?? 0).ConfigureAwait(false);
+                    await PresentResultAsync(notice, () => _materializePersistedResult?.Invoke(model)
+                        ?? new ViewResultSpectrum(model, ViewResultSpectrum.GetMinimumLuminance(), notice.FileRoots),
+                        model.IntTime ?? 0).ConfigureAwait(false);
                 }
                 catch (Exception error)
                 {
@@ -363,7 +366,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         }
 
         private readonly record struct ResultNotice(DeviceSpectrum Owner, string EventName, int MasterId, SpectrumData? InlineResult,
-            MySqlConnectedEndpoint? Endpoint, Func<bool>? OwnsSource = null, Lazy<Task<SpectumResultEntity?>>? Lookup = null);
+            MySqlConnectedEndpoint? Endpoint, Func<bool>? OwnsSource = null, Lazy<Task<SpectumResultEntity?>>? Lookup = null,
+            SpectrumMeasurementFileRoots? FileRoots = null);
 
         private void ReceiveRemoteNotification(MsgReturn reply)
         {

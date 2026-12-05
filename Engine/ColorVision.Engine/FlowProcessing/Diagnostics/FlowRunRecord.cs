@@ -80,5 +80,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         [SugarColumn(ColumnName = "recovery_reason", IsNullable = true)]
         public string? RecoveryReason { get; set; }
+
+        // Shared journal runs without a business batch use zero on legacy node rows.
+        // A pre-journal summary has no such mapping and can only fall back to SN.
+        internal int? NodeBatchId => BatchId ?? (StartedTimeUtc.HasValue || SnapshotId.HasValue ? 0 : (int?)null);
     }
 }

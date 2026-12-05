@@ -30,7 +30,7 @@ public readonly record struct AlgorithmInvocationClaim(
 
 /// <summary>
 /// Coordinates latest-wins ownership without depending on WPF or a particular algorithm provider.
-/// Cancellation sources remain caller-owned; the coordinator only requests cancellation while a run is attached.
+/// Cancellation sources remain caller-owned. The coordinator checks current attachments before requesting cancellation.
 /// </summary>
 public sealed class AlgorithmInvocationCoordinator
 {
@@ -119,7 +119,7 @@ public sealed class AlgorithmInvocationCoordinator
             }
         }
 
-        TryCancel(superseded);
+        TryCancelDetached(superseded);
         if (accepted)
         {
             // Cancelling the superseded run is synchronous and user callbacks may re-enter this
@@ -238,7 +238,7 @@ public sealed class AlgorithmInvocationCoordinator
             cancellation = current.Cancellation;
         }
 
-        TryCancel(cancellation);
+        TryCancelDetached(cancellation);
         return true;
     }
 
@@ -251,7 +251,7 @@ public sealed class AlgorithmInvocationCoordinator
             cancellation = entry.Cancellation;
         }
 
-        TryCancel(cancellation);
+        TryCancelDetached(cancellation);
         return true;
     }
 
@@ -296,13 +296,18 @@ public sealed class AlgorithmInvocationCoordinator
             }
         }
 
-        foreach (CancellationTokenSource cancellation in cancellations) TryCancel(cancellation);
+        foreach (CancellationTokenSource cancellation in cancellations) TryCancelDetached(cancellation);
         return removed;
     }
 
-    private static void TryCancel(CancellationTokenSource? cancellation)
+    private void TryCancelDetached(CancellationTokenSource? cancellation)
     {
         if (cancellation == null) return;
+        // An earlier cancellation callback can have attached this source to another current claim.
+        lock (_sync)
+        {
+            if (IsCancellationAttachedNoLock(cancellation)) return;
+        }
         try { cancellation.Cancel(); }
         catch (ObjectDisposedException) { }
         catch (AggregateException) { }

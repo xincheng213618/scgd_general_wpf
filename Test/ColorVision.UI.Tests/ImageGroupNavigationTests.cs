@@ -85,6 +85,59 @@ public sealed class ImageGroupNavigationTests
         }, trace);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelectionMadeDuringACallbackSupersedesTheOlderRequest(bool replaceDuringOpen)
+    {
+        List<string> opened = new();
+        List<ImageViewImageChangedEventArgs> changes = new();
+        ImageGroupNavigation? navigation = null;
+        navigation = new(path =>
+        {
+            opened.Add(path);
+            if (replaceDuringOpen && path == "b.tif") navigation!.Select(2);
+        });
+        navigation.TryOpenGroup([new("a.tif"), new("b.tif"), new("c.tif")], 0);
+        opened.Clear();
+        navigation.Changed += (_, _) =>
+        {
+            if (!replaceDuringOpen && navigation.SelectedIndex == 1) navigation.Select(2);
+        };
+        navigation.SelectedImageChanged += (_, change) => changes.Add(change);
+
+        navigation.Select(1);
+
+        Assert.Equal(replaceDuringOpen ? new[] { "b.tif", "c.tif" } : ["c.tif"], opened);
+        Assert.Equal(2, navigation.SelectedIndex);
+        ImageViewImageChangedEventArgs selected = Assert.Single(changes);
+        Assert.Same(navigation.Items[2], selected.Item);
+        Assert.Equal(2, selected.Index);
+        Assert.Equal(3, selected.Count);
+    }
+
+    [Fact]
+    public void ClearDuringNavigationNotificationCancelsThePendingOpen()
+    {
+        List<string> opened = new();
+        List<ImageViewImageChangedEventArgs> changes = new();
+        ImageGroupNavigation navigation = new(opened.Add);
+        navigation.TryOpenGroup([new("a.tif"), new("b.tif")], 0);
+        opened.Clear();
+        navigation.Changed += (_, _) =>
+        {
+            if (navigation.SelectedIndex == 1) navigation.Clear();
+        };
+        navigation.SelectedImageChanged += (_, change) => changes.Add(change);
+
+        navigation.Select(1);
+
+        Assert.Empty(opened);
+        Assert.Empty(changes);
+        Assert.Empty(navigation.Items);
+        Assert.Equal(-1, navigation.SelectedIndex);
+    }
+
     [Fact]
     public void EmptyInputDefersToHostClearAndClearingReleasesTheManualSelection()
     {
@@ -125,6 +178,23 @@ public sealed class ImageGroupNavigationTests
         Assert.Equal(0, navigation.SelectedIndex);
         Assert.Empty(opened);
         Assert.Equal(0, selectionCount);
+    }
+
+    [Fact]
+    public void SinglePathRequestsReportWhenNavigationRefreshSupersedesThem()
+    {
+        List<string> opened = new();
+        ImageGroupNavigation navigation = new(opened.Add);
+        Assert.True(navigation.SetSingle("a.tif"));
+        navigation.Changed += (_, _) =>
+        {
+            if (navigation.Items.Count == 1) navigation.TryOpenGroup([new("b.tif"), new("c.tif")], 1);
+        };
+
+        Assert.False(navigation.SetSingle("A.TIF"));
+
+        Assert.Equal(1, navigation.SelectedIndex);
+        Assert.Equal(["c.tif"], opened);
     }
 
     [Fact]

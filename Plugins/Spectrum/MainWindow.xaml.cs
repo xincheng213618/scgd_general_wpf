@@ -1241,7 +1241,6 @@ namespace Spectrum
 
                 if (integrationTime.HasValue)
                 {
-                    Manager.IntTime = integrationTime.Value;
                     log.Info($"自动积分时间获取成功: {integrationTime.Value}ms");
                 }
                 else
@@ -1840,8 +1839,8 @@ namespace Spectrum
         {
             if (e.Key == Key.Delete && ViewResultList.SelectedItems.Count > 0)
             {
-                Delete();
                 e.Handled = true;
+                Delete();
             }
         }
 
@@ -1878,22 +1877,32 @@ namespace Spectrum
 
         private void Delete()
         {
-            int selectedIndex = ViewResultList.SelectedIndex;
-            if (ViewResultList.SelectedItems.Count == ViewResultList.Items.Count)
+            try
             {
-                ViewResultManager.DeleteAllRecords();
+                DeleteSelectedHistory(ViewResultList, ViewResultManager);
             }
-            else
+            catch (Exception ex)
             {
-                var selectedItems = ViewResultList.SelectedItems.Cast<ViewResultSpectrum>().ToList();
-                ViewResultList.SelectedIndex = -1;
-                ViewResultManager.DeleteSelected(selectedItems);
+                log.Error("删除选定光谱记录失败", ex);
+                MessageBox.Show(this, LocalizedText.Format($"操作失败：{ex.GetBaseException().Message}"),
+                    SpectrumResources.PromptTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
             }
 
-            if (ViewResultSpectrums.Count == 0)
+            if (ViewResultList.Items.Count == 0)
                 ClearResultView();
-            else
-                ViewResultList.SelectedIndex = Math.Min(Math.Max(selectedIndex, 0), ViewResultSpectrums.Count - 1);
+        }
+
+        internal static void DeleteSelectedHistory(ListView list, ViewResultManager manager)
+        {
+            var selection = list.SelectedItems.OfType<ViewResultSpectrum>().ToArray();
+            if (selection.Length == 0)
+                return;
+
+            int selectedIndex = list.SelectedIndex;
+            manager.DeleteSelected(selection);
+            if (list.Items.Count > 0)
+                list.SelectedIndex = Math.Clamp(selectedIndex, 0, list.Items.Count - 1);
         }
 
         private void ClearResultView()

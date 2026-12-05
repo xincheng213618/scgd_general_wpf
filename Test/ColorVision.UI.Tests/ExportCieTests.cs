@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.Solution.Mru;
+using FlowEngineLib.Algorithm;
 using log4net;
 using log4net.Appender;
 using log4net.Core;
@@ -25,6 +26,75 @@ namespace ColorVision.UI.Tests;
 
 public sealed class ExportCieTests
 {
+    [Theory]
+    [InlineData(false, false, 3, 16)]
+    [InlineData(false, true, 3, 16)]
+    [InlineData(true, true, 3, 16)]
+    [InlineData(true, false, 1, 8)]
+    public void CapturedRawExportsTheSamePixelsAndChannelsWithoutReadingTheCaptureFile(bool calibrated, bool withFileIdentity, int channels, int bpp)
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory("cv-captured-export-");
+        string path = Path.Combine(root.FullName, "capture.cvraw");
+        try
+        {
+            LocalCameraPreview capture = WpfTestHost.Invoke(() =>
+            {
+                LocalFrameMetadata metadata = new()
+                {
+                    Width = 3, Height = 2, SourceBpp = bpp, Channels = channels, Exposure = [3],
+                    FlipMode = calibrated ? CVImageFlipMode.None : CVImageFlipMode.XY,
+                    Acquisition = new ImageAcquisitionRecord { NdPort = 7 }
+                };
+                byte[] raw = Enumerable.Range(1, 3 * 2 * channels * (bpp / 8)).Select(value => (byte)value).ToArray();
+                using LocalFlowFrame frame = LocalFlowFrame.Allocate(metadata, raw.Length, 0);
+                using (var lease = frame.Acquire()) Marshal.Copy(raw, 0, lease.RawPointer, raw.Length);
+                if (calibrated)
+                {
+                    ColorCalibrationSnapshot calibration = new()
+                    {
+                        Width = 3, Height = 2, RawBpp = bpp, Channels = channels, TransformKind = channels == 1 ? 2 : 0,
+                        Coefficients = [2, 0, 0, 0, -3, 0, 0, 0, 4], Exposure = [3, 3, 3], Template = "capture"
+                    };
+                    frame.ApplyCalibration("capture", 0, false, null, (_, _) => new(calibration, null, false));
+                }
+                LocalCameraPreview? unsaved = withFileIdentity ? null : LocalCameraPreview.Create(frame);
+                LocalFrameFileService.SaveCapture(frame, path);
+                return unsaved ?? LocalCameraPreview.Create(frame);
+            });
+            var fileExport = new VExportCIE(path, new MruPathService(new MemoryMruPathStore([]))) { SavePath = root.FullName, Name = "file" };
+            VExportCIE.SaveToTifOrThrow(fileExport);
+
+            CVFileReadCache.Release();
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var captureExport = new VExportCIE(capture, new MruPathService(new MemoryMruPathStore([]))) { SavePath = root.FullName, Name = "memory" };
+                Assert.Equal(fileExport.HasCieChannels, captureExport.HasCieChannels);
+                Assert.Equal(fileExport.IsCieThreeChannel, captureExport.IsCieThreeChannel);
+                VExportCIE.SaveToTifOrThrow(captureExport);
+            }
+
+            string[] suffixes = !calibrated ? [string.Empty] : channels == 1 ? ["_Src", "_Y"] : ["_Src", "_X", "_Y", "_Z"];
+            foreach (string suffix in suffixes)
+            {
+                string expectedPath = Path.Combine(root.FullName, $"file{suffix}.tiff");
+                string actualPath = Path.Combine(root.FullName, $"memory{suffix}.tiff");
+                ColorVisionTiffParameters expected = ReadTiffParameters(expectedPath);
+                ColorVisionTiffParameters actual = ReadTiffParameters(actualPath);
+                Assert.Equal(expected.PixelSha256, actual.PixelSha256);
+                Assert.Equal(expected.ExportedChannel, actual.ExportedChannel);
+                Assert.Equal(expected.Exposure, actual.Exposure);
+                Assert.Equal(7, actual.Acquisition?.NdPort);
+                Assert.True(JToken.DeepEquals(expected.Calibration, actual.Calibration));
+                AssertPixelBinding(actualPath, actual);
+            }
+        }
+        finally
+        {
+            foreach (FileInfo file in root.EnumerateFiles()) file.Delete();
+            root.Delete();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -291,6 +361,7 @@ public sealed class ExportCieTests
         }
         finally
         {
+            if (memoryOnly) CVFileReadCache.Release();
             CVFileReadCache.IsEnabled = previousCacheEnabled;
             Assert.StartsWith(Path.GetTempPath(), Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase);
             Directory.Delete(root, recursive: true);
@@ -478,6 +549,14 @@ public sealed class ExportCieTests
                 BitmapFrame frame = ReadFrame(output);
                 Assert.Equal((width, height, PixelFormats.Rgb48), (frame.PixelWidth, frame.PixelHeight, frame.Format));
                 Assert.Equal(expected.ToJson(), (frame.Metadata as BitmapMetadata)?.GetQuery(ColorVisionTiffParameters.PngDescriptionQuery));
+
+                frame.Freeze();
+                string reexport = Path.Combine(root, "reexport.png");
+                File.WriteAllBytes(reexport, [1, 2, 3, 4]);
+                Assert.Equal(reexport, CalibratedImageExport.Save(frame, expected, reexport));
+                using FileStream encoded = File.OpenRead(output);
+                using FileStream repeated = File.OpenRead(reexport);
+                Assert.Equal(SHA256.HashData(encoded), SHA256.HashData(repeated));
             });
         }
         finally
@@ -833,6 +912,59 @@ public sealed class ExportCieTests
         finally
         {
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void LargeCvcieTiffExportPreservesTheSelectedPlaneAndReleasesTheSource()
+    {
+        const int rows = 4096, cols = 4097;
+        const int planeBytes = rows * cols * sizeof(float);
+        string root = Directory.CreateTempSubdirectory("colorvision-mapped-export-").FullName;
+        string sourcePath = Path.Combine(root, "sample.cvcie");
+        string outputPath = Path.Combine(root, "measurement.tiff");
+        try
+        {
+            using CVCIEFile file = new()
+            {
+                Version = 2, FileExtType = CVType.CIE, Rows = rows, Cols = cols,
+                Bpp = 32, Channels = 3, Exp = [1, 1, 1],
+            };
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            Assert.True(CVFileUtil.WriteCIEFile(sourcePath, file, (long)planeBytes * file.Channels, stream =>
+            {
+                float[] row = new float[cols];
+                for (int channel = 0; channel < file.Channels; channel++)
+                for (int y = 0; y < rows; y++)
+                {
+                    Array.Fill(row, channel * 16f + y % 11 - 32.25f);
+                    row[^1] = channel + y * 0.125f;
+                    ReadOnlySpan<byte> bytes = MemoryMarshal.AsBytes(row.AsSpan());
+                    stream.Write(bytes);
+                    if (channel == 1) hash.AppendData(bytes);
+                }
+            }));
+            string expected = Convert.ToHexString(hash.GetHashAndReset());
+            var export = new VExportCIE(sourcePath, new MruPathService(new MemoryMruPathStore([])))
+            {
+                SavePath = root, Name = "measurement", IsExportSrc = false,
+                IsExportChannelX = false, IsExportChannelY = true, IsExportChannelZ = false,
+            };
+
+            VExportCIE.SaveToTifOrThrow(export);
+            using (File.Open(sourcePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            Assert.Equal(expected, ReadTiffParameters(outputPath).PixelSha256);
+            using Mat image = Cv2.ImRead(outputPath, ImreadModes.Unchanged);
+            Assert.Equal((rows, cols, MatType.CV_32FC1), (image.Rows, image.Cols, image.Type()));
+            ColorVisionTiffParameters decoded = new();
+            CalibratedImageExport.BindPixels(decoded, image);
+            Assert.Equal(expected, decoded.PixelSha256);
+        }
+        finally
+        {
+            File.Delete(outputPath);
+            File.Delete(sourcePath);
+            Directory.Delete(root);
         }
     }
 

@@ -475,29 +475,11 @@ namespace ColorVision.Scheduler.Properties {
         }
         
         /// <summary>
-        ///   查找类似 查看所有任务的执行历史记录 的本地化字符串。
-        /// </summary>
-        public static string Sched_ExecHistoryTooltip {
-            get {
-                return ResourceManager.GetString("Sched_ExecHistoryTooltip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 成功 的本地化字符串。
         /// </summary>
         public static string Sched_ExecSuccess {
             get {
                 return ResourceManager.GetString("Sched_ExecSuccess", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 执行时间(ms) 的本地化字符串。
-        /// </summary>
-        public static string Sched_ExecTimeMs {
-            get {
-                return ResourceManager.GetString("Sched_ExecTimeMs", resourceCulture);
             }
         }
         
@@ -520,15 +502,6 @@ namespace ColorVision.Scheduler.Properties {
         }
         
         /// <summary>
-        ///   查找类似 导出任务列表到CSV文件 的本地化字符串。
-        /// </summary>
-        public static string Sched_ExportCsvTooltip {
-            get {
-                return ResourceManager.GetString("Sched_ExportCsvTooltip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 导出JSON 的本地化字符串。
         /// </summary>
         public static string Sched_ExportJson {
@@ -538,29 +511,11 @@ namespace ColorVision.Scheduler.Properties {
         }
         
         /// <summary>
-        ///   查找类似 导出任务配置到JSON文件 的本地化字符串。
-        /// </summary>
-        public static string Sched_ExportJsonTooltip {
-            get {
-                return ResourceManager.GetString("Sched_ExportJsonTooltip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 导出报告 的本地化字符串。
         /// </summary>
         public static string Sched_ExportReport {
             get {
                 return ResourceManager.GetString("Sched_ExportReport", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 导出执行统计报告 的本地化字符串。
-        /// </summary>
-        public static string Sched_ExportReportTooltip {
-            get {
-                return ResourceManager.GetString("Sched_ExportReportTooltip", resourceCulture);
             }
         }
         
@@ -672,15 +627,6 @@ namespace ColorVision.Scheduler.Properties {
             }
         }
 
-        /// <summary>
-        ///   查找类似 最后结果 的本地化字符串。
-        /// </summary>
-        public static string Sched_LastResult {
-            get {
-                return ResourceManager.GetString("Sched_LastResult", resourceCulture);
-            }
-        }
-        
         /// <summary>
         ///   查找类似 上次执行 的本地化字符串。
         /// </summary>
@@ -891,15 +837,6 @@ namespace ColorVision.Scheduler.Properties {
         }
         
         /// <summary>
-        ///   查找类似 优先级 的本地化字符串。
-        /// </summary>
-        public static string Sched_Priority {
-            get {
-                return ResourceManager.GetString("Sched_Priority", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 优先级 (1-10) 的本地化字符串。
         /// </summary>
         public static string Sched_PriorityLabel {
@@ -932,15 +869,6 @@ namespace ColorVision.Scheduler.Properties {
         public static string Sched_Refresh {
             get {
                 return ResourceManager.GetString("Sched_Refresh", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 重复次数 的本地化字符串。
-        /// </summary>
-        public static string Sched_RepeatCount {
-            get {
-                return ResourceManager.GetString("Sched_RepeatCount", resourceCulture);
             }
         }
         
@@ -1008,15 +936,6 @@ namespace ColorVision.Scheduler.Properties {
         }
         
         /// <summary>
-        ///   查找类似 继续任务 的本地化字符串。
-        /// </summary>
-        public static string Sched_ResumeTask {
-            get {
-                return ResourceManager.GetString("Sched_ResumeTask", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 执行中 的本地化字符串。
         /// </summary>
         public static string Sched_Running {
@@ -1025,15 +944,6 @@ namespace ColorVision.Scheduler.Properties {
             }
         }
 
-        /// <summary>
-        ///   查找类似 立即执行 的本地化字符串。
-        /// </summary>
-        public static string Sched_RunNow {
-            get {
-                return ResourceManager.GetString("Sched_RunNow", resourceCulture);
-            }
-        }
-        
         /// <summary>
         ///   查找类似 执行一次 的本地化字符串。
         /// </summary>
@@ -1123,15 +1033,6 @@ namespace ColorVision.Scheduler.Properties {
         public static string Sched_SuccessCount {
             get {
                 return ResourceManager.GetString("Sched_SuccessCount", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 成功/失败 的本地化字符串。
-        /// </summary>
-        public static string Sched_SuccessFail {
-            get {
-                return ResourceManager.GetString("Sched_SuccessFail", resourceCulture);
             }
         }
         

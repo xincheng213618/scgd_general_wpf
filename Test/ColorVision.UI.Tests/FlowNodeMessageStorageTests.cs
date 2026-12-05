@@ -363,6 +363,39 @@ public sealed class FlowNodeMessageStorageTests : IDisposable
         Assert.Contains("FlowNodeMessage: 删除 4 行", result.SummaryLines);
     }
 
+    [Fact]
+    public void MonthlyCleanupPreservesAttemptLinkedEvidenceForProtectedRunsWithoutBusinessBatches()
+    {
+        DateTime oldTime = new(2026, 5, 1, 8, 0, 0);
+        const string sharedSerial = "reused";
+        using (SqlSugarClient db = CreateDbClient())
+        {
+            FlowDiagnosticsSchemaMigrator.EnsureSchema(db);
+            InsertRunGraph(db, "open-local", null, sharedSerial, oldTime, FlowStatus.Failed,
+                FlowIncidentStates.Open, null, linkAttempt: true);
+            InsertRunGraph(db, "running-local", null, sharedSerial, oldTime.AddMinutes(1), FlowStatus.Runing,
+                null, null, linkAttempt: true);
+            InsertRunGraph(db, "resolved-local", null, sharedSerial, oldTime.AddMinutes(2), FlowStatus.Failed,
+                FlowIncidentStates.Resolved, oldTime.AddMinutes(3), linkAttempt: true);
+        }
+
+        DatabaseCleanupExecutionResult result = FlowDiagnosticsSqliteCleanupProvider.CleanupHistoryCore(
+            1, DatabasePath, new DateTime(2026, 8, 10, 12, 0, 0));
+
+        using SqlSugarClient verification = CreateDbClient();
+        string[] retainedRuns = ["open-local", "running-local"];
+        Assert.Equal(retainedRuns, verification.Queryable<FlowRunRecord>().OrderBy(item => item.Id).Select(item => item.RunKey).ToList());
+        List<FlowNodeRecord> records = verification.Queryable<FlowNodeRecord>().OrderBy(item => item.Id).ToList();
+        Assert.Equal(retainedRuns, records.Select(item => item.NodeName));
+        Assert.All(records, record => Assert.Equal(0, record.BatchId));
+        List<FlowNodeAttempt> attempts = verification.Queryable<FlowNodeAttempt>().OrderBy(item => item.Id).ToList();
+        Assert.Equal(records.Select(item => (int?)item.Id), attempts.Select(item => item.LegacyNodeRecordId));
+        List<FlowNodeMessage> messages = verification.Queryable<FlowNodeMessage>().OrderBy(item => item.Id).ToList();
+        Assert.Equal(records.Select(item => (int?)item.Id), messages.Select(item => item.NodeRecordId));
+        Assert.Contains("FlowNodeRecord: 删除 1 行", result.SummaryLines);
+        Assert.Contains("FlowNodeMessage: 删除 4 行", result.SummaryLines);
+    }
+
     public void Dispose()
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
@@ -384,12 +417,13 @@ public sealed class FlowNodeMessageStorageTests : IDisposable
     private static int InsertRunGraph(
         SqlSugarClient db,
         string runKey,
-        int batchId,
+        int? batchId,
         string serialNumber,
         DateTime completedTime,
         FlowStatus status,
         string? incidentState,
-        DateTime? resolvedTimeUtc)
+        DateTime? resolvedTimeUtc,
+        bool linkAttempt = false)
     {
         int runId = db.Insertable(new FlowRunRecord
         {
@@ -412,16 +446,6 @@ public sealed class FlowNodeMessageStorageTests : IDisposable
             EventType = "Completed",
             OccurredTimeUtc = completedTime.ToUniversalTime(),
         }).ExecuteCommand();
-        db.Insertable(new FlowNodeAttempt
-        {
-            RunRecordId = runId,
-            NodeId = "node",
-            AttemptNo = 1,
-            InvocationId = $"invocation-{runId}",
-            StartedTimeUtc = completedTime.ToUniversalTime(),
-            CompletedTimeUtc = completedTime.ToUniversalTime(),
-            Outcome = "Completed",
-        }).ExecuteCommand();
         if (incidentState != null)
         {
             db.Insertable(new FlowIncident
@@ -439,7 +463,7 @@ public sealed class FlowNodeMessageStorageTests : IDisposable
 
         int nodeRecordId = db.Insertable(new FlowNodeRecord
         {
-            BatchId = batchId,
+            BatchId = batchId ?? 0,
             SerialNumber = serialNumber,
             NodeId = $"node-{runKey}",
             NodeName = runKey,
@@ -448,9 +472,20 @@ public sealed class FlowNodeMessageStorageTests : IDisposable
             EndTime = completedTime,
             ElapsedMs = 1000,
         }).ExecuteReturnIdentity();
+        db.Insertable(new FlowNodeAttempt
+        {
+            RunRecordId = runId,
+            LegacyNodeRecordId = linkAttempt ? nodeRecordId : null,
+            NodeId = linkAttempt ? $"node-{runKey}" : "node",
+            AttemptNo = 1,
+            InvocationId = $"invocation-{runId}",
+            StartedTimeUtc = completedTime.ToUniversalTime(),
+            CompletedTimeUtc = completedTime.ToUniversalTime(),
+            Outcome = "Completed",
+        }).ExecuteCommand();
         db.Insertable(new FlowNodeMessage
         {
-            BatchId = batchId,
+            BatchId = batchId ?? 0,
             SerialNumber = serialNumber,
             NodeRecordId = nodeRecordId,
             NodeId = $"node-{runKey}",
@@ -461,7 +496,7 @@ public sealed class FlowNodeMessageStorageTests : IDisposable
         }).ExecuteCommand();
         db.Insertable(new FlowNodeMessage
         {
-            BatchId = batchId,
+            BatchId = batchId ?? 0,
             SerialNumber = serialNumber,
             NodeRecordId = null,
             NodeId = $"unlinked-{runKey}",

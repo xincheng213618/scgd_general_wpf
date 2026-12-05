@@ -2,6 +2,7 @@ using ColorVision.Algorithms;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparison;
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
@@ -105,6 +106,52 @@ public sealed class ImageComparisonAdvancedV1Tests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IntegerSsimReusesIdenticalChannelsInsideRoi(bool useCircle)
+    {
+        const int side = 257;
+        ushort[] samples = new ushort[side * side * 3];
+        ushort[] changed = new ushort[samples.Length];
+        for (int offset = 0; offset < samples.Length; offset += 3)
+        {
+            samples[offset] = changed[offset] = 65534;
+            samples[offset + 1] = 42000;
+            changed[offset + 1] = 35000;
+            samples[offset + 2] = changed[offset + 2] = 65535;
+        }
+        int centerOffset = (128 * side + 128) * 3;
+        samples[centerOffset] = changed[centerOffset] = 65533;
+        changed[0] = changed[2] = 0;
+        using AlgorithmImageBuffer reference = UShort(samples, side, side, AlgorithmImageFormat.Bgr48);
+        using AlgorithmImageBuffer candidate = UShort(changed, side, side, AlgorithmImageFormat.Bgr48);
+        AlgorithmRoi roi = useCircle ? new CircleAlgorithmRoi(new AlgorithmPoint(128, 128), 116)
+            : new RectangleAlgorithmRoi(1, 1, 255, 255);
+        ImageComparisonParameters parameters = new()
+        {
+            SsimWindowSize = 255, SsimK1 = 0.000001, SsimK2 = 0.000001,
+            SsimMinimumValidFraction = 1, EnableAlignmentPrecheck = false,
+        };
+
+        using AlgorithmResult result = await RunAsync(reference, candidate, parameters, roi);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!.Rows;
+        long windows = rows[1]["ValidSsimWindows"].GetInt64();
+        Assert.InRange(windows, 1, 255 * 255);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(windows, row["ValidSsimWindows"].GetInt64());
+            Assert.Equal(0, row["InvalidSsimWindows"].GetInt64());
+        });
+        Assert.Equal(1, rows[0]["SSIM"].GetDouble());
+        Assert.Equal(1, rows[2]["SSIM"].GetDouble());
+        double c1 = Math.Pow(parameters.SsimK1 * ushort.MaxValue, 2);
+        double green = (2.0 * 42000 * 35000 + c1) / (42000.0 * 42000 + 35000.0 * 35000 + c1);
+        Assert.Equal(green, rows[1]["SSIM"].GetDouble(), 12);
+        Assert.Equal((2 + green) / 3, Measurement(result, "comparison.ssim"), 12);
+    }
+
     [Fact]
     public async Task SsimIsScaleConsistentForEightSixteenAndFloatInputs()
     {
@@ -127,6 +174,108 @@ public sealed class ImageComparisonAdvancedV1Tests
         double expected = Measurement(byteResult, "comparison.ssim");
         Assert.Equal(expected, Measurement(ushortResult, "comparison.ssim"), 10);
         Assert.Equal(expected, Measurement(floatResult, "comparison.ssim"), 6);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IntegerRectangleSsimMatchesPackedRowsWithOddStrides(bool includeAlpha)
+    {
+        const int width = 7, height = 5, channelCount = 4;
+        ushort[] left = Enumerable.Range(0, width * height * channelCount).Select(i => (ushort)(i * 931 % 65536)).ToArray();
+        ushort[] right = Enumerable.Range(0, left.Length).Select(i => (ushort)((i * 577 + 1000) % 65536)).ToArray();
+        using AlgorithmImageBuffer reference = UShort(left, width, height, AlgorithmImageFormat.Bgra64);
+        using AlgorithmImageBuffer candidate = UShort(right, width, height, AlgorithmImageFormat.Bgra64);
+        using AlgorithmImageBuffer paddedReference = PadRows(reference, 3);
+        using AlgorithmImageBuffer paddedCandidate = PadRows(candidate, 5);
+        RectangleAlgorithmRoi roi = new(2, 1, 4, 3);
+        ImageComparisonParameters parameters = new() { SsimWindowSize = 3, EnableAlignmentPrecheck = false, IncludeAlphaInMetrics = includeAlpha };
+        using AlgorithmResult packed = await RunAsync(reference, candidate, parameters, roi);
+        using AlgorithmResult padded = await RunAsync(paddedReference, paddedCandidate, parameters, roi);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, padded.Status);
+        Assert.Equal(12 * (includeAlpha ? 4 : 3), Measurement(padded, "comparison.ssim.valid_window_count"));
+        Assert.Equal(Measurement(packed, "comparison.ssim"), Measurement(padded, "comparison.ssim"));
+        Assert.Equal(
+            packed.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!.Rows.Select(row => row["SSIM"].GetDouble()),
+            padded.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!.Rows.Select(row => row["SSIM"].GetDouble()));
+
+        static AlgorithmImageBuffer PadRows(AlgorithmImageBuffer image, int padding)
+        {
+            int stride = image.Stride + padding;
+            byte[] pixels = new byte[stride * image.Height];
+            Array.Fill(pixels, byte.MaxValue);
+            for (int y = 0; y < image.Height; y++)
+                image.Data.Span.Slice(y * image.Stride, image.Stride).CopyTo(pixels.AsSpan(y * stride));
+            return new AlgorithmImageBuffer(image.Width, image.Height, stride, image.Format, pixels);
+        }
+    }
+
+    [Theory]
+    [InlineData(AlgorithmImageFormat.Gray8, 3)]
+    [InlineData(AlgorithmImageFormat.Bgr48, 11)]
+    [InlineData(AlgorithmImageFormat.Bgra64, 255)]
+    public async Task IntegerSsimMatchesScalarPolygonForTheSameOddWidthRegion(AlgorithmImageFormat format, int windowSize)
+    {
+        using AlgorithmImageBuffer reference = Pattern(format, 35, 31);
+        byte[] candidatePixels = reference.Data.ToArray();
+        Array.Reverse(candidatePixels);
+        using AlgorithmImageBuffer candidate = new(reference.Width, reference.Height, reference.Stride, format, candidatePixels);
+        RectangleAlgorithmRoi rectangle = new(2, 3, 31, 25);
+        PolygonAlgorithmRoi polygon = new([new(2, 3), new(32, 3), new(32, 27), new(2, 27)]);
+        ImageComparisonParameters parameters = new() { SsimWindowSize = windowSize, EnableAlignmentPrecheck = false };
+
+        using AlgorithmResult rectangular = await RunAsync(reference, candidate, parameters, rectangle);
+        using AlgorithmResult scalar = await RunAsync(reference, candidate, parameters, polygon);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, rectangular.Status);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, scalar.Status);
+        Assert.Equal(31 * 25 * format.Channels(), Measurement(rectangular, "comparison.ssim.valid_window_count"));
+        Assert.Equal(Measurement(scalar, "comparison.ssim"), Measurement(rectangular, "comparison.ssim"));
+        var actual = rectangular.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!;
+        var expected = scalar.GetArtifact<AlgorithmTableArtifact>("image-comparison-channels")!;
+        Assert.Equal(AlgorithmJson.ToElement(expected.Rows).GetRawText(), AlgorithmJson.ToElement(actual.Rows).GetRawText());
+    }
+
+    [Fact]
+    public async Task LargePaddedBgr48ArtifactsMatchScalarOutputRows()
+    {
+        const int width = 1027, height = 1024;
+        using AlgorithmImageBuffer reference = Pattern(AlgorithmImageFormat.Bgr48, width, 2);
+        byte[] reversed = reference.Data.ToArray();
+        Array.Reverse(reversed);
+        using AlgorithmImageBuffer candidate = new(width, 2, reference.Stride, reference.Format, reversed);
+        using AlgorithmImageBuffer largeReference = RepeatPadded(reference, 3);
+        using AlgorithmImageBuffer largeCandidate = RepeatPadded(candidate, 5);
+        ImageComparisonParameters parameters = new()
+        {
+            EnableSsim = false, EnableAlignmentPrecheck = false, HeatmapMaximum = 23117,
+        };
+
+        using AlgorithmResult scalar = await RunAsync(reference, candidate, parameters);
+        using AlgorithmResult large = await RunAsync(largeReference, largeCandidate, parameters);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, scalar.Status);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, large.Status);
+        Assert.Equal(Measurement(scalar, "comparison.mse"), Measurement(large, "comparison.mse"));
+        Assert.Equal(width * height * 3, Measurement(large, "comparison.finite_sample_count"));
+        foreach (AlgorithmImageArtifact expected in scalar.Artifacts.OfType<AlgorithmImageArtifact>())
+        {
+            AlgorithmImageBuffer actual = Image(large, expected.Name);
+            int stride = expected.Image.Stride;
+            Assert.Equal(stride, actual.Stride);
+            for (int y = 0; y < height; y++)
+                Assert.True(expected.Image.Data.Span.Slice((y % 2) * stride, stride)
+                    .SequenceEqual(actual.Data.Span.Slice(y * stride, stride)));
+        }
+
+        static AlgorithmImageBuffer RepeatPadded(AlgorithmImageBuffer source, int padding)
+        {
+            int stride = source.Stride + padding;
+            byte[] data = new byte[stride * height];
+            Array.Fill(data, byte.MaxValue);
+            for (int y = 0; y < height; y++)
+                source.Data.Span.Slice((y % 2) * source.Stride, source.Stride).CopyTo(data.AsSpan(y * stride));
+            return new AlgorithmImageBuffer(source.Width, height, stride, source.Format, data);
+        }
     }
 
     [Theory]
@@ -206,6 +355,37 @@ public sealed class ImageComparisonAdvancedV1Tests
         { new CircleAlgorithmRoi(new AlgorithmPoint(-2_100_000_000 + 1.99, 2), 2_100_000_000), 20 },
     };
 
+    [Theory]
+    [MemberData(nameof(PreparedRoiCases))]
+    public void SamplingScanlinesPreserveMembershipAcrossTheFullImage(AlgorithmRoi roi)
+    {
+        const int width = 193, height = 181;
+        using AlgorithmImageBuffer image = new(width, height, width, AlgorithmImageFormat.Gray8, new byte[width * height], 254, 508);
+        var original = AlgorithmPixelRoi.Create(roi, image);
+        var bounds = original.GetSamplingBounds(image);
+        var prepared = original.WithCircleScanlines(CancellationToken.None, bounds).WithPolygonScanlines(CancellationToken.None, bounds);
+        Assert.NotSame(original, prepared);
+        Assert.Same(original.Geometry, prepared.Geometry);
+        Assert.Equal(original.WasClipped, prepared.WasClipped);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            bool expected = original.Contains(x, y);
+            bool actual = prepared.Contains(x, y);
+            Assert.True(actual == expected, $"Membership differs at ({x}, {y}).");
+        }
+    }
+
+    public static TheoryData<AlgorithmRoi> PreparedRoiCases => new()
+    {
+        new CircleAlgorithmRoi(new AlgorithmPoint(7.65, 3.2), 2.3) { CoordinateSpace = AlgorithmCoordinateSpace.Physical },
+        new CircleAlgorithmRoi(new AlgorithmPoint(-2_100_000_000 + 65.99, 80), 2_100_000_000),
+        new PolygonAlgorithmRoi([
+            new(-12.4, 28), new(150.9999999999998, 28), new(150.9999999999998, 61.4),
+            new(90.25, 61.4), new(90.25, 144.9999999999998), new(5.4, 144.9999999999998),
+        ]),
+    };
+
     [Fact]
     public async Task EmptyAndClippedRoiHaveStructuredBehavior()
     {
@@ -265,6 +445,114 @@ public sealed class ImageComparisonAdvancedV1Tests
         Assert.NotNull(result.GetArtifact<AlgorithmGeometryArtifact>("alignment-precheck"));
         Assert.Equal(left, reference.Data.ToArray());
         Assert.Equal(right, candidate.Data.ToArray());
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task DenseColorAlignmentKeepsShiftOverlapAndFiniteLuminanceRules(bool useRoi, bool floating)
+    {
+        const int width = 259, height = 257, channels = 4, shiftX = 7, shiftY = -5;
+        float[] referenceSamples = new float[width * height * channels];
+        float[] candidateSamples = new float[referenceSamples.Length];
+        var random = new Random(9541);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int offset = (y * width + x) * channels;
+            for (int c = 0; c < channels; c++) referenceSamples[offset + c] = random.NextSingle();
+            int targetX = x + shiftX, targetY = y + shiftY;
+            if (targetX < width && targetY >= 0)
+                Array.Copy(referenceSamples, offset, candidateSamples, (targetY * width + targetX) * channels, channels);
+        }
+        if (floating)
+        {
+            candidateSamples[(45 * width + 57) * channels] = float.NaN;
+            candidateSamples[(115 * width + 102) * channels + 1] = float.PositiveInfinity;
+            candidateSamples[(95 * width + 77) * channels + 3] = float.NaN; // Alignment excludes alpha.
+        }
+        using AlgorithmImageBuffer reference = MakeImage(referenceSamples);
+        using AlgorithmImageBuffer candidate = MakeImage(candidateSamples);
+
+        using AlgorithmResult result = await RunAsync(reference, candidate, new ImageComparisonParameters
+        {
+            EnableSsim = false,
+            AlignmentSearchRadius = 16,
+        }, useRoi ? new RectangleAlgorithmRoi(25, 35, 209, 197) : null);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var row = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("image-comparison-alignment")!.Rows);
+        Assert.Equal("ok", row["Status"].GetString());
+        Assert.Equal(shiftX, row["EstimatedShiftX"].GetInt32());
+        Assert.Equal(shiftY, row["EstimatedShiftY"].GetInt32());
+        Assert.Equal(useRoi ? 4 : 5, row["SampleStep"].GetInt32());
+        int expectedSamples = useRoi ? 53 * 50 : 51 * 51 - (floating ? 2 : 0);
+        Assert.Equal(expectedSamples, row["SampleCount"].GetInt32());
+        Assert.Equal(useRoi ? 1 : expectedSamples / (double)(52 * 52), row["OverlapFraction"].GetDouble(), 12);
+        Assert.Equal(1, row["BestCorrelation"].GetDouble(), 12);
+
+        AlgorithmImageBuffer MakeImage(float[] values) => floating
+            ? Floats(values, width, height, AlgorithmImageFormat.Bgra128Float)
+            : UShort(values.Select(value => (ushort)(value * ushort.MaxValue)).ToArray(), width, height, AlgorithmImageFormat.Bgra64);
+    }
+
+    [Fact]
+    public async Task PackedBgr48AlignmentPreservesShiftAndEdgesWithOddStride()
+    {
+        const int width = 253, height = 251, pixelBytes = 6, stride = width * pixelBytes + 3;
+        const int shiftX = 7, shiftY = -5;
+        byte[] left = new byte[stride * height], right = new byte[stride * height];
+        var random = new Random(3670);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            Span<byte> pixel = left.AsSpan(y * stride + x * pixelBytes, pixelBytes);
+            for (int c = 0; c < pixelBytes; c += 2)
+                BinaryPrimitives.WriteUInt16LittleEndian(pixel[c..], (ushort)random.Next(ushort.MaxValue + 1));
+            int targetX = x + shiftX, targetY = y + shiftY;
+            if (targetX < width && targetY >= 0)
+                pixel.CopyTo(right.AsSpan(targetY * stride + targetX * pixelBytes, pixelBytes));
+        }
+        using AlgorithmImageBuffer reference = new(width, height, stride, AlgorithmImageFormat.Bgr48, left);
+        using AlgorithmImageBuffer candidate = new(width, height, stride, AlgorithmImageFormat.Bgr48, right);
+        using AlgorithmResult result = await RunAsync(reference, candidate, new ImageComparisonParameters { EnableSsim = false });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var row = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("image-comparison-alignment")!.Rows);
+        Assert.Equal("ok", row["Status"].GetString());
+        Assert.Equal(shiftX, row["EstimatedShiftX"].GetInt32());
+        Assert.Equal(shiftY, row["EstimatedShiftY"].GetInt32());
+        Assert.Equal(4, row["SampleStep"].GetInt32());
+        Assert.Equal(62 * 61, row["SampleCount"].GetInt32());
+        Assert.Equal(1, row["BestCorrelation"].GetDouble(), 12);
+    }
+
+    [Fact]
+    public async Task LargeAlignmentSearchKeepsTheFirstOfTiedPeaksAcrossRows()
+    {
+        const int width = 144, height = 120;
+        byte[] values = new byte[width * height];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+            values[y * width + x] = (byte)((x & 2) == 0 ? 10 : 110);
+
+        using AlgorithmImageBuffer reference = Gray8(values, width, height);
+        using AlgorithmImageBuffer candidate = reference.Clone();
+        using AlgorithmResult result = await RunAsync(reference, candidate, new ImageComparisonParameters
+        {
+            EnableSsim = false,
+            AlignmentSearchRadius = 8,
+            AlignmentMinimumOverlapFraction = 1,
+        }, roi: new RectangleAlgorithmRoi(12, 12, 120, 96));
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var row = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("image-comparison-alignment")!.Rows);
+        Assert.Equal("ok", row["Status"].GetString());
+        Assert.Equal(-8, row["EstimatedShiftX"].GetInt32());
+        Assert.Equal(-8, row["EstimatedShiftY"].GetInt32());
+        Assert.Equal(2_880, row["SampleCount"].GetInt64());
+        Assert.Equal(1, row["BestCorrelation"].GetDouble(), 12);
+        Assert.Equal(0, row["PeakMargin"].GetDouble());
     }
 
     [Fact]

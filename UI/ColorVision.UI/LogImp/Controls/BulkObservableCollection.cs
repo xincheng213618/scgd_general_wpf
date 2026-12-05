@@ -61,9 +61,16 @@ namespace ColorVision.UI.LogImp.Controls
                 return;
             }
 
-            for (var i = items.Count - 1; i >= 0; i--)
+            if (Items is List<T> list && items is List<T> incoming)
             {
-                Items.Insert(0, items[i]);
+                list.InsertRange(0, incoming);
+            }
+            else
+            {
+                for (var i = items.Count - 1; i >= 0; i--)
+                {
+                    Items.Insert(0, items[i]);
+                }
             }
 
             RaiseReset();
@@ -86,9 +93,16 @@ namespace ColorVision.UI.LogImp.Controls
                 return;
             }
 
-            for (var i = 0; i < count; i++)
+            if (Items is List<T> list && count <= list.Count)
             {
-                Items.RemoveAt(0);
+                list.RemoveRange(0, count);
+            }
+            else
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    Items.RemoveAt(0);
+                }
             }
 
             RaiseReset();

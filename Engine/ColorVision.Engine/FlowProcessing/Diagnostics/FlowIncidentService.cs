@@ -1,4 +1,5 @@
 using ColorVision.UI;
+using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System;
 using System.Collections.Generic;
@@ -15,7 +16,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         public const string All = "All";
     }
 
-    internal sealed class FlowIncidentQuery
+    internal sealed record FlowIncidentQuery
     {
         public string State { get; init; } = FlowIncidentStates.Active;
 
@@ -68,10 +69,10 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         int PageSize,
         int TotalCount)
     {
-        public int TotalPages =>
-            TotalCount == 0
-                ? 1
-                : (TotalCount + PageSize - 1) / PageSize;
+        public int TotalPages => GetTotalPages(TotalCount, PageSize);
+
+        internal static int GetTotalPages(int totalCount, int pageSize) =>
+            totalCount == 0 ? 1 : (totalCount - 1) / pageSize + 1;
     }
 
     internal sealed record FlowIncidentDetail(
@@ -118,19 +119,33 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             FlowDiagnosticsSchemaMigrator.PrepareServiceConnection(db, ownsDb);
         }
 
-        public FlowIncidentPage Query(FlowIncidentQuery? query = null)
+        public FlowIncidentPage Query(FlowIncidentQuery? query = null) => ReadSnapshot(() => QueryCore(query));
+
+        private T ReadSnapshot<T>(Func<T> read)
         {
             lock (dbLock)
             {
-                return QueryCore(query);
+                ThrowIfDisposed();
+                db.Ado.Open();
+                // Each list page or detail must see its associated records in one SQLite snapshot.
+                db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: true);
+                try
+                {
+                    T result = read();
+                    db.Ado.CommitTran();
+                    return result;
+                }
+                catch
+                {
+                    db.Ado.RollbackTran();
+                    throw;
+                }
             }
         }
 
         private FlowIncidentPage QueryCore(FlowIncidentQuery? query)
         {
-            ThrowIfDisposed();
             query ??= new FlowIncidentQuery();
-            int pageNumber = Math.Max(1, query.PageNumber);
             int pageSize = Math.Clamp(query.PageSize, 1, MaximumPageSize);
             string state = NormalizeFilter(query.State)
                 ?? FlowIncidentStates.Active;
@@ -177,11 +192,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                             && incident.DetailsJson.Contains(searchText)));
             }
 
-            int totalCount = 0;
+            int totalCount = incidents.Clone().Count();
+            int pageNumber = Math.Clamp(query.PageNumber, 1, FlowIncidentPage.GetTotalPages(totalCount, pageSize));
             List<FlowIncident> pageIncidents = incidents
                 .OrderByDescending(incident => incident.DetectedTimeUtc)
                 .OrderByDescending(incident => incident.Id)
-                .ToPageList(pageNumber, pageSize, ref totalCount);
+                .ToPageList(pageNumber, pageSize);
 
             int[] runIds = pageIncidents
                 .Select(incident => incident.RunRecordId)
@@ -208,17 +224,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         public FlowIncidentDetail GetDetail(long incidentId)
         {
-            lock (dbLock)
-            {
-                return GetDetailCore(incidentId);
-            }
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(incidentId);
+            return ReadSnapshot(() => GetDetailCore(incidentId));
         }
 
         private FlowIncidentDetail GetDetailCore(long incidentId)
         {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(incidentId);
-            ThrowIfDisposed();
-
             FlowIncident? incident =
                 db.Queryable<FlowIncident>().InSingle(incidentId);
             if (incident == null)

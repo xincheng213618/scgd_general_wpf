@@ -79,6 +79,7 @@ namespace ColorVision.Engine.Media
         private DisplayCache? _srgbCache;
         private DisplayCache? _channelCache;
         internal const long DisplayCacheBudgetBytes = 128L * 1024 * 1024;
+        private const long MappedTiffMinimumBytes = 64L * 1024 * 1024;
         private sealed record DisplayCache(string LayerId, CvcieBrightnessMode Mode, double White, WriteableBitmap Bitmap, long Bytes);
 
         private CvRawLayerController(ImageView imageView, string filePath, bool isCie, IReadOnlyList<ImageLayerDescriptor> layers, string displayedLayerId,
@@ -277,11 +278,21 @@ namespace ColorVision.Engine.Media
                 }
                 else if (loadPixels)
                 {
-                    if (stream.Length > Array.MaxLength) throw new InvalidDataException("关联原图文件过大。");
-                    image = new CVCIEFile { FileExtType = CVType.Tif, Data = GC.AllocateUninitializedArray<byte>((int)stream.Length) };
-                    stream.ReadExactly(image.Data);
-                    token.ThrowIfCancellationRequested();
-                    decoded = image.ToMat(showErrors: false);
+                    long encodedBytes = stream.Length;
+                    if (encodedBytes > Array.MaxLength) throw new InvalidDataException("关联原图文件过大。");
+                    image = new CVCIEFile { FileExtType = CVType.Tif };
+                    if (encodedBytes >= MappedTiffMinimumBytes
+                        && (magic[..4].SequenceEqual("II*\0"u8) || magic[..4].SequenceEqual("MM\0*"u8)))
+                    {
+                        decoded = TryDecodeMappedTiff(stream, (int)encodedBytes, token);
+                    }
+                    if (decoded == null)
+                    {
+                        image.Data = GC.AllocateUninitializedArray<byte>((int)encodedBytes);
+                        stream.ReadExactly(image.Data);
+                        token.ThrowIfCancellationRequested();
+                        decoded = image.ToMat(showErrors: false);
+                    }
                     if (decoded == null || decoded.Empty()) throw new InvalidDataException("关联原图无法解码。");
                     image.Rows = decoded.Rows;
                     image.Cols = decoded.Cols;
@@ -326,6 +337,18 @@ namespace ColorVision.Engine.Media
             {
                 if (rows <= 0 || cols <= 0 || (expectedRows.HasValue && (rows != expectedRows || cols != expectedCols)))
                     throw new InvalidDataException($"关联原图尺寸 {cols}×{rows} 与 CVCIE {expectedCols}×{expectedRows} 不一致。");
+            }
+        }
+
+        private static OpenCvSharp.Mat? TryDecodeMappedTiff(FileStream stream, int encodedBytes, CancellationToken token)
+        {
+            using CvcieDiskPixels.MappedPlane? pixels = new CvcieDiskPixels(stream.SafeFileHandle, 0).TryMapFixedVolume(encodedBytes);
+            if (pixels == null) return null;
+            token.ThrowIfCancellationRequested();
+            try { return OpenCvSharp.Cv2.ImDecode(pixels.GetSamples<byte>(0, encodedBytes), OpenCvSharp.ImreadModes.Unchanged); }
+            catch (OpenCvSharp.OpenCVException error)
+            {
+                throw new InvalidDataException("关联原图无法解码。", error);
             }
         }
 
@@ -566,6 +589,12 @@ namespace ColorVision.Engine.Media
             if (liveSource != null)
             {
                 if (liveSource is WriteableBitmap writable) return (writable, layer);
+                if (liveSource.IsFrozen && liveSource.Format == PixelFormats.Rgb48 && EditableBitmapCopy.ShouldCopyInBackground(liveSource))
+                {
+                    WriteableBitmap editable = await _imageView.Dispatcher.InvokeAsync(
+                        () => EditableBitmapCopy.CreateAsync(liveSource, token), DispatcherPriority.Normal, token).Task.Unwrap();
+                    return (editable, layer);
+                }
                 // Decoded samples may be RGB while native calibration uses planar RGB or BGR.
                 WriteableBitmap bitmap = new(liveSource);
                 bitmap.Freeze();
@@ -603,7 +632,17 @@ namespace ColorVision.Engine.Media
                 return await _imageView.Dispatcher.InvokeAsync(() => MediaHelper.PrepareRawDisplayAsync(raw.Pixels.ReadExactly, file.Cols, file.Rows, raw.Format, token),
                     DispatcherPriority.Normal, token).Task.Unwrap();
             }
-            if (file.Channels == 1 && file.Bpp is 32 or 64) return MediaHelper.RenderFloatChannel(file, token);
+            if (file.Channels == 1 && file.Bpp is 32 or 64)
+            {
+                if (source.Decoded is { } decoded && EditableBitmapCopy.ShouldCopyInBackground(file.Cols, file.Rows, PixelFormats.Gray8.BitsPerPixel))
+                {
+                    Action<IntPtr, int> write = MediaHelper.PrepareDecodedFloatChannelWriter(decoded, token);
+                    return await _imageView.Dispatcher.InvokeAsync(() =>
+                        EditableBitmapCopy.CreateAsync(file.Cols, file.Rows, 96, 96, PixelFormats.Gray8, null, write, token),
+                        DispatcherPriority.Normal, token).Task.Unwrap();
+                }
+                return MediaHelper.RenderFloatChannel(file, token, source.Decoded);
+            }
             using OpenCvSharp.Mat? loaded = source.Decoded == null ? file.ToMat(showErrors: false) : null;
             OpenCvSharp.Mat mat = RequireDisplayMat(source.Decoded ?? loaded);
             if (MediaHelper.TryGetDisplayPixelFormat(mat.Type(), out PixelFormat format)
@@ -621,8 +660,14 @@ namespace ColorVision.Engine.Media
             if (_rawColor != null)
             {
                 int channel = _rawColor.Channels == 1 ? 0 : index;
-                ReadOnlyMemory<byte> samples = _rawColor.TryGetCachedChannel(channel, out var cached)
-                    ? cached : _rawColor.CreateChannel(channel, token);
+                if (!_rawColor.TryGetCachedChannel(channel, out var samples))
+                {
+                    if (Rgb48MeasurementLayerRenderer.IsSupported && _rawColor.HasDeferredBitmap
+                        && _rawColor.TryGetBitmapMatrixChannel(channel, out var source, out var factors)
+                        && Rgb48MeasurementLayerRenderer.TryRender(source, factors, token) is { } preview)
+                        return preview;
+                    samples = _rawColor.CreateChannel(channel, token);
+                }
                 return MediaHelper.RenderFloatChannel(samples, _rawColor.Width, _rawColor.Height, 32, token);
             }
             if (_liveXyz == null)
@@ -654,7 +699,7 @@ namespace ColorVision.Engine.Media
         internal static WriteableBitmap ConvertForDisplay(CVCIEFile file, CancellationToken token, OpenCvSharp.Mat? decoded = null)
         {
             token.ThrowIfCancellationRequested();
-            if (file.Channels == 1 && file.Bpp is 32 or 64) return MediaHelper.RenderFloatChannel(file, token);
+            if (file.Channels == 1 && file.Bpp is 32 or 64) return MediaHelper.RenderFloatChannel(file, token, decoded);
             using OpenCvSharp.Mat? loaded = decoded == null ? file.ToMat(showErrors: false) : null;
             return CreateFrozenDisplayBitmap(RequireDisplayMat(decoded ?? loaded));
         }

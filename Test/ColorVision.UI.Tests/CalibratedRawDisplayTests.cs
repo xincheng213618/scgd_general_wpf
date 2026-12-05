@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using EngineResources = ColorVision.Engine.Properties.Resources;
 
 namespace ColorVision.UI.Tests;
 
@@ -58,9 +59,11 @@ public sealed class CalibratedRawDisplayTests
             {
                 Assert.Equal(enableTrueColor ? "cie-srgb" : "composite", view.SelectedLayer!.Id);
                 if (enableTrueColor) AssertTrueColor(view);
-                Assert.IsType<CVRawOpen>(view.EditorContext.IImageOpen);
+                var opener = Assert.IsType<CVRawOpen>(view.EditorContext.IImageOpen);
                 Assert.False(view.Config.GetProperties<bool>("IsCVCIE"));
                 Assert.True(view.Config.GetProperties<bool>("HasCieMeasurements"));
+                Assert.Equal(EngineResources.Engine_Msg_CorrectCieCalibration,
+                    Assert.Single(opener.GetContextMenuItems(), item => item.GuidId == "CVRawCalculateCIE").Header);
                 Assert.NotEmpty(view.EditorContext.ProcessingContext.ProfileMeasurementSources!);
                 Assert.Equal(CVType.Raw, Assert.IsType<CVCIEFile>(view.Config.GetProperties<CVCIEFile>("meta")).FileExtType);
                 ImageViewSettingsEntry information = CalibrationInformation(view);
@@ -172,6 +175,9 @@ public sealed class CalibratedRawDisplayTests
             WpfTestHost.Invoke(() =>
             {
                 Assert.False(view.Config.GetProperties<bool>("HasCieMeasurements"));
+                var opener = Assert.IsType<CVRawOpen>(view.EditorContext.IImageOpen);
+                Assert.Equal(channels == 3 ? EngineResources.Engine_Msg_CorrectCieCalibration : null,
+                    opener.GetContextMenuItems().SingleOrDefault(item => item.GuidId == "CVRawCalculateCIE")?.Header);
                 Assert.Equal("composite", view.SelectedLayer!.Id);
                 Assert.DoesNotContain(view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>(), layer => layer.Id == "cie-srgb");
                 ImageViewSettingsWindow window = new(view, ImageSettingsCategories.Information);
@@ -188,6 +194,9 @@ public sealed class CalibratedRawDisplayTests
             await DisplayAsync(view, () => view.OpenImage(plainPath));
             WpfTestHost.Invoke(() =>
             {
+                var opener = Assert.IsType<CVRawOpen>(view.EditorContext.IImageOpen);
+                Assert.Equal(channels == 3 ? EngineResources.Engine_Msg_CalculateCie : null,
+                    opener.GetContextMenuItems().SingleOrDefault(item => item.GuidId == "CVRawCalculateCIE")?.Header);
                 Assert.Equal("composite", view.SelectedLayer!.Id);
                 Assert.DoesNotContain(view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>(), layer => layer.Id == "cie-srgb");
                 Assert.DoesNotContain(view.GetRegisteredSettings(), entry => entry.Id == "cvraw-color-calibration");

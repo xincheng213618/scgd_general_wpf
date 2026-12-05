@@ -543,17 +543,75 @@ namespace ProjectARVRPro
                     .First();
         }
 
-        internal ProjectARVRReuslt? FindByOwnedBatch(MeasureBatchModel batch, string flowName, string? databaseKey)
+        internal ProjectARVRReuslt? FindByOwnedBatch(MeasureBatchModel batch, string flowName, string? databaseKey) =>
+            FindPersistedOwnedBatch(_db, batch.Id, batch.Code, flowName, databaseKey);
+
+        private static ProjectARVRReuslt? FindPersistedOwnedBatch(SqlSugarClient db, int batchId, string? code,
+            string flowName, string? databaseKey)
         {
-            if (batch.Id <= 0 || string.IsNullOrWhiteSpace(batch.Code) || string.IsNullOrWhiteSpace(databaseKey))
+            if (batchId <= 0 || string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(databaseKey))
                 return null;
 
-            var displayed = ViewResluts.FirstOrDefault(item => item.BatchId == batch.Id && item.Code == batch.Code
-                && item.Model == flowName && item.BatchDatabaseKey == databaseKey);
-            return displayed ?? _db.Queryable<ProjectARVRReuslt>()
-                .Where(item => item.BatchId == batch.Id && item.Code == batch.Code && item.Model == flowName && item.BatchDatabaseKey == databaseKey)
+            return db.Queryable<ProjectARVRReuslt>()
+                .Where(item => item.BatchId == batchId)
+                .Where("""
+                    "Code" COLLATE BINARY = @code AND "Model" COLLATE BINARY = @flowName AND "BatchDatabaseKey" COLLATE BINARY = @databaseKey
+                    """, new { code, flowName, databaseKey })
                 .OrderBy(item => item.Id, OrderByType.Desc)
                 .First();
+        }
+
+        internal ProjectARVRReuslt SaveReplayedBatch(ProjectARVRReuslt item, ObjectiveTestResult objective,
+            Func<int, IReadOnlyList<MeasureResultImgModel>> readMeasureResults)
+        {
+            ArgumentNullException.ThrowIfNull(readMeasureResults);
+            if (item.ObjectiveSessionKey == null)
+                throw new InvalidOperationException("ARVR 重放缺少检测会话标识。");
+            ValidateObjectiveSessionKey(item.ObjectiveSessionKey);
+            if (item.Id <= 0)
+                ResultImageDimensions.TryPopulate(item, readMeasureResults);
+            var record = ObjectiveTestResultRecord.Create(item, objective);
+            byte[]? stepPayload = ResultJsonPayloadStorage.Compress(item.ViewResultJson);
+            byte[]? objectivePayload = ResultJsonPayloadStorage.Compress(record.ObjectiveTestResultJson);
+
+            ProjectARVRReuslt saved = ResultJsonPayloadStorage.RunDatabaseMaintenance(() =>
+            {
+                using SqlSugarClient db = CreateSqliteClient(_databasePath);
+                db.Ado.Open();
+                // Reserve the write lock before checking ownership across ColorVision processes.
+                db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: false);
+                int originalId = item.Id;
+                try
+                {
+                    var existing = FindPersistedOwnedBatch(db, item.BatchId, item.Code, item.Model, item.BatchDatabaseKey);
+                    if (existing != null)
+                    {
+                        db.Ado.CommitTran();
+                        return existing;
+                    }
+                    if (item.Id > 0)
+                        throw new InvalidOperationException("ARVR 重放结果已经分配记录编号，无法重新写入。");
+
+                    item.Id = db.Insertable(item).ExecuteReturnIdentity();
+                    if (stepPayload != null)
+                        ResultJsonPayloadStorage.SaveViewResultPayload(db, item.Id, stepPayload);
+                    record.ResultId = item.Id;
+                    int recordId = db.Insertable(record).ExecuteReturnIdentity();
+                    ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, recordId, objectivePayload);
+                    db.Ado.CommitTran();
+                    return item;
+                }
+                catch
+                {
+                    item.Id = originalId;
+                    db.Ado.RollbackTran();
+                    throw;
+                }
+            });
+
+            if (ReferenceEquals(saved, item))
+                AddLiveResult(ViewResluts, item);
+            return saved;
         }
 
         internal bool DeleteResult(ArvrResultIdentity selection)
@@ -576,6 +634,7 @@ namespace ProjectARVRPro
             Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults = null)
         {
             if (item == null) return;
+            ValidateObjectiveSessionKey(item.ObjectiveSessionKey);
 
             bool isNew = item.Id <= 0;
             if (isNew)
@@ -601,7 +660,11 @@ namespace ProjectARVRPro
                     }
                     else
                     {
-                        rowWritten = _db.Updateable(item).ExecuteCommand() > 0;
+                        rowWritten = _db.Updateable(item)
+                            .IgnoreColumns(step => step.ObjectiveSessionKey)
+                            .Where(step => step.Id == item.Id)
+                            .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = item.ObjectiveSessionKey })
+                            .ExecuteCommand() > 0;
                     }
 
                     timing?.RowMs = timing.FinishStage();
@@ -633,6 +696,12 @@ namespace ProjectARVRPro
                 AddLiveResult(ViewResluts, item);
             timing?.PublicationMs = timing.FinishStage();
             timing?.Succeeded = true;
+        }
+
+        private static void ValidateObjectiveSessionKey(string? sessionKey)
+        {
+            if (sessionKey != null && (!Guid.TryParseExact(sessionKey, "N", out Guid key) || key == Guid.Empty))
+                throw new InvalidOperationException("ARVR 检测会话标识无效。");
         }
 
         internal bool MarkResultProcessingCompleted(ProjectARVRReuslt item, DateTime completedAt, ResultSqliteWriteTiming? timing = null)
@@ -754,17 +823,24 @@ namespace ProjectARVRPro
                     .Where(item => item.Id == objectiveRecordId)
                     .First();
                 IReadOnlyList<ProjectARVRReuslt> results = [];
-                if (record != null && record.ResultId > 0 && !string.IsNullOrWhiteSpace(record.SN))
+                if (record != null)
                 {
-                    int previousResultId = db.Queryable<ObjectiveTestResultRecord>()
-                        .Where(item => item.SN == record.SN && item.Id < record.Id)
-                        .OrderBy(item => item.Id, OrderByType.Desc)
-                        .Select(item => item.ResultId)
-                        .First();
-                    results = db.Queryable<ProjectARVRReuslt>()
-                        .Where(item => item.SN == record.SN && item.Id > previousResultId && item.Id <= record.ResultId)
-                        .OrderBy(item => item.Id, OrderByType.Asc)
-                        .ToList();
+                    var steps = db.Queryable<ProjectARVRReuslt>().Where(item => item.SN == record.SN);
+                    if (!string.IsNullOrEmpty(record.ObjectiveSessionKey))
+                    {
+                        results = steps.Where(item => item.ObjectiveSessionKey == record.ObjectiveSessionKey)
+                            .OrderBy(item => item.Id, OrderByType.Asc).ToList();
+                    }
+                    else if (record.ResultId > 0 && !string.IsNullOrWhiteSpace(record.SN))
+                    {
+                        int previousResultId = db.Ado.GetInt($$"""
+                            SELECT {{ResultFlowBoundaries.PreviousResultIdSql("O", normalizeSerial: false, excludeKeyedPredecessors: true)}}
+                            FROM "ObjectiveTestResultRecord" AS O WHERE O."Id" = @id;
+                            """, new SugarParameter("@id", record.Id));
+                        results = steps.Where(item => item.Id > previousResultId && item.Id <= record.ResultId
+                                && (item.ObjectiveSessionKey == null || item.ObjectiveSessionKey == ""))
+                            .OrderBy(item => item.Id, OrderByType.Asc).ToList();
+                    }
                     ResultJsonPayloadStorage.LoadViewResultJsons(db, requiresPayload == null ? results : results.Where(requiresPayload));
                 }
                 db.Ado.CommitTran();
@@ -800,9 +876,10 @@ namespace ProjectARVRPro
         {
             if (result == null || objectiveTestResult == null) return currentRecordId;
 
-            var record = ObjectiveTestResultRecord.Create(result, objectiveTestResult);
+            var record = ObjectiveTestResultRecord.CreateMetadata(result, objectiveTestResult);
             timing?.PrepareMs = timing.FinishStage();
-            byte[]? payload = ResultJsonPayloadStorage.Compress(record.ObjectiveTestResultJson);
+            // Serialization and compression share one stage before the database write lock.
+            byte[]? payload = ResultJsonPayloadStorage.CompressObjectiveTestResult(objectiveTestResult);
             timing?.CompressionMs = timing.FinishStage();
             return ResultJsonPayloadStorage.RunDatabaseMaintenance(() =>
             {
@@ -811,13 +888,24 @@ namespace ProjectARVRPro
                 try
                 {
                     timing?.BeginMs = timing.FinishStage();
-                    // Preserve the original session start and finalization state in SQLite.
+                    if (record.ObjectiveSessionKey != null && !HasSavedObjectiveStep(_db, record))
+                        throw new InvalidOperationException("未找到属于本次 ARVR 检测的流程结果。");
+
+                    // Preserve the original session start, key, and finalization state in SQLite.
                     record.Id = currentRecordId;
-                    if (currentRecordId <= 0 || _db.Updateable(record)
-                        .IgnoreColumns(x => new { x.CreateTime, x.IsFinalized })
+                    if (record.Id <= 0 && record.ObjectiveSessionKey != null)
+                        record.Id = _db.Queryable<ObjectiveTestResultRecord>()
+                            .Where(item => item.ObjectiveSessionKey == record.ObjectiveSessionKey).Select(item => item.Id).First();
+
+                    if (record.Id <= 0 || _db.Updateable(record)
+                        .IgnoreColumns(x => new { x.CreateTime, x.IsFinalized, x.ObjectiveSessionKey })
                         .Where(x => x.Id == record.Id)
+                        .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = record.ObjectiveSessionKey })
                         .ExecuteCommand() == 0)
                     {
+                        if (record.Id > 0 && _db.Queryable<ObjectiveTestResultRecord>().Any(item => item.Id == record.Id))
+                            throw new InvalidOperationException("批次记录已属于另一轮 ARVR 检测。");
+
                         record.Id = 0;
                         record.Id = _db.Insertable(record).ExecuteReturnIdentity();
                     }
@@ -838,21 +926,71 @@ namespace ProjectARVRPro
             });
         }
 
-        public int FinalizeObjectiveTestResult(int recordId, DateTime completedAt)
+        internal int FinalizeObjectiveTestResult(ObjectiveTestResultRecord snapshot, DateTime completedAt)
         {
-            if (recordId <= 0)
+            if (snapshot.Id < 0 || snapshot.ResultId <= 0)
+                return 0;
+            if (snapshot.Id == 0 && (!Guid.TryParseExact(snapshot.ObjectiveSessionKey, "N", out Guid sessionKey) || sessionKey == Guid.Empty))
                 return 0;
 
+            byte[]? payload = ResultJsonPayloadStorage.Compress(snapshot.ObjectiveTestResultJson);
+            if (payload == null)
+                return 0;
+
+            snapshot.IsFinalized = true;
+            snapshot.UpdateTime = completedAt;
             return ResultJsonPayloadStorage.RunDatabaseMaintenance(() =>
             {
-                using SqlSugarClient db = CreateSqliteClient();
-                return db.Updateable<ObjectiveTestResultRecord>()
-                    .SetColumns(item => item.IsFinalized == true)
-                    .SetColumns(item => item.UpdateTime == completedAt)
-                    .Where(item => item.Id == recordId)
-                    .ExecuteCommand();
+                using SqlSugarClient db = CreateSqliteClient(_databasePath);
+                db.Ado.Open();
+                db.Ado.Transaction = ((SqliteConnection)db.Ado.Connection).BeginTransaction(deferred: false);
+                try
+                {
+                    int updated = 0;
+                    int recordId = snapshot.Id;
+                    if (HasSavedObjectiveStep(db, snapshot))
+                    {
+                        if (recordId == 0)
+                            recordId = db.Queryable<ObjectiveTestResultRecord>()
+                                .Where(item => item.ObjectiveSessionKey == snapshot.ObjectiveSessionKey && item.SN == snapshot.SN)
+                                .Select(item => item.Id).First();
+
+                        // Only a session that has never received a summary ID may create its terminal row.
+                        if (recordId == 0)
+                        {
+                            recordId = db.Insertable(snapshot).ExecuteReturnIdentity();
+                            updated = 1;
+                        }
+                        else
+                        {
+                            updated = db.Updateable(snapshot)
+                                .IgnoreColumns(item => new { item.Id, item.CreateTime, item.ObjectiveSessionKey })
+                                .Where(item => item.Id == recordId && item.SN == snapshot.SN
+                                    && (item.IsFinalized == false || item.IsFinalized == null))
+                                .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = snapshot.ObjectiveSessionKey })
+                                .ExecuteCommand();
+                        }
+                        if (updated > 0)
+                            ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, recordId, payload);
+                    }
+                    db.Ado.CommitTran();
+                    if (updated > 0)
+                        snapshot.Id = recordId;
+                    return updated;
+                }
+                catch
+                {
+                    db.Ado.RollbackTran();
+                    throw;
+                }
             });
         }
+
+        private static bool HasSavedObjectiveStep(SqlSugarClient db, ObjectiveTestResultRecord record) =>
+            db.Queryable<ProjectARVRReuslt>()
+                .Where(step => step.Id == record.ResultId && step.SN == record.SN)
+                .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = record.ObjectiveSessionKey })
+                .Any();
 
         public IReadOnlyList<CycleTimeGroup> QueryCycleTimeGroups(
             DateTime? from = null,
@@ -919,11 +1057,11 @@ namespace ProjectARVRPro
                 .ToList();
         }
 
-        private static SqlSugarClient CreateSqliteClient()
+        private static SqlSugarClient CreateSqliteClient(string? databasePath = null)
         {
             return new SqlSugarClient(new ConnectionConfig
             {
-                ConnectionString = $"Data Source={SqliteDbPath};Default Timeout=5",
+                ConnectionString = $"Data Source={databasePath ?? SqliteDbPath};Default Timeout=5",
                 DbType = DbType.Sqlite,
                 IsAutoCloseConnection = true
             });

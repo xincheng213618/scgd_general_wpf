@@ -1,6 +1,6 @@
 using OpenCvSharp;
+using System;
 using System.IO;
-using System.Runtime.InteropServices;
 
 namespace Conoscope.Core
 {
@@ -12,20 +12,18 @@ namespace Conoscope.Core
         {
             Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
 
-            using Mat floatMat = source.Clone();
-
-            if (floatMat.Type() != MatType.CV_32FC1)
+            if (source.Type() != MatType.CV_32FC1)
             {
                 using Mat converted = new();
-                floatMat.ConvertTo(converted, MatType.CV_32FC1);
+                source.ConvertTo(converted, MatType.CV_32FC1);
                 WriteMat(filePath, converted);
                 return;
             }
 
-            WriteMat(filePath, floatMat);
+            WriteMat(filePath, source);
         }
 
-        public static Mat Load(string filePath)
+        public static unsafe Mat Load(string filePath)
         {
             using FileStream stream = File.OpenRead(filePath);
             using BinaryReader reader = new(stream);
@@ -40,34 +38,59 @@ namespace Conoscope.Core
             int cols = reader.ReadInt32();
             MatType matType = (MatType)reader.ReadInt32();
             int length = reader.ReadInt32();
-            byte[] buffer = reader.ReadBytes(length);
+            ArgumentOutOfRangeException.ThrowIfNegative(length, "count");
 
             Mat mat = new(rows, cols, matType);
-            int expectedLength = checked((int)(mat.Total() * mat.ElemSize()));
-            if (buffer.Length != expectedLength)
+            try
+            {
+                int expectedLength = checked((int)(mat.Total() * mat.ElemSize()));
+                // A v1 reader accepts a larger declared length if EOF follows the complete matrix.
+                long availableLength = Math.Min(length, stream.Length - stream.Position);
+                if (availableLength != expectedLength)
+                {
+                    throw new InvalidDataException($"Reference mat payload length mismatch. Expected {expectedLength}, actual {availableLength}.");
+                }
+
+                void* destination = (void*)mat.Data;
+                ArgumentNullException.ThrowIfNull(destination);
+
+                stream.ReadExactly(new Span<byte>(destination, expectedLength));
+                return mat;
+            }
+            catch
             {
                 mat.Dispose();
-                throw new InvalidDataException($"Reference mat payload length mismatch. Expected {expectedLength}, actual {buffer.Length}.");
+                throw;
             }
-
-            Marshal.Copy(buffer, 0, mat.Data, buffer.Length);
-            return mat;
         }
 
-        private static void WriteMat(string filePath, Mat source)
+        private static unsafe void WriteMat(string filePath, Mat source)
         {
             int length = checked((int)(source.Total() * source.ElemSize()));
-            byte[] buffer = new byte[length];
-            Marshal.Copy(source.Data, buffer, 0, length);
+            if (length == 0)
+                throw new ArgumentNullException(nameof(source));
 
             using FileStream stream = File.Create(filePath);
             using BinaryWriter writer = new(stream);
             writer.Write(CurrentVersion);
-            writer.Write(source.Rows);
-            writer.Write(source.Cols);
+            int rows = source.Rows;
+            int cols = source.Cols;
+            writer.Write(rows);
+            writer.Write(cols);
             writer.Write((int)source.Type());
-            writer.Write(buffer.Length);
-            writer.Write(buffer);
+            writer.Write(length);
+
+            if (source.IsContinuous())
+            {
+                stream.Write(new ReadOnlySpan<byte>((void*)source.Data, length));
+            }
+            else
+            {
+                int rowBytes = checked((int)(cols * source.ElemSize()));
+                for (int row = 0; row < rows; row++)
+                    stream.Write(new ReadOnlySpan<byte>((void*)source.Ptr(row), rowBytes));
+            }
+            GC.KeepAlive(source);
         }
     }
 }

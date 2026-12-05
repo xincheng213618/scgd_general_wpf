@@ -1,6 +1,7 @@
 using ColorVision.Engine;
 using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
+using ColorVision.Testing;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.KeyedResults;
@@ -8,11 +9,127 @@ using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.W255;
 using System.Globalization;
 using System.IO;
+using System.Windows.Documents;
+using System.Windows.Media;
 
 namespace ProjectARVRPro.Tests;
 
 public sealed class LuminanceChromaticityProcessTests
 {
+    private const string PassingFovJson = """{"result":{"clolorVisionH_Fov":24,"clolorVisionV_Fov":18,"D_Fov":30}}""";
+
+    [Theory]
+    [InlineData(false, 320, 330, 467, 98, null)]
+    [InlineData(true, 300, 320, 467, 98, null)]
+    [InlineData(true, 321, 330, 467, 98, "AverageLuminance")]
+    [InlineData(false, 300, 319, 467, 98, "AverageLuminance")]
+    [InlineData(true, 320, 330, 466, 98, "MaximumLuminance")]
+    [InlineData(false, 320, 330, 467, 99, "MinimumLuminance")]
+    public async Task KeyedLuminanceStatisticsApplyEachRecipeToCorrectedPointsAndGateTheStep(
+        bool useTemplate, int averageMin, int averageMax, int maximumMax, int minimumMin, string? failingItem)
+    {
+        using var data = new BatchData();
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("P_1", 90), CreatePoint("P_2", 110)]);
+        if (useTemplate)
+            data.AddUniformityFiles();
+
+        var process = new LuminanceChromaticityProcess { BatchResults = data.Source };
+        var recipe = process.Config.RecipeConfig;
+        recipe.CenterLuminance.Fix = 2;
+        recipe.CenterLuminance.B = 10;
+        recipe.AverageLuminance.Fix = 1.5;
+        recipe.AverageLuminance.B = 5;
+        recipe.AverageLuminance.Min = averageMin;
+        recipe.AverageLuminance.Max = averageMax;
+        recipe.MaximumLuminance.Fix = 2;
+        recipe.MaximumLuminance.B = 7;
+        recipe.MaximumLuminance.Min = 400;
+        recipe.MaximumLuminance.Max = maximumMax;
+        recipe.MinimumLuminance.Fix = 0.5;
+        recipe.MinimumLuminance.B = 3;
+        recipe.MinimumLuminance.Min = minimumMin;
+        recipe.MinimumLuminance.Max = 120;
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.Equal(failingItem == null, ctx.Result.Result);
+        var measured = ctx.ObjectiveTestResult.LuminanceChromaticityTestResults["White"];
+        var average = Assert.IsType<ObjectiveTestItem>(measured.AverageLuminance);
+        var maximum = Assert.IsType<ObjectiveTestItem>(measured.MaximumLuminance);
+        var minimum = Assert.IsType<ObjectiveTestItem>(measured.MinimumLuminance);
+
+        var white = Assert.IsType<W255TestResult>(ctx.ObjectiveTestResult.W255TestResult);
+        Assert.Same(average, white.AverageLuminance);
+        Assert.Same(maximum, white.MaximumLuminance);
+        Assert.Same(minimum, white.MinimumLuminance);
+
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        var expected = new[]
+        {
+            (Item: average, Name: "AverageLuminance", Value: 320, Min: averageMin, Max: averageMax),
+            (Item: maximum, Name: "MaximumLuminance", Value: 467, Min: 400, Max: maximumMax),
+            (Item: minimum, Name: "MinimumLuminance", Value: 98, Min: minimumMin, Max: 120),
+        };
+        foreach (var (item, name, value, lower, upper) in expected)
+        {
+            bool passed = name != failingItem;
+            Assert.Equal(value, item.Value);
+            Assert.Equal(passed, item.TestResult);
+            var row = Assert.Single(rows, row => row.TestItem == name);
+            Assert.Equal(value.ToString(CultureInfo.InvariantCulture), row.TestValue);
+            Assert.Equal(lower.ToString(CultureInfo.InvariantCulture), row.LowerLimit);
+            Assert.Equal(upper.ToString(CultureInfo.InvariantCulture), row.UpperLimit);
+            Assert.Equal(passed ? "pass" : "fail", row.TestResult);
+        }
+
+        StaTest.Run(() =>
+        {
+            var paragraph = new Paragraph();
+            process.GenText(ctx, paragraph, Brushes.Black, 12);
+            string summary = new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text;
+            foreach (var (item, name, _, lower, upper) in expected)
+            {
+                string status = name == failingItem ? "Fail" : "PASS";
+                Assert.Contains($"{name}:{item.TestValue}nit LowLimit:{lower} UpLimit:{upper},Result:{status}", summary);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task KeyedLuminanceStatisticsRetainARealZeroWithTemplateUniformity()
+    {
+        using var data = new BatchData();
+        var center = CreatePoint("P_5", 0);
+        data.Points.Add(center);
+        data.AddUniformityFiles();
+        var process = new LuminanceChromaticityProcess { BatchResults = data.Source };
+        process.Config.RecipeConfig.CenterLuminance.B = -new PoiResultCIExyuvData(center).Y;
+        process.Config.RecipeConfig.CenterCorrelatedColorTemperature.Min = 0;
+        process.Config.RecipeConfig.CenterCorrelatedColorTemperature.Max = 0;
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        Assert.All(new[] { "AverageLuminance", "MaximumLuminance", "MinimumLuminance" }, name =>
+            Assert.Equal("0", Assert.Single(rows, row => row.TestItem == name).TestValue));
+    }
+
+    [Fact]
+    public void SavedKeyedResultWithoutLuminanceStatisticsDoesNotExportSyntheticValues()
+    {
+        var process = new LuminanceChromaticityProcess();
+        var saved = new ProjectARVRReuslt
+        {
+            ViewResultJson = """{"CenterLuminance":{"Name":"CenterLuminance","Value":120,"Unit":"nit"}}"""
+        };
+
+        var rows = process.GetObjectiveCsvRows(saved);
+
+        Assert.Contains(rows, row => row.TestItem == "CenterLuminance" && row.TestValue == "120");
+        Assert.DoesNotContain(rows, row => row.TestItem is "AverageLuminance" or "MaximumLuminance" or "MinimumLuminance");
+    }
+
     [Theory]
     [InlineData(false, "missing", "缺少已配置中心点")]
     [InlineData(true, "missing", "缺少已配置中心点")]
@@ -99,7 +216,111 @@ public sealed class LuminanceChromaticityProcessTests
         Assert.Equal(normalizedCenter.y, white.CenterCIE1931ChromaticCoordinatesy.Value, 5);
         Assert.Equal(normalizedCenter.CCT, white.CenterCorrelatedColorTemperature.Value);
         Assert.Equal(useTemplate ? 0.9 : 0.95, white.LuminanceUniformity.Value, 6);
-        Assert.NotEmpty(process.GetObjectiveCsvRows(ctx.Result));
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        Assert.NotEmpty(rows);
+        Assert.DoesNotContain(rows, row => row.TestItem is "Horizontal_Field_Of_View_Angle"
+            or "Vertical_Field of_View_Angle" or "Diagonal_Field_of_View_Angle");
+    }
+
+    [Theory]
+    [InlineData(false, "failed", "执行码 -1")]
+    [InlineData(true, "failed", "执行码 -1")]
+    [InlineData(false, "missing-value", "字段 Value")]
+    [InlineData(true, "nonfinite", "字段 Value")]
+    [InlineData(false, "missing-detail", "实际 0 条")]
+    [InlineData(true, "missing-detail", "实际 0 条")]
+    public async Task UnusableMatchingUniformityCannotUseEarlierValuesOrLocalFallback(bool keyed, string failure, string reason)
+    {
+        using var data = new BatchData();
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("corner", 100)]);
+        data.AddUniformityFiles();
+        data.AddUniformityRecord(4, "Luminance_uniformity", failure == "failed" ? -1 : 0, failure switch
+        {
+            "failed" => """{"result":{"Value":0.9}}""",
+            "missing-value" => """{"result":{"Content":"Luminance_uniformity"}}""",
+            "nonfinite" => """{"result":{"Value":"NaN"}}""",
+            _ => null,
+        });
+        IProcess process = keyed ? new LuminanceChromaticityProcess { BatchResults = data.Source } : new White255Process { BatchResults = data.Source };
+        var ctx = CreateContext();
+        ctx.Result.ViewResultJson = "old snapshot";
+        var unrelated = new LuminanceChromaticityTestResult();
+        KeyedTestResultWriter.Write(ctx.ObjectiveTestResult, "Red", unrelated);
+        if (keyed)
+            KeyedTestResultWriter.Write(ctx.ObjectiveTestResult, "White", new LuminanceChromaticityTestResult());
+        else
+            ctx.ObjectiveTestResult.W255TestResult = new();
+
+        Assert.False(await process.Execute(ctx));
+        Assert.False(ctx.Result.Result);
+        Assert.False(ctx.ObjectiveTestResult.TotalResult);
+        Assert.Contains("亮度均匀性记录 4", ctx.Result.Msg);
+        Assert.Contains(reason, ctx.Result.Msg);
+        Assert.Equal(failure != "failed", data.DetailReads.Contains(4));
+        Assert.Empty(ctx.Result.ViewResultJson!);
+        Assert.Empty(process.GetObjectiveCsvRows(ctx.Result));
+        Assert.Null(ctx.ObjectiveTestResult.W255TestResult);
+        Assert.Same(unrelated, Assert.Single(ctx.ObjectiveTestResult.LuminanceChromaticityTestResults).Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedPoiCannotUseOlderCenterOrReplaceTheResultImage(bool keyed)
+    {
+        using var data = new BatchData();
+        data.Points.Add(CreatePoint("P_5", 100));
+        data.AddUniformityFiles();
+        string failedImage = data.AddFailedPoiRecord(4);
+        IProcess process = keyed ? new LuminanceChromaticityProcess { BatchResults = data.Source } : new White255Process { BatchResults = data.Source };
+        var ctx = CreateContext();
+        ctx.Result.FileName = "capture.cvcie";
+
+        Assert.False(await process.Execute(ctx));
+        Assert.Contains("亮色度 POI记录 4", ctx.Result.Msg);
+        Assert.Contains("执行码 -1", ctx.Result.Msg);
+        Assert.Equal([1], data.PoiReads);
+        Assert.True(File.Exists(failedImage));
+        Assert.Equal("capture.cvcie", ctx.Result.FileName);
+        Assert.Null(ctx.ObjectiveTestResult.W255TestResult);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task UniformityKeepsZeroAndRespectsExplicitPoiRecalculation(bool keyed, bool recalculate)
+    {
+        using var data = new BatchData();
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("corner", 100)]);
+        data.AddUniformityRecord(2, "Color_uniformity", null, """{"Result":{"value":"0"}}""");
+        data.AddUniformityRecord(3, "Luminance_uniformity", recalculate ? -1 : 0, """{"result":{"Value":0}}""");
+        data.AddUniformityRecord(4, "Chessboard_Contrast", -1, null);
+
+        IProcess process;
+        if (keyed)
+        {
+            var configured = new LuminanceChromaticityProcess { BatchResults = data.Source };
+            configured.Config.CalculateUniformityFromCorrectedPoi = recalculate;
+            configured.Config.RecipeConfig.LuminanceUniformity.Min = 0;
+            process = configured;
+        }
+        else
+        {
+            var configured = new White255Process { BatchResults = data.Source };
+            configured.Config.CalculateUniformityFromCorrectedPoi = recalculate;
+            configured.Config.RecipeConfig.LuminanceUniformity.Min = 0;
+            process = configured;
+        }
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        var measured = Assert.IsType<W255TestResult>(ctx.ObjectiveTestResult.W255TestResult);
+        Assert.Equal(recalculate ? 1d : 0d, measured.LuminanceUniformity.Value);
+        Assert.Equal(0d, measured.ColorUniformity.Value);
+        Assert.Equal(recalculate ? Array.Empty<int>() : new[] { 2, 3 }, data.DetailReads);
     }
 
     [Theory]
@@ -139,6 +360,122 @@ public sealed class LuminanceChromaticityProcessTests
         Assert.Equal(passed ? "pass" : "fail", row.TestResult);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task FixedWhite255RejectsFailedFovDespitePassingColor(bool hasEarlierSuccess, bool failedRecordHasMeasurement)
+    {
+        using var data = new BatchData();
+        data.AddUniformityFiles();
+        data.Points.Add(CreatePoint("P_5", 100));
+        if (hasEarlierSuccess)
+            data.AddFov(4, 0, PassingFovJson);
+        data.AddFov(5, -1, failedRecordHasMeasurement ? [PassingFovJson] : []);
+        var process = new White255Process { BatchResults = data.Source };
+        var ctx = CreateContext();
+        ctx.Result.ViewResultJson = "previous success";
+        ctx.ObjectiveTestResult.W255TestResult = new();
+
+        Assert.False(await process.Execute(ctx));
+        Assert.False(ctx.Result.Result);
+        Assert.False(ctx.ObjectiveTestResult.TotalResult);
+        Assert.Contains("视场角记录 5", ctx.Result.Msg);
+        Assert.Contains("执行码 -1", ctx.Result.Msg);
+        Assert.Equal(string.Empty, ctx.Result.ViewResultJson);
+        Assert.Null(ctx.ObjectiveTestResult.W255TestResult);
+        Assert.Empty(process.GetObjectiveCsvRows(ctx.Result));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task FixedWhite255RequiresOneDetailForEachFovRecord(int detailCount)
+    {
+        using var data = new BatchData();
+        data.AddUniformityFiles();
+        data.Points.Add(CreatePoint("P_5", 100));
+        data.AddFov(4, 0, PassingFovJson);
+        data.AddFov(5, 0, Enumerable.Repeat(PassingFovJson, detailCount).ToArray());
+        var process = new White255Process { BatchResults = data.Source };
+        var ctx = CreateContext();
+
+        Assert.False(await process.Execute(ctx));
+        Assert.Contains("视场角记录 5 需要一条结果明细", ctx.Result.Msg);
+        Assert.Null(ctx.ObjectiveTestResult.W255TestResult);
+    }
+
+    [Theory]
+    [InlineData("""{"result":{"clolorVisionV_Fov":18,"D_Fov":30}}""", "ClolorVisionH_Fov")]
+    [InlineData("""{"result":{"clolorVisionH_Fov":24,"clolorVisionV_Fov":"NaN","D_Fov":30}}""", "ClolorVisionV_Fov")]
+    [InlineData("""{"result":{"clolorVisionH_Fov":24,"clolorVisionV_Fov":18,"D_Fov":"Infinity"}}""", "D_Fov")]
+    public async Task FixedWhite255RequiresFiniteMeasurementsEvenWithoutFovLimits(string resultJson, string field)
+    {
+        using var data = new BatchData();
+        data.AddUniformityFiles();
+        data.Points.Add(CreatePoint("P_5", 100));
+        data.AddFov(4, null, resultJson);
+        var process = new White255Process { BatchResults = data.Source };
+        var recipes = process.Config.RecipeConfig;
+        foreach (var recipe in new[] { recipes.HorizontalFieldOfViewAngle, recipes.VerticalFieldOfViewAngle, recipes.DiagonalFieldOfViewAngle })
+        {
+            recipe.Min = 0;
+            recipe.Max = 0;
+        }
+        var ctx = CreateContext();
+
+        Assert.False(await process.Execute(ctx));
+        Assert.Contains($"实测字段 {field}", ctx.Result.Msg);
+        Assert.Null(ctx.ObjectiveTestResult.W255TestResult);
+    }
+
+    [Theory]
+    [InlineData(null, 12, 23.5, 24)]
+    [InlineData(0, 12, 23.5, 24)]
+    [InlineData(0, 0, 0, 0)]
+    public async Task FixedWhite255AppliesFovRecipeToExplicitMeasurements(int? resultCode, double measuredHorizontal, double lowerLimit, double expected)
+    {
+        using var data = new BatchData();
+        data.AddUniformityFiles();
+        data.Points.Add(CreatePoint("P_5", 100));
+        string payload = FormattableString.Invariant($$$"""{"result":{"CLOLORVISIONH_FOV":"{{{measuredHorizontal}}}","clolorVisionV_Fov":18,"D_Fov":30}}""");
+        data.AddFov(4, resultCode, payload);
+        var process = new White255Process { BatchResults = data.Source };
+        var horizontal = process.Config.RecipeConfig.HorizontalFieldOfViewAngle;
+        horizontal.Fix = 2;
+        horizontal.Min = lowerLimit;
+        if (lowerLimit == 0)
+            horizontal.Max = 0;
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        var result = Assert.IsType<W255TestResult>(ctx.ObjectiveTestResult.W255TestResult);
+        Assert.Equal(expected, result.HorizontalFieldOfViewAngle.Value);
+        Assert.Equal(18, result.VerticalFieldOfViewAngle.Value);
+        Assert.Equal(30, result.DiagonalFieldOfViewAngle.Value);
+        var row = Assert.Single(process.GetObjectiveCsvRows(ctx.Result), item => item.TestItem == "Horizontal_Field_Of_View_Angle");
+        Assert.Equal(expected.ToString(CultureInfo.InvariantCulture), row.TestValue);
+        Assert.Equal("degree", row.Unit);
+        Assert.Equal("pass", row.TestResult);
+    }
+
+    [Fact]
+    public async Task FixedWhite255ChecksLimitsAcrossFovRecordsInBatchOrder()
+    {
+        using var data = new BatchData();
+        data.AddUniformityFiles();
+        data.Points.Add(CreatePoint("P_5", 100));
+        data.AddFov(4, 0, """{"result":{"clolorVisionH_Fov":22,"clolorVisionV_Fov":18,"D_Fov":30}}""");
+        data.AddFov(5, 0, PassingFovJson);
+        var process = new White255Process { BatchResults = data.Source };
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.False(ctx.Result.Result);
+        Assert.Equal(24, ctx.ObjectiveTestResult.W255TestResult.HorizontalFieldOfViewAngle.Value);
+    }
+
     [Fact]
     public async Task RejectingWhitePreservesAnIndependentLegacyOrKeyedResult()
     {
@@ -176,28 +513,49 @@ public sealed class LuminanceChromaticityProcessTests
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("CV-luminance-center-");
         private readonly List<AlgResultMasterModel> masters = [new() { Id = 1, ImgFileType = ViewResultAlgType.POI_XYZ }];
-        private readonly Dictionary<int, DetailCommonModel> details = [];
+        private readonly Dictionary<int, List<DetailCommonModel>> details = [];
 
         internal List<PoiPointResultModel> Points { get; } = [];
+        internal List<int> PoiReads { get; } = [];
+        internal List<int> DetailReads { get; } = [];
         internal LuminanceChromaticityBatchResults Source => new()
         {
             ReadMasters = _ => masters,
-            ReadPoints = _ => Points,
-            ReadDetails = id => [details[id]],
+            ReadPoints = id => { PoiReads.Add(id); return Points; },
+            ReadDetails = id => { DetailReads.Add(id); return details[id]; },
         };
 
         internal void AddUniformityFiles()
         {
-            AddUniformity(2, "Luminance_uniformity", 0.9);
-            AddUniformity(3, "Color_uniformity", 0.01);
+            AddUniformityRecord(2, "Luminance_uniformity", null, """{"result":{"Value":0.9}}""");
+            AddUniformityRecord(3, "Color_uniformity", null, """{"result":{"Value":0.01}}""");
         }
 
-        private void AddUniformity(int id, string name, double value)
+        internal void AddUniformityRecord(int id, string name, int? resultCode, string? json)
+        {
+            masters.Add(new AlgResultMasterModel { Id = id, ImgFileType = ViewResultAlgType.PoiAnalysis, TName = name, ResultCode = resultCode });
+            details.Add(id, json == null ? [] : [WriteDetail(id, $"uniformity-{id}", json)]);
+        }
+
+        internal string AddFailedPoiRecord(int id)
+        {
+            string image = Path.Combine(directory.FullName, $"poi-{id}.cvcie");
+            File.WriteAllBytes(image, [1]);
+            masters.Add(new AlgResultMasterModel { Id = id, ImgFileType = ViewResultAlgType.POI_XYZ, ImgFile = image, ResultCode = -1 });
+            return image;
+        }
+
+        internal void AddFov(int id, int? resultCode, params string[] payloads)
+        {
+            masters.Add(new AlgResultMasterModel { Id = id, ImgFileType = ViewResultAlgType.FOV, ResultCode = resultCode });
+            details.Add(id, payloads.Select((payload, index) => WriteDetail(id, $"fov-{id}-{index}", payload)).ToList());
+        }
+
+        private DetailCommonModel WriteDetail(int masterId, string name, string json)
         {
             string path = Path.Combine(directory.FullName, name + ".json");
-            File.WriteAllText(path, JsonConvert.SerializeObject(new { result = new { Content = name, Value = value } }));
-            masters.Add(new AlgResultMasterModel { Id = id, ImgFileType = ViewResultAlgType.PoiAnalysis, TName = name });
-            details.Add(id, new() { PId = id, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path }) });
+            File.WriteAllText(path, json);
+            return new() { PId = masterId, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path }) };
         }
 
         public void Dispose()

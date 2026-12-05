@@ -12,6 +12,7 @@ internal class ColorVisionServiceHostService : ServiceBase
     private readonly Func<IServiceHostPipeServerLifetime> _serverFactory;
     private readonly IApplicationUpdateScanProtectionLifetime _scanProtection;
     private readonly IApplicationStartupIntegrityMonitorLifetime _startupIntegrityMonitor;
+    private readonly Action? _systemIntegrationUpdate;
     private readonly TimeProvider _timeProvider;
     private readonly Func<Task, TimeSpan, bool>? _waitForCompletion;
     private readonly Action<int> _requestAdditionalTime;
@@ -19,14 +20,28 @@ internal class ColorVisionServiceHostService : ServiceBase
     private readonly Action<Exception> _reportShutdownFailure;
     private IServiceHostPipeServerLifetime? _server;
     private Task? _runTask;
+    private Task _systemIntegrationTask = Task.CompletedTask;
     private Task? _shutdownTask;
 
     public ColorVisionServiceHostService()
         : this(
             static () => new ServiceHostPipeServer(new ServiceHostCommandHandler()),
             ApplicationUpdateScanProtectionService.Default,
-            startupIntegrityMonitor: ApplicationStartupIntegrityMonitor.Default)
+            startupIntegrityMonitor: ApplicationStartupIntegrityMonitor.Default,
+            systemIntegrationUpdate: UpdateSystemIntegrations)
     {
+    }
+
+    private static void UpdateSystemIntegrations()
+    {
+        try
+        {
+            RetiredCalibrationFileAssociation.Remove();
+        }
+        finally
+        {
+            CvRawSystemIntegration.Apply();
+        }
     }
 
     internal ColorVisionServiceHostService(
@@ -37,11 +52,13 @@ internal class ColorVisionServiceHostService : ServiceBase
         Action<int>? requestAdditionalTime = null,
         Action<TimeSpan>? reportOverBudget = null,
         Action<Exception>? reportShutdownFailure = null,
-        IApplicationStartupIntegrityMonitorLifetime? startupIntegrityMonitor = null)
+        IApplicationStartupIntegrityMonitorLifetime? startupIntegrityMonitor = null,
+        Action? systemIntegrationUpdate = null)
     {
         _serverFactory = serverFactory ?? throw new ArgumentNullException(nameof(serverFactory));
         _scanProtection = scanProtection ?? throw new ArgumentNullException(nameof(scanProtection));
         _startupIntegrityMonitor = startupIntegrityMonitor ?? NullApplicationStartupIntegrityMonitor.Instance;
+        _systemIntegrationUpdate = systemIntegrationUpdate;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _waitForCompletion = waitForCompletion;
         _requestAdditionalTime = requestAdditionalTime ?? RequestAdditionalTime;
@@ -89,9 +106,12 @@ internal class ColorVisionServiceHostService : ServiceBase
             {
                 _server = server;
                 _runTask = runTask;
+                if (_systemIntegrationUpdate != null)
+                    _systemIntegrationTask = Task.Run(_systemIntegrationUpdate);
             }
 
             ObserveRunFailure(runTask);
+            ObserveBackgroundFailure(_systemIntegrationTask, "System integration update");
             ServiceHostLog.Write("Service started.");
         }
         catch (Exception ex)
@@ -101,7 +121,8 @@ internal class ColorVisionServiceHostService : ServiceBase
                 server,
                 InvokeStop(server.StopAsync),
                 InvokeStop(_scanProtection.StopAsync),
-                InvokeStop(_startupIntegrityMonitor.StopAsync));
+                InvokeStop(_startupIntegrityMonitor.StopAsync),
+                _systemIntegrationTask);
             WaitForTerminalShutdown(rollbackTask);
             throw;
         }
@@ -154,7 +175,8 @@ internal class ColorVisionServiceHostService : ServiceBase
                 server,
                 serverStopTask,
                 scanStopTask,
-                startupIntegrityStopTask);
+                startupIntegrityStopTask,
+                _systemIntegrationTask);
             return _shutdownTask;
         }
     }
@@ -163,7 +185,8 @@ internal class ColorVisionServiceHostService : ServiceBase
         IServiceHostPipeServerLifetime? server,
         Task serverStopTask,
         Task scanStopTask,
-        Task startupIntegrityStopTask)
+        Task startupIntegrityStopTask,
+        Task systemIntegrationTask)
     {
         // Keep all post-admission cleanup inside the tracked task even when both
         // component stop tasks have already completed synchronously.
@@ -171,7 +194,7 @@ internal class ColorVisionServiceHostService : ServiceBase
 
         try
         {
-            await Task.WhenAll(serverStopTask, scanStopTask, startupIntegrityStopTask).ConfigureAwait(false);
+            await Task.WhenAll(serverStopTask, scanStopTask, startupIntegrityStopTask, systemIntegrationTask).ConfigureAwait(false);
         }
         catch
         {

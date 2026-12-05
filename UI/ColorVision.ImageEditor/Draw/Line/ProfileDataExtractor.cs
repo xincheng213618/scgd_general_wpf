@@ -58,14 +58,19 @@ namespace ColorVision.ImageEditor.Draw.Line
             PolylineAlgorithmRoi path = new(pixelPoints);
             AlgorithmInvocation invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageProfile, parameters, path);
             ImageSelectionScope scope = new(Guid.Empty, 0, bitmap.PixelWidth, bitmap.PixelHeight, bitmap.DpiX, bitmap.DpiY);
-            Int32Rect? slice = ReferenceEquals(runtime, ImageAlgorithmPlatform.Runtime)
-                ? ImageProfileAlgorithmProvider.GetDisplaySlice(path, parameters, scope) : null;
+            bool useStandardProvider = ReferenceEquals(runtime, ImageAlgorithmPlatform.Runtime);
+            Int32Rect? slice = useStandardProvider ? ImageProfileAlgorithmProvider.GetDisplaySlice(path, parameters, scope) : null;
 
-            AlgorithmImageBuffer input;
-            try { input = ImageAlgorithmInputFactory.Copy(bitmap, slice); }
+            ImageProfileAlgorithmProvider.DisplaySampleSnapshot? samples;
+            AlgorithmImageBuffer? input;
+            try
+            {
+                samples = useStandardProvider ? ImageProfileAlgorithmProvider.TryCaptureDisplaySamples(bitmap, path, parameters, scope, slice) : null;
+                input = samples == null ? ImageAlgorithmInputFactory.Copy(bitmap, slice) : null;
+            }
             catch (NotSupportedException) { return ProfileData.CreateSingleChannel([]); }
-            using AlgorithmImageBuffer inputLease = input;
-            using AlgorithmResult result = RunProfile(runtime, invocation, parameters, input, scope, slice).AsTask().GetAwaiter().GetResult();
+            using AlgorithmImageBuffer? inputLease = input;
+            using AlgorithmResult result = RunProfile(runtime, invocation, parameters, input, scope, slice, samples).AsTask().GetAwaiter().GetResult();
             if (result.Status != AlgorithmResultStatus.Succeeded) return ProfileData.CreateSingleChannel([]);
 
             AlgorithmTableArtifact table = result.GetArtifact<AlgorithmTableArtifact>("image-profile-samples")!;
@@ -79,18 +84,25 @@ namespace ColorVision.ImageEditor.Draw.Line
         }
 
         private static ValueTask<AlgorithmResult> RunProfile(AlgorithmRuntime runtime, AlgorithmInvocation invocation,
-            ImageProfileParameters parameters, AlgorithmImageBuffer input, ImageSelectionScope scope, Int32Rect? slice)
+            ImageProfileParameters parameters, AlgorithmImageBuffer? input, ImageSelectionScope scope, Int32Rect? slice,
+            ImageProfileAlgorithmProvider.DisplaySampleSnapshot? samples)
         {
+            if (samples != null)
+            {
+                ImageProfileAlgorithmProvider provider = new();
+                return runtime.Scheduler.ScheduleAsync(provider.Metadata, token =>
+                    ValueTask.FromResult(provider.ExecuteDisplaySamples(invocation, parameters, samples, scope, token)), default);
+            }
             if (slice is { } bounds)
             {
                 ImageProfileAlgorithmProvider provider = new();
                 return runtime.Scheduler.ScheduleAsync(provider.Metadata, token =>
-                    ValueTask.FromResult(provider.ExecuteDisplaySlice(invocation, parameters, input, bounds, scope, token)), default);
+                    ValueTask.FromResult(provider.ExecuteDisplaySlice(invocation, parameters, input!, bounds, scope, token)), default);
             }
             return runtime.Runner.RunAsync(new AlgorithmRunRequest
             {
                 Invocation = invocation,
-                Inputs = [new AlgorithmInput { Name = "source", Image = input }],
+                Inputs = [new AlgorithmInput { Name = "source", Image = input! }],
                 RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
             });
         }

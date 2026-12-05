@@ -91,24 +91,23 @@
                         <TextBox  BorderThickness="1" Width="100" Style="{StaticResource TextBox.Small}" Text="{Binding KBLVSacle}"/>
                     </StackPanel>
                     <DockPanel Margin="0,0">
-                        <Grid Width="20" Margin="5,0" DockPanel.Dock="Right" HorizontalAlignment="Left">
-                            <TextBlock Text="&#xE713;"  HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}">
+                        <Button Margin="5,0" DockPanel.Dock="Right" HorizontalAlignment="Left" Style="{DynamicResource CV.Button.SettingsIcon}"
+                                ContentTemplate="{x:Null}" Command="{Binding PoiConfig.EditCalibrationTemplateCommand}" ToolTip="{x:Static properties:Resources.EditTemplate}">
+                            <Button.Triggers>
+                                <EventTrigger RoutedEvent="Button.Click">
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="rotateTransform4" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" FillBehavior="Stop"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </EventTrigger>
+                            </Button.Triggers>
+                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
                                 <TextBlock.RenderTransform>
-                                    <RotateTransform x:Name="rotateTransform4" CenterX="8" CenterY="8"/>
+                                    <RotateTransform x:Name="rotateTransform4"/>
                                 </TextBlock.RenderTransform>
                             </TextBlock>
-                            <Button  Width="20" BorderBrush="Transparent" Background="Transparent" BorderThickness="0" Command="{Binding PoiConfig.EditCalibrationTemplateCommand}">
-                                <Button.Triggers>
-                                    <EventTrigger RoutedEvent="Button.Click">
-                                        <BeginStoryboard>
-                                            <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="rotateTransform4" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" FillBehavior="Stop"/>
-                                            </Storyboard>
-                                        </BeginStoryboard>
-                                    </EventTrigger>
-                                </Button.Triggers>
-                            </Button>
-                        </Grid>
+                        </Button>
                         <TextBlock Text="{x:Static properties:Resources.Calibration}"  Margin="0,0,5,0"/>
                         <ComboBox x:Name="ComboxCalibrationTemplate" ItemsSource="{Binding PoiConfig.CalibrationParams}" SelectedIndex="{Binding PoiConfig.CalibrationTemplateIndex}" Style="{StaticResource ComboBox.Small}" SelectedValuePath="Value" DisplayMemberPath="Key"/>
                     </DockPanel>
@@ -175,7 +174,7 @@
                                 <StackPanel  Margin="5" Visibility="{Binding PoiConfig.IsAreaRect,Converter={StaticResource bool2VisibilityConverter}}">
                                     <DockPanel Margin="0,2" >
                                         <Button Content="{x:Static properties:Resources.FindLightArea}" Margin="5,0,0,0" ToolTip="{x:Static properties:Resources.RunOnce}"  Click="FindLuminousArea_Click"   />
-                                        <Button Grid.Column="1" Margin="5,1,5,0" HorizontalAlignment="Left" Command="{Binding PoiConfig.FindLuminousAreaEditCommand}" Padding="2" Height="25" Width="25" >
+                                        <Button Grid.Column="1" Margin="5,1,5,0" HorizontalAlignment="Left" Command="{Binding PoiConfig.FindLuminousAreaEditCommand}" Height="25" Width="25" Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}">
                                             <Button.Triggers>
                                                 <EventTrigger RoutedEvent="Button.Click">
                                                     <BeginStoryboard>
@@ -185,7 +184,7 @@
                                                     </BeginStoryboard>
                                                 </EventTrigger>
                                             </Button.Triggers>
-                                            <TextBlock Text="&#xE713;"  HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" RenderTransformOrigin="0.5,0.5" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}">
+                                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
                                                 <TextBlock.RenderTransform>
                                                     <RotateTransform x:Name="rotateTransform21"/>
                                                 </TextBlock.RenderTransform>
@@ -351,9 +350,7 @@
                             <Button x:Name="button2" Margin="5"  Height="35" Width="130" FontWeight="Bold" HorizontalAlignment="Left"  Content="{x:Static properties:Resources.Draw}" Click="Button2_Click"/>
                             <DockPanel Margin="5,2">
                                 <Button Content="{x:Static properties:Resources.AutoDetectKeyRegions}" Click="DetectKeyRegions_Click" ToolTip="{x:Static properties:Resources.AutoDetectKeyRegionsToolTip}" Style="{StaticResource ButtonDefault.Small}" />
-                                <Button Margin="5,0,0,0" HorizontalAlignment="Left" Command="{Binding PoiConfig.DetectKeyRegionsEditCommand}" Padding="2" Height="25" Width="25" >
-                                    <TextBlock Text="&#xE713;" HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" RenderTransformOrigin="0.5,0.5" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}"/>
-                                </Button>
+                                <Button Margin="5,0,0,0" HorizontalAlignment="Left" Command="{Binding PoiConfig.DetectKeyRegionsEditCommand}" Height="25" Width="25" Style="{DynamicResource CV.Button.SettingsIcon}"/>
                             </DockPanel>
                         </StackPanel>
 

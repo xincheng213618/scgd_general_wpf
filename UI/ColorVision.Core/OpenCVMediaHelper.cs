@@ -48,6 +48,11 @@ namespace ColorVision.Core
         public static extern int M_TransformRawColorV1(int width, int height, int bpp, IntPtr raw, ulong rawBytes,
             in RawColorTransformV1 transform, int channel, IntPtr output, ulong outputFloats);
 
+        /// <summary>Replays X and Z into disjoint, caller-owned Float32 planes.</summary>
+        [DllImport(LibPath, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern int M_TransformRawColorXZV1(int width, int height, int bpp, IntPtr raw, ulong rawBytes,
+            in RawColorTransformV1 transform, IntPtr x, IntPtr z, ulong planeFloats);
+
         [DllImport(LibPath, CallingConvention = CallingConvention.Cdecl)]
         public static extern int M_CalculateRawPoiBatchV1(int width, int height, int bpp, IntPtr raw, ulong rawBytes,
             in RawColorTransformV1 transform, [In] PoiRequestV1[] requests, uint count, in PoiOptionsV2 options, [Out] PoiResultV1[] results);

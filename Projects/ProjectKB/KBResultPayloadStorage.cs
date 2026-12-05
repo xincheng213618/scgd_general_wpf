@@ -1,9 +1,13 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 using SqlSugar;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.ObjectModel;
 using System.Data;
 using System.IO;
 using System.IO.Compression;
+using System.Reflection;
 using System.Text;
 
 namespace ProjectKB
@@ -16,6 +20,8 @@ namespace ProjectKB
     internal static class KBResultPayloadStorage
     {
         private static readonly object DatabaseMaintenanceGate = new();
+        private static readonly JsonSerializerSettings StoredItemsJsonSettings = new() { ContractResolver = new StoredItemsContractResolver() };
+        private static readonly Encoding PayloadUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
         internal const string TableName = "KBItemMaster";
         internal const string LegacyItemsColumnName = "ItemsJson";
@@ -49,18 +55,17 @@ namespace ProjectKB
             ArgumentNullException.ThrowIfNull(item);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(item.Id);
 
-            string resultPayloadJson = SerializeResultPayload(item.Items);
-            byte[]? resultPayload = Compress(resultPayloadJson);
-            string? recipeSnapshotJson = item.RecipeSnapshot == null
-                ? null
-                : JsonConvert.SerializeObject(item.RecipeSnapshot);
-            byte[]? recipeSnapshotPayload = Compress(recipeSnapshotJson);
+            byte[]? resultPayload = CompressJson(CreateResultPayload(item.Items), StoredItemsJsonSettings);
+            byte[]? recipeSnapshotPayload = item.RecipeSnapshot is { } recipe ? CompressJson(recipe) : null;
 
-            db.Ado.ExecuteCommand(
+            int updatedRows = db.Ado.ExecuteCommand(
                 $"UPDATE \"{TableName}\" SET \"{ResultPayloadColumnName}\" = @result, \"{RecipeSnapshotColumnName}\" = @recipe WHERE \"Id\" = @id;",
                 new SugarParameter("@result", resultPayload ?? (object)DBNull.Value, System.Data.DbType.Binary),
                 new SugarParameter("@recipe", recipeSnapshotPayload ?? (object)DBNull.Value, System.Data.DbType.Binary),
                 new SugarParameter("@id", item.Id));
+            if (updatedRows != 1)
+                throw new InvalidOperationException(DisplayText.Format($"未能保存检测记录 {item.Id} 的按键明细及 Recipe 快照，数据库报告更新 {updatedRows} 行。"));
+
             item.IsResultPayloadLoaded = true;
         }
 
@@ -89,23 +94,32 @@ namespace ProjectKB
 
             DataRow row = table.Rows[0];
             string? resultPayloadJson = Decompress(ReadBytes(row[ResultPayloadColumnName]));
-            if (!string.IsNullOrEmpty(resultPayloadJson))
+            ObservableCollection<KBItem> items;
+            try
             {
-                item.Items = DeserializeResultPayload(resultPayloadJson);
+                if (!string.IsNullOrEmpty(resultPayloadJson))
+                {
+                    items = DeserializeResultPayload(resultPayloadJson);
+                }
+                else
+                {
+                    string? legacyItemsJson = ReadText(row[LegacyItemsColumnName]);
+                    items = string.IsNullOrEmpty(legacyItemsJson)
+                        ? new ObservableCollection<KBItem>()
+                        : RequireValidItems(DeserializeLegacyItems(legacyItemsJson) ?? new());
+                }
             }
-            else
+            catch (JsonException ex)
             {
-                string? legacyItemsJson = ReadText(row[LegacyItemsColumnName]);
-                item.Items = string.IsNullOrEmpty(legacyItemsJson)
-                    ? new ObservableCollection<KBItem>()
-                    : JsonConvert.DeserializeObject<ObservableCollection<KBItem>>(legacyItemsJson)
-                        ?? new ObservableCollection<KBItem>();
+                throw new InvalidDataException(DisplayText.Format($"检测记录 {item.Id} 的按键明细无法读取：{ex.Message}"), ex);
             }
 
             string? recipeSnapshotJson = Decompress(ReadBytes(row[RecipeSnapshotColumnName]));
-            item.RecipeSnapshot = string.IsNullOrWhiteSpace(recipeSnapshotJson)
+            KBRecipeSnapshot? recipeSnapshot = string.IsNullOrWhiteSpace(recipeSnapshotJson)
                 ? null
                 : JsonConvert.DeserializeObject<KBRecipeSnapshot>(recipeSnapshotJson);
+            item.Items = items;
+            item.RecipeSnapshot = recipeSnapshot;
             item.IsResultPayloadLoaded = true;
         }
 
@@ -141,6 +155,18 @@ namespace ProjectKB
             return output.ToArray();
         }
 
+        private static byte[]? CompressJson(object value, JsonSerializerSettings? settings = null)
+        {
+            using var output = new MemoryStream();
+            using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
+            using (var writer = new StreamWriter(gzip, PayloadUtf8, leaveOpen: true))
+            using (var json = new JsonTextWriter(writer) { CloseOutput = false })
+            {
+                JsonSerializer.CreateDefault(settings).Serialize(json, value);
+            }
+            return output.Length == 0 ? null : output.ToArray();
+        }
+
         internal static string? Decompress(byte[]? payload)
         {
             if (payload == null || payload.Length == 0)
@@ -149,26 +175,65 @@ namespace ProjectKB
             using var input = new MemoryStream(payload, writable: false);
             using var gzip = new GZipStream(input, CompressionMode.Decompress);
             using var reader = new StreamReader(gzip, Encoding.UTF8, detectEncodingFromByteOrderMarks: false);
-            return reader.ReadToEnd();
+
+            // The gzip trailer gives the last member's UTF-8 byte count, which is only a buffer-size hint.
+            const int maxPooledCharacters = 256 * 1024;
+            uint utf8Length = payload.Length >= sizeof(uint)
+                ? BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(payload.Length - sizeof(uint)))
+                : 0;
+            if (utf8Length == 0 || utf8Length > maxPooledCharacters)
+                return reader.ReadToEnd();
+
+            char[] buffer = ArrayPool<char>.Shared.Rent((int)utf8Length);
+            try
+            {
+                int count = reader.ReadBlock(buffer, 0, buffer.Length);
+                if (count < buffer.Length || reader.Peek() < 0)
+                    return new string(buffer, 0, count);
+
+                return string.Concat(buffer.AsSpan(0, count), reader.ReadToEnd().AsSpan());
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+            }
         }
 
         internal static string SerializeResultPayload(IEnumerable<KBItem> items)
+            => JsonConvert.SerializeObject(CreateResultPayload(items), StoredItemsJsonSettings);
+
+        private static KBResultPayload CreateResultPayload(IEnumerable<KBItem> items)
         {
             ArgumentNullException.ThrowIfNull(items);
-            return JsonConvert.SerializeObject(new KBResultPayload
+            return new KBResultPayload
             {
-                Items = new ObservableCollection<KBItem>(items),
-            });
+                Items = RequireValidItems(new ObservableCollection<KBItem>(items)),
+            };
         }
 
         internal static ObservableCollection<KBItem> DeserializeResultPayload(string json)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(json);
-            KBResultPayload payload = JsonConvert.DeserializeObject<KBResultPayload>(json)
+            KBResultPayload payload = JsonConvert.DeserializeObject<KBResultPayload>(json, StoredItemsJsonSettings)
                 ?? throw new InvalidDataException("KB 结果载荷为空。");
             if (payload.SchemaVersion <= 0 || payload.SchemaVersion > KBResultPayload.CurrentSchemaVersion)
                 throw new InvalidDataException($"不支持的 KB 结果载荷版本：{payload.SchemaVersion}。");
-            return payload.Items ?? new ObservableCollection<KBItem>();
+            return RequireValidItems(payload.Items ?? new());
+        }
+
+        internal static ObservableCollection<KBItem>? DeserializeLegacyItems(string json) =>
+            JsonConvert.DeserializeObject<ObservableCollection<KBItem>>(json, StoredItemsJsonSettings);
+
+        internal static string? GetInvalidItemsReason(IEnumerable<KBItem>? items) =>
+            items == null || items.Any(item => item is null)
+                ? DisplayText.Get("该检测记录包含空的按键明细，请修复记录后重试。")
+                : null;
+
+        private static ObservableCollection<KBItem> RequireValidItems(ObservableCollection<KBItem> items)
+        {
+            if (GetInvalidItemsReason(items) is string reason)
+                throw new InvalidDataException(reason);
+            return items;
         }
 
         private static void EnsureColumn(SqlSugarClient db, string columnName, string sqliteType)
@@ -188,6 +253,20 @@ namespace ProjectKB
         private static string? ReadText(object value)
         {
             return value == DBNull.Value ? null : Convert.ToString(value);
+        }
+
+        private sealed class StoredItemsContractResolver : DefaultContractResolver
+        {
+            protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization memberSerialization)
+            {
+                JsonProperty property = base.CreateProperty(member, memberSerialization);
+                if (member.DeclaringType == typeof(KBItem) && (member.Name is nameof(KBItem.Lv) or nameof(KBItem.Lc)))
+                {
+                    property.Required = Required.Always;
+                    property.DefaultValueHandling = DefaultValueHandling.Include;
+                }
+                return property;
+            }
         }
     }
 

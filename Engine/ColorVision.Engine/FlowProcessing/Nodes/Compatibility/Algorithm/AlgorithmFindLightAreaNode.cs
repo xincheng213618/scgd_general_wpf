@@ -8,6 +8,7 @@ using ST.Library.UI.NodeEditor;
 namespace FlowEngineLib.Node.Algorithm;
 
 [STNode("Algorithm", CategoryOrder = 320)]
+[System.Obsolete("Retained for loading existing AA flows. Use LocalFindLuminousAreaNode for new flows.")]
 [STNodeSerializationModel("FlowEngineLib.dll|FlowEngineLib.Node.Algorithm.AlgorithmFindLightAreaNode")]
 public class AlgorithmFindLightAreaNode : CVBaseServerNode
 {

@@ -48,6 +48,20 @@ public sealed class DeviceCameraAssociationTests
         Assert.Equal("physical-id", device.ResolveCameraId("stale-explicit-id"));
     }
 
+    [Fact]
+    public void AttachingPhysicalCameraAppliesPersistedLimitsBeforeAnyEdits()
+    {
+        var device = CreateDevice(new ConfigCamera { CameraCode = "physical-1", ExpTimeMax = 90000 });
+        var physical = CreatePhysicalCamera("physical-1", "camera-1");
+        physical.Config.CameraParameterLimit.Gain.Maximum = 50;
+        physical.Config.CameraParameterLimit.Exposure.Maximum = 45000;
+
+        device.PhyCamera = physical;
+
+        Assert.Equal(50f, device.Config.GainRange.Maximum);
+        Assert.Equal(45000d, device.Config.ExpTimeMax);
+    }
+
     [Theory]
     [InlineData("local")]
     [InlineData("video")]

@@ -22,6 +22,8 @@ namespace ColorVision.ImageEditor.Algorithms
         private double RadiusX { get; init; }
         private double RadiusY { get; init; }
         private IReadOnlyList<AlgorithmPoint> Points { get; init; } = Array.Empty<AlgorithmPoint>();
+        private bool _containsUsesScanlines;
+        private int _circleScanlineFirstY;
 
         public int MinimumX { get; private init; }
         public int MinimumY { get; private init; }
@@ -86,7 +88,9 @@ namespace ColorVision.ImageEditor.Algorithms
         public bool Contains(int x, int y) => Kind switch
         {
             AlgorithmPixelRoiKind.Rectangle => x >= Left && x < Right && y >= Top && y < Bottom,
-            AlgorithmPixelRoiKind.Circle => Math.Pow((x - CenterX) / RadiusX, 2) + Math.Pow((y - CenterY) / RadiusY, 2) <= 1 + BoundaryTolerance,
+            AlgorithmPixelRoiKind.Circle when _containsUsesScanlines => ContainsCircleScanline(x, y),
+            AlgorithmPixelRoiKind.Circle => ContainsCircle(x, y),
+            AlgorithmPixelRoiKind.Polygon when _containsUsesScanlines => PreparedPolygon!.Contains(x, y),
             AlgorithmPixelRoiKind.Polygon => ContainsPolygon(x, y),
             _ => false,
         };
@@ -94,55 +98,73 @@ namespace ColorVision.ImageEditor.Algorithms
         internal (int Start, int End)[]? CircleScanlines { get; private set; }
         internal PolygonScanlines? PreparedPolygon { get; private set; }
 
-        internal AlgorithmPixelRoi WithPolygonScanlines(CancellationToken token)
+        internal AlgorithmPixelRoi WithPolygonScanlines(CancellationToken token,
+            (int MinimumX, int MinimumY, int MaximumXExclusive, int MaximumYExclusive)? samplingBounds = null)
         {
             if (Kind != AlgorithmPixelRoiKind.Polygon || IsEmpty) return this;
-            var scanlines = PolygonScanlines.Create(Points, MinimumX, MinimumY, MaximumXExclusive, MaximumYExclusive, BoundaryTolerance, token);
+            var (left, top, right, bottom) = samplingBounds ?? (MinimumX, MinimumY, MaximumXExclusive, MaximumYExclusive);
+            var scanlines = PolygonScanlines.Create(Points, left, top, right, bottom, BoundaryTolerance, token);
             if (scanlines == null) return this;
             var prepared = (AlgorithmPixelRoi)MemberwiseClone();
             prepared.PreparedPolygon = scanlines;
+            prepared._containsUsesScanlines = samplingBounds.HasValue;
             return prepared;
         }
 
-        internal AlgorithmPixelRoi WithCircleScanlines(CancellationToken token)
+        internal AlgorithmPixelRoi WithCircleScanlines(CancellationToken token,
+            (int MinimumX, int MinimumY, int MaximumXExclusive, int MaximumYExclusive)? samplingBounds = null)
         {
-            if (Kind != AlgorithmPixelRoiKind.Circle || IsEmpty || MaximumXExclusive - MinimumX < MinimumCircleScanlineWidth
-                || MaximumYExclusive - MinimumY > MaximumCircleScanlines
+            if (Kind != AlgorithmPixelRoiKind.Circle || IsEmpty) return this;
+            var (left, top, right, bottom) = samplingBounds ?? (MinimumX, MinimumY, MaximumXExclusive, MaximumYExclusive);
+            if (right - left < MinimumCircleScanlineWidth || bottom - top > MaximumCircleScanlines
                 || !double.IsFinite(CenterX) || !double.IsFinite(CenterY)
                 || !double.IsFinite(RadiusX) || RadiusX <= 0 || !double.IsFinite(RadiusY) || RadiusY <= 0)
                 return this;
 
-            var scanlines = new (int Start, int End)[MaximumYExclusive - MinimumY];
-            int closestX = (int)Math.Clamp(Math.Round(CenterX), MinimumX, MaximumXExclusive - 1);
-            for (int y = MinimumY; y < MaximumYExclusive; y++)
+            var scanlines = new (int Start, int End)[bottom - top];
+            int closestX = (int)Math.Clamp(Math.Round(CenterX), left, right - 1);
+            for (int y = top; y < bottom; y++)
             {
-                if (((y - MinimumY) & 31) == 0) token.ThrowIfCancellationRequested();
-                if (!Contains(closestX, y)) continue;
+                if (((y - top) & 31) == 0) token.ThrowIfCancellationRequested();
+                if (!ContainsCircle(closestX, y)) continue;
 
-                // Membership is monotonic on each side of the closest sample. Use Contains
-                // at the endpoints to retain its tolerance and floating-point decisions.
-                int low = MinimumX, high = closestX;
+                // Membership is monotonic on each side of the closest sample.
+                int low = left, high = closestX;
                 while (low < high)
                 {
                     int middle = low + (high - low) / 2;
-                    if (Contains(middle, y)) high = middle;
+                    if (ContainsCircle(middle, y)) high = middle;
                     else low = middle + 1;
                 }
                 int start = low;
                 low = closestX;
-                high = MaximumXExclusive - 1;
+                high = right - 1;
                 while (low < high)
                 {
                     int middle = low + (high - low + 1) / 2;
-                    if (Contains(middle, y)) low = middle;
+                    if (ContainsCircle(middle, y)) low = middle;
                     else high = middle - 1;
                 }
-                scanlines[y - MinimumY] = (start, low + 1);
+                scanlines[y - top] = (start, low + 1);
             }
             // The display runner can reuse the original region across executions.
             var prepared = (AlgorithmPixelRoi)MemberwiseClone();
             prepared.CircleScanlines = scanlines;
+            prepared._circleScanlineFirstY = top;
+            prepared._containsUsesScanlines = samplingBounds.HasValue;
             return prepared;
+        }
+
+        private bool ContainsCircle(int x, int y)
+            => Math.Pow((x - CenterX) / RadiusX, 2) + Math.Pow((y - CenterY) / RadiusY, 2) <= 1 + BoundaryTolerance;
+
+        private bool ContainsCircleScanline(int x, int y)
+        {
+            var scanlines = CircleScanlines!;
+            int row = y - _circleScanlineFirstY;
+            if ((uint)row >= (uint)scanlines.Length) return false;
+            var (start, end) = scanlines[row];
+            return x >= start && x < end;
         }
 
         public (int MinimumX, int MinimumY, int MaximumXExclusive, int MaximumYExclusive) GetSamplingBounds(AlgorithmImageBuffer image)

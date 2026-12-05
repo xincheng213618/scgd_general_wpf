@@ -14,8 +14,4 @@ final class OperationsConnectionPreference {
     static boolean prefersRelay(String value) {
         return RELAY.equals(normalize(value));
     }
-
-    static boolean canFallbackAfter(String errorCode) {
-        return errorCode == null || !errorCode.contains("unknown_or_revoked_device");
-    }
 }

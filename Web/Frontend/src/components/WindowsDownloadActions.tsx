@@ -1,77 +1,90 @@
 import { CloudDownloadOutlined, DownOutlined, FileDoneOutlined } from '@ant-design/icons'
-import { Button, Dropdown, Space } from 'antd'
-import type { DownloadAssistant, ReleaseArtifact } from '../types/site'
+import type { ReactNode } from 'react'
+import type { DownloadArtifact, DownloadAssistant } from '../types/site'
 import { downloadPath, humanSize } from '../utils/format'
+import { DisclosureMenu } from './DisclosureMenu'
 
 interface WindowsDownloadActionsProps {
   assistant?: DownloadAssistant | null
-  installer?: ReleaseArtifact
+  installer?: DownloadArtifact
+  installerHref?: string
   className?: string
   size?: 'large' | 'middle'
 }
 
-export function WindowsDownloadActions({ assistant, installer, className, size = 'middle' }: WindowsDownloadActionsProps) {
-  const items = [
-    {
-      key: 'assistant',
-      icon: <CloudDownloadOutlined />,
-      disabled: !assistant?.relative_path,
-      label: assistant?.relative_path ? (
-        <a className="windows-download-option" href={downloadPath(assistant.relative_path)} download>
-          <strong>下载助手 <small>{humanSize(assistant.size)}</small></strong>
-          <span>联网获取最新版 · 需要 .NET Framework 4.8</span>
-        </a>
-      ) : (
-        <span className="windows-download-option">
-          <strong>下载助手</strong>
-          <span>暂未提供，可直接下载完整安装包</span>
-        </span>
-      ),
-    },
-    {
-      key: 'installer',
-      icon: <FileDoneOutlined />,
-      disabled: !installer?.relative_path,
-      label: installer?.relative_path ? (
-        <a className="windows-download-option" href={downloadPath(installer.relative_path)} download>
-          <strong>完整安装包 <small>{installer.size ? humanSize(installer.size) : ''}</small></strong>
-          <span>{installer.version ? `v${installer.version} · ` : ''}下载后直接运行，也可保存到 U 盘</span>
-        </a>
-      ) : (
-        <span className="windows-download-option">
-          <strong>完整安装包</strong>
-          <span>暂无可下载版本</span>
-        </span>
-      ),
-    },
-  ]
+export function WindowsDownloadActions({ assistant, installer, installerHref, className, size = 'middle' }: WindowsDownloadActionsProps) {
+  const fullInstallerHref = installer?.relative_path ? installerHref ?? downloadPath(installer.relative_path) : undefined
+  const assistantHref = assistant?.relative_path ? downloadPath(assistant.relative_path) : undefined
+  const mainClassName = `windows-download-button windows-download-primary ${className ?? ''}`
+  const mainLabel = <><CloudDownloadOutlined aria-hidden /> 下载 Windows 桌面端</>
 
   return (
-    <Space.Compact className="windows-download-actions" size={size}>
-      <Button
-        className={className}
-        type="primary"
-        size={size}
-        shape="round"
-        icon={<CloudDownloadOutlined />}
-        href={installer?.relative_path ? downloadPath(installer.relative_path) : undefined}
-        download
-        disabled={!installer?.relative_path}
-        title={installer?.relative_path ? `完整安装包${installer.version ? ` v${installer.version}` : ''}${installer.size ? ` · ${humanSize(installer.size)}` : ''}` : '暂无可下载版本'}
+    <div className={`windows-download-actions windows-download-${size}`}>
+      {fullInstallerHref ? (
+        <a
+          className={mainClassName}
+          href={fullInstallerHref}
+          download
+          title={`完整安装包${installer?.version ? ` v${installer.version}` : ''}${installer?.size ? ` · ${humanSize(installer.size)}` : ''}`}
+        >
+          {mainLabel}
+        </a>
+      ) : (
+        <button type="button" className={mainClassName} title="暂无可下载版本" disabled>{mainLabel}</button>
+      )}
+      <DisclosureMenu
+        label="选择 Windows 下载方式"
+        trigger={<DownOutlined aria-hidden />}
+        buttonClassName={`windows-download-button windows-download-toggle ${className ?? ''}`}
+        panelClassName="windows-download-menu"
+        disabled={!assistantHref && !fullInstallerHref}
       >
-        下载 Windows 桌面端
-      </Button>
-      <Dropdown menu={{ items, className: 'windows-download-menu' }} trigger={['click']} placement="bottomRight">
-        <Button
-          className={`windows-download-toggle ${className || ''}`}
-          type="primary"
-          size={size}
-          shape="round"
-          icon={<DownOutlined />}
-          aria-label="选择 Windows 下载方式"
-          disabled={!assistant?.relative_path && !installer?.relative_path}
+        <DownloadOption
+          icon={<CloudDownloadOutlined aria-hidden />}
+          title="下载助手"
+          description={assistantHref ? '联网获取最新版 · 需要 .NET Framework 4.8' : '暂未提供，可直接下载完整安装包'}
+          size={assistantHref && assistant ? humanSize(assistant.size) : undefined}
+          href={assistantHref}
         />
-      </Dropdown>
-    </Space.Compact>
+        <DownloadOption
+          icon={<FileDoneOutlined aria-hidden />}
+          title="完整安装包"
+          description={fullInstallerHref
+            ? `${installer?.version ? `v${installer.version} · ` : ''}下载后直接运行，也可保存到 U 盘`
+            : '暂无可下载版本'}
+          size={installer?.size ? humanSize(installer.size) : undefined}
+          href={fullInstallerHref}
+        />
+      </DisclosureMenu>
+    </div>
+  )
+}
+
+function DownloadOption({
+  icon,
+  title,
+  description,
+  size,
+  href,
+}: {
+  icon: ReactNode
+  title: string
+  description: string
+  size?: string
+  href?: string
+}) {
+  const label = (
+    <>
+      {icon}
+      <span className="windows-download-option">
+        <strong>{title}{size && <small>{size}</small>}</strong>
+        <span>{description}</span>
+      </span>
+    </>
+  )
+  return href ? (
+    <a className="disclosure-menu-item" href={href} download>{label}</a>
+  ) : (
+    <span className="disclosure-menu-item" aria-disabled="true">{label}</span>
   )
 }

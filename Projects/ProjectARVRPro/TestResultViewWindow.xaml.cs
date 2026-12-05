@@ -130,7 +130,7 @@ namespace ProjectARVRPro
                 sb.AppendLine($"{EscapeCsvField(item.Name)},{EscapeCsvField(item.TestValue)},{item.Value:F4},{item.LowLimit:F4},{item.UpLimit:F4},{EscapeCsvField(item.Unit)},{testResult}");
             }
 
-            File.WriteAllText(filePath, sb.ToString(), Encoding.UTF8);
+            AtomicResultFile.Write(filePath, stagingPath => File.WriteAllText(stagingPath, sb.ToString(), Encoding.UTF8));
         }
 
         private static string EscapeCsvField(string? field)

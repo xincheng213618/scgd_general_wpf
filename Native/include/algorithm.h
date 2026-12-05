@@ -11,6 +11,7 @@
 /// <param name="image"></param>
 /// <returns></returns>
 cv::Mat removeMoire(const cv::Mat& image);
+void removeMoireInRowBands(const cv::Mat& image, cv::Mat& output);
 /// <summary>
 /// 寻找发光去
 /// </summary>

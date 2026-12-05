@@ -88,7 +88,7 @@ namespace WindowsServicePlugin.ServiceManager
                 ? (string.IsNullOrWhiteSpace(Config.Database) ? ServiceDatabaseVersionMap.Version4DatabaseName : Config.Database.Trim())
                 : database.Trim();
             string appUser = string.IsNullOrWhiteSpace(Config.AppUser) || string.Equals(Config.AppUser, "root", StringComparison.OrdinalIgnoreCase)
-                ? "cv"
+                ? MySqlServiceConfig.DefaultAppUser
                 : Config.AppUser.Trim();
 
             return (
@@ -395,23 +395,23 @@ namespace WindowsServicePlugin.ServiceManager
             SaveConfig();
         }
 
-        public bool ApplyRootPassword(Action<string> logCallback)
+        public bool ApplyRootPassword(string targetPassword, Action<string> logCallback)
         {
-            if (string.IsNullOrWhiteSpace(Config.RootPassword))
+            Helper.Port = GetConfiguredPort(ServiceManagerConfig.Instance.MySqlPort);
+            if (string.IsNullOrWhiteSpace(targetPassword))
             {
-                logCallback("请先输入 root 密码");
-                return false;
+                targetPassword = ServiceInstallBusinessCredentials.GeneratePassword();
+                logCallback("未填写 root 密码，已生成新密码");
             }
 
-            if (IsRootPasswordUsable(Config.RootPassword))
+            if (IsRootPasswordUsable(targetPassword))
             {
-                SaveConfig();
-                logCallback("root 密码验证通过并已保存");
-                return true;
+                Config.RootPassword = targetPassword;
+                return SaveAppliedCredentials("root 密码验证通过", logCallback);
             }
 
             logCallback("root 密码不可用，准备通过后台服务强制重置为当前输入的 root 密码...");
-            return ForceResetRootPassword(Config.RootPassword, logCallback);
+            return ForceResetRootPassword(targetPassword, logCallback);
         }
 
         private bool ForceResetRootPassword(string targetPassword, Action<string> logCallback)
@@ -442,6 +442,8 @@ namespace WindowsServicePlugin.ServiceManager
 
             bool serviceExists = Config.IsInstalled || Helper.IsInstalled;
             bool shouldRestart = Config.IsRunning || Helper.IsRunning;
+            bool saved = false;
+            bool restarted = true;
             try
             {
                 if (serviceExists)
@@ -461,18 +463,17 @@ namespace WindowsServicePlugin.ServiceManager
                 }
 
                 Config.RootPassword = targetPassword;
-                SaveConfig();
-                RefreshConfigFromHelper();
-                logCallback("root 密码强制重置成功");
-                return true;
+                saved = SaveAppliedCredentials("root 密码已重置", logCallback);
             }
             finally
             {
                 if (serviceExists && shouldRestart)
                 {
-                    await ServiceHostWindowsServiceController.ExecuteAsync(Helper.ServiceName, ServiceHostServiceOperation.Start, logCallback, "MySQL").ConfigureAwait(false);
+                    restarted = await ServiceHostWindowsServiceController.ExecuteAsync(Helper.ServiceName, ServiceHostServiceOperation.Start, logCallback, "MySQL").ConfigureAwait(false);
                 }
             }
+
+            return saved && restarted;
         }
 
         public bool CreateOrUpdateUser(Action<string> logCallback)
@@ -482,28 +483,40 @@ namespace WindowsServicePlugin.ServiceManager
 
         public bool CreateOrUpdateUser(string database, Action<string> logCallback)
         {
-            if (string.IsNullOrWhiteSpace(Config.AppUser) || string.IsNullOrWhiteSpace(Config.AppPassword) || string.IsNullOrWhiteSpace(database))
-            {
-                logCallback("请填写用户、密码、数据库");
-                return false;
-            }
-
-            bool ok = Helper.CreateAppUser(Config.RootPassword, Config.AppUser, Config.AppPassword, database, logCallback);
-            if (!ok)
-            {
-                logCallback("创建/更新业务用户失败，请确认 root 密码是否正确");
-                return false;
-            }
-
-            SaveConfig();
-            return true;
+            return EnsureBusinessUserForInstall(database, logCallback);
         }
 
-        public void GenerateRandomRootPassword(Action<string> logCallback)
+        internal bool EnsureBusinessUserForInstall(string database, Action<string> logCallback, string? passwordOverride = null)
         {
-            Config.RootPassword = MySqlServiceHelper.GenerateRandomPassword();
-            SaveConfig();
-            logCallback($"已生成随机 root 密码: {Config.RootPassword}");
+            if (string.IsNullOrWhiteSpace(database) || string.IsNullOrWhiteSpace(Config.RootPassword))
+            {
+                logCallback("请填写目标数据库并先应用 root 密码");
+                return false;
+            }
+
+            string host = Config.Host;
+            int port = GetConfiguredPort(ServiceManagerConfig.Instance.MySqlPort);
+            var (user, password) = ServiceInstallBusinessCredentials.Resolve(Config, passwordOverride);
+            if (string.IsNullOrWhiteSpace(passwordOverride ?? Config.AppPassword) || user != Config.AppUser)
+                logCallback($"已为业务用户 {user} 生成新密码，准备应用");
+
+            if (!Helper.CreateAppUser(host, port, Config.RootPassword, user, password, database, logCallback))
+            {
+                return false;
+            }
+
+            Config.AppUser = user;
+            Config.AppPassword = password;
+            // MySQL 已修改密码，先保存凭据，以便后续连接或配置同步失败时重试。
+            return SaveAppliedCredentials($"业务用户 {user} 的密码已应用", logCallback)
+                && Helper.TestConnection(host, port, user, password, database, logCallback);
+        }
+
+        private bool SaveAppliedCredentials(string appliedMessage, Action<string> logCallback)
+        {
+            bool saved = ConfigHandler.GetInstance().TrySave(Config, out string error);
+            logCallback(saved ? $"{appliedMessage}并已保存" : $"{appliedMessage}，但保存配置失败: {error}");
+            return saved;
         }
 
         public void SetSqlScriptPath(string sqlScriptPath)
@@ -692,8 +705,8 @@ namespace WindowsServicePlugin.ServiceManager
             string targetPassword = Config.RootPassword;
             if (string.IsNullOrWhiteSpace(targetPassword))
             {
-                targetPassword = MySqlServiceHelper.GenerateRandomPassword();
-                logCallback($"未保存 root 密码，已生成新的 root 密码: {targetPassword}");
+                targetPassword = ServiceInstallBusinessCredentials.GeneratePassword();
+                logCallback("未保存 root 密码，已生成新的 root 密码");
             }
 
             if (!ForceResetRootPassword(targetPassword, logCallback))
@@ -768,14 +781,11 @@ namespace WindowsServicePlugin.ServiceManager
                 Config.Port = legacyConfig.Port;
                 changed = true;
             }
-            if (string.IsNullOrWhiteSpace(Config.AppUser) && !string.IsNullOrWhiteSpace(legacyConfig.UserName))
+            int port = GetConfiguredPort(ServiceManagerConfig.Instance.MySqlPort);
+            if (ServiceInstallBusinessCredentials.TryGetLegacyCredentials(Config, legacyConfig, port) is { } legacyCredentials)
             {
-                Config.AppUser = legacyConfig.UserName;
-                changed = true;
-            }
-            if (string.IsNullOrWhiteSpace(Config.AppPassword) && !string.IsNullOrWhiteSpace(legacyConfig.UserPwd))
-            {
-                Config.AppPassword = legacyConfig.UserPwd;
+                Config.AppUser = legacyCredentials.User;
+                Config.AppPassword = legacyCredentials.Password;
                 changed = true;
             }
             if (string.IsNullOrWhiteSpace(Config.Database) && !string.IsNullOrWhiteSpace(legacyConfig.Database))
@@ -786,7 +796,7 @@ namespace WindowsServicePlugin.ServiceManager
 
             if (changed)
             {
-                Config.Port = GetConfiguredPort(ServiceManagerConfig.Instance.MySqlPort);
+                Config.Port = port;
                 SaveConfig();
             }
         }
@@ -907,13 +917,14 @@ namespace WindowsServicePlugin.ServiceManager
 
             MySqlConfig connection = MySqlSetting.Instance.MySqlConfig;
             connection.Host = Config.Host;
-            connection.Port = Config.Port;
+            connection.Port = GetConfiguredPort(ServiceManagerConfig.Instance.MySqlPort);
             connection.UserName = Config.AppUser;
             connection.UserPwd = Config.AppPassword;
             connection.Database = normalizedDatabase;
 
             SaveConfig();
-            ConfigHandler.GetInstance().Save<MySqlSetting>();
+            if (!ConfigHandler.GetInstance().TrySave(MySqlSetting.Instance, out string error))
+                throw new InvalidOperationException($"无法保存桌面端 MySQL 连接配置: {error}");
         }
 
         private static void LogServiceHostFailure(ServiceHostResponse response, Action<string> logCallback)

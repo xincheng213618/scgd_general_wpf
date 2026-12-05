@@ -20,10 +20,12 @@ related: ["algorithms.index","algorithms.json-templates","engine.results"]
 
 灯条检测和像素级灯珠检测保留模板数据和历史结果读取路径，供旧流程包解析与历史结果排查。区分同编码模板时同时核对模板类型、字典号和请求事件。
 
+`OLED_FindDotsArrayOutFile`（类型 26）的历史预览依次查找原库明细附件、本条记录的结果图和源图。选用路径存在且有对应打开器的文件。没有可用文件时清空预览。
+
 | 历史模板 | 标识 | 请求区分 |
 | --- | --- | --- |
 | `TemplateLEDStripDetection` | `LEDStripDetection`，字典 `21` | `Event_LED_StripDetection` 的旧版参数 |
 | `TemplateLEDStripDetectionV2` | `LEDStripDetection`，字典 `26` | 同事件，`Version = "2.0"`，可附 POI 模板 |
 | `TemplateLedCheck` | `FindLED`，强类型 | `Event_LED_Check_GetData`，使用灯珠模板和 POI 模板 |
 
-`ViewHandleLEDStripDetectionV2` 从历史明细引用的 JSON 结果文件读取点位，排查时先确认结果版本和文件可读性。`ViewHandleLedCheck` 的 `CanHandle` 为空，自动分发不接管其专用历史结果显示。
+`ViewHandleLEDStripDetectionV2` 从历史明细引用的 JSON 文件读取点位。`result: []` 表示未检出灯条，可导出只有表头的 CSV。明细缺失、文件不可读或点位数据无效时，导出报错并保留已有 CSV。恢复明细或文件后，可对同一条历史记录重新导出。`ViewHandleLedCheck` 的 `CanHandle` 为空，自动分发不接管其专用历史结果显示。

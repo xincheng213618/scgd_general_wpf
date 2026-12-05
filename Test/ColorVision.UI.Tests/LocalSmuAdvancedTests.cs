@@ -1,3 +1,4 @@
+using ColorVision.Engine;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Configs;
@@ -27,6 +28,56 @@ namespace ColorVision.UI.Tests;
 
 public sealed class LocalSmuAdvancedTests
 {
+    [Theory]
+    [InlineData(true, 3.2, 100, 6, 0.1)]
+    [InlineData(false, 350, 3.2, 1, 6)]
+    public void Keithley2604BPulseSuggestionChangesRangesWithoutChangingTheRequestedOutput(bool voltageSource, double peak,
+        double limit, double sourceRange, double measureRange)
+    {
+        var settings = new LocalSmuSettings { Waveform = SmuWaveform.Pulse, IsSourceV = voltageSource,
+            SourceValue = peak, Limit = limit, FilterCount = 0, PulseWidth = 0.76, PulsePeriod = 16.67,
+            PulseMeasureDelay = 0.3, Nplc = 0.01 };
+
+        settings.ApplyKeithley2604BPulseSettings();
+
+        Assert.Equal(sourceRange, settings.SourceRange);
+        Assert.Equal(measureRange, settings.MeasureRange);
+        Assert.Equal(peak, settings.SourceValue);
+        Assert.Equal(limit, settings.Limit);
+        Assert.Equal(0.76, settings.PulseWidth);
+        Assert.Equal(16.67, settings.PulsePeriod);
+        Assert.Equal(0.3, settings.PulseMeasureDelay);
+        Assert.Equal(SmuAutoZero.Off, settings.AutoZero);
+        Assert.Equal(1, settings.FilterCount);
+        settings.Validate(Pss_Type.Keithley_2600, true);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PulseKeepsDualReadingsAndPersistsOnlyInstrumentTimestamps(bool timestampExportAvailable)
+    {
+        var native = new FakeNative { Timestamps = timestampExportAvailable ? [0, 0.01667, 0.03334] : null };
+        await using var session = new LocalSmuSession(native);
+        var settings = new LocalSmuSettings { Waveform = SmuWaveform.Pulse, Points = 3,
+            PulseWidth = 0.76, PulsePeriod = 16.67, PulseMeasureDelay = 0.3,
+            SourceRange = 6, MeasureRange = 0.01, AutoZero = SmuAutoZero.Off };
+        var connection = Connection();
+        await session.OpenAsync(connection);
+        var result = await session.CaptureAdvancedAsync(connection, settings, true);
+
+        Assert.True(native.TimestampsRequested);
+        Assert.Equal(new double[] { 5, 5, 5 }, result.Voltages);
+        Assert.Equal(new double[] { 10, 10, 10 }, result.Currents);
+        var stored = LocalSmuResultService.CreateScan(result, "test");
+        var history = new ColorVision.Engine.Services.Devices.SMU.Views.ViewResultSMU(stored);
+        if (timestampExportAvailable)
+            Assert.Equal(16.67, history.SMUDatas[1].RelativeTimestampMilliseconds!.Value, 9);
+        else
+            Assert.Null(history.SMUDatas[1].RelativeTimestampMilliseconds);
+        Assert.Equal(timestampExportAvailable, JObject.Parse(stored.LocalDetails!).ContainsKey(nameof(LocalSmuDetails.RelativeTimestampsSeconds)));
+    }
+
     // Protect the versioned native ABI and the existing mixed-unit storage boundary.
     [Fact]
     public async Task AdvancedResultsRetainNativeOhmsAndConvertCurrentExactlyOnce()
@@ -272,17 +323,21 @@ public sealed class LocalSmuAdvancedTests
 
     // Verify a real WPF window, the device context-menu entry, draft isolation, and binary flow persistence.
     [Fact]
-    public void WindowUsesNodeDraftAndSavesModesInFlowWithoutOpeningHardware()
+    public async Task WindowUsesNodeDraftAndSavesModesInFlowWithoutOpeningHardware()
     {
-        WpfTestHost.Invoke(()=>
+        await WpfTestHost.Invoke<Task>(async () =>
         {
             var dictionaries=new List<ResourceDictionary>();
             var managerField=typeof(ServiceManager).GetField("_instance",BindingFlags.Static|BindingFlags.NonPublic)!;
             var previousManager=managerField.GetValue(null);var previousConfig=ConfigService.Instance;
+            var configField = typeof(ConfigHandler).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var previousHandler = configField.GetValue(null);
             DeviceSMU? device=null;LocalSmuWindow? window=null;
             try
             {
-                TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave=false });
+                var handler = new ConfigHandler { IsAutoSave = false };
+                TestEnvironment.SetConfig(handler);
+                configField.SetValue(null, handler);
                 foreach(string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
                 { var dictionary=new ResourceDictionary { Source=new Uri(uri,UriKind.RelativeOrAbsolute) };dictionaries.Add(dictionary);Application.Current.Resources.MergedDictionaries.Add(dictionary); }
                 var manager=(ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));manager.DeviceServices=[];managerField.SetValue(null,manager);
@@ -299,11 +354,57 @@ public sealed class LocalSmuAdvancedTests
                 Assert.Equal(Visibility.Visible,delayEditor.Visibility);
                 node.UseWindowSettings=true;Assert.Equal(Visibility.Collapsed,delayEditor.Visibility);
                 node.UseWindowSettings=false;Assert.Equal(Visibility.Visible,delayEditor.Visibility);
-                window=new LocalSmuWindow(device);window.AttachNode(node);
+                device.DisplayConfig.LocalSettings = new LocalSmuSettings
+                {
+                    Waveform = SmuWaveform.Pulse, SourceValue = 2, Points = 12,
+                    SourceRange = 6, MeasureRange = 0.01, AutoZero = SmuAutoZero.Off
+                };
+                window = new LocalSmuWindow(device);
+                var tabs = Assert.IsType<TabControl>(window.FindName("ParameterTabs"));
+                var pulse = Assert.IsType<TabItem>(tabs.SelectedItem);
+                Assert.Equal(EngineLocalization.Get("脉冲"), pulse.Header);
+                Assert.Single(tabs.Items);
+                var modeHost = Assert.IsType<ContentControl>(window.FindName("ParameterModeHost"));
+                var mode = Assert.Single(Assert.IsType<DockPanel>(modeHost.Content).Children.OfType<ComboBox>());
+                string[] pulseProperties =
+                [
+                    nameof(LocalSmuSettings.Channel), nameof(LocalSmuSettings.Operation),
+                    nameof(LocalSmuSettings.SourceValue), nameof(LocalSmuSettings.Limit), nameof(LocalSmuSettings.Points),
+                    nameof(LocalSmuSettings.PulseWidth), nameof(LocalSmuSettings.PulsePeriod), nameof(LocalSmuSettings.PulseMeasureDelay),
+                    nameof(LocalSmuSettings.SourceRange), nameof(LocalSmuSettings.MeasureRange), nameof(LocalSmuSettings.Nplc),
+                    nameof(LocalSmuSettings.AutoZero), nameof(LocalSmuSettings.Trigger)
+                ];
+                foreach (string propertyName in pulseProperties)
+                    Assert.Single(FindEditors(pulse), row => ((PropertyInfo)row.Tag).Name == propertyName);
+
+                var pulsePoints = FindPointsEditor(pulse);
+                Assert.Equal("12", pulsePoints.Text);
+                Assert.Contains(Assert.IsType<DockPanel>(pulsePoints.Parent).Children.OfType<TextBlock>(),
+                    label => label.Text == EngineLocalization.Get("脉冲次数"));
+                pulsePoints.SetCurrentValue(TextBox.TextProperty, "15");
+                pulsePoints.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+                mode.SetCurrentValue(ComboBox.SelectedValueProperty, SmuWaveform.DC);
+                Assert.Equal(SmuWaveform.DC, window.Settings.Waveform);
+                Assert.DoesNotContain(tabs.Items.OfType<TabItem>(), tab => Equals(tab.Header, EngineLocalization.Get("脉冲")));
+                var scan = Assert.Single(tabs.Items.OfType<TabItem>(), tab => Equals(tab.Header, EngineLocalization.Get("扫描")));
+                tabs.SelectedItem = scan;
+                var scanPoints = FindPointsEditor(scan);
+                Assert.Equal("15", scanPoints.Text);
+                Assert.Equal(Visibility.Collapsed, Assert.IsType<DockPanel>(scanPoints.Parent).Visibility);
+                mode.SetCurrentValue(ComboBox.SelectedValueProperty, SmuWaveform.Pulse);
+                Assert.Equal("15", FindPointsEditor(Assert.IsType<TabItem>(tabs.SelectedItem)).Text);
+                Assert.Equal(15, window.Settings.Points);
+
+                window.AttachNode(node);
                 window.Settings.SourceValue=3;window.Settings.Measurement=SmuMeasurement.Resistance;
                 Assert.Null(node.LocalSettings);Assert.Equal(1,node.MeasureValue);
                 ((Button)window.FindName("ApplyNodeButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(3,node.MeasureValue);Assert.Equal(SmuMeasurement.Resistance,node.LocalSettings!.Measurement);
+                window.AttachNode(null);
+                Assert.Equal(SmuWaveform.Pulse, window.Settings.Waveform);
+                Assert.Equal(2, window.Settings.SourceValue);
+                Assert.Equal(12, window.Settings.Points);
+                Assert.Equal(EngineLocalization.Get("脉冲"), Assert.IsType<TabItem>(tabs.SelectedItem).Header);
                 var method=typeof(STNode).GetMethod("OnSaveNode",BindingFlags.Instance|BindingFlags.NonPublic,null,Type.EmptyTypes,null)!;
                 var saved=(Dictionary<string,byte[]>)method.Invoke(node,null)!;
                 var restored=new LocalSmuNode();restored.Create();restored.OnLoadNode(saved);
@@ -317,10 +418,41 @@ public sealed class LocalSmuAdvancedTests
                 var legacy=new LocalSmuNode();legacy.Create();legacy.OnLoadNode(saved);
                 Assert.True(legacy.UseDeviceDelay);Assert.False(legacy.ShowMeasureDelay);
                 Assert.Equal(0,native.Captures);Assert.Equal(0,native.Opens);
+
+                window.Settings.Points = 7;
+                window.Settings.Operation = SmuOperation.SourceOnly;
+                var execute = Assert.IsType<Button>(window.FindName("ExecuteButton"));
+                Assert.Equal(EngineLocalization.Get("执行脉冲"), execute.Content);
+                var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                execute.IsEnabledChanged += (_, _) => { if (execute.IsEnabled) completed.TrySetResult(); };
+                execute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(Assert.IsType<ContentControl>(window.FindName("ParameterModeHost")).IsEnabled);
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.True(Assert.IsType<ContentControl>(window.FindName("ParameterModeHost")).IsEnabled);
+                Assert.Equal(1, native.Captures);
+                var persisted = JObject.Parse(System.IO.File.ReadAllText(handler.ConfigFilePath));
+                var pulseSettings = persisted[typeof(DisplayConfigManager).FullName!]?["Object"]?[device.Code]?["LocalSettings"];
+                Assert.Equal(7, pulseSettings?.Value<int>(nameof(LocalSmuSettings.Points)));
+                window.Close();
+                window = new LocalSmuWindow(device);
+                Assert.Equal(SmuWaveform.Pulse, window.Settings.Waveform);
+                Assert.Equal(7, window.Settings.Points);
+
+                var resultTabs = Assert.IsType<TabControl>(window.FindName("ResultTabs"));
+                device.LocalSession.RecordCommunication("TX smua.trigger.initiate()");
+                resultTabs.SelectedItem = window.FindName("CommunicationTab");
+                Assert.Contains("TX smua.trigger.initiate()", Assert.IsType<TextBox>(window.FindName("CommunicationLog")).Text);
+
                 string? preview=Environment.GetEnvironmentVariable("CV_SMU_PREVIEW_PATH");
                 if(!string.IsNullOrEmpty(preview))
                 {
-                    window.AttachNode(node);
+                    var reopenedTabs = Assert.IsType<TabControl>(window.FindName("ParameterTabs"));
+                    var operationRow = Assert.Single(FindEditors(Assert.IsType<TabItem>(reopenedTabs.SelectedItem)),
+                        editor => ((PropertyInfo)editor.Tag).Name == nameof(LocalSmuSettings.Operation));
+                    var operationChoice = Assert.Single(operationRow.Children.OfType<ComboBox>());
+                    operationChoice.SetCurrentValue(ComboBox.SelectedValueProperty, SmuOperation.SourceMeasure);
+                    operationChoice.GetBindingExpression(ComboBox.SelectedValueProperty)!.UpdateSource();
+                    resultTabs.SelectedItem = window.FindName("PulsePreviewTab");
                     window.Left=-10000;window.Top=-10000;window.ShowActivated=false;window.ShowInTaskbar=false;window.Show();window.UpdateLayout();
                     var bitmap=new RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,PixelFormats.Pbgra32);
                     var background=new DrawingVisual();
@@ -332,9 +464,25 @@ public sealed class LocalSmuAdvancedTests
             finally
             {
                 window?.Close();device?.Dispose();if(device!=null)DisplayConfigManager.Instance.Configs.TryRemove(device.Code,out _);
+                configField.SetValue(null, previousHandler);
                 managerField.SetValue(null,previousManager);foreach(var dictionary in dictionaries)Application.Current.Resources.MergedDictionaries.Remove(dictionary);TestEnvironment.SetConfig(previousConfig);
             }
         });
+
+        static TextBox FindPointsEditor(TabItem tab)
+        {
+            var row = Assert.Single(FindEditors(tab), editor => ((PropertyInfo)editor.Tag).Name == nameof(LocalSmuSettings.Points));
+            return Assert.Single(row.Children.OfType<TextBox>());
+        }
+
+        static IEnumerable<DockPanel> FindEditors(DependencyObject container)
+        {
+            if (container is DockPanel { Tag: PropertyInfo } editor)
+                yield return editor;
+            foreach (DependencyObject child in LogicalTreeHelper.GetChildren(container).OfType<DependencyObject>())
+                foreach (DockPanel descendant in FindEditors(child))
+                    yield return descendant;
+        }
     }
     private sealed class DoubleComparer : IEqualityComparer<double>
     {
@@ -347,6 +495,8 @@ public sealed class LocalSmuAdvancedTests
         internal int Family=4,Captures,Opens,Closes;internal bool Block,Fail,RequestedCloseOutput;internal double Source;internal SmuOffMode OffMode;
         internal Channel? RejectedChannel;
         internal bool FailCloseOutput;
+        internal bool TimestampsRequested;
+        internal double[]? Timestamps;
         internal List<Channel>ClosedChannels=[];private Channel channel;
         internal readonly List<double> AppliedNplc = [];
         internal TaskCompletionSource Started=new(TaskCreationOptions.RunContinuationsAsynchronously),Release=new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -365,11 +515,13 @@ public sealed class LocalSmuAdvancedTests
             return 1;
         }
         public int SetSource(int h,bool voltage)=>1;
-        public void ExecuteAdvanced(int h,LocalSmuSettings s,double[] sources,double[] limits,double[] v,double[] i,double[] r,int[] status)
+        public double[]? ExecuteAdvanced(int h,LocalSmuSettings s,double[] sources,double[] limits,double[] v,double[] i,double[] r,int[] status,bool includeTimestamps)
         {
+            TimestampsRequested = includeTimestamps;
             Captures++;Source=s.SourceValue;RequestedCloseOutput=s.CloseOutput;Started.TrySetResult();if(Block)Release.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             if(Fail)throw new InvalidOperationException("synthetic capture failure");
             for(int n=0;n<v.Length;n++){v[n]=5;i[n]=.01;r[n]=n==2?9.91e37:501+n;status[n]=0;}
+            return includeTimestamps ? Timestamps : null;
         }
         public int Measure(int h,LocalSmuParameters p,bool step,ref double v,ref double i)=>throw new NotSupportedException();
         public int Read(int h,ref double v,ref double i)=>throw new NotSupportedException();

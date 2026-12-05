@@ -480,17 +480,22 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             var layer = _layers[layerIndex];
             if (layer.Count == 0) return;
 
+            int x = _startX + layerIndex * _horizontalSpacing;
+            if (layer.Count == 1)
+            {
+                STNode node = layer[0];
+                int slotTop = (int)Math.Round(GetNeighborCenter(node, useParents) - GetLayoutHeight(node) / 2.0);
+                node.Left = x;
+                node.Top = GetSlotTop(node, slotTop);
+                return;
+            }
+
             var originalOrder = layer.Select((node, index) => new { node, index })
                 .ToDictionary(item => item.node, item => item.index);
             var targetCenters = new Dictionary<STNode, double>();
 
             foreach (var node in layer)
-            {
-                var neighbors = GetNeighborNodes(node, useParents);
-                targetCenters[node] = neighbors.Count > 0
-                    ? neighbors.Average(GetCenterY)
-                    : GetCenterY(node);
-            }
+                targetCenters[node] = GetNeighborCenter(node, useParents);
 
             layer.Sort((a, b) =>
             {
@@ -498,7 +503,6 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 return compare != 0 ? compare : originalOrder[a].CompareTo(originalOrder[b]);
             });
 
-            int x = _startX + layerIndex * _horizontalSpacing;
             double totalHeight = layer.Sum(GetLayoutHeight) + Math.Max(0, layer.Count - 1) * _verticalSpacing;
             double layerCenter = targetCenters.Values.Average();
             int y = (int)Math.Round(layerCenter - totalHeight / 2.0);
@@ -511,14 +515,13 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             }
         }
 
-        private List<STNode> GetNeighborNodes(STNode node, bool useParents)
+        private double GetNeighborCenter(STNode node, bool useParents)
         {
-            var primaryNeighbors = useParents ? _layoutParents[node] : _layoutChildren[node];
-            if (primaryNeighbors.Count > 0)
-                return primaryNeighbors.Where(neighbor => _layerMap.ContainsKey(neighbor)).ToList();
-
-            var allNeighbors = useParents ? _parents[node] : _children[node];
-            return allNeighbors.Where(neighbor => _layerMap.ContainsKey(neighbor)).ToList();
+            // Graph construction only links reachable nodes, and layer assignment places all of them.
+            var neighbors = useParents ? _layoutParents[node] : _layoutChildren[node];
+            if (neighbors.Count == 0)
+                neighbors = useParents ? _parents[node] : _children[node];
+            return neighbors.Count > 0 ? neighbors.Average(GetCenterY) : GetCenterY(node);
         }
 
         private void NormalizeLayoutOrigin()

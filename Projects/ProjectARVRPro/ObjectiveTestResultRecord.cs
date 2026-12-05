@@ -10,6 +10,10 @@ namespace ProjectARVRPro
         public int ResultId { get; set; }
         public int BatchId { get; set; }
         public string SN { get; set; } = string.Empty;
+        [JsonIgnore]
+        [System.Text.Json.Serialization.JsonIgnore]
+        [SugarColumn(IsNullable = true, ColumnDataType = "TEXT", Length = 32)]
+        public string? ObjectiveSessionKey { get; set; }
         public string LastCode { get; set; } = string.Empty;
         public string LastModel { get; set; } = string.Empty;
         public int LastTestType { get; set; }
@@ -35,6 +39,17 @@ namespace ProjectARVRPro
 
         public static ObjectiveTestResultRecord Create(ProjectARVRReuslt result, ObjectiveTestResult objectiveTestResult)
         {
+            ObjectiveTestResultRecord record = CreateMetadata(result, objectiveTestResult);
+            record.ObjectiveTestResultJson = JsonConvert.SerializeObject(objectiveTestResult);
+            return record;
+        }
+
+        internal static ObjectiveTestResultRecord CreateMetadata(ProjectARVRReuslt result, ObjectiveTestResult objectiveTestResult)
+        {
+            string? sessionKey = objectiveTestResult?.ObjectiveSessionKey;
+            if (!string.Equals(result.ObjectiveSessionKey, sessionKey, StringComparison.Ordinal))
+                throw new InvalidOperationException("流程结果与批次摘要不属于同一次 ARVR 检测。");
+
             DateTime savedAt = DateTime.Now;
             DateTime sessionStartTime = objectiveTestResult?.SessionStartTime is DateTime startTime && startTime <= savedAt
                 ? startTime
@@ -44,6 +59,7 @@ namespace ProjectARVRPro
                 ResultId = result.Id,
                 BatchId = result.BatchId,
                 SN = result.SN ?? string.Empty,
+                ObjectiveSessionKey = sessionKey,
                 LastCode = result.Code ?? string.Empty,
                 LastModel = result.Model ?? string.Empty,
                 LastTestType = result.TestType,
@@ -54,7 +70,6 @@ namespace ProjectARVRPro
                 IsFinalized = false,
                 CreateTime = sessionStartTime,
                 UpdateTime = savedAt,
-                ObjectiveTestResultJson = JsonConvert.SerializeObject(objectiveTestResult)
             };
         }
     }

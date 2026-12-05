@@ -236,6 +236,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     if (openedSuccessfully) SetMeasurementActive(takeImageMode != TakeImageMode.Live);
                     return result;
                 }
+                catch (LocalCameraStartupCleanupException) when (!IsOpen)
+                {
+                    nativeClosePending = true;
+                    throw;
+                }
                 finally
                 {
                     // A failed setup can leave native resources open for an explicit close retry.
@@ -363,6 +368,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                         SetMeasurementActive(mode != TakeImageMode.Live);
                     }
                     return result;
+                }
+                catch (LocalCameraStartupCleanupException) when (!IsOpen)
+                {
+                    nativeClosePending = true;
+                    throw;
                 }
                 finally { RefreshStatus(); }
             }
@@ -562,9 +572,23 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             }
         }
 
-        internal T UseMotor<T>(Func<LocalCameraMotorSession, T> operation) => UseOpened(_ =>
+        internal bool HasRegisteredPreview
         {
-            if (OpenedMode == TakeImageMode.Live) throw new InvalidOperationException("请先停止本地预览再操作电机。");
+            get { lock (SyncRoot) return preview != null || retiringPreview != null; }
+        }
+
+        internal bool? MotorPowerEnabled => motor.PowerEnabled;
+
+        internal void SetMotorPowerEnabled(bool enabled) => UseOpened(_ =>
+        {
+            motor.EnsureConfiguration(getMotorConfig());
+            motor.SetPowerEnabled(enabled);
+            return true;
+        });
+
+        internal T UseMotor<T>(Func<LocalCameraMotorSession, T> operation, bool allowLive = false) => UseOpened(_ =>
+        {
+            if (!allowLive && OpenedMode == TakeImageMode.Live) throw new InvalidOperationException("请先停止本地预览再操作电机。");
             motor.EnsureConfiguration(getMotorConfig());
             return operation(motor);
         });
@@ -574,6 +598,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         {
             stop.ThrowIfCancellationRequested();
             motor.EnsureConfiguration(getMotorConfig());
+            motor.EnsureMotionAllowed();
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stop);
             lock (focusSync)
             {

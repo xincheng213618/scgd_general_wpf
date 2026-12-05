@@ -15,6 +15,7 @@ using System.IO;
 using System.Text;
 using Microsoft.Win32;
 using ProjectARVRPro.Process.Blank;
+using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Recipe;
 
@@ -705,6 +706,9 @@ namespace ProjectARVRPro.Process
         {
             foreach (Type type in AssemblyHandler.GetInstance().GetImplementationTypes(typeof(IProcess)))
             {
+                if (type.FullName == typeof(DragGhostProcess).FullName)
+                    continue;
+
                 try
                 {
                     if (Activator.CreateInstance(type) is IProcess process)
@@ -846,6 +850,7 @@ namespace ProjectARVRPro.Process
                 FlowTemplate = source.FlowTemplate,
                 SocketCode = source.SocketCode,
                 Process = process,
+                UnresolvedProcessTypeFullName = process == null ? source.ProcessTypeFullName : null,
                 IsEnabled = source.IsEnabled,
                 ConfigJson = configJson,
                 PictureSwitchConfig = source.PictureSwitchConfig.Clone(),
@@ -955,15 +960,20 @@ namespace ProjectARVRPro.Process
             }
 
             string flowTemplate = editTarget == ProcessMetaEditTarget.Process ? meta.FlowTemplate : dialog.SelectedTemplate!.Key;
-            IProcess newProcessInstance = CreateConfiguredProcess(dialog.SelectedProcess, out string configJson);
+            string configJson = string.Empty;
+            IProcess? newProcessInstance = dialog.IsEditingProcessType
+                ? CreateConfiguredProcess(dialog.SelectedProcess, out configJson) : null;
             if (!string.Equals(meta.FlowTemplate, flowTemplate, StringComparison.OrdinalIgnoreCase))
                 meta.FlowCameraParameterOverrideConfig = new FlowCameraParameterOverrideConfig();
 
             meta.Name = dialog.MetaName;
             meta.FlowTemplate = flowTemplate;
             meta.IsEnabled = dialog.IsMetaEnabled;
-            meta.ConfigJson = configJson;
-            meta.Process = newProcessInstance;
+            if (newProcessInstance != null)
+            {
+                meta.ConfigJson = configJson;
+                meta.Process = newProcessInstance;
+            }
         }
 
         private void OpenFlowTemplateEditor(ProcessMeta? meta)
@@ -1058,25 +1068,23 @@ namespace ProjectARVRPro.Process
             if (dialog.ShowDialog() != true || dialog.SelectedTemplate == null)
                 return;
 
-            if (dialog.SelectedProcess == null)
-            {
-                ResultParserMetas.Remove(selectedMeta);
-                SelectedResultParserMeta = null;
-                return;
-            }
-
             if (HasDuplicateResultParser(dialog.SelectedTemplate.Key, selectedMeta))
             {
                 MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Get("该流程模板已经配置了解析映射"), "ColorVision");
                 return;
             }
 
-            IProcess newProcessInstance = CreateConfiguredProcess(dialog.SelectedProcess, out string configJson);
+            string configJson = string.Empty;
+            IProcess? newProcessInstance = dialog.IsEditingProcessType
+                ? CreateConfiguredProcess(dialog.SelectedProcess, out configJson) : null;
 
             selectedMeta.Name = dialog.SelectedTemplate.Key;
             selectedMeta.FlowTemplate = dialog.SelectedTemplate.Key;
-            selectedMeta.ConfigJson = configJson;
-            selectedMeta.Process = newProcessInstance;
+            if (newProcessInstance != null)
+            {
+                selectedMeta.ConfigJson = configJson;
+                selectedMeta.Process = newProcessInstance;
+            }
         }
 
         private bool HasDuplicateResultParser(string flowTemplate, ProcessMeta? ignoredMeta = null)
@@ -1088,7 +1096,8 @@ namespace ProjectARVRPro.Process
 
         public ProcessMeta? FindProcessMetaForTemplate(string flowTemplate)
         {
-            return ResultProcessResolver.FindMapping(flowTemplate, ProcessMetas, ResultParserMetas);
+            return ProcessMetas.Concat(ResultParserMetas).FirstOrDefault(meta =>
+                meta.HasConfiguredProcess && string.Equals(meta.FlowTemplate, flowTemplate, StringComparison.OrdinalIgnoreCase));
         }
 
         public ProcessMeta? FindUniqueProcessMetaForTemplate(string flowTemplate)
@@ -1454,8 +1463,9 @@ namespace ProjectARVRPro.Process
 
         private ProcessMeta DeserializeProcessMeta(ProcessMetaPersist item)
         {
+            bool isRetiredDragGhost = item.ProcessTypeFullName == typeof(DragGhostProcess).FullName;
             IProcess templateProc = Processes.FirstOrDefault(p => p.GetType().FullName == item.ProcessTypeFullName);
-            if (templateProc == null)
+            if (templateProc == null && !isRetiredDragGhost)
             {
                 try
                 {
@@ -1473,7 +1483,7 @@ namespace ProjectARVRPro.Process
                 }
             }
 
-            if (templateProc == null)
+            if (templateProc == null && !isRetiredDragGhost)
             {
                 templateProc = FindUniqueProcessTemplateByClassName(item.ProcessTypeFullName);
                 if (templateProc != null)
@@ -1488,6 +1498,7 @@ namespace ProjectARVRPro.Process
                 FlowTemplate = item.FlowTemplate,
                 SocketCode = item.SocketCode,
                 Process = proc,
+                UnresolvedProcessTypeFullName = proc == null ? item.ProcessTypeFullName : null,
                 IsEnabled = item.IsEnabled,
                 ConfigJson = item.ConfigJson,
                 PictureSwitchConfig = item.PictureSwitchConfig ?? new PictureSwitchConfig(),
@@ -1527,8 +1538,16 @@ namespace ProjectARVRPro.Process
             {
                 if (!Directory.Exists(PersistDirectory)) Directory.CreateDirectory(PersistDirectory);
 
-                string json = JsonConvert.SerializeObject(root, ExportJsonSerializerSettings);
-                WriteTextAtomically(GroupPersistFilePath, json);
+                WriteAtomically(GroupPersistFilePath, writer =>
+                {
+                    JsonSerializer serializer = JsonSerializer.CreateDefault(ExportJsonSerializerSettings);
+                    using var jsonWriter = new JsonTextWriter(writer)
+                    {
+                        Formatting = serializer.Formatting,
+                        CloseOutput = false,
+                    };
+                    serializer.Serialize(jsonWriter, root);
+                });
             }
             catch (Exception ex)
             {
@@ -1555,7 +1574,10 @@ namespace ProjectARVRPro.Process
             return SavePersistedGroups();
         }
 
-        internal static void WriteTextAtomically(string filePath, string contents)
+        internal static void WriteTextAtomically(string filePath, string contents) =>
+            WriteAtomically(filePath, writer => writer.Write(contents));
+
+        private static void WriteAtomically(string filePath, Action<TextWriter> write)
         {
             string? directory = Path.GetDirectoryName(filePath);
             if (string.IsNullOrWhiteSpace(directory))
@@ -1570,11 +1592,11 @@ namespace ProjectARVRPro.Process
                     FileMode.CreateNew,
                     FileAccess.Write,
                     FileShare.None,
-                    4096,
+                    bufferSize: 32 * 1024,
                     FileOptions.WriteThrough))
                 using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), 4096, leaveOpen: true))
                 {
-                    writer.Write(contents);
+                    write(writer);
                     writer.Flush();
                     stream.Flush(flushToDisk: true);
                 }
@@ -1623,7 +1645,7 @@ namespace ProjectARVRPro.Process
                 Name = meta.Name,
                 FlowTemplate = meta.FlowTemplate,
                 SocketCode = meta.SocketCode,
-                ProcessTypeFullName = meta.Process?.GetType().FullName ?? string.Empty,
+                ProcessTypeFullName = meta.ProcessTypeFullName,
                 IsEnabled = meta.IsEnabled,
                 ConfigJson = GetProcessConfigJson(meta),
                 PictureSwitchConfig = meta.PictureSwitchConfig.Clone(),

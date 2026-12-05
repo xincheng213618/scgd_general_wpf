@@ -14,6 +14,8 @@ internal static class LuxFluxCsvExporter
     private const string MissingValue = "-1";
     private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
     private static readonly int[] Wavelengths = Enumerable.Range(380, 401).ToArray();
+    private static readonly string[] WavelengthHeaders = Wavelengths.Select(wavelength => wavelength.ToString(Culture)).ToArray();
+    private static readonly string[] SpectrumHeaders = WavelengthHeaders.Select(wavelength => "sp" + wavelength).ToArray();
 
     internal static void Export(string path, SpectumResultEntity measurement, ViewResultSpectrum result)
     {
@@ -56,21 +58,24 @@ internal static class LuxFluxCsvExporter
             ("Color Purity(%)", Number(chromaticity.ExcitationPurity * 100)),
         ]);
 
-        var samples = Wavelengths.Select(wavelength => ReadSample(result, wavelength)).ToArray();
-        for (int i = 0; i < Wavelengths.Length; i++)
-            fields.Add((Wavelengths[i].ToString(Culture), Number((double?)(samples[i] * measurement.fPlambda))));
-        for (int i = 0; i < Wavelengths.Length; i++)
-            fields.Add(($"sp{Wavelengths[i]}", Number(samples[i] is float sample ? Math.Max(sample, 0f) : (double?)null)));
+        using var output = new StreamWriter(path, append: false, Encoding.UTF8);
+        using var csv = new CsvWriter(output, Culture);
+        foreach (var field in fields) csv.WriteField(field.Header);
+        foreach (string header in WavelengthHeaders) csv.WriteField(header);
+        foreach (string header in SpectrumHeaders) csv.WriteField(header);
+        csv.NextRecord();
 
-        using var buffer = new StringWriter(Culture);
-        using (var csv = new CsvWriter(buffer, Culture))
+        foreach (var field in fields) csv.WriteField(field.Value);
+        Span<float?> samples = stackalloc float?[Wavelengths.Length];
+        for (int i = 0; i < Wavelengths.Length; i++)
         {
-            foreach (var field in fields) csv.WriteField(field.Header);
-            csv.NextRecord();
-            foreach (var field in fields) csv.WriteField(field.Value);
-            csv.NextRecord();
+            float? sample = ReadSample(result, Wavelengths[i]);
+            samples[i] = sample;
+            csv.WriteField(Number((double?)(sample * measurement.fPlambda)));
         }
-        File.WriteAllText(path, buffer.ToString(), Encoding.UTF8);
+        foreach (float? sample in samples)
+            csv.WriteField(Number(sample is float measured ? Math.Max(measured, 0f) : (double?)null));
+        csv.NextRecord();
     }
 
     private static float? ReadSample(ViewResultSpectrum result, int wavelength)

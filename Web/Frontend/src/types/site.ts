@@ -109,21 +109,13 @@ export interface DownloadAssistant {
   size: number
 }
 
-export interface HomePayload {
-  download_assistant?: DownloadAssistant | null
-  app_info: AppInfo
-  recent_change_dashboard: Array<{
-    title: string
-    subtitle: string
-    timestamp: string
-    href: string
-    action_label: string
-    category: string
-  }>
-  update_summary: UpdateSummary
-  tool_summary: StorageSummary
-  docs?: DocsHomeSummary
+export interface HomeDownloads {
+  latest_release: DownloadArtifact | null
+  latest_android_release: DownloadArtifact | null
+  download_assistant: DownloadAssistant | null
 }
+
+export type DownloadArtifact = Pick<ReleaseArtifact, 'relative_path' | 'version' | 'size' | 'modified'>
 
 export interface DocsHomeItem {
   title: string

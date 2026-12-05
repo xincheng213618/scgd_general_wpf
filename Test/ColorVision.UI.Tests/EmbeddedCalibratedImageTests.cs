@@ -103,6 +103,13 @@ public sealed class EmbeddedCalibratedImageTests
                     {
                         await SelectFileLayer(view, layers.Single(l => l.Id == "cie-y"));
                         await SelectFileLayer(view, layers.Single(l => l.Id == name));
+                        var input = await ImageAlgorithmInputFactory.AcquireForRingGhostAsync(view.EditorContext.ProcessingContext, null, default);
+                        using (input.Image)
+                        {
+                            Assert.Equal(AlgorithmInput.CieLuminance, input.ColorSpace);
+                            Assert.Equal(Enumerable.Range(0, 4).Select(pixel => (float)(Sample(pixel, 1) * 3)),
+                                MemoryMarshal.Cast<byte, float>(input.Image.Data.Span).ToArray());
+                        }
                         BitmapSource display = Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource);
                         int stride = 2 * (bits / 8);
                         byte[] samples = new byte[stride * 2];
@@ -118,6 +125,49 @@ public sealed class EmbeddedCalibratedImageTests
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RingGhostChecksOriginalRedClippingWhenCalibratedYIsFinite(bool clipped)
+    {
+        ImageView view = WpfTestHost.Invoke(CreateView);
+        try
+        {
+            const int size = 384;
+            var rgb = new ushort[size * size * 3];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    double radius = Math.Sqrt(Math.Pow(x - 192, 2) + Math.Pow(y - 192, 2));
+                    bool primary = Math.Abs(radius - 128) <= 5;
+                    int index = (y * size + x) * 3;
+                    rgb[index] = (ushort)(primary && clipped ? ushort.MaxValue : 400);
+                    rgb[index + 1] = (ushort)(primary ? 10000 : Math.Abs(radius - 82) <= 4 ? 80 : Math.Abs(radius - 48) <= 3 ? 30 : 1);
+                }
+            var pixels = BitmapSource.Create(size, size, 96, 96, PixelFormats.Rgb48, null, rgb, size * 6);
+            pixels.Freeze();
+            var matrix = new ColorCalibrationSnapshot { Width = size, Height = size, RawBpp = 16, Channels = 3,
+                TransformKind = 0, Coefficients = [1, 0, 0, 0, 1, 0, 0, 0, 1], Exposure = [1, 1, 1] };
+            await WpfTestHost.Invoke(() => Publish(view, new(pixels, Parameters(pixels, matrix, 3), "calibrated.tiff")));
+            var input = await WpfTestHost.Invoke(() => ImageAlgorithmInputFactory.AcquireForRingGhostAsync(view.EditorContext.ProcessingContext, null, default).AsTask());
+            var provider = WpfTestHost.Invoke(() => Assert.IsAssignableFrom<IImageLuminanceSource>(view.ImageContentCapability));
+            using (input.Image)
+            {
+                Assert.Equal(AlgorithmInput.CieLuminance, input.ColorSpace);
+                var result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+                {
+                    Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.RingGhost, new RingGhostMeasurementParameters()),
+                    Inputs = [input], RequiredCapabilities = AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Headless,
+                });
+                using var verified = await provider.CheckRingGhostSaturationAsync(result, default);
+                Assert.Equal(AlgorithmResultStatus.Succeeded, verified.Status);
+                var measurement = verified.GetArtifact<AlgorithmStructuredDataArtifact>("ring-ghost-measurement")!.Data;
+                Assert.Equal(clipped, measurement.GetProperty("primarySaturationWarning").ValueKind == System.Text.Json.JsonValueKind.String);
+            }
+        }
+        finally { WpfTestHost.Invoke(view.Dispose); }
     }
 
     [Theory]
@@ -176,6 +226,216 @@ public sealed class EmbeddedCalibratedImageTests
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); }
+    }
+
+    [Fact]
+    public async Task OwnedRgb48TiffDefersRawSamplesAndRejectsRetiredProbeResults()
+    {
+        const int width = 4099, height = 2741;
+        const int distance = 100;
+        const int centerX = width - 3, centerY = 3;
+        string path = Path.Combine(Path.GetTempPath(), $"cv-owned-rgb48-{Guid.NewGuid():N}.tiff");
+        ImageView view = WpfTestHost.Invoke(CreateView);
+        try
+        {
+            var snapshot = new ColorCalibrationSnapshot
+            {
+                Width = width, Height = height, RawBpp = 16, Channels = 3, TransformKind = 0,
+                Coefficients = [1, 0, 0, 0, 1, 0, 0, 0, 1], Exposure = [1, 1, 1],
+            };
+            BitmapSource pixels = CreateBoundPixels();
+            CalibratedImageExport.Save(pixels, Parameters(pixels, snapshot, 3), path);
+            await WpfTestHost.Invoke(() => { view.OpenImage(path); return view.ImageOpenCompletion; });
+
+            // An OnLoad TIFF stays measurable while another handle excludes all file readers.
+            using FileStream writer = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.None);
+            await WpfTestHost.Invoke(async () =>
+            {
+                var capability = Assert.IsAssignableFrom<CalibratedImageCapability>(view.ImageContentCapability);
+                PoiMeasurementBuffer buffer = await capability.PrepareMeasurementAsync();
+                RawColorMeasurementSource raw = Assert.IsType<RawColorMeasurementSource>(buffer.RawSource);
+                Assert.True(raw.HasDeferredBitmap);
+                PoiMeasurementPoint probe = new(centerX, centerY, distance * 2, distance * 2, PoiMeasurementShape.Circle);
+                var sparse = Assert.IsType<CvcieProbeResult>(await capability.CalculateProbeAsync(probe, default));
+                Assert.Equal(ExpectedCircleAverage(), (sparse.Measurement.X, sparse.Measurement.Y, sparse.Measurement.Z));
+                Assert.True(raw.HasDeferredBitmap);
+
+                var profileOption = Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!);
+                using var profile = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(profileOption.Open(default));
+                Assert.True(raw.HasDeferredBitmap);
+                double red = 100 + (centerX & 31), green = 200 + (centerY & 31), blue = 300 + ((centerX + centerY) & 31);
+                double[] samples = new double[12];
+                profile.ReadPixels(new[] { (centerX, centerY), (0, 0) }, samples);
+                Assert.Equal(new[] { blue, green, red, red, green, blue, 300d, 200d, 100d, 100d, 200d, 300d }, samples);
+                for (int channel = 0; channel < profile.RawChannelCount; channel++)
+                    Assert.Equal(samples[channel], profile.Read(centerX, centerY, channel));
+                Assert.True(raw.HasDeferredBitmap);
+
+                string[] previewIds = ["cie-x", "cie-y", "cie-z"];
+                (int X, int Y)[] previewPoints = [(0, 0), (centerX, centerY), (49, 29), (width - 1, height - 1)];
+                var layers = Assert.IsAssignableFrom<IReadOnlyList<ImageLayerDescriptor>>(view.ComboBoxLayers.ItemsSource);
+                WriteableBitmap initialEditable = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
+                long initialRevision = view.ImageRevision;
+                long initialContentVersion = view.ContentVersion;
+                foreach (string channel in new[] { "red", "blue" })
+                {
+                    await SelectFileLayer(view, layers.Single(layer => layer.Id == channel));
+                    foreach (var (x, y) in previewPoints)
+                    {
+                        ushort expected = (ushort)(channel == "red" ? 100 + (x & 31) : 300 + ((x + y) & 31));
+                        AssertChannelPixel(x, y, expected);
+                    }
+                }
+                Assert.Same(initialEditable, view.ViewBitmapSource);
+                Assert.False(initialEditable.IsFrozen);
+                Assert.Equal(initialRevision, view.ImageRevision);
+                Assert.Equal(initialContentVersion, view.ContentVersion);
+                Assert.True(raw.HasDeferredBitmap);
+
+                byte[] gray = new byte[1];
+                for (int channel = 0; channel < previewIds.Length; channel++)
+                {
+                    await SelectFileLayer(view, layers.Single(layer => layer.Id == previewIds[channel]));
+                    BitmapSource preview = Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource);
+                    Assert.Equal(PixelFormats.Gray8, preview.Format);
+                    Assert.Equal(width, preview.PixelWidth);
+                    Assert.Equal(height, preview.PixelHeight);
+                    foreach (var (x, y) in previewPoints)
+                    {
+                        int pattern = channel switch { 0 => x, 1 => y, _ => x + y };
+                        byte expectedGray = (byte)Math.Round((pattern & 31) / 31d * byte.MaxValue);
+                        preview.CopyPixels(new Int32Rect(x, y, 1, 1), gray, 1, 0);
+                        Assert.Equal(expectedGray, gray[0]);
+                    }
+                }
+                Assert.Equal(Rgb48MeasurementLayerRenderer.IsSupported, raw.HasDeferredBitmap);
+                Assert.Same(profileOption, Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
+
+                long contentVersion = view.ContentVersion;
+                bool rawDeferred = raw.HasDeferredBitmap;
+                await SelectFileLayer(view, layers.Single(layer => layer.Id == "red"));
+                AssertChannelPixel(centerX, centerY, (ushort)(100 + (centerX & 31)));
+                AssertRestoredColor();
+
+                await SelectFileLayer(view, layers.Single(layer => layer.Id == "cie-y"));
+                await SelectFileLayer(view, layers.Single(layer => layer.Id == "composite"));
+                AssertRestoredColor();
+                Assert.Same(view.ViewBitmapSource, view.Presentation.DisplaySource);
+                Assert.Equal(contentVersion, view.ContentVersion);
+                Assert.Equal(rawDeferred, raw.HasDeferredBitmap);
+                Assert.Same(capability, view.ImageContentCapability);
+                Assert.Same(buffer, await capability.PrepareMeasurementAsync());
+                Assert.Same(profileOption, Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
+
+                void AssertChannelPixel(int x, int y, ushort expected)
+                {
+                    BitmapSource preview = Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource);
+                    Assert.Equal(PixelFormats.Gray16, preview.Format);
+                    ushort[] pixel = new ushort[1];
+                    preview.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, sizeof(ushort), 0);
+                    Assert.Equal(expected, pixel[0]);
+                }
+
+                void AssertRestoredColor()
+                {
+                    WriteableBitmap editable = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
+                    Assert.False(editable.IsFrozen);
+                    Assert.Equal(PixelFormats.Rgb48, editable.Format);
+                    ushort[] rgb = new ushort[3];
+                    editable.CopyPixels(new Int32Rect(centerX, centerY, 1, 1), rgb, 3 * sizeof(ushort), 0);
+                    Assert.Equal(new[]
+                    {
+                        (ushort)(100 + (centerX & 31)), (ushort)(200 + (centerY & 31)), (ushort)(300 + ((centerX + centerY) & 31)),
+                    }, rgb);
+                }
+
+                using var borrowed = new ManualResetEventSlim();
+                using var release = new ManualResetEventSlim();
+                Task borrower = Task.Run(() => raw.BorrowRaw(file =>
+                {
+                    borrowed.Set();
+                    Assert.True(release.Wait(TimeSpan.FromSeconds(15)));
+                    return file.Data.Length;
+                }));
+                Action? finishRetirement = null;
+                Task<CvcieProbeResult?>? pending = null;
+                Task<CvcieProbeResult?>? cancelled = null;
+                using var cancellation = new CancellationTokenSource();
+                try
+                {
+                    Assert.True(await Task.Run(() => borrowed.Wait(TimeSpan.FromSeconds(15))));
+                    Assert.False(raw.HasDeferredBitmap);
+                    // Both probe requests wait behind the same full-RAW borrower outside the dispatcher.
+                    cancelled = capability.CalculateProbeAsync(probe, cancellation.Token).AsTask();
+                    pending = capability.CalculateProbeAsync(probe, default).AsTask();
+                    cancellation.Cancel();
+                    finishRetirement = capability.DetachForRetirement(view.ContentVersion);
+                }
+                finally
+                {
+                    release.Set();
+                    try { await borrower; }
+                    finally { finishRetirement?.Invoke(); }
+                }
+
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await cancelled!);
+                Assert.Null(await pending!);
+                Assert.Throws<ObjectDisposedException>(() => raw.Calculate([probe], false));
+                Assert.Throws<ObjectDisposedException>(() => profile.Read(centerX, centerY, 0));
+
+                // A public publisher can pair the old decoded record with different display pixels.
+                DecodedImageContent retained = Assert.IsType<DecodedImageContent>(view.ImageContent);
+                var location = new Int32Rect(centerX, centerY, 1, 1);
+                initialEditable.WritePixels(location, new ushort[] { 42151, 59212, 61479 }, 3 * sizeof(ushort), 0);
+                await view.PublishDecodedImageContentAsync(retained, initialEditable);
+                await SelectFileLayer(view, view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>().Single(layer => layer.Id == "green"));
+                AssertChannelPixel(centerX, centerY, 59212);
+
+                initialEditable.WritePixels(location, new ushort[] { 42151, 59212, 64003 }, 3 * sizeof(ushort), 0);
+                view.NotifySourcePixelsChanged();
+                Assert.Null(view.ImageContentCapability);
+                await ObserveChannelPresentation(view, () => view.ExtractChannel(2));
+                AssertChannelPixel(centerX, centerY, 64003);
+                view.Clear();
+            });
+        }
+        finally
+        {
+            WpfTestHost.Invoke(view.Dispose);
+            File.Delete(path);
+        }
+
+        static BitmapSource CreateBoundPixels()
+        {
+            ushort[] samples = GC.AllocateUninitializedArray<ushort>(width * height * 3);
+            int offset = 0;
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    samples[offset++] = (ushort)(100 + (x & 31));
+                    samples[offset++] = (ushort)(200 + (y & 31));
+                    samples[offset++] = (ushort)(300 + ((x + y) & 31));
+                }
+
+            BitmapSource bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Rgb48, null, samples, width * 6);
+            bitmap.Freeze();
+            return bitmap;
+        }
+
+        static (float X, float Y, float Z) ExpectedCircleAverage()
+        {
+            int red = 0, green = 0, blue = 0, count = 0;
+            for (int y = 0; y <= centerY + distance; y++)
+                for (int x = centerX - distance; x < width; x++)
+                    if ((x - centerX) * (x - centerX) + (y - centerY) * (y - centerY) < distance * distance)
+                    {
+                        red += 100 + (x & 31);
+                        green += 200 + (y & 31);
+                        blue += 300 + ((x + y) & 31);
+                        count++;
+                    }
+            return ((float)((double)red / count), (float)((double)green / count), (float)((double)blue / count));
+        }
     }
 
     [Theory]
@@ -367,6 +627,12 @@ public sealed class EmbeddedCalibratedImageTests
                 var layers = view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>().ToArray();
                 await SelectFileLayer(view, Assert.Single(layers, layer => layer.Id == "cie-y"));
                 Assert.Equal(PixelFormats.Gray8, Assert.IsType<WriteableBitmap>(view.ViewBitmapSource).Format);
+                var input = await ImageAlgorithmInputFactory.AcquireForRingGhostAsync(view.EditorContext.ProcessingContext, null, default);
+                using (input.Image)
+                {
+                    Assert.Equal(AlgorithmInput.CieLuminance, input.ColorSpace);
+                    Assert.Equal(new float[] { -2, 0, 4, 6 }, MemoryMarshal.Cast<byte, float>(input.Image.Data.Span).ToArray());
+                }
                 await SelectFileLayer(view, Assert.Single(layers, layer => layer.Id == "composite"));
                 WriteableBitmap restored = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
                 Assert.False(restored.IsFrozen);
@@ -381,13 +647,44 @@ public sealed class EmbeddedCalibratedImageTests
                 Assert.Equal(new[] { "CIE Y" }, profile.ChannelNames);
                 Assert.Equal(-2, profile.Read(0, 0, 0));
                 Assert.Equal(6, profile.Read(1, 1, 0));
+                var batch = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(profile);
+                (int X, int Y)[] points = [(1, 1), (0, 0)];
+                double[] values = new double[points.Length];
+                batch.ReadPixels(points, values);
+                Assert.Equal(new double[] { 6, -2 }, values);
                 view.Clear();
                 Assert.Null(view.ImageContentCapability);
                 Assert.Throws<ObjectDisposedException>(() => profile.Read(0, 0, 0));
+                Assert.Throws<ObjectDisposedException>(() => batch.ReadPixels(points, values));
                 Assert.Throws<ObjectDisposedException>(() => option.Open(default));
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void EmbeddedCieBatchesPreservePointOrderAndRawValuesAcrossBorrowBoundaries(int channels)
+    {
+        float[] values = [-2, 0, 4, 6, float.PositiveInfinity, 0.123456789f, 3, 9, float.NaN, -7, 31, 0.125f];
+        byte[] bytes = MemoryMarshal.AsBytes(values.AsSpan(0, 4 * channels)).ToArray();
+        using var owner = new PoiMeasurementBuffer(bytes, 2, 2, 32, channels);
+        using var cancellation = new CancellationTokenSource();
+        var option = Assert.Single(EmbeddedImageProfileSource.CreateOptions(owner, null, new EmbeddedProfileLifetime()));
+        using var profile = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(option.Open(cancellation.Token));
+        var points = Enumerable.Range(0, 1027).Select(i => (X: 1 - i % 2, Y: i / 2 % 2)).ToArray();
+        double[] actual = new double[points.Length * channels];
+
+        profile.ReadPixels(points, actual);
+
+        double[] expected = points.SelectMany(point => Enumerable.Range(0, channels)
+            .Select(channel => profile.Read(point.X, point.Y, channel))).ToArray();
+        Assert.Equal(expected.Select(BitConverter.DoubleToInt64Bits), actual.Select(BitConverter.DoubleToInt64Bits));
+        Assert.Throws<ArgumentException>(() => profile.ReadPixels(points, actual.AsMemory(1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => profile.ReadPixels(new (int, int)[] { (2, 1) }, actual));
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => profile.ReadPixels(points, actual));
     }
 
     [Theory]
@@ -664,8 +961,26 @@ public sealed class EmbeddedCalibratedImageTests
 
     private static async Task SelectFileLayer(ImageView view, ImageLayerDescriptor layer)
     {
+        if (layer.Kind == ImageLayerKind.Channel)
+        {
+            await ObserveChannelPresentation(view, () => view.ComboBoxLayers.SelectedItem = layer);
+            return;
+        }
+
         TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         EventHandler<ImageViewImageSourceLoadedEventArgs> sourceLoaded = (_, _) => loaded.TrySetResult();
+        view.ImageSourceLoaded += sourceLoaded;
+        try
+        {
+            view.ComboBoxLayers.SelectedItem = layer;
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        finally { view.ImageSourceLoaded -= sourceLoaded; }
+    }
+
+    private static async Task ObserveChannelPresentation(ImageView view, Action select)
+    {
+        TaskCompletionSource loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var descriptor = DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(DrawCanvas));
         var canvas = view.EditorContext.ProcessingContext.ImageShow;
         EventHandler displayLoaded = (_, _) =>
@@ -673,18 +988,13 @@ public sealed class EmbeddedCalibratedImageTests
             if (view.Presentation.DisplaySource is BitmapSource source && (source.Format == PixelFormats.Gray8 || source.Format == PixelFormats.Gray16))
                 loaded.TrySetResult();
         };
-        if (layer.Kind == ImageLayerKind.Channel) descriptor.AddValueChanged(canvas, displayLoaded);
-        else view.ImageSourceLoaded += sourceLoaded;
+        descriptor.AddValueChanged(canvas, displayLoaded);
         try
         {
-            view.ComboBoxLayers.SelectedItem = layer;
+            select();
             await loaded.Task.WaitAsync(TimeSpan.FromSeconds(20));
         }
-        finally
-        {
-            if (layer.Kind == ImageLayerKind.Channel) descriptor.RemoveValueChanged(canvas, displayLoaded);
-            else view.ImageSourceLoaded -= sourceLoaded;
-        }
+        finally { descriptor.RemoveValueChanged(canvas, displayLoaded); }
     }
 
     private static async Task<ImageView> OpenMonochromeFixture()

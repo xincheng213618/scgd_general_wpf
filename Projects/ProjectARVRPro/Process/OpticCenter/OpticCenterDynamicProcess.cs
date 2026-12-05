@@ -1,27 +1,25 @@
-using ColorVision.Database;
-using ColorVision.Engine;
-using ColorVision.Engine.Templates.Jsons;
-using ColorVision.Engine.Templates.Jsons.BinocularFusion;
-using ColorVision.Engine.Templates.Jsons.FindCross;
 using Newtonsoft.Json;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Text;
 
 namespace ProjectARVRPro.Process.OpticCenter
 {
     public class OpticCenterDynamicProcess : ProcessWithRecipeBase<OpticCenterDynamicProcessConfig, OpticCenterRecipeConfig>
     {
-        public override async Task<bool> Execute(IProcessExecutionContext ctx)
+        public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
-            if (ctx?.Batch == null || ctx.Result == null) return false;
-            var log = ctx.Log;
-            OpticCenterRecipeConfig recipeConfig = Config.RecipeConfig;
-            OpticCenterDynamicViewTestResult testResult = new OpticCenterDynamicViewTestResult();
-            OpticCenterTestResult opticCenterResult = testResult.OpticCenterTestResult;
+            if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
+                return Task.FromResult(false);
+
+            string outputName = GetOutputName();
 
             try
             {
-                log?.Info("光轴校准(Dynamic)");
+                if (ctx.Batch == null)
+                    throw new InvalidDataException("光学中心缺少测量批次。");
+
+                ctx.Log.Info("光轴校准(Dynamic)");
 
                 var values = ctx.GetMeasureResults();
                 if (values.Count > 0)
@@ -31,75 +29,39 @@ namespace ProjectARVRPro.Process.OpticCenter
                         ctx.Result.FileName = fileUrl;
                 }
 
-                var masters = ctx.ReadMasterResults();
-                foreach (var master in masters)
-                {
-                    // 允许旧版的计算方案
-                    if (master.ImgFileType == ViewResultAlgType.ARVR_BinocularFusion)
-                    {
-                        log?.Info("use ARVR_BinocularFusion");
-                        List<BinocularFusionModel> algResultModels = ctx.ReadDetails(BinocularFusionDao.Instance, master.Id);
-                        if (algResultModels.Count >= 1)
-                        {
-                            BinocularFusionModel binocularFusionModel = algResultModels[0];
-                            opticCenterResult.OptCenterXTilt = Build("OptCenterXTilt", recipeConfig.OptCenterXTilt.Apply(binocularFusionModel.XDegree), recipeConfig.OptCenterXTilt.Min, recipeConfig.OptCenterXTilt.Max);
-                            opticCenterResult.OptCenterYTilt = Build("OptCenterYTilt", recipeConfig.OptCenterYTilt.Apply(binocularFusionModel.YDegree), recipeConfig.OptCenterYTilt.Min, recipeConfig.OptCenterYTilt.Max);
-                            opticCenterResult.OptCenterRotation = Build("OptCenterRotation", recipeConfig.OptCenterRotation.Apply(binocularFusionModel.ZDegree), recipeConfig.OptCenterRotation.Min, recipeConfig.OptCenterRotation.Max);
-                            UpdateResult(ctx, opticCenterResult.OptCenterXTilt, opticCenterResult.OptCenterYTilt, opticCenterResult.OptCenterRotation);
-                        }
-                    }
-
-                    if (master.ImgFileType == ViewResultAlgType.FindCross && master.version != "2.0")
-                    {
-                        var details = ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-                        if (details.Count == 1)
-                        {
-                            var find = new FindCrossDetailViewReslut(details[0]);
-                            var crossResults = find.FindCrossResult?.result;
-                            if (crossResults == null || crossResults.Count == 0)
-                                continue;
-
-                            var crossResult = crossResults[0];
-                            if (master.TName == "optCenter")
-                            {
-                                crossResult.tilt.tilt_x = recipeConfig.OptCenterXTilt.Apply(crossResult.tilt.tilt_x);
-                                crossResult.tilt.tilt_y = recipeConfig.OptCenterYTilt.Apply(crossResult.tilt.tilt_y);
-                                crossResult.rotationAngle = recipeConfig.OptCenterRotation.Apply(crossResult.rotationAngle);
-                                opticCenterResult.OptCenterXTilt = Build("OptCenterXTilt", crossResult.tilt.tilt_x, recipeConfig.OptCenterXTilt.Min, recipeConfig.OptCenterXTilt.Max);
-                                opticCenterResult.OptCenterYTilt = Build("OptCenterYTilt", crossResult.tilt.tilt_y, recipeConfig.OptCenterYTilt.Min, recipeConfig.OptCenterYTilt.Max);
-                                opticCenterResult.OptCenterRotation = Build("OptCenterRotation", crossResult.rotationAngle, recipeConfig.OptCenterRotation.Min, recipeConfig.OptCenterRotation.Max);
-                                UpdateResult(ctx, opticCenterResult.OptCenterXTilt, opticCenterResult.OptCenterYTilt, opticCenterResult.OptCenterRotation);
-                            }
-                            else if (master.TName == "ImageCenter")
-                            {
-                                crossResult.tilt.tilt_x = recipeConfig.ImageCenterXTilt.Apply(crossResult.tilt.tilt_x);
-                                crossResult.tilt.tilt_y = recipeConfig.ImageCenterYTilt.Apply(crossResult.tilt.tilt_y);
-                                crossResult.rotationAngle = recipeConfig.ImageCenterRotation.Apply(crossResult.rotationAngle);
-                                opticCenterResult.ImageCenterXTilt = Build("ImageCenterXTilt", crossResult.tilt.tilt_x, recipeConfig.ImageCenterXTilt.Min, recipeConfig.ImageCenterXTilt.Max);
-                                opticCenterResult.ImageCenterYTilt = Build("ImageCenterYTilt", crossResult.tilt.tilt_y, recipeConfig.ImageCenterYTilt.Min, recipeConfig.ImageCenterYTilt.Max);
-                                opticCenterResult.ImageCenterRotation = Build("ImageCenterRotation", crossResult.rotationAngle, recipeConfig.ImageCenterRotation.Min, recipeConfig.ImageCenterRotation.Max);
-                                UpdateResult(ctx, opticCenterResult.ImageCenterXTilt, opticCenterResult.ImageCenterYTilt, opticCenterResult.ImageCenterRotation);
-                            }
-                        }
-                    }
-                }
-
-                testResult.Items = CollectItems(opticCenterResult);
-                ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
-
-                string outputName = GetOutputName();
-                ctx.ObjectiveTestResult.DynamicTestResults[outputName] = testResult.Items;
-                return true;
+                OpticCenterDynamicViewTestResult testResult = new();
+                bool passed = OpticCenterBatchResults.Apply(ctx, testResult.OpticCenterTestResult, Config.RecipeConfig, Config.ShowConfig, Config.Unit);
+                testResult.Items = CollectItems(testResult.OpticCenterTestResult);
+                string snapshot = JsonConvert.SerializeObject(testResult);
+                (ctx.ObjectiveTestResult.DynamicTestResults ??= new())[outputName] = testResult.Items;
+                ctx.Result.ViewResultJson = snapshot;
+                ctx.Result.Result &= passed;
+                return Task.FromResult(true);
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                log?.Error(ex);
-                return false;
+                string message = $"光学中心解析失败 [{outputName}]：{error.Message}";
+                ctx.Log.Error(message, error);
+                Reject(ctx, outputName, message);
+                return Task.FromResult(false);
             }
         }
 
+        public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
+        {
+            if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
+                Reject(ctx, GetOutputName(), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "光学中心流程未成功完成。" : ctx.Result.Msg);
+            return Task.FromResult(false);
+        }
+
+        private static void Reject(IProcessExecutionContext ctx, string outputName, string message)
+        {
+            OpticCenterBatchResults.Reject(ctx, message);
+            ctx.ObjectiveTestResult.DynamicTestResults?.Remove(outputName);
+        }
+
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
-            GetObjectiveCsvRows<OpticCenterDynamicTestResult>(result, string.IsNullOrWhiteSpace(Config.Name) ? "Optical_Center" : Config.Name.Trim());
+            GetObjectiveCsvRows<OpticCenterDynamicTestResult>(result, GetOutputName());
 
         public override void Render(IProcessExecutionContext ctx)
         {
@@ -124,25 +86,6 @@ namespace ProjectARVRPro.Process.OpticCenter
             AppendPlainText(paragraph, sb.ToString(), foreground, fontSize); return;
         }
 
-
-        private ObjectiveTestItem Build(string name, double value, double low, double up) => new ObjectiveTestItem
-        {
-            Name = name,
-            LowLimit = low,
-            UpLimit = up,
-            Value = value,
-            TestValue = value.ToString(Config.ShowConfig),
-            Unit = Config.Unit
-        };
-
-        private static void UpdateResult(IProcessExecutionContext ctx, params ObjectiveTestItem[] items)
-        {
-            foreach (var item in items)
-            {
-                if (item != null)
-                    ctx.Result.Result &= item.TestResult;
-            }
-        }
 
         private static ObservableCollection<ObjectiveTestItem> CollectItems(OpticCenterTestResult result)
         {

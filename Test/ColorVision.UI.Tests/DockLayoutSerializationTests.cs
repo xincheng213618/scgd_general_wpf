@@ -107,6 +107,56 @@ public sealed class DockLayoutSerializationTests
         });
     }
 
+    [Fact]
+    public void NewWorkspaceTabsUseTheRequestedPaneAndRetainTheirContentDuringReset()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            LayoutRoot previousRoot = WorkspaceManager.layoutRoot;
+            LayoutDocumentPane previousPane = WorkspaceManager.LayoutDocumentPane;
+            var docking = CreateDockingManager(new LayoutAnchorable { Content = new Border() });
+            docking.Theme = new AvalonDockTheme(isDark: false);
+            var manager = new DockLayoutManager(docking);
+            var mainPane = docking.Layout.Descendents().OfType<LayoutDocumentPane>().Single();
+            var secondPane = new LayoutDocumentPane();
+            mainPane.Children.Add(new LayoutDocument { Title = "Home", Content = new Border() });
+            secondPane.Children.Add(new LayoutDocument { Title = "Comparison", Content = new Border() });
+            docking.Layout.RootPanel.Children.Add(secondPane);
+            WorkspaceManager.layoutRoot = docking.Layout;
+            WorkspaceManager.LayoutDocumentPane = mainPane;
+            LayoutDocument? activeTab = null;
+            try
+            {
+                WithShownDockWindow(docking, () =>
+                {
+                    var firstTab = WorkspaceTabCommands.CreateBlankTab(docking.Layout, secondPane);
+                    Assert.Same(secondPane, firstTab.Parent);
+                    Assert.Equal(WorkspaceTabCommands.NewTabTitle, firstTab.Title);
+                    activeTab = WorkspaceTabCommands.CreateBlankTab(docking.Layout);
+                    Assert.Same(secondPane, activeTab.Parent);
+                    Assert.NotEqual(firstTab.ContentId, activeTab.ContentId);
+                    Assert.Same(activeTab, docking.Layout.ActiveContent);
+                    var activePage = Assert.IsType<WorkspaceStartPage>(activeTab.Content);
+
+                    manager.ResetLayout();
+                    PumpDispatcher();
+
+                    Assert.Same(WorkspaceManager.LayoutDocumentPane, activeTab.Parent);
+                    Assert.Same(activeTab, docking.Layout.ActiveContent);
+                    Assert.Same(activePage, activeTab.Content);
+                    firstTab.Close();
+                    Assert.Null(firstTab.Content);
+                });
+                Assert.Null(activeTab!.Content);
+            }
+            finally
+            {
+                WorkspaceManager.layoutRoot = previousRoot;
+                WorkspaceManager.LayoutDocumentPane = previousPane;
+            }
+        });
+    }
+
     private sealed class UnsavedEditor : Border, IEditorDocumentContent
     {
         public bool IsDirty { get; private set; } = true;
@@ -138,23 +188,44 @@ public sealed class DockLayoutSerializationTests
                 Theme = new AvalonDockTheme(isDark: false),
             };
 
+            WorkspaceTabCommands.SetShowNewTabButton(docking, true);
+            docking.CommandBindings.Add(MainWindow.CreateNewTabBinding(docking));
+
             WithShownDockWindow(docking, () =>
             {
                 var panel = Assert.Single(FindVisualChildren<ColorVision.Themes.StableDocumentPaneTabPanel>(docking));
-                var strip = (Grid)VisualTreeHelper.GetParent(panel);
-                var paneLayout = (Grid)VisualTreeHelper.GetParent(strip);
+                var strip = Assert.IsType<ColorVision.Themes.DocumentTabStripPanel>(VisualTreeHelper.GetParent(panel));
+                var paneLayout = (Grid)VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(strip));
+                var newTabButton = Assert.Single(FindVisualChildren<Button>(strip), b => b.Name == "NewTabButton");
                 var window = Window.GetWindow(docking)!;
+                double ButtonLeft() => newTabButton.TranslatePoint(new Point(), strip).X;
+                double VisibleTabsRight() => panel.Children.OfType<TabItem>().Where(tab => tab.IsVisible)
+                    .Max(tab => tab.TranslatePoint(new Point(tab.ActualWidth, 0), strip).X);
+
                 Assert.Equal(0, paneLayout.RowDefinitions[0].ActualHeight);
                 Assert.True(((Border)documents[0].Content).IsVisible);
 
                 pane.ShowHeader = true;
                 PumpDispatcher();
                 Assert.False(panel.HasOverflow);
+                Assert.Same(WorkspaceTabCommands.NewTab, newTabButton.Command);
+                Assert.Same(pane, newTabButton.CommandParameter);
+                Assert.Same(docking, newTabButton.CommandTarget);
+                Assert.True(newTabButton.IsVisible);
+                Assert.InRange(ButtonLeft() - VisibleTabsRight(), 6, 10);
+                Assert.True(newTabButton.IsEnabled);
                 window.Width = 280;
+                PumpDispatcher();
+                Assert.True(panel.HasOverflow);
+                double overflowButtonLeft = ButtonLeft();
+                Assert.InRange(strip.ActualWidth - (overflowButtonLeft + newTabButton.ActualWidth), 0, 4);
+
                 documents[^1].IsActive = true;
                 PumpDispatcher();
                 Assert.True(panel.HasOverflow);
                 Assert.True(((TabItem)panel.Children[^1]).IsVisible);
+                Assert.Equal(overflowButtonLeft, ButtonLeft(), precision: 1);
+                Assert.True(ButtonLeft() - VisibleTabsRight() >= 6);
                 Assert.Equal(documents, pane.Children.OfType<LayoutDocument>());
 
                 pane.ShowHeader = false;
@@ -167,6 +238,19 @@ public sealed class DockLayoutSerializationTests
                 PumpDispatcher();
                 Assert.True(paneLayout.RowDefinitions[0].ActualHeight > 0);
                 Assert.False(panel.HasOverflow);
+
+                foreach (var document in documents) document.Close();
+                PumpDispatcher();
+                Assert.Empty(pane.Children);
+                Assert.True(newTabButton.IsVisible);
+
+                var invoke = (IInvokeProvider)new ButtonAutomationPeer(newTabButton).GetPattern(PatternInterface.Invoke);
+                invoke.Invoke();
+                PumpDispatcher();
+                var newTab = Assert.IsType<LayoutDocument>(docking.Layout.ActiveContent);
+                Assert.IsType<WorkspaceStartPage>(newTab.Content);
+                Assert.Same(pane, newTab.Parent);
+                newTab.Close();
             });
         });
     }

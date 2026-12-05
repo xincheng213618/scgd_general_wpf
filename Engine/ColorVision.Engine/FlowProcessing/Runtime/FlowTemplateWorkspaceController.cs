@@ -131,7 +131,7 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
                 generation,
                 _requestedFlowParam?.Id);
         }
-        return RefreshAsync(generation, allowEmptyFlow: false, replacementMode);
+        return RefreshAsync(generation, allowEmptyFlow: false, replacementMode, reloadSavedContent: true);
     }
 
     public Task ReconcileTemplatesAsync()
@@ -290,7 +290,8 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
     private async Task<FlowTemplateExecutionSnapshotResult> RefreshAsync(
         long generation,
         bool allowEmptyFlow,
-        FlowWorkspaceReplacementMode replacementMode)
+        FlowWorkspaceReplacementMode replacementMode,
+        bool reloadSavedContent = false)
     {
         var result = SelectionChangedResult();
         await _refreshGate.ExecuteLatestAsync(
@@ -299,6 +300,7 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
                 generation,
                 allowEmptyFlow,
                 replacementMode,
+                reloadSavedContent,
                 isCurrent));
         return result;
     }
@@ -307,6 +309,7 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
         long generation,
         bool allowEmptyFlow,
         FlowWorkspaceReplacementMode replacementMode,
+        bool reloadSavedContent,
         Func<bool> isCurrent)
     {
         byte[]? previousCanvasData = null;
@@ -351,7 +354,9 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
             if (!isCurrent() || _disposed)
                 return SelectionChangedResult();
 
-            FlowParam? flowParam = ResolveRequestedFlow(out TemplateModel<FlowParam>? selectedTemplate);
+            FlowParam? flowParam = ResolveRequestedFlow(out TemplateModel<FlowParam>? selectedTemplate, reloadSavedContent);
+            if (reloadSavedContent && flowParam != null)
+                flowParam = TemplateFlow.ReadLatestSavedFlow(flowParam);
             if (flowParam == null)
             {
                 if (RequestedTemplateId is int requestedId)
@@ -479,11 +484,16 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
             _requestedFlowParam = flowParam;
             _requestedTemplateWasListed = selectedTemplate != null;
         }
+        if (selectedTemplate != null && !ReferenceEquals(selectedTemplate.Value, flowParam))
+        {
+            selectedTemplate.Value = flowParam;
+            selectedTemplate.Key = flowParam.Name;
+        }
         if (!_view.IsStandalone && selectedTemplate != null)
             UpdateSelectedTemplateIndex(selectedTemplate);
     }
 
-    private FlowParam? ResolveRequestedFlow(out TemplateModel<FlowParam>? listedTemplate)
+    private FlowParam? ResolveRequestedFlow(out TemplateModel<FlowParam>? listedTemplate, bool reloadSavedContent = false)
     {
         FlowParam? requested;
         bool wasListed;
@@ -493,6 +503,8 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
             wasListed = _requestedTemplateWasListed;
         }
         listedTemplate = requested == null ? null : FindMatchingTemplate(requested);
+        if (reloadSavedContent && (requested?.Database != null || requested?.LocalStorage != null))
+            return requested;
         if (listedTemplate != null)
             return TemplateFlow.IsUnavailableLocalTemplate(listedTemplate.Id) ? null : listedTemplate.Value;
 

@@ -1,6 +1,8 @@
 using ColorVision.UI.Desktop.Operations;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -259,6 +261,163 @@ namespace ColorVision.UI.Tests
                 });
                 using JsonDocument jobsDocument = JsonDocument.Parse(foreignJobs.Body);
                 Assert.Equal(0, jobsDocument.RootElement.GetProperty("data").GetProperty("count").GetInt32());
+            }
+            finally
+            {
+                DeleteRoot(root);
+            }
+        }
+
+        [Fact]
+        public async Task SignedRelayDiagnosticWaitsForLocalConsentAndFindsOnlyTheMatchingBundle()
+        {
+            string root = NewRoot();
+            try
+            {
+                using ECDsa keyA = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                using ECDsa keyB = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                OperationsDeviceRegistry registry = new(Path.Combine(root, "devices.json"));
+                registry.Approve("device-a", "Phone A", Convert.ToBase64String(keyA.ExportSubjectPublicKeyInfo()),
+                    OperationsPairingService.InitialScopes);
+                registry.Approve("device-b", "Phone B", Convert.ToBase64String(keyB.ExportSubjectPublicKeyInfo()),
+                    OperationsPairingService.InitialScopes);
+                string workPath = Path.Combine(root, "work.json");
+                OperationsWorkStore store = new(workPath);
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+                OperationsDiagnosticBundleService bundles = new(store, Path.Combine(root, "bundles"), () => now);
+                object Snapshot() => new { app = "ColorVision", version = "1.2.3" };
+                OperationsSecureApiRouter router = new(new OperationsPairingService(registry),
+                    new OperationsRequestAuthenticator(registry), store, Snapshot, diagnosticBundles: bundles);
+                List<(string TaskId, string Status, string Evidence, string IdempotencyKey)> receipts = [];
+                bool receiptUnavailable = false;
+                Task Send(string taskId, string status, object evidence, string idempotencyKey, CancellationToken _)
+                {
+                    if (receiptUnavailable)
+                        throw new HttpRequestException("fixture");
+                    receipts.Add((taskId, status, JsonSerializer.Serialize(evidence), idempotencyKey));
+                    return Task.CompletedTask;
+                }
+                OperationsRelayDiagnosticJobs relay = new(store, Send);
+                OperationsRelayVerifiedTask request = new()
+                {
+                    CapabilityId = "ops.diagnostics.request",
+                    TaskId = "diagnostic-task-a",
+                    IdempotencyKey = "diagnostic-original-key",
+                    Device = registry.FindActive("device-a")!,
+                    Payload = JsonSerializer.SerializeToElement(new { reason = "private diagnostic request" }),
+                };
+
+                await relay.HandleAsync(request, CancellationToken.None);
+                await relay.HandleAsync(request, CancellationToken.None);
+                OperationsJob job = Assert.Single(store.GetJobs());
+                Assert.Equal("awaiting_local_cosign", job.Status);
+                Assert.Equal((request.TaskId, "awaiting_local_consent",
+                    """{"kind":"diagnostics-request-review-v1"}""", request.IdempotencyKey),
+                    Assert.Single(receipts));
+                Assert.Null(store.BeginExecution(job.JobId));
+                string lookupPath = $"/ops/v1/jobs/relay-diagnostics/{request.TaskId}";
+                string downloadPath = $"/ops/v1/jobs/{job.JobId}/diagnostic-bundle";
+                OperationsApiResponse Get(ECDsa key, string owner, string path) => router.Handle(
+                    new OperationsSecureRequest { Method = "GET", Path = path, Headers = Sign(key, owner, "GET", path, []) });
+                Assert.Equal(404, Get(keyB, "device-b", lookupPath).StatusCode);
+                Assert.Equal(409, Get(keyA, "device-a", downloadPath).StatusCode);
+                using (JsonDocument waiting = JsonDocument.Parse(Get(keyA, "device-a", lookupPath).Body))
+                    Assert.Equal("not_ready", waiting.RootElement.GetProperty("data").GetProperty("bundleState").GetString());
+                string decisionPath = $"/ops/v1/jobs/{job.JobId}/decision";
+                byte[] decisionData = Encoding.UTF8.GetBytes("""{"approved":true}""");
+                Assert.Equal(409, router.Handle(new OperationsSecureRequest
+                {
+                    Method = "POST", Path = decisionPath, Body = decisionData,
+                    Headers = Sign(keyA, "device-a", "POST", decisionPath, decisionData),
+                }).StatusCode);
+
+                OperationsJob completed = Assert.IsType<OperationsJob>(bundles.ApproveLocalJob(
+                    job.JobId, registry, () => bundles.Create(Snapshot, new OperationsLogDigest(), HealthyServices(now))));
+                Assert.Equal("completed", completed.Status);
+                Assert.Null(bundles.ApproveLocalJob(job.JobId, registry,
+                    () => throw new InvalidOperationException("duplicate local approval")));
+                receiptUnavailable = true;
+                await Assert.ThrowsAsync<HttpRequestException>(() => relay.FlushReceiptsAsync(CancellationToken.None));
+                receiptUnavailable = false;
+                OperationsRelayDiagnosticJobs reloadedRelay = new(new OperationsWorkStore(workPath), Send);
+                await reloadedRelay.FlushReceiptsAsync(CancellationToken.None);
+                await reloadedRelay.FlushReceiptsAsync(CancellationToken.None);
+                Assert.Equal(2, receipts.Count);
+                Assert.Equal((request.TaskId, "completed", """{"kind":"diagnostics-request-result-v1"}""",
+                    request.IdempotencyKey), receipts[1]);
+
+                OperationsApiResponse lookup = Get(keyA, "device-a", lookupPath);
+                Assert.Equal(200, lookup.StatusCode);
+                using (JsonDocument document = JsonDocument.Parse(lookup.Body))
+                {
+                    JsonElement data = document.RootElement.GetProperty("data");
+                    Assert.Equal(job.JobId, data.GetProperty("job").GetProperty("jobId").GetString());
+                    Assert.Equal("available", data.GetProperty("bundleState").GetString());
+                    Assert.DoesNotContain(completed.ResultEvidenceId!, lookup.Body, StringComparison.Ordinal);
+                }
+                Assert.Equal(404, Get(keyB, "device-b", downloadPath).StatusCode);
+                OperationsApiResponse download = Get(keyA, "device-a", downloadPath);
+                Assert.Equal(200, download.StatusCode);
+                Assert.Equal(download.Headers["X-CV-Content-SHA256"],
+                    Convert.ToHexString(SHA256.HashData(download.BodyBytes!)).ToLowerInvariant());
+
+                now += TimeSpan.FromHours(25);
+                using JsonDocument expired = JsonDocument.Parse(Get(keyA, "device-a", lookupPath).Body);
+                Assert.Equal("expired", expired.RootElement.GetProperty("data").GetProperty("bundleState").GetString());
+            }
+            finally
+            {
+                DeleteRoot(root);
+            }
+        }
+
+        [Fact]
+        public async Task LocalDiagnosticRejectionAndFailureSendBoundedTerminalReceipts()
+        {
+            string root = NewRoot();
+            try
+            {
+                using ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                OperationsDeviceRegistry registry = new(Path.Combine(root, "devices.json"));
+                registry.Approve("device-a", "Phone A", Convert.ToBase64String(key.ExportSubjectPublicKeyInfo()),
+                    OperationsPairingService.InitialScopes);
+                DateTimeOffset pairing = registry.FindActive("device-a")!.ApprovedAt;
+                OperationsWorkStore store = new(Path.Combine(root, "work.json"));
+                List<(string TaskId, string Status, string Evidence)> receipts = [];
+                OperationsRelayDiagnosticJobs relay = new(store, (taskId, status, evidence, _, _) =>
+                {
+                    if (taskId == "missing-task")
+                        throw new HttpRequestException("fixture", null, HttpStatusCode.NotFound);
+                    receipts.Add((taskId, status, JsonSerializer.Serialize(evidence)));
+                    return Task.CompletedTask;
+                });
+                OperationsJob rejected = store.GetOrCreateRelayDiagnosticBundleJob(
+                    "device-a", "", "reject-task", "reject-key", pairing);
+                OperationsJob failed = store.GetOrCreateRelayDiagnosticBundleJob(
+                    "device-a", "", "fail-task", "fail-key", pairing);
+                OperationsJob missing = store.GetOrCreateRelayDiagnosticBundleJob(
+                    "device-a", "", "missing-task", "missing-key", pairing);
+                Assert.NotNull(store.LocalCoSign(rejected.JobId, false));
+                OperationsDiagnosticBundleService bundles = new(store, Path.Combine(root, "bundles"));
+                OperationsJob failedResult = Assert.IsType<OperationsJob>(bundles.ApproveLocalJob(
+                    failed.JobId, registry, () => throw new IOException("private exception")));
+                Assert.Equal("failed", failedResult.Status);
+                await relay.FlushReceiptsAsync(CancellationToken.None);
+                Assert.Equal(2, receipts.Count);
+                Assert.Contains(("reject-task", "rejected", """{"kind":"diagnostics-request-result-v1"}"""), receipts);
+                Assert.Contains(("fail-task", "failed", """{"kind":"diagnostics-request-result-v1"}"""), receipts);
+                Assert.Null(store.GetJob(missing.JobId)!.RelayDiagnosticReceiptStatus);
+
+                registry.Revoke("device-a");
+                using ECDsa replacementKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                registry.Approve("device-a", "Phone A", Convert.ToBase64String(replacementKey.ExportSubjectPublicKeyInfo()),
+                    OperationsPairingService.InitialScopes);
+                // The original intent was verified before replacement, then persisted afterwards.
+                OperationsJob stale = store.GetOrCreateRelayDiagnosticBundleJob(
+                    "device-a", "", "stale-task", "stale-key", pairing);
+                Assert.Null(bundles.ApproveLocalJob(stale.JobId, registry,
+                    () => throw new InvalidOperationException("re-pairing must not approve an old request")));
+                Assert.Equal("awaiting_local_cosign", store.GetJob(stale.JobId)!.Status);
             }
             finally
             {

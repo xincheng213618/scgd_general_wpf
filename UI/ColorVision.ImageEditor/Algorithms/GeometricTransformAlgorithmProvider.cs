@@ -255,8 +255,10 @@ namespace ColorVision.ImageEditor.Algorithms
             bool axesAligned = inverse[1] == 0 && inverse[3] == 0;
             bool axesSwapped = !axesAligned && inverse[0] == 0 && inverse[4] == 0;
             double constantDenominator = inverse[8];
-            bool separable = (axesAligned || axesSwapped) && inverse[6] == 0 && inverse[7] == 0
-                && inverse.All(double.IsFinite) && Math.Abs(constantDenominator) > DenominatorTolerance(inverse, 0, 0);
+            bool denominatorIndependentOfColumn = inverse[6] == 0 && inverse.All(double.IsFinite);
+            bool separable = (axesAligned || axesSwapped) && denominatorIndependentOfColumn && inverse[7] == 0
+                && Math.Abs(constantDenominator) > DenominatorTolerance(inverse, 0, 0);
+            bool clipRows = !separable && denominatorIndependentOfColumn && width >= 128;
             int columnSourceLength = axesSwapped ? sourceHeight : sourceWidth;
             int rowSourceLength = axesSwapped ? sourceWidth : sourceHeight;
             double columnScale = inverse[axesSwapped ? 3 : 0];
@@ -269,7 +271,7 @@ namespace ColorVision.ImageEditor.Algorithms
             int workers = Math.Min(height / 16, Math.Min(Environment.ProcessorCount, 4));
             if (!separable && workers > 1 && mask.Length >= 2048 * 2048)
                 return (mask, WriteProjectedMaskBands(mask, width, height, sourceWidth, sourceHeight,
-                    inverse, tolerance, vectorColumns, workers, cancellationToken, progress));
+                    inverse, tolerance, vectorColumns, clipRows, workers, cancellationToken, progress));
 
             int firstColumn = 0;
             int lastColumn = 0;
@@ -302,7 +304,7 @@ namespace ColorVision.ImageEditor.Algorithms
                     }
                     continue;
                 }
-                valid += WriteProjectedMaskRow(mask.AsSpan(row, width), y, sourceWidth, sourceHeight, inverse, tolerance, vectorColumns);
+                valid += WriteProjectedMaskRow(mask.AsSpan(row, width), y, sourceWidth, sourceHeight, inverse, tolerance, vectorColumns, clipRows);
             }
             cancellationToken.ThrowIfCancellationRequested();
             return (mask, valid);
@@ -315,7 +317,7 @@ namespace ColorVision.ImageEditor.Algorithms
         }
 
         private static long WriteProjectedMaskBands(byte[] mask, int width, int height, int sourceWidth, int sourceHeight,
-            double[] inverse, double tolerance, int vectorColumns, int workers,
+            double[] inverse, double tolerance, int vectorColumns, bool clipRows, int workers,
             CancellationToken cancellationToken, IProgress<AlgorithmProgress>? progress)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -329,7 +331,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 for (int y = start; y < end; y++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    bandValid += WriteProjectedMaskRow(mask.AsSpan(y * width, width), y, sourceWidth, sourceHeight, inverse, tolerance, vectorColumns);
+                    bandValid += WriteProjectedMaskRow(mask.AsSpan(y * width, width), y, sourceWidth, sourceHeight, inverse, tolerance, vectorColumns, clipRows);
                 }
                 validByBand[band] = bandValid;
             });
@@ -339,8 +341,11 @@ namespace ColorVision.ImageEditor.Algorithms
         }
 
         private static int WriteProjectedMaskRow(Span<byte> row, int y, int sourceWidth, int sourceHeight,
-            double[] inverse, double tolerance, int vectorColumns)
+            double[] inverse, double tolerance, int vectorColumns, bool clipRows)
         {
+            if (clipRows && TryWriteProjectedRowInterval(row, y, sourceWidth, sourceHeight, inverse, tolerance, out int intervalCount))
+                return intervalCount;
+
             int valid = vectorColumns == 0 ? 0
                 : WriteProjectedMaskColumns(row[..vectorColumns], y, sourceWidth, sourceHeight, inverse, tolerance);
             for (int x = vectorColumns; x < row.Length; x++)
@@ -355,6 +360,72 @@ namespace ColorVision.ImageEditor.Algorithms
                 valid++;
             }
             return valid;
+        }
+
+        private static bool TryWriteProjectedRowInterval(Span<byte> row, int y, int sourceWidth, int sourceHeight,
+            double[] inverse, double tolerance, out int valid)
+        {
+            valid = 0;
+            double denominator = inverse[7] * y + inverse[8];
+            if (!double.IsFinite(denominator) || Math.Abs(denominator) <= DenominatorTolerance(inverse, 0, y))
+                return true;
+
+            double rowToSourceX = inverse[1] * y;
+            double rowToSourceY = inverse[4] * y;
+            if (!double.IsFinite(rowToSourceX) || !double.IsFinite(rowToSourceY))
+                return false;
+
+            // The denominator is constant along this row. With finite row terms each
+            // coordinate is monotone even with the original sequence of rounded operations.
+            int first = 0, end = row.Length;
+            if (ClipProjectedAxis(inverse[0], rowToSourceX, inverse[2], denominator, -tolerance, sourceWidth - 1 + tolerance, ref first, ref end)
+                && ClipProjectedAxis(inverse[3], rowToSourceY, inverse[5], denominator, -tolerance, sourceHeight - 1 + tolerance, ref first, ref end))
+            {
+                valid = end - first;
+                row.Slice(first, valid).Fill(byte.MaxValue);
+            }
+            return true;
+        }
+
+        private static bool ClipProjectedAxis(double scale, double rowTerm, double offset, double denominator,
+            double lower, double upper, ref int first, ref int end)
+        {
+            if ((scale < 0) != (denominator < 0))
+            {
+                denominator = -denominator;
+                (lower, upper) = (-upper, -lower);
+            }
+
+            double Map(int x) => (scale * x + rowTerm + offset) / denominator;
+
+            double firstValue = Map(first);
+            double lastValue = Map(end - 1);
+            if (lastValue < lower || firstValue > upper)
+                return false;
+
+            if (firstValue < lower)
+            {
+                int low = first + 1, high = end - 1;
+                while (low < high)
+                {
+                    int middle = low + (high - low) / 2;
+                    if (Map(middle) < lower) low = middle + 1;
+                    else high = middle;
+                }
+                first = low;
+            }
+            if (lastValue > upper)
+            {
+                int low = first, high = end - 1;
+                while (low < high)
+                {
+                    int middle = low + (high - low) / 2;
+                    if (Map(middle) <= upper) low = middle + 1;
+                    else high = middle;
+                }
+                end = low;
+            }
+            return first < end;
         }
 
         private static int WriteProjectedMaskColumns(Span<byte> row, int y, int sourceWidth, int sourceHeight, double[] inverse, double tolerance)

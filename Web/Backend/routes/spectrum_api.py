@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from routes.artifact_delivery import deliver_artifact
 from routes.browser_auth import apply_basic_auth_challenge
 from routes.request_context import current_request_context, set_authenticated_request_context
@@ -191,6 +192,7 @@ def api_spectrum_publish():
             signature_bytes=signature_bytes,
             package_stream=package_upload.stream,
             package_filename=package_upload.filename,
+            cache=_ctx.cache,
         )
     except SpectrumReleaseConflict as exc:
         return _json_error(str(exc), 409)
@@ -198,6 +200,9 @@ def api_spectrum_publish():
         return _json_error(str(exc), 400)
     except OSError as exc:
         return _json_error(f"Failed to store Spectrum release: {exc}", 500)
+    except sqlite3.Error:
+        current_app.logger.exception("Unable to register the published Spectrum release")
+        return _json_error("Spectrum catalog is temporarily unavailable", 503)
 
     release_payload: dict[str, Any] = spectrum_release_payload(result.release)
     status = 201 if result.created else 200

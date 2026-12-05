@@ -67,6 +67,7 @@ namespace ColorVision.Engine.Services
                     PendingRequest? request = TakeResponseRequest(json, topic, currentTopic, out bool pinnedMessage);
                     if (request != null)
                     {
+                        NormalizeResponse(json, request.Record.MsgSend);
                         MsgReturn response = request.PinnedRoute is { } pinned && !IsMqttRouteUsable(pinned)
                             ? CreateRetiredRouteResponse(request.Record) : json;
                         request.Record.CompleteWithResponse(response);
@@ -75,7 +76,8 @@ namespace ColorVision.Engine.Services
                     {
                         log.Debug($"Received MQTT response but no pending MsgRecord matched. Topic:{topic}, MsgID:{json.MsgID}, EventName:{json.EventName}, DeviceCode:{json.DeviceCode}");
                     }
-                    if (currentTopic && !pinnedMessage && string.Equals(topic, SubscribeTopic, StringComparison.Ordinal))
+                    if (currentTopic && !pinnedMessage && (request != null || NotifyUnmatchedResponses)
+                        && string.Equals(topic, SubscribeTopic, StringComparison.Ordinal))
                         MsgReturnReceived?.Invoke(json);
                 }
                 catch (Exception ex)
@@ -87,6 +89,12 @@ namespace ColorVision.Engine.Services
             }
             return Task.CompletedTask;
         }
+
+        internal virtual bool NotifyUnmatchedResponses => true;
+
+        internal virtual bool MatchesResponse(MsgSend request, MsgReturn response) => true;
+
+        internal virtual void NormalizeResponse(MsgReturn response, MsgSend request) { }
 
         private bool HasPinnedReplyTopic(string topic)
         {
@@ -226,7 +234,7 @@ namespace ColorVision.Engine.Services
                 if (response.Code == PendingResponseCode || (pinnedMessage
                     ? !string.Equals(pending.PinnedRoute!.ReplyTopic, topic, StringComparison.Ordinal) : !currentTopic))
                     return null;
-                if (pending.AcceptsReply?.Invoke(response) == false)
+                if (!MatchesResponse(pending.Record.MsgSend, response) || pending.AcceptsReply?.Invoke(response) == false)
                     return null;
                 RemovePendingRequest(response.MsgID, pending);
             }

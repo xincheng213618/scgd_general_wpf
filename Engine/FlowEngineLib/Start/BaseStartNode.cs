@@ -104,46 +104,36 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 	public void DoLoopNextAction(CVLoopCFC next)
 	{
 		CVStartCFC cFC = GetCFC(next.SerialNumber);
-		if (cFC != null)
-		{
-			string msg = cFC.BuildStatusMsg(base.NodeName, base.DeviceCode, -1);
-			DoPublishStatus(msg);
-		}
-		STNodeOption[] op_loop = m_op_loop;
-		foreach (STNodeOption sTNodeOption in op_loop)
-		{
-			if (IsEqualsNodeName(sTNodeOption, next.NodeName))
-			{
-				DoLoopTransferData(sTNodeOption, next);
-				break;
-			}
-		}
+		if (!next.MatchesActiveRun(cFC)) return;
+		string msg = cFC.BuildStatusMsg(base.NodeName, base.DeviceCode, -1);
+		DoPublishStatus(msg);
+		STNodeOption output = FindLoopOutput(next.NodeName);
+		if (output != null) DoLoopTransferData(output, next);
 	}
 
-	private bool IsEqualsNodeName(STNodeOption opst, string nodeName)
+	internal LoopDataInfo FindLoopVisit(CVStartCFC action, string nodeName)
 	{
-		for (int i = 0; i < opst.ConnectionCount; i++)
+		STNodeOption output = FindLoopOutput(nodeName);
+		if (output == null) return null;
+		STNodeOption[] targets = output.ConnectedOption.Where(input => MatchesLoopTarget(input, nodeName)).Take(2).ToArray();
+		if (targets.Length != 1) return null;
+		return targets[0].Owner switch
 		{
-			STNodeOption sTNodeOption = opst.ConnectedOption.ElementAt(i);
-			if (typeof(LoopNode).IsAssignableFrom(sTNodeOption.Owner.GetType()))
-			{
-				LoopNode loopNode = sTNodeOption.Owner as LoopNode;
-				if (nodeName.Equals(loopNode.NodeName))
-				{
-					return true;
-				}
-			}
-			else if (typeof(ICVLoopNextNode).IsAssignableFrom(sTNodeOption.Owner.GetType()))
-			{
-				ICVLoopNextNode iCVLoopNextNode = sTNodeOption.Owner as ICVLoopNextNode;
-				if (nodeName.Equals(iCVLoopNextNode.LoopName))
-				{
-					return true;
-				}
-			}
-		}
-		return false;
+			LoopNode loop => loop.GetLoopVisit(action),
+			SMUBaseNode smu => smu.GetLoopVisit(action),
+			_ => null,
+		};
 	}
+
+	private STNodeOption FindLoopOutput(string nodeName) => nodeName == null ? null
+		: m_op_loop?.FirstOrDefault(output => output.ConnectedOption.Any(input => MatchesLoopTarget(input, nodeName)));
+
+	private static bool MatchesLoopTarget(STNodeOption input, string nodeName) => input.Owner switch
+	{
+		LoopNode loop => string.Equals(loop.NodeName, nodeName, StringComparison.Ordinal),
+		ICVLoopNextNode loop => string.Equals(loop.LoopName, nodeName, StringComparison.Ordinal),
+		_ => false,
+	};
 
 	protected void m_op_loop_DisConnected(object sender, STNodeOptionEventArgs e)
 	{
@@ -207,6 +197,7 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		KeyValuePair<STNodeOption, CVLoopCFC> keyValuePair = (KeyValuePair<STNodeOption, CVLoopCFC>)obj;
 		STNodeOption key = keyValuePair.Key;
 		CVLoopCFC value = keyValuePair.Value;
+		if (!value.MatchesActiveRun(GetCFC(value.SerialNumber))) return;
 		key.TransferData(value);
 		DoLoopNextAction(value, value.NodeName);
 	}
@@ -298,41 +289,43 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		}
 	}
 
-	private void RemoveStartAction(CVStartCFC action)
+	private bool TryRemoveStartAction(CVStartCFC action)
 	{
 		string serialNumber = action.SerialNumber;
 		bool removed;
 		lock (startActionsLock)
 		{
-			removed = startActions.Remove(serialNumber);
-			Running = startActions.Count > 0;
+			removed = startActions.TryGetValue(serialNumber, out CVStartCFC current)
+				&& ReferenceEquals(current.RuntimeResources, action.RuntimeResources)
+				&& startActions.Remove(serialNumber);
+			if (removed) Running = startActions.Count > 0;
 		}
-		if (removed)
+		if (!removed)
 		{
-			TimeSpan totalTime = action.GetTotalTime();
-			SetOptionText(m_op_start, $"{totalTime.TotalSeconds:F4}s" + "/--");
-			for (int i = 0; i < 2; i++)
-			{
-				if (m_op_loop[i].ConnectionCount > 0)
-				{
-					SetOptionText(m_op_loop[i], "--");
-				}
-			}
-			if (logger.IsInfoEnabled)
-			{
-				logger.InfoFormat("Remove Flow Mapping => {0}", serialNumber);
-			}
-			m_op_start.TransferData(action);
+			logger.WarnFormat("Ignoring completion for a flow that does not own the start mapping => {0}", action.ToShortString());
+			return false;
 		}
-		else
+
+		TimeSpan totalTime = action.GetTotalTime();
+		SetOptionText(m_op_start, $"{totalTime.TotalSeconds:F4}s" + "/--");
+		for (int i = 0; i < 2; i++)
 		{
-			logger.WarnFormat("Flow does not exist and has been removed. => {0}", action.ToShortString());
+			if (m_op_loop[i].ConnectionCount > 0)
+			{
+				SetOptionText(m_op_loop[i], "--");
+			}
 		}
+		if (logger.IsInfoEnabled)
+		{
+			logger.InfoFormat("Remove Flow Mapping => {0}", serialNumber);
+		}
+		m_op_start.TransferData(action);
+		return true;
 	}
 
 	public virtual void DoFinishing(CVStartCFC startAction)
 	{
-		RemoveStartAction(startAction);
+		if (!TryRemoveStartAction(startAction)) return;
 		string msg = startAction.BuildStatusMsg(m_nodeName, m_deviceCode, -1);
 		DoPublishStatus(msg);
 	}
@@ -585,7 +578,10 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		{
 			try
 			{
-				handler(this, new FlowStartEventArgs(result.SerialNumber, result.Status, result.TotalTime, result.Message, result.ErrorNodeName, result.ErrorNodeId));
+				handler(this, new FlowStartEventArgs(result.SerialNumber, result.Status, result.TotalTime, result.Message, result.ErrorNodeName, result.ErrorNodeId)
+				{
+					ExecutionId = result.ExecutionId
+				});
 			}
 			catch (Exception error)
 			{
@@ -617,7 +613,10 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 			}
 		}
 		long totalTime = (long)startAction.GetTotalTime().TotalMilliseconds;
-		return new FlowStartEventArgs(startAction.SerialNumber, flowStatus, totalTime, message, errorNodeName, errorNodeId);
+		return new FlowStartEventArgs(startAction.SerialNumber, flowStatus, totalTime, message, errorNodeName, errorNodeId)
+		{
+			ExecutionId = startAction.RuntimeResources.ExecutionId
+		};
 	}
 
 	private static string GetDataString(Dictionary<string, object> data, string key)

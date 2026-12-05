@@ -16,10 +16,15 @@ namespace ProjectARVRPro.IntegrationDemo
     public partial class MainWindow : Window
     {
         private ParsedProjectArvrResult _currentResult;
-        private TcpClient _tcpClient;
-        private NetworkStream _networkStream;
-        private JsonStreamMessageReader _messageReader;
-        private readonly HashSet<string> _confirmedMessages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private Connection _connection;
+
+        private sealed class Connection
+        {
+            public TcpClient Client { get; set; }
+            public NetworkStream Stream { get; set; }
+            public JsonStreamMessageReader Reader { get; set; }
+            public HashSet<string> ConfirmedMessages { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
 
         public MainWindow()
         {
@@ -58,7 +63,7 @@ namespace ProjectARVRPro.IntegrationDemo
                     return;
                 }
 
-                await SendEventAsync(eventName, requestParams);
+                await SendEventAsync(_connection, eventName, requestParams);
             }
             catch (Exception ex)
             {
@@ -69,12 +74,12 @@ namespace ProjectARVRPro.IntegrationDemo
 
         private async void SwitchPgCompleteButton_Click(object sender, RoutedEventArgs e)
         {
-            await SendEventAsync("SwitchPGCompleted");
+            await SendEventAsync(_connection, "SwitchPGCompleted");
         }
 
         private async void AoiCompleteButton_Click(object sender, RoutedEventArgs e)
         {
-            await SendEventAsync("AOITestSwitchImageComplete");
+            await SendEventAsync(_connection, "AOITestSwitchImageComplete");
         }
 
         private void DisconnectButton_Click(object sender, RoutedEventArgs e)
@@ -113,116 +118,200 @@ namespace ProjectARVRPro.IntegrationDemo
 
         private async Task ConnectAsync(string mode)
         {
+            Disconnect();
+            var connection = new Connection();
+            _connection = connection;
+
             try
             {
-                await OpenConnectionAsync();
+                await OpenConnectionAsync(connection);
+                if (connection != _connection)
+                    return;
+
+                ArvrResultCorrelation correlation = null;
                 if (!string.IsNullOrEmpty(mode))
-                    await SendEventAsync(mode == "runall" ? "RunAll" : "ProjectARVRInit");
-                _ = ReceiveLoopAsync();
+                {
+                    string startEvent = mode == "runall" ? "RunAll" : "ProjectARVRInit";
+                    string requestJson = await SendEventAsync(connection, startEvent);
+                    if (connection != _connection)
+                        return;
+                    string requestId = ResultParser.GetString(ResultParser.DeserializeDictionary(requestJson), "MsgID");
+                    correlation = new ArvrResultCorrelation(startEvent, requestId);
+                }
+                if (connection == _connection)
+                    _ = ReceiveLoopAsync(connection, correlation);
             }
             catch (Exception ex)
             {
+                if (connection != _connection)
+                    return;
+
+                Disconnect();
                 AppendLog("Connect failed: " + ex.Message);
                 MessageBox.Show(this, ex.Message, LocalizedText.Get("连接失败"), MessageBoxButton.OK, MessageBoxImage.Warning);
-                Disconnect();
             }
         }
 
-        private async Task OpenConnectionAsync()
+        private async Task OpenConnectionAsync(Connection connection)
         {
-            Disconnect();
-            _tcpClient = new TcpClient();
             string host = HostTextBox.Text.Trim();
             int port = ParsePositiveInt(PortTextBox.Text, "Port");
-            await _tcpClient.ConnectAsync(host, port);
-            _networkStream = _tcpClient.GetStream();
-            _messageReader = new JsonStreamMessageReader(_networkStream);
-            _confirmedMessages.Clear();
+            var client = new TcpClient();
+            connection.Client = client;
+            await client.ConnectAsync(host, port);
+            if (connection != _connection)
+                return;
+
+            connection.Stream = client.GetStream();
+            connection.Reader = new JsonStreamMessageReader(connection.Stream);
             AppendLog("Connected " + host + ":" + port.ToString(CultureInfo.InvariantCulture));
         }
 
-        private async Task ReceiveLoopAsync()
+        private async Task ReceiveLoopAsync(Connection connection, ArvrResultCorrelation correlation)
         {
             int maxMessages = GetMaxMessages();
             TimeSpan timeout = TimeSpan.FromSeconds(GetTimeoutSeconds());
 
             try
             {
-                for (int messageIndex = 0; messageIndex < maxMessages && _messageReader != null; messageIndex++)
+                for (int messageIndex = 0; messageIndex < maxMessages && connection == _connection;)
                 {
-                    string json = await _messageReader.ReadMessageAsync(timeout);
+                    string json;
+                    try
+                    {
+                        json = await connection.Reader.ReadMessageAsync(timeout);
+                    }
+                    catch (Exception ex) when ((ex is TimeoutException || ex is IOException || ex is ObjectDisposedException) && correlation?.UnconfirmedFinal != null)
+                    {
+                        break;
+                    }
+                    if (connection != _connection)
+                        return;
+
                     if (json == null)
                     {
-                        _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Connection closed by server.")));
+                        PostConnectionAction(connection, () => AppendLog("Connection closed by server."));
                         break;
                     }
 
-                    _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Received: " + json)));
+                    PostConnectionAction(connection, () => AppendLog("Received: " + json));
 
                     Dictionary<string, object> root = ResultParser.DeserializeDictionary(json);
                     string eventName = ResultParser.GetString(root, "EventName");
+                    string serialNumber = ResultParser.GetString(root, "SerialNumber");
 
                     if (eventName == "ProjectARVRResult")
                     {
-                        _ = Dispatcher.BeginInvoke(new Action(() => LoadReceivedJson(json)));
-                        break;
+                        ArvrFinalDisposition disposition = correlation?.ObserveFinal(serialNumber, json) ?? ArvrFinalDisposition.Accept;
+                        if (disposition == ArvrFinalDisposition.Accept)
+                        {
+                            PostConnectionAction(connection, () => LoadReceivedJson(json));
+                            return;
+                        }
+                        if (disposition == ArvrFinalDisposition.Ignore)
+                        {
+                            PostConnectionAction(connection, () => AppendLog("Ignored ProjectARVRResult for SN=" + serialNumber + "; confirmed SN=" + correlation.ConfirmedSerialNumber));
+                            continue;
+                        }
+                        messageIndex++;
+                        continue;
                     }
+
+                    messageIndex++;
+                    int pendingFinalCount = correlation?.PendingFinalCount ?? 0;
+                    string pendingFinal = correlation?.ObserveResponse(eventName, ResultParser.GetString(root, "MsgID"), ResultParser.GetString(root, "Code"), serialNumber);
+                    if (correlation?.StartRejected == true)
+                    {
+                        PostConnectionAction(connection, () => ShowStartRejection(json, root));
+                        return;
+                    }
+                    if (pendingFinal != null)
+                    {
+                        PostConnectionAction(connection, () => LoadReceivedJson(pendingFinal));
+                        return;
+                    }
+                    messageIndex -= pendingFinalCount - (correlation?.PendingFinalCount ?? 0);
 
                     if (eventName == "SwitchPG" && GetCheckBoxValue(AutoSwitchPgCheckBox))
                     {
-                        await SendConfirmOnceAsync(root, "SwitchPG", "SwitchPGCompleted");
+                        await SendConfirmOnceAsync(connection, root, "SwitchPG", "SwitchPGCompleted");
                         continue;
                     }
 
                     if (eventName == "AoiSwitchPG" && GetCheckBoxValue(AutoAoiCheckBox))
                     {
-                        await SendConfirmOnceAsync(root, "AoiSwitchPG", "AOITestSwitchImageComplete");
+                        await SendConfirmOnceAsync(connection, root, "AoiSwitchPG", "AOITestSwitchImageComplete");
                     }
+                }
+
+                string unconfirmedFinal = correlation?.UnconfirmedFinal;
+                if (unconfirmedFinal != null)
+                {
+                    PostConnectionAction(connection, () =>
+                    {
+                        AppendLog("ARVR receive wait ended without a matching start response. Using the first final result.");
+                        LoadReceivedJson(unconfirmedFinal);
+                    });
                 }
             }
             catch (TimeoutException ex)
             {
-                _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Receive timeout: " + ex.Message)));
+                PostConnectionAction(connection, () => AppendLog("Receive timeout: " + ex.Message));
             }
             catch (ObjectDisposedException)
             {
             }
             catch (IOException ex)
             {
-                _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Receive stopped: " + ex.Message)));
+                PostConnectionAction(connection, () => AppendLog("Receive stopped: " + ex.Message));
             }
             catch (Exception ex)
             {
-                _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Receive failed: " + ex.Message)));
+                PostConnectionAction(connection, () => AppendLog("Receive failed: " + ex.Message));
             }
         }
 
-        private async Task SendConfirmOnceAsync(Dictionary<string, object> root, string sourceEventName, string replyEventName)
+        private void PostConnectionAction(Connection connection, Action action)
         {
-            if (_networkStream == null)
-                return;
+            _ = Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (connection == _connection)
+                    action();
+            }));
+        }
 
+        private async Task SendConfirmOnceAsync(Connection connection, Dictionary<string, object> root, string sourceEventName, string replyEventName)
+        {
             string serialNumber = ResultParser.GetString(root, "SerialNumber");
             if (string.IsNullOrWhiteSpace(serialNumber))
                 serialNumber = GetSerialNumber();
 
-            string json = await ArvrClient.SendConfirmOnceAsync(_networkStream, _confirmedMessages, root, sourceEventName, replyEventName, serialNumber);
+            string json = await ArvrClient.SendConfirmOnceAsync(connection.Stream, connection.ConfirmedMessages, root, sourceEventName, replyEventName, serialNumber);
             if (!string.IsNullOrEmpty(json))
-                _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Sent: " + json)));
+                PostConnectionAction(connection, () => AppendLog("Sent: " + json));
             else
-                _ = Dispatcher.BeginInvoke(new Action(() => AppendLog("Skipped duplicate " + sourceEventName + " confirmation.")));
+                PostConnectionAction(connection, () => AppendLog("Skipped duplicate " + sourceEventName + " confirmation."));
         }
 
-        private async Task SendEventAsync(string eventName, string requestParams = "")
+        private async Task<string> SendEventAsync(Connection connection, string eventName, string requestParams = "")
         {
-            if (_networkStream == null)
+            if (connection?.Stream == null)
             {
                 AppendLog("Cannot send " + eventName + ": not connected.");
-                return;
+                return null;
             }
 
-            string json = await ArvrClient.SendRequestAsync(_networkStream, eventName, GetSerialNumber(), requestParams);
-            AppendLog("Sent: " + json);
+            try
+            {
+                string json = await ArvrClient.SendRequestAsync(connection.Stream, eventName, GetSerialNumber(), requestParams);
+                if (connection == _connection)
+                    AppendLog("Sent: " + json);
+                return json;
+            }
+            catch (Exception) when (connection != _connection)
+            {
+                return null;
+            }
         }
 
         private string GetSelectedCommandEventName()
@@ -236,22 +325,14 @@ namespace ProjectARVRPro.IntegrationDemo
 
         private void Disconnect()
         {
+            Connection connection = _connection;
+            _connection = null;
             try
             {
-                if (_networkStream != null)
-                    _networkStream.Dispose();
-                if (_tcpClient != null)
-                    _tcpClient.Close();
+                connection?.Client?.Close();
             }
             catch
             {
-            }
-            finally
-            {
-                _networkStream = null;
-                _messageReader = null;
-                _tcpClient = null;
-                _confirmedMessages.Clear();
             }
         }
 
@@ -314,6 +395,20 @@ namespace ProjectARVRPro.IntegrationDemo
                 AppendLog("Parse/export failed: " + ex.Message);
                 MessageBox.Show(this, ex.Message, LocalizedText.Get("解析或导出失败"), MessageBoxButton.OK, MessageBoxImage.Warning);
             }
+        }
+
+        private void ShowStartRejection(string json, Dictionary<string, object> response)
+        {
+            Disconnect();
+            _currentResult = null;
+            RawJsonTextBox.Text = json;
+            ItemsGrid.ItemsSource = null;
+            UpdateW51(null);
+            string status = LocalizedText.Get("ARVR 启动被拒绝");
+            string code = ResultParser.GetString(response, "Code");
+            string message = ResultParser.GetString(response, "Msg");
+            SummaryTextBlock.Text = status + "\r\nCode: " + code + "\r\nMsg: " + message;
+            AppendLog(status + " (Code=" + code + "): " + message);
         }
 
         private void ShowParsedResult(ParsedProjectArvrResult parsed)

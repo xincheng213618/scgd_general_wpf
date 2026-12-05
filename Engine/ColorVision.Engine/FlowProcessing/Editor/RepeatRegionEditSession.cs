@@ -145,7 +145,13 @@ internal sealed class RepeatParameterEditSeries
 
     // Parsing avoids an extra rounding error in decimal's direct double conversion and normalizes decimal negative zero.
     private static double ToDouble(decimal value)
-        => double.Parse(value.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+    {
+        // The longest invariant decimal fits a sign, "0.", and 28 fractional digits.
+        Span<char> buffer = stackalloc char[32];
+        if (value.TryFormat(buffer, out int written, provider: CultureInfo.InvariantCulture))
+            return double.Parse(buffer[..written], CultureInfo.InvariantCulture);
+        return double.Parse(value.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+    }
 
     public override string ToString() => Header;
 }

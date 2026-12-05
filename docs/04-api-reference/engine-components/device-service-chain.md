@@ -3,7 +3,7 @@ knowledge_id: "engine.devices"
 knowledge_type: "topic"
 status: "current"
 summary: "设备工厂、资源重载、显示装配与详情视图按需初始化；旧对象释放、集合重建和显示替换并非一个事务，记录存在、界面可见、服务在线和动作完成分别判断。"
-aliases: ["设备打不开","设备服务","设备连接","设备资源有记录却不出现","如何新增设备服务","设备资源重载","设备资源过滤","设备类型字典","组关联资源","空设备树","管理员服务配置","进入采集窗口","切换列表","LastSelectIndex","运行对象生命周期","显示集合","ServiceManager","t_scgd_sys_resource","t_scgd_sys_resource_group","DeviceServiceFactoryRegistry","ServiceTypes","LoadServices","LastGenControl","设备控制分组","CreateGroupCommand","设备行置顶","取消置顶","DisplayPinButton","设备详情按需初始化","ViewShell","EnsureInitialized","ViewCamera","ViewSpectrum","AlgorithmView","ViewCalibration","InspectDeviceServices","inspect_device_services","已加载设备目录","设备缓存状态","HeartbeatObservationKnown","UnknownDevices","心跳未观测"]
+aliases: ["设备打不开","设备服务","设备连接","设备资源有记录却不出现","如何新增设备服务","设备资源重载","设备资源过滤","设备类型字典","组关联资源","空设备树","管理员服务配置","进入采集窗口","LastSelectIndex","运行对象生命周期","显示集合","ServiceManager","t_scgd_sys_resource","t_scgd_sys_resource_group","DeviceServiceFactoryRegistry","ServiceTypes","LoadServices","LastGenControl","设备控制分组","CreateGroupCommand","设备行置顶","取消置顶","DisplayPinButton","设备详情按需初始化","ViewShell","EnsureInitialized","ViewCamera","ViewSpectrum","AlgorithmView","ViewCalibration","InspectDeviceServices","inspect_device_services","已加载设备目录","设备缓存状态","HeartbeatObservationKnown","UnknownDevices","心跳未观测"]
 code_paths: ["Engine/ColorVision.Engine/Dao/SysResourceModel.cs","Engine/ColorVision.Engine/Dao/SysDictionaryModel.cs","Engine/ColorVision.Engine/Dao/SysResourceGoupModel.cs","Engine/ColorVision.Engine/Dao/VSysResourceDao.cs","UI/ColorVision.Database/BaseTableDao.cs","Engine/ColorVision.Engine/Services/WorkstationConfiguration.cs","Engine/ColorVision.Engine/Services/LocalConfigurationDao.cs","Engine/ColorVision.Engine/Services/ServiceManager.cs","Engine/ColorVision.Engine/Services/ServiceInitializer.cs","Engine/ColorVision.Engine/Services/WindowService.xaml.cs","Engine/ColorVision.Engine/Services/WindowService.xaml","Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml","Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs","Engine/ColorVision.Engine/Services/Type/TypeService.cs","Engine/ColorVision.Engine/Services/DeviceService.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/DeviceSpectrum.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/DisplaySpectrum.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/Views/ViewSpectrum.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DeviceAlgorithm.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithm.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/AlgorithmView.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Calibration/DeviceCalibration.cs","Engine/ColorVision.Engine/Services/Devices/Calibration/DisplayCalibration.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Calibration/Views/ViewCalibration.xaml.cs","UI/ColorVision.UI/Display/DisPlayManager.cs","UI/ColorVision.UI/Display/DisplayPinButton.xaml","UI/ColorVision.UI/Display/DisplayPinButton.xaml.cs","UI/ColorVision.UI/Display/DisPlayControlPanel.cs","UI/ColorVision.UI/Docking/DockPanelTitleAction.cs","UI/ColorVision.UI/Views/DockViewManager.cs","UI/ColorVision.Solution/Workspace/DockViewManager.cs","Engine/ColorVision.Engine/Services/CopilotDeviceServicesReader.cs","ColorVision/Copilot/Capabilities/CopilotDeviceServicesInspectionService.cs","ColorVision/Copilot/Capabilities/CopilotDeviceServicesInspectionService.Cursor.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectDeviceServicesTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolEnvironment.DeviceServices.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.DeviceServices.cs","ColorVision/Copilot/Skills/colorvision-flow-diagnostics/references/checklist.md","Engine/ColorVision.Engine/Services/CopilotDeviceContextFactory.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs"]
 related: ["engine.index","platform.runtime","operations.device-configuration","engine.mqtt","engine.rc-registration","engine.results","engine.spectrum-device","operations.camera","operations.motor","operations.smu","operations.calibration","operations.file-server","operations.flow-device","flow.session","ui.property-grid","ui.database"]
 ---
@@ -65,9 +65,9 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 ## 设备树与显示区
 
-1. 打开 **工具 → 管理员服务配置**（`WindowService`）。`ShowType2` 默认显示设备平铺列表，**切换列表** 在设备与服务配置视图之间切换。
-2. 选择设备查看 `GetDeviceInfo()`；在服务树中选择服务查看 `GenDeviceControl()` 并修改服务配置。
-3. 此窗口是纯配置页，不提供采集入口或独立设置齿轮。关闭时比较打开时与当前资源树的设备/终端配置、实例身份和顺序；有变化才重新生成主显示区，无变化直接关闭。切换列表、选择节点和在线心跳不属于配置变更。各配置编辑器保留原有保存语义，窗口关闭不会统一保存或重启所有设备；显示更新失败时保留窗口并显示错误。
+打开 **工具 → 设备配置**（`WindowService`）查看设备平铺列表，选择设备即显示 `GetDeviceInfo()`。窗口隐藏服务层，运行时继续按类型、终端、设备的层级装配。点击 **创建设备** 选择设备类型并提交，父终端由配置库解析。 [创建设备](../../01-user-guide/devices/configuration.md#创建设备)
+
+关闭窗口时比较打开时与当前资源树的设备和终端配置、实例身份和顺序，检测到配置变化才重新生成主显示区。各配置编辑器独立提交。显示更新失败时保留窗口并显示错误。
 
 选择设备时，窗口发布该设备的 Copilot 业务上下文；窗口重新激活时会再次发布仍选中的设备，避免用户从其他业务页面返回后继续使用后一个页面的 Live Context。重新激活时没有设备选择则清除本窗口此前发布的来源；关闭窗口后清理设备来源，并重新发布主显示区当前上下文。此刷新只改变 Copilot 上下文，不连接、重启或操作设备。
 
@@ -83,7 +83,7 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 服务回报 `Unauthorized` 时，设备卡片默认显示“未授权”。客户端从该设备所属连接的许可证表按绑定 SN 读取许可，匹配到的许可原文均明确到期时显示“许可证过期”。查询在后台执行，并在服务持续拒绝期间限频刷新。两种提示沿用同一设备不可用状态和原配置入口。
 
-滤色轮的 **修改配置** 在同一个 **设备与连接** 分组里编辑界面展示名称、本地开关、自动连接、串口、孔位和读回参数。选择服务模式时显示许可证 SN。**使用本地滤色轮** 保存在本机 `DisplayCfwPortConfig.UseLocalCfwPort`。创建设备时如果没有已存的本机偏好，独立滤色轮优先走本地。旧配置缺少该字段时继续走服务。只改本机偏好不会写入设备资源或重启服务。切换后端前先关闭当前连接。启用自动连接时，本地卡片首次加载会尝试一次，`FWNode` 的独立滤色轮类别也支持按需打开。**光谱仪+ND** 的本地转发见[主程序光谱仪](./spectrum-device.md)。
+滤色轮的 **修改配置** 在同一个 **设备与连接** 分组里编辑界面展示名称、本地开关、串口、孔位和读回参数。选择服务模式时显示许可证 SN 和自动连接。**使用本地滤色轮** 保存在本机 `DisplayCfwPortConfig.UseLocalCfwPort`。创建设备时如果没有已存的本机偏好，独立滤色轮优先走本地。旧配置缺少该字段时继续走服务。只改本机偏好不会写入设备资源或重启服务。切换后端前先关闭当前连接。已保存的自动连接设置开启时，本地卡片首次加载会尝试一次，`FWNode` 的独立滤色轮类别也支持按需打开。**光谱仪+ND** 的本地转发见[主程序光谱仪](./spectrum-device.md)。
 
 本地滤色轮通过 `System.IO.Ports` 直连，串口与普通服务路径相同，使用 8N1，关闭握手、DTR 和 RTS。打开后主动发送 ASCII `NOW`，每次探测使用配置的超时。超时或孔位无效时按 `RetryCount` 在同一串口上重试，全部失败才关闭串口。只有返回的单字节孔位位于 0 到配置孔位数减一的范围内才发布已连接。切位后再次读回目标孔位才成功。`RetryCount` 表示首次探测、切位或读位失败后的额外尝试次数，`Delay` 只在切位后、读回前等待。设备卡片一行依次显示固定宽度的孔位下拉框、切换按钮、已确认的孔位和刷新按钮。更改选项只保存下次切换的目标，点击切换后发送指令，刷新按钮只读位。流程编辑器的 `FWNode.Port` 在属性显示或展开下拉框时按设备及类别载入孔位名称，仍以整数保存位置。当前孔位提示来自设备已确认的状态，打开编辑器不发送设备指令。未绑定物理相机时保留默认六孔名称，12 孔额外显示位置 6–11，已绑定相机的自定义孔位映射继续优先。
 
@@ -95,29 +95,31 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 `GenDeviceDisplayControl()` 沿当前类型树生成主显示区；`GenControl(collection)` 使用指定设备集合。两者都先加入共享 `DisplayFlow`，只有设备 `GetDisplayControl()` 返回 `IDisPlayControl` 才追加该页，最后通过 `DisPlayManager.ReplaceControls` 替换显示集合。
 
-`LoadServices()` 最后发布 `ServiceChanged`，但本身不调用 `GenDeviceDisplayControl()` 或 `ReplaceControls()`；释放设备、清空 `LastGenControl` 也不等于替换主显示集合。初始化器会另行生成显示区；配置窗口在 `OnClosing()` 检测到变化时生成显示区，`OnClosed()` 负责上下文清理。因此资源集合、主显示项和旧窗口引用可能处于不同轮次；新增资源后列表出现、主区域出现、Flow 能按正确 Code 绑定，应分别核对，不能只检查一个窗口。
+同步 `LoadServices()` 最后发布 `ServiceChanged`。初始化器另行生成显示区，配置窗口在 `OnClosing()` 检测到变化时生成显示区，`OnClosed()` 负责上下文清理。MySQL 工位启动时未取得设备目录，原库恢复后首次成功装配会在界面线程应用[待处理的 RC 快照](./rc-registration.md)，随后同步生成主显示项。已有目录只重新绑定连接，继续使用原设备和显示项。新增资源后需分别核对设备列表、主显示区和 Flow 的设备 Code 绑定。
 
 `ReplaceControls` 清空并重新填充显示集合，恢复分组、顺序、置顶、隐藏和开合状态后，优先按稳定 `PersistenceKey` 恢复选中对象，旧配置才回退到 `LastSelectIndex`；索引越界或原对象已隐藏时选择第一个可见项。内置设备使用 `Config.Code` 作为稳定键，工作流程使用固定 `Flow` 键；第三方实现不提供该属性时仍回退到 `DisPlayName`。这只替换显示集合，不调用旧控件的 Dispose。
 
-显示控件装入设备控制面板时保留各自左右外边距，将统一的 2 DIP 项间距全部放在控件下方，上方不再额外留白。分组标题和标题拖动能力继续保留；滚动内容底部不再创建“分组 / + 分组”页脚。主程序和 Engine 独立宿主都使用实现 `IDockPanelTitleActionProvider` 的 `DisPlayControlPanel`，标题栏的“+”由 `DisPlayManager.ManageControlsCommand` 打开统一管理窗口。该派生宿主显式解析原 `ScrollViewer` 的隐式主题，避免扩展标题动作后回退成系统默认的粗滚动条。各设备提供的 `IDisPlayControl` 无需实现标题命令，也不会多出自己的标题按钮。
+显示控件装入设备控制面板时保留各自左右外边距，卡片下方留 1 DIP。卡片开合时标题文字和箭头位置固定，箭头方向指示状态。展开后的首行操作靠近标题，余下的留白放在卡片底部。分组标题和标题拖动能力继续保留；滚动内容底部不再创建“分组 / + 分组”页脚。主程序和 Engine 独立宿主都使用实现 `IDockPanelTitleActionProvider` 的 `DisPlayControlPanel`，标题栏的“+”由 `DisPlayManager.ManageControlsCommand` 打开统一管理窗口。该派生宿主显式解析原 `ScrollViewer` 的隐式主题，避免扩展标题动作后回退成系统默认的粗滚动条。各设备提供的 `IDisPlayControl` 无需实现标题命令，也不会多出自己的标题按钮。
 
-相机的打开与视频入口按内容宽度靠左排列，设置入口位于右侧。相机、滤光轮、光谱连接区和传感器内容区使用对称的上下留白；连接行后的可选参数块在自身上方提供行间距，隐藏参数块时不在连接行底部保留额外空白。
+相机的打开与视频入口按内容宽度靠左排列，设置入口位于右侧。相机、滤光轮、光谱和传感器连接行下方的可选参数块自带上边距，收起参数块时一并收回该间距。
 
 ### 设备控制管理、隐藏与开合
 
 “设备控制管理”窗口统一管理分组的新建、重命名、删除和顺序，也可调整每个控制项的分组、顺序、置顶、展开和显示状态。“显示”开关同时控制左侧设备控制项和关联的右侧详情页：隐藏时关闭详情页，布局恢复和启动显示全部视图时也跳过隐藏页；重新显示时恢复对应页面，不主动抢占当前页面焦点。隐藏不删除 `IDisPlayControl`，不停止设备服务、连接或流程执行。重新显示控制项时保留原分组、基础顺序、置顶和开合状态。全部控制项都隐藏时管理窗口仍列出这些项，作为恢复入口。
 
-分组标题的“+”新建分组，每行的“…”或右键菜单提供重命名、上下移动和删除；默认分组不能移动或删除。右侧始终列出全部控制项，通过行内分组选择、显示开关、置顶和展开图标调整状态，行尾箭头调整所属分组内的基础顺序。行内操作直接作用于所在项，无需预先选中。
+分组标题的“+”新建分组，每行的“…”或右键菜单提供重命名、上下移动和删除；默认分组不能移动或删除。右侧始终列出全部控制项，通过行内分组选择、显示开关、置顶和展开图标调整状态。行尾箭头在同组、同一置顶状态内移动，可见项跳过隐藏项，隐藏项也可从管理窗口主动调序。行内操作直接作用于所在项，无需预先选中。
+
+设备行的名称取自设备配置。点击名称旁的编辑按钮只输入新名称，保存后立即更新管理列表和设备卡片。设备身份与管理状态继续按原设备 Code 识别，工作流程等固定控制项沿用自身名称。持久化和权限见[设备资源配置](../../01-user-guide/devices/configuration.md#编辑、保存与远端应用)。
 
 `DisPlayManagerConfig.HiddenControls` 和 `ControlExpandedStates` 与 `StoreIndex`、`PinnedControls`、`ControlGroups` 一样按 `PersistenceKey` 保存。标题开合、分组开合和管理窗口变更经过短延迟合写入配置，窗口关闭时刷新尚未写入的变更。展开状态只由 `ControlExpandedStates` 管理，没有记录的控件默认展开；旧的 `DisPlayName` 排序、分组、置顶、隐藏、开合和选择键会在遇到同一控件时复制到稳定键，兼容现有统一面板配置。
 
 ### 设备行置顶与顺序
 
-工作流程和内置设备行使用统一的 `DisplayPinButton`。悬停设备行或键盘焦点进入该行时，标题右侧显示图钉和该设备的属性按钮。已置顶的图钉常显，提示切换为“取消置顶”。两个按钮各占 24 DIP，隐藏时保留布局空间，标题不会随悬停跳动。图钉支持鼠标和键盘激活，点击不切换展开状态、不启动标题拖动，也不通过双击打开详情。
+同时提供属性和置顶的设备卡片通过 `DisplayControlHeaderActions` 交换两者的位置。未置顶时属性按钮在最右列，置顶后图钉在最右列。工作流程卡片只有图钉，始终在最右列。悬停设备行或键盘焦点进入该行时显示按钮，隐藏时保留按钮占位。已置顶的图钉常显并高亮，提示切换为“取消置顶”。图钉支持鼠标和键盘激活，点击时保留当前选中项和卡片开合状态。图钉与拖动和双击打开详情分别响应。
 
-置顶在所属分组内生效；未建立分组时就是整个设备列表的顶部。多项置顶保持原有相对顺序，可继续拖动调整，跨组拖动保留置顶状态。置顶不改变设备配置、连接或流程执行顺序。
+置顶只移动对应卡片，范围为所属分组，未建立分组时为整个设备列表。多项置顶保持原有相对顺序，可继续拖动调整，跨组拖动保留置顶状态。置顶不改变设备配置、连接或流程执行顺序。
 
-`DisPlayManagerConfig.PinnedControls` 按稳定 `PersistenceKey` 独立保存置顶状态；旧配置缺少该字段时全部未置顶。`StoreIndex` 保留基础顺序，置顶和取消置顶不重写它；重建显示集合时也按基础顺序规范化索引，避免把置顶顺序固化。拖动按同一置顶状态的相邻项转换回基础顺序，所以取消置顶后回到基础顺序（包含用户主动拖动的调整）。置顶或拖动重排现有集合时保持当前选中对象，并同步索引和稳定选择键。
+`DisPlayManagerConfig.PinnedControls` 按稳定 `PersistenceKey` 独立保存置顶状态；旧配置缺少该字段时全部未置顶。`StoreIndex` 保留基础顺序，置顶和取消置顶不重写它；重建显示集合时也按基础顺序规范化索引，避免把置顶顺序固化。行尾箭头交换符合条件的相邻项在基础顺序中的位置，拖动按同一置顶状态的相邻项转换回基础顺序，拖回自身保持原位置。取消置顶后回到包含主动排序调整的基础顺序。置顶或拖动重排现有集合时保持当前选中对象，并同步索引和稳定选择键。
 
 真实窗口的触控、多 DPI 和现场设备操作仍需单独验收。
 
@@ -139,7 +141,9 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 这五类详情释放时解除自身的显示、配置、主题及结果订阅，清理其图像或图表、驻留结果和配置中可能保留页面的列引用；未初始化内容安全跳过。后续显示或排队回调不会重新初始化已释放详情。兼容的旧 `UserControl` 注册路径只撤下文档，实例仍由原 owner 管理；尤其工作流程页与运行图共享对象，隐藏不销毁流程图、不取消正在执行的流程。此边界不代表设备所有资源或第三方页面都有同等释放保证。
 
-相机、算法和校准详情的图像画布及底部结果列表都提供 **在新窗口中打开图像**。画布右键作用于当前图像，列表工具栏作用于选中行，行右键作用于该行。只有能取得实际图像的记录可单独打开；算法结果的坐标占位图不提供此入口。
+相机、算法和校准详情的底部结果列表提供 **在新窗口中打开图像**，对右键点击的结果行生效。算法和校准的结果工具栏也可打开选中行的图像。只有能取得实际图像的记录可单独打开。
+
+算法设备卡片的手动计算下拉框隐藏 FOV2.0、MTF2.0、Ghost2.0 和键盘检测。旧配置若选中其中一项，卡片打开时改选列表首项。图像右键重算和历史结果调试继续使用已登记的服务算法。
 
 ## 各模块的独立契约
 

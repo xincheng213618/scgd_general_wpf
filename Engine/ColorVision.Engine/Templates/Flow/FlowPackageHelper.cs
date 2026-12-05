@@ -521,18 +521,15 @@ namespace ColorVision.Engine.Templates.Flow
                         MaxTemplatePayloadBytes,
                         template.ContentEntry);
 
-                    string payloadJson;
-                    using (Stream stream = entry.Open())
-                    using (var reader = new StreamReader(
-                        stream,
-                        Encoding.UTF8))
-                    {
-                        payloadJson = reader.ReadToEnd();
-                    }
-
-                    string payloadHash =
-                        FlowPackageContentIdentity.ComputePayloadHash(
-                            payloadJson);
+                    using Stream stream = entry.Open();
+                    using SHA256? rawHash = requireExternalPayload ? SHA256.Create() : null;
+                    // V3 addresses the entry bytes. Decode only after the bytes pass through the hash.
+                    using var hashingStream = rawHash == null ? null : new CryptoStream(stream, rawHash, CryptoStreamMode.Read);
+                    using var reader = new StreamReader(hashingStream ?? stream, Encoding.UTF8);
+                    string payloadJson = reader.ReadToEnd();
+                    string payloadHash = rawHash == null
+                        ? FlowPackageContentIdentity.ComputePayloadHash(payloadJson)
+                        : Convert.ToHexStringLower(rawHash.Hash!);
                     if (string.IsNullOrWhiteSpace(template.PayloadHash)
                         || !string.Equals(
                             template.PayloadHash,
@@ -1803,33 +1800,23 @@ namespace ColorVision.Engine.Templates.Flow
         {
             bool canCreateFromModData =
                 CanCreateParamFromModData(iTemplate);
-            if (!canCreateFromModData
-                && !string.IsNullOrWhiteSpace(
-                    pkgTemplate.SerializedContent))
+            if (!canCreateFromModData)
             {
                 string? adjustedContent =
                     ReplaceTemplateReferencesInJsonContent(
                         pkgTemplate.SerializedContent,
                         nameMap);
-                if (adjustedContent != null
-                    && PrepareTemplateImport(
+                if (string.IsNullOrWhiteSpace(adjustedContent)
+                    || !PrepareTemplateImport(
                         iTemplate,
                         templateName,
                         adjustedContent))
                 {
-                    EnsureTemplateCreated(
-                        iTemplate,
-                        templateName);
-                    return;
+                    throw new InvalidDataException(
+                        $"无法加载关联模板 '{pkgTemplate.TemplateName}' 的包内内容。");
                 }
-            }
 
-            // 某些模板（如 POI）不使用 ModMaster/ModDetail 架构，需走模板自身的 Create 逻辑。
-            if (!canCreateFromModData)
-            {
-                EnsureTemplateCreated(
-                    iTemplate,
-                    templateName);
+                EnsureTemplateCreated(iTemplate, templateName);
                 return;
             }
 

@@ -75,9 +75,19 @@ public sealed class LocalCleanupNode : LocalFlowNodeBase
         {
             protectedFiles.Add(frame.CvRawFilePath);
             protectedFiles.Add(frame.CvCieFilePath);
+            protectedFiles.Add(frame.Metadata.SourceFilePath);
         }
         if (action.Data.TryGetValue("MasterValue", out object? masterValue) && masterValue is string path && System.IO.File.Exists(path))
             protectedFiles.Add(path);
+        else if (TryGetInputMasterResult(action, 0, out int masterId, out int masterResultType, out _)
+            && masterId > 0 && frame?.MasterId != masterId
+            && masterResultType is (int)CVCommCore.CVResultType.Camera_Img or (int)CVCommCore.CVResultType.Algorithm_Calibration)
+        {
+            string imagePath = ResolveInputImageFilePath(action, 0);
+            if (string.IsNullOrWhiteSpace(imagePath))
+                throw new InvalidOperationException(EngineLocalization.Format($"无法核对上游图像 {masterId} 的文件路径，已取消缓存清理。"));
+            protectedFiles.Add(imagePath);
+        }
 
         FolderCleanupResult result = FolderCleanupService.Execute(folders, FileExtensions, IncludeSubfolders, trigger, target,
             protectedFiles, () =>

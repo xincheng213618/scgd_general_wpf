@@ -88,7 +88,46 @@ public sealed class CalibratedRawDocumentTests
     }
 
     [Fact]
-    public async Task CacheOnlyRawOpensCompleteXyzWithoutDiskFile()
+    public void RawChannelMatsKeepOwnedPixelsAfterReaderDisposal()
+    {
+        string path = TemporaryFile("cvraw");
+        try
+        {
+            using CVCIEFile raw = WriteRaw(path);
+            SaveCalibration(path, raw, Transform(0, true));
+            CVFileReadCache.Release();
+            using var reader = new CalibratedRawFileReader(path);
+            Assert.Throws<OperationCanceledException>(() => reader.ReadChannelMat(1, new CancellationToken(canceled: true)));
+            Assert.Throws<OperationCanceledException>(() => reader.TryReadXzMats(new CancellationToken(canceled: true)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => reader.ReadChannelMat(3));
+            using CVCIEFile baselineX = reader.ReadChannel(0), baselineY = reader.ReadChannel(1), baselineZ = reader.ReadChannel(2);
+            var pair = reader.TryReadXzMats();
+            using Mat? x = pair?.X;
+            using Mat? z = pair?.Z;
+            var (pixels, exposure) = reader.ReadChannelMat(1);
+            using (pixels)
+            {
+                reader.Dispose();
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None)) { }
+                Assert.Throws<ObjectDisposedException>(() => reader.ReadChannelMat(1));
+                Assert.Throws<ObjectDisposedException>(() => reader.TryReadXzMats());
+                foreach (var (plane, baseline) in new[] { (x, baselineX), (pixels, baselineY), (z, baselineZ) })
+                {
+                    if (plane == null) continue;
+                    Assert.Equal((baseline.Cols, baseline.Rows, MatType.CV_32FC1), (plane.Cols, plane.Rows, plane.Type()));
+                    byte[] actual = new byte[baseline.Data.Length];
+                    Marshal.Copy(plane.Data, actual, 0, actual.Length);
+                    Assert.Equal(baseline.Data, actual);
+                }
+                Assert.Equal(baselineY.Exp, exposure);
+                Assert.NotSame(baselineY.Exp, exposure);
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task CacheOnlyRawOpensCompleteXyzFromOneSnapshotDuringReplacement()
     {
         string path = TemporaryFile("cvraw");
         bool enabled = CVFileReadCache.IsEnabled;
@@ -105,9 +144,24 @@ public sealed class CalibratedRawDocumentTests
             SaveCalibration(path, raw, transform);
             Assert.True(ConoscopeDocument.CanOpenFile(path));
             using var document = NewDocument();
+            using CVCIEFile replacement = new()
+            {
+                Version = 2, Rows = raw.Rows, Cols = raw.Cols, Bpp = raw.Bpp, Channels = raw.Channels,
+                Exp = [44, 55, 66], Data = raw.Data.Select(value => (byte)(value + 10)).ToArray()
+            };
+            bool retainedDuringReplacement = false;
+            document.Changed += (_, e) =>
+            {
+                if (e.Kind != ConoscopeDocumentChangeKind.InitialDisplayReady) return;
+                if (!CVFileUtil.WriteCVRaw(path, replacement, CVFileSaveMode.MemoryOnly)) return;
+                SaveCalibration(path, replacement, transform, json => json["Exposure"] = new JArray(44, 55, 66));
+                retainedDuringReplacement = CVFileReadCache.GetSnapshot().Entries.Any(entry => entry.FilePath == path && entry.IsRetired);
+            };
             await document.OpenAsync(path, null, NoPreprocess, false);
             Assert.Null(document.LoadError);
             Assert.True(document.HasXyzData);
+            Assert.True(retainedDuringReplacement);
+            Assert.Equal("11,22,33", document.ExposureSummary);
             float[] expected = TransformAll(raw, transform);
             for (int y = 0; y < 3; y++)
             for (int x = 0; x < 3; x++)
@@ -117,6 +171,11 @@ public sealed class CalibratedRawDocumentTests
                 Assert.Equal(expected[9 + pixel], document.Y!.At<float>(y, x));
                 Assert.Equal(expected[18 + pixel], document.Z!.At<float>(y, x));
             }
+            var published = Assert.Single(CVFileReadCache.GetSnapshot().Entries.Where(entry => entry.FilePath == path));
+            Assert.False(published.IsRetired);
+            Assert.Equal(0, published.ActiveReaders);
+            Assert.True(CVFileUtil.ReadCVRaw(path, out CVCIEFile newest));
+            using (newest) Assert.Equal(replacement.Data, newest.Data);
             Assert.False(File.Exists(path));
         }
         finally { CVFileReadCache.Release(); CVFileReadCache.IsEnabled = enabled; }
@@ -271,6 +330,68 @@ public sealed class CalibratedRawDocumentTests
             for (int c = 0; c < 3; c++)
                 Assert.InRange(Math.Abs(after[c] - before[c] * factors[c]), 0, Math.Abs(before[c] * factors[c]) * 2e-7);
             Assert.False(File.Exists(Path.ChangeExtension(path, ".cvcie")));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("11,22,33")]
+    public async Task ReloadCommitsRawPixelsAndExposureTogetherAndPreservesThemOnFailure(string? explicitExposure)
+    {
+        string path = TemporaryFile("cvraw");
+        try
+        {
+            using CVCIEFile raw = WriteRaw(path);
+            RawColorTransformV1 transform = Transform(0, true);
+            SaveCalibration(path, raw, transform);
+            using var document = NewDocument();
+            await document.OpenAsync(path, explicitExposure, NoPreprocess, false);
+            Assert.True(document.HasXyzData);
+            Assert.Equal(explicitExposure ?? "11,22,33", document.ExposureSummary);
+            float originalY = document.Y!.At<float>(10, 10);
+            int openedVersion = document.DataVersion;
+
+            for (int i = 0; i < transform.Coefficients.Length; i++) transform.Coefficients[i] *= 2;
+            SaveCalibration(path, raw, transform, json => json["Exposure"] = new JArray(44, 55, 66));
+            CVFileReadCache.Release(); // Force the file lease rather than a cache hit during the sharing violation.
+            var filter = NoPreprocess with { Filter = new ImageFilterOptions(ImageFilterType.LowPass, 3, 1, 1, 1, 1) };
+            using var reference = NewDocument();
+            await reference.OpenAsync(path, null, filter, true);
+            Assert.True(reference.HasXyzData);
+            Assert.Equal("44,55,66", reference.ExposureSummary);
+
+            Mat? oldX = document.X;
+            Mat? oldY = document.Y;
+            Mat? oldZ = document.Z;
+            string originalDescription = document.ProcessingDescription;
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.ThrowsAny<IOException>(() => document.Reload(filter, applyPreprocess: true));
+                Assert.ThrowsAny<IOException>(() => document.Reload(NoPreprocess));
+                Assert.True(document.HasXyzData);
+                Assert.Same(oldX, document.X);
+                Assert.Same(oldY, document.Y);
+                Assert.Same(oldZ, document.Z);
+                Assert.Equal(originalY, document.Y!.At<float>(10, 10));
+                Assert.Equal(openedVersion, document.DataVersion);
+                Assert.Equal(originalDescription, document.ProcessingDescription);
+                Assert.Equal(explicitExposure ?? "11,22,33", document.ExposureSummary);
+            }
+
+            Assert.True(document.Reload(filter, applyPreprocess: true));
+            AssertMatsEqual(document, reference);
+            Assert.NotEqual(originalY, document.Y!.At<float>(10, 10));
+            Assert.Equal("44,55,66", document.ExposureSummary);
+            Assert.Equal(openedVersion + 1, document.DataVersion);
+            Assert.StartsWith("AppliedPreprocess", document.ProcessingDescription);
+
+            Assert.True(document.Reload(NoPreprocess));
+            Assert.Equal(originalY * 2, document.Y!.At<float>(10, 10));
+            Assert.True(Cv2.Norm(document.Y, reference.Y!, NormTypes.INF) > 0);
+            Assert.Equal("44,55,66", document.ExposureSummary);
+            Assert.Equal(openedVersion + 2, document.DataVersion);
+            Assert.StartsWith("ReloadedSource", document.ProcessingDescription);
         }
         finally { File.Delete(path); }
     }

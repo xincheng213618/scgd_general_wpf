@@ -23,7 +23,7 @@ namespace ColorVision.ToolPlugins.DeveloperTools
         {
             yield return new ThirdPartyAppInfo
             {
-                Name = "开发工具管理",
+                Name = LocalizedText.Get("开发工具管理"),
                 Group = ThirdPartyAppGroupNames.CommonTools,
                 Category = ThirdPartyAppCategory.Internal,
                 RequiredPermission = PermissionMode.Guest,
@@ -104,7 +104,7 @@ namespace ColorVision.ToolPlugins.DeveloperTools
         {
             if (_operationBusy || _closed || (sender as FrameworkElement)?.DataContext is not DeveloperToolPageModel page) return;
             SetBusy(true);
-            page.CatalogStatus = "正在从官网获取稳定版本…";
+            page.CatalogStatus = LocalizedText.Get("正在从官网获取稳定版本…");
             try
             {
                 var releases = await _catalog.GetReleasesAsync(page.Kind, _lifetime.Token);
@@ -113,13 +113,13 @@ namespace ColorVision.ToolPlugins.DeveloperTools
                 page.Releases.Clear();
                 foreach (var release in releases) page.Releases.Add(release);
                 page.SelectedRelease = page.Releases.FirstOrDefault(release => release.Version == previousVersion) ?? page.Releases.FirstOrDefault();
-                page.CatalogStatus = releases.Count == 0 ? "官网没有返回稳定版本，请稍后重试。" : "已获取 Windows x64 稳定版本。";
+                page.CatalogStatus = releases.Count == 0 ? LocalizedText.Get("官网没有返回稳定版本，请稍后重试。") : LocalizedText.Get("已获取 Windows x64 稳定版本。");
                 OperationStatus.Text = LocalizedText.Format($"已更新 {page.Title} 可安装版本。尚未下载或安装。");
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                if (!_closed) page.CatalogStatus = "获取版本失败：" + ex.Message + "。不会改用未经核验的版本目录。";
+                if (!_closed) page.CatalogStatus = LocalizedText.Format($"获取版本失败：{ex.Message}。不会改用未经核验的版本目录。");
             }
             finally { SetBusy(false); }
         }
@@ -152,10 +152,10 @@ namespace ColorVision.ToolPlugins.DeveloperTools
                     onCompleted: path => completion.TrySetResult(path));
                 string? filePath = await completion.Task.WaitAsync(TimeSpan.FromMinutes(30), cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrEmpty(filePath)) throw new IOException("下载未完成，请在下载管理器检查错误，或切换官方网站重试。");
+                if (string.IsNullOrEmpty(filePath)) throw new IOException(LocalizedText.Get("DeveloperToolsDownloadIncomplete"));
                 string expectedPath = Path.GetFullPath(Path.Combine(directory, release.FileName));
                 if (!string.Equals(Path.GetFullPath(filePath), expectedPath, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("下载服务返回了意外的文件路径，已阻止安装。");
+                    throw new InvalidDataException(LocalizedText.Get("DeveloperToolsUnexpectedDownloadPath"));
                 OperationStatus.Text = LocalizedText.Get("正在校验 SHA256 和发布者数字签名…");
                 using var verified = await Task.Run(() => DeveloperToolInstallerService.PrepareInstaller(expectedPath, release, expectedHash), cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();

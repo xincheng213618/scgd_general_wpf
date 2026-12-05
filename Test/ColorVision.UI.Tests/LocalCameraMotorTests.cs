@@ -47,6 +47,112 @@ public class LocalCameraMotorTests
         Assert.Equal(1, camera.Closes);
     }
 
+    [Fact]
+    public void HomingTimeoutReportsConfiguredWindowAndGenericFailureStaysDistinct()
+    {
+        var config = Configuration();
+        config.MotorConfig.HomeTimeout = 7000;
+        var native = new FakeMotor { HomeResult = cvErrorDefine.CV_ERR_MOTOR_GOHOME_TIMEOUT };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: native);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+
+        var timeout = Assert.Throws<TimeoutException>(() => session.UseMotor(motor => motor.Home()));
+        Assert.Equal(string.Format(EngineLocalization.Get("LocalMotor_HomingTimedOut"), 7000, native.HomeResult), timeout.Message);
+
+        native.HomeResult = cvErrorDefine.CV_ERR_MOTOR_GOHOME;
+        var failure = Assert.Throws<InvalidOperationException>(() => session.UseMotor(motor => motor.Home()));
+        Assert.Equal(string.Format(EngineLocalization.Get("LocalMotor_HomingFailed"), native.HomeResult), failure.Message);
+    }
+
+
+    [Theory]
+    [InlineData(0x39C0)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void HomingDriveFaultReportsStatusAndAnyAvailableCode(int driveErrorCode)
+    {
+        var native = new FakeMotor
+        {
+            HomeResult = cvErrorDefine.CV_ERR_MOTOR_GOHOME_DRIVE_FAULT,
+            HomeStatusWord = 0x2228,
+            HomeDriveErrorCode = driveErrorCode,
+            PositionResponse = () => throw new InvalidOperationException("Position read after failed homing.")
+        };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true),
+            Configuration(), motorNative: native);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+
+        var failure = Assert.Throws<InvalidOperationException>(() => session.UseMotor(motor => motor.Home()));
+        Assert.Contains("0x2228", failure.Message);
+        if (driveErrorCode >= 0)
+            Assert.Contains($"0x{driveErrorCode:X4}", failure.Message);
+        else
+            Assert.Equal(string.Format(EngineLocalization.Get("LocalMotor_HomingDriveFaultCodeUnavailable"), 0x2228), failure.Message);
+    }
+
+
+    [Theory]
+    [InlineData(FOCUS_COMMUN.SV6100)]
+    [InlineData(FOCUS_COMMUN.VID_SERIAL)]
+    public void ReleasedMotorBlocksMotionUntilPowerIsRestored(FOCUS_COMMUN controller)
+    {
+        var config = Configuration();
+        config.MotorConfig.eFOCUSCOMMUN = controller;
+        int samples = 0;
+        var native = new FakeMotor { Position = 123, OnSample = () => samples++ };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: native);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+
+        Assert.Equal(cvErrorDefine.CV_ERR_SUCCESS, session.SwitchMode(TakeImageMode.Live, 8));
+        Assert.True(session.MotorPowerEnabled);
+        session.SetMotorPowerEnabled(false);
+        Assert.False(session.MotorPowerEnabled);
+        Assert.Throws<InvalidOperationException>(() => session.AutoFocus(Settings(), 10, 1));
+        Assert.Equal(TakeImageMode.Live, session.OpenedMode);
+
+        Assert.Equal(cvErrorDefine.CV_ERR_SUCCESS, session.SwitchMode(TakeImageMode.Measure_Normal, 16));
+        Assert.False(session.MotorPowerEnabled);
+        Assert.Equal(123, session.UseMotor(motor => motor.ReadPosition()));
+
+        Assert.Throws<InvalidOperationException>(() => session.UseMotor(motor => motor.Move(150, absolute: true)));
+        Assert.Throws<InvalidOperationException>(() => session.UseMotor(motor => motor.Move(20, absolute: false)));
+        Assert.Throws<InvalidOperationException>(() => session.UseMotor(motor => motor.Home()));
+        Assert.Throws<InvalidOperationException>(() => session.UseMotor(motor => { motor.Aperture(2.8); return true; }));
+        Assert.Throws<InvalidOperationException>(() => session.AutoFocus(Settings(), 10, 1));
+        Assert.Equal(0, native.Moves);
+        Assert.Equal(0, native.Homes);
+        Assert.Equal(0, native.ApertureChanges);
+        Assert.Equal(0, samples);
+
+        session.SetMotorPowerEnabled(true);
+        Assert.True(session.MotorPowerEnabled);
+        Assert.Equal(150, session.UseMotor(motor => motor.Move(150, absolute: true)));
+        Assert.Equal(new[] { false, true }, native.PowerCommands);
+    }
+
+    [Fact]
+    public void FailedPowerCommandsKeepTheLastSuccessfulState()
+    {
+        var config = Configuration();
+        config.MotorConfig.eFOCUSCOMMUN = FOCUS_COMMUN.SV6100;
+        var native = new FakeMotor { PowerResult = -10066 };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: native);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+
+        Assert.Throws<InvalidOperationException>(() => session.SetMotorPowerEnabled(false));
+        Assert.True(session.MotorPowerEnabled);
+
+        native.PowerResult = cvErrorDefine.CV_ERR_SUCCESS;
+        session.SetMotorPowerEnabled(false);
+        Assert.False(session.MotorPowerEnabled);
+
+        native.PowerResult = -10066;
+        Assert.Throws<InvalidOperationException>(() => session.SetMotorPowerEnabled(true));
+        Assert.False(session.MotorPowerEnabled);
+        Assert.Throws<InvalidOperationException>(() => session.UseMotor(motor => motor.Move(150, absolute: true)));
+        Assert.Equal(0, native.Moves);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -568,7 +674,9 @@ public class LocalCameraMotorTests
         config.Code = "local-motor-test";
         var backend = new CameraBackendState(true);
         var native = new FakeMotor();
-        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), backend, config, motorNative: native);
+        Action? onNextSessionUse = null;
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), backend, config,
+            ensureAvailable: _ => Interlocked.Exchange(ref onNextSessionUse, null)?.Invoke(), motorNative: native);
         session.Open("camera", TakeImageMode.Measure_Normal, 16);
         var device = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
         device.Config = config;
@@ -578,50 +686,74 @@ public class LocalCameraMotorTests
         var mqtt = (MQTTCamera)RuntimeHelpers.GetUninitializedObject(typeof(MQTTCamera));
         mqtt.Device = device;
 
-        async Task<MsgRecord> Execute(Func<MsgRecord> command)
-        {
-            var completed = new TaskCompletionSource<MsgRecord>(TaskCreationOptions.RunContinuationsAsynchronously);
-            WpfTestHost.Invoke(() =>
-            {
-                MsgRecord record = command();
-                record.MsgRecordStateChanged += (_, state) =>
-                {
-                    if (state is MsgRecordState.Success or MsgRecordState.Fail) completed.TrySetResult(record);
-                };
-                if (record.MsgRecordState is MsgRecordState.Success or MsgRecordState.Fail) completed.TrySetResult(record);
-            });
-            return await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        }
-
         Assert.Equal(MsgRecordState.Success, (await Execute(() => mqtt.Move(150))).MsgRecordState);
         Assert.Equal(MsgRecordState.Success, (await Execute(() => mqtt.Move(-20, IsbAbs: false))).MsgRecordState);
         Assert.Equal(130, native.Position);
         Assert.Equal(MsgRecordState.Success, (await Execute(() => mqtt.Move(10, IsbAbs: false))).MsgRecordState);
         Assert.Equal(140, native.Position);
         Assert.Equal(MsgRecordState.Success, (await Execute(mqtt.GetPosition)).MsgRecordState);
+
+        int homePositionReads = 0;
+        native.PositionResponse = () =>
+        {
+            homePositionReads++;
+            return (63, cvErrorDefine.CV_ERR_SUCCESS);
+        };
         Assert.Equal(MsgRecordState.Success, (await Execute(mqtt.GoHome)).MsgRecordState);
+        Assert.Equal(1, homePositionReads);
+        WpfTestHost.Invoke(() => Assert.Equal(63, config.MotorConfig.Position));
+
+        session.Close(true);
+        config.MotorConfig.VID.MappingFileName = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "vid.json");
+        config.MotorConfig.VID.IsUseVID = true;
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+        native.PositionResponse = () => (10, cvErrorDefine.CV_ERR_SUCCESS);
+        var invalidVid = await Execute(mqtt.GoHome);
+        Assert.Equal(MsgRecordState.Fail, invalidVid.MsgRecordState);
+        Assert.Contains("读取电机 VID 映射失败", invalidVid.MsgReturn.Message);
+        WpfTestHost.Invoke(() => Assert.Equal(10, config.MotorConfig.Position));
+        session.Close(true);
+        config.MotorConfig.VID.IsUseVID = false;
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+        native.PositionResponse = null;
+
         Assert.Equal(MsgRecordState.Success, (await Execute(() => mqtt.MoveDiaphragm(2.8))).MsgRecordState);
         native.MoveResult = -10063;
         var failed = await Execute(() => mqtt.Move(2000));
         Assert.Equal(MsgRecordState.Fail, failed.MsgRecordState);
         Assert.Contains("移动本地电机", failed.MsgReturn.Message);
-        WpfTestHost.Invoke(() => Assert.Equal(0, config.MotorConfig.Position));
+        WpfTestHost.Invoke(() => Assert.Equal(10, config.MotorConfig.Position));
 
         native.MoveResult = cvErrorDefine.CV_ERR_SUCCESS;
         var display = device.DisplayConfig;
         float originalGain = display.Gain;
+        var previewStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var finishPreview = new ManualResetEventSlim();
+        native.MoveResponse = _ =>
+        {
+            Interlocked.Exchange(ref onNextSessionUse, () =>
+            {
+                previewStarted.TrySetResult();
+                Assert.True(finishPreview.Wait(TimeSpan.FromSeconds(15)));
+            });
+            return cvErrorDefine.CV_ERR_SUCCESS;
+        };
         try
         {
             // Force the follow-up capture to fail validation before it can call the native camera.
             WpfTestHost.Invoke(() => display.Gain = -1);
-            var captureFailed = await Execute(() => device.MoveMotorAndCaptureLocally(150, absolute: true));
-            Assert.Equal(MsgRecordState.Fail, captureFailed.MsgRecordState);
-            Assert.Contains("150", captureFailed.MsgReturn.Message);
-            Assert.Contains("增益必须为非负有限值", captureFailed.MsgReturn.Message);
+            Task<MsgRecord> move = Execute(() => device.MoveMotorAndCaptureLocally(150, absolute: true));
+            await previewStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(MsgRecordState.Success, (await move.WaitAsync(TimeSpan.FromSeconds(5))).MsgRecordState);
+            Assert.False(backend.IsCommandRunning);
             Assert.Equal(150, native.Position);
             WpfTestHost.Invoke(() => Assert.Equal(150, config.MotorConfig.Position));
         }
-        finally { WpfTestHost.Invoke(() => display.Gain = originalGain); }
+        finally
+        {
+            finishPreview.Set();
+            WpfTestHost.Invoke(() => display.Gain = originalGain);
+        }
 
         session.Close(true);
         foreach (Func<MsgRecord> command in new Func<MsgRecord>[] { () => mqtt.Move(150), mqtt.GetPosition, mqtt.GoHome, () => mqtt.MoveDiaphragm(2.8) })
@@ -633,10 +765,101 @@ public class LocalCameraMotorTests
         Assert.Equal(MsgRecordState.Fail, (await Execute(() => mqtt.AutoFocus(new AutoFocusParam()))).MsgRecordState);
     }
 
+    [Fact]
+    public async Task LocalPanelMotorCommandsKeepLivePreviewAndTheFlowGuard()
+    {
+        WpfTestHost.Invoke(() => { });
+        string mapping = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(mapping, """{"VidNewVision":{"positionValue":500,"shortSighted":{"a":0,"b":0,"c":2,"d":1},"longSighted":{"a":0,"b":0,"c":4,"d":2}}}""");
+            var config = Configuration();
+            config.Code = "local-live-motor-test";
+            config.MotorConfig.eFOCUSCOMMUN = FOCUS_COMMUN.VID_SERIAL;
+            config.MotorConfig.MinPosition = 300;
+            config.MotorConfig.MaxPosition = 900;
+            config.MotorConfig.VID.IsUseVID = true;
+            config.MotorConfig.VID.MappingFileName = mapping;
+
+            var backend = new CameraBackendState(true);
+            var camera = new LocalCameraSessionTests.FakeNative();
+            var motor = new FakeMotor { Position = 800 };
+            using var session = new LocalCameraSession(camera, backend, config, motorNative: motor);
+            Assert.Equal(cvErrorDefine.CV_ERR_SUCCESS, session.Open("camera", TakeImageMode.Live, 8));
+            int previewStops = 0;
+            session.RegisterPreview(_ => cvErrorDefine.CV_ERR_SUCCESS, () => previewStops++);
+            string[] cameraEvents = camera.Events.ToArray();
+            int measurementPreparations = camera.MeasurementPreparations;
+
+            var device = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
+            device.Config = config;
+            device.SysResourceModel = new SysResourceModel { Code = config.Code };
+            typeof(DeviceCamera).GetField("<CameraBackend>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(device, backend);
+            typeof(DeviceCamera).GetField("<LocalCameraSession>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(device, session);
+            var mqtt = (MQTTCamera)RuntimeHelpers.GetUninitializedObject(typeof(MQTTCamera));
+            mqtt.Device = device;
+
+            Assert.Throws<InvalidOperationException>(() => device.ExecuteLocalMotor(m => m.Move(300, absolute: true)));
+            Assert.Equal(MsgRecordState.Success, (await Execute(() => device.SetLocalMotorPower(false))).MsgRecordState);
+            Assert.False(session.MotorPowerEnabled);
+            Assert.Equal(MsgRecordState.Success, (await Execute(mqtt.GetPosition)).MsgRecordState);
+            WpfTestHost.Invoke(() => Assert.Equal(800, config.MotorConfig.Position));
+            Assert.Equal(MsgRecordState.Fail, (await Execute(() => device.MoveMotorAndCaptureLocally(400, absolute: true))).MsgRecordState);
+            Assert.Equal(MsgRecordState.Fail, (await Execute(mqtt.GoHome)).MsgRecordState);
+            Assert.Equal(0, motor.Moves);
+            Assert.Equal(0, motor.Homes);
+
+            Assert.Equal(MsgRecordState.Success, (await Execute(() => device.SetLocalMotorPower(true))).MsgRecordState);
+            Assert.True(session.MotorPowerEnabled);
+            Assert.Equal(MsgRecordState.Success, (await Execute(() => device.MoveMotorAndCaptureLocally(450, absolute: true))).MsgRecordState);
+            WpfTestHost.Invoke(() => Assert.Equal(450, config.MotorConfig.Position));
+            Assert.Equal(MsgRecordState.Success, (await Execute(() => device.MoveToVidLocally(200))).MsgRecordState);
+            WpfTestHost.Invoke(() =>
+            {
+                Assert.Equal(398, config.MotorConfig.Position);
+                Assert.Equal(200, config.MotorConfig.VIDPosition);
+            });
+            motor.PositionResponse = () => (455, cvErrorDefine.CV_ERR_SUCCESS);
+            Assert.Equal(MsgRecordState.Success, (await Execute(mqtt.GoHome)).MsgRecordState);
+            WpfTestHost.Invoke(() => Assert.Equal(455, config.MotorConfig.Position));
+            Assert.Equal(MsgRecordState.Success, (await Execute(() => mqtt.MoveDiaphragm(2.8))).MsgRecordState);
+            Assert.Equal(1, motor.Homes);
+            Assert.Equal(1, motor.ApertureChanges);
+            Assert.Equal(new[] { false, true }, motor.PowerCommands);
+            Assert.Equal(2, motor.Moves);
+            Assert.Equal(TakeImageMode.Live, session.OpenedMode);
+            Assert.True(session.HasRegisteredPreview);
+            Assert.Equal(0, previewStops);
+            Assert.Equal(0, camera.Switches);
+            Assert.Equal(measurementPreparations, camera.MeasurementPreparations);
+            Assert.Equal(cameraEvents, camera.Events);
+        }
+        finally { File.Delete(mapping); }
+    }
+
+    private static async Task<MsgRecord> Execute(Func<MsgRecord> command)
+    {
+        var completed = new TaskCompletionSource<MsgRecord>(TaskCreationOptions.RunContinuationsAsynchronously);
+        WpfTestHost.Invoke(() =>
+        {
+            MsgRecord record = command();
+            record.MsgRecordStateChanged += (_, state) =>
+            {
+                if (state is MsgRecordState.Success or MsgRecordState.Fail) completed.TrySetResult(record);
+            };
+            if (record.MsgRecordState is MsgRecordState.Success or MsgRecordState.Fail) completed.TrySetResult(record);
+        });
+        return await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     internal sealed class FakeMotor : ILocalCameraMotorNative
     {
         internal readonly List<string> Events = [];
-        internal int Moves, Closes, Position, MoveResult = 1, CloseResult = 1;
+        internal readonly List<bool> PowerCommands = [];
+        internal int Moves, Closes, Homes, ApertureChanges, Position, MoveResult = 1, CloseResult = 1, PowerResult = 1;
+        internal int HomeResult = cvErrorDefine.CV_ERR_SUCCESS;
+        internal ushort HomeStatusWord;
+        internal int HomeDriveErrorCode = -1;
         internal bool ConfigurationError;
         internal LocalMotorSettings? Settings;
         internal Func<int, int>? MoveResponse;
@@ -646,14 +869,22 @@ public class LocalCameraMotorTests
         public int Open(ref IntPtr handle, LocalMotorSettings settings) { Events.Add("open"); Settings = settings; handle = new IntPtr(700); return 1; }
         public void Configure(IntPtr handle, LocalMotorSettings settings) { Events.Add("configure"); if (ConfigurationError) throw new InvalidOperationException("configuration failed"); }
         public int Close(IntPtr handle) { Closes++; Events.Add("close"); return CloseResult; }
+        public int SetPowerEnabled(IntPtr handle, bool enabled) { PowerCommands.Add(enabled); return PowerResult; }
         public int Move(IntPtr handle, int position, int timeout) { Moves++; Position = position; return MoveResponse?.Invoke(position) ?? MoveResult; }
         public int GetPosition(IntPtr handle, out int position, int timeout)
         {
             (position, int code) = PositionResponse?.Invoke() ?? (Position, 1);
             return code;
         }
-        public int Home(IntPtr handle, LocalMotorSettings settings) { Position = 0; return 1; }
-        public int Aperture(IntPtr handle, float aperture, int timeout) => 1;
+        public int Home(IntPtr handle, LocalMotorSettings settings, out ushort statusWord, out int driveErrorCode)
+        {
+            Homes++;
+            statusWord = HomeStatusWord;
+            driveErrorCode = HomeDriveErrorCode;
+            if (HomeResult == cvErrorDefine.CV_ERR_SUCCESS) Position = 0;
+            return HomeResult;
+        }
+        public int Aperture(IntPtr handle, float aperture, int timeout) { ApertureChanges++; return 1; }
         public void PrepareFocus(IntPtr cameraHandle, float exposure, float gain) { }
         public int EvaluateFocus(IntPtr cameraHandle, EvaFunc evaluation, out double value, Action<LocalAutoFocusFrame>? preview) { OnSample?.Invoke(); value = 1000000 - Math.Pow(Position - 463, 2); OnPreview?.Invoke(preview); return 1; }
     }

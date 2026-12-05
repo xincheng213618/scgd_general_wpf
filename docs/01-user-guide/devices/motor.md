@@ -27,7 +27,7 @@ related: ["engine.devices","operations.device-configuration","engine.mqtt","flow
 1. 点击“连接”。`Open` 成功回包后，按钮显示“关闭”；这表示客户端收到服务确认。
 2. 在移动输入框填写整数目标。勾选“绝对位置”发送绝对目标，未勾选发送相对位移，再点击“移动”。调整光圈使用另一输入框和“调整光圈”按钮。界面不指定控制器的位置单位，应按所接设备的配置和协议解释数值。
 3. 需要回零时使用“返回原点”。当前处理器也要求移动输入框能解析为整数，但不会把这个数字传给回零命令。
-4. 检查动作结果时另点“获取位置”，成功回包才更新只读的“当前位置”。移动、光圈或回零回包都不会自动执行此读回。
+4. 检查动作结果时另点“获取位置”。收到有效位置后更新只读的“当前位置”。查询失败时界面提示原因并保留上次位置。移动、光圈或回零回包都不会自动执行此读回。
 
 ## 请求参数与响应
 
@@ -38,7 +38,7 @@ related: ["engine.devices","operations.device-configuration","engine.mqtt","flow
 | `Move` | `nPosition`、`bAbs`、`dwTimeOut` | 不更新位置，也不自动发 `GetPosition` |
 | `MoveDiaphragm` | `dPosition`、`dwTimeOut` | 不更新位置 |
 | `GoHome` | `dwTimeOut` | 没有专门的回包更新分支 |
-| `GetPosition` | `dwTimeOut` | 把 `Data.nPosition` 写入 `Config.Position` |
+| `GetPosition` | `dwTimeOut` | 校验 `Data.nPosition`，有效时写入 `Config.Position`，缺失或无效时将查询记为失败 |
 
 `Move` / `MoveDiaphragm` 签名虽然接受 `dwTimeOut` 实参，当前实现没有使用它；运动、回原点和读位置消息均使用 `Config.MotorConfig.DwTimeOut`（默认 5000），并非 `HomeTimeout`。这是发送给服务的参数；这些方法的本地回包等待使用 `PublishAsyncClient` 默认的 30000 ms。两种超时不能互相替代。
 
@@ -46,9 +46,9 @@ related: ["engine.devices","operations.device-configuration","engine.mqtt","flow
 
 ## 回包、位置与失败分流
 
-公共 `MQTTServiceBase` 按订阅主题和待处理 `MsgID` 关联请求记录，把 `Code=0` 标为 `Success`、其余代码标为 `Fail`。超时只结束本地追踪，不撤销已发出的动作，完整规则见[MQTT 请求与回包](../../02-developer-guide/engine-development/mqtt.md)。
+电机按订阅主题和待处理 `MsgID` 关联终态回包。回包若带 `DeviceCode` 或 `EventName`，字段值必须与原请求一致。旧服务可省略这两个字段，客户端从匹配的待处理请求取得它们。其他设备、命令不符、无对应记录、重复或超时后的回包均不会完成请求或改变电机显示。`Code=102` 时继续等待终态。超时只结束本地追踪，不撤销已发出的动作。 [MQTT 请求与回包](../../02-developer-guide/engine-development/mqtt.md)
 
-位置/状态回填是另一层处理：`MQTTMotor.ProcessingReceived` 按 `Code` 和 `EventName` 更新，不再次校验 `DeviceCode`，也不要求仍有匹配的待处理记录。同一订阅主题上的迟到或其它设备消息可能触发更新；确认位置时应同时核对原始回包的设备身份和时间。成功回包本身不能证明电机已停稳或到位。
+匹配的回包缺少 `Code` 时，客户端将该请求记为失败，保留已有位置和状态。`GetPosition` 的 `Code=0` 回包还必须带可解析为 32 位有符号整数的 `Data.nPosition`。旧服务如果只返回成功码和耗时，客户端会记录失败并提示缺少有效位置值。成功回包本身不能证明电机已停稳或到位。
 
 `MQTTMotor` 的附加处理在 `Code=1` 时把设备标为 `Closed`；其它非零代码不会在此处更新设备状态。不要因此把状态文字当作控制器真实电源或运动状态。
 

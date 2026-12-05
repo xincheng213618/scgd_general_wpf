@@ -17,6 +17,8 @@ namespace ProjectARVRPro.Exports.Lux;
 
 internal static class LuxCsvProjector
 {
+    private const int WhiteReportPointCount = 9;
+
     internal static bool RequiresFlowPayload(ProjectARVRReuslt result) =>
         LuxMtfCsvProjection.IsSnapshotSource(result) || IsChessboardSnapshotSource(result);
 
@@ -136,19 +138,19 @@ internal static class LuxCsvProjector
     private static void CollectWhite(object source, object? fov, LuxCsvFormat format, UniformityDisplayFormat luminanceUniformityFormat, List<ObjectiveTestCsvRow> rows)
     {
         PoixyuvData[] points = (source.GetType().GetProperty("PoixyuvDatas")?.GetValue(source) as IEnumerable<PoixyuvData>)?.ToArray() ?? [];
+        PoixyuvData?[] reportPoints = SelectWhiteReportPoints(points);
         foreach (LuxCsvField field in LuxCsvSchema.White)
         {
             if (format == LuxCsvFormat.Current && !field.CurrentVisible && ReadItem(fov, field.PropertyName) == null)
                 continue;
             string name = format == LuxCsvFormat.Legacy ? field.LegacyName : field.CurrentName;
             string unit = format == LuxCsvFormat.Legacy ? field.LegacyUnit : field.CurrentUnit;
-            Match pointField = Regex.Match(field.PropertyName, "^P([1-9])(Lv|Cx|Cy|Cu|Cv)$");
-            if (pointField.Success)
+            ReadOnlySpan<char> pointField = field.PropertyName.AsSpan();
+            if (pointField is ['P', >= '1' and <= '9', _, _]
+                && pointField[2..] is "Lv" or "Cx" or "Cy" or "Cu" or "Cv")
             {
-                string pointName = "P" + pointField.Groups[1].Value;
-                PoixyuvData? point = points.FirstOrDefault(item => item.Name == pointName)
-                    ?? points.FirstOrDefault(item => CanonicalPoiName(item.Name) == pointName);
-                double? value = point == null ? null : pointField.Groups[2].Value switch
+                PoixyuvData? point = reportPoints[pointField[1] - '1'];
+                double? value = point == null ? null : pointField[2..] switch
                 {
                     "Lv" => point.Y, "Cx" => point.x, "Cy" => point.y, "Cu" => point.u, "Cv" => point.v, _ => null
                 };
@@ -174,6 +176,41 @@ internal static class LuxCsvProjector
             double factor = field.PropertyName == "LuminanceUniformity" && luminanceUniformityFormat != UniformityDisplayFormat.Decimal ? 100 : 1;
             rows.Add(ItemRow(item, "W255", name, unit, factor));
         }
+    }
+
+    private static PoixyuvData?[] SelectWhiteReportPoints(PoixyuvData[] points)
+    {
+        var matches = new PoixyuvData?[WhiteReportPointCount];
+        Span<bool> exactMatches = stackalloc bool[WhiteReportPointCount];
+        exactMatches.Clear();
+        int remainingExactMatches = WhiteReportPointCount;
+        foreach (PoixyuvData point in points)
+        {
+            ReadOnlySpan<char> original = point.Name.AsSpan();
+            ReadOnlySpan<char> name = original.Trim();
+            int index = name switch
+            {
+                ['P' or 'p', >= '1' and <= '9'] => name[1] - '1',
+                ['P' or 'p', '_', >= '1' and <= '9'] => name[2] - '1',
+                _ => -1,
+            };
+            if (index < 0 || exactMatches[index])
+                continue;
+
+            // The first exact Pn takes priority over the first trimmed, case-insensitive alias.
+            if (original is ['P', >= '1' and <= '9'])
+            {
+                matches[index] = point;
+                exactMatches[index] = true;
+                if (--remainingExactMatches == 0)
+                    break;
+            }
+            else
+            {
+                matches[index] ??= point;
+            }
+        }
+        return matches;
     }
 
     private static void AddObject(object? source, string screen, LuxCsvFormat format, List<ObjectiveTestCsvRow> rows, LuxMtfCsvSnapshot? mtfSnapshot, LuxMtfPointFormat mtfPointFormat)

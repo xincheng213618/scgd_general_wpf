@@ -16,6 +16,7 @@ namespace ColorVision.ImageEditor
                 LuminousAreaDetectionMode.Legacy => LuminousAreaNative.DetectLegacy(image, roi, config.Threshold, config.UseRotatedRect),
                 LuminousAreaDetectionMode.FovLuminanceBoundary => FovLuminousAreaDetector.Detect(
                     image, roi, config.MinConfidence, config.LuminanceBoundaryRatio),
+                LuminousAreaDetectionMode.CurvedBoundary => LuminousAreaNative.DetectCurvedBoundary(image, roi),
                 _ => LuminousAreaDetectionResultForUnsupportedMode(config.Algorithm)
             };
         }
@@ -35,6 +36,9 @@ namespace ColorVision.ImageEditor
                 "InvalidGeometry" => "检测到的四边形几何关系无效。",
                 "ReferenceLuminanceUnavailable" => "无法从发光区中心取得有效参考亮度。",
                 "BoundaryNotFound" => "无法按配置的中心亮度比例确定完整边界。",
+                "CurvedBoundaryNotFound" => string.IsNullOrWhiteSpace(result.Diagnostic)
+                    ? "未能定位完整的发光区轮廓。"
+                    : result.Diagnostic,
                 "UnsupportedImage" => "当前图像格式不受发光区算法支持。",
                 "LowConfidence" => "定位可信度低于配置要求。",
                 "InvalidConfiguration" => "发光区定位配置无效。",
@@ -84,9 +88,12 @@ namespace ColorVision.ImageEditor
 
         public static MRect GetBoundingRect(LuminousAreaDetectionResult result)
         {
+            if (result.HasValidContour)
+                return GetBoundingRect(result.Contour);
+
             if (!result.HasValidCorners)
             {
-                throw new ArgumentException("A successful four-corner result is required.", nameof(result));
+                throw new ArgumentException("A successful contour or four-corner result is required.", nameof(result));
             }
 
             return GetBoundingRect(result.Corners);
@@ -110,19 +117,18 @@ namespace ColorVision.ImageEditor
         public static LuminousAreaPoint ConvertPixelToDip(LuminousAreaPoint point, double dpiX, double dpiY) =>
             new(point.X * GetPixelToDipScale(dpiX), point.Y * GetPixelToDipScale(dpiY));
 
-        private static MRect GetBoundingRect(IReadOnlyList<LuminousAreaPoint> corners)
+        private static MRect GetBoundingRect(IReadOnlyList<LuminousAreaPoint> points)
         {
-
             double minX = double.PositiveInfinity;
             double minY = double.PositiveInfinity;
             double maxX = double.NegativeInfinity;
             double maxY = double.NegativeInfinity;
-            foreach (LuminousAreaPoint corner in corners)
+            foreach (LuminousAreaPoint point in points)
             {
-                minX = Math.Min(minX, corner.X);
-                minY = Math.Min(minY, corner.Y);
-                maxX = Math.Max(maxX, corner.X);
-                maxY = Math.Max(maxY, corner.Y);
+                minX = Math.Min(minX, point.X);
+                minY = Math.Min(minY, point.Y);
+                maxX = Math.Max(maxX, point.X);
+                maxY = Math.Max(maxY, point.Y);
             }
 
             int left = (int)Math.Floor(minX);

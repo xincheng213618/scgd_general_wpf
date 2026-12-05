@@ -66,6 +66,9 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             "services/auth_policy.py",
             "services/deployment_history.py",
             "services/request_context.py",
+            "db/repositories/admin_stats.py",
+            "ports/operations_relay.py",
+            "db/repositories/operations_relay.py",
             "ports/operations_support.py",
             "db/repositories/operations_support.py",
             "services/marketplace_api.py",
@@ -155,25 +158,10 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 self.assertEqual([], direct_sends)
                 self.assertGreater(len(delivery_calls), 0)
 
-    def test_transitional_route_sql_does_not_expand(self):
-        expected_counts = {
-            "routes/admin_api.py": {
-                "stats_overview": 4,
-            },
-            "routes/operations_relay.py": {
-                "heartbeat": 1,
-                "poll_tasks": 2,
-                "create_task": 5,
-                "task_receipt": 3,
-                "list_hosts": 1,
-                "list_receipts": 2,
-                "list_support_events": 2,
-            },
-        }
-
-        for relative_path, expected in expected_counts.items():
+    def test_admin_and_operations_relay_routes_do_not_execute_sql(self):
+        for relative_path in ("routes/admin_api.py", "routes/operations_relay.py"):
             with self.subTest(path=relative_path):
-                self.assertEqual(expected, _direct_sql_execute_counts(relative_path))
+                self.assertEqual({}, _direct_sql_execute_counts(relative_path))
 
     def test_index_refresh_services_do_not_own_index_state_sql(self):
         for relative_path in (
@@ -199,7 +187,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
 
     def test_marketplace_route_context_is_a_small_typed_bundle(self):
         self.assertEqual(
-            ["services", "require_upload_auth", "request_context_factory"],
+            ["services", "authorize_upload", "request_context_factory"],
             [field.name for field in fields(MarketplaceApiRouteContext)],
         )
 

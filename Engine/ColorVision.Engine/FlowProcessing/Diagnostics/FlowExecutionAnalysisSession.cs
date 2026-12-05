@@ -101,6 +101,23 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             return DurationItems.FirstOrDefault(item => IsSameRecord(item.Record, record));
         }
 
+        internal IEnumerable<(FlowNodeRecord Record, bool IsTimedOut)> EnumerateExportRecords()
+        {
+            if (DurationItems.Any(static item => item.Record.Id <= 0))
+            {
+                foreach (FlowNodeRecord record in Records)
+                    yield return (record, FindDuration(record)?.IsTimedOut == true);
+                yield break;
+            }
+
+            // The duration list is sorted by elapsed time. Index it once while keeping the CSV in record order.
+            var timeoutById = new Dictionary<int, bool>(DurationItems.Count);
+            foreach (FlowNodeDurationAnalysis duration in DurationItems)
+                timeoutById.TryAdd(duration.Record.Id, duration.IsTimedOut);
+            foreach (FlowNodeRecord record in Records)
+                yield return (record, timeoutById.GetValueOrDefault(record.Id));
+        }
+
         public IReadOnlyList<FlowNodeMessage> GetMessages(FlowNodeRecord record)
         {
             return _messagesByExecution.GetMessages(record);

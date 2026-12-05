@@ -135,6 +135,20 @@ public class OperationsFleetOverviewTest {
         assertTrue(untrustedResult.problems.isEmpty());
     }
 
+    @Test
+    public void reachableWithoutMonitorIsCountedSeparatelyFromHealthyAndOffline() {
+        OperationsProfileRegistry.State state = withState(profiles(3), "host_1",
+                OperationsWatchHistory.STATE_DIRECT_MONITOR_UNAVAILABLE, NOW);
+        state = withState(state, "host_2", OperationsWatchHistory.STATE_ONLINE, NOW);
+        state = withState(state, "host_3", OperationsWatchHistory.STATE_OFFLINE, NOW);
+
+        OperationsFleetOverview.Assessment result = OperationsFleetOverview.assess(state.profiles, NOW);
+
+        assertEquals("暂不可达 1 · 摘要不可用 1 · 稳定 1", result.summary);
+        assertEquals("host_3", result.priorityHostId);
+        assertEquals(1, result.problems.size());
+    }
+
     private static OperationsProfileRegistry.State profiles(int count) {
         OperationsProfileRegistry.State state = OperationsProfileRegistry.empty();
         for (int index = 1; index <= count; index++) {

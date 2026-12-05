@@ -110,11 +110,9 @@ public class SearchManager
             dynamicItems.AddRange(GetExternalResults(query, config));
         }
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<SearchResultItem> itemsWithOverflow = SearchQuery.MatchAndRank(staticItems, dynamicItems, query,
-            limit + 1, category, _recentIds, ProviderLimit);
-        // Also account for source quotas, rather than silently claiming that the capped list is exhaustive.
-        truncated |= itemsWithOverflow.Count > limit || SearchQuery.MatchAndRank(staticItems, dynamicItems, query,
-            limit + 1, category, _recentIds, int.MaxValue).Count > itemsWithOverflow.Count;
+        var (itemsWithOverflow, hasQuotaOverflow) = SearchQuery.Rank(staticItems, dynamicItems, query,
+            limit + 1, category, _recentIds, ProviderLimit, trackQuotaOverflow: !truncated);
+        truncated |= itemsWithOverflow.Count > limit || hasQuotaOverflow;
         return new(itemsWithOverflow.Take(limit).ToArray(), failures, truncated);
     }
 

@@ -73,31 +73,60 @@ class OperationsRelayTests(unittest.TestCase):
 
     def test_heartbeat_task_poll_and_receipt_round_trip(self):
         self.assertEqual(self.heartbeat().status_code, 200)
+        operator_headers = self.auth(self.operator_key)
+        relay_headers = self.auth(self.relay_key)
+        task_body = {
+            "hostId": "host-1",
+            "capabilityId": "ops.diagnostics.request",
+            "payload": {"reason": "field support"},
+            "idempotencyKey": "diag-1",
+        }
         created = self.client.post(
-            "/api/ops/v1/tasks",
-            headers=self.auth(self.operator_key),
-            json={
-                "hostId": "host-1",
-                "capabilityId": "ops.diagnostics.request",
-                "payload": {"reason": "field support"},
-                "idempotencyKey": "diag-1",
-            },
+            "/api/ops/v1/tasks", headers=operator_headers, json=task_body,
         )
         self.assertEqual(created.status_code, 202)
         task_id = created.get_json()["taskId"]
 
+        duplicate = self.client.post(
+            "/api/ops/v1/tasks",
+            headers=operator_headers,
+            json={**task_body, "payload": {"reason": "retry"}},
+        )
+        self.assertEqual(duplicate.status_code, 200)
+        self.assertEqual(duplicate.get_json(), {"ok": True, "taskId": task_id, "deduplicated": True})
+
         polled = self.client.get(
-            "/api/ops/v1/hosts/host-1/tasks", headers=self.auth(self.relay_key)
+            "/api/ops/v1/hosts/host-1/tasks", headers=relay_headers,
         )
         self.assertEqual(polled.status_code, 200)
         self.assertEqual(polled.get_json()["tasks"][0]["taskId"], task_id)
+        self.assertEqual(polled.get_json()["tasks"][0]["payload"], task_body["payload"])
+
+        tasks = self.client.get("/api/ops/v1/tasks?hostId=host-1", headers=operator_headers).get_json()["tasks"]
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0]["task_id"], task_id)
+        self.assertEqual(tasks[0]["status"], "delivered")
 
         receipt = self.client.post(
             f"/api/ops/v1/hosts/host-1/tasks/{task_id}/receipts",
-            headers=self.auth(self.relay_key),
+            headers=relay_headers,
             json={"status": "awaiting_local_consent", "evidence": {"jobId": "local-job"}},
         )
         self.assertEqual(receipt.status_code, 201)
+
+        tasks = self.client.get("/api/ops/v1/tasks", headers=operator_headers).get_json()["tasks"]
+        self.assertEqual(tasks[0]["status"], "accepted")
+        receipts = self.client.get("/api/ops/v1/receipts?hostId=host-1", headers=operator_headers).get_json()["receipts"]
+        self.assertEqual(len(receipts), 1)
+        self.assertEqual(receipts[0]["receipt_id"], receipt.get_json()["receiptId"])
+        self.assertEqual(receipts[0]["status"], "awaiting_local_consent")
+        self.assertEqual(receipts[0]["evidence"], {"jobId": "local-job"})
+
+        hosts = self.client.get("/api/ops/v1/hosts", headers=operator_headers).get_json()["hosts"]
+        self.assertEqual(len(hosts), 1)
+        self.assertEqual(hosts[0]["host_id"], "host-1")
+        self.assertEqual(hosts[0]["capabilities"], ["ops.status.read"])
+        self.assertEqual(hosts[0]["snapshot"], {"healthy": True})
 
         audit = marketplace_app._cache.get_audit_log_page(
             actor="key:",
@@ -160,6 +189,12 @@ class OperationsRelayTests(unittest.TestCase):
             json={"sessionId": "session-1", "eventType": "message", "payload": {"shell": "cmd.exe"}},
         )
         self.assertEqual(denied.status_code, 400)
+
+        events = self.client.get(
+            "/api/ops/v1/support-events?sessionId=session-1", headers=self.auth(self.operator_key),
+        ).get_json()["events"]
+        self.assertEqual([event["event_type"] for event in events], ["session.requested", "session.active", "message"])
+        self.assertEqual(events[-1]["payload"], {"text": "Check cable"})
 
     def test_support_message_tasks_require_an_active_session_and_exact_payload(self):
         self.assertEqual(self.heartbeat().status_code, 200)

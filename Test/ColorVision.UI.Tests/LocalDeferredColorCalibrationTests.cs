@@ -84,7 +84,11 @@ public sealed class LocalDeferredColorCalibrationTests
                 full.CvRawFilePath = original;
                 LocalFrameFileService.SaveColorParametersToInput(full);
                 using LocalFlowFrame annotated = LocalFrameFileService.Load(original);
-                Assert.False(annotated.ColorCalibration!.CanReplay);
+                Assert.True(annotated.ColorCalibration!.CanReplay);
+                Assert.Equal(CVImageFlipMode.None, annotated.Metadata.FlipMode);
+                using LocalFlowFrame sensorOrder = CreateFrame(raw, CVImageFlipMode.None);
+                plan.Apply(sensorOrder, CalibrationOutputMode.FullCie);
+                Assert.Equal(Measure(sensorOrder), Measure(annotated));
             }
             string fullPath = LocalFrameFileService.CreateCapturePath(root, "camera");
             LocalFrameFileService.SaveCapture(full, fullPath);
@@ -205,6 +209,68 @@ public sealed class LocalDeferredColorCalibrationTests
         Assert.Equal(original, reader.CopyRawToArray());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreparedGeometryWritesAForkAndPublishesOnlyOnSuccess(bool mismatchedGeometry)
+    {
+        string shiftPath = Path.GetTempFileName(), distortionPath = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(shiftPath, """{"fillOffset":true,"offset":{"X":-1,"Y":2}}""");
+            int mapWidth = mismatchedGeometry ? 10 : 11;
+            File.WriteAllText(distortionPath, $$"""
+                {"w":{{mapWidth}},"h":9,"alpha":0,"useFisheye":true,
+                 "cameraMatrix":[8,0,5,0,8,4,0,0,1],"distCoeffs":[0.12,0.01,0,0]}
+                """);
+            DeviceCameraCalibrationFile[] files =
+            [
+                new("shift", CalibrationType.ColorShift, "shift", "shift.dat", shiftPath),
+                new("distortion", CalibrationType.Distortion, "distortion", "distortion.dat", distortionPath)
+            ];
+            using var cache = new LocalCalibrationCacheManager("raw-geometry-fork");
+            var plan = cache.Prepare(files, "raw-optics");
+            var output = plan.OutputFor(LocalColorCalibrationOutput.FullCie);
+            Assert.Equal(CalibrationOutputMode.RawOnly, output);
+            using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(11, 9, 16, 3);
+            using LocalFlowFrame source = CreateFrame(raw, CVImageFlipMode.None);
+            source.CvRawFilePath = "capture.cvraw";
+            using LocalFlowFrameLease upstream = source.Acquire();
+            using LocalFlowFrame branch = source.ForkForCalibration();
+            byte[] original = upstream.CopyRawToArray();
+
+            if (mismatchedGeometry)
+            {
+                Assert.Throws<InvalidOperationException>(() => plan.Apply(branch, output));
+                using LocalFlowFrameLease failed = branch.Acquire();
+                Assert.Equal(upstream.RawPointer, failed.RawPointer);
+                Assert.Equal(original, failed.CopyRawToArray());
+                Assert.Equal("capture.cvraw", branch.CvRawFilePath);
+            }
+            else
+            {
+                plan.Apply(branch, output);
+                using LocalFlowFrame reference = CreateFrame(raw, CVImageFlipMode.None);
+                plan.Apply(reference, output);
+                using LocalFlowFrameLease expected = reference.Acquire();
+                using LocalFlowFrameLease corrected = branch.Acquire();
+                Assert.NotEqual(upstream.RawPointer, corrected.RawPointer);
+                Assert.Equal(expected.CopyRawToArray(), corrected.CopyRawToArray());
+                Assert.False(branch.HasCie);
+                Assert.Equal(2, corrected.CalibrationProvenance!.Sources.Length);
+                Assert.Empty(branch.CvRawFilePath);
+            }
+            Assert.Equal("capture.cvraw", source.CvRawFilePath);
+            source.Dispose();
+            Assert.Equal(original, upstream.CopyRawToArray());
+        }
+        finally
+        {
+            File.Delete(shiftPath);
+            File.Delete(distortionPath);
+        }
+    }
+
     [Fact]
     public void PromotedCalibrationCommitsOnlyOnSuccessAndKeepsUpstreamLeasesReadable()
     {
@@ -240,6 +306,54 @@ public sealed class LocalDeferredColorCalibrationTests
         Assert.Equal(original, reader.CopyRawToArray());
         using LocalFlowFrameLease upstream = source.Acquire();
         Assert.Equal(original, upstream.CopyRawToArray());
+    }
+
+    [Fact]
+    public void DeferredColorEnablesReplayForPreviouslySavedMirroredRaw()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"cv-deferred-mirrored-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string path = Path.Combine(root, "capture.cvraw");
+            string darkPath = Path.Combine(root, "dark.dat");
+            string colorPath = Path.Combine(root, "color.dat");
+            File.WriteAllText(darkPath, """{"bpp":16,"Texp_x":1.0,"DarkNoiseRatio":2.0}""");
+            File.WriteAllText(colorPath, ColorJson);
+            DeviceCameraCalibrationFile dark = new("dark", CalibrationType.DarkNoise, "dark", "dark.dat", darkPath);
+            DeviceCameraCalibrationFile color = new("color", CalibrationType.LumFourColor, "color", "color.dat", colorPath);
+
+            using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(97, 73, 16, 3);
+            using LocalFlowFrame captured = CreateFrame(raw, CVImageFlipMode.X);
+            using var cache = new LocalCalibrationCacheManager("deferred-mirrored-replay");
+            cache.Prepare([dark], "basic").Apply(captured, CalibrationOutputMode.RawOnly);
+            Assert.True(captured.IsRawFlipApplied);
+            LocalFrameFileService.SaveCapture(captured, path);
+            using (FileStream saved = File.OpenRead(path))
+                Assert.DoesNotContain(ColorCalibrationSnapshot.PropertyKind, CVFileMetadata.ReadFromStream(saved).Keys);
+            using LocalFlowFrameLease capturedPixels = captured.Acquire();
+            byte[] savedPixels = capturedPixels.CopyRawToArray();
+
+            using LocalFlowFrame deferred = captured.ForkForCalibration();
+            cache.Prepare([color], "color").Apply(deferred, CalibrationOutputMode.DeferredColor);
+            string expected = Measure(deferred);
+            LocalFrameFileService.SaveColorParametersToInput(deferred);
+
+            using LocalFlowFrame reopened = LocalFrameFileService.Load(path);
+            ColorCalibrationSnapshot snapshot = Assert.IsType<ColorCalibrationSnapshot>(reopened.ColorCalibration);
+            Assert.True(snapshot.CanReplay);
+            Assert.Equal(CVImageFlipMode.X, snapshot.AppliedRawFlip);
+            Assert.True(reopened.IsRawFlipApplied);
+            Assert.False(reopened.HasCie);
+            using LocalFlowFrameLease reopenedPixels = reopened.Acquire();
+            Assert.Equal(savedPixels, reopenedPixels.CopyRawToArray());
+            Assert.Equal(expected, Measure(reopened));
+        }
+        finally
+        {
+            foreach (string file in Directory.EnumerateFiles(root)) File.Delete(file);
+            Directory.Delete(root);
+        }
     }
 
     [Theory]

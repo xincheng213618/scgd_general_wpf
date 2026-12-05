@@ -76,7 +76,10 @@ namespace ProjectARVRPro.LegacyARVR
     /// </summary>
     public static class LegacyARVRCsvExporter
     {
-        public static void ExportToCsv(List<LegacyARVRObjectiveTestResult> results, string filePath)
+        public static void ExportToCsv(List<LegacyARVRObjectiveTestResult> results, string filePath) =>
+            AtomicResultFile.Write(filePath, stagingPath => WriteCsv(results, stagingPath));
+
+        internal static void WriteCsv(List<LegacyARVRObjectiveTestResult> results, string filePath)
         {
             var itemProps = typeof(LegacyARVRObjectiveTestResult).GetProperties()
                 .Where(p => p.PropertyType == typeof(ObjectiveTestItem))

@@ -17,8 +17,15 @@ internal sealed class ChessboardBatchResults
     internal Func<int, List<PoiPointResultModel>?>? ReadPoints { get; init; }
     internal Func<int, List<DetailCommonModel>>? ReadDetails { get; init; }
 
-    internal string? AppendMeasuredPoints(IProcessExecutionContext ctx, int masterId, List<PoiResultCIExyuvData> destination)
+    internal string? AppendMeasuredPoints(IProcessExecutionContext ctx, AlgResultMasterModel master, List<PoiResultCIExyuvData> destination)
     {
+        int masterId = master.Id;
+        if (master.ResultCode is int resultCode && resultCode != 0)
+            return $"棋盘格 POI 结果 {masterId} 执行失败（执行码 {resultCode}）。";
+
+        if (File.Exists(master.ImgFile))
+            ctx.Result.FileName = master.ImgFile;
+
         var points = ReadPoints != null ? ReadPoints(masterId) : ctx.TryReadDetails(PoiPointResultDao.Instance, masterId);
         if (points == null)
             return $"无法读取棋盘格 POI 结果 {masterId}。";
@@ -52,8 +59,12 @@ internal sealed class ChessboardBatchResults
         return error;
     }
 
-    internal double ReadTemplateContrast(IProcessExecutionContext ctx, int masterId, string resultName)
+    internal double ReadTemplateContrast(IProcessExecutionContext ctx, AlgResultMasterModel master, string resultName)
     {
+        int masterId = master.Id;
+        if (master.ResultCode is int resultCode && resultCode != 0)
+            throw new InvalidDataException($"棋盘格模板结果 [{resultName}] 的记录 {masterId} 执行失败（执行码 {resultCode}）。");
+
         var details = ReadDetails?.Invoke(masterId) ?? ctx.ReadDetails(DeatilCommonDao.Instance, masterId);
         if (details.Count != 1)
             throw new InvalidDataException($"棋盘格模板结果 [{resultName}] 明细数量无效：{details.Count}。" +

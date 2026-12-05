@@ -399,9 +399,9 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
         }
         private void GridSplitter_DragCompleted(object sender, DragCompletedEventArgs e)
         {
-            if (ListRow2.ActualHeight > 32)
+            if (ListRow2.ActualHeight > ResultToolbar.ActualHeight)
             {
-                listView1.Height = ListRow2.ActualHeight - 32;
+                listView1.Height = ListRow2.ActualHeight - ResultToolbar.ActualHeight;
                 ListRow2.Height = GridLength.Auto;
                 ListRow1.Height = new GridLength(1, GridUnitType.Star);
 

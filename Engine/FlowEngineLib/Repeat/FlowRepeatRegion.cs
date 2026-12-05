@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -35,21 +36,30 @@ public sealed class FlowRepeatRegion
         var pending = new Queue<STNode>();
         var visited = new HashSet<STNode>();
         pending.Enqueue(start);
-        while (pending.Count > 0)
+        STNodeOption[] snapshot = null;
+        try
         {
-            STNode node = pending.Dequeue();
-            if (!visited.Add(node)) continue;
-            if (node is CVCommonNode member && !string.IsNullOrEmpty(member.RepeatRegionId))
+            while (pending.Count > 0)
             {
-                member.ResetRepeatState();
-                FlowRepeatRegionRun.ResetPortStates(member, null);
+                STNode node = pending.Dequeue();
+                if (!visited.Add(node)) continue;
+                if (node is CVCommonNode member && !string.IsNullOrEmpty(member.RepeatRegionId))
+                {
+                    member.ResetRepeatState();
+                    member.ResetRepeatPorts(null, requireOwner: false, ref snapshot);
+                }
+                foreach (STNodeOption output in node.GetAllOutputOptions())
+                {
+                    if (output.DataType != typeof(CVStartCFC)) continue;
+                    foreach (STNodeOption connected in output.ConnectedOption)
+                        if (connected.Owner != null) pending.Enqueue(connected.Owner);
+                }
             }
-            foreach (STNodeOption output in node.GetAllOutputOptions())
-            {
-                if (output.DataType != typeof(CVStartCFC)) continue;
-                foreach (STNodeOption connected in output.ConnectedOption)
-                    if (connected.Owner != null) pending.Enqueue(connected.Owner);
-            }
+        }
+        finally
+        {
+            if (snapshot != null)
+                ArrayPool<STNodeOption>.Shared.Return(snapshot, clearArray: true);
         }
     }
 
@@ -195,7 +205,7 @@ public sealed class FlowRepeatRegion
 
     internal static bool BeforeInput(CVCommonNode node, STNodeOption input, STNodeOptionEventArgs e)
     {
-        if (string.IsNullOrEmpty(node.RepeatRegionId) || e.Status != ConnectionStatus.Connected || e.TargetOption.Data is not CVStartCFC action) return true;
+        if (string.IsNullOrEmpty(node.RepeatRegionId) || e.Status != ConnectionStatus.Connected || e.Data is not CVStartCFC action) return true;
         if (action.RepeatRun?.Region.Id == node.RepeatRegionId && !action.RepeatRun.OwnsPort(input))
         {
             return false;
@@ -204,6 +214,7 @@ public sealed class FlowRepeatRegion
         if (action.RuntimeResources.IsDisposed) return false;
         if (action.RepeatRun?.Region.Id == node.RepeatRegionId)
             return action.RepeatRun.AcceptInput(node, input, e.TargetOption, action);
+        if (e.TargetOption.Owner != null && !input.ConnectedOption.Contains(e.TargetOption)) return false;
         if (!TryCreate(ConnectedMembers(node), out FlowRepeatRegion region, out string error) || !region.HasConsistentSettings() || region.Input != input)
         {
             Fail(action, node, string.IsNullOrEmpty(error) ? Text("重复框的节点或次数已改变，请取消该框后重新框选。") : error);
@@ -215,11 +226,31 @@ public sealed class FlowRepeatRegion
             return false;
         }
         var run = new FlowRepeatRegionRun(region, action, parameters);
-        action.RuntimeResources.Set("RepeatRegion:" + region.Id, run);
-        action.RepeatRun = run;
-        action.RepeatRound = 1;
+        if (!TryRegisterRun(action.RuntimeResources, region.Id, run)) return false;
+        var first = new CVStartCFC(action) { RepeatRun = run, RepeatRound = 1, WasDispatched = action.WasDispatched };
         run.Start();
-        return run.AcceptInput(node, input, e.TargetOption, action);
+        // Use the same delivery path as later rounds without stamping the source's shared action.
+        input.ReceiveData(first);
+        return false;
+    }
+
+    private static bool TryRegisterRun(FlowRuntimeResources resources, string id, FlowRepeatRegionRun run)
+    {
+        string key = "RepeatRegion:" + id;
+        lock (resources)
+        {
+            if (resources.IsDisposed) return false;
+            if (resources.TryGet<FlowRepeatRegionRun>(key, out FlowRepeatRegionRun previous) && !previous.CanBeReplacedBy(run)) return false;
+            try
+            {
+                resources.Set(key, run);
+                return true;
+            }
+            catch (ObjectDisposedException) when (resources.IsDisposed)
+            {
+                return false;
+            }
+        }
     }
 
     internal static bool BeforeOutput(CVCommonNode node, STNodeOption output)
@@ -251,7 +282,7 @@ public sealed class FlowRepeatRegion
 
 internal sealed class FlowRepeatRegionRun : IDisposable
 {
-    [ThreadStatic] private static Queue<Action> pending;
+    [ThreadStatic] private static Queue<(FlowRepeatRegionRun Run, CVStartCFC Action)> pending;
     private sealed class PortDataState
     {
         public FlowRepeatRegionRun Owner;
@@ -268,8 +299,10 @@ internal sealed class FlowRepeatRegionRun : IDisposable
     private readonly HashSet<STNodeOption> arrivals = new();
     private readonly HashSet<STNodeOption> outputs = new();
     private readonly int requiredInputs;
+    private readonly long loopVisitId;
     private int round = 1;
     private bool finished;
+    private bool completed;
     private CVStartCFC batchOwner;
     private bool batchCompleted;
     private readonly HashSet<string> resources = new(StringComparer.Ordinal);
@@ -279,21 +312,19 @@ internal sealed class FlowRepeatRegionRun : IDisposable
     {
         Region = region;
         input = new CVStartCFC(action);
+        loopVisitId = input.Data.Values.OfType<LoopDataInfo>().Select(info => info.VisitId).DefaultIfEmpty().Max();
         count = region.Count;
         this.parameters = parameters;
         inputs = region.Nodes.ToDictionary(node => node, node => node.GetAllInputOptions().Where(port => port.DataType == typeof(CVStartCFC)).ToArray());
         requiredInputs = inputs.Values.Sum(ports => ports.Length);
     }
 
-    internal static void ResetPortStates(CVCommonNode node, FlowRepeatRegionRun owner, bool requireOwner = false)
+    internal bool CanBeReplacedBy(FlowRepeatRegionRun next)
     {
-        STNodeOption[] inputs = node.GetAllInputOptions();
-        STNodeOption[] outputs = node.GetAllOutputOptions();
-        ResetOptionStates(inputs, owner, requireOwner);
-        ResetOptionStates(outputs, owner, requireOwner);
+        lock (sync) return completed && next.loopVisitId > loopVisitId;
     }
 
-    private static void ResetOptionStates(STNodeOption[] options, FlowRepeatRegionRun owner, bool requireOwner)
+    internal static void ResetPortStates(ReadOnlySpan<STNodeOption> options, FlowRepeatRegionRun owner, bool requireOwner)
     {
         foreach (STNodeOption port in options)
         {
@@ -428,11 +459,26 @@ internal sealed class FlowRepeatRegionRun : IDisposable
         lock (sync)
         {
             if (finished) return;
+            ResetRegionPorts(requireOwner: false);
+        }
+    }
+
+    private void ResetRegionPorts(bool requireOwner)
+    {
+        STNodeOption[] snapshot = null;
+        try
+        {
             foreach (CVCommonNode node in Region.Nodes)
             {
-                ResetPortStates(node, this);
-                node.BeginRepeatState(displayOwner);
+                node.ResetRepeatPorts(this, requireOwner, ref snapshot);
+                if (!requireOwner)
+                    node.BeginRepeatState(displayOwner);
             }
+        }
+        finally
+        {
+            if (snapshot != null)
+                ArrayPool<STNodeOption>.Shared.Return(snapshot, clearArray: true);
         }
     }
 
@@ -484,10 +530,18 @@ internal sealed class FlowRepeatRegionRun : IDisposable
                 round = count;
                 action.RepeatRound = count;
             }
-            if (!RememberPort(Region.Output, action)) return false;
-            outputs.Add(Region.Output);
-            if (round == count)
+            bool finalRound = round == count;
+            CVStartCFC output = finalRound ? new CVStartCFC(action)
             {
+                RepeatRun = input.RepeatRun,
+                RepeatRound = input.RepeatRound,
+                WasDispatched = action.WasDispatched,
+            } : action;
+            if (!RememberPort(Region.Output, output)) return false;
+            outputs.Add(Region.Output);
+            if (finalRound)
+            {
+                completed = true;
                 finished = true;
                 ShowState(STNodeGroupState.Completed);
                 return true;
@@ -497,29 +551,29 @@ internal sealed class FlowRepeatRegionRun : IDisposable
             round++;
             arrivals.Clear();
             outputs.Clear();
-            foreach (CVCommonNode node in Region.Nodes) ResetPortStates(node, this, requireOwner: true);
+            ResetRegionPorts(requireOwner: true);
             // Each iteration starts from the original upstream input; only the last output escapes.
             next = new CVStartCFC(input) { RepeatRun = this, RepeatRound = round, TTL = action.TTL };
         }
         ShowRound();
-        Enqueue(() =>
-        {
-            if (!Accepts(next)) return;
-            try { Region.Input.ReceiveData(next); }
-            catch (Exception ex) { FlowRepeatRegion.Fail(next, Region.Nodes[0], ex.Message); }
-        });
+        EnqueueNextRound(next);
         return false;
     }
 
-    private static void Enqueue(Action action)
+    private void EnqueueNextRound(CVStartCFC action)
     {
         // Synchronous nodes may finish inline. Drain iteratively instead of growing the call stack.
-        if (pending != null) { pending.Enqueue(action); return; }
-        pending = new Queue<Action>();
+        if (pending != null) { pending.Enqueue((this, action)); return; }
+        pending = new Queue<(FlowRepeatRegionRun, CVStartCFC)>();
         try
         {
-            pending.Enqueue(action);
-            while (pending.Count > 0) pending.Dequeue()();
+            pending.Enqueue((this, action));
+            while (pending.TryDequeue(out var work))
+            {
+                if (!work.Run.Accepts(work.Action)) continue;
+                try { work.Run.Region.Input.ReceiveData(work.Action); }
+                catch (Exception ex) { FlowRepeatRegion.Fail(work.Action, work.Run.Region.Nodes[0], ex.Message); }
+            }
         }
         finally { pending = null; }
     }

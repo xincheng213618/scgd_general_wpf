@@ -252,6 +252,178 @@ bool TestEnhancedGhostExport()
     return success;
 }
 
+bool TestRepeatedGhostScales()
+{
+    const RoiRect roi{7, 9, 113, 87};
+    cv::Mat image = cv::Mat::zeros(111, 137, CV_16UC1);
+    cv::Mat chart = image(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+    cv::circle(chart, {19, 42}, 6, cv::Scalar(60000), cv::FILLED, cv::LINE_8);
+    cv::circle(chart, {70, 30}, 4, cv::Scalar(20000), cv::FILLED, cv::LINE_8);
+    cv::circle(chart, {83, 65}, 4, cv::Scalar(9000), cv::FILLED, cv::LINE_8);
+
+    const HImage view = MakeImageView(image);
+    json config = {
+        { "brightThresholdMode", "fixed" }, { "brightThreshold", 0.40 },
+        { "ghostThresholdMode", "fixed" }, { "ghostThreshold", 0.04 },
+        { "backgroundKernel", 15 }, { "multiScaleFactor", 1.001 },
+        { "multiScaleThresholdFactor", 1.0 }, { "sourceMaskPadding", 3 }
+    };
+    const auto run = [&](json& output) {
+        const std::string text = config.dump();
+        return InvokeJsonExport("M_DetectGhosts repeated scales", [&](char** result) {
+            return M_DetectGhosts(view, roi, text.c_str(), result);
+        }, output);
+    };
+
+    json single;
+    if (!run(single)) {
+        return false;
+    }
+    // All eight levels round to the same 15 x 15 Gaussian kernel.
+    config["multiScaleLevels"] = 8;
+    json repeated;
+    if (!run(repeated)) {
+        return false;
+    }
+    bool success = true;
+    Expect(single.value("success", false) && single.at("candidates").size() == 2,
+        "The repeated-scale fixture must contain two ghosts.", success);
+    Expect(single.value("analyzedScaleLevels", 0) == 1 && repeated.value("analyzedScaleLevels", 0) == 8,
+        "Repeated filters must retain their original level count.", success);
+    repeated["analyzedScaleLevels"] = 1;
+    Expect(repeated == single, "Identical filters and thresholds changed the ghost result.", success);
+
+    config["ghostThreshold"] = 0.19;
+    config["multiScaleThresholdFactor"] = 0.8;
+    json varyingThresholds;
+    if (!run(varyingThresholds)) {
+        return false;
+    }
+    const auto& candidates = varyingThresholds.at("candidates");
+    Expect(varyingThresholds.value("success", false) && candidates.size() == 2
+        && candidates[0].value("scaleSupport", 0.0) == 1.0 && candidates[1].value("scaleSupport", 0.0) == 0.5,
+        "Shared filters must count each distinct threshold vote.", success);
+    return success;
+}
+
+bool TestFixedGhostScalePredicates()
+{
+    const RoiRect roi{17, 13, 1163, 947};
+    cv::Mat image(971, 1207, CV_16UC1, cv::Scalar(64700));
+    cv::Mat chart = image(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+    for (int y = 0; y < chart.rows; ++y) {
+        auto* row = chart.ptr<std::uint16_t>(y);
+        for (int x = 0; x < chart.cols; ++x) {
+            row[x] = static_cast<std::uint16_t>(2000 + (x * 19 + y * 31) % 32);
+        }
+    }
+    cv::circle(chart, {23, 192}, 31, cv::Scalar(61500), cv::FILLED);
+    cv::circle(chart, {450, 286}, 13, cv::Scalar(26400), cv::FILLED);
+    cv::circle(chart, {790, 622}, 11, cv::Scalar(22400), cv::FILLED);
+
+    const HImage view = MakeImageView(image);
+    json config = {
+        { "brightThresholdMode", "fixed" }, { "brightThreshold", 0.68 },
+        { "brightMinArea", 700 }, { "ghostMinArea", 45 }, { "ghostMaxArea", 2600 },
+        { "ghostOpenKernel", 3 }, { "ghostCloseKernel", 5 }, { "sourceMaskPadding", 20 },
+        { "multiScaleLevels", 8 }, { "multiScaleFactor", 1.30 }
+    };
+    const auto run = [&](const json& options, json& output) {
+        const std::string text = options.dump();
+        return InvokeJsonExport("M_DetectGhosts fixed scale predicates", [&](char** result) {
+            return M_DetectGhosts(view, roi, text.c_str(), result);
+        }, output);
+    };
+
+    bool success = true;
+    for (const double thresholdFactor : {1.0, 0.999}) {
+        config["multiScaleThresholdFactor"] = thresholdFactor;
+        json automatic;
+        if (!run(config, automatic)) {
+            return false;
+        }
+        Expect(automatic.value("success", false) && automatic.at("candidates").size() == 2,
+            "Expected two ghosts in the large clipped-source fixture.", success);
+
+        auto fixedConfig = config;
+        fixedConfig["ghostThresholdMode"] = "fixed";
+        fixedConfig["ghostThreshold"] = automatic.at("ghostThresholdUsed");
+        json fixed;
+        if (!run(fixedConfig, fixed)) {
+            return false;
+        }
+        Expect(fixed == automatic, "Fixed scale predicates changed the complete ghost result.", success);
+    }
+    // A rejected source must report the same partial result after completing all eight responses.
+    config["brightThreshold"] = 1.0;
+    json noSources;
+    if (!run(config, noSources)) {
+        return false;
+    }
+    Expect(noSources.value("statusCode", std::string()) == "no_bright_sources"
+        && noSources.value("analyzedScaleLevels", 0) == 8,
+        "Automatic multiscale analysis lost its source rejection or scale count.", success);
+
+    config["multiScaleLevels"] = 1;
+    json singleScale;
+    if (!run(config, singleScale)) {
+        return false;
+    }
+    Expect(singleScale.value("analyzedScaleLevels", 0) == 1, "Expected one reference scale.", success);
+    singleScale["analyzedScaleLevels"] = 8;
+    Expect(noSources == singleScale, "Automatic multiscale analysis changed the source rejection result.", success);
+    return success;
+}
+
+bool TestGhostScaleMembership()
+{
+    const RoiRect roi{17, 13, 1163, 947};
+    cv::Mat image(971, 1207, CV_16UC1, cv::Scalar(0));
+    cv::Mat chart = image(cv::Rect(roi.x, roi.y, roi.width, roi.height));
+    // The two bands set the automatic cutoff to 0.2 and leave a dark corridor for the ghosts.
+    chart.colRange(0, 500).setTo(cv::Scalar(13107));
+    chart.colRange(chart.cols - 500, chart.cols).setTo(cv::Scalar(52428));
+    cv::circle(chart, {93, 92}, 31, cv::Scalar(62000), cv::FILLED, cv::LINE_8);
+
+    const HImage view = MakeImageView(image);
+    json config = {
+        { "brightThresholdMode", "fixed" }, { "brightThreshold", 0.88 },
+        { "brightOpenKernel", 1 }, { "brightCloseKernel", 1 },
+        { "ghostThresholdMode", "auto" }, { "ghostOpenKernel", 1 }, { "ghostCloseKernel", 1 },
+        { "sourceMaskPadding", 20 }, { "multiScaleLevels", 8 }, { "multiScaleFactor", 1.30 }
+    };
+    const auto run = [&](double thresholdFactor, const cv::Point2d& center, double expectedSupport) {
+        config["multiScaleThresholdFactor"] = thresholdFactor;
+        const std::string text = config.dump();
+        json output;
+        if (!InvokeJsonExport("M_DetectGhosts scale membership", [&](char** result) {
+            return M_DetectGhosts(view, roi, text.c_str(), result);
+        }, output)) {
+            return false;
+        }
+
+        bool success = true;
+        Expect(output.value("success", false) && output.value("ghostThresholdUsed", -1.0) == 0.2,
+            "Automatic ghost scale membership did not use the expected cutoff.", success);
+        const auto& candidates = output.at("candidates");
+        const auto match = std::find_if(candidates.begin(), candidates.end(), [&](const json& candidate) {
+            return PointDistance(candidate.at("centerInRoi"), center) == 0.0;
+        });
+        Expect(match != candidates.end() && match->value("scaleSupport", -1.0) == expectedSupport,
+            "Ghost scale membership did not preserve its foreground and support.", success);
+        return success;
+    };
+
+    // This circle clears only the final threshold and contributes the highest of the eight bits.
+    cv::circle(chart, {563, 341}, 40, cv::Scalar(3080), cv::FILLED, cv::LINE_8);
+    const bool finalScale = run(0.8, {563, 341}, 1.0 / 8.0);
+
+    // This spot clears the raw threshold and the two identical 5 x 5 masks.
+    cv::circle(chart, {563, 341}, 40, cv::Scalar(0), cv::FILLED, cv::LINE_8);
+    chart(cv::Rect(579, 573, 3, 2)).setTo(cv::Scalar(34078));
+    return run(1.0, {580, 573.5}, 3.0 / 8.0) && finalScale;
+}
+
 bool TestKeyboardHaloExport()
 {
     cv::Mat image = cv::Mat::zeros(160, 160, CV_8UC1);
@@ -305,10 +477,15 @@ bool TestKeyboardHaloExport()
     for (const int type : supportedTypes) {
         cv::Mat typedImage = cv::Mat::zeros(160, 160, type);
         const bool is8Bit = typedImage.depth() == CV_8U;
+        const double peak = is8Bit ? 255.0 : 65535.0;
         const double keyValue = is8Bit ? 220.0 : 220.0 * 257.0;
         const double haloValue = is8Bit ? 50.0 : 50.0 * 257.0;
         typedImage(haloBounds).setTo(cv::Scalar::all(haloValue));
         typedImage(keyRect).setTo(cv::Scalar::all(keyValue));
+        typedImage(cv::Rect(65, 65, 1, 1)).setTo(cv::Scalar::all(0));
+        typedImage(cv::Rect(66, 65, 1, 1)).setTo(cv::Scalar::all(peak));
+        typedImage(cv::Rect(47, 47, 1, 1)).setTo(cv::Scalar::all(0));
+        typedImage(cv::Rect(48, 47, 1, 1)).setTo(cv::Scalar::all(peak));
 
         const json typedConfig = {
             { "minimumValidPixels", 10 },
@@ -340,10 +517,20 @@ bool TestKeyboardHaloExport()
                 "Per-key identity was not preserved.", success);
             Expect(typedKey.value("keyValid", false) && typedKey.value("haloValid", false),
                 "Per-key validity is incorrect for a supported image type.", success);
-            Expect(std::abs(typedKey.value("keyMean", -1.0) - 220.0 / 255.0) <= 0.01,
-                "Normalized key mean differs between 8- and 16-bit input.", success);
-            Expect(std::abs(typedKey.value("haloMean", -1.0) - 50.0 / 255.0) <= 0.01,
-                "Normalized halo mean differs between 8- and 16-bit input.", success);
+            const int keyPixels = 32 * 32;
+            const int haloPixels = 68 * 68 - 48 * 48;
+            const double expectedKeyMean = ((keyPixels - 2) * keyValue + peak) / ((keyPixels - 1) * peak);
+            const double expectedHaloMean = ((haloPixels - 2) * haloValue + peak) / ((haloPixels - 1) * peak);
+            Expect(typedKey.value("keyPixelCount", -1) == keyPixels &&
+                typedKey.value("keyValidPixelCount", -1) == keyPixels - 1,
+                "The key threshold should exclude zero and retain the saturated pixel.", success);
+            Expect(typedKey.value("haloPixelCount", -1) == haloPixels &&
+                typedKey.value("haloValidPixelCount", -1) == haloPixels - 1,
+                "The halo threshold should exclude zero and retain the saturated pixel.", success);
+            Expect(std::abs(typedKey.value("keyMean", -1.0) - expectedKeyMean) <= 1e-12,
+                "Normalized key mean differs from the included samples.", success);
+            Expect(std::abs(typedKey.value("haloMean", -1.0) - expectedHaloMean) <= 1e-12,
+                "Normalized halo mean differs from the included samples.", success);
         }
     }
 
@@ -664,6 +851,31 @@ bool TestLedArrayExport()
         "Automatic LED detection source metadata is incorrect.", success);
     Expect(automaticOutput.value("matchedCount", 0) == Rows * Cols,
         "Automatic LED detection did not match the complete grid.", success);
+
+    cv::Mat gray16, color16;
+    image.convertTo(gray16, CV_16U, 257.0);
+    cv::cvtColor(gray16, color16, cv::COLOR_GRAY2BGR);
+    // A bright-looking decoy stays just below the normalized detection threshold.
+    cv::circle(color16, cv::Point(14, 15), 5, cv::Scalar(32767, 32100, 0), cv::FILLED);
+    cv::Mat storage(1105, 1037, CV_16UC3, cv::Scalar::all(65535));
+    cv::Mat large = storage(cv::Rect(3, 5, 1025, 1097));
+    color16.copyTo(large(cv::Rect(0, 0, color16.cols, color16.rows)));
+    const RoiRect search{0, 0, color16.cols, color16.rows};
+    const auto detect = [&](cv::Mat& frame, const std::string& parameters, json& result) {
+        return InvokeJsonExport("M_AnalyzeLedArray 16-bit sampling", [&](char** raw) {
+            return M_AnalyzeLedArray(MakeImageView(frame), search, parameters.c_str(), raw);
+        }, result);
+    };
+    json circularConfig = config;
+    for (auto& detection : circularConfig["detections"]) detection.erase("boundingRect");
+    for (const auto& parameters : {automaticConfigText, circularConfig.dump()}) {
+        json smallResult, largeResult;
+        if (!detect(color16, parameters, smallResult) || !detect(large, parameters, largeResult)) return false;
+        smallResult.erase("imageSize");
+        largeResult.erase("imageSize");
+        Expect(smallResult.value("matchedCount", 0) == Rows * Cols && smallResult == largeResult,
+            "Large 16-bit frame changed rectangle or circle brightness sampling.", success);
+    }
     return success;
 }
 
@@ -799,13 +1011,25 @@ bool TestRotatedTemplateExport()
     HImage templateView = MakeImageView(templ);
 
     json output;
-    if (!InvokeJsonExport("M_MatchRotatedTemplate", [&](char** result) {
-        return M_MatchRotatedTemplate(sourceView, templateView, RoiRect{}, configText.c_str(), result);
-    }, output)) {
-        return false;
+    json serialOutput;
+    {
+        struct RestoreThreads {
+            int count = cv::getNumThreads();
+            ~RestoreThreads() { cv::setNumThreads(count); }
+        } restore;
+        const auto run = [&](json& result) {
+            return InvokeJsonExport("M_MatchRotatedTemplate", [&](char** raw) {
+                return M_MatchRotatedTemplate(sourceView, templateView, RoiRect{}, configText.c_str(), raw);
+            }, result);
+        };
+        cv::setNumThreads(4);
+        if (!run(output)) return false;
+        cv::setNumThreads(1);
+        if (!run(serialOutput)) return false;
     }
 
     bool success = true;
+    Expect(output == serialOutput, "Parallel template poses changed the candidate result or order.", success);
     Expect(output.value("success", false), "Rotated-template matching did not succeed.", success);
     if (output.contains("matches") && output.at("matches").is_array()) {
         const json& matches = output.at("matches");
@@ -897,6 +1121,93 @@ bool TestScaledOccludedTemplateExport()
     return success;
 }
 
+bool TestLargeTemplateRoiNormalization()
+{
+    cv::Mat templ = CreateAsymmetricTemplate();
+    cv::Mat storage(605, 1060, CV_16UC1, cv::Scalar(28000));
+    cv::Mat source = storage(cv::Rect(3, 0, 1051, 605));
+    source.at<unsigned short>(0, 0) = 0;
+    source.at<unsigned short>(source.rows - 1, source.cols - 1) = 65535;
+
+    const cv::Point topLeft(407, 257);
+    const RoiRect roi{ topLeft.x, topLeft.y, 133, 125 };
+    cv::Mat target = source(cv::Rect(topLeft, templ.size()));
+    const std::string config = json{
+        { "angleMin", 0.0 }, { "angleMax", 0.0 }, { "angleStep", 1.0 },
+        { "featureMode", "gradient" }, { "scoreThreshold", 0.8 },
+        { "maxMatches", 1 }, { "pyramidLevels", 1 }, { "subpixel", false }
+    }.dump();
+    const auto run = [&](json& output) {
+        return InvokeJsonExport("M_MatchRotatedTemplate large ROI", [&](char** result) {
+            return M_MatchRotatedTemplate(MakeImageView(source), MakeImageView(templ), roi, config.c_str(), result);
+        }, output);
+    };
+
+    // The ROI's signal spans less than one percent of the full image range.
+    templ.convertTo(target, CV_16U, 1.0, 28000.0);
+    json lowContrast;
+    if (!run(lowContrast)) return false;
+    bool success = true;
+    Expect(lowContrast.value("statusCode", std::string()) == "invalid_source",
+        "Large ROI ignored extrema outside the retained rows.", success);
+
+    templ.convertTo(target, CV_16U, 120.0, 28000.0);
+    json output;
+    if (!run(output)) return false;
+    const json matches = output.value("matches", json::array());
+    Expect(output.value("success", false) && matches.size() == 1,
+        "Gradient matching did not find the high-contrast target on the ROI edge.", success);
+    if (matches.size() == 1) {
+        const cv::Point2d expected = cv::Point2d(topLeft) + cv::Point2d(templ.cols * 0.5, templ.rows * 0.5);
+        Expect(PointDistance(matches.front().at("center"), expected) <= 1.0,
+            "Large gradient ROI changed the source match coordinates.", success);
+    }
+    return success;
+}
+
+bool TestTemplateRefinementMatchesOpenCv()
+{
+    cv::Mat templ(65, 73, CV_8UC1);
+    cv::RNG random(149211);
+    random.fill(templ, cv::RNG::UNIFORM, 0, 256);
+    templ.at<std::uint8_t>(0, 0) = 0;
+    templ.at<std::uint8_t>(0, 1) = 255;
+    cv::Mat source = cv::Mat::zeros(68, 76, CV_8UC1);
+    templ.copyTo(source(cv::Rect(cv::Point(2, 1), templ.size())));
+
+    const std::string config = json{
+        { "angleMin", 0.0 }, { "angleMax", 0.0 }, { "angleStep", 1.0 },
+        { "featureMode", "intensity" }, { "scoreThreshold", 0.9 },
+        { "maxMatches", 1 }, { "pyramidLevels", 2 }, { "subpixel", false }
+    }.dump();
+    json output;
+    if (!InvokeJsonExport("M_MatchRotatedTemplate exact refinement", [&](char** result) {
+        return M_MatchRotatedTemplate(MakeImageView(source), MakeImageView(templ), RoiRect{}, config.c_str(), result);
+    }, output)) {
+        return false;
+    }
+
+    // The full search fits inside every coarse peak's refinement window.
+    cv::Mat source32, templ32, response;
+    source.convertTo(source32, CV_32F, 1.0 / 255);
+    templ.convertTo(templ32, CV_32F, 1.0 / 255);
+    const cv::Mat mask(templ.size(), CV_8U, cv::Scalar(255));
+    cv::matchTemplate(source32, templ32, response, cv::TM_CCORR_NORMED, mask);
+    double score = 0.0;
+    cv::Point location;
+    cv::minMaxLoc(response, nullptr, &score, nullptr, &location);
+    const json matches = output.value("matches", json::array());
+    bool success = true;
+    Expect(output.value("success", false) && matches.size() == 1, "Expected a single template refinement peak.", success);
+    if (matches.size() == 1) {
+        const auto& match = matches.front();
+        const cv::Point2d center = cv::Point2d(location) + cv::Point2d(templ.cols * 0.5, templ.rows * 0.5);
+        Expect(match.value("rawScore", -1.0) == score && PointDistance(match.at("center"), center) == 0.0,
+            "Refinement changed OpenCV's peak location or raw correlation score.", success);
+    }
+    return success;
+}
+
 void DrawCross(cv::Mat& image, const cv::Point& center, int armLength, int thickness)
 {
     cv::line(image, cv::Point(center.x - armLength, center.y), cv::Point(center.x + armLength, center.y),
@@ -959,6 +1270,38 @@ bool TestBinocularFusionExport()
     Expect(IsFiniteNumber(output.value("rollDegrees", json())), "Binocular roll is not finite.", success);
     Expect(IsFiniteNumber(output.value("horizontalOffsetDegrees", json())), "Horizontal offset angle is not finite.", success);
     Expect(IsFiniteNumber(output.value("verticalOffsetDegrees", json())), "Vertical offset angle is not finite.", success);
+
+    cv::Mat padded;
+    const cv::Point padding(317, 173);
+    cv::copyMakeBorder(image, padded, padding.y, 644, padding.x, 414, cv::BORDER_CONSTANT);
+    const cv::Point paddedCenter = center + padding;
+    json paddedConfig = config;
+    paddedConfig["opticalCenter"] = { { "x", paddedCenter.x }, { "y", paddedCenter.y } };
+    const std::string paddedConfigText = paddedConfig.dump();
+    cv::Mat mono16;
+    cv::Mat bgr16;
+    padded.convertTo(mono16, CV_16U, 257.0);
+    cv::cvtColor(mono16, bgr16, cv::COLOR_GRAY2BGR);
+    const auto runPadded = [&](cv::Mat& frame, json& result, RoiRect roi = {}) {
+        return InvokeJsonExport("M_CalBinocularFusion large frame", [&](char** raw) {
+            return M_CalBinocularFusion(MakeImageView(frame), roi, paddedConfigText.c_str(), raw);
+        }, result);
+    };
+    json paddedResult;
+    json mono16Result;
+    json bgr16Result;
+    if (!runPadded(padded, paddedResult) || !runPadded(mono16, mono16Result) || !runPadded(bgr16, bgr16Result)) {
+        return false;
+    }
+    Expect(paddedResult.value("success", false) && mono16Result == paddedResult && bgr16Result == paddedResult,
+        "Large five-cross detection must produce the same geometry at both sample depths.", success);
+
+    json chartResult;
+    if (!runPadded(bgr16, chartResult, {padding.x, padding.y, image.cols, image.rows})) {
+        return false;
+    }
+    Expect(chartResult.value("success", false) && chartResult.at("candidates") == bgr16Result.at("candidates"),
+        "Compact component labels must preserve candidate order, weighted centers and shape scores.", success);
 
     const std::array<cv::Point, 5> positions = {
         center, cv::Point(162, 55), cv::Point(158, 185), cv::Point(85, 122), cv::Point(235, 118)
@@ -1032,6 +1375,53 @@ cv::Point ProjectStereoPoint(
     return cv::Point(
         cvRound(camera(0, 0) * cameraPoint[0] / cameraPoint[2] + camera(0, 2)),
         cvRound(camera(1, 1) * cameraPoint[1] / cameraPoint[2] + camera(1, 2)));
+}
+
+bool TestBinocularColorRoiNormalization()
+{
+    const RoiRect roi{397, 640, 755, 405};
+    cv::Mat gray(3063, 2797, CV_8UC1, cv::Scalar(25));
+    // Both extrema lie outside the retained rows. The top cross reaches into the blur halo.
+    gray.at<uchar>(0, 0) = 0;
+    gray.at<uchar>(gray.rows - 1, gray.cols - 1) = 255;
+    const cv::Point center(759, 832);
+    const std::array positions{center, cv::Point(766, 657), cv::Point(754, 977), cv::Point(599, 829), cv::Point(926, 835)};
+    for (const auto& point : positions) {
+        cv::line(gray, point - cv::Point(16, 0), point + cv::Point(16, 0), cv::Scalar(206), 7, cv::LINE_8);
+        cv::line(gray, point - cv::Point(0, 16), point + cv::Point(0, 16), cv::Scalar(206), 7, cv::LINE_8);
+    }
+
+    cv::Mat mono16;
+    cv::Mat bgr16;
+    gray.convertTo(mono16, CV_16U, 257.0);
+    cv::cvtColor(mono16, bgr16, cv::COLOR_GRAY2BGR);
+    const json config = {
+        { "threshold", 128.0 }, { "blurKernel", 11 }, { "morphKernel", 1 },
+        { "minArea", 60 }, { "maxArea", 2000 }, { "maxCandidates", 16 },
+        { "opticalCenter", { { "x", center.x }, { "y", center.y } } }
+    };
+    const std::string text = config.dump();
+    const auto run = [&](cv::Mat& image, json& output) {
+        return InvokeJsonExport("M_CalBinocularFusion color ROI normalization", [&](char** result) {
+            return M_CalBinocularFusion(MakeImageView(image), roi, text.c_str(), result);
+        }, output);
+    };
+
+    struct RestoreThreads {
+        int count;
+        ~RestoreThreads() { cv::setNumThreads(count); }
+    } restoreThreads{cv::getNumThreads()};
+    json reference, serial, parallel;
+    cv::setNumThreads(1);
+    if (!run(gray, reference) || !run(bgr16, serial)) return false;
+    cv::setNumThreads(4);
+    if (!run(bgr16, parallel)) return false;
+
+    bool success = true;
+    Expect(reference.value("success", false) && reference.at("candidates").size() == 5
+        && serial == reference && parallel == serial,
+        "Retained grayscale rows must keep complete-image extrema and the surrounding Gaussian samples.", success);
+    return success;
 }
 
 bool TestStereoBinocularFusionExport()
@@ -1188,6 +1578,9 @@ bool RunP2AlgorithmTests()
     bool success = true;
     success = RunCase("Ghost", TestGhostExport) && success;
     success = RunCase("EnhancedGhost", TestEnhancedGhostExport) && success;
+    success = RunCase("RepeatedGhostScales", TestRepeatedGhostScales) && success;
+    success = RunCase("FixedGhostScalePredicates", TestFixedGhostScalePredicates) && success;
+    success = RunCase("GhostScaleMembership", TestGhostScaleMembership) && success;
     success = RunCase("KeyboardHalo", TestKeyboardHaloExport) && success;
     success = RunCase("KeyboardHaloRegionConversion", TestKeyboardHaloRegionConversion) && success;
     success = RunCase("KeyboardHaloBulk", TestKeyboardHaloBulkExport) && success;
@@ -1195,7 +1588,10 @@ bool RunP2AlgorithmTests()
     success = RunCase("LedArrayWrappedRotation", TestLedArrayWrappedRotationExport) && success;
     success = RunCase("RotatedTemplate", TestRotatedTemplateExport) && success;
     success = RunCase("ScaledOccludedTemplate", TestScaledOccludedTemplateExport) && success;
+    success = RunCase("LargeTemplateRoiNormalization", TestLargeTemplateRoiNormalization) && success;
+    success = RunCase("TemplateRefinementMatchesOpenCv", TestTemplateRefinementMatchesOpenCv) && success;
     success = RunCase("BinocularFusion", TestBinocularFusionExport) && success;
+    success = RunCase("BinocularColorRoiNormalization", TestBinocularColorRoiNormalization) && success;
     success = RunCase("StereoBinocularFusion", TestStereoBinocularFusionExport) && success;
     success = RunCase("FailureResultClearing", TestFailureResultClearing) && success;
     return success;

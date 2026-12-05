@@ -8,7 +8,10 @@ using System.Threading.Tasks;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum;
 
-internal readonly record struct SpectrumMeasurementFileRoots(string? DataRoot, string? ServiceDirectory, string WorkingDirectory);
+internal readonly record struct SpectrumMeasurementFileRoots(string? DataRoot, string? ServiceDirectory, string WorkingDirectory)
+{
+    internal bool AllowWorkingDirectory { get; init; } = true;
+}
 
 internal sealed class SpectrumColorMeasurementHistory
 {

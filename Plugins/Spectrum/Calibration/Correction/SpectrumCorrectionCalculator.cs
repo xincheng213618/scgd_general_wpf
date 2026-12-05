@@ -25,23 +25,26 @@ internal static class SpectrumCorrectionCalculator
         ValidateCanonicalFile(source);
         double[] measuredValues = GetAbsoluteSpectrum(measured);
         (double[] standardWavelengths, double[] standardInputValues) = ValidateStandard(standard);
+        double[] wavelengths = new double[PointCount];
         double[] standardValues = new double[PointCount];
         double[] factors = new double[PointCount];
         double[] coefficients = new double[PointCount];
-        bool[] valid = new bool[PointCount];
         List<int> validIndices = [];
         double peak = measuredValues.Max();
         double threshold = Math.Max(1e-12, peak * 1e-4);
+        int standardUpper = Array.BinarySearch(standardWavelengths, Start);
+        if (standardUpper < 0)
+            standardUpper = ~standardUpper;
 
         for (int index = 0; index < PointCount; index++)
         {
             double wavelength = Start + Interval * index;
-            standardValues[index] = Interpolate(standardWavelengths, standardInputValues, wavelength);
+            wavelengths[index] = wavelength;
+            standardValues[index] = Interpolate(standardWavelengths, standardInputValues, wavelength, ref standardUpper);
             if (measuredValues[index] <= threshold) continue;
             double factor = standardValues[index] / measuredValues[index];
             ValidateFactor(factor, wavelength);
             factors[index] = factor;
-            valid[index] = true;
             validIndices.Add(index);
         }
 
@@ -52,17 +55,16 @@ internal static class SpectrumCorrectionCalculator
         if (validSpan < (End - Start) * 0.5)
             throw new InvalidOperationException("有效实测光谱覆盖范围不足 50%。");
 
-        FillMissingFactors(factors, valid, validIndices);
+        FillMissingFactors(factors, validIndices);
         for (int index = 0; index < PointCount; index++)
         {
-            double wavelength = Start + Interval * index;
+            double wavelength = wavelengths[index];
             ValidateFactor(factors[index], wavelength);
             coefficients[index] = source.Coefficients[index] * factors[index];
             if (!double.IsFinite(coefficients[index]))
                 throw new InvalidOperationException($"{wavelength:F1} nm 的新系数无效。");
         }
 
-        double[] wavelengths = Enumerable.Range(0, PointCount).Select(index => Start + Interval * index).ToArray();
         return new SpectrumCorrectionOutput(source.WithCoefficients(coefficients), wavelengths,
             measuredValues, standardValues, factors, PointCount - validIndices.Count);
     }
@@ -84,6 +86,7 @@ internal static class SpectrumCorrectionCalculator
     {
         ArgumentNullException.ThrowIfNull(result);
         if (result.fPL is null || result.fPL.Length != PointCount ||
+            !float.IsFinite(result.fSpect1) || !float.IsFinite(result.fSpect2) || !float.IsFinite(result.fInterval) ||
             Math.Abs(result.fSpect1 - Start) > 1e-4 || Math.Abs(result.fSpect2 - End) > 1e-4 ||
             Math.Abs(result.fInterval - Interval) > 1e-6)
         {
@@ -133,11 +136,13 @@ internal static class SpectrumCorrectionCalculator
         return (wavelengths, values);
     }
 
-    private static double Interpolate(double[] wavelengths, double[] values, double wavelength)
+    private static double Interpolate(double[] wavelengths, double[] values, double wavelength, ref int upper)
     {
-        int upper = Array.BinarySearch(wavelengths, wavelength);
-        if (upper >= 0) return values[upper];
-        upper = ~upper;
+        // Target wavelengths increase, so the interpolation bracket never moves backwards.
+        while (upper < wavelengths.Length && wavelengths[upper] < wavelength)
+            upper++;
+        if (upper < wavelengths.Length && wavelengths[upper] == wavelength)
+            return values[upper];
         if (upper <= 0 || upper >= wavelengths.Length)
             throw new InvalidOperationException("标准光谱不能覆盖目标波长。");
         int lower = upper - 1;
@@ -145,7 +150,7 @@ internal static class SpectrumCorrectionCalculator
         return values[lower] + position * (values[upper] - values[lower]);
     }
 
-    private static void FillMissingFactors(double[] factors, bool[] valid, List<int> indices)
+    private static void FillMissingFactors(double[] factors, List<int> indices)
     {
         int first = indices[0];
         for (int index = 0; index < first; index++) factors[index] = factors[first];
@@ -155,7 +160,6 @@ internal static class SpectrumCorrectionCalculator
             int right = indices[pair + 1];
             for (int index = left + 1; index < right; index++)
             {
-                if (valid[index]) continue;
                 double position = (double)(index - left) / (right - left);
                 factors[index] = factors[left] + position * (factors[right] - factors[left]);
             }
@@ -166,8 +170,10 @@ internal static class SpectrumCorrectionCalculator
 
     private static void ValidateFactor(double factor, double? wavelength)
     {
-        string where = wavelength.HasValue ? $"（{wavelength:F1} nm）" : string.Empty;
         if (!double.IsFinite(factor) || factor < 0)
+        {
+            string where = wavelength.HasValue ? $"（{wavelength:F1} nm）" : string.Empty;
             throw new InvalidOperationException($"校正倍率{where}必须为有限非负值，实际为 {factor:G8}。");
+        }
     }
 }

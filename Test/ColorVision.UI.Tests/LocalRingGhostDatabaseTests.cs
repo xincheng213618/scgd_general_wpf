@@ -18,10 +18,14 @@ namespace ColorVision.UI.Tests;
 
 public sealed class LocalRingGhostDatabaseTests
 {
+    private const string SaturationWarning = "主像测量环存在存储满量程像素，亮度比仅供参考。";
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void BoundFlowKeepsImageResultAndSideDataOnItsDatabaseAfterReconnect(bool rejectDetail)
+    [InlineData(false, false, null)]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, null)]
+    [InlineData(false, false, SaturationWarning)]
+    public void BoundFlowKeepsImageResultAndSideDataOnItsDatabaseAfterReconnect(bool rejectDetail, bool replacesCurrentImage, string? warning)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-ring-ghost-db-");
         string resultDirectory = Path.Combine(directory.FullName, "results");
@@ -59,10 +63,24 @@ public sealed class LocalRingGhostDatabaseTests
                 if (rejectDetail)
                     originalDb.Ado.ExecuteCommand("CREATE TRIGGER reject_detail BEFORE INSERT ON t_scgd_algorithm_result_detail_common BEGIN SELECT RAISE(ABORT, 'synthetic ghost detail failure'); END");
 
-                var services = new SyntheticServices();
+                var services = new SyntheticServices(warning);
                 var node = new LocalRingGhostNode(services) { ResultDirectory = resultDirectory };
                 node.Create();
-                action.MasterValue(null!, imageId, (int)CVCommCore.CVResultType.Camera_Img);
+                if (replacesCurrentImage)
+                {
+                    LocalFlowFrame previous = LocalFlowFrame.Allocate(new LocalFrameMetadata
+                    {
+                        Width = 20, Height = 16, SourceBpp = 8, Channels = 1, PrimaryBufferKind = LocalFrameBufferKind.CvRaw,
+                    }, 320, 0);
+                    previous.MasterId = imageId + 100;
+                    previous.CvRawFilePath = Path.Combine(directory.FullName, "previous.cvraw");
+                    action.SetCurrentFrame(previous);
+                    action.MasterValue(null!, previous.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+                }
+                new CVTransAction(action).NodeFinished("Camera", JObject.FromObject(new
+                {
+                    MasterId = imageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+                }));
                 List<ResultMessage> messages = [];
                 using var subscription = ResultMessageBus.Default.Subscribe(message =>
                 {
@@ -90,13 +108,21 @@ public sealed class LocalRingGhostDatabaseTests
                     Assert.Equal(unrelatedMasterId, master.Id);
                     Assert.Equal(batch.Id, master.BatchId);
                     Assert.Equal(originalPath, master.ImgFile);
+                    Assert.Equal(imageId, JObject.Parse(master.Params!).Value<int>("SourceMasterId"));
                     Assert.Equal(LocalRingGhostResult.ResultVersion, master.version);
+                    Assert.Equal(warning == null ? 0 : 1, master.ResultCode);
+                    Assert.Equal(warning ?? "SECOND_NOT_DETECTED", master.Result);
                     DetailCommonModel detail = Assert.Single(originalDb.Queryable<DetailCommonModel>().ToList());
                     Assert.Equal(master.Id, detail.PId);
                     Assert.Equal(saved.ResultFilePath, (string?)JObject.Parse(detail.ResultJson)["ResultFileName"]);
                     Assert.Equal(saved.ResultFilePath, Assert.Single(Directory.EnumerateFiles(resultDirectory)));
                     Assert.Equal((.75, 0d), (measurement.GMR1, measurement.GMR2));
-                    Assert.Equal(.75, LocalRingGhostResult.Read(saved.ResultFilePath).GMR1);
+                    Assert.Equal(16, measurement.ImageWidth);
+                    var persisted = LocalRingGhostResult.Read(saved.ResultFilePath);
+                    Assert.Equal(.75, persisted.GMR1);
+                    Assert.Equal(warning, persisted.PrimarySaturationWarning);
+                    Assert.Equal(.75, action.Data["ReferenceRatio1Percent"]);
+                    Assert.False(action.Data.ContainsKey("GMR1"));
                     ResultMessage notice = Assert.Single(messages);
                     Assert.Equal((ResultRoutes.LocalFlow, ResultKinds.Algorithm, master.Id, (int)ViewResultAlgType.Ghost),
                         (notice.Route, notice.ResultKind, notice.Data.MasterId, notice.Data.MasterResultType));
@@ -126,7 +152,7 @@ public sealed class LocalRingGhostDatabaseTests
         return db.Insertable(new MeasureResultImgModel { FileUrl = imagePath }).ExecuteReturnIdentity();
     }
 
-    private sealed class SyntheticServices : ILocalRingGhostNodeServices
+    private sealed class SyntheticServices(string? primarySaturationWarning) : ILocalRingGhostNodeServices
     {
         private readonly LocalRingGhostNodeServices production = new();
         public string? LoadedPath { get; private set; }
@@ -156,6 +182,8 @@ public sealed class LocalRingGhostDatabaseTests
                     [new Dictionary<string, JsonElement> { ["平均信号比_%"] = JsonSerializer.SerializeToElement(.75) }]),
                 new AlgorithmGeometryArtifact("display-regions", AlgorithmCoordinateSpace.Pixel,
                     new[] { "primary-inner", "primary-outer", "ghost-inner", "ghost-outer" }.Select(Region).ToArray()),
+                new AlgorithmStructuredDataArtifact("ring-ghost-measurement", "colorvision.ring-ghost/v1",
+                    JsonSerializer.SerializeToElement(new { primarySaturationWarning })),
             ],
         };
 

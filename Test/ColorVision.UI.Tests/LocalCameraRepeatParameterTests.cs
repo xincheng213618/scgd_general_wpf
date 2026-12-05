@@ -69,7 +69,12 @@ public sealed class LocalCameraRepeatParameterTests
         StaTest.Run(() =>
         {
             using var scope = new CameraScope();
-            var node = new LocalCameraNode { ExpTime = 350, AvgCount = 7, Gain = 2, SaveFiles = false };
+            var requestReady = new TaskCompletionSource<LocalCameraCaptureRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var node = new LocalCameraNode((request, _) =>
+            {
+                requestReady.SetResult(request);
+                throw new OperationCanceledException();
+            }) { ExpTime = 350, AvgCount = 7, Gain = 2, SaveFiles = false };
             node.Create();
             if (repeated) node.SetRepeatRegion(Guid.NewGuid().ToString(), 2, 1);
             node.SetRepeatParameterValues(new Dictionary<string, double[]>
@@ -80,24 +85,11 @@ public sealed class LocalCameraRepeatParameterTests
             var action = new CVStartCFC("camera-repeat-parameters") { PersistResults = false };
             using var resources = action.RuntimeResources;
             JObject? payload = null;
-            CameraRunParam? parameters = null;
-            node.nodeRunEvent += (_, args) =>
-            {
-                try
-                {
-                    payload = JObject.Parse(args.SendPayload);
-                    parameters = node.BuildCameraParameters(action);
-                }
-                finally
-                {
-                    // The shared runtime is stopped before native work can be scheduled.
-                    resources.Dispose();
-                }
-            };
+            node.nodeRunEvent += (_, args) => payload = JObject.Parse(args.SendPayload);
             node.GetAllInputOptions().Single().ReceiveData(action);
+            CameraRunParam parameters = requestReady.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().CameraParameters;
             Assert.NotNull(payload);
             Assert.True(payload.Value<bool>("AllowAcceleration"));
-            Assert.NotNull(parameters);
             float expectedExposure = repeated ? 125 : 350;
             int expectedAverage = repeated ? 2 : 7;
             Assert.Equal(expectedExposure, parameters.ExpTime);

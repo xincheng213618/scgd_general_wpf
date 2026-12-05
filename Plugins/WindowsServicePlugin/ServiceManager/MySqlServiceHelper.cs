@@ -48,32 +48,39 @@ namespace WindowsServicePlugin.ServiceManager
         /// <summary>
         /// 创建应用用户并授权
         /// </summary>
-        public bool CreateAppUser(string rootPwd, string userName, string userPwd, string database, Action<string> logCallback)
+        public bool CreateAppUser(string host, int port, string rootPwd, string userName, string userPwd, string database, Action<string> logCallback)
         {
             try
             {
-                logCallback($"正在创建用户 {userName}...");
+                logCallback($"正在创建或更新用户 {userName}...");
+                var options = BuildConnectionOptions(host, port, "root", rootPwd, null);
+                // MySqlConnector 可将账号中的 @'host' 识别为未绑定的用户变量。
+                options.AllowUserVariables = true;
+                using var connection = new MySqlConnection(options.ConnectionString);
+                connection.Open();
+
                 string safeDb = EscapeSqlIdentifier(database);
-                string safeUser = EscapeSqlLiteral(userName);
-                string safePwd = EscapeSqlLiteral(userPwd);
-                string sql = $"CREATE DATABASE IF NOT EXISTS `{safeDb}` CHARACTER SET utf8mb4; " +
-                    $"CREATE USER IF NOT EXISTS '{safeUser}'@'localhost' IDENTIFIED BY '{safePwd}'; " +
-                    $"ALTER USER '{safeUser}'@'localhost' IDENTIFIED BY '{safePwd}'; " +
-                    $"GRANT ALL PRIVILEGES ON `{safeDb}`.* TO '{safeUser}'@'localhost'; " +
-                    $"CREATE USER IF NOT EXISTS '{safeUser}'@'%' IDENTIFIED BY '{safePwd}'; " +
-                    $"ALTER USER '{safeUser}'@'%' IDENTIFIED BY '{safePwd}'; " +
-                    $"GRANT ALL PRIVILEGES ON `{safeDb}`.* TO '{safeUser}'@'%'; " +
-                    $"FLUSH PRIVILEGES;";
-                string userArgs = string.IsNullOrEmpty(rootPwd)
-                    ? $"-P {Port} -u root -e \"{sql}\""
-                    : $"-P {Port} -u root -p\"{EscapeSqlLiteral(rootPwd)}\" -e \"{sql}\"";
-                var result = RunProcess(MysqlExePath, userArgs, Path.GetDirectoryName(MysqlExePath)!);
-                logCallback(result ? $"用户 {userName} 创建成功" : $"用户 {userName} 创建失败");
-                return result;
+                using var command = connection.CreateCommand();
+                command.CommandText = $"""
+                    CREATE DATABASE IF NOT EXISTS `{safeDb}` CHARACTER SET utf8mb4;
+                    CREATE USER IF NOT EXISTS @user@'localhost' IDENTIFIED BY @password, @user@'%' IDENTIFIED BY @password;
+                    GRANT ALL PRIVILEGES ON `{safeDb}`.* TO @user@'localhost', @user@'%';
+                    ALTER USER @user@'localhost' IDENTIFIED BY @password, @user@'%' IDENTIFIED BY @password;
+                    """;
+                command.Parameters.AddWithValue("@user", userName);
+                command.Parameters.AddWithValue("@password", userPwd);
+                command.ExecuteNonQuery();
+                logCallback($"用户 {userName} 的目标库授权已完成");
+                return true;
             }
-            catch (Exception ex)
+            catch (MySqlException ex)
             {
-                logCallback($"创建用户失败: {ex.Message}");
+                logCallback($"用户 {userName} 授权失败，MySQL 错误码: {ex.Number}");
+                return false;
+            }
+            catch (Exception)
+            {
+                logCallback($"用户 {userName} 授权失败，无法完成 MySQL 账号设置");
                 return false;
             }
         }
@@ -235,21 +242,8 @@ namespace WindowsServicePlugin.ServiceManager
 
             try
             {
-                var builder = new MySqlConnectionStringBuilder
-                {
-                    Server = effectiveHost,
-                    Port = (uint)effectivePort,
-                    UserID = userName,
-                    Password = password ?? string.Empty,
-                    Database = database ?? string.Empty,
-                    CharacterSet = MySqlProtocolDefaults.CharacterSet,
-                    ConnectionTimeout = 5,
-                    SslMode = MySqlSslMode.None,
-                    Pooling = true,
-                    AllowLoadLocalInfile = true
-                };
-
-                using var connection = new MySqlConnection(builder.ConnectionString);
+                var options = BuildConnectionOptions(effectiveHost, effectivePort, userName, password, database);
+                using var connection = new MySqlConnection(options.ConnectionString);
                 connection.Open();
 
                 logCallback?.Invoke($"数据库配置可用: {userName}@{effectiveHost}:{effectivePort}{(string.IsNullOrWhiteSpace(database) ? string.Empty : $"/{database}")}");
@@ -274,6 +268,23 @@ namespace WindowsServicePlugin.ServiceManager
                 logCallback?.Invoke($"测试 MySQL 连接失败: {ex.Message}");
                 return false;
             }
+        }
+
+        private static MySqlConnectionStringBuilder BuildConnectionOptions(string host, int port, string user, string password, string? database)
+        {
+            return new MySqlConnectionStringBuilder
+            {
+                Server = host,
+                Port = (uint)port,
+                UserID = user,
+                Password = password ?? string.Empty,
+                Database = database ?? string.Empty,
+                CharacterSet = MySqlProtocolDefaults.CharacterSet,
+                ConnectionTimeout = 5,
+                SslMode = MySqlSslMode.None,
+                Pooling = false,
+                AllowLoadLocalInfile = true
+            };
         }
 
         /// <summary>
@@ -562,7 +573,7 @@ namespace WindowsServicePlugin.ServiceManager
             }
             catch (Exception ex)
             {
-                log.Error($"运行 {fileName} {arguments} 失败", ex);
+                log.Error($"运行 {fileName} 失败", ex);
                 return false;
             }
         }

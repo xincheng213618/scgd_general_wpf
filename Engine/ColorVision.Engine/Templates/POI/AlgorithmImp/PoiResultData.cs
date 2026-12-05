@@ -35,8 +35,8 @@ namespace ColorVision.Engine.Templates.POI.AlgorithmImp
             {
                 // 空数据也保持格式：空行 + Measurement + （可选）统计信息
                 AppendBlankLines(sb, 3, headers.Length);
-                AppendMeasurementSection(sb, null);
-                if (includeLegacyStats) AppendLegacyStats(sb, null);
+                AppendMeasurementSection(sb, null, default);
+                if (includeLegacyStats) AppendLegacyStats(sb, null, default);
                 File.WriteAllText(fileName, sb.ToString(), Encoding.UTF8);
                 return;
             }
@@ -44,27 +44,43 @@ namespace ColorVision.Engine.Templates.POI.AlgorithmImp
             // --------------- 数据行 ---------------
             foreach (var it in items)
             {
-                string id = it.Point?.Id.ToString(culture) ?? "";
-                string name = EscapeCsv(it.Name);
-                string pos = it.Point != null ? $"{it.Point.PixelX}|{it.Point.PixelY}" : "|";
-                string size = it.Point != null ? $"{it.Point.Width}|{it.Point.Height}" : "|";
-                string shape = EscapeCsv(it.Shapes);
-                string yStr = it.Y.ToString(culture);
-
-                sb.AppendLine(string.Join(",", id, name, pos, size, shape, yStr));
+                PoiPoint point = it.Point;
+                sb.Append(culture, $"{point?.Id},{EscapeCsv(it.Name)},");
+                // Preserve the historical culture of the compound coordinate fields.
+                if (point != null)
+                    sb.Append($"{point.PixelX}|{point.PixelY},{point.Width}|{point.Height}");
+                else
+                    sb.Append("|,|");
+                sb.Append(culture, $",{EscapeCsv(it.Shapes)},{it.Y}").AppendLine();
             }
 
             // --------------- 空行 ---------------
             AppendBlankLines(sb, 3, headers.Length - 1); // -1 -> (列数-1)个逗号
 
             // --------------- Measurement Section ---------------
-            AppendMeasurementSection(sb, items);
+            LuminanceExportStatistics stats = CalculateExportStatistics(items, includeLegacyStats);
+            AppendMeasurementSection(sb, items, stats);
 
             // --------------- 旧版统计信息（可选）---------------
             if (includeLegacyStats)
-                AppendLegacyStats(sb, items);
+                AppendLegacyStats(sb, items, stats);
 
             File.WriteAllText(fileName, sb.ToString(), Encoding.UTF8);
+        }
+
+        private readonly record struct LuminanceExportStatistics(double Average, double Maximum, double Minimum, double Variance,
+            int MaximumIndex, int MinimumIndex);
+
+        private static LuminanceExportStatistics CalculateExportStatistics(ObservableCollection<PoiResultCIEYData> items, bool includeLegacyStats)
+        {
+            var luminances = items.Select(item => item.Y).ToList();
+            double average = luminances.Average();
+            double maximum = luminances.Max();
+            double minimum = luminances.Min();
+            double variance = luminances.Sum(value => Math.Pow(value - average, 2)) / luminances.Count;
+            return new(average, maximum, minimum, variance,
+                includeLegacyStats ? luminances.IndexOf(maximum) : -1,
+                includeLegacyStats ? luminances.IndexOf(minimum) : -1);
         }
 
         #region Measurement Section
@@ -73,18 +89,16 @@ namespace ColorVision.Engine.Templates.POI.AlgorithmImp
         /// 输出 Measurement Item 统计块
         /// 仅包含 Y 相关：Center / Avg / Max / Min / Uniformities / Standard Deviation
         /// </summary>
-        private static void AppendMeasurementSection(StringBuilder sb, ObservableCollection<PoiResultCIEYData>? items)
+        private static void AppendMeasurementSection(StringBuilder sb, ObservableCollection<PoiResultCIEYData>? items, LuminanceExportStatistics stats)
         {
             sb.AppendLine("Measurement Item,Value,Unit,,,,,,,,,,,,");
             if (items == null || items.Count == 0) return;
 
             var culture = CultureInfo.InvariantCulture;
-            var luminances = items.Select(o => o.Y).ToList();
-
-            double avg = luminances.Average();
-            double max = luminances.Max();
-            double min = luminances.Min();
-            double std = Math.Sqrt(luminances.Sum(v => Math.Pow(v - avg, 2)) / luminances.Count); // 总体标准差
+            double avg = stats.Average;
+            double max = stats.Maximum;
+            double min = stats.Minimum;
+            double std = Math.Sqrt(stats.Variance);
 
             var center = FindCenterPoint(items);
 
@@ -124,7 +138,7 @@ namespace ColorVision.Engine.Templates.POI.AlgorithmImp
         /// 表头：属性,最大值,最大值所在名称,最小值,最小值所在名称,平均值,方差,均匀性
         /// 均匀性 = (Min/Max)*100
         /// </summary>
-        private static void AppendLegacyStats(StringBuilder sb, ObservableCollection<PoiResultCIEYData>? items)
+        private static void AppendLegacyStats(StringBuilder sb, ObservableCollection<PoiResultCIEYData>? items, LuminanceExportStatistics stats)
         {
             sb.AppendLine();
             sb.AppendLine("统计信息");
@@ -133,20 +147,12 @@ namespace ColorVision.Engine.Templates.POI.AlgorithmImp
             if (items == null || items.Count == 0) return;
 
             var culture = CultureInfo.InvariantCulture;
-            var list = items.ToList();
-            var YValues = list.Select(o => o.Y).ToList();
-
-            double max = YValues.Max();
-            double min = YValues.Min();
-            double avg = YValues.Average();
-            double variance = YValues.Sum(v => Math.Pow(v - avg, 2)) / YValues.Count; // 总体方差
+            double max = stats.Maximum;
+            double min = stats.Minimum;
             double uniformity = max != 0 ? (min / max) * 100.0 : 0;
 
-            int idxMax = YValues.IndexOf(max);
-            int idxMin = YValues.IndexOf(min);
-
-            string nameMax = GetDisplayName(list, idxMax);
-            string nameMin = GetDisplayName(list, idxMin);
+            string nameMax = GetDisplayName(items, stats.MaximumIndex);
+            string nameMin = GetDisplayName(items, stats.MinimumIndex);
 
             string line = string.Join(",",
                 "Y",
@@ -154,8 +160,8 @@ namespace ColorVision.Engine.Templates.POI.AlgorithmImp
                 EscapeCsv(nameMax),
                 min.ToString(culture),
                 EscapeCsv(nameMin),
-                avg.ToString(culture),
-                variance.ToString(culture),
+                stats.Average.ToString(culture),
+                stats.Variance.ToString(culture),
                 uniformity.ToString("F2", culture));
 
             sb.AppendLine(line);
@@ -203,7 +209,7 @@ namespace ColorVision.Engine.Templates.POI.AlgorithmImp
             return closest;
         }
 
-        private static string GetDisplayName(List<PoiResultCIEYData> list, int index)
+        private static string GetDisplayName(IList<PoiResultCIEYData> list, int index)
         {
             if (index < 0 || index >= list.Count) return "";
             var it = list[index];

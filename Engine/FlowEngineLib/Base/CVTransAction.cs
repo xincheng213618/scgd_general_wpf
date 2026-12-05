@@ -136,7 +136,10 @@ public class CVTransAction
 
 			command = new CVBaseEventCmd(
 				request,
-				null);
+				null)
+			{
+				AllowTerminalCleanup = allowStoppedFlow && trans_action.TryGetStopStatus(out _),
+			};
 			m_sever_actionEvent.Add(request.MsgID, command);
 			return true;
 		}

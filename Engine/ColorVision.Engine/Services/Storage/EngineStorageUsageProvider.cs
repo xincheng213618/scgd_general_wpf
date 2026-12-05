@@ -111,8 +111,14 @@ public sealed class EngineStorageUsageProvider : IStorageUsageProvider, IFileMai
         IEnumerable<PhyCamera> cameras = (PhyCameraManager.Current?.PhyCameras ?? [])
             .Concat(devices.OfType<DeviceCamera>().Select(device => device.PhyCamera).OfType<PhyCamera>()).Distinct();
         foreach (PhyCamera camera in cameras)
-            if (OwnedDeviceDirectory(camera.Config.FileServerCfg.FileBasePath, camera.Code, "cfg") is { } directory)
-                yield return new(CameraResources, new(directory, Recursive: true));
+        {
+            string? configured = OwnedDeviceDirectory(camera.Config.FileServerCfg.FileBasePath, camera.Code, "cfg");
+            if (configured != null)
+                yield return new(CameraResources, new(configured, Recursive: true));
+            if (OwnedDeviceDirectory(CalibrationFilePaths.DefaultImportRoot, camera.Code, string.Empty) is { } imports
+                && !string.Equals(configured, imports, StringComparison.OrdinalIgnoreCase))
+                yield return new(CameraResources, new(imports, Recursive: true));
+        }
 
         foreach (FolderSizePreProcessorConfig config in CapturePreProcessFolders())
         {

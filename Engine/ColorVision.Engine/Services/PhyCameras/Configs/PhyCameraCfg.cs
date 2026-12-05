@@ -20,7 +20,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         /// <summary>
         /// 不参与计算的区域，左
         /// </summary>
-        [DisplayName("ObL")]
+        [Browsable(false)]
         [JsonProperty("ob")]
         public int Ob { get => _Ob; set { _Ob = value; OnPropertyChanged();  } }
         private int _Ob = 4;
@@ -28,6 +28,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         /// <summary>
         /// 不参与计算的区域，右
         /// </summary>
+        [Browsable(false)]
         [JsonProperty("obR")]
         public int ObR { get => _ObR; set { _ObR = value; OnPropertyChanged(); } }
         private int _ObR;
@@ -35,6 +36,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         /// <summary>
         /// 不参与计算的区域，Top
         /// </summary>
+        [Browsable(false)]
         [JsonProperty("obT")]
         public int ObT { get => _ObT; set { _ObT = value; OnPropertyChanged();} }
         private int _ObT;
@@ -42,6 +44,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         /// <summary>
         /// 不参与计算的区域，下
         /// </summary>
+        [Browsable(false)]
         [JsonProperty("obB")]
         public int ObB { get => _ObB; set { _ObB = value; OnPropertyChanged(); } }
         private int _ObB;
@@ -72,7 +75,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         /// 传输速率
         /// </summary>
         [JsonProperty("usbTraffic")]
-        [LocalizedDisplayName(nameof(Resources.usbTraffic))]
+        [Browsable(false)]
         public float UsbTraffic { get => _UsbTraffic; set { _UsbTraffic = value; OnPropertyChanged(); } }
         private float _UsbTraffic;
 
@@ -80,7 +83,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         /// 偏移
         /// </summary>
         [JsonProperty("offset")]
-        [LocalizedDisplayName(nameof(Resources.offset))]
+        [Browsable(false)]
         public int Offset { get => _Offset; set { _Offset = value; OnPropertyChanged(); } }
         private int _Offset;
 
@@ -88,19 +91,31 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         /// 增益
         /// </summary>
         [JsonProperty("gain")]
-        [LocalizedDisplayName(nameof(Resources.Gain))]
+        [Browsable(false)]
         public int Gain { get => _Gain; set { _Gain = value; OnPropertyChanged(); } }
         private int _Gain = 10;
 
-        [Category("光学参数"), DisplayName("光心 X (px)")]
-        [Description("未翻转图像的光心横坐标；未设置时读取已有畸变校正，无可用畸变时使用图像中心。")]
+        [Browsable(false)]
         public double? OpticalCenterX { get => _OpticalCenterX; set { _OpticalCenterX = value; OnPropertyChanged(); } }
         private double? _OpticalCenterX;
 
-        [Category("光学参数"), DisplayName("光心 Y (px)")]
-        [Description("未翻转图像的光心纵坐标；可从畸变校正文件自动提取，也可手动编辑。")]
+        [Browsable(false)]
         public double? OpticalCenterY { get => _OpticalCenterY; set { _OpticalCenterY = value; OnPropertyChanged(); } }
         private double? _OpticalCenterY;
+
+        [JsonIgnore]
+        [Category("光学参数"), DisplayName("光心 (px)")]
+        [Description("未翻转图像的光心坐标。缺失时读取已有畸变校正，无可用畸变时使用图像中心。")]
+        [PropertyEditorType(typeof(OpticalCenterPropertiesEditor))]
+        public (double? X, double? Y) OpticalCenterCoordinates
+        {
+            get => (OpticalCenterX, OpticalCenterY);
+            set
+            {
+                OpticalCenterX = value.X;
+                OpticalCenterY = value.Y;
+            }
+        }
 
         public ImageOpticalCenter? GetOpticalCenter()
             => OpticalCenterX is double x && OpticalCenterY is double y

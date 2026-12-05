@@ -15,6 +15,7 @@ Run:
 """
 
 import json
+import sqlite3
 from pathlib import Path
 
 # Deprecated compatibility globals. Core composition receives these through
@@ -144,6 +145,7 @@ disable_unsafe_automatic_head(app)
 if __name__ == "__main__":
     from cli import build_parser, handle_cli_args
     from services.scheduler import ensure_default_jobs, SchedulerThread
+    from services.update_catalog import prune_registered_updates
     import os as _os
 
     parser = build_parser()
@@ -151,6 +153,12 @@ if __name__ == "__main__":
 
     if args.storage:
         STORAGE = Path(args.storage)
+        try:
+            from services.app_latest_version_cache import set_latest_version_cache
+            from services.app_publication import initialize_app_publication
+            set_latest_version_cache(STORAGE, initialize_app_publication(_cache, STORAGE))
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            app.logger.error("Published application version initialization failed: %s", exc)
     if args.port:
         CONFIG["port"] = args.port
     if args.debug:
@@ -160,26 +168,23 @@ if __name__ == "__main__":
     if not is_debug:
         try:
             from services.runtime_logging import install_runtime_logging
-            runtime_log_path = install_runtime_logging(STORAGE)
+            log_root = DB_PATH.parent if "COLORVISION_WEB_DATA_DIR" in _os.environ else STORAGE
+            runtime_log_path = install_runtime_logging(log_root)
             print(f"[runtime] Persistent log: {runtime_log_path}")
         except Exception as exc:
             print(f"[runtime] Persistent logging unavailable: {exc}")
-
-    try:
-        from services.app_latest_version_cache import (
-            warm_latest_version_cache,
-            warm_plugin_latest_versions_cache,
-        )
-        warm_latest_version_cache(STORAGE)
-        warm_plugin_latest_versions_cache(STORAGE, _cache)
-    except Exception as exc:
-        print(f"[version_cache] startup warm failed: {exc}")
 
     handle_cli_args(args, cache=_cache, storage=STORAGE, config=CONFIG, get_db=get_db,
                     validate_runtime_config=_validate_runtime_config,
                     reconcile_app_release_history=SERVICES.reconcile_app_release_history,
                     reconcile_all_plugin_package_histories=SERVICES.reconcile_all_plugin_package_histories,
-                    prune_update_packages=lambda s: __import__("update_retention").prune_update_packages(s))
+                    prune_update_packages=lambda s: prune_registered_updates(_cache, s))
+
+    is_reloader = _os.environ.get("WERKZEUG_RUN_MAIN") == "true"
+    if not is_debug or is_reloader:
+        from services.plugin_publication_recovery import PluginPublicationRecoveryWorker
+
+        PluginPublicationRecoveryWorker(_cache, STORAGE).start()
 
     print(f"Storage path: {STORAGE}")
     print(f"Listening on: http://{CONFIG['host']}:{CONFIG['port']}")
@@ -187,7 +192,6 @@ if __name__ == "__main__":
     ensure_default_jobs(_cache)
 
     scheduler_enabled = CONFIG.get("scheduler_enabled", True)
-    is_reloader = _os.environ.get("WERKZEUG_RUN_MAIN") == "true"
     if scheduler_enabled and (not is_debug or is_reloader):
         _scheduler = SchedulerThread(_cache, lambda: STORAGE, lambda: CONFIG, get_db)
         _scheduler.start()

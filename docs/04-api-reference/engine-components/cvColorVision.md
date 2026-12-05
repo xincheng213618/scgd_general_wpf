@@ -30,7 +30,7 @@ FOV、SFR、畸变、鬼影与清晰度测量使用本地算法。依赖 `FovImg
 
 电机控制器 `FOCUS_COMMUN` 与原生及已有配置的数值保持一致：`VID_SERIAL=0`、`CANON_SERIAL=1`、`NED_SERIAL=2`、`LONGFOOT_SERIAL=3`、`TSM_SERIAL=4`、`SV6100=5`。`InitCom` / `CM_InitComEx` 的首参对应原生 `HANDLE&`，C# 必须传 `ref IntPtr` 接收独立电机句柄，不能传相机管理器句柄，也不能把整数状态码当句柄。旧调用方需要按此签名重新编译；新增类型需要配套 DLL，选择项存在不证明串口通信已验收。本地相机会话通过 `CM_InitComEx` 创建电机、下发配置，通过 `CM_ShutDown` 释放；托管适配器串行进入原生电机注册表，避免不同相机对未加锁的原生句柄表并发访问。
 
-`CM_EvaluateFocus(HANDLE, EvaFunc, double&)` 是本地对焦使用的同步单帧评价入口，成功为 1，失败保留采集错误码或返回对应的平台错误；失败不写输出。它只采集 RAW 并调用既有原生清晰度算法，不移动电机、不创建异步线程或保存图像。已通过现有 `CM_AutoFocusCallBackEx` 注册过程预览时，评价成功后同步借出同一 RAW 帧，回调返回后原生帧即释放，不额外取图；失败不发预览。Engine 在回调期间复制为独立显示快照，并在每次评价结束的 finally 中注销回调，委托保活至注销完成；显示错误不跨越原生边界，也不改变有效的清晰度结果。回调为 `int32/StdCall`，像素指针仅在调用期间有效。Live 模式、未打开的相机和未知评价类型会失败。移动、搜索范围、超时和句柄生命周期由 Engine 的本地相机会话管理，不通过遗留 `CM_CalcAutoFocus` / `CM_GetAutoFocus` 启动后台搜索；服务模式仍保留既有异步入口。
+`CM_EvaluateFocus(HANDLE, EvaFunc, double&)` 是本地对焦使用的同步单帧评价入口，成功为 1，失败保留采集错误码或返回对应的平台错误；失败不写输出。它只采集 RAW 并调用既有原生清晰度算法，不移动电机、不创建异步线程或保存图像。已通过现有 `CM_AutoFocusCallBackEx` 注册过程预览时，评价成功后同步借出同一 RAW 帧，回调返回后原生帧即释放，不额外取图；失败不发预览。Engine 在回调期间复制为独立显示快照，并在每次评价结束的 finally 中注销回调，委托保活至注销完成；显示错误不跨越原生边界，也不改变有效的清晰度结果。回调为 `int32/StdCall`，像素指针仅在调用期间有效。Live 模式、未打开的相机和未知评价类型会失败。移动、搜索范围、超时和句柄生命周期由 Engine 的本地相机会话管理。`CM_CalcAutoFocus`、`CM_GetAutoFocus` 等后台搜索入口已从桌面 SDK 退役，旧服务通过自带 DLL 使用原有异步对焦。
 
 当前内部版不包含本地 OLED/CUDA 链路：`cvCamera.dll` 不再导入 `cvOled.dll`，默认交付不含 `cvoled.dll`、`cudart64_12.dll`，C# 的 `CvOledDLL` 及其专用枚举也不再提供。原生导出 `CM_LedCalInit`、`CM_LedCalFind`、`CM_LedCalComBine`、`CM_LedCalFindHighDensity`、`CM_FindHighIndensityLed` 已删除；需要这些入口的旧插件不能直接使用此版本，按序号导入的外部二进制也需要重新核对。本地普通 LED 检测、远端 CVOLED 服务消息和流程节点不属于这条 DLL 依赖链。
 
@@ -46,11 +46,21 @@ Release 构建的 `ValidateGaolitongNativeDependencies` 会在 Build 前检查 `
 
 默认交付也不捆绑 `cfg_files` 中的 IKap `510.vlcf` 和 MIL 的位深映射/DCF 采集配置。HK 的 MVS、GenTL、MVFG 驱动分支不使用这组默认配置；相机驱动仍须按实际设备安装。IKap/MIL 设备需要另行提供与设备匹配的采集配置，这不代表移除了这些相机 SDK 或改变了相机类型枚举。
 
-内部版 `cvCamera.dll` 对 `HK_USB` 和 `HK_CARD` 的 BV/LV/LVTOBV 普通测量及视频采集默认直接调用已安装的 MVS x64 SDK；WPF 继续使用原有 `CM_*` 接口，不另设 HK 会话或兼容分支。旧后端预览的回调注销同时停止该回调启动的采集，重复注销及随后关闭不重复停止；重新注册先清理旧预览，再注册并启动。`CM_SetCallBack`/`CM_SetCallBackEx` 启动失败返回 `CV_ERR_CAM_BEGIN_LIVE`，注销时停止失败返回 `CV_ERR_CAM_STOP_LIVE`，回调设置失败返回 `CV_ERR_CAM_SET_PARAM`，原生 SDK 返回值和具体步骤写入 `CameraPreview` 日志；MVS 错误保留原始错误码。打开前通过 `CM_UpdateCfgJson(Cfg_Camera)` 顶层布尔字段 `useHikMvs` 选择后端：`true` 使用 MVS，`false` 使用旧 SCGDCamLayer。同一 JSON 的顶层整数 `hikBayerQuality` 可选 0 快速、1 均衡、2 最优、3 最优+，仅用于 MVS 彩色拍照；视频固定使用 2（最优）。顶层布尔字段 `hikOutputBgr` 选择彩色输出顺序：`true` 输出 BGR，与旧后端及现有校正契约一致；`false` 保留 RGB，仅供对照。新管理器默认后端 `true`、质量 3、BGR 输出 `true`；后续配置缺少字段时保留已设置值。只传后端、质量或通道顺序字段不重置物理相机参数；非布尔后端/通道顺序、非整数或超出 0–3 的质量、已打开时改变任一偏好均失败，已有连接及输出设置保持不变。WPF 的本机偏好允许随时编辑，仅下次实际打开时下发。彩色 MVS 拍照默认使用 Bayer 插值质量 3（最优+），视频固定使用 2（最优）；打开及切换模式时调用 SDK 设置对应质量，切回拍照恢复本次连接保存的拍照质量，失败回滚同时恢复原模式的质量，默认交付 BGR24/BGR48。
+内部版 `cvCamera.dll` 对 `HK_USB` 和 `HK_CARD` 的 BV/LV/LVTOBV 普通测量及视频采集默认直接调用已安装的 MVS x64 SDK；WPF 继续使用原有 `CM_*` 接口，不另设 HK 会话或兼容分支。旧后端预览的回调注销同时停止该回调启动的采集，重复注销及随后关闭不重复停止；重新注册先清理旧预览，再注册并启动。`CM_SetCallBack` 启动失败返回 `CV_ERR_CAM_BEGIN_LIVE`，注销时停止失败返回 `CV_ERR_CAM_STOP_LIVE`，回调设置失败返回 `CV_ERR_CAM_SET_PARAM`，原生 SDK 返回值和具体步骤写入 `CameraPreview` 日志；MVS 错误保留原始错误码。打开前通过 `CM_UpdateCfgJson(Cfg_Camera)` 顶层布尔字段 `useHikMvs` 选择后端：`true` 使用 MVS，`false` 使用旧 SCGDCamLayer。同一 JSON 的顶层整数 `hikBayerQuality` 可选 0 快速、1 均衡、2 最优、3 最优+，仅用于 MVS 彩色拍照；视频固定使用 2（最优）。顶层布尔字段 `hikOutputBgr` 选择彩色输出顺序：`true` 输出 BGR，与旧后端及现有校正契约一致；`false` 保留 RGB，仅供对照。新管理器默认后端 `true`、质量 3、BGR 输出 `true`；后续配置缺少字段时保留已设置值。只传后端、质量或通道顺序字段不重置物理相机参数；非布尔后端/通道顺序、非整数或超出 0–3 的质量、已打开时改变任一偏好均失败，已有连接及输出设置保持不变。WPF 的本机偏好允许随时编辑，仅下次实际打开时下发。彩色 MVS 拍照默认配置档位为 3（最优+）。打开及切换模式时，按目标模式和像素格式设置实际 SDK 档位。切换失败时恢复原模式对应的档位。默认交付 BGR24/BGR48。
 
-9568 × 6380 全幅 BayerRG16 以质量档 3 拍照并输出 BGR 时，首张符合条件的实拍 RAW 先由同一 SDK 转成 RGB16 并交换红蓝通道。本帧交付这份 BGR16 作为像素基准。SDK `BGR16_Packed` 直出与本地 RGGB 转换各自基于同一张 RAW 独立校验，所有 BGR 样本逐值一致才启用对应路径。本地转换仍限 GigE `MV-CH610-10TC-TF`、紧凑零偏移全幅布局和相机配置读回匹配，并须先通过合成探针比对。现有 SDK 版本、曝光和增益随相机连接使用，候选资格取决于像素校验。
+海康 MVS 在原生 BayerRG16 输出 BGR16 的拍照配置上将「最优+」映射到实际 2 档，全幅与 ROI 使用同一规则。旧自研 3 档转换仍保留。
 
-后续帧按本地转换、SDK 直出、RGB16 加换色的优先级选择通过校验的路径。已启用的候选无法转换或 SDK 返回长度异常时，用同一 RAW 继续尝试下一条可用路径。`HikMvsCapture` 日志的 `Route` 表示实际交付路径，`QualificationMs` 记录首帧校验耗时，`SdkConvertMs`、`SwapMs` 和 `CustomConvertMs` 记录对应转换。其它格式按 SDK RGB 输出及 `hikOutputBgr` 通道顺序处理。旧 SCGDCamLayer 的 HK 16 位转换也在需要时执行红蓝交换。
+9568 × 6380 全幅 BayerRG16 普通拍照输出 BGR 时，实际 SDK 档位 2 或 3 可校验 `BGR16_Packed` 直出。校验帧由 SDK 按实际档位转成 RGB16，再交换红蓝通道。这份 BGR16 用作本帧交付结果和同帧逐值比对的基准。直出转换失败或长度异常时，用同一 RAW 回退至实际档位的 RGB16 加换色。其它格式按 SDK RGB 输出及 `hikOutputBgr` 通道顺序处理。旧 SCGDCamLayer 的 HK 16 位转换也在需要时执行红蓝交换。
+
+支持 AVX2 的电脑可对软件触发的紧凑 BayerRG16 图像进行 2 档方向插值。宽度至少 32 且为 16 的倍数，高度至少 4 且为偶数。首次用独立 SDK 句柄转换带低位变化与饱和边缘的合成图，并对同帧实拍的 SDK RGB16 加换色结果逐值比对。两项均一致后启用 `CustomQ2BGR16`。
+
+`HKCU\Software\ColorVision\HikMvs\BayerQualification\Q2` 下的 `DirectBgr16` 和 `CustomQ2` 分别保存两条路径的通过结果。同一 Windows 用户重启后，在相同图像尺寸、实际 2 档的紧凑 BayerRG16 转 BGR16 拍照时复用，且相机序列号、型号、固件与运行库身份须匹配。运行库身份包含 SDK 版本及 `MvCameraControl.dll`、已加载的 `MediaProcess.dll`、`FormatConversion.dll` 和 `CommonParameters.ini`（有则计入）以及 `cvCamera.dll` 的内容标识。持久身份或注册表不可用时按当前条件校验，可继续使用匹配的进程内记录。
+
+命中自研记录后直接转换首张适用的 RAW。换曝光、增益或画面可继续复用。仅有 SDK 直出记录时，自研仍需完成首次验证。
+
+自研转换失败时撤销对应记录，由 SDK 转换同一 RAW。自研插值使用当前帧的像素；局部 SDK 版本在连续转图时可能保留上一帧首列偶数行的红蓝位。
+
+`HikMvsCapture` 的 `RequestedBayerQuality` 和 `BayerQuality` 分别记录配置档位与实际 SDK 档位。`Route` 表示实际交付路径，`QualificationMs` 记录逐值校验耗时，`SdkConvertMs`、`SwapMs` 和 `CustomConvertMs` 记录各转换耗时。`HikMvsBayerQ2` 和 `HikMvsBgr16` 以 `Qualification=Reused` 记录复用。
 
 LV 为 Mono8/Mono16，忽略通道顺序偏好。平均取图与自动曝光仍使用原生相机层的既有逻辑，本地校正、翻转、缓存和保存仍由现有上层链路处理。CV 滤轮模式、其它采集卡型号及其它相机继续走原接口；MVS 后端不支持 HK 的 QHY 专用 Fast/FastEx 模式。
 
@@ -76,19 +86,25 @@ MVS 开始采集前自动配置触发参数，无需用户先在海康客户端�
 
 当前相机托管层已清理无调用且交付 DLL 不提供的 38 个旧导入及其便捷包装，并移除未使用的 `AoiParam.cs`、`C_AoiParam`、`PartiCle` 和旧角点/布点类型；这不改变服务端 AOI 流程。`CM_Reset` 必须传入原生的 `delayTimeMs`。C++ `bool` 参数显式使用一字节封送，Windows `BOOL` 状态返回仍使用四字节封送。
 
-跨 DLL 的 `CVImage`（对应原生 `HImage`）、`CRECT`/`IRECT`、`AutoFocusCfg` 使用按声明顺序的字段及 `Pack=8`；Release/x64 大小分别为 24、16、48 字节，对焦配置最后一个 `double` 位于偏移 40。修改字段类型、顺序或对齐时须同步原生定义。连续帧和对焦回调的返回值为 32 位 `int`，调用约定为 `StdCall`。配置、SN 和设备模式字符串便捷入口检查原生返回码后才返回字符串；原生文本复制在容量不足时返回平台错误，避免 CRT 的无效参数处理及错误成功。
+跨 DLL 的 `CVImage`（对应原生 `HImage`）和 `CRECT`/`IRECT` 使用按声明顺序的字段及 `Pack=8`。Release/x64 大小分别为 24、16 字节。修改字段类型、顺序或对齐时须同步原生定义。连续帧和对焦回调的返回值为 32 位 `int`，调用约定为 `StdCall`。SN 和设备模式字符串便捷入口检查原生返回码后才返回字符串；原生文本复制在容量不足时返回平台错误，避免 CRT 的无效参数处理及错误成功。
 
-纯状态查询 `CM_IsOpen`、`CM_GetDeviceOnline`、`CM_IsFeatureAvailable`、`CM_IsBurstmodeAvailable` 仍返回 `bool`；无效句柄返回 `false`，不能被负数平台错误码误判为可用。`CM_GetSrcFrameInfo` 成功返回 `1`，尺寸、位深和通道数经引用参数输出；`CM_GetFrameMemLength` 则返回缓冲字节数，调用方应按各入口的真实语义检查结果。
+纯状态查询 `CM_IsOpen`、`CM_GetDeviceOnline`、`CM_IsFeatureAvailable`、`CM_IsBurstmodeAvailable` 仍返回 `bool`；无效句柄返回 `false`，不能被负数平台错误码误判为可用。`CM_GetSrcFrameInfo` 成功返回 `1`，尺寸、位深和通道数经引用参数输出。调用方按输出布局计算缓冲区容量。
 
 本地取图、自动曝光和独立相机测试在设置曝光/增益失败时立即通过 `CM_GetErrorMessage` 构造错误，不继续采集；本地视频初始化检查采集模式、位深、曝光、增益和回调，界面手动设置和滑块调整失败也记录同一错误说明。
 
-`CM_SwitchCaptureMode(handle, mode, bpp)` 为本地 MVS 的普通拍照/视频切换入口，成功返回 `1`。模式或位深改变时停止取流，按需调整原生像素格式，将视频切为连续采集、拍照切为单帧软件触发，读回确认后恢复取流并清理旧帧；相同模式及位深不重启取流。首次打开及切换共用位深初始化：LV 单色优先使用已列出或正在使用的原生 Mono8/Mono16；请求 16 位输出但没有原生 Mono16 时，保留当前 Mono10/12/14 或 Mono10/12_Packed 源格式，或从 8 位预览切回枚举支持的高位深单色格式。按真实源格式解包并将有效位左对齐为 16 位单通道输出，例如 12 位左移 4 位，保留全部有效位，不把 8 位源扩成 16 位测量。Mono10/12_Packed 使用旧 GigE 分组打包规则，要求偶数行宽，按打包后的源字节数验证完整性，不能按 16 位字节直接复制；截断帧在写输出前失败，SDK 帧在所有路径归还。LV 的 Bayer 原始平面与 BV 彩色分支保留同相位的 8/16 位格式切换规则，含 Packed 源相位；SDK 必须实际切换并读回验证，未知彩色相位要求唯一的已列出候选。`HikMvsPixelFormat` 记录当前格式、请求位深、目标格式及枚举是否包含它；独立 MVS 诊断工具仍要求原生 Mono16/Bayer16，用于该路径的对照，不覆盖 LV 高位深源格式的解包链路。均保留相机连接、ROI、曝光、增益及转换偏好；重复切换不追加原参数恢复记录。入口先停止并等待预览回调退出，再取得帧锁，避免回调与切换互相等待。旧后端返回 `CV_ERR_CAM_TYPE_NOT=-10030`，Engine 才使用原有关闭/重开方案；SDK 错误直接返回，不以重连掩盖失败。失败恢复先前格式及触发模式，无法恢复时关闭连接。原有仅关闭时可设置的 `CM_SetTakeImageMode` / `CM_SetImageBpp` 契约不变；MVS 的 Fast/FastEx 模式仍不支持。离线格式与缓冲测试不能代替同一实机的新旧后端测量对照。
+`CM_SwitchCaptureMode(handle, mode, bpp)` 为本地 MVS 的普通拍照/视频切换入口，成功返回 `1`。模式或位深改变时停止取流，按需调整原生像素格式，将视频切为连续采集、拍照切为单帧软件触发，读回确认后恢复取流并清理旧帧；相同模式及位深不重启取流。切换保留相机连接、ROI、曝光、增益及转换偏好，重复切换不追加原参数恢复记录。入口先停止并等待预览回调退出，再取得帧锁，避免回调与切换互相等待。旧后端返回 `CV_ERR_CAM_TYPE_NOT=-10030`，Engine 才使用原有关闭/重开方案；SDK 错误直接返回，不以重连掩盖失败。失败恢复先前格式及触发模式，无法恢复时关闭连接。`CM_SetTakeImageMode` / `CM_SetImageBpp` 仅可在相机关闭时设置。MVS 的 Fast/FastEx 模式仍不支持。
 
-`CM_GetAutoExpFrame` 为测量模式下的独立自动曝光返回达标帧，参数包含调用方持有的图像指针及 `uint64_t` 字节容量、图像尺寸/位深/通道数，以及各有三个 `float` 的曝光（ms）和饱和度数组。它保留既有曝光搜索算法；成功为 `1`，按既有目标饱和度及偏差检查最终图像，未达标返回 `CV_ERR_CAM_AUTO_EXP_NOT_CONVERGED=-10075`，SDK 失败保留原始整数码。Live 模式拒绝此帧返回入口，避免把改变曝光前排队的回调图像作为最终帧；视频窗口继续使用既有自动曝光及实时显示。曝光与图像来自同一次最终采集；MVS 曝光采用设置时的 SDK 读回值，旧 burst 取图保留该合成帧的有效曝光。单次彩色/灰度采集将曝光和饱和度复制到三个槽位；CV 三通道的数组按 X/Y/Z（R/G/B）排列，图像保持现有 BGR 布局。容量不足或失败时不修改调用方图像及结果输出。Engine 在持有帧期间复制独立预览，随后释放帧；独立自动曝光不写 CVRAW、缓存文件或数据库记录。既有 `CM_GetAutoExpTime` 和正常测量保存链保持原语义。
+首次打开及切换共用位深初始化。LV 单色优先使用已列出或正在使用的原生 Mono8/Mono16。请求 16 位输出但没有原生 Mono16 时，保留当前 Mono10/12/14 或 Mono10/12_Packed 源格式，或从 8 位预览切回枚举支持的高位深单色格式。只有高位深源可用于 16 位测量。按真实源格式解包并将有效位左对齐为 16 位单通道输出，例如 12 位左移 4 位，保留全部有效位。Mono10/12_Packed 使用旧 GigE 分组打包规则，要求偶数行宽，按打包后的源字节数验证完整性。截断帧在写输出前失败，SDK 帧在所有路径归还。
+
+LV Bayer 原始平面和 8 位彩色预览按原始 Bayer 相位选择对应格式，Packed 源也用于识别相位。仅在打开或切换到 MVS 16 位彩色采集时尝试切换 ADC。当 `ADCBitDepth` 枚举提供 `ADCBitDepth_16` 时，设置该值并读回确认。随后重新读取 `PixelFormat` 当前值和可用项，优先选择同相位的原生 Bayer16。仍缺少 Bayer16 时，选择相机列出或当前启用的同相位非打包 Bayer12，将每个样本左移 4 位放入 16 位容器，再按该相位执行既有的 SDK Bayer 插值。`CM_*` 返回 16 位 RGB/BGR 输出。SDK 切换后读回像素格式，未知彩色相位要求唯一的已列出候选。`HikMvsPixelFormat` 记录当前格式、请求位深、目标格式及枚举是否包含它。独立 MVS 诊断工具在 16 位彩色取样中采用相同的 ADC 探测与 Bayer 格式选择，对 Mono16 做原生单色采样。离线格式与缓冲测试仍需配合同一实机的新旧后端测量对照。
+
+关闭连接时恢复打开前的 ADC 和像素格式。取图模式切换失败时优先恢复切换前的状态。该设置只作用于当前连接，不执行 `UserSetSave`。
+
+`CM_GetAutoExpFrame` 为测量模式下的独立自动曝光返回达标帧，参数包含调用方持有的图像指针及 `uint64_t` 字节容量、图像尺寸/位深/通道数，以及各有三个 `float` 的曝光（ms）和饱和度数组。它保留既有曝光搜索算法；成功为 `1`，按既有目标饱和度及偏差检查最终图像，未达标返回 `CV_ERR_CAM_AUTO_EXP_NOT_CONVERGED=-10075`，SDK 失败保留原始整数码。Live 模式拒绝此帧返回入口，避免把改变曝光前排队的回调图像作为最终帧；视频窗口继续使用既有自动曝光及实时显示。曝光与图像来自同一次最终采集；MVS 曝光采用设置时的 SDK 读回值，旧 burst 取图保留该合成帧的有效曝光。单次彩色/灰度采集将曝光和饱和度复制到三个槽位；CV 三通道的数组按 X/Y/Z（R/G/B）排列，图像保持现有 BGR 布局。容量不足或失败时不修改调用方图像及结果输出。Engine 在持有帧期间复制独立预览，随后释放帧；独立自动曝光不写 CVRAW、缓存文件或数据库记录。实时视频与拍照前的数值自动曝光使用 `CM_GetAutoExpTimeEx`，原生 ND 测光继续使用 `CM_GetSrcAutoExpTime`。
 
 直接 MVS 后端的 SDK 调用失败保留 SDK 原始 32 位错误码，通过 `int` 返回，例如 `MV_E_NETER=0x80000206` 的有符号值为 `-2147483130`；MVS 的成功值 `0` 在相机公共入口仍转换为平台成功值 `1`。参数校验、输出校验和非 MVS 后端保留原有平台错误码。`CM_GetErrorMessage` 识别 MVS 错误范围，按构建时从 SDK `MvErrorDefine.h` 自动生成的名称/英文说明返回解释；未知码仍输出原始十六进制值，不手工维护第二套数值定义。同线程立即查询时还可附带 SDK 操作名和相机 SN，按线程隔离且每次 MVS 操作重新清理上下文；跨线程查询仍能解释返回码本身，不承诺取到原调用的操作上下文。原生与托管日志仍沿用现有机制。
 
-`HK_USB` 和 `HK_CARD` 搜索使用直接 MVS 枚举，不受搜索入口占位 `CV_MODE` 影响。`HK_USB` 枚举 GigE/USB；`HK_CARD` 包含多种海康采集卡，不能统一当作 CameraLink。逐一查找已安装的 `MvFGProducerCML.cti`、`MvFGProducerCXP.cti`、`MvFGProducerGEV.cti` 和 `MvFGProducerXoF.cti`，每类优先使用实际加载 SDK 的目录，再查已安装 MVS x64 runtime；分别调用 `MV_CC_EnumInterfacesByGenTL` 和 `MV_CC_EnumDevicesByGenTL`，从 `MV_GENTL_DEV_INFO` 复制序列号、型号及 CTI 索引，跨传输类型匹配配置的序列号，再调用 `MV_CC_CreateHandleByGenTL` 创建对应句柄。未安装的 CTI 或接口为空不终止其它类型搜索；单类枚举 SDK 错误写入日志并继续搜索其它类型，最终无设备且存在 SDK 错误时返回首个原始错误。两类枚举共用进程锁，复制 SDK 所有的接口及设备信息后再离开锁；CTI 保持加载，避免影响其它句柄使用的索引。GenTL 接口仅为 `HK_CARD` 必需，不影响 USB/GigE 的运行依赖。`HikMvsGenTL` 日志记录各 CTI 路径、接口数、各接口设备数与设备身份及 CTI 索引。创建句柄后，打开、普通测量、视频及模式切换共用 `HikMvsCamera`。现场需要已安装与采集卡匹配的 MVS/GenTL 驱动；新后端失败时保留 SDK 错误，不自动切回旧后端；CV 滤轮的实际采集后端保持原规则。`CM_GetCameraID` / `CM_GetCameraIDV1` 仅将 `1` 视为成功，SDK 负数错误原样返回；无设备返回 `CV_ERR_CAM_SCAN=-10005`，不再将失败包装为空列表成功。
+`HK_USB` 和 `HK_CARD` 搜索使用直接 MVS 枚举，不受搜索入口占位 `CV_MODE` 影响。`HK_USB` 枚举 GigE/USB；`HK_CARD` 包含多种海康采集卡，不能统一当作 CameraLink。逐一查找已安装的 `MvFGProducerCML.cti`、`MvFGProducerCXP.cti`、`MvFGProducerGEV.cti` 和 `MvFGProducerXoF.cti`，每类优先使用实际加载 SDK 的目录，再查已安装 MVS x64 runtime；分别调用 `MV_CC_EnumInterfacesByGenTL` 和 `MV_CC_EnumDevicesByGenTL`，从 `MV_GENTL_DEV_INFO` 复制序列号、型号及 CTI 索引，跨传输类型匹配配置的序列号，再调用 `MV_CC_CreateHandleByGenTL` 创建对应句柄。未安装的 CTI 或接口为空不终止其它类型搜索；单类枚举 SDK 错误写入日志并继续搜索其它类型，最终无设备且存在 SDK 错误时返回首个原始错误。两类枚举共用进程锁，复制 SDK 所有的接口及设备信息后再离开锁；CTI 保持加载，避免影响其它句柄使用的索引。GenTL 接口仅为 `HK_CARD` 必需，不影响 USB/GigE 的运行依赖。`HikMvsGenTL` 日志记录各 CTI 路径、接口数、各接口设备数与设备身份及 CTI 索引。创建句柄后，打开、普通测量、视频及模式切换共用 `HikMvsCamera`。现场需要已安装与采集卡匹配的 MVS/GenTL 驱动；新后端失败时保留 SDK 错误，不自动切回旧后端；CV 滤轮的实际采集后端保持原规则。`CM_GetCameraIDV1` 仅将 `1` 视为成功，SDK 负数错误原样返回；无设备返回 `CV_ERR_CAM_SCAN=-10005`，不再将失败包装为空列表成功。
 
 `HikMvsSDK` 同时记录实际加载的 SDK 文件路径与宿主程序路径；默认 DLL 搜索失败后，依次尝试 `CommonProgramFiles(x86)` 和 `CommonProgramFiles` 下的 MVS x64 runtime。`GetImageBuffer` 超时保留 `MV_E_NODATA` 和操作名；`HikMvsTimeout` 记录触发参数读回，GigE 另记录本次取流的累计接收字节/帧数、丢帧、重发统计及流目标地址/端口节点。诊断接口或节点不可用时记录各自返回码，不覆盖原始采集错误。独立取图测试运行于 `ColorVision.Engine.exe`，主程序运行于 `ColorVision.exe`；测试成功只证明该次测试链路有效，不能据此认定主程序加载的 SDK、会话或程序防火墙规则一致。
 

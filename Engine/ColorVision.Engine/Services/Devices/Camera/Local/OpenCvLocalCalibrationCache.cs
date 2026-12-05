@@ -102,10 +102,14 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             float[] exposure,
             LocalCalibrationRoi calibrationRoi,
             CalibrationOutputMode outputMode,
-            CVImageFlipMode rawOutputFlip)
+            CVImageFlipMode rawOutputFlip,
+            IntPtr correctedRaw = default)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             LocalFrameMirrorService.ValidateFlipMode(rawOutputFlip);
+            if (correctedRaw != IntPtr.Zero && (outputMode != CalibrationOutputMode.RawOnly
+                || rawOutputFlip != CVImageFlipMode.None || ciePointer != IntPtr.Zero || cieLength != 0 || calibrationFiles.Length == 0))
+                throw new ArgumentException("Direct RAW output requires at least one correction and no CIE or flip.", nameof(correctedRaw));
             if (calibrationFiles.Length == 0)
             {
                 // RAW-only on a color-only template has no pixel stages, just the requested orientation.
@@ -120,14 +124,38 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             CalibrationFrameRequestV2 request = CreateFrameRequest(layout, exposure, calibrationRoi, outputMode, rawOutputFlip);
             ImageCalibrationSource[] sources = GetSources(cachedContext.Files);
             using var computeStage = FlowNodeTiming.Measure("CalibrationAlgorithm");
-            int result = OpenCVMediaHelper.ExecuteCalibrationFrame(cachedContext.Context, in request, rawPointer, rawLength,
-                ciePointer, cieLength, out RawColorTransformV1 transform);
+            RawColorTransformV1 transform = default;
+            int result = correctedRaw == IntPtr.Zero
+                ? OpenCVMediaHelper.ExecuteCalibrationFrame(cachedContext.Context, in request, rawPointer, rawLength,
+                    ciePointer, cieLength, out transform)
+                : ExecuteRawTo(cachedContext.Context, request, (uint)layout.Channels, rawPointer, rawLength, correctedRaw);
             if (result != OpenCVCalibration.CalibrationOk)
             {
                 throw CreateNativeException("执行本地校正失败", result, cachedContext.Context);
             }
             computeStage?.Complete();
             return new(outputMode == CalibrationOutputMode.RawOnly ? null : transform, sources);
+        }
+
+        private static unsafe int ExecuteRawTo(IntPtr context, CalibrationFrameRequestV2 request, uint channels,
+            IntPtr source, ulong length, IntPtr destination)
+        {
+            CalibrationExecutionOptionsV1 options = new()
+            {
+                StructSize = (uint)sizeof(CalibrationExecutionOptionsV1), InterleavedBgr = 1,
+                RoiX = request.RoiX, RoiY = request.RoiY, RoiWidth = request.RoiWidth, RoiHeight = request.RoiHeight
+            };
+            try
+            {
+                return OpenCVCalibration.M_CalibrationExecuteToV1(context, request.Width, request.Height, request.BitsPerChannel,
+                    channels, source, length, destination, length, IntPtr.Zero, 0, in options);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                Buffer.MemoryCopy((void*)source, (void*)destination, length, length);
+                return OpenCVMediaHelper.ExecuteCalibrationFrame(context, in request, destination, length,
+                    IntPtr.Zero, 0, out _);
+            }
         }
 
         internal static CalibrationFrameRequestV2 CreateFrameRequest(

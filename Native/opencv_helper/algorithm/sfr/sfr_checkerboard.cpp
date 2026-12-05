@@ -2,6 +2,7 @@
 #include <opencv2/imgproc.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace cvcore::sfr {
 namespace {
@@ -12,7 +13,12 @@ double sample(const cv::Mat& gray, cv::Point2d p)
 {
     int x = cvRound(p.x), y = cvRound(p.y);
     if (x < 1 || y < 1 || x >= gray.cols - 1 || y >= gray.rows - 1) return -1;
-    return cv::mean(gray(cv::Rect(x - 1, y - 1, 3, 3)))[0];
+    int sum = 0;
+    for (int row = y - 1; row <= y + 1; ++row) {
+        const auto* pixels = gray.ptr<std::uint8_t>(row) + x;
+        sum += pixels[-1] + pixels[0] + pixels[1];
+    }
+    return sum * (1.0 / 9.0);
 }
 
 cv::Rect insideBox(cv::Point2d center, cv::Point2d axis, double along, double across)
@@ -34,17 +40,23 @@ BmwLocatedTarget locateCheckerboardTarget(const cv::Mat& crop)
     BmwLocatedTarget failure;
     failure.chartType = "checkerboard";
     failure.reason = "checkerboard_corner_not_found";
-    if (crop.empty() || !cv::checkRange(crop)) return failure;
-    cv::Mat gray, converted = crop;
-    if (crop.depth() == CV_64F) crop.convertTo(converted, CV_32F);
-    if (converted.channels() == 1) gray = converted;
-    else if (converted.channels() == 3) cv::cvtColor(converted, gray, cv::COLOR_BGR2GRAY);
-    else return failure;
+    if (crop.empty()) return failure;
+    const bool unsignedInput = crop.depth() == CV_8U || crop.depth() == CV_16U;
+    if (!unsignedInput && !cv::checkRange(crop)) return failure;
     cv::Mat gray8;
-    cv::normalize(gray, gray8, 0, 255, cv::NORM_MINMAX, CV_8U);
-    const double scale = std::min(1.0, 1024.0 / std::max(gray.cols, gray.rows));
+    {
+        cv::Mat gray, converted = crop;
+        if (crop.depth() == CV_64F) crop.convertTo(converted, CV_32F);
+        if (converted.channels() == 1) gray = converted;
+        else if (converted.channels() == 3) cv::cvtColor(converted, gray, cv::COLOR_BGR2GRAY);
+        else return failure;
+        cv::normalize(gray, gray8, 0, 255, cv::NORM_MINMAX, CV_8U);
+    }
+    const double scale = std::min(1.0, 1024.0 / std::max(crop.cols, crop.rows));
     cv::Mat detection;
-    cv::resize(gray8, detection, {}, scale, scale, cv::INTER_AREA);
+    if (scale < 1.0) cv::resize(gray8, detection, {}, scale, scale, cv::INTER_AREA);
+    else detection = gray8;
+    gray8.release();
     const double sx = detection.cols / static_cast<double>(crop.cols), sy = detection.rows / static_cast<double>(crop.rows);
     auto original = [&](cv::Point2d p) { return cv::Point2d((p.x + .5) / sx - .5, (p.y + .5) / sy - .5); };
     std::vector<cv::Point2f> corners;
@@ -55,6 +67,16 @@ BmwLocatedTarget locateCheckerboardTarget(const cv::Mat& crop)
     cv::Canny(detection, edges, 40, 100);
     std::vector<cv::Vec4i> lines;
     cv::HoughLinesP(edges, lines, 1, CV_PI / 720, 20, 20, 8);
+    struct AxisLine { cv::Point2d origin, direction; int axis; };
+    std::vector<AxisLine> axisLines;
+    axisLines.reserve(lines.size());
+    for (const auto& line : lines) {
+        cv::Point2d d(line[2] - line[0], line[3] - line[1]);
+        d /= cv::norm(d);
+        if (std::min(std::abs(d.x), std::abs(d.y)) > .27) continue;
+        axisLines.push_back({{static_cast<double>(line[0]), static_cast<double>(line[1])}, d,
+            std::abs(d.x) > std::abs(d.y) ? 0 : 1});
+    }
     const cv::Point2d searchCenter((detection.cols - 1) * .5, (detection.rows - 1) * .5);
     std::sort(corners.begin(), corners.end(), [&](auto a, auto b) { return cv::norm(cv::Point2d(a) - searchCenter) < cv::norm(cv::Point2d(b) - searchCenter); });
     struct Candidate { BmwLocatedTarget target; double distance, spacing; };
@@ -62,11 +84,10 @@ BmwLocatedTarget locateCheckerboardTarget(const cv::Mat& crop)
     for (const auto& corner : corners) {
         cv::Point2d axes[2], origins[2];
         double best[2] = {1e30, 1e30};
-        for (auto line : lines) {
-            cv::Point2d p(line[0], line[1]), d(line[2] - line[0], line[3] - line[1]);
-            double length = cv::norm(d); d /= length;
-            int axis = std::abs(d.x) > std::abs(d.y) ? 0 : 1;
-            if (std::min(std::abs(d.x), std::abs(d.y)) > .27) continue;
+        for (const auto& line : axisLines) {
+            const auto& p = line.origin;
+            const auto& d = line.direction;
+            const int axis = line.axis;
             cv::Point2d delta = cv::Point2d(corner) - p;
             double distance = std::abs(cross(delta, d));
             // Hough segments often stop before a blurred junction. Extrapolate

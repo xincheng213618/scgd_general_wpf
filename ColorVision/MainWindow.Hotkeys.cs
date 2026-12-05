@@ -2,6 +2,7 @@ using ColorVision.UI.HotKey;
 using ColorVision.UI.Menus.Base.File;
 using ColorVision.Solution.Workspace;
 using AvalonDock;
+using AvalonDock.Layout;
 using ColorVision.Common.MVVM;
 using ColorVision.Copilot;
 using ColorVision.UI.Search;
@@ -16,6 +17,15 @@ namespace ColorVision;
 public partial class MainWindow
 {
     private SearchWindow? _commandSearchWindow;
+
+    internal static CommandBinding CreateNewTabBinding(DockingManager manager) => new(
+        WorkspaceTabCommands.NewTab,
+        (_, e) =>
+        {
+            WorkspaceTabCommands.CreateBlankTab(manager.Layout, e.Parameter as LayoutDocumentPane);
+            e.Handled = true;
+        },
+        (_, e) => { e.CanExecute = manager.Layout != null; e.Handled = true; });
 
     internal static CommandBinding CreateCloseDocumentBinding(DockingManager manager)
     {

@@ -5,6 +5,7 @@ using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Annotations;
 using ColorVision.ImageEditor;
+using Newtonsoft.Json;
 using System.Reflection;
 using System.Windows.Input;
 using System.Collections.ObjectModel;
@@ -153,6 +154,15 @@ public sealed class CvcieRegionTests
         var copy = new CvcieMouseProbeOptions();
         copy.CopyFrom(settings);
         Assert.Equal(new PoiMeasurementPoint(5, 8, 12, 6, PoiMeasurementShape.Ellipse), copy.CreateMeasurementPoint(5, 8));
+    }
+
+    [Fact]
+    public void RestoredProbeIgnoresUndefinedShapeAndRetainsItsSavedRadius()
+    {
+        var options = JsonConvert.DeserializeObject<CvcieMouseProbeOptions>("""{"MagnigifierType":99,"Radius":6.25}""")!;
+
+        Assert.Equal(MagnigifierType.Circle, options.MagnigifierType);
+        Assert.Equal(new PoiMeasurementPoint(5, 8, 13, 13, PoiMeasurementShape.Circle), options.CreateMeasurementPoint(5, 8));
     }
 
     [Fact]

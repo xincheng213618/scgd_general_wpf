@@ -60,18 +60,18 @@ namespace ColorVision.Engine.Templates.Flow.Versioning
             FlowLayoutDocument layout = document.Layout ??
                 new FlowLayoutDocument();
             var canonical = new CanonicalTextBuilder();
-            canonical.Add(ToInvariant(layout.ViewportX));
-            canonical.Add(ToInvariant(layout.ViewportY));
-            canonical.Add(ToInvariant(layout.Scale));
+            canonical.Add(layout.ViewportX);
+            canonical.Add(layout.ViewportY);
+            canonical.Add(layout.Scale);
             canonical.EndGroup();
             foreach (FlowNodeLayout node in layout.Nodes
                 .OrderBy(item => item.NodeId, StringComparer.Ordinal))
             {
                 canonical.Add(node.NodeId);
-                canonical.Add(ToInvariant(node.X));
-                canonical.Add(ToInvariant(node.Y));
-                canonical.Add(ToInvariant(node.Width));
-                canonical.Add(ToInvariant(node.Height));
+                canonical.Add(node.X);
+                canonical.Add(node.Y);
+                canonical.Add(node.Width);
+                canonical.Add(node.Height);
                 canonical.EndGroup();
             }
             return canonical.ComputeHash();
@@ -85,11 +85,6 @@ namespace ColorVision.Engine.Templates.Flow.Versioning
                 edge.SourcePort,
                 edge.TargetNodeId,
                 edge.TargetPort);
-        }
-
-        private static string ToInvariant(double value)
-        {
-            return value.ToString("R", CultureInfo.InvariantCulture);
         }
 
         private static string ToHash(ReadOnlySpan<byte> value)
@@ -111,6 +106,20 @@ namespace ColorVision.Engine.Templates.Flow.Versioning
                     return;
                 }
 
+                Add(item.AsSpan());
+            }
+
+            public void Add(double item)
+            {
+                Span<char> text = stackalloc char[32];
+                if (item.TryFormat(text, out int length, "R", CultureInfo.InvariantCulture))
+                    Add(text[..length]);
+                else
+                    Add(item.ToString("R", CultureInfo.InvariantCulture));
+            }
+
+            private void Add(ReadOnlySpan<char> item)
+            {
                 value.Append(item.Length.ToString(CultureInfo.InvariantCulture));
                 value.Append(':');
                 value.Append(item);

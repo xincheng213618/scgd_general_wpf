@@ -244,14 +244,19 @@ namespace ColorVision.ImageEditor
                     AcquireImageFrame = AcquireImageFrame,
                     CanRestoreChannelFromCatalogSource = () => _layerController is BitmapImageLayerController,
                     CaptureSourceState = _document.CaptureSourceState,
+                    GetOriginalGray32Float = _document.GetOriginalGray32Float,
+                    GetLuminanceSource = () => _document.Capability as IImageLuminanceSource,
                     IsCurrentImageRevision = IsCurrentImageRevision,
                     NotifySourcePixelsChanged = NotifySourcePixelsChanged,
-                    CommitSourcePixels = _session.CommitSourcePixels,
+                    CommitSourcePixels = CommitSourcePixels,
+                    CommitStreamFrame = source => _session.CommitSourcePixels(source, hasPixelEdits: false),
                     GetViewBitmapSource = () => _document.Source,
                     SetViewBitmapSource = _document.AssignSource,
                     GetSelectedLayerSourceChannelIndex = GetSelectedLayerSourceChannelIndex,
                     RestoreSelectedLayerDisplay = RestoreSelectedLayerDisplay,
                     SetImageSource = SetImageSource,
+                    SetEditedImageSource = source => SetImageSourceCore(source, EnableEditorImageServices, true,
+                        ImageDocumentMutationKind.ImageSourceReplaced, hasPixelEdits: true),
                     UpdateZoomAndScale = UpdateZoomAndScale,
                     BeforeAlgorithmClaimStateUpdate = claim => AlgorithmClaimStateUpdateHook?.Invoke(claim),
                     BeforeAlgorithmPreviewPublication = claim => AlgorithmPreviewPublicationHook?.Invoke(claim),
@@ -832,7 +837,7 @@ namespace ColorVision.ImageEditor
         internal bool TryHandleFileDrop(string filePath)
         {
             if (!File.Exists(filePath)) return false;
-            if (TryOpenImage(filePath)) return true;
+            if (TryOpenImageCore(filePath, showOpenError: true)) return true;
             if (GetForwardUnsupportedFileDrops(this)) return false;
 
             ShowUnsupportedImageFormat(filePath);
@@ -845,7 +850,7 @@ namespace ColorVision.ImageEditor
                 ImageMemoryReclaimer.GetPixelBytes(Presentation.DisplaySource));
             _drawing.CancelPendingZoom();
             _channels.CancelPending();
-            ApplyImageDocumentMutation(ImageDocumentMutationKind.ImageCleared);
+            _document.Invalidate(ImageDocumentMutationKind.ImageCleared);
             ClearImageGroup();
             ReleaseImageContent();
             ClearImageEventHandler?.Invoke(this, new EventArgs());
@@ -891,14 +896,25 @@ namespace ColorVision.ImageEditor
             }
         }
 
-        public void OpenImage(string? filePath)
+        public void OpenImage(string? filePath) => OpenImage(filePath, preserveViewport: false);
+
+        /// <summary>Opens a file with the caller's choice of whether to retain the current zoom and pan.</summary>
+        public void OpenImage(string? filePath, bool preserveViewport)
         {
-            if (!TryOpenImage(filePath)) ShowUnsupportedImageFormat(filePath!);
+            if (!TryOpenImageCore(filePath, showOpenError: true, preserveViewport: preserveViewport)) ShowUnsupportedImageFormat(filePath!);
         }
 
-        /// <summary>Accepts a supported path without showing an unsupported-format dialog. Observe <see cref="ImageOpenCompletion"/> for the file open result.</summary>
-        public bool TryOpenImage(string? filePath)
+        /// <summary>Accepts a supported path. Observe <see cref="ImageOpenCompletion"/> for the file open result.</summary>
+        public bool TryOpenImage(string? filePath) => TryOpenImageCore(filePath, showOpenError: false);
+
+        /// <summary>Accepts a supported path with the caller's choice of whether to retain the current zoom and pan.</summary>
+        public bool TryOpenImage(string? filePath, bool preserveViewport) => TryOpenImageCore(filePath, showOpenError: false, preserveViewport: preserveViewport);
+
+        private bool TryOpenImageCore(string? filePath, bool showOpenError, bool preserveViewport = false)
         {
+            if (!Dispatcher.CheckAccess())
+                return Dispatcher.Invoke(() => TryOpenImageCore(filePath, showOpenError, preserveViewport));
+
             if (string.IsNullOrWhiteSpace(filePath))
             {
                 ClearImageGroup();
@@ -907,8 +923,8 @@ namespace ColorVision.ImageEditor
 
             if (FindImageOpener(filePath) is not { } imageOpen) return false;
 
-            _imageGroup.SetSingle(filePath);
-            OpenImageCore(filePath, imageOpen);
+            if (_imageGroup.SetSingle(filePath))
+                OpenImageCore(filePath, imageOpen, showOpenError: showOpenError, preserveViewport: preserveViewport);
             return true;
         }
 
@@ -922,7 +938,7 @@ namespace ColorVision.ImageEditor
             WpfMessageBox.Show(string.Format(Properties.Resources.ImageView_UnsupportedImageFormat, Path.GetExtension(filePath)));
         }
 
-        private void OpenImageCore(string filePath, IImageOpen imageOpen, bool forceReload = false)
+        private void OpenImageCore(string filePath, IImageOpen imageOpen, bool forceReload = false, bool showOpenError = true, bool preserveViewport = false)
         {
             // The configured path identifies the request even if no pixels were published.
             if (!forceReload && !ImageOpenCompletion.IsFaulted && !ImageOpenCompletion.IsCanceled
@@ -932,44 +948,7 @@ namespace ColorVision.ImageEditor
                 return;
             }
             RetainDisplayedSnapshotMetadata();
-            if (imageOpen is IPreparedImageOpen preparedOpen)
-            {
-                OpenPreparedFile(preparedOpen, filePath);
-                return;
-            }
-
-            long? cachedLength = imageOpen.GetCachedFileLength(filePath);
-            bool fileExists = cachedLength.HasValue || File.Exists(filePath);
-            ReleaseImageContent(fileExists ? imageOpen : null);
-            ImageOpenCompletion = fileExists ? Task.CompletedTask : Task.FromException(new FileNotFoundException("Image file was not found.", filePath));
-            Config.ClearProperties();
-            IEditorToolFactory.ApplyImageOpenTools(null);
-            SetLayerController(null);
-            Config.SetImageMetadata(ImageViewPropertyKeys.FilePath, filePath, nameof(ImageView), Properties.Resources.ImageView_MetadataDesc_FilePath);
-            try
-            {
-                if (fileExists)
-                {
-                    long fileSize = cachedLength ?? new FileInfo(filePath).Length;
-                    Config.SetImageMetadata(ImageViewPropertyKeys.FileSize, fileSize, nameof(ImageView), Properties.Resources.ImageView_MetadataDesc_FileSize);
-
-                    EditorContext.IImageOpen = imageOpen;
-                    if (imageOpen is IAsyncImageOpen asyncOpen)
-                    {
-                        _staticOpenCancellation = new CancellationTokenSource();
-                        ImageOpenCompletion = OpenStaticImageAsync(asyncOpen, filePath, _staticOpenCancellation.Token);
-                    }
-                    else imageOpen.OpenImage(EditorContext, filePath);
-                    IEditorToolFactory.ApplyImageOpenTools(imageOpen);
-                }
-            }
-            catch(Exception ex)
-            {
-                ReleaseImageContent();
-                IEditorToolFactory.ApplyImageOpenTools(null);
-                log.Error(ex);
-                WpfMessageBox.Show(ex.Message);
-            }
+            BeginFileOpen(imageOpen, filePath, showOpenError, preserveViewport);
         }
 
         /// <summary>Ends the file opener's content before replacing it with another file or a camera source.</summary>
@@ -983,7 +962,7 @@ namespace ColorVision.ImageEditor
             var activeOpener = EditorContext.IImageOpen;
             var opener = activeOpener ?? _retainedOpenerDuringProbe;
             bool reuse = ReferenceEquals(opener, nextOpener);
-            bool retainForProbe = nextRequest != null && reuse && opener is IImageOpenContentLifetime;
+            bool retainForProbe = nextRequest != null && nextOpener is IPreparedImageOpen && reuse && opener is IImageOpenContentLifetime;
             // Transfer the retained allocation before retirement callbacks can start another open.
             _retainedOpenerDuringProbe = retainForProbe ? opener : null;
             _staticOpenCancellation = nextRequest;
@@ -1023,6 +1002,8 @@ namespace ColorVision.ImageEditor
             catch (Exception ex) { log.Error("Failed to release image content.", ex); }
         }
 
+        internal bool HasPixelEdits => _document.HasPixelEdits;
+
         public bool CanRestoreOriginalImage
         {
             get
@@ -1059,18 +1040,13 @@ namespace ColorVision.ImageEditor
 
         public void NotifySourcePixelsChanged()
         {
-            ApplyImageDocumentMutation(ImageDocumentMutationKind.SourcePixelsChanged);
+            _document.Invalidate(ImageDocumentMutationKind.SourcePixelsChanged, hasPixelEdits: true);
         }
 
         /// <summary>Commits replacement pixels without reopening the source or resetting view preferences.</summary>
         public void CommitSourcePixels(ImageSource source)
         {
-            _session.CommitSourcePixels(source);
-        }
-
-        private void ApplyImageDocumentMutation(ImageDocumentMutationKind mutationKind)
-        {
-            _session.Invalidate(mutationKind);
+            _session.CommitSourcePixels(source, hasPixelEdits: !_publishingDecodedContent);
         }
 
         public ImageFrameLease? AcquireImageFrame()
@@ -1099,11 +1075,13 @@ namespace ColorVision.ImageEditor
         public void SetImageSource(ImageSource imageSource, bool enableEditorImageServices, bool configureDefaultLayerController)
             => SetImageSourceCore(imageSource, enableEditorImageServices, configureDefaultLayerController, ImageDocumentMutationKind.ImageSourceReplaced);
 
-        private void SetImageSourceCore(ImageSource imageSource, bool enableEditorImageServices, bool configureDefaultLayerController, ImageDocumentMutationKind mutationKind)
+        private void SetImageSourceCore(ImageSource imageSource, bool enableEditorImageServices, bool configureDefaultLayerController,
+            ImageDocumentMutationKind mutationKind, bool? hasPixelEdits = null)
         {
             _drawing.CancelPendingZoom();
             _channels.CancelPending();
-            if (!_session.TryReplaceSource(imageSource, enableEditorImageServices, () => _isLayerSelectorEnabled = enableEditorImageServices, mutationKind))
+            if (!_session.TryReplaceSource(imageSource, enableEditorImageServices, () => _isLayerSelectorEnabled = enableEditorImageServices,
+                mutationKind, hasPixelEdits))
             {
                 PixelFormat unsupportedFormat = ((WriteableBitmap)imageSource).Format;
                 WpfMessageBox.Show(string.Format(Properties.Resources.ImageView_UnsupportedPixelFormat, unsupportedFormat));
@@ -1188,7 +1166,8 @@ namespace ColorVision.ImageEditor
             SelectedLayer = layer;
             if (_layerController is BitmapImageLayerController)
             {
-                if (_channels.SelectChannel(layer.SourceChannelIndex ?? -1, preferStream: true) != ChannelSelectionResult.Ordinary) return;
+                if (_channels.SelectChannel(layer.SourceChannelIndex ?? -1, preferStream: true,
+                    frozenSource: _document.CaptureFrozenRgb48ChannelSource()) != ChannelSelectionResult.Ordinary) return;
             }
             else _layerController.SelectLayer(layer);
             EditorContext.ProcessingContext.DisplayEffects.RefreshForSelectedLayer();
@@ -1204,7 +1183,7 @@ namespace ColorVision.ImageEditor
 
         public void ExtractChannel(int channel)
         {
-            _channels.SelectChannel(channel);
+            _channels.SelectChannel(channel, frozenSource: _document.CaptureFrozenRgb48ChannelSource());
         }
         public void UpdateZoomAndScale() => _drawing.ZoomToFit();
 

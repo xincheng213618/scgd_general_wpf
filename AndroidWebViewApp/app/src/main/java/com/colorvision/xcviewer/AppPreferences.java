@@ -24,6 +24,7 @@ final class AppPreferences {
             "notification_runtime_request_blocked";
     private static final String KEY_DEVICE_ID = "operations_device_id";
     private static final String KEY_OPERATIONS_PROFILES = "operations_profiles_v1";
+    private static final String KEY_PENDING_OPERATIONS_PAIRING = "operations_pending_pairing_v1";
     private static final String KEY_OPERATIONS_ENDPOINT = "operations_endpoint";
     private static final String KEY_OPERATIONS_PIN = "operations_certificate_pin";
     private static final String KEY_OPERATIONS_HOST_ID = "operations_host_id";
@@ -136,13 +137,133 @@ final class AppPreferences {
     }
 
     String getOrCreateDeviceId() {
-        String existing = preferences.getString(KEY_DEVICE_ID, "");
-        if (existing != null && !existing.isEmpty()) {
-            return existing;
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            String existing = preferences.getString(KEY_DEVICE_ID, "");
+            if (existing != null && !existing.isEmpty()) {
+                return existing;
+            }
+            String created = java.util.UUID.randomUUID().toString().replace("-", "");
+            preferences.edit().putString(KEY_DEVICE_ID, created).apply();
+            return created;
         }
-        String created = java.util.UUID.randomUUID().toString().replace("-", "");
-        preferences.edit().putString(KEY_DEVICE_ID, created).apply();
-        return created;
+    }
+
+    boolean beginPendingOperationsPairing(OperationsPendingPairing attempt) {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            if (!attempt.deviceId.equals(getOrCreateDeviceId())) {
+                return false;
+            }
+            OperationsPendingPairing current = readPendingOperationsPairing();
+            if (attempt.sameAttempt(current)) {
+                return true;
+            }
+            SharedPreferences.Editor editor = preferences.edit()
+                    .putString(KEY_PENDING_OPERATIONS_PAIRING, attempt.serialize());
+            return commitPairingEdit(editor, KEY_PENDING_OPERATIONS_PAIRING);
+        }
+    }
+
+    OperationsPendingPairing getPendingOperationsPairing() {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            return readPendingOperationsPairing();
+        }
+    }
+
+    boolean isPendingOperationsPairing(OperationsPendingPairing attempt) {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            return attempt != null && attempt.sameAttempt(readPendingOperationsPairing());
+        }
+    }
+
+    boolean acknowledgePendingOperationsPairing(OperationsPendingPairing attempt) {
+        return updatePendingOperationsPairing(attempt,
+                current -> current.withState(true, current.paused));
+    }
+
+    boolean rejectPendingOperationsPairingClaim(OperationsPendingPairing attempt) {
+        return updatePendingOperationsPairing(attempt, OperationsPendingPairing::withClaimRejected);
+    }
+
+    boolean setPendingOperationsPairingPaused(OperationsPendingPairing attempt, boolean paused) {
+        return updatePendingOperationsPairing(attempt,
+                current -> current.withState(current.claimAcknowledged, paused));
+    }
+
+    boolean clearPendingOperationsPairing(OperationsPendingPairing attempt) {
+        return updatePendingOperationsPairing(attempt, current -> null);
+    }
+
+    enum PendingPairingCompletion { SAVED, STALE, LIMIT_REACHED, STORAGE_ERROR }
+
+    PendingPairingCompletion completePendingOperationsPairing(OperationsPendingPairing attempt) {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            OperationsPendingPairing current = readPendingOperationsPairing();
+            if (attempt == null || !attempt.sameAttempt(current) || current.paused) {
+                return PendingPairingCompletion.STALE;
+            }
+            OperationsProfileRegistry.State updated;
+            try {
+                updated = readOperationsProfiles().upsert(
+                        current.endpoint, current.certificateSha256, current.hostId);
+            } catch (IllegalStateException exception) {
+                return PendingPairingCompletion.LIMIT_REACHED;
+            }
+            SharedPreferences.Editor editor = preferences.edit()
+                    .remove(KEY_PENDING_OPERATIONS_PAIRING);
+            stageOperationsProfiles(editor, updated);
+            stageOperationsWatchEvidence(editor, current.hostId, "",
+                    OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+            return commitPairingEdit(editor, KEY_PENDING_OPERATIONS_PAIRING,
+                    KEY_OPERATIONS_PROFILES, KEY_OPERATIONS_WATCH_EVIDENCE)
+                    ? PendingPairingCompletion.SAVED : PendingPairingCompletion.STORAGE_ERROR;
+        }
+    }
+
+    private boolean updatePendingOperationsPairing(
+            OperationsPendingPairing attempt, PendingPairingChange change) {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            OperationsPendingPairing current = readPendingOperationsPairing();
+            if (attempt == null || !attempt.sameAttempt(current)) {
+                return false;
+            }
+            OperationsPendingPairing updated = change.update(current);
+            if (updated == current) {
+                return true;
+            }
+            SharedPreferences.Editor editor = preferences.edit();
+            if (updated == null) {
+                editor.remove(KEY_PENDING_OPERATIONS_PAIRING);
+            } else {
+                editor.putString(KEY_PENDING_OPERATIONS_PAIRING, updated.serialize());
+            }
+            return commitPairingEdit(editor, KEY_PENDING_OPERATIONS_PAIRING);
+        }
+    }
+
+    private boolean commitPairingEdit(SharedPreferences.Editor editor, String... keys) {
+        String[] previous = new String[keys.length];
+        for (int index = 0; index < keys.length; index++) {
+            previous[index] = preferences.getString(keys[index], null);
+        }
+        if (editor.commit()) {
+            return true;
+        }
+        // SharedPreferences changes its in-memory values before saving to disk.
+        SharedPreferences.Editor rollback = preferences.edit();
+        for (int index = 0; index < keys.length; index++) {
+            rollback.putString(keys[index], previous[index]);
+        }
+        rollback.apply();
+        return false;
+    }
+
+    private OperationsPendingPairing readPendingOperationsPairing() {
+        return OperationsPendingPairing.parse(
+                preferences.getString(KEY_PENDING_OPERATIONS_PAIRING, ""));
+    }
+
+    private interface PendingPairingChange {
+        OperationsPendingPairing update(OperationsPendingPairing current);
     }
 
     boolean saveOperationsProfile(String endpoint, String certificatePin, String hostId) {
@@ -192,6 +313,22 @@ final class AppPreferences {
         return profile != null && !profile.revoked;
     }
 
+    boolean isActiveOperationsProfile(String hostId) {
+        OperationsProfileRegistry.Profile profile = activeOperationsProfile();
+        return profile != null && !profile.revoked
+                && OperationsTargetPolicy.isSameTarget(hostId, profile.hostId);
+    }
+
+    Runnable observeOperationsProfiles(Runnable onChanged) {
+        SharedPreferences.OnSharedPreferenceChangeListener listener = (source, key) -> {
+            if (KEY_OPERATIONS_PROFILES.equals(key)) {
+                onChanged.run();
+            }
+        };
+        preferences.registerOnSharedPreferenceChangeListener(listener);
+        return () -> preferences.unregisterOnSharedPreferenceChangeListener(listener);
+    }
+
     int getOperationsProfileCount() {
         synchronized (OPERATIONS_PROFILE_LOCK) {
             return readOperationsProfiles().profiles.size();
@@ -234,17 +371,26 @@ final class AppPreferences {
     }
 
     boolean selectOperationsProfile(String hostId) {
+        return selectOperationsTarget(hostId, null) != TargetSelection.UNAVAILABLE;
+    }
+
+    TargetSelection selectOperationsTarget(String hostId, String expectedPairingRevision) {
         synchronized (OPERATIONS_PROFILE_LOCK) {
             OperationsProfileRegistry.State before = readOperationsProfiles();
+            String revision = before.pairingRevision(hostId);
+            if (revision == null || expectedPairingRevision != null && !expectedPairingRevision.equals(revision)) {
+                return TargetSelection.UNAVAILABLE;
+            }
             OperationsProfileRegistry.State after = before.select(hostId);
             if (after.activeHostId.equals(before.activeHostId)) {
-                return hostId != null && hostId.equals(before.activeHostId)
-                        && before.active() != null && !before.active().revoked;
+                return TargetSelection.UNCHANGED;
             }
             writeOperationsProfiles(after);
-            return true;
+            return TargetSelection.CHANGED;
         }
     }
+
+    enum TargetSelection { UNCHANGED, CHANGED, UNAVAILABLE }
 
     void renameOperationsProfile(String hostId, String label) {
         synchronized (OPERATIONS_PROFILE_LOCK) {
@@ -285,9 +431,22 @@ final class AppPreferences {
         }
     }
 
-    void markOperationsProfileRevoked(String hostId) {
+    boolean markOperationsProfileRevoked(String hostId, String expectedPairingRevision) {
+        return revokeOperationsTarget(hostId, expectedPairingRevision, null);
+    }
+
+    boolean revokeOperationsTarget(String hostId, String expectedPairingRevision, Runnable disposeRelayIdentity) {
         synchronized (OPERATIONS_PROFILE_LOCK) {
-            writeOperationsProfiles(readOperationsProfiles().revoke(hostId));
+            OperationsProfileRegistry.State state = readOperationsProfiles();
+            if (expectedPairingRevision == null
+                    || !expectedPairingRevision.equals(state.pairingRevision(hostId))) {
+                return false;
+            }
+            writeOperationsProfiles(state.revoke(hostId));
+            if (disposeRelayIdentity != null) {
+                disposeRelayIdentity.run();
+            }
+            return true;
         }
     }
 
@@ -331,13 +490,21 @@ final class AppPreferences {
         }
     }
 
-    void recordOperationsManualFleetCheck(
+    boolean recordOperationsManualFleetCheck(
             String hostId,
+            String expectedPairingRevision,
             OperationsProfileMonitorProbe.Result result,
             long nowMilliseconds) {
         synchronized (OPERATIONS_PROFILE_LOCK) {
+            if (expectedPairingRevision == null
+                    || !expectedPairingRevision.equals(readOperationsProfiles().pairingRevision(hostId))) {
+                return false;
+            }
             recordOperationsProfileWatchState(hostId, result.state, nowMilliseconds);
-            saveOperationsWatchEvidence(hostId, result.attentionKey, result.evidence);
+            if (!OperationsWatchHistory.isMonitorUnavailable(result.state)) {
+                saveOperationsWatchEvidence(hostId, result.attentionKey, result.evidence);
+            }
+            return true;
         }
     }
 
@@ -356,41 +523,74 @@ final class AppPreferences {
             String attentionKey,
             OperationsMonitorEvidenceRevision.Evidence evidence) {
         synchronized (OPERATIONS_PROFILE_LOCK) {
-            String updated = OperationsWatchEvidenceMemory.update(
-                    preferences.getString(KEY_OPERATIONS_WATCH_EVIDENCE, ""),
-                    hostId,
-                    attentionKey,
-                    evidence);
             SharedPreferences.Editor editor = preferences.edit();
-            if (updated.isEmpty()) {
-                editor.remove(KEY_OPERATIONS_WATCH_EVIDENCE);
-            } else {
-                editor.putString(KEY_OPERATIONS_WATCH_EVIDENCE, updated);
-            }
+            stageOperationsWatchEvidence(editor, hostId, attentionKey, evidence);
             editor.apply();
         }
     }
 
-    void saveOperationsRelayTask(String taskId, String capabilityId, String idempotencyKey) {
-        synchronized (OPERATIONS_PROFILE_LOCK) {
-            writeOperationsProfiles(readOperationsProfiles().updateRelayTask(
-                    taskId, capabilityId, idempotencyKey));
+    private void stageOperationsWatchEvidence(
+            SharedPreferences.Editor editor, String hostId, String attentionKey,
+            OperationsMonitorEvidenceRevision.Evidence evidence) {
+        String updated = OperationsWatchEvidenceMemory.update(
+                preferences.getString(KEY_OPERATIONS_WATCH_EVIDENCE, ""), hostId, attentionKey, evidence);
+        if (updated.isEmpty()) {
+            editor.remove(KEY_OPERATIONS_WATCH_EVIDENCE);
+        } else {
+            editor.putString(KEY_OPERATIONS_WATCH_EVIDENCE, updated);
         }
     }
 
-    String getOperationsRelayTaskId() {
-        OperationsProfileRegistry.Profile profile = activeOperationsProfile();
-        return profile == null ? "" : profile.relayTaskId;
+    String getOperationsPairingRevision(String hostId) {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            return readOperationsProfiles().pairingRevision(hostId);
+        }
     }
 
-    String getOperationsRelayTaskCapability() {
-        OperationsProfileRegistry.Profile profile = activeOperationsProfile();
-        return profile == null ? "" : profile.relayTaskCapability;
+    String getStoredOperationsPairingRevision(String hostId) {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            return storedPairingRevision(readOperationsProfiles(), hostId);
+        }
     }
 
-    String getOperationsRelayTaskIdempotencyKey() {
-        OperationsProfileRegistry.Profile profile = activeOperationsProfile();
-        return profile == null ? "" : profile.relayTaskIdempotency;
+    private static String storedPairingRevision(OperationsProfileRegistry.State state, String hostId) {
+        for (OperationsProfileRegistry.Profile profile : state.profiles) {
+            if (profile.hostId.equals(hostId)) {
+                return profile.pairingRevision;
+            }
+        }
+        return null;
+    }
+
+    boolean isActiveOperationsPairing(String hostId, String pairingRevision) {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            OperationsProfileRegistry.State state = readOperationsProfiles();
+            OperationsProfileRegistry.Profile active = state.active();
+            return pairingRevision != null && active != null && !active.revoked && active.hostId.equals(hostId)
+                    && pairingRevision.equals(state.pairingRevision(hostId));
+        }
+    }
+
+    boolean saveOperationsRelayTask(
+            String hostId, String expectedPairingRevision, String taskId, String capabilityId,
+            String idempotencyKey, long submittedAtMilliseconds) {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            OperationsProfileRegistry.State before = readOperationsProfiles();
+            OperationsProfileRegistry.State after = before.updateRelayTask(
+                    hostId, expectedPairingRevision, taskId, capabilityId,
+                    idempotencyKey, submittedAtMilliseconds);
+            if (after == before) {
+                return false;
+            }
+            writeOperationsProfiles(after);
+            return true;
+        }
+    }
+
+    OperationsProfileRegistry.RelayTask getOperationsRelayTask(String hostId) {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            return readOperationsProfiles().relayTask(hostId);
+        }
     }
 
     List<String> getRecentOperationsToolboxActions() {
@@ -499,20 +699,48 @@ final class AppPreferences {
 
     void removeOperationsProfile(String hostId) {
         synchronized (OPERATIONS_PROFILE_LOCK) {
-            writeOperationsProfiles(readOperationsProfiles().remove(hostId));
-            saveOperationsTriageAcknowledgements(OperationsTriageAcknowledgements.removeHost(
-                    getOperationsTriageAcknowledgements(),
-                    hostId,
-                    System.currentTimeMillis()));
-            saveOperationsRemoteProblemAcknowledgements(
-                    OperationsTriageAcknowledgements.removeHost(
-                            getOperationsRemoteProblemAcknowledgements(),
-                            hostId,
-                            System.currentTimeMillis()));
-            saveOperationsWatchEvidence(
-                    hostId, "", OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+            SharedPreferences.Editor editor = preferences.edit();
+            stageOperationsProfileRemoval(editor, readOperationsProfiles(), hostId);
+            editor.apply();
         }
     }
+
+    ProfileRemoval removeOperationsProfileIfCurrent(String hostId, String expectedPairingRevision,
+            Runnable disposeRemovedIdentity) {
+        synchronized (OPERATIONS_PROFILE_LOCK) {
+            OperationsProfileRegistry.State before = readOperationsProfiles();
+            if (expectedPairingRevision == null || !expectedPairingRevision.equals(storedPairingRevision(before, hostId))) {
+                return ProfileRemoval.STALE;
+            }
+            SharedPreferences.Editor editor = preferences.edit();
+            OperationsPendingPairing pending = readPendingOperationsPairing();
+            if (pending != null && pending.hostId.equals(hostId)) {
+                editor.remove(KEY_PENDING_OPERATIONS_PAIRING);
+            }
+            stageOperationsProfileRemoval(editor, before, hostId);
+            if (!commitPairingEdit(editor, KEY_PENDING_OPERATIONS_PAIRING, KEY_OPERATIONS_PROFILES,
+                    KEY_OPERATIONS_TRIAGE_ACKNOWLEDGEMENTS, KEY_OPERATIONS_REMOTE_PROBLEM_ACKNOWLEDGEMENTS,
+                    KEY_OPERATIONS_WATCH_EVIDENCE)) {
+                return ProfileRemoval.STORAGE_ERROR;
+            }
+            // A replacement cannot commit against the same host until the old identity has been retired.
+            disposeRemovedIdentity.run();
+            return ProfileRemoval.REMOVED;
+        }
+    }
+
+    private void stageOperationsProfileRemoval(
+            SharedPreferences.Editor editor, OperationsProfileRegistry.State before, String hostId) {
+        long now = System.currentTimeMillis();
+        stageOperationsProfiles(editor, before.remove(hostId));
+        stageAcknowledgements(editor, KEY_OPERATIONS_TRIAGE_ACKNOWLEDGEMENTS,
+                OperationsTriageAcknowledgements.removeHost(getOperationsTriageAcknowledgements(), hostId, now));
+        stageAcknowledgements(editor, KEY_OPERATIONS_REMOTE_PROBLEM_ACKNOWLEDGEMENTS,
+                OperationsTriageAcknowledgements.removeHost(getOperationsRemoteProblemAcknowledgements(), hostId, now));
+        stageOperationsWatchEvidence(editor, hostId, "", OperationsMonitorEvidenceRevision.Evidence.EMPTY);
+    }
+
+    enum ProfileRemoval { REMOVED, STALE, STORAGE_ERROR }
 
     private String getOperationsTriageAcknowledgements() {
         return preferences.getString(KEY_OPERATIONS_TRIAGE_ACKNOWLEDGEMENTS, "");
@@ -520,11 +748,7 @@ final class AppPreferences {
 
     private void saveOperationsTriageAcknowledgements(String serialized) {
         SharedPreferences.Editor editor = preferences.edit();
-        if (serialized == null || serialized.isEmpty()) {
-            editor.remove(KEY_OPERATIONS_TRIAGE_ACKNOWLEDGEMENTS);
-        } else {
-            editor.putString(KEY_OPERATIONS_TRIAGE_ACKNOWLEDGEMENTS, serialized);
-        }
+        stageAcknowledgements(editor, KEY_OPERATIONS_TRIAGE_ACKNOWLEDGEMENTS, serialized);
         editor.apply();
     }
 
@@ -534,15 +758,19 @@ final class AppPreferences {
 
     private void saveOperationsRemoteProblemAcknowledgements(String serialized) {
         SharedPreferences.Editor editor = preferences.edit();
-        if (serialized == null || serialized.isEmpty()) {
-            editor.remove(KEY_OPERATIONS_REMOTE_PROBLEM_ACKNOWLEDGEMENTS);
-        } else {
-            editor.putString(KEY_OPERATIONS_REMOTE_PROBLEM_ACKNOWLEDGEMENTS, serialized);
-        }
+        stageAcknowledgements(editor, KEY_OPERATIONS_REMOTE_PROBLEM_ACKNOWLEDGEMENTS, serialized);
         editor.apply();
     }
 
-    private OperationsProfileRegistry.Profile activeOperationsProfile() {
+    private static void stageAcknowledgements(SharedPreferences.Editor editor, String key, String serialized) {
+        if (serialized == null || serialized.isEmpty()) {
+            editor.remove(key);
+        } else {
+            editor.putString(key, serialized);
+        }
+    }
+
+    OperationsProfileRegistry.Profile activeOperationsProfile() {
         synchronized (OPERATIONS_PROFILE_LOCK) {
             return readOperationsProfiles().active();
         }
@@ -555,12 +783,17 @@ final class AppPreferences {
 
     private void writeOperationsProfiles(OperationsProfileRegistry.State state) {
         SharedPreferences.Editor editor = preferences.edit();
+        stageOperationsProfiles(editor, state);
+        removeLegacyOperationsProfile(editor).apply();
+    }
+
+    private void stageOperationsProfiles(
+            SharedPreferences.Editor editor, OperationsProfileRegistry.State state) {
         if (state.profiles.isEmpty()) {
             editor.remove(KEY_OPERATIONS_PROFILES);
         } else {
             editor.putString(KEY_OPERATIONS_PROFILES, OperationsProfileRegistry.serialize(state));
         }
-        removeLegacyOperationsProfile(editor).apply();
     }
 
     private void migrateOperationsProfiles() {

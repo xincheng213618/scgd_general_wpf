@@ -13,6 +13,10 @@ public class FlowNodeManager
 	private Dictionary<string, List<DeviceNode>> AnonymousNodeDevices;
 
 	private readonly object deviceLock = new object();
+	private DeviceRegistrations registrationSnapshot;
+	private int removalDepth;
+
+	private sealed record DeviceRegistrations(Dictionary<string, DeviceNode[]> Named, Dictionary<string, DeviceNode[]> Anonymous);
 
 	public static FlowNodeManager Instance
 	{
@@ -37,26 +41,17 @@ public class FlowNodeManager
 		lock (deviceLock)
 		{
 			string key = device.GetKey();
+			Dictionary<string, List<DeviceNode>> registry = NodeDevices;
 			if (string.IsNullOrEmpty(key))
 			{
 				key = device.DeviceType;
-				if (!string.IsNullOrEmpty(key))
-				{
-					if (!AnonymousNodeDevices.ContainsKey(key))
-					{
-						AnonymousNodeDevices.Add(key, new List<DeviceNode>());
-					}
-					AnonymousNodeDevices[key].Add(device);
-				}
+				if (string.IsNullOrEmpty(key)) return;
+				registry = AnonymousNodeDevices;
 			}
-			else
-			{
-				if (!NodeDevices.ContainsKey(key))
-				{
-					NodeDevices.Add(key, new List<DeviceNode>());
-				}
-				NodeDevices[key].Add(device);
-			}
+			if (!registry.TryGetValue(key, out List<DeviceNode> registered))
+				registry.Add(key, registered = new List<DeviceNode>());
+			registered.Add(device);
+			registrationSnapshot = null;
 		}
 	}
 
@@ -68,8 +63,17 @@ public class FlowNodeManager
 		}
 		lock (deviceLock)
 		{
-			bool removed = RemoveDevice(NodeDevices, device);
-			return RemoveDevice(AnonymousNodeDevices, device) || removed;
+			removalDepth++;
+			try
+			{
+				bool removedNamed = RemoveDevice(NodeDevices, device);
+				return RemoveDevice(AnonymousNodeDevices, device) || removedNamed;
+			}
+			finally
+			{
+				registrationSnapshot = null;
+				removalDepth--;
+			}
 		}
 	}
 
@@ -88,8 +92,17 @@ public class FlowNodeManager
 		Predicate<DeviceNode> shouldRemove = removedDevices.Contains;
 		lock (deviceLock)
 		{
-			RemoveDevices(NodeDevices, shouldRemove);
-			RemoveDevices(AnonymousNodeDevices, shouldRemove);
+			removalDepth++;
+			try
+			{
+				RemoveDevices(NodeDevices, shouldRemove);
+				RemoveDevices(AnonymousNodeDevices, shouldRemove);
+			}
+			finally
+			{
+				registrationSnapshot = null;
+				removalDepth--;
+			}
 		}
 	}
 
@@ -124,8 +137,8 @@ public class FlowNodeManager
 
 	public void UpdateDevice(Dictionary<string, Dictionary<string, DeviceNode>> devices)
 	{
-		GetDeviceSnapshots(out Dictionary<string, List<DeviceNode>> nodeDevices, out Dictionary<string, List<DeviceNode>> anonymousNodeDevices);
-		foreach (KeyValuePair<string, List<DeviceNode>> anonymousNodeDevice in anonymousNodeDevices)
+		DeviceRegistrations snapshot = GetDeviceRegistrations();
+		foreach (KeyValuePair<string, DeviceNode[]> anonymousNodeDevice in snapshot.Anonymous)
 		{
 			if (!devices.ContainsKey(anonymousNodeDevice.Key) || devices[anonymousNodeDevice.Key].Count != 1)
 			{
@@ -141,11 +154,11 @@ public class FlowNodeManager
 		{
 			foreach (KeyValuePair<string, DeviceNode> item2 in device.Value)
 			{
-				if (!nodeDevices.ContainsKey(item2.Key))
+				if (!snapshot.Named.TryGetValue(item2.Key, out DeviceNode[] registered))
 				{
 					continue;
 				}
-				foreach (DeviceNode item3 in nodeDevices[item2.Key])
+				foreach (DeviceNode item3 in registered)
 				{
 					item3.Update(item2.Value);
 				}
@@ -182,8 +195,8 @@ public class FlowNodeManager
 
 	public void UpdateDevice(Dictionary<string, Dictionary<string, MQTTDeviceInfo>> devices)
 	{
-		GetDeviceSnapshots(out Dictionary<string, List<DeviceNode>> nodeDevices, out Dictionary<string, List<DeviceNode>> anonymousNodeDevices);
-		foreach (KeyValuePair<string, List<DeviceNode>> anonymousNodeDevice in anonymousNodeDevices)
+		DeviceRegistrations snapshot = GetDeviceRegistrations();
+		foreach (KeyValuePair<string, DeviceNode[]> anonymousNodeDevice in snapshot.Anonymous)
 		{
 			if (!devices.ContainsKey(anonymousNodeDevice.Key) || devices[anonymousNodeDevice.Key].Count != 1)
 			{
@@ -199,11 +212,11 @@ public class FlowNodeManager
 		{
 			foreach (KeyValuePair<string, MQTTDeviceInfo> item2 in device.Value)
 			{
-				if (!nodeDevices.ContainsKey(item2.Key))
+				if (!snapshot.Named.TryGetValue(item2.Key, out DeviceNode[] registered))
 				{
 					continue;
 				}
-				foreach (DeviceNode item3 in nodeDevices[item2.Key])
+				foreach (DeviceNode item3 in registered)
 				{
 					item3.Update(item2.Value);
 				}
@@ -217,15 +230,21 @@ public class FlowNodeManager
 		{
 			AnonymousNodeDevices.Clear();
 			NodeDevices.Clear();
+			registrationSnapshot = null;
 		}
 	}
 
-	private void GetDeviceSnapshots(out Dictionary<string, List<DeviceNode>> nodeDevices, out Dictionary<string, List<DeviceNode>> anonymousNodeDevices)
+	private DeviceRegistrations GetDeviceRegistrations()
 	{
 		lock (deviceLock)
 		{
-			nodeDevices = NodeDevices.ToDictionary(item => item.Key, item => item.Value.ToList());
-			anonymousNodeDevices = AnonymousNodeDevices.ToDictionary(item => item.Key, item => item.Value.ToList());
+			// Device equality can reenter during removal. A partial view must never be cached.
+			if (removalDepth != 0) return CopyDeviceRegistrations();
+			return registrationSnapshot ??= CopyDeviceRegistrations();
 		}
 	}
+
+	private DeviceRegistrations CopyDeviceRegistrations() => new(
+		NodeDevices.ToDictionary(item => item.Key, item => item.Value.ToArray()),
+		AnonymousNodeDevices.ToDictionary(item => item.Key, item => item.Value.ToArray()));
 }

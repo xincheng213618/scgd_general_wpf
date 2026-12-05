@@ -105,6 +105,7 @@ public sealed class EngineSpectrumResultTests
         Assert.Equal(5f, stored.VResult);
         Assert.Equal(1000f, stored.IResult);
         Assert.Equal(invalid, JsonConvert.DeserializeObject<float[]>(stored.fPL!)![1]);
+        Assert.Equal(invalid, new ViewResultSpectrum(stored, minimumLuminance: null).CreateRawExportRecord(false).Samples[1]);
         Assert.Equal(invalid, JObject.Parse(stored.CieDataEx!)[nameof(COLOR_PARA.fx)]!.Value<float>());
         Assert.Equal(invalid, capture.Data.fx);
         Assert.Equal(invalid, capture.Data.fPL[1]);
@@ -132,6 +133,97 @@ public sealed class EngineSpectrumResultTests
         Assert.Equal(upstream ? 123 : (int?)null, model.SmuDataId);
         Assert.Equal(.025f, JObject.Parse(model.Params!)["Current"]!.Value<float>());
         if (upstream) Assert.Equal(25, JObject.Parse(model.Params!)["SMUData"]!["I"]!.Value<double>());
+    }
+
+    [Fact]
+    public void ManagedEqeKeepsTheLegacyWavelengthGridAndCalibratedResult()
+    {
+        float[] samples = new float[10000];
+        samples[0] = 1;
+        samples[4000] = .25f;
+        samples[4001] = 100;
+        var data = new COLOR_PARA
+        {
+            fSpect1 = 380, fSpect2 = 780, fInterval = .1f, fPL = samples, fPlambda = .5f,
+            fCIEx = 3, fCIEy = 6, fCIEz = 2, fCIEy_2015 = 7, fx_2015 = .25f, fPh = 5
+        };
+        var parameters = new LocalSpectrumParameters { Eqe = true, AFactor = 2.5, Voltage = 4, Current = .025f };
+
+        var capture = LocalSpectrumNative.CreateEqeCapture(data, parameters);
+        var eqe = Assert.IsType<COLOR_PARA_EQE>(capture.EqeData);
+        var stored = LocalSpectrumResultService.CreateModel(capture, parameters);
+        const double expectedPhotons = (.125 * 380e-9 + .03125 * 780e-9) / (6.62607015e-34 * 299792458.0);
+
+        Assert.Equal(expectedPhotons * 1.602176634e-19 / parameters.Current, eqe.dEqe, precision: 12);
+        Assert.Equal(15f, eqe.dIm);
+        Assert.Equal(.15625, eqe.dW, precision: 12);
+        Assert.Equal(150.0, eqe.dP, precision: 5);
+        Assert.Equal((double)parameters.Current, eqe.dCurrent);
+        Assert.Equal(25f, stored.IResult);
+        Assert.Equal(1.25f, capture.Data.fPlambda);
+        Assert.Equal(5f, capture.Data.fPh);
+        Assert.Equal(0f, capture.Data.fCIEy);
+        Assert.Equal(0f, capture.Data.fCIEy_2015);
+        Assert.Equal(0f, capture.Data.fx_2015);
+        Assert.Equal(4001, eqe.fPL.Length);
+        Assert.Equal(1f, eqe.fPL[0]);
+        Assert.Equal(.25f, eqe.fPL[^1]);
+        Assert.Equal(eqe.fPL, capture.Data.fPL);
+        Assert.NotSame(eqe.fPL, capture.Data.fPL);
+        Assert.Equal(eqe.fPL, JsonConvert.DeserializeObject<float[]>(stored.fPL!));
+    }
+
+    [Theory]
+    [InlineData(4f, 15f, 150d, "150")]
+    [InlineData(-4f, 15f, -150d, "-150")]
+    [InlineData(4f, 0f, 0d, "0")]
+    [InlineData(0f, 15f, null, "")]
+    public void EqeEfficacyPreservesValueAndAvailabilityThroughFlowDisplayHistoryAndCsv(
+        float voltage, float luminousFlux, double? expected, string csvValue)
+    {
+        using var db = CreateSpectrumDatabase();
+        var parameters = new LocalSpectrumParameters { Eqe = true, Voltage = voltage, Current = .025f };
+        parameters.Validate();
+        var data = new COLOR_PARA
+        {
+            fPL = new float[4001], fRi = [], fCIEy = luminousFlux, fPlambda = .5f,
+            fSpect1 = 380, fSpect2 = 780, fInterval = .1f
+        };
+        data.fPL[0] = 1;
+        var capture = LocalSpectrumNative.CreateEqeCapture(data, parameters);
+        var live = DeviceSpectrum.CreateLocalSpectrumView(capture);
+        JObject payload = JObject.Parse(JsonConvert.SerializeObject(new { EqeData = capture.CreateFlowEqeData() }));
+        var eqe = Assert.IsType<JObject>(payload["EqeData"]);
+        Assert.Equal(expected.HasValue ? JTokenType.Float : JTokenType.Null, eqe["dP"]!.Type);
+        Assert.True(eqe.Value<double>("dEqe") > 0);
+        Assert.Equal(luminousFlux, eqe.Value<float>("dIm"));
+        Assert.Equal(.05, eqe.Value<double>("dW"), 12);
+        var stored = LocalSpectrumResultService.CreateModel(capture, parameters);
+        int id = db.Insertable(stored).ExecuteReturnIdentity();
+        var row = db.Queryable<SpectumResultEntity>().Single(result => result.Id == id);
+        var history = new ViewResultSpectrum(row, minimumLuminance: null);
+
+        Assert.Equal(live.LuminousEfficacy, history.LuminousEfficacy);
+        Assert.Equal(stored.LuminousEfficacy, row.LuminousEfficacy);
+        Assert.Equal(live.Eqe, history.Eqe);
+        Assert.Equal(expected.HasValue, history.LuminousEfficacy.HasValue);
+        if (expected is double efficacy) Assert.Equal(efficacy, history.LuminousEfficacy!.Value, 5);
+
+        row.LuminousEfficacy = null;
+        var legacy = new ViewResultSpectrum(row, minimumLuminance: null);
+        Assert.Equal(expected, legacy.LuminousEfficacy);
+        row.Params = null;
+        Assert.Null(new ViewResultSpectrum(row, minimumLuminance: null).LuminousEfficacy);
+
+        string path = Path.GetTempFileName();
+        try
+        {
+            SpectrumCsvExportHelper.ExportLuminousFluxMode(path, [legacy]);
+            string[] lines = File.ReadAllLines(path);
+            int column = Array.IndexOf(lines[0].Split(','), "LuminousEfficacy(lm/W)");
+            Assert.Equal(csvValue, lines[1].Split(',')[column]);
+        }
+        finally { File.Delete(path); }
     }
 
     [Theory]
@@ -178,6 +270,46 @@ public sealed class EngineSpectrumResultTests
             Assert.Equal(samples, result.CreateRawExportRecord(false).Samples);
         }
         finally { ConfigService.SetInstance(previous); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StoredNumericSamplesMatchTheLegacyReaderBitForBit(bool fileBacked)
+    {
+        const string json = " [ /* measured */ -0.0, -16777217, 1.2345678901e-30, 9007199791611905, 1.0000000596046448 ] /* end */";
+        int[] expected = JToken.Parse(json).ToObject<float[]>()!.Select(BitConverter.SingleToInt32Bits).ToArray();
+        var source = new SpectumResultEntity { fPL = json, fSpect1 = 500, fSpect2 = 504, fInterval = 1 };
+        string? file = null;
+        try
+        {
+            if (fileBacked)
+            {
+                file = Path.GetTempFileName();
+                File.WriteAllText(file, json);
+                source.fPL_file_name = file;
+                source.fPL = "[0]";
+            }
+
+            var result = new ViewResultSpectrum(source, minimumLuminance: null);
+            Assert.Equal(expected, result.fPL.Select(BitConverter.SingleToInt32Bits));
+            Assert.Equal(expected, result.CreateRawExportRecord(false).Samples.Select(BitConverter.SingleToInt32Bits));
+        }
+        finally
+        {
+            if (file != null) File.Delete(file);
+        }
+    }
+
+    [Theory]
+    [InlineData("[1,2")]
+    [InlineData("[1] [2]")]
+    public void StoredNumericSamplesKeepTheLegacyReadError(string json)
+    {
+        JsonReaderException expected = Assert.Throws<JsonReaderException>(() => JToken.Parse(json));
+        var source = new SpectumResultEntity { fPL = json };
+        JsonReaderException actual = Assert.Throws<JsonReaderException>(() => new ViewResultSpectrum(source, minimumLuminance: null));
+        Assert.Equal(expected.Message, actual.Message);
     }
 
     [Theory]

@@ -46,6 +46,7 @@
     <string name="operations_live_monitor_failed">本轮观察失败</string>
     <string name="operations_live_monitor_failure_details">%1$s\n\n持续观察本身不会删除配对资料或修改检测流程；只有你明确确认取消动作后才会介入当前检测。</string>
     <string name="operations_keystore_busy_details">设备私钥只保存在 Android Keystore，不会写入二维码、网址或应用配置。</string>
+    <string name="operations_profile_repair_guidance">请确认手机与电脑位于同一可信局域网，并重新扫描电脑端短时配对码。\n不会回退到 URL token。</string>
     <string name="operations_reminder_manage_title">运维提醒</string>
     <string name="operations_reminder_manage_message">异常首次出现或同类状态产生新脱敏证据时提醒；普通轮询时间变化不会重复提醒。通知不显示端点、设备身份、日志或检测数据。可以发送一条带“测试提醒”标识的通知；当前守护记录有需关注项时，点开还能验证问题定位。</string>
     <string name="operations_reminder_permission_title">开启运维提醒</string>

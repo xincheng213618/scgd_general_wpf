@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -207,33 +208,40 @@ namespace ColorVision.FileIO
 
         private static byte[] Serialize(IReadOnlyDictionary<string, CVFileProperty> properties, long pixelEnd)
         {
-            using (var memory = new MemoryStream())
-            using (var writer = new BinaryWriter(memory, Utf8, true))
+            var entries = properties.OrderBy(static entry => entry.Key, StringComparer.Ordinal).ToArray();
+            int bodyLength = 0;
+            foreach (var entry in entries)
             {
-                foreach (var entry in properties.OrderBy(item => item.Key, StringComparer.Ordinal))
-                {
-                    if (string.IsNullOrWhiteSpace(entry.Key) || entry.Value == null || entry.Value.Value.Length > MaximumMetadataBytes)
-                        throw new ArgumentException("Invalid metadata property.");
-                    byte[] kind = Utf8.GetBytes(entry.Key);
-                    if (kind.Length == 0 || kind.Length > 4096) throw new ArgumentException("Metadata kind is too long.");
-                    writer.Write(kind.Length);
-                    writer.Write(kind);
-                    writer.Write(entry.Value.Version);
-                    writer.Write(entry.Value.Value.Length);
-                    writer.Write(entry.Value.Value);
-                    if (memory.Length > MaximumMetadataBytes) throw new InvalidDataException("CV metadata exceeds the supported size.");
-                }
-                long bodyLength = memory.Length;
-                byte[] hash;
-                using (SHA256 sha = SHA256.Create()) hash = sha.ComputeHash(memory.ToArray());
-                writer.Write(Magic);
-                writer.Write((uint)1);
-                writer.Write((uint)properties.Count);
-                writer.Write(pixelEnd);
-                writer.Write(bodyLength);
-                writer.Write(hash);
-                return memory.ToArray();
+                if (string.IsNullOrWhiteSpace(entry.Key) || entry.Value == null || entry.Value.Value.Length > MaximumMetadataBytes)
+                    throw new ArgumentException("Invalid metadata property.");
+                int kindLength = Utf8.GetByteCount(entry.Key);
+                if (kindLength == 0 || kindLength > 4096) throw new ArgumentException("Metadata kind is too long.");
+                bodyLength += 3 * sizeof(int) + kindLength + entry.Value.Value.Length;
+                if (bodyLength > MaximumMetadataBytes) throw new InvalidDataException("CV metadata exceeds the supported size.");
             }
+
+            byte[] tail = GC.AllocateUninitializedArray<byte>(bodyLength + FooterLength);
+            Span<byte> remaining = tail.AsSpan(0, bodyLength);
+            foreach (var entry in entries)
+            {
+                int kindLength = Utf8.GetBytes(entry.Key.AsSpan(), remaining[sizeof(int)..]);
+                BinaryPrimitives.WriteInt32LittleEndian(remaining, kindLength);
+                remaining = remaining[(sizeof(int) + kindLength)..];
+                BinaryPrimitives.WriteUInt32LittleEndian(remaining, entry.Value.Version);
+                byte[] value = entry.Value.Value;
+                BinaryPrimitives.WriteInt32LittleEndian(remaining[sizeof(uint)..], value.Length);
+                value.AsSpan().CopyTo(remaining[(sizeof(uint) + sizeof(int))..]);
+                remaining = remaining[(sizeof(uint) + sizeof(int) + value.Length)..];
+            }
+
+            Span<byte> footer = tail.AsSpan(bodyLength);
+            Magic.AsSpan().CopyTo(footer);
+            BinaryPrimitives.WriteUInt32LittleEndian(footer[8..], 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(footer[12..], (uint)entries.Length);
+            BinaryPrimitives.WriteInt64LittleEndian(footer[16..], pixelEnd);
+            BinaryPrimitives.WriteInt64LittleEndian(footer[24..], bodyLength);
+            SHA256.HashData(tail.AsSpan(0, bodyLength), footer[32..]);
+            return tail;
         }
 
         private static (long Start, long End, CVFilePixelLayout Layout) GetPixelRange(Stream stream)

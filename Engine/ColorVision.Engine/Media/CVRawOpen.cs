@@ -2,6 +2,8 @@ using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 #pragma warning disable CA1863,CS8604
 #pragma warning disable CA1001
 using ColorVision.Common.MVVM;
+using ColorVision.Algorithms;
+using ColorVision.Engine.FlowProcessing.Algorithms;
 using ColorVision.Engine.Services.Devices.Algorithm.Views;
 using ColorVision.Engine.Services.POI;
 using ColorVision.Engine.Services.Devices.Camera.Local;
@@ -22,8 +24,10 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,10 +39,11 @@ using System.Windows.Threading;
 
 namespace ColorVision.Engine.Media
 {
-    public record class CalibratedImageCapability(EditorContext EditorContext) : IAsyncImageOpen, IImageOpenContentLifetime, IIEditorToolContextMenu, IImageContentCapability
+    public record class CalibratedImageCapability(EditorContext EditorContext) : IAsyncImageOpen, IImageOpenContentLifetime, IIEditorToolContextMenu, IImageContentCapability, IImageLuminanceSource
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CVRawOpen));
         public long? GetCachedFileLength(string filePath) => CVFileReadCache.GetCachedLength(filePath);
+        private LocalCameraPreview? _capturedRaw;
         private readonly object _bufferSync = new();
         private CvRawPixelBuffer _rawPixels = new();
         private readonly SemaphoreSlim _fileOpenGate = new(1, 1);
@@ -92,11 +97,6 @@ namespace ColorVision.Engine.Media
 
         private bool CanCalculateCieForCurrentRaw()
         {
-            if (EditorContext.Config.GetProperties<bool>("IsCVCIE"))
-            {
-                return false;
-            }
-
             string? filePath = GetCurrentFilePath();
             if (string.IsNullOrWhiteSpace(filePath) || !(CVFileReadCache.GetCachedLength(filePath).HasValue || File.Exists(filePath)))
             {
@@ -110,6 +110,10 @@ namespace ColorVision.Engine.Media
 
             return EditorContext.Config.GetProperties<int>("CVRawSourceChannel") == 3;
         }
+
+        private string GetManualCieTitle() => EditorContext.Config.GetProperties<ColorCalibrationSnapshot>(RawCalibrationInformationProvider.MetadataKey) != null
+            ? ColorVision.Engine.Properties.Resources.Engine_Msg_CorrectCieCalibration
+            : ColorVision.Engine.Properties.Resources.Engine_Msg_CalculateCie;
 
         private static double ResolveDialogExposure(float[]? exposureValues, int index)
         {
@@ -196,6 +200,7 @@ namespace ColorVision.Engine.Media
             CVRawManualCieConfig config = CreateManualCieConfig(filePath, rawHeader);
             CVRawManualCieWindow propertyEditorWindow = new CVRawManualCieWindow(config)
             {
+                Title = GetManualCieTitle(),
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
             };
@@ -217,8 +222,7 @@ namespace ColorVision.Engine.Media
                     CVCIEFile rawFile = CVFileUtil.OpenLocalCVFile(filePath);
                     try
                     {
-                        var result = CVRawManualCieCalculator.Calculate(rawFile, config);
-                        result.Snapshot.Save(filePath, canReplay: true);
+                        var result = CVRawManualCieCalculator.CalculateAndSave(filePath, rawFile, config);
                         return (Result: result, Raw: rawFile, Metadata: ReadCvFileViewMetadata(filePath, null));
                     }
                     catch { rawFile.Dispose(); throw; }
@@ -294,6 +298,42 @@ namespace ColorVision.Engine.Media
             }
         }
 
+        public ValueTask<AlgorithmImageBuffer?> AcquireLuminanceAsync(double dpiX, double dpiY, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (_bufferSync)
+            {
+                if (_fileMeasurements is { } file)
+                    return new(Task.Run<AlgorithmImageBuffer?>(() => file.ReadLuminance(dpiX, dpiY, cancellationToken), cancellationToken));
+                if (_measurementBuffer is not { } buffer) return new((AlgorithmImageBuffer?)null);
+                return new(Task.Run<AlgorithmImageBuffer?>(() =>
+                {
+                    int channel = buffer.Channels == 3 ? 1 : 0;
+                    int stride = checked(buffer.Width * sizeof(float));
+                    byte[] data = buffer.RawSource is { } raw ? raw.CreateChannel(channel, cancellationToken)
+                        : buffer.Borrow((ptr, _) =>
+                        {
+                            int length = checked(stride * buffer.Height);
+                            var values = GC.AllocateUninitializedArray<byte>(length);
+                            Marshal.Copy(IntPtr.Add(ptr, checked(channel * length)), values, 0, length);
+                            return values;
+                        });
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return new AlgorithmImageBuffer(buffer.Width, buffer.Height, stride, AlgorithmImageFormat.Gray32Float, data, dpiX, dpiY);
+                }, cancellationToken));
+            }
+        }
+
+        public ValueTask<AlgorithmResult> CheckRingGhostSaturationAsync(AlgorithmResult result, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (_bufferSync)
+            {
+                if (_measurementBuffer?.RawSource is not { } raw) return new(result);
+                return new(Task.Run(() => LocalRingGhostRawSaturation.Apply(result, raw, cancellationToken), cancellationToken));
+            }
+        }
+
         internal ValueTask<PoiMeasurementBuffer> PrepareMeasurementAsync()
         {
             lock (_bufferSync)
@@ -344,8 +384,31 @@ namespace ColorVision.Engine.Media
                 file = _fileMeasurements;
                 if (ReferenceEquals(file, _failedFileProbe)) file = null;
             }
-            if (buffer != null) return new(CalculateBufferedProbe(buffer, point));
+            if (buffer != null)
+            {
+                // A TIFF-backed probe can wait for another reader to finish materializing RAW or XYZ.
+                if (buffer.RawSource?.UsesBackgroundProbe == true) return new(CalculateDeferredProbeAsync(buffer, point, token));
+                return new(CalculateBufferedProbe(buffer, point));
+            }
             return file == null ? new((CvcieProbeResult?)null) : new(CalculateFileProbeAsync(file, point, token));
+        }
+
+        private async Task<CvcieProbeResult?> CalculateDeferredProbeAsync(PoiMeasurementBuffer buffer, PoiMeasurementPoint point, CancellationToken token)
+        {
+            try
+            {
+                CvcieProbeResult result = await Task.Run(() =>
+                    new CvcieProbeResult(buffer.Channels, buffer.RawSource!.Calculate([point], false, token)[0]), token);
+                token.ThrowIfCancellationRequested();
+                lock (_bufferSync) return ReferenceEquals(buffer, _measurementBuffer) ? result : null;
+            }
+            catch (ObjectDisposedException)
+            {
+                token.ThrowIfCancellationRequested();
+                lock (_bufferSync)
+                    if (!ReferenceEquals(buffer, _measurementBuffer)) return null;
+                throw;
+            }
         }
 
         private async Task<CvcieProbeResult?> CalculateFileProbeAsync(CvcieFileMeasurements file, PoiMeasurementPoint point, CancellationToken token)
@@ -476,25 +539,43 @@ namespace ColorVision.Engine.Media
             if (File.Exists(pointsPath))
             {
                 log.Info("ShowDateFilePath:" + pointsPath);
-                string[] lines = File.ReadAllLines(pointsPath);
-                string[] dimensions = lines[0].Split(',');
-                _ = int.Parse(dimensions[0]);
-                _ = int.Parse(dimensions[1]);
-                pointRows = new();
-                for (int lineIndex = 2; lineIndex < lines.Length; lineIndex++)
-                {
-                    string[] xy = lines[lineIndex].Split(',');
-                    List<Point> points = new();
-                    for (int i = 0; i < xy.Length; i += 4)
-                    {
-                        if (double.TryParse(xy[i], out var x) && double.TryParse(xy[i + 1], out var y))
-                            points.Add(new Point(x, y));
-                    }
-                    pointRows.Add(points);
-                }
+                pointRows = ReadOverlayPointRows(pointsPath);
             }
 
             return new(meta, index, parameters, null, null, pointRows, null);
+        }
+
+        internal static List<List<Point>> ReadOverlayPointRows(string path)
+        {
+            using var reader = new StreamReader(path);
+            string[] dimensions = (reader.ReadLine() ?? throw new IndexOutOfRangeException()).Split(',');
+            _ = int.Parse(dimensions[0]);
+            _ = int.Parse(dimensions[1]);
+            _ = reader.ReadLine(); // The legacy format has a second, descriptive header.
+
+            var rows = new List<List<Point>>();
+            while (reader.ReadLine() is string line)
+            {
+                var points = new List<Point>();
+                ReadOnlySpan<char> row = line.AsSpan();
+                var coordinates = row.Split(',');
+                while (coordinates.MoveNext())
+                {
+                    bool hasX = double.TryParse(row[coordinates.Current], out double x);
+                    if (!coordinates.MoveNext())
+                    {
+                        if (hasX) throw new IndexOutOfRangeException();
+                        break;
+                    }
+                    if (hasX && double.TryParse(row[coordinates.Current], out double y))
+                        points.Add(new Point(x, y));
+
+                    // The other two fields in each group are not used for the overlay.
+                    if (!coordinates.MoveNext() || !coordinates.MoveNext()) break;
+                }
+                rows.Add(points);
+            }
+            return rows;
         }
 
         private CvRawLayerController? InitializeCvFileView(ImageView imageView, string filePath, string displayedLayerId, bool hasRgbLayers,
@@ -806,30 +887,15 @@ namespace ColorVision.Engine.Media
         }
 
         private static (int Channels, PoiMeasurementResult[] Results) CalculateViewPoi(
-            PoiMeasurementBuffer buffer, List<ViewPoiRequest> requests, CancellationToken token)
-        {
-            var results = new PoiMeasurementResult[requests.Count];
-            var standard = new List<PoiMeasurementPoint>();
-            var indices = new List<int>();
-            for (int i = 0; i < requests.Count; i++)
-            {
-                token.ThrowIfCancellationRequested();
-                if (requests[i].Region is ClosedPixelRegion region)
-                {
-                    try { results[i] = PoiMeasurementService.CalculateRegion(buffer, region, true); }
-                    catch (ArgumentException error) { throw new ArgumentException($"区域 {requests[i].Point.Name}：{error.Message}", error); }
-                }
-                else { standard.Add(requests[i].MeasurementPoint); indices.Add(i); }
-            }
-            token.ThrowIfCancellationRequested();
-            PoiMeasurementResult[] legacy = PoiMeasurementService.CalculateRaw(buffer, standard);
-            for (int i = 0; i < legacy.Length; i++) results[indices[i]] = legacy[i];
-            return (buffer.Channels, results);
-        }
+            PoiMeasurementBuffer buffer, IReadOnlyList<CvcieFilePoiRequest> requests, CancellationToken token)
+            => CvcieFileMeasurements.CalculateBatch(requests, buffer.Channels, token,
+                region => PoiMeasurementService.CalculateRegion(buffer, region, true),
+                points => PoiMeasurementService.CalculateRaw(buffer, points));
 
         private async Task<(int Channels, PoiMeasurementResult[] Results)> CalculateViewPoiAsync(
             List<ViewPoiRequest> regions, CancellationToken token)
         {
+            var requests = regions.Select(region => new CvcieFilePoiRequest(region.MeasurementPoint, region.Region, region.Point.Name)).ToArray();
             CvcieFileMeasurements? file;
             lock (_bufferSync)
             {
@@ -839,11 +905,11 @@ namespace ColorVision.Engine.Media
 
             if (file != null)
             {
-                var requests = regions.Select(region => new CvcieFilePoiRequest(region.MeasurementPoint, region.Region, region.Point.Name)).ToArray();
-                var sparse = await Task.Run(() => file.TryCalculateSparse(requests, token), token);
+                var fromFile = await Task.Run(() => file.TryCalculateSparse(requests, token)
+                    ?? file.TryCalculateMapped(requests, token), token);
                 token.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(file, _fileMeasurements)) throw new OperationCanceledException(token);
-                if (sparse is { } measured) return measured;
+                if (fromFile is { } measured) return measured;
             }
 
             PoiMeasurementBuffer buffer = await PrepareMeasurementAsync();
@@ -851,8 +917,8 @@ namespace ColorVision.Engine.Media
             if (!ReferenceEquals(buffer, _measurementBuffer)) throw new OperationCanceledException(token);
             using PoiMeasurementBuffer? snapshot = buffer.SharePlanarData();
             return snapshot == null
-                ? CalculateViewPoi(buffer, regions, token)
-                : await Task.Run(() => CalculateViewPoi(snapshot, regions, token), token);
+                ? CalculateViewPoi(buffer, requests, token)
+                : await Task.Run(() => CalculateViewPoi(snapshot, requests, token), token);
         }
 
         private static PoiPoint CreateCirclePoint(string name, int x, int y, int diameter)
@@ -995,17 +1061,34 @@ namespace ColorVision.Engine.Media
                     })
                 });
             }
-            if (CVFileUtil.IsCIEFile(GetCurrentFilePath() ?? string.Empty)) menuItems.Add(new MenuItemMetadata()
+            LocalCameraPreview? capturedRaw = GetCapturedRawExportSource();
+            WeakReference<LocalCameraPreview>? captureReference = capturedRaw == null ? null : new(capturedRaw);
+            string? exportPath = GetExportSourcePath();
+            if (captureReference != null || exportPath != null) menuItems.Add(new MenuItemMetadata()
             {
                 Header = ColorVision.Engine.Properties.Resources.Export,
                 GuidId = "CVCIEExport",
                 Order = 301,
-                Command = new RelayCommand(a =>
+                Command = new RelayCommand(_ =>
                 {
-                    if (EditorContext.Config.GetProperties<string>("FilePath") is string FilePath && (CVFileReadCache.GetCachedLength(FilePath).HasValue || File.Exists(FilePath)))
+                    if (captureReference != null)
                     {
-                        new ExportCVCIE(FilePath).ShowDialog();
+                        if (captureReference.TryGetTarget(out var source) && ReferenceEquals(GetCapturedRawExportSource(), source))
+                            new ExportCVCIE(new VExportCIE(source)).ShowDialog();
+                        return;
                     }
+                    if (exportPath == null || !string.Equals(GetExportSourcePath(), exportPath, StringComparison.OrdinalIgnoreCase)) return;
+                    try
+                    {
+                        using (CVFileReadCache.OpenRead(exportPath, populateCache: false)) { }
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        MessageBox.Show(string.Format(CultureInfo.CurrentCulture, ColorVision.Engine.Properties.Resources.ExportFailedMessage, error.Message),
+                            ColorVision.Engine.Properties.Resources.Export, MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                    new ExportCVCIE(exportPath).ShowDialog();
                 })
             });
 
@@ -1013,7 +1096,7 @@ namespace ColorVision.Engine.Media
             {
                 menuItems.Add(new MenuItemMetadata()
                 {
-                    Header = ColorVision.Engine.Properties.Resources.Engine_Msg_CalculateCie,
+                    Header = GetManualCieTitle(),
                     GuidId = "CVRawCalculateCIE",
                     Order = 302,
                     Command = new RelayCommand(_ => ShowManualCieDialog())
@@ -1032,6 +1115,39 @@ namespace ColorVision.Engine.Media
                 menuItems.Add(menuItemMetadata);
             }
             return menuItems;
+        }
+
+        private LocalCameraPreview? GetCapturedRawExportSource()
+        {
+            if (!ReferenceEquals(EditorContext.IImageOpen, this) || _capturedRaw is not { } capturedRaw) return null;
+            return string.Equals(capturedRaw.RawFilePath, EditorContext.Config.FilePath, StringComparison.OrdinalIgnoreCase)
+                && ReferenceEquals(capturedRaw.RawCalibration, EditorContext.Config.GetProperties<ColorCalibrationSnapshot>(RawCalibrationInformationProvider.MetadataKey))
+                ? capturedRaw : null;
+        }
+
+        internal void BindCapturedRawImage(LocalCameraPreview capture)
+        {
+            _capturedRaw = capture;
+            ImageViewConfig config = EditorContext.Config;
+            if (!string.IsNullOrWhiteSpace(capture.RawFilePath))
+            {
+                config.SetImageMetadata(ImageViewPropertyKeys.FilePath, capture.RawFilePath, nameof(CVRawOpen), "当前采集帧保存的 CVRAW 路径");
+                config.SetImageMetadata(ImageViewPropertyKeys.FileSource, capture.RawFilePath, nameof(CVRawOpen), "当前采集帧保存的 CVRAW 路径");
+                config.SetImageMetadata(ImageViewPropertyKeys.FileName, Path.GetFileName(capture.RawFilePath), nameof(CVRawOpen), "当前文件名");
+            }
+            config.SetImageMetadata("FileExtType", CVType.Raw, nameof(CVRawOpen), "相机 RAW 数据格式");
+            config.SetImageMetadata("CVRawSourceChannel", capture.Metadata.Channels, nameof(CVRawOpen), "CVRAW 原始通道数");
+            config.SetImageMetadata("CVRawSourceBpp", capture.Metadata.SourceBpp, nameof(CVRawOpen), "CVRAW 原始位深");
+            config.SetImageMetadata(RawCalibrationInformationProvider.MetadataKey, capture.RawCalibration, nameof(CVRawOpen), "本次采集的色度校正参数（只读）");
+            EditorContext.IImageOpen = this;
+        }
+
+        private string? GetExportSourcePath()
+        {
+            if (!ReferenceEquals(EditorContext.IImageOpen, this)) return null;
+            string? path = EditorContext.Config.GetProperties<string>(ImageViewPropertyKeys.FileSource);
+            return !string.IsNullOrWhiteSpace(path) && string.Equals(path, GetCurrentFilePath(), StringComparison.OrdinalIgnoreCase)
+                && EditorContext.Config.GetProperties<CVType>("FileExtType") is CVType.Raw or CVType.CIE ? path : null;
         }
 
         public static string FormatMessage(string template, PoiResultCIExyuvData properties)
@@ -1055,6 +1171,7 @@ namespace ColorVision.Engine.Media
 
         public async Task ReleaseContentAsync(bool reuseBuffers)
         {
+            _capturedRaw = null;
             Interlocked.Increment(ref _latestOpenRequest);
             ReplaceMeasurementBuffer(null);
             _probeOptions = null;
@@ -1095,6 +1212,7 @@ namespace ColorVision.Engine.Media
             cancellationToken.ThrowIfCancellationRequested();
             ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
+            _capturedRaw = null;
             context.ImageView.AttachImageContentCapability(null);
             string requestedFilePath = filePath;
             long requestId = Interlocked.Increment(ref _latestOpenRequest);
@@ -1261,7 +1379,7 @@ namespace ColorVision.Engine.Media
                         }
                         finally { source?.Dispose(); }
                     }
-                    bool stagedLuminance = false;
+                    bool stagedFloatDisplay = false;
                     async Task<CVCIEFile> LoadLuminanceAsync()
                     {
                         usesLuminance = true;
@@ -1280,7 +1398,7 @@ namespace ColorVision.Engine.Media
                                     VerifyStagingTarget(initialTarget);
                                     return EditableBitmapCopy.CreateAsync(width, height, 96, 96, PixelFormats.Gray8, null, writer.Write, cancellationToken);
                                 }, DispatcherPriority.Normal, cancellationToken).Task.Unwrap();
-                                stagedLuminance = true;
+                                stagedFloatDisplay = true;
                             }
                             else displayBitmap = MediaHelper.RenderFloatChannel(source, width, height, plane.Bpp, cancellationToken);
                             return plane;
@@ -1332,7 +1450,20 @@ namespace ColorVision.Engine.Media
                         displaySource!.ReleaseCachedPixelStream();
                     }
                     if (displayBitmap == null && cVCIEFile.Channels == 1 && cVCIEFile.Bpp is 32 or 64)
-                        displayBitmap = MediaHelper.RenderFloatChannel(cVCIEFile, cancellationToken);
+                    {
+                        int width = cVCIEFile.Cols, height = cVCIEFile.Rows;
+                        if (displaySource?.Decoded is { } decoded && EditableBitmapCopy.ShouldCopyInBackground(width, height, PixelFormats.Gray8.BitsPerPixel))
+                        {
+                            Action<IntPtr, int> write = MediaHelper.PrepareDecodedFloatChannelWriter(decoded, cancellationToken);
+                            displayBitmap = await view.Dispatcher.InvokeAsync(() =>
+                            {
+                                VerifyStagingTarget(initialTarget);
+                                return EditableBitmapCopy.CreateAsync(width, height, 96, 96, PixelFormats.Gray8, null, write, cancellationToken);
+                            }, DispatcherPriority.Normal, cancellationToken).Task.Unwrap();
+                            stagedFloatDisplay = true;
+                        }
+                        else displayBitmap = MediaHelper.RenderFloatChannel(cVCIEFile, cancellationToken, displaySource?.Decoded);
+                    }
                     using OpenCvSharp.Mat? loadedMat = displayBitmap == null && !cachedRawReuse.HasValue && displaySource?.Decoded == null
                         ? cVCIEFile.ToMat(showErrors: false) : null;
                     OpenCvSharp.Mat? mat = displayBitmap == null ? displaySource?.Decoded ?? loadedMat : null;
@@ -1343,7 +1474,7 @@ namespace ColorVision.Engine.Media
                     await view.Dispatcher.InvokeAsync(async () =>
                     {
                         VerifyOpenTarget();
-                        WriteableBitmap? editableDisplay = displaySource?.StreamedRaw != null || stagedRaw.HasValue || stagedLuminance
+                        WriteableBitmap? editableDisplay = displaySource?.StreamedRaw != null || stagedRaw.HasValue || stagedFloatDisplay
                             || (isRaw && srgb is { IsFrozen: false }) ? displayBitmap : null;
                         (ImageSource? Source, long Revision, long ContentVersion)? stagingTarget =
                             editableDisplay != null || cachedRawReuse.HasValue || (isRaw && srgb != null) ? initialTarget : null;
@@ -1451,7 +1582,7 @@ namespace ColorVision.Engine.Media
                         {
                             view.SetImageSource(source, view.EnableEditorImageServices, configureDefaultLayerController: false);
                             VerifyPublishedSource();
-                            view.UpdateZoomAndScale();
+                            view.FitOpenedImage(cancellationToken);
                         }
                         VerifyPublishedSource();
                         view.AttachImageContentCapability(this);

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
 
 DEFAULT_RETENTION_LIMIT = 500
+RELEASE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 
 def _text(value: Any) -> str | None:
@@ -30,6 +32,12 @@ def _filename(value: Any) -> str | None:
     if not text:
         return None
     return text.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or None
+
+
+def _release_id(value: Any) -> str | None:
+    if isinstance(value, str) and RELEASE_ID.fullmatch(value) and not value.endswith("."):
+        return value
+    return None
 
 
 def _retention_summary(value: Any) -> dict[str, Any] | None:
@@ -87,6 +95,8 @@ def _public_entry(record: dict[str, Any], sequence: int) -> dict[str, Any]:
         "timestamp": _text(record.get("timestamp")),
         "status": status,
         "source": _text(record.get("source")),
+        "release_id": _release_id(record.get("release_id")),
+        "previous_release_id": _release_id(record.get("previous_release_id")),
         "commit": commit,
         "previous_commit": _text(record.get("previous_commit")),
         "backup_name": _filename(record.get("backup_path")),

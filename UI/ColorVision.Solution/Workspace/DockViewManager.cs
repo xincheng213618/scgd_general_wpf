@@ -25,7 +25,7 @@ namespace ColorVision.Solution.Workspace
         /// 控件 → LayoutDocument 的映射
         /// </summary>
         private static readonly Dictionary<Control, LayoutDocument> _viewDocuments = new();
-        private static readonly ConditionalWeakTable<LayoutDocument, object> _boundDocuments = new();
+        private static readonly ConditionalWeakTable<LayoutDocument, EventHandler> _boundDocuments = new();
 
         private static int _viewCounter;
 
@@ -139,7 +139,6 @@ namespace ColorVision.Solution.Workspace
         {
             _viewDocuments[control] = doc;
             if (_boundDocuments.TryGetValue(doc, out _)) return;
-            _boundDocuments.Add(doc, new object());
             // Closing can be cancelled. Retire only the current document, never an old layout's model.
             void OnClosed(object? sender, EventArgs e)
             {
@@ -160,6 +159,7 @@ namespace ColorVision.Solution.Workspace
                     doc.Content = null;
                 }
             }
+            _boundDocuments.Add(doc, OnClosed);
             doc.Closed += OnClosed;
         }
 
@@ -183,9 +183,22 @@ namespace ColorVision.Solution.Workspace
             {
                 if (document.Parent != null)
                     document.Close();
+
+                // Device visibility and retirement are authoritative even if the tab's close was cancelled.
+                if (document.Parent is { } parent)
+                {
+                    var root = document.Root;
+                    parent.RemoveChild(document);
+                    root?.CollectGarbage();
+                }
             }
             finally
             {
+                if (_boundDocuments.TryGetValue(document, out var onClosed))
+                {
+                    document.Closed -= onClosed;
+                    _boundDocuments.Remove(document);
+                }
                 document.Content = null;
             }
         }

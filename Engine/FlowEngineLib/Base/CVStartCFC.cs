@@ -228,7 +228,7 @@ public class CVStartCFC : CVBaseCFC
 
 	public string BuildStatusMsg(string serverCode, string deviceCode, int zIdx)
 	{
-		Dictionary<string, object> dictionary = new Dictionary<string, object>();
+		Dictionary<string, object> dictionary = new Dictionary<string, object>(Data.Count + 1);
 		dictionary.Add("TTL", TTL);
 		foreach (KeyValuePair<string, object> datum in Data)
 		{

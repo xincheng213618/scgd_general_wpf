@@ -200,17 +200,6 @@ final class OperationsTriagePresentation {
         }
     }
 
-    static String failureDetails(String readableError, boolean previousReportVisible) {
-        String detail = readableError == null || readableError.trim().isEmpty()
-                ? "电脑端安全通道当前不可达。"
-                : readableError.trim();
-        if (!previousReportVisible) {
-            return detail;
-        }
-        return detail + "\n\n下方保留上次成功的排障摘要，仅供参考；"
-                + "恢复连接后请重新刷新。";
-    }
-
     private static String deviceSummary(JSONObject report) {
         int total = report.optInt("deviceTotalCount", 0);
         if (total <= 0) {

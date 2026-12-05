@@ -20,13 +20,22 @@ _APP_RELEASE_RE = re.compile(
 )
 
 
+def is_public_storage_root_file(filename: str) -> bool:
+    return filename.casefold() in _PUBLIC_ROOT_FILES or _APP_RELEASE_RE.fullmatch(filename) is not None
+
+
+def is_public_storage_directory(relative_path: str) -> bool:
+    """Return whether an already-normalized path is below a public directory root."""
+    return relative_path.partition("/")[0].casefold() in _PUBLIC_DIRECTORY_ROOTS
+
+
 def is_public_storage_path(relative_path: str) -> bool:
     """Return whether an already-normalized storage path is publicly visible."""
     parts = PurePosixPath((relative_path or "").replace("\\", "/")).parts
     if not parts:
         return True
-    if parts[0].casefold() in _PUBLIC_DIRECTORY_ROOTS:
+    if is_public_storage_directory(parts[0]):
         return True
     if len(parts) != 1:
         return False
-    return parts[0].casefold() in _PUBLIC_ROOT_FILES or _APP_RELEASE_RE.fullmatch(parts[0]) is not None
+    return is_public_storage_root_file(parts[0])

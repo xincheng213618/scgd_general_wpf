@@ -18,16 +18,19 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-retenti
 
 `app.py` 主入口处理CLI后调用 `ensure_default_jobs`，再按 `scheduler_enabled` 和debug reloader条件启动 `SchedulerThread`。默认允许调度；debug下仅 `WERKZEUG_RUN_MAIN == "true"` 的子进程启动线程。普通导入/WSGI装配不能据此推断已经走过主入口的定义注册和线程启动。
 
-`ensure_defaults` 为缺失任务插入 `enabled=1`、初始间隔、`next_run_at=当前UTC时间` 和config。已有同ID只刷新name/job_type，不重置enabled、间隔、next_run_at、config或创建时间。异常回滚并打印，不向调用方抛出，因此“主入口继续运行”不证明所有定义已注册。
+`ensure_defaults` 为缺失任务插入 `enabled=1`、初始间隔、当前 UTC 时间和配置。注册既有任务时更新名称和类型。插件 300 秒和工具 600 秒的旧默认记录，在已启用且配置仍为 `{}` 时迁移到 86400 秒。最近检查已完整成功且下次时间符合旧间隔时，从该次完成时间顺延到一天。其它旧截止时间保留。已禁用、不同间隔或自定义配置的记录保留原设置。历史库没有为手工直接写入的同值间隔记录来源。
 
 当前分派按固定 `job_id`，不是按数据库 `job_type` 动态加载处理器；保存的config字段也不是通用执行脚本。
 
-间隔来自 `DEFAULT_JOBS` 的初始值及 `scheduled_jobs.interval_seconds`。下表为新增定义时的默认值，不覆盖已经持久化的间隔：
+下表是新任务采用的间隔。开始运行后，调度器读取 SQLite 中保存的 `scheduled_jobs.interval_seconds`。
 
 | job_id | 初始间隔 | 责任及权威边界 |
 | --- | --- | --- |
-| `plugin_index_check` | 300秒 | 签名/状态检查和全量刷新，详见[插件目录](./plugin-catalog.md) |
-| `release_index_check` / `update_index_check` / `tool_index_check` | 各600秒 | 对应制品索引的签名/ready状态检查；相同签名且ready才跳过刷新 |
+| `plugin_index_check` | 86400秒 | 核对目录指纹。有可信清点时只刷新有变化的插件，详见[插件目录](./plugin-catalog.md) |
+| `tool_index_check` | 86400秒 | 工具目录、CVWindowsService 服务包和 Spectrum 展示快照核验。手动检查立即执行，Spectrum 自动复验遵守每日间隔和一小时失败退避 |
+| `release_index_check` / `update_index_check` | 各86400秒 | 首次导入对应目录，此后核对已登记路径、大小与修改时间。发行任务还核验更新日志和旧首页的公开目录概览。自动核验至少间隔 24 小时，手动运行可立即检查 |
+| `setup_download_check` | 86400秒 | 首次导入固定旧路径，之后核验已发布下载助手的大小和修改时间；存储访问失败时保留原快照，已确认未发布时不访问制品盘 |
+| `app_download_replica_check` | 86400秒 | 启用快盘副本时核验或准备已发布桌面包、回收超过 7 天的旧副本。已有副本有效时不访问主存储 |
 | `cache_cleanup` | 3600秒 | 删除 `cache_entry.expires_at <= 当前时间` 的记录 |
 | `password_recovery_cleanup` | 3600秒 | 在线账号安全历史清理，不是清空在线账号或全部会话；见[账号生命周期](./accounts.md) |
 | `access_analytics_retention` | 86400秒 | 在线与快照访问数据保留，见[备份与保留](./backup-retention.md)及[观测数据](./observability.md) |
@@ -38,16 +41,16 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-retenti
 
 旧数据库可能仍保存 `transfer_file_cleanup` 定义。为兼容这些定义，分派器接受该 ID 并只返回文件保留的说明，不删除文件或分享元数据；新数据库不注册它。到期隐藏及分享有效期见[Transfer](./file-transfer.md)。
 
-`artifact_index.py` 的签名检查不是递归内容校验：release记录存储根文件及符合发行bucket规则的 `History/{major}/{branch}/` 直接子项；update仅记录Update顶层文件，tool仅记录Tool顶层子项。签名依赖这些项的大小/修改时间，不遍历任意深层内容；不能保证子目录内任意变化都会触发周期刷新。
+工具巡检清点一次 `Tool` 顶层子项。发现变化时复用本次清点重建索引，提交后再核对一次顶层指纹。发行和增量核验读取 SQLite 中的已登记路径，匹配指纹时保留记录，确认文件缺失或改变时暂停展示。增量巡检重试缺失路径，并在重试前及提交变化前检查存储根和 `Update`。存储访问失败时保留上次快照并记录错误。发行核验还能用已记录的源和目标完成中断的归档登记。手工加入的文件可经显式重建导入。
 
 ## 后台执行顺序与停止边界
 
-`SchedulerThread.run` 首先把数据库中所有残留 `running` 标为 `interrupted`，然后直接调用 `startup_index_check`，最后进入轮询。这个首次启动检查不读取该定义的enabled，也不因旧success历史而跳过。恢复调用在启动检查的try之外；恢复数据库异常可令线程直接退出。
+`SchedulerThread.run` 首先把数据库中所有残留 `running` 标为 `interrupted`，然后直接调用 `startup_index_check`，最后进入轮询。这个首次启动检查不读取该定义的enabled，也不因旧success历史而跳过。发行、增量和工具已有成功签名时沿用索引，已成功建立的空索引同样有效。恢复数据库异常可令线程直接退出。
 
-每轮 `_tick` 先取 `list_enabled()`，再顺序同步执行到期任务；单个任务占用线程时，后面的任务必须等待。轮次结束后分30次各睡1秒，期间检查stop标记；不是精确cron时钟、固定频率并行执行或停机期间逐次补跑。
+每轮 `_tick` 先读取已启用定义，再顺序执行到期任务。轮次结束后等待 30 秒，可由停止信号提前唤醒。
 
 - `next_run_at` 尚未到则跳过；缺失或解析失败会继续尝试，未附时区的时间按UTC。
-- 周期任务完成记录时，以**完成时刻加持久化间隔**计算下次时间，业务success和error都进入这一计算；手动执行同样会推迟下次周期执行。
+- 周期任务完成后，根据完成时刻和已保存间隔计算下次执行时间。插件、工具扫描期间发现变化或其它刷新正在进行时，可提前到 5 分钟后再试。存储错误或必要元数据缺失时，可提前到 1 小时后再试。Spectrum 待重试时间在提前的工具巡检后仍会保留。提前重试只修改下次时间。
 - tick遇到 `startup_index_check` 时，只要存在任一success历史便跳过，否则仍可再次尝试；这不限制线程启动前面的直接调用。
 - `stop()` 只设置事件，不中断正在执行的handler。禁用只更新enabled：已取入本轮列表的任务、正在执行的任务和手动执行不因此取消；没有通过禁用回滚副作用的语义。
 

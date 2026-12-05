@@ -1,4 +1,5 @@
 #pragma warning disable CA1707
+using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Nodes;
@@ -18,6 +19,30 @@ namespace ColorVision.UI.Tests;
 
 public class ViewFlowDocumentBehaviorTests
 {
+    [Fact]
+    public void RefreshStandaloneTemplateReadsTheLatestSavedCanvas()
+    {
+        WithStandaloneWindow(window =>
+        {
+            var storage = new LocalFlowTemplateStorage(new LocalTemplateStore(
+                Path.Combine(Environments.DirAppData, $"standalone-refresh-{Guid.NewGuid():N}.db")));
+            var original = new FlowParam { Name = "Refresh template", DataBase64 = Convert.ToBase64String(CreateCanvas("Original")) };
+            storage.Save(original);
+            ViewFlow view = window.View;
+            view.LoadStandaloneFlowParam(original, true);
+
+            FlowParam saved = storage.Read(original.Id);
+            saved.DataBase64 = Convert.ToBase64String(CreateCanvas("Saved elsewhere"));
+            storage.Save(saved);
+
+            view.RefreshCommand.Execute(null);
+
+            Assert.Equal("Saved elsewhere", view.STNodeEditorMain.Nodes[0].Title);
+            Assert.Equal(saved.LoadedContentHash, GetField(view, "_documentLoadedContentHash"));
+            Assert.False(view.STNodeEditorMain.IsModified);
+        });
+    }
+
     [Fact]
     public void ConfirmedStandaloneVersionRestoreReplacesDirtyCanvasAndRepeatParameters()
     {

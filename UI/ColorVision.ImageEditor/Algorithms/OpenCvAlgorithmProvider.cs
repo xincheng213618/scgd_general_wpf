@@ -215,7 +215,7 @@ namespace ColorVision.ImageEditor.Algorithms
         private static void ExecuteInto(Mat source, Mat destination, AlgorithmId id, IAlgorithmParameters parameters, CancellationToken cancellationToken)
         {
             if (id == StandardAlgorithmIds.Invert) Cv2.BitwiseNot(source, destination);
-            else if (id == StandardAlgorithmIds.Canny) ApplyCanny(source, destination, (CannyParameters)parameters);
+            else if (id == StandardAlgorithmIds.Canny) ApplyCanny(source, destination, (CannyParameters)parameters, cancellationToken);
             else if (id == StandardAlgorithmIds.HistogramEqualization) ApplyHistogramEqualization(source, destination, cancellationToken);
             else if (id == StandardAlgorithmIds.Threshold)
             {
@@ -224,7 +224,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 double threshold = ResolveNominal8BitValue(value.Threshold, value.UseNominalRange, maximum);
                 Cv2.Threshold(source, destination, threshold, maximum, ThresholdTypes.Binary);
             }
-            else if (id == StandardAlgorithmIds.Sharpen) OpenCvImageAlgorithms.Sharpen(source, destination);
+            else if (id == StandardAlgorithmIds.Sharpen) OpenCvImageAlgorithms.Sharpen(source, destination, cancellationToken);
             else if (id == StandardAlgorithmIds.GaussianBlur)
             {
                 GaussianBlurParameters value = (GaussianBlurParameters)parameters;
@@ -233,7 +233,7 @@ namespace ColorVision.ImageEditor.Algorithms
             else if (id == StandardAlgorithmIds.MedianBlur)
             {
                 MedianBlurParameters value = (MedianBlurParameters)parameters;
-                OpenCvImageAlgorithms.MedianBlur(source, destination, value.KernelSize);
+                OpenCvImageAlgorithms.MedianBlur(source, destination, value.KernelSize, cancellationToken);
             }
             else if (id == StandardAlgorithmIds.Morphology)
             {
@@ -253,7 +253,7 @@ namespace ColorVision.ImageEditor.Algorithms
             else throw new NotSupportedException($"OpenCV provider does not implement '{id}'.");
         }
 
-        internal static void ApplyCanny(Mat source, Mat destination, CannyParameters parameters)
+        internal static void ApplyCanny(Mat source, Mat destination, CannyParameters parameters, CancellationToken cancellationToken = default)
         {
             MatType depth = source.Depth();
             int channels = source.Channels();
@@ -261,8 +261,18 @@ namespace ColorVision.ImageEditor.Algorithms
             Mat gray8 = source;
             if (depth != MatType.CV_8U)
             {
-                using Mat? convertedGray = channels == 1 ? null : ConvertToGray(source);
-                (convertedGray ?? source).ConvertTo(destination, MatType.CV_8U, GetNominal8BitScale(depth));
+                double scale = GetNominal8BitScale(depth);
+                if (channels != 1 && depth == MatType.CV_16U && source.Total() >= 1_048_576
+                    && source.Data != destination.Data && !OpenCvImageAlgorithms.OverlapsAtDifferentOffsets(source, destination))
+                {
+                    ColorConversionCodes conversion = channels == 4 ? ColorConversionCodes.BGRA2GRAY : ColorConversionCodes.BGR2GRAY;
+                    OpenCvImageAlgorithms.ConvertColorToGrayInBands(source, destination, conversion, MatType.CV_8UC1, scale, cancellationToken);
+                }
+                else
+                {
+                    using Mat? convertedGray = channels == 1 ? null : ConvertToGray(source);
+                    (convertedGray ?? source).ConvertTo(destination, MatType.CV_8U, scale);
+                }
                 gray8 = destination;
             }
             else if (channels != 1)
@@ -277,6 +287,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 gray8 = destination;
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             Cv2.Canny(gray8, destination, parameters.LowThreshold, parameters.HighThreshold, parameters.ApertureSize, parameters.L2Gradient);
         }
 
@@ -357,9 +368,15 @@ namespace ColorVision.ImageEditor.Algorithms
             bool reuseDestination = (long)source.Rows * source.Cols * 3 > bandBytes
                 && source.Data != destination.Data && !OpenCvImageAlgorithms.OverlapsAtDifferentOffsets(source, destination);
             using Mat? workspace = reuseDestination ? null : new Mat();
+            using Mat? scratch = reuseDestination ? new Mat() : null;
             Mat yCrCb = workspace ?? destination;
-            using (Mat? converted8 = depth == MatType.CV_8U ? null : ConvertTo8BitRange(source))
+            if (scratch != null && depth == MatType.CV_16U)
             {
+                NormalizeHistogramColorBands(source, yCrCb, scratch, bandBytes, cancellationToken);
+            }
+            else
+            {
+                using Mat? converted8 = depth == MatType.CV_8U ? null : ConvertTo8BitRange(source);
                 Cv2.CvtColor(converted8 ?? source, yCrCb, ColorConversionCodes.BGR2YCrCb);
             }
             using (Mat luminance = new())
@@ -368,22 +385,45 @@ namespace ColorVision.ImageEditor.Algorithms
                 Cv2.EqualizeHist(luminance, luminance);
                 Cv2.InsertChannel(luminance, yCrCb, 0);
             }
-            if (!reuseDestination)
+            if (scratch == null)
             {
                 Cv2.CvtColor(yCrCb, destination, ColorConversionCodes.YCrCb2BGR);
                 return;
             }
 
             // OpenCV copies aliased color input. Use one row band of scratch instead of a full-frame copy.
+            int height = destination.Rows;
             int bandRows = Math.Max(1, bandBytes / (destination.Cols * 3));
-            using Mat scratch = new();
-            for (int top = 0; top < destination.Rows;)
+            for (int top = 0; top < height;)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                int end = top + Math.Min(bandRows, destination.Rows - top);
+                int end = top + Math.Min(bandRows, height - top);
                 using Mat band = destination.RowRange(top, end);
                 band.CopyTo(scratch);
                 Cv2.CvtColor(scratch, band, ColorConversionCodes.YCrCb2BGR);
+                top = end;
+            }
+        }
+
+        private static void NormalizeHistogramColorBands(Mat source, Mat destination, Mat scratch, int bandBytes, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using Mat allChannels = source.Reshape(1);
+            Cv2.MinMaxLoc(allChannels, out double minimum, out double maximum);
+            // Match OpenCV's unsigned min-max normalization, including alpha in the range.
+            double scale = byte.MaxValue * (maximum > minimum ? 1d / (maximum - minimum) : 0);
+            double shift = 0d - minimum * scale;
+            int width = source.Cols, height = source.Rows;
+            int bandRows = Math.Max(1, bandBytes / (width * source.Channels()));
+            destination.Create(height, width, MatType.CV_8UC3);
+            for (int top = 0; top < height;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int end = top + Math.Min(bandRows, height - top);
+                using Mat input = source.RowRange(top, end);
+                using Mat output = destination.RowRange(top, end);
+                input.ConvertTo(scratch, MatType.CV_8U, scale, shift);
+                Cv2.CvtColor(scratch, output, ColorConversionCodes.BGR2YCrCb);
                 top = end;
             }
         }

@@ -6,39 +6,13 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
     {
         public IEnumerable<ThirdPartyAppInfo> GetThirdPartyApps()
         {
-            string group = Properties.Resources.SystemTools;
-            return new List<ThirdPartyAppInfo>
+            yield return new ThirdPartyAppInfo
             {
-                new ThirdPartyAppInfo
-                {
-                    Name = "Control Panel",
-                    Group = group,
-                    Category = ThirdPartyAppCategory.System,
-                    LaunchPath = "control.exe",
-                },
-                new ThirdPartyAppInfo
-                {
-                    Name = "Registry Editor",
-                    Group = group,
-                    Category = ThirdPartyAppCategory.System,
-                    LaunchPath = "C:\\Windows\\SysWOW64\\regedit.exe",
-                },
-                new ThirdPartyAppInfo
-                {
-                    Name = "Group Policy",
-                    Group = group,
-                    Category = ThirdPartyAppCategory.System,
-                    LaunchPath = "mmc.exe",
-                    LaunchArguments = "gpedit.msc",
-                },
-                new ThirdPartyAppInfo
-                {
-                    Name = "Network Connections",
-                    Group = group,
-                    Category = ThirdPartyAppCategory.System,
-                    LaunchPath = "control.exe",
-                    LaunchArguments = "ncpa.cpl",
-                },
+                Name = "Network Connections",
+                Group = Properties.Resources.SystemTools,
+                Category = ThirdPartyAppCategory.System,
+                LaunchPath = "control.exe",
+                LaunchArguments = "ncpa.cpl",
             };
         }
     }

@@ -11,10 +11,15 @@ namespace ColorVision.Engine.Services.Devices.SMU.Local;
 
 internal sealed class LocalSmuSession : IAsyncDisposable
 {
+    private const double OverrangeReadingMagnitude = 1e36;
+    private const int CommunicationLogCapacity = 256;
     private static readonly log4net.ILog log = log4net.LogManager.GetLogger(typeof(LocalSmuSession));
     private static readonly object OwnersSync = new();
     private static readonly Dictionary<string, LocalSmuSession> Owners = new(StringComparer.OrdinalIgnoreCase);
     private readonly object sync = new();
+    private readonly object communicationSync = new();
+    private readonly Queue<string> communication = new();
+    private long communicationLogVersion;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly ILocalSmuNative native;
     private readonly HashSet<SMUChannelType> outputChannels = [];
@@ -36,11 +41,40 @@ internal sealed class LocalSmuSession : IAsyncDisposable
     internal string Idn { get; private set; } = string.Empty;
     internal int SweepCapabilities { get; private set; }
     internal int LocalFamily { get; private set; }
+    internal long CommunicationLogVersion => Interlocked.Read(ref communicationLogVersion);
     private bool advancedMode;
     private bool legacyReadInvalidated;
 
     internal LocalSmuSession(ILocalSmuNative? native = null) => this.native = native ?? new LocalSmuNative();
     private void SetStatus(DeviceStatusType value) { lock (sync) status = value; StatusChanged?.Invoke(value); }
+
+    internal void RecordCommunication(string text)
+    {
+        lock (communicationSync)
+        {
+            if (communication.Count == CommunicationLogCapacity) communication.Dequeue();
+            communication.Enqueue($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}  {text}");
+            Interlocked.Increment(ref communicationLogVersion);
+        }
+    }
+
+    internal string GetCommunicationLog(out long version)
+    {
+        lock (communicationSync)
+        {
+            version = communicationLogVersion;
+            return string.Join(Environment.NewLine, communication);
+        }
+    }
+
+    private T WithCommunicationTrace<T>(Func<T> work)
+    {
+        using var trace = native.TraceCommunication(RecordCommunication);
+        try { return work(); }
+        catch (Exception ex) { RecordCommunication(ex.Message); throw; }
+    }
+
+    private void CloseWithCommunicationTrace() => WithCommunicationTrace(() => { CloseCore(); return true; });
 
     internal bool CanApplyReadout(SMUChannelType channel, long? expectedGeneration)
     {
@@ -156,8 +190,7 @@ internal sealed class LocalSmuSession : IAsyncDisposable
                 lock (sync) lifetime.Token.ThrowIfCancellationRequested();
                 for (int index = 0; index < currents.Length; index++)
                 {
-                    currents[index] *= 1000;
-                    if (!double.IsFinite(voltages[index]) || !double.IsFinite(currents[index])) throw new InvalidOperationException("源表返回了无效测量数据。");
+                    currents[index] = ValidateAndConvertCurrent(voltages[index], currents[index], index);
                 }
                 capture = new LocalSmuCapture(parameters, voltages, currents, (int)Math.Min(watch.ElapsedMilliseconds, int.MaxValue), scan) { Generation = generation };
             }
@@ -269,22 +302,25 @@ internal sealed class LocalSmuSession : IAsyncDisposable
                 int[] status = new int[sources.Length];
                 var watch = Stopwatch.StartNew();
                 advancedMode = true;
-                native.ExecuteAdvanced(handle, settings, sources, limits, v, i, r, status);
+                bool measured = settings.Operation != SmuOperation.SourceOnly;
+                bool includeTimestamps = measured && LocalFamily == 4 && settings.Waveform == SmuWaveform.Pulse;
+                double[]? timestamps = native.ExecuteAdvanced(handle, settings, sources, limits, v, i, r, status, includeTimestamps);
                 token.ThrowIfCancellationRequested();
                 lock (sync) lifetime.Token.ThrowIfCancellationRequested();
-                bool measured = settings.Operation != SmuOperation.SourceOnly;
-                if (measured && (v.Any(value => !double.IsFinite(value) || Math.Abs(value) >= 1e36)
-                    || i.Any(value => !double.IsFinite(value) || Math.Abs(value) >= 1e36))) throw new InvalidOperationException("源表返回无效或超量程的 V/I。");
+                if (measured)
+                    for (int index = 0; index < i.Length; index++) i[index] = ValidateAndConvertCurrent(v[index], i[index], index);
+                if (timestamps != null) ValidateTimestamps(timestamps, sources.Length);
                 var parameters = new LocalSmuParameters { Channel = settings.Channel, IsSourceV = settings.IsSourceV,
                     MeasureValue = sources[^1], LimitValue = settings.Limit, BeginValue = sources[0], EndValue = sources[^1],
                     SourceValues = sources, Points = sources.Length, IsCloseOutput = settings.CloseOutput, AdvancedSettings = settings };
                 lastParameters = null;
                 if (settings.CloseOutput) ConfirmOutputClosed(settings.Channel);
-                var capture = new LocalSmuCapture(parameters, measured ? v : [], measured ? i.Select(value => value * 1000).ToArray() : [],
+                var capture = new LocalSmuCapture(parameters, measured ? v : [], measured ? i : [],
                     (int)Math.Min(watch.ElapsedMilliseconds, int.MaxValue), measured && sources.Length > 1)
                 { Generation = generation, Details = new(settings, sources,
                     measured ? r.Select(value => double.IsFinite(value) && Math.Abs(value) < 1e36 ? (double?)value : null).ToArray() : [],
-                    measured ? status : [], settings.Waveform == SmuWaveform.DC ? "DC" : LocalFamily == 1 ? "2400-SDM-Approximate" : LocalFamily == 2 ? "2430-Pulse" : "2600-Timer") };
+                    measured ? status : [], settings.Waveform == SmuWaveform.DC ? "DC" : LocalFamily == 1 ? "2400-SDM-Approximate" : LocalFamily == 2 ? "2430-Pulse" : "2600-Timer")
+                    { RelativeTimestampsSeconds = timestamps } };
                 lock (sync) readoutGenerations[settings.Channel] = generation;
                 return capture;
             }
@@ -300,6 +336,28 @@ internal sealed class LocalSmuSession : IAsyncDisposable
             }
             finally { if (Status == DeviceStatusType.Busy) SetStatus(DeviceStatusType.Opened); }
         }, token, flowOwner);
+    }
+
+    private static double ValidateAndConvertCurrent(double voltage, double amperes, int index)
+    {
+        if (!double.IsFinite(voltage) || !double.IsFinite(amperes))
+            throw new InvalidOperationException($"源表返回了无效测量数据（第 {index + 1} 点）。");
+
+        double milliamps = amperes * 1000;
+        if (Math.Abs(voltage) >= OverrangeReadingMagnitude)
+            throw new InvalidOperationException($"源表电压测量超量程（第 {index + 1} 点），请核对电压量程。");
+        if (Math.Abs(amperes) >= OverrangeReadingMagnitude || !float.IsFinite((float)milliamps))
+            throw new InvalidOperationException($"源表电流测量超量程（第 {index + 1} 点），请核对电流量程。");
+        return milliamps;
+    }
+
+    private static void ValidateTimestamps(double[] timestamps, int expectedCount)
+    {
+        if (timestamps.Length != expectedCount || timestamps[0] != 0)
+            throw new InvalidOperationException("源表返回的脉冲采样时间与测量点数不一致，或首点时间不为零。");
+        for (int index = 0; index < timestamps.Length; index++)
+            if (!double.IsFinite(timestamps[index]) || timestamps[index] >= OverrangeReadingMagnitude || (index > 0 && timestamps[index] < timestamps[index - 1]))
+                throw new InvalidOperationException($"源表返回无效的脉冲采样时间（第 {index + 1} 点）。");
     }
 
     internal Task CloseAdvancedOutputAsync(LocalSmuSettings settings, CancellationToken token, object? owner)
@@ -427,13 +485,13 @@ internal sealed class LocalSmuSession : IAsyncDisposable
                 lock (sync) EnsureFlowOwner(flowOwner);
                 // Do not abandon a blocking native call: keep the handle and endpoint lease until it returns.
                 started = true;
-                T result = await Task.Run(work, CancellationToken.None).ConfigureAwait(false);
+                T result = await Task.Run(() => WithCommunicationTrace(work), CancellationToken.None).ConfigureAwait(false);
                 linked.Token.ThrowIfCancellationRequested();
                 return result;
             }
             catch (OperationCanceledException) when (started)
             {
-                try { await Task.Run(() => CloseCore(), CancellationToken.None).ConfigureAwait(false); }
+                try { await Task.Run(CloseWithCommunicationTrace, CancellationToken.None).ConfigureAwait(false); }
                 catch (Exception cleanup) { throw new AggregateException("源表取消后的释放失败。", cleanup); }
                 throw;
             }
@@ -455,7 +513,7 @@ internal sealed class LocalSmuSession : IAsyncDisposable
     private async Task CloseAfterWorkAsync()
     {
         await gate.WaitAsync().ConfigureAwait(false);
-        try { await Task.Run(() => CloseCore()).ConfigureAwait(false); }
+        try { await Task.Run(CloseWithCommunicationTrace).ConfigureAwait(false); }
         finally
         {
             lock (sync) { lifetime.Dispose(); lifetime = new CancellationTokenSource(); }

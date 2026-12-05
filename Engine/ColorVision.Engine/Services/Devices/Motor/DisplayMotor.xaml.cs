@@ -1,4 +1,5 @@
 ﻿#pragma warning disable CA1816
+using ColorVision.Engine.Messages;
 using ColorVision.Themes.Controls;
 using ColorVision.UI;
 using System;
@@ -99,12 +100,20 @@ namespace ColorVision.Engine.Services.Devices.Motor
             }
         }
 
-        private void GetPosition_Click(object sender, RoutedEventArgs e)
+        private async void GetPosition_Click(object sender, RoutedEventArgs e)
         {
             if (sender is Button button)
             {
                 var msgRecord = DeviceService.GetPosition();
                 ServicesHelper.SendCommand(button, msgRecord);
+                MsgRecordState state = await msgRecord.LegacyNotificationCompletion;
+                if (state is MsgRecordState.Fail or MsgRecordState.Timeout)
+                {
+                    string? message = msgRecord.MsgReturn?.Message;
+                    if (string.IsNullOrWhiteSpace(message))
+                        message = state == MsgRecordState.Timeout ? Properties.Resources.Timeout : Properties.Resources.Failure;
+                    MessageBox1.Show(Application.Current.GetActiveWindow(), message, "ColorVision");
+                }
             }
         }
 

@@ -99,13 +99,14 @@ namespace ColorVision.UI.Views
 
         public void RegisterView(DockViewRegistration registration)
         {
-            if (!_registrations.Contains(registration)) _registrations.Add(registration);
+            if (!registration.IsDisposed && !_registrations.Contains(registration)) _registrations.Add(registration);
         }
 
         internal void UnregisterView(DockViewRegistration registration) => _registrations.Remove(registration);
 
         public void OpenView(DockViewRegistration registration)
         {
+            if (registration.IsDisposed) return;
             RegisterView(registration);
             if (!registration.IsVisible) return;
             Control control = registration.GetOrCreate();

@@ -325,14 +325,4 @@ public class OperationsTriagePresentationTest {
         }
     }
 
-    @Test
-    public void failedRefreshLabelsAVisiblePreviousReportAsReferenceOnly() {
-        assertEquals("电脑端暂不可达。",
-                OperationsTriagePresentation.failureDetails(
-                        "电脑端暂不可达。", false));
-        assertEquals("电脑端暂不可达。\n\n"
-                        + "下方保留上次成功的排障摘要，仅供参考；恢复连接后请重新刷新。",
-                OperationsTriagePresentation.failureDetails(
-                        "电脑端暂不可达。", true));
-    }
 }

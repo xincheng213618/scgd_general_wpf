@@ -7,6 +7,7 @@
              xmlns:local="clr-namespace:ColorVision.Engine.Services.Devices.Calibration"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
+             xmlns:themeControls="clr-namespace:ColorVision.Themes.Controls;assembly=ColorVision.Themes"
              xmlns:themeProperties="clr-namespace:ColorVision.Themes.Properties;assembly=ColorVision.Themes"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance local:DeviceCalibration}"
@@ -23,28 +24,36 @@
         <Style BasedOn="{StaticResource TextBox.Small}" TargetType="{x:Type TextBox}" />
     </UserControl.Resources>
     <StackPanel>
-        <DockPanel Margin="0,0,5,0">
-            <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
+        <displayUi:DisplayControlHeader x:Name="DisplayHeaderRow">
+            <DockPanel Margin="0,0,5,0">
+                <displayUi:DisplayControlHeaderActions DockPanel.Dock="Right">
+                    <Button Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
+                </displayUi:DisplayControlHeaderActions>
 
-            <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
-
-            <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{StaticResource ButtonPageControl1}" ToolTip="{Binding DService.DeviceStatus}" />
-        </DockPanel>
-        <Border x:Name="DisPlayBorder" Style="{DynamicResource BorderModuleArea}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
-            <StackPanel Margin="5">
+                <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" ToolTip="{Binding DService.DeviceStatus}" />
+            </DockPanel>
+        </displayUi:DisplayControlHeader>
+        <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
+            <StackPanel>
                 <TextBlock x:Name="TextBlockUnknow" HorizontalAlignment="Left" Text="{x:Static properties:Resources.UnknownStatus}"  />
                 <TextBlock x:Name="TextBlockUnInit" HorizontalAlignment="Left" Text="{x:Static properties:Resources.SeviceClosed}" />
                 <Button x:Name="ButtonUnauthorized" HorizontalAlignment="Left"  Margin="0,0,0,3" Command="{Binding EditCommand}" Content="{Binding LicenseFailureText}" />
-                <StackPanel x:Name="StackPanelContent">
-                    <Grid Margin="0,0,0,3">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <hc:TextBox x:Name="ImageFile" Grid.Column="0" Margin="0,0,2,0" HorizontalAlignment="Stretch" hc:InfoElement.Placeholder="{x:Static themeProperties:Resources.Upload_SelectFile}" Style="{StaticResource TextBoxPlus.Small}" Text="" />
-                        <Button Grid.Column="1" Margin="0,0,5,0" HorizontalAlignment="Right" Click="Open_File" Content="..." />
-                    </Grid>
-                    <StackPanel x:Name="ExposurePanel" Visibility="Collapsed">
+                <Grid x:Name="StackPanelContent">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <themeControls:FilePathTextBox x:Name="ImageFile" Height="24" MinWidth="0" Margin="0,0,0,4"
+                                                   hc:InfoElement.Placeholder="{x:Static themeProperties:Resources.Upload_SelectFile}" Style="{DynamicResource CV.FilePathTextBox.Small}" />
+                    <Button Grid.Column="1" Width="24" Height="24" Margin="5,0,0,4" Padding="0" Click="Open_File" Content="..."
+                            ToolTip="{x:Static themeProperties:Resources.Upload_SelectFile}" AutomationProperties.Name="{x:Static themeProperties:Resources.Upload_SelectFile}" />
+                    <StackPanel x:Name="ExposurePanel" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed">
                         <DockPanel x:Name="SingleExposurePanel" Margin="0,0,0,3">
                             <TextBlock Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.Exposure}" />
                             <TextBox x:Name="TextBoxExp" Width="50" DockPanel.Dock="Right" Text="{Binding DisplayConfig.ExpTimeR}" />
@@ -86,15 +95,13 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <DockPanel>
-                        <Button x:Name="CalibrationButton" Padding="15,3" HorizontalAlignment="Right" Click="Calibration_Click" Content="{x:Static properties:Resources.Calculate}" DockPanel.Dock="Right" />
-                        <Button Width="24" Height="24" Padding="2" Margin="5,0" VerticalAlignment="Center" DockPanel.Dock="Right" Click="MenuItem_Template" Tag="Calibration" ToolTip="{x:Static properties:Resources.Template}" AutomationProperties.Name="{x:Static properties:Resources.Template}">
-                            <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xE713;" />
-                        </Button>
-
-                        <ComboBox x:Name="ComboxCalibrationTemplate" HorizontalAlignment="Stretch" DisplayMemberPath="Key" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}" SelectionChanged="CalibrationTemplate_SelectionChanged" />
-                    </DockPanel>
-                </StackPanel>
+                    <ComboBox x:Name="ComboxCalibrationTemplate" Grid.Row="2" Height="24" MinWidth="0" DisplayMemberPath="Key" SelectedValuePath="Value"
+                              Style="{StaticResource ComboBox.Small}" SelectionChanged="CalibrationTemplate_SelectionChanged" />
+                    <Button Grid.Row="2" Grid.Column="1" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
+                            Click="MenuItem_Template" Tag="Calibration" ToolTip="{x:Static properties:Resources.Template}" AutomationProperties.Name="{x:Static properties:Resources.Template}" />
+                    <Button x:Name="CalibrationButton" Grid.Row="2" Grid.Column="2" Height="24" Margin="5,0,0,0" Padding="8,2"
+                            Click="Calibration_Click" Content="{x:Static properties:Resources.Calculate}" />
+                </Grid>
             </StackPanel>
         </Border>
     </StackPanel>

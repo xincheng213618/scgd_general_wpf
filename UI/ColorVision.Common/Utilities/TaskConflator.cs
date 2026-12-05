@@ -1,6 +1,7 @@
 ﻿#pragma warning disable CS8625,CA1852,CA1001
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -25,8 +26,11 @@ namespace ColorVision.Common.Utilities
         /// </summary>
         public static void RunOrUpdate(string key, Func<Task> func, int throttleDelayMs = 0)
         {
-            var executor = _executors.GetOrAdd(key, _ => new SerialExecutor());
-            executor.Run(func, throttleDelayMs);
+            while (true)
+            {
+                var executor = _executors.GetOrAdd(key, static value => new SerialExecutor(value));
+                if (executor.TryRun(func, throttleDelayMs)) return;
+            }
         }
 
         /// <summary>
@@ -38,87 +42,96 @@ namespace ColorVision.Common.Utilities
             {
                 executor.Cancel();
             }
-            _executors.Clear();
         }
 
         // 内部类：负责单个 Key 的串行合并逻辑
-        private class SerialExecutor
+        private sealed class SerialExecutor(string key)
         {
             private readonly object _lock = new();
+            private readonly CancellationTokenSource _cts = new();
             private bool _isRunning;
-            private Func<Task> _pendingFunc;
-            private CancellationTokenSource _cts = new();
+            private bool _retired;
+            private Func<Task>? _pendingFunc;
 
-            public void Run(Func<Task> func, int throttleDelayMs)
+            public bool TryRun(Func<Task> func, int throttleDelayMs)
             {
+                CancellationToken token;
                 lock (_lock)
                 {
+                    // A submitter may have obtained the executor just before it became idle.
+                    if (_retired) return false;
                     if (_isRunning)
                     {
-                        // 如果正在运行，覆盖 Pending 任务为最新的
                         _pendingFunc = func;
-                        return;
+                        return true;
                     }
-
-                    // 标记为运行
                     _isRunning = true;
+                    token = _cts.Token;
                 }
 
-                // 启动后台处理循环
-                Task.Run(() => ProcessLoopAsync(func, throttleDelayMs, _cts.Token));
+                _ = Task.Run(() => ProcessLoopAsync(func, throttleDelayMs, token));
+                return true;
             }
 
             public void Cancel()
             {
-                _cts.Cancel();
+                lock (_lock)
+                {
+                    if (_retired) return;
+                    RetireNoLock();
+                    _cts.Cancel();
+                    if (!_isRunning) _cts.Dispose();
+                }
             }
 
             private async Task ProcessLoopAsync(Func<Task> firstFunc, int delayMs, CancellationToken token)
             {
                 var currentFunc = firstFunc;
-
-                while (!token.IsCancellationRequested)
+                try
                 {
-                    try
+                    while (!token.IsCancellationRequested)
                     {
-                        // 1. 执行任务，并【等待】它完成
-                        // 这是解决你问题的关键：直到 await 完成前，不会进入下一次循环
-                        if (currentFunc != null)
+                        try
                         {
-                            await currentFunc.Invoke();
+                            if (currentFunc != null) await currentFunc.Invoke();
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        System.Diagnostics.Debug.WriteLine($"TaskConflator Error: {ex}");
-                    }
-
-                    // 2. (可选) 节流延时
-                    // 给 CPU 一点喘息时间，对于 Slider 这种高频事件，建议设置 10-30ms
-                    if (delayMs > 0)
-                    {
-                        await Task.Delay(delayMs, token);
-                    }
-
-                    lock (_lock)
-                    {
-                        // 3. 检查是否有新任务插队
-                        if (_pendingFunc != null)
+                        catch (Exception ex)
                         {
+                            System.Diagnostics.Debug.WriteLine($"TaskConflator Error: {ex}");
+                        }
+
+                        if (delayMs > 0) await Task.Delay(delayMs, token);
+
+                        lock (_lock)
+                        {
+                            if (_pendingFunc == null)
+                            {
+                                RetireNoLock();
+                                return;
+                            }
                             currentFunc = _pendingFunc;
-                            _pendingFunc = null; // 清空槽位
-                        }
-                        else
-                        {
-                            // 没有待处理任务，结束循环
-                            _isRunning = false;
-                            return;
+                            _pendingFunc = null;
                         }
                     }
                 }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                finally
+                {
+                    lock (_lock)
+                    {
+                        RetireNoLock();
+                        _isRunning = false;
+                        _cts.Dispose();
+                    }
+                }
+            }
 
-                // 如果被 Cancel，确保重置运行状态
-                lock (_lock) { _isRunning = false; }
+            private void RetireNoLock()
+            {
+                if (_retired) return;
+                _retired = true;
+                _pendingFunc = null;
+                _executors.TryRemove(new KeyValuePair<string, SerialExecutor>(key, this));
             }
         }
     }

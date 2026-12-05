@@ -33,6 +33,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -354,21 +355,26 @@ void verifyColorShiftInterleaved(const std::filesystem::path& directory)
 {
     constexpr int width = 13;
     constexpr int height = 7;
-    const std::array<std::array<std::pair<int, int>, 3>, 3> variants{{
-        {{{2, -1}, {0, 0}, {-3, -2}}},
-        {{{2, 1}, {2, 1}, {2, 1}}},
-        {{{6, 0}, {0, 0}, {-6, 0}}},
+    struct ShiftCase {
+        std::array<std::pair<int, int>, 3> shifts;
+        bool singleOffset;
+    };
+    const std::array<ShiftCase, 4> variants{{
+        {{{{2, -1}, {0, 0}, {-3, -2}}}, false},
+        {{{{2, 1}, {2, 1}, {2, 1}}}, false},
+        {{{{6, 0}, {0, 0}, {-6, 0}}}, false},
+        {{{{-6, -2}, {-6, -2}, {-6, -2}}}, true},
     }};
     MCalibrationExecutionOptionsV1 options{};
     options.structSize = sizeof(options);
     options.interleavedBgr = 1;
     int caseNumber = 0;
-    for (const auto& shifts : variants) {
+    for (const auto& [shifts, singleOffset] : variants) {
         for (bool fill : {false, true}) {
             const auto path = directory / ("color_shift_interleaved_" + std::to_string(caseNumber++) + ".json");
             auto offsets = nlohmann::json::array();
             for (const auto& [x, y] : shifts) offsets.push_back({{"X", x}, {"Y", y}});
-            writeText(path, nlohmann::json{{"fillOffset", fill}, {"offset", offsets}}.dump());
+            writeText(path, nlohmann::json{{"fillOffset", fill}, {"offset", singleOffset ? offsets[0] : offsets}}.dump());
             Context context = createContext();
             requireResult(M_CalibrationLoadFileW(context.get(), 12, path.c_str()), context.get(), "load interleaved ColorShift");
             for (std::uint32_t bits : {8U, 16U}) {
@@ -402,6 +408,14 @@ void verifyColorShiftInterleaved(const std::filesystem::path& directory)
                     throw std::runtime_error("Interleaved ColorShift changed samples, source, or output guards");
                 }
 
+                if (singleOffset) {
+                    auto mutableRaw = input;
+                    requireResult(M_CalibrationExecute(context.get(), width, height, bits, 3,
+                        mutableRaw.data(), mutableRaw.size(), nullptr, 0, &options), context.get(), "apply common ColorShift in place");
+                    if (mutableRaw != expected) throw std::runtime_error("Common ColorShift changed in-place samples");
+                    continue;
+                }
+
                 if (bits == 16) {
                     constexpr std::size_t pixelCount = width * height;
                     std::vector<std::uint8_t> planar(input.size());
@@ -422,8 +436,8 @@ void verifyColorShiftInterleaved(const std::filesystem::path& directory)
                         throw std::runtime_error("Planar ColorShift changed source or output samples");
                     }
 
-                    // Reuse the old planar input as caller-owned memory. An odd
-                    // output address forces BGR through the split/warp fallback.
+                    // Reuse the old planar input as caller-owned memory. An
+                    // odd output address prevents the typed channel gather.
                     std::fill(planar.begin(), planar.end(), 0x5A);
                     std::fill(actual.begin(), actual.end(), 0xA5);
                     requireResult(M_CalibrationExecuteToV1(context.get(), width, height, bits, 3, input.data(), input.size(),
@@ -510,6 +524,28 @@ void verifyLargeDistortion(const std::filesystem::path& directory)
         context.get(), "execute large distortion");
     if (actual != expected) throw std::runtime_error("Large 16-bit distortion changed fixed-map interpolation");
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    if (cv::getNumThreads() >= 4 && cv::checkHardwareSupport(CV_CPU_AVX2) && cv::getVersionString() == "5.0.0") {
+        std::uint64_t retainedBytes = 0;
+        requireResult(M_CalibrationGetItemEstimatedBytesV1(context.get(), 0, &retainedBytes),
+            context.get(), "measure large pinhole map");
+        if (retainedBytes >= static_cast<std::uint64_t>(width) * height * 3)
+            throw std::runtime_error("Large pinhole map did not retain its regular coordinate runs");
+    }
+#endif
+    for (const auto& [bits, channels] : std::array{std::pair{8, 1}, std::pair{8, 3}, std::pair{16, 1}}) {
+        const auto byteCount = static_cast<std::size_t>(width) * height * channels * (bits / 8);
+        const std::vector<std::uint8_t> input(source.begin(), source.begin() + byteCount);
+        const auto reference = referenceDistortion(input, width, height, centerX, centerY, bits, channels,
+            false, 0, 0, focalLength);
+        std::vector<std::uint8_t> output(byteCount);
+        requireResult(M_CalibrationExecuteToV1(context.get(), width, height, bits, channels,
+            input.data(), input.size(), output.data(), output.size(), nullptr, 0, &options),
+            context.get(), "execute large pinhole format");
+        if (output != reference) throw std::runtime_error("Large pinhole format changed fixed-map interpolation");
+    }
+    std::cout << "calibration_pinhole_run_exact_layouts,4" << std::endl;
+
     const auto dsnu = directory / "large_distortion_dsnu.dat";
     const auto uniformity = directory / "large_distortion_uniformity.dat";
     const std::size_t samples = source.size() / sizeof(std::uint16_t);
@@ -530,6 +566,55 @@ void verifyLargeDistortion(const std::filesystem::path& directory)
         requireResult(M_CalibrationExecuteRawWithFlipV1(context.get(), width, height, 16, 3,
             actual.data(), actual.size(), &options, flip), context.get(), "execute large seeded distortion mirror");
         if (actual != mirrored) throw std::runtime_error("Large distortion mirror changed fixed-map pixels");
+    }
+}
+
+void verifyLargeFisheyeMap(const std::filesystem::path& directory)
+{
+    constexpr int width = 2503, height = 2001;
+    constexpr int centerX = 1251, centerY = 1000;
+    constexpr float focalLength = 1400.0F;
+    const auto path = directory / "large_fisheye.json";
+    writeText(path, R"({"alpha":0,"cameraMatrix":[1400,0,1251,0,1400,1000,0,0,1],"distCoeffs":[0.01,-0.003,0.0001,0.0002,0],"w":2503,"h":2001,"useFisheye":true})");
+    const Context context = createContext();
+    requireResult(M_CalibrationLoadFileW(context.get(), 11, path.c_str()), context.get(), "load large fisheye");
+#if defined(_M_X64)
+    if (cv::checkHardwareSupport(CV_CPU_AVX2)) {
+        std::uint64_t retainedBytes = 0;
+        requireResult(M_CalibrationGetItemEstimatedBytesV1(context.get(), 0, &retainedBytes),
+            context.get(), "measure large fisheye map");
+        if (retainedBytes >= static_cast<std::uint64_t>(width) * height * sizeof(std::uint32_t))
+            throw std::runtime_error("Large fisheye retained a wide map for narrow coordinates");
+    }
+#endif
+    MCalibrationExecutionOptionsV1 options{};
+    options.structSize = sizeof(options);
+    options.interleavedBgr = 1;
+
+    // Reuse one full-frame map for both the direct BGR48 and Mono16 remap paths.
+    for (int channels : {3, 1}) {
+        std::vector<std::uint8_t> source(static_cast<std::size_t>(width) * height * channels * sizeof(std::uint16_t));
+        std::uint32_t generator = 1837;
+        for (std::size_t offset = 0; offset < source.size(); offset += sizeof(std::uint16_t)) {
+            generator = 1664525U * generator + 1013904223U;
+            const auto sample = static_cast<std::uint16_t>(generator >> 16);
+            std::memcpy(source.data() + offset, &sample, sizeof(sample));
+        }
+        auto expected = referenceDistortion(source, width, height, centerX, centerY, 16, channels,
+            true, 0, 0, focalLength);
+        std::vector<std::uint8_t> actual(source.size());
+        requireResult(M_CalibrationExecuteToV1(context.get(), width, height, 16, channels,
+            source.data(), source.size(), actual.data(), actual.size(), nullptr, 0, &options),
+            context.get(), "execute large fisheye");
+        if (actual != expected) throw std::runtime_error("Large fisheye map changed fixed-point interpolation");
+        if (channels == 3) {
+            actual = source;
+            requireResult(M_CalibrationExecuteRawWithFlipV1(context.get(), width, height, 16, channels,
+                actual.data(), actual.size(), &options, -1), context.get(), "execute mirrored large fisheye");
+            cv::Mat mirror(height, width, CV_16UC3, expected.data());
+            cv::flip(mirror, mirror, -1);
+            if (actual != expected) throw std::runtime_error("Large fisheye changed mirrored pixels or the odd centre");
+        }
     }
 }
 
@@ -1427,6 +1512,17 @@ void verifyAdjacentMapEquivalence(const std::filesystem::path& directory, bool c
     loadDefect(defects.get());
     requireResult(M_CalibrationLoadFileW(prefixedGain.get(), 5, prefixedUniformity.c_str()),
         prefixedGain.get(), "load adjacent prefixed Uniformity");
+    const auto loadSeparatedChain = [&](const std::filesystem::path& geometryFile) {
+        Context context = createContext();
+        requireResult(M_CalibrationLoadFileW(context.get(), 4, dsnu.c_str()), context.get(), "load separated DSNU");
+        loadDefect(context.get());
+        requireResult(M_CalibrationLoadFileW(context.get(), 5, prefixedUniformity.c_str()),
+            context.get(), "load separated Uniformity");
+        loadGeometry(context.get(), 11, geometryFile);
+        return context;
+    };
+    const Context separated = loadSeparatedChain(distortion);
+    const Context badSeparated = loadSeparatedChain(mismatchedDistortion);
 
     // The same ordered stages must be byte-identical both when combined and
     // when executed independently, including zero clamp, fractions and saturation.
@@ -1511,6 +1607,22 @@ void verifyAdjacentMapEquivalence(const std::filesystem::path& directory, bool c
                         : M_CalibrationExecute(context, imageWidth, imageHeight, 16,
                             channels, data, bytes, nullptr, 0, &options);
                 };
+                auto separatedPrefix = prefixSource;
+                run(first.get(), separatedPrefix);
+                run(defects.get(), separatedPrefix);
+                run(prefixedGain.get(), separatedPrefix);
+                auto separatedResult = separatedPrefix;
+                run(geometry[0].get(), separatedResult);
+                auto separatedActual = prefixSource;
+                run(separated.get(), separatedActual);
+                if (separatedActual != separatedResult)
+                    throw std::runtime_error("Distortion changed output after non-adjacent DSNU and Uniformity");
+                separatedActual = prefixSource;
+                if (execute(badSeparated.get(), separatedActual, false) != M_CALIBRATION_EXECUTE_FAILED
+                    || separatedActual != separatedPrefix
+                    || nativeError(badSeparated.get()) != "RAW dimensions do not match the distortion calibration") {
+                    throw std::runtime_error("Failed Distortion lost the non-adjacent map prefix");
+                }
                 for (std::size_t index = 0; index < prefixedChains.size(); ++index) {
                     auto geometryExpected = prefixExpected;
                     run(geometry[index].get(), geometryExpected);
@@ -1644,6 +1756,34 @@ void verifyMono16MapEquivalence(const std::filesystem::path& directory)
             reinterpret_cast<std::uint8_t*>(actual.data() + 1), count * sizeof(std::uint16_t),
             &options, 0), combined.get(), "execute fused Mono16 vertical flip");
         if (actual != expected) throw std::runtime_error("Fused Mono16 vertical flip changed RAW samples or guard values");
+
+        auto cropOptions = options;
+        cropOptions.roiX = 2;
+        cropOptions.roiY = 3;
+        cropOptions.roiWidth = 7;
+        cropOptions.roiHeight = 5;
+        // A captured crop fills the output. Legacy Mono16 DSNU can instead
+        // apply the same ROI to only a prefix of a larger caller-owned buffer.
+        for (const auto [rawWidth, rawHeight] : {std::pair{7U, 5U}, std::pair{9U, 7U}}) {
+            const auto samples = static_cast<std::size_t>(rawWidth) * rawHeight;
+            const auto bytes = samples * sizeof(std::uint16_t);
+            std::vector<std::uint16_t> crop(samples + 2, guard);
+            std::copy_n(source.begin() + 1, samples, crop.begin() + 1);
+            for (void* item : {dark.get(), gain.get()}) {
+                auto reference = crop;
+                auto readOnly = crop;
+                std::vector<std::uint16_t> output(samples + 2, guard);
+                requireResult(M_CalibrationExecute(item, rawWidth, rawHeight, 16, 1,
+                    reinterpret_cast<std::uint8_t*>(reference.data() + 1), bytes,
+                    nullptr, 0, &cropOptions), item, "apply Mono16 crop in place");
+                requireResult(M_CalibrationExecuteToV1(item, rawWidth, rawHeight, 16, 1,
+                    reinterpret_cast<const std::uint8_t*>(readOnly.data() + 1), bytes,
+                    reinterpret_cast<std::uint8_t*>(output.data() + 1), bytes,
+                    nullptr, 0, &cropOptions), item, "write separate Mono16 crop output");
+                if (readOnly != crop || output != reference)
+                    throw std::runtime_error("Separate Mono16 crop changed its source, pixels, or untouched tail");
+            }
+        }
     }
 }
 
@@ -1692,6 +1832,41 @@ void verifyLegacyBinaryMaps(const std::filesystem::path& directory)
     if (pixels != expected) throw std::runtime_error("V0 calibration payload or failed load changed pixels");
 }
 
+void verifyLateDenseDsnu(const std::filesystem::path& directory)
+{
+    constexpr std::uint32_t width = 1400, height = 1000, channels = 3;
+    constexpr std::size_t samples = static_cast<std::size_t>(width) * height * channels;
+    constexpr std::uint16_t raw = 1000;
+    std::vector<std::uint16_t> offsets(samples, 16), actual(samples);
+    // The tail crosses the sparse exception limit only in the final read.
+    std::fill(offsets.end() - samples / 128 - 1, offsets.end(), std::uint16_t{211});
+    MCalibrationExecutionOptionsV1 options{};
+    options.structSize = sizeof(options);
+    options.interleavedBgr = 1;
+    for (int wideAt : {-1, 0, 1}) {
+        offsets.front() = wideAt == 0 ? 256 : 13;
+        offsets.back() = wideAt == 1 ? 256 : 255;
+        const auto file = directory / ("late_dense_dsnu_" + std::to_string(wideAt) + ".dat");
+        writeMap(file, 16, 16, offsets, channels, width, height);
+        Context context = createContext();
+        loadMapAndCheckDigest(context.get(), 4, file);
+        std::uint64_t retained = 0;
+        requireResult(M_CalibrationGetItemEstimatedBytesV1(context.get(), 0, &retained),
+            context.get(), "read late dense DSNU retained size");
+        const auto sampleBytes = wideAt == -1 ? 1 : sizeof(std::uint16_t);
+        if (retained < samples * sampleBytes || retained >= samples * sampleBytes + samples / 2)
+            throw std::runtime_error("Late dense DSNU used an unexpected sample width");
+        std::fill(actual.begin(), actual.end(), raw);
+        requireResult(M_CalibrationExecute(context.get(), width, height, 16, channels,
+            reinterpret_cast<std::uint8_t*>(actual.data()), samples * sizeof(actual.front()), nullptr, 0, &options),
+            context.get(), "replay late dense DSNU");
+        if (!std::equal(actual.begin(), actual.end(), offsets.begin(),
+                [](std::uint16_t value, std::uint16_t offset) { return value == raw - offset; }))
+            throw std::runtime_error("Late dense DSNU changed an offset during expansion");
+    }
+    std::cout << "late_dense_dsnu_exact_cases,3" << std::endl;
+}
+
 void verifyLargeUniformityOutput(const std::filesystem::path& directory)
 {
     constexpr std::uint32_t width = 3001, height = 1865, channels = 3;
@@ -1710,7 +1885,17 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
     factors[600] = -0.0F;
     factors[601] = (std::numeric_limits<float>::min)();
     factors[602] = 100.0F;
-    constexpr std::uint32_t cropX = 17, cropY = 1, cropWidth = 129, cropHeight = 13;
+    // A verified Uniformity chunk ends inside this row. The support begins
+    // in one chunk and ends in the next, with exact zero gains on both sides.
+    constexpr std::size_t chunkSeam = 4 * 1024 * 1024 / sizeof(float);
+    constexpr std::size_t rowSamples = width * channels;
+    constexpr std::size_t seamRowStart = chunkSeam / rowSamples * rowSamples;
+    std::fill_n(factors.begin() + seamRowStart, rowSamples, 0.0F);
+    factors[chunkSeam - 1] = 0.875F;
+    factors[chunkSeam] = 1.125F;
+    constexpr auto cropX = static_cast<std::uint32_t>((chunkSeam - seamRowStart) / channels) - 17;
+    constexpr auto cropY = static_cast<std::uint32_t>(seamRowStart / rowSamples) - 1;
+    constexpr std::uint32_t cropWidth = 129, cropHeight = 13;
     factors[(cropY * width + cropX) * channels + 25] = 0.0F;
     const auto uniformity = directory / "large_uniformity.dat";
     writeMap(uniformity, 32, 16, factors, channels, width, height);
@@ -1718,14 +1903,51 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
     options.structSize = sizeof(options);
     options.interleavedBgr = 1;
     const auto bytes = samples * sizeof(std::uint16_t);
-    for (int darkRange : {0, 255, 65535}) {
+    constexpr int sparseDarkOffsets = -1;
+    for (int darkRange : {0, 255, 65535, sparseDarkOffsets}) {
         Context context = createContext();
         if (darkRange != 0) {
-            for (std::size_t index = 0; index < samples; ++index)
-                offsets[index] = static_cast<std::uint16_t>((index * 17) & darkRange);
+            if (darkRange == sparseDarkOffsets) {
+                std::fill(offsets.begin(), offsets.end(), std::uint16_t{16});
+                offsets.front() = 1024;
+                offsets[256] = 65535;
+                offsets[width * channels - 1] = 0;
+                offsets[(cropY * width + cropX) * channels + 26] = 300;
+                offsets[samples - 2] = 1;
+            }
+            else {
+                for (std::size_t index = 0; index < samples; ++index)
+                    offsets[index] = static_cast<std::uint16_t>((index * 17) & darkRange);
+            }
             const auto dsnu = directory / ("large_dsnu_" + std::to_string(darkRange) + ".dat");
             writeMap(dsnu, 16, 16, offsets, channels, width, height);
-            requireResult(M_CalibrationLoadFileW(context.get(), 4, dsnu.c_str()), context.get(), "load large DSNU");
+            if (darkRange == sparseDarkOffsets) {
+                const auto originalDigest = loadMapAndCheckDigest(context.get(), 4, dsnu);
+                std::uint64_t retained = 0;
+                requireResult(M_CalibrationGetItemEstimatedBytesV1(context.get(), 0, &retained),
+                    context.get(), "read sparse DSNU retained size");
+                if (retained == 0 || retained >= bytes / 50)
+                    throw std::runtime_error("Sparse DSNU retained an expanded source map");
+
+                Context repeated = createContext();
+                const auto before = readCalibrationCacheStats();
+                if (loadMapAndCheckDigest(repeated.get(), 4, dsnu) != originalDigest
+                    || readCalibrationCacheStats().hitCount != before.hitCount + 1) {
+                    throw std::runtime_error("Verified sparse DSNU did not reuse identical source bytes");
+                }
+                const auto oldTime = std::filesystem::last_write_time(dsnu);
+                offsets.back() = 511;
+                writeMap(dsnu, 16, 16, offsets, channels, width, height);
+                std::filesystem::last_write_time(dsnu, oldTime);
+                Context changed = createContext();
+                if (loadMapAndCheckDigest(changed.get(), 4, dsnu) == originalDigest)
+                    throw std::runtime_error("Sparse DSNU cache reused an old digest after the final sample changed");
+                // The first context must keep the map from its original generation.
+                offsets.back() = 16;
+            }
+            else {
+                requireResult(M_CalibrationLoadFileW(context.get(), 4, dsnu.c_str()), context.get(), "load large DSNU");
+            }
         }
         loadMapAndCheckDigest(context.get(), 5, uniformity);
         for (std::size_t index = 0; index < samples; ++index) {
@@ -1739,7 +1961,7 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
             reinterpret_cast<std::uint8_t*>(actual.data()), bytes, nullptr, 0, &options), context.get(), "large map arithmetic");
         if (actual != expected) throw std::runtime_error("Large map output differs from scalar arithmetic");
 
-        if (darkRange == 255) {
+        if (darkRange == 255 || darkRange == sparseDarkOffsets) {
             auto cropOptions = options;
             cropOptions.roiX = cropX; cropOptions.roiY = cropY;
             cropOptions.roiWidth = cropWidth; cropOptions.roiHeight = cropHeight;
@@ -1758,10 +1980,43 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
                         expectedCrop[sample] = dark ? std::uint16_t{0} : expected[mapSample];
                     }
                 }
+                const auto input = cropped;
                 requireResult(M_CalibrationExecute(context.get(), cropWidth, cropHeight, 16, channels,
                     reinterpret_cast<std::uint8_t*>(cropped.data()), cropped.size() * sizeof(std::uint16_t),
                     nullptr, 0, &cropOptions), context.get(), "large cropped map arithmetic");
                 if (cropped != expectedCrop) throw std::runtime_error("Large cropped map output differs from scalar arithmetic");
+                if (darkRange == sparseDarkOffsets) {
+                    std::fill(cropped.begin(), cropped.end(), std::uint16_t{0xA55A});
+                    requireResult(M_CalibrationExecuteToV1(context.get(), cropWidth, cropHeight, 16, channels,
+                        reinterpret_cast<const std::uint8_t*>(input.data()), input.size() * sizeof(std::uint16_t),
+                        reinterpret_cast<std::uint8_t*>(cropped.data()), cropped.size() * sizeof(std::uint16_t),
+                        nullptr, 0, &cropOptions), context.get(), "sparse DSNU cropped distinct output");
+                    if (cropped != expectedCrop) throw std::runtime_error("Sparse DSNU changed cropped distinct output");
+                }
+            }
+            if (darkRange == sparseDarkOffsets) {
+                constexpr std::size_t pixelsPerPlane = cropWidth * cropHeight;
+                for (const std::uint32_t inputChannels : {1U, channels}) {
+                    const bool planar = inputChannels == channels;
+                    cropOptions.interleavedBgr = planar ? 0 : 1;
+                    cropOptions.rgbType = planar ? 0 : 1; // Planar RGB or single R.
+                    std::vector<std::uint16_t> input(pixelsPerPlane * inputChannels), reference(input.size());
+                    for (std::uint32_t plane = 0; plane < inputChannels; ++plane) {
+                        for (std::uint32_t row = 0; row < cropHeight; ++row) {
+                            for (std::uint32_t column = 0; column < cropWidth; ++column) {
+                                const auto index = plane * pixelsPerPlane + row * cropWidth + column;
+                                const auto mapIndex = ((cropY + row) * width + cropX + column) * channels + 2 - plane;
+                                input[index] = source[mapIndex];
+                                const auto corrected = factors[mapIndex] * (std::max)(0, input[index] - offsets[mapIndex]);
+                                reference[index] = static_cast<std::uint16_t>((std::min)(65535.0F, corrected));
+                            }
+                        }
+                    }
+                    requireResult(M_CalibrationExecute(context.get(), cropWidth, cropHeight, 16, inputChannels,
+                        reinterpret_cast<std::uint8_t*>(input.data()), input.size() * sizeof(std::uint16_t),
+                        nullptr, 0, &cropOptions), context.get(), "sparse DSNU channel-strided crop");
+                    if (input != reference) throw std::runtime_error("Sparse DSNU changed channel-strided calibration");
+                }
             }
         }
 
@@ -1795,10 +2050,10 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
             if (actual != expected) throw std::runtime_error("Large sparse map output differs from scalar arithmetic");
         }
     }
-    // Alter only bits above the packed delta in a SIMD lane and in the scalar tail.
+    // Alter bits above the packed delta in a SIMD lane, at a chunk seam, and in the scalar tail.
     const auto oldTime = std::filesystem::last_write_time(uniformity);
     constexpr std::size_t headerBytes = 5 * sizeof(std::uint32_t);
-    for (const auto sample : {std::size_t{781}, samples - 1}) {
+    for (const auto sample : {std::size_t{781}, chunkSeam, samples - 1}) {
         std::uint32_t gainBits = 0;
         std::memcpy(&gainBits, &factors[sample], sizeof(gainBits));
         gainBits += 0x01000000U;
@@ -1815,7 +2070,130 @@ void verifyLargeUniformityOutput(const std::filesystem::path& directory)
         if (readCalibrationCacheStats().missCount != before.missCount + 1)
             throw std::runtime_error("A same-timestamp packed gain change reused stale cached bits");
     }
-    std::cout << "calibration_large_map_exact_cases,12" << std::endl;
+
+    // Keep both sides of the split gain blocks, but remove zero edges so the
+    // packed-gain and sparse-DSNU pair can mirror during the correction write.
+    factors[seamRowStart] = factors[seamRowStart + rowSamples - 1] = 1.0F;
+    const auto mirroredGain = directory / "large_uniformity_mirrored.dat";
+    writeMap(mirroredGain, 32, 16, factors, channels, width, height);
+    Context mirrored = createContext();
+    loadMapAndCheckDigest(mirrored.get(), 4, directory / "large_dsnu_-1.dat");
+    loadMapAndCheckDigest(mirrored.get(), 5, mirroredGain);
+    auto corrected = source;
+    requireResult(M_CalibrationExecute(mirrored.get(), width, height, 16, channels,
+        reinterpret_cast<std::uint8_t*>(corrected.data()), bytes, nullptr, 0, &options), mirrored.get(), "large map mirror reference");
+    for (int flip : {1, -1}) {
+        auto actual = source;
+        requireResult(M_CalibrationExecuteRawWithFlipV1(mirrored.get(), width, height, 16, channels,
+            reinterpret_cast<std::uint8_t*>(actual.data()), bytes, &options, flip), mirrored.get(), "large map mirrored write");
+        cv::Mat reference;
+        cv::flip(cv::Mat(height, width, CV_16UC3, corrected.data()), reference, flip);
+        if (std::memcmp(reference.data, actual.data(), bytes) != 0)
+            throw std::runtime_error("Sparse DSNU and packed gains changed mirrored pixels or the odd centre");
+    }
+
+    const auto defectFile = directory / "large_sparse_map_defects.dat";
+    const std::array<std::pair<std::uint32_t, std::uint32_t>, 5> defects{{
+        {0, 0}, {1499, 902}, {1501, 900}, {1499, 902}, {width - 1, height - 1}
+    }};
+    {
+        std::ofstream output(defectFile, std::ios::binary);
+        writeBinaryValue(output, static_cast<std::uint32_t>(defects.size()));
+        for (const auto& [x, y] : defects) {
+            writeBinaryValue(output, y);
+            writeBinaryValue(output, x);
+        }
+    }
+    const auto geometryFile = directory / "large_sparse_map_distortion.json";
+    writeText(geometryFile, R"({"alpha":0,"cameraMatrix":[1450,0,1500,0,1450,932,0,0,1],"distCoeffs":[0.01,-0.003,0.0001,0.0002,0],"w":3001,"h":1865,"useFisheye":false})");
+    const std::array paths{
+        std::pair{4, directory / "large_dsnu_-1.dat"}, std::pair{3, defectFile},
+        std::pair{5, mirroredGain}, std::pair{11, geometryFile}
+    };
+    const auto runChain = [&](const Context& context, std::vector<std::uint16_t>& pixels) {
+        requireResult(M_CalibrationExecute(context.get(), width, height, 16, channels,
+            reinterpret_cast<std::uint8_t*>(pixels.data()), bytes, nullptr, 0, &options),
+            context.get(), "execute large ordered defect chain");
+    };
+    const Context fused = createContext();
+    expected = source;
+    for (const auto& [kind, file] : paths) {
+        const Context stage = createContext();
+        requireResult(M_CalibrationLoadFileW(stage.get(), kind, file.c_str()), stage.get(), "load separate defect chain stage");
+        requireResult(M_CalibrationLoadFileW(fused.get(), kind, file.c_str()), fused.get(), "load fused defect chain stage");
+        runChain(stage, expected);
+    }
+    corrected = source;
+    runChain(fused, corrected);
+    if (corrected != expected) throw std::runtime_error("Sparse fusion changed the ordered overlapping defect repairs");
+
+    const auto matrixFile = directory / "large_sparse_map_matrix.json";
+    writeText(matrixFile, R"({"bpp":16,"a":1,"b":0.5,"c":0,"d":0,"e":2,"f":0.5,"g":0.25,"h":0,"i":4})");
+    requireResult(M_CalibrationLoadFileW(fused.get(), 8, matrixFile.c_str()), fused.get(), "load ordered chain matrix");
+    MCalibrationFrameRequestV2 request{};
+    request.structSize = sizeof(request);
+    request.width = width;
+    request.height = height;
+    request.bitsPerChannel = 16;
+    request.rawLayout = M_CALIBRATION_BGR_INTERLEAVED;
+    request.outputMode = M_CALIBRATION_FULL_CIE;
+    request.exposure[0] = 2.0F;
+    request.exposure[1] = 4.0F;
+    request.exposure[2] = 8.0F;
+    std::vector<float> cie(samples);
+    MRawColorTransformV1 transform{};
+    corrected = source;
+    requireResult(M_CalibrationExecuteFrameV2(fused.get(), &request,
+        reinterpret_cast<std::uint8_t*>(corrected.data()), bytes, cie.data(), cie.size() * sizeof(float), &transform),
+        fused.get(), "execute large ordered defect chain with FullCie");
+    const MRawColorTransformV1 expectedTransform{sizeof(MRawColorTransformV1), 8, 3, 0, 1, 0,
+        {0.5, 0.125, 0, 0, 0.5, 0.0625, 0.125, 0, 0.5}};
+    if (corrected != expected || std::memcmp(&transform, &expectedTransform, sizeof(transform)) != 0)
+        throw std::runtime_error("FullCie changed corrected RAW or prepared matrix parameters");
+    const auto pixels = samples / channels;
+    for (std::size_t index = 0; index < pixels; ++index) {
+        const auto* bgr = expected.data() + index * channels;
+        if (cie[index] != 0.5F * bgr[2] + 0.125F * bgr[1]
+            || cie[pixels + index] != 0.5F * bgr[1] + 0.0625F * bgr[0]
+            || cie[2 * pixels + index] != 0.125F * bgr[2] + 0.5F * bgr[0]) {
+            throw std::runtime_error("FullCie changed XYZ from the independently corrected RAW");
+        }
+    }
+    std::cout << "calibration_sparse_defect_full_cie_exact_cases,1" << std::endl;
+    std::cout << "calibration_sparse_defect_chain_exact_cases,1" << std::endl;
+    std::cout << "calibration_mirrored_map_pair_exact_cases,2" << std::endl;
+    std::cout << "calibration_large_map_exact_cases,21" << std::endl;
+
+    // Repeat the existing gain buffer to cross the 128 MiB streaming gate.
+    std::fill(factors.begin(), factors.end(), 1.25F);
+    factors.front() = 0.5F;
+    factors[chunkSeam - 1] = 0.0F;
+    factors[chunkSeam] = 1.5F;
+    factors.back() = 2.0F;
+    constexpr std::uint32_t streamedHeight = 2 * height;
+    const auto streamedGain = directory / "large_uniformity_streamed_hash.dat";
+    writeMap(streamedGain, 32, 16, factors, channels, width, streamedHeight);
+    {
+        std::ofstream output(streamedGain, std::ios::binary | std::ios::app);
+        if (!output.write(reinterpret_cast<const char*>(factors.data()),
+                static_cast<std::streamsize>(factors.size() * sizeof(float))))
+            throw std::runtime_error("Unable to append repeated gain payload");
+    }
+    const Context streamed = createContext();
+    std::array<std::uint8_t, 32> digest{};
+    requireResult(M_CalibrationLoadMapWithSha256V1W(streamed.get(), 5, streamedGain.c_str(), digest.data(),
+        static_cast<std::uint32_t>(digest.size())), streamed.get(), "load repeated gain with SHA-256");
+    constexpr std::array<std::uint8_t, 32> expectedDigest{
+        0xdf, 0x92, 0x78, 0x70, 0xf3, 0xe8, 0x91, 0x3c, 0x45, 0x36, 0x49, 0x0c, 0xb0, 0x38, 0x24, 0x28,
+        0x69, 0x5f, 0x3e, 0x45, 0x5f, 0x44, 0xa4, 0xb4, 0xe8, 0xe3, 0x61, 0xb4, 0xcc, 0x96, 0xd3, 0xf3};
+    if (digest != expectedDigest) throw std::runtime_error("Streamed Uniformity changed the original file digest");
+    corrected.assign(samples * 2, 4096);
+    requireResult(M_CalibrationExecute(streamed.get(), width, streamedHeight, 16, channels,
+        reinterpret_cast<std::uint8_t*>(corrected.data()), bytes * 2, nullptr, 0, &options),
+        streamed.get(), "execute repeated gain");
+    requireHash("streamed Uniformity RAW", sha256(corrected.data(), bytes * 2),
+        "28A377134517FABB539AFD727D207FCC21F217D346BDF3BB6DAF8294AED7E407");
+    std::cout << "calibration_streamed_uniformity_hash_exact_cases,1" << std::endl;
 }
 
 void verifyLargeColorDiffOutput(const std::filesystem::path& directory)
@@ -1832,7 +2210,7 @@ void verifyLargeColorDiffOutput(const std::filesystem::path& directory)
     for (std::size_t index = 0; index < samples; ++index)
         source[index] = static_cast<std::uint16_t>(index * 37 + 11);
     const auto pristine = source;
-    const auto updateReference = [&](bool moveBlue, bool moveRed) {
+    const auto updateReference = [&](int blueX, int blueY, int redX, int redY) {
         for (int row = 0; row < height; ++row) {
             for (int column = 0; column < width; ++column) {
                 const auto pixel = (static_cast<std::size_t>(row) * width + column) * 3;
@@ -1842,12 +2220,12 @@ void verifyLargeColorDiffOutput(const std::filesystem::path& directory)
                     return (static_cast<std::size_t>(std::clamp(row + dy, 1, height - 2)) * width
                         + std::clamp(column + dx, 1, width - 2)) * 3;
                 };
-                expected[pixel] = source[moveBlue ? mapped(1, -2) : pixel];
-                expected[pixel + 2] = source[(moveRed ? mapped(-2, 1) : pixel) + 2];
+                expected[pixel] = source[mapped(blueX, blueY)];
+                expected[pixel + 2] = source[mapped(redX, redY) + 2];
             }
         }
     };
-    updateReference(true, true);
+    updateReference(1, -2, -2, 1);
     MCalibrationExecutionOptionsV1 options{};
     options.structSize = sizeof(options);
     options.interleavedBgr = 1;
@@ -1901,10 +2279,50 @@ void verifyLargeColorDiffOutput(const std::filesystem::path& directory)
             {"h", height}, {"w", width}}.dump());
         Context selected = createContext();
         requireResult(M_CalibrationLoadFileW(selected.get(), 14, path.c_str()), selected.get(), "load ColorDiff with an unchanged channel");
-        updateReference(moveBlue, moveRed);
+        updateReference(moveBlue ? 1 : 0, moveBlue ? -2 : 0, moveRed ? -2 : 0, moveRed ? 1 : 0);
         checkDistinct(selected);
     }
-    std::cout << "calibration_stream_exact_cases,9" << std::endl;
+
+    const auto byteOffsets = directory / "large_color_diff_byte_offsets.json";
+    writeText(byteOffsets, R"({"CalibDis":1,"MeasDis":1,"CenterCol":1500,"CenterRow":932,"ColRowCoeffs_GB":[-32,47],"ColRowCoeffs_GR":[65,-16],"ColorDiffCoeffs_GB":[0],"ColorDiffCoeffs_GR":[0],"h":1865,"w":3001})");
+    Context shifted = createContext();
+    requireResult(M_CalibrationLoadFileW(shifted.get(), 14, byteOffsets.c_str()), shifted.get(), "load ColorDiff byte offsets");
+#if defined(_M_X64)
+    std::uint64_t retainedBytes = 0;
+    requireResult(M_CalibrationGetItemEstimatedBytesV1(shifted.get(), 0, &retainedBytes), shifted.get(), "measure ColorDiff byte offsets");
+    if (retainedBytes >= samples / 3 * 2)
+        throw std::runtime_error("ColorDiff byte offsets were expanded to a dense map");
+#endif
+    updateReference(32, -47, -65, 16);
+    checkDistinct(shifted);
+    std::cout << "calibration_stream_exact_cases,10" << std::endl;
+
+    // At radius 256 the quadratic and cubic terms cancel and the red shift
+    // is exactly one half before the small column correction. Check both sides
+    // of the off-center partial mirror and the boundary around that radius.
+    const auto polynomial = directory / "large_color_diff_mirrored_polynomial.json";
+    writeText(polynomial, R"({"CalibDis":1,"MeasDis":1,"CenterCol":1101.75,"CenterRow":932,"ColRowCoeffs_GB":[-0.25,0],"ColRowCoeffs_GR":[9.094947017729282e-13,0],"ColorDiffCoeffs_GB":[0.25,0.00048828125,4.76837158203125e-7],"ColorDiffCoeffs_GR":[0.125,0.00146484375,2.384185791015625e-7,-9.313225746154785e-10],"h":1865,"w":3001})");
+    Context mirrored = createContext();
+    requireResult(M_CalibrationLoadFileW(mirrored.get(), 14, polynomial.c_str()), mirrored.get(), "load mirrored ColorDiff polynomial");
+#if defined(_M_X64)
+    requireResult(M_CalibrationGetItemEstimatedBytesV1(mirrored.get(), 0, &retainedBytes), mirrored.get(), "measure mirrored ColorDiff polynomial");
+    if (retainedBytes >= samples / 3 * 2)
+        throw std::runtime_error("Mirrored ColorDiff polynomial did not retain the compact map");
+#endif
+    requireResult(M_CalibrationExecuteToV1(mirrored.get(), width, height, 16, 3,
+        reinterpret_cast<const std::uint8_t*>(source.data()), bytes, distinct.data() + 2, bytes,
+        nullptr, 0, &options), mirrored.get(), "execute mirrored ColorDiff polynomial");
+    constexpr int centerX = 1101, centerY = 932;
+    for (const auto [offset, expectedOffset] : {std::pair{-257, -256}, std::pair{-256, -256}, std::pair{-255, -255},
+        std::pair{255, 255}, std::pair{256, 255}, std::pair{257, 256}}) {
+        const auto destinationIndex = (centerY * width + centerX + offset) * 3 + 2;
+        const auto sourceIndex = (centerY * width + centerX + expectedOffset) * 3 + 2;
+        if (std::memcmp(distinct.data() + 2 + destinationIndex * sizeof(std::uint16_t),
+                &source[sourceIndex], sizeof(std::uint16_t)) != 0) {
+            throw std::runtime_error("Mirrored ColorDiff polynomial changed a half-pixel boundary");
+        }
+    }
+    std::cout << "calibration_mirrored_colordiff_boundary_checks,6" << std::endl;
 }
 
 void verifyColorDiffMixedOffsets(const std::filesystem::path& directory)
@@ -2496,8 +2914,10 @@ void runSyntheticCoverage()
     verifyMono16MapEquivalence(directory.path);
     verifyLegacyBinaryMaps(directory.path);
     verifyRawOutputFlip(directory.path);
+    verifyLateDenseDsnu(directory.path);
     verifyLargeUniformityOutput(directory.path);
     verifyLargeDistortion(directory.path);
+    verifyLargeFisheyeMap(directory.path);
     verifyDistortionOpticalEdgesAtTrueRoi(directory.path);
     verifyColorShiftInterleaved(directory.path);
     verifyLargeColorDiffOutput(directory.path);
@@ -2979,7 +3399,7 @@ std::vector<std::uint8_t> referenceAngleShift(const RawImage& raw, const nlohman
     cv::Mat source(raw.height, raw.width, type, const_cast<std::uint8_t*>(raw.data.data()));
     cv::Mat enlarged;
     // Independent legacy oracle: materialize the entire cubic resize and
-    // gather global coordinates, without using the new tile plan or offsets.
+    // gather global coordinates without using the tile plan or cached offsets.
     cv::resize(source, enlarged, cv::Size(width, height), 0.0, 0.0, cv::INTER_CUBIC);
     std::vector<std::uint8_t> result(raw.data.size(), 0);
     const std::size_t sampleBytes = raw.bitsPerChannel / 8;
@@ -3016,9 +3436,15 @@ void runAngleShiftTilingCoverage()
         / ("colorvision_angle_shift_" + std::to_string(GetCurrentProcessId())));
     cv::RNG random(0x29A753);
     int number = 0;
-    for (const auto size : { cv::Size(641, 479), cv::Size(131, 129), cv::Size(1, 257), cv::Size(257, 1) }) {
+    for (const auto size : { cv::Size(641, 479), cv::Size(131, 129), cv::Size(1, 257), cv::Size(257, 1), cv::Size(1091, 997) }) {
+        const bool largeMap = size.width == 1091;
+        const int variants = largeMap ? 3 : size.width == 641 ? 5 : 1;
         for (const double ratio : { 1.0, 1.001, 1.5, 2.0, 3.0, 4.0 }) {
-            for (int variant = 0; variant < (size.width == 641 ? 3 : 1); ++variant) {
+            if (largeMap && ratio != 1.0 && ratio != 2.0) continue;
+            for (int variant = 0; variant < variants; ++variant) {
+                // Unit scale isolates the exact radial boundary from cubic resize rounding.
+                if (variant == 3 && ratio != 1.0) continue;
+                if (largeMap && ratio == 2.0 && variant != 0) continue;
                 const auto path = directory.path / ("angle_" + std::to_string(number++) + ".json");
                 nlohmann::json config{
                     { "optical_center_x", size.width / 2.0 + 0.5 },
@@ -3029,10 +3455,31 @@ void runAngleShiftTilingCoverage()
                     { "coeff_g", { 0.5, -0.04, -0.00002 } },
                     { "coeff_r", { 2.25, 0.06, 0.00001 } },
                     { "rowColShift", { -1.75, 2.5 } } };
+                if (largeMap) {
+                    // Small displacements let a large map use relative offsets.
+                    // At the left edge, green can be invalid while red and blue are valid.
+                    config["coeff_b"] = { -2.0, 0.0, 0.0 };
+                    config["coeff_g"] = { -14.0, 0.0, 0.0 };
+                    config["coeff_r"] = { 4.0, 0.0, 0.0 };
+                    config["rowColShift"] = { 0.0, 52.0 };
+                }
                 if (variant == 1) config["rowColShift"] = { 1.0e6, -1.0e6 }; // Entirely zero output.
                 if (variant == 2) {
                     // A nonlocal map exercises the bounded tiling fallback.
                     config["coeff_b"] = config["coeff_g"] = config["coeff_r"] = { -500.0, 5.0, 0.0 };
+                }
+                if (variant == 3) {
+                    // Clip the circle on the right and keep samples exactly on the
+                    // radius, including pixels with an invalid blue index only.
+                    config["optical_center_x"] = size.width - 1.0;
+                    config["optical_center_y"] = size.height / 2.0;
+                    config["coeff_b"] = { 1.0e6, 0.0, 0.0 };
+                    config["coeff_g"] = { 0.0, 0.0, 0.0 };
+                    config["rowColShift"] = { 0.0, 0.0 };
+                }
+                if (variant == 4) {
+                    // The optical circle misses the entire image.
+                    config["optical_center_x"] = -2.0 * size.width;
                 }
                 writeText(path, config.dump());
                 Context context = createContext();
@@ -3060,11 +3507,11 @@ void runAngleShiftTilingCoverage()
                     const auto expected = referenceAngleShift(raw, config);
                     auto actual = raw.data;
                     execute(context.get(), raw, actual);
-                    if (actual != expected) throw std::runtime_error("AngleShift tile/legacy mismatch: " + path.string() + " pass=" + std::to_string(pass));
+                    if (actual != expected) throw std::runtime_error("AngleShift map/legacy mismatch: " + path.string() + " pass=" + std::to_string(pass));
                     std::fill(actual.begin(), actual.end(), 0xA5);
                     executeTo(context.get(), raw, raw.data, &actual, nullptr);
                     if (actual != expected || raw.data != original)
-                        throw std::runtime_error("AngleShift read-only tile output or source mismatch");
+                        throw std::runtime_error("AngleShift read-only output or source mismatch");
                 }
             }
         }
@@ -3072,8 +3519,75 @@ void runAngleShiftTilingCoverage()
     std::cout << "angle_shift_exact_cases," << number * 4 << std::endl;
 }
 
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+void verifyPoiBatchFloatingState(bool preserveNonPositiveValues)
+{
+    const int width = preserveNonPositiveValues ? 769 : 257;
+    const int height = preserveNonPositiveValues ? 701 : 223;
+    const std::size_t pixels = static_cast<std::size_t>(width) * height;
+    std::vector<float> cie(pixels * 3);
+    for (std::size_t i = 0; i < cie.size(); ++i) {
+        cie[i] = static_cast<float>((i * 17) % 1021) / 97.0F;
+    }
+    if (preserveNonPositiveValues) {
+        for (std::size_t i = 0; i < pixels; ++i) cie[i] = -cie[i];
+    }
+    cie[pixels + (height - 31) * width + (width - 37)] = std::numeric_limits<float>::infinity();
+    cie[3] = (std::numeric_limits<float>::denorm_min)();
+    const int stepX = preserveNonPositiveValues ? 280 : 90;
+    const int stepY = preserveNonPositiveValues ? 250 : 75;
+    const int regionWidth = preserveNonPositiveValues ? 443 : 99;
+    const int regionHeight = preserveNonPositiveValues ? 391 : 95;
+    std::array<MPoiRequestV1, 9> requests;
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        requests[i] = {i % 2 == 0 ? 2 : 1, 35 + static_cast<int>(i % 3) * stepX,
+            35 + static_cast<int>(i / 3) * stepY, regionWidth, regionHeight};
+    }
+    struct RestoreThreads {
+        int original = cv::getNumThreads();
+        ~RestoreThreads() { cv::setNumThreads(original); }
+    } threads;
+    cv::setNumThreads(4);
+    MPoiOptionsV2 options{};
+    options.structSize = sizeof(options);
+    options.flags = preserveNonPositiveValues ? M_POI_OPTION_PRESERVE_NON_POSITIVE_VALUES : M_POI_OPTION_PERCENT_THRESHOLD;
+    options.xyzChannel = 1;
+    options.maxPercent = 0.25F;
+    options.threshold = 0.65F;
+    const int firstMode = preserveNonPositiveValues ? 0 : 1;
+    const int lastMode = preserveNonPositiveValues ? 0 : 3;
+    for (int mode = firstMode; mode <= lastMode; ++mode) {
+        options.filterMode = mode;
+        for (unsigned control : {0U, static_cast<unsigned>(_MM_ROUND_DOWN), 0x8040U}) {
+            std::array<MPoiResultV1, requests.size()> serial{}, batch{};
+            const unsigned original = _mm_getcsr();
+            const unsigned initial = _MM_MASK_MASK | _MM_EXCEPT_DIV_ZERO | control;
+            _mm_setcsr(initial);
+            bool success = true;
+            for (std::size_t i = 0; i < requests.size(); ++i) {
+                success &= M_CalculatePoiBatchV2(width, height, 32, 3, cie.data(), cie.size(), &requests[i],
+                    1, &options, &serial[i]) == M_POI_OK;
+            }
+            const unsigned serialState = _mm_getcsr();
+            _mm_setcsr(initial);
+            success &= M_CalculatePoiBatchV2(width, height, 32, 3, cie.data(), cie.size(), requests.data(),
+                static_cast<std::uint32_t>(requests.size()), &options, batch.data()) == M_POI_OK;
+            const unsigned batchState = _mm_getcsr();
+            _mm_setcsr(original);
+            if (!success || batchState != serialState || std::memcmp(serial.data(), batch.data(), sizeof(batch)) != 0)
+                throw std::runtime_error("POI batch differs from independent requests or their floating-point state");
+        }
+    }
+    std::cout << (preserveNonPositiveValues ? "poi_unfiltered_batch_exact_cases,3" : "poi_percent_batch_exact_cases,9") << std::endl;
+}
+#endif
+
 void runPoiV2SyntheticCoverage()
 {
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    verifyPoiBatchFloatingState(false);
+    verifyPoiBatchFloatingState(true);
+#endif
     constexpr int width = 5;
     constexpr int height = 5;
     constexpr std::size_t pixels = width * height;
@@ -3179,6 +3693,110 @@ void runPoiV2SyntheticCoverage()
             &point, 1, &options, &luminanceResult) != M_POI_OK
         || luminanceResult.Y != 15.0F) {
         throw std::runtime_error("POI V2 one-channel percent filter result is incorrect");
+    }
+
+    constexpr std::array<float, 4> levels{1.0F, 2.0F, 3.0F, 5.0F};
+    std::array<float, 128> closeValues;
+    for (std::size_t i = 0; i < closeValues.size(); ++i) closeValues[i] = levels[i % levels.size()];
+    const MPoiRequestV1 closeRectangle{2, 8, 4, 16, 8};
+    if (M_CalculatePoiBatchV2(16, 8, 32, 1, closeValues.data(), closeValues.size(),
+            &closeRectangle, 1, &options, &luminanceResult) != M_POI_OK || luminanceResult.Y != 5.0F) {
+        throw std::runtime_error("POI V2 large exact top-percent selection changed the accepted points");
+    }
+
+    constexpr int bucketWidth = 1024, bucketHeight = 520;
+    constexpr std::array<float, 8> bucketLevels{-100.0F, 16.0F, 64.0F, 65.0F, 65.125F, 65.25F, 65.375F, 96.0F};
+    std::vector<float> bucketedValues(bucketWidth * bucketHeight);
+    for (std::size_t i = 0; i < bucketedValues.size(); ++i) bucketedValues[i] = bucketLevels[i % bucketLevels.size()];
+    const MPoiRequestV1 bucketRectangle{2, bucketWidth / 2, bucketHeight / 2, bucketWidth, bucketHeight};
+    auto bucketOptions = options;
+    bucketOptions.maxPercent = 5.0F / 16.0F;
+    // This selects all 96 and 65.375 samples and half of the tied 65.25 samples.
+    constexpr float bucketTopMean = static_cast<float>((96.0 + 65.375 + 0.5 * 65.25) / 2.5);
+    bucketOptions.threshold = std::nextafter(65.125F / bucketTopMean, 1.0F);
+    const float expectedCutoff = bucketOptions.threshold * bucketTopMean;
+    double acceptedSum = 0.0;
+    int acceptedCount = 0;
+    for (float level : bucketLevels) {
+        if (level < expectedCutoff) continue;
+        acceptedSum += level;
+        ++acceptedCount;
+    }
+    if (M_CalculatePoiBatchV2(bucketWidth, bucketHeight, 32, 1, bucketedValues.data(), bucketedValues.size(),
+            &bucketRectangle, 1, &bucketOptions, &luminanceResult) != M_POI_OK
+        || luminanceResult.Y != static_cast<float>(acceptedSum / acceptedCount)) {
+        throw std::runtime_error("POI V2 bucketed top-percent selection changed the cutoff around a tied rank");
+    }
+
+    // Descending addition leaves a halfway Float32 threshold at 1. An
+    // unordered sum can move it above 1 and exclude the qualifying sample.
+    std::array<float, 64> wideValues;
+    wideValues.fill(0x1p-50F);
+    wideValues[61] = 0x1p-18F;
+    wideValues[62] = 1.0F;
+    wideValues[63] = 63.0F;
+    const MPoiRequestV1 wideRectangle{2, 4, 4, 8, 8};
+    options.maxPercent = 1.0F;
+    if (M_CalculatePoiBatchV2(8, 8, 32, 1, wideValues.data(), wideValues.size(),
+            &wideRectangle, 1, &options, &luminanceResult) != M_POI_OK || luminanceResult.Y != 32.0F) {
+        throw std::runtime_error("POI V2 wide-range top-percent threshold lost the original summation order");
+    }
+
+    constexpr int maskWidth = 263, maskHeight = 2;
+    constexpr std::size_t maskPixels = maskWidth * maskHeight;
+    std::array<float, maskPixels * 3> maskedCie{};
+    std::fill_n(maskedCie.data() + maskPixels, maskPixels, -1.0F);
+    constexpr std::array<std::size_t, 6> selectedPixels{ 0, 1, 8, 9, 17, maskWidth - 1 };
+    constexpr std::array<float, 6> selectedValues{ 1.0e30F, 1.0F, -1.0e30F, 7.0F, 6.0F, 5.0F };
+    for (std::size_t i = 0; i < selectedPixels.size(); ++i) {
+        const auto pixel = selectedPixels[i];
+        maskedCie[pixel] = selectedValues[i];
+        maskedCie[maskPixels + pixel] = 1.0F;
+        maskedCie[2 * maskPixels + pixel] = 42.0F;
+    }
+    maskedCie[maskPixels + 17] = std::numeric_limits<float>::quiet_NaN();
+    const MPoiRequestV1 maskRectangle{ 2, maskWidth / 2, maskHeight / 2, maskWidth, maskHeight };
+    MPoiOptionsV2 maskOptions{};
+    maskOptions.structSize = sizeof(maskOptions);
+    maskOptions.filterMode = 2;
+    maskOptions.xyzChannel = 1;
+    MPoiResultV1 maskedResult{};
+    // The shared mask includes unordered comparisons and the last partial group.
+    // Raster-order addition loses 1 between the large terms before the cancellation.
+    if (M_CalculatePoiBatchV2(maskWidth, maskHeight, 32, 3, maskedCie.data(), maskedCie.size(),
+            &maskRectangle, 1, &maskOptions, &maskedResult) != M_POI_OK
+        || maskedResult.X != 3.0F || !std::isnan(maskedResult.Y) || maskedResult.Z != 42.0F) {
+        throw std::runtime_error("POI V2 shared mask changed sample membership or raster-order addition");
+    }
+
+    constexpr int sumWidth = 1025, sumHeight = 512;
+    constexpr std::size_t sumPixels = sumWidth * sumHeight;
+    std::vector<float> orderedCie(3 * sumPixels);
+    orderedCie[0] = 1.0e30F;
+    orderedCie[1] = 1.0F;
+    orderedCie[4] = -1.0e30F;
+    orderedCie[5] = 7.0F;
+    orderedCie[sumWidth - 1] = 5.0F;
+    float* orderedY = orderedCie.data() + sumPixels;
+    orderedY[0] = 1.0e30F;
+    orderedY[1] = 2.0F;
+    orderedY[4] = -1.0e30F;
+    orderedY[5] = 13.0F;
+    orderedY[sumWidth - 1] = 3.0F;
+    orderedCie.back() = 11.0F;
+    const MPoiRequestV1 sumRectangle{ 2, sumWidth / 2, sumHeight / 2, sumWidth, sumHeight };
+    MPoiResultV1 orderedResult{}, orderedYResult{};
+    // The original raster order loses the small terms between the large ones.
+    // Odd row widths also keep the final sample outside the four-wide groups.
+    if (M_CalculatePoiBatchV1(sumWidth, sumHeight, 32, 3, orderedCie.data(), orderedCie.size(),
+            &sumRectangle, 1, &orderedResult) != M_POI_OK
+        || M_CalculatePoiBatchV1(sumWidth, sumHeight, 32, 1, orderedY, sumPixels,
+            &sumRectangle, 1, &orderedYResult) != M_POI_OK
+        || orderedResult.X != static_cast<float>(12.0 / sumPixels)
+        || orderedResult.Y != static_cast<float>(16.0 / sumPixels)
+        || orderedResult.Z != static_cast<float>(11.0 / sumPixels)
+        || orderedYResult.Y != orderedResult.Y) {
+        throw std::runtime_error("Unfiltered POI changed its rectangular raster-order sums");
     }
 
     options = {};
@@ -3585,7 +4203,7 @@ bool RunPoiBatchBaselineComparison(const std::filesystem::path& baselineDll)
 
 static void verifyRawCircularPoiMatchesRuns()
 {
-    constexpr int width = 71;
+    constexpr int width = 271;
     constexpr int height = 45;
     std::vector<std::uint16_t> raw(width * height * 3);
     for (std::size_t i = 0; i < raw.size(); ++i) {
@@ -3602,7 +4220,8 @@ static void verifyRawCircularPoiMatchesRuns()
     options.structSize = sizeof(options);
     const MPoiRequestV1 requests[] = {
         {1, 23, 19, 1, 1}, {1, 35, 22, 2, 2}, {1, 35, 22, 10, 10}, {1, 35, 22, 21, 21},
-        {1, 2, 1, 19, 19}, {1, 0, height - 1, 72, 72}, {1, width - 1, 4, 149, 149}
+        {1, 2, 1, 19, 19}, {1, 0, height - 1, 72, 72}, {1, width - 1, 4, 149, 149},
+        {1, width / 2, height / 2, 131, 131}, {1, width - 1, 4, width * 2 + 3, width * 2 + 3}
     };
     const auto bytes = raw.size() * sizeof(raw[0]);
     for (const auto& request : requests) {
@@ -3719,6 +4338,174 @@ static void verifyLargeRawPoiBatch()
         throw std::runtime_error("Invalid RAW POI options wrote results");
 }
 
+static void verifyRawColorMatrixReplay()
+{
+    struct RestoreOptimizations {
+        bool wasEnabled = cv::useOptimized();
+        ~RestoreOptimizations() { cv::setUseOptimized(wasEnabled); }
+    };
+    const auto readScalarPlane = [](int width, int height, const auto* bgr,
+        const MRawColorTransformV1& transform, int channel, std::vector<float>& output) {
+        RestoreOptimizations restore;
+        cv::setUseOptimized(false);
+        constexpr int bits = static_cast<int>(sizeof(*bgr) * 8);
+        if (M_TransformRawColorV1(width, height, bits, bgr, output.size() * 3 * sizeof(*bgr),
+                &transform, channel, output.data(), output.size()) != M_POI_OK) {
+            throw std::runtime_error("Scalar RAW color plane replay failed");
+        }
+    };
+    constexpr int pixels = 1027;
+    // The four-pixel kernel must leave a three-pixel scalar tail and accept
+    // buffers and plane starts without vector alignment.
+    std::vector<std::uint16_t> raw(pixels * 3 + 1);
+    auto* const bgr = raw.data() + 1;
+    for (int index = 0; index < pixels * 3; ++index) {
+        bgr[index] = static_cast<std::uint16_t>(index * 17041 + 123);
+    }
+
+    MRawColorTransformV1 transform{};
+    transform.structSize = sizeof(transform);
+    transform.channels = 3;
+    transform.interleavedBgr = 1;
+    constexpr std::array<double, 9> factors{ 0.69, -0.34, 0.11, 0.37, 0.72, -0.16, -0.11, 0.12, 1.20 };
+    std::copy(factors.begin(), factors.end(), transform.coefficients);
+    constexpr auto rawBytes = pixels * 3 * sizeof(std::uint16_t);
+    constexpr float sentinel = -1.0f;
+    std::vector<float> xyz(pixels * 3 + 2, sentinel);
+    std::vector<float> expected(pixels);
+    std::vector<float> plane(pixels + 2, sentinel);
+    const auto verifyPair = [&](const auto* input, const MRawColorTransformV1& matrix) {
+        constexpr auto bytes = pixels * 3 * sizeof(*input);
+        constexpr int bits = static_cast<int>(sizeof(*input) * 8);
+        std::vector<float> x(pixels + 2, sentinel);
+        std::vector<float> z(pixels + 3, sentinel);
+        if (M_TransformRawColorXZV1(pixels, 1, bits, input, bytes, &matrix, x.data() + 1, z.data() + 2, pixels) != M_POI_OK
+            || x.front() != sentinel || x.back() != sentinel
+            || z.front() != sentinel || z[1] != sentinel || z.back() != sentinel
+            || std::memcmp(x.data() + 1, xyz.data() + 1, pixels * sizeof(float)) != 0
+            || std::memcmp(z.data() + 2, xyz.data() + 1 + 2 * pixels, pixels * sizeof(float)) != 0) {
+            throw std::runtime_error("Paired RAW X/Z replay differs from the scalar planes or changed padding");
+        }
+    };
+    const auto verify = [&] {
+        if (M_TransformRawColorV1(pixels, 1, 16, bgr, rawBytes, &transform, -1, xyz.data() + 1, pixels * 3) != M_POI_OK
+            || xyz.front() != sentinel || xyz.back() != sentinel) {
+            throw std::runtime_error("Packed RAW color replay failed or changed padding");
+        }
+        for (int channel = 0; channel < 3; ++channel) {
+            readScalarPlane(pixels, 1, bgr, transform, channel, expected);
+            if (M_TransformRawColorV1(pixels, 1, 16, bgr, rawBytes, &transform, channel, plane.data() + 1, pixels) != M_POI_OK
+                || plane.front() != sentinel || plane.back() != sentinel
+                || std::memcmp(xyz.data() + 1 + channel * pixels, expected.data(), pixels * sizeof(float)) != 0
+                || std::memcmp(plane.data() + 1, expected.data(), pixels * sizeof(float)) != 0) {
+                throw std::runtime_error("Packed RAW color replay differs from the scalar plane result");
+            }
+        }
+        verifyPair(bgr, transform);
+    };
+    verify();
+    // Finite factors that can overflow double products retain the scalar result.
+    transform.coefficients[0] = (std::numeric_limits<double>::max)();
+    verify();
+    transform.coefficients[0] = factors[0];
+
+    // Retain the three-pixel tail and unaligned buffer starts at 8 bits.
+    std::vector<std::uint8_t> raw24(pixels * 3 + 2, 0xA5);
+    auto* const bgr24 = raw24.data() + 1;
+    for (int index = 0; index < pixels * 3; ++index) {
+        bgr24[index] = static_cast<std::uint8_t>(index * 37 + (index >> 3));
+    }
+    const auto raw24Input = raw24;
+    std::fill(xyz.begin(), xyz.end(), sentinel);
+    if (M_TransformRawColorV1(pixels, 1, 8, bgr24, pixels * 3, &transform, -1, xyz.data() + 1, pixels * 3) != M_POI_OK
+        || xyz.front() != sentinel || xyz.back() != sentinel) {
+        throw std::runtime_error("BGR24 XYZ replay failed or changed padding");
+    }
+    for (int channel = 0; channel < 3; ++channel) {
+        readScalarPlane(pixels, 1, bgr24, transform, channel, expected);
+        std::fill(plane.begin(), plane.end(), sentinel);
+        if (M_TransformRawColorV1(pixels, 1, 8, bgr24, pixels * 3, &transform, channel, plane.data() + 1, pixels) != M_POI_OK
+            || plane.front() != sentinel || plane.back() != sentinel
+            || std::memcmp(xyz.data() + 1 + channel * pixels, expected.data(), pixels * sizeof(float)) != 0
+            || std::memcmp(plane.data() + 1, expected.data(), pixels * sizeof(float)) != 0) {
+            throw std::runtime_error("BGR24 replay differs from the scalar plane result");
+        }
+    }
+    if (raw24 != raw24Input) throw std::runtime_error("BGR24 replay modified the input RAW");
+    verifyPair(bgr24, transform);
+
+    const auto verifyPlanar = [&](const auto* packed) {
+        using Sample = std::remove_cv_t<std::remove_pointer_t<decltype(packed)>>;
+        std::vector<Sample> input(pixels * 3 + 1);
+        Sample* planar = input.data() + 1;
+        for (int channel = 0; channel < 3; ++channel) {
+            for (int index = 0; index < pixels; ++index) {
+                planar[channel * pixels + index] = packed[index * 3 + 2 - channel];
+            }
+        }
+        const auto original = input;
+        auto planarTransform = transform;
+        planarTransform.interleavedBgr = 0;
+        constexpr int bits = sizeof(Sample) * 8;
+        constexpr auto bytes = pixels * 3 * sizeof(Sample);
+        std::fill(xyz.begin(), xyz.end(), sentinel);
+        if (M_TransformRawColorV1(pixels, 1, bits, planar, bytes, &planarTransform, -1, xyz.data() + 1, pixels * 3) != M_POI_OK
+            || xyz.front() != sentinel || xyz.back() != sentinel) {
+            throw std::runtime_error("Planar XYZ replay failed or changed padding");
+        }
+        for (int channel = 0; channel < 3; ++channel) {
+            readScalarPlane(pixels, 1, packed, transform, channel, expected);
+            std::fill(plane.begin(), plane.end(), sentinel);
+            if (M_TransformRawColorV1(pixels, 1, bits, planar, bytes, &planarTransform, channel, plane.data() + 1, pixels) != M_POI_OK
+                || plane.front() != sentinel || plane.back() != sentinel
+                || std::memcmp(xyz.data() + 1 + channel * pixels, expected.data(), pixels * sizeof(float)) != 0
+                || std::memcmp(plane.data() + 1, expected.data(), pixels * sizeof(float)) != 0) {
+                throw std::runtime_error("Planar RAW color replay differs from the packed scalar result");
+            }
+        }
+        verifyPair(planar, planarTransform);
+        if (input != original) throw std::runtime_error("Planar color replay modified the input RAW");
+    };
+    verifyPlanar(bgr);
+    verifyPlanar(bgr24);
+
+    // A selected plane in a large frame also exercises streaming blocks,
+    // with partial cache lines at the start and end of the output.
+    constexpr int streamWidth = 4099, streamHeight = 1953;
+    constexpr std::size_t streamPixels = static_cast<std::size_t>(streamWidth) * streamHeight;
+    std::vector<std::uint16_t> streamRaw(streamPixels * 3 + 1);
+    auto* const streamBgr = streamRaw.data() + 1;
+    for (std::uint32_t index = 0; index < streamPixels * 3; ++index) {
+        streamBgr[index] = static_cast<std::uint16_t>(index * 17041U + 123U);
+    }
+    expected.resize(streamPixels);
+    plane.assign(streamPixels + 2, sentinel);
+    readScalarPlane(streamWidth, streamHeight, streamBgr, transform, 1, expected);
+    if (M_TransformRawColorV1(streamWidth, streamHeight, 16, streamBgr, streamPixels * 3 * sizeof(*streamBgr),
+            &transform, 1, plane.data() + 1, streamPixels) != M_POI_OK
+        || plane.front() != sentinel || plane.back() != sentinel
+        || std::memcmp(plane.data() + 1, expected.data(), streamPixels * sizeof(float)) != 0) {
+        throw std::runtime_error("Streaming RAW color plane differs from the scalar result");
+    }
+
+    // The Mono16 writer shares the output layout but uses a different SIMD kernel.
+    transform.kind = 2;
+    transform.channels = 1;
+    constexpr double factor = -0.00272967219;
+    transform.coefficients[0] = factor;
+    std::fill(plane.begin(), plane.end(), sentinel);
+    if (M_TransformRawColorV1(streamWidth, streamHeight, 16, streamBgr, streamPixels * sizeof(*streamBgr),
+            &transform, 0, plane.data() + 1, streamPixels) != M_POI_OK
+        || plane.front() != sentinel || plane.back() != sentinel) {
+        throw std::runtime_error("Streaming Mono16 luminance replay failed or changed padding");
+    }
+    for (std::size_t index = 0; index < streamPixels; ++index) {
+        const auto value = static_cast<float>(factor * streamBgr[index]);
+        if (std::memcmp(&plane[index + 1], &value, sizeof(value)) != 0)
+            throw std::runtime_error("Streaming Mono16 luminance differs from scalar arithmetic");
+    }
+}
+
 static void runRawColorApiCoverage()
 {
     static_assert(sizeof(MRawColorTransformV1) == 96);
@@ -3739,6 +4526,12 @@ static void runRawColorApiCoverage()
     if (M_TransformRawColorV1(2, 1, 16, raw.data(), sizeof(raw), &transform, 1, y.data(), y.size()) != M_POI_OK
         || y != std::array<float, 2>{ 4, 10 })
         throw std::runtime_error("RAW transform selected channel mismatch");
+    const auto originalXyz = xyz;
+    if (M_TransformRawColorXZV1(2, 1, 16, raw.data(), sizeof(raw) - 1, &transform, xyz.data(), xyz.data() + 4, 2) != M_POI_INVALID_ARGUMENT
+        || M_TransformRawColorXZV1(2, 1, 16, raw.data(), sizeof(raw), &transform, xyz.data(), xyz.data() + 4, 1) != M_POI_INVALID_ARGUMENT
+        || M_TransformRawColorXZV1(2, 1, 16, raw.data(), sizeof(raw), &transform, xyz.data(), xyz.data() + 1, 2) != M_POI_INVALID_ARGUMENT
+        || xyz != originalXyz)
+        throw std::runtime_error("Invalid paired RAW X/Z replay buffers changed the output");
     if (M_TransformRawColorV1(2, 1, 16, raw.data(), sizeof(raw) - 1, &transform, -1, xyz.data(), xyz.size()) != M_POI_INVALID_ARGUMENT
         || M_TransformRawColorV1(2, 1, 16, raw.data(), sizeof(raw), &transform, -1, xyz.data(), xyz.size() - 1) != M_POI_INVALID_ARGUMENT
         || M_TransformRawColorV1(2, 1, 16, raw.data(), sizeof(raw), &transform, 3, y.data(), y.size()) != M_POI_INVALID_ARGUMENT)
@@ -3791,6 +4584,7 @@ bool RunCalibrationApiSmokeTests()
         runAngleShiftTilingCoverage();
         runPoiV2SyntheticCoverage();
         runRawColorApiCoverage();
+        verifyRawColorMatrixReplay();
         verifyRawCircularPoiMatchesRuns();
         verifyLargeRawPoiBatch();
         std::array<wchar_t, 32768> baselinePath{};

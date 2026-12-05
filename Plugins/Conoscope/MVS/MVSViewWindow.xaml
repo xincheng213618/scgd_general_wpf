@@ -34,7 +34,9 @@
             <Grid x:Name="SidePanelGrid" Grid.Column="0">
             <StackPanel>
                 <DockPanel  Margin="0,0,0,5">
-                    <Button  DockPanel.Dock="Right" Command="{Binding  EditMVSViewConfigCommand }" Padding="2" Height="22" Width="22" Margin="5,0,0,0" >
+                    <Button DockPanel.Dock="Right" Command="{Binding EditMVSViewConfigCommand}" Height="22" Width="22" Margin="5,0,0,0"
+                            Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
+                            ToolTip="{x:Static properties:Resources.BtnSettings}">
                         <Button.Triggers>
                             <EventTrigger RoutedEvent="Button.Click">
                                 <BeginStoryboard>
@@ -44,9 +46,10 @@
                                 </BeginStoryboard>
                             </EventTrigger>
                         </Button.Triggers>
-                        <TextBlock Text="&#xE713;"  HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource GlobalTextBrush}">
+                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
                             <TextBlock.RenderTransform>
-                                <RotateTransform x:Name="rotateTransform2" CenterX="6" CenterY="6"/>
+                                <RotateTransform x:Name="rotateTransform2"/>
                             </TextBlock.RenderTransform>
                         </TextBlock>
                     </Button>

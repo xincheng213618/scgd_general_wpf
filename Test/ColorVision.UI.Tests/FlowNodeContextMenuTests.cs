@@ -28,15 +28,39 @@ public sealed class FlowNodeContextMenuTests
 
                 Assert.Equal(new[]
                 {
-                    "校正", "L/BV相机", "CV相机", "通用相机", "---",
-                    "AOI 定位相机（模板）", "AOI 提取相机（模板）",
-                    "AOI 定位相机（参数）", "AOI 提取相机（参数）", "AOI 定位+提取相机"
+                    "校正", "L/BV相机", "CV相机", "通用相机"
                 }, camera.Items.Cast<object>().Select(item => item is Separator ? "---" : Assert.IsType<MenuItem>(item).Header));
 
                 MenuItem sensor = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "传感器"));
                 MenuItem pg = Assert.Single(sensor.Items.OfType<MenuItem>(), item => Equals(item.Header, "PG"));
                 Assert.Equal(4, pg.Items.OfType<MenuItem>().Count());
                 Assert.DoesNotContain(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "PG"));
+                Assert.Contains(typeof(FlowEngineLib.TempCommonSensorNode), FlowNodeContextMenuService.GetNodeCreationMenuPaths().Keys);
+            }
+            finally { CultureInfo.CurrentUICulture = previousCulture; }
+        });
+    }
+
+    [Fact]
+    public void LuminousAreaCreationMenuCreatesTheLocalNodeUnderAlgorithms()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            CultureInfo previousCulture = CultureInfo.CurrentUICulture;
+            try
+            {
+                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
+                using var editor = new STNodeEditor();
+                using var menus = new FlowNodeContextMenuService(editor, new FlowExecutionNavigator(editor));
+                var creationMenu = new ContextMenu();
+                Invoke(menus, "AddNodeCreationMenuItems", creationMenu.Items);
+
+                MenuItem algorithm = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "算法"));
+                MenuItem locate = Assert.Single(Descendants(creationMenu.Items), item => Equals(item.Header, "发光区定位"));
+                Assert.Contains(locate, algorithm.Items.OfType<MenuItem>());
+
+                locate.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.IsType<LocalFindLuminousAreaNode>(Assert.Single(editor.Nodes.Cast<STNode>()));
             }
             finally { CultureInfo.CurrentUICulture = previousCulture; }
         });
@@ -44,8 +68,18 @@ public sealed class FlowNodeContextMenuTests
 
     [Theory]
     [InlineData(typeof(FlowEngineLib.RealCommonSensorNode))]
+    [InlineData(typeof(FlowEngineLib.CommonSensorNode))]
     [InlineData(typeof(FlowEngineLib.Start.ManualFlowStartNode))]
     [InlineData(typeof(FlowEngineLib.Node.Algorithm.AlgorithmGhostV2Node))]
+    [InlineData(typeof(FlowEngineLib.Node.Algorithm.AlgorithmFindLightAreaNode))]
+    [InlineData(typeof(FlowEngineLib.Node.Algorithm.AlgorithmBlackMuraNode))]
+    [InlineData(typeof(FlowEngineLib.Node.POI.POIAnalysisNode))]
+    [InlineData(typeof(FlowEngineLib.AlgorithmEQENode))]
+    [InlineData(typeof(FlowEngineLib.Node.Camera.CVAOICameraNode))]
+    [InlineData(typeof(FlowEngineLib.Node.Camera.CVAOI2CameraNode))]
+    [InlineData(typeof(FlowEngineLib.AOILocatePixelsCameraNode))]
+    [InlineData(typeof(FlowEngineLib.AOIRegisterPixelsCameraNode))]
+    [InlineData(typeof(FlowEngineLib.AOILocAndRegPixelsCameraNode))]
     public void HiddenCreationNodesStillLoadAndPreserveExistingFlowData(Type type) => WpfTestHost.Invoke(() =>
     {
         Assert.DoesNotContain(type, FlowNodeContextMenuService.GetNodeCreationMenuPaths().Keys);
@@ -60,6 +94,12 @@ public sealed class FlowNodeContextMenuTests
             sensor.CmdSend = "514D";
             sensor.CmdReceive = "4F4B";
             sensor.CmdTimeout = 456;
+        }
+        if (node is FlowEngineLib.Node.Algorithm.AlgorithmFindLightAreaNode luminous)
+        {
+            luminous.TempName = "legacy-aa-template";
+            luminous.SavePOITempName = "legacy-poi-template";
+            luminous.OIndex = "[3,2,1,0]";
         }
         original.Nodes.Add(node);
         using var restored = new STNodeEditor();

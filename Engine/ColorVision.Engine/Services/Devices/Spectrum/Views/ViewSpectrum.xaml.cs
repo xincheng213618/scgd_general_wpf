@@ -536,7 +536,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         private void GridSplitter_DragCompleted(object sender, DragCompletedEventArgs e)
         {
             if (!Config.IsShowListView) return;
-            Config.Height = Math.Max(50, ListRow2.ActualHeight - 32);
+            Config.Height = Math.Max(50, ListRow2.ActualHeight - ResultToolbar.ActualHeight);
             ListRow2.Height = GridLength.Auto;
             ListRow1.Height = new GridLength(1, GridUnitType.Star);
         }
@@ -605,7 +605,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                     using var db = target.Endpoint.CreateDbClient();
                     var query = db.Queryable<SpectumResultEntity>().Where(row => row.DataType == fluxMode).OrderBy(row => row.Id, order);
                     var rows = count > 0 ? query.Take(count).ToList() : query.ToList();
-                    return MaterializeHistoryRows(rows, target.Endpoint, minimumLuminance, cancellation).ToArray();
+                    return MaterializeHistoryRows(rows, target, minimumLuminance, cancellation).ToArray();
                 }, cancellation);
                 if (CanApply()) ReplaceHistoryResults(results);
             }
@@ -643,7 +643,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                     cancellation = BeginHistoryQuery();
                     CancellationToken requestCancellation = cancellation;
                     double? minimumLuminance = ViewResultSpectrum.GetMinimumLuminance();
-                    query.BatchConverter = rows => MaterializeHistoryRows(rows, target.Endpoint, minimumLuminance, requestCancellation);
+                    query.BatchConverter = rows => MaterializeHistoryRows(rows, target, minimumLuminance, requestCancellation);
                 };
                 query.QueryCompleted += (_, _) =>
                 {
@@ -675,13 +675,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         }
 
         private static IEnumerable<ViewResultSpectrum> MaterializeHistoryRows(IEnumerable<SpectumResultEntity> rows,
-            MySqlConnectedEndpoint endpoint, double? minimumLuminance, CancellationToken cancellation)
+            HistoryTarget target, double? minimumLuminance, CancellationToken cancellation)
         {
             foreach (SpectumResultEntity row in rows)
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (!endpoint.IsCurrent) throw new InvalidOperationException(EngineLocalization.Get(HistorySourceChanged));
-                yield return new ViewResultSpectrum(row, minimumLuminance);
+                if (!target.Endpoint.IsCurrent) throw new InvalidOperationException(EngineLocalization.Get(HistorySourceChanged));
+                yield return new ViewResultSpectrum(row, minimumLuminance, target.GetFileRoots(row.DeviceCode));
             }
         }
 
@@ -694,13 +694,25 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             var endpoint = boundEndpoint ?? MySqlControl.GetInstance().ConnectedEndpoint;
             if (endpoint is not { IsCurrent: true })
                 throw new InvalidOperationException(EngineLocalization.Get("数据库未连接，无法查询光谱结果。"));
-            return new(owner, endpoint, boundEndpoint, ReferenceEquals(owner.ViewRegistration?.Current, this));
+            var ownerFileRoots = owner.CaptureSpectrumMeasurementFileRoots();
+            var devices = (ServiceManager.Current?.DeviceServices.OfType<DeviceSpectrum>() ?? [])
+                .Where(device => !device.IsDisposed && ReferenceEquals(device.ResultDatabaseEndpoint, endpoint))
+                .Append(owner).Distinct();
+            var rootsByCode = devices.Where(device => !string.IsNullOrWhiteSpace(device.Code))
+                .GroupBy(device => device.Code, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() == 1)
+                .ToDictionary(group => group.Key,
+                    group => ReferenceEquals(group.First(), owner) ? ownerFileRoots : group.First().CaptureSpectrumMeasurementFileRoots(),
+                    StringComparer.OrdinalIgnoreCase);
+            var sharedRoots = ownerFileRoots with { DataRoot = null, AllowWorkingDirectory = false };
+            return new(owner, endpoint, boundEndpoint, ReferenceEquals(owner.ViewRegistration?.Current, this), rootsByCode, sharedRoots);
         }
 
         private bool OwnsHistoryTarget(HistoryTarget target) => !_isDisposed && target.IsCurrent(Device)
             && (!target.Docked || ReferenceEquals(target.Owner.ViewRegistration.Current, this));
 
-        private sealed class HistoryTarget(DeviceSpectrum owner, MySqlConnectedEndpoint endpoint, MySqlConnectedEndpoint? boundEndpoint, bool docked)
+        private sealed class HistoryTarget(DeviceSpectrum owner, MySqlConnectedEndpoint endpoint, MySqlConnectedEndpoint? boundEndpoint,
+            bool docked, IReadOnlyDictionary<string, SpectrumMeasurementFileRoots> rootsByCode, SpectrumMeasurementFileRoots sharedRoots)
         {
             private readonly ConfigSpectrum configuration = owner.Config;
             private readonly SysResourceModel resource = owner.SysResourceModel;
@@ -713,6 +725,9 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             internal DeviceSpectrum Owner => owner;
             internal MySqlConnectedEndpoint Endpoint => endpoint;
             internal bool Docked => docked;
+
+            internal SpectrumMeasurementFileRoots GetFileRoots(string? code) =>
+                code != null && rootsByCode.TryGetValue(code, out var roots) ? roots : sharedRoots;
 
             internal bool IsCurrent(DeviceSpectrum device) => ReferenceEquals(device, owner) && !owner.IsDisposed
                 && ReferenceEquals(owner.Config, configuration) && ReferenceEquals(owner.SysResourceModel, resource)

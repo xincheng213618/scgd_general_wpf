@@ -425,7 +425,7 @@ namespace ColorVision.Copilot
             && IsExternalMcpServersValid
             && IsWebPagePref64PrefixesValid;
 
-        public string SettingsCancelButtonText => HasUnsavedSettings ? "取消" : "关闭";
+        public string SettingsCancelButtonText => LocalizedText.Get(HasUnsavedSettings ? "Cancel" : "Close");
 
 
 
@@ -438,7 +438,7 @@ namespace ColorVision.Copilot
             CopilotUiTaskObserver.Run(
                 operation,
                 operationName,
-                message => SetSettingsNotice($"{operationName}失败：{message}"));
+                message => SetSettingsNotice(LocalizedText.Format($"{LocalizedText.Get(operationName)}失败：{message}")));
         }
 
        public void Dispose()
@@ -513,7 +513,7 @@ namespace ColorVision.Copilot
         {
             HasUnsavedSettings = false;
             HasAppliedChanges = true;
-            SettingsStatusText = $"已于 {DateTime.Now:HH:mm:ss} 保存，所选模型已应用。";
+            SettingsStatusText = LocalizedText.Format($"已于 {DateTime.Now:HH:mm:ss} 保存，所选模型已应用。");
         }
 
         private void SetSettingsNotice(string message)

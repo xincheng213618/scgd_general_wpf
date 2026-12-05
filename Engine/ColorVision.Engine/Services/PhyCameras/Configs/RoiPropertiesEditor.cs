@@ -23,6 +23,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
             var rm = PropertyEditorHelper.GetResourceManager(obj);
             var dockPanel = new DockPanel { LastChildFill = true };
             var label = PropertyEditorHelper.CreateLabel(property, rm);
+            label.VerticalAlignment = VerticalAlignment.Center;
             dockPanel.Children.Add(label);
 
             var editorPanel = new DockPanel
@@ -36,7 +37,8 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
             {
                 Content = Properties.Resources.Settings,
                 MinWidth = 64,
-                Height = 26,
+                Height = 24,
+                VerticalAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(10, 1, 10, 1),
                 Margin = new Thickness(8, 0, 0, 0)
             };
@@ -50,9 +52,11 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
             var textBoxes = new TextBox[FieldToolTips.Length];
             for (int i = 0; i < FieldToolTips.Length; i++)
             {
+                if (i > 0)
+                    editorGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
                 editorGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                var textBox = CreateFieldTextBox(FieldToolTips[i], i == 0);
-                Grid.SetColumn(textBox, i);
+                var textBox = CreateFieldTextBox(FieldToolTips[i]);
+                Grid.SetColumn(textBox, i * 2);
                 editorGrid.Children.Add(textBox);
                 textBoxes[i] = textBox;
             }
@@ -160,11 +164,11 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
             return dockPanel;
         }
 
-        private static TextBox CreateFieldTextBox(string toolTip, bool isFirst)
+        private static TextBox CreateFieldTextBox(string toolTip)
         {
             return new TextBox
             {
-                Margin = new Thickness(isFirst ? 0 : 5, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
                 Style = PropertyEditorHelper.TextBoxSmallStyle,
                 ToolTip = toolTip
             };

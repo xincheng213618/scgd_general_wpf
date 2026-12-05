@@ -19,6 +19,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private readonly Func<IFlowExecutionJournal> journalFactory;
         private readonly TimeSpan heartbeatInterval;
+        private readonly TimeProvider heartbeatTimeProvider;
         private readonly object sync = new();
         private IFlowExecutionJournal? journal;
         private DateTime nextInitializationAttemptUtc;
@@ -30,11 +31,13 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         internal FlowExecutionJournalCoordinator(
             Func<IFlowExecutionJournal> journalFactory,
-            TimeSpan? heartbeatInterval = null)
+            TimeSpan? heartbeatInterval = null,
+            TimeProvider? heartbeatTimeProvider = null)
         {
             this.journalFactory =
                 journalFactory ?? throw new ArgumentNullException(nameof(journalFactory));
             this.heartbeatInterval = heartbeatInterval ?? TimeSpan.FromSeconds(5);
+            this.heartbeatTimeProvider = heartbeatTimeProvider ?? TimeProvider.System;
             if (this.heartbeatInterval <= TimeSpan.Zero)
                 throw new ArgumentOutOfRangeException(nameof(heartbeatInterval));
         }
@@ -74,7 +77,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 var scope = new FlowExecutionJournalScope(
                     this,
                     persistedRun.Id,
-                    heartbeatInterval);
+                    heartbeatInterval,
+                    heartbeatTimeProvider);
                 scope.TryAppendEvent(
                     "run-started",
                     "RunStarted",
@@ -114,14 +118,16 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             long attemptId,
             string outcome,
             string? errorCode,
-            string? errorMessage)
+            string? errorMessage,
+            DateTime completedTimeUtc)
         {
             return TryInvoke(
                 activeJournal => activeJournal.CompleteAttempt(
                     attemptId,
                     outcome,
                     errorCode,
-                    errorMessage),
+                    errorMessage,
+                    completedTimeUtc),
                 $"完成节点 attempt {attemptId} 失败。");
         }
 
@@ -136,14 +142,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             int runRecordId,
             FlowStatus status,
             long elapsedMs,
-            FlowFinalOutcome? finalOutcome)
+            FlowFinalOutcome? finalOutcome,
+            DateTime completedTimeUtc)
         {
             return TryInvoke(
                 activeJournal => activeJournal.CompleteRun(
                     runRecordId,
                     status,
                     elapsedMs,
-                    DateTime.UtcNow,
+                    completedTimeUtc,
                     finalOutcome),
                 $"完成流程运行 journal {runRecordId} 失败。");
         }
@@ -257,7 +264,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
     {
         private readonly FlowExecutionJournalCoordinator coordinator;
         private readonly TimeSpan heartbeatInterval;
-        private readonly Timer heartbeatTimer;
+        private readonly ITimer heartbeatTimer;
         private readonly object completionSync = new();
         private CompletionRequest? completionRequest;
         private bool completionPersisted;
@@ -266,18 +273,20 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly record struct CompletionRequest(
             FlowStatus Status,
             long ElapsedMs,
-            FlowFinalOutcome? FinalOutcome);
+            FlowFinalOutcome? FinalOutcome,
+            DateTime CompletedTimeUtc);
 
         internal FlowExecutionJournalScope(
             FlowExecutionJournalCoordinator coordinator,
             int runRecordId,
-            TimeSpan heartbeatInterval)
+            TimeSpan heartbeatInterval,
+            TimeProvider heartbeatTimeProvider)
         {
             this.coordinator =
                 coordinator ?? throw new ArgumentNullException(nameof(coordinator));
             RunRecordId = runRecordId;
             this.heartbeatInterval = heartbeatInterval;
-            heartbeatTimer = new Timer(
+            heartbeatTimer = heartbeatTimeProvider.CreateTimer(
                 Heartbeat,
                 null,
                 Timeout.InfiniteTimeSpan,
@@ -303,7 +312,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             long? attemptId = null,
             string? code = null,
             string? message = null,
-            string? dataJson = null)
+            string? dataJson = null,
+            DateTime? occurredTimeUtc = null)
         {
             if (!CanWrite)
                 return false;
@@ -313,7 +323,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 RunRecordId = RunRecordId,
                 EventKey = eventKey,
                 EventType = eventType,
-                OccurredTimeUtc = DateTime.UtcNow,
+                OccurredTimeUtc = occurredTimeUtc ?? DateTime.UtcNow,
                 NodeId = nodeId,
                 AttemptId = attemptId,
                 Code = code,
@@ -325,7 +335,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         public FlowNodeAttempt? TryBeginAttempt(
             string nodeId,
             string invocationId,
-            int? legacyNodeRecordId = null)
+            int? legacyNodeRecordId = null,
+            DateTime? startedTimeUtc = null)
         {
             if (!CanWrite)
                 return null;
@@ -337,7 +348,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     LegacyNodeRecordId = legacyNodeRecordId,
                     NodeId = nodeId,
                     InvocationId = invocationId,
-                    StartedTimeUtc = DateTime.UtcNow,
+                    StartedTimeUtc = startedTimeUtc ?? DateTime.UtcNow,
                 });
             if (attempt != null)
             {
@@ -346,36 +357,67 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     "NodeStarted",
                     nodeId,
                     attempt.Id,
-                    message: $"节点第 {attempt.AttemptNo} 次尝试已开始。");
+                    message: $"节点第 {attempt.AttemptNo} 次尝试已开始。",
+                    occurredTimeUtc: attempt.StartedTimeUtc);
             }
             return attempt;
         }
 
-        public void TryCompleteAttempt(
-            FlowNodeAttempt? attempt,
+        internal Action<FlowNodeAttempt?>? CaptureObservedNodeCompletion(
+            string invocationId,
+            string nodeId,
+            string nodeName,
+            DateTime completedTimeUtc,
             string outcome,
-            string? errorCode = null,
-            string? errorMessage = null)
+            string? errorCode,
+            string? errorMessage)
         {
-            if (!CanWrite || attempt == null || attempt.Id <= 0)
-                return;
+            if (!CanWrite)
+                return null;
 
-            if (!coordinator.TryCompleteAttempt(
-                    attempt.Id,
-                    outcome,
-                    errorCode,
-                    errorMessage))
+            return attempt =>
             {
-                return;
-            }
+                if (attempt != null && (attempt.RunRecordId != RunRecordId
+                    || !string.Equals(attempt.NodeId, nodeId, StringComparison.Ordinal)
+                    || !string.Equals(attempt.InvocationId, invocationId, StringComparison.Ordinal)))
+                    return;
 
-            TryAppendEvent(
-                $"node-completed:{attempt.InvocationId}",
-                "NodeCompleted",
-                attempt.NodeId,
-                attempt.Id,
-                errorCode,
-                outcome);
+                // A completion observed while the scope was open can outlive the legacy write queue.
+                long? attemptId = attempt is { Id: > 0 } ? attempt.Id : null;
+                bool completed = attemptId is long id && coordinator.TryCompleteAttempt(
+                    id, outcome, errorCode, errorMessage, completedTimeUtc);
+                if (completed)
+                {
+                    coordinator.TryAppendEvent(new FlowExecutionEvent
+                    {
+                        RunRecordId = RunRecordId,
+                        EventKey = $"node-completed:{invocationId}",
+                        EventType = "NodeCompleted",
+                        OccurredTimeUtc = completedTimeUtc,
+                        NodeId = nodeId,
+                        AttemptId = attemptId,
+                        Code = errorCode,
+                        Message = outcome,
+                    });
+                }
+
+                if (outcome is not ("Succeeded" or "Canceled") && (completed || CanWrite))
+                {
+                    coordinator.TryCreateIncident(new FlowIncident
+                    {
+                        RunRecordId = RunRecordId,
+                        IncidentKey = $"node-failure:{invocationId}",
+                        Kind = outcome == "TimedOut" ? "NodeTimeout" : "NodeExecutionFailed",
+                        Severity = "Error",
+                        State = "Open",
+                        NodeId = nodeId,
+                        AttemptId = attemptId,
+                        Summary = $"{nodeName} {outcome}",
+                        DetailsJson = errorMessage,
+                        DetectedTimeUtc = completedTimeUtc,
+                    });
+                }
+            };
         }
 
         public void TryCreateIncident(
@@ -408,18 +450,18 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         public bool TryCompleteRun(
             FlowStatus status,
             long elapsedMs,
-            FlowFinalOutcome? finalOutcome)
+            FlowFinalOutcome? finalOutcome,
+            DateTime? completedTimeUtc = null)
         {
-            var requestedCompletion = new CompletionRequest(
-                status,
-                Math.Max(0, elapsedMs),
-                finalOutcome);
+            elapsedMs = Math.Max(0, elapsedMs);
             lock (completionSync)
             {
                 if (Volatile.Read(ref disposed) != 0)
                     return false;
                 if (completionRequest is CompletionRequest existingRequest
-                    && existingRequest != requestedCompletion)
+                    && (existingRequest.Status != status
+                        || existingRequest.ElapsedMs != elapsedMs
+                        || existingRequest.FinalOutcome != finalOutcome))
                 {
                     return false;
                 }
@@ -427,7 +469,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 // A write may fail after SQLite has already accepted it. The
                 // journal's CompleteRun contract is idempotent, so one
                 // immediate retry with the exact same terminal tuple is safe.
-                return TryPersistCompletionLocked(requestedCompletion, maxAttempts: 2);
+                var request = completionRequest ?? new CompletionRequest(
+                    status, elapsedMs, finalOutcome, completedTimeUtc ?? DateTime.UtcNow);
+                return TryPersistCompletionLocked(request, maxAttempts: 2);
             }
         }
 
@@ -448,13 +492,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     return;
                 }
 
+                DateTime completedTimeUtc = DateTime.UtcNow;
                 TryAppendEvent(
                     "run-ended-before-finalization",
                     "RunEndedBeforeFinalization",
                     code: incompleteStatus.ToString(),
-                    message: incompleteMessage);
+                    message: incompleteMessage,
+                    occurredTimeUtc: completedTimeUtc);
                 TryPersistCompletionLocked(
-                    new CompletionRequest(incompleteStatus, Math.Max(0, elapsedMs), incompleteOutcome),
+                    new CompletionRequest(incompleteStatus, Math.Max(0, elapsedMs), incompleteOutcome, completedTimeUtc),
                     maxAttempts: 2);
             }
         }
@@ -468,7 +514,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             StopHeartbeat();
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
-                if (coordinator.TryCompleteRun(RunRecordId, request.Status, request.ElapsedMs, request.FinalOutcome))
+                if (coordinator.TryCompleteRun(RunRecordId, request.Status, request.ElapsedMs, request.FinalOutcome, request.CompletedTimeUtc))
                 {
                     completionPersisted = true;
                     return true;

@@ -1,9 +1,12 @@
+using ColorVision.Engine;
 using ColorVision.SocketProtocol;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.IntegrationDemo;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Demura;
+using SqlSugar;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -63,6 +66,244 @@ public class DemuraResultJsonTests
         Assert.False(Assert.Single(view.Items, item => item.Name == "W255FileExists").TestResult);
         Assert.False(Assert.Single(view.Items, item => item.Name == "DemuraToolPrepared").TestResult);
         Assert.False(Assert.Single(view.Items, item => item.Name == "DemuraBurnSendFile").TestResult);
+    }
+
+    [Theory]
+    [InlineData(null, true, false, false, false)]
+    [InlineData("  ", true, false, false, false)]
+    [InlineData("DemuraStatic.bin", true, false, false, false)]
+    [InlineData("DemuraMerged.bin", true, false, false, false)]
+    [InlineData(".\\demuradynamic.bin", true, false, false, false)]
+    [InlineData("DemuraDynamic.bin", true, false, true, false)]
+    [InlineData(null, true, true, false, true)]
+    [InlineData(null, false, false, false, true)]
+    [InlineData("External\\DemuraDynamic.bin", true, false, false, true)]
+    [InlineData("External\\DemuraDynamic.bin", true, false, true, true)]
+    public void SelectBurnSourceRequiresCurrentBuiltInBinWhenGenerationWasRequested(
+        string? configuredSource, bool generateBin, bool generationSucceeded, bool absolute, bool allowed)
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-demura-bin-choice-");
+        DirectoryInfo external = files.CreateSubdirectory("External");
+        var view = new DemuraViewTestResult
+        {
+            WorkDirectory = files.FullName,
+            StaticBinFile = Path.Combine(files.FullName, "DemuraStatic.bin"),
+            DynamicBinFile = Path.Combine(files.FullName, "DemuraDynamic.bin"),
+            MergedBinFile = Path.Combine(files.FullName, "DemuraMerged.bin"),
+            BinGenerated = generationSucceeded
+        };
+        string customFile = Path.Combine(external.FullName, "DemuraDynamic.bin");
+        var process = new DemuraProcess();
+        process.Config.GenerateBinWithDll = generateBin;
+        if (configuredSource != null)
+            process.Config.BurnSourceBinName = absolute ? Path.Combine(files.FullName, configuredSource) : configuredSource;
+
+        string[] inputFiles = [view.StaticBinFile, view.DynamicBinFile, view.MergedBinFile, customFile];
+        try
+        {
+            foreach (string inputFile in inputFiles)
+                File.WriteAllText(inputFile, inputFile);
+
+            Assert.Equal(allowed, process.TrySelectBurnSource(view, process.Config.GenerateBinWithDll, null));
+            if (allowed)
+            {
+                Assert.Equal(configuredSource == null ? view.DynamicBinFile : customFile, view.BurnSourceFile);
+                Assert.Empty(view.BurnMessage);
+            }
+            else
+            {
+                Assert.Empty(view.BurnSourceFile);
+                Assert.Contains("本轮Demura bin生成未成功", view.BurnMessage);
+                Assert.False(view.BurnSucceeded);
+            }
+
+            Assert.All(inputFiles, file => Assert.Equal(file, File.ReadAllText(file)));
+        }
+        finally
+        {
+            foreach (string inputFile in inputFiles) File.Delete(inputFile);
+            external.Delete();
+            files.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData("NaN", true, false, true, false)]
+    [InlineData("Infinity", false, false, true, false)]
+    [InlineData("-Infinity", true, false, false, false)]
+    [InlineData("1e999", false, false, true, false)]
+    [InlineData("0", true, false, true, true)]
+    [InlineData("1e39", true, false, true, true)]
+    [InlineData("NaN", true, true, true, true)]
+    [InlineData("1e39", true, true, true, true)]
+    public async Task ExecuteRejectsNonfiniteDemuraPixelsOnlyInFullMode(
+        string pixel, bool useW128, bool csvOnly, bool validateInputSize, bool expectedPass)
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-demura-pixels-");
+        string w128 = Path.Combine(files.FullName, "W128.csv");
+        string w255 = Path.Combine(files.FullName, "W255.csv");
+        string source = $"1,{pixel}\r\n";
+        const int batchId = 41;
+
+        SqlSugarClient Open() => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={Path.Combine(files.FullName, "results.db")};Pooling=False",
+            DbType = DbType.Sqlite, IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute
+        });
+
+        try
+        {
+            await File.WriteAllTextAsync(w128, useW128 ? source : "2,3\r\n");
+            await File.WriteAllTextAsync(w255, useW128 ? "2,3\r\n" : source);
+            using (var database = Open())
+            {
+                database.CodeFirst.InitTables(typeof(MeasureResultImgModel), typeof(AlgResultMasterModel), typeof(AlgResultImageModel));
+                database.Insertable(new[] { w128, w255 }.Select(file => new AlgResultMasterModel
+                {
+                    BatchId = batchId,
+                    ImgFileType = ViewResultAlgType.ImageConvert,
+                    ResultImagFile = file,
+                    CreateDate = DateTime.Now
+                }).ToList()).ExecuteCommand();
+            }
+
+            var context = new IProcessExecutionContext(Open)
+            {
+                Batch = new MeasureBatchModel { Id = batchId },
+                Result = new ProjectARVRReuslt { Result = true },
+                ObjectiveTestResult = new ObjectiveTestResult { TotalResult = true }
+            };
+            var process = new DemuraProcess();
+            process.Config.ReturnCsvOnly = csvOnly;
+            process.Config.ValidateInputSize = validateInputSize;
+            process.Config.PrepareDemuraTool = false;
+            process.Config.BurnAfterGenerate = false;
+            process.Config.InputWidth = 2;
+            process.Config.InputHeight = 1;
+
+            Assert.True(await process.Execute(context));
+            Assert.Equal(expectedPass, context.Result.Result);
+            var snapshot = Assert.IsType<DemuraViewTestResult>(
+                JsonConvert.DeserializeObject<DemuraViewTestResult>(context.Result.ViewResultJson!));
+            if (!expectedPass)
+            {
+                string gray = useW128 ? "W128" : "W255";
+                Assert.Contains(gray, context.Result.Msg);
+                Assert.Contains("非有限", context.Result.Msg);
+                Assert.Contains(pixel, context.Result.Msg);
+                Assert.False(Assert.Single(snapshot.Items, item => item.Name == "DemuraCsvPixelsFinite").TestResult);
+                Assert.All(snapshot.Items, item => Assert.True(double.IsFinite(item.Value)));
+            }
+            else if (csvOnly)
+            {
+                Assert.Equal(source, context.ObjectiveTestResult.DemuraTestResults[process.Config.Name].Data);
+                Assert.Equal(source, snapshot.Data);
+            }
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData("1e200", 1e-200, true)]
+    [InlineData("1e39", 1d, false)]
+    [InlineData("-1e39", 1d, true)]
+    [InlineData("1e38", 0.1d, false)]
+    public void RejectsUnrepresentableCalibratedCsvAndPreservesBothPreviousFiles(string pixel, double exposure, bool useW128)
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-demura-calibration-");
+        string w128 = Path.Combine(files.FullName, "W128.csv");
+        string w255 = Path.Combine(files.FullName, "W255.csv");
+        string g128 = Path.Combine(files.FullName, "G128.csv");
+        string g255 = Path.Combine(files.FullName, "G255.csv");
+        string badInput = $"0\r\n{pixel}\r\n";
+
+        try
+        {
+            File.WriteAllText(w128, useW128 ? badInput : "4,5\r\n");
+            File.WriteAllText(w255, useW128 ? "4,5\r\n" : badInput);
+            File.WriteAllText(g128, "2,3\r\n");
+            File.WriteAllText(g255, "6,7\r\n");
+            var result = new DemuraViewTestResult();
+            result.W128.SourceFile = w128;
+            result.W128.ExposureTime = useW128 ? exposure : 1;
+            result.W255.SourceFile = w255;
+            result.W255.ExposureTime = useW128 ? 1 : exposure;
+
+            Assert.False(DemuraProcess.TryPrepareCalibratedCsv(result, files.FullName, null));
+            Assert.Contains(useW128 ? "W128" : "W255", result.Message);
+            Assert.Contains("第 2 行", result.Message);
+            Assert.Contains(pixel, result.Message);
+            Assert.Empty(result.W128.PreparedFile);
+            Assert.Empty(result.W255.PreparedFile);
+            Assert.Equal("2,3\r\n", File.ReadAllText(g128));
+            Assert.Equal("6,7\r\n", File.ReadAllText(g255));
+            Assert.Equal(4, files.EnumerateFiles().Count());
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
+        }
+    }
+
+    [Fact]
+    public void PrepareCalibratedCsvRetainsExposureAndGeneratorRounding()
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-demura-calibration-valid-");
+        var result = new DemuraViewTestResult();
+        result.W128.SourceFile = Path.Combine(files.FullName, "W128.csv");
+        result.W128.ExposureTime = 10;
+        result.W255.SourceFile = Path.Combine(files.FullName, "W255.csv");
+
+        try
+        {
+            File.WriteAllText(result.W128.SourceFile, "80;2.5\t-10,0,1e39\r\n");
+            File.WriteAllText(result.W255.SourceFile, "3.40282355e38,1e-99\r\n");
+
+            Assert.True(DemuraProcess.TryPrepareCalibratedCsv(result, files.FullName, null));
+
+            Assert.Equal("8;0.25\t-1,0,9.9999999999999998E+37", File.ReadLines(result.W128.PreparedFile).Single());
+            var finite = File.ReadLines(result.W255.PreparedFile).Single().Split(',');
+            Assert.Equal("3.4028235499999999E+38", finite[0]);
+            Assert.True(double.Parse(finite[0], CultureInfo.InvariantCulture) > float.MaxValue);
+            Assert.Equal(float.MaxValue, float.Parse(finite[0], CultureInfo.InvariantCulture));
+            Assert.Equal(0f, float.Parse(finite[1], CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
+        }
+    }
+
+    [Fact]
+    public void PrepareCalibratedCsvPreservesNonNumericTextDelimitersAndOutputEncoding()
+    {
+        DirectoryInfo files = Directory.CreateTempSubdirectory("cv-demura-calibration-encoding-");
+        try
+        {
+            var result = new DemuraViewTestResult();
+            result.W128.SourceFile = Path.Combine(files.FullName, "W128.csv");
+            result.W128.ExposureTime = 10;
+            result.W255.SourceFile = Path.Combine(files.FullName, "W255.csv");
+            File.WriteAllText(result.W128.SourceFile, "RGB128:-40e0;A-9 xyz3_4, 2.50, +1.000E+02, １２ 😀\n\n-0", new UTF8Encoding(true));
+            File.WriteAllText(result.W255.SourceFile, "\t+6e0");
+
+            Assert.True(DemuraProcess.TryPrepareCalibratedCsv(result, files.FullName, null));
+
+            string expected = string.Join(Environment.NewLine, "RGB128:-4;A-9 xyz3_4, 0.25, 10, １２ 😀", "", "-0", "");
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), File.ReadAllBytes(result.W128.PreparedFile));
+            Assert.Equal(Encoding.UTF8.GetBytes("\t6" + Environment.NewLine), File.ReadAllBytes(result.W255.PreparedFile));
+        }
+        finally
+        {
+            foreach (FileInfo file in files.EnumerateFiles()) file.Delete();
+            files.Delete();
+        }
     }
 
     [Fact]

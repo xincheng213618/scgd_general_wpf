@@ -9,8 +9,10 @@ namespace ColorVision.UI.LogImp
 {
     public sealed class LogViewerAppender : AppenderSkeleton, IDisposable
     {
+        private const int MaximumReusableBatchCapacity = 16 * 1024;
         private readonly LogViewerControl _logViewer;
-        private readonly List<LogEntry> _buffer = new();
+        private List<LogEntry> _buffer = new();
+        private List<LogEntry>? _spareBuffer;
         private readonly object _lock = new();
         private readonly System.Timers.Timer _flushTimer;
         private readonly PropertyChangedEventHandler _configChangedHandler;
@@ -58,15 +60,15 @@ namespace ColorVision.UI.LogImp
             }
 
             var renderedMessage = RenderLoggingEvent(loggingEvent);
-            var entries = LogEntryParser.FromRenderedMessage(renderedMessage);
-            if (entries.Count == 0)
+            if (string.IsNullOrEmpty(renderedMessage))
             {
                 return;
             }
 
+            LogEntry entry = LogEntryParser.FromText(renderedMessage);
             lock (_lock)
             {
-                _buffer.AddRange(entries);
+                _buffer.Add(entry);
                 _reverseLastState = _viewConfig.LogReserve;
             }
         }
@@ -108,8 +110,9 @@ namespace ColorVision.UI.LogImp
                     return;
                 }
 
-                pendingEntries = new List<LogEntry>(_buffer);
-                _buffer.Clear();
+                pendingEntries = _buffer;
+                _buffer = _spareBuffer ?? new List<LogEntry>();
+                _spareBuffer = null;
                 reverse = _reverseLastState;
             }
 
@@ -122,27 +125,32 @@ namespace ColorVision.UI.LogImp
                 // Logging must never block or crash the UI surface.
             }
 
-            var queueAgain = false;
+            bool reuseBatch = pendingEntries.Capacity <= MaximumReusableBatchCapacity;
+            if (reuseBatch) pendingEntries.Clear();
+
+            bool queueAgain;
             lock (_lock)
             {
+                if (reuseBatch) _spareBuffer = pendingEntries;
                 _flushQueued = false;
-                queueAgain = _buffer.Count > 0 && !_isClosed;
+                queueAgain = _buffer.Count > 0;
             }
 
             if (queueAgain)
             {
-                QueueFlush(force: false);
+                // Closing during publication leaves the last batch for this flush to queue.
+                QueueFlush(force: true);
             }
         }
 
         protected override void OnClose()
         {
-            if (_isClosed)
+            lock (_lock)
             {
-                return;
+                if (_isClosed) return;
+                _isClosed = true;
             }
 
-            _isClosed = true;
             base.OnClose();
             _viewConfig.PropertyChanged -= _configChangedHandler;
             _flushTimer.Stop();

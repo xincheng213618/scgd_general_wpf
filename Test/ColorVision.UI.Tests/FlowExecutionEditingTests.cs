@@ -16,10 +16,12 @@ using ColorVision.Scheduler;
 using ColorVision.Scheduler.Data;
 using ColorVision.UI;
 using ColorVision.UI.Views;
+using FlowEngineLib;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
 using FlowEngineLib.Logical;
+using FlowEngineLib.Runtime;
 using FlowEngineLib.Start;
 using Quartz;
 using SqlSugar;
@@ -365,6 +367,49 @@ public sealed class FlowExecutionEditingTests
         });
     }
 
+    [Fact]
+    public void StoppingAnActiveRunPreservesTheWaitForAnObservedNodeEnd()
+    {
+        WithFixture(fixture =>
+        {
+            var journal = new FlowExecutionJournalCoordinatorTests.RecordingJournal();
+            using var coordinator = new FlowExecutionJournalCoordinator(() => journal);
+            typeof(FlowExecutionSession).GetField("_journalCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(fixture.Session, coordinator);
+            var drain = (AsyncOperationDrain)typeof(FlowExecutionSession).GetField("_pendingNodeExecutionDrain", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(fixture.Session)!;
+            var generationField = typeof(FlowExecutionSession).GetField("_executionGeneration", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            TimeSpan deadline = TimeSpan.FromSeconds(10);
+
+            Task<FlowRunFinalizedData?> run = fixture.Session.RunFlowAndWaitForFinalizationAsync();
+            fixture.Run = run;
+            fixture.PreProcess.Release.SetResult(true);
+            PumpUntil(fixture.Sink.Started.Task.WaitAsync(deadline));
+            string serialNumber = fixture.Sink.Started.Task.Result.SerialNumber;
+            long generation = (long)generationField.GetValue(fixture.Session)!;
+            const string messageId = "stopping-node";
+            fixture.Start.nodeRunEvent.Invoke(fixture.Start, new FlowEngineNodeRunEventArgs { SerialNumber = serialNumber, SendMsgId = messageId });
+            Assert.False(drain.WaitAsync(TimeSpan.Zero, generation).GetAwaiter().GetResult());
+
+            fixture.Session.StopFlow(updateSummary: false);
+            Assert.True(fixture.Session.IsStopRequested);
+            Assert.False(drain.WaitAsync(TimeSpan.Zero, generation).GetAwaiter().GetResult());
+            fixture.Start.nodeEndEvent.Invoke(fixture.Start, new FlowEngineNodeEndEventArgs
+            {
+                SerialNumber = serialNumber,
+                RecvMsgId = messageId,
+                RecvStatusCode = -4,
+                FailureKind = FlowFailureKind.Canceled,
+            });
+            Assert.True(drain.WaitAsync(TimeSpan.Zero, generation).GetAwaiter().GetResult());
+
+            fixture.PostProcess.Release.SetResult([]);
+            PumpUntil(run.WaitAsync(deadline));
+            Assert.Equal(FlowFinalOutcome.Canceled, Assert.IsType<FlowRunFinalizedData>(run.Result).FinalOutcome);
+            Assert.Equal("Canceled", journal.CompletedAttempt?.Outcome);
+        });
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -396,15 +441,21 @@ public sealed class FlowExecutionEditingTests
 
             if (preProcessSucceeded)
             {
-                Assert.Equal(FlowFinalOutcome.Succeeded, run.Result!.FinalOutcome);
+                FlowRunFinalizedData result = Assert.IsType<FlowRunFinalizedData>(run.Result);
+                Assert.Equal(FlowFinalOutcome.Succeeded, result.FinalOutcome);
                 Assert.Equal(3, journal.CompletionRequests.Count);
+                var finalized = Assert.Single(journal.Events, item => item.EventType == "RunFinalized");
                 var expected = (
                     FlowStatus.Completed,
                     journal.CompletionRequests[0].ElapsedMs,
-                    (FlowFinalOutcome?)FlowFinalOutcome.Succeeded);
+                    (FlowFinalOutcome?)FlowFinalOutcome.Succeeded,
+                    (DateTime?)finalized.OccurredTimeUtc);
                 Assert.All(journal.CompletionRequests, request => Assert.Equal(expected, request));
                 Assert.Equal(FlowFinalOutcome.Succeeded, journal.CompletedRun?.FinalOutcome);
+                Assert.Equal(finalized.OccurredTimeUtc, journal.CompletedRun?.CompletedTimeUtc);
+                Assert.Equal(finalized.OccurredTimeUtc, result.FinalizedTimeUtc);
                 Assert.DoesNotContain(journal.Events, item => item.EventType == "RunEndedBeforeFinalization");
+                Assert.Empty(journal.Incidents);
             }
             else
             {
@@ -414,9 +465,65 @@ public sealed class FlowExecutionEditingTests
                 Assert.Equal(FlowStatus.Failed, journal.CompletedRun?.Status);
                 Assert.Equal(FlowFinalOutcome.Failed, journal.CompletedRun?.FinalOutcome);
                 var ended = Assert.Single(journal.Events, item => item.EventType == "RunEndedBeforeFinalization");
+                Assert.Equal(ended.OccurredTimeUtc, journal.CompletedRun?.CompletedTimeUtc);
                 Assert.Equal(nameof(FlowStatus.Failed), ended.Code);
                 Assert.Contains(PreProcessManager.GetProcessDisplayName(fixture.PreProcess), ended.Message);
                 Assert.Equal(ended.Message, fixture.View.logTextBox.Text);
+                var incident = Assert.Single(journal.Incidents);
+                Assert.Equal(ended.RunRecordId, incident.RunRecordId);
+                Assert.Equal("PreProcessFailed", incident.Kind);
+                Assert.Equal("Error", incident.Severity);
+                Assert.Equal(FlowIncidentStates.Open, incident.State);
+                Assert.Equal(ended.Message, incident.Summary);
+                Assert.Null(incident.AttemptId);
+            }
+        });
+    }
+
+    [Fact]
+    public void SharedExecutionPersistsExplicitTimeoutWithTheOriginalMessageId()
+    {
+        WithFixture(fixture =>
+        {
+            var journal = new FlowExecutionJournalCoordinatorTests.RecordingJournal();
+            using var coordinator = new FlowExecutionJournalCoordinator(() => journal);
+            typeof(FlowExecutionSession).GetField("_journalCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(fixture.Session, coordinator);
+            const string reason = "Synthetic response timeout";
+            string messageId = Guid.NewGuid().ToString("N");
+            try
+            {
+                fixture.PreProcess.Release.SetResult(true);
+                var run = fixture.Session.RunFlowAndWaitForFinalizationAsync();
+                fixture.Run = run;
+                PumpUntil(Task.WhenAny(fixture.Sink.Started.Task, run));
+                Assert.True(fixture.Sink.Started.Task.IsCompleted, fixture.View.logTextBox.Text);
+                CVStartCFC action = fixture.Sink.Started.Task.Result;
+                fixture.Start.nodeRunEvent.Invoke(fixture.Start, new FlowEngineNodeRunEventArgs
+                {
+                    SerialNumber = action.SerialNumber, SendMsgId = messageId,
+                });
+                fixture.Start.nodeEndEvent.Invoke(fixture.Start, new FlowEngineNodeEndEventArgs
+                {
+                    SerialNumber = action.SerialNumber, RecvMsgId = messageId, RecvStatusCode = -2,
+                    RecvStatusMessage = reason, FailureKind = FlowFailureKind.Timeout,
+                });
+                fixture.Start.Complete(action);
+                fixture.PostProcess.Release.SetResult([]);
+                PumpUntil(run);
+                Assert.True(FlowNodeRecordDataBaseHelper.FlushPendingWrites(TimeSpan.FromSeconds(5)));
+
+                FlowNodeMessage message = Assert.Single(
+                    FlowNodeRecordDataBaseHelper.GetMessagesByRun(0, action.SerialNumber), item => item.MsgId == messageId);
+                Assert.Equal(FlowMessageState.Timeout, message.State);
+                Assert.Equal(-2, message.StatusCode);
+                Assert.Equal(reason, message.StatusMessage);
+                Assert.Equal("TimedOut", journal.CompletedAttempt?.Outcome);
+                Assert.Equal("NodeTimeout", Assert.Single(journal.Incidents).Kind);
+            }
+            finally
+            {
+                FlowNodeRecordDataBaseHelper.DeleteAnalysisForNodeId(fixture.Start.NodeID);
             }
         });
     }
@@ -466,26 +573,15 @@ public sealed class FlowExecutionEditingTests
         {
             ViewFlow view = fixture.Manager.View;
             view.ShowExecutionSummary("Previous run completed");
-            var statusItem = Assert.Single(((IActiveDocumentStatusProvider)view).GetActiveStatusBarItems());
-            var toolbar = Assert.IsType<ContentPresenter>(statusItem.ContentFactory!());
-            toolbar.ApplyTemplate();
-            var statusName = Assert.IsType<TextBlock>(toolbar.ContentTemplate.FindName("StatusFlowName", toolbar));
-            var statusRun = Assert.IsType<Button>(toolbar.ContentTemplate.FindName("StatusRunButton", toolbar));
-            var statusProgress = Assert.IsType<ProgressBar>(toolbar.ContentTemplate.FindName("StatusFlowProgress", toolbar));
-            fixture.Manager.SelectedFlowParam = new FlowParam { Name = "Status workflow" };
+            Assert.False(typeof(IActiveDocumentStatusProvider).IsAssignableFrom(typeof(ViewFlow)));
             AssertExecutionControls(view, active: false, stopping: false, indeterminate: true);
-            Assert.Equal("Status workflow", statusName.Text);
-            Assert.Same(view.RunFlowCommand, statusRun.Command);
-            Assert.Equal(Visibility.Collapsed, statusProgress.Visibility);
 
             Task.Run(() => fixture.Manager.FlowControl.IsFlowRun = true).GetAwaiter().GetResult();
             AssertExecutionControls(view, active: true, stopping: false, indeterminate: false);
-            Assert.Equal(Visibility.Visible, statusProgress.Visibility);
-            Assert.True(statusProgress.IsIndeterminate);
-            Assert.False(statusRun.IsEnabled);
+            Assert.Equal(0, view.ProgressBar1.Value);
             fixture.Manager.BatchProgress = 42;
-            Assert.Equal(42, statusProgress.Value);
-            Assert.False(statusProgress.IsIndeterminate);
+            Assert.Equal(42, view.ProgressBar1.Value);
+            Assert.False(view.ProgressBar1.IsIndeterminate);
 
             // Queue stale transitions without pumping; both notifications must present the final current state.
             Task.Run(() =>
@@ -495,8 +591,6 @@ public sealed class FlowExecutionEditingTests
                 fixture.Manager.FlowControl.IsFlowRun = false;
             }).GetAwaiter().GetResult();
             AssertExecutionControls(view, active: false, stopping: false, indeterminate: true);
-            Assert.Equal(Visibility.Collapsed, statusProgress.Visibility);
-            Assert.True(statusRun.IsEnabled);
             view.StopFlowCommand.Execute(null);
             Assert.Equal("Previous run completed", view.logTextBox.Text);
         });
@@ -1092,6 +1186,7 @@ public sealed class FlowExecutionEditingTests
                 {
                     FlowRunFinalizedData result = await finalized.Task.WaitAsync(TimeSpan.FromSeconds(8));
                     Assert.Equal(outcome, result.FinalOutcome);
+                    Assert.Equal(FlowRunFinalizer.ResolveRecordedStatus(outcome).ToString(), FlowRuntimeActivityRegistry.Capture().LastRunStatus);
                     Assert.Contains(outcome == FlowFinalOutcome.TimedOut ? "Flow execution timed out." : "Flow execution was canceled.", record.Message);
                 }
                 Assert.False(fixture.Manager.View.IsExecutionActive);
@@ -1108,6 +1203,44 @@ public sealed class FlowExecutionEditingTests
                 File.Delete(tasksFile + ".bak");
             }
         }
+    }
+
+    [Fact]
+    public void OlderPostProcessCannotOverwriteTheLatestRunWithTheSameSerialNumber()
+    {
+        WithFixture(fixture =>
+        {
+            TimeSpan deadline = TimeSpan.FromSeconds(10);
+            Task<FlowRunFinalizedData?> olderRun = fixture.Session.RunFlowAndWaitForFinalizationAsync();
+            fixture.Run = olderRun;
+            fixture.PreProcess.Release.SetResult(true);
+            PumpUntil(fixture.Sink.Started.Task.WaitAsync(deadline));
+            CVStartCFC olderAction = fixture.Sink.Started.Task.Result;
+            fixture.Start.Complete(olderAction);
+            PumpUntil(fixture.PostProcess.Entered.Task.WaitAsync(deadline));
+
+            var template = new TemplateModel<FlowParam>("Second flow", new FlowParam { Id = 791, FlowKey = "second-flow" });
+            var (start, sink) = fixture.CreateMainGraph(template);
+            fixture.Manager.FlowControl.PersistResults = false;
+            Task<bool> started = fixture.Manager.FlowControl.TryStartAsync(start.NodeName, olderAction.SerialNumber);
+            PumpUntil(started.WaitAsync(deadline));
+            Assert.True(started.Result);
+            PumpUntil(sink.Started.Task.WaitAsync(deadline));
+            Assert.Equal(olderAction.SerialNumber, sink.Started.Task.Result.SerialNumber);
+            start.Complete(sink.Started.Task.Result);
+            FlowRuntimeActivitySnapshot latest = FlowRuntimeActivityRegistry.Capture();
+            Assert.Equal(nameof(FlowStatus.Completed), latest.LastRunStatus);
+
+            DateTime now = DateTime.UtcNow;
+            fixture.PostProcess.Release.SetResult([new PostProcessExecutionResult("Archive", "Fixture", PostProcessFailurePolicy.Required,
+                PostProcessExecutionStatus.ReturnedFalse, "Archive failed", now, now)]);
+            PumpUntil(olderRun.WaitAsync(deadline));
+            Assert.Equal(FlowFinalOutcome.Failed, Assert.IsType<FlowRunFinalizedData>(olderRun.Result).FinalOutcome);
+
+            FlowRuntimeActivitySnapshot afterFinalization = FlowRuntimeActivityRegistry.Capture();
+            Assert.Equal(nameof(FlowStatus.Completed), afterFinalization.LastRunStatus);
+            Assert.Equal(latest.LastRunDurationMilliseconds, afterFinalization.LastRunDurationMilliseconds);
+        });
     }
 
     [Theory]
@@ -1611,7 +1744,7 @@ public sealed class FlowExecutionEditingTests
     private sealed class NoPersistence : IFlowRunFinalizationPersistence
     {
         public void ApplyRequiredPostProcessFailure(MeasureBatchModel batch, IReadOnlyList<PostProcessExecutionResult> results) { }
-        public void RecordFallbackRun(MeasureBatchModel batch, string flowName, FlowControlData result, FlowStatus status, long elapsedMilliseconds) { }
+        public void RecordFallbackRun(FlowRunFinalizationRequest request, FlowStatus status) { }
     }
 
     public sealed class DescriptorEditingNode : CVCommonNode

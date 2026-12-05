@@ -63,6 +63,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         private readonly LocalCalibrationAsset? color;
         private readonly string template;
         private readonly uint inputDepth;
+        private readonly bool hasOnlyGeometry;
 
         internal LocalPreparedCalibration(LocalCalibrationCacheManager cache, string template, LocalCalibrationAsset[] assets, uint inputDepth)
         {
@@ -72,6 +73,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             this.inputDepth = inputDepth;
             color = assets.SingleOrDefault(file => LocalFrameCalibrationService.IsColorCalibration(file.CalibrationType));
             basic = color == null ? assets : assets.Where(file => file != color).ToArray();
+            // Both native entry points use the same distinct-output kernels for geometry.
+            hasOnlyGeometry = basic.Length > 0 && basic.All(file => file.CalibrationType is CalibrationType.Distortion
+                or CalibrationType.ColorShift or CalibrationType.ColorDiff or CalibrationType.AngleShift);
         }
 
         public bool HasColor => color != null;
@@ -114,7 +118,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 ? LocalFrameCalibrationService.ResolveExposureForCalibration(metadata.Exposure, zeroExposureFallback)
                 : metadata.Exposure;
             float[] normalizedExposure = useColor ? LocalFrameCalibrationService.NormalizeExposure(effectiveExposure) : [];
-            frame.ApplyCalibration(template, cieLength, HasBasicCalibration, effectiveExposure, (source, cie) =>
+            LocalFlowFrame.CalibrationUpdate Calibrate(LocalFlowFrameLease source, IntPtr cie, IntPtr correctedRaw)
             {
                 ValidateSource(source);
                 var layout = LocalCalibrationLayout.FromFrame(source.Metadata);
@@ -129,7 +133,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 }
                 CVImageFlipMode rawOutputFlip = cieLength == 0 && !source.IsRawFlipApplied ? flip : CVImageFlipMode.None;
                 LocalCalibrationExecution execution = cache.ExecutePrepared(useColor ? assets : basic, layout, source.RawPointer,
-                    (ulong)source.RawLength, cie, (ulong)cieLength, normalizedExposure, calibrationRoi, output, rawOutputFlip);
+                    (ulong)source.RawLength, cie, (ulong)cieLength, normalizedExposure, calibrationRoi, output, rawOutputFlip, correctedRaw);
                 if (cieLength > 0 && !source.IsRawFlipApplied)
                 {
                     FlowNodeTiming.Run("MirrorImage", () => LocalFrameMirrorService.FlipPlanarCie(
@@ -147,7 +151,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                         normalizedExposure, template) with { Provenance = provenance }
                     : null;
                 return new(snapshot, snapshot?.ToSummary() ?? provenance, rawOutputFlip != CVImageFlipMode.None);
-            }, promoteRaw8To16: inputDepth == 16);
+            }
+
+            frame.ApplyCalibration(template, cieLength, HasBasicCalibration, effectiveExposure,
+                (source, cie) => Calibrate(source, cie, IntPtr.Zero), promoteRaw8To16: inputDepth == 16,
+                applyRawTo: output == CalibrationOutputMode.RawOnly && hasOnlyGeometry
+                    ? (source, correctedRaw) => Calibrate(source, IntPtr.Zero, correctedRaw) : null);
             calibrationStage?.Complete();
         }
 

@@ -18,7 +18,7 @@ related: ["plugins.index", "plugins.getting-started", "delivery.cvwindowsservice
 
 项目和 `Plugins/Directory.Build.props` 定义 Windows WPF、x64、`net10.0-windows` 及 Engine/UI 依赖。manifest身份为 `WindowsServicePlugin`，入口 `WindowsServicePlugin.dll`；插件发布版本取编译DLL的FileVersion。[插件产物与交付](../../../02-developer-guide/plugin-development/getting-started.md)负责HostCopy、manifest和.cvxp规则。
 
-- `MenuServiceManager` 在“帮助 > 服务管理器”提供常用快捷入口，`ServiceManagerAppProvider` 在“应用与工具 > 内部工具”提供另一入口；两者打开同一非模态窗口，不限制应用内角色。打开窗口不代表已具备Windows提权、目录ACL或后台代理授权。
+- 从“帮助 → 服务管理器”可打开非模态窗口，访客也可使用此入口。安装和维护操作仍按 Windows 权限、目录 ACL 与后台代理授权执行。
 - `Menus` 中的服务日志菜单提供 localhost REST 日志导出入口，不属于 Backend CVWS API。
 - `InstallServiceManager` 是向导步骤，点击“安装”直接打开模态 `ServiceInstallWindow`，确认安装目录及 MySQL、MQTT、服务组件后再执行安装。关闭窗口后刷新描述与配置状态；`ConfigurationStatus` 仅检查 BaseLocation 非空且目录存在，不检查数据库、服务安装或健康。
 - `ServiceHostWindowsServiceController` 将安装/卸载/启停交给 `ColorVisionServiceHostClient`，返回bool并记录代理缺失、旧版本或失败。执行仍需兼容的代理及服务、文件、数据库权限。
@@ -71,12 +71,16 @@ MySQL页的“ZIP全安装”和“注册服务”会在调用后台前检查运
 | 数据库升级选择 | AutoUpdateDatabase初始为true。已有MySQL且跨库名边界时，关闭该选项会在替换文件前拒绝 |
 | 停止与替换 | 尝试停止受管理服务；普通停止失败不一定阻止清理，归档服务卸载失败则阻止包更新 |
 | CommonDll与注册 | CommonDll存在时复制到已存在的三个服务目录再删源目录；不存在或复制异常只记日志。选中服务安装时，三个服务目录对应的exe均为必需项：缺exe、后台安装返回false或抛异常都会汇总，全部尝试结束后统一使安装失败 |
-| SQL与业务账号 | 新装MySQL走初始化；其它勾选升级时由插件MySqlServiceManager委托Engine的MySqlDatabaseMaintenanceService.ResetDatabaseFromSqlFileAsync。同名源库和目标库都尚未创建时按新安装直接初始化，不尝试备份不存在的库；跨库更新缺少源库时仍停止，避免跳过旧数据。安装先要求找到color_vision_all.sql，数据库步骤成功后更新业务账号授权；明确失败中止后续配置/启动 |
+| SQL与业务账号 | 新装MySQL走初始化。其它勾选升级时由插件MySqlServiceManager委托Engine的MySqlDatabaseMaintenanceService.ResetDatabaseFromSqlFileAsync。同名源库和目标库都尚未创建时直接初始化。跨库更新缺少源库时停止。安装要求找到color_vision_all.sql，数据库步骤成功后为业务账号授权，并使用该账号连接目标库验证。授权或验证失败会中止配置同步和服务启动 |
 | 配置与启动 | 数据库步骤后才ApplyDatabaseName、ApplyConfigAndRefreshAfterInstall。桌面端当前连接直接更新为业务账号并持久化，安装维护的root凭据由MySqlServiceConfig独立保存。有服务/MySQL/MQTT安装工作便自动调用启动，不存在独立可选启动开关；MySQL、MQTT和已安装的三个业务服务会分别尝试启动，返回false或抛异常均汇总，任一必需服务失败都使安装失败 |
 
-MySQL ZIP安装位置与服务根同级，默认业务用户cv。`MySqlServiceHelper` 将带UTF-8 BOM的SQL按UTF-8读取，其余先严格UTF-8解码、失败回退GB18030，再向mysql.exe传UTF-8。[Engine重置与资源保留](../../engine-components/mysql-recovery.md)负责保留表、字典依赖和SQL失败语义，不是整库或全部结果无损迁移。安装器要求SQL存在，而直接调用部分MySQL helper找不到SQL时会记录跳过并返回true，二者成功判据不同。
+MySQL ZIP安装位置与服务根同级，默认业务用户cv。服务安装沿用已有的非root业务凭据。插件缺少密码时可从同一MySQL端点的旧桌面配置迁移匹配的业务用户名和密码。仍缺少业务密码时，安装器为配置的业务账号生成随机密码并应用，账号尚不存在时会创建。业务用户名配置为 root 时使用默认业务账号 cv。MySQL 应用密码后立即保存凭据，验证目标库连接成功后同步桌面和服务配置。
 
-重置 MySQL `root` 密码前会等待 `mysqld` 进程退出。若进程退出超时，安装日志会列出仍运行的进程 ID，供操作员确认应停止的实例。
+`MySqlServiceHelper` 将带UTF-8 BOM的SQL按UTF-8读取，其余先严格UTF-8解码、失败回退GB18030，再向mysql.exe传UTF-8。[Engine重置与资源保留](../../engine-components/mysql-recovery.md)负责保留表、字典依赖和SQL失败语义。安装器要求SQL存在，而直接调用部分MySQL helper找不到SQL时会记录跳过并返回true。
+
+MySQL 页的 root 和业务密码都可先随机生成，也可输入指定值。密码输入在对应操作中应用并保存。点击“应用root密码”时留空会生成新密码，可用的密码直接保存，其他情况走强制重置。重置前等待 `mysqld` 退出，超时会记录进程 ID。桌面端已使用同一端点的 root 连接时同步该连接的密码。
+
+点击“创建/更新用户”会应用输入的密码，留空时为当前业务用户名生成新密码。数据库应用成功后保存凭据，连接目标库验证后同步桌面端和现有受管理服务的 MySQL 配置。
 
 服务管理器将数据库配置写入服务目录的 `cfg/MySql.config`，将与桌面端共用的 MQTT 和注册中心默认参数写入现有的 `cfg/MQTT.config` 和 `cfg/WinService.config`。注册中心启动时以数据库监控列表为准并回写本地文件，因此常规配置同步将 `MySQL,CVMainService_x64,CVMainService_dev` 同步到默认注册中心 `RC_local` 对应的 `t_scgd_sys_config_monitor` 记录和本地 `Monitor.Services`，缺少本地键时补齐。数据库缺少记录或匹配多条记录会使同步失败。其它已存在的受管理配置写异常也可传播到安装编排、阻止后续启动，缺少配置文件时跳过该文件。
 

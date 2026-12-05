@@ -1,4 +1,5 @@
 using ColorVision.ImageEditor.Output;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -7,6 +8,46 @@ namespace ColorVision.UI.Tests;
 
 public sealed class SnapshotStaBackgroundTests
 {
+    [Fact]
+    public void HalfRgb48DownscalePreservesRoundedHighBytesAcrossPaddedRows()
+    {
+        const int width = 67, height = 3;
+        const int inputStride = width * 12 + 4, outputStride = width * 4 + 12;
+        byte[] source = new byte[inputStride * height * 2];
+        new Random(735).NextBytes(source);
+        byte[] actual = Enumerable.Repeat((byte)0xCC, outputStride * height).ToArray();
+        byte[] expected = (byte[])actual.Clone();
+        for (int y = 1; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int first = y * 2 * inputStride + x * 12;
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    int component = first + 5 - channel * 2;
+                    int sum = source[component] + source[component + 6]
+                        + source[component + inputStride] + source[component + inputStride + 6];
+                    expected[y * outputStride + x * 4 + channel] = (byte)((sum + 2) / 4);
+                }
+                expected[y * outputStride + x * 4 + 3] = byte.MaxValue;
+            }
+        }
+
+        GCHandle input = GCHandle.Alloc(source, GCHandleType.Pinned);
+        GCHandle output = GCHandle.Alloc(actual, GCHandleType.Pinned);
+        try
+        {
+            SnapshotImageBufferLease.CopyHalfRgb48Rows(input.AddrOfPinnedObject(), inputStride,
+                output.AddrOfPinnedObject(), outputStride, width, 1, height);
+            Assert.Equal(expected, actual);
+        }
+        finally
+        {
+            output.Free();
+            input.Free();
+        }
+    }
+
     [Fact]
     public async Task ReusedBackgroundDoesNotChangePreviouslyRenderedPixels()
     {

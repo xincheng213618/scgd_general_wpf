@@ -466,4 +466,110 @@ Download or select and install the VC++ 2013 x64 runtime in the service installa
   <data name="RemoveArchiveServiceMonitoringToolTip" xml:space="preserve">
     <value>Remove CVArchService from registration center monitoring and uninstall the service if present. A running registration center will briefly stop and resume.</value>
   </data>
+  <data name="MySqlInstallRootRequired" xml:space="preserve">
+    <value>Set the installation root folder first.</value>
+  </data>
+  <data name="MySqlInstallTitle" xml:space="preserve">
+    <value>MySQL Installation</value>
+  </data>
+  <data name="MySqlInstalling" xml:space="preserve">
+    <value>Installing MySQL…</value>
+  </data>
+  <data name="MySqlRegisteringViaHost" xml:space="preserve">
+    <value>Registering the MySQL service through the service host…</value>
+  </data>
+  <data name="MySqlStartingViaHost" xml:space="preserve">
+    <value>Starting MySQL through the service host…</value>
+  </data>
+  <data name="MySqlStoppingViaHost" xml:space="preserve">
+    <value>Stopping MySQL through the service host…</value>
+  </data>
+  <data name="MySqlUninstallingViaHost" xml:space="preserve">
+    <value>Uninstalling MySQL through the service host…</value>
+  </data>
+  <data name="MySqlSqlScriptPathRequired" xml:space="preserve">
+    <value>Choose or enter the SQL script path first.</value>
+  </data>
+  <data name="MySqlSqlScriptNotFound" xml:space="preserve">
+    <value>SQL script not found:
+{0}</value>
+  </data>
+  <data name="MySqlRunningSqlScript" xml:space="preserve">
+    <value>Running the SQL script…</value>
+  </data>
+  <data name="MySqlResetRootPasswordRequired" xml:space="preserve">
+    <value>Enter the root password first.</value>
+  </data>
+  <data name="MySqlResetScriptMissing" xml:space="preserve">
+    <value>Could not find color_vision_all.sql. Check for the SQL folder in the service installation directory.</value>
+  </data>
+  <data name="MySqlResetDatabaseRequired" xml:space="preserve">
+    <value>Enter the target database name first.</value>
+  </data>
+  <data name="MySqlResetConfirm" xml:space="preserve">
+    <value>This will clear database {2} on {0}:{1} and run the installation SQL script:
+{3}
+
+Existing tables and data will be deleted. Previous workflows, templates, and resources will not be restored. This action cannot be undone. Continue?</value>
+  </data>
+  <data name="MySqlResetting" xml:space="preserve">
+    <value>Resetting the database…</value>
+  </data>
+  <data name="MySqlResetNotCompleted" xml:space="preserve">
+    <value>The database reset did not complete. Check the service log to confirm the state of the target database.</value>
+  </data>
+  <data name="MySqlResetSyncFailed" xml:space="preserve">
+    <value>The database may have been rebuilt, but service configuration sync failed. Check the service log and verify the target database and service settings.</value>
+  </data>
+  <data name="MySqlRestartRegistrationCenterConfirm" xml:space="preserve">
+    <value>The database was rebuilt from the installation SQL script. Restart the Registration Center service to load the new database?</value>
+  </data>
+  <data name="MySqlRestartingRegistrationCenter" xml:space="preserve">
+    <value>Restarting the Registration Center service…</value>
+  </data>
+  <data name="MySqlRegistrationCenterRestartFailed" xml:space="preserve">
+    <value>The Registration Center service failed to restart. Check the service log and current service status.</value>
+  </data>
+  <data name="MySqlRestartApplicationAfterServiceFailureConfirm" xml:space="preserve">
+    <value>The Registration Center service failed to restart. Restart ColorVision anyway?</value>
+  </data>
+  <data name="MySqlRestartApplicationConfirm" xml:space="preserve">
+    <value>Restart ColorVision to load the new database?</value>
+  </data>
+  <data name="MySqlApplicationRestartFailed" xml:space="preserve">
+    <value>ColorVision failed to restart: {0}</value>
+  </data>
+  <data name="MySqlApplyingRootPassword" xml:space="preserve">
+    <value>Applying the root password…</value>
+  </data>
+  <data name="MySqlRootPasswordNotApplied" xml:space="preserve">
+    <value>The root password operation did not complete. Check the service log.</value>
+  </data>
+  <data name="MySqlRootPasswordApplyFailed" xml:space="preserve">
+    <value>Could not apply the root password or save the connection settings. Check the service log.</value>
+  </data>
+  <data name="MySqlUpdatingAppUser" xml:space="preserve">
+    <value>Creating or updating the application user…</value>
+  </data>
+  <data name="MySqlAppUserNotUpdated" xml:space="preserve">
+    <value>The application account operation did not complete. Check the service log.</value>
+  </data>
+  <data name="MySqlAppUserUpdateFailed" xml:space="preserve">
+    <value>Could not update the application account or sync the connection settings. Check the service log.</value>
+  </data>
+  <data name="MySqlSqlScriptFilter" xml:space="preserve">
+    <value>SQL Files (*.sql)|*.sql</value>
+  </data>
+  <data name="MySqlSelectSqlScript" xml:space="preserve">
+    <value>Select SQL Script</value>
+  </data>
+  <data name="MySqlSelectMysqld" xml:space="preserve">
+    <value>Select mysqld.exe</value>
+  </data>
+  <data name="ConfigMissingInstallRoot" xml:space="preserve">
+    <value>The installation root folder does not exist. Set it first.</value>
+  </data>
+  <data name="ConfigRestartRegistrationCenterConfirm" xml:space="preserve">
+    <value>The configuration was updated. Restart the Registration Center service?</value>
+  </data>
 </root>

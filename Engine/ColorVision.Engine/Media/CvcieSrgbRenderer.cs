@@ -21,6 +21,7 @@ namespace ColorVision.Engine.Media
     internal static class CvcieSrgbRenderer
     {
         private const int ChunkSize = 65536;
+        private const int LargeImagePixelCount = 1024 * 1024;
         private const int MaxFileWorkers = 16;
         private const int SrgbBucketCount = 1 << 14;
         private const double SrgbLinearCutoff = 0.0031308;
@@ -28,7 +29,7 @@ namespace ColorVision.Engine.Media
         private const double RedX = 3.2404542, RedY = 1.5371385, RedZ = 0.4985314;
         private const double GreenX = -0.9692660, GreenY = 1.8760108, GreenZ = 0.0415560;
         private const double BlueX = 0.0556434, BlueY = 0.2040259, BlueZ = 1.0572252;
-        private static readonly short[] SrgbBuckets = BuildSrgbBuckets();
+        private static readonly int[] SrgbBuckets = BuildSrgbBuckets();
 
         public static bool Supports(int channels, int bpp) => channels == 3 && (bpp == 32 || bpp == 64);
 
@@ -54,7 +55,8 @@ namespace ColorVision.Engine.Media
         {
             cancellationToken.ThrowIfCancellationRequested();
             using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return PrepareFileRender(stream, filePath, brightnessMode, referenceWhiteLuminance, cancellationToken).CreateFrozen(cancellationToken);
+            using FileRenderPlan prepared = PrepareFileRender(stream, filePath, brightnessMode, referenceWhiteLuminance, cancellationToken);
+            return prepared.Plan.CreateFrozen(cancellationToken);
         }
 
         internal static async Task<WriteableBitmap> RenderFileForDisplayAsync(string filePath, CvcieBrightnessMode brightnessMode,
@@ -62,8 +64,8 @@ namespace ColorVision.Engine.Media
         {
             cancellationToken.ThrowIfCancellationRequested();
             using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            RenderPlan plan = PrepareFileRender(stream, filePath, brightnessMode, referenceWhiteLuminance, cancellationToken);
-            return await plan.CreateForDisplayAsync(dispatcher, cacheBudgetBytes, cancellationToken);
+            using FileRenderPlan prepared = PrepareFileRender(stream, filePath, brightnessMode, referenceWhiteLuminance, cancellationToken);
+            return await prepared.Plan.CreateForDisplayAsync(dispatcher, cacheBudgetBytes, cancellationToken);
         }
 
         internal static Task<WriteableBitmap> RenderForDisplayAsync(CVCIEFile file, CvcieBrightnessMode brightnessMode,
@@ -81,7 +83,7 @@ namespace ColorVision.Engine.Media
                 brightnessMode, referenceWhiteLuminance, cancellationToken).CreateForDisplayAsync(dispatcher, cacheBudgetBytes, cancellationToken);
         }
 
-        private static RenderPlan PrepareFileRender(FileStream stream, string filePath, CvcieBrightnessMode brightnessMode,
+        private static FileRenderPlan PrepareFileRender(FileStream stream, string filePath, CvcieBrightnessMode brightnessMode,
             double referenceWhiteLuminance, CancellationToken cancellationToken)
         {
             int offset = CVFileUtil.ReadCIEFileHeader(stream, out CVCIEFile header, maximumChannels: 3);
@@ -90,9 +92,20 @@ namespace ColorVision.Engine.Media
                 if (offset <= 0 || !Supports(header.Channels, header.Bpp))
                     throw new InvalidDataException($"读取 CVCIE 内嵌 XYZ 失败：{filePath}");
                 int pixelCount = ValidateRender(header.Cols, header.Rows, header.Channels, header.Bpp, brightnessMode, referenceWhiteLuminance);
-                CvcieDiskPixels pixels = CvcieDiskPixels.Locate(stream, header, offset, GetXyzByteLength(pixelCount, header.Bpp), requireExactLength: true);
-                return PrepareRender(new XyzInput(null, pixels), header.Cols, header.Rows, header.Bpp, pixelCount,
-                    brightnessMode, referenceWhiteLuminance, cancellationToken);
+                long payloadBytes = GetXyzByteLength(pixelCount, header.Bpp);
+                CvcieDiskPixels pixels = CvcieDiskPixels.Locate(stream, header, offset, payloadBytes, requireExactLength: true);
+                CvcieDiskPixels.MappedPlane? mapping = pixelCount >= LargeImagePixelCount ? pixels.TryMapFixedVolume(payloadBytes) : null;
+                try
+                {
+                    RenderPlan plan = PrepareRender(new XyzInput(null, pixels, Mapping: mapping), header.Cols, header.Rows, header.Bpp, pixelCount,
+                        brightnessMode, referenceWhiteLuminance, cancellationToken);
+                    return new FileRenderPlan(plan, mapping);
+                }
+                catch
+                {
+                    mapping?.Dispose();
+                    throw;
+                }
             }
         }
 
@@ -155,6 +168,12 @@ namespace ColorVision.Engine.Media
                     chunk => WriteChunk<T>(input, pixelCount, chunk, buffer, width, stride, divisor, cancellationToken));
         }
 
+        // Keep the view open through range discovery and bitmap writes, including dispatcher work.
+        private readonly record struct FileRenderPlan(RenderPlan Plan, CvcieDiskPixels.MappedPlane? Mapping) : IDisposable
+        {
+            public void Dispose() => Mapping?.Dispose();
+        }
+
         private readonly record struct RenderPlan(int Width, int Height, Action<IntPtr, int> WritePixels)
         {
             internal WriteableBitmap CreateFrozen(CancellationToken token)
@@ -176,7 +195,7 @@ namespace ColorVision.Engine.Media
 
         private static void RunChunks(int chunkCount, int pixelCount, int workers, CancellationToken cancellationToken, Action<int> action)
         {
-            if (pixelCount < 1024 * 1024 || workers == 1)
+            if (pixelCount < LargeImagePixelCount || workers == 1)
             {
                 for (int chunk = 0; chunk < chunkCount; chunk++)
                 {
@@ -292,39 +311,61 @@ namespace ColorVision.Engine.Media
             bool useVectors = Avx.IsSupported && width >= 64;
             Vector256<double> divisorVector = Vector256.Create(divisor);
             Vector256<double> finiteLimit = Vector256.Create(double.MaxValue);
-            for (int index = start; index < end;)
+            fixed (int* buckets = SrgbBuckets)
             {
-                int row = Math.DivRem(index, width, out int column);
-                int count = Math.Min(width - column, end - index);
-                Span<byte> pixels = new((byte*)buffer + (long)row * stride + column * 3, count * 3);
-                int x = 0;
-                if (useVectors)
+                for (int index = start; index < end;)
                 {
-                    int lanes = Vector256<double>.Count;
-                    for (; x <= count - lanes; x += lanes)
+                    int row = Math.DivRem(index, width, out int column);
+                    int count = Math.Min(width - column, end - index);
+                    Span<byte> pixels = new((byte*)buffer + (long)row * stride + column * 3, count * 3);
+                    int x = 0;
+                    if (useVectors)
+                    {
+                        int lanes = Vector256<double>.Count;
+                        for (; x <= count - lanes; x += lanes)
+                        {
+                            int local = index + x - start;
+                            if (!TryReadLinearRgbVector(ref firstX, ref firstY, ref firstZ, local, finiteLimit,
+                                out Vector256<double> red, out Vector256<double> green, out Vector256<double> blue)) break;
+                            WriteVectorPixels(pixels[(x * 3)..], blue / divisorVector, green / divisorVector, red / divisorVector, buckets);
+                        }
+                    }
+                    for (; x < count; x++)
                     {
                         int local = index + x - start;
-                        if (!TryReadLinearRgbVector(ref firstX, ref firstY, ref firstZ, local, finiteLimit,
-                            out Vector256<double> red, out Vector256<double> green, out Vector256<double> blue)) break;
-                        WriteVectorPixels(pixels[(x * 3)..], blue / divisorVector, green / divisorVector, red / divisorVector);
+                        var (red, green, blue) = ToLinearRgb(planes.X[local], planes.Y[local], planes.Z[local], index + x);
+                        int offset = x * 3;
+                        pixels[offset] = EncodeSrgb(blue / divisor);
+                        pixels[offset + 1] = EncodeSrgb(green / divisor);
+                        pixels[offset + 2] = EncodeSrgb(red / divisor);
                     }
+                    index += count;
                 }
-                for (; x < count; x++)
-                {
-                    int local = index + x - start;
-                    var (red, green, blue) = ToLinearRgb(planes.X[local], planes.Y[local], planes.Z[local], index + x);
-                    int offset = x * 3;
-                    pixels[offset] = EncodeSrgb(blue / divisor);
-                    pixels[offset + 1] = EncodeSrgb(green / divisor);
-                    pixels[offset + 2] = EncodeSrgb(red / divisor);
-                }
-                index += count;
             }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void WriteVectorPixels(Span<byte> pixels, Vector256<double> blue, Vector256<double> green, Vector256<double> red)
+        private static unsafe void WriteVectorPixels(Span<byte> pixels, Vector256<double> blue, Vector256<double> green,
+            Vector256<double> red, int* buckets)
         {
+            if (Avx2.IsSupported && Ssse3.IsSupported)
+            {
+                var encodedBlue = ReadSrgbBuckets(blue, buckets);
+                var encodedGreen = ReadSrgbBuckets(green, buckets);
+                var encodedRed = ReadSrgbBuckets(red, buckets);
+                // Negative entries mark buckets that still need exact sRGB quantization.
+                if (Sse.MoveMask((encodedBlue | encodedGreen | encodedRed).AsSingle()) == 0)
+                {
+                    var components = encodedBlue | Sse2.ShiftLeftLogical(encodedGreen, 8) | Sse2.ShiftLeftLogical(encodedRed, 16);
+                    var packed = Ssse3.Shuffle(components.AsByte(), Vector128.Create(
+                        (byte)0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 0x80, 0x80, 0x80, 0x80));
+                    ref byte first = ref MemoryMarshal.GetReference(pixels);
+                    Unsafe.WriteUnaligned(ref first, packed.AsUInt64().GetElement(0));
+                    Unsafe.WriteUnaligned(ref Unsafe.Add(ref first, 8), packed.AsUInt32().GetElement(2));
+                    return;
+                }
+            }
+
             for (int lane = 0; lane < Vector256<double>.Count; lane++)
             {
                 int offset = lane * 3;
@@ -334,7 +375,16 @@ namespace ColorVision.Engine.Media
             }
         }
 
-        private readonly record struct XyzInput(byte[]? Data, CvcieDiskPixels? File, RawColorMeasurementSource? Raw = null);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static unsafe Vector128<int> ReadSrgbBuckets(Vector256<double> linear, int* buckets)
+        {
+            var bounded = Avx.Min(Avx.Max(linear, Vector256<double>.Zero), Vector256.Create(1.0));
+            var indices = Avx.ConvertToVector128Int32WithTruncation(bounded * Vector256.Create((double)SrgbBucketCount));
+            return Avx2.GatherVector128(buckets, indices, sizeof(int));
+        }
+
+        private readonly record struct XyzInput(byte[]? Data, CvcieDiskPixels? File,
+            RawColorMeasurementSource? Raw = null, CvcieDiskPixels.MappedPlane? Mapping = null);
 
         private readonly ref struct XyzChunk<T> where T : unmanaged
         {
@@ -353,6 +403,14 @@ namespace ColorVision.Engine.Media
                     X = planes.Slice(start, count);
                     Y = planes.Slice(pixelCount + start, count);
                     Z = planes.Slice(2 * pixelCount + start, count);
+                    return;
+                }
+
+                if (input.Mapping is { } mapping)
+                {
+                    X = mapping.GetSamples<T>(start, count);
+                    Y = mapping.GetSamples<T>(pixelCount + start, count);
+                    Z = mapping.GetSamples<T>(2 * pixelCount + start, count);
                     return;
                 }
 
@@ -413,13 +471,13 @@ namespace ColorVision.Engine.Media
         private static byte EncodeSrgb(double linear)
         {
             double clamped = Math.Clamp(linear, 0, 1);
-            short code = SrgbBuckets[(int)(clamped * SrgbBucketCount)];
+            int code = SrgbBuckets[(int)(clamped * SrgbBucketCount)];
             return code >= 0 ? (byte)code : QuantizeSrgb(clamped);
         }
 
-        private static short[] BuildSrgbBuckets()
+        private static int[] BuildSrgbBuckets()
         {
-            var buckets = new short[SrgbBucketCount + 1];
+            var buckets = new int[SrgbBucketCount + 1];
             int cutoffBucket = (int)(SrgbLinearCutoff * SrgbBucketCount);
             byte lower = QuantizeSrgb(0);
             for (int bucket = 0; bucket < SrgbBucketCount; bucket++)
@@ -427,7 +485,7 @@ namespace ColorVision.Engine.Media
                 // The power-of-two scale gives exact bucket edges. Keep the original transfer
                 // function when the endpoints round differently or the bucket crosses the cutoff.
                 byte upper = QuantizeSrgb((double)(bucket + 1) / SrgbBucketCount);
-                buckets[bucket] = bucket != cutoffBucket && lower == upper ? lower : (short)-1;
+                buckets[bucket] = bucket != cutoffBucket && lower == upper ? lower : -1;
                 lower = upper;
             }
             buckets[SrgbBucketCount] = byte.MaxValue;

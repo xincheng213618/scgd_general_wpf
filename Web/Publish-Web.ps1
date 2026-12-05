@@ -1,10 +1,14 @@
-[CmdletBinding(DefaultParameterSetName = 'Build')]
+[CmdletBinding(DefaultParameterSetName = 'Directory')]
 param(
-    [Parameter(ParameterSetName = 'Build')][string]$Revision = 'HEAD',
-    [Parameter(ParameterSetName = 'Build')][string]$SourceCommit,
+    [Parameter(ParameterSetName = 'Revision', Mandatory)][string]$Revision,
+    [Parameter(ParameterSetName = 'Revision')][string]$SourceCommit,
+    [Parameter(ParameterSetName = 'Directory')]
+    [Parameter(ParameterSetName = 'Revision')][string]$SourcePath,
     [Parameter(ParameterSetName = 'Package', Mandatory)][string]$PackagePath,
+    [Parameter(ParameterSetName = 'Package')][ValidatePattern('\A[0-9a-fA-F]{64}\z')][string]$ExpectedSha256,
     [Parameter(ParameterSetName = 'Rollback', Mandatory)][switch]$Rollback,
     [Parameter(ParameterSetName = 'Package')][switch]$StageOnly,
+    [switch]$UpdateInstaller,
     [switch]$Test,
     [string]$SshTarget = 'cv-publish'
 )
@@ -17,6 +21,7 @@ $uploadSeconds = $null
 $package = $null
 $remotePath = $null
 $expectedHash = $null
+$installer = $null
 $targetRoot = if ($Test) { 'D:\ColorVision\web-package-test' } else { 'D:\ColorVision\web-package' }
 Import-Module (Join-Path $PSScriptRoot 'RemotePowerShellTransport.psm1') -Force
 
@@ -37,9 +42,20 @@ function Invoke-WebPackageRemote([string]$ScriptText) {
     return $result.stdout
 }
 
-if ($PSCmdlet.ParameterSetName -eq 'Build') {
+function Send-WebPackageFile([string]$LocalPath) {
+    $fileName = [Guid]::NewGuid().ToString('N') + [IO.Path]::GetExtension($LocalPath).ToLowerInvariant()
+    $path = Join-Path (Join-Path $targetRoot 'incoming') $fileName
+    $uploadTarget = $SshTarget + ':' + $path.Replace('\', '/')
+    & scp -o BatchMode=yes -o ConnectTimeout=10 $LocalPath $uploadTarget | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Could not upload $([IO.Path]::GetFileName($LocalPath)) to $SshTarget." }
+    return $path
+}
+
+if ($PSCmdlet.ParameterSetName -in @('Directory', 'Revision')) {
     $build = [Diagnostics.Stopwatch]::StartNew()
-    $buildOptions = @{ Revision = $Revision }
+    $buildOptions = @{}
+    if ($SourcePath) { $buildOptions.SourcePath = $SourcePath }
+    if ($Revision) { $buildOptions.Revision = $Revision }
     if ($SourceCommit) { $buildOptions.SourceCommit = $SourceCommit }
     $artifact = & (Join-Path $PSScriptRoot 'Build-WebPackage.ps1') @buildOptions
     if (-not $artifact) { throw 'The Web package build returned no artifact.' }
@@ -53,13 +69,22 @@ if (-not $Rollback) {
         throw 'Choose a Web release ZIP.'
     }
     $expectedHash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash
-    $fileName = [Guid]::NewGuid().ToString('N') + '.zip'
-    $remotePath = Join-Path (Join-Path $targetRoot 'incoming') $fileName
-    $uploadTarget = $SshTarget + ':' + $remotePath.Replace('\', '/')
+    if ($ExpectedSha256 -and $expectedHash -ine $ExpectedSha256) {
+        throw 'The Web release ZIP SHA-256 differs from the tested artifact.'
+    }
     $upload = [Diagnostics.Stopwatch]::StartNew()
-    & scp -o BatchMode=yes -o ConnectTimeout=10 $package $uploadTarget
-    if ($LASTEXITCODE -ne 0) { throw "Could not upload the Web release ZIP to $SshTarget." }
+    $remotePath = Send-WebPackageFile $package
     $uploadSeconds = [Math]::Round($upload.Elapsed.TotalSeconds, 2)
+}
+
+if ($UpdateInstaller) {
+    $localPath = Join-Path $PSScriptRoot 'Install-WebPackage.ps1'
+    $installerHash = (Get-FileHash -LiteralPath $localPath -Algorithm SHA256).Hash
+    $remoteInstaller = Send-WebPackageFile $localPath
+    $updater = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Update-WebPackageInstaller.ps1') -Raw
+    $updateCall = "-Root $(Quote-PowerShellLiteral $targetRoot) -StagedPath $(Quote-PowerShellLiteral $remoteInstaller) -Sha256 '$installerHash'"
+    $updateScript = "& {`n$updater`n} $updateCall | ConvertTo-Json -Compress"
+    $installer = (Invoke-WebPackageRemote $updateScript) | ConvertFrom-Json
 }
 
 $remoteTemplate = @'
@@ -104,5 +129,6 @@ $nasResult = $rawResult | ConvertFrom-Json
     uploadSeconds = $uploadSeconds
     nasSeconds = [Math]::Round($apply.Elapsed.TotalSeconds, 2)
     totalSeconds = [Math]::Round($total.Elapsed.TotalSeconds, 2)
+    installer = $installer
     deployment = $nasResult
 }

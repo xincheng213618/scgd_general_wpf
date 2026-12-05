@@ -120,7 +120,7 @@ namespace ColorVision.ImageEditor.Tif
             }
         }
 
-        internal static bool TryRead(BitmapMetadata? metadata, out ColorVisionTiffParameters? parameters)
+        public static bool TryRead(BitmapMetadata? metadata, out ColorVisionTiffParameters? parameters)
         {
             parameters = null;
             if (metadata == null)

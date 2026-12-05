@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -547,6 +548,35 @@ namespace
                 success = flat.code == 0 && !flat.image.pixels.empty()
                     && std::all_of(flat.image.pixels.begin(), flat.image.pixels.end(), [](unsigned char value) { return value == 123; }) && success;
             }
+        }
+
+        const fs::path lockedFile = flatRoot / "read-locked.png";
+        if (!cv::imwrite(lockedFile.u8string(), CreateBaseImage(97, 65, 3)))
+            throw std::runtime_error("Failed to write read-locked input.");
+        fs::resize_file(lockedFile, 8ULL * 1024 * 1024);
+        const std::string legacy = BuildJson({lockedFile, lockedFile});
+        const auto envelope = json{{"files", json::parse(legacy)}, {"inputFilesReadLocked", true}};
+        const CallResult legacyImage = CallFusion(dll, dll.cmFusion, legacy);
+        const CallResult lockedSync = CallFusion(dll, dll.cmFusion, envelope.dump());
+        const CallResult lockedAsync = CallFusion(dll, dll.cmFusionAsync, envelope.dump());
+        success = legacyImage.code == 0 && lockedSync.code == 0 && lockedAsync.code == 0
+            && CompareImages(legacyImage.image, lockedSync.image, "read-locked sync parity")
+            && CompareImages(legacyImage.image, lockedAsync.image, "read-locked async parity") && success;
+        auto closeFile = [](void* file) { CloseHandle(file); };
+        HANDLE writable = CreateFileW(lockedFile.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (writable == INVALID_HANDLE_VALUE) throw std::runtime_error("Failed to open writable test handle.");
+        {
+            const std::unique_ptr<void, decltype(closeFile)> fileOwner(writable, closeFile);
+            const CallResult fallback = CallFusion(dll, dll.cmFusion, envelope.dump());
+            const CallResult fallbackAsync = CallFusion(dll, dll.cmFusionAsync, envelope.dump());
+            auto unrecognized = envelope;
+            unrecognized["inputFilesReadLocked"] = "true";
+            const CallResult legacyWritable = CallFusion(dll, dll.cmFusion, unrecognized.dump());
+            success = fallback.code == 0 && fallbackAsync.code == 0 && legacyWritable.code == 0
+                && CompareImages(legacyImage.image, fallback.image, "read-locked sharing fallback")
+                && CompareImages(legacyImage.image, fallbackAsync.image, "read-locked async sharing fallback")
+                && CompareImages(legacyImage.image, legacyWritable.image, "unknown lock hint keeps legacy reads") && success;
         }
 
         const fs::path mismatchRoot = fs::temp_directory_path() / "colorvision_cuda_fusion_mismatch";

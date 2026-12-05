@@ -2,15 +2,15 @@
 knowledge_id: "operations.physical-camera"
 knowledge_type: "topic"
 status: "current"
-summary: "物理相机的扫描、创建、许可证、校正资源和还原点入口；区分扫描结果与缓存列表，首次创建唯一物理相机时补齐空设备绑定并静默重启本机注册中心。"
-aliases: ["物理相机","相机管理","相机许可证","导入lic","唯一相机自动绑定","校准文件上传","校正文件管理","四色校正采集","四色校正文件修正","恢复点","PhyCameraManager","PhyCamera","SearchCameraIds","SetLicense","CreateRestore","LoadResotre","UploadDataAsync","CalibrationEdit","扫描在线相机","添加相机","上传校正文件","创建还原点","加载还原点","CameraSearchResultViewModel","PhysicalCamera_Load","t_scgd_camera_license","LicenseState","ExpiryDateTime","许可证过期字段"]
-code_paths: ["Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManager.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraCreationBatch.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraInitialBinding.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraIdentity.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCamera.cs","Engine/ColorVision.Engine/Services/PhyCameras/Licenses/PhyLicenseDao.cs","Engine/ColorVision.Engine/Services/PhyCameras/CalibrationUploadRunner.cs","Engine/ColorVision.Engine/Services/PhyCameras/CalibrationUploadWorkspace.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManagerWindow.xaml","Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManagerWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CameraSearchTypeWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CameraSearchResultWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CreateWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/InfoPhyCamera.xaml","Engine/ColorVision.Engine/Services/PhyCameras/Group","Engine/ColorVision.Engine/Services/PhyCameras/Calibration/LumFourColorCalibrationWorkflow.cs","Engine/ColorVision.Engine/Services/PhyCameras/Calibration/LumFourColorCalibrationWorkflowWindow.xaml","Engine/ColorVision.Engine/CalFile/CVXFileProcess.cs","Engine/cvColorVision/Camera/cvCameraCSLib.Discovery.cs"]
+summary: "物理相机的扫描、创建、许可证及校正 ZIP 导入导出。首次创建唯一物理相机时，程序补齐空设备绑定并静默重启本机注册中心。"
+aliases: ["物理相机","相机管理","相机许可证","导入lic","唯一相机自动绑定","校准文件上传","校正文件管理","四色校正采集","四色校正文件修正","PhyCameraManager","PhyCamera","SearchCameraIds","SetLicense","UploadDataAsync","CalibrationEdit","扫描在线相机","添加相机","上传校正文件","校正 ZIP 导入导出","CameraSearchResultViewModel","PhysicalCamera_Load","t_scgd_camera_license","LicenseState","ExpiryDateTime","许可证过期字段"]
+code_paths: ["Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManager.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraCreationBatch.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraInitialBinding.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraIdentity.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCamera.cs","Engine/ColorVision.Engine/Services/PhyCameras/Licenses/PhyLicenseDao.cs","Engine/ColorVision.Engine/Services/PhyCameras/CalibrationUploadRunner.cs","Engine/ColorVision.Engine/Services/PhyCameras/CalibrationUploadWorkspace.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManagerWindow.xaml","Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManagerWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CameraSearchTypeWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CameraSearchResultWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CreateWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/InfoPhyCamera.xaml","Engine/ColorVision.Engine/Services/PhyCameras/Group","Engine/ColorVision.Engine/Services/PhyCameras/Calibration/LumFourColorCalibrationWorkflow.cs","Engine/ColorVision.Engine/Services/PhyCameras/Calibration/LumFourColorCalibrationWorkflowWindow.xaml","Engine/cvColorVision/Camera/cvCameraCSLib.Discovery.cs"]
 related: ["operations.camera","operations.camera-configuration","operations.calibration","engine.devices"]
 ---
 
 # 物理相机发现、许可证与资源管理
 
-从“工具 > 管理员服务配置”打开设备配置，点击顶部的“物理相机管理”，可扫描相机、创建物理资源，并维护许可证、校正文件和还原点。管理窗口读取本次工位固定的配置来源（MySQL 或本地 SQLite），扫描会调用相机 SDK；创建、导入和恢复还可能写配置、文件及关联服务，应在已明确目标和操作范围的环境执行。采集步骤与完成判据见[相机服务](./camera.md)，参数编辑和同步覆盖见[相机配置](./camera-configuration.md)。
+从“工具 → 设备配置”进入页面，点击顶部的“物理相机管理”，可扫描相机、创建物理资源，并维护许可证和校正文件。管理窗口读取本次工位固定的配置来源（MySQL 或本地 SQLite），扫描会调用相机 SDK。创建相机和导入资源还可能写配置、文件及关联服务，应在已明确目标和操作范围的环境执行。采集步骤与完成判据见[相机服务](./camera.md)，参数编辑和同步覆盖见[相机配置](./camera-configuration.md)。
 
 相机控制面板的连接与视频按钮同一行最右侧提供齿轮按钮，直接打开物理相机管理，并选中当前逻辑相机关联的物理相机、显示其详情；未关联物理相机时沿用管理窗口的默认选择。该入口复用已有的管理员权限检查。
 
@@ -25,9 +25,11 @@ related: ["operations.camera","operations.camera-configuration","operations.cali
 3. 在下方相机列表核对 `CameraID`、MD5 和识别型号。托管发现按“型号 + CameraID”去重，结果窗口又将相同 MD5 的条目合并，所以各型号数量之和可能大于窗口的相机总数。
 4. 对未创建的条目点击“创建”，在创建窗口核对代码、ID、型号与物理参数，再确认。该入口预填扫描结果，不要求数据库中事先已有空配置候选。确认会插入或更新物理资源，并进入下文的目录请求和关联流程。
 
+桌面端首次扫描或本地打开图谱（`TOUP_USB`）、NN（`NN_USB`）或 IKap（`IKAP_CARD`）时，联网从 ColorVision 后台下载缺失的 SDK。IKap 同时下载图谱 SDK，采集卡驱动和 GenICam 依赖由厂商安装程序提供。校验通过的副本缓存到当前 Windows 用户，之后可离线使用。如果本次启动的原生相机层已经初始化，界面可能提示重启 ColorVision 后再试。许可证管理的“读取相机许可证”只使用本机已有的 SDK。首次读取上述型号的许可证前，可先在这里扫描对应型号。
+
 工具栏的“添加相机”在 MySQL 模式列出 `Type == 101` 且 `Value` 为空的物理相机资源，候选与许可证是否过期无关。没有候选时提示并转入扫描。本地模式允许直接填写相机代码与 ID。`CreateWindow` 保存失败时不继续创建流程；窗口关闭或行显示已创建仍不能代替硬件与绑定验收。
 
-创建窗口与“修改配置”复用同一参数面板：顶部设置型号、模式、位深与通道，左侧切换相机参数、电机配置、参数限制和文件服务；CV 模式另有 CFW 分类。创建窗口额外保留相机代码选择和默认取图模式，底部提供属性编辑、提交与取消。两处使用相同的深浅主题文字、背景、边框和选中颜色，分类内容独立滚动；取消不会执行创建保存。
+创建窗口与“修改配置”复用同一参数面板。顶部设置型号、模式、位深与通道，左侧切换相机参数、电机配置和参数限制，CV 模式另有 CFW 分类。创建窗口还提供相机代码和默认取图模式，底部提供属性编辑、提交与取消。两处使用相同的深浅主题文字、背景、边框和选中颜色，分类内容独立滚动。取消会放弃本次创建。
 
 ## 管理列表与扫描结果的含义
 
@@ -35,15 +37,17 @@ related: ["operations.camera","operations.camera-configuration","operations.cali
 
 已有资源 ID 会复用原对象，只刷新名称、资源模型和相机身份，不重载全部参数或子资源；配置库中不存在或配置为空的旧对象会被移除。首次加载与复用对象采用同一身份读取规则：优先取配置 JSON 的 `CameraID`，缺失时兼容旧 `Name`；空 `Name` 不覆盖已有 ID。若旧值与物理 Code 不匹配，而其他旧字段存在完整 MD5 匹配的 ID，则取匹配值修复；不能把界面显示用的 Code 当作 CameraID。物理配置保存时同时保持资源 `Name` 与配置中的 ID 一致。
 
-`SearchCameraIds` 在后台依次调用所选型号的 SDK 枚举，再加载管理对象。底层搜索只返回 ID/MD5，不负责保存 WPF 配置。`PhysicalCameraIdentity` 将成功搜索的完整 `MD5(CameraID)` 与已有物理 Code 匹配，保存物理 ID 及兼容 `Name`，并同步同一配置库中逻辑相机、校准设备的 ID 镜像；不会改 Code、自动切换绑定、重置参数或重启设备。身份更新使用最新读取的配置 JSON 并保留其他字段，删除或尚未配置的物理记录不被搜索重新创建。
+手动 `SearchCameraIds` 在后台依次调用所选型号的 SDK 枚举，再加载管理对象。底层返回 ID 和可用的传输信息，托管层计算 MD5。`PhysicalCameraIdentity` 将成功搜索的完整 `MD5(CameraID)` 与已有物理 Code 匹配，保存物理 ID 及兼容 `Name`，并同步同一配置库中逻辑相机、校准设备的 ID 镜像；不会改 Code、自动切换绑定、重置参数或重启设备。身份更新使用最新读取的配置 JSON 并保留其他字段，删除或尚未配置的物理记录不被搜索重新创建。
 
 原生枚举返回 `CV_ERR_CAM_SCAN (-10005)` 时，搜索结果显示未发现相机，数量为 0；其它失败保留返回码或异常信息。未发现、搜索失败或 MD5 不匹配时保留原 ID。身份同步持久化失败会报告错误；物理与各逻辑记录分开保存，重复搜索可补齐未完成的同步。
 
-打开管理窗口时，已在相机面板连接的物理相机显示“已打开”，计入在线数。其余相机按清单中实际配置的海康和 QHY 型号在后台各枚举一次。仅配置一台未打开的 `HK_USB` 时只调用 `HK_USB` 枚举。型号和相机 Code 匹配时显示在线，枚举成功但未找到时显示离线，枚举失败或无扫描结果时显示未知。列表、详情、在线数与排序使用同一内存状态，重新打开或手动扫描可刷新。状态不读写数据库 `Remark`。
+自动扫描只在物理相机管理窗口内运行。打开窗口时按已有物理相机的配置型号去重后扫描，配置为空时跳过。窗口打开期间合并 Windows 设备增减通知，再刷新其中的 USB 相关型号。需要发现其它型号时使用工具栏“扫描”并选择型号。扫描结果可包含同型号尚未配置的相机，自动扫描结果和状态留在内存。
+
+物理发现按型号和相机 Code 匹配。找到设备时为在线，完整枚举成功且未找到时为离线，失败或部分结果未找到时为未知。卡片和详情在标题右侧显示状态，采集会话已打开时显示“已打开”。窗口顶部的在线数量按物理发现结果统计。同机由本地或服务后端采集的相机均可检测，远端主机的硬件状态需要该主机提供的发现结果。已识别的传输显示 USB 或 GigE，QHY 在 SDK 返回值明确时显示 USB 2.0 或 USB 3.0。
 
 ## 找到所需操作
 
-先在左侧选择目标物理相机，再使用对应位置的操作。左侧相机卡片在型号和模式旁显示位深与通道数，例如 `16 bit · 3 ch`。末行左侧显示许可证到期日期，右侧显示状态提示。列表与详情均以相机型号为主标题，详情下方保留可复制的相机代码、参数与许可证状态。许可证更新、在线下载、复制和导出集中在许可证区域右侧。下方按“相机配置”“校正管理”“备份与恢复”分组，相机配置的“修改配置”“打开配置文件”“编辑滤光轮配置”按等宽三列排列，其它组沿用四列，详情区较窄时切为两列。中英文长文案在按钮内换行，操作区可独立滚动。列表右键菜单提供编辑与删除，编辑进入相同的物理配置窗口。清单宽度可拖动调整，没有选中相机时显示选择提示。“重置”位于备份与恢复区底部，会清除当前相机的校正资源与模板，执行前仍需确认。
+先在左侧选择目标物理相机，再使用对应位置的操作。左侧相机卡片在型号和模式旁显示位深与通道数，例如 `16 bit · 3 ch`。末行左侧依次显示许可证到期日期和传输类型，右侧显示许可证状态提示。右侧详情的传输类型跟在标题行的状态后。已配置相机的检测 ID 只在详情显示，跟在 MD5 相机代码后，两项各自可复制。许可证更新、在线下载、复制和导出集中在许可证区域右侧。下方按“相机配置”和“校正管理”分组。相机配置的两个按钮等宽排列，校正管理的四个常用按钮在详情区较窄时切为两列。中英文长文案在按钮内换行，操作区可独立滚动。列表右键菜单提供编辑和删除。清单宽度可拖动调整，没有选中相机时显示选择提示。
 
 “相机配置 → 编辑滤光轮配置”维护孔位索引与名称，默认依次为 `0: ND0`、`1: ND8`、`2: ND64`、`3: ND1000`、`4: EMPTY`、`5: Spectrum`。孔位行按编辑框内容自动计算高度，名称列随窗口宽度伸缩；列表空间不足时纵向滚动。窗口右上角的“重置”只恢复当前编辑列表，点击“提交”才写回物理相机配置；取消或关闭会丢弃本次编辑。升级保留已保存的孔位映射，旧配置需要补齐 ND0 时可在这里重置后提交；孔位名称与实际装片仍需按设备核对。
 
@@ -55,10 +59,8 @@ related: ["operations.camera","operations.camera-configuration","operations.cali
 | 顶部“许可证管理” | 直接打开许可证管理窗口；与导入入口一同常驻工具栏 |
 | 当前相机的许可证区域 | 使用当前相机的许可证更新入口；按相机代码匹配 |
 | 详情区“修改配置” | 编辑选中相机的物理配置 |
-| 详情区“打开配置文件” | 实际打开 `FileBasePath / Code` 文件夹，目录存在时才可用 |
 | 详情区“上传校正文件” | 解包校正资源到当前相机目录并更新数据库，见下文 |
-| 详情区“创建还原点” / “加载还原点” | 通过保存/打开窗口创建或直接载入 `.cvcal`，见下文 |
-| 顶部“设备管理器” | 打开 Windows 设备管理器 |
+| 详情区“校正管理 → 重置校正” | 确认后清除该相机的校正组、校正资源记录和校正模板，磁盘文件仍可用于重新导入 |
 | 顶部“MVS 日志” | 打开本机 MVS 日志工具，检测到 LogViewer 时显示 |
 
 ## 创建资源时的目录请求与自动关联
@@ -86,13 +88,15 @@ related: ["operations.camera","operations.camera-configuration","operations.cali
 
 管理器批量导入会按许可证文件名与物理相机 `Code`（忽略大小写）匹配。已存在且已有配置的物理相机只更新许可证及界面状态，不覆盖物理配置，也不请求创建目录；没有对应资源或只有空配置候选时，才写入默认 `new ConfigPhyCamera()` 并进入创建流程。
 
-许可证解析/数据库保存与硬件运行授权是不同判据；不要因“导入成功”就宣称采集可用。当前相机入口会忽略新旧许可证首尾空白差异；内容变化且保存成功后由用户确认是否发送整体重启命令。该命令不等待各后端完成，RC 未连接或令牌不可用时也没有成功回执，因此仍须通过服务日志或实际算法调用确认新许可证已经生效。执行导入、更新、创建或恢复前，确认目标相机代码、可覆盖配置/许可证的范围、关联服务和写入授权；不要把重导许可证作为默认排障步骤。
+许可证解析/数据库保存与硬件运行授权是不同判据；不要因“导入成功”就宣称采集可用。当前相机入口会忽略新旧许可证首尾空白差异；内容变化且保存成功后由用户确认是否发送整体重启命令。该命令不等待各后端完成，RC 未连接或令牌不可用时也没有成功回执，因此仍须通过服务日志或实际算法调用确认新许可证已经生效。执行导入、更新或创建前，确认目标相机代码、可覆盖配置/许可证的范围、关联服务和写入授权；不要把重导许可证作为默认排障步骤。
 
 ## 校准资源上传
 
-在详情区点击“上传校正文件”进入 `PhyCamera.UploadCalibration`，目标是 `Config.FileServerCfg.FileBasePath / Code / cfg`。`UploadDataAsync` 使用每台相机独立的 `CalibrationUploadRunner`：同一相机拒绝并发，任务结束或异常后释放门禁，不会全局串行化其它相机。
+在详情区点击“上传校正文件”可导入整组，也可在校正文件管理中导入单个文件。物理相机使用同机文件服务且根路径仍为默认的 `D:\CVTest` 时，新资源直接写入独立的 `D:\CVCalibration\<物理相机 Code>`，资源记录保存完整路径。已有校正记录保留原目录，旧文件名记录按该相机配置的 `FileBasePath/<Code>/cfg` 读取。自定义根路径及跨机旧文件服务继续按相机配置导入。
 
-上传会创建目标目录，由 7-Zip x64 后端在后台解包到独立临时工作区、读取 `Calibration.cfg`，覆盖目标同名文件并写入/更新数据库资源、分组。文件复制与数据库更新分步完成，失败不保证全部回滚；名称虽为“上传”，此入口的资源文件写入是本地文件系统操作。模板如何消费这些资源见[校准服务](./calibration.md)。
+单文件导入会核对同一相机、同一校正类型下同名资源的实际文件内容。内容相同可复用已有资源，内容不同时用带后缀的文件名和资源名登记，原文件和其他组的关联继续有效。
+
+整包导入通过 7-Zip x64 将 ZIP 解包到临时工作区，并使用相机所属的 SQLite 或 MySQL 保存校正资源和分组。遇到已有同名组时保留该组的配置和关联。资源缺失、导入失败或无法匹配时，相关新组标记为失败且不入库。包内明确配置的空组可以保存，已成功导入的资源和组也会保留。修复包或存储问题后可重新导入。程序兼容只列出资源的旧分组清单。同一相机的并发整包导入会被拒绝。物理相机配置和许可证分别通过“修改配置”和“导入许可证”维护。模板如何消费这些资源见[校准服务](./calibration.md)。
 
 不要把 `UploadData()` 返回、`UploadDataAsync` 结束或 `UploadClosed` 事件等同于全部成功：旧 `UploadData` 是 fire-and-forget，异步实现内部会捕获错误，失败路径也会发关闭事件。应检查 `UploadList` 的逐项状态、`Msg`、错误日志与目标资源；分组处理也可能单独报错。源码中的“上传完成”提示不是完整事务验收。
 
@@ -100,18 +104,10 @@ related: ["operations.camera","operations.camera-configuration","operations.cali
 
 在“校正文件管理”可增删校正组，编辑组参数并选择、创建或上传校正文件。组修改在关闭窗口时保存。本机文件可定位，支持的类型可编辑。均匀场、DSNU、缺陷点和线性度使用二进制编辑器。缺失资源显示“本机缺失”。校正项顺序和文件类型见[校正配置](./calibration.md#相机绑定、模板与配置归属)。
 
-顶部“导出”在选定 ZIP 路径后显示百分比和当前文件，标准 Deflate ZIP 由 7-Zip x64 后端在后台多线程打包，期间不能重复导出或关闭窗口。导出先写入目标目录中的临时包，全部完成后才替换目标文件；失败时显示原因、清理临时包并保留原目标文件，避免留下不完整 ZIP。包内仍包含可用的校正资源、分组配置、`Calibration.cfg`、`Camera.cfg` 和可用许可证；本机缺失的资源不会写入文件内容。
+顶部“导出”在选定 ZIP 路径后显示百分比和当前文件，标准 Deflate ZIP 由 7-Zip x64 后端在后台多线程打包，期间不能重复导出或关闭窗口。已登记的校正项（包括仅由分组引用的项）必须能在导出端按相机设置的旧目录或登记的绝对路径读取。文件缺失或路径无法解析时，导出提示具体缺项并保留原目标 ZIP；首次导出失败时不会生成目标 ZIP。全部文件打包完成后才替换目标。未配置的分组槽位和缺省许可证允许导出。包内包含校正文件、分组配置、`Calibration.cfg`、`Camera.cfg` 和可用许可证。不同来源的同名文件分别保存，多个同类型校正项引用的同一文件只保存一份。
 
 从相机属性的“校准与校正”进入“用户校正”会带入当前相机。校正文件管理顶部、四色资源行和“应用与工具”也提供入口。采集、计算和替换文件步骤见[用户校正](./calibration.md#四色校正采集)。
 
-## 创建与加载还原点
-
-点击“创建还原点”，在另存为窗口选择 `{Code}.cvcal` 的保存位置。`CreateRestore()` 与“导出校正”共用包清单和 7-Zip x64。`.cvcal` 是标准 Deflate ZIP，结构与 `.zip` 导出相同。创建时显示文件和进度，临时包完成后才替换目标，失败会保留已有文件。
-
-共享清单使用实际存储文件名区分同名校正资源，并记录各组对应的文件。多个资源引用同一个文件时，包内只存一份文件内容。
-
-“加载还原点”调用 `LoadResotre()`（源码保留此拼写），显示打开窗口并直接选择 `.cvcal`。加载按 ZIP 内容校验安全路径，再由同一个 7-Zip x64 后端在后台解包；随后恢复 `Camera.cfg`、与当前相机代码匹配的可选许可证、校正资源及包内分组。旧还原点中的 `CameraConfig.cfg` 继续兼容。恢复会覆盖同名资源文件、配置、许可证和同名分组关联，但不是跨文件系统与数据库的原子事务；失败时应根据进度项、消息、日志和实际资源分别确认。保存物理配置仍会触发绑定服务的同步副作用。
-
 ## 验证范围
 
-在获授权的现场环境核对相机发现、许可证导入、自动绑定、Windows 服务重启、资源文件与数据库一致性及真机校正恢复。
+在获授权的现场环境核对相机发现、许可证导入、自动绑定、Windows 服务重启、资源文件与数据库一致性及导入校正组后的实机采集结果。

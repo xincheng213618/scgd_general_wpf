@@ -28,6 +28,8 @@ namespace ColorVision.UI.Desktop.Settings
             _controller.LoadConfigSettings(_settingsOverride);
         }
 
+        internal SettingChangeAudit? CaptureSettings() => _controller?.CaptureSettings();
+
         private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             _controller?.RefreshNavigationAndContent();

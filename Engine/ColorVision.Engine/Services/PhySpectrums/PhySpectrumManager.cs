@@ -41,7 +41,6 @@ namespace ColorVision.Engine.Services.PhySpectrums
         public RelayCommand CopyLicenseCommand { get; }
         public RelayCommand ExportLicenseCommand { get; }
         public RelayCommand RemoveLicenseCommand { get; }
-        public RelayCommand OpenDriverToolCommand { get; }
         public RelayCommand OpenLogCommand { get; }
         public RelayCommand OpenCorrectionCommand { get; }
 
@@ -62,7 +61,6 @@ namespace ColorVision.Engine.Services.PhySpectrums
             CopyLicenseCommand = new RelayCommand(async _ => await RunAsync(() => { Clipboard.SetText(SelectedSpectrum!.License!.LicenseValue!); return Task.CompletedTask; }, silent: true), _ => CanExportLicense);
             ExportLicenseCommand = new RelayCommand(_ => ExportLicense(), _ => CanExportLicense);
             RemoveLicenseCommand = new RelayCommand(async _ => await RemoveLicenseAsync(), _ => !IsBusy && SelectedSpectrum?.License != null);
-            OpenDriverToolCommand = new RelayCommand(_ => DeviceSpectrum.OpenSpectrumDriverTool(), _ => !IsBusy);
             OpenLogCommand = new RelayCommand(_ => DeviceSpectrum.OpenSpectrumLog(), _ => !IsBusy);
             OpenCorrectionCommand = new RelayCommand(_ => OpenCorrection(), _ => !IsBusy && SelectedCorrectionDevice != null);
         }
@@ -101,7 +99,7 @@ namespace ColorVision.Engine.Services.PhySpectrums
 
         private void RefreshCommands()
         {
-            foreach (var command in new[] { ScanCommand, UpdateCommand, ImportCommand, ImportAllCommand, CopyLicenseCommand, ExportLicenseCommand, RemoveLicenseCommand, OpenDriverToolCommand, OpenLogCommand, OpenCorrectionCommand })
+            foreach (var command in new[] { ScanCommand, UpdateCommand, ImportCommand, ImportAllCommand, CopyLicenseCommand, ExportLicenseCommand, RemoveLicenseCommand, OpenLogCommand, OpenCorrectionCommand })
                 command?.RaiseCanExecuteChanged();
         }
 

@@ -16,7 +16,7 @@ final class OperationsDashboardOverview {
 
     static String remoteConnectionState(boolean hostFresh, boolean relayPreferred) {
         if (!hostFresh) {
-            return "固定中继在线 · 电脑未上线";
+            return "固定中继可达 · 等待电脑更新签名状态";
         }
         return relayPreferred
                 ? "固定中继 · 自动保持"

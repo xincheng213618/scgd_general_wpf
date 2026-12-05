@@ -1,10 +1,16 @@
 #pragma warning disable CA1707
-using System.IO;
-using System.Security.Cryptography;
+using ColorVision.UI;
+using cvColorVision;
+using Newtonsoft.Json.Linq;
 using Spectrum.Configs;
+using Spectrum.Data;
+using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
 
 namespace Spectrum.Tests;
 
+[Collection("LocalSpectrumDriver")]
 public sealed class SpectrumCalibrationStateTests
 {
     [Fact]
@@ -179,12 +185,137 @@ public sealed class SpectrumCalibrationStateTests
         Assert.Equal(new[] { "a", "b" }, controller.Commands);
     }
 
+    [Theory]
+    [InlineData(true, false, 10f / 3f, 18)]
+    [InlineData(true, true, 10f / 3f, 18)]
+    [InlineData(false, false, 4f, 2)]
+    public async Task Measurement_ResolvesTimingBeforeDarkAndRecordsTheTimeAndAverageUsed(
+        bool synchronized, bool adaptive, float expectedTime, int expectedAverage)
+    {
+        using var files = CalibrationFiles.Create();
+        using var controller = new FakeShutterController();
+        (float Time, int Average) darkTiming = default;
+        (float Time, int Average, int Filter, float StartWavelength, float EndWavelength) lightSettings = default;
+
+        var manager = new SpectrometerManager
+        {
+            ShutterController = controller,
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            IntTime = 100,
+            Average = 2,
+            EnableAutoIntegration = true,
+            EnableAutodark = !adaptive,
+            EnableAdaptiveAutoDark = adaptive,
+            ConfigureMeasurementSmoothing = (_, _, _) => 1,
+            ReadAutoIntegrationTime = (_, _) =>
+            {
+                controller.Commands.Add("auto-time");
+                return (1, 4f);
+            },
+            CaptureDark = (_, time, average, _, _) =>
+            {
+                controller.Commands.Add("dark");
+                darkTiming = (time, average);
+                return 1;
+            },
+            ReadAdaptiveDark = (_, time, average, _, _) =>
+            {
+                controller.Commands.Add("adaptive-dark");
+                darkTiming = (time, average);
+                return 1;
+            },
+            CaptureLight = (_, time, average, filter, _, start, end) =>
+            {
+                controller.Commands.Add("light");
+                lightSettings = (time, average, filter, start, end);
+                return (1, new COLOR_PARA { fPh = 12.5f });
+            },
+        };
+        ConnectTestManager(manager);
+        Assert.True(SpectrometerManager.TryCreateCalibrationSnapshot(
+            manager.ActiveCalibrationGroupName, files.WavelengthPath, files.MagnitudePath,
+            out SpectrumCalibrationSnapshot? calibration, out string error), error);
+        typeof(SpectrometerManager).GetField("loadedCalibration", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(manager, calibration);
+
+        manager.GetDataConfig.IsSyncFrequencyEnabled = synchronized;
+        manager.GetDataConfig.Syncfreq = 100;
+        manager.GetDataConfig.SyncfreqFactor = 3;
+        manager.GetDataConfig.FilterBW = 5;
+        manager.GetDataConfig.SetWL1 = 380;
+        manager.GetDataConfig.SetWL2 = 780;
+        controller.OnOpen = () =>
+        {
+            manager.Average = 7;
+            manager.GetDataConfig.Syncfreq = 200;
+            manager.GetDataConfig.FilterBW = 9;
+            manager.GetDataConfig.SetWL1 = 400;
+            manager.GetDataConfig.SetWL2 = 760;
+        };
+
+        var profile = new SpectrumMeasurementProfile();
+        var previousConfig = ConfigService.Instance;
+        ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+        SpectrometerManager.MeasurementCapture result;
+        try
+        {
+            result = await manager.CaptureMeasurementCoreAsync(profile, CancellationToken.None);
+        }
+        finally
+        {
+            ConfigService.SetInstance(previousConfig);
+        }
+
+        Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
+        Assert.Equal(12.5f, result.ColorParam.Value.fPh);
+        string[] expectedCalls = adaptive ? ["auto-time", "adaptive-dark", "light"] : ["auto-time", "a", "dark", "b", "light"];
+        Assert.Equal(expectedCalls, controller.Commands);
+        Assert.Equal((expectedTime, expectedAverage), darkTiming);
+        Assert.Equal((expectedTime, expectedAverage, 5, 380f, 780f), lightSettings);
+        Assert.Equal((expectedTime, expectedAverage), result.Timing);
+        Assert.Equal(4f, manager.IntTime);
+        var requested = JObject.Parse(Assert.IsType<string>(profile.InputParametersJson));
+        Assert.Equal(100f, requested.Value<float>("RequestedIntTime"));
+        Assert.Equal(2, requested.Value<int>("Average"));
+        var actual = JObject.Parse(Assert.IsType<string>(profile.StepDetailsJson));
+        Assert.Equal(expectedTime, actual.Value<float>("ActualIntTime"));
+        Assert.Equal(expectedAverage, actual.Value<int>("ActualAverage"));
+    }
+
+    [Fact]
+    public async Task AutoIntegrationPreview_ReturnsSynchronizedTimeAndKeepsTheRawInput()
+    {
+        var manager = new SpectrometerManager
+        {
+            IntTime = 100,
+            Average = 2,
+            ReadAutoIntegrationTime = (_, _) => (1, 4f),
+        };
+        ConnectTestManager(manager);
+        manager.GetDataConfig.IsSyncFrequencyEnabled = true;
+        manager.GetDataConfig.Syncfreq = 100;
+        manager.GetDataConfig.SyncfreqFactor = 3;
+
+        var result = await manager.TryGetAutoIntegrationTimeAsync();
+
+        Assert.True(result.Entered);
+        Assert.Equal(10f / 3f, result.IntegrationTime);
+        Assert.Equal(4f, manager.IntTime);
+        Assert.Equal(2, manager.Average);
+    }
+
     private static SpectrometerManager ConnectedAdaptiveDarkManager(FakeShutterController controller, Func<IntPtr, float, int, int, int, int> initialize)
     {
         var manager = new SpectrometerManager { ShutterController = controller, InitializeAdaptiveDark = initialize };
+        ConnectTestManager(manager);
+        return manager;
+    }
+
+    private static void ConnectTestManager(SpectrometerManager manager)
+    {
         typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.Handle))!.SetValue(manager, new IntPtr(123));
         typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.IsConnected))!.SetValue(manager, true);
-        return manager;
     }
 
     [Theory]

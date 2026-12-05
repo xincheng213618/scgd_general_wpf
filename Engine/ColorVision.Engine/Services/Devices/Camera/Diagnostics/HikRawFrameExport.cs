@@ -3,7 +3,6 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.IO;
 using System.IO.Compression;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -14,8 +13,10 @@ internal sealed record HikCaptureRequest(string? RawExportPath = null);
 
 internal static class HikRawFrameExport
 {
+    private const int ChunkBytes = 1024 * 1024;
+
     // Called on the capture worker while it still owns the SDK frame. Never retains the pointer.
-    internal static void Save(string path, IntPtr source, int length, string rawFileName, object metadata, ReadOnlySpan<byte> sdkRgb16, CancellationToken cancellation)
+    internal static unsafe void Save(string path, IntPtr source, int length, string rawFileName, object metadata, ReadOnlySpan<byte> sdkRgb16, CancellationToken cancellation)
     {
         if (source == IntPtr.Zero || length <= 0) throw new ArgumentException("Empty raw frame.");
         string temporary = Path.GetFullPath(path) + "." + Guid.NewGuid().ToString("N") + ".partial";
@@ -26,14 +27,13 @@ internal static class HikRawFrameExport
             {
                 using (var raw = archive.CreateEntry(rawFileName, CompressionLevel.NoCompression).Open())
                 {
-                    byte[] buffer = new byte[Math.Min(length, 1024 * 1024)];
-                    for (int offset = 0; offset < length;)
+                    ReadOnlySpan<byte> pixels = new(source.ToPointer(), length);
+                    while (!pixels.IsEmpty)
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        int count = Math.Min(buffer.Length, length - offset);
-                        Marshal.Copy(IntPtr.Add(source, offset), buffer, 0, count);
-                        raw.Write(buffer, 0, count);
-                        offset += count;
+                        int count = Math.Min(pixels.Length, ChunkBytes);
+                        raw.Write(pixels[..count]);
+                        pixels = pixels[count..];
                     }
                 }
                 var manifest = JObject.FromObject(metadata);
@@ -46,7 +46,7 @@ internal static class HikRawFrameExport
                     while (!sdkRgb16.IsEmpty)
                     {
                         cancellation.ThrowIfCancellationRequested();
-                        int count = Math.Min(sdkRgb16.Length, 1024 * 1024);
+                        int count = Math.Min(sdkRgb16.Length, ChunkBytes);
                         hash.AppendData(sdkRgb16[..count]);
                         sdkRgb16 = sdkRgb16[count..];
                     }

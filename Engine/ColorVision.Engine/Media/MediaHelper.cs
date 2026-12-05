@@ -9,8 +9,11 @@ using OpenCvSharp.WpfExtensions;
 using System;
 using System.Buffers;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -161,42 +164,57 @@ namespace ColorVision.Engine.Media
             }
         }
 
+        internal const int FloatDisplayChunkSamples = 64 * 1024;
+
         internal static Mat ConvertFloatToDisplayBytes(Mat source, CancellationToken cancellationToken)
         {
-            const int chunkSamples = 64 * 1024;
-            const double doubleMachineEpsilon = 2.2204460492503131e-16;
             using Mat samples = source.Reshape(1, 1);
-            Cv2.MinMaxLoc(samples, out double min, out double max);
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // Match OpenCV NORM_MINMAX at the input depth before the separate rounding to bytes.
-            MatType depth = source.Depth();
-            double scale = 255 * (max - min > doubleMachineEpsilon ? 1 / (max - min) : 0);
-            if (depth == MatType.CV_32F) scale = (float)scale;
-            double shift = depth == MatType.CV_32F ? 0f - (float)(min * scale) : 0d - min * scale;
+            var (scale, shift) = GetFloatDisplayTransform(samples, cancellationToken);
             Mat bytes = new(source.Rows, source.Cols, MatType.MakeType(MatType.CV_8U, source.Channels()));
             try
             {
                 // Work in bounded blocks so the source samples stay unchanged without a full float copy.
                 using Mat normalized = new();
-                int sampleCount = samples.Cols;
-                IntPtr output = bytes.Data;
-                for (int start = 0; start < sampleCount;)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    int count = Math.Min(chunkSamples, sampleCount - start);
-                    using Mat block = samples.ColRange(start, start + count);
-                    using Mat destination = Mat.FromPixelData(1, count, MatType.CV_8UC1, IntPtr.Add(output, start));
-                    block.ConvertTo(normalized, depth, scale, shift);
-                    normalized.ConvertTo(destination, MatType.CV_8U);
-                    start += count;
-                }
+                ConvertFloatDisplayChunks(samples, normalized, bytes.Data, 0, samples.Cols, scale, shift, cancellationToken);
                 return bytes;
             }
             catch
             {
                 bytes.Dispose();
                 throw;
+            }
+        }
+
+        internal static (double Scale, double Shift) GetFloatDisplayTransform(Mat samples, CancellationToken token)
+        {
+            const double doubleMachineEpsilon = 2.2204460492503131e-16;
+            Cv2.MinMaxLoc(samples, out double min, out double max);
+            token.ThrowIfCancellationRequested();
+
+            // Match OpenCV NORM_MINMAX at the input depth before the separate rounding to bytes.
+            double scale = 255 * (max - min > doubleMachineEpsilon ? 1 / (max - min) : 0);
+            if (samples.Depth() == MatType.CV_32F)
+            {
+                scale = (float)scale;
+                return (scale, 0f - (float)(min * scale));
+            }
+            return (scale, 0d - min * scale);
+        }
+
+        // The destination starts at a whole-frame chunk boundary and has room for the last complete chunk.
+        internal static void ConvertFloatDisplayChunks(Mat samples, Mat normalized, IntPtr destination,
+            int first, int end, double scale, double shift, CancellationToken token)
+        {
+            MatType depth = samples.Depth();
+            for (int start = first; start < end;)
+            {
+                token.ThrowIfCancellationRequested();
+                int count = Math.Min(FloatDisplayChunkSamples, samples.Cols - start);
+                using Mat block = samples.ColRange(start, start + count);
+                using Mat bytes = Mat.FromPixelData(1, count, MatType.CV_8UC1, IntPtr.Add(destination, start - first));
+                block.ConvertTo(normalized, depth, scale, shift);
+                normalized.ConvertTo(bytes, MatType.CV_8U);
+                start += count;
             }
         }
 
@@ -210,13 +228,28 @@ namespace ColorVision.Engine.Media
                 throw new InvalidDataException($"图像数据长度与尺寸不匹配：需要 {expectedLength} 字节，实际 {dataLength} 字节。");
         }
 
-        internal static WriteableBitmap RenderFloatChannel(CVCIEFile fileInfo, CancellationToken cancellationToken = default)
+        internal static WriteableBitmap RenderFloatChannel(CVCIEFile fileInfo, CancellationToken cancellationToken = default, Mat? decoded = null)
         {
             ArgumentNullException.ThrowIfNull(fileInfo);
             cancellationToken.ThrowIfCancellationRequested();
             if (fileInfo.Channels != 1)
                 throw new InvalidDataException("浮点灰度显示要求单通道 32 位或 64 位数据。");
+            if (decoded != null)
+            {
+                Action<IntPtr, int> write = PrepareDecodedFloatChannelWriter(decoded, cancellationToken);
+                return CreateFrozenDisplayBitmap(decoded.Cols, decoded.Rows, PixelFormats.Gray8, write, cancellationToken);
+            }
             return RenderFloatChannel(fileInfo.Data, fileInfo.Cols, fileInfo.Rows, fileInfo.Bpp, cancellationToken);
+        }
+
+        // ImDecode owns the packed samples. The caller keeps the Mat alive until writing completes.
+        internal static Action<IntPtr, int> PrepareDecodedFloatChannelWriter(Mat decoded, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (decoded.Empty() || !decoded.IsContinuous() || (decoded.Type() != MatType.CV_32FC1 && decoded.Type() != MatType.CV_64FC1))
+                throw new InvalidDataException("解码后的浮点灰度图像布局无效。");
+            int bpp = checked((int)decoded.ElemSize1() * 8);
+            return PrepareFloatChannelWriter(new FloatChannelInput(default, null, DecodedSamples: decoded.Data), decoded.Cols, decoded.Rows, bpp, token);
         }
 
         internal static WriteableBitmap RenderFloatChannel(ReadOnlyMemory<byte> samples, int width, int height, int bpp,
@@ -268,7 +301,8 @@ namespace ColorVision.Engine.Media
 
         private const int FloatChannelChunkSize = 65536;
         private const int LargeFloatChannelPixelCount = 1024 * 1024;
-        private readonly record struct FloatChannelInput(ReadOnlyMemory<byte> Samples, CvcieDiskPixels? File, CvcieDiskPixels.MappedPlane? Mapping = null);
+        private readonly record struct FloatChannelInput(ReadOnlyMemory<byte> Samples, CvcieDiskPixels? File,
+            CvcieDiskPixels.MappedPlane? Mapping = null, IntPtr DecodedSamples = default);
 
         private static Action<IntPtr, int> PrepareFloatChannelWriter<T>(FloatChannelInput source, int width, int height,
             CancellationToken cancellationToken)
@@ -328,7 +362,30 @@ namespace ColorVision.Engine.Media
             ReadOnlySpan<T> values = block.Samples;
             double minimum = double.PositiveInfinity;
             double maximum = double.NegativeInfinity;
-            for (int index = 0; index < values.Length; index++)
+            int index = 0;
+            if (Avx.IsSupported && values.Length >= 32)
+            {
+                ref T first = ref MemoryMarshal.GetReference(values);
+                Vector256<T> vectorMinimum = Vector256.Create(T.PositiveInfinity);
+                Vector256<T> vectorMaximum = Vector256.Create(T.NegativeInfinity);
+                Vector256<T> finiteLimit = Vector256.Create(T.BitDecrement(T.PositiveInfinity));
+                int lanes = Vector256<T>.Count;
+                for (; index <= values.Length - lanes; index += lanes)
+                {
+                    Vector256<T> samples = Vector256.LoadUnsafe(ref first, (nuint)index);
+                    // Keep the diagnostic for the precise non-finite sample in the scalar scan.
+                    if (!Vector256.LessThanOrEqualAll(Vector256.Abs(samples), finiteLimit))
+                        break;
+                    vectorMinimum = Vector256.MinNative(vectorMinimum, samples);
+                    vectorMaximum = Vector256.MaxNative(vectorMaximum, samples);
+                }
+                for (int lane = 0; lane < lanes; lane++)
+                {
+                    minimum = Math.Min(minimum, double.CreateChecked(vectorMinimum.GetElement(lane)));
+                    maximum = Math.Max(maximum, double.CreateChecked(vectorMaximum.GetElement(lane)));
+                }
+            }
+            for (; index < values.Length; index++)
             {
                 double value = double.CreateChecked(values[index]);
                 if (!double.IsFinite(value)) throw new InvalidDataException($"灰度通道第 {start + index + 1} 个像素包含非有限数值。");
@@ -346,6 +403,10 @@ namespace ColorVision.Engine.Media
             using FloatChannelChunk<T> block = range == 0 ? default : new FloatChannelChunk<T>(source, pixelCount, start, token);
             ReadOnlySpan<T> values = block.Samples;
             int end = start + Math.Min(FloatChannelChunkSize, pixelCount - start);
+            bool vectorize = Avx.IsSupported && magnitude == 1;
+            ref T first = ref MemoryMarshal.GetReference(values);
+            Vector256<double> vectorMinimum = Vector256.Create(minimum);
+            Vector256<double> vectorRange = Vector256.Create(range);
             for (int index = start; index < end;)
             {
                 int row = Math.DivRem(index, width, out int column);
@@ -355,7 +416,21 @@ namespace ColorVision.Engine.Media
                     pixels.Clear();
                 else
                 {
-                    for (int x = 0; x < count; x++)
+                    int x = 0;
+                    if (vectorize)
+                    {
+                        const int blockPixels = 8;
+                        for (; x <= count - blockPixels; x += blockPixels)
+                        {
+                            int offset = index + x - start;
+                            Vector128<int> lower = EncodeFloatChannelVector(ReadFloatChannelVector(ref first, offset), vectorMinimum, vectorRange);
+                            Vector128<int> upper = EncodeFloatChannelVector(ReadFloatChannelVector(ref first, offset + Vector256<double>.Count), vectorMinimum, vectorRange);
+                            Vector128<short> shorts = Sse2.PackSignedSaturate(lower, upper);
+                            ulong packed = Sse2.PackUnsignedSaturate(shorts, Vector128<short>.Zero).AsUInt64().ToScalar();
+                            Unsafe.WriteUnaligned(ref pixels[x], packed);
+                        }
+                    }
+                    for (; x < count; x++)
                     {
                         double value = double.CreateChecked(values[index + x - start]);
                         double normalized = (value / magnitude - minimum) / range;
@@ -366,12 +441,26 @@ namespace ColorVision.Engine.Media
             }
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector128<int> EncodeFloatChannelVector(Vector256<double> samples, Vector256<double> minimum, Vector256<double> range)
+        {
+            Vector256<double> normalized = (samples - minimum) / range;
+            Vector256<double> clamped = Avx.Max(Vector256<double>.Zero, Avx.Min(normalized, Vector256.Create(1.0)));
+            return Avx.ConvertToVector128Int32WithTruncation(Avx.RoundToNearestInteger(clamped * Vector256.Create(255.0)));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector256<double> ReadFloatChannelVector<T>(ref T first, int index) where T : unmanaged
+            => typeof(T) == typeof(float)
+                ? Avx.ConvertToVector256Double(Vector128.LoadUnsafe(ref Unsafe.As<T, float>(ref first), (nuint)index))
+                : Vector256.LoadUnsafe(ref Unsafe.As<T, double>(ref first), (nuint)index);
+
         private readonly ref struct FloatChannelChunk<T> where T : unmanaged
         {
             private readonly CvcieDiskPixels.Chunk<T> _rented;
             public ReadOnlySpan<T> Samples { get; }
 
-            public FloatChannelChunk(FloatChannelInput source, int pixelCount, int start, CancellationToken token)
+            public unsafe FloatChannelChunk(FloatChannelInput source, int pixelCount, int start, CancellationToken token)
             {
                 int count = Math.Min(FloatChannelChunkSize, pixelCount - start);
                 if (source.Mapping is { } mapping) Samples = mapping.GetSamples<T>(start, count);
@@ -380,6 +469,7 @@ namespace ColorVision.Engine.Media
                     _rented = new CvcieDiskPixels.Chunk<T>(file, pixelCount, 1, start, count, token);
                     Samples = _rented.Samples;
                 }
+                else if (source.DecodedSamples != IntPtr.Zero) Samples = new ReadOnlySpan<T>((T*)source.DecodedSamples + start, count);
                 else Samples = MemoryMarshal.Cast<byte, T>(source.Samples.Span).Slice(start, count);
             }
 

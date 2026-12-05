@@ -39,14 +39,19 @@
                     <Button Content="{i18n:EngineLang Key='保存参数'}" Click="SaveSettings_Click"/>
                     <Button x:Name="ApplyNodeButton" Content="{i18n:EngineLang Key='应用到节点'}" Click="ApplyNode_Click" Visibility="Collapsed"/>
                 </WrapPanel>
+                <ContentControl x:Name="ParameterModeHost" DockPanel.Dock="Top" Margin="12,0,12,6"/>
+                <Button x:Name="SuggestedPulseSettingsButton" DockPanel.Dock="Top" HorizontalAlignment="Left" Margin="12,0,0,6"
+                        Visibility="Collapsed" Content="{i18n:EngineLang Key='填入推荐量程与采样'}" Click="SuggestedPulseSettings_Click"
+                        ToolTip="{i18n:EngineLang Key='按当前源值、基线和保护限值填入固定量程及兼容的采样设置。'}"/>
                 <TabControl x:Name="ParameterTabs"/>
             </DockPanel>
-            <TabControl Grid.Column="2">
+            <TabControl x:Name="ResultTabs" Grid.Column="2">
                 <TabItem Header="{i18n:EngineLang Key='测量结果'}">
                     <DataGrid x:Name="Readings" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" EnableRowVirtualization="True">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="#" Binding="{Binding Index}"/>
                             <DataGridTextColumn Header="{i18n:EngineLang Key='源值 (V/mA)'}" Binding="{Binding Source, StringFormat=G7}"/>
+                            <DataGridTextColumn Header="{i18n:EngineLang Key='采样相对时间 (ms)'}" Binding="{Binding RelativeTimeMs, StringFormat=G9}"/>
                             <DataGridTextColumn Header="V" Binding="{Binding Voltage, StringFormat=G9}"/>
                             <DataGridTextColumn Header="mA" Binding="{Binding Current, StringFormat=G9}"/>
                             <DataGridTextColumn Header="Ω" Binding="{Binding Resistance, StringFormat=G9}"/>
@@ -56,6 +61,18 @@
                     </DataGrid>
                 </TabItem>
                 <TabItem Header="{i18n:EngineLang Key='V/I 曲线'}"><ContentControl x:Name="CurveHost"/></TabItem>
+                <TabItem x:Name="PulsePreviewTab" Header="{i18n:EngineLang Key='设定波形'}">
+                    <ContentControl x:Name="PulsePreviewHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Margin="12"/>
+                </TabItem>
+                <TabItem x:Name="CommunicationTab" Header="{i18n:EngineLang Key='通信日志'}">
+                    <DockPanel Margin="8">
+                        <Button DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="0,0,0,6"
+                                Content="{i18n:EngineLang Key='复制日志'}" Click="CopyCommunicationLog_Click"/>
+                        <TextBox x:Name="CommunicationLog" IsReadOnly="True" FontFamily="Consolas" TextWrapping="NoWrap"
+                                 HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                                 AutomationProperties.Name="{i18n:EngineLang Key='通信日志'}"/>
+                    </DockPanel>
+                </TabItem>
                 <TabItem Header="{i18n:EngineLang Key='功能与型号'}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="16">

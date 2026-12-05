@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Globalization;
+using System.Linq;
 
 namespace ColorVision.Database
 {
@@ -125,8 +126,23 @@ namespace ColorVision.Database
 
         private static LocalTemplateDocument ReadDocument(SqliteDataReader reader) => new(reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3))
         {
-            CreatedUtc = !reader.IsDBNull(4) && DateTime.TryParse(reader.GetString(4), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date) ? date : null
+            CreatedUtc = ParseCreatedUtc(reader.IsDBNull(4) ? null : reader.GetString(4))
         };
+
+        private static DateTime? ParseCreatedUtc(string? text) =>
+            DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var date) ? date : null;
+
+        public DateTime? Rename(string kind, int id, string name)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE local_templates SET name=$name WHERE kind=$kind AND id=$id RETURNING created_utc";
+            command.Parameters.AddWithValue("$kind", kind);
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$name", name);
+            var createdUtc = command.ExecuteScalar() ?? throw new InvalidDataException("模板已被删除，无法保存。");
+            return ParseCreatedUtc(createdUtc as string);
+        }
 
         public int Save(string kind, int? id, string name, int schemaVersion, string payload)
         {
@@ -153,7 +169,9 @@ namespace ColorVision.Database
 
         /// <summary>Inserts a document under an existing parent and checks competing documents in the same transaction.</summary>
         public int TryInsertChild(string kind, int parentId, string name, int schemaVersion, string payload,
-            Func<LocalTemplateDocument, bool> matchesParent, Func<LocalTemplateDocument, bool> conflicts, Func<bool> isCurrent)
+            Func<LocalTemplateDocument, bool> matchesParent, Func<LocalTemplateDocument, bool> conflicts, Func<bool> isCurrent,
+            IReadOnlyList<int>? requiredDocumentIds = null,
+            Func<int, (string Kind, string Name, string Payload)>? relatedDocument = null)
         {
             if (!isCurrent()) return 0;
             using var connection = Open();
@@ -162,12 +180,31 @@ namespace ColorVision.Database
             if (parent == null || !matchesParent(parent)) return 0;
             foreach (var document in List(connection, kind, transaction))
                 if (document.Id != parentId && conflicts(document)) return 0;
+            if (requiredDocumentIds?.Any(id => Find(connection, kind, id, transaction) == null) == true) return 0;
             if (!isCurrent()) return 0;
 
             int id = Save(connection, transaction, kind, null, name, schemaVersion, payload);
+            if (relatedDocument != null)
+            {
+                var related = relatedDocument(id);
+                Save(connection, transaction, related.Kind, null, related.Name, schemaVersion, related.Payload);
+            }
             if (!isCurrent()) return 0;
             transaction.Commit();
             return id;
+        }
+
+        /// <summary>Reads and inserts documents of the same kind under one write transaction.</summary>
+        public bool TryInsertDocuments(string kind, string name, int schemaVersion,
+            Func<IReadOnlyList<LocalTemplateDocument>, Func<string, int>, bool> insert, Func<bool> isCurrent)
+        {
+            if (!isCurrent()) return false;
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            int SaveNew(string payload) => Save(connection, transaction, kind, null, name, schemaVersion, payload);
+            if (!insert(List(connection, kind, transaction), SaveNew) || !isCurrent()) return false;
+            transaction.Commit();
+            return true;
         }
 
         public void Delete(string kind, int id)

@@ -1,12 +1,14 @@
 using log4net;
 using System;
+using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -21,12 +23,11 @@ namespace ColorVision.ImageEditor.Presentation;
 internal static class ImageRenderProxy
 {
     private static readonly ILog Log = LogManager.GetLogger(typeof(ImageRenderProxy));
-    private static uint[]? _gray16Colors;
 
     private static bool IsRequired(PixelFormat format)
         => format == PixelFormats.Bgr24 || format == PixelFormats.Rgb24 || format == PixelFormats.Gray16 || format == PixelFormats.Rgb48;
 
-    internal static WriteableBitmap? TryCreate(WriteableBitmap source)
+    internal static BitmapSource? TryCreate(WriteableBitmap source)
     {
         PixelFormat format = source.Format;
         if (!IsRequired(format)) return null;
@@ -36,6 +37,25 @@ internal static class ImageRenderProxy
 
         try
         {
+            if (format == PixelFormats.Bgr24 && HasFrozenBackBuffer(source))
+            {
+                // Materialize the converted pixels on this thread for the compositor.
+                var converted = new FormatConvertedBitmap(source, PixelFormats.Bgr32, null, 0);
+                var cached = new CachedBitmap(converted, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                cached.Freeze();
+                return cached;
+            }
+
+            if (format == PixelFormats.Rgb48 && HasFrozenBackBuffer(source)
+                && source.DpiX == 96 && source.DpiY == 96 && (long)width * height >= 16 * 1024 * 1024)
+            {
+                try { return CreateRgb48SectionProxy(source, width, height); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
+                {
+                    // Preserve the existing renderer when a section cannot be created.
+                }
+            }
+
             WriteableBitmap proxy = new(width, height, source.DpiX, source.DpiY, PixelFormats.Bgr32, null);
             Int32Rect all = new(0, 0, width, height);
             proxy.Lock();
@@ -43,7 +63,7 @@ internal static class ImageRenderProxy
             {
                 if (format == PixelFormats.Bgr24 || (format == PixelFormats.Rgb24 && source.IsFrozen))
                     Copy24(source, proxy, sourceIsRgb: format == PixelFormats.Rgb24);
-                else if (format == PixelFormats.Rgb48 && HasFrozenBackBuffer(source)) CopyRgb48(source, proxy);
+                else if (format == PixelFormats.Rgb48 && HasFrozenBackBuffer(source)) CopyRgb48(source, proxy.BackBuffer, proxy.BackBufferStride);
                 else if (format == PixelFormats.Gray16 && HasFrozenBackBuffer(source)) CopyGray16(source, proxy);
                 else new FormatConvertedBitmap(source, PixelFormats.Bgr32, null, 0).CopyPixels(all, proxy.BackBuffer, proxy.BackBufferStride * height, proxy.BackBufferStride);
                 proxy.AddDirtyRect(all);
@@ -65,25 +85,41 @@ internal static class ImageRenderProxy
 
     private static unsafe void Copy24(WriteableBitmap source, WriteableBitmap target, bool sourceIsRgb)
     {
-        byte* sourceBase = (byte*)source.BackBuffer;
-        byte* targetBase = (byte*)target.BackBuffer;
+        nint sourceBase = source.BackBuffer;
+        nint targetBase = target.BackBuffer;
         int sourceStride = source.BackBufferStride;
         int targetStride = target.BackBufferStride;
         int width = source.PixelWidth;
         int height = source.PixelHeight;
-        if (sourceIsRgb)
+        Vector128<byte> shuffle = sourceIsRgb
+            ? Vector128.Create((byte)2, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128)
+            : Vector128.Create((byte)0, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128);
+        int redOffset = sourceIsRgb ? 0 : 2;
+        const int PixelsPerBand = 512 * 1024;
+        int workers = Math.Min(height, Environment.ProcessorCount);
+        long pixels = (long)width * height;
+        int minimumParallelPixels = (sourceIsRgb ? 4 : 2) * PixelsPerBand;
+        if (pixels < minimumParallelPixels || workers == 1)
+            CopyRows(0, height);
+        else if (sourceIsRgb)
         {
-            Vector128<byte> shuffle = Vector128.Create((byte)2, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128);
-            for (int y = 0; y < height; y++)
-                Copy24Row(sourceBase + (long)y * sourceStride, targetBase + (long)y * targetStride, width, shuffle, redOffset: 0);
+            int bands = Math.Min((int)(pixels / PixelsPerBand), Math.Min(workers, 8));
+            Parallel.For(0, bands, new ParallelOptions { MaxDegreeOfParallelism = bands, TaskScheduler = TaskScheduler.Default },
+                band => CopyRows((int)((long)band * height / bands), (int)((long)(band + 1) * height / bands)));
         }
         else
         {
-            Vector128<byte> shuffle = Vector128.Create((byte)0, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128);
+            // Large BGR frames already benefit from the row scheduler's higher concurrency.
             Parallel.For(0, height, y =>
-                Copy24Row(sourceBase + (long)y * sourceStride, targetBase + (long)y * targetStride, width, shuffle, redOffset: 2));
+                Copy24Row((byte*)(sourceBase + (long)y * sourceStride), (byte*)(targetBase + (long)y * targetStride), width, shuffle, redOffset: 2));
         }
         GC.KeepAlive(source);
+
+        void CopyRows(int first, int end)
+        {
+            for (int y = first; y < end; y++)
+                Copy24Row((byte*)(sourceBase + (long)y * sourceStride), (byte*)(targetBase + (long)y * targetStride), width, shuffle, redOffset);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -106,14 +142,33 @@ internal static class ImageRenderProxy
             to[x] = 0xFF000000u | (uint)from[redOffset] << 16 | (uint)from[1] << 8 | from[blueOffset];
     }
 
-    private static unsafe void CopyRgb48(WriteableBitmap source, WriteableBitmap target)
+    private static unsafe BitmapSource CreateRgb48SectionProxy(WriteableBitmap source, int width, int height)
+    {
+        int stride = checked(width * 4);
+        using MemoryMappedFile section = MemoryMappedFile.CreateNew(null, (long)stride * height);
+        using (MemoryMappedViewAccessor view = section.CreateViewAccessor())
+        {
+            byte* pixels = null;
+            view.SafeMemoryMappedViewHandle.AcquirePointer(ref pixels);
+            try { CopyRgb48(source, (nint)(pixels + view.PointerOffset), stride); }
+            finally { view.SafeMemoryMappedViewHandle.ReleasePointer(); }
+        }
+
+        // The WIC bitmap maps its own read view. The writer and section handle can close before publication.
+        BitmapSource proxy = Imaging.CreateBitmapSourceFromMemorySection(section.SafeMemoryMappedFileHandle.DangerousGetHandle(),
+            width, height, PixelFormats.Bgr32, stride, 0);
+        proxy.Freeze();
+        return proxy;
+    }
+
+    private static void CopyRgb48(WriteableBitmap source, nint target, int targetStride)
     {
         int width = source.PixelWidth;
         int height = source.PixelHeight;
         if ((long)width * height >= 1024 * 1024 && height > 1 && Environment.ProcessorCount > 1)
-            CopyRgb48InTwoBands(source.BackBuffer, source.BackBufferStride, target.BackBuffer, target.BackBufferStride, width, height);
+            CopyRgb48InTwoBands(source.BackBuffer, source.BackBufferStride, target, targetStride, width, height);
         else
-            CopyRgb48Rows(source.BackBuffer, source.BackBufferStride, target.BackBuffer, target.BackBufferStride, width, 0, height);
+            CopyRgb48Rows(source.BackBuffer, source.BackBufferStride, target, targetStride, width, 0, height);
         GC.KeepAlive(source);
     }
 
@@ -162,21 +217,21 @@ internal static class ImageRenderProxy
         int targetStride = target.BackBufferStride;
         int width = source.PixelWidth;
         int height = source.PixelHeight;
-        uint[] colors = LazyInitializer.EnsureInitialized(ref _gray16Colors, CreateGray16Colors);
+        ReadOnlyMemory<uint> colors = Gray16DisplayLookup.Colors;
         if ((long)width * height >= 1024 * 1024 && height > 1 && Environment.ProcessorCount > 1)
         {
             int middle = height / 2;
             Parallel.Invoke(new ParallelOptions { MaxDegreeOfParallelism = 2, TaskScheduler = TaskScheduler.Default },
-                () => CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, 0, middle, colors),
-                () => CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, middle, height, colors));
+                () => CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, 0, middle, colors.Span),
+                () => CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, middle, height, colors.Span));
         }
         else
-            CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, 0, height, colors);
+            CopyGray16Rows(sourceBase, sourceStride, targetBase, targetStride, width, 0, height, colors.Span);
         GC.KeepAlive(source);
     }
 
     private static unsafe void CopyGray16Rows(nint source, int sourceStride, nint target, int targetStride,
-        int width, int firstRow, int rowEnd, uint[] colors)
+        int width, int firstRow, int rowEnd, ReadOnlySpan<uint> colors)
     {
         // The WIC table has exactly one entry for every possible ushort sample.
         fixed (uint* lookup = colors)
@@ -189,20 +244,5 @@ internal static class ImageRenderProxy
                     to[x] = lookup[from[x]];
             }
         }
-    }
-
-    private static unsafe uint[] CreateGray16Colors()
-    {
-        // Use this system's WIC gray transfer table, including its rounding at 8-bit boundaries.
-        const int side = 256;
-        var samples = new ushort[side * side];
-        for (int i = 0; i < samples.Length; i++) samples[i] = (ushort)i;
-        WriteableBitmap bitmap = new(side, side, 96, 96, PixelFormats.Gray16, null);
-        Int32Rect bounds = new(0, 0, side, side);
-        bitmap.WritePixels(bounds, samples, side * sizeof(ushort), 0);
-        var colors = new uint[samples.Length];
-        fixed (uint* pixels = colors)
-            new FormatConvertedBitmap(bitmap, PixelFormats.Bgr32, null, 0).CopyPixels(bounds, (IntPtr)pixels, colors.Length * sizeof(uint), side * sizeof(uint));
-        return colors;
     }
 }

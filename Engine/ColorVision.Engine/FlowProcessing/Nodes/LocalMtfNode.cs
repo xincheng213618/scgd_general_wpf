@@ -153,12 +153,11 @@ public sealed class LocalMtfNode : LocalFlowNodeBase
         LocalFlowFrame? ownedFrame = null;
         try
         {
-            if (!action.TryGetCurrentFrame(out LocalFlowFrame? frame) || frame == null)
+            if (!TryGetCurrentInputImageFrame(action, out int imageMasterId, out _, out LocalFlowFrame? frame))
             {
                 string path = ResolveInputImageFilePath(action, 0, endpoint);
                 if (string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("IN_IMG 没有本地图像帧或已保存的图像结果。");
                 frame = ownedFrame = FlowNodeTiming.Run("OpenImage", () => services.LoadFrame(path));
-                _ = TryGetInputMasterResult(action, 0, out int imageMasterId, out _, out _);
                 frame.MasterId = imageMasterId;
             }
             using LocalFlowFrameLease lease = frame.Acquire();
@@ -189,6 +188,11 @@ public sealed class LocalMtfNode : LocalFlowNodeBase
             LocalMtfPersistenceResult saved = FlowNodeTiming.Run("SaveResult", () => services.Persist(
                 new(action, templateName, imageFile, zIndex, elapsed, audit, result, outputDirectory, endpoint)));
             if (saved.MasterId <= 0 || string.IsNullOrWhiteSpace(saved.ResultFilePath)) throw new InvalidOperationException("MTF 结果持久化未返回有效记录。");
+            if (ownedFrame != null)
+            {
+                action.SetCurrentFrame(ownedFrame);
+                ownedFrame = null;
+            }
             FlowNodeTiming.Run("PublishResult", () => services.Publish(action.SerialNumber, nodeId, zIndex, saved.MasterId, endpoint));
             action.Data["LocalMtfResultFile"] = saved.ResultFilePath;
             action.MasterValue(null, saved.MasterId, (int)ViewResultAlgType.MTF);

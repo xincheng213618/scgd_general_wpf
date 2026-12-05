@@ -19,9 +19,6 @@ def on_storage_change(
     normalized_path: str,
     *,
     get_download_counts: Any = None,
-    get_cache_entry: Any = None,
-    set_cache_entry: Any = None,
-    ttl_seconds: int = 86400,
     actor: Actor | None = None,
 ):
     """Dispatch index refresh based on which storage area changed.
@@ -40,9 +37,6 @@ def on_storage_change(
         _refresh_plugin_index(
             cache, storage, normalized,
             get_download_counts=get_download_counts,
-            get_cache_entry=get_cache_entry,
-            set_cache_entry=set_cache_entry,
-            ttl_seconds=ttl_seconds,
             actor=actor,
         )
     elif top_dir == "Update":
@@ -87,9 +81,6 @@ def _refresh_plugin_index(
     normalized_path: str,
     *,
     get_download_counts: Any = None,
-    get_cache_entry: Any = None,
-    set_cache_entry: Any = None,
-    ttl_seconds: int = 86400,
     actor: Actor | None = None,
 ):
     """Refresh plugin index for a specific plugin after publish."""
@@ -100,36 +91,23 @@ def _refresh_plugin_index(
 
     try:
         from services.plugin_index import refresh_plugin_index
-        from plugin_marketplace import prewarm_plugin_metadata
 
         download_counts = get_download_counts() if get_download_counts else {}
         refresh_plugin_index(cache, storage, plugin_id, download_counts=download_counts)
-
-        if get_cache_entry and set_cache_entry:
-            prewarm_plugin_metadata(
-                storage, plugin_id, "",
-                download_counts=download_counts,
-                get_cache_entry=get_cache_entry,
-                set_cache_entry=set_cache_entry,
-                ttl_seconds=ttl_seconds,
-            )
-
-        audit_actor = actor or Actor(
-            actor_type="system",
-            actor_id="system",
-            auth_method="system",
-            authenticated=True,
-        )
-        cache.write_audit(
-            actor_type=audit_actor.actor_type,
-            actor_id=audit_actor.actor_id,
-            action="index_refresh_plugin",
-            target_type="plugin_index",
-            target_id=plugin_id,
-            detail="Auto-refreshed after publish/upload",
-        )
+        audit_plugin_index_refresh(cache, plugin_id, actor)
     except Exception as exc:
         print(f"[storage_events] plugin index refresh failed for {plugin_id}: {exc}")
+
+
+def audit_plugin_index_refresh(cache: Any, plugin_id: str, actor: Actor | None) -> None:
+    cache.write_audit(
+        actor_type=actor.actor_type if actor else "system",
+        actor_id=actor.actor_id if actor else "system",
+        action="index_refresh_plugin",
+        target_type="plugin_index",
+        target_id=plugin_id,
+        detail="Auto-refreshed after publish/upload",
+    )
 
 
 def refresh_all_scopes(cache: Any, storage: Path):

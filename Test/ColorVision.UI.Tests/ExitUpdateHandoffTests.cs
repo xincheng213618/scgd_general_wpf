@@ -44,8 +44,25 @@ namespace ColorVision.UI.Tests
             Assert.False(File.Exists(state.ReopenRequestPath));
         }
 
-        [Fact]
-        public void UpdaterAuthorizedLaunchClearsHandoffAndContinues()
+        [Theory]
+        [InlineData(null)]
+        [InlineData("other-process")]
+        public void ActiveUpdateDefersExportWithoutRecordingAReopenRequest(string? launchToken)
+        {
+            (string programDirectory, string updateRoot, string stateRoot) = CreateActiveUpdate();
+            ExitUpdateHandoffState state = ExitUpdateHandoff.Prepare(programDirectory, updateRoot, stateRoot);
+
+            bool shouldDefer = ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(programDirectory, launchToken, stateRoot, requestReopen: false);
+
+            Assert.True(shouldDefer);
+            Assert.True(File.Exists(state.MarkerPath));
+            Assert.False(File.Exists(state.ReopenRequestPath));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void UpdaterAuthorizedLaunchClearsHandoffAndContinues(bool requestReopen)
         {
             (string programDirectory, string updateRoot, string stateRoot) = CreateActiveUpdate();
             ExitUpdateHandoffState state = ExitUpdateHandoff.Prepare(programDirectory, updateRoot, stateRoot);
@@ -54,7 +71,8 @@ namespace ColorVision.UI.Tests
             bool shouldDefer = ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(
                 programDirectory,
                 state.LaunchToken,
-                stateRoot);
+                stateRoot,
+                requestReopen);
 
             Assert.False(shouldDefer);
             Assert.False(File.Exists(state.MarkerPath));

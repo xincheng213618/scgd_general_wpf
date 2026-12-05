@@ -13,6 +13,68 @@ namespace ProjectARVRPro.Tests;
 public sealed class MTF07ProcessTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedMasterWithConfiguredPointsCannotPublishAResult(bool vertical)
+    {
+        using var source = new MeasurementFiles();
+        string direction = vertical ? "V" : "H";
+        MTFItem[] points = CreatePoints(direction, $"Center_0F_{direction}");
+        points[0].mtfValue = 0.7;
+        // The failed record would supply a missing H point or overwrite a complete V measurement.
+        source.Add(1, vertical ? points : points[..^1], resultCode: 0);
+        source.Add(2, points[^1..], resultCode: -12);
+        IProcess process;
+        var ctx = CreateContext();
+        if (vertical)
+        {
+            var v = new MTFV07Process { ReadMasters = source.ReadMasters, ReadDetails = source.ReadDetails };
+            v.Config.Key = "Panel";
+            ctx.ObjectiveTestResult.MTFV07TestResults["panel"] = new();
+            ctx.ObjectiveTestResult.MTFV07TestResults["Other V"] = new();
+            process = v;
+        }
+        else
+        {
+            var h = new MTFH07Process { ReadMasters = source.ReadMasters, ReadDetails = source.ReadDetails };
+            h.Config.Key = "Panel";
+            ctx.ObjectiveTestResult.MTFH07TestResults["panel"] = new();
+            ctx.ObjectiveTestResult.MTFH07TestResults["Other H"] = new();
+            process = h;
+        }
+        ctx.Result.ViewResultJson = "previous snapshot";
+
+        Assert.False(await process.Execute(ctx));
+
+        Assert.False(ctx.Result.Result);
+        Assert.False(ctx.ObjectiveTestResult.TotalResult);
+        Assert.Contains("ResultCode=-12", ctx.Result.Msg, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, ctx.Result.ViewResultJson);
+        Assert.Empty(process.GetObjectiveCsvRows(ctx.Result));
+        IEnumerable<string> keys = vertical ? ctx.ObjectiveTestResult.MTFV07TestResults.Keys : ctx.ObjectiveTestResult.MTFH07TestResults.Keys;
+        Assert.Equal($"Other {direction}", Assert.Single(keys));
+    }
+
+    [Fact]
+    public async Task FailedMastersForOtherLayoutsDoNotInvalidateSuccessfulPoints()
+    {
+        using var source = new MeasurementFiles();
+        MTFItem[] points = CreatePoints("H", "Center_0F_H");
+        points[0].mtfValue = 0.7;
+        source.Add(1, points, resultCode: 0);
+        source.Add(2, CreatePoints("V", "Center_0F_V"), resultCode: -12);
+        source.Add(3, [], resultCode: -12, groups: [new() { name = "Center_0F_H" }]);
+        source.Add(4, [], writeFile: false, resultCode: -12);
+
+        var process = new MTFH07Process { ReadMasters = source.ReadMasters, ReadDetails = source.ReadDetails };
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        Assert.Equal(5, Assert.Single(ctx.ObjectiveTestResult.MTFH07TestResults).Value.Items.Count);
+    }
+
+    [Theory]
     [InlineData("no-result", "MTF_H_Center_0F")]
     [InlineData("missing-corner", "MTF_H_RightDown_0_7F")]
     [InlineData("missing-file", "MTF_H_RightDown_0_7F")]
@@ -127,15 +189,15 @@ public sealed class MTF07ProcessTests
         private readonly List<AlgResultMasterModel> masters = [];
         private readonly Dictionary<int, DetailCommonModel> details = [];
 
-        internal void Add(int id, MTFItem[] points, bool writeFile = true)
+        internal void Add(int id, MTFItem[] points, bool writeFile = true, int? resultCode = null, ResultChildItem[]? groups = null)
         {
             string resultFile = Path.Combine(directory.FullName, $"mtf-{id}.json");
             if (writeFile)
-                File.WriteAllText(resultFile, JsonConvert.SerializeObject(new MTFResult { result = [.. points] }));
+                File.WriteAllText(resultFile, JsonConvert.SerializeObject(new MTFResult { result = [.. points], resultChild = groups == null ? [] : [.. groups] }));
 
             masters.Add(new AlgResultMasterModel
             {
-                Id = id, BatchId = 41, ImgFileType = ViewResultAlgType.MTF, version = "2.0",
+                Id = id, BatchId = 41, ImgFileType = ViewResultAlgType.MTF, version = "2.0", ResultCode = resultCode,
                 Params = """{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":false}}""",
             });
             details.Add(id, new DetailCommonModel

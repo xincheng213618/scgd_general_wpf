@@ -330,12 +330,7 @@ namespace ColorVision.Engine.FlowProcessing.PreProcess
             }
         }
 
-        public void Edit()
-        {
-            PreProcessManagerWindow processManagerWindow = new PreProcessManagerWindow() { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            processManagerWindow.DataContext = this;
-            processManagerWindow.ShowDialog();
-        }
+        public void Edit() => Editor.FlowProcessingManagerWindow.Open(preProcessManager: this);
 
         private void AddProcess(object? parameter)
         {

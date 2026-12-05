@@ -4,6 +4,7 @@ using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.Engine.Services;
 using OpenCvSharp;
 using OpenCvSharp.WpfExtensions;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -19,9 +20,12 @@ namespace ColorVision.Engine.Templates.Jsons.LedCheck2
 
         public override void Handle(ViewResultContext ctx, ViewResultAlg result)
         {
-            if (File.Exists(result.ResultImagFile))
-                ctx.ImageView.OpenImage(result.ResultImagFile);
+            string? outputPath = result.ResultImagFile;
+            if (!File.Exists(outputPath))
+                throw new FileNotFoundException($"合规计算结果 {result.Id} 的输出图像不可用。", outputPath);
 
+            if (!ctx.ImageView.TryOpenImage(outputPath))
+                throw new NotSupportedException($"合规计算结果 {result.Id} 的输出图像格式不受支持。");
         }
     }
 
@@ -38,7 +42,8 @@ namespace ColorVision.Engine.Templates.Jsons.LedCheck2
 
             var files = result.ReadPersistedDetails(AlgResultPoiCieFileDao.Instance);
             result.ViewResults = new ObservableCollection<IViewResult>(files);
-            if (files.Count == 1 && files[0].FileUrl is { Length: > 0 } path && !path.Contains("Y.tif"))
+            if (result.ResultType != ViewResultAlgType.OLED_FindDotsArrayOutFile &&
+                files.Count == 1 && files[0].FileUrl is { Length: > 0 } path && !path.Contains("Y.tif"))
             {
                 result.FilePath = path;
                 result.AlgResultMasterModel.ImgFile = path;
@@ -47,13 +52,9 @@ namespace ColorVision.Engine.Templates.Jsons.LedCheck2
          
         public override void Handle(ViewResultContext ctx, ViewResultAlg result)
         {
-            if(result.ResultType == ViewResultAlgType.OLED_FindDotsArrayOutFile)
+            if (result.ResultType == ViewResultAlgType.OLED_FindDotsArrayOutFile)
             {
-                string filename = "D:\\CvMainwindows\\CVWindowsService\\debug\\position.tif";
-                if (File.Exists(filename))
-                {
-                    ctx.ImageView.OpenImage(filename);
-                }
+                OpenOutputFilePreview(ctx, result);
             }
             else
             {
@@ -112,6 +113,16 @@ namespace ColorVision.Engine.Templates.Jsons.LedCheck2
 
         }
 
+        private static void OpenOutputFilePreview(ViewResultContext context, ViewResultAlg result)
+        {
+            var candidates = result.ViewResults.OfType<AlgResultPoiCieFileModel>().OrderBy(detail => detail.Id)
+                .Select(detail => detail.FileUrl).Append(result.ResultImagFile).Append(result.FilePath);
+            foreach (string? path in candidates)
+            {
+                if (File.Exists(path) && context.ImageView.TryOpenImage(path)) return;
+            }
+            context.ImageView.Clear();
+        }
 
 
     }

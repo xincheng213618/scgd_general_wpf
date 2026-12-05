@@ -1,17 +1,18 @@
 #pragma warning disable CA1725,CS8601,CS8602,CS8604
 
 using ColorVision.Common.MVVM;
-using ColorVision.Common.Utilities;
 using ColorVision.Database;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.Engine.Services;
 using ColorVision.ImageEditor.Draw;
-using ColorVision.Solution.Editor.AvalonEditor;
 using log4net;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -61,6 +62,7 @@ namespace ColorVision.Engine.Templates.Jsons.OLEDAOI
 
     public class OLEDAOIDetailViewReslut : IViewResult
     {
+        private static readonly ILog Log = LogManager.GetLogger(typeof(OLEDAOIDetailViewReslut));
         public DetailCommonModel DetailCommonModel { get; set; }
 
         public OLEDAOIDetailViewReslut()
@@ -72,23 +74,74 @@ namespace ColorVision.Engine.Templates.Jsons.OLEDAOI
         {
             DetailCommonModel = detailCommonModel;
 
-            var restfile = JsonConvert.DeserializeObject<ResultFile>(detailCommonModel.ResultJson);
-            ResultFileName = restfile?.ResultFileName;
-
-            if (File.Exists(ResultFileName))
+            try
             {
-                OLEDAOIResult = JsonConvert.DeserializeObject<OLEDAOIResult>(File.ReadAllText(ResultFileName));
-            }
+                ResultFileName = JsonConvert.DeserializeObject<ResultFile>(detailCommonModel.ResultJson)?.ResultFileName;
+                if (string.IsNullOrWhiteSpace(ResultFileName))
+                    throw new InvalidDataException("OLED AOI 2.0 明细缺少 ResultFileName。");
 
+                OLEDAOIResult = ReadResult(File.ReadAllText(ResultFileName));
+            }
+            catch (Exception error) when (error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                Log.Warn($"OLED AOI 2.0 明细不可用：detailId={detailCommonModel.Id}, path={ResultFileName}", error);
+            }
         }
         public string? ResultFileName { get; set; }
         public OLEDAOIResult? OLEDAOIResult { get; set; }
+
+        private static OLEDAOIResult ReadResult(string json)
+        {
+            JObject payload = JsonConvert.DeserializeObject<JObject>(json, new JsonSerializerSettings { DateParseHandling = DateParseHandling.None })
+                ?? throw new InvalidDataException("OLED AOI 2.0 结果必须是 JSON 对象。");
+            JToken? flat = GetField(payload, nameof(OLEDAOIResult.result));
+            JToken? groups = GetField(payload, nameof(OLEDAOIResult.resultChild));
+            if (flat is not JArray && groups is not JArray)
+                throw new InvalidDataException("OLED AOI 2.0 结果缺少 result 或 resultChild 数组。");
+
+            if (flat is JArray flatRows && flatRows.Any(row => row is not JObject item || !IsFlatRow(item)))
+                throw new InvalidDataException("OLED AOI 2.0 的 result 包含无效结果项。");
+            if (groups is JArray groupRows && groupRows.Any(row => row is not JObject group || !IsGroupRow(group)))
+                throw new InvalidDataException("OLED AOI 2.0 的 resultChild 包含无效分组。");
+
+            OLEDAOIResult data = payload.ToObject<OLEDAOIResult>()!;
+            if (data.result?.Any(item => item.w < 0 || item.h < 0) == true)
+                throw new InvalidDataException("OLED AOI 2.0 的 result 包含负尺寸矩形。");
+            return data;
+        }
+
+        private static bool IsFlatRow(JObject row) => HasName(row) || IsRectangleRow(row);
+
+        private static bool IsGroupRow(JObject row)
+        {
+            JToken? children = GetField(row, nameof(OLEDAOIResultChildItem.childRects));
+            if (children is JArray rectangles && rectangles.Any(rect => rect is not JObject item || !IsRectangleRow(item)))
+                return false;
+
+            return HasName(row) || children is JArray { Count: > 0 }
+                || HasValue(row, nameof(OLEDAOIResultChildItem.Average))
+                || HasValue(row, nameof(OLEDAOIResultChildItem.horizontalAverage))
+                || HasValue(row, nameof(OLEDAOIResultChildItem.verticalAverage));
+        }
+
+        private static bool IsRectangleRow(JObject row) => HasValue(row, nameof(OLEDAOIChildRect.mtfValue))
+            || HasValue(row, nameof(OLEDAOIChildRect.id))
+            || (HasValue(row, nameof(OLEDAOIChildRect.x)) && HasValue(row, nameof(OLEDAOIChildRect.y))
+                && HasValue(row, nameof(OLEDAOIChildRect.w)) && HasValue(row, nameof(OLEDAOIChildRect.h)));
+
+        private static bool HasName(JObject row) => GetField(row, nameof(OLEDAOIItem.name)) is { Type: JTokenType.String } name
+            && !string.IsNullOrWhiteSpace(name.Value<string>());
+
+        private static bool HasValue(JObject row, string name) => GetField(row, name) is { Type: not (JTokenType.Null or JTokenType.Undefined) };
+
+        private static JToken? GetField(JObject row, string name) => row.GetValue(name, StringComparison.OrdinalIgnoreCase);
     }
 
 
     public class ViewHandleOLEDAOI : IResultHandleBase
     {
-        private static readonly ILog log = LogManager.GetLogger(typeof(ViewHandleOLEDAOI));
+        private static readonly object DebugMenuTag = new();
+        private static readonly string[] ResultColumns = ["name", "x", "y", "w", "h", "mtfvalue"];
 
         public override string Name => "OLEDAOI";
 
@@ -102,169 +155,133 @@ namespace ColorVision.Engine.Templates.Jsons.OLEDAOI
 
         public override void SideSave(ViewResultAlg result, string selectedPath)
         {
-            string filePath = selectedPath + "//" + result.Batch + result.ResultType + ".csv";
+            if (GetLoadedResult(result) is not { } data)
+                throw new InvalidDataException($"OLED AOI 2.0 结果 {result.Id} 需要一条可读取的 JSON 明细。");
 
-            var OLEDAOIDetailViewResluts = result.ViewResults.ToSpecificViewResults<OLEDAOIDetailViewReslut>();
+            string filePath = Path.Combine(selectedPath, result.Batch + result.ResultType + ".csv");
             var csvBuilder = new StringBuilder();
-            csvBuilder.AppendLine($"name,x,y,w,h,mtfValue");
-            if (OLEDAOIDetailViewResluts.Count == 1)
+            csvBuilder.AppendLine("name,x,y,w,h,mtfValue");
+            if (data.resultChild is { Count: > 0 } groups)
             {
-                var resultChilds = OLEDAOIDetailViewResluts[0].OLEDAOIResult.resultChild;
-                if (resultChilds != null)
+                foreach (var group in groups)
                 {
-
-                    foreach (var child in resultChilds)
+                    if (group.childRects != null)
                     {
-                        // child.name 这一组的 name
-                        if (child.childRects != null && child.childRects.Count > 0)
-                        {
-                            foreach (var rect in child.childRects)
-                            {
-                                csvBuilder.AppendLine($"{child.name},{rect.x},{rect.y},{rect.w},{rect.h},{rect.mtfValue},{rect.id}");
-                            }
-                        }
-                        // 如果你还需要写入平均值，可以单独加一行（如不需要可移除）
-                        csvBuilder.AppendLine($"{child.name},,,,HorizontalAverage,{child.horizontalAverage}");
-                        csvBuilder.AppendLine($"{child.name},,,,verticalAverage,{child.verticalAverage}");
-                        csvBuilder.AppendLine($"{child.name},,,,Average,{child.Average}");
-
+                        foreach (var rect in group.childRects)
+                            csvBuilder.AppendLine($"{group.name},{rect.x},{rect.y},{rect.w},{rect.h},{rect.mtfValue},{rect.id}");
                     }
+                    csvBuilder.AppendLine($"{group.name},,,,HorizontalAverage,{group.horizontalAverage}");
+                    csvBuilder.AppendLine($"{group.name},,,,verticalAverage,{group.verticalAverage}");
+                    csvBuilder.AppendLine($"{group.name},,,,Average,{group.Average}");
                 }
-                else
-                {
-                    var mtfs = OLEDAOIDetailViewResluts[0].OLEDAOIResult?.result;
-                    if (mtfs != null)
-                    {
-                        foreach (var item in mtfs)
-                        {
-                            csvBuilder.AppendLine($"{item.name},{item.x},{item.y},{item.w},{item.h},{item.mtfValue}");
-                        }
-                    }
-                }
-
-                File.AppendAllText(filePath, csvBuilder.ToString(), Encoding.UTF8);
             }
+            else if (data.result != null)
+            {
+                foreach (var item in data.result)
+                    csvBuilder.AppendLine($"{item.name},{item.x},{item.y},{item.w},{item.h},{item.mtfValue}");
+            }
+
+            File.AppendAllText(filePath, csvBuilder.ToString(), Encoding.UTF8);
         }
 
 
         public override void Load(ViewResultContext ctx, ViewResultAlg result)
         {
-            if (result.ViewResults == null)
+            if (result.ViewResults != null)
+                return;
+
+            OLEDAOIDetailViewReslut? detail = null;
+            if (result.TryReadPersistedDetails(DeatilCommonDao.Instance, out var details) && details.Count == 1)
+                detail = new OLEDAOIDetailViewReslut(details[0]);
+
+            result.SetResultFileCommands(detail?.ResultFileName, string.Format(Properties.Resources.SelectResultSetFormat, "2.0"),
+                string.Format(Properties.Resources.OpenResultSetFormat, "2.0"));
+
+            if (detail?.OLEDAOIResult is { } data)
             {
-                List<DetailCommonModel> detailCommonModels = result.ReadPersistedDetails(DeatilCommonDao.Instance);
-                result.ViewResults = new ObservableCollection<IViewResult>();
-                if (detailCommonModels.Count == 1)
+                result.ViewResults = new ObservableCollection<IViewResult> { detail };
+                if (data.result is { } rows)
                 {
-                    OLEDAOIDetailViewReslut oledaoiresult = new OLEDAOIDetailViewReslut(detailCommonModels[0]);
-                    result.ViewResults.Add(oledaoiresult);
-
-                    RelayCommand SelectrelayCommand = new RelayCommand(a =>
+                    result.ContextMenu.Items.Add(new MenuItem
                     {
-                        PlatformHelper.OpenFolderAndSelectFile(oledaoiresult.ResultFileName);
-
-                    }, a => File.Exists(oledaoiresult.ResultFileName));
-
-                    RelayCommand OpenrelayCommand = new RelayCommand(a =>
-                    {
-                        AvalonEditWindow avalonEditWindow = new AvalonEditWindow(oledaoiresult.ResultFileName) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                        avalonEditWindow.ShowDialog();
-                    }, a => File.Exists(oledaoiresult.ResultFileName));
-
-
-                    result.ContextMenu.Items.Add(new MenuItem() { Header = string.Format(Properties.Resources.SelectResultSetFormat, "2.0"), Command = SelectrelayCommand });
-                    result.ContextMenu.Items.Add(new MenuItem() { Header = string.Format(Properties.Resources.OpenResultSetFormat, "2.0"), Command = OpenrelayCommand });
-
-
-
-                    void ExportToPoi()
-                    {
-                        int old1 = TemplatePoi.Params.Count;
-                        TemplatePoi templatePoi1 = new TemplatePoi();
-                        templatePoi1.ImportTemp = new PoiParam() { Name = templatePoi1.NewCreateFileName("poi") };
-                        templatePoi1.ImportTemp.Height = 400;
-                        templatePoi1.ImportTemp.Width = 300;
-                        templatePoi1.ImportTemp.PoiConfig.BackgroundFilePath = result.FilePath;
-                        foreach (var item in oledaoiresult.OLEDAOIResult.result)
-                        {
-                            PoiPoint poiPoint = new PoiPoint()
-                            {
-                                Name = item.name,
-                                PixX = item.x,
-                                PixY = item.y,
-                                PixHeight =item.w,
-                                PixWidth = item.h,
-                                PointType = PoiShape.Rect,
-                                Id = item.id
-                            };
-                            templatePoi1.ImportTemp.PoiPoints.Add(poiPoint);
-                        }
-
-
-                        templatePoi1.OpenCreate();
-                        int next1 = TemplatePoi.Params.Count;
-                        if (next1 == old1 + 1)
-                        {
-                            new EditPoiParam(TemplatePoi.Params[next1 - 1].Value).ShowDialog();
-                        }
-                    }
-                    RelayCommand ExportToPoiCommand = new RelayCommand(a => ExportToPoi());
-                    result.ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.CreateToPOI, Command = ExportToPoiCommand });
+                        Header = Properties.Resources.CreateToPOI,
+                        Command = new RelayCommand(_ => ExportToPoi(result.FilePath, rows)),
+                    });
                 }
-
-                result.ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Debug, Command = new RelayCommand(a => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam() { Type = typeof(AlgorithmOLEDAOI), ImageFilePath = result.FilePath })) });
             }
+
+            if (!result.ContextMenu.Items.OfType<MenuItem>().Any(item => ReferenceEquals(item.Tag, DebugMenuTag)))
+                result.ContextMenu.Items.Add(new MenuItem
+                {
+                    Header = Properties.Resources.Debug,
+                    Tag = DebugMenuTag,
+                    Command = new RelayCommand(_ => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam { Type = typeof(AlgorithmOLEDAOI), ImageFilePath = result.FilePath })),
+                });
+        }
+
+        private static void ExportToPoi(string filePath, List<OLEDAOIItem> rows)
+        {
+            int oldCount = TemplatePoi.Params.Count;
+            var template = new TemplatePoi();
+            template.ImportTemp = new PoiParam { Name = template.NewCreateFileName("poi"), Height = 400, Width = 300 };
+            template.ImportTemp.PoiConfig.BackgroundFilePath = filePath;
+            foreach (var item in rows)
+            {
+                template.ImportTemp.PoiPoints.Add(new PoiPoint
+                {
+                    Name = item.name,
+                    PixX = item.x,
+                    PixY = item.y,
+                    PixHeight = item.w,
+                    PixWidth = item.h,
+                    PointType = PoiShape.Rect,
+                    Id = item.id,
+                });
+            }
+
+            template.OpenCreate();
+            if (TemplatePoi.Params.Count == oldCount + 1)
+                new EditPoiParam(TemplatePoi.Params[oldCount].Value).ShowDialog();
         }
 
         public override void Handle(ViewResultContext ctx, ViewResultAlg result)
         {
             OpenSourceImage(ctx, result);
+            if (GetLoadedResult(result) is not { } data)
+                return;
 
-            if (result.ViewResults.Count == 1)
+            if (data.result is { } rows)
             {
-                if (result.ViewResults[0] is OLEDAOIDetailViewReslut oledaoiDetailViewReslut)
+                int id = 0;
+                foreach (var item in rows)
                 {
-                    int id = 0;
-                    if (oledaoiDetailViewReslut.OLEDAOIResult.result.Count != 0)
-                    {
-                        foreach (var item in oledaoiDetailViewReslut.OLEDAOIResult.result)
-                        {
-                            id++;
-                            DVRectangleText Rectangle = new();
-                            Rectangle.Attribute.Rect = new Rect(item.x,item.y,item.w,item.h);
-                            Rectangle.Attribute.Brush = Brushes.Transparent;
-                            Rectangle.Attribute.Pen = new Pen(Brushes.Red, OverlayPenThickness);
-                            Rectangle.Attribute.Id = id;
-                            Rectangle.Attribute.Text = item.name;
-                            Rectangle.Attribute.FontSize = OverlayFontSize;
-                            Rectangle.Attribute.Msg = FormatNumber(item.mtfValue);
-                            Rectangle.Render();
-                            ctx.ImageView.AddVisual(Rectangle);
-                        }
-                    }
-
-                    List<string> header = new() { "name", "x","y","w","h","mtfvalue" };
-                    List<string> bdHeader = new() { "name", "x", "y", "w", "h", "mtfValue" };
-
-                    if (ctx.ListView.View is GridView gridView)
-                    {
-                        ctx.LeftGridViewColumnVisibilitys.Clear();
-                        gridView.Columns.Clear();
-                        for (int i = 0; i < header.Count; i++)
-                            gridView.Columns.Add(new GridViewColumn() { Header = header[i], DisplayMemberBinding = new Binding(bdHeader[i]) });
-                        ctx.ListView.ItemsSource = oledaoiDetailViewReslut?.OLEDAOIResult?.result;
-                    }
+                    DVRectangleText rectangle = new();
+                    rectangle.Attribute.Rect = new Rect(item.x, item.y, item.w, item.h);
+                    rectangle.Attribute.Brush = Brushes.Transparent;
+                    rectangle.Attribute.Pen = new Pen(Brushes.Red, OverlayPenThickness);
+                    rectangle.Attribute.Id = ++id;
+                    rectangle.Attribute.Text = item.name;
+                    rectangle.Attribute.FontSize = OverlayFontSize;
+                    rectangle.Attribute.Msg = FormatNumber(item.mtfValue);
+                    rectangle.Render();
+                    ctx.ImageView.AddVisual(rectangle);
                 }
             }
-            else
+
+            if (ctx.ListView.View is GridView gridView)
             {
-
+                ctx.LeftGridViewColumnVisibilitys.Clear();
+                gridView.Columns.Clear();
+                foreach (string column in ResultColumns)
+                {
+                    string property = column == "mtfvalue" ? nameof(OLEDAOIItem.mtfValue) : column;
+                    gridView.Columns.Add(new GridViewColumn { Header = column, DisplayMemberBinding = new Binding(property) });
+                }
+                ctx.ListView.ItemsSource = data.result;
             }
-
-
-
         }
 
-
-
+        private static OLEDAOIResult? GetLoadedResult(ViewResultAlg result) =>
+            result.ViewResults is { Count: 1 } rows && rows[0] is OLEDAOIDetailViewReslut detail ? detail.OLEDAOIResult : null;
     }
 }

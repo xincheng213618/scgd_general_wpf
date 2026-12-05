@@ -109,7 +109,10 @@ public class CVFlowContainer : CVNodeContainer
 				e.TotalTime,
 				e.Message,
 				e.ErrorNodeName,
-				e.ErrorNodeId));
+				e.ErrorNodeId)
+			{
+				ExecutionId = e.ExecutionId
+			});
 	}
 
 	private void AddDevice(CVBaseServerNode node)

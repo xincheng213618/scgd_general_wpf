@@ -130,11 +130,13 @@ namespace ColorVision.Engine.Services.Devices
                 : null;
         }
 
+        internal static bool UsesCameraLicense(ServiceTypes serviceType, DeviceServiceConfig config) =>
+            serviceType is not (ServiceTypes.Camera or ServiceTypes.Calibration or ServiceTypes.Spectrum)
+            && config is not (ConfigCamera or ConfigCalibration or ConfigSpectrum);
+
         internal static void ApplyDefaultLicense(ServiceTypes serviceType, DeviceServiceConfig config, IEnumerable<LicenseModel> licenses, DateTimeOffset now)
         {
-            if (serviceType is ServiceTypes.Camera or ServiceTypes.Calibration or ServiceTypes.Spectrum
-                || config is ConfigCamera or ConfigCalibration or ConfigSpectrum
-                || !string.IsNullOrWhiteSpace(config.SN)) return;
+            if (!UsesCameraLicense(serviceType, config) || !string.IsNullOrWhiteSpace(config.SN)) return;
 
             LicenseModel? selectedLicense = PhyLicenseDao.FindUsableCameraLicense(licenses, now);
             if (selectedLicense != null) config.SN = selectedLicense.MacAddress!;

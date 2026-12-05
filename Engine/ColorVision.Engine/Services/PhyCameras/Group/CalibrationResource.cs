@@ -20,6 +20,8 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
         public CalibrationType CalibrationType { get; set; }
         public string FileName { get; set; }
         public string Title { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        internal string? ImportedFileName { get; set; }
 
         public double Gain { get; set; }
 
@@ -77,15 +79,9 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
         public bool TryGetFilePath(out string filePath)
         {
             filePath = string.Empty;
-            if (this.GetAncestor<PhyCamera>() is not PhyCamera phyCamera
-                || !Directory.Exists(phyCamera.Config.FileServerCfg.FileBasePath))
-            {
-                return false;
-            }
-
-            string path = SysResourceModel.Value ?? string.Empty;
-            filePath = Path.Combine(phyCamera.Config.FileServerCfg.FileBasePath, phyCamera.Code, "cfg", path);
-            return File.Exists(filePath);
+            return this.GetAncestor<PhyCamera>() is PhyCamera phyCamera
+                && CalibrationFilePaths.TryResolve(phyCamera, SysResourceModel.Value, out filePath)
+                && File.Exists(filePath);
         }
 
         public CalibrationResource(SysResourceModel sysResourceModel) : base(sysResourceModel)

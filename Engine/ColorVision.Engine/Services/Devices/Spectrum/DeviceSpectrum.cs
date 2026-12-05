@@ -11,6 +11,7 @@ using ColorVision.Engine.Services.Devices.Spectrum.Calibration;
 using ColorVision.Engine.Services.Devices.Spectrum.Correction;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
+using ColorVision.Engine.Services.Devices.Spectrum.Tools;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
@@ -32,7 +33,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -286,7 +286,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         private const double CorrectionWavelengthTolerance = 1e-6;
         private const int CalibrationRestartDebounceMilliseconds = 1000;
         private const int CalibrationRestartCooldownMilliseconds = 4000;
-        internal const string SpectrumDriverToolSha256 = "4B7C58696B7A809525F6ABCEA9B3E9C1BF91518EBDC0D19AF31E219654074342";
         private readonly object calibrationRestartSync = new object();
         private readonly SemaphoreSlim calibrationRestartGate = new SemaphoreSlim(1, 1);
         private readonly SemaphoreSlim correctionExecutionGate = new SemaphoreSlim(1, 1);
@@ -429,10 +428,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 EditSpectrum window = new EditSpectrum(this);
                 window.Owner = Application.Current.GetActiveWindow();
                 window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                var audit = new DeviceConfigurationAudit(DisplayConfig,
+                    [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode)]);
                 if (window.ShowDialog() == true && window.OpeningConfigurationTarget is { } target
                     && TryAdmitConfigurationEdit(target, window.Owner))
                 {
-                    if (window.Draft.DisplaySettingsChanged) ConfigService.Instance.Save<DisplayConfigManager>();
+                    if (window.Draft.DisplaySettingsChanged) audit.SaveDisplaySettings(Code, ConfigService.Instance);
                     if (window.Draft.ServiceSettingsChanged) TryCommitConfiguration(window.Owner, expectedTarget: target);
                 }
 
@@ -443,7 +444,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             RefreshDeviceIdCommand = new RelayCommand(a => RefreshDeviceId());
             OpenPhysicalSpectrumManagerCommand = new RelayCommand(_ => new PhySpectrumManagerWindow(Config.SN, int.TryParse(Config.ComPort, out int port) ? port : 0)
                 { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog());
-            OpenSpectrumDriverToolCommand = new RelayCommand(a => OpenSpectrumDriverTool());
+            OpenSpectrumDriverToolCommand = new RelayCommand(_ => new SpectrumDriverToolWindow
+                { Owner = Application.Current.GetActiveWindow() }.ShowDialog());
             UploadLincenseCommand = new RelayCommand(a => UploadLincense());
 
             SelfAdaptionInitDarkCommand = new RelayCommand(a => SelfAdaptionInitDark());
@@ -1085,9 +1087,9 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             string? json = entity.fPL;
             if (!string.IsNullOrWhiteSpace(entity.fPL_file_name))
             {
-                string spectrumPath = ResolveSpectrumResultFilePath(entity.fPL_file_name, fileRoots);
-                if (!File.Exists(spectrumPath))
-                    throw new InvalidOperationException($"光谱数据文件不存在：{spectrumPath}");
+                string? spectrumPath = SpectrumResultFiles.FindExistingPath(entity.fPL_file_name, fileRoots);
+                if (spectrumPath == null)
+                    throw new InvalidOperationException(EngineLocalization.Format($"光谱数据文件不存在：{entity.fPL_file_name}"));
                 json = File.ReadAllText(spectrumPath);
             }
 
@@ -1098,32 +1100,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             if (spectrum.Length == 0)
                 throw new InvalidOperationException("光谱服务返回的相对光谱数据为空。");
             return spectrum;
-        }
-
-        private static string ResolveSpectrumResultFilePath(string path, SpectrumMeasurementFileRoots fileRoots)
-        {
-            if (Path.IsPathRooted(path))
-                return Path.GetFullPath(path, fileRoots.WorkingDirectory);
-
-            string? dataBasePath = fileRoots.DataRoot;
-            if (!string.IsNullOrWhiteSpace(dataBasePath))
-            {
-                string dataPath = Path.GetFullPath(Path.Combine(dataBasePath, path), fileRoots.WorkingDirectory);
-                if (File.Exists(dataPath))
-                    return dataPath;
-            }
-
-            string? serviceDirectory = fileRoots.ServiceDirectory;
-            if (!string.IsNullOrWhiteSpace(serviceDirectory))
-            {
-                string servicePath = Path.GetFullPath(Path.Combine(serviceDirectory, path), fileRoots.WorkingDirectory);
-                if (File.Exists(servicePath))
-                    return servicePath;
-            }
-
-            return string.IsNullOrWhiteSpace(dataBasePath)
-                ? Path.GetFullPath(path, fileRoots.WorkingDirectory)
-                : Path.GetFullPath(Path.Combine(dataBasePath, path), fileRoots.WorkingDirectory);
         }
 
         internal static string? ValidateCorrectionMagnitudeFile(string path)
@@ -1340,7 +1316,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         public IReadOnlyList<HoleMap> GetNDHoleMappings()
         {
             var wheel = GetBoundCfwPort();
-            int? directPortCount = IsLocalSpectrumBackend && wheel == null ? Local.LocalSpectrumNd.GetDirectPortCount(Config.NDConfig) : null;
+            int? directPortCount = IsLocalSpectrumBackend && !Config.NDConfig.IsBingNDDevice ? Config.NDConfig.LocalNDPortCount : null;
             return ResolveNdHoleMappings(wheel, directPortCount);
         }
 
@@ -1350,8 +1326,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 return cfwPort.FilterWheelConfig.HoleMapping?.Where(hole => hole.HoleIndex >= 0 && hole.HoleIndex < cfwPort.Config.Ports)
                     .DistinctBy(hole => hole.HoleIndex).ToArray() ?? [];
 
+            if (directPortCount is not (6 or 12)) return [];
             var holeMapping = new FilterWheelConfig().HoleMapping;
-            if (directPortCount is not (6 or 12)) return holeMapping.ToList();
             return Enumerable.Range(0, directPortCount.Value).Select(index => holeMapping.FirstOrDefault(hole => hole.HoleIndex == index)
                 ?? new HoleMap { HoleIndex = index, HoleName = string.Format(Properties.Resources.FilterWheelHoleDefaultNameFormat, index) }).ToArray();
         }
@@ -1432,7 +1408,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         public bool ApplyCalibrationGroupForND(int holeIndex, bool forceRestart)
         {
-            var group = Config.FindCalibrationGroupForND(holeIndex, GetNDHoleName(holeIndex));
+            var group = Config.FindCalibrationGroupForND(holeIndex);
             return ApplyCalibrationGroup(group, true, forceRestart);
         }
 
@@ -1458,7 +1434,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             Local.LocalSpectrumOpticalScope? optics = null)
         {
             if (optics?.IsNdCurrent == false || !IsConfigurationTargetCurrent(target)) return false;
-            var group = Config.FindCalibrationGroupForND(holeIndex, optics == null ? GetNDHoleName(holeIndex) : optics.GetNdHoleName(holeIndex));
+            var group = Config.FindCalibrationGroupForND(holeIndex);
             return ApplyCalibrationGroup(group, true, forceRestart, target);
         }
 
@@ -1623,68 +1599,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 GetSpectrSerialNumberCommand.RaiseCanExecuteChanged();
             }
         }
-
-        internal static string GetSpectrumDriverToolPath(string baseDirectory) =>
-            Path.Combine(baseDirectory, "Tools", "Spectrum", "zadig-2.4.exe");
-
-        internal static bool HasExpectedSpectrumDriverToolHash(string filePath)
-        {
-            using FileStream stream = File.OpenRead(filePath);
-            return Convert.ToHexString(SHA256.HashData(stream)).Equals(SpectrumDriverToolSha256, StringComparison.OrdinalIgnoreCase);
-        }
-
-        internal static void OpenSpectrumDriverTool()
-        {
-            Window? owner = Application.Current.GetActiveWindow();
-            string title = GetSpectrumDriverToolText("SpectrumDriverTool", "光谱仪驱动工具");
-            string toolPath = GetSpectrumDriverToolPath(AppContext.BaseDirectory);
-            if (!File.Exists(toolPath))
-            {
-                MessageBox.Show(owner, string.Format(GetSpectrumDriverToolText("SpectrumDriverToolMissing", "未找到光谱仪驱动工具：{0}"), toolPath), title,
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            try
-            {
-                if (!HasExpectedSpectrumDriverToolHash(toolPath))
-                {
-                    MessageBox.Show(owner, GetSpectrumDriverToolText("SpectrumDriverToolInvalid", "光谱仪驱动工具校验失败，请重新安装或修复 ColorVision。"), title,
-                        MessageBoxButton.OK, MessageBoxImage.Error);
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                log.Error("校验光谱仪驱动工具失败", ex);
-                MessageBox.Show(owner, string.Format(GetSpectrumDriverToolText("SpectrumDriverToolOpenFailed", "无法打开光谱仪驱动工具：{0}"), ex.Message), title,
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-
-            if (MessageBox.Show(owner, GetSpectrumDriverToolText("SpectrumDriverToolWarning",
-                    "请仅选择 GCS Spectrameter，并确认目标驱动为 libusb-win32。不要选择键盘、鼠标、接收器、摄像头或 USB Hub。是否继续？"),
-                    title, MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
-                return;
-
-            try
-            {
-                Process.Start(new ProcessStartInfo(toolPath)
-                {
-                    UseShellExecute = true,
-                    WorkingDirectory = Path.GetDirectoryName(toolPath) ?? AppContext.BaseDirectory,
-                });
-            }
-            catch (Exception ex)
-            {
-                log.Error("打开光谱仪驱动工具失败", ex);
-                MessageBox.Show(owner, string.Format(GetSpectrumDriverToolText("SpectrumDriverToolOpenFailed", "无法打开光谱仪驱动工具：{0}"), ex.Message), title,
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private static string GetSpectrumDriverToolText(string key, string fallback) =>
-            Properties.Resources.ResourceManager.GetString(key) ?? fallback;
 
         public void SelfAdaptionInitDark()
         {

@@ -2,27 +2,32 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Windows.Media.Imaging;
 
 namespace ColorVision.ImageEditor.Cie
 {
     public static class CieBackgroundCache
     {
-        private const string CacheVersion = "v6";
+        private const string CacheVersion = "v7";
         private static readonly object SyncRoot = new();
-        private static readonly Dictionary<(CieDiagramKind Kind, bool Dark), BitmapSource> MemoryCache = new();
+        private static readonly ConditionalWeakTable<CieDiagramProfile, Dictionary<bool, BitmapSource>> MemoryCache = new();
 
         public static BitmapSource Get(CieDiagramProfile profile, bool dark = false)
         {
             lock (SyncRoot)
             {
-                if (MemoryCache.TryGetValue((profile.Kind, dark), out BitmapSource? cached))
+                Dictionary<bool, BitmapSource> backgrounds = MemoryCache.GetOrCreateValue(profile);
+                if (backgrounds.TryGetValue(dark, out BitmapSource? cached))
                 {
                     return cached;
                 }
 
-                BitmapSource bitmap = TryLoadDiskCache(profile, dark) ?? RenderAndSave(profile, dark);
-                MemoryCache[(profile.Kind, dark)] = bitmap;
+                // Only built-in profiles have a stable identity in the on-disk filenames.
+                BitmapSource bitmap = CieDiagramProfiles.IsBuiltIn(profile)
+                    ? TryLoadDiskCache(profile, dark) ?? RenderAndSave(profile, dark)
+                    : CieBackgroundRenderer.Render(profile, dark);
+                backgrounds[dark] = bitmap;
                 return bitmap;
             }
         }

@@ -9,6 +9,7 @@ using ColorVision.UI.Extension;
 using log4net;
 using Newtonsoft.Json;
 using SqlSugar;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -84,10 +85,13 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
         public override void SideSave(ViewResultAlg result, string selectedPath)
         {
             var blackMuraViews = result.ViewResults.ToSpecificViewResults<BlackMuraView>();
+            if (blackMuraViews.Count == 0)
+                throw new InvalidDataException($"BlackMura 结果 {result.Id} 没有可导出的测量明细。");
+
             var csvBuilder = new StringBuilder();
 
             List<string> header = new List<string>();
-            var properties = typeof(BlackMuraView).GetProperties();
+            var properties = typeof(BlackMuraView).GetProperties().Where(property => !property.IsDefined(typeof(JsonIgnoreAttribute))).ToArray();
 
             // 递归构建头部
             foreach (var prop in properties)
@@ -108,26 +112,6 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
                 }
             }
 
-            string filePath = selectedPath + "//" + result.ResultType + ".csv";
-
-            // 检查文件是否存在
-            if (File.Exists(filePath))
-            {
-                // 读取文件末尾的几行，检查是否包含头信息
-                var lines = File.ReadLines(filePath).ToList();
-                if (!lines.Any(line => line == string.Join(",", header)))
-                {
-                    // 如果文件存在但不含头信息，则追加头信息
-                    File.AppendAllText(filePath, "\n" + string.Join(",", header) + "\n", Encoding.UTF8);
-                }
-            }
-            else
-            {
-                // 文件不存在，创建新文件并写入头信息
-                File.WriteAllText(filePath, string.Join(",", header) + "\n", Encoding.UTF8);
-            }
-
-            // 追加内容
             foreach (var item in blackMuraViews)
             {
                 List<string> content = new List<string>();
@@ -139,7 +123,13 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
                         var nestedProperties = prop.PropertyType.GetProperties();
                         foreach (var nestedProp in nestedProperties)
                         {
-                            var nestedValue = nestedProp.GetValue(value);
+                            object? nestedValue = (value, nestedProp.Name) switch
+                            {
+                                (ResultJson measurement, nameof(ResultJson.LvAvg)) => measurement.ReportedLvAvg,
+                                (ResultJson measurement, nameof(ResultJson.Uniformity)) => measurement.ReportedUniformity,
+                                (ResultJson measurement, nameof(ResultJson.ZaRelMax)) => measurement.ReportedZaRelMax,
+                                _ => nestedProp.GetValue(value),
+                            };
                             content.Add(EscapeCsvField(nestedValue?.ToString() ?? string.Empty));
                         }
                     }
@@ -151,9 +141,14 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
                 csvBuilder.AppendLine(string.Join(",", content));
             }
 
-            // 追加内容到文件
+            Directory.CreateDirectory(selectedPath);
+            string filePath = Path.Combine(selectedPath, result.ResultType + ".csv");
+            string headerLine = string.Join(",", header);
+            if (!File.Exists(filePath))
+                csvBuilder.Insert(0, headerLine + "\n");
+            else if (!File.ReadLines(filePath).Any(line => line == headerLine))
+                csvBuilder.Insert(0, "\n" + headerLine + "\n");
             File.AppendAllText(filePath, csvBuilder.ToString(), Encoding.UTF8);
-
         }
 
         private static void ShowSourceImage(ViewResultContext ctx, ViewResultAlg result)
@@ -162,9 +157,9 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
             OpenSourceImage(ctx, result);
             log.Info(result.FilePath);
 
-            foreach (BlackMuraView viewResult in result.ViewResults.OfType<BlackMuraView>())
+            foreach (BlackMuraView viewResult in result.ViewResults?.OfType<BlackMuraView>() ?? [])
             {
-                if (string.IsNullOrEmpty(viewResult.AreaJsonVal) || JsonConvert.DeserializeObject<List<FloatPoint>>(viewResult.AreaJsonVal) is not { } points)
+                if (viewResult.AreaPoints is not { } points)
                     continue;
 
                 DVPolygon polygon = new();
@@ -184,7 +179,7 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
         private static void ShowAaImage(ViewResultContext ctx, ViewResultAlg result)
         {
             ctx.ImageView.ImageShow.Clear();
-            if (result.ViewResults.OfType<BlackMuraView>().FirstOrDefault() is not { } viewResult)
+            if (result.ViewResults?.OfType<BlackMuraView>().FirstOrDefault() is not { } viewResult)
                 return;
 
             if (File.Exists(viewResult.Outputfile.AAPath))
@@ -219,38 +214,54 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
 
         public override void Load(ViewResultContext ctx, ViewResultAlg result)
         {
-            if (result.ViewResults == null)
+            if (result.ViewResults != null || !result.TryReadPersistedDetails(BlackMuraDao.Instance, out var details) || details.Count == 0)
+                return;
+
+            var views = new ObservableCollection<IViewResult>();
+            BlackMuraConfig config = BlackMuraConfig.Instance;
+            foreach (var item in details)
             {
-                List<BlackMuraModel> AlgResultModels = result.ReadPersistedDetails(BlackMuraDao.Instance);
-                result.ViewResults = new ObservableCollection<IViewResult>();
-                foreach (var item in AlgResultModels)
+                try
                 {
-                    BlackMuraView blackMuraView = new BlackMuraView(item);
-                    blackMuraView.ResultJson.LvMax = blackMuraView.ResultJson.LvMax * BlackMuraConfig.Instance.WLvMaxScale;
-                    blackMuraView.ResultJson.LvMin = blackMuraView.ResultJson.LvMin * BlackMuraConfig.Instance.WLvMinScale;
-                    blackMuraView.ResultJson.ZaRelMax = blackMuraView.ResultJson.ZaRelMax * BlackMuraConfig.Instance.WZaRelMaxScale;
-                    blackMuraView.ResultJson.Uniformity =  blackMuraView.ResultJson.LvMin / blackMuraView.ResultJson.LvMax * 100;
-                    result.ViewResults.Add(blackMuraView);
+                    var view = new BlackMuraView(item);
+                    ApplyMeasurementScales(view.ResultJson, config);
+                    views.Add(view);
                 }
-
-
-                var ContextMenu = result.ContextMenu;
-                RelayCommand relayCommand = new RelayCommand(a => ShowSourceImage(ctx, result));
-                ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.SplitDiagram, Command = relayCommand });
-                RelayCommand relayCommand1 = new RelayCommand(a => ShowAaImage(ctx, result));
-                ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.AARegion, Command = relayCommand1 });
-
-                result.ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Debug, Command = new RelayCommand(a => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam() { Type = typeof(AlgorithmBlackMura), ImageFilePath = result.FilePath })) });
-
+                catch (Exception error) when (error is JsonException or InvalidDataException)
+                {
+                    log.Warn($"BlackMura 明细不可用：resultId={result.Id}, detailId={item.Id}", error);
+                    return;
+                }
             }
+
+            result.ViewResults = views;
+            var menu = result.ContextMenu;
+            menu.Items.Add(new MenuItem { Header = Properties.Resources.SplitDiagram, Command = new RelayCommand(_ => ShowSourceImage(ctx, result)) });
+            menu.Items.Add(new MenuItem { Header = Properties.Resources.AARegion, Command = new RelayCommand(_ => ShowAaImage(ctx, result)) });
         }
+
+        private static void ApplyMeasurementScales(ResultJson measurement, BlackMuraConfig config)
+        {
+            measurement.LvMax *= config.WLvMaxScale;
+            measurement.LvMin *= config.WLvMinScale;
+            measurement.ReportedZaRelMax *= config.WZaRelMaxScale;
+            measurement.ReportedUniformity = measurement.LvMax == 0 ? null : measurement.LvMin / measurement.LvMax * 100;
+
+            if (!double.IsFinite(measurement.LvMax) || !double.IsFinite(measurement.LvMin)
+                || !IsFiniteOrMissing(measurement.ReportedLvAvg) || !IsFiniteOrMissing(measurement.ReportedZaRelMax)
+                || !IsFiniteOrMissing(measurement.ReportedUniformity))
+                throw new InvalidDataException("BlackMura 明细包含非有限亮度或均匀度。");
+        }
+
+        private static bool IsFiniteOrMissing(double? value) => !value.HasValue || double.IsFinite(value.Value);
 
         public override void Handle(ViewResultContext ctx, ViewResultAlg result)
         {
             ShowSourceImage(ctx, result);
 
             List<string> header = new() { "LvAvg", "LvMax", "LvMin", "Uniformity(%)", "ZaRelMax", "AreaJsonVal" };
-            List<string> bdHeader = new() { "ResultJson.LvAvg", "ResultJson.LvMax", "ResultJson.LvMin", "ResultJson.Uniformity", "ResultJson.ZaRelMax", "AreaJsonVal" };
+            List<string> bdHeader = new() { nameof(BlackMuraView.DisplayLvAvg), "ResultJson.LvMax", "ResultJson.LvMin",
+                nameof(BlackMuraView.DisplayUniformity), nameof(BlackMuraView.DisplayZaRelMax), nameof(BlackMuraView.AreaJsonVal) };
 
             if (ctx.ListView.View is GridView gridView)
             {
@@ -262,7 +273,7 @@ namespace ColorVision.Engine.Templates.Jsons.BlackMura
             }
 
             ctx.SideTextBox.Visibility = System.Windows.Visibility.Visible;
-            ctx.SideTextBox.Text = result.ViewResults.OfType<BlackMuraView>().FirstOrDefault()?.ToJsonN() ?? string.Empty;
+            ctx.SideTextBox.Text = result.ViewResults?.OfType<BlackMuraView>().FirstOrDefault()?.ToJsonN() ?? string.Empty;
         }
 
 

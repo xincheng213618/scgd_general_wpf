@@ -1,5 +1,7 @@
 using OpenCvSharp;
 using System;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Threading;
 
 namespace ColorVision.ImageEditor.Algorithms
@@ -26,6 +28,18 @@ namespace ColorVision.ImageEditor.Algorithms
             else
                 Cv2.ExtractChannel(source, destination, index);
             cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        internal static Vector128<byte> Bgr48SelectBytes(int component, int blockOffset)
+        {
+            Span<byte> indices = stackalloc byte[16];
+            for (int lane = 0; lane < 8; lane++)
+            {
+                int offset = lane * 6 + component - blockOffset;
+                indices[lane * 2] = (uint)offset < 16 ? (byte)offset : (byte)128;
+                indices[lane * 2 + 1] = (uint)offset < 16 ? (byte)(offset + 1) : (byte)128;
+            }
+            return Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(indices));
         }
 
         internal static int ResolveIndex(Mat source, ImageColorChannel channel)

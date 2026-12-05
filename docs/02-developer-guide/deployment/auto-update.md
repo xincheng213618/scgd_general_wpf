@@ -3,7 +3,7 @@ knowledge_id: "delivery.update"
 knowledge_type: "topic"
 status: "current"
 summary: "检查更新、重新安装与程序备份入口，以及主程序和插件的检查复用、下载安装、失败回退与启动恢复。"
-aliases: ["检查更新","变更日志","程序备份","更新前创建程序快照","正常启动后自动存档","自动更新","更新失败","重新安装","最新完整安装包","插件回滚","重复检查更新","更新检查缓存","十分钟缓存","空结果不缓存","启动检查结果","PluginUpdater","CombinedUpdateCoordinator","UpdateCheckReuseState","LatestVersionCheckRequestCache","CanReuseUpdateCheckOptions","GetPluginUpdateMetadataAsync","ServerUnavailable","NoInternetConnection","forceRefresh","ApplicationSnapshotService","ApplicationSnapshotConfig","ApplicationSnapshotsWindow","自动存档位置","autosave.zip","还原所选",".cvx","离线升级","增量包版本链","IncrementalUpdatePackageFileProcessor","更新服务器地址","内网更新源","UpdateServerUrls","UpdateSourceSelector","CanReachUpdateService","离线更新文件夹","断网更新","OfflineUpdateFolder","export_offline_updates.py"]
+aliases: ["检查更新","变更日志","程序备份","更新前创建程序快照","正常启动后自动存档","自动更新","更新失败","重新安装","最新完整安装包","插件回滚","重复检查更新","更新检查缓存","十分钟缓存","空结果不缓存","启动检查结果","PluginUpdater","CombinedUpdateCoordinator","UpdateCheckReuseState","LatestVersionCheckRequestCache","CanReusePluginCoverage","GetPluginUpdateMetadataAsync","ServerUnavailable","NoInternetConnection","forceRefresh","ApplicationSnapshotService","ApplicationSnapshotConfig","ApplicationSnapshotsWindow","自动存档位置","autosave.zip","还原所选",".cvx","离线升级","增量包版本链","IncrementalUpdatePackageFileProcessor","更新服务器地址","内网更新源","UpdateServerUrls","UpdateSourceSelector","CanReachUpdateService","离线更新文件夹","断网更新","OfflineUpdateFolder","export_offline_updates.py"]
 code_paths: ["ColorVision/Update","ColorVision/Recovery","UI/ColorVision.UI.Desktop/Update/","UI/ColorVision.UI/Marketplace/MarketplaceConfig.cs","Scripts/export_offline_updates.py","UI/ColorVision.UI/ServiceHost/ApplicationUpdatePrivilegeBroker.cs","UI/ColorVision.UI.Desktop/Plugins/PluginUpdater.cs","UI/ColorVision.UI.Desktop/Plugins/PluginRecoveryBackupService.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceClient.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceManager.cs"]
 related: ["delivery.deployment","delivery.scripts","platform.service-host","delivery.update-scan-protection","platform.startup-integrity"]
 ---
@@ -39,15 +39,17 @@ ColorVision 在“检查更新”窗口中统一查看主程序与插件更新�
 py Scripts\export_offline_updates.py --out D:\CVUpdates --from-version 1.4.17.100 --plugins ProjectARVRPro
 ```
 
-`--from-version` 填现场已安装的版本，可重复，用于导出增量包链。默认也导出最新完整安装包，客户端在跨主次版本或文件夹缺少所需增量包时直接计划使用完整安装包。确认不需要时可用 `--no-installer` 跳过。`--plugins` 导出与最新主程序兼容的插件或项目包最新版本。输出目录必须为空。
+`--from-version` 填现场已安装的版本，可重复，用于导出增量包链。默认也导出最新完整安装包，客户端在跨主次版本或文件夹缺少所需增量包时直接计划使用完整安装包。增量包请求返回 HTTP 404 时，包含完整安装包的导出会提示缺失版本并继续。用 `--no-installer` 跳过完整安装包时，缺少所需增量包会使导出失败。跨主次版本始终需要完整安装包。`--plugins` 导出与最新主程序兼容的插件或项目包最新版本。输出目录必须为空。
 
-文件夹布局与接口映射由 `OfflineUpdateFolder` 定义，导出脚本与客户端必须同步修改。根目录 `colorvision-updates.json` 记录每个文件的 SHA-256：元数据在读取时校验，安装包在复制进下载缓存时校验，不在清单中、被修改或缺少清单的文件不会被使用。这只能发现复制损坏和误改，不是发行签名：能写入该文件夹的人可以同时改写清单，共享目录的写权限须由现场管理。离线来源不提供插件市场浏览和反馈。
+导出先在同一磁盘准备文件，全部下载完成后才写入目标目录，清单最后发布。下载中断后可以用原输出路径重试。若其他程序已向输出目录写入文件，导出会保留这些文件并报告冲突。
+
+文件夹布局与接口映射由 `OfflineUpdateFolder` 定义，导出脚本与客户端必须同步修改。根目录 `colorvision-updates.json` 记录每个文件的 SHA-256。元数据在读取时校验。主程序和插件包在复制或复用本地缓存前按所选离线清单校验，插件详情另有摘要时两者必须一致。不同来源的同版本包可共存。自动退出更新只使用当前待执行计划在后台预下载时已校验的本地包，退出时检查缓存文件状态，无需重新读取离线介质或计算包摘要。这只能发现复制损坏和误改，不是发行签名：能写入该文件夹的人可以同时改写清单，共享目录的写权限须由现场管理。离线来源不提供插件市场浏览和反馈。
 
 ## 重新安装
 
 更新窗口仅在检查结束且没有更新项时，在左下角显示“重新安装”；检查中或存在主程序、插件等更新项时隐藏，取消勾选更新项不会使其出现。显示“已是最新版本”或本轮主程序/插件检查失败且没有更新项时，仍可点击该入口：客户端重新请求主程序最新版本，仅在服务器确认成功且版本有效时生成完整安装计划，不以当前版本是否更低为条件。断网或请求失败时，即使接口返回上次成功的版本缓存，也不启动重装；窗口显示错误并允许重试。
 
-重新安装取消待执行的启动更新及其预下载，不等待增量包或合并插件更新，直接下载最新版本的完整 `.exe` 安装包；已有通过结构与目标版本校验的完整包可复用。获取版本期间禁用重复操作，关闭窗口不会启动安装。包校验成功后启动完整安装器，并按更新前快照选项、配置保存与退出交接流程执行。此入口用于增量更新异常但仍能打开更新窗口的情况；安装器启动不代表重装或问题修复已完成，需要在目标环境完成安装并重新启动验证。
+重新安装取消待执行的启动更新及其预下载，不等待增量包或合并插件更新，直接准备最新版本的完整 `.exe` 安装包。已有完整包通过结构和目标版本校验后可复用。所选来源为离线文件夹时，还需匹配其清单摘要。获取版本期间禁用重复操作，关闭窗口不会启动安装。包校验成功后启动完整安装器，并按更新前快照选项、配置保存与退出交接流程执行。此入口用于增量更新异常但仍能打开更新窗口的情况；安装器启动不代表重装或问题修复已完成，需要在目标环境完成安装并重新启动验证。
 
 ## 程序备份与还原
 
@@ -82,6 +84,8 @@ py Scripts\export_offline_updates.py --out D:\CVUpdates --from-version 1.4.17.10
 还原按原进程 PID 等待，不按进程名关闭其他 ColorVision 实例；ShellExtension 文件保留在快照中，但不在线覆盖。当前还原路径不验证发布者签名或执行完整安装包的版本校验，不能直接套用下载包的校验保证。运行期恢复入口的任务检查、文档保存和取消规则见本页“启动恢复”。
 
 ## 后台下载与退出时更新
+
+**启动时检查更新** 由主程序的 `AutoUpdateConfig.IsAutoUpdate` 统一控制。开启时一起检查主程序和插件。关闭时清除待更新计划并取消后台预下载，退出时也跳过自动安装。旧配置沿用主程序开关的值，已保存的插件开关不再读取。手动打开 **帮助 → 检查更新** 仍会检查两类更新。
 
 更新提示显示 30 秒后会静默预下载主程序和插件包。退出时只自动应用已经完整缓存并通过校验的增量包；程序目录不可写时，必须由 `ColorVisionServiceHost` 在 3 秒内静默准备好目录权限，否则本次退出直接跳过，不弹 UAC。这3秒只约束权限准备请求，不是全部退出更新准备阶段的耗时上限。主程序和插件分别判断包是否可用：任意一方未准备好不会阻止另一方更新。完整安装程序可以预下载和复用，但不会在退出时自动运行；后台启动检查仍会按当前主程序版本独立查询和预下载兼容插件，使已经准备好的插件可以在退出时单独更新。
 
@@ -165,7 +169,7 @@ flowchart LR
 
 `AutoUpdater` 保存同 URL 的最后成功版本和 ETag。后续请求可带 `If-None-Match`，服务器返回 304 时使用旧版本并报告 `Success`。断网、超时、HTTP 异常或无效载荷可能返回旧版本，并携带 `NoInternetConnection` 或 `ServerUnavailable`；组合更新要求检查成功。交互入口仅对 `ServerUnavailable` 重试一次。
 
-`MarketplaceClient` 按来源及插件 ID 或 ID 集合保存成功响应，请求失败时可回退到同一来源的旧结果。
+`MarketplaceClient` 按来源及插件 ID 或 ID 集合保存成功响应，请求失败时可回退到同一来源的旧结果。单插件详情或更新元数据返回 404 时，清除该来源和插件 ID 的两种旧响应。较早发出的请求即使稍后成功，也不能恢复旧缓存。绑定来源的 HTTP 插件包缺少预期摘要时，由下载器向该来源校验本地文件，避免仅凭同名文件复用其它来源的包。
 
 显式刷新重新选择来源，同源进行中的请求和失败后的缓存回退仍适用。磁盘中的安装包、`.cvx`、`.cvxp` 及程序快照按包校验与恢复规则管理。
 

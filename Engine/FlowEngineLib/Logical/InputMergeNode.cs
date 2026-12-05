@@ -64,15 +64,15 @@ public class InputMergeNode : STNodeInHub
 
 	protected override void DoInputDataTransfer(STNodeOption sender, STNodeOptionEventArgs e)
 	{
-		if (e.Status == ConnectionStatus.Connected && e.TargetOption.Data != null)
+		if (e.Status == ConnectionStatus.Connected && e.Data != null)
 		{
 			if (e.TargetOption.DataType == typeof(CVStartCFC))
 			{
-				CVStartCFC cVStartCFC = e.TargetOption.Data as CVStartCFC;
+				CVStartCFC cVStartCFC = e.Data as CVStartCFC;
 				cVStartCFC.NormalizeStopStatus();
 				if (cVStartCFC.IsPaused)
 				{
-					DoResultOutTransferData(e.TargetOption.Data);
+					DoResultOutTransferData(e.Data);
 				}
 				else if (ShouldEndFlowImmediately(cVStartCFC))
 				{
@@ -85,8 +85,9 @@ public class InputMergeNode : STNodeInHub
 					CVStartCFC[] inputs = joinInputs.Collect(InputOptions, sender, cVStartCFC);
 					if (inputs != null && !cVStartCFC.HasFinished)
 					{
-						CompleteJoin(cVStartCFC, inputs);
-						DoResultOutTransferData(cVStartCFC);
+						var combined = new CVStartCFC(cVStartCFC) { WasDispatched = cVStartCFC.WasDispatched };
+						CompleteJoin(combined, inputs);
+						DoResultOutTransferData(combined);
 					}
 				}
 			}
@@ -204,7 +205,8 @@ public class InputMergeNode : STNodeInHub
 
 	private void DoResultOutTransferData(object obj)
 	{
-		logger.Debug(JsonConvert.SerializeObject(obj));
+		if (logger.IsDebugEnabled)
+			logger.Debug(JsonConvert.SerializeObject(obj));
 		m_op_result.TransferData(obj);
 	}
 

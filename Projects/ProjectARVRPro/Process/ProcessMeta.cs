@@ -56,6 +56,8 @@ namespace ProjectARVRPro.Process
             set 
             { 
                 _Process = value; 
+                if (value != null)
+                    UnresolvedProcessTypeFullName = null;
                 OnPropertyChanged(); 
                 OnPropertyChanged(nameof(ProcessTypeName)); 
                 OnPropertyChanged(nameof(RecipeConfigTypeName));
@@ -120,7 +122,22 @@ namespace ProjectARVRPro.Process
         }
 
         public string ProcessTypeName => Process?.GetType().Name ?? string.Empty;
-        public string ProcessTypeFullName => Process?.GetType().FullName ?? string.Empty;
+        public string ProcessTypeFullName => Process?.GetType().FullName ?? UnresolvedProcessTypeFullName ?? string.Empty;
+
+        internal string? UnresolvedProcessTypeFullName { get; set; }
+
+        internal bool HasConfiguredProcess => Process != null || !string.IsNullOrWhiteSpace(UnresolvedProcessTypeFullName);
+
+        internal string? GetUnavailableProcessError() => Process == null && HasConfiguredProcess
+            ? $"流程项“{Name}”无法加载处理类型“{UnresolvedProcessTypeFullName}”。请恢复处理器或重新选择处理类型。"
+            : null;
+
+        internal IProcess? GetProcessForExecution()
+        {
+            if (GetUnavailableProcessError() is string error)
+                throw new InvalidOperationException(error);
+            return Process;
+        }
 
         /// <summary>
         /// Gets the recipe config type name from the Process.

@@ -15,10 +15,17 @@ namespace ProjectARVRPro
     {
         private const string ResultTableName = "ARVRReuslt";
         private const string ObjectiveResultTableName = "ObjectiveTestResultRecord";
+        private readonly string? _databasePath;
+
+        public ArvrSqliteCleanupProvider() { }
+
+        internal ArvrSqliteCleanupProvider(string databasePath) => _databasePath = Path.GetFullPath(databasePath);
+
+        private string DatabasePath => _databasePath ?? ViewResultManager.SqliteDbPath;
 
         public string Id => "projectarvrpro-sqlite";
         public string DisplayName => "ARVRPro SQLite";
-        public string Description => $"数据库文件: {ViewResultManager.SqliteDbPath}";
+        public string Description => $"数据库文件: {DatabasePath}";
         public int Order => 21;
         public string MigrationActionName => "迁移并压缩历史结果";
         public string MigrationConfirmationMessage =>
@@ -29,17 +36,18 @@ namespace ProjectARVRPro
 
         public bool HasPendingMigration()
         {
-            string databasePath = ViewResultManager.SqliteDbPath;
+            string databasePath = DatabasePath;
             return File.Exists(databasePath)
                 && ResultJsonPayloadStorage.RunDatabaseMaintenance(() => LegacyResultJsonMigration.HasPendingMigration(databasePath));
         }
 
         public IReadOnlyList<DatabaseCleanupTableInfo> LoadTables()
         {
+            string databasePath = DatabasePath;
             var resultTable = new DatabaseCleanupTableInfo
             {
                 TableName = ResultTableName,
-                Exists = File.Exists(ViewResultManager.SqliteDbPath),
+                Exists = File.Exists(databasePath),
             };
             var objectiveTable = new DatabaseCleanupTableInfo
             {
@@ -50,10 +58,10 @@ namespace ProjectARVRPro
             if (!resultTable.Exists)
                 return new[] { resultTable, objectiveTable };
 
-            using var db = CreateDbClient();
+            using var db = CreateDbClient(databasePath);
             resultTable.RowCount = db.Queryable<ProjectARVRReuslt>().Count();
             objectiveTable.RowCount = db.Queryable<ObjectiveTestResultRecord>().Count();
-            resultTable.SizeBytes = new FileInfo(ViewResultManager.SqliteDbPath).Length;
+            resultTable.SizeBytes = new FileInfo(databasePath).Length;
             return new[] { resultTable, objectiveTable };
         }
 
@@ -62,9 +70,10 @@ namespace ProjectARVRPro
             return ResultJsonPayloadStorage.RunDatabaseMaintenance(() => CleanupHistoryCore(keepMonths));
         }
 
-        private static DatabaseCleanupExecutionResult CleanupHistoryCore(int keepMonths)
+        private DatabaseCleanupExecutionResult CleanupHistoryCore(int keepMonths)
         {
-            if (!File.Exists(ViewResultManager.SqliteDbPath))
+            string databasePath = DatabasePath;
+            if (!File.Exists(databasePath))
             {
                 return new DatabaseCleanupExecutionResult
                 {
@@ -73,13 +82,13 @@ namespace ProjectARVRPro
             }
 
             DateTime cutoffDate = DateTime.Now.AddMonths(-keepMonths);
-            using var db = CreateDbClient();
+            using var db = CreateDbClient(databasePath);
             int deletedResultRows;
             int deletedObjectiveRows;
             db.Ado.BeginTran();
             try
             {
-                deletedResultRows = db.Deleteable<ProjectARVRReuslt>().Where(item => item.CreateTime < cutoffDate).ExecuteCommand();
+                deletedResultRows = DeleteExpiredStepsAndCaptureBoundaries(db, cutoffDate);
                 deletedObjectiveRows = db.Deleteable<ObjectiveTestResultRecord>().Where(item => item.UpdateTime < cutoffDate).ExecuteCommand();
                 db.Ado.CommitTran();
             }
@@ -100,14 +109,64 @@ namespace ProjectARVRPro
             return result;
         }
 
+        private static int DeleteExpiredStepsAndCaptureBoundaries(SqlSugarClient db, DateTime cutoffDate)
+        {
+            var stepColumns = ReadColumns(db, ResultTableName);
+            var objectiveColumns = ReadColumns(db, ObjectiveResultTableName);
+            if (!stepColumns.IsSupersetOf(["SN", "CreateTime"]) || !objectiveColumns.IsSupersetOf(["SN", "UpdateTime"]))
+                return db.Deleteable<ProjectARVRReuslt>().Where(item => item.CreateTime < cutoffDate).ExecuteCommand();
+
+            bool keyedSteps = stepColumns.Contains(ResultFlowBoundaries.SessionKeyColumn);
+            bool keyedObjectives = objectiveColumns.Contains(ResultFlowBoundaries.SessionKeyColumn);
+            bool hasLegacyBounds = stepColumns.Contains("Id") && objectiveColumns.IsSupersetOf(["Id", "ResultId"]);
+            var ownership = new List<string>();
+            if (keyedSteps && keyedObjectives)
+                ownership.Add($"O.\"{ResultFlowBoundaries.SessionKeyColumn}\" = F.\"{ResultFlowBoundaries.SessionKeyColumn}\" AND NOT ({ResultFlowBoundaries.LegacyRowSql("O")})");
+
+            if (hasLegacyBounds)
+            {
+                ResultFlowBoundaries.EnsureCreated(db);
+                // A timestamp-only legacy match can overlap a different run of the same serial number.
+                ownership.Add($$"""
+                    {{(keyedObjectives ? ResultFlowBoundaries.LegacyRowSql("O") : "1")}} AND
+                    {{(keyedSteps ? ResultFlowBoundaries.LegacyRowSql("F") : "1")}} AND
+                    TRIM(O."SN") <> '' AND F."Id" <= O."ResultId" AND
+                    F."Id" > MAX(0, {{ResultFlowBoundaries.PreviousResultIdSql("O", excludeKeyedPredecessors: keyedObjectives)}})
+                    """);
+            }
+            if (ownership.Count == 0)
+                return db.Deleteable<ProjectARVRReuslt>().Where(item => item.CreateTime < cutoffDate).ExecuteCommand();
+
+            string sql = $$"""
+                DELETE FROM "ARVRReuslt" AS F
+                WHERE F."CreateTime" < @cutoff
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM "ObjectiveTestResultRecord" AS O
+                      WHERE O."SN" = F."SN"
+                        AND (O."UpdateTime" >= @cutoff OR O."UpdateTime" IS NULL)
+                        AND (({{string.Join(") OR (", ownership)}}))
+                  );
+                """;
+            int deleted = db.Ado.ExecuteCommand(sql, new SugarParameter("@cutoff", cutoffDate));
+            if (hasLegacyBounds)
+                ResultFlowBoundaries.PreserveExpired(db, cutoffDate, excludeKeyed: keyedObjectives);
+            return deleted;
+        }
+
+        private static HashSet<string> ReadColumns(SqlSugarClient db, string table) =>
+            db.Ado.SqlQuery<string>("SELECT name FROM temp.pragma_table_info(@tableName, 'main');",
+                new SugarParameter("@tableName", table)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         public DatabaseCleanupExecutionResult CleanupAll()
         {
             return ResultJsonPayloadStorage.RunDatabaseMaintenance(CleanupAllCore);
         }
 
-        private static DatabaseCleanupExecutionResult CleanupAllCore()
+        private DatabaseCleanupExecutionResult CleanupAllCore()
         {
-            if (!File.Exists(ViewResultManager.SqliteDbPath))
+            string databasePath = DatabasePath;
+            if (!File.Exists(databasePath))
             {
                 return new DatabaseCleanupExecutionResult
                 {
@@ -115,7 +174,7 @@ namespace ProjectARVRPro
                 };
             }
 
-            using var db = CreateDbClient();
+            using var db = CreateDbClient(databasePath);
             int deletedResultRows;
             int deletedObjectiveRows;
             db.Ado.BeginTran();
@@ -124,6 +183,7 @@ namespace ProjectARVRPro
                 // Open history and export views may still read payloads by their original row IDs.
                 deletedResultRows = db.Deleteable<ProjectARVRReuslt>().ExecuteCommand();
                 deletedObjectiveRows = db.Deleteable<ObjectiveTestResultRecord>().ExecuteCommand();
+                ResultFlowBoundaries.ClearIfPresent(db);
                 db.Ado.CommitTran();
             }
             catch
@@ -148,9 +208,9 @@ namespace ProjectARVRPro
             return ResultJsonPayloadStorage.RunDatabaseMaintenance(CreateBackupCore);
         }
 
-        private static DatabaseCleanupBackupResult CreateBackupCore()
+        private DatabaseCleanupBackupResult CreateBackupCore()
         {
-            string databasePath = ViewResultManager.SqliteDbPath;
+            string databasePath = DatabasePath;
             if (!File.Exists(databasePath))
                 throw new FileNotFoundException("ARVRPro SQLite 数据库文件不存在。", databasePath);
 
@@ -240,9 +300,9 @@ namespace ProjectARVRPro
             return ResultJsonPayloadStorage.RunDatabaseMaintenance(ExecuteMigrationCore);
         }
 
-        private static DatabaseCleanupExecutionResult ExecuteMigrationCore()
+        private DatabaseCleanupExecutionResult ExecuteMigrationCore()
         {
-            LegacyResultJsonMigrationReport report = LegacyResultJsonMigration.Execute(ViewResultManager.SqliteDbPath);
+            LegacyResultJsonMigrationReport report = LegacyResultJsonMigration.Execute(DatabasePath);
             RefreshArvrWindowIfOpen();
 
             int migrated = report.ViewResultRowsMigrated + report.ObjectiveResultRowsMigrated;
@@ -267,11 +327,11 @@ namespace ProjectARVRPro
             return result;
         }
 
-        private static SqlSugarClient CreateDbClient()
+        private static SqlSugarClient CreateDbClient(string databasePath)
         {
             return new SqlSugarClient(new ConnectionConfig
             {
-                ConnectionString = $"Data Source={ViewResultManager.SqliteDbPath};Default Timeout=5",
+                ConnectionString = $"Data Source={databasePath};Default Timeout=5",
                 DbType = DbType.Sqlite,
                 IsAutoCloseConnection = true,
                 InitKeyType = InitKeyType.Attribute,
@@ -289,9 +349,9 @@ namespace ProjectARVRPro
             }
         }
 
-        private static void RefreshArvrWindowIfOpen()
+        private void RefreshArvrWindowIfOpen()
         {
-            if (ProjectWindowInstance.WindowInstance == null || Application.Current?.Dispatcher == null)
+            if (_databasePath != null || ProjectWindowInstance.WindowInstance == null || Application.Current?.Dispatcher == null)
                 return;
 
             Application.Current.Dispatcher.BeginInvoke(() =>

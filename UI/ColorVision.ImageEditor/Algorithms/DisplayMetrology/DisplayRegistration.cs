@@ -4,8 +4,11 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Text.Json;
 using System.Threading;
 
@@ -32,6 +35,10 @@ public sealed partial class DisplayMetrologyProvider
     private static Target LocateIntegerRgbTarget(AlgorithmImageBuffer image, int channel, float[] decoder,
         Rect tile, double contrast, double threshold, CancellationToken token, ref TargetScratch scratch)
     {
+        if (image.Format == AlgorithmImageFormat.Bgr48 && tile.Width * tile.Height >= 128 * 1024
+            && Avx2.IsSupported && Ssse3.IsSupported && Sse41.IsSupported)
+            return LocatePackedRgb48Target(image, channel, decoder, tile, contrast, threshold, token, ref scratch);
+
         float[] values = GetTargetValues(tile, ref scratch);
         int bytes = image.Format.BitsPerChannel() / 8;
         int pixelBytes = 3 * bytes;
@@ -54,6 +61,139 @@ public sealed partial class DisplayMetrologyProvider
             }
         }
         return AnalyzeTarget(values, tile, contrast, threshold, token, ref scratch);
+    }
+
+    private static Target LocatePackedRgb48Target(AlgorithmImageBuffer image, int channel, float[] decoder,
+        Rect tile, double contrast, double threshold, CancellationToken token, ref TargetScratch scratch)
+    {
+        var source = new Rgb48TargetTile(image, channel, tile);
+        var (minimumCode, maximumCode) = source.FindExtrema(token);
+        float minimum = decoder[minimumCode];
+        float range = decoder[maximumCode] - minimum;
+        if (range < contrast) return new(false, "low_contrast");
+
+        // Find the first code that meets the same inclusive double threshold after
+        // rounded Float32 subtraction, including nonlinear decoder output.
+        double cutoff = range * threshold;
+        int low = minimumCode, high = maximumCode;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (decoder[middle] - minimum >= cutoff) high = middle;
+            else low = middle + 1;
+        }
+
+        int tilePixels = tile.Width * tile.Height;
+        if (scratch.Mask == null || scratch.Mask.Length < tilePixels)
+            scratch.Mask = new byte[tilePixels];
+        byte[] mask = scratch.Mask;
+        if (scratch.Values == null || scratch.Values.Length < tilePixels)
+            scratch.Values = GC.AllocateUninitializedArray<float>(tilePixels);
+        float[] values = scratch.Values;
+        int foreground = source.MarkForeground((ushort)low, mask, decoder, minimum, values, token);
+        return FinishTarget(values, mask, tile, foreground, token, ref scratch);
+    }
+
+    private readonly ref struct Rgb48TargetTile
+    {
+        private readonly ReadOnlySpan<byte> _data;
+        private readonly int _stride, _start, _width, _height, _channelOffset;
+        private readonly Vector128<byte> _firstMask, _secondMask, _thirdMask;
+
+        public Rgb48TargetTile(AlgorithmImageBuffer image, int channel, Rect tile)
+        {
+            _data = image.Data.Span;
+            _stride = image.Stride;
+            _start = tile.Y * _stride + tile.X * 6;
+            _width = tile.Width;
+            _height = tile.Height;
+            _channelOffset = channel * sizeof(ushort);
+            _firstMask = SelectBgr48ChannelBytes(_channelOffset, 0);
+            _secondMask = SelectBgr48ChannelBytes(_channelOffset, Vector128<byte>.Count);
+            _thirdMask = SelectBgr48ChannelBytes(_channelOffset, Vector128<byte>.Count * 2);
+        }
+
+        private ReadOnlySpan<byte> Row(int y) => _data.Slice(_start + y * _stride, _width * 6);
+
+        private Vector128<ushort> ReadCodes(ref byte input, int offset)
+        {
+            var first = Ssse3.Shuffle(Vector128.LoadUnsafe(ref input, (nuint)offset), _firstMask);
+            var second = Ssse3.Shuffle(Vector128.LoadUnsafe(ref input, (nuint)(offset + 16)), _secondMask);
+            var third = Ssse3.Shuffle(Vector128.LoadUnsafe(ref input, (nuint)(offset + 32)), _thirdMask);
+            return (first | second | third).AsUInt16();
+        }
+
+        public (ushort Minimum, ushort Maximum) FindExtrema(CancellationToken token)
+        {
+            Vector128<ushort> minima = Vector128.Create(ushort.MaxValue), maxima = Vector128<ushort>.Zero;
+            ushort minimum = ushort.MaxValue, maximum = 0;
+            int lanes = Vector128<ushort>.Count;
+            for (int y = 0; y < _height; y++)
+            {
+                token.ThrowIfCancellationRequested();
+                ReadOnlySpan<byte> row = Row(y);
+                ref byte source = ref MemoryMarshal.GetReference(row);
+                int x = 0;
+                for (; x <= _width - lanes; x += lanes)
+                {
+                    Vector128<ushort> codes = ReadCodes(ref source, x * 6);
+                    minima = Sse41.Min(minima, codes);
+                    maxima = Sse41.Max(maxima, codes);
+                }
+                for (; x < _width; x++)
+                {
+                    ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row[(x * 6 + _channelOffset)..]);
+                    minimum = Math.Min(minimum, code);
+                    maximum = Math.Max(maximum, code);
+                }
+            }
+            for (int lane = 0; lane < lanes; lane++)
+            {
+                minimum = Math.Min(minimum, minima.GetElement(lane));
+                maximum = Math.Max(maximum, maxima.GetElement(lane));
+            }
+            return (minimum, maximum);
+        }
+
+        public unsafe int MarkForeground(ushort firstCode, byte[] mask, float[] decoder, float minimum, float[] values, CancellationToken token)
+        {
+            int foreground = 0, lanes = Vector128<ushort>.Count;
+            Vector128<ushort> cutoff = Vector128.Create(firstCode);
+            var background = Vector256.Create(minimum);
+            ref float signal = ref MemoryMarshal.GetArrayDataReference(values);
+            ref byte firstMask = ref MemoryMarshal.GetArrayDataReference(mask);
+            fixed (float* lookup = decoder)
+            for (int y = 0; y < _height; y++)
+            {
+                token.ThrowIfCancellationRequested();
+                ReadOnlySpan<byte> row = Row(y);
+                ref byte source = ref MemoryMarshal.GetReference(row);
+                int destination = y * _width;
+                int x = 0;
+                for (; x <= _width - lanes; x += lanes)
+                {
+                    Vector128<ushort> codes = ReadCodes(ref source, x * 6);
+                    var included = Vector128.Equals(Sse41.Max(codes, cutoff), codes).AsInt16();
+                    Vector128<byte> markers = Sse2.PackSignedSaturate(included, Vector128<short>.Zero).AsByte();
+                    uint marks = markers.ExtractMostSignificantBits();
+                    if (marks == 0) continue;
+                    int start = destination + x;
+                    var adjusted = Avx2.GatherVector256(lookup, Avx2.ConvertToVector256Int32(codes), sizeof(float)) - background;
+                    adjusted.StoreUnsafe(ref signal, (nuint)start);
+                    Unsafe.WriteUnaligned(ref Unsafe.Add(ref firstMask, start), markers.AsUInt64().ToScalar());
+                    foreground += BitOperations.PopCount(marks);
+                }
+                for (; x < _width; x++)
+                {
+                    ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row[(x * 6 + _channelOffset)..]);
+                    if (code < firstCode) continue;
+                    mask[destination + x] = byte.MaxValue;
+                    values[destination + x] = decoder[code] - minimum;
+                    foreground++;
+                }
+            }
+            return foreground;
+        }
     }
 
     private static float[] GetTargetValues(Rect tile, ref TargetScratch scratch)
@@ -103,17 +243,14 @@ public sealed partial class DisplayMetrologyProvider
         if (scratch.Mask == null || scratch.Mask.Length < tilePixels)
             scratch.Mask = new byte[tilePixels];
         byte[] mask = scratch.Mask;
-        double cutoff = range * threshold;
-        int foreground = 0;
-        for (int i = 0; i < tilePixels; i++)
-        {
-            values[i] -= minimum;
-            if (values[i] >= cutoff)
-            {
-                mask[i] = 255;
-                foreground++;
-            }
-        }
+        int foreground = MarkTargetForeground(values, mask, tilePixels, minimum, range * threshold);
+        return FinishTarget(values, mask, tile, foreground, token, ref scratch);
+    }
+
+    private static Target FinishTarget(float[] values, byte[] mask, Rect tile, int foreground,
+        CancellationToken token, ref TargetScratch scratch)
+    {
+        int tilePixels = tile.Width * tile.Height;
         if (scratch.Queue == null || scratch.Queue.Length < foreground)
         {
             int capacity = Math.Max(foreground, Math.Min(tilePixels, (scratch.Queue?.Length ?? 0) * 2));
@@ -139,6 +276,53 @@ public sealed partial class DisplayMetrologyProvider
         if (target.Bounds.X <= 1 || target.Bounds.Y <= 1 || target.Bounds.Right >= tile.Width - 1 || target.Bounds.Bottom >= tile.Height - 1)
             return new(false, "target_clipped");
         return new(true, "", target.X + tile.X, target.Y + tile.Y);
+    }
+
+    private static int MarkTargetForeground(float[] values, byte[] mask, int count, float minimum, double cutoff)
+    {
+        int foreground = 0;
+        int i = 0;
+        if (Vector256.IsHardwareAccelerated && count >= Vector256<float>.Count)
+        {
+            // Preserve the inclusive comparison against the original double threshold.
+            float leastIncluded = (float)cutoff;
+            if (leastIncluded < cutoff) leastIncluded = MathF.BitIncrement(leastIncluded);
+            var cutoffVector = Vector256.Create(leastIncluded);
+            var background = Vector256.Create(minimum);
+            ref float source = ref MemoryMarshal.GetArrayDataReference(values);
+            for (; i <= count - Vector256<float>.Count; i += Vector256<float>.Count)
+            {
+                var adjusted = Vector256.LoadUnsafe(ref source, (nuint)i) - background;
+                uint marks = Vector256.GreaterThanOrEqual(adjusted, cutoffVector).ExtractMostSignificantBits();
+                if (marks == 0) continue;
+                // The flood fill only reads values at marked pixels.
+                adjusted.StoreUnsafe(ref source, (nuint)i);
+                if (marks == byte.MaxValue)
+                {
+                    mask.AsSpan(i, Vector256<float>.Count).Fill(byte.MaxValue);
+                    foreground += Vector256<float>.Count;
+                    continue;
+                }
+                foreground += BitOperations.PopCount(marks);
+                do
+                {
+                    mask[i + BitOperations.TrailingZeroCount(marks)] = byte.MaxValue;
+                    marks &= marks - 1;
+                }
+                while (marks != 0);
+            }
+        }
+        for (; i < count; i++)
+        {
+            float adjusted = values[i] - minimum;
+            if (adjusted >= cutoff)
+            {
+                values[i] = adjusted;
+                mask[i] = byte.MaxValue;
+                foreground++;
+            }
+        }
+        return foreground;
     }
 
     private static void MeasureRgb(AlgorithmExecutionContext context, RgbRegistrationParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
@@ -246,6 +430,52 @@ public sealed partial class DisplayMetrologyProvider
         return means;
     }
 
+    private static (Target Target, (double Blue, double Green, double Red) Means) MeasureIntegerColorTarget(AlgorithmImageBuffer image,
+        Rect tile, float[] decoder, BinocularQualityParameters p, CancellationToken token, ref TargetScratch scratch)
+    {
+        float[] values = GetTargetValues(tile, ref scratch);
+        int channel = p.Channel;
+        double blue = 0, green = 0, red = 0;
+        // Preserve summation order and fill the target tile in the same source scan.
+        bool byteSamples = decoder.Length == 256;
+        int pixelBytes = byteSamples ? 3 : 6;
+        ReadOnlySpan<byte> data = image.Data.Span;
+        int rowBytes = tile.Width * pixelBytes;
+        for (int y = 0; y < tile.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            var row = data.Slice((tile.Y + y) * image.Stride + tile.X * pixelBytes, rowBytes);
+            int index = y * tile.Width;
+            if (byteSamples)
+            {
+                for (int x = 0; x < row.Length; x += 3)
+                {
+                    float b = decoder[row[x]], g = decoder[row[x + 1]], r = decoder[row[x + 2]];
+                    blue += b;
+                    green += g;
+                    red += r;
+                    values[index++] = channel == 0 ? b : channel == 1 ? g : r;
+                }
+            }
+            else
+            {
+                for (int x = 0; x < row.Length; x += 6)
+                {
+                    float b = decoder[BinaryPrimitives.ReadUInt16LittleEndian(row[x..])];
+                    float g = decoder[BinaryPrimitives.ReadUInt16LittleEndian(row[(x + 2)..])];
+                    float r = decoder[BinaryPrimitives.ReadUInt16LittleEndian(row[(x + 4)..])];
+                    blue += b;
+                    green += g;
+                    red += r;
+                    values[index++] = channel == 0 ? b : channel == 1 ? g : r;
+                }
+            }
+        }
+        long area = (long)tile.Width * tile.Height;
+        var target = AnalyzeTarget(values, tile, p.MinimumContrast, 0.5, token, ref scratch);
+        return (target, (blue / area, green / area, red / area));
+    }
+
     private static void MeasureBinocular(AlgorithmExecutionContext context, BinocularQualityParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
         if (context.Inputs[0].Name != "left" || context.Inputs[1].Name != "right")
@@ -253,7 +483,11 @@ public sealed partial class DisplayMetrologyProvider
         var leftInput = context.Inputs[0].Image;
         var rightInput = context.Inputs[1].Image;
         bool color = leftInput.Format.Channels() >= 3;
-        var channelMeans = color && !p.MeasureAlignment ? BinocularIntegerColorMeans(leftInput, rightInput, p, token) : null;
+        float[]? alignmentDecoder = color && p.MeasureAlignment
+            ? CreateIntegerSignalDecoder(leftInput.Format, p.DecodeExponent, leftInput.Width * leftInput.Height) : null;
+        var channelMeans = alignmentDecoder != null
+            ? new (double Left, double Right)[p.Rows * p.Columns, 3]
+            : color && !p.MeasureAlignment ? BinocularIntegerColorMeans(leftInput, rightInput, p, token) : null;
         float[]? left = channelMeans == null ? ReadSignal(leftInput, p.Channel, p.DecodeExponent, token) : null;
         float[]? right = channelMeans == null ? ReadSignal(rightInput, p.Channel, p.DecodeExponent, token) : null;
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
@@ -264,8 +498,20 @@ public sealed partial class DisplayMetrologyProvider
         foreach (var (index, bounds) in Grid(leftInput.Width, leftInput.Height, p))
         {
             token.ThrowIfCancellationRequested();
-            var a = p.MeasureAlignment ? LocateTarget(left!, leftInput.Width, bounds, p.MinimumContrast, 0.5, token, ref scratch) : new Target(false, "alignment_disabled");
-            var b = p.MeasureAlignment ? LocateTarget(right!, leftInput.Width, bounds, p.MinimumContrast, 0.5, token, ref scratch) : new Target(false, "alignment_disabled");
+            Target a, b;
+            if (alignmentDecoder != null)
+            {
+                (a, var l) = MeasureIntegerColorTarget(leftInput, bounds, alignmentDecoder, p, token, ref scratch);
+                (b, var r) = MeasureIntegerColorTarget(rightInput, bounds, alignmentDecoder, p, token, ref scratch);
+                channelMeans![index, 0] = (l.Blue, r.Blue);
+                channelMeans[index, 1] = (l.Green, r.Green);
+                channelMeans[index, 2] = (l.Red, r.Red);
+            }
+            else
+            {
+                a = p.MeasureAlignment ? LocateTarget(left!, leftInput.Width, bounds, p.MinimumContrast, 0.5, token, ref scratch) : new(false, "alignment_disabled");
+                b = p.MeasureAlignment ? LocateTarget(right!, leftInput.Width, bounds, p.MinimumContrast, 0.5, token, ref scratch) : new(false, "alignment_disabled");
+            }
             bool valid = a.Valid && b.Valid;
             (double meanLeft, double meanRight) = channelMeans != null
                 ? channelMeans[index, p.Channel]
@@ -309,7 +555,6 @@ public sealed partial class DisplayMetrologyProvider
         Table(artifacts, "binocular-field", ["cell", "alignmentValid", "reason", "dx_px", "dy_px", "leftSignal", "rightSignal", "rightOverLeft"], rows);
         if (color)
         {
-            if (p.MeasureAlignment) channelMeans = BinocularIntegerColorMeans(leftInput, rightInput, p, token);
             var channelRows = new List<IReadOnlyDictionary<string, JsonElement>>();
             float[]? extraLeft = null, extraRight = null;
             for (int channel = 0; channel < 3; channel++)

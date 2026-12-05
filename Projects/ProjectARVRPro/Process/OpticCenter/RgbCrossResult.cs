@@ -58,6 +58,11 @@ internal static class RgbCrossResultParser
         using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None, MaxDepth = 64 };
         JObject root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
         if (reader.Read()) throw new InvalidDataException("JSON 结果后存在额外内容。");
+        return ParseDocument(root);
+    }
+
+    private static RgbCrossViewResult ParseDocument(JObject root)
+    {
         if (root["schemaId"] == null && root["algorithmId"] == null) return ParseCompact(root);
         var result = new RgbCrossViewResult();
         bool portable = root["schemaId"] != null;
@@ -99,7 +104,11 @@ internal static class RgbCrossResultParser
                 var payload = artifacts.SingleOrDefault(a => a["kind"]?.Value<string>() == "structuredData" && a["name"]?.Value<string>() == "rgb-cross-measurement")?["data"] as JObject
                     ?? throw new InvalidDataException("缺少十字结构化测量结果。");
                 Require(payload["schemaId"]?.Value<string>() == "colorvision.rgb-cross-measurement", "缺少十字测量协议。");
-                var parsed = Parse(payload.ToString(Formatting.None));
+                // The outer reader already validates duplicate members and depth for the payload.
+                // Keep the previous JSON round trip when it would normalize a non-finite number to a string.
+                var parsed = ContainsNonFiniteNumber(payload)
+                    ? Parse(payload.ToString(Formatting.None))
+                    : ParseDocument(payload);
                 Require(parsed.AlgorithmVersion == result.AlgorithmVersion && parsed.MeasurementId == result.MeasurementId, "结构化结果与执行标识不一致。");
                 return parsed;
             }
@@ -270,14 +279,19 @@ internal static class RgbCrossResultParser
 
     internal static void PopulateComparisons(RgbCrossPoint point)
     {
-        var green = point.Channels.SingleOrDefault(c => c.Name == "G");
         foreach (string channel in new[] { "R", "B" })
         {
-            var value = point.Channels.SingleOrDefault(c => c.Name == channel);
             if (!point.Comparisons.TryGetValue(channel + "-G", out var comparison))
                 point.Comparisons[channel + "-G"] = comparison = new();
-            comparison.Value = green != null && value != null ? Offsets(value, green).Select(Math.Abs).Max() : null;
+            comparison.Value = MeasureSeparation(point, channel);
         }
+    }
+
+    internal static double? MeasureSeparation(RgbCrossPoint point, string channel)
+    {
+        var green = point.Channels?.SingleOrDefault(c => c.Name == "G");
+        var value = point.Channels?.SingleOrDefault(c => c.Name == channel);
+        return green != null && value != null ? Offsets(value, green).Select(Math.Abs).Max() : null;
     }
 
     private static void ValidateComparisons(JToken row, RgbCrossPoint point)
@@ -314,4 +328,17 @@ internal static class RgbCrossResultParser
     private static RgbCrossRectangle Rectangle(double x, double y, double width, double height) { Require(x >= 0 && y >= 0 && width > 0 && height > 0 && x + width <= int.MaxValue && y + height <= int.MaxValue, "矩形坐标无效。"); return new(x, y, width, height); }
     internal static bool Inside(RgbCrossRectangle r, RgbCrossRectangle bounds) => r.X >= bounds.X && r.Y >= bounds.Y && r.X + r.Width <= bounds.X + bounds.Width + 1e-6 && r.Y + r.Height <= bounds.Y + bounds.Height + 1e-6;
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    private static bool ContainsNonFiniteNumber(JContainer container)
+    {
+        for (JToken? token = container.First; token != null; token = token.Next)
+        {
+            if (token is JValue { Value: double number } && !double.IsFinite(number))
+                return true;
+            if (token is JContainer child && ContainsNonFiniteNumber(child))
+                return true;
+        }
+
+        return false;
+    }
 }

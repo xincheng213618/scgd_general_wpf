@@ -1,6 +1,9 @@
 using OpenCvSharp;
 using System;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace ColorVision.ImageEditor.Algorithms
 {
@@ -69,18 +72,36 @@ namespace ColorVision.ImageEditor.Algorithms
             }
 
             bool floating = depth == MatType.CV_32F || depth == MatType.CV_64F;
-            if (source.Channels() != 4)
+            int channelCount = source.Channels();
+            bool bandFloatingTone = depth == MatType.CV_32F && useDestinationAsWorkingBuffer
+                && source.Total() >= 2 * 1024 * 1024;
+            if (channelCount != 4)
             {
                 if (floating && useDestinationAsWorkingBuffer)
                 {
                     // Float input is already at the working depth and nominal scale.
                     Mat destination = RequestDestination(createDestination, cancellationToken);
-                    source.CopyTo(destination);
-                    AdjustNormalizedTone(destination, source.Type(), alpha, beta, gammaValue, cancellationToken);
+                    if (bandFloatingTone && channelCount is 1 or 3
+                        && destination.Rows == source.Rows && destination.Cols == source.Cols
+                        && destination.Type() == source.Type() && destination.IsContinuous())
+                        AdjustFloatingToneInBands(source, destination, alpha, beta, gammaValue, cancellationToken);
+                    else
+                    {
+                        source.CopyTo(destination);
+                        AdjustNormalizedTone(destination, source.Type(), alpha, beta, gammaValue, cancellationToken);
+                    }
                     cancellationToken.ThrowIfCancellationRequested();
                     return;
                 }
                 ApplyToneAdjustment(source, createDestination, alpha, beta, gammaValue, maximum, cancellationToken);
+                return;
+            }
+
+            if (bandFloatingTone)
+            {
+                Mat destination = RequestDestination(createDestination, cancellationToken);
+                AdjustFloatingBgraToneInBands(source, destination, alpha, beta, gammaValue, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 return;
             }
 
@@ -116,13 +137,88 @@ namespace ColorVision.ImageEditor.Algorithms
             Cv2.GaussianBlur(source, destination, new OpenCvSharp.Size(EnsureOdd(kernelSize), EnsureOdd(kernelSize)), sigma);
         }
 
-        public static void MedianBlur(Mat source, Mat destination, int kernelSize)
+        public static void MedianBlur(Mat source, Mat destination, int kernelSize, CancellationToken cancellationToken = default)
         {
-            Cv2.MedianBlur(source, destination, EnsureOdd(kernelSize));
+            int kernel = EnsureOdd(kernelSize);
+            if (kernel != 5 || !TryMedianFiveInBands(source, destination, cancellationToken))
+                Cv2.MedianBlur(source, destination, kernel);
         }
 
-        public static void Sharpen(Mat source, Mat destination)
+        private static bool TryMedianFiveInBands(Mat source, Mat destination, CancellationToken cancellationToken)
         {
+            MatType depth = source.Depth();
+            if ((depth != MatType.CV_8U && depth != MatType.CV_16U) || source.Channels() is not (1 or 3 or 4)
+                || source.Total() < 1024 * 1024 || source.Rows < 64
+                || source.Data == destination.Data || OverlapsAtDifferentOffsets(source, destination))
+                return false;
+
+            const int radius = 2;
+            const int workerBufferBytes = 2 * 1024 * 1024;
+            long rowBytes = source.Cols * source.ElemSize();
+            int rowsPerBand = (int)Math.Min(32, workerBufferBytes / rowBytes - 2 * radius);
+            if (rowsPerBand < 8) return false;
+            int height = source.Rows;
+            int bandCount = (height - 1) / rowsPerBand + 1;
+            int workers = Math.Min(bandCount, Math.Min(8, Math.Min(Environment.ProcessorCount, Cv2.GetNumThreads())));
+            if (workers < 2) return false;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            destination.Create(source.Rows, source.Cols, source.Type());
+            Parallel.For(0, workers, new ParallelOptions { CancellationToken = cancellationToken, TaskScheduler = TaskScheduler.Default }, worker =>
+            {
+                using Mat filtered = new();
+                int first = (int)((long)bandCount * worker / workers);
+                int last = (int)((long)bandCount * (worker + 1) / workers);
+                for (int band = first; band < last; band++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int top = band * rowsPerBand;
+                    int end = top + Math.Min(rowsPerBand, height - top);
+                    // Keep two neighboring rows so replication occurs only at the original image edges.
+                    int beginHalo = Math.Max(0, top - radius);
+                    int endHalo = end + Math.Min(radius, height - end);
+                    using Mat input = source.RowRange(beginHalo, endHalo);
+                    Cv2.MedianBlur(input, filtered, 5);
+                    using Mat centralRows = filtered.RowRange(top - beginHalo, end - beginHalo);
+                    using Mat output = destination.RowRange(top, end);
+                    centralRows.CopyTo(output);
+                }
+            });
+            return true;
+        }
+
+        private static readonly SemaphoreSlim SharpenWorker = new(1, 1);
+
+        public static void Sharpen(Mat source, Mat destination, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Avx2.IsSupported && Sse41.IsSupported && source.Type() == MatType.CV_16UC3
+                && source.Total() >= 24 * 1024 * 1024 && source.Rows >= 64 && source.Cols >= 64
+                && source.Cols <= int.MaxValue / 3 && !source.IsSubmatrix()
+                && source.Data != destination.Data && !OverlapsAtDifferentOffsets(source, destination))
+            {
+                int workers = Math.Min(4, Math.Min(Environment.ProcessorCount, Cv2.GetNumThreads()));
+                if (workers > 1 && SharpenWorker.Wait(0, cancellationToken))
+                {
+                    try
+                    {
+                        int height = source.Rows;
+                        destination.Create(height, source.Cols, source.Type());
+                        Parallel.For(0, workers, new ParallelOptions
+                        {
+                            CancellationToken = cancellationToken, MaxDegreeOfParallelism = workers, TaskScheduler = TaskScheduler.Default,
+                        }, worker => SharpenUInt16Rows(source, destination, (int)((long)height * worker / workers),
+                            (int)((long)height * (worker + 1) / workers), cancellationToken));
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return;
+                    }
+                    finally
+                    {
+                        SharpenWorker.Release();
+                    }
+                }
+            }
+
             using Mat kernel = Mat.FromArray(new float[,]
             {
                 { 0, -1, 0 },
@@ -130,6 +226,47 @@ namespace ColorVision.ImageEditor.Algorithms
                 { 0, -1, 0 },
             });
             Cv2.Filter2D(source, destination, source.Depth(), kernel);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        private static unsafe void SharpenUInt16Rows(Mat source, Mat destination, int top, int end, CancellationToken cancellationToken)
+        {
+            const int channels = 3;
+            int samples = source.Cols * channels;
+            int lastRow = source.Rows - 1, lastInteriorSample = samples - channels;
+            long sourceStride = source.Step(), outputStride = destination.Step();
+            byte* input = (byte*)source.Data;
+            byte* output = (byte*)destination.Data;
+            for (int y = top; y < end; y++)
+            {
+                if ((y & 31) == 0) cancellationToken.ThrowIfCancellationRequested();
+                ushort* center = (ushort*)(input + y * sourceStride);
+                // Filter2D uses REFLECT_101 on the outside of the independent source image.
+                ushort* upper = (ushort*)(input + (y == 0 ? 1 : y - 1) * sourceStride);
+                ushort* lower = (ushort*)(input + (y == lastRow ? lastRow - 1 : y + 1) * sourceStride);
+                ushort* result = (ushort*)(output + y * outputStride);
+                int x = 0;
+                for (; x < channels; x++)
+                    result[x] = (ushort)Math.Clamp(5 * center[x] - upper[x] - lower[x] - 2 * center[x + channels], 0, ushort.MaxValue);
+
+                int vectorEnd = lastInteriorSample - Vector256<int>.Count;
+                for (; x <= vectorEnd; x += Vector256<int>.Count)
+                {
+                    Vector256<int> value = Avx2.ConvertToVector256Int32(center + x);
+                    value = (value << 2) + value
+                        - Avx2.ConvertToVector256Int32(upper + x)
+                        - Avx2.ConvertToVector256Int32(lower + x)
+                        - Avx2.ConvertToVector256Int32(center + x - channels)
+                        - Avx2.ConvertToVector256Int32(center + x + channels);
+                    Sse41.PackUnsignedSaturate(value.GetLower(), value.GetUpper()).Store(result + x);
+                }
+                for (; x < lastInteriorSample; x++)
+                    result[x] = (ushort)Math.Clamp(5 * center[x] - upper[x] - lower[x] - center[x - channels] - center[x + channels], 0, ushort.MaxValue);
+                for (; x < samples; x++)
+                    result[x] = (ushort)Math.Clamp(5 * center[x] - upper[x] - lower[x] - 2 * center[x - channels], 0, ushort.MaxValue);
+            }
+            GC.KeepAlive(source);
+            GC.KeepAlive(destination);
         }
 
         public static void Morphology(Mat source, Mat destination, MorphologyOperation operation, int kernelSize, int iterations)
@@ -309,6 +446,29 @@ namespace ColorVision.ImageEditor.Algorithms
             cancellationToken.ThrowIfCancellationRequested();
         }
 
+        internal static void ConvertColorToGrayInBands(Mat source, Mat destination, ColorConversionCodes conversion,
+            MatType destinationType, double scale, CancellationToken cancellationToken)
+        {
+            int height = source.Rows, width = source.Cols;
+            int grayRowBytes = checked(width * (int)source.ElemSize1());
+            int rowsPerBand = Math.Min(height, Math.Max(1, 512 * 1024 / grayRowBytes));
+            destination.Create(height, width, destinationType);
+            using Mat gray = new(rowsPerBand, width, source.Depth());
+            for (int top = 0; top < height;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int end = top + Math.Min(rowsPerBand, height - top);
+                using Mat input = source.RowRange(top, end);
+                using Mat output = destination.RowRange(top, end);
+                using Mat? tail = end - top == rowsPerBand ? null : gray.RowRange(0, end - top);
+                Mat band = tail ?? gray;
+                // Preserve the native-depth grayscale rounding before scaling to the destination.
+                Cv2.CvtColor(input, band, conversion);
+                band.ConvertTo(output, destinationType, scale);
+                top = end;
+            }
+        }
+
         internal static bool OverlapsAtDifferentOffsets(Mat source, Mat destination)
         {
             if (ReferenceEquals(source, destination)) return false;
@@ -349,6 +509,62 @@ namespace ColorVision.ImageEditor.Algorithms
             Mat destination = RequestDestination(createDestination, cancellationToken);
             normalized.ConvertTo(destination, sourceType, maximum);
             cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        private static void AdjustFloatingToneInBands(Mat source, Mat destination, double alpha, double beta, double gamma,
+            CancellationToken cancellationToken)
+        {
+            int width = source.Cols, height = source.Rows;
+            int channelCount = source.Channels();
+            int targetBytes = channelCount == 1 ? 512 * 1024 : 2 * 1024 * 1024;
+            int rowsPerBand = GetToneBandRows(width * channelCount, width * source.ElemSize(), targetBytes);
+            MatType type = source.Type();
+            for (int top = 0; top < height;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int end = top + Math.Min(rowsPerBand, height - top);
+                using Mat input = source.RowRange(top, end);
+                using Mat output = destination.RowRange(top, end);
+                input.CopyTo(output);
+                AdjustNormalizedTone(output, type, alpha, beta, gamma, cancellationToken);
+                top = end;
+            }
+        }
+
+        private static void AdjustFloatingBgraToneInBands(Mat source, Mat destination, double alpha, double beta, double gamma,
+            CancellationToken cancellationToken)
+        {
+            int width = source.Cols, height = source.Rows;
+            int rowsPerBand = GetToneBandRows(width, width * source.ElemSize(), 2 * 1024 * 1024);
+            destination.Create(height, width, MatType.CV_32FC4);
+            using Mat blue = new(), green = new(), red = new();
+            Mat[] inputs = [blue, green, red, source], outputs = [destination];
+            int[] channels = [0, 0, 1, 1, 2, 2, 6, 3];
+            for (int top = 0; top < height;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int end = top + Math.Min(rowsPerBand, height - top);
+                using Mat input = source.RowRange(top, end);
+                using Mat output = destination.RowRange(top, end);
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    Cv2.ExtractChannel(input, inputs[channel], channel);
+                    AdjustNormalizedTone(inputs[channel], MatType.CV_32FC1, alpha, beta, gamma, cancellationToken);
+                }
+                // Read alpha from the input band so its bits never pass through tone arithmetic.
+                inputs[3] = input;
+                outputs[0] = output;
+                Cv2.MixChannels(inputs, outputs, channels);
+                top = end;
+            }
+        }
+
+        private static int GetToneBandRows(int rowSamples, long rowBytes, int targetBytes)
+        {
+            // Keep each complete band on SIMD packet boundaries so the scalar tail stays at the end.
+            int wholeRows = 1;
+            while (((rowSamples & 63) * wholeRows) % 64 != 0) wholeRows *= 2;
+            return (int)Math.Max(1, targetBytes / rowBytes / wholeRows) * wholeRows;
         }
 
         private static void AdjustNormalizedTone(Mat normalized, MatType workingType, double alpha, double beta, double gamma,

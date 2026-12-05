@@ -65,7 +65,7 @@
                          Margin="6,0,12,0"
                          ToolTip="{engine:EngineLang Key='搜索摘要、节点 ID 和详细信息'}"
                          KeyDown="SearchTextBox_KeyDown"/>
-                <Button Grid.Column="8"
+                <Button x:Name="RefreshButton" Grid.Column="8"
                         MinWidth="74"
                         Padding="12,5"
                         Content="{engine:EngineLang Key='刷新'}"

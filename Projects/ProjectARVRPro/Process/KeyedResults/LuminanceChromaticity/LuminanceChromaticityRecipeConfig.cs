@@ -32,6 +32,18 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
         private RecipeBase _CenterLuminance = new(0, 0);
 
         [Category(CategoryName)]
+        public RecipeBase AverageLuminance { get => _AverageLuminance; set { _AverageLuminance = value; OnPropertyChanged(); } }
+        private RecipeBase _AverageLuminance = new(0, 0);
+
+        [Category(CategoryName)]
+        public RecipeBase MaximumLuminance { get => _MaximumLuminance; set { _MaximumLuminance = value; OnPropertyChanged(); } }
+        private RecipeBase _MaximumLuminance = new(0, 0);
+
+        [Category(CategoryName)]
+        public RecipeBase MinimumLuminance { get => _MinimumLuminance; set { _MinimumLuminance = value; OnPropertyChanged(); } }
+        private RecipeBase _MinimumLuminance = new(0, 0);
+
+        [Category(CategoryName)]
         public RecipeBase CenterCIE1931ChromaticCoordinatesx { get => _CenterCIE1931ChromaticCoordinatesx; set { _CenterCIE1931ChromaticCoordinatesx = value; OnPropertyChanged(); } }
         private RecipeBase _CenterCIE1931ChromaticCoordinatesx = new(0, 0);
 

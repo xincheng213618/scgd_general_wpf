@@ -252,12 +252,25 @@ namespace ProjectARVRPro.IntegrationDemo
                     }
 
                     var confirmedMessages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var correlation = new ArvrResultCorrelation(firstEvent, requestMsgId);
                     for (int messageIndex = 0; messageIndex < options.MaxMessages; messageIndex++)
                     {
-                        string json = await reader.ReadMessageAsync(TimeSpan.FromSeconds(options.TimeoutSeconds));
+                        string json;
+                        try
+                        {
+                            json = await reader.ReadMessageAsync(TimeSpan.FromSeconds(options.TimeoutSeconds));
+                        }
+                        catch (TimeoutException) when (correlation.UnconfirmedFinal != null)
+                        {
+                            break;
+                        }
 
                         if (json == null)
+                        {
+                            if (correlation.UnconfirmedFinal != null)
+                                break;
                             throw new InvalidDataException("Connection closed by server before ProjectARVRResult was received.");
+                        }
 
                         Console.WriteLine();
                         Console.WriteLine("Received:");
@@ -266,9 +279,33 @@ namespace ProjectARVRPro.IntegrationDemo
                         Dictionary<string, object> root = ResultParser.DeserializeDictionary(json);
                         string eventName = ResultParser.GetString(root, "EventName");
                         string serialNumber = ResultParser.GetString(root, "SerialNumber");
-                        int responseCode;
-                        if (int.TryParse(ResultParser.GetString(root, "Code"), NumberStyles.Integer, CultureInfo.InvariantCulture, out responseCode) && responseCode < 0)
-                            throw new InvalidOperationException(eventName + " failed. Code=" + responseCode.ToString(CultureInfo.InvariantCulture) + ", Msg=" + ResultParser.GetString(root, "Msg"));
+                        if (eventName == "ProjectARVRResult")
+                        {
+                            ArvrFinalDisposition disposition = correlation.ObserveFinal(serialNumber, json);
+                            if (disposition == ArvrFinalDisposition.Accept)
+                            {
+                                CompleteFinalResult(json, options.OutputDirectory);
+                                return;
+                            }
+
+                            if (disposition == ArvrFinalDisposition.Ignore)
+                            {
+                                Console.WriteLine("Ignored final result for SN={0}; server confirmed SN={1}.", serialNumber, correlation.ConfirmedSerialNumber);
+                                messageIndex--;
+                            }
+                            continue;
+                        }
+
+                        string code = ResultParser.GetString(root, "Code");
+                        ThrowIfResponseFailed(root, eventName, code);
+                        int pendingFinalCount = correlation.PendingFinalCount;
+                        string deferredFinal = correlation.ObserveResponse(eventName, ResultParser.GetString(root, "MsgID"), code, serialNumber);
+                        if (deferredFinal != null)
+                        {
+                            CompleteFinalResult(deferredFinal, options.OutputDirectory);
+                            return;
+                        }
+                        messageIndex -= pendingFinalCount - correlation.PendingFinalCount;
 
                         if (eventName == "SwitchPG")
                         {
@@ -284,23 +321,39 @@ namespace ProjectARVRPro.IntegrationDemo
                             if (options.AutoConfirmAoi || AskYesNo("Send AOITestSwitchImageComplete after AOI image switch?"))
                                 await SendConfirmOnceAsync(stream, confirmedMessages, root, "AoiSwitchPG", "AOITestSwitchImageComplete", string.IsNullOrWhiteSpace(serialNumber) ? options.SerialNumber : serialNumber);
                         }
-                        else if (eventName == "ProjectARVRResult")
-                        {
-                            ParsedProjectArvrResult parsed = ResultParser.ParseJson(json, options.OutputDirectory);
-                            if (parsed.TotalResult == false)
-                                throw new InvalidOperationException("ProjectARVRResult reported failure. TotalResultString=" + parsed.TotalResultString);
-                            Console.WriteLine("Final result received. Demo completed.");
-                            return;
-                        }
                         else
                         {
-                            Console.WriteLine("EventName={0}, Code={1}, Msg={2}", eventName, ResultParser.GetString(root, "Code"), ResultParser.GetString(root, "Msg"));
+                            Console.WriteLine("EventName={0}, Code={1}, Msg={2}", eventName, code, ResultParser.GetString(root, "Msg"));
                         }
+                    }
+
+                    if (correlation.UnconfirmedFinal is string unconfirmedFinal)
+                    {
+                        CompleteFinalResult(unconfirmedFinal, options.OutputDirectory);
+                        return;
                     }
 
                     throw new TimeoutException("Stopped after " + options.MaxMessages.ToString(CultureInfo.InvariantCulture) + " messages without receiving ProjectARVRResult.");
                 }
             }
+        }
+
+        private static void CompleteFinalResult(string json, string outputDirectory)
+        {
+            var root = ResultParser.DeserializeDictionary(json);
+            ThrowIfResponseFailed(root, "ProjectARVRResult", ResultParser.GetString(root, "Code"));
+            ParsedProjectArvrResult parsed = ResultParser.ParseJson(json, outputDirectory);
+            if (ResultParser.GetDictionary(root, "Data") == null || !parsed.TotalResult.HasValue)
+                throw new InvalidDataException("ProjectARVRResult is missing a valid Data.TotalResult.");
+            if (parsed.TotalResult == false)
+                throw new InvalidOperationException("ProjectARVRResult reported failure. TotalResultString=" + parsed.TotalResultString);
+            Console.WriteLine("Final result received. Demo completed.");
+        }
+
+        private static void ThrowIfResponseFailed(Dictionary<string, object> root, string eventName, string code)
+        {
+            if (int.TryParse(code, NumberStyles.Integer, CultureInfo.InvariantCulture, out int responseCode) && responseCode < 0)
+                throw new InvalidOperationException(eventName + " failed. Code=" + responseCode.ToString(CultureInfo.InvariantCulture) + ", Msg=" + ResultParser.GetString(root, "Msg"));
         }
 
         public static async Task<string> SendConfirmOnceAsync(NetworkStream stream, HashSet<string> confirmedMessages, Dictionary<string, object> root, string sourceEventName, string replyEventName, string serialNumber)
@@ -432,7 +485,6 @@ namespace ProjectARVRPro.IntegrationDemo
 
         public static ParsedProjectArvrResult ParseJson(string json, string outputDirectory)
         {
-            Directory.CreateDirectory(outputDirectory);
             ParsedProjectArvrResult parsed = Parse(json);
 
             string timePart = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
@@ -440,21 +492,71 @@ namespace ProjectARVRPro.IntegrationDemo
                 ? "ProjectARVRResult_" + timePart
                 : "ProjectARVRResult_" + SanitizeFileName(parsed.SerialNumber) + "_" + timePart;
 
-            string jsonOutput = Path.Combine(outputDirectory, baseName + ".json");
-            File.WriteAllText(jsonOutput, json, Encoding.UTF8);
-
-            string csvOutput = Path.Combine(outputDirectory, baseName + "_items.csv");
-            WriteCsv(csvOutput, parsed.Items);
-            parsed.SavedJsonPath = jsonOutput;
-            parsed.SavedCsvPath = csvOutput;
+            SaveResultFiles(parsed, outputDirectory, baseName);
 
             Console.WriteLine();
             Console.WriteLine("TotalResult={0}, TotalResultString={1}", parsed.TotalResult.HasValue ? parsed.TotalResult.ToString() : "<null>", parsed.TotalResultString);
             Console.WriteLine("Flattened item count: {0}", parsed.Items.Count);
-            Console.WriteLine("Saved JSON: {0}", jsonOutput);
-            Console.WriteLine("Saved CSV : {0}", csvOutput);
+            Console.WriteLine("Saved JSON: {0}", parsed.SavedJsonPath);
+            Console.WriteLine("Saved CSV : {0}", parsed.SavedCsvPath);
             return parsed;
         }
+
+        private static void SaveResultFiles(ParsedProjectArvrResult parsed, string outputDirectory, string baseName)
+        {
+            Directory.CreateDirectory(outputDirectory);
+            string stagedName = Path.Combine(outputDirectory, ".result-" + Guid.NewGuid().ToString("N"));
+            string stagedJson = stagedName + ".json.tmp";
+            string stagedCsv = stagedName + ".csv.tmp";
+            try
+            {
+                File.WriteAllText(stagedJson, parsed.RawJson, Encoding.UTF8);
+                WriteCsv(stagedCsv, parsed.Items);
+
+                for (int revision = 1; ; revision++)
+                {
+                    string name = revision == 1 ? baseName : baseName + "_" + revision.ToString(CultureInfo.InvariantCulture);
+                    string jsonOutput = Path.Combine(outputDirectory, name + ".json");
+                    string csvOutput = Path.Combine(outputDirectory, name + "_items.csv");
+                    if (IsOccupied(jsonOutput) || IsOccupied(csvOutput))
+                        continue;
+
+                    try { File.Move(stagedJson, jsonOutput); }
+                    catch (IOException) when (IsOccupied(jsonOutput)) { continue; }
+
+                    try { File.Move(stagedCsv, csvOutput); }
+                    catch (Exception error)
+                    {
+                        try { File.Move(jsonOutput, stagedJson); }
+                        catch (Exception rollbackError)
+                        {
+                            throw new IOException("Could not restore the staged result JSON: " + jsonOutput,
+                                new AggregateException(error, rollbackError));
+                        }
+
+                        if (error is IOException && IsOccupied(csvOutput)) continue;
+                        throw;
+                    }
+
+                    parsed.SavedJsonPath = jsonOutput;
+                    parsed.SavedCsvPath = csvOutput;
+                    return;
+                }
+            }
+            finally
+            {
+                foreach (string path in new[] { stagedJson, stagedCsv })
+                {
+                    try { File.Delete(path); }
+                    catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+                    {
+                        Console.Error.WriteLine("Could not remove the staged result file: {0}. {1}", path, error.Message);
+                    }
+                }
+            }
+        }
+
+        private static bool IsOccupied(string path) => File.Exists(path) || Directory.Exists(path);
 
         public static ParsedProjectArvrResult Parse(string json)
         {

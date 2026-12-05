@@ -13,7 +13,7 @@ public sealed class CvcieSparsePoiTests
     [Theory]
     [InlineData(1, 1u, 2048)]
     [InlineData(3, 2u, 683)]
-    public void SparseMeasurementsMatchTheFullSnapshotForMixedShapesAndPreserveNegativeValues(int channels, uint version, int height)
+    public void FileMeasurementsMatchTheFullSnapshotForMixedShapesAndPreserveNegativeValues(int channels, uint version, int height)
     {
         const int width = 1025;
         using var fixture = new Fixture(width, height, channels, version);
@@ -32,6 +32,7 @@ public sealed class CvcieSparsePoiTests
         var sparse = fixture.Source.TryCalculateSparse(requests, CancellationToken.None);
         Assert.True(sparse.HasValue);
         Assert.Equal(channels, sparse.Value.Channels);
+        var mapped = fixture.Source.TryCalculateMapped(requests, CancellationToken.None);
         using (File.Open(fixture.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
 
         using PoiMeasurementBuffer full = fixture.Source.Load(CancellationToken.None);
@@ -39,10 +40,50 @@ public sealed class CvcieSparsePoiTests
             ? PoiMeasurementService.CalculateRegion(full, region, preserveNonPositiveValues: true)
             : PoiMeasurementService.CalculateRaw(full, [request.Point])[0]).ToArray();
         Assert.Equal(expected, sparse.Value.Results);
+        if (mapped is { } mappedResults)
+        {
+            Assert.Equal(channels, mappedResults.Channels);
+            Assert.Equal(expected, mappedResults.Results);
+        }
         Assert.True((channels == 1 ? sparse.Value.Results[0].Y : sparse.Value.Results[0].X) < 0);
 
         File.SetLastWriteTimeUtc(fixture.Path, fixture.Revision.LastWriteTimeUtc.AddMinutes(-5));
         Assert.Throws<CvcieFileChangedException>(() => fixture.Source.TryCalculateSparse(requests, CancellationToken.None));
+        Assert.Throws<CvcieFileChangedException>(() => fixture.Source.TryCalculateMapped(requests, CancellationToken.None));
+    }
+
+    [Fact]
+    public void MappedLargeMixedRegionsMatchSerialResultsAndRetainTheFirstError()
+    {
+        const int width = 1025, height = 1403;
+        using var fixture = new Fixture(width, height, 3, 2);
+        CvcieFilePoiRequest[] requests =
+        [
+            new(new(17, 10, 1, 1, PoiMeasurementShape.Point), null, "first point"),
+            new(default, ClosedPixelRegion.Ellipse(new(170, 170), 130, 130, 17), "first ellipse"),
+            new(default, ClosedPixelRegion.Polygon([new(450, 40), new(710, 40), new(710, 300), new(450, 300)]), "second region"),
+            new(new(200, 300, 49, 43, PoiMeasurementShape.Rect), null, "legacy rectangle"),
+            new(default, ClosedPixelRegion.Ellipse(new(170, 680), 130, 130, 25), "third ellipse"),
+            new(default, ClosedPixelRegion.Polygon([new(450, 550), new(710, 550), new(710, 810), new(450, 810)]), "fourth region"),
+        ];
+        Assert.Null(fixture.Source.TryCalculateSparse(requests, CancellationToken.None));
+        var mapped = fixture.Source.TryCalculateMapped(requests, CancellationToken.None);
+        if (mapped is not { } actual) return; // The temporary volume may not support fixed-disk mapping.
+
+        using PoiMeasurementBuffer full = fixture.Source.Load(CancellationToken.None);
+        PoiMeasurementResult[] expected = CvcieFileMeasurements.CalculateBatch(requests, 3, CancellationToken.None,
+            region => PoiMeasurementService.CalculateRegion(full, region, true),
+            points => PoiMeasurementService.CalculateRaw(full, points)).Results;
+        Assert.Equal(3, actual.Channels);
+        Assert.True(MemoryMarshal.AsBytes(expected.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(actual.Results.AsSpan())));
+
+        var empty = ClosedPixelRegion.Polygon([new(10, 20), new(30, 50), new(10, 20), new(30, 50)]);
+        CvcieFilePoiRequest[] invalid = [.. requests.Take(2), new(default, empty, "first empty region"),
+            .. requests.Skip(2), new(default, empty, "last empty region")];
+        var error = Assert.Throws<ArgumentException>(() => fixture.Source.TryCalculateMapped(invalid, CancellationToken.None));
+        Assert.Contains("first empty region", error.Message);
+        Assert.Throws<OperationCanceledException>(() => fixture.Source.TryCalculateMapped(requests, new CancellationToken(true)));
+        using (File.Open(fixture.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
     }
 
     [Fact]
@@ -69,6 +110,29 @@ public sealed class CvcieSparsePoiTests
         var error = Assert.Throws<ArgumentException>(() => fixture.Source.TryCalculateSparse(
             [new(default, noPixels, "narrow region")], CancellationToken.None));
         Assert.Contains("narrow region", error.Message);
+    }
+
+    [Fact]
+    public void FullWidthSparseCropsMatchFullSnapshotAtDifferentRowOffsets()
+    {
+        const int width = 1025, height = 900;
+        using var fixture = new Fixture(width, height, 3, 2);
+        CvcieFilePoiRequest[] requests =
+        [
+            new(new(width / 2, height - 1, width, 100, PoiMeasurementShape.Rect), null, "clipped rectangle"),
+            new(default, ClosedPixelRegion.Polygon([new(-2, 90), new(width + 2, 90), new(width + 2, 120), new(-2, 120)]), "interior band"),
+            new(new(17, 10, 1, 1, PoiMeasurementShape.Point), null, "point"),
+        ];
+        using PoiMeasurementBuffer full = fixture.Source.Load(CancellationToken.None);
+        PoiMeasurementResult[] expected = requests.Select(request => request.Region is { } region
+            ? PoiMeasurementService.CalculateRegion(full, region, preserveNonPositiveValues: true)
+            : PoiMeasurementService.CalculateRaw(full, [request.Point])[0]).ToArray();
+
+        var sparse = fixture.Source.TryCalculateSparse(requests, CancellationToken.None);
+        Assert.True(sparse.HasValue);
+        Assert.Equal(3, sparse.Value.Channels);
+        Assert.True(MemoryMarshal.AsBytes(expected.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(sparse.Value.Results.AsSpan())));
+        using (File.Open(fixture.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
     }
 
     private sealed class Fixture : IDisposable

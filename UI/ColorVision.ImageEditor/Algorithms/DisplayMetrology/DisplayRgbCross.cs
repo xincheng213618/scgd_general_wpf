@@ -2,11 +2,13 @@
 using OpenCvSharp;
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,14 +47,25 @@ public sealed partial class DisplayMetrologyProvider
         if (input.Format == AlgorithmImageFormat.Bgr48 && BitConverter.IsLittleEndian)
         {
             const int pixelsPerWorker = 1024 * 1024;
+            float[]? decoder = exponent != 1
+                ? GetCrossGammaDecoder(input, exponent, (long)search.Width * search.Height)
+                : null;
+            // A positive exponent preserves code order, so decoding can follow max pooling.
+            double poolExponent = decoder == null ? exponent : 1;
             int workers = Math.Min(8, Math.Min(Environment.ProcessorCount,
                 Math.Min(height, (int)((long)search.Width * search.Height / pixelsPerWorker))));
             if (workers <= 1)
-                PoolBgr48LocatorRows(input, search, exponent, channels, width, step, 0, height, token);
+                PoolBgr48LocatorRows(input, search, poolExponent, channels, width, step, 0, height, token);
             else
                 Parallel.For(0, workers, new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = workers },
-                    worker => PoolBgr48LocatorRows(input, search, exponent, channels, width, step,
+                    worker => PoolBgr48LocatorRows(input, search, poolExponent, channels, width, step,
                         height * worker / workers, height * (worker + 1) / workers, token));
+            if (decoder != null) DecodeBgr48CrossLocator(channels, decoder, token);
+            return (channels, width, height, step);
+        }
+        if (input.Format is AlgorithmImageFormat.Bgr24 or AlgorithmImageFormat.Bgra32)
+        {
+            PoolByteLocatorRows(input, search, exponent, channels, width, height, step, token);
             return (channels, width, height, step);
         }
         ReadOnlySpan<byte> data = input.Data.Span;
@@ -110,6 +123,60 @@ public sealed partial class DisplayMetrologyProvider
             }
         }
         return (channels, width, height, step);
+    }
+
+    private static void PoolByteLocatorRows(AlgorithmImageBuffer input, Rect search, double exponent, float[][] channels,
+        int width, int height, int step, CancellationToken token)
+    {
+        Span<float> decoded = stackalloc float[byte.MaxValue + 1];
+        for (int code = 0; code < decoded.Length; code++)
+        {
+            double normalized = code / 255d;
+            decoded[code] = (float)(exponent == 1 ? normalized : Math.Pow(normalized, exponent));
+        }
+
+        int pixelBytes = input.Format.Channels();
+        bool hasAlpha = pixelBytes == 4;
+        int cellBytes = step * pixelBytes;
+        int rowBytes = search.Width * pixelBytes;
+        ReadOnlySpan<byte> data = input.Data.Span;
+        float[] red = channels[0], green = channels[1], blue = channels[2];
+        for (int py = 0; py < height; py++)
+        {
+            int firstRow = py * step;
+            int endRow = Math.Min(firstRow + step, search.Height);
+            int firstCell = py * width;
+            int endCell = firstCell + width;
+            for (int y = firstRow; y < endRow; y++)
+            {
+                token.ThrowIfCancellationRequested();
+                ReadOnlySpan<byte> row = data.Slice((search.Y + y) * input.Stride + search.X * pixelBytes, rowBytes);
+                for (int cell = firstCell, offset = 0; cell < endCell; cell++)
+                {
+                    int end = Math.Min(offset + cellBytes, rowBytes);
+                    byte b = 0, g = 0, r = 0;
+                    for (; offset < end; offset += pixelBytes)
+                    {
+                        if (hasAlpha && row[offset + 3] != byte.MaxValue)
+                            throw new MeasurementException("transparent_input", "显示计量要求不透明图像。");
+                        b = Math.Max(b, row[offset]);
+                        g = Math.Max(g, row[offset + 1]);
+                        r = Math.Max(r, row[offset + 2]);
+                    }
+                    blue[cell] = Math.Max(blue[cell], b);
+                    green[cell] = Math.Max(green[cell], g);
+                    red[cell] = Math.Max(red[cell], r);
+                }
+            }
+
+            // Positive decoding is monotonic, so maxima can be decoded once the cells are complete.
+            for (int cell = firstCell; cell < endCell; cell++)
+            {
+                red[cell] = decoded[(int)red[cell]];
+                green[cell] = decoded[(int)green[cell]];
+                blue[cell] = decoded[(int)blue[cell]];
+            }
+        }
     }
 
     private static void PoolBgr48LocatorRows(AlgorithmImageBuffer input, Rect search, double exponent, float[][] channels,
@@ -182,6 +249,26 @@ public sealed partial class DisplayMetrologyProvider
         }
     }
 
+    private static void DecodeBgr48CrossLocator(float[][] channels, float[] decoder, CancellationToken token)
+    {
+        foreach (float[] channel in channels)
+        {
+            for (int index = 0; index < channel.Length; index++)
+            {
+                if ((index & 4095) == 0) token.ThrowIfCancellationRequested();
+                // The Float32 round trip of a normalized UInt16 code differs by
+                // less than 0.004 codes, including the Float32 multiplication.
+                int code = (int)(channel[index] * ushort.MaxValue + 0.5f);
+                channel[index] = decoder[code];
+            }
+        }
+    }
+
+    private static float[]? GetCrossGammaDecoder(AlgorithmImageBuffer input, double exponent, long pixels)
+        => input.Format == AlgorithmImageFormat.Bgr48 && exponent != 1 && pixels >= ushort.MaxValue + 1
+            ? CreateIntegerSignalDecoder(input.Format, exponent, ushort.MaxValue + 1)
+            : null;
+
     private static double CrossSample(ReadOnlySpan<byte> data, int offset, int bytes) => bytes == 1 ? data[offset] / 255.0
         : bytes == 2 ? System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, 2)) / 65535.0
         : BitConverter.Int32BitsToSingle(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(data.Slice(offset, 4)));
@@ -192,12 +279,25 @@ public sealed partial class DisplayMetrologyProvider
         int sourceWidth = search.Width, sourceHeight = search.Height;
         var signal = new float[width * height];
         for (int i = 0; i < signal.Length; i++) signal[i] = Math.Max(channels[0][i], Math.Max(channels[1][i], channels[2][i]));
-        var work = (float[])signal.Clone();
-        double minimum = SelectCrossUpperMedian(work, token), contrast = signal.Max() - minimum;
+        const int minimumRadixCells = 512 * 1024;
         // Median/MAD tolerate sparse highlights and hot pixels without a manual noise setting.
-        // Preserve double subtraction and float rounding without fully sorting the locator.
-        for (int i = 0; i < work.Length; i++) work[i] = (float)Math.Abs(signal[i] - minimum);
-        double locatorFloor = minimum + Math.Max(p.MinimumContrast, 6 * SelectCrossUpperMedian(work, token));
+        double minimum;
+        float deviationMedian;
+        if (signal.Length >= minimumRadixCells && input.Format.BitsPerChannel() is 8 or 16)
+        {
+            var histogram = new int[1 << 16];
+            minimum = SelectCrossLocatorMedian(signal, histogram, null, token);
+            deviationMedian = SelectCrossLocatorMedian(signal, histogram, minimum, token);
+        }
+        else
+        {
+            var deviations = (float[])signal.Clone();
+            minimum = SelectCrossUpperMedian(deviations, token);
+            for (int i = 0; i < deviations.Length; i++) deviations[i] = (float)Math.Abs(signal[i] - minimum);
+            deviationMedian = SelectCrossUpperMedian(deviations, token);
+        }
+        double contrast = signal.Max() - minimum;
+        double locatorFloor = minimum + Math.Max(p.MinimumContrast, 6 * deviationMedian);
         candidateCount = 0;
         CrossSlot[] Reject(string reason) => Enumerable.Range(0, p.Rows * p.Columns).Select(_ => new CrossSlot(default, default, reason)).ToArray();
         if (contrast < p.MinimumContrast) return Reject("low_contrast");
@@ -205,10 +305,19 @@ public sealed partial class DisplayMetrologyProvider
         // the configured signal floor, then use that footprint's own peak. A bright
         // row must not remove dimmer rows or split their arms into separate targets.
         var mask = new byte[signal.Length];
-        for (int i = 0; i < signal.Length; i++) if (signal[i] >= locatorFloor) mask[i] = 255;
+        int foregroundPixels = 0;
+        for (int i = 0; i < signal.Length; i++)
+        {
+            if (signal[i] >= locatorFloor)
+            {
+                mask[i] = 255;
+                foregroundPixels++;
+            }
+        }
         var located = new List<Rect>();
         var footprints = new List<Rect>();
-        foreach (var component in Components(mask, signal, width, height, token).Where(c => c.Area >= 5 && c.Bounds.Width >= 3 && c.Bounds.Height >= 3))
+        foreach (var component in Components(mask, signal, width, height, token, new int[foregroundPixels])
+            .Where(c => c.Area >= 5 && c.Bounds.Width >= 3 && c.Bounds.Height >= 3))
         {
             Rect footprint = component.Bounds;
             var rowScores = new double[footprint.Height]; var columnScores = new double[footprint.Width];
@@ -338,12 +447,49 @@ public sealed partial class DisplayMetrologyProvider
         return new(roi, evidence, reason);
     }
 
-    private static float SelectCrossUpperMedian(float[] values, CancellationToken token)
+    private static float SelectCrossLocatorMedian(ReadOnlySpan<float> signal, int[] histogram, double? center,
+        CancellationToken token)
     {
-        // The locator has already validated a nonempty, finite signal. Three-way
+        // Unsigned IEEE-754 words have the same order as nonnegative finite floats.
+        // Source intensity division and float-rounded deviations stay unchanged.
+        const int WordBits = 16;
+        const uint WordMask = (1u << WordBits) - 1;
+        const int BlockSize = 4096;
+        bool deviations = center.HasValue;
+        double middleValue = center.GetValueOrDefault();
+        int rank = signal.Length / 2;
+        uint prefix = 0;
+        for (int shift = WordBits; shift >= 0; shift -= WordBits)
+        {
+            Array.Clear(histogram);
+            for (int start = 0; start < signal.Length; start += BlockSize)
+            {
+                token.ThrowIfCancellationRequested();
+                ReadOnlySpan<float> block = signal.Slice(start, Math.Min(BlockSize, signal.Length - start));
+                foreach (float sample in block)
+                {
+                    float value = deviations ? (float)Math.Abs(sample - middleValue) : sample;
+                    uint bits = BitConverter.SingleToUInt32Bits(value);
+                    if (shift != 0 || (bits >> WordBits) == prefix)
+                        histogram[(int)((bits >> shift) & WordMask)]++;
+                }
+            }
+            int bucket = 0;
+            while (rank >= histogram[bucket]) rank -= histogram[bucket++];
+            prefix = (prefix << WordBits) | (uint)bucket;
+        }
+        return BitConverter.UInt32BitsToSingle(prefix);
+    }
+
+    private static float SelectCrossUpperMedian(float[] values, CancellationToken token)
+        => SelectCrossRank(values, values.Length / 2, token);
+
+    private static T SelectCrossRank<T>(T[] values, int rank, CancellationToken token) where T : IFloatingPointIeee754<T>
+    {
+        // Both the locator and integer profiles supply nonempty, finite signals. Three-way
         // partitioning handles repeated dark values in one pass. Bound the number
         // of partitions and fall back to sorting for adversarial arrangements.
-        int rank = values.Length / 2, left = 0, right = values.Length - 1;
+        int left = 0, right = values.Length - 1;
         int remaining = 2 * BitOperations.Log2((uint)values.Length) + 1;
         while (left < right)
         {
@@ -353,12 +499,12 @@ public sealed partial class DisplayMetrologyProvider
                 Array.Sort(values, left, right - left + 1);
                 return values[rank];
             }
-            float a = values[left], b = values[left + (right - left) / 2], c = values[right];
-            float pivot = Math.Max(Math.Min(a, b), Math.Min(Math.Max(a, b), c));
+            T a = values[left], b = values[left + (right - left) / 2], c = values[right];
+            T pivot = T.Max(T.Min(a, b), T.Min(T.Max(a, b), c));
             int lower = left, scan = left, upper = right;
             while (scan <= upper)
             {
-                float value = values[scan];
+                T value = values[scan];
                 if (value < pivot)
                 {
                     (values[lower], values[scan]) = (values[scan], values[lower]);
@@ -386,41 +532,50 @@ public sealed partial class DisplayMetrologyProvider
         if (evidence.X == 0 || evidence.Y == 0 || evidence.Right >= input.Width || evidence.Bottom >= input.Height)
             return new(false, "cross_clipped");
         int channels = input.Format.Channels(), bytes = input.Format.BitsPerChannel() / 8;
+        bool integerSignal = bytes is 1 or 2;
         var values = new float[roi.Width * roi.Height];
         int histogramBins = bytes == 1 ? byte.MaxValue + 1 : ushort.MaxValue + 1;
         // Integer ROIs can select the exact upper median by counting samples.
         // Positive decoding preserves their ordering, including float rounding ties.
-        // For smaller ROIs, sorting a copy uses less scratch space than the bins.
+        // For smaller integer ROIs, selection uses less scratch space than the bins.
         int[]? histogram = (bytes is 1 or 2) && values.Length >= histogramBins ? new int[histogramBins] : null;
-        ReadOnlySpan<byte> data = input.Data.Span;
-        for (int y = 0; y < roi.Height; y++)
+        if (p.DecodeExponent == 1 || histogram == null
+            || GetCrossGammaDecoder(input, p.DecodeExponent, values.Length) is not { } decoder)
         {
-            token.ThrowIfCancellationRequested();
-            if (histogram != null && bytes == 1)
+            ReadOnlySpan<byte> data = input.Data.Span;
+            for (int y = 0; y < roi.Height; y++)
             {
+                token.ThrowIfCancellationRequested();
+                if (histogram != null && bytes == 1)
+                {
+                    for (int x = 0; x < roi.Width; x++)
+                    {
+                        int offset = (roi.Y + y) * input.Stride + (roi.X + x) * channels + channel;
+                        byte sample = data[offset];
+                        histogram[sample]++;
+                        double value = sample / 255d;
+                        values[y * roi.Width + x] = (float)(p.DecodeExponent == 1 ? value : Math.Pow(value, p.DecodeExponent));
+                    }
+                    continue;
+                }
                 for (int x = 0; x < roi.Width; x++)
                 {
-                    int offset = (roi.Y + y) * input.Stride + (roi.X + x) * channels + channel;
-                    byte sample = data[offset];
-                    histogram[sample]++;
-                    double value = sample / 255d;
+                    int offset = (roi.Y + y) * input.Stride + (roi.X + x) * channels * bytes + channel * bytes;
+                    double value;
+                    if (histogram != null)
+                    {
+                        ushort sample = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, 2));
+                        histogram[sample]++;
+                        value = sample / 65535d;
+                    }
+                    else value = CrossSample(data, offset, bytes);
                     values[y * roi.Width + x] = (float)(p.DecodeExponent == 1 ? value : Math.Pow(value, p.DecodeExponent));
                 }
-                continue;
             }
-            for (int x = 0; x < roi.Width; x++)
-            {
-                int offset = (roi.Y + y) * input.Stride + (roi.X + x) * channels * bytes + channel * bytes;
-                double value;
-                if (histogram != null)
-                {
-                    ushort sample = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset, 2));
-                    histogram[sample]++;
-                    value = sample / 65535d;
-                }
-                else value = CrossSample(data, offset, bytes);
-                values[y * roi.Width + x] = (float)(p.DecodeExponent == 1 ? value : Math.Pow(value, p.DecodeExponent));
-            }
+        }
+        else
+        {
+            DecodeBgr48CrossRoi(input, roi, channel, decoder, values, histogram, token);
         }
         int saturatedSamples = values.Count(value => value >= 1);
         // Sparse dark noise must not become the background level of an entire ROI.
@@ -434,8 +589,13 @@ public sealed partial class DisplayMetrologyProvider
         }
         else
         {
-            var background = (float[])values.Clone(); Array.Sort(background);
-            minimum = background[background.Length / 2];
+            var background = (float[])values.Clone();
+            if (integerSignal) minimum = SelectCrossUpperMedian(background, token);
+            else
+            {
+                Array.Sort(background);
+                minimum = background[background.Length / 2];
+            }
         }
         if (values.Max() - minimum < p.MinimumContrast) return new(false, "low_contrast");
         var rows = new double[roi.Height]; var columns = new double[roi.Width];
@@ -468,7 +628,6 @@ public sealed partial class DisplayMetrologyProvider
             // only serialized scalars, never references to these mutable buffers.
             var profile = new double[transverseLength];
             var scratch = new double[transverseLength];
-            int middle = transverseLength / 2;
             string pointId = $"P{pointIndex + 1}", arm = alongHorizontal ? "horizontal" : "vertical";
             for (int side = 0; side < 2; side++)
             {
@@ -492,14 +651,13 @@ public sealed partial class DisplayMetrologyProvider
                         });
                         profiles.Add(row.EnumerateObject().ToDictionary(property => property.Name, property => property.Value));
                     }
-                    profile.CopyTo(scratch, 0); Array.Sort(scratch);
-                    double low = transverseLength % 2 == 0 ? (scratch[middle - 1] + scratch[middle]) / 2 : scratch[middle];
-                    double high = scratch[^1];
+                    profile.CopyTo(scratch, 0);
+                    double low = CrossProfileMedian(scratch, integerSignal, token);
+                    double high = integerSignal ? profile.Max() : scratch[^1];
                     // The target already passed MinimumContrast. Dim outer arms are judged
                     // against their local noise, not the brighter crossing at the centre.
                     for (int t = 0; t < transverseLength; t++) scratch[t] = Math.Abs(profile[t] - low);
-                    Array.Sort(scratch);
-                    double noise = transverseLength % 2 == 0 ? (scratch[middle - 1] + scratch[middle]) / 2 : scratch[middle];
+                    double noise = CrossProfileMedian(scratch, integerSignal, token);
                     double quantum = bytes == 1 ? 1.0 / 255 : bytes == 2 ? 1.0 / 65535 : 1e-6;
                     if (high - low < Math.Max(6 * noise, 2 * quantum)) { Diagnostic("low_contrast", 0); continue; }
                     for (int t = 0; t < transverseLength; t++) scratch[t] = profile[t] - low;
@@ -531,6 +689,44 @@ public sealed partial class DisplayMetrologyProvider
                 horizontal.RunCount > 1 || vertical.RunCount > 1 ? "multiple_axis_bands" : null,
                 h.MultipleBands + v.MultipleBands > 0 ? "multiple_arm_bands" : null,
                 h.IncompleteCoverage || v.IncompleteCoverage ? "partial_arm_coverage" : null }.Where(w => w != null)));
+    }
+
+    private static void DecodeBgr48CrossRoi(AlgorithmImageBuffer input, Rect roi, int channel, float[] decoder,
+        float[] values, int[] histogram, CancellationToken token)
+    {
+        ReadOnlySpan<byte> data = input.Data.Span;
+        int rowBytes = roi.Width * 6;
+        for (int y = 0; y < roi.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<byte> row = data.Slice((roi.Y + y) * input.Stride + roi.X * 6, rowBytes);
+            Span<float> output = values.AsSpan(y * roi.Width, roi.Width);
+            int offset = channel * 2;
+            for (int x = 0; x < output.Length; x++, offset += 6)
+            {
+                ushort code = BinaryPrimitives.ReadUInt16LittleEndian(row.Slice(offset, 2));
+                histogram[code]++;
+                output[x] = decoder[code];
+            }
+        }
+    }
+
+    private static double CrossProfileMedian(double[] values, bool integerSignal, CancellationToken token)
+    {
+        int middle = values.Length / 2;
+        if (!integerSignal)
+        {
+            // Keep the floating-point path's sorting behavior for signed zeros.
+            Array.Sort(values);
+            return values.Length % 2 == 0 ? (values[middle - 1] + values[middle]) / 2 : values[middle];
+        }
+
+        double upper = SelectCrossRank(values, middle, token);
+        if (values.Length % 2 != 0) return upper;
+        // Selection keeps all lower ranks in the prefix.
+        double lower = values[0];
+        for (int i = 1; i < middle; i++) lower = Math.Max(lower, values[i]);
+        return (lower + upper) / 2;
     }
 
     private static double Median(List<double> values)
@@ -623,33 +819,57 @@ public sealed partial class DisplayMetrologyProvider
         int passedCount = 0;
         int invalidCount = 0;
 
+        CrossSlotReading[]? parallelReadings = null;
+        List<IReadOnlyDictionary<string, JsonElement>>[]? parallelProfiles = null;
+        const int minimumWork = 512 * 1024;
+        const int maximumRegionPixels = 1024 * 1024;
+        int workerCount = Math.Min(4, Environment.ProcessorCount);
+        if (workerCount > 1 && input.Format == AlgorithmImageFormat.Bgr48 && slots.Count(slot => slot.Reason.Length == 0) >= 6
+            && slots.All(slot => (long)slot.Bounds.Width * slot.Bounds.Height <= maximumRegionPixels
+                && (slot.Expanded == null || (long)slot.Expanded.Bounds.Width * slot.Expanded.Bounds.Height <= maximumRegionPixels))
+            && slots.Sum(slot => slot.Reason.Length == 0 ? (long)slot.Bounds.Width * slot.Bounds.Height : 0) >= minimumWork
+            && CrossMeasurementParallelism.Wait(0))
+        {
+            try
+            {
+                var readings = new CrossSlotReading[slots.Length];
+                var slotProfiles = new List<IReadOnlyDictionary<string, JsonElement>>[slots.Length];
+                var failures = new ExceptionDispatchInfo?[workerCount];
+                Parallel.For(0, workerCount, new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = workerCount }, worker =>
+                {
+                    int first = worker * slots.Length / workerCount, end = (worker + 1) * slots.Length / workerCount;
+                    try
+                    {
+                        for (int index = first; index < end; index++)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            var measuredProfiles = new List<IReadOnlyDictionary<string, JsonElement>>();
+                            readings[index] = MeasureCrossSlot(input, slots[index], parameters, token, index, channelNames, channelIndexes, measuredProfiles);
+                            slotProfiles[index] = measuredProfiles;
+                        }
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch (Exception error)
+                    {
+                        failures[worker] = ExceptionDispatchInfo.Capture(error);
+                    }
+                });
+                foreach (ExceptionDispatchInfo? failure in failures) failure?.Throw();
+                parallelReadings = readings;
+                parallelProfiles = slotProfiles;
+            }
+            finally { CrossMeasurementParallelism.Release(); }
+        }
+
         for (int index = 0; index < slots.Length; index++)
         {
             token.ThrowIfCancellationRequested();
-            Rect bounds = slots[index].Bounds;
-            int profileStart = profiles.Count;
-            CrossTarget[] targets = channelIndexes.Select((channel, color) => LocateCross(input, channel, slots[index], parameters, token, index, channelNames[color], profiles)).ToArray();
-            if (slots[index].Expanded is CrossSlot expanded && targets.All(target => target.Valid)
-                && (targets.Any(target => target.HorizontalCoverage < parameters.MinimumArmCoverage || target.VerticalCoverage < parameters.MinimumArmCoverage)
-                    || CrossSamplingBandClipped(slots[index].Evidence, expanded.Evidence)))
-            {
-                // A bright junction can shrink the peak envelope into the arm and move
-                // sampling onto the junction. Retry all colors on one common footprint,
-                // without changing edge thresholds or accepting worse channel coverage.
-                var expandedProfiles = new List<IReadOnlyDictionary<string, JsonElement>>();
-                CrossTarget[] recovered = channelIndexes.Select((channel, color) => LocateCross(input, channel, expanded, parameters, token, index, channelNames[color], expandedProfiles)).ToArray();
-                if (recovered.Where((target, channel) => !target.Valid
-                    || target.HorizontalCoverage < Math.Max(parameters.MinimumArmCoverage, targets[channel].HorizontalCoverage)
-                    || target.VerticalCoverage < Math.Max(parameters.MinimumArmCoverage, targets[channel].VerticalCoverage)
-                    || target.Warning.Split(';', StringSplitOptions.RemoveEmptyEntries)
-                        .Except(targets[channel].Warning.Split(';', StringSplitOptions.RemoveEmptyEntries)).Any()).Any() == false)
-                {
-                    targets = recovered;
-                    bounds = expanded.Bounds;
-                    profiles.RemoveRange(profileStart, profiles.Count - profileStart);
-                    profiles.AddRange(expandedProfiles);
-                }
-            }
+            CrossSlotReading reading = parallelReadings == null
+                ? MeasureCrossSlot(input, slots[index], parameters, token, index, channelNames, channelIndexes, profiles)
+                : parallelReadings[index];
+            if (parallelProfiles != null) profiles.AddRange(parallelProfiles[index]);
+            Rect bounds = reading.Bounds;
+            CrossTarget[] targets = reading.Targets;
             bool valid = targets.All(target => target.Valid);
             string reason = string.Join(";", targets.Select((target, channel) => target.Valid ? null : $"{channelNames[channel]}:{target.Reason}")
                 .Where(value => value != null));
@@ -767,6 +987,40 @@ public sealed partial class DisplayMetrologyProvider
             RgbCrossMeasurementExporter.Create(context.Invocation.InvocationId, context.Descriptor.Version.ToString(),
                 context.Inputs[0].SourceRevision ?? context.Invocation.InvocationId.ToString(), input.Width, input.Height,
                 search, parameters.Rows, parameters.Columns, artifacts)));
+    }
+
+    private readonly record struct CrossSlotReading(Rect Bounds, CrossTarget[] Targets);
+    private static readonly SemaphoreSlim CrossMeasurementParallelism = new(1, 1);
+
+    private static CrossSlotReading MeasureCrossSlot(AlgorithmImageBuffer input, CrossSlot slot,
+        RgbCrossRegistrationParameters parameters, CancellationToken token, int index, string[] channelNames,
+        int[] channelIndexes, List<IReadOnlyDictionary<string, JsonElement>> profiles)
+    {
+        Rect bounds = slot.Bounds;
+        int profileStart = profiles.Count;
+        CrossTarget[] targets = channelIndexes.Select((channel, color) => LocateCross(input, channel, slot, parameters, token, index, channelNames[color], profiles)).ToArray();
+        if (slot.Expanded is CrossSlot expanded && targets.All(target => target.Valid)
+            && (targets.Any(target => target.HorizontalCoverage < parameters.MinimumArmCoverage || target.VerticalCoverage < parameters.MinimumArmCoverage)
+                || CrossSamplingBandClipped(slot.Evidence, expanded.Evidence)))
+        {
+            // A bright junction can shrink the peak envelope into the arm and move
+            // sampling onto the junction. Retry all colors on one common footprint,
+            // without changing edge thresholds or accepting worse channel coverage.
+            var expandedProfiles = new List<IReadOnlyDictionary<string, JsonElement>>();
+            CrossTarget[] recovered = channelIndexes.Select((channel, color) => LocateCross(input, channel, expanded, parameters, token, index, channelNames[color], expandedProfiles)).ToArray();
+            if (recovered.Where((target, channel) => !target.Valid
+                || target.HorizontalCoverage < Math.Max(parameters.MinimumArmCoverage, targets[channel].HorizontalCoverage)
+                || target.VerticalCoverage < Math.Max(parameters.MinimumArmCoverage, targets[channel].VerticalCoverage)
+                || target.Warning.Split(';', StringSplitOptions.RemoveEmptyEntries)
+                    .Except(targets[channel].Warning.Split(';', StringSplitOptions.RemoveEmptyEntries)).Any()).Any() == false)
+            {
+                targets = recovered;
+                bounds = expanded.Bounds;
+                profiles.RemoveRange(profileStart, profiles.Count - profileStart);
+                profiles.AddRange(expandedProfiles);
+            }
+        }
+        return new(bounds, targets);
     }
 
     private static bool CrossSamplingBandClipped(Rect evidence, Rect footprint)

@@ -56,6 +56,7 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
 				_getPreStepParam(input, param);
 				return true;
 			}
+			return false;
 		}
 
 		return base.getPreStepParam(idx, param);
@@ -75,7 +76,7 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
             m_op_end.TransferData(null);
             return;
         }
-        if (e.TargetOption.Data is not CVStartCFC action)
+        if (e.Data is not CVStartCFC action)
         {
             logger.WarnFormat("TargetData Type is not flow common type => {0}", e.TargetOption.DataType.AssemblyQualifiedName);
             return;
@@ -100,7 +101,8 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
         lock (inputSync)
         {
             if (action.HasFinished || action.RuntimeResources.IsDisposed) return;
-            sender.Data = new CVStartCFC(action);
+            execution = new CVStartCFC(action);
+            sender.Data = execution;
             int received = 0;
             for (int index = 0; index < InputOptionsCount; index++)
             {
@@ -121,7 +123,6 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
                     action.ToShortString(), sender.Text, JsonConvert.SerializeObject(action.Data));
             if (received != InputOptionsCount) return;
             readyInputs = (CVStartCFC[])masterInput.Clone();
-            execution = new CVStartCFC(action);
             // Consume the complete set before publishing: a synchronous response can start the next round here.
             ClearInputs();
         }
@@ -134,9 +135,10 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
             CVStartCFC stopped = System.Array.Find(readyInputs, input => { input.NormalizeStopStatus(); return !input.IsRunning; });
             if (stopped != null)
             {
-                execution.SetStatusType(stopped.FlowStatus);
-                FinishFlow(execution);
-                m_op_end.TransferData(execution);
+                var terminal = new CVStartCFC(execution);
+                terminal.SetStatusType(stopped.FlowStatus);
+                FinishFlow(terminal);
+                m_op_end.TransferData(terminal);
             }
             else DoTransferToServer(execution, e);
         }

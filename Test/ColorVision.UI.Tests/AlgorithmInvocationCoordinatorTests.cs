@@ -144,6 +144,59 @@ public sealed class AlgorithmInvocationCoordinatorTests
         Assert.True(coordinator.IsCurrent(retainedClaim));
     }
 
+    [Theory]
+    [InlineData(nameof(AlgorithmInvocationCoordinator.TryRelease))]
+    [InlineData(nameof(AlgorithmInvocationCoordinator.InvalidateScope))]
+    [InlineData(nameof(AlgorithmInvocationCoordinator.InvalidateDocument))]
+    [InlineData(nameof(AlgorithmInvocationCoordinator.InvalidateDocumentRevisionsBefore))]
+    public void RemovingAClaimKeepsItsSharedCancellationSourceActive(string method)
+    {
+        AlgorithmInvocationCoordinator coordinator = new();
+        Guid document = Guid.NewGuid();
+        AlgorithmInvocationScope removedScope = new(document, 1);
+        Guid retainedDocument = method == nameof(AlgorithmInvocationCoordinator.InvalidateDocument) ? Guid.NewGuid() : document;
+        AlgorithmInvocationScope retainedScope = new(retainedDocument, 2);
+        using CancellationTokenSource shared = new();
+        AlgorithmInvocationClaim removed = coordinator.Claim(removedScope, Guid.NewGuid(), Guid.NewGuid(), shared);
+        AlgorithmInvocationClaim retained = coordinator.Claim(retainedScope, Guid.NewGuid(), Guid.NewGuid(), shared);
+
+        bool changed = method switch
+        {
+            nameof(AlgorithmInvocationCoordinator.TryRelease) => coordinator.TryRelease(removed),
+            nameof(AlgorithmInvocationCoordinator.InvalidateScope) => coordinator.InvalidateScope(removedScope),
+            nameof(AlgorithmInvocationCoordinator.InvalidateDocument) => coordinator.InvalidateDocument(document) == 1,
+            nameof(AlgorithmInvocationCoordinator.InvalidateDocumentRevisionsBefore) => coordinator.InvalidateDocumentRevisionsBefore(document, 2) == 1,
+            _ => throw new ArgumentOutOfRangeException(nameof(method)),
+        };
+
+        Assert.True(changed);
+        Assert.False(coordinator.IsCurrent(removed));
+        Assert.True(coordinator.IsCurrent(retained));
+        Assert.False(shared.IsCancellationRequested);
+        Assert.True(coordinator.TryRelease(retained));
+        Assert.True(shared.IsCancellationRequested);
+    }
+
+    [Fact]
+    public void DocumentInvalidationKeepsSourcesReattachedByEarlierCancellationCallbacksActive()
+    {
+        AlgorithmInvocationCoordinator coordinator = new();
+        Guid retiredDocument = Guid.NewGuid();
+        AlgorithmInvocationScope retainedScope = new(Guid.NewGuid(), 2);
+        using CancellationTokenSource first = new();
+        using CancellationTokenSource second = new();
+        coordinator.Claim(new AlgorithmInvocationScope(retiredDocument, 1), Guid.NewGuid(), Guid.NewGuid(), first);
+        coordinator.Claim(new AlgorithmInvocationScope(retiredDocument, 2), Guid.NewGuid(), Guid.NewGuid(), second);
+        using CancellationTokenRegistration firstCallback = first.Token.Register(
+            () => coordinator.Claim(retainedScope, Guid.NewGuid(), Guid.NewGuid(), second));
+        using CancellationTokenRegistration secondCallback = second.Token.Register(
+            () => coordinator.Claim(retainedScope, Guid.NewGuid(), Guid.NewGuid(), first));
+
+        Assert.Equal(2, coordinator.InvalidateDocument(retiredDocument));
+        Assert.True(coordinator.TryGetCurrent(retainedScope, out _));
+        Assert.NotEqual(first.IsCancellationRequested, second.IsCancellationRequested);
+    }
+
     [Fact]
     public void RejectedOrThrowingAcceptanceRestoresThePreviousClaimWithoutCancellation()
     {

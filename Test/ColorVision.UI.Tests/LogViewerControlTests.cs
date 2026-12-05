@@ -1,6 +1,7 @@
 using ColorVision.UI.LogImp;
 using ColorVision.UI.LogImp.Controls;
 using ColorVision.UI.LogImp.Models;
+using System.Collections.Specialized;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -80,6 +81,41 @@ public sealed class LogViewerControlTests
                 if (latestAtTop) Array.Reverse(chronological);
                 Assert.Equal(chronological, viewer.VisibleEntries);
                 Assert.Equal(chronological, list.Items.Cast<LogEntry>());
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnfilteredBulkAppendPublishesTheBatchAndTrimInTheOriginalOrder(bool latestAtTop)
+    {
+        StaTest.Run(() =>
+        {
+            var viewer = new LogViewerControl { ViewerMode = LogViewerMode.Virtualized, MaxEntries = 60 };
+            viewer.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            ListBox list = Assert.IsType<ListBox>(viewer.FindName("EntriesListBox"));
+            list.SetCurrentValue(ItemsControl.ItemsSourceProperty, viewer.VisibleEntries);
+            var stored = Enumerable.Range(0, 60).Select(index => new LogEntry($"stored {index}", LogEntryLevel.Info)).ToArray();
+            var incoming = Enumerable.Range(0, 40).Select(index => new LogEntry($"new {index}", LogEntryLevel.Warning)).ToArray();
+            viewer.SetEntries(stored, latestAtTop);
+            var notifications = new List<(NotifyCollectionChangedAction Action, LogEntry[] Rows)>();
+            ((INotifyCollectionChanged)viewer.VisibleEntries).CollectionChanged += (_, change) =>
+                notifications.Add((change.Action, viewer.VisibleEntries.ToArray()));
+
+            viewer.AppendEntries(incoming, latestAtTop, autoScroll: false);
+
+            var all = stored.Concat(incoming).ToArray();
+            var retained = all.TakeLast(60).ToArray();
+            Assert.Collection(notifications,
+                batch => AssertReset(batch, all),
+                trim => AssertReset(trim, retained));
+            Assert.Equal(latestAtTop ? retained.Reverse() : retained, list.Items.Cast<LogEntry>());
+
+            void AssertReset((NotifyCollectionChangedAction Action, LogEntry[] Rows) change, LogEntry[] expected)
+            {
+                Assert.Equal(NotifyCollectionChangedAction.Reset, change.Action);
+                Assert.Equal(latestAtTop ? expected.Reverse() : expected, change.Rows);
             }
         });
     }

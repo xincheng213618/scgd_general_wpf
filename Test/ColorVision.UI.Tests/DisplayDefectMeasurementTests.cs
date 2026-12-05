@@ -55,9 +55,49 @@ public sealed class DisplayDefectMeasurementTests
     }
 
     [Fact]
+    public async Task AdjacentBrightAndDarkPixelsRemainSeparateCandidates()
+    {
+        const int width = 97, height = 89, x = 48, y = 44;
+        byte[] pixels = new byte[width * height];
+        Array.Fill(pixels, (byte)102);
+        pixels[y * width + x] = 201;
+        pixels[y * width + x + 1] = 25;
+        using var image = new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, pixels);
+
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Defects, new DisplayDefectParameters
+            {
+                BackgroundRadius = 5,
+                AbsoluteThreshold = 0.13,
+            }),
+            Inputs = [new AlgorithmInput { Image = image, Name = "adjacent-defects" }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var candidates = result.GetArtifact<AlgorithmTableArtifact>("defect-candidates")!.Rows;
+        Assert.Collection(candidates,
+            bright => ExpectPoint(bright, "bright_point_candidate", x),
+            dark => ExpectPoint(dark, "dark_point_candidate", x + 1));
+        byte[] expected = new byte[pixels.Length];
+        expected[y * width + x] = 255;
+        expected[y * width + x + 1] = 255;
+        Assert.True(result.GetArtifact<AlgorithmImageArtifact>("candidate-bounds")!.Image.Data.Span.SequenceEqual(expected));
+
+        static void ExpectPoint(IReadOnlyDictionary<string, JsonElement> row, string kind, int left)
+        {
+            Assert.Equal(kind, row["kind"].GetString());
+            Assert.Equal(left, row["x_px"].GetInt32());
+            Assert.Equal(y, row["y_px"].GetInt32());
+            Assert.Equal(1, row["area_px2"].GetInt32());
+        }
+    }
+
+    [Fact]
     public async Task TwoResidualScalesPreserveDefectPolarityAndSourcePixels()
     {
-        const int width = 321, height = 257, stride = width * 2 + 3;
+        const int width = 421, height = 257, stride = width * 2 + 3;
         var pixels = new byte[stride * height];
         Array.Fill(pixels, byte.MaxValue);
         for (int y = 0; y < height; y++)

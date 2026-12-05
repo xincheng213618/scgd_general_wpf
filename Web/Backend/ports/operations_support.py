@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 
 SupportEventResult = Literal[
@@ -17,6 +17,8 @@ SupportEventResult = Literal[
 
 class OperationsSupportStore(Protocol):
     def latest_state(self, host_id: str, session_id: str) -> str | None: ...
+
+    def list_events(self, session_id: str) -> list[dict[str, Any]]: ...
 
     def record_event(
         self,

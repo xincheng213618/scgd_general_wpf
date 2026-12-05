@@ -71,6 +71,8 @@ namespace ProjectKB
         private bool _AppendFalloutSummary = true;
     }
 
+    internal sealed record KBResultHistorySaveFailure(Exception Error, bool RecordCommitted);
+
     public class ViewResultManager : ViewModelBase,IDisposable
     {
         private static ViewResultManager _instance;
@@ -149,46 +151,54 @@ namespace ProjectKB
 
         public void Save(KBCsvDataType dataType)
         {
-            if (!RequireAdmin()) return;
+            KBItemMaster? kbItemMaster = CaptureAuthorizedCsvSelection(RequireAdmin);
+            if (kbItemMaster == null) return;
 
-            if (ViewResluts.Count >0 &&  ViewReslutsSelectedIndex > -1)
+            if (kbItemMaster.GetCsvExportBlockReason() is string reason)
             {
-                if (ViewResluts[ViewReslutsSelectedIndex] is KBItemMaster kbItemMaster)
-                {
-                    try
-                    {
-                        LoadResultPayload(kbItemMaster);
-                    }
-                    catch (Exception ex)
-                    {
-                        MessageBox.Show(
-                            Application.Current.GetActiveWindow(),
-                            LocalizedText.Format($"结果明细读取失败，无法重新导出：{ex.Message}"),
-                            "ProjectKB");
-                        return;
-                    }
-                    string savePath = dataType == KBCsvDataType.Lv ? Config.CsvSavePath : Config.LcCsvSavePath;
-                    string csvpath = BuildCsvPath(kbItemMaster, savePath, dataType);
-                    
-                    using var dialog = new System.Windows.Forms.SaveFileDialog();
-                    dialog.Filter = "CSV files (*.csv) | *.csv";
-                    dialog.FileName = csvpath;
-                    dialog.RestoreDirectory = true;
-                    if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
-                    try
-                    {
-                        kbItemMaster.SaveCsv(dialog.FileName, dataType, Config.AppendFalloutSummary);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        MessageBox.Show(
-                            Application.Current.GetActiveWindow(),
-                            LocalizedText.Format($"CSV 导出失败：{ex.Message}"),
-                            "ProjectKB");
-                    }
-                }
+                MessageBox.Show(Application.Current.GetActiveWindow(), reason, "ProjectKB");
+                return;
             }
 
+            try
+            {
+                LoadCsvExportPayload(kbItemMaster);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    Application.Current.GetActiveWindow(),
+                    LocalizedText.Format($"结果明细读取失败，无法重新导出：{ex.Message}"),
+                    "ProjectKB");
+                return;
+            }
+            string savePath = dataType == KBCsvDataType.Lv ? Config.CsvSavePath : Config.LcCsvSavePath;
+            string csvpath = BuildCsvPath(kbItemMaster, savePath, dataType);
+
+            using var dialog = new System.Windows.Forms.SaveFileDialog();
+            dialog.Filter = "CSV files (*.csv) | *.csv";
+            dialog.FileName = csvpath;
+            dialog.RestoreDirectory = true;
+            if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+            try
+            {
+                kbItemMaster.SaveCsv(dialog.FileName, dataType, Config.AppendFalloutSummary);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                MessageBox.Show(
+                    Application.Current.GetActiveWindow(),
+                    LocalizedText.Format($"CSV 导出失败：{ex.Message}"),
+                    "ProjectKB");
+            }
+        }
+
+        internal KBItemMaster? CaptureAuthorizedCsvSelection(Func<bool> requireAdmin)
+        {
+            int selectedIndex = ViewReslutsSelectedIndex;
+            KBItemMaster? selected = selectedIndex >= 0 && selectedIndex < ViewResluts.Count ? ViewResluts[selectedIndex] : null;
+            // The authorization dialog can run pending UI work, including automatic selection of a newer result.
+            return requireAdmin() ? selected : null;
         }
 
         internal static string BuildCsvPath(KBItemMaster item, string savePath, KBCsvDataType dataType)
@@ -220,6 +230,41 @@ namespace ProjectKB
         {
             if (item == null) return;
 
+            var (saved, isNew) = PersistResult(item, readMeasureResults);
+            if (saved)
+                PublishSavedResult(item, isNew);
+        }
+
+        internal KBResultHistorySaveFailure? SaveCompletedResult(KBItemMaster item,
+            Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults)
+        {
+            bool isNew;
+            try
+            {
+                var persistence = PersistResult(item, readMeasureResults);
+                if (!persistence.Saved)
+                    return new(new InvalidOperationException(LocalizedText.Get("找不到要更新的本地检测记录。")), RecordCommitted: false);
+
+                isNew = persistence.IsNew;
+            }
+            catch (Exception ex)
+            {
+                return new(ex, RecordCommitted: false);
+            }
+
+            try
+            {
+                PublishSavedResult(item, isNew);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return new(ex, RecordCommitted: true);
+            }
+        }
+
+        private (bool Saved, bool IsNew) PersistResult(KBItemMaster item, Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults)
+        {
             KBResultImageDimensions.TryPopulate(item, readMeasureResults);
             bool isNew = item.Id <= 0;
             bool savePayload = isNew || item.IsResultPayloadLoaded;
@@ -251,10 +296,27 @@ namespace ProjectKB
                     throw;
                 }
             });
+            return (saved, isNew);
+        }
 
-            if (!saved) return;
-            if (isNew || !ViewResluts.Any(x => ReferenceEquals(x, item) || x.Id == item.Id))
-                AddViewResult(item);
+        private void PublishSavedResult(KBItemMaster item, bool isNew)
+        {
+            if (!isNew)
+            {
+                for (int index = 0; index < ViewResluts.Count; index++)
+                {
+                    KBItemMaster previous = ViewResluts[index];
+                    if (previous.Id != item.Id) continue;
+                    if (ReferenceEquals(previous, item)) return;
+
+                    bool wasSelected = ViewReslutsSelectedIndex == index;
+                    ViewResluts[index] = item;
+                    if (wasSelected) ViewReslutsSelectedIndex = index;
+                    return;
+                }
+            }
+
+            AddViewResult(item);
         }
 
         public bool UpdateImageDimensions(KBItemMaster item, int width, int height)
@@ -289,6 +351,16 @@ namespace ProjectKB
         {
             ArgumentNullException.ThrowIfNull(item);
             KBResultPayloadStorage.LoadResult(_db, item);
+        }
+
+        internal void LoadCsvExportPayload(KBItemMaster item)
+        {
+            LoadResultPayload(item);
+            if (item.GetCsvDetailsBlockReason() is string reason)
+            {
+                item.IsResultPayloadLoaded = false;
+                throw new InvalidDataException(reason);
+            }
         }
 
         private void AddViewResult(KBItemMaster item)

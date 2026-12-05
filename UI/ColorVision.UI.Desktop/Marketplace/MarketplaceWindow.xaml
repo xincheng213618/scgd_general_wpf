@@ -151,7 +151,7 @@
                                     <TextBlock Text="{Binding Catalog.StatusText}" Foreground="{DynamicResource Marketplace.TextSecondary}" TextWrapping="Wrap" TextAlignment="Center" />
                                 </StackPanel>
                                 <TextBlock Text="{Binding Catalog.StatusText}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" TextWrapping="Wrap" TextAlignment="Center"
-                                           Foreground="{DynamicResource Marketplace.TextSecondary}" Visibility="{Binding Catalog.HasError, Converter={StaticResource bool2VisibilityConverter}}" />
+                                           Foreground="{DynamicResource Marketplace.TextSecondary}" Visibility="{Binding Catalog.HasBlockingError, Converter={StaticResource bool2VisibilityConverter}}" />
                                 <TextBlock Text="{x:Static properties:Resources.MarketplaceNoMatches}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" TextWrapping="Wrap" TextAlignment="Center"
                                            Foreground="{DynamicResource Marketplace.TextSecondary}" Visibility="{Binding Catalog.IsEmpty, Converter={StaticResource bool2VisibilityConverter}}" />
                             </Grid>

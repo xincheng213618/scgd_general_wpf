@@ -1,5 +1,7 @@
 using ColorVision.Engine.FlowProcessing.Diagnostics;
+using ColorVision.Engine.Media;
 using ColorVision.FileIO;
+using ColorVision.ImageEditor.Tif;
 using FlowEngineLib.Algorithm;
 using System;
 using System.Buffers;
@@ -16,6 +18,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
     internal static class LocalFrameFileService
     {
         private const int CopyBufferSize = 1024 * 1024;
+        private const int ParallelMirrorMinimumBytes = 64 * 1024 * 1024;
         private static readonly object CapturePathSync = new();
         private static readonly HashSet<string> CapturePaths = new(StringComparer.OrdinalIgnoreCase);
         private static string? capturePathTimestamp;
@@ -29,7 +32,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             string rawPath = canReplay ? frame.CvRawFilePath : frame.Metadata.SourceFilePath;
             if (!string.Equals(Path.GetExtension(rawPath), ".cvraw", StringComparison.OrdinalIgnoreCase)
                 || (!CVFileReadCache.GetCachedLength(rawPath).HasValue && !File.Exists(rawPath))) return;
-            FlowNodeTiming.Run("SaveColorParameters", () => snapshot.UpdateRawFile(rawPath, canReplay && snapshot.CanReplay, frame.Metadata.FlipMode));
+
+            CVImageFlipMode? savedRawFlip = null;
+            if (canReplay && frame.SavedRawFlipApplied is bool flipApplied)
+                savedRawFlip = flipApplied ? frame.Metadata.FlipMode : CVImageFlipMode.None;
+
+            FlowNodeTiming.Run("SaveColorParameters", () => snapshot.UpdateRawFile(rawPath, canReplay && snapshot.CanReplay, savedRawFlip));
         }
 
         public static LocalFlowFrame Load(string filePath, float[]? exposureOverride = null, float? gainOverride = null)
@@ -129,27 +137,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 using LocalFlowFrameLease? copy = mirrored?.Acquire();
                 if (copy != null) CopyMirroredRaw(lease, copy.RawPointer);
                 bool storedFlipApplied = lease.IsRawFlipApplied || mirrorForReplay;
-                using CVCIEFile rawFile = new()
-                {
-                    Version = 1,
-                    FileExtType = CVType.Raw,
-                    Rows = lease.Metadata.Height,
-                    Cols = lease.Metadata.Width,
-                    Bpp = lease.Metadata.SourceBpp,
-                    Channels = lease.Metadata.Channels,
-                    Gain = lease.Metadata.Gain,
-                    Exp = lease.Metadata.Exposure,
-                    SrcFileName = string.Empty,
-                    Data = Array.Empty<byte>()
-                };
+                using CVCIEFile rawFile = CreateRawHeader(lease.Metadata, lease.Metadata.Exposure);
                 ColorCalibrationSnapshot? stored = lease.ColorCalibration;
                 if (stored != null)
                     stored = stored with { AppliedRawFlip = storedFlipApplied ? lease.Metadata.FlipMode : CVImageFlipMode.None };
-                Dictionary<string, CVFileProperty> properties = stored?.CreateProperties(stored.CanReplay) ?? new();
-                if (lease.Metadata.Acquisition != null)
-                    properties.Add(CameraFileMetadata.AcquisitionKind, CameraFileMetadata.CreateProperty(lease.Metadata.Acquisition));
-                if (lease.ColorCalibration == null && lease.CalibrationProvenance != null)
-                    properties.Add(CameraFileMetadata.ProvenanceKind, CameraFileMetadata.CreateProperty(lease.CalibrationProvenance));
+                var properties = CreateRawProperties(lease.Metadata, stored, lease.CalibrationProvenance);
                 FlowNodeTiming.Run("WriteRawFile", () =>
                 {
                     if (!CVFileUtil.WriteCVRaw(
@@ -169,10 +161,40 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             saveStage?.Complete();
         }
 
+        internal static CVCIEFile CreateRawHeader(LocalFrameMetadata metadata, float[] exposure)
+        {
+            float[] fileExposure = new float[metadata.Channels];
+            Array.Copy(exposure, fileExposure, Math.Min(exposure.Length, fileExposure.Length));
+            return new CVCIEFile
+            {
+                Version = 1, FileExtType = CVType.Raw, Rows = metadata.Height, Cols = metadata.Width,
+                Bpp = metadata.SourceBpp, Channels = metadata.Channels, Gain = metadata.Gain,
+                Exp = fileExposure, SrcFileName = string.Empty, Data = Array.Empty<byte>()
+            };
+        }
+
+        internal static IReadOnlyDictionary<string, CVFileProperty> CreateRawProperties(LocalFrameMetadata metadata,
+            ColorCalibrationSnapshot? calibration, ImageCalibrationSummary? provenance)
+        {
+            Dictionary<string, CVFileProperty> properties = calibration?.CreateProperties(calibration.CanReplay) ?? new();
+            if (metadata.Acquisition != null)
+                properties.Add(CameraFileMetadata.AcquisitionKind, CameraFileMetadata.CreateProperty(metadata.Acquisition));
+            if (calibration == null && provenance != null)
+                properties.Add(CameraFileMetadata.ProvenanceKind, CameraFileMetadata.CreateProperty(provenance));
+            return properties;
+        }
+
         private static unsafe void CopyMirroredRaw(LocalFlowFrameLease source, IntPtr destination)
         {
-            Buffer.MemoryCopy((void*)source.RawPointer, (void*)destination, source.RawLength, source.RawLength);
             LocalFrameMetadata metadata = source.Metadata;
+            if (source.RawLength >= ParallelMirrorMinimumBytes && metadata.Height >= 8 && Environment.ProcessorCount > 1)
+            {
+                LocalFrameMirrorService.FlipRaw(source.RawPointer, source.RawLength, metadata.Width, metadata.Height,
+                    metadata.SourceBpp, metadata.Channels, metadata.FlipMode, destination);
+                return;
+            }
+
+            Buffer.MemoryCopy((void*)source.RawPointer, (void*)destination, source.RawLength, source.RawLength);
             LocalFrameMirrorService.FlipRaw(destination, source.RawLength, metadata.Width, metadata.Height,
                 metadata.SourceBpp, metadata.Channels, metadata.FlipMode);
         }
@@ -257,12 +279,45 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             float[]? exposureOverride, float? gainOverride)
         {
             BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            BitmapSource source = decoder.Frames[0];
+            BitmapFrame bitmapFrame = decoder.Frames[0];
+            BitmapSource source = bitmapFrame;
+            ColorVisionTiffParameters? bound = null;
+            ColorCalibrationSnapshot? snapshot = null;
+            bool measuredY = false;
+            if (decoder is TiffBitmapDecoder && ColorVisionTiffParameters.TryRead(bitmapFrame.Metadata as BitmapMetadata, out var record)
+                && record != null && record.Schema == ColorVisionTiffParameters.CurrentSchema)
+            {
+                measuredY = record.PixelRole == "xyz-channel" && record.MeasurementChannel == "Y";
+                if (measuredY || (record.PixelRole == "calibration-input" && record.Calibration != null))
+                {
+                    if (!CalibratedImageContentProvider.HasBindingLayout(record, source)
+                        || record.PixelSha256 is not { Length: 64 }
+                        || (measuredY && (record.PixelChannels != 1 || source.Format != PixelFormats.Gray32Float)))
+                        throw new InvalidDataException("TIFF 亮度或校正记录与实际像素布局不匹配。");
+                    if (!measuredY)
+                    {
+                        snapshot = record.Calibration!.ToObject<ColorCalibrationSnapshot>()
+                            ?? throw new InvalidDataException("TIFF 缺少声明的 RAW 色度校正快照。");
+                        snapshot.Validate();
+                        if (snapshot.Width != source.PixelWidth || snapshot.Height != source.PixelHeight
+                            || snapshot.Channels != record.PixelChannels || !CalibratedImageContentProvider.MatchesRawFormat(source.Format, snapshot))
+                            throw new InvalidDataException("TIFF 内嵌 RAW 色度校正快照与实际像素不匹配。");
+                    }
+                    if (!string.Equals(ColorVisionPixelBinding.ComputeSha256(source), record.PixelSha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("TIFF 像素摘要与亮度或校正记录不匹配。");
+                    bound = record;
+                }
+            }
 
             int sourceBpp;
             int channels;
             bool swapRgb48 = false;
-            if (source.Format == PixelFormats.Gray8)
+            if (measuredY)
+            {
+                sourceBpp = 32;
+                channels = 1;
+            }
+            else if (source.Format == PixelFormats.Gray8)
             {
                 sourceBpp = 8;
                 channels = 1;
@@ -300,21 +355,37 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             {
                 Width = source.PixelWidth,
                 Height = source.PixelHeight,
-                SourceBpp = sourceBpp,
+                SourceBpp = measuredY ? 0 : sourceBpp,
                 Channels = channels,
-                Gain = gainOverride ?? 1,
-                Exposure = CloneExposure(exposureOverride),
+                Gain = gainOverride ?? bound?.Gain ?? 1,
+                Exposure = CloneExposure(exposureOverride ?? bound?.Exposure),
                 SourceFilePath = filePath,
+                Acquisition = bound?.Acquisition,
+                CalibrationTemplate = snapshot?.Template ?? bound?.CalibrationSummary?.Template ?? string.Empty,
+                FlipMode = snapshot?.AppliedRawFlip ?? CVImageFlipMode.None,
+                IsMirrorReady = measuredY || snapshot?.CanReplay == true,
                 CaptureTime = captureTime,
-                PrimaryBufferKind = LocalFrameBufferKind.CvRaw
+                PrimaryBufferKind = measuredY ? LocalFrameBufferKind.CvCie : LocalFrameBufferKind.CvRaw
             };
-            LocalFlowFrame frame = LocalFlowFrame.Allocate(metadata, length, 0);
+            LocalFlowFrame frame = LocalFlowFrame.Allocate(metadata, measuredY ? 0 : length, measuredY ? length : 0);
             try
             {
                 using LocalFlowFrameLease lease = frame.Acquire();
                 using var stage = FlowNodeTiming.Measure("DecodePixels");
-                source.CopyPixels(Int32Rect.Empty, lease.RawPointer, length, stride);
-                if (swapRgb48) SwapRgb48ToBgr48(lease.RawPointer, length);
+                source.CopyPixels(Int32Rect.Empty, measuredY ? lease.CiePointer : lease.RawPointer, length, stride);
+                if (swapRgb48)
+                {
+                    unsafe { SwapRgb48ToBgr48(new Span<byte>(lease.RawPointer.ToPointer(), length)); }
+                }
+                if (measuredY) frame.CvCieFilePath = filePath;
+                if (snapshot != null)
+                {
+                    // WIC RGB48 is interleaved. The RAW buffer above uses the camera's BGR layout.
+                    frame.ColorCalibration = snapshot with { InterleavedBgr = true };
+                    frame.CvRawFilePath = filePath;
+                    if (metadata.FlipMode != CVImageFlipMode.None) frame.MarkPrimaryBufferFlipApplied();
+                }
+                frame.CalibrationProvenance = bound?.CalibrationSummary;
                 stage?.Complete();
                 return frame;
             }
@@ -354,9 +425,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             }
         }
 
-        private static unsafe void SwapRgb48ToBgr48(IntPtr pixels, int length)
+        internal static void SwapRgb48ToBgr48(Span<byte> pixels)
         {
-            Span<ushort> samples = new(pixels.ToPointer(), length / sizeof(ushort));
+            Span<ushort> samples = MemoryMarshal.Cast<byte, ushort>(pixels);
             for (int i = 0; i < samples.Length; i += 3)
             {
                 (samples[i], samples[i + 2]) = (samples[i + 2], samples[i]);

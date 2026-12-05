@@ -17,6 +17,7 @@ public sealed class HandyControlStyleResources : ResourceDictionary
         Add("CV.HandyControl.ComboBox.Small", vendor["ComboBox.Small"]);
         Add("CV.HandyControl.ComboBoxExtend.Small", vendor["ComboBoxExtend.Small"]);
         Add("CV.HandyControl.ComboBoxPlus.Small", vendor["ComboBoxPlus.Small"]);
+        Add("CV.HandyControl.TextBoxPlus.Small", vendor["TextBoxPlus.Small"]);
         Add("CV.HandyControl.GridViewColumnHeader", vendor[typeof(GridViewColumnHeader)]);
     }
 }

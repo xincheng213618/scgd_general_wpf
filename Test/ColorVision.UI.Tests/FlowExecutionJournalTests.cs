@@ -249,6 +249,59 @@ public sealed class FlowExecutionJournalTests
     }
 
     [Fact]
+    public void CapturedNodeCompletionRepairsTheOwningAttemptAfterTheScopeCloses()
+    {
+        WithJournal((db, journal) =>
+        {
+            using var coordinator = new FlowExecutionJournalCoordinator(() => journal, TimeSpan.FromHours(1));
+            FlowTemplateSnapshot snapshot = FlowTemplateSnapshotFactory.Create(42, [83, 84, 78, 68]);
+            using var scope = Assert.IsType<FlowExecutionJournalScope>(
+                coordinator.TryBeginRun(snapshot, new FlowRunRecord { TemplateId = 42, RunKey = "recorded-end" }));
+            using var otherScope = Assert.IsType<FlowExecutionJournalScope>(
+                coordinator.TryBeginRun(snapshot, new FlowRunRecord { TemplateId = 42, RunKey = "another-run" }));
+            DateTime observedEnd = new(2026, 10, 4, 8, 0, 1, DateTimeKind.Utc);
+            DateTime observedStart = observedEnd.AddSeconds(-1);
+            var attempt = Assert.IsType<FlowNodeAttempt>(scope.TryBeginAttempt("node", "invocation", startedTimeUtc: observedStart));
+            var otherAttempt = Assert.IsType<FlowNodeAttempt>(otherScope.TryBeginAttempt("node", "invocation"));
+            var complete = Assert.IsType<Action<FlowNodeAttempt?>>(scope.CaptureObservedNodeCompletion(
+                "invocation", "node", "Measured node", observedEnd, "TimedOut", "Timeout", "No response."));
+
+            Assert.True(scope.TryCompleteRun(FlowStatus.Failed, 1000, FlowFinalOutcome.Failed));
+            scope.Dispose();
+            Assert.Equal("NodeEndNotRecorded", db.Queryable<FlowNodeAttempt>().InSingle(attempt.Id).ErrorCode);
+            Assert.False(scope.TryAppendEvent("late-ordinary-event", "Late"));
+            Assert.Null(scope.TryBeginAttempt("another-node", "late-start"));
+            Assert.Null(scope.CaptureObservedNodeCompletion(
+                "invocation", "node", "Measured node", observedEnd, "Succeeded", null, null));
+
+            complete(otherAttempt);
+            Assert.Null(db.Queryable<FlowNodeAttempt>().InSingle(otherAttempt.Id).Outcome);
+            Assert.Equal("NodeEndNotRecorded", db.Queryable<FlowNodeAttempt>().InSingle(attempt.Id).ErrorCode);
+
+            complete(attempt);
+            complete(attempt);
+            FlowNodeAttempt persisted = db.Queryable<FlowNodeAttempt>().InSingle(attempt.Id);
+            Assert.Equal("TimedOut", persisted.Outcome);
+            Assert.Equal(observedStart, persisted.StartedTimeUtc);
+            Assert.Equal(observedEnd, persisted.CompletedTimeUtc);
+            FlowExecutionEvent started = Assert.Single(db.Queryable<FlowExecutionEvent>()
+                .Where(item => item.AttemptId == attempt.Id && item.EventType == "NodeStarted").ToList());
+            Assert.Equal(observedStart, started.OccurredTimeUtc);
+            FlowExecutionEvent completion = Assert.Single(db.Queryable<FlowExecutionEvent>()
+                .Where(item => item.EventType == "NodeCompleted").ToList());
+            Assert.Equal(scope.RunRecordId, completion.RunRecordId);
+            Assert.Equal(attempt.Id, completion.AttemptId);
+            Assert.Equal(observedEnd, completion.OccurredTimeUtc);
+            FlowIncident incident = Assert.Single(db.Queryable<FlowIncident>().ToList());
+            Assert.Equal(scope.RunRecordId, incident.RunRecordId);
+            Assert.Equal(attempt.Id, incident.AttemptId);
+            Assert.Equal("NodeTimeout", incident.Kind);
+            Assert.Equal(observedEnd, incident.DetectedTimeUtc);
+            Assert.Equal(FlowStatus.Failed, db.Queryable<FlowRunRecord>().InSingle(scope.RunRecordId).Status);
+        });
+    }
+
+    [Fact]
     public void CompletionKeepsLegacyAttemptIdentityAndTimestampConversion()
     {
         WithJournal((db, journal) =>

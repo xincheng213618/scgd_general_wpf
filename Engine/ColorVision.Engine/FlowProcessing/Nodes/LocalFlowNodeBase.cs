@@ -8,8 +8,8 @@ using Newtonsoft.Json;
 using ST.Library.UI;
 using ST.Library.UI.NodeEditor;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.IO;
@@ -57,8 +57,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
             public static LocalFlowInputSnapshot Create(CVStartCFC action, string? imageFilePath = null)
             {
-                int masterId = ReadInt(action, "MasterId");
-                int masterResultType = ReadInt(action, "MasterResultType");
+                int masterId = ReadActionInt(action, "MasterId");
+                int masterResultType = ReadActionInt(action, "MasterResultType");
                 action.Data.TryGetValue("MasterValue", out object? masterValue);
                 return new LocalFlowInputSnapshot
                 {
@@ -68,19 +68,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     MasterResultType = masterResultType,
                     MasterValue = masterValue?.ToString()
                 };
-            }
-
-            private static int ReadInt(CVStartCFC action, string key)
-            {
-                if (!action.Data.TryGetValue(key, out object? value) || value == null) return -1;
-                try
-                {
-                    return Convert.ToInt32(value);
-                }
-                catch
-                {
-                    return -1;
-                }
             }
         }
 
@@ -95,7 +82,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         private readonly object inputSync = new();
         private readonly ConditionalWeakTable<CVStartCFC, object> executionParameters = new();
         private readonly Dictionary<string, LocalFlowInputSnapshot?[]> pendingInputSets = new(StringComparer.Ordinal);
-        private readonly ConcurrentDictionary<string, LocalFlowInputSnapshot[]> activeInputSets = new(StringComparer.Ordinal);
+        private readonly ConditionalWeakTable<CVStartCFC, LocalFlowInputSnapshot[]> activeInputSets = new();
         private STNodeOption[] flowInputOptions = Array.Empty<STNodeOption>();
         private STNodeOption flowOutputOption = null!;
         protected string OperatorCode { get; }
@@ -211,12 +198,12 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             }
             if (e.Status != ConnectionStatus.Connected || !HasData(e))
             {
-                flowOutputOption.TransferData(e.TargetOption.Data);
+                flowOutputOption.TransferData(e.Data);
                 return;
             }
-            if (e.TargetOption.Data is not CVStartCFC start)
+            if (e.Data is not CVStartCFC start)
             {
-                flowOutputOption.TransferData(e.TargetOption.Data);
+                flowOutputOption.TransferData(e.Data);
                 return;
             }
 
@@ -239,7 +226,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
         private string ResolveInputImageFilePath(CVStartCFC action, int inputIndex, Func<int, MeasureResultImgModel?> lookup)
         {
-            if (activeInputSets.TryGetValue(action.SerialNumber, out LocalFlowInputSnapshot[]? inputs)
+            if (activeInputSets.TryGetValue(action, out LocalFlowInputSnapshot[]? inputs)
                 && inputIndex >= 0 && inputIndex < inputs.Length && action.IsSameExecutionIteration(inputs[inputIndex].Action)
                 && !string.IsNullOrWhiteSpace(inputs[inputIndex].ImageFilePath))
                 return inputs[inputIndex].ImageFilePath!;
@@ -271,7 +258,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             masterId = -1;
             masterResultType = -1;
             masterValue = null;
-            if (!activeInputSets.TryGetValue(action.SerialNumber, out LocalFlowInputSnapshot[]? inputs)
+            if (!activeInputSets.TryGetValue(action, out LocalFlowInputSnapshot[]? inputs)
                 || !action.IsSameExecutionIteration(inputs[0].Action)
                 || inputIndex < 0
                 || inputIndex >= inputs.Length)
@@ -286,8 +273,34 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             return true;
         }
 
+        private protected bool TryGetCurrentInputImageFrame(CVStartCFC action, out int masterId, out int masterResultType,
+            [NotNullWhen(true)] out LocalFlowFrame? frame)
+        {
+            if (!TryGetInputMasterResult(action, 0, out masterId, out masterResultType, out _))
+            {
+                masterId = ReadActionInt(action, "MasterId");
+                masterResultType = ReadActionInt(action, "MasterResultType");
+            }
+
+            // Measurements can publish a new result ID without changing the input image.
+            bool hasPersistedImage = masterId > 0 && masterResultType is
+                (int)CVCommCore.CVResultType.Camera_Img or (int)CVCommCore.CVResultType.Algorithm_Calibration;
+            if (action.TryGetCurrentFrame(out frame) && frame != null && (!hasPersistedImage || frame.MasterId == masterId))
+                return true;
+
+            frame = null;
+            return false;
+        }
+
+        private static int ReadActionInt(CVStartCFC action, string key)
+        {
+            if (!action.Data.TryGetValue(key, out object? value) || value == null) return -1;
+            try { return Convert.ToInt32(value); }
+            catch { return -1; }
+        }
+
         protected CVStartCFC? GetInputActionSnapshot(CVStartCFC action, int inputIndex)
-            => activeInputSets.TryGetValue(action.SerialNumber, out LocalFlowInputSnapshot[]? inputs)
+            => activeInputSets.TryGetValue(action, out LocalFlowInputSnapshot[]? inputs)
                 && inputIndex >= 0 && inputIndex < inputs.Length && action.IsSameExecutionIteration(inputs[inputIndex].Action)
                 ? inputs[inputIndex].Action : null;
 
@@ -300,7 +313,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 flowOutputOption.TransferData(null);
                 return;
             }
-            if (e.TargetOption.Data is not CVStartCFC start) return;
+            if (e.Data is not CVStartCFC start) return;
 
             start.NormalizeStopStatus();
             if (!start.IsRunning)
@@ -347,7 +360,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         private void BeginExecution(CVStartCFC start, LocalFlowInputSnapshot[] inputs)
         {
             CVTransAction transaction = new(start);
-            activeInputSets.AddOrUpdate(start.SerialNumber, inputs, (_, _) => inputs);
+            string diagnosticMessageId = Guid.NewGuid().ToString("N");
+            activeInputSets.Add(start, inputs);
             Exception? preparationError = null;
             string payload;
             try
@@ -365,12 +379,12 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             {
                 SerialNumber = start.SerialNumber,
                 SendTopic = LocalTopic,
-                SendMsgId = start.SerialNumber,
+                SendMsgId = diagnosticMessageId,
                 SendEventName = OperatorCode,
                 SendPayload = payload
             });
 
-            _ = Task.Run(() => ExecuteCore(transaction, inputs, preparationError));
+            _ = Task.Run(() => ExecuteCore(transaction, preparationError, diagnosticMessageId));
         }
 
         private void ClearPendingInputs(CVStartCFC? action = null)
@@ -424,9 +438,9 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 action.RuntimeResources.StopToken.ThrowIfCancellationRequested();
                 LocalFlowInputSnapshot[] snapshots = (inputs.Length > 0 ? inputs : new[] { action })
                     .Select((input, index) => LocalFlowInputSnapshot.Create(input, index == 0 ? imageFilePath : null)).ToArray();
-                node.activeInputSets[action.SerialNumber] = snapshots;
+                node.activeInputSets.Add(action, snapshots);
                 try { result = node.ExecuteLocal(action).Data; }
-                finally { node.activeInputSets.TryRemove(action.SerialNumber, out _); }
+                finally { node.activeInputSets.Remove(action); }
             }
 
             public override object? Complete(CVStartCFC owner)
@@ -452,7 +466,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             return JsonConvert.SerializeObject(new { ServiceName = NodeName, EventName = OperatorCode, action.SerialNumber });
         }
 
-        private void ExecuteCore(CVTransAction transaction, LocalFlowInputSnapshot[] inputs, Exception? preparationError)
+        private void ExecuteCore(CVTransAction transaction, Exception? preparationError, string diagnosticMessageId)
         {
             var timing = new FlowNodeTiming();
             using var activation = timing.Activate();
@@ -464,7 +478,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 if (transaction.trans_action.RuntimeResources.IsDisposed) return;
                 CVServerResponse response = new(transaction.trans_action.SerialNumber, ActionStatusEnum.Finish, result.Message, OperatorCode, result.Data);
                 transaction.trans_action.AddResult(GetLocalNodeName(), response, transaction.startTime);
-                TransferEnd(transaction, response, 0, timing);
+                TransferEnd(transaction, response, 0, timing, diagnosticMessageId);
             }
             catch (Exception ex)
             {
@@ -472,22 +486,22 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 if (action.RuntimeResources.IsDisposed) return;
                 action.Failed(ex.Message, GetLocalNodeName(), transaction.startTime, NodeID);
                 CVServerResponse response = new(action.SerialNumber, ActionStatusEnum.Failed, ex.Message, OperatorCode, null);
-                TransferEnd(transaction, response, -1, timing);
+                TransferEnd(transaction, response, -1, timing, diagnosticMessageId);
             }
             finally
             {
                 executionParameters.Remove(transaction.trans_action);
-                activeInputSets.TryRemove(new KeyValuePair<string, LocalFlowInputSnapshot[]>(transaction.trans_action.SerialNumber, inputs));
+                activeInputSets.Remove(transaction.trans_action);
             }
         }
 
-        private void TransferEnd(CVTransAction transaction, CVServerResponse response, int statusCode, FlowNodeTiming timing)
+        private void TransferEnd(CVTransAction transaction, CVServerResponse response, int statusCode, FlowNodeTiming timing, string diagnosticMessageId)
         {
             PublishNodeEnd(new FlowEngineNodeEndEventArgs
             {
                 SerialNumber = transaction.trans_action.SerialNumber,
                 RecvTopic = LocalTopic,
-                RecvMsgId = response.Id,
+                RecvMsgId = diagnosticMessageId,
                 RecvEventName = response.EventName,
                 RecvStatusCode = statusCode,
                 RecvStatusMessage = response.Message,

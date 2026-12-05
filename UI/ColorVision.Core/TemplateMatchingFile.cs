@@ -57,15 +57,21 @@ public sealed class TemplateMatchingImage
         Validate();
         if (Depth == 32)
         {
-            float[] values = new float[Width * Height];
-            Buffer.BlockCopy(Pixels, 0, values, 0, Pixels.Length);
+            ReadOnlySpan<float> values = MemoryMarshal.Cast<byte, float>(Pixels.AsSpan());
             float minimum = float.PositiveInfinity, maximum = float.NegativeInfinity;
             foreach (float value in values)
                 if (float.IsFinite(value)) { minimum = Math.Min(minimum, value); maximum = Math.Max(maximum, value); }
             byte[] preview = new byte[values.Length];
             double range = (double)maximum - minimum;
-            for (int i = 0; i < values.Length; i++)
-                if (float.IsFinite(values[i]) && range > 0) preview[i] = (byte)Math.Clamp(((double)values[i] - minimum) * 255 / range, 0, 255);
+            if (range > 0)
+            {
+                for (int i = 0; i < values.Length; i++)
+                {
+                    float value = values[i];
+                    if (float.IsFinite(value))
+                        preview[i] = (byte)Math.Clamp(((double)value - minimum) * 255 / range, 0, 255);
+                }
+            }
             BitmapSource gray = BitmapSource.Create(Width, Height, 96, 96, PixelFormats.Gray8, null, preview, Width);
             gray.Freeze();
             return gray;

@@ -6,11 +6,17 @@ using Newtonsoft.Json.Linq;
 
 namespace ProjectKB;
 
+internal sealed record KBLuminanceAssignment(IReadOnlyList<KBItem> UnmeasuredKeys, IReadOnlyList<KBItem> ConflictingKeys);
+
 internal static class KBMeasurementResults
 {
     private const string PixelCountProperty = "PixNumber";
+    private static readonly JsonLoadSettings MeasurementJsonSettings = new()
+    {
+        DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error,
+    };
 
-    internal static IReadOnlyList<KBItem> ApplyLuminance(
+    internal static KBLuminanceAssignment ApplyLuminance(
         IReadOnlyList<KBItem> keys,
         IEnumerable<(ViewResultAlgType Type, PoiPointResultModel Point)> points,
         double luminanceScale)
@@ -19,7 +25,8 @@ internal static class KBMeasurementResults
         foreach (KBItem key in keys)
             keysByIdentity.TryAdd((key.Name, key.KBKeyRect.Width), key);
 
-        var measured = new HashSet<KBItem>();
+        // A present null marks conflicting readings. An absent entry means there was no valid reading.
+        var readings = new Dictionary<KBItem, double?>();
         foreach ((ViewResultAlgType type, PoiPointResultModel point) in points)
         {
             if (point.PoiName == null || !keysByIdentity.TryGetValue((point.PoiName, point.PoiWidth), out KBItem? key))
@@ -37,12 +44,29 @@ internal static class KBMeasurementResults
             if (!double.IsFinite(luminance))
                 continue;
 
-            key.Lv = luminance;
-            measured.Add(key);
+            if (!readings.TryAdd(key, luminance) && readings[key] != luminance)
+                readings[key] = null;
         }
 
-        // Keep measurement presence separate from the numeric value, because zero is a valid reading.
-        return keys.Where(key => !measured.Contains(key)).ToArray();
+        List<KBItem> unmeasured = [];
+        List<KBItem> conflicts = [];
+        foreach (KBItem key in keys)
+        {
+            if (!readings.TryGetValue(key, out double? reading))
+            {
+                unmeasured.Add(key);
+            }
+            else if (reading is double luminance)
+            {
+                key.Lv = luminance;
+            }
+            else
+            {
+                unmeasured.Add(key);
+                conflicts.Add(key);
+            }
+        }
+        return new KBLuminanceAssignment(unmeasured, conflicts);
     }
 
     private static LuminanceReading? ReadLuminance(ViewResultAlgType type, string? payload)
@@ -52,22 +76,50 @@ internal static class KBMeasurementResults
 
         try
         {
-            JToken value = JToken.Parse(payload);
+            JToken value = JToken.Parse(payload, MeasurementJsonSettings);
             JObject? measurement = type switch
             {
                 ViewResultAlgType.POI_Y => value as JObject,
                 ViewResultAlgType.POI_Y_V2 when value is JArray { Count: 2 } pair => pair[0] as JObject,
                 _ => null,
             };
-            // Json.NET rounds floating-point JSON numbers when converting them to Int32.
-            if (measurement?.Properties().Any(property =>
-                property.Value.Type == JTokenType.Float
-                && string.Equals(property.Name, PixelCountProperty, StringComparison.OrdinalIgnoreCase)
-                && !double.IsInteger(property.Value.Value<double>())) == true)
+            if (measurement == null) return null;
+
+            JToken? canonicalY = measurement.Property(nameof(LuminanceReading.Y))?.Value;
+            JToken? pixelCount = null;
+            bool hasMetadata = false;
+            foreach (JProperty property in measurement.Properties())
             {
-                return null;
+                hasMetadata |= property.Name.StartsWith('$');
+                if (!string.Equals(property.Name, PixelCountProperty, StringComparison.OrdinalIgnoreCase)) continue;
+                // Json.NET rounds floating-point JSON numbers when converting them to Int32.
+                if (pixelCount != null || (property.Value.Type == JTokenType.Float && !double.IsInteger(property.Value.Value<double>())))
+                    return null;
+                pixelCount = property.Value;
             }
-            return measurement?.ToObject<LuminanceReading>();
+
+            // Reuse validated numeric tokens while leaving legacy coercion and metadata handling to Json.NET.
+            if (JsonConvert.DefaultSettings == null && !hasMetadata && canonicalY is JValue y)
+            {
+                double? luminance = y.Value switch
+                {
+                    double number => number,
+                    long number => number,
+                    _ => null,
+                };
+                if (luminance is double numericY)
+                {
+                    if (pixelCount == null)
+                        return new LuminanceReading { Y = numericY };
+                    if (pixelCount is JValue { Value: long count } && count is >= int.MinValue and <= int.MaxValue)
+                        return new LuminanceReading { Y = numericY, PixelCount = (int)count };
+                }
+            }
+
+            // Uppercase Y is luminance. Lowercase y can be chromaticity or a legacy name when Y is absent.
+            if (canonicalY != null)
+                measurement.Remove("y");
+            return measurement.ToObject<LuminanceReading>();
         }
         catch (JsonException)
         {

@@ -57,7 +57,7 @@ namespace ColorVision.UI
 
         private static void SetGroupHeaderHighlight(Border border, bool isHighlighted)
         {
-            border.SetResourceReference(Border.BackgroundProperty, isHighlighted ? "GlobalBorderBrush1" : "GlobalBackground");
+            border.SetResourceReference(Border.BackgroundProperty, isHighlighted ? "CV.Surface.WorkspaceHover" : "CV.Surface.WorkspaceChrome");
         }
 
         private void DisplayControl_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -149,12 +149,18 @@ namespace ColorVision.UI
 
         private static bool IsDisplayHeaderToggle(ToggleButton toggleButton)
         {
-            return toggleButton.Style != null && ReferenceEquals(toggleButton.Style, toggleButton.TryFindResource("ButtonPageControl1"));
+            return toggleButton.Style != null
+                && (ReferenceEquals(toggleButton.Style, toggleButton.TryFindResource("ButtonPageControl1"))
+                    || ReferenceEquals(toggleButton.Style, toggleButton.TryFindResource("CV.DeviceControl.HeaderToggle")));
         }
 
         private void DisplayControl_Drop(object sender, DragEventArgs e)
         {
             if (sender is not IDisPlayControl targetControl || !TryGetDraggedControlKey(e, out string draggedKey))
+                return;
+
+            e.Handled = true;
+            if (GetControlKey(targetControl) == draggedKey)
                 return;
 
             string targetGroupId = GetGroupKey(targetControl);
@@ -167,7 +173,6 @@ namespace ColorVision.UI
                 targetIndex++;
 
             MoveControlToGroup(draggedKey, targetGroupId, targetIndex);
-            e.Handled = true;
         }
 
         private void Group_Drop(object sender, DragEventArgs e)

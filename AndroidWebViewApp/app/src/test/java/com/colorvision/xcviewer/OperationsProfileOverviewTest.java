@@ -37,7 +37,7 @@ public class OperationsProfileOverviewTest {
 
         assertEquals("设备需关注 · 刚刚检查", OperationsProfileOverview.summary(
                 attention, NOW, false, NOW));
-        assertEquals("等待电脑上线 · 2 天前检查", OperationsProfileOverview.summary(
+        assertEquals("等待电脑更新 · 2 天前检查", OperationsProfileOverview.summary(
                 waiting, NOW - 2L * 24L * 60L * 60L * 1000L, false, NOW));
     }
 

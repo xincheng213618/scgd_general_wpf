@@ -27,12 +27,12 @@ namespace ProjectKB
             }
 
             result.BacklightAutotuneSource = SourceRecipe;
-            result.AvgLvQ1 = recipe.BacklightAutotuneAvgLvQ1;
-            result.AvgLvQ3 = recipe.BacklightAutotuneAvgLvQ3;
-            result.MinLvQ1 = recipe.BacklightAutotuneMinLvQ1;
-            result.MinLvQ3 = recipe.BacklightAutotuneMinLvQ3;
-            result.UniformityQ1 = recipe.BacklightAutotuneUniformityQ1;
-            result.UniformityQ3 = recipe.BacklightAutotuneUniformityQ3;
+            result.AvgLvQ1 = NormalizeBound(recipe.BacklightAutotuneAvgLvQ1);
+            result.AvgLvQ3 = NormalizeBound(recipe.BacklightAutotuneAvgLvQ3);
+            result.MinLvQ1 = NormalizeBound(recipe.BacklightAutotuneMinLvQ1);
+            result.MinLvQ3 = NormalizeBound(recipe.BacklightAutotuneMinLvQ3);
+            result.UniformityQ1 = NormalizeBound(recipe.BacklightAutotuneUniformityQ1);
+            result.UniformityQ3 = NormalizeBound(recipe.BacklightAutotuneUniformityQ3);
 
             AutotuneMetricResult avgLv = CorrectMetric(result.AvgLvRaw, result.AvgLvQ1, result.AvgLvQ3, result.BacklightAutotuneSteepness);
             AutotuneMetricResult minLv = CorrectMetric(result.MinLvRaw, result.MinLvQ1, result.MinLvQ3, result.BacklightAutotuneSteepness);
@@ -40,7 +40,7 @@ namespace ProjectKB
 
             result.AvgLvAdjusted = avgLv.AdjustedValue;
             result.MinLvAdjusted = minLv.AdjustedValue;
-            result.LvUniformityAdjusted = uniformity.AdjustedValue / 100;
+            result.LvUniformityAdjusted = uniformity.Applied ? uniformity.AdjustedValue / 100 : result.LvUniformityRaw;
 
             if (avgLv.Applied)
             {
@@ -61,16 +61,7 @@ namespace ProjectKB
         }
 
         public static double CorrectIfNeeded(double value, double q1, double q3, double steepness)
-        {
-            if (!HasValidBounds(q1, q3))
-            {
-                return value;
-            }
-
-            double iqr = q3 - q1;
-            double normalized = (value - (q1 + q3) / 2) / (iqr / NormalizeSteepness(steepness));
-            return q1 + (1 / (1 + Math.Exp(-normalized))) * iqr;
-        }
+            => CorrectMetric(value, q1, q3, steepness).AdjustedValue;
 
         public static double GetOriginalAvgLv(KBItemMaster result)
         {
@@ -89,20 +80,20 @@ namespace ProjectKB
 
         private static AutotuneMetricResult CorrectMetric(double value, double q1, double q3, double steepness)
         {
-            bool applied = HasValidBounds(q1, q3);
-            double adjusted = applied ? CorrectIfNeeded(value, q1, q3, steepness) : value;
-            return new AutotuneMetricResult(value, adjusted, applied);
+            double iqr = q3 - q1;
+            if (!double.IsFinite(value) || q1 == DisabledQValue || q3 == DisabledQValue || iqr <= 0 || !double.IsFinite(iqr))
+                return new(value, false);
+
+            // Form the midpoint and normalize before scaling to avoid an overflowing sum or zero divisor.
+            double midpoint = q1 + iqr / 2;
+            double normalized = ((value - midpoint) / iqr) * NormalizeSteepness(steepness);
+            double adjusted = q1 + (1 / (1 + Math.Exp(-normalized))) * iqr;
+            return double.IsFinite(adjusted) ? new(adjusted, true) : new(value, false);
         }
 
-        private static bool HasValidBounds(double q1, double q3)
-        {
-            return q1 != DisabledQValue && q3 != DisabledQValue && q3 > q1;
-        }
+        private static double NormalizeBound(double bound) => double.IsFinite(bound) ? bound : DisabledQValue;
 
-        private static double NormalizeSteepness(double steepness)
-        {
-            return steepness > 0 ? steepness : DefaultSteepness;
-        }
+        private static double NormalizeSteepness(double steepness) => double.IsFinite(steepness) && steepness > 0 ? steepness : DefaultSteepness;
 
         private static void ResetUnusedSpec(KBItemMaster result)
         {
@@ -121,6 +112,6 @@ namespace ProjectKB
             result.LvUniformityAdjusted = result.LvUniformityRaw;
         }
 
-        private readonly record struct AutotuneMetricResult(double RawValue, double AdjustedValue, bool Applied);
+        private readonly record struct AutotuneMetricResult(double AdjustedValue, bool Applied);
     }
 }

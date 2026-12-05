@@ -11,6 +11,7 @@ using ST.Library.UI.NodeEditor;
 using System.IO;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 
 namespace ColorVision.UI.Tests;
 
@@ -72,17 +73,20 @@ public sealed class FlowHeadlessExecutionServiceTests
                 "HeadlessStart",
                 requestedSerialNumber);
             Array.Fill(canvas, (byte)0x5a);
+            if (MemoryMarshal.TryGetArray(request.StnSnapshot, out ArraySegment<byte> exposed))
+                exposed.AsSpan().Fill(0x36);
 
-            FlowHeadlessExecutionResult result =
-                await FlowHeadlessExecutionService.Shared.RunAsync(
-                    request);
+            FlowHeadlessExecutionResult[] results = await Task.WhenAll(
+                FlowHeadlessExecutionService.Shared.RunAsync(request),
+                FlowHeadlessExecutionService.Shared.RunAsync(request));
 
-            Assert.True(result.Succeeded);
             Assert.Equal(executionSerialNumber, request.SerialNumber);
-            Assert.Equal(executionSerialNumber, result.Data.SerialNumber);
-            Assert.Equal(
-                request.ContentHash,
-                result.ContentHash);
+            Assert.All(results, result =>
+            {
+                Assert.True(result.Succeeded);
+                Assert.Equal(executionSerialNumber, result.Data.SerialNumber);
+                Assert.Equal(request.ContentHash, result.ContentHash);
+            });
         });
     }
 
@@ -178,33 +182,46 @@ public sealed class FlowHeadlessExecutionServiceTests
         RunInSta(async () =>
         {
             byte[] canvas = CreateCanvas(new HeadlessObservedServerNode(), new HeadlessTestStartNode());
+            var sourceService = new MQTTServiceInfo
+            {
+                ServiceType = "TEST",
+                ServiceCode = "Observed",
+                PublishTopic = "test/send",
+                SubscribeTopic = "test/recv",
+                Token = "synthetic-token",
+            };
+            sourceService.AddDevice("device-id", "DEV");
             var request = new FlowHeadlessExecutionRequest(
                 canvas,
                 "HeadlessStart",
                 "SN-OBSERVED",
-                [
-                    new MQTTServiceInfo
-                    {
-                        ServiceType = "TEST",
-                        ServiceCode = "Observed",
-                        PublishTopic = "test/send",
-                        SubscribeTopic = "test/recv",
-                    },
-                ]);
+                [sourceService]);
+            sourceService.PublishTopic = "changed/send";
+            sourceService.Devices.Clear();
+            MQTTServiceInfo exposedService = Assert.Single(request.Services);
+            exposedService.SubscribeTopic = "changed/recv";
+            exposedService.Token = "changed-token";
+            exposedService.Devices.Clear();
+            Assert.Equal("device-id", Assert.Single(request.Services).Devices["DEV"].ID);
+
             int runEvents = 0;
             int endEvents = 0;
             object? observedSender = null;
+            string? observedToken = null;
             var observer = new FlowHeadlessExecutionObserver(
                 (sender, args) =>
                 {
                     observedSender = sender;
+                    observedToken = (sender as HeadlessObservedServerNode)?.ResolvedToken;
                     Assert.Equal("SN-OBSERVED", args.SerialNumber);
+                    Assert.Equal("test/send", args.SendTopic);
                     Interlocked.Increment(ref runEvents);
                 },
                 (sender, args) =>
                 {
                     Assert.Same(observedSender, sender);
                     Assert.Equal("SN-OBSERVED", args.SerialNumber);
+                    Assert.Equal("test/recv", args.RecvTopic);
                     Interlocked.Increment(ref endEvents);
                 });
 
@@ -215,8 +232,8 @@ public sealed class FlowHeadlessExecutionServiceTests
                     CancellationToken.None);
 
             Assert.True(result.Succeeded);
-            Assert.IsType<HeadlessObservedServerNode>(
-                observedSender);
+            Assert.IsType<HeadlessObservedServerNode>(observedSender);
+            Assert.Equal("synthetic-token", observedToken);
             Assert.True(runEvents > 0);
             Assert.Equal(runEvents, endEvents);
         });
@@ -426,6 +443,8 @@ public sealed class HeadlessObservedServerNode :
     {
     }
 
+    public string ResolvedToken => GetTokenHide();
+
     protected override void m_in_start_DataTransfer(
         object sender,
         STNodeOptionEventArgs e)
@@ -441,7 +460,7 @@ public sealed class HeadlessObservedServerNode :
                 SerialNumber = start.SerialNumber,
                 SendMsgId = messageId,
                 SendEventName = "Observed",
-                SendTopic = "test/send",
+                SendTopic = GetSendTopic(),
                 SendPayload = "{}",
             });
         nodeEndEvent?.Invoke(
@@ -451,7 +470,7 @@ public sealed class HeadlessObservedServerNode :
                 SerialNumber = start.SerialNumber,
                 RecvMsgId = messageId,
                 RecvEventName = "Observed",
-                RecvTopic = "test/recv",
+                RecvTopic = GetRecvTopic(),
                 RecvPayload = "{}",
                 RecvStatusCode = 0,
                 RecvStatusMessage = "OK",

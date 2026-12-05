@@ -101,34 +101,28 @@ internal static class AlgorithmResultImageDimensions
         out int width,
         out int height)
     {
-        (int Width, int Height)[] sizes = measureResults
-            .Select(item => TryReadFrameInfo(item, out int itemWidth, out int itemHeight)
-                ? (Width: itemWidth, Height: itemHeight)
-                : default)
-            .Where(size => ResultImageDimensions.IsValid(size.Width, size.Height))
-            .Distinct()
-            .ToArray();
-
-        if (sizes.Length == 1)
+        width = 0;
+        height = 0;
+        string? previousFrameInfo = null;
+        foreach (MeasureResultImgModel? item in measureResults)
         {
-            width = sizes[0].Width;
-            height = sizes[0].Height;
-            return true;
+            string? frameInfo = item?.ImgFrameInfo;
+            // Adjacent captures commonly have identical metadata, even when read into separate strings.
+            if (string.Equals(frameInfo, previousFrameInfo, StringComparison.Ordinal)) continue;
+            previousFrameInfo = frameInfo;
+            if (!ResultImageDimensions.TryReadFrameInfo(frameInfo, out int itemWidth, out int itemHeight)) continue;
+
+            if (width != 0 && (width != itemWidth || height != itemHeight))
+            {
+                width = 0;
+                height = 0;
+                return false;
+            }
+
+            width = itemWidth;
+            height = itemHeight;
         }
-
-        width = 0;
-        height = 0;
-        return false;
-    }
-
-    private static bool TryReadFrameInfo(MeasureResultImgModel? measureResult, out int width, out int height)
-    {
-        if (measureResult != null)
-            return ResultImageDimensions.TryReadFrameInfo(measureResult.ImgFrameInfo, out width, out height);
-
-        width = 0;
-        height = 0;
-        return false;
+        return width != 0;
     }
 
     private static bool PathsEqual(string? left, string? right)

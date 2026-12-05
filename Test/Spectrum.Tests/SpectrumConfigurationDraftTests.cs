@@ -7,6 +7,7 @@ using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Themes;
+using ColorVision.Themes.Controls;
 using ColorVision.UI;
 using ColorVision.UI.Tests;
 using Newtonsoft.Json.Linq;
@@ -14,6 +15,8 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Spectrum.Tests;
@@ -97,8 +100,8 @@ public sealed class SpectrumConfigurationDraftTests
     {
         var config = new ConfigSpectrum { SN = "SN-1", WavelengthFile = "original.dat" };
         config.EnsureCalibrationGroups();
-        config.NDConfig.NDRate.Add(2);
-        config.NDConfig.NDCaliNameGroups.Add("ND1");
+        config.NDConfig.LocalNDRates = new() { [0] = 2 };
+        config.ActiveCalibrationGroup.NDHoleIndex = 0;
         var draft = new SpectrumConfigurationDraft(config);
         draft.Config.SN = "SN-2";
         draft.Config.WavelengthFile = "edited.dat";
@@ -106,8 +109,8 @@ public sealed class SpectrumConfigurationDraftTests
         draft.Config.ShutterCfg.UseFilterWheel = true;
         draft.Config.ShutterCfg.FilterWheelDeviceCode = "ND-1";
         draft.Config.ShutterCfg.DarkPort = 2;
-        draft.Config.NDConfig.NDRate[0] = 9;
-        draft.Config.NDConfig.NDCaliNameGroups.Clear();
+        draft.Config.NDConfig.LocalNDRates![0] = 9;
+        draft.Config.ActiveCalibrationGroup.NDHoleIndex = 1;
         draft.Config.CalibrationGroups.Add(new SpectrumCalibrationGroup { GroupName = "Other" });
         Assert.Equal("SN-1", config.SN);
         Assert.Equal("original.dat", config.ActiveCalibrationGroup.WavelengthFile);
@@ -116,32 +119,52 @@ public sealed class SpectrumConfigurationDraftTests
         Assert.True(config.ShutterCfg.OpenForDark);
         Assert.Equal(string.Empty, config.ShutterCfg.FilterWheelDeviceCode);
         Assert.Equal(0, config.ShutterCfg.DarkPort);
-        Assert.Equal(2, Assert.Single(config.NDConfig.NDRate));
-        Assert.Single(config.NDConfig.NDCaliNameGroups);
-        Assert.Single(config.CalibrationGroups);
+        Assert.Equal(2, Assert.Single(config.NDConfig.LocalNDRates!).Value);
+        Assert.Equal(0, Assert.Single(config.CalibrationGroups).NDHoleIndex);
     }
 
     [Theory]
-    [InlineData(false, null, null)]
-    [InlineData(true, 100, 1000)]
-    public void SavingServiceChangesWritesFixedExposureLimitsOnlyForEnabledNd(bool enabled, int? minimum, int? maximum)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RetiredNdFieldsAreIgnoredWhenLoadingAndOmittedWhenSaving(bool enabled)
     {
-        var json = JObject.Parse("""{"NDConfig":{"NDMinExpTime":10,"NDMaxExpTime":300,"LocalNDRates":{"2":64},"LocalNDPortCount":12}}""");
-        var config = json.ToObject<ConfigSpectrum>()!;
-        config.NDConfig.EnableResetND = true;
-        config.NDConfig.IsNDPort = enabled;
+        string json = $$"""
+            {
+              "SN": "SN-1",
+              "WavelengthFile": "D:/calibration/wavelength.dat",
+              "MaguideFile": "D:/calibration/magnitude.dat",
+              "CalibrationGroups": [{ "GroupName": "ND64", "NDHoleIndex": 2 }],
+              "ActiveCalibrationGroupName": "ND64",
+              "NDConfig": {
+                "IsNDPort": {{(enabled ? "true" : "false")}},
+                "NDMaxExpTime": 0.0,
+                "NDMinExpTime": 0.0,
+                "NDRate": [0, 8],
+                "NDCaliNameGroups": ["Default", "ND8"],
+                "LocalNDRates": { "2": 64 },
+                "LocalNDPortCount": 12
+              }
+            }
+            """;
+        var config = ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigSpectrum>(json);
         var draft = new SpectrumConfigurationDraft(config);
-        draft.Config.Name = "Renamed";
+        draft.Config.NDConfig.EnableResetND = true;
 
         Assert.True(draft.TryApply(config, out string error), error);
+        Assert.Equal("SN-1", config.SN);
+        Assert.Equal("D:/calibration/wavelength.dat", config.WavelengthFile);
+        Assert.Equal("D:/calibration/magnitude.dat", config.MaguideFile);
+        Assert.Equal("ND64", config.ActiveCalibrationGroupName);
+        Assert.Equal(2, config.ActiveCalibrationGroup.NDHoleIndex);
+        Assert.Equal(enabled, config.NDConfig.IsNDPort);
         Assert.True(config.NDConfig.EnableResetND);
-        var nd = Assert.IsType<JObject>(JObject.FromObject(config)[nameof(ConfigSpectrum.NDConfig)]);
-        Assert.Equal(minimum, (int?)nd["NDMinExpTime"]);
-        Assert.Equal(maximum, (int?)nd["NDMaxExpTime"]);
         Assert.Equal(64, config.NDConfig.LocalNDRates![2]);
         Assert.Equal(12, config.NDConfig.LocalNDPortCount);
-        Assert.DoesNotContain(PropertyEditorHelper.GetEditableProperties(typeof(NDConfig)), property =>
-            property.Name is "NDMinExpTime" or "NDMaxExpTime");
+        var nd = Assert.IsType<JObject>(JObject.FromObject(config)[nameof(ConfigSpectrum.NDConfig)]);
+        Assert.Null(nd["NDMinExpTime"]);
+        Assert.Null(nd["NDMaxExpTime"]);
+        Assert.Null(nd["NDRate"]);
+        Assert.Null(nd["NDCaliNameGroups"]);
     }
 
     [Fact]
@@ -179,7 +202,6 @@ public sealed class SpectrumConfigurationDraftTests
                 });
                 config.NDConfig.IsBingNDDevice = true;
                 config.NDConfig.NDBindDeviceCode = savedWheel;
-                config.NDConfig.NDRate = [0, 8];
                 config.NDConfig.LocalNDRates = new Dictionary<int, int> { [5] = 1000 };
 
                 var editor = new EditSpectrum(config, new DisplaySpectrumConfig { UseLocalSpectrum = false });
@@ -229,7 +251,6 @@ public sealed class SpectrumConfigurationDraftTests
                     Assert.Equal(new[] { 2, 5 }, rates.Keys.Order());
                     Assert.Equal(64, rates[2]);
                     Assert.Equal(1000, rates[5]);
-                    Assert.Equal(new[] { 0, 8 }, config.NDConfig.NDRate);
                 }
                 finally { editor.Close(); }
             }
@@ -351,10 +372,46 @@ public sealed class SpectrumConfigurationDraftTests
         }
     }
 
+    [Fact]
+    public void CalibrationEditorShowsFileNamesAndKeepsTheCompletePaths()
+    {
+        WithCalibrationEditorTheme(() =>
+        {
+            const string wavelengthPath = @"D:\Calibration library\Optical measurement equipment\Spectrum baseline setup\Archived calibration data\wavelength.dat";
+            const string magnitudePath = @"D:\Calibration library\Optical measurement equipment\Spectrum baseline setup\Filter wheel calibrations\amplitude.dat";
+            var config = new ConfigSpectrum { WavelengthFile = wavelengthPath, MaguideFile = magnitudePath };
+
+            var window = ShowCalibrationEditor(config);
+            try
+            {
+                window.UpdateLayout();
+
+                AssertFilePreview(Assert.IsType<FilePathTextBox>(window.FindName("WavelengthFileInput")), wavelengthPath, "wavelength.dat");
+                AssertFilePreview(Assert.IsType<FilePathTextBox>(window.FindName("MagnitudeFileInput")), magnitudePath, "amplitude.dat");
+                Assert.True(window.TrySaveChanges(out string error), error);
+                Assert.Equal(wavelengthPath, config.WavelengthFile);
+                Assert.Equal(magnitudePath, config.MaguideFile);
+            }
+            finally { window.Close(); }
+        });
+
+        static void AssertFilePreview(FilePathTextBox field, string path, string fileName)
+        {
+            var host = Assert.IsAssignableFrom<FrameworkElement>(field.Template.FindName("PART_ContentHost", field));
+            var layer = Assert.IsType<AdornerLayer>(AdornerLayer.GetAdornerLayer(host));
+            var adorner = Assert.Single(layer.GetAdorners(host));
+            Assert.Equal(Visibility.Visible, adorner.Visibility);
+            var caption = Assert.IsType<MiddleEllipsisText>(VisualTreeHelper.GetChild(adorner, 0));
+            Assert.Equal(fileName, caption.Text);
+            Assert.Equal(path, field.Text);
+            Assert.Equal(path, field.ToolTip);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void CalibrationSavePreservesTheLegacyDirectWheel(bool disableAutoSwitch)
+    public void CalibrationSavePreservesTheConfiguredDirectWheel(bool disableAutoSwitch)
     {
         WithCalibrationEditorTheme(() =>
         {
@@ -365,7 +422,7 @@ public sealed class SpectrumConfigurationDraftTests
             config.NDConfig.IsBingNDDevice = false;
             config.NDConfig.SzComName = "COM5";
             config.NDConfig.BaudRate = 19200;
-            config.NDConfig.LocalNDPortCount = disableAutoSwitch ? null : 12;
+            config.NDConfig.LocalNDPortCount = 12;
             config.NDConfig.DarkNDPort = 1;
             config.NDConfig.EnableResetND = true;
             config.NDConfig.LocalNDRates = new Dictionary<int, int> { [8] = 256 };
@@ -389,9 +446,6 @@ public sealed class SpectrumConfigurationDraftTests
                 if (disableAutoSwitch)
                 {
                     originalNd[nameof(NDConfig.IsNDPort)] = false;
-                    originalNd[nameof(NDConfig.LocalNDPortCount)] = 12;
-                    originalNd.Remove("NDMinExpTime");
-                    originalNd.Remove("NDMaxExpTime");
                     Assert.True(config.NDConfig.HasConfiguredWheel);
                 }
                 Assert.True(JToken.DeepEquals(originalNd, JObject.FromObject(config.NDConfig)));

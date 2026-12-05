@@ -99,6 +99,7 @@
     <Grid Margin="20,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <Grid Margin="0,0,0,16">
@@ -132,13 +133,25 @@
                 </Button>
                 <Button Style="{StaticResource ManagerToolbarButtonStyle}" Content="{x:Static properties:Resources.LicenseImport}" Command="{Binding ImportCommand}"/>
                 <Button Style="{StaticResource ManagerToolbarButtonStyle}" Content="{x:Static properties:Resources.LicenseManager}" Command="{Binding OpenLicenseManagerCommand}"/>
-                <Button Style="{StaticResource ManagerToolbarButtonStyle}" Content="{x:Static properties:Resources.OpenDeviceManager}" Command="{Binding OpenDeviceManagerCommand}"/>
                 <Button x:Name="MvsLogButton" Style="{StaticResource ManagerToolbarButtonStyle}" Content="{x:Static properties:Resources.PhyCamera_MvsLog}"
                         Command="{Binding OpenMVSLogViewerCommand}" Visibility="Collapsed"/>
             </WrapPanel>
         </Grid>
 
-        <Grid Grid.Row="1">
+        <TextBlock Grid.Row="1" Text="{Binding CameraSdkRestartMessage}"
+                   Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,0,0,12">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <Trigger Property="Text" Value="">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="260" MinWidth="220" MaxWidth="360"/>
                 <ColumnDefinition Width="12"/>
@@ -149,6 +162,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <DockPanel Margin="0,0,0,12">
                         <Border DockPanel.Dock="Right" Background="{DynamicResource GlobalBorderBrush}" CornerRadius="10" Padding="7,2">
@@ -204,8 +218,21 @@
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding CameraLicenseModel.ExpiryDate, StringFormat={}{0:yyyy-MM-dd}, TargetNullValue='', FallbackValue=''}"
-                                                           Style="{StaticResource CameraListSecondaryTextStyle}" FontSize="10" Margin="0,0,8,0"/>
+                                                <DockPanel Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding CameraLicenseModel.ExpiryDate, StringFormat={}{0:yyyy-MM-dd}, TargetNullValue='', FallbackValue=''}"
+                                                               FontSize="10" Margin="0,0,16,0">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource CameraListSecondaryTextStyle}">
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="Text" Value="">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding DetectedTransport}" Style="{StaticResource CameraListSecondaryTextStyle}" FontSize="10"/>
+                                                </DockPanel>
                                                 <TextBlock Grid.Column="1" Text="{Binding LicenseListTagText}" Foreground="{Binding LicenseListTagBrush}"
                                                            Visibility="{Binding ShowLicenseListTag, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                            FontSize="10" FontWeight="SemiBold"/>
@@ -216,6 +243,43 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                        <Border.Style>
+                            <Style TargetType="{x:Type Border}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasItems, ElementName=UnconfiguredCameraList}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel>
+                            <TextBlock Text="{x:Static properties:Resources.CameraStatusNotCreated}"
+                                       Style="{StaticResource ConsoleSectionTitleStyle}" Margin="0,0,0,8"/>
+                            <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl x:Name="UnconfiguredCameraList" ItemsSource="{Binding UnconfiguredDetectedCameras}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,6,8">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                </Grid.RowDefinitions>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.ColumnSpan="2" Text="{Binding CameraId}" Style="{StaticResource CameraListPrimaryTextStyle}"/>
+                                                <TextBlock Grid.Row="1" Text="{Binding CameraModel}" Style="{StaticResource CameraListSecondaryTextStyle}"/>
+                                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TransportDisplay}" Style="{StaticResource CameraListSecondaryTextStyle}"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Border>
             <GridSplitter Grid.Column="1" Width="12" HorizontalAlignment="Stretch" Background="Transparent"

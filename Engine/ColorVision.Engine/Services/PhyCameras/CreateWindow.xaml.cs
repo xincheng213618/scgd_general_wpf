@@ -154,6 +154,11 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         private void Button_Click(object sender, RoutedEventArgs e)
         {
+            if (!ConfigEditor.TryValidateCameraParameters(out string message))
+            {
+                MessageBox.Show(this, message, Properties.Resources.CreateDevice, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             if (string.IsNullOrWhiteSpace(CreateConfig.Code))
             {
                 MessageBox.Show(Application.Current.GetActiveWindow(), Properties.Resources.CannotCreateCameraWithoutCode, Properties.Resources.CreateDevice, MessageBoxButton.OK, MessageBoxImage.Error);

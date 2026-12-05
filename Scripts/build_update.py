@@ -8,7 +8,9 @@ from pathlib import Path, PurePosixPath
 
 try:
     from .backend_client import upload_file_to_folder
+    from .desktop_delivery_paths import RETIRED_SPECTRUM_TOOL_PATHS
     from .native_runtime_integrity import ensure_native_runtime_integrity, validate_native_archive
+    from .optional_camera_runtimes import optional_camera_runtime_output_paths
     from .operations_watchdog_runtime import (
         REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS,
         validate_operations_watchdog_runtime,
@@ -17,7 +19,9 @@ try:
     from .verify_release import verify_release
 except ImportError:
     from backend_client import upload_file_to_folder
+    from desktop_delivery_paths import RETIRED_SPECTRUM_TOOL_PATHS
     from native_runtime_integrity import ensure_native_runtime_integrity, validate_native_archive
+    from optional_camera_runtimes import optional_camera_runtime_output_paths
     from operations_watchdog_runtime import (
         REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS,
         validate_operations_watchdog_runtime,
@@ -223,6 +227,7 @@ def get_file_version(file_path):
 def get_all_files(directory, include_shell_extension=True):
     """获取目录下的所有文件路径"""
     file_paths = []
+    excluded_paths = optional_camera_runtime_output_paths() | RETIRED_SPECTRUM_TOOL_PATHS
     for root, dirs, files in os.walk(directory):
         dirs[:] = [d for d in dirs if d.lower() not in EXCLUDED_OUTPUT_DIRECTORIES]
         for file in files:
@@ -231,6 +236,8 @@ def get_all_files(directory, include_shell_extension=True):
 
             absolute_path = os.path.join(root, file)
             relative_path = os.path.relpath(absolute_path, directory)
+            if normalize_archive_relative_path(relative_path).casefold() in excluded_paths:
+                continue
             if relative_path.lower() in EXCLUDED_ROOT_OUTPUT_FILES:
                 continue
             if not include_shell_extension and is_shell_extension_file(relative_path):
@@ -318,20 +325,10 @@ def find_incremental_baseline(directory, version):
     return min(baseline_candidates, key=lambda item: item[0])[1]
 
 
-def main() -> int:
-    version = get_file_version(exe_path)
-    if not version:
-        print(f"无法从 {exe_path} 读取版本号，终止。")
-        return 1
-
-    try:
-        validate_service_host_runtime(new_version_dir)
-        validate_operations_watchdog_runtime(new_version_dir)
-        native_hashes = ensure_native_runtime_integrity(base_path, new_version_dir)
-    except (OSError, ValueError) as exc:
-        print(str(exc))
-        return 1
-
+def build_update_packages(version: str) -> tuple[Path, Path | None]:
+    validate_service_host_runtime(new_version_dir)
+    validate_operations_watchdog_runtime(new_version_dir)
+    native_hashes = ensure_native_runtime_integrity(base_path, new_version_dir)
     print("打包版本: " + version)
 
     # 创建目录
@@ -346,19 +343,29 @@ def main() -> int:
         print(f"Incremental baseline: {old_zip}")
         incremental_zip = Path(update_dir) / f'ColorVision-Update-[{version}].cvx'
         print(f"创建增量包: {incremental_zip}")
-        try:
-            make_incremental_zip(old_zip, new_version_dir, incremental_zip, native_hashes=native_hashes)
-        except (OSError, ValueError, zipfile.BadZipFile) as exc:
-            print(f"Incremental package integrity check failed: {exc}")
-            return 1
-        if not upload_file(incremental_zip, "ColorVision/Update"):
-            print("增量包上传失败，终止发布。")
-            return 1
+        make_incremental_zip(old_zip, new_version_dir, incremental_zip, native_hashes=native_hashes)
 
     print(f"创建全量包: {full_zip}")
     create_full_zip(new_version_dir, full_zip, native_hashes=native_hashes)
     if incremental_zip is None:
         print(f"当前版本建立增量基线: {full_zip}")
+    return full_zip, incremental_zip
+
+
+def main() -> int:
+    version = get_file_version(exe_path)
+    if not version:
+        print(f"无法从 {exe_path} 读取版本号，终止。")
+        return 1
+
+    try:
+        full_zip, incremental_zip = build_update_packages(version)
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
+        print(f"Update package preparation failed: {exc}")
+        return 1
+    if incremental_zip is not None and not upload_file(incremental_zip, "ColorVision/Update"):
+        print("增量包上传失败，终止发布。")
+        return 1
     return verify_release(version, full_zip, incremental_zip)
 
 

@@ -192,6 +192,144 @@ class MergeFeedbackTests(unittest.TestCase):
             self.assertEqual(3, db.execute("SELECT COUNT(*) FROM ObjectiveTestResultRecord o JOIN ARVRReuslt r ON o.ResultId=r.id AND o.BatchId=r.BatchId AND o.SN=r.SN").fetchone()[0])
             self.assertEqual(200, db.execute("SELECT AVG(RunTime) FROM ARVRReuslt").fetchone()[0])
 
+    def test_arvr_finalized_snapshot_wins_in_either_import_order(self):
+        complete = self.arvr_objective_snapshot("complete", [
+            (1, "sameSN", 2, "2026-09-10 10:00:00", 1),
+            (2, "sameSN", 3, "2026-09-10 11:00:00", 1),
+        ], flow_ids=(1, 2, 3))
+        early = self.arvr_objective_snapshot("early", [(1, "sameSN", 1, "2026-09-10 10:00:00", 0)], flow_ids=(1,))
+        snapshots = [(complete, "complete", 12), (early, "early", 13)]
+        for order in (snapshots, list(reversed(snapshots))):
+            with self.subTest(orders=[entry[1] for entry in order]):
+                directory = Path(self.temporary.name) / order[0][1]
+                directory.mkdir()
+                destination = directory / "ProjectARVRPro.db"
+                for source, feedback_id, day in order:
+                    report = merger.merge_database(source, destination, {"feedbackId": feedback_id, "receivedAt": f"2026-09-{day:02}T00:00:00+00:00"})
+                self.assertEqual(int(order[1][1] == "complete"), report["ObjectiveTestResultRecord"]["updated"])
+                with contextlib.closing(sqlite3.connect(destination)) as db:
+                    self.assertEqual([(1, 2, 1), (2, 3, 1)], db.execute("SELECT Id,ResultId,IsFinalized FROM ObjectiveTestResultRecord ORDER BY Id").fetchall())
+                    self.assertEqual(("complete", "2026-09-12T00:00:00+00:00"), db.execute("""
+                        SELECT feedback_id,received_at FROM _aggregate_row_head WHERE table_name='objectivetestresultrecord' AND row_id=1
+                        """).fetchone())
+                    self.assertEqual([("complete",), ("early",)], db.execute("""
+                        SELECT feedback_id FROM _aggregate_row_source WHERE table_name='objectivetestresultrecord' AND row_id=1 ORDER BY feedback_id
+                        """).fetchall())
+                    self.assertEqual([(3,)], db.execute("""
+                        SELECT f.Id FROM ARVRReuslt f JOIN ObjectiveTestResultRecord o ON o.Id=2 AND o.SN=f.SN
+                        WHERE f.Id <= o.ResultId AND f.Id > (SELECT p.ResultId FROM ObjectiveTestResultRecord p
+                            WHERE p.SN=o.SN AND p.Id<o.Id AND p.ResultId>0 ORDER BY p.Id DESC LIMIT 1)
+                        ORDER BY f.Id
+                        """).fetchall())
+
+    def test_arvr_other_snapshot_states_keep_existing_receive_order_and_identity_rules(self):
+        for name, status, include_status in (("complete", 1, True), ("legacy", None, False), ("null", None, True), ("invalid", "unknown", True)):
+            with self.subTest(state=name):
+                base = Path(self.temporary.name) / name
+                base.mkdir()
+                destination = base / "ProjectARVRPro.db"
+                first = self.arvr_objective_snapshot(f"{name}-first", [(1, "sameSN", 1, "2026-09-10 10:00:00", 1)])
+                newer = self.arvr_objective_snapshot(f"{name}-newer", [(1, "sameSN", 2, "2026-09-10 10:00:00", status)], include_status=include_status)
+                conflict = self.arvr_objective_snapshot(f"{name}-conflict", [(1, "different SN", 3, "2026-09-10 10:00:00", 1)])
+                merger.merge_database(first, destination, {"feedbackId": "first", "receivedAt": "2026-09-11T00:00:00+00:00"})
+                merger.merge_database(newer, destination, {"feedbackId": "newer", "receivedAt": "2026-09-12T00:00:00+00:00"})
+                with self.assertRaisesRegex(merger.MergeError, "身份冲突"):
+                    merger.merge_database(conflict, destination, {"feedbackId": "conflict", "receivedAt": "2026-09-13T00:00:00+00:00"})
+                with contextlib.closing(sqlite3.connect(destination)) as db:
+                    self.assertEqual((2, status if include_status else 1), db.execute("SELECT ResultId,IsFinalized FROM ObjectiveTestResultRecord").fetchone())
+                    self.assertEqual(("newer",), db.execute("SELECT feedback_id FROM _aggregate_row_head WHERE table_name='objectivetestresultrecord'").fetchone())
+
+    def arvr_objective_snapshot(self, name, rows, *, include_status=True, flow_ids=()):
+        source = Path(self.temporary.name) / f"{name}.db"
+        with contextlib.closing(sqlite3.connect(source)) as db, db:
+            status_column = ",IsFinalized INTEGER" if include_status else ""
+            db.execute(f"CREATE TABLE ObjectiveTestResultRecord(Id INTEGER PRIMARY KEY,SN TEXT,ResultId INTEGER,CreateTime TEXT{status_column})")
+            if include_status:
+                db.executemany("INSERT INTO ObjectiveTestResultRecord VALUES(?,?,?,?,?)", rows)
+            else:
+                db.executemany("INSERT INTO ObjectiveTestResultRecord VALUES(?,?,?,?)", [row[:4] for row in rows])
+            if flow_ids:
+                db.execute("CREATE TABLE ARVRReuslt(Id INTEGER PRIMARY KEY,SN TEXT,CreateTime TEXT)")
+                db.executemany("INSERT INTO ARVRReuslt VALUES(?,'sameSN',?)", [(key, f"2026-09-10 10:00:0{key}") for key in flow_ids])
+        return source
+
+    def test_arvr_session_key_survives_missing_or_null_key_on_the_winning_snapshot(self):
+        for absence in ("missing", "null"):
+            first = self.arvr_session_snapshot(f"{absence}-final", finalized=True, include_key=absence == "null")
+            second = self.arvr_session_snapshot(f"{absence}-keyed", finalized=False, objective_key="session", step_key="session")
+            snapshots = [(first, "final", 14), (second, "keyed", 13)]
+            for index, order in enumerate((snapshots, list(reversed(snapshots)))):
+                with self.subTest(absence=absence, first=order[0][1]):
+                    directory = Path(self.temporary.name) / f"{absence}-{index}"
+                    directory.mkdir()
+                    destination = directory / "ProjectARVRPro.db"
+                    for source, feedback_id, day in order:
+                        report = merger.merge_database(source, destination, {"feedbackId": feedback_id, "receivedAt": f"2026-09-{day}T00:00:00+00:00"})
+                    self.assertEqual(1, report["ObjectiveTestResultRecord"]["updated"])
+                    self.assertEqual(1, report["ARVRReuslt"]["updated"])
+                    with contextlib.closing(sqlite3.connect(destination)) as db:
+                        self.assertEqual((2, 1, "session"), db.execute("SELECT ResultId, IsFinalized, ObjectiveSessionKey FROM ObjectiveTestResultRecord").fetchone())
+                        self.assertEqual((200, "session"), db.execute("SELECT RunTime, ObjectiveSessionKey FROM ARVRReuslt").fetchone())
+                        self.assertEqual([("arvrreuslt", "final"), ("objectivetestresultrecord", "final")], db.execute("SELECT table_name, feedback_id FROM _aggregate_row_head ORDER BY table_name").fetchall())
+
+    def test_arvr_merge_rejects_different_known_session_keys(self):
+        original = self.arvr_session_snapshot("original-session", finalized=False, objective_key="session-a", step_key="session-a")
+        for table in ("ObjectiveTestResultRecord", "ARVRReuslt"):
+            with self.subTest(table=table):
+                directory = Path(self.temporary.name) / table
+                directory.mkdir()
+                destination = directory / "ProjectARVRPro.db"
+                conflicting = self.arvr_session_snapshot(
+                    f"conflict-{table}", finalized=True,
+                    objective_key="session-b" if table == "ObjectiveTestResultRecord" else "session-a",
+                    step_key="session-b" if table == "ARVRReuslt" else "session-a",
+                )
+                merger.merge_database(original, destination, {"feedbackId": "original", "receivedAt": "2026-09-11T00:00:00+00:00"})
+                with self.assertRaisesRegex(merger.MergeError, f"{table}/id=1"):
+                    merger.merge_database(conflicting, destination, {"feedbackId": "conflict", "receivedAt": "2026-09-12T00:00:00+00:00"})
+                with contextlib.closing(sqlite3.connect(destination)) as db:
+                    self.assertEqual((1, 0, "session-a"), db.execute("SELECT ResultId, IsFinalized, ObjectiveSessionKey FROM ObjectiveTestResultRecord").fetchone())
+                    self.assertEqual((100, "session-a"), db.execute("SELECT RunTime, ObjectiveSessionKey FROM ARVRReuslt").fetchone())
+
+    def arvr_session_snapshot(self, name, *, finalized, include_key=True, objective_key=None, step_key=None):
+        source = Path(self.temporary.name) / f"{name}.db"
+        with contextlib.closing(sqlite3.connect(source)) as db, db:
+            key_declaration = ", ObjectiveSessionKey TEXT" if include_key else ""
+            db.execute(f"CREATE TABLE ObjectiveTestResultRecord(Id INTEGER PRIMARY KEY, SN TEXT, ResultId INTEGER, CreateTime TEXT, IsFinalized INTEGER{key_declaration})")
+            db.execute(f"CREATE TABLE ARVRReuslt(Id INTEGER PRIMARY KEY, SN TEXT, CreateTime TEXT, RunTime INTEGER{key_declaration})")
+            created = "2026-09-10 10:00:00"
+            objective = (1, "sameSN", 2 if finalized else 1, created, int(finalized))
+            step = (1, "sameSN", created, 200 if finalized else 100)
+            if include_key:
+                objective += (objective_key,)
+                step += (step_key,)
+            db.execute(f"INSERT INTO ObjectiveTestResultRecord VALUES({','.join('?' for _ in objective)})", objective)
+            db.execute(f"INSERT INTO ARVRReuslt VALUES({','.join('?' for _ in step)})", step)
+        return source
+
+    def test_arvr_cleanup_boundaries_are_merged_without_creating_visible_batches(self):
+        destination = Path(self.temporary.name) / "ProjectARVRPro.db"
+        for day, objective in ((12, (1, "sameSN", 9)), (13, (3, "sameSN", 30)), (14, (4, "sameSN", 40))):
+            source = Path(self.temporary.name) / f"boundary-{day}.db"
+            with contextlib.closing(sqlite3.connect(source)) as db, db:
+                db.execute("CREATE TABLE ObjectiveTestResultRecord(Id INTEGER PRIMARY KEY,SN TEXT,ResultId INTEGER,CreateTime TEXT)")
+                db.execute("INSERT INTO ObjectiveTestResultRecord VALUES(?,?,?,?)", (*objective, f"2026-09-{day:02} 10:00:00"))
+                if day >= 13:
+                    db.execute("CREATE TABLE ObjectiveResultFlowBoundary(Id INTEGER PRIMARY KEY,SN TEXT,ResultId INTEGER)")
+                    boundaries = [(1, "sameSN", 10), (2, "sameSN", 20)] if day == 13 else [(2, "sameSN", 20), (3, "differentSN", 30)]
+                    db.executemany("INSERT INTO ObjectiveResultFlowBoundary VALUES(?,?,?)", boundaries)
+            feedback = {"feedbackId": f"boundary-{day}", "receivedAt": f"2026-09-{day:02}T00:00:00+00:00"}
+            if day == 14:
+                with self.assertRaisesRegex(merger.MergeError, "ObjectiveResultFlowBoundary/id=3"):
+                    merger.merge_database(source, destination, feedback)
+            else:
+                merger.merge_database(source, destination, feedback)
+        with contextlib.closing(sqlite3.connect(destination)) as db:
+            self.assertEqual([(1, 9), (3, 30)], db.execute("SELECT Id, ResultId FROM ObjectiveTestResultRecord ORDER BY Id").fetchall())
+            self.assertEqual([(1, 10), (2, 20)], db.execute("SELECT Id, ResultId FROM ObjectiveResultFlowBoundary ORDER BY Id").fetchall())
+            self.assertIn("idx_aggregate_arvr_flow_boundary_sn", [row[1] for row in db.execute("PRAGMA index_list(ObjectiveResultFlowBoundary)")])
+            self.assertIn("idx_aggregate_arvr_objective_trimmed_sn", [row[1] for row in db.execute("PRAGMA index_list(ObjectiveTestResultRecord)")])
+
     def test_precise_legacy_run_identity_allows_completion_update(self):
         destination = Path(self.temporary.name) / "merged.db"
         for day, elapsed, completed in ((12, 0, "2026-09-10 10:00:00"), (13, 100, "2026-09-10 10:00:01")):

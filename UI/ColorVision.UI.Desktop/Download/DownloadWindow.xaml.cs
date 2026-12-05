@@ -387,7 +387,7 @@ namespace ColorVision.UI.Desktop.Download
 
         private static bool CanOpenFile(DownloadTask? task)
         {
-            return task != null && File.Exists(task.SavePath);
+            return task != null && !DownloadCompletionNotifier.IsManagedToolPackage(task) && File.Exists(task.SavePath);
         }
 
         private static bool CanOpenFolder(DownloadTask? task)
@@ -423,7 +423,7 @@ namespace ColorVision.UI.Desktop.Download
 
         private bool OpenTaskFile(DownloadTask task)
         {
-            if (!File.Exists(task.SavePath))
+            if (!CanOpenFile(task))
                 return false;
 
             try

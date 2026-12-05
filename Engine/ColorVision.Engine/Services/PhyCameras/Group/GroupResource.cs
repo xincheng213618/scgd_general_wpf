@@ -4,9 +4,11 @@ using ColorVision.Common.Utilities;
 using ColorVision.Engine.Services.Types;
 using ColorVision.UI;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using SqlSugar;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -189,47 +191,66 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             if (!File.Exists(srcFile))
                 return;
 
-            try { ImportCalibrationFile(typeName, srcFile, overwrite: true); }
+            try { ImportCalibrationFile(typeName, srcFile, isImport: true); }
             catch (Exception ex)
             {
                 MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message, Properties.Resources.CalibrationFileManagement, MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
-        /// <summary>Registers a generated or imported file and selects it in this group. Generated files never replace an existing camera file.</summary>
-        internal CalibrationResource? ImportCalibrationFile(string slotKey, string srcFile, bool overwrite = false)
+        /// <summary>Registers a generated or imported file and selects it in this group without replacing a camera file.</summary>
+        internal CalibrationResource? ImportCalibrationFile(string slotKey, string srcFile, bool isImport = false)
         {
             ServiceAuthorization.Demand("calibration.write", SysResourceModel);
-            if (!CalibrationSlotDefinitions.TryGet(slotKey, out var slot)) throw new ArgumentException("未知校正类型。", nameof(slotKey));
+            if (!CalibrationSlotDefinitions.TryGet(slotKey, out var slot)) throw new ArgumentException(EngineLocalization.Get("未知校正类型。"), nameof(slotKey));
             if (this.GetAncestor<PhyCamera>() is not PhyCamera phyCamera) throw new InvalidOperationException(Properties.Resources.PhysicalCameraNotFound);
-            if (!File.Exists(srcFile)) throw new FileNotFoundException("找不到生成的校正文件。", srcFile);
+            if (!File.Exists(srcFile)) throw new FileNotFoundException(EngineLocalization.Get("找不到生成的校正文件。"), srcFile);
             var serviceType = slot.ServiceType;
-            string desDir = Path.Combine(phyCamera.Config.FileServerCfg.FileBasePath, phyCamera.Code, "cfg");
-            Directory.CreateDirectory(desDir);
+            string? importDirectory = isImport ? CalibrationFilePaths.GetDefaultImportDirectory(phyCamera) : null;
+            string desDir = importDirectory ?? CalibrationFilePaths.GetLegacyDirectory(phyCamera);
 
             string fileName = Path.GetFileName(srcFile);
             string desFile = Path.Combine(desDir, fileName);
-            if (!string.Equals(Path.GetFullPath(srcFile), Path.GetFullPath(desFile), StringComparison.OrdinalIgnoreCase))
-            {
-                if (!overwrite && File.Exists(desFile))
-                {
-                    fileName = Path.GetFileNameWithoutExtension(fileName) + "_" + Guid.NewGuid().ToString("N")[..8] + Path.GetExtension(fileName);
-                    desFile = Path.Combine(desDir, fileName);
-                }
-                File.Copy(srcFile, desFile, overwrite);
-            }
-
+            string sourcePath = Path.GetFullPath(srcFile);
             string title = Path.GetFileNameWithoutExtension(fileName);
-            string md5 = Tool.CalculateMD5(desFile);
-
-            // 同名 + 同 MD5 的资源已存在则复用
-            SysResourceModel? existing = SysResourceDao.Instance.GetAllByPid(phyCamera.Id)
-                .Where(a => a.Pid == phyCamera.SysResourceModel.Id
-                            && a.Type == (int)serviceType
-                            && a.Name == title
-                            && a.Code != null
-                            && a.Code.Contains(md5))
-                .FirstOrDefault();
+            string md5;
+            string storedPath;
+            SysResourceModel? existing;
+            var cameraResources = SysResourceDao.Instance.GetAllByPid(phyCamera.Id);
+            if (isImport)
+            {
+                using var source = File.OpenRead(sourcePath);
+                existing = cameraResources.FirstOrDefault(row =>
+                    row.Type == (int)serviceType
+                    && IsMatchingImportName(row, fileName, title)
+                    && CalibrationFilePaths.TryResolve(phyCamera, row.Value, out string path)
+                    && MatchesFileContents(source, path));
+                if (existing != null)
+                {
+                    md5 = string.Empty;
+                    storedPath = existing.Value!;
+                    CalibrationFilePaths.TryResolve(phyCamera, storedPath, out desFile);
+                }
+                else
+                {
+                    md5 = Tool.CalculateMD5(sourcePath);
+                    desFile = PublishImportedFile(phyCamera, cameraResources, serviceType, source, sourcePath, desDir, fileName);
+                    storedPath = importDirectory == null ? Path.GetFileName(desFile) : desFile;
+                }
+            }
+            else
+            {
+                if (File.Exists(desFile) && !string.Equals(sourcePath, Path.GetFullPath(desFile), StringComparison.OrdinalIgnoreCase))
+                    desFile = Path.Combine(desDir, title + "_" + Guid.NewGuid().ToString("N")[..8] + Path.GetExtension(fileName));
+                storedPath = Path.GetFileName(desFile);
+                title = Path.GetFileNameWithoutExtension(storedPath);
+                md5 = Tool.CalculateMD5(sourcePath);
+                existing = cameraResources.FirstOrDefault(row =>
+                    row.Type == (int)serviceType && row.Name == title && row.Code?.Contains(md5) == true);
+                Directory.CreateDirectory(Path.GetDirectoryName(desFile)!);
+                if (!string.Equals(sourcePath, Path.GetFullPath(desFile), StringComparison.OrdinalIgnoreCase))
+                    File.Copy(sourcePath, desFile);
+            }
 
             CalibrationResource calibrationResource;
             if (existing != null)
@@ -238,6 +259,8 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             }
             else
             {
+                string registeredFileName = Path.GetFileName(desFile);
+                title = Path.GetFileNameWithoutExtension(registeredFileName);
                 var sysResourceModel = new SysResourceModel
                 {
                     Name = title,
@@ -245,13 +268,14 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
                     Type = (int)serviceType,
                     Pid = phyCamera.SysResourceModel.Id,
                     TenantId = phyCamera.SysResourceModel.TenantId,
-                    Value = fileName,
+                    Value = storedPath,
                     CreateDate = DateTime.Now,
                     Remark = JsonConvert.SerializeObject(new CalibrationFileConfig
                     {
                         CalibrationType = serviceType.ToCalibrationType(),
-                        FileName = fileName,
+                        FileName = registeredFileName,
                         Title = title,
+                        ImportedFileName = isImport && registeredFileName != fileName ? fileName : null,
                     }),
                 };
 
@@ -277,6 +301,103 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             Save();
             if (serviceType == ServiceTypes.Distortion) phyCamera.RefreshOpticalCenter([desFile]);
             return calibrationResource;
+        }
+
+        private static bool IsMatchingImportName(SysResourceModel row, string fileName, string title)
+        {
+            if (string.Equals(row.Name, title, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (string.IsNullOrWhiteSpace(row.Remark))
+                return false;
+            try
+            {
+                return string.Equals(JObject.Parse(row.Remark).Value<string>(nameof(CalibrationFileConfig.ImportedFileName)),
+                    fileName, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+
+        internal static bool MatchesFileContents(FileStream source, string path)
+        {
+            if (!File.Exists(path))
+                return false;
+            using var candidate = File.OpenRead(path);
+            if (candidate.Length != source.Length)
+                return false;
+
+            source.Position = 0;
+            Span<byte> sourceBuffer = stackalloc byte[8192];
+            Span<byte> candidateBuffer = stackalloc byte[8192];
+            while (source.Position < source.Length)
+            {
+                int count = (int)Math.Min(sourceBuffer.Length, source.Length - source.Position);
+                source.ReadExactly(sourceBuffer[..count]);
+                candidate.ReadExactly(candidateBuffer[..count]);
+                if (!sourceBuffer[..count].SequenceEqual(candidateBuffer[..count]))
+                    return false;
+            }
+            return true;
+        }
+
+        internal static string PublishImportedFile(PhyCamera camera, List<SysResourceModel> cameraResources,
+            ServiceTypes serviceType, FileStream source, string sourcePath, string directory, string fileName)
+        {
+            var occupiedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in cameraResources.Where(row => CalibrationSlotDefinitions.IsCalibrationType(row.Type)))
+            {
+                if (CalibrationFilePaths.TryResolve(camera, row.Value, out string path))
+                    occupiedPaths.Add(Path.GetFullPath(path));
+            }
+            var occupiedNames = cameraResources.Where(row => row.Type == (int)serviceType)
+                .Select(row => row.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            directory = Directory.CreateDirectory(directory).FullName;
+            string title = Path.GetFileNameWithoutExtension(fileName);
+            string extension = Path.GetExtension(fileName);
+            string destination = Path.Combine(directory, fileName);
+            bool IsOccupied(string path) => occupiedPaths.Contains(path)
+                || occupiedNames.Contains(Path.GetFileNameWithoutExtension(path)) || Directory.Exists(path);
+            if (!IsOccupied(destination) && string.Equals(sourcePath, destination, StringComparison.OrdinalIgnoreCase))
+                return destination;
+
+            // Publish complete files without replacing an existing path, including competing copies.
+            string stagedFile = Path.Combine(directory, $".calibration-{Guid.NewGuid():N}.tmp");
+            bool ownsStagedFile = false;
+            try
+            {
+                using (var staged = new FileStream(stagedFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    ownsStagedFile = true;
+                    source.Position = 0;
+                    source.CopyTo(staged);
+                }
+
+                while (true)
+                {
+                    if (!IsOccupied(destination) && !File.Exists(destination))
+                    {
+                        try
+                        {
+                            File.Move(stagedFile, destination);
+                            ownsStagedFile = false;
+                            return destination;
+                        }
+                        catch (IOException) when (File.Exists(destination) || Directory.Exists(destination))
+                        {
+                            // The destination was claimed after the existence check.
+                        }
+                    }
+                    destination = Path.Combine(directory, title + "_" + Guid.NewGuid().ToString("N")[..8] + extension);
+                }
+            }
+            finally
+            {
+                if (ownsStagedFile)
+                    File.Delete(stagedFile);
+            }
         }
 
         public override void Delete()
@@ -308,7 +429,9 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             SysResourceDao.Instance.ReplaceGroupResources(Id, VisualChildren.OfType<CalibrationResource>().Select(item => item.Id));
             base.Save();
         }
-        public void SetCalibrationResource()
+        public void SetCalibrationResource() => SetCalibrationResource(initializeFromFileName: true);
+
+        internal void SetCalibrationResource(bool initializeFromFileName)
         {
             foreach (var slot in CalibrationSlotDefinitions.AllSlots)
             {
@@ -326,10 +449,18 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             if (!Config.IsInit)
             {
                 Config.IsInit = true;
-                if (Uniformity != null)
+                if (initializeFromFileName && Uniformity != null)
                 {
                     ParseFileName(Uniformity.Name);
                 }
+            }
+
+            // 部分旧配置把单精度光圈直接存成了双精度。只修正与均匀场文件名吻合的转换痕迹。
+            if (Uniformity != null && TryReadAperture(Uniformity.Name, out double aperture))
+            {
+                float legacyAperture = (float)aperture;
+                if (float.IsFinite(legacyAperture) && Config.Aperture == (double)legacyAperture && Config.Aperture != aperture)
+                    Config.Aperture = aperture;
             }
         }
 
@@ -382,8 +513,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
                 Config.ND = ndFilter;
             }
             // 提取光圈并转换为 double
-            var apertureMatch = Regex.Match(fileName, @"F(\d+\.?\d*)");
-            if (apertureMatch.Success && double.TryParse(apertureMatch.Groups[1].Value, out double aperture))
+            if (TryReadAperture(fileName, out double aperture))
             {
                 Config.Aperture = aperture;
             }
@@ -399,6 +529,13 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             {
                 Config.Gain = gain;
             }
+        }
+
+        private static bool TryReadAperture(string fileName, out double aperture)
+        {
+            var match = Regex.Match(fileName, @"F(\d+(?:\.\d+)?)");
+            return double.TryParse(match.Groups[1].Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out aperture)
+                && double.IsFinite(aperture);
         }
     }
 }

@@ -11,13 +11,16 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import os
 import re
+import sqlite3
 import stat
 import tempfile
 import threading
 import uuid
 import zipfile
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -27,6 +30,8 @@ from typing import Any, BinaryIO
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+from db_cache import CacheManager, now_ts
 
 
 SPECTRUM_PUBLIC_KEY_SPKI_BASE64 = (
@@ -59,6 +64,9 @@ _WINDOWS_RESERVED_NAMES = {
     *(f"LPT{index}" for index in range(1, 10)),
 }
 _PUBLISH_LOCK = threading.Lock()
+_logger = logging.getLogger(__name__)
+TOOL_SNAPSHOT_VERIFY_INTERVAL_SECONDS = 86400
+TOOL_SNAPSHOT_RETRY_INTERVAL_SECONDS = 3600
 
 
 class SpectrumReleaseError(ValueError):
@@ -321,7 +329,10 @@ def load_spectrum_release(storage: Path, version: str) -> StoredSpectrumRelease:
     release_root = _release_root(storage, version)
     if not release_root.is_dir():
         raise SpectrumReleaseNotFound(f"Spectrum release {version} not found")
+    return _load_spectrum_release_files(release_root, version)
 
+
+def _load_spectrum_release_files(release_root: Path, version: str) -> StoredSpectrumRelease:
     manifest_bytes = _read_file_limited(release_root / "manifest.json", MAX_MANIFEST_BYTES, "manifest")
     signature_bytes = _read_file_limited(release_root / "manifest.sig", MAX_SIGNATURE_BYTES, "signature")
     manifest = parse_and_validate_manifest(manifest_bytes, expected_version=version)
@@ -339,10 +350,10 @@ def load_spectrum_release(storage: Path, version: str) -> StoredSpectrumRelease:
 
 def read_latest_version(storage: Path) -> str | None:
     pointer = storage / "Spectrum" / "LATEST_RELEASE"
-    if not pointer.exists():
-        return None
     try:
         value = pointer.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return None
     except (OSError, UnicodeDecodeError) as exc:
         raise SpectrumReleaseError("Spectrum latest release pointer is unreadable") from exc
     if not is_spectrum_version(value):
@@ -388,18 +399,98 @@ def list_spectrum_releases(storage: Path) -> list[dict[str, Any]]:
         if not entry.is_dir() or not is_spectrum_version(entry.name):
             continue
         try:
-            releases.append(spectrum_release_payload(load_spectrum_release(storage, entry.name)))
+            release = _load_spectrum_release_files(entry, entry.name)
+            releases.append(spectrum_release_payload(release))
         except (OSError, SpectrumReleaseError):
             continue
     releases.sort(key=lambda item: version_key(item["version"]), reverse=True)
     return releases
 
 
-def build_spectrum_tool_card(storage: Path) -> dict[str, Any]:
+def _storage_key(storage: Path) -> str:
+    return os.path.normcase(os.path.abspath(storage))
+
+
+def _read_tool_snapshot(cache: CacheManager, storage: Path) -> sqlite3.Row | None:
+    with closing(cache.get_read_db()) as db:
+        return db.execute(
+            "SELECT latest_json, checked_at FROM spectrum_tool_snapshot WHERE storage_key = ?", (_storage_key(storage),)
+        ).fetchone()
+
+
+def _store_tool_snapshot(cache: CacheManager, storage: Path, latest: dict[str, Any] | None) -> None:
+    storage_key = _storage_key(storage)
+    with closing(cache.get_db()) as db, db:
+        db.execute(
+            """INSERT INTO spectrum_tool_snapshot (storage_key, latest_json, checked_at) VALUES (?, ?, ?)
+               ON CONFLICT(storage_key) DO UPDATE SET latest_json = excluded.latest_json, checked_at = excluded.checked_at""",
+            (storage_key, json.dumps(latest, ensure_ascii=False), now_ts()),
+        )
+        db.execute("DELETE FROM spectrum_tool_verification_retry WHERE storage_key = ?", (storage_key,))
+
+
+def _defer_tool_verification(cache: CacheManager, storage_key: str) -> None:
+    with closing(cache.get_db()) as db, db:
+        db.execute(
+            """INSERT INTO spectrum_tool_verification_retry (storage_key, retry_not_before) VALUES (?, ?)
+               ON CONFLICT(storage_key) DO UPDATE SET retry_not_before = excluded.retry_not_before""",
+            (storage_key, now_ts() + TOOL_SNAPSHOT_RETRY_INTERVAL_SECONDS),
+        )
+
+
+def spectrum_tool_retry_interval(cache: CacheManager, storage: Path) -> int | None:
+    """Return the remaining retry delay even when an inventory check runs early."""
+    with closing(cache.get_read_db()) as db:
+        row = db.execute(
+            "SELECT retry_not_before FROM spectrum_tool_verification_retry WHERE storage_key = ?",
+            (_storage_key(storage),),
+        ).fetchone()
+    return max(1, row["retry_not_before"] - now_ts()) if row is not None else None
+
+
+def refresh_spectrum_tool_snapshot(
+    cache: CacheManager, storage: Path, *, minimum_interval: int = 0, initialize_only: bool = False,
+) -> bool:
+    """Verify the currently published package during catalog maintenance."""
+    with _PUBLISH_LOCK:
+        storage_key = _storage_key(storage)
+        if minimum_interval > 0 or initialize_only:
+            with closing(cache.get_read_db()) as db:
+                checked_at, retry_not_before = db.execute(
+                    """SELECT (SELECT checked_at FROM spectrum_tool_snapshot WHERE storage_key = :key),
+                              (SELECT retry_not_before FROM spectrum_tool_verification_retry WHERE storage_key = :key)""",
+                    {"key": storage_key},
+                ).fetchone()
+            now = now_ts()
+            if ((checked_at is not None and (initialize_only or now - checked_at < minimum_interval))
+                    or (retry_not_before is not None and now < retry_not_before)):
+                return False
+
+        try:
+            if not stat.S_ISDIR(storage.stat().st_mode):
+                raise NotADirectoryError(storage)
+            version = read_latest_version(storage)
+            latest = spectrum_release_payload(load_spectrum_release(storage, version)) if version is not None else None
+        except (OSError, SpectrumReleaseError):
+            if minimum_interval > 0:
+                try:
+                    _defer_tool_verification(cache, storage_key)
+                except sqlite3.Error:
+                    _logger.warning("Could not persist Spectrum verification retry delay", exc_info=True)
+            raise
+
+        _store_tool_snapshot(cache, storage, latest)
+        return True
+
+
+def get_indexed_spectrum_tool_card(cache: CacheManager, storage: Path) -> dict[str, Any]:
+    """Return the last verified display metadata without accessing the package tree."""
     latest = None
     try:
-        latest = spectrum_release_payload(load_latest_spectrum_release(storage))
-    except (OSError, SpectrumReleaseError):
+        record = _read_tool_snapshot(cache, storage)
+        if record is not None:
+            latest = json.loads(record["latest_json"])
+    except (sqlite3.Error, ValueError):
         pass
     return {
         "productId": "Spectrum",
@@ -484,6 +575,7 @@ def publish_spectrum_release(
     signature_bytes: bytes,
     package_stream: BinaryIO,
     package_filename: str,
+    cache: CacheManager | None = None,
 ) -> SpectrumPublishResult:
     manifest = parse_and_validate_manifest(
         manifest_bytes,
@@ -539,6 +631,8 @@ def publish_spectrum_release(
                         )
                     if current is None or version_key(version) > version_key(current):
                         _write_latest_pointer(product_root, version)
+                    if cache is not None:
+                        _store_tool_snapshot(cache, storage, spectrum_release_payload(existing))
                     return SpectrumPublishResult(created=False, release=existing)
                 raise SpectrumReleaseConflict(
                     f"Spectrum version {version} already exists with different package bytes"
@@ -556,6 +650,8 @@ def publish_spectrum_release(
             # Commit the latest pointer only after the immutable release exists.
             _write_latest_pointer(product_root, version)
             stored = load_spectrum_release(storage, version)
+            if cache is not None:
+                _store_tool_snapshot(cache, storage, spectrum_release_payload(stored))
             return SpectrumPublishResult(created=True, release=stored)
     finally:
         if staged_package is not None:

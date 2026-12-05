@@ -11,8 +11,9 @@ internal interface ILocalSmuNative
 {
     int GetLocalFamily(int handle) => 0;
     int CloseAdvancedOutput(int handle, int channel, int mode) => throw new NotSupportedException("当前 DLL 不支持本地输出关闭状态。");
-    void ExecuteAdvanced(int handle, LocalSmuSettings settings, double[] sources, double[] limits, double[] v, double[] i, double[] r, int[] status)
+    double[]? ExecuteAdvanced(int handle, LocalSmuSettings settings, double[] sources, double[] limits, double[] v, double[] i, double[] r, int[] status, bool includeTimestamps)
         => throw new NotSupportedException("当前源表 DLL 未提供本地高级测量，请更新 cvCamera.dll。");
+    IDisposable? TraceCommunication(Action<string> record) => null;
     int Open(LocalSmuConnection connection);
     int GetIdn(int handle, StringBuilder text, ref int length);
     int SetWiring(int handle, bool fourWire, bool front);
@@ -46,23 +47,70 @@ internal sealed class LocalSmuNative : ILocalSmuNative
     [DllImport("cvCamera.dll", EntryPoint = "cvPss_Sx_ExecuteLocal", CallingConvention = CallingConvention.StdCall)]
     private static extern int NativeExecute(int handle, in SmuNativeSettings settings, [In] double[] sources, [In] double[] limits,
         [Out] double[] v, [Out] double[] i, [Out] double[] r, [Out] int[] status, [Out] byte[] error, int capacity);
+    [DllImport("cvCamera.dll", EntryPoint = "cvPss_Sx_ExecuteLocalWithTimestamps", CallingConvention = CallingConvention.StdCall)]
+    private static extern int NativeExecuteWithTimestamps(int handle, in SmuNativeSettings settings, [In] double[] sources, [In] double[] limits,
+        [Out] double[] v, [Out] double[] i, [Out] double[] r, [Out] int[] status, [Out] double[] relativeTimestampsSeconds, [Out] byte[] error, int capacity);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate void TraceCallback(int direction, IntPtr bytes, int length);
+    [DllImport("cvCamera.dll", EntryPoint = "cvPss_Sx_SetThreadTraceCallback", CallingConvention = CallingConvention.StdCall)]
+    private static extern void NativeSetTraceCallback(TraceCallback? callback);
+
+    private sealed class TraceScope(TraceCallback callback) : IDisposable
+    {
+        public void Dispose()
+        {
+            NativeSetTraceCallback(null);
+            GC.KeepAlive(callback);
+        }
+    }
+
+    public IDisposable? TraceCommunication(Action<string> record)
+    {
+        TraceCallback callback = (direction, bytes, length) =>
+        {
+            try
+            {
+                const int maxCharacters = 1000;
+                if (length <= 0 || bytes == IntPtr.Zero) return;
+                string prefix = direction == 0 ? "TX" : direction == 1 ? "RX" : "!";
+                string? text = Marshal.PtrToStringAnsi(bytes, Math.Min(length, maxCharacters));
+                record($"{prefix} {text?.TrimEnd()}{(length > maxCharacters ? " …" : string.Empty)}");
+            }
+            catch (Exception)
+            {
+                // Diagnostics must not unwind through the vendor call.
+            }
+        };
+        try { NativeSetTraceCallback(callback); return new TraceScope(callback); }
+        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException or BadImageFormatException) { return null; }
+    }
     public int GetLocalFamily(int handle)
     {
         try { return NativeFamily(handle); }
         catch (EntryPointNotFoundException) { return 0; }
     }
-    public void ExecuteAdvanced(int handle, LocalSmuSettings settings, double[] sources, double[] limits, double[] v, double[] i, double[] r, int[] status)
+    public double[]? ExecuteAdvanced(int handle, LocalSmuSettings settings, double[] sources, double[] limits, double[] v, double[] i, double[] r, int[] status, bool includeTimestamps)
     {
         var native = SmuNativeSettings.From(settings, sources.Length);
+        double[] nativeSources = sources.Select(value => settings.IsSourceV ? value : value / 1000).ToArray();
+        double[] nativeLimits = limits.Select(value => settings.IsSourceV ? value / 1000 : value).ToArray();
         byte[] error = new byte[2048];
+        double[]? timestamps = includeTimestamps ? new double[sources.Length] : null;
+        int? result = null;
         try
         {
-            if (NativeExecute(handle, in native, sources.Select(value => settings.IsSourceV ? value : value / 1000).ToArray(),
-                limits.Select(value => settings.IsSourceV ? value / 1000 : value).ToArray(), v, i, r, status, error, error.Length) != 1)
+            if (timestamps != null)
+            {
+                try { result = NativeExecuteWithTimestamps(handle, in native, nativeSources, nativeLimits, v, i, r, status, timestamps, error, error.Length); }
+                catch (EntryPointNotFoundException) { timestamps = null; }
+            }
+            if ((result ?? NativeExecute(handle, in native, nativeSources, nativeLimits, v, i, r, status, error, error.Length)) != 1)
             {
                 int terminator = Array.IndexOf(error, (byte)0);
                 throw new InvalidOperationException($"源表操作失败：{Encoding.ASCII.GetString(error, 0, terminator < 0 ? error.Length : terminator)}");
             }
+            return timestamps;
         }
         catch (EntryPointNotFoundException ex) { throw new InvalidOperationException("当前源表 DLL 未提供本地高级测量，请更新 cvCamera.dll 后重启。", ex); }
     }

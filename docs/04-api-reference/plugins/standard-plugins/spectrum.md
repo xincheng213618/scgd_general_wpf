@@ -69,7 +69,9 @@ Windows build 22000 或更高版本固定尝试将菜单与原生最小化、最
 
 测量入口的 `TryGetCalibrationNotReadyReason` 还会重算两个文件的 SHA-256。文件在加载后被替换，即使按钮先前可用，本次测量也会拒绝并要求重新加载；文件不存在或不可读也会使快照失效。排查时同时看 `CalibrationStatus` 和本次测量结果。
 
-测量按配置执行暗场、自动积分、采集和 EQE 派生，然后把结果与测量画像放进同一数据库事务。Manager 返回 `SpectrumMeasurementResult`；MainWindow 只做异步 UI 投影，历史曲线在第一次查看时延迟生成。
+测量先按配置确定积分时间，再按需校零、采集亮谱和计算 EQE。启用自动积分时先取得建议时间。启用同步频率时，使用与主程序本地光谱相同的规则换算实际积分时间和平均次数。本轮校零与亮谱采集使用同一组实际参数，结果和测量画像也记录这组参数。输入框保留换算前的值，供下一轮测量使用。通过界面、Socket 或定时任务单独执行普通校零时，按当前输入执行同样的同步换算。自动积分只在正式测量或显式获取时执行。
+
+Manager 将结果与测量画像写入同一数据库事务，并返回 `SpectrumMeasurementResult`。MainWindow 异步更新界面，历史曲线在第一次查看时生成。
 
 独立 WPF 入口是 `App.Application_Startup`，仍初始化配置、许可证和公共 Socket 模块，依赖匹配的 ColorVision 库、原生 DLL/驱动及标定资源；不是只复制一个可执行文件就能测量。独立更新在 `Update/SpectrumUpdateService.cs` 内维持自身责任边界，不应依赖主程序 ServiceHost 才能交付独立版。
 
@@ -147,6 +149,8 @@ EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打�
 `SpectralDatas` 按 `max(1, round(1 / fInterval))` 的步长取点并补上实际末端。例如 380–780 nm、0.1 nm 间隔的 4001 个原始点会形成 401 个导出采样点；不能把 CSV 列数当作原始 `fPL` 长度。排查导出为空时先确认已选中结果及有效的 `fSpect1/fSpect2/fInterval/fPL`。
 
 保存前 `ViewResultSpectrum.NormalizeColorParam` 会规范化波长元数据并裁剪 `fPL`。有效起止波长和间隔下，点数按 `round((fSpect2 - fSpect1) / fInterval) + 1` 计算并限制在实际数组容量内；旧数据元信息无效时另有起点、间隔和最多 `4001` 点的初始回退规则，不能一律保存 native 数组全部容量。历史明细和曲线按需生成；`ViewResultManagerConfig.Count` 只限制内存显示集合，不删除 SQLite 历史记录，且 `Count <= 0` 不做该集合裁剪。
+
+结果列表中按 Delete 会按所选 ID 在同一事务中删除测量记录及对应画像。全选查询或筛选结果时，删除范围仍是当前所选记录。事务提交后才更新列表，失败时保留当前选择并提示用户。工具栏“清空记录”经单独确认后删除整个结果库中的记录和画像。
 
 两种耗时终点不同：结果列表的“结果就绪耗时”累计到结果构造和 EQE 计算完成；`SpectrumMeasurementProfile.TotalDurationMs` 再累计到结果行插入完成，不包含测量画像行插入、事务提交和异步 UI 投影。不要用任一数值代替请求端到端耗时。
 

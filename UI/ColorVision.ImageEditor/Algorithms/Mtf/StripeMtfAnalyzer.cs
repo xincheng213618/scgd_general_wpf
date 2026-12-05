@@ -5,6 +5,9 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace ColorVision.ImageEditor.Algorithms.Mtf;
 
@@ -12,6 +15,7 @@ namespace ColorVision.ImageEditor.Algorithms.Mtf;
 public static class StripeMtfAnalyzer
 {
     public const string FormulaVersion = "StripeMtf.TrimmedHistogram/1";
+    private static readonly SemaphoreSlim RegionParallelism = new(1, 1);
 
     public static JObject Calculate(HImage image, StripeMtfParameters options, IReadOnlyList<MtfRoi> regions)
     {
@@ -22,47 +26,124 @@ public static class StripeMtfAnalyzer
             throw new ArgumentException("MTF 需要 8/16 位、1/3 通道原始图像，不接受伪彩色或浮点显示图。");
         using Mat source = Mat.FromPixelData(image.rows, image.cols, MatType.MakeType(image.depth == 8 ? 0 : 2, image.channels), image.pData, image.stride);
         JArray rectangles = new(), groups = new();
-        int[] histogram = ArrayPool<int>.Shared.Rent(image.depth == 8 ? 256 : 65536);
-        try
+        int workers = options.IsFourPart && image.depth == 16 && regions.Count >= 4
+            && regions.All(region => (long)region.w * region.h <= 1_048_576)
+            && regions.Sum(region => (long)region.w * region.h) >= 786_432
+            ? Math.Min(2, Math.Min(Environment.ProcessorCount, Cv2.GetNumThreads()))
+            : 1;
+        if (workers > 1 && RegionParallelism.Wait(0))
         {
-            using CLAHE? clahe = options.IsFourPart ? Cv2.CreateCLAHE(2, new Size(8, 8)) : null;
-            using Mat? kernel = options.IsFourPart ? Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(15, 15)) : null;
-            foreach (MtfRoi region in regions)
+            try
             {
-                using Mat input = new(source, new Rect(region.x, region.y, region.w, region.h));
-                using Mat gray = new();
-                if (image.channels == 3) Cv2.CvtColor(input, gray, ColorConversionCodes.BGR2GRAY);
-                // A one-channel ROI remains a borrowed view; only color ROIs need a gray buffer.
-                Mat measurement = image.channels == 1 ? input : gray;
-                Rect[] localRects = options.IsFourPart ? Locate(measurement, options, clahe!, kernel!) : [new(0, 0, region.w, region.h)];
-                JArray children = new();
-                double[] values = new double[localRects.Length];
-                for (int id = 0; id < localRects.Length; id++)
+                MtfRoi[] work = regions.ToArray();
+                RegionBatch[] batches = new RegionBatch[workers];
+                Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers }, worker =>
                 {
-                    Rect rect = localRects[id];
-                    if (rect.X < 0 || rect.Y < 0 || (long)rect.X + rect.Width > region.w || (long)rect.Y + rect.Height > region.h)
-                        throw new InvalidOperationException($"MTF 小框超出搜索区域：{region.name}。请调整搜索框或四部参数。");
-                    using Mat sample = new(measurement, rect);
-                    values[id] = Contrast(sample, options, histogram) * (options.PercentageDisplay ? 100 : 1);
-                    JObject item = new() { ["name"] = region.name, ["x"] = region.x + rect.X, ["y"] = region.y + rect.Y,
-                        ["w"] = rect.Width, ["h"] = rect.Height, ["mtfValue"] = values[id] };
-                    if (options.IsFourPart) item["id"] = id;
-                    rectangles.Add(item);
-                    JObject child = (JObject)item.DeepClone(); child.Remove("name"); children.Add(child);
-                }
-                if (options.IsFourPart)
+                    RegionBatch batch = new();
+                    batches[worker] = batch;
+                    int first = work.Length * worker / workers, end = work.Length * (worker + 1) / workers;
+                    try
+                    {
+                        using RegionScratch scratch = new(image.depth, options.IsFourPart);
+                        for (int index = first; index < end; index++)
+                            CalculateRegion(source, image.channels, work[index], options, scratch, batch.Rectangles, batch.Groups);
+                    }
+                    catch (Exception error)
+                    {
+                        batch.Failure = ExceptionDispatchInfo.Capture(error);
+                    }
+                });
+                // Each worker processes a contiguous range in order, including
+                // failures. Append those ranges in the original requested order.
+                foreach (RegionBatch batch in batches)
                 {
-                    int horizontal = options.FirstIsHorizontal ? 0 : 1, vertical = 1 - horizontal;
-                    groups.Add(new JObject { ["name"] = region.name, ["childRects"] = children,
-                        ["horizontalAverage"] = (values[horizontal] + values[horizontal + 2]) / 2,
-                        ["verticalAverage"] = (values[vertical] + values[vertical + 2]) / 2, ["Average"] = values.Average() });
+                    batch.Failure?.Throw();
+                    foreach (JToken rectangle in batch.Rectangles) rectangles.Add(rectangle);
+                    foreach (JToken group in batch.Groups) groups.Add(group);
                 }
             }
+            finally { RegionParallelism.Release(); }
         }
-        finally { ArrayPool<int>.Shared.Return(histogram); }
+        else
+        {
+            using RegionScratch scratch = new(image.depth, options.IsFourPart);
+            foreach (MtfRoi region in regions)
+                CalculateRegion(source, image.channels, region, options, scratch, rectangles, groups);
+        }
         JObject result = new() { ["resultType"] = (int)options.Pattern, ["result"] = rectangles };
         if (options.IsFourPart) result["resultChild"] = groups;
         return result;
+    }
+
+    private sealed class RegionBatch
+    {
+        public List<JToken> Rectangles { get; } = new();
+        public List<JToken> Groups { get; } = new();
+        public ExceptionDispatchInfo? Failure { get; set; }
+    }
+
+    private static void CalculateRegion(Mat source, int channels, MtfRoi region, StripeMtfParameters options, RegionScratch scratch,
+        ICollection<JToken> rectangles, ICollection<JToken> groups)
+    {
+        using Mat input = new(source, new Rect(region.x, region.y, region.w, region.h));
+        using Mat gray = new();
+        if (channels == 3) Cv2.CvtColor(input, gray, ColorConversionCodes.BGR2GRAY);
+        // A one-channel ROI remains a borrowed view; only color ROIs need a gray buffer.
+        Mat measurement = channels == 1 ? input : gray;
+        Rect[] localRects = options.IsFourPart ? Locate(measurement, options, scratch.Clahe!, scratch.Kernel!) : [new(0, 0, region.w, region.h)];
+        JArray children = new();
+        double[] values = new double[localRects.Length];
+        for (int id = 0; id < localRects.Length; id++)
+        {
+            Rect rect = localRects[id];
+            if (rect.X < 0 || rect.Y < 0 || (long)rect.X + rect.Width > region.w || (long)rect.Y + rect.Height > region.h)
+                throw new InvalidOperationException($"MTF 小框超出搜索区域：{region.name}。请调整搜索框或四部参数。");
+            using Mat sample = new(measurement, rect);
+            values[id] = Contrast(sample, options, scratch.Histogram) * (options.PercentageDisplay ? 100 : 1);
+            JObject item = new() { ["name"] = region.name, ["x"] = region.x + rect.X, ["y"] = region.y + rect.Y,
+                ["w"] = rect.Width, ["h"] = rect.Height, ["mtfValue"] = values[id] };
+            if (options.IsFourPart) item["id"] = id;
+            rectangles.Add(item);
+            JObject child = (JObject)item.DeepClone(); child.Remove("name"); children.Add(child);
+        }
+        if (!options.IsFourPart) return;
+
+        int horizontal = options.FirstIsHorizontal ? 0 : 1, vertical = 1 - horizontal;
+        groups.Add(new JObject { ["name"] = region.name, ["childRects"] = children,
+            ["horizontalAverage"] = (values[horizontal] + values[horizontal + 2]) / 2,
+            ["verticalAverage"] = (values[vertical] + values[vertical + 2]) / 2, ["Average"] = values.Average() });
+    }
+
+    private sealed class RegionScratch : IDisposable
+    {
+        public int[] Histogram { get; }
+        public CLAHE? Clahe { get; }
+        public Mat? Kernel { get; }
+
+        public RegionScratch(int depth, bool locate)
+        {
+            Histogram = ArrayPool<int>.Shared.Rent(depth == 8 ? 256 : 65536);
+            try
+            {
+                if (locate)
+                {
+                    Clahe = Cv2.CreateCLAHE(2, new Size(8, 8));
+                    Kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(15, 15));
+                }
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            Kernel?.Dispose();
+            Clahe?.Dispose();
+            ArrayPool<int>.Shared.Return(Histogram);
+        }
     }
 
     public static void ValidateRegions(IReadOnlyList<MtfRoi> regions, int width, int height)

@@ -39,8 +39,11 @@ final class OperationsErrorPresentation {
         if (hasCause(exception, SSLHandshakeException.class)) {
             return "TLS 安全握手失败，已阻止连接。";
         }
-        if (containsMessage(exception, "unknown_or_revoked_device")) {
+        if (OperationsConnectionProbe.isDirectRevocation(exception)) {
             return "设备已被电脑端撤销，请重新配对。";
+        }
+        if (containsMessage(exception, "unknown_or_revoked_device")) {
+            return "设备授权暂未确认，手机已保留配对。";
         }
         if (containsMessage(exception, "host_not_found", "unknown_host_identity")) {
             return "电脑端尚未接入固定远程中继；配对资料已保留，电脑更新并启动后会自动接入。";
@@ -145,6 +148,12 @@ final class OperationsErrorPresentation {
         }
         if (containsMessage(exception, "diagnostic_bundle_expired")) {
             return "诊断包的 24 小时下载窗口已结束，请重新生成。";
+        }
+        if (containsMessage(exception, "invalid_remote_diagnostic_receipt")) {
+            return "电脑返回的诊断回执格式无法核验，请稍后查询回执。";
+        }
+        if (containsMessage(exception, "invalid_local_diagnostic_job")) {
+            return "电脑返回的现场作业资料无法核对，请稍后再查看。";
         }
         if (containsMessage(exception, "diagnostic_bundle_not_completed")) {
             return "脱敏诊断包生成未完成，请稍后重试并查看作业结果。";

@@ -1,9 +1,8 @@
-﻿using ColorVision.Common.Utilities;
-using ColorVision.Themes;
-using ColorVision.UI.Views;
+﻿using ColorVision.UI.Views;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace ColorVision.UI
 {
@@ -20,50 +19,24 @@ namespace ColorVision.UI
 
         public static void ApplyChangedSelectedColor(this IDisPlayControl disPlayControl, Border border)
         {
-            disPlayControl.SelectChanged += (s, e) => UpdateDisPlayBorder(disPlayControl, border);
-            SubscribeToThemeChanges(
-                new WeakReference<IDisPlayControl>(disPlayControl),
-                new WeakReference<Border>(border));
+            var userControl = disPlayControl as UserControl;
+            if (userControl?.FindName("DisplayHeaderRow") is DisplayControlHeader)
+                userControl.SetCurrentValue(Control.FocusVisualStyleProperty, null);
+
+            disPlayControl.SelectChanged += (_, _) => UpdateDisPlayBorder(disPlayControl, border);
+            if (border.ReadLocalValue(Border.BackgroundProperty) == DependencyProperty.UnsetValue)
+                border.SetResourceReference(Border.BackgroundProperty, "CV.Surface.DeviceCard");
             UpdateDisPlayBorder(disPlayControl, border);
-            if (disPlayControl is UserControl userControl)
+            if (userControl != null)
                 RegisterSelectionInput(disPlayControl, userControl);
-        }
-
-        private static void SubscribeToThemeChanges(
-            WeakReference<IDisPlayControl> displayReference,
-            WeakReference<Border> borderReference)
-        {
-            ThemeManager themeManager = ThemeManager.Current;
-            ThemeChangedHandler? themeChangedHandler = null;
-            themeChangedHandler = (s) =>
-            {
-                if (displayReference.TryGetTarget(out IDisPlayControl? target)
-                    && borderReference.TryGetTarget(out Border? targetBorder))
-                {
-                    UpdateDisPlayBorder(target, targetBorder);
-                    return;
-                }
-
-                themeManager.CurrentUIThemeChanged -= themeChangedHandler;
-            };
-            themeManager.CurrentUIThemeChanged += themeChangedHandler;
         }
 
         private static void UpdateDisPlayBorder(IDisPlayControl target, Border targetBorder)
         {
             if (target.IsSelected)
-            {
-                targetBorder.BorderBrush = ImageUtils.ConvertFromString(ThemeManager.Current.CurrentUITheme switch
-                {
-                    Theme.Light => "#5649B0",
-                    Theme.Dark => "#A79CF1",
-                    _ => "#A79CF1" // 默认颜色
-                });
-            }
+                targetBorder.SetResourceReference(Border.BorderBrushProperty, "CV.Border.WorkspaceSelection");
             else
-            {
-                targetBorder.SetResourceReference(Border.BorderBrushProperty, "CV.Border.Weak");
-            }
+                targetBorder.BorderBrush = Brushes.Transparent;
         }
 
         internal static void RegisterSelectionInput(IDisPlayControl disPlayControl, UserControl userControl)
@@ -71,7 +44,8 @@ namespace ColorVision.UI
             userControl.Focusable = true;
             userControl.PreviewMouseDown += (s, e) =>
             {
-                DisPlayManager.GetInstance().SelectControl(disPlayControl);
+                if (e.ChangedButton != MouseButton.Left || !DisplayPinButton.IsPinInput(e.OriginalSource as DependencyObject))
+                    DisPlayManager.GetInstance().SelectControl(disPlayControl);
             };
             userControl.MouseDown += (s, e) =>
             {

@@ -8,9 +8,11 @@ using System.Windows.Input;
 
 namespace ColorVision.Solution.Editor
 {
-    [FolderEditor("文件夹浏览器", resourceKey: "Sol_Editor_Project", editorId: "colorvision.folder.project-list", isDefault: true, priority: 100)]
+    [FolderEditor("文件夹浏览器", resourceKey: "Sol_Editor_Project", editorId: ProjectEditor.EditorId, isDefault: true, priority: 100)]
     public class ProjectEditor : EditorBase
     {
+        internal const string EditorId = "colorvision.folder.project-list";
+
         public override void Open(string filePath)
         {
             if (!Directory.Exists(filePath))
@@ -101,7 +103,7 @@ namespace ColorVision.Solution.Editor
                 return;
 
             if (entry.IsDirectory)
-                ResourceOpenService.Instance.TryOpenWith(entry.FullPath, "colorvision.folder.project-list");
+                ResourceOpenService.Instance.TryOpenWith(entry.FullPath, ProjectEditor.EditorId);
             else
                 await ResourceOpenService.Instance.TryOpenWithFeedbackAsync(entry.FullPath);
         }

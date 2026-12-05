@@ -22,8 +22,9 @@ public partial class EditCfwPort : Window
         InitializeComponent();
         this.ApplyCaption();
         DataContext = Draft;
-        AddFields(DeviceFields, nameof(Draft.UseLocalCfwPort), nameof(Draft.IsAutoOpen), nameof(Draft.SzComName),
-            nameof(Draft.BaudRate), nameof(Draft.Timeout), nameof(Draft.Ports), nameof(Draft.RetryCount), nameof(Draft.Delay));
+        AddFields(LocalModeField, nameof(Draft.UseLocalCfwPort));
+        AddFields(AutoConnectField, nameof(Draft.IsAutoOpen));
+        AddFields(DeviceFields, nameof(Draft.SzComName), nameof(Draft.BaudRate), nameof(Draft.Timeout), nameof(Draft.Ports), nameof(Draft.RetryCount), nameof(Draft.Delay));
         AddFields(LicenseFields, nameof(Draft.SN));
     }
 

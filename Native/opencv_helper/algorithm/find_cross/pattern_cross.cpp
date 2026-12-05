@@ -3,6 +3,7 @@
 #endif
 
 #include "pattern_cross.h"
+#include "../area_resize.h"
 #include <opencv2/geometry.hpp>
 
 #include <algorithm>
@@ -14,6 +15,10 @@
 #include <vector>
 
 #include <opencv2/imgproc.hpp>
+
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+#include <xmmintrin.h>
+#endif
 
 namespace cvnative::find_cross
 {
@@ -157,14 +162,20 @@ cv::Mat BlurBackground(const cv::Mat& gray)
     return background;
 }
 
-cv::Mat BuildSignedResponse(const cv::Mat& gray, const cv::Mat& background, PatternPolarity polarity)
+void BuildSignedResponse(
+    const cv::Mat& gray,
+    const cv::Mat& background,
+    PatternPolarity polarity,
+    cv::Mat& residual)
 {
-    cv::Mat residual = polarity == PatternPolarity::Dark
-        ? background - gray
-        : gray - background;
+    if (polarity == PatternPolarity::Dark) {
+        cv::subtract(background, gray, residual);
+    }
+    else {
+        cv::subtract(gray, background, residual);
+    }
     cv::max(residual, 0.0, residual);
     cv::GaussianBlur(residual, residual, cv::Size(), 0.7, 0.7, cv::BORDER_REPLICATE);
-    return residual;
 }
 
 std::vector<double> ReduceProjection(const cv::Mat& image, bool rows, int margin)
@@ -662,7 +673,9 @@ PatternCrossResult RefineCandidate(
         result.failureReason = "UnsupportedImage";
         return result;
     }
-    const cv::Mat response = BuildSignedResponse(gray, BlurBackground(gray), coarse.polarity);
+    // Refinement uses only one polarity. Its background can hold the response.
+    cv::Mat response = BlurBackground(gray);
+    BuildSignedResponse(gray, response, coarse.polarity, response);
     cv::Scalar mean;
     cv::Scalar standardDeviation;
     cv::meanStdDev(response, mean, standardDeviation);
@@ -821,12 +834,16 @@ PatternCrossResult FindPatternCross(const cv::Mat& image, const PatternCrossConf
         static_cast<double>(config.maxProcessingSize) / std::max(image.rows, image.cols));
     cv::Mat coarseInput;
     if (scale < 0.999) {
-        cv::resize(image, coarseInput, cv::Size(), scale, scale, cv::INTER_AREA);
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+        if (!cvnative::area_resize::TryResizeIntegerArea(image, coarseInput, scale))
+#endif
+            cv::resize(image, coarseInput, cv::Size(), scale, scale, cv::INTER_AREA);
     }
     else {
         coarseInput = image;
     }
-    const cv::Mat coarseGray = ConvertToGrayFloat(coarseInput);
+    cv::Mat coarseGray = ConvertToGrayFloat(coarseInput);
+    coarseInput.release();
     if (coarseGray.empty()) {
         result.failureReason = "UnsupportedImage";
         return result;
@@ -854,23 +871,57 @@ PatternCrossResult FindPatternCross(const cv::Mat& image, const PatternCrossConf
     constexpr size_t alignedImageBudget = 48 * 1024 * 1024;
     const int maxConcurrentAngles = static_cast<int>(std::clamp(
         alignedImageBudget / (coarseGray.total() * coarseGray.elemSize()), size_t(1), size_t(8)));
-    {
-        const cv::Mat background = BlurBackground(coarseGray);
-        for (PatternPolarity polarity : ResolvePolarities(config.polarity)) {
-            const cv::Mat response = BuildSignedResponse(coarseGray, background, polarity);
-            cv::parallel_for_(cv::Range(0, static_cast<int>(angles.size())), [&](const cv::Range& range) {
-                cv::Mat aligned;
-                for (int index = range.start; index < range.end; ++index) {
-                    angleCandidates[index] = EvaluateAngle(response, aligned, angles[index], polarity, config, scale);
-                }
-            }, maxConcurrentAngles);
-            // Preserve the serial evaluation order, including equal scores.
-            for (const CoarseCandidatePair& pair : angleCandidates) {
-                if (pair.best.valid) candidates.push_back(pair.best);
-                if (pair.second.valid) candidates.push_back(pair.second);
+    const auto evaluatePolarity = [&](PatternPolarity polarity, const cv::Mat& response) {
+        cv::parallel_for_(cv::Range(0, static_cast<int>(angles.size())), [&](const cv::Range& range) {
+            cv::Mat aligned;
+            for (int index = range.start; index < range.end; ++index) {
+                angleCandidates[index] = EvaluateAngle(response, aligned, angles[index], polarity, config, scale);
             }
+        }, maxConcurrentAngles);
+        // Preserve the serial evaluation order, including equal scores.
+        for (const CoarseCandidatePair& pair : angleCandidates) {
+            if (pair.best.valid) candidates.push_back(pair.best);
+            if (pair.second.valid) candidates.push_back(pair.second);
+        }
+    };
+    cv::Mat background = BlurBackground(coarseGray);
+    const auto polarities = ResolvePolarities(config.polarity);
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    constexpr unsigned controlMask = 0xFFC0;
+    constexpr unsigned defaultControls = 0x1F80;
+#endif
+    if (polarities.size() == 1) {
+        BuildSignedResponse(coarseGray, background, polarities.front(), background);
+        coarseGray.release();
+        evaluatePolarity(polarities.front(), background);
+    }
+#if defined(_M_X64) && !defined(_M_ARM64EC)
+    else if ((image.depth() == CV_8U || image.depth() == CV_16U)
+        && (_mm_getcsr() & controlMask) == defaultControls && coarseGray.total() >= 256 * 1024) {
+        // Reversing the signed residual under default rounding preserves the dark response.
+        cv::subtract(coarseGray, background, background);
+        coarseGray.release();
+        {
+            cv::Mat response;
+            cv::max(background, 0.0, response);
+            cv::GaussianBlur(response, response, cv::Size(), 0.7, 0.7, cv::BORDER_REPLICATE);
+            evaluatePolarity(PatternPolarity::Bright, response);
+        }
+        cv::subtract(cv::Scalar::all(0), background, background);
+        cv::max(background, 0.0, background);
+        cv::GaussianBlur(background, background, cv::Size(), 0.7, 0.7, cv::BORDER_REPLICATE);
+        evaluatePolarity(PatternPolarity::Dark, background);
+    }
+#endif
+    else {
+        cv::Mat response;
+        for (const auto polarity : polarities) {
+            BuildSignedResponse(coarseGray, background, polarity, response);
+            evaluatePolarity(polarity, response);
         }
     }
+    background.release();
+    coarseGray.release();
     std::sort(candidates.begin(), candidates.end(), [](const auto& left, const auto& right) {
         return left.score > right.score;
     });
