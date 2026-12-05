@@ -1,10 +1,12 @@
 using ColorVision.Algorithms;
+using ColorVision.Core;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.ImageEditor.Algorithms;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -143,6 +145,133 @@ namespace ColorVision.Engine.FlowProcessing.Algorithms
                 foreach (AlgorithmInput input in inputs) input.Image.Dispose();
                 throw;
             }
+        }
+
+        /// <summary>Measures the available luminance. Keep the frame lease alive until measurement and RAW saturation checks finish.</summary>
+        public static ValueTask<AlgorithmResult> ExecuteLuminanceOrRawAsync(
+            LocalFlowFrameLease frame,
+            AlgorithmInvocation invocation,
+            IProgress<AlgorithmProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+            => ExecuteLuminanceOrRawAsync(ImageAlgorithmPlatform.Runtime, frame, invocation, progress, cancellationToken);
+
+        public static async ValueTask<AlgorithmResult> ExecuteLuminanceOrRawAsync(
+            AlgorithmRuntime runtime,
+            LocalFlowFrameLease frame,
+            AlgorithmInvocation invocation,
+            IProgress<AlgorithmProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(runtime);
+            ArgumentNullException.ThrowIfNull(frame);
+            ArgumentNullException.ThrowIfNull(invocation);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            AlgorithmInput input = CreateLuminanceOrRawInput(frame);
+            bool checkSaturation = invocation.AlgorithmId == DisplayMetrologyIds.RingGhost
+                && input.ColorSpace == AlgorithmInput.CieLuminance && frame.HasRaw;
+            var result = await runtime.Runner.RunAsync(new AlgorithmRunRequest
+            {
+                Invocation = invocation,
+                Inputs = [input],
+                RequiredCapabilities = AlgorithmHostCapabilities.Flow
+                    | AlgorithmHostCapabilities.Headless
+                    | AlgorithmHostCapabilities.Local,
+                Progress = progress,
+            }, cancellationToken).ConfigureAwait(false);
+            if (!checkSaturation || result.Status != AlgorithmResultStatus.Succeeded) return result;
+            try
+            {
+                return LocalRingGhostRawSaturation.Apply(result, frame, cancellationToken);
+            }
+            catch
+            {
+                result.Dispose();
+                throw;
+            }
+        }
+
+        internal static unsafe AlgorithmInput CreateLuminanceOrRawInput(LocalFlowFrameLease frame)
+        {
+            LocalFrameMetadata metadata = frame.Metadata;
+            bool useCieBuffer = frame.HasCie || metadata.PrimaryBufferKind == LocalFrameBufferKind.CvCie;
+            if (!useCieBuffer && frame.ColorCalibration == null)
+            {
+                var provenance = frame.CalibrationProvenance;
+                if (provenance?.TransformKind.HasValue == true || (provenance?.CalibrationType is int type
+                    && LocalFrameCalibrationService.IsColorCalibration((cvColorVision.CalibrationType)type)))
+                    throw new InvalidOperationException("当前帧记录了亮度或色度校正，但缺少可用于回放的校正参数。");
+                return CreateRawInput(frame, "source");
+            }
+
+            int stride = checked(metadata.Width * sizeof(float));
+            int planeBytes = checked(stride * metadata.Height);
+            byte[] luminance;
+            if (useCieBuffer)
+            {
+                if (!frame.HasCie || frame.CiePointer == IntPtr.Zero || !frame.IsCieFlipApplied)
+                    throw new InvalidOperationException("当前 CIE 帧缺少亮度数据或尚未完成方向变换。");
+                if (metadata.CieBpp is not (32 or 64) || metadata.Channels is not (1 or 3))
+                    throw new NotSupportedException("本地亮度测量支持单平面 Y 或三平面 XYZ 的 32/64 位浮点 CIE。");
+                long sourcePlaneBytes = (long)planeBytes * (metadata.CieBpp / 32);
+                if (planeBytes <= 0 || frame.CieLength != sourcePlaneBytes * metadata.Channels)
+                    throw new InvalidOperationException("CIE 缓冲区长度与图像尺寸、平面数不匹配。");
+                IntPtr source = metadata.Channels == 3 ? IntPtr.Add(frame.CiePointer, (int)sourcePlaneBytes) : frame.CiePointer;
+                luminance = GC.AllocateUninitializedArray<byte>(planeBytes);
+                if (metadata.CieBpp == 32)
+                    Marshal.Copy(source, luminance, 0, planeBytes);
+                else
+                {
+                    var destination = MemoryMarshal.Cast<byte, float>(luminance.AsSpan());
+                    var samples = new ReadOnlySpan<double>(source.ToPointer(), destination.Length);
+                    for (int index = 0; index < samples.Length; index++)
+                    {
+                        double value = samples[index];
+                        if (!double.IsFinite(value) || Math.Abs(value) > float.MaxValue)
+                            throw new InvalidOperationException("CIE 亮度 Y 含非有限值或超出单精度测量范围。");
+                        destination[index] = (float)value;
+                    }
+                }
+            }
+            else
+            {
+                luminance = ReplayLuminance(frame, frame.ColorCalibration!, planeBytes);
+            }
+
+            return new AlgorithmInput
+            {
+                Name = "source",
+                Image = new AlgorithmImageBuffer(metadata.Width, metadata.Height, stride, AlgorithmImageFormat.Gray32Float, luminance),
+                Ownership = AlgorithmInputOwnership.Transferred,
+                SourceRevision = frame.FrameId.ToString("N", CultureInfo.InvariantCulture),
+                SourceUri = string.IsNullOrWhiteSpace(metadata.SourceFilePath) ? null : metadata.SourceFilePath,
+                ColorSpace = AlgorithmInput.CieLuminance,
+            };
+        }
+
+        private static unsafe byte[] ReplayLuminance(LocalFlowFrameLease frame, ColorCalibrationSnapshot snapshot, int planeBytes)
+        {
+            LocalFrameMetadata metadata = frame.Metadata;
+            if (!snapshot.CanReplay)
+                throw new InvalidOperationException("当前 RAW 的色度参数要求先完成基础校正，无法直接生成校准亮度 Y。");
+            if (!frame.HasRaw || frame.RawPointer == IntPtr.Zero || frame.IsBufferFlipFailed(LocalFrameBufferKind.CvRaw)
+                || snapshot.Width != metadata.Width || snapshot.Height != metadata.Height
+                || snapshot.RawBpp != metadata.SourceBpp || snapshot.Channels != metadata.Channels)
+                throw new InvalidOperationException("RAW 缓冲区、方向或像素布局与色度校正快照不匹配。");
+            var transform = snapshot.ToNative();
+            var luminance = GC.AllocateUninitializedArray<byte>(planeBytes);
+            fixed (byte* destination = luminance)
+            {
+                // The snapshot already incorporates the acquisition exposure and follows any basic corrections.
+                int status = OpenCVMediaHelper.M_TransformRawColorV1(metadata.Width, metadata.Height, metadata.SourceBpp,
+                    frame.RawPointer, (ulong)frame.RawLength, in transform, metadata.Channels == 3 ? 1 : 0,
+                    (IntPtr)destination, (ulong)planeBytes / sizeof(float));
+                if (status != OpenCVCalibration.PoiOk)
+                    throw new InvalidOperationException($"RAW 亮度 Y 回放失败，错误码：{status}。");
+                if (!frame.IsRawFlipApplied)
+                    LocalFrameMirrorService.FlipPlanarCie((IntPtr)destination, planeBytes, metadata.Width, metadata.Height, 1, metadata.FlipMode);
+            }
+            return luminance;
         }
 
         private static AlgorithmInput CreateRawInput(LocalFlowFrameLease frame, string name)

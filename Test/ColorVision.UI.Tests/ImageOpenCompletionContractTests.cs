@@ -92,6 +92,12 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 var processing = view.EditorContext.ProcessingContext;
                 var scope = Assert.IsType<ImageSelectionScope>(TransientRoiSelectionSession.CaptureSourceScope(processing));
                 using AlgorithmImageBuffer fullRoi = ImageAlgorithmInputFactory.AcquireForRoiStatistics(processing, scope).Image;
+                var ghost = ImageAlgorithmInputFactory.AcquireForRingGhostAsync(processing, scope, default).AsTask().GetAwaiter().GetResult();
+                using (ghost.Image)
+                {
+                    Assert.Equal("relative-device-values", ghost.ColorSpace);
+                    Assert.Equal(source, MemoryMarshal.Cast<byte, float>(ghost.Image.Data.Span).ToArray());
+                }
                 Assert.Equal(AlgorithmImageFormat.Gray32Float, fullRoi.Format);
                 Assert.Equal(source, MemoryMarshal.Cast<byte, float>(fullRoi.Data.Span).ToArray());
                 using AlgorithmImageBuffer croppedRoi = ImageAlgorithmInputFactory.AcquireForRoiStatistics(processing, scope, new Int32Rect(1, 1, 2, 1)).Image;
@@ -1631,6 +1637,14 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             {
                 await WpfTestHost.Invoke(() => controller.SelectLayerAsync(controller.Layers.Single(layer => layer.Id == id))).WaitAsync(TimeSpan.FromSeconds(10));
                 WpfTestHost.Invoke(() => AssertPlane(view!, channel));
+                var ghost = await WpfTestHost.Invoke(() =>
+                    ImageAlgorithmInputFactory.AcquireForRingGhostAsync(view!.EditorContext.ProcessingContext, null, default).AsTask());
+                using (ghost.Image)
+                {
+                    Assert.Equal(AlgorithmInput.CieLuminance, ghost.ColorSpace);
+                    Assert.Equal(Enumerable.Range(0, pixelCount).Select(index => (float)(GrayValue(index, 1) - 128)),
+                        MemoryMarshal.Cast<byte, float>(ghost.Image.Data.Span).ToArray());
+                }
             }
         }
         finally

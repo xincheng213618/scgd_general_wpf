@@ -46,6 +46,8 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             var p = (DisplayMetrologyParameters)context.Parameters;
             if (!p.Validate().IsValid) throw new MeasurementException("invalid_parameters", "参数未通过校验。");
             var first = context.Inputs[0].Image;
+            bool calibratedRingLuminance = context.Descriptor.Id == DisplayMetrologyIds.RingGhost
+                && context.Inputs[0].ColorSpace == AlgorithmInput.CieLuminance;
             if (context.Inputs.Any(i => i.Image.Width < 32 || i.Image.Height < 32))
                 throw new MeasurementException("image_budget_exceeded", "图像最小为 32×32。");
             int frameBudget = context.Descriptor.Id == DisplayMetrologyIds.Dust ? MaximumDustPixels
@@ -72,8 +74,10 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(first, (FieldSfrParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost)
             {
-                float[] signal = ReadRingSignal(first, p.Channel, p.DecodeExponent, cancellationToken);
-                MeasureRingGhost(signal, first, (RingGhostMeasurementParameters)p, artifacts, cancellationToken);
+                if (calibratedRingLuminance && first.Format != AlgorithmImageFormat.Gray32Float)
+                    throw new MeasurementException("invalid_luminance_input", "校准亮度输入需要单平面 32 位浮点 Y。");
+                float[] signal = ReadRingSignal(first, p.Channel, calibratedRingLuminance ? 1 : p.DecodeExponent, cancellationToken);
+                MeasureRingGhost(signal, first, (RingGhostMeasurementParameters)p, calibratedRingLuminance, artifacts, cancellationToken);
             }
             else if (context.Descriptor.Id == DisplayMetrologyIds.Ghost) MeasureGhost(first, (GhostMeasurementParameters)p, artifacts, cancellationToken);
             else
@@ -84,7 +88,8 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             }
             artifacts.Add(new AlgorithmStructuredDataArtifact("measurement-context", "colorvision.display.context/v1", AlgorithmJson.ToElement(new
             {
-                measurementDomain = "decoded-relative-device-signal", spatialUnit = "pixel", validationScope = "analytical-and-synthetic",
+                measurementDomain = calibratedRingLuminance ? AlgorithmInput.CieLuminance : "decoded-relative-device-signal",
+                spatialUnit = "pixel", validationScope = "analytical-and-synthetic",
                 parameters = context.Invocation.Parameters,
                 inputs = context.Inputs.Select(i => new { i.Name, i.SourceUri, i.SourceRevision, i.ColorSpace }),
                 note = "测量结果不构成现场检出率、绝对亮色度、标准符合性或产品 PASS/FAIL 结论。",

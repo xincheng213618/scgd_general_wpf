@@ -1384,6 +1384,8 @@
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostSaturation.cs",
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/RingGhostMeasurementParameters.cs",
         "UI/ColorVision.ImageEditor/Algorithms/RingGhostOverlayRenderer.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RingGhostResultView.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RingGhostProfileChart.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalRingGhostNode.cs",
         "Engine/ColorVision.Engine/Templates/Jsons/RingGhost"
       ],

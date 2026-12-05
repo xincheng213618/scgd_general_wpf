@@ -1,5 +1,7 @@
 using ColorVision.Engine.FlowProcessing.Diagnostics;
+using ColorVision.Engine.Media;
 using ColorVision.FileIO;
+using ColorVision.ImageEditor.Tif;
 using FlowEngineLib.Algorithm;
 using System;
 using System.Buffers;
@@ -270,12 +272,45 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             float[]? exposureOverride, float? gainOverride)
         {
             BitmapDecoder decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            BitmapSource source = decoder.Frames[0];
+            BitmapFrame bitmapFrame = decoder.Frames[0];
+            BitmapSource source = bitmapFrame;
+            ColorVisionTiffParameters? bound = null;
+            ColorCalibrationSnapshot? snapshot = null;
+            bool measuredY = false;
+            if (decoder is TiffBitmapDecoder && ColorVisionTiffParameters.TryRead(bitmapFrame.Metadata as BitmapMetadata, out var record)
+                && record != null && record.Schema == ColorVisionTiffParameters.CurrentSchema)
+            {
+                measuredY = record.PixelRole == "xyz-channel" && record.MeasurementChannel == "Y";
+                if (measuredY || (record.PixelRole == "calibration-input" && record.Calibration != null))
+                {
+                    if (!CalibratedImageContentProvider.HasBindingLayout(record, source)
+                        || record.PixelSha256 is not { Length: 64 }
+                        || (measuredY && (record.PixelChannels != 1 || source.Format != PixelFormats.Gray32Float)))
+                        throw new InvalidDataException("TIFF 亮度或校正记录与实际像素布局不匹配。");
+                    if (!measuredY)
+                    {
+                        snapshot = record.Calibration!.ToObject<ColorCalibrationSnapshot>()
+                            ?? throw new InvalidDataException("TIFF 缺少声明的 RAW 色度校正快照。");
+                        snapshot.Validate();
+                        if (snapshot.Width != source.PixelWidth || snapshot.Height != source.PixelHeight
+                            || snapshot.Channels != record.PixelChannels || !CalibratedImageContentProvider.MatchesRawFormat(source.Format, snapshot))
+                            throw new InvalidDataException("TIFF 内嵌 RAW 色度校正快照与实际像素不匹配。");
+                    }
+                    if (!string.Equals(ColorVisionPixelBinding.ComputeSha256(source), record.PixelSha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("TIFF 像素摘要与亮度或校正记录不匹配。");
+                    bound = record;
+                }
+            }
 
             int sourceBpp;
             int channels;
             bool swapRgb48 = false;
-            if (source.Format == PixelFormats.Gray8)
+            if (measuredY)
+            {
+                sourceBpp = 32;
+                channels = 1;
+            }
+            else if (source.Format == PixelFormats.Gray8)
             {
                 sourceBpp = 8;
                 channels = 1;
@@ -313,21 +348,34 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             {
                 Width = source.PixelWidth,
                 Height = source.PixelHeight,
-                SourceBpp = sourceBpp,
+                SourceBpp = measuredY ? 0 : sourceBpp,
                 Channels = channels,
-                Gain = gainOverride ?? 1,
-                Exposure = CloneExposure(exposureOverride),
+                Gain = gainOverride ?? bound?.Gain ?? 1,
+                Exposure = CloneExposure(exposureOverride ?? bound?.Exposure),
                 SourceFilePath = filePath,
+                Acquisition = bound?.Acquisition,
+                CalibrationTemplate = snapshot?.Template ?? bound?.CalibrationSummary?.Template ?? string.Empty,
+                FlipMode = snapshot?.AppliedRawFlip ?? CVImageFlipMode.None,
+                IsMirrorReady = measuredY || snapshot?.CanReplay == true,
                 CaptureTime = captureTime,
-                PrimaryBufferKind = LocalFrameBufferKind.CvRaw
+                PrimaryBufferKind = measuredY ? LocalFrameBufferKind.CvCie : LocalFrameBufferKind.CvRaw
             };
-            LocalFlowFrame frame = LocalFlowFrame.Allocate(metadata, length, 0);
+            LocalFlowFrame frame = LocalFlowFrame.Allocate(metadata, measuredY ? 0 : length, measuredY ? length : 0);
             try
             {
                 using LocalFlowFrameLease lease = frame.Acquire();
                 using var stage = FlowNodeTiming.Measure("DecodePixels");
-                source.CopyPixels(Int32Rect.Empty, lease.RawPointer, length, stride);
+                source.CopyPixels(Int32Rect.Empty, measuredY ? lease.CiePointer : lease.RawPointer, length, stride);
                 if (swapRgb48) SwapRgb48ToBgr48(lease.RawPointer, length);
+                if (measuredY) frame.CvCieFilePath = filePath;
+                if (snapshot != null)
+                {
+                    // WIC RGB48 is interleaved. The RAW buffer above uses the camera's BGR layout.
+                    frame.ColorCalibration = snapshot with { InterleavedBgr = true };
+                    frame.CvRawFilePath = filePath;
+                    if (metadata.FlipMode != CVImageFlipMode.None) frame.MarkPrimaryBufferFlipApplied();
+                }
+                frame.CalibrationProvenance = bound?.CalibrationSummary;
                 stage?.Complete();
                 return frame;
             }

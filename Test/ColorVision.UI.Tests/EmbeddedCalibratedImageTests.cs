@@ -103,6 +103,13 @@ public sealed class EmbeddedCalibratedImageTests
                     {
                         await SelectFileLayer(view, layers.Single(l => l.Id == "cie-y"));
                         await SelectFileLayer(view, layers.Single(l => l.Id == name));
+                        var input = await ImageAlgorithmInputFactory.AcquireForRingGhostAsync(view.EditorContext.ProcessingContext, null, default);
+                        using (input.Image)
+                        {
+                            Assert.Equal(AlgorithmInput.CieLuminance, input.ColorSpace);
+                            Assert.Equal(Enumerable.Range(0, 4).Select(pixel => (float)(Sample(pixel, 1) * 3)),
+                                MemoryMarshal.Cast<byte, float>(input.Image.Data.Span).ToArray());
+                        }
                         BitmapSource display = Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource);
                         int stride = 2 * (bits / 8);
                         byte[] samples = new byte[stride * 2];
@@ -118,6 +125,49 @@ public sealed class EmbeddedCalibratedImageTests
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RingGhostChecksOriginalRedClippingWhenCalibratedYIsFinite(bool clipped)
+    {
+        ImageView view = WpfTestHost.Invoke(CreateView);
+        try
+        {
+            const int size = 384;
+            var rgb = new ushort[size * size * 3];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    double radius = Math.Sqrt(Math.Pow(x - 192, 2) + Math.Pow(y - 192, 2));
+                    bool primary = Math.Abs(radius - 128) <= 5;
+                    int index = (y * size + x) * 3;
+                    rgb[index] = (ushort)(primary && clipped ? ushort.MaxValue : 400);
+                    rgb[index + 1] = (ushort)(primary ? 10000 : Math.Abs(radius - 82) <= 4 ? 80 : Math.Abs(radius - 48) <= 3 ? 30 : 1);
+                }
+            var pixels = BitmapSource.Create(size, size, 96, 96, PixelFormats.Rgb48, null, rgb, size * 6);
+            pixels.Freeze();
+            var matrix = new ColorCalibrationSnapshot { Width = size, Height = size, RawBpp = 16, Channels = 3,
+                TransformKind = 0, Coefficients = [1, 0, 0, 0, 1, 0, 0, 0, 1], Exposure = [1, 1, 1] };
+            await WpfTestHost.Invoke(() => Publish(view, new(pixels, Parameters(pixels, matrix, 3), "calibrated.tiff")));
+            var input = await WpfTestHost.Invoke(() => ImageAlgorithmInputFactory.AcquireForRingGhostAsync(view.EditorContext.ProcessingContext, null, default).AsTask());
+            var provider = WpfTestHost.Invoke(() => Assert.IsAssignableFrom<IImageLuminanceSource>(view.ImageContentCapability));
+            using (input.Image)
+            {
+                Assert.Equal(AlgorithmInput.CieLuminance, input.ColorSpace);
+                var result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+                {
+                    Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.RingGhost, new RingGhostMeasurementParameters()),
+                    Inputs = [input], RequiredCapabilities = AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Headless,
+                });
+                using var verified = await provider.CheckRingGhostSaturationAsync(result, default);
+                Assert.Equal(AlgorithmResultStatus.Succeeded, verified.Status);
+                var measurement = verified.GetArtifact<AlgorithmStructuredDataArtifact>("ring-ghost-measurement")!.Data;
+                Assert.Equal(clipped, measurement.GetProperty("primarySaturationWarning").ValueKind == System.Text.Json.JsonValueKind.String);
+            }
+        }
+        finally { WpfTestHost.Invoke(view.Dispose); }
     }
 
     [Theory]
@@ -577,6 +627,12 @@ public sealed class EmbeddedCalibratedImageTests
                 var layers = view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>().ToArray();
                 await SelectFileLayer(view, Assert.Single(layers, layer => layer.Id == "cie-y"));
                 Assert.Equal(PixelFormats.Gray8, Assert.IsType<WriteableBitmap>(view.ViewBitmapSource).Format);
+                var input = await ImageAlgorithmInputFactory.AcquireForRingGhostAsync(view.EditorContext.ProcessingContext, null, default);
+                using (input.Image)
+                {
+                    Assert.Equal(AlgorithmInput.CieLuminance, input.ColorSpace);
+                    Assert.Equal(new float[] { -2, 0, 4, 6 }, MemoryMarshal.Cast<byte, float>(input.Image.Data.Span).ToArray());
+                }
                 await SelectFileLayer(view, Assert.Single(layers, layer => layer.Id == "composite"));
                 WriteableBitmap restored = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
                 Assert.False(restored.IsFrozen);

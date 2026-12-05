@@ -121,7 +121,8 @@ public sealed class LocalRingGhostDatabaseTests
                     var persisted = LocalRingGhostResult.Read(saved.ResultFilePath);
                     Assert.Equal(.75, persisted.GMR1);
                     Assert.Equal(warning, persisted.PrimarySaturationWarning);
-                    Assert.Equal(.75, action.Data["GMR1"]);
+                    Assert.Equal(.75, action.Data["ReferenceRatio1Percent"]);
+                    Assert.False(action.Data.ContainsKey("GMR1"));
                     ResultMessage notice = Assert.Single(messages);
                     Assert.Equal((ResultRoutes.LocalFlow, ResultKinds.Algorithm, master.Id, (int)ViewResultAlgType.Ghost),
                         (notice.Route, notice.ResultKind, notice.Data.MasterId, notice.Data.MasterResultType));

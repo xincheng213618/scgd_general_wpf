@@ -2,6 +2,8 @@ using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 #pragma warning disable CA1863,CS8604
 #pragma warning disable CA1001
 using ColorVision.Common.MVVM;
+using ColorVision.Algorithms;
+using ColorVision.Engine.FlowProcessing.Algorithms;
 using ColorVision.Engine.Services.Devices.Algorithm.Views;
 using ColorVision.Engine.Services.POI;
 using ColorVision.Engine.Services.Devices.Camera.Local;
@@ -24,6 +26,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,7 +38,7 @@ using System.Windows.Threading;
 
 namespace ColorVision.Engine.Media
 {
-    public record class CalibratedImageCapability(EditorContext EditorContext) : IAsyncImageOpen, IImageOpenContentLifetime, IIEditorToolContextMenu, IImageContentCapability
+    public record class CalibratedImageCapability(EditorContext EditorContext) : IAsyncImageOpen, IImageOpenContentLifetime, IIEditorToolContextMenu, IImageContentCapability, IImageLuminanceSource
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CVRawOpen));
         public long? GetCachedFileLength(string filePath) => CVFileReadCache.GetCachedLength(filePath);
@@ -295,6 +298,42 @@ namespace ColorVision.Engine.Media
             {
                 return _measurementBuffer
                     ?? throw new InvalidOperationException("当前 CVCIE 视图没有可用的测量缓冲区。");
+            }
+        }
+
+        public ValueTask<AlgorithmImageBuffer?> AcquireLuminanceAsync(double dpiX, double dpiY, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (_bufferSync)
+            {
+                if (_fileMeasurements is { } file)
+                    return new(Task.Run<AlgorithmImageBuffer?>(() => file.ReadLuminance(dpiX, dpiY, cancellationToken), cancellationToken));
+                if (_measurementBuffer is not { } buffer) return new((AlgorithmImageBuffer?)null);
+                return new(Task.Run<AlgorithmImageBuffer?>(() =>
+                {
+                    int channel = buffer.Channels == 3 ? 1 : 0;
+                    int stride = checked(buffer.Width * sizeof(float));
+                    byte[] data = buffer.RawSource is { } raw ? raw.CreateChannel(channel, cancellationToken)
+                        : buffer.Borrow((ptr, _) =>
+                        {
+                            int length = checked(stride * buffer.Height);
+                            var values = GC.AllocateUninitializedArray<byte>(length);
+                            Marshal.Copy(IntPtr.Add(ptr, checked(channel * length)), values, 0, length);
+                            return values;
+                        });
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return new AlgorithmImageBuffer(buffer.Width, buffer.Height, stride, AlgorithmImageFormat.Gray32Float, data, dpiX, dpiY);
+                }, cancellationToken));
+            }
+        }
+
+        public ValueTask<AlgorithmResult> CheckRingGhostSaturationAsync(AlgorithmResult result, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (_bufferSync)
+            {
+                if (_measurementBuffer?.RawSource is not { } raw) return new(result);
+                return new(Task.Run(() => LocalRingGhostRawSaturation.Apply(result, raw, cancellationToken), cancellationToken));
             }
         }
 

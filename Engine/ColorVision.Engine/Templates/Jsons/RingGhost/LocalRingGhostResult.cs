@@ -1,6 +1,7 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -24,16 +25,48 @@ public sealed class LocalRingGhostResult
     [JsonRequired] public bool SingleCandidateAssignedToFirst { get; set; }
     [JsonRequired] public string MeasurementStatus { get; set; } = "MEASURED";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SignalUnit { get; set; }
+
+    [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public bool HasCalibratedLuminance => SignalUnit == "luminance";
+
+    [JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public string MeasurementBasis => SignalUnit switch
+    {
+        "luminance" => "CIE Y 亮度比",
+        "code-8bit" or "code-16bit" or "relative-signal" => "设备相对信号比",
+        _ => "历史比例（亮度来源未记录）"
+    };
+
+    internal Dictionary<string, double> GetOutputRatios() => HasCalibratedLuminance
+        ? new() { ["GMR1"] = GMR1, ["GMR2"] = GMR2 }
+        : new() { ["ReferenceRatio1Percent"] = GMR1, ["ReferenceRatio2Percent"] = GMR2 };
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PrimarySaturationWarning { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool InnerRingEstimated { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OuterRingEstimated { get; set; }
     public string DiagnosticJson { get; set; } = "";
     [JsonRequired] public AlgorithmGeometry[] Regions { get; set; } = [];
+
+    internal string? ResultWarning
+    {
+        get
+        {
+            if (!InnerRingEstimated && !OuterRingEstimated) return PrimarySaturationWarning;
+            string estimate = OuterRingEstimated ? "外侧弱环经偏心跟踪后估计，相关亮度比请结合环带复核。"
+                : "内侧弱环经背景分离后估计，相关亮度比请结合环带复核。";
+            return PrimarySaturationWarning == null ? estimate : PrimarySaturationWarning + " " + estimate;
+        }
+    }
 
     internal static LocalRingGhostResult FromAlgorithm(AlgorithmResult result, int width, int height, RingGhostOrderMapping mapping)
     {
         if (result.AlgorithmId != DisplayMetrologyIds.RingGhost || result.Status != AlgorithmResultStatus.Succeeded)
             throw new InvalidDataException("圆环鬼影算法未成功完成，不能生成零值结果。");
-        if (mapping is not RingGhostOrderMapping.OuterIsFirst and not RingGhostOrderMapping.InnerIsFirst)
-            throw new InvalidDataException("必须确定两个候选内外位置与鬼影阶次的对应关系。");
+        if (mapping == RingGhostOrderMapping.Unconfirmed || !Enum.IsDefined(mapping))
+            throw new InvalidDataException("必须配置鬼影阶次对应规则。");
         var context = result.GetArtifact<AlgorithmStructuredDataArtifact>("ring-ghost-measurement")?.Data;
         string? primarySaturationWarning = context is { ValueKind: JsonValueKind.Object } data
             && data.TryGetProperty("primarySaturationWarning", out var warning) && warning.ValueKind == JsonValueKind.String
@@ -42,16 +75,24 @@ public sealed class LocalRingGhostResult
             ?? throw new InvalidDataException("圆环鬼影结果缺少候选记录。");
         if (rows.Count > 2) throw new InvalidDataException("存在两个以上鬼影候选，阶次不明确。");
         double Ratio(int index) => rows[index]["平均信号比_%"].GetDouble();
+        int firstOrderIndex = rows.Count == 2 ? RingGhostMeasurementParameters.FirstOrderIndex(mapping, Ratio(0), Ratio(1)) : 0;
         // This Flow profile is for the customer's first-order-always-present waveguide test.
         // A sole detected ring is first order; a normally undetected second order is reported as zero.
         var measurement = new LocalRingGhostResult
         {
-            GMR1 = rows.Count == 0 ? 0 : Ratio(rows.Count == 1 || mapping == RingGhostOrderMapping.OuterIsFirst ? 0 : 1),
-            GMR2 = rows.Count < 2 ? 0 : Ratio(mapping == RingGhostOrderMapping.OuterIsFirst ? 1 : 0),
+            GMR1 = rows.Count == 0 ? 0 : Ratio(firstOrderIndex),
+            GMR2 = rows.Count < 2 ? 0 : Ratio(1 - firstOrderIndex),
             ImageWidth = width, ImageHeight = height, CandidateCount = rows.Count, OrderMapping = mapping,
             SingleCandidateAssignedToFirst = rows.Count == 1,
             MeasurementStatus = rows.Count == 0 ? "NOT_DETECTED" : rows.Count == 1 ? "SECOND_NOT_DETECTED" : "MEASURED",
             PrimarySaturationWarning = primarySaturationWarning,
+            SignalUnit = context is { ValueKind: JsonValueKind.Object } signal
+                && signal.TryGetProperty("signalUnit", out var unit) && unit.ValueKind == JsonValueKind.String
+                ? unit.GetString() : null,
+            InnerRingEstimated = context is { ValueKind: JsonValueKind.Object } metrics
+                && metrics.TryGetProperty("innerRingEstimated", out var estimated) && estimated.ValueKind == JsonValueKind.True,
+            OuterRingEstimated = context is { ValueKind: JsonValueKind.Object } outerMetrics
+                && outerMetrics.TryGetProperty("outerRingEstimated", out var outerEstimated) && outerEstimated.ValueKind == JsonValueKind.True,
             DiagnosticJson = JsonSerializer.Serialize(new
             {
                 algorithmId = result.AlgorithmId.Value, algorithmVersion = result.AlgorithmVersion.ToString(),
@@ -69,7 +110,7 @@ public sealed class LocalRingGhostResult
     {
         if (Schema != SchemaId || !double.IsFinite(GMR1) || !double.IsFinite(GMR2) || GMR1 < 0 || GMR2 < 0
             || ImageWidth <= 0 || ImageHeight <= 0
-            || CandidateCount is < 0 or > 2 || OrderMapping is not RingGhostOrderMapping.OuterIsFirst and not RingGhostOrderMapping.InnerIsFirst)
+            || CandidateCount is < 0 or > 2 || OrderMapping == RingGhostOrderMapping.Unconfirmed || !Enum.IsDefined(OrderMapping))
             throw new InvalidDataException("圆环鬼影结果格式、阶次或数值无效。");
         string expectedStatus = CandidateCount == 0 ? "NOT_DETECTED" : CandidateCount == 1 ? "SECOND_NOT_DETECTED" : "MEASURED";
         if (MeasurementStatus != expectedStatus || SingleCandidateAssignedToFirst != (CandidateCount == 1)

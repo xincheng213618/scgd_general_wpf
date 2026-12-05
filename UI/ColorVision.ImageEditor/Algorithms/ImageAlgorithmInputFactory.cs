@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -20,7 +21,7 @@ namespace ColorVision.ImageEditor.Algorithms
         public static AlgorithmInput Acquire(ImageProcessingContext image, string name = "source")
             => CreateInput(AcquireCurrentFrame(image), name);
 
-        private static AlgorithmInput CreateInput((AlgorithmImageBuffer Image, long Revision) frame, string name)
+        private static AlgorithmInput CreateInput((AlgorithmImageBuffer Image, long Revision) frame, string name, string colorSpace = "encoded-device-values")
         {
             return new AlgorithmInput
             {
@@ -28,7 +29,7 @@ namespace ColorVision.ImageEditor.Algorithms
                 Image = frame.Image,
                 Ownership = AlgorithmInputOwnership.Transferred,
                 SourceRevision = frame.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ColorSpace = "encoded-device-values",
+                ColorSpace = colorSpace,
             };
         }
 
@@ -82,6 +83,34 @@ namespace ColorVision.ImageEditor.Algorithms
             }
 
             throw new InvalidOperationException("The image changed while the ROI was being selected. Select the ROI again on the current image.");
+        }
+
+        internal static async ValueTask<AlgorithmInput> AcquireForRingGhostAsync(ImageProcessingContext image, ImageSelectionScope? scope, CancellationToken cancellationToken)
+        {
+            image.Dispatcher.VerifyAccess();
+            cancellationToken.ThrowIfCancellationRequested();
+            long revision = image.ImageRevision;
+            var provider = image.LuminanceSource;
+            if (provider != null && image.ViewBitmapSource is BitmapSource display)
+            {
+                var luminance = await provider.AcquireLuminanceAsync(display.DpiX, display.DpiY, cancellationToken);
+                if (!image.IsCurrentImageRevision(revision) || !ReferenceEquals(provider, image.LuminanceSource))
+                {
+                    luminance?.Dispose();
+                    throw new OperationCanceledException("测量期间图像已切换。", cancellationToken);
+                }
+                if (luminance != null)
+                {
+                    if (luminance.Width != display.PixelWidth || luminance.Height != display.PixelHeight)
+                    {
+                        luminance.Dispose();
+                        throw new InvalidOperationException("校准亮度平面与当前图像尺寸不一致。");
+                    }
+                    return ValidateScope(image, scope, CreateInput((luminance, revision), "source", AlgorithmInput.CieLuminance));
+                }
+            }
+            var frame = AcquireCurrentFrame(image, null, preferOriginalFloat: true);
+            return ValidateScope(image, scope, CreateInput(frame, "source", frame.Image.Format.IsFloatingPoint() ? "relative-device-values" : "encoded-device-values"));
         }
 
         /// <summary>

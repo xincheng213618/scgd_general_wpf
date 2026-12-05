@@ -47,15 +47,18 @@ public sealed class ViewHandleRingGhost : IResultHandleBase
         Load(context, result);
         OpenSourceImage(context, result);
         var view = result.ViewResults.OfType<RingGhostView>().Single();
+        string firstLabel = view.Measurement.HasCalibratedLuminance ? "GMR1" : "一阶参考比";
+        string secondLabel = view.Measurement.HasCalibratedLuminance ? "GMR2" : "二阶参考比";
         if (context.ListView.View is GridView grid)
         {
             context.LeftGridViewColumnVisibilitys.Clear(); grid.Columns.Clear();
-            foreach (string key in new[] { "GMR1", "GMR2" }) grid.Columns.Add(new GridViewColumn
-            { Header = key + " (%)", DisplayMemberBinding = new Binding(key) { StringFormat = "F4" } });
+            foreach (var (label, key) in new[] { (firstLabel, nameof(view.GMR1)), (secondLabel, nameof(view.GMR2)) })
+                grid.Columns.Add(new GridViewColumn { Header = label + " (%)", DisplayMemberBinding = new Binding(key) { StringFormat = "F4" } });
         }
         context.ListView.ItemsSource = result.ViewResults;
-        context.SideTextBox.Text = $"GMR1: {view.GMR1:F4}%\nGMR2: {view.GMR2:F4}%\n{view.Status}";
-        if (view.Measurement.PrimarySaturationWarning is { } warning)
+        context.SideTextBox.Visibility = System.Windows.Visibility.Visible;
+        context.SideTextBox.Text = $"{firstLabel}: {view.GMR1:F4}%\n{secondLabel}: {view.GMR2:F4}%\n{view.Status}\n{view.Measurement.MeasurementBasis}";
+        if (view.Measurement.ResultWarning is { } warning)
             context.SideTextBox.Text += $"\n{warning}";
         _ = RenderWhenImageReadyAsync(context, result, view.Measurement);
     }
@@ -71,7 +74,7 @@ public sealed class ViewHandleRingGhost : IResultHandleBase
             // A pending CVRAW open can retain the prior bitmap until its new pixels are committed.
             await imageOpen;
             if (!ReferenceEquals(context.ListView.ItemsSource, rows) || !ReferenceEquals(image.ImageOpenCompletion, imageOpen) ||
-                !string.Equals(image.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath), path, StringComparison.Ordinal)) return;
+                !string.Equals(image.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath), path, StringComparison.OrdinalIgnoreCase)) return;
 
             RingGhostOverlayRenderer.Render(image, measurement.ImageWidth, measurement.ImageHeight, measurement.Regions);
         }
@@ -87,6 +90,6 @@ public sealed class ViewHandleRingGhost : IResultHandleBase
     {
         var view = result.ViewResults.OfType<RingGhostView>().Single();
         AlgorithmSideDataFiles.Write(result, directory, $"{result.Batch}_Ghost.json",
-            path => File.WriteAllText(path, JsonConvert.SerializeObject(new { view.GMR1, view.GMR2 })));
+            path => File.WriteAllText(path, JsonConvert.SerializeObject(view.Measurement.GetOutputRatios())));
     }
 }

@@ -1,5 +1,6 @@
 using ColorVision.Algorithms;
 using ColorVision.Core;
+using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Operations;
 using ColorVision.ImageEditor.Presentation;
@@ -95,6 +96,7 @@ namespace ColorVision.ImageEditor
             => _binding.CaptureSourceState?.Invoke();
 
         internal BitmapSource? GetOriginalGray32Float() => _binding.GetOriginalGray32Float?.Invoke();
+        internal IImageLuminanceSource? LuminanceSource => _binding.GetLuminanceSource?.Invoke();
 
         public bool IsCurrentImageRevision(long revision)
         {
@@ -259,6 +261,7 @@ namespace ColorVision.ImageEditor
         public Func<(ImageSource? Source, long Revision)>? CaptureSourceState { get; init; }
 
         internal Func<BitmapSource?>? GetOriginalGray32Float { get; init; }
+        internal Func<IImageLuminanceSource?>? GetLuminanceSource { get; init; }
 
         public required Func<long, bool> IsCurrentImageRevision { get; init; }
 

@@ -19,10 +19,14 @@ public sealed partial class DisplayMetrologyProvider
     private const int MinimumParallelRingRadii = 640;
     private const int MaximumRingProfileWorkers = 4;
     private sealed record RingBand(int Peak, int Left, int Right, int LeftBase, int RightBase, double Prominence);
-    private sealed record RingReading(RingBand Band, double Mean, double Background, double Coverage, RotatedRect? Region = null);
+    private sealed record RingReading(RingBand Band, double Mean, double Background, double Coverage,
+        RotatedRect? Region = null, bool Estimated = false, double[]? AlignedProfile = null, int AlignedFirstRadius = 0);
 
     private static unsafe float[] ReadRingSignal(AlgorithmImageBuffer image, int channel, double exponent, CancellationToken token)
     {
+        if (image.Format.IsFloatingPoint())
+            return ReadFloatRingSignal(image, channel, exponent, token);
+
         const int minimumPixels = 8 * 1024 * 1024;
         int count = checked(image.Width * image.Height);
         if (image.Format != AlgorithmImageFormat.Gray16 || exponent != 1 || image.Stride != image.Width * sizeof(ushort)
@@ -69,15 +73,55 @@ public sealed partial class DisplayMetrologyProvider
         return signal;
     }
 
+    private static float[] ReadFloatRingSignal(AlgorithmImageBuffer image, int channel, double exponent, CancellationToken token)
+    {
+        int channels = image.Format.Channels();
+        if (channels == 1) channel = 0;
+        if ((uint)channel >= (uint)channels)
+            throw new MeasurementException("invalid_parameters", "所选通道超出浮点图像通道范围。");
+
+        int pixelFloats = channels;
+        bool hasAlpha = channels == 4;
+        bool identity = exponent == 1;
+        var signal = new float[checked(image.Width * image.Height)];
+        ReadOnlySpan<byte> data = image.Data.Span;
+        int rowBytes = checked(image.Width * channels * sizeof(float));
+        for (int y = 0; y < image.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            ReadOnlySpan<float> row = MemoryMarshal.Cast<byte, float>(data.Slice(y * image.Stride, rowBytes));
+            Span<float> output = signal.AsSpan(y * image.Width, image.Width);
+            for (int x = 0, offset = 0; x < output.Length; x++, offset += pixelFloats)
+            {
+                for (int c = 0; c < channels; c++)
+                {
+                    if (!float.IsFinite(row[offset + c]))
+                        throw new MeasurementException("invalid_signal", $"像素 ({x},{y}) 通道 {c} 包含非有限浮点值。");
+                }
+                if (hasAlpha && row[offset + 3] != 1f)
+                    throw TransparentInput();
+                float sample = row[offset + channel];
+                // A calibrated linear plane can contain signed dark-noise residuals.
+                // Clipping each pixel before averaging biases a weak ring upwards.
+                output[x] = identity ? sample : (float)Math.Pow(Math.Max(0f, sample), exponent);
+            }
+        }
+        return signal;
+    }
+
     // Dedicated complete inner-annulus measurement, with independent ghost geometry refinement.
-    private static void MeasureRingGhost(float[] signal, AlgorithmImageBuffer image, RingGhostMeasurementParameters p,
+    private static void MeasureRingGhost(float[] signal, AlgorithmImageBuffer image, RingGhostMeasurementParameters p, bool calibratedLuminance,
         List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
         int width = image.Width, height = image.Height;
         RotatedRect ellipse = LocatePrimaryRing(signal, width, height, token);
         double radius = (ellipse.Size.Width + ellipse.Size.Height) / 4.0;
         double step = Math.Max(1, radius / 1600);
-        int length = (int)Math.Ceiling(radius * 1.3 / step) + 1;
+        double safeOuterFactor = ComputeMaxInBoundsOuterFactor(ellipse, radius, width, height);
+        // Allow tight-FOV patterns (such as Leo10) down to 12% outer skirt while still rejecting clipped rings.
+        int length = safeOuterFactor >= 1.12 && safeOuterFactor < 1.3
+            ? (int)Math.Floor(radius * safeOuterFactor / step) + 1
+            : (int)Math.Ceiling(radius * 1.3 / step) + 1;
         double[] polar = SampleRing(signal, width, height, ellipse, step, length, token);
         var median = new double[length];
         var mean = new double[length];
@@ -88,8 +132,9 @@ public sealed partial class DisplayMetrologyProvider
             FillRingProfilesInParallel(polar, median, mean, token, profileWorkers);
         double[] profile = SmoothRingProfile(median, Math.Max(1, radius * 0.0025 / step));
         double[] coarseProfile = SmoothRingProfile(median, Math.Max(2, radius * .01 / step));
-        int main = Enumerable.Range((int)(radius * .85 / step), (int)(radius * .3 / step))
-            .MaxBy(i => profile[i]);
+        int mainSearchStart = (int)(radius * .85 / step);
+        int mainSearchCount = Math.Max(1, Math.Min(length - 2, (int)(radius * 1.15 / step)) - mainSearchStart);
+        int main = Enumerable.Range(mainSearchStart, mainSearchCount).MaxBy(i => profile[i]);
         int window = Math.Max(6, (int)(radius * .09 / step));
         RingBand mainBand = FindRingBand(profile, main, Math.Max(window, (int)(radius * .2 / step)));
         var primary = ReadRingBand(polar, length, mainBand, 0);
@@ -128,55 +173,90 @@ public sealed partial class DisplayMetrologyProvider
             if (accepted.Any(v => v.Band.Left <= reading.Band.Right && reading.Band.Left <= v.Band.Right)) continue;
             accepted.Add(reading);
         }
+        if (accepted.Count < 2)
+        {
+            foreach (var estimate in EstimateSectorGhostRings(signal, width, height, ellipse, polar, length,
+                start, step, accepted, mainBand.Left * step, requiredProminence, token))
+            {
+                accepted.Add(estimate);
+                if (accepted.Count == 2) break;
+            }
+        }
         if (accepted.Count > 8) throw new MeasurementException("ring_candidates_ambiguous", "径向峰过多，图案或背景不符合圆环鬼影测量条件。");
         accepted = accepted.OrderByDescending(v => v.Band.Peak).ToList();
         bool mapped = accepted.Count == 2 && p.OrderMapping != RingGhostOrderMapping.Unconfirmed;
+        int firstOrderIndex = mapped ? RingGhostMeasurementParameters.FirstOrderIndex(p.OrderMapping, accepted[0].Mean, accepted[1].Mean) : -1;
+        int channelBits = image.Format.BitsPerChannel();
+        double signalScale = image.Format.IsFloatingPoint() ? 1.0 : channelBits <= 8 ? byte.MaxValue : ushort.MaxValue;
+        string signalUnit = calibratedLuminance ? "luminance" : image.Format.IsFloatingPoint() ? "relative-signal"
+            : channelBits <= 8 ? "code-8bit" : "code-16bit";
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
+        var alignedRows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var shapes = new List<AlgorithmGeometry>();
         AddRingBoundary(shapes, "主像内边界", ellipse, mainBand.Left * step);
         AddRingBoundary(shapes, "主像外边界", ellipse, mainBand.Right * step);
         var warnings = new List<string>
         {
-            "亮度比为原图区域平均信号比；只有输入为经校正的线性亮度信号时，才可解释为亮度比。",
-            "局部背景扣除值用于观察弱环对比，不替代客户 GMR 测量口径；未作瑞淀数值等效或产品合格判定。",
+            calibratedLuminance
+                ? "当前输入为浮点亮度信号，按主像与鬼影测量环带的区域平均亮度比计算 GMR。"
+                : "当前输入未经亮度校准，候选环的百分比按鬼影环与主环的区域平均信号计算。",
+            "局部背景扣除值用于观察弱环对比。产品合格判定与瑞淀数值等效需单独确认。",
             "从主像内侧约 0.15～0.90 倍半径搜索完整弱环，自动精修可跟踪的偏心椭圆；外侧、交叠或无法可靠跟踪的鬼影需要另行评价。"
         };
         if (primarySaturationWarning != null) warnings.Insert(0, primarySaturationWarning);
-        if (!mapped) warnings.Add("物理阶次未确认或未恰好分离出两个候选，GMR1/GMR2 留空；候选编号按半径从外到内排列，不代表阶次。");
+        bool outerRingEstimated = accepted.Count > 0 && accepted[0].Estimated;
+        bool innerRingEstimated = accepted.Count > 1 && accepted[^1].Estimated;
+        if (outerRingEstimated) warnings.Add("外侧弱环经扇区偏心跟踪与局部背景分离后估计，比例按原图环带均值计算。");
+        if (innerRingEstimated) warnings.Add("内侧弱环经局部背景分离和扇区跟踪后估计，比例按原图环带均值计算。");
+        if (!mapped) warnings.Add("阶次映射未设置或未恰好分离出两个候选。候选编号按半径从外到内排列。");
         if (accepted.Count < 2) warnings.Add("未可靠分离出两个鬼影环，弱环可能与背景或光晕混合。未检出不等于 0，也不能判定通过。");
         for (int i = 0; i < accepted.Count; i++)
         {
             var v = accepted[i];
-            int? order = mapped ? (p.OrderMapping == RingGhostOrderMapping.OuterIsFirst ? i + 1 : 2 - i) : null;
+            int? order = mapped ? (i == firstOrderIndex ? 1 : 2) : null;
             double ratio = v.Mean / primary.Mean * 100;
             double contrast = (v.Mean - v.Background) / Math.Max(1e-12, primary.Mean - primary.Background) * 100;
             string label = order.HasValue ? $"{order}阶候选" : $"候选{(char)('A' + i)}";
+            string chartKey = calibratedLuminance && order.HasValue ? $"GMR{order}" : ((char)('A' + i)).ToString();
             rows.Add(Row(("候选", label), ("阶次", order), ("平均信号比_%", ratio), ("扣局部背景对比_%", contrast),
                 ("环半径_px", v.Band.Peak * step), ("内边界_px", v.Band.Left * step), ("外边界_px", v.Band.Right * step),
                 ("环区平均信号", v.Mean), ("局部背景信号", v.Background), ("圆周支持率", v.Coverage),
                 ("中心X_px", (v.Region ?? ellipse).Center.X), ("中心Y_px", (v.Region ?? ellipse).Center.Y),
                 ("轴宽_px", (v.Region ?? ellipse).Size.Width), ("轴高_px", (v.Region ?? ellipse).Size.Height),
-                ("旋转_deg", (v.Region ?? ellipse).Angle), ("独立椭圆精修", v.Region.HasValue)));
+                ("旋转_deg", (v.Region ?? ellipse).Angle), ("独立椭圆精修", v.Region.HasValue && !v.Estimated), ("弱环估计", v.Estimated)));
+            if (v.AlignedProfile is { Length: > 1 } alignedProfile)
+            {
+                for (int r = 0; r < alignedProfile.Length; r++)
+                    alignedRows.Add(Row(("候选", chartKey), ("半径_px", (v.AlignedFirstRadius + r) * step), ("对齐中位信号", alignedProfile[r])));
+            }
             AddRingBoundary(shapes, label + "内边界", v.Region ?? ellipse, v.Band.Left * step);
             AddRingBoundary(shapes, label + "外边界", v.Region ?? ellipse, v.Band.Right * step);
-            if (order.HasValue) Metrics(artifacts, ($"GMR{order}_percent", ratio, "%"));
+            if (calibratedLuminance && order.HasValue) Metrics(artifacts, ($"GMR{order}_percent", ratio, "%"));
             Metrics(artifacts, ($"ring_candidate_{(char)('A' + i)}_percent", ratio, "%"));
         }
-        Table(artifacts, "ring-ghost-candidates", ["候选", "阶次", "平均信号比_%", "扣局部背景对比_%", "环半径_px", "内边界_px", "外边界_px", "环区平均信号", "局部背景信号", "圆周支持率", "中心X_px", "中心Y_px", "轴宽_px", "轴高_px", "旋转_deg", "独立椭圆精修"], rows);
+        Table(artifacts, "ring-ghost-candidates", ["候选", "阶次", "平均信号比_%", "扣局部背景对比_%", "环半径_px", "内边界_px", "外边界_px", "环区平均信号", "局部背景信号", "圆周支持率", "中心X_px", "中心Y_px", "轴宽_px", "轴高_px", "旋转_deg", "独立椭圆精修", "弱环估计"], rows);
+        if (alignedRows.Count > 0)
+            Table(artifacts, "ring-aligned-profiles", ["候选", "半径_px", "对齐中位信号"], alignedRows);
         Table(artifacts, "ring-ghost-quality", ["说明"], warnings.Select(w => (IReadOnlyDictionary<string, JsonElement>)Row(("说明", w))).ToList());
         Metrics(artifacts, ("ring_candidate_count", accepted.Count, "count"), ("ring_primary_radius", main * step, "px"),
-            ("ring_primary_mean", primary.Mean, "relative-signal"), ("ring_detection_prominence", requiredProminence / primary.Mean * 100, "%"));
+            ("ring_primary_mean", primary.Mean, calibratedLuminance ? "cd/m²" : "relative-signal"),
+            ("ring_detection_prominence", requiredProminence / primary.Mean * 100, "%"));
         var profiles = Enumerable.Range(0, length).Select(i => (IReadOnlyDictionary<string, JsonElement>)Row(
             ("半径_px", i * step), ("圆周中位信号", profile[i]), ("圆周平均信号", mean[i]))).ToList();
         Table(artifacts, "ring-radial-profile", ["半径_px", "圆周中位信号", "圆周平均信号"], profiles);
         artifacts.Add(new AlgorithmStructuredDataArtifact("ring-ghost-measurement", "colorvision.ring-ghost/v1", AlgorithmJson.ToElement(new
         {
             status = accepted.Count == 2 ? "two_candidates_resolved" : "unresolved_ring_count",
-            physicalOrderConfirmed = mapped,
-            gmr1Percent = mapped ? accepted[p.OrderMapping == RingGhostOrderMapping.OuterIsFirst ? 0 : 1].Mean / primary.Mean * 100 : (double?)null,
-            gmr2Percent = mapped ? accepted[p.OrderMapping == RingGhostOrderMapping.OuterIsFirst ? 1 : 0].Mean / primary.Mean * 100 : (double?)null,
+            orderMappingApplied = mapped,
+            physicalOrderConfirmed = mapped && p.OrderMapping is RingGhostOrderMapping.OuterIsFirst or RingGhostOrderMapping.InnerIsFirst,
+            gmr1Percent = calibratedLuminance && mapped ? accepted[firstOrderIndex].Mean / primary.Mean * 100 : (double?)null,
+            gmr2Percent = calibratedLuminance && mapped ? accepted[1 - firstOrderIndex].Mean / primary.Mean * 100 : (double?)null,
             productPass = (bool?)null,
             primarySaturationWarning,
+            innerRingEstimated,
+            outerRingEstimated,
+            signalScale,
+            signalUnit,
             centerX = ellipse.Center.X, centerY = ellipse.Center.Y,
             axisWidth = ellipse.Size.Width, axisHeight = ellipse.Size.Height, angleDegrees = ellipse.Angle,
             primaryMean = primary.Mean, primaryBackground = primary.Background,
@@ -323,6 +403,22 @@ public sealed partial class DisplayMetrologyProvider
 
     private static bool CanSampleRing(double x, double y, int width, int height)
         => x >= 0 && y >= 0 && x < width - 1 && y < height - 1;
+
+    private static double ComputeMaxInBoundsOuterFactor(RotatedRect ellipse, double radius, int width, int height)
+    {
+        if (radius <= 0 || !CanSampleRing(ellipse.Center.X, ellipse.Center.Y, width, height)) return 0;
+        double maxFactor = 1.3;
+        for (int a = 0; a < RingAngles; a++)
+        {
+            var direction = RingPoint(ellipse, radius, a * 2 * Math.PI / RingAngles);
+            double ux = direction.X - ellipse.Center.X, uy = direction.Y - ellipse.Center.Y;
+            if (ux > 1e-9) maxFactor = Math.Min(maxFactor, (width - 1.001 - ellipse.Center.X) / ux);
+            else if (ux < -1e-9) maxFactor = Math.Min(maxFactor, (0.001 - ellipse.Center.X) / ux);
+            if (uy > 1e-9) maxFactor = Math.Min(maxFactor, (height - 1.001 - ellipse.Center.Y) / uy);
+            else if (uy < -1e-9) maxFactor = Math.Min(maxFactor, (0.001 - ellipse.Center.Y) / uy);
+        }
+        return Math.Max(0, maxFactor);
+    }
 
     private static RingBand FindRingBand(double[] profile, int peak, int window)
     {

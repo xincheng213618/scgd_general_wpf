@@ -76,7 +76,10 @@ internal sealed class RingGhostBatchResults : IRingGhostBatchResults
             && m.version == LocalRingGhostResult.ResultVersion).ToArray();
         if (matches.Length != 1) throw new InvalidDataException("当前批次必须有且仅有一条本地圆环鬼影结果。");
         var master = matches[0];
-        if (master.Id <= 0 || master.ResultCode != 0) throw new InvalidDataException("鬼影计算失败或状态未知。");
+        if (master.Id <= 0 || master.ResultCode != 0)
+            throw new InvalidDataException(master.ResultCode == 1 && !string.IsNullOrWhiteSpace(master.Result)
+                ? master.Result
+                : "鬼影计算失败或状态未知。");
         var details = loadDetails(master.Id);
         if (details.Count != 1 || details[0].PId != master.Id) throw new InvalidDataException("鬼影结果需要一条对应的文件路径明细。");
         var file = JsonConvert.DeserializeObject<ResultFile>(details[0].ResultJson)?.ResultFileName;
@@ -100,13 +103,18 @@ public sealed class RingGhostProcess : ProcessWithRecipeBase<RingGhostProcessCon
             var input = results.Resolve(ctx);
             var measurement = LocalRingGhostResult.Read(input.JsonFile);
             saved.Measurement = measurement; saved.SourceMasterId = input.MasterId;
+            ctx.Result.FileName = string.IsNullOrWhiteSpace(input.ImageFile) ? null : input.ImageFile;
+            ctx.Result.ImageWidth = measurement.ImageWidth; ctx.Result.ImageHeight = measurement.ImageHeight;
+            if (!measurement.HasCalibratedLuminance)
+            {
+                Fail(ctx, saved, "缺少校准亮度 Y，请用含亮度或校正参数的原图重算。", keepReference: true);
+                return Task.FromResult(false);
+            }
             saved.GMR1 = CreateItem("GMR1", measurement.GMR1, Config.RecipeConfig.GMR1);
             saved.GMR2 = CreateItem("GMR2", measurement.GMR2, Config.RecipeConfig.GMR2);
             bool pass = saved.GMR1.TestResult && saved.GMR2.TestResult;
             saved.Status = pass ? "PASS" : "FAIL";
             ctx.Result.Result &= pass; ctx.ObjectiveTestResult.TotalResult &= pass;
-            ctx.Result.FileName = string.IsNullOrWhiteSpace(input.ImageFile) ? null : input.ImageFile;
-            ctx.Result.ImageWidth = measurement.ImageWidth; ctx.Result.ImageHeight = measurement.ImageHeight;
             ctx.Result.Msg = measurement.MeasurementStatus;
             Save(ctx, saved);
             return Task.FromResult(true);
@@ -147,12 +155,16 @@ public sealed class RingGhostProcess : ProcessWithRecipeBase<RingGhostProcessCon
             new RingGhostTestResult { GMR1 = saved.GMR1, GMR2 = saved.GMR2 }, "RingGhost");
     }
 
-    private static void Fail(IProcessExecutionContext ctx, RingGhostViewTestResult saved, string message)
+    private static void Fail(IProcessExecutionContext ctx, RingGhostViewTestResult saved, string message, bool keepReference = false)
     {
         saved.Status = "DATA_ERROR"; saved.Error = message;
-        saved.GMR1 = null; saved.GMR2 = null; saved.Measurement = null;
+        saved.GMR1 = null; saved.GMR2 = null;
         ctx.Result.Result = false; ctx.ObjectiveTestResult.TotalResult = false;
-        ctx.Result.FileName = null; ctx.Result.ImageWidth = null; ctx.Result.ImageHeight = null;
+        if (!keepReference)
+        {
+            saved.Measurement = null;
+            ctx.Result.FileName = null; ctx.Result.ImageWidth = null; ctx.Result.ImageHeight = null;
+        }
         ctx.Result.Msg = message;
         Save(ctx, saved);
     }
@@ -167,7 +179,7 @@ public sealed class RingGhostProcess : ProcessWithRecipeBase<RingGhostProcessCon
         var measurement = saved?.Measurement;
         if (measurement != null) measurement.Validate();
         RingGhostOverlayRenderer.Render(ctx.ImageView, measurement?.ImageWidth ?? 0, measurement?.ImageHeight ?? 0,
-            Config.DrawRegions && saved?.Status != "DATA_ERROR" ? measurement?.Regions ?? [] : []);
+            Config.DrawRegions ? measurement?.Regions ?? [] : []);
     }
 
     public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) => ReadCsvSnapshot(result).Rows;
@@ -192,10 +204,13 @@ public sealed class RingGhostProcess : ProcessWithRecipeBase<RingGhostProcessCon
         var text = new StringBuilder("圆环鬼影\n");
         if (saved != null)
         {
+            if (saved.Measurement?.MeasurementBasis is { } basis) text.AppendLine(basis);
             text.AppendLine($"GMR1: {saved.GMR1?.TestValue ?? "—"}%");
             text.AppendLine($"GMR2: {saved.GMR2?.TestValue ?? "—"}%");
             text.AppendLine(saved.Status);
-            if (saved.Measurement?.CandidateCount < 2) text.AppendLine("正常未检出项按 0 输出。");
+            if (saved.Status == "DATA_ERROR" && saved.Measurement is { HasCalibratedLuminance: false } reference)
+                text.AppendLine($"一阶参考比 {reference.GMR1:F4}%，二阶参考比 {reference.GMR2:F4}%。");
+            else if (saved.Measurement?.CandidateCount < 2) text.AppendLine("正常未检出项按 0 输出。");
             if (saved.Error.Length > 0) text.AppendLine(saved.Error);
         }
         AppendPlainText(paragraph, text.ToString(), foreground, fontSize);

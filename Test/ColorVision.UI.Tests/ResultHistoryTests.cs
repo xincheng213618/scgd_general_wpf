@@ -75,6 +75,19 @@ public sealed class ResultHistoryTests
         }
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("code-16bit")]
+    public void NonPhotometricHistoryExportsOnlyReferenceRatios(string? signalUnit)
+    {
+        var result = new LocalRingGhostResult { GMR1 = .27, GMR2 = .20, SignalUnit = signalUnit };
+        var ratios = result.GetOutputRatios();
+        Assert.Equal(.27, ratios["ReferenceRatio1Percent"]);
+        Assert.Equal(.20, ratios["ReferenceRatio2Percent"]);
+        Assert.DoesNotContain("GMR1", ratios.Keys);
+        Assert.DoesNotContain("GMR2", ratios.Keys);
+    }
+
     private static ViewResultAlg CreateRingGhostResult(int id, string batch, double gmr1 = 1.25, double gmr2 = 0.5) => new()
     {
         Id = id,
@@ -85,7 +98,7 @@ public sealed class ResultHistoryTests
         [
             new RingGhostView
             {
-                Measurement = new LocalRingGhostResult { GMR1 = gmr1, GMR2 = gmr2 },
+                Measurement = new LocalRingGhostResult { GMR1 = gmr1, GMR2 = gmr2, SignalUnit = "luminance" },
                 ResultFilePath = string.Empty
             }
         ]

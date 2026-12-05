@@ -103,7 +103,7 @@ public sealed class CalibratedImageContentProvider : IImageContentProvider, IIma
         }, cancellationToken);
     }
 
-    private static bool HasBindingLayout(ColorVisionTiffParameters parameters, BitmapSource pixels) =>
+    internal static bool HasBindingLayout(ColorVisionTiffParameters parameters, BitmapSource pixels) =>
         parameters.Schema == ColorVisionTiffParameters.CurrentSchema
         && pixels.PixelWidth > 0 && pixels.PixelHeight > 0
         && parameters.Rows == pixels.PixelHeight && parameters.Cols == pixels.PixelWidth
@@ -111,7 +111,7 @@ public sealed class CalibratedImageContentProvider : IImageContentProvider, IIma
         && (parameters.PixelLayout == pixels.Format.ToString()
             || (parameters.PixelLayout is "Bgr24" or "Rgb24" && (pixels.Format == PixelFormats.Bgr24 || pixels.Format == PixelFormats.Rgb24)));
 
-    private static bool MatchesRawFormat(PixelFormat format, ColorCalibrationSnapshot snapshot) => (snapshot.Channels, snapshot.RawBpp) switch
+    internal static bool MatchesRawFormat(PixelFormat format, ColorCalibrationSnapshot snapshot) => (snapshot.Channels, snapshot.RawBpp) switch
     {
         (1, 8) => format == PixelFormats.Gray8,
         (1, 16) => format == PixelFormats.Gray16,

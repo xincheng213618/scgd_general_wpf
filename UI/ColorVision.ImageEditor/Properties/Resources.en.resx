@@ -3684,6 +3684,7 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="仅显示候选，不指定阶次" xml:space="preserve"><value>Show candidates without assigning orders</value></data>
   <data name="外圈一阶，内圈二阶" xml:space="preserve"><value>Outer ring first order, inner ring second order</value></data>
   <data name="内圈一阶，外圈二阶" xml:space="preserve"><value>Inner ring first order, outer ring second order</value></data>
+  <data name="较亮一阶，较暗二阶" xml:space="preserve"><value>Brighter ring first order, dimmer ring second order</value></data>
   <data name="(上下宽均值 − 中间宽) / 中间宽 × 100" xml:space="preserve"><value>(mean top and bottom width − middle width) / middle width × 100</value></data>
   <data name="(上宽 − 下宽) / 上下宽均值 × 100" xml:space="preserve"><value>(top width − bottom width) / mean top and bottom width × 100</value></data>
   <data name="(左右高均值 − 中间高) / 中间高 × 100" xml:space="preserve"><value>(mean left and right height − middle height) / middle height × 100</value></data>
@@ -3739,4 +3740,36 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="标准 Vertical TV / 2" xml:space="preserve"><value>Standard vertical TV / 2</value></data>
   <data name="测量状态" xml:space="preserve"><value>Measurement status</value></data>
   <data name="用完整等间距平面点阵联合拟合投影参考与一阶径向模型，D=100×(实际半径−无径向畸变参考半径)/参考半径；最大绝对百分比保留符号。" xml:space="preserve"><value>A complete, evenly spaced planar grid jointly fits the projective reference and first-order radial model. D = 100 × (measured radius − reference radius without radial distortion) / reference radius. The largest absolute percentage retains its sign.</value></data>
+  <data name="测量结果不可用" xml:space="preserve"><value>Measurement results unavailable</value></data>
+  <data name="未检出内侧鬼影环" xml:space="preserve"><value>No inner ghost rings detected</value></data>
+  <data name="检出 {0} 个内侧鬼影环" xml:space="preserve"><value>Inner ghost rings detected: {0}</value></data>
+  <data name="内侧鬼影环测量结果" xml:space="preserve"><value>Inner ghost ring measurements</value></data>
+  <data name="主环半径 {0:0.#} px" xml:space="preserve"><value>Primary ring radius {0:0.#} px</value></data>
+  <data name="百分比为鬼影环与主环的区域平均信号比，适用于经校正的线性亮度测量。" xml:space="preserve"><value>Percentages compare the mean signal in each ghost ring with the mean in the primary ring. Luminance measurements require a calibrated linear signal.</value></data>
+  <data name="径向曲线不可用" xml:space="preserve"><value>Radial profile unavailable</value></data>
+  <data name="一阶鬼影环 · GMR1" xml:space="preserve"><value>First-order ghost ring · GMR1</value></data>
+  <data name="二阶鬼影环 · GMR2" xml:space="preserve"><value>Second-order ghost ring · GMR2</value></data>
+  <data name="鬼影环 {0}" xml:space="preserve"><value>Ghost ring {0}</value></data>
+  <data name="{0}（估计）" xml:space="preserve"><value>{0} (estimated)</value></data>
+  <data name="半径为主环的 {0:F3} 倍" xml:space="preserve"><value>Radius {0:F3} × primary ring</value></data>
+  <data name="测量环带 {0:0.#}–{1:0.#} px" xml:space="preserve"><value>Measurement band {0:0.#}–{1:0.#} px</value></data>
+  <data name="全径向曲线" xml:space="preserve"><value>Full radial profile</value></data>
+  <data name="内环放大" xml:space="preserve"><value>Inner-ring detail</value></data>
+  <data name="相对主环半径" xml:space="preserve"><value>Radius relative to primary ring</value></data>
+  <data name="信号码值 (16-bit)" xml:space="preserve"><value>Signal code (16-bit)</value></data>
+  <data name="信号码值 (8-bit)" xml:space="preserve"><value>Signal code (8-bit)</value></data>
+  <data name="亮度信号 (CIE)" xml:space="preserve"><value>Luminance (CIE)</value></data>
+  <data name="圆周中位信号" xml:space="preserve"><value>Circumferential median</value></data>
+  <data name="偏心对齐信号" xml:space="preserve"><value>Aligned eccentric profile</value></data>
+  <data name="主环测量带" xml:space="preserve"><value>Primary measurement band</value></data>
+  <data name="鬼影测量带" xml:space="preserve"><value>Ghost measurement band</value></data>
+  <data name="鬼影环位置" xml:space="preserve"><value>Ghost ring positions</value></data>
+  <data name="弱环估计" xml:space="preserve"><value>Estimated weak ring</value></data>
+  <data name="主像测量环存在存储满量程像素，亮度比仅供参考。" xml:space="preserve"><value>The primary ring contains full-scale pixels. Treat the ratios as reference values.</value></data>
+  <data name="主像测量环存在接近 16 位存储满量程的像素（65280～65534），疑似饱和，亮度比仅供参考。" xml:space="preserve"><value>The primary ring may be saturated. It contains pixels near the 16-bit full scale (65,280–65,534). Treat the ratios as reference values.</value></data>
+  <data name="亮度比 = 鬼影环平均亮度 / 主环平均亮度 × 100%" xml:space="preserve"><value>Luminance ratio = mean ghost-ring luminance / mean primary-ring luminance × 100%</value></data>
+  <data name="相对信号比 = 鬼影环平均信号 / 主环平均信号 × 100%" xml:space="preserve"><value>Relative signal ratio = mean ghost-ring signal / mean primary-ring signal × 100%</value></data>
+  <data name="主环平均亮度 {0:G6} cd/m²" xml:space="preserve"><value>Mean primary-ring luminance {0:G6} cd/m²</value></data>
+  <data name="鬼影环平均亮度 {0:G6} cd/m²" xml:space="preserve"><value>Mean ghost-ring luminance {0:G6} cd/m²</value></data>
+  <data name="相对信号" xml:space="preserve"><value>Relative signal</value></data>
 </root>

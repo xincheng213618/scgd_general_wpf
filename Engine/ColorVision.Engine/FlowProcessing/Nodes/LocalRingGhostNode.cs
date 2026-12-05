@@ -37,7 +37,7 @@ internal sealed class LocalRingGhostNodeServices : ILocalRingGhostNodeServices
     public MeasureResultImgModel? GetImageResult(int id, MySqlConnectedEndpoint? endpoint) =>
         MeasureImgResultDao.ReadResult(RequireEndpoint(endpoint), id);
     public AlgorithmResult Detect(LocalFlowFrameLease frame, AlgorithmInvocation invocation) =>
-        LocalFlowImageAlgorithmAdapter.ExecuteRawAsync(frame, invocation).AsTask().GetAwaiter().GetResult();
+        LocalFlowImageAlgorithmAdapter.ExecuteLuminanceOrRawAsync(frame, invocation).AsTask().GetAwaiter().GetResult();
     public LocalRingGhostSavedResult Save(LocalRingGhostSaveRequest request) => LocalRingGhostResultPersistence.Save(request);
     public void Publish(string serialNumber, string nodeId, int zIndex, int masterId, MySqlConnectedEndpoint? endpoint) =>
         ResultMessageBus.Default.PublishPersisted(ResultRoutes.LocalFlow, ResultKinds.Algorithm, string.Empty, "Ghost",
@@ -61,7 +61,8 @@ internal static class LocalRingGhostResultPersistence
             ImgFile = request.ImageFile, Params = JsonConvert.SerializeObject(request.Parameters),
             // Keep diagnostic measurements available without marking them valid for customer judgment.
             ResultCode = warning == null ? 0 : 1,
-            Result = warning ?? request.Measurement.MeasurementStatus, TotalTime = request.TotalTime, CreateDate = DateTime.Now
+            Result = request.Measurement.ResultWarning ?? request.Measurement.MeasurementStatus,
+            TotalTime = request.TotalTime, CreateDate = DateTime.Now
         };
     }
 
@@ -103,8 +104,8 @@ internal static class LocalRingGhostResultPersistence
 }
 
 [STNode("Flow_LocalAlgorithms", "圆环鬼影", CategoryOrder = 9910, NodeOrder = 80)]
-[FlowEngineLib.FlowNodeDocumentation("定位完整主环及内侧弱环，按原始环带区域平均信号比输出 GMR1、GMR2。",
-    Usage = "连接线性 RAW 或 TIFF 图像，并确认内外环与一阶、二阶的对应关系；主环周围保留完整边距。",
+[FlowEngineLib.FlowNodeDocumentation("定位主环和内侧鬼影环，用各环带在校准 Y 图上的平均亮度计算 GMR1、GMR2。",
+    Usage = "优先使用校准的 Y 亮度，包括 CVCIE 和带可回放校正的 CVRAW。无亮度数据时测量原图相对信号。",
     Notes = "当前流程采用一阶必有、正常未检出输出零的约定。主环饱和时继续检测并保存参考数值，带告警的结果不可用于客户判定。",
     TopicId = "algorithms.ring-ghost")]
 public sealed class LocalRingGhostNode : LocalFlowNodeBase
@@ -113,7 +114,7 @@ public sealed class LocalRingGhostNode : LocalFlowNodeBase
     private string resultDirectory = "";
     private RingGhostOrderMapping orderMapping = RingGhostOrderMapping.OuterIsFirst;
 
-    [Category("鬼影"), STNodeProperty("一阶/二阶对应", "指定内外圈与一阶、二阶的对应关系；默认外圈一阶、内圈二阶。按当前一阶必有的方案，单环归一阶，正常未检出输出 0。", true)]
+    [Category("鬼影"), STNodeProperty("一阶/二阶对应", "默认按光波导直透光路将外圈记为一阶、内圈记为二阶；也可指定内圈一阶或按环带均值明暗排序。单环归一阶，正常未检出输出 0。", true)]
     public RingGhostOrderMapping OrderMapping { get => orderMapping; set { orderMapping = value; OnPropertyChanged(); } }
     [Category("保存"), PropertyEditorType(typeof(TextSelectFolderPropertiesEditor))]
     [STNodeProperty("结果目录", "保存计算结果文件，供 ARVRPro 解析和历史回看。留空自动使用本机 LocalAppData 下的 ColorVision/Results/RingGhost，无需配置。", true)]
@@ -126,17 +127,18 @@ public sealed class LocalRingGhostNode : LocalFlowNodeBase
         var result = ExecuteSynchronously(action);
         return new()
         {
-            Message = result.Measurement.PrimarySaturationWarning ?? "Finish",
-            Data = new { GMR1 = result.Measurement.GMR1, GMR2 = result.Measurement.GMR2 }
+            Message = result.Measurement.ResultWarning ?? "Finish",
+            Data = result.Measurement.GetOutputRatios()
         };
     }
 
     internal (LocalRingGhostSavedResult Saved, LocalRingGhostResult Measurement) ExecuteSynchronously(CVStartCFC action)
     {
         action.Data.Remove("GMR1"); action.Data.Remove("GMR2");
+        action.Data.Remove("ReferenceRatio1Percent"); action.Data.Remove("ReferenceRatio2Percent");
         RingGhostOrderMapping mapping = OrderMapping;
-        if (mapping is not RingGhostOrderMapping.OuterIsFirst and not RingGhostOrderMapping.InnerIsFirst)
-            throw new InvalidOperationException("请确定鬼影内外位置对应关系。");
+        if (mapping == RingGhostOrderMapping.Unconfirmed || !Enum.IsDefined(mapping))
+            throw new InvalidOperationException("请确定鬼影阶次对应规则。");
         string directory = string.IsNullOrWhiteSpace(ResultDirectory)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ColorVision", "Results", "RingGhost")
             : Path.GetFullPath(ResultDirectory.Trim());
@@ -148,8 +150,6 @@ public sealed class LocalRingGhostNode : LocalFlowNodeBase
         {
             using var lease = frame.Acquire();
             if (!lease.IsFlipApplied) throw new InvalidOperationException("当前图像方向变换尚未完成。");
-            if (lease.Metadata.PrimaryBufferKind == LocalFrameBufferKind.CvCie)
-                throw new NotSupportedException("当前圆环鬼影结点使用线性 8/16 位 RAW 或 TIFF 信号；不能把 CVCIE 原图与 RAW 通道测量混用。");
             var parameters = new RingGhostMeasurementParameters { OrderMapping = mapping };
             var timer = Stopwatch.StartNew();
             using AlgorithmResult algorithm = FlowNodeTiming.Run("Algorithm", () => services.Detect(lease,
@@ -166,8 +166,8 @@ public sealed class LocalRingGhostNode : LocalFlowNodeBase
             var saved = FlowNodeTiming.Run("PersistResult", () => services.Save(request));
             if (saved.MasterId <= 0 || string.IsNullOrWhiteSpace(saved.ResultFilePath)) throw new InvalidOperationException("鬼影结果保存返回无效记录。");
             if (ownedFrame != null) { action.SetCurrentFrame(ownedFrame); ownedFrame = null; }
-            action.Data["GMR1"] = measurement.GMR1;
-            action.Data["GMR2"] = measurement.GMR2;
+            foreach (var ratio in measurement.GetOutputRatios())
+                action.Data[ratio.Key] = ratio.Value;
             action.MasterValue(null, saved.MasterId, (int)ViewResultAlgType.Ghost);
             FlowNodeTiming.Run("PublishResult", () => services.Publish(action.SerialNumber, nodeId, zIndex, saved.MasterId, endpoint));
             return (saved, measurement);
