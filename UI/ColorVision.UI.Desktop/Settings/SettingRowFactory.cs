@@ -266,7 +266,7 @@ namespace ColorVision.UI.Desktop.Settings
             return entries;
         }
 
-        private static List<PropertyInfo> GetEditableProperties(object source)
+        internal static List<PropertyInfo> GetEditableProperties(object source)
         {
             var type = source.GetType();
             return PropertyEditorHelper.GetEditableProperties(type)

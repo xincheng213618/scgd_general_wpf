@@ -16,6 +16,8 @@ related: ["ui.desktop", "ui.configuration", "ui.property-grid", "ui.discovery", 
 
 工具菜单“选项”及默认 `Ctrl+,` 进入 `MenuOptions.Execute`，与全局搜索中的设置结果共用 `SettingNavigation.Show`。已有可见的 `SettingWindow` 会被激活复用；没有可见窗口时新建并 `ShowDialog()`，返回后无条件调用 `ConfigService.Instance.SaveConfigs()`，不检查 `DialogResult`。因此，从这个入口关闭窗口不能解释为取消修改或不保存；复用已有窗口不会额外启动一次保存流程。
 
+关窗保存成功后，应用日志 `SettingsChanged` 对比打开和关闭时的配置属性，只记录最终有差异的选项。数值、开关和枚举保留旧值与新值，敏感字段、自由文本和复合值以 `[REDACTED]` 显示。此事件由“选项”入口产生。
+
 `SettingWindow` 装配 controller，转发搜索和分组选择，并提供按稳定 ID 定位条目的 `NavigateToSetting`；通用窗口没有“保存/取消”事务或回滚处理。`SettingRowFactory` 将原始 `metadata.Source` 交给 `PropertyEditorHelper.GenProperties`，没有先建立工作副本。编辑何时写回、是否触发额外行为取决于具体编辑器和属性 setter；自定义页面也可以有自己的保存、下载或系统操作。
 
 需要区分三个结果：控件显示新值、运行中的配置对象已修改、文件保存正常返回。关窗后的保存可能失败，窗口层没有撤销前面修改的补偿；直接构造 `SettingWindow` 的其它调用者也不会自动获得菜单的保存步骤。可替换 `IConfigService` 是否支持保存仍需查[适配器契约](./configuration.md)，能解析配置对象不代表支持 `SaveConfigs`。
