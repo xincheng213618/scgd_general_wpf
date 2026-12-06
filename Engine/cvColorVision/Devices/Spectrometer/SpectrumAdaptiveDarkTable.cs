@@ -1,0 +1,108 @@
+using System;
+using System.Threading;
+
+namespace cvColorVision;
+
+/// <summary>Dark samples at a series of integration times for a spectrometer.</summary>
+public sealed class SpectrumAdaptiveDarkTable
+{
+    internal const int MaximumSampleCount = 2048;
+    private const int InvalidSamplesErrorCode = -13007;
+    private readonly float[] times;
+    private readonly float[][] samples;
+
+    public delegate int CaptureSamples(float integrationTimeMs, int numberOfAverage, float[] destination, out int sampleCount);
+
+    internal SpectrumAdaptiveDarkTable(float[] times, float[][] samples, bool hasKnownSampleCount)
+    {
+        this.times = times;
+        this.samples = samples;
+        HasKnownSampleCount = hasKnownSampleCount;
+    }
+
+    /// <summary>Legacy files contain padded rows and do not record how many points were sampled.</summary>
+    public bool HasKnownSampleCount { get; }
+
+    internal int RowCount => times.Length;
+    internal int StoredSampleCount => samples[0].Length;
+    internal float GetTime(int row) => times[row];
+    internal ReadOnlySpan<float> GetSamples(int row) => samples[row];
+
+    public static int Capture(float beginIntegralTime, int stepTime, int stepCount, int numberOfAverage,
+        CaptureSamples capture, out SpectrumAdaptiveDarkTable? table, CancellationToken cancellationToken = default,
+        Action<float>? progress = null)
+    {
+        ArgumentNullException.ThrowIfNull(capture);
+        table = null;
+        float lastTime = beginIntegralTime + (long)stepCount * stepTime;
+        if (stepTime < 1 || stepCount < 1 || numberOfAverage < 1
+            || !IsNativeIntegrationTime(beginIntegralTime) || !IsNativeIntegrationTime(lastTime))
+            return Spectrometer.RawCaptureInvalidArgumentErrorCode;
+
+        var times = new float[stepCount + 1];
+        var samples = new float[times.Length][];
+        var buffer = new float[MaximumSampleCount];
+        for (int step = 0; step < times.Length; step++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            float time = beginIntegralTime + (long)step * stepTime;
+            progress?.Invoke(time);
+            int code = capture(time, numberOfAverage, buffer, out int sampleCount);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (code != 1)
+                return code;
+            if (sampleCount <= 0 || sampleCount > buffer.Length || (step > 0 && sampleCount != samples[0].Length))
+                return InvalidSamplesErrorCode;
+            ReadOnlySpan<float> row = buffer.AsSpan(0, sampleCount);
+            foreach (float value in row)
+            {
+                if (!float.IsFinite(value))
+                    return InvalidSamplesErrorCode;
+            }
+
+            times[step] = time;
+            samples[step] = row.ToArray();
+        }
+
+        table = new SpectrumAdaptiveDarkTable(times, samples, hasKnownSampleCount: true);
+        return 1;
+    }
+
+    public int Read(float integrationTimeMs, float[] destination, out int sampleCount)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        sampleCount = 0;
+        if (!float.IsFinite(integrationTimeMs) || integrationTimeMs < times[0] || integrationTimeMs > times[^1])
+            return 0;
+        if (destination.Length < samples[0].Length)
+            return Spectrometer.RawCaptureBufferTooSmallErrorCode;
+
+        int index = Array.BinarySearch(times, integrationTimeMs);
+        if (index >= 0)
+        {
+            samples[index].CopyTo(destination, 0);
+        }
+        else
+        {
+            int upper = ~index;
+            int lower = upper - 1;
+            double offset = (double)integrationTimeMs - times[lower];
+            double interval = (double)times[upper] - times[lower];
+            for (int i = 0; i < samples[lower].Length; i++)
+            {
+                double low = samples[lower][i];
+                destination[i] = (float)(low + offset * (samples[upper][i] - low) / interval);
+            }
+        }
+
+        sampleCount = samples[0].Length;
+        Array.Clear(destination, sampleCount, destination.Length - sampleCount);
+        return 1;
+    }
+
+    internal static bool IsNativeIntegrationTime(float milliseconds)
+    {
+        double microseconds = milliseconds * 1000f;
+        return microseconds >= 1 && microseconds <= int.MaxValue;
+    }
+}

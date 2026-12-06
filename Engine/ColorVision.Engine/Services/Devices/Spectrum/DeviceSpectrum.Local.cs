@@ -271,7 +271,7 @@ public partial class DeviceSpectrum
             if (eventName == "Open") return null;
             if (eventName == "InitDark") LocalSession.Dark(parameters, config, opticalScope: optics);
             else if (eventName == "ResetDark") LocalSession.ResetDark(config);
-            else if (eventName == "InitAutoDark") LocalSession.InitAutoDark(config, opticalScope: optics);
+            else if (eventName == "InitAutoDark") LocalSession.InitAutoDark(config, optics, SpectrumBackend.LocalCancellationToken);
             else if (eventName is "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose") LocalSession.ControlShutter(eventName, config, opticalScope: optics);
             else throw new NotSupportedException($"本地光谱仪暂不支持 {eventName} 操作。");
             return null;

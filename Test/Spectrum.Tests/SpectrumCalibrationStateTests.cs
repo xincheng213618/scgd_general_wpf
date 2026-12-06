@@ -1,9 +1,13 @@
 #pragma warning disable CA1707
 using ColorVision.UI;
+using ColorVision.UI.Json;
 using cvColorVision;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Spectrum.Calibration.Correction;
 using Spectrum.Configs;
 using Spectrum.Data;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -13,6 +17,8 @@ namespace Spectrum.Tests;
 [Collection("LocalSpectrumDriver")]
 public sealed class SpectrumCalibrationStateTests
 {
+    private const string TestSerialNumber = "SPECTRUM-TEST";
+
     [Fact]
     public void TryCreateCalibrationSnapshot_ValidFilesCapturesNormalizedPathsAndHashes()
     {
@@ -91,18 +97,18 @@ public sealed class SpectrumCalibrationStateTests
             nStepCount = 3,
         };
 
-        Assert.Equal(250, parameter.nEndTime);
+        Assert.Equal(350, parameter.nEndTime);
 
         parameter.nStepCount = 1;
-        Assert.Equal(50, parameter.nEndTime);
+        Assert.Equal(150, parameter.nEndTime);
 
-        parameter.nEndTime = 250;
+        parameter.nEndTime = 350;
         Assert.Equal(3, parameter.nStepCount);
-        Assert.Equal(250, parameter.nEndTime);
+        Assert.Equal(350, parameter.nEndTime);
     }
 
     [Fact]
-    public void AutodarkParam_InvalidRangesClampToSingleMeasurement()
+    public void AutodarkParam_InvalidRangesClampToSingleInterval()
     {
         var parameter = new AutodarkParam
         {
@@ -112,7 +118,7 @@ public sealed class SpectrumCalibrationStateTests
 
         parameter.nStepCount = 0;
         Assert.Equal(1, parameter.nStepCount);
-        Assert.Equal(50, parameter.nEndTime);
+        Assert.Equal(150, parameter.nEndTime);
 
         parameter.nEndTime = -100;
         Assert.Equal(1, parameter.nStepCount);
@@ -122,6 +128,30 @@ public sealed class SpectrumCalibrationStateTests
         parameter.nEndTime = 500;
         Assert.Equal(1, parameter.nStepCount);
         Assert.Equal(50, parameter.nEndTime);
+    }
+
+    [Fact]
+    public void AutodarkParam_LegacyDerivedEndpointCannotOverrideTheConfiguredStepCount()
+    {
+        var saved = JObject.Parse("""{"fTimeStart":50,"nStepTime":100,"nStepCount":3,"nEndTime":250}""");
+        var serializer = new JsonSerializer { ContractResolver = new WpfContractResolver() };
+
+        var parameter = Assert.IsType<AutodarkParam>(saved.ToObject<AutodarkParam>(serializer));
+
+        Assert.Equal(3, parameter.nStepCount);
+        Assert.Equal(350, parameter.nEndTime);
+        Assert.Null(JObject.FromObject(parameter, serializer)["nEndTime"]);
+
+        var endpointChanges = new List<int>();
+        parameter.PropertyChanged += (_, evt) =>
+        {
+            if (evt.PropertyName == nameof(AutodarkParam.nEndTime))
+                endpointChanges.Add(parameter.nEndTime);
+        };
+        parameter.fTimeStart = 60;
+        parameter.nStepTime = 120;
+        parameter.nStepCount = 2;
+        Assert.Equal(new[] { 360, 420, 300 }, endpointChanges);
     }
 
     [Fact]
@@ -139,12 +169,14 @@ public sealed class SpectrumCalibrationStateTests
     [InlineData(0, 100, 1, 1, "积分时间")]
     [InlineData(2_147_400, 100, 1, 1, "积分时间")]
     [InlineData(50, int.MaxValue, int.MaxValue, 1, "积分时间")]
-    public async Task AdaptiveDark_InvalidSettingsDoNotReachTheShutterOrNativeTable(float start, int step, int count, int average, string error)
+    public async Task AdaptiveDark_InvalidSettingsDoNotReachTheShutterOrRawCapture(float start, int step, int count, int average, string error)
     {
         using var controller = new FakeShutterController();
-        var manager = ConnectedAdaptiveDarkManager(controller, (_, _, _, _, _) =>
+        using var storage = new AdaptiveDarkTestDirectory();
+        var manager = ConnectedAdaptiveDarkManager(controller, storage.Store, (IntPtr _, float _, int _, float[] _, out int sampleCount) =>
         {
             controller.Commands.Add("native");
+            sampleCount = 2;
             return 1;
         });
         manager.AutodarkParam.fTimeStart = start;
@@ -160,13 +192,15 @@ public sealed class SpectrumCalibrationStateTests
     }
 
     [Fact]
-    public async Task AdaptiveDark_ShutterWaitCannotChangeTheRequestedNativeParameters()
+    public async Task AdaptiveDark_ShutterWaitCannotChangeTheRequestedRawCaptureParameters()
     {
         using var controller = new FakeShutterController();
-        (float Start, int Step, int Count, int Average) nativeParameters = default;
-        var manager = ConnectedAdaptiveDarkManager(controller, (_, start, step, count, average) =>
+        using var storage = new AdaptiveDarkTestDirectory();
+        var captureSettings = new List<(float Time, int Average)>();
+        var manager = ConnectedAdaptiveDarkManager(controller, storage.Store, (IntPtr _, float time, int average, float[] _, out int sampleCount) =>
         {
-            nativeParameters = (start, step, count, average);
+            captureSettings.Add((time, average));
+            sampleCount = 2;
             return 1;
         });
         manager.Average = 2;
@@ -181,8 +215,278 @@ public sealed class SpectrumCalibrationStateTests
         int result = await manager.PerformAdaptiveDarkCalibrationAsync();
 
         Assert.Equal(1, result);
-        Assert.Equal((50f, 100, 1, 2), nativeParameters);
+        Assert.Equal(new[] { (50f, 2), (150f, 2) }, captureSettings);
         Assert.Equal(new[] { "a", "b" }, controller.Commands);
+    }
+
+    [Fact]
+    public async Task AdaptiveDark_CapturesBothEndpointsAtTheConfiguredFilterWheelDarkPosition()
+    {
+        using var storage = new AdaptiveDarkTestDirectory();
+        var controller = new FakeFilterWheelController(currentPosition: 2, setResults: [true, true]);
+        var captured = new List<(float Time, int Position)>();
+        var manager = new SpectrometerManager
+        {
+            AdaptiveDarkStore = storage.Store,
+            FilterWheelController = controller,
+            CaptureRaw = (IntPtr _, float time, int _, float[] _, out int sampleCount) =>
+            {
+                captured.Add((time, controller.CurrentPosition));
+                sampleCount = 2;
+                return 1;
+            },
+        };
+        ConnectTestManager(manager);
+        manager.AutodarkParam.ControlMode = AutoDarkControlMode.FilterWheel;
+        manager.AutodarkParam.FilterWheelDarkPosition = 4;
+
+        Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
+
+        Assert.Equal(new[] { (50f, 4), (150f, 4) }, captured);
+        Assert.Equal(new[] { 4, 2 }, controller.SetPositions);
+        Assert.Equal(2, controller.CurrentPosition);
+    }
+
+    [Fact]
+    public async Task AdaptiveDark_UnknownSerialCannotCaptureOrPersistAReplacement()
+    {
+        using var storage = new AdaptiveDarkTestDirectory();
+        using var controller = new FakeShutterController();
+        var manager = new SpectrometerManager
+        {
+            ShutterController = controller,
+            AdaptiveDarkStore = storage.Store,
+        };
+        ConnectTestManager(manager, "Unknown", restoreAdaptiveDark: true);
+
+        int result = await manager.PerformAdaptiveDarkCalibrationAsync();
+
+        Assert.NotEqual(1, result);
+        Assert.Equal(Properties.Resources.AdaptiveAutoDarkSerialNumberRequired, manager.GetOperationErrorMessage(result));
+        Assert.Empty(controller.Commands);
+        Assert.False(Directory.Exists(storage.DirectoryPath));
+    }
+
+    [Fact]
+    public async Task AdaptiveDark_CorruptStoredTableCanBeReplacedAfterConnection()
+    {
+        using var storage = new AdaptiveDarkTestDirectory();
+        using var controller = new FakeShutterController();
+        var manager = new SpectrometerManager
+        {
+            ShutterController = controller,
+            AdaptiveDarkStore = storage.Store,
+            CaptureRaw = (IntPtr _, float _, int _, float[] _, out int sampleCount) =>
+            {
+                sampleCount = 2;
+                return 1;
+            },
+        };
+        Directory.CreateDirectory(storage.DirectoryPath);
+        File.WriteAllBytes(storage.TablePath, [1, 2, 3]);
+
+        ConnectTestManager(manager, restoreAdaptiveDark: true);
+
+        Assert.True(manager.IsConnected);
+        Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
+        Assert.True(storage.Store.Load(TestSerialNumber)?.HasKnownSampleCount);
+    }
+
+    [Fact]
+    public async Task AdaptiveDark_MeasurementReportsIntegrationTimeOutsideAnInitializedTable()
+    {
+        using var files = CalibrationFiles.Create();
+        using var controller = new FakeShutterController();
+        using var storage = new AdaptiveDarkTestDirectory();
+        var manager = new SpectrometerManager
+        {
+            AdaptiveDarkStore = storage.Store,
+            ShutterController = controller,
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            IntTime = 200,
+            EnableAdaptiveAutoDark = true,
+            ConfigureMeasurementSmoothing = (_, _, _) => 1,
+            CaptureRaw = (IntPtr _, float _, int _, float[] _, out int sampleCount) =>
+            {
+                sampleCount = 2;
+                return 1;
+            },
+            CaptureLight = (_, _, _, _, _, _, _) => throw new InvalidOperationException("Outside the dark table"),
+        };
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
+
+        var result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+
+        Assert.False(result.ColorParam.HasValue);
+        Assert.Equal(string.Format(CultureInfo.CurrentCulture, Properties.Resources.AdaptiveAutoDarkTimeOutOfRange, 200), result.ErrorMessage);
+        Assert.Equal(new[] { "a", "b" }, controller.Commands);
+    }
+
+    [Theory]
+    [InlineData("capture", 2)]
+    [InlineData("restore", 3)]
+    [InlineData("cancel", 3)]
+    [InlineData("save", 3)]
+    public async Task AdaptiveDark_FailedInitializationPreservesTheCompletePreviousTable(string failure, int attemptedSamples)
+    {
+        using var files = CalibrationFiles.Create();
+        using var controller = new FakeShutterController();
+        using var storage = new AdaptiveDarkTestDirectory();
+        using var cancellation = new CancellationTokenSource();
+        int captured = 0;
+        float offset = 0;
+        string? activeFailure = null;
+        var manager = new SpectrometerManager
+        {
+            AdaptiveDarkStore = storage.Store,
+            ShutterController = controller,
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            EnableAdaptiveAutoDark = true,
+            ConfigureMeasurementSmoothing = (_, _, _) => 1,
+            CaptureRaw = (IntPtr _, float time, int _, float[] samples, out int sampleCount) =>
+            {
+                captured++;
+                samples[0] = time + offset;
+                samples[1] = time + offset + 20;
+                sampleCount = 2;
+                return activeFailure == "capture" && captured == 2 ? Spectrometer.RawCaptureInvalidArgumentErrorCode : 1;
+            },
+            CaptureLight = (_, _, _, _, _, _, _) => (1, new COLOR_PARA()),
+        };
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        manager.AutodarkParam.nStepCount = 2;
+        manager.IntTime = 100;
+        Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
+        Assert.Equal(3, captured);
+        byte[] originalFile = File.ReadAllBytes(storage.TablePath);
+
+        captured = 0;
+        offset = 1_000;
+        activeFailure = failure;
+        controller.RestoreConfirmed = failure != "restore";
+        if (failure == "cancel")
+        {
+            controller.OnClose = cancellation.Cancel;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.PerformAdaptiveDarkCalibrationAsync(cancellation.Token));
+        }
+        else
+        {
+            // An open file without delete sharing prevents atomic replacement on Windows.
+            using FileStream? lockedTable = failure == "save" ? new FileStream(storage.TablePath, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
+            int result = await manager.PerformAdaptiveDarkCalibrationAsync();
+            if (failure == "save")
+            {
+                Assert.NotEqual(1, result);
+                Assert.Contains("无法保存自适应暗表", manager.GetOperationErrorMessage(result));
+            }
+            else
+            {
+                Assert.Equal(failure == "restore" ? SpectrometerManager.ShutterOperationFailed : Spectrometer.RawCaptureInvalidArgumentErrorCode, result);
+            }
+        }
+        Assert.Equal(attemptedSamples, captured);
+        Assert.Equal(new[] { "a", "b", "a", "b" }, controller.Commands);
+        Assert.Equal(originalFile, File.ReadAllBytes(storage.TablePath));
+
+        var previousConfig = ConfigService.Instance;
+        ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+        try
+        {
+            Assert.True((await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None)).ColorParam.HasValue);
+            Assert.Equal(2, manager.DarkSamples.SampleCount);
+            Assert.Equal(new[] { 100f, 120f }, manager.DarkSamples.Values[..2]);
+
+            activeFailure = null;
+            controller.OnClose = null;
+            controller.RestoreConfirmed = true;
+            Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
+            Assert.True((await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None)).ColorParam.HasValue);
+            Assert.Equal(new[] { 1_100f, 1_120f }, manager.DarkSamples.Values[..2]);
+
+            // Model a lost native handle so disconnect can reset the manager without calling hardware.
+            typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.Handle))!.SetValue(manager, IntPtr.Zero);
+            Assert.Equal(1, manager.Disconnect());
+            Assert.Equal(0, manager.DarkSamples.SampleCount);
+            ConnectTestManager(manager, "SPECTRUM-OTHER", restoreAdaptiveDark: true);
+            LoadTestCalibration(manager, files);
+            var result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+            Assert.False(result.ColorParam.HasValue);
+            Assert.Equal(Properties.Resources.PleaseRunAdaptiveAutoDarkFirst, result.ErrorMessage);
+
+            ConnectTestManager(manager, restoreAdaptiveDark: true);
+            result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+            Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
+            Assert.Equal(new[] { 1_100f, 1_120f }, manager.DarkSamples.Values[..2]);
+        }
+        finally
+        {
+            ConfigService.SetInstance(previousConfig);
+        }
+    }
+
+    [Fact]
+    public async Task AdaptiveDark_LegacyTableIsUsedForMagnitudeGenerationWithTheBrightSampleCount()
+    {
+        using var files = CalibrationFiles.Create();
+        using var storage = new AdaptiveDarkTestDirectory();
+        using var legacy = new AdaptiveDarkTestDirectory();
+        Directory.CreateDirectory(legacy.DirectoryPath);
+        using (var writer = new BinaryWriter(File.Create(legacy.TablePath)))
+        {
+            writer.Write(2UL);
+            foreach (float time in new[] { 50f, 150f })
+            {
+                writer.Write(time);
+                writer.Write(5f);
+                writer.Write(6f);
+                writer.Write(new byte[2046 * sizeof(float)]);
+            }
+        }
+        string sourcePath = Path.Combine(legacy.DirectoryPath, "reference.txt");
+        string outputPath = Path.Combine(legacy.DirectoryPath, "magnitude.dat");
+        File.WriteAllLines(sourcePath, ["NUM:2", "380\t10", "780\t10"]);
+        var manager = new SpectrometerManager
+        {
+            AdaptiveDarkStore = new SpectrumAdaptiveDarkStore(storage.DirectoryPath, legacy.DirectoryPath),
+            IntTime = 100,
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            CSFile = sourcePath,
+            EnableAdaptiveAutoDark = true,
+            ConfigureMeasurementSmoothing = (_, _, _) => 1,
+            CaptureLight = (_, _, _, _, _, _, _) => (1, new COLOR_PARA()),
+            CaptureRaw = (IntPtr _, float _, int _, float[] samples, out int sampleCount) =>
+            {
+                samples[0] = 10;
+                samples[1] = 11;
+                sampleCount = 2;
+                return 1;
+            },
+        };
+        ConnectTestManager(manager, restoreAdaptiveDark: true);
+        LoadTestCalibration(manager, files);
+
+        var previousConfig = ConfigService.Instance;
+        ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+        try
+        {
+            var result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+            Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
+        }
+        finally
+        {
+            ConfigService.SetInstance(previousConfig);
+        }
+
+        Assert.False(manager.DarkSamples.HasKnownSampleCount);
+        Assert.Equal((1, 1), await manager.GenerateAmplitudeAsync(outputPath));
+        Assert.All(MagnitudeCalibrationFile.Load(outputPath).Coefficients, coefficient => Assert.Equal(2d, coefficient));
+        Assert.False(File.Exists(storage.TablePath));
     }
 
     [Theory]
@@ -194,11 +498,13 @@ public sealed class SpectrumCalibrationStateTests
     {
         using var files = CalibrationFiles.Create();
         using var controller = new FakeShutterController();
+        using var storage = new AdaptiveDarkTestDirectory();
         (float Time, int Average) darkTiming = default;
-        (float Time, int Average, int Filter, float StartWavelength, float EndWavelength) lightSettings = default;
+        (float Time, int Average, int Filter, float StartWavelength, float EndWavelength, float DarkSample) lightSettings = default;
 
         var manager = new SpectrometerManager
         {
+            AdaptiveDarkStore = storage.Store,
             ShutterController = controller,
             WavelengthFile = files.WavelengthPath,
             MaguideFile = files.MagnitudePath,
@@ -213,31 +519,29 @@ public sealed class SpectrumCalibrationStateTests
                 controller.Commands.Add("auto-time");
                 return (1, 4f);
             },
-            CaptureDark = (_, time, average, _, _) =>
+            CaptureRaw = (IntPtr _, float time, int average, float[] samples, out int sampleCount) =>
             {
                 controller.Commands.Add("dark");
                 darkTiming = (time, average);
+                samples[0] = time;
+                sampleCount = 2;
                 return 1;
             },
-            ReadAdaptiveDark = (_, time, average, _, _) =>
-            {
-                controller.Commands.Add("adaptive-dark");
-                darkTiming = (time, average);
-                return 1;
-            },
-            CaptureLight = (_, time, average, filter, _, start, end) =>
+            CaptureLight = (_, time, average, filter, dark, start, end) =>
             {
                 controller.Commands.Add("light");
-                lightSettings = (time, average, filter, start, end);
+                lightSettings = (time, average, filter, start, end, dark[0]);
                 return (1, new COLOR_PARA { fPh = 12.5f });
             },
         };
         ConnectTestManager(manager);
-        Assert.True(SpectrometerManager.TryCreateCalibrationSnapshot(
-            manager.ActiveCalibrationGroupName, files.WavelengthPath, files.MagnitudePath,
-            out SpectrumCalibrationSnapshot? calibration, out string error), error);
-        typeof(SpectrometerManager).GetField("loadedCalibration", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(manager, calibration);
+        LoadTestCalibration(manager, files);
+        if (adaptive)
+        {
+            manager.AutodarkParam.fTimeStart = 1;
+            Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
+            controller.Commands.Clear();
+        }
 
         manager.GetDataConfig.IsSyncFrequencyEnabled = synchronized;
         manager.GetDataConfig.Syncfreq = 100;
@@ -269,10 +573,12 @@ public sealed class SpectrumCalibrationStateTests
 
         Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
         Assert.Equal(12.5f, result.ColorParam.Value.fPh);
-        string[] expectedCalls = adaptive ? ["auto-time", "adaptive-dark", "light"] : ["auto-time", "a", "dark", "b", "light"];
+        string[] expectedCalls = adaptive ? ["auto-time", "light"] : ["auto-time", "a", "dark", "b", "light"];
         Assert.Equal(expectedCalls, controller.Commands);
-        Assert.Equal((expectedTime, expectedAverage), darkTiming);
-        Assert.Equal((expectedTime, expectedAverage, 5, 380f, 780f), lightSettings);
+        if (!adaptive)
+            Assert.Equal((expectedTime, expectedAverage), darkTiming);
+        Assert.Equal(2, manager.DarkSamples.SampleCount);
+        Assert.Equal((expectedTime, expectedAverage, 5, 380f, 780f, expectedTime), lightSettings);
         Assert.Equal((expectedTime, expectedAverage), result.Timing);
         Assert.Equal(4f, manager.IntTime);
         var requested = JObject.Parse(Assert.IsType<string>(profile.InputParametersJson));
@@ -281,6 +587,38 @@ public sealed class SpectrumCalibrationStateTests
         var actual = JObject.Parse(Assert.IsType<string>(profile.StepDetailsJson));
         Assert.Equal(expectedTime, actual.Value<float>("ActualIntTime"));
         Assert.Equal(expectedAverage, actual.Value<int>("ActualAverage"));
+    }
+
+    [Fact]
+    public async Task AmplitudeCalibration_PublishesIndependentSampleCountsAndRejectsMismatchedDarkData()
+    {
+        using var files = CalibrationFiles.Create();
+        int captureNumber = 0;
+        var manager = new SpectrometerManager
+        {
+            WavelengthFile = files.WavelengthPath,
+            CaptureRaw = (IntPtr _, float _, int _, float[] destination, out int sampleCount) =>
+            {
+                sampleCount = ++captureNumber == 1 ? 1 : 2;
+                for (int i = 0; i < sampleCount; i++)
+                    destination[i] = sampleCount;
+                return 1;
+            },
+        };
+        ConnectTestManager(manager);
+        string outputPath = files.MagnitudePath + ".unwritten";
+
+        Assert.Equal(1, await manager.CaptureDarkDataAsync());
+        Assert.Equal(1, await manager.CaptureLightDataAsync());
+        Assert.Equal(1, manager.DarkSamples.SampleCount);
+        Assert.Equal(2, manager.LightSamples.SampleCount);
+
+        var result = await manager.GenerateAmplitudeAsync(outputPath);
+
+        Assert.Equal((1, SpectrometerManager.CalibrationUnavailable), result);
+        Assert.Contains("暗数据有效点数 1 与亮数据有效点数 2 不一致",
+            manager.GetOperationErrorMessage(result.GenerateResult));
+        Assert.False(File.Exists(outputPath));
     }
 
     [Fact]
@@ -305,17 +643,29 @@ public sealed class SpectrumCalibrationStateTests
         Assert.Equal(2, manager.Average);
     }
 
-    private static SpectrometerManager ConnectedAdaptiveDarkManager(FakeShutterController controller, Func<IntPtr, float, int, int, int, int> initialize)
+    private static SpectrometerManager ConnectedAdaptiveDarkManager(FakeShutterController controller, SpectrumAdaptiveDarkStore store, SpectrometerManager.CaptureRawSamples capture)
     {
-        var manager = new SpectrometerManager { ShutterController = controller, InitializeAdaptiveDark = initialize };
+        var manager = new SpectrometerManager { ShutterController = controller, AdaptiveDarkStore = store, CaptureRaw = capture };
         ConnectTestManager(manager);
         return manager;
     }
 
-    private static void ConnectTestManager(SpectrometerManager manager)
+    private static void ConnectTestManager(SpectrometerManager manager, string serialNumber = TestSerialNumber, bool restoreAdaptiveDark = false)
     {
         typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.Handle))!.SetValue(manager, new IntPtr(123));
+        typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.SerialNumber))!.SetValue(manager, serialNumber);
+        if (restoreAdaptiveDark)
+            typeof(SpectrometerManager).GetMethod("RestoreAdaptiveDarkForSerialNumber", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(manager, null);
         typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.IsConnected))!.SetValue(manager, true);
+    }
+
+    private static void LoadTestCalibration(SpectrometerManager manager, CalibrationFiles files)
+    {
+        Assert.True(SpectrometerManager.TryCreateCalibrationSnapshot(
+            manager.ActiveCalibrationGroupName, files.WavelengthPath, files.MagnitudePath,
+            out SpectrumCalibrationSnapshot? calibration, out string error), error);
+        typeof(SpectrometerManager).GetField("loadedCalibration", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(manager, calibration);
     }
 
     [Theory]
@@ -527,19 +877,36 @@ public sealed class SpectrumCalibrationStateTests
         }
     }
 
+    private sealed class AdaptiveDarkTestDirectory : IDisposable
+    {
+        public string DirectoryPath { get; } = Path.Combine(Path.GetTempPath(), $"spectrum-adaptive-dark-{Guid.NewGuid():N}");
+        public string TablePath => Path.Combine(DirectoryPath, TestSerialNumber + ".dat");
+        public SpectrumAdaptiveDarkStore Store => new(DirectoryPath);
+
+        public void Dispose()
+        {
+            if (!Directory.Exists(DirectoryPath))
+                return;
+            foreach (string file in Directory.EnumerateFiles(DirectoryPath))
+                File.Delete(file);
+            Directory.Delete(DirectoryPath);
+        }
+    }
+
     private sealed class FakeShutterController : ShutterController
     {
         private readonly bool blockConfirmed;
-        private readonly bool restoreConfirmed;
         public List<string> Commands { get; } = [];
         public Action? OnOpen { get; set; }
+        public Action? OnClose { get; set; }
+        public bool RestoreConfirmed { get; set; }
         public override global::Spectrum.Configs.ShutterConfig Config { get; } = new();
 
         public FakeShutterController(bool blockConfirmed = true, bool restoreConfirmed = true, bool openForDark = true)
         {
             IsConnected = true;
             this.blockConfirmed = blockConfirmed;
-            this.restoreConfirmed = restoreConfirmed;
+            RestoreConfirmed = restoreConfirmed;
             Config.OpenForDark = openForDark;
         }
 
@@ -547,13 +914,14 @@ public sealed class SpectrumCalibrationStateTests
         {
             Commands.Add("a");
             OnOpen?.Invoke();
-            return Task.FromResult(Config.OpenForDark ? blockConfirmed : restoreConfirmed);
+            return Task.FromResult(Config.OpenForDark ? blockConfirmed : RestoreConfirmed);
         }
 
         public override Task<bool> CloseShutter()
         {
             Commands.Add("b");
-            return Task.FromResult(Config.OpenForDark ? restoreConfirmed : blockConfirmed);
+            OnClose?.Invoke();
+            return Task.FromResult(Config.OpenForDark ? RestoreConfirmed : blockConfirmed);
         }
     }
 

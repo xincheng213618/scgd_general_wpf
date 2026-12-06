@@ -25,7 +25,6 @@ namespace Spectrum.Calibration
     {
         private SpectrometerManager Manager => SpectrometerManager.Instance;
         private readonly CancellationTokenSource windowLifetimeCancellation = new();
-        private double[]? _cachedXs;
         private bool closed;
         private bool disposed;
 
@@ -61,47 +60,8 @@ namespace Spectrum.Calibration
         {
             AmplitudePlot.Plot.Clear();
 
-            int len = Manager.fDarkData.Length;
-            if (_cachedXs == null || _cachedXs.Length != len)
-            {
-                _cachedXs = new double[len];
-                for (int i = 0; i < len; i++)
-                    _cachedXs[i] = i;
-            }
-
-            // Plot dark data
-            double[] darkYs = new double[len];
-            bool hasDark = false;
-            for (int i = 0; i < len; i++)
-            {
-                darkYs[i] = Manager.fDarkData[i];
-                if (!hasDark && Manager.fDarkData[i] != 0) hasDark = true;
-            }
-            if (hasDark)
-            {
-                var darkPlot = AmplitudePlot.Plot.Add.Scatter(_cachedXs, darkYs);
-                darkPlot.Label = LocalizedText.Get("暗数据");
-                darkPlot.Color = ScottPlot.Color.FromColor(System.Drawing.Color.DodgerBlue);
-                darkPlot.LineWidth = 1;
-                darkPlot.MarkerSize = 0;
-            }
-
-            // Plot light data
-            double[] lightYs = new double[len];
-            bool hasLight = false;
-            for (int i = 0; i < len; i++)
-            {
-                lightYs[i] = Manager.fLightData[i];
-                if (!hasLight && Manager.fLightData[i] != 0) hasLight = true;
-            }
-            if (hasLight)
-            {
-                var lightPlot = AmplitudePlot.Plot.Add.Scatter(_cachedXs, lightYs);
-                lightPlot.Label = LocalizedText.Get("亮数据");
-                lightPlot.Color = ScottPlot.Color.FromColor(System.Drawing.Color.OrangeRed);
-                lightPlot.LineWidth = 1;
-                lightPlot.MarkerSize = 0;
-            }
+            bool hasDark = PlotSamples(Manager.DarkSamples, LocalizedText.Get("暗数据"), System.Drawing.Color.DodgerBlue);
+            bool hasLight = PlotSamples(Manager.LightSamples, LocalizedText.Get("亮数据"), System.Drawing.Color.OrangeRed);
 
             AmplitudePlot.Plot.ShowLegend();
             AmplitudePlot.Plot.Axes.AutoScale();
@@ -111,6 +71,28 @@ namespace Spectrum.Calibration
             string darkStatus = hasDark ? "✓" : "✗";
             string lightStatus = hasLight ? "✓" : "✗";
             StatusText.Text = LocalizedText.Format($"暗数据: {darkStatus}  |  亮数据: {lightStatus}");
+        }
+
+        private bool PlotSamples(SpectrometerManager.CalibrationSamples samples, string label, System.Drawing.Color color)
+        {
+            int count = samples.SampleCount;
+            if (count <= 0)
+                return false;
+
+            double[] positions = new double[count];
+            double[] values = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                positions[i] = i;
+                values[i] = samples.Values[i];
+            }
+
+            var plot = AmplitudePlot.Plot.Add.Scatter(positions, values);
+            plot.Label = label;
+            plot.Color = ScottPlot.Color.FromColor(color);
+            plot.LineWidth = 1;
+            plot.MarkerSize = 0;
+            return true;
         }
 
         private void OnDataAcquired(object? sender, EventArgs e)
@@ -239,7 +221,7 @@ namespace Spectrum.Calibration
                 }
                 else
                 {
-                    string error = Spectrometer.GetErrorMessage(generateResult);
+                    string error = Manager.GetOperationErrorMessage(generateResult);
                     StatusText.Text = LocalizedText.Format($"生成失败：{error}");
                     MessageBox.Show(this, StatusText.Text, LocalizedText.Get("提示"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 }

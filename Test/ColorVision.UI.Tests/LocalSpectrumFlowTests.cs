@@ -236,9 +236,10 @@ public sealed class LocalSpectrumFlowTests
         public int DarkCalls { get; private set; }
         public Action? AfterDark { get; set; }
 
-        public int Dark(IntPtr handle, float time, int average, int filter, float[] data, bool adaptive)
+        public int CaptureRaw(IntPtr handle, float time, int average, float[] data, out int sampleCount)
         {
             data[0] = ++DarkCalls;
+            sampleCount = 1;
             AfterDark?.Invoke();
             return 1;
         }
@@ -253,7 +254,6 @@ public sealed class LocalSpectrumFlowTests
         public int Configure(IntPtr handle, SetEmissionSP100Config config) => 1;
         public int ConfigureSmoothing(IntPtr handle, SpectrumSmoothingMethod method, int filterWidth) => throw new NotSupportedException();
         public int AutoTime(IntPtr handle, ref float time, ConfigSpectrum config, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public int InitAutoDark(IntPtr handle, SelfAdaptionInitDark config) => throw new NotSupportedException();
         public LocalSpectrumCapture Capture(IntPtr handle, LocalSpectrumParameters parameters, GetDataConfig settings, float[] dark) => throw new NotSupportedException();
     }
 }

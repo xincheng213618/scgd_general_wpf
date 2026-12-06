@@ -137,19 +137,49 @@ public sealed class MagnitudeCalibrationFile
             throw new DirectoryNotFoundException($"Output directory does not exist: {directory}");
 
         using FileStream stream = new(fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        using BinaryWriter writer = new(stream);
-        writer.Write(DataLength);
-        writer.Write(ExposureTime);
-        writer.Write(LuminanceCoefficient);
-        writer.Write(checked((ulong)Count));
-        WriteValues(writer, _wavelengths);
-        WriteValues(writer, _coefficients);
+        Write(stream, ExposureTime, LuminanceCoefficient, _wavelengths, _coefficients);
+        return fullPath;
+    }
+
+    /// <summary>
+    /// Writes newly generated calibration data, including signed ratios from spline overshoot.
+    /// </summary>
+    internal static void SaveGenerated(string outputPath, float exposureTime, double[] wavelengths,
+        double[] coefficients, CancellationToken cancellationToken)
+    {
+        ValidateHeader(exposureTime);
+        string fullPath = Path.GetFullPath(outputPath);
+        string temporaryPath = Path.Combine(Path.GetDirectoryName(fullPath)!, $".{Guid.NewGuid():N}.tmp");
+        FileStream temporary = new(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (temporary)
+                Write(temporary, exposureTime, 683, wavelengths, coefficients);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporaryPath, fullPath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
+    }
+
+    private static void Write(FileStream stream, float exposureTime, int luminanceCoefficient,
+        double[] wavelengths, double[] coefficients)
+    {
+        ulong dataLength = checked((ulong)HeaderSize + (ulong)wavelengths.Length * 2 * sizeof(double));
+        using BinaryWriter writer = new(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        writer.Write(dataLength);
+        writer.Write(exposureTime);
+        writer.Write(luminanceCoefficient);
+        writer.Write((ulong)wavelengths.Length);
+        WriteValues(writer, wavelengths);
+        WriteValues(writer, coefficients);
         writer.Flush();
 
-        if (stream.Length != checked((long)DataLength))
-            throw new IOException($"Written magnitude calibration length {stream.Length} does not match expected length {DataLength}.");
-
-        return fullPath;
+        if (stream.Length != checked((long)dataLength))
+            throw new IOException($"Written magnitude calibration length {stream.Length} does not match expected length {dataLength}.");
     }
 
     private static double[] ReadValues(BinaryReader reader, int count, string valueName)
@@ -195,8 +225,8 @@ public sealed class MagnitudeCalibrationFile
     {
         for (int index = 0; index < coefficients.Length; index++)
         {
-            if (!double.IsFinite(coefficients[index]) || coefficients[index] < 0)
-                throw new InvalidDataException($"Coefficient at index {index} must be finite and non-negative.");
+            if (!double.IsFinite(coefficients[index]))
+                throw new InvalidDataException($"Coefficient at index {index} must be finite.");
         }
     }
 }

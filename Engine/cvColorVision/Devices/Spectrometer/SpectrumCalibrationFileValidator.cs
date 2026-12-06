@@ -55,20 +55,22 @@ namespace cvColorVision
                     return result;
                 }
 
-                // The native implementation uses (DataLength - 4) / sizeof(double),
-                // even though it reads DataLength as uint64. Preserve that behavior.
-                ulong count = (dataLength - 4) / sizeof(double);
-                if (count > int.MaxValue)
+                ulong payloadLength = dataLength - sizeof(ulong);
+                if (payloadLength == 0)
                 {
-                    result.Message = $"波长数据点数量过大: {count}";
+                    result.Message = "波长标定文件没有数据点";
+                    return result;
+                }
+                if (payloadLength % sizeof(double) != 0)
+                {
+                    result.Message = $"波长数据大小 {payloadLength} bytes 不是 {sizeof(double)} 的整数倍";
                     return result;
                 }
 
-                ulong expectedBytes = count * sizeof(double);
-                ulong remainingBytes = (ulong)(fileLength - sizeof(ulong));
-                if (remainingBytes < expectedBytes)
+                ulong count = payloadLength / sizeof(double);
+                if (count > int.MaxValue)
                 {
-                    result.Message = $"数据不足: 期望{count}个波长值({expectedBytes} bytes)，实际剩余{remainingBytes} bytes";
+                    result.Message = $"波长数据点数量过大: {count}";
                     return result;
                 }
 
@@ -123,7 +125,7 @@ namespace cvColorVision
                 float magExpTime = reader.ReadSingle();
                 int lvCoefficient = reader.ReadInt32();
                 ulong count = reader.ReadUInt64();
-                if (count > int.MaxValue || count > (ulong)(long.MaxValue / (2 * sizeof(double))))
+                if (count > int.MaxValue)
                 {
                     result.Message = $"标定数据点数量过大: {count}";
                     return result;
@@ -131,9 +133,9 @@ namespace cvColorVision
 
                 long expectedDataBytes = (long)count * 2 * sizeof(double);
                 long remainingBytes = fileLength - headerSize;
-                if (remainingBytes < expectedDataBytes)
+                if (remainingBytes != expectedDataBytes)
                 {
-                    result.Message = $"数据不足: 期望{count}个标定点(2×{count}×8={expectedDataBytes} bytes)，实际剩余{remainingBytes} bytes";
+                    result.Message = $"标定数据长度不匹配，{count} 个标定点应为 {expectedDataBytes} bytes，实际为 {remainingBytes} bytes";
                     return result;
                 }
 

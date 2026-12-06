@@ -16,7 +16,7 @@ public sealed class SpectrumCalibrationPreflightTests
         try
         {
             WriteWavelengthFile(wavelengthPath, [380d, 780d]);
-            WriteMagnitudeFile(magnitudePath, [380d, 780d], [1d, 1d]);
+            WriteMagnitudeFile(magnitudePath, [380d, 780d], [1d, -1d]);
 
             string? error = DeviceSpectrum.ValidateMeasurementCalibrationFiles(wavelengthPath, magnitudePath);
 
@@ -71,6 +71,30 @@ public sealed class SpectrumCalibrationPreflightTests
     }
 
     [Fact]
+    public void MeasurementPreflight_RejectsEmptyWavelengthAndMagnitudeTrailingBytes()
+    {
+        string wavelengthPath = NewTempPath("empty-wave");
+        string magnitudePath = NewTempPath("padded-magnitude");
+        try
+        {
+            WriteWavelengthFile(wavelengthPath, []);
+            WriteMagnitudeFile(magnitudePath, [380d, 780d], [1d, 1d], appendByte: true);
+
+            string? error = DeviceSpectrum.ValidateMeasurementCalibrationFiles(wavelengthPath, magnitudePath);
+            Assert.NotNull(error);
+            Assert.Contains("波长标定文件没有数据点", error);
+            Assert.Contains("标定数据长度不匹配", error);
+            Assert.False(PluginCalibrationFileValidator.ValidateWavelengthFile(wavelengthPath).IsValid);
+            Assert.False(PluginCalibrationFileValidator.ValidateMaguideFile(magnitudePath).IsValid);
+        }
+        finally
+        {
+            DeleteIfExists(wavelengthPath);
+            DeleteIfExists(magnitudePath);
+        }
+    }
+
+    [Fact]
     public void PluginValidatorFacade_UsesTheSharedFormatRules()
     {
         string path = NewTempPath("magnitude");
@@ -108,12 +132,13 @@ public sealed class SpectrumCalibrationPreflightTests
     private static void WriteMagnitudeFile(
         string path,
         IReadOnlyList<double> wavelengths,
-        IReadOnlyList<double> coefficients)
+        IReadOnlyList<double> coefficients,
+        bool appendByte = false)
     {
         Assert.Equal(wavelengths.Count, coefficients.Count);
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
         using var writer = new BinaryWriter(stream);
-        writer.Write(checked((ulong)(24 + wavelengths.Count * 2 * sizeof(double))));
+        writer.Write(checked((ulong)(24 + wavelengths.Count * 2 * sizeof(double) + (appendByte ? 1 : 0))));
         writer.Write(4f);
         writer.Write(683);
         writer.Write(checked((ulong)wavelengths.Count));
@@ -121,6 +146,8 @@ public sealed class SpectrumCalibrationPreflightTests
             writer.Write(wavelength);
         foreach (double coefficient in coefficients)
             writer.Write(coefficient);
+        if (appendByte)
+            writer.Write((byte)0);
     }
 
     private static void DeleteIfExists(string path)

@@ -220,6 +220,9 @@
   <data name="PromptTitle" xml:space="preserve"><value>提示</value></data>
   <data name="NoShutterAutoZero" xml:space="preserve"><value>未配備shutter，無法自動校零</value></data>
   <data name="PleaseRunAdaptiveAutoDarkFirst" xml:space="preserve"><value>請先做一次自適應校零</value></data>
+  <data name="AdaptiveAutoDarkSaveFailed" xml:space="preserve"><value>無法儲存自適應暗表。{0}</value></data>
+  <data name="AdaptiveAutoDarkSerialNumberRequired" xml:space="preserve"><value>裝置序號未知，無法儲存自適應暗表。</value></data>
+  <data name="AdaptiveAutoDarkTimeOutOfRange" xml:space="preserve"><value>目前積分時間 {0} ms 超出自適應暗表範圍。請調整積分時間，或依所需範圍重新校零。</value></data>
   <data name="AdaptiveAutoDarkSuccess" xml:space="preserve"><value>自適應校零成功</value></data>
   <data name="AdaptiveAutoDarkFailed" xml:space="preserve"><value>自適應校零失敗: {0}</value></data>
   <data name="ContinuousTestCompletedWithFailureCount" xml:space="preserve"><value>連續測試執行完畢，執行失敗 {0} 次</value></data>

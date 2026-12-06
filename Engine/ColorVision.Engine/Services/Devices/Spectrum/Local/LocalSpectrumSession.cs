@@ -1,5 +1,6 @@
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using cvColorVision;
+using log4net;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
@@ -99,8 +100,7 @@ internal interface ILocalSpectrumNative
     int Configure(IntPtr handle, SetEmissionSP100Config config);
     int ConfigureSmoothing(IntPtr handle, SpectrumSmoothingMethod method, int filterWidth);
     int AutoTime(IntPtr handle, ref float time, ConfigSpectrum config, CancellationToken cancellationToken);
-    int Dark(IntPtr handle, float time, int average, int filter, float[] data, bool adaptive);
-    int InitAutoDark(IntPtr handle, SelfAdaptionInitDark config);
+    int CaptureRaw(IntPtr handle, float time, int average, float[] data, out int sampleCount);
     LocalSpectrumCapture Capture(IntPtr handle, LocalSpectrumParameters parameters, GetDataConfig settings, float[] dark);
 }
 
@@ -121,10 +121,8 @@ internal sealed class LocalSpectrumNative : ILocalSpectrumNative
     public int ConfigureSmoothing(IntPtr h, SpectrumSmoothingMethod method, int filterWidth) => SpectrumSmoothing.Configure(h, method, filterWidth);
     public int AutoTime(IntPtr h, ref float time, ConfigSpectrum c, CancellationToken cancellationToken)
         => Spectrometer.CM_Emission_GetAutoTimeCancelable(h, ref time, c.MaxIntegralTime, c.BeginIntegralTime, c.Saturation, () => cancellationToken.IsCancellationRequested ? 1 : 0);
-    public int Dark(IntPtr h, float time, int average, int filter, float[] data, bool adaptive) => adaptive
-        ? Spectrometer.CM_Emission_AutoDarkStorage(h, time, average, filter, data)
-        : Spectrometer.CM_Emission_DarkStorage(h, time, average, filter, data);
-    public int InitAutoDark(IntPtr h, SelfAdaptionInitDark c) => Spectrometer.CM_Emission_Init_Auto_Dark(h, c.BeginIntegralTime, c.StepTime, c.StepCount, c.NumberOfAverage);
+    public int CaptureRaw(IntPtr h, float time, int average, float[] data, out int sampleCount)
+        => Spectrometer.CaptureRawSamples(h, time, average, data, out sampleCount);
 
     public LocalSpectrumCapture Capture(IntPtr h, LocalSpectrumParameters p, GetDataConfig settings, float[] dark)
     {
@@ -185,10 +183,12 @@ internal sealed class LocalSpectrumSession : IDisposable
     private const int AlreadyClosedErrorCode = -13006;
     // A driver which failed release may still invoke its callback; retain its managed target until process exit.
     private static readonly List<LocalSpectrumSession> QuarantinedSessions = [];
+    private static readonly ILog Log = LogManager.GetLogger(typeof(LocalSpectrumSession));
     private readonly object gate = new();
     private readonly ILocalSpectrumNative native;
     private readonly LocalSpectrumShutter shutter;
     private readonly LocalSpectrumNd nd;
+    private SpectrumAdaptiveDarkStore? adaptiveDarkStore;
     private readonly Action<ConfigSpectrum> ensureLicenseAvailable;
     private readonly Spectrometer.Emission_CallBack callback = (_, _) => 1;
     private IntPtr handle;
@@ -197,15 +197,18 @@ internal sealed class LocalSpectrumSession : IDisposable
     private float[] dark = new float[10000];
     private bool disposed;
     private bool quarantined;
-    private bool adaptiveDarkInitialized;
+    private SpectrumAdaptiveDarkTable? adaptiveDarkTable;
+    private SpectrumAdaptiveDarkStore AdaptiveDarkStore => adaptiveDarkStore ??= new();
     public bool IsOpen { get { lock (gate) return handle != IntPtr.Zero && !quarantined; } }
     public bool IsQuarantined { get { lock (gate) return quarantined; } }
 
-    internal LocalSpectrumSession(ILocalSpectrumNative? native = null, Action<ConfigSpectrum>? ensureLicenseAvailable = null, LocalSpectrumShutter? shutter = null, LocalSpectrumNd? nd = null)
+    internal LocalSpectrumSession(ILocalSpectrumNative? native = null, Action<ConfigSpectrum>? ensureLicenseAvailable = null,
+        LocalSpectrumShutter? shutter = null, LocalSpectrumNd? nd = null, SpectrumAdaptiveDarkStore? adaptiveDarkStore = null)
     {
         this.native = native ?? new LocalSpectrumNative();
         this.shutter = shutter ?? new LocalSpectrumShutter();
         this.nd = nd ?? new LocalSpectrumNd();
+        this.adaptiveDarkStore = adaptiveDarkStore;
         this.ensureLicenseAvailable = ensureLicenseAvailable ?? (_ => { });
     }
 
@@ -258,6 +261,11 @@ internal sealed class LocalSpectrumSession : IDisposable
                 {
                     using var operation = nd.Acquire(snapshot.NDConfig, opticalScope);
                     operation.GetPort();
+                }
+                try { adaptiveDarkTable = AdaptiveDarkStore.Load(snapshot.SN.Trim()); }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    Log.Warn($"读取光谱仪 {snapshot.SN} 的自适应暗表失败，请重新初始化。", ex);
                 }
                 opticalScope?.EnsureCurrent();
                 licenseSource?.EnsureCurrent();
@@ -339,7 +347,7 @@ internal sealed class LocalSpectrumSession : IDisposable
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (parameters.AutoInitDark || parameters.SelfAdaptionInitDark)
-                    DarkCore(effective, config, settings.FilterBW, parameters.SelfAdaptionInitDark,
+                    DarkCore(effective, config, parameters.SelfAdaptionInitDark,
                         UsesNdDarkPath(config, opticalScope) ? ndOperation : null, opticalScope, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 opticalScope?.EnsureCurrent();
@@ -382,29 +390,36 @@ internal sealed class LocalSpectrumSession : IDisposable
             p.Validate();
             var settings = c.GetDataConfig;
             var effective = p.WithSyncFrequencyTiming(settings);
-            int filterWidth = settings.FilterBW;
             opticalScope?.EnsureCurrent();
             using var ndOperation = !adaptive && UsesNdDarkPath(c, opticalScope) ? nd.Acquire(c.NDConfig, opticalScope) : null;
-            DarkCore(effective, c, filterWidth, adaptive, ndOperation, opticalScope, cancellationToken);
+            DarkCore(effective, c, adaptive, ndOperation, opticalScope, cancellationToken);
         }
     }
 
-    private void DarkCore(LocalSpectrumParameters p, ConfigSpectrum c, int filterWidth, bool adaptive, ILocalSpectrumNdOperation? ndOperation,
+    private void DarkCore(LocalSpectrumParameters p, ConfigSpectrum c, bool adaptive, ILocalSpectrumNdOperation? ndOperation,
         LocalSpectrumOpticalScope? opticalScope, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (adaptive && !adaptiveDarkInitialized) throw new InvalidOperationException("请先完成自适应校零初始化，再使用自适应暗校正。");
-        using var lightPathOperation = !adaptive && c.IsShutterEnable && !SharesNdShutter(c, opticalScope)
-            ? shutter.AcquireOperation(c.ShutterCfg, opticalScope) : null;
         var buffer = new float[10000];
-        void AcquireDark()
+        if (adaptive)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             opticalScope?.EnsureCurrent();
-            Check(native.Dark(handle, p.IntegralTime, p.NumberOfAverage, filterWidth, buffer, adaptive), "光谱校零");
+            var table = adaptiveDarkTable ?? throw new InvalidOperationException("请先完成自适应校零初始化，再使用自适应暗校正。");
+            int code = table.Read(p.IntegralTime, buffer, out _);
+            if (code == 0) throw new InvalidOperationException("当前积分时间超出自适应暗表范围。");
+            Check(code, "光谱校零");
         }
-        if (adaptive) AcquireDark();
-        else WithDarkPath(c, ndOperation, AcquireDark, opticalScope);
+        else
+        {
+            using var lightPathOperation = c.IsShutterEnable && !SharesNdShutter(c, opticalScope)
+                ? shutter.AcquireOperation(c.ShutterCfg, opticalScope) : null;
+            WithDarkPath(c, ndOperation, () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                opticalScope?.EnsureCurrent();
+                Check(native.CaptureRaw(handle, p.IntegralTime, p.NumberOfAverage, buffer, out _), "光谱校零");
+            }, opticalScope);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         opticalScope?.EnsureCurrent();
         dark = buffer;
@@ -415,15 +430,21 @@ internal sealed class LocalSpectrumSession : IDisposable
         lock (gate)
         {
             EnsureOpen(config);
+            try { AdaptiveDarkStore.Clear(openedConfig!.SN.Trim()); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                throw new InvalidOperationException($"清除已保存的自适应暗表失败。{ex.Message}", ex);
+            }
             dark = new float[10000];
-            adaptiveDarkInitialized = false;
+            adaptiveDarkTable = null;
         }
     }
 
-    public void InitAutoDark(ConfigSpectrum c, LocalSpectrumOpticalScope? opticalScope = null)
+    public void InitAutoDark(ConfigSpectrum c, LocalSpectrumOpticalScope? opticalScope = null, CancellationToken cancellationToken = default)
     {
         lock (gate)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             EnsureOpen(c);
             var configured = c.SelfAdaptionInitDark;
             var settings = new SelfAdaptionInitDark
@@ -433,7 +454,6 @@ internal sealed class LocalSpectrumSession : IDisposable
                 StepCount = configured.StepCount,
                 NumberOfAverage = configured.NumberOfAverage,
             };
-            // The SDK clears its existing table before sampling and requires at least two distinct times to read it.
             if (settings.StepCount < 1) throw new InvalidOperationException("自适应校零步数至少为 1。");
             if (settings.StepTime < 1) throw new InvalidOperationException("自适应校零积分间隔至少为 1 ms。");
             if (settings.NumberOfAverage < 1) throw new InvalidOperationException("自适应校零平均次数至少为 1。");
@@ -445,14 +465,27 @@ internal sealed class LocalSpectrumSession : IDisposable
             using var ndOperation = UsesNdDarkPath(c, opticalScope) ? nd.Acquire(c.NDConfig, opticalScope) : null;
             using var lightPathOperation = c.IsShutterEnable && !SharesNdShutter(c, opticalScope)
                 ? shutter.AcquireOperation(c.ShutterCfg, opticalScope) : null;
+            SpectrumAdaptiveDarkTable? newTable = null;
             WithDarkPath(c, ndOperation, () =>
             {
-                opticalScope?.EnsureCurrent();
-                adaptiveDarkInitialized = false;
-                Check(native.InitAutoDark(handle, settings), "自适应校零");
+                int code = SpectrumAdaptiveDarkTable.Capture(settings.BeginIntegralTime, settings.StepTime, settings.StepCount,
+                    settings.NumberOfAverage, CaptureStep, out newTable, cancellationToken);
+                Check(code, "自适应校零");
             }, opticalScope);
+            cancellationToken.ThrowIfCancellationRequested();
             opticalScope?.EnsureCurrent();
-            adaptiveDarkInitialized = true;
+            try { AdaptiveDarkStore.Save(openedConfig!.SN.Trim(), newTable!, cancellationToken); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                throw new InvalidOperationException($"保存自适应暗表失败。{ex.Message}", ex);
+            }
+            adaptiveDarkTable = newTable;
+
+            int CaptureStep(float time, int average, float[] data, out int sampleCount)
+            {
+                opticalScope?.EnsureCurrent();
+                return native.CaptureRaw(handle, time, average, data, out sampleCount);
+            }
         }
     }
 
@@ -643,7 +676,7 @@ internal sealed class LocalSpectrumSession : IDisposable
             handle = IntPtr.Zero;
             openedConfig = null;
             dark = new float[10000];
-            adaptiveDarkInitialized = false;
+            adaptiveDarkTable = null;
             lease?.Dispose();
             if (!quarantined) lease = null;
             Attempt(shutter.Disconnect);

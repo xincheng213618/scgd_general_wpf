@@ -74,14 +74,17 @@ public class SpectrumMagnitudeCorrectorTests
         }
     }
 
-    [Fact]
-    public void MagnitudeFile_CreateRejectsNegativeCoefficient()
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void MagnitudeFile_CreateRejectsNonfiniteCoefficient(double coefficient)
     {
         Assert.Throws<InvalidDataException>(() => MagnitudeCalibrationFile.Create(
             4.5f,
             683,
             [380d, 381d],
-            [1d, -1d]));
+            [1d, coefficient]));
     }
 
     [Fact]

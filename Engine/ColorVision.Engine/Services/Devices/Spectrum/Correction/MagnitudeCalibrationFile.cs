@@ -209,8 +209,8 @@ public sealed class MagnitudeCalibrationFile
     {
         for (int index = 0; index < coefficients.Length; index++)
         {
-            if (!double.IsFinite(coefficients[index]) || coefficients[index] < 0)
-                throw new InvalidDataException($"Coefficient at index {index} must be finite and non-negative.");
+            if (!double.IsFinite(coefficients[index]))
+                throw new InvalidDataException($"Coefficient at index {index} must be finite.");
         }
     }
 }

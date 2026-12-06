@@ -291,6 +291,9 @@
   <data name="PromptTitle" xml:space="preserve"><value>Prompt</value></data>
   <data name="NoShutterAutoZero" xml:space="preserve"><value>No shutter is available, automatic zero calibration cannot be performed</value></data>
   <data name="PleaseRunAdaptiveAutoDarkFirst" xml:space="preserve"><value>Please run adaptive zero calibration once first</value></data>
+  <data name="AdaptiveAutoDarkSaveFailed" xml:space="preserve"><value>The adaptive dark table could not be saved. {0}</value></data>
+  <data name="AdaptiveAutoDarkSerialNumberRequired" xml:space="preserve"><value>The device serial number is unknown. The adaptive dark table cannot be saved.</value></data>
+  <data name="AdaptiveAutoDarkTimeOutOfRange" xml:space="preserve"><value>The current integration time of {0} ms is outside the adaptive dark table range. Adjust the integration time or recalibrate over the required range.</value></data>
   <data name="AdaptiveAutoDarkSuccess" xml:space="preserve"><value>Adaptive zero calibration succeeded</value></data>
   <data name="AdaptiveAutoDarkFailed" xml:space="preserve"><value>Adaptive zero calibration failed: {0}</value></data>
   <data name="ContinuousTestCompletedWithFailureCount" xml:space="preserve"><value>Continuous test completed, {0} failures</value></data>

@@ -313,8 +313,7 @@ public sealed class LocalSpectrumLicenseOwnershipTests
         public int Configure(IntPtr handle, Sp100Settings config) { Calls.Add("configure"); return 1; }
         public int ConfigureSmoothing(IntPtr handle, SpectrumSmoothingMethod method, int filterWidth) => throw new NotSupportedException();
         public int AutoTime(IntPtr handle, ref float time, ConfigSpectrum config, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public int Dark(IntPtr handle, float time, int average, int filter, float[] data, bool adaptive) => throw new NotSupportedException();
-        public int InitAutoDark(IntPtr handle, SelfAdaptionInitDark settings) => throw new NotSupportedException();
+        public int CaptureRaw(IntPtr handle, float time, int average, float[] data, out int sampleCount) => throw new NotSupportedException();
         public LocalSpectrumCapture Capture(IntPtr handle, LocalSpectrumParameters parameters, CaptureSettings settings, float[] dark) => throw new NotSupportedException();
     }
 }

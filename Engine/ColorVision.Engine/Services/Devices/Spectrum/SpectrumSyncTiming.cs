@@ -18,7 +18,7 @@ internal static class SpectrumSyncTiming
         if (!double.IsFinite(period) || period <= 0 || syncFrequencyFactor < 1)
             throw new InvalidOperationException("同步频率和系数必须大于 0，且频率须为有限值。");
 
-        // Match CM_Emission_GetDataSyncfreq so dark and light can share the same timing.
+        // Use the same timing for dark capture and measurement.
         float actualTime;
         int actualAverage = numberOfAverage;
         if (integralTime >= period)

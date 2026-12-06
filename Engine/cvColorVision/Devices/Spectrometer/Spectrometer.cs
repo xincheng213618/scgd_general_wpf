@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
-#pragma warning disable CA2101 // 厂商 cvCamera.dll 同时提供 ANSI char* 与显式 W 后缀的 Unicode 文件接口，封送方式必须匹配其 ABI。
+#pragma warning disable CA2101 // 按 cvCamera.dll 的 ABI 封送各入口。波长和幅值文件加载使用宽字符路径。
 
 namespace cvColorVision
 {
@@ -16,6 +16,8 @@ namespace cvColorVision
         public const int AutoExposureCancelledErrorCode = -13026;
         public const int AutoExposureNotConvergedErrorCode = -13027;
         public const int AutoExposureInvalidErrorCode = -13028;
+        public const int RawCaptureInvalidArgumentErrorCode = -13029;
+        public const int RawCaptureBufferTooSmallErrorCode = -13030;
 
         // EXPORTC MYDLL BOOL STDCALL CM_GetErrorMessage(int nErr, char* szMsg, int& strLen);
         [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
@@ -33,6 +35,8 @@ namespace cvColorVision
             if (errorCode == AutoExposureCancelledErrorCode) return "光谱仪自动曝光已停止。";
             if (errorCode == AutoExposureNotConvergedErrorCode) return "自动曝光无法收敛，请检查光路、亮度和 ND 设置，或改用手动积分时间。";
             if (errorCode == AutoExposureInvalidErrorCode) return "自动曝光参数或光谱数据无效，请检查积分时间上限、起始时间和设备状态。";
+            if (errorCode == RawCaptureInvalidArgumentErrorCode) return "原始光谱采集参数无效，请检查积分时间、平均次数和采样缓冲区。";
+            if (errorCode == RawCaptureBufferTooSmallErrorCode) return "原始光谱采样点数超出缓冲区容量。";
             try
             {
                 const int bufferSize = 1024;
@@ -80,12 +84,6 @@ namespace cvColorVision
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_LoadMagiudeFileW", CharSet = CharSet.Unicode, ExactSpelling = true, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_Emission_LoadMagiudeFile(IntPtr handle, string szFileName);
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_LoadMagiudeFileWithNDW", CharSet = CharSet.Unicode, ExactSpelling = true, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_LoadMagiudeFileWithND(IntPtr handle, int nIndex, string szFileName);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetSrcData", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_GetSrcData(IntPtr handle, float fIntTime, int iAveNum, double[] pdSpectumData, ref int pSpectumNumber);
-
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetSerialNumber", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_GetSpectrSerialNumber(IntPtr handle, StringBuilder szSerialNum);
 
@@ -94,53 +92,45 @@ namespace cvColorVision
 
         public static int CM_Emission_GetAllSN(SpectrometerType type, int nComPort, StringBuilder sn, int len) => CM_Emission_GetAllSN((int)type, nComPort, sn, len);
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_AutoDarkStorage", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_AutoDarkStorage(IntPtr handle, float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData);
+        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_CaptureRaw", ExactSpelling = true, CallingConvention = CallingConvention.StdCall)]
+        private static extern int CaptureRawNative(IntPtr handle, float integrationTimeMs, int numberOfAverage, [Out] double[] samples, int sampleCapacity, out int sampleCount);
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_DarkStorage", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_DarkStorage(IntPtr handle, float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData);
+        /// <summary>Samples the current optical path. Only the returned prefix of the buffer is valid.</summary>
+        public static int CaptureRawSamples(IntPtr handle, float integrationTimeMs, int numberOfAverage, double[] destination, out int sampleCount)
+        {
+            ArgumentNullException.ThrowIfNull(destination);
+            return CaptureRawNative(handle, integrationTimeMs, numberOfAverage, destination, destination.Length, out sampleCount);
+        }
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_DarkStorageEx", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_DarkStorageEx(IntPtr handle, int nPort, float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData);
+        /// <summary>Captures samples for the float calibration interfaces and clears unused slots on success.</summary>
+        public static int CaptureRawSamples(IntPtr handle, float integrationTimeMs, int numberOfAverage, float[] destination, out int sampleCount)
+        {
+            ArgumentNullException.ThrowIfNull(destination);
+            var samples = new double[destination.Length];
+            int code = CaptureRawSamples(handle, integrationTimeMs, numberOfAverage, samples, out sampleCount);
+            if (code != 1) return code;
+
+            for (int i = 0; i < sampleCount; i++)
+                destination[i] = (float)samples[i];
+            Array.Clear(destination, sampleCount, destination.Length - sampleCount);
+            return code;
+        }
 
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetData", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_Emission_GetData(IntPtr handle, TRIGGER_MODE TriggerMode, float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData, float fDx, float fDy, float fSetWL1, float fSetWL2, ref COLOR_PARA dPara);
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetDataWithND", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_GetDataWithND(IntPtr handle, int nND, TRIGGER_MODE TriggerMode, float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData, float fDx, float fDy, float fSetWL1, float fSetWL2, ref COLOR_PARA dPara);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetDataSyncfreq", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_GetDataSyncfreq(IntPtr handle, TRIGGER_MODE TriggerMode, double Syncfreq, int m, ref float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData, float fDx, float fDy, float fSetWL1, float fSetWL2, ref COLOR_PARA dPara);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetDataSyncfreqWithND", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_GetDataSyncfreqWithND(IntPtr handle, int nND, TRIGGER_MODE TriggerMode, double Syncfreq, int m, ref float fIntTime, int iAveNum, int iFilterBW, float[] fDarkData, float fDx, float fDy, float fSetWL1, float fSetWL2, ref COLOR_PARA dPara);
-
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         public delegate int AutoTime_CallBack(int time, double spectum);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetAutoTime", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_GetAutoTime(IntPtr handle, ref float fIntTime, int iLimitTime, float fTimeB, int nSaturation);
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         public delegate int EmissionCancellationCallback();
 
         [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_GetAutoTimeCancelable(IntPtr handle, ref float fIntTime, int iLimitTime, float fTimeB, int nSaturation, EmissionCancellationCallback cancelled);
+        public static extern int CM_Emission_GetAutoTimeCancelable(IntPtr handle, ref float fIntTime, int iLimitTime, float fTimeB, int nSaturation, EmissionCancellationCallback? cancelled);
 
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_GetAutoTimeEx", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_Emission_GetAutoTimeEx(IntPtr handle, ref float fIntTime, int iLimitTime, float fTimeB, float dMaxva1, AutoTime_CallBack autoTime_CallBack);
 
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_BoundNdCFWPort", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_BoundNdCFWPort(IntPtr handle, IntPtr hNdCFW);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_Init_Auto_Dark", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_Init_Auto_Dark(IntPtr handle, float fTimeStart, int nStepTime, int nStepCount, int iAveNum);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_Init_Auto_DarkEx", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_Init_Auto_DarkEx(IntPtr handle, int nPort, float fTimeStart, int nStepTime, int nStepCount, int iAveNum);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_CreateMagiude", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_Emission_CreateMagiude(float fIntTime, float[] fDarkData, float[] fLightData, string szCSFile, string szWavaLengthFile, string szMagiude);
     }
 }
 #pragma warning restore CA2101

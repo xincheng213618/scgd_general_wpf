@@ -1144,7 +1144,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             for (ulong index = 0; index < pointCount; index++)
             {
                 double coefficient = reader.ReadDouble();
-                if (!double.IsFinite(coefficient) || coefficient < 0)
+                if (!double.IsFinite(coefficient))
                     return $"新幅值标定文件格式错误：第 {index + 1} 个幅值系数无效。";
             }
 

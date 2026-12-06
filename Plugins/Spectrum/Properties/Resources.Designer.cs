@@ -86,6 +86,24 @@ namespace Spectrum.Properties {
                 return ResourceManager.GetString("AdaptiveAutoDarkFailed", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   查找类似 无法保存自适应暗表。{0} 的本地化字符串。
+        /// </summary>
+        public static string AdaptiveAutoDarkSaveFailed {
+            get {
+                return ResourceManager.GetString("AdaptiveAutoDarkSaveFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 设备序列号未知，无法保存自适应暗表。 的本地化字符串。
+        /// </summary>
+        public static string AdaptiveAutoDarkSerialNumberRequired {
+            get {
+                return ResourceManager.GetString("AdaptiveAutoDarkSerialNumberRequired", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   查找类似 自适应校零成功 的本地化字符串。
@@ -93,6 +111,15 @@ namespace Spectrum.Properties {
         public static string AdaptiveAutoDarkSuccess {
             get {
                 return ResourceManager.GetString("AdaptiveAutoDarkSuccess", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 当前积分时间 {0} ms 超出自适应暗表范围。请调整积分时间，或按所需范围重新校零。 的本地化字符串。
+        /// </summary>
+        public static string AdaptiveAutoDarkTimeOutOfRange {
+            get {
+                return ResourceManager.GetString("AdaptiveAutoDarkTimeOutOfRange", resourceCulture);
             }
         }
         

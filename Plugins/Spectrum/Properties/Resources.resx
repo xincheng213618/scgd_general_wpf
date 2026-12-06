@@ -294,6 +294,9 @@
   <data name="PromptTitle" xml:space="preserve"><value>提示</value></data>
   <data name="NoShutterAutoZero" xml:space="preserve"><value>未配备shutter，无法自动校零</value></data>
   <data name="PleaseRunAdaptiveAutoDarkFirst" xml:space="preserve"><value>请先做一次自适应校零</value></data>
+  <data name="AdaptiveAutoDarkSaveFailed" xml:space="preserve"><value>无法保存自适应暗表。{0}</value></data>
+  <data name="AdaptiveAutoDarkSerialNumberRequired" xml:space="preserve"><value>设备序列号未知，无法保存自适应暗表。</value></data>
+  <data name="AdaptiveAutoDarkTimeOutOfRange" xml:space="preserve"><value>当前积分时间 {0} ms 超出自适应暗表范围。请调整积分时间，或按所需范围重新校零。</value></data>
   <data name="AdaptiveAutoDarkSuccess" xml:space="preserve"><value>自适应校零成功</value></data>
   <data name="AdaptiveAutoDarkFailed" xml:space="preserve"><value>自适应校零失败: {0}</value></data>
   <data name="ContinuousTestCompletedWithFailureCount" xml:space="preserve"><value>连续测试执行完毕，执行失败 {0} 次</value></data>
