@@ -42,7 +42,7 @@ CUDA 是另一条边界：Core 通过 `OpenCvCudaBinary` 无条件打包 DLL；�
 
 `opencv_cuda.dll` 支持 Turing（GTX 16 / RTX 20）及更新 GPU。Debug / Release x64 使用 MSVC v145、CUDA 13.4 和静态 cudart，遵循既有 ABI。MSVC 14.52 标准库要求 CUDA 13.4 或更新版本。CUDA 13.x 的驱动兼容基线为 R580，PTX/JIT 还须匹配实际工具链。GPU 验收按目标驱动、设备和输入数据进行。 [MSVC 标准库版本与 CUDA 要求](https://github.com/microsoft/STL/wiki/Macro-_MSVC_STL_UPDATE) · [NVIDIA CUDA 兼容说明](https://docs.nvidia.com/cuda/archive/13.4.2/cuda-toolkit-release-notes/index.html#cuda-driver)
 
-两侧共享 `opencv_videoio_ffmpeg500_64.dll`。运行时内容校验从实际 NuGet 解析结果及 C++ 属性表分别定位依赖，仅在同名文件的 SHA-256 完全一致时复用一份文件；内容不同或源文件缺失仍阻止交付。供应商 SDK 所需的 `opencv_world401.dll` 属于另一条依赖链，须继续保留。
+两侧共享 `opencv_videoio_ffmpeg500_64.dll`。运行时内容校验从实际 NuGet 解析结果及 C++ 属性表分别定位依赖，仅在同名文件的 SHA-256 完全一致时复用一份文件；内容不同或源文件缺失仍阻止交付。相机原生库和旧相机 SDK 由另一条链路加载 `opencv_world401.dll`，随包提供关闭 IPP 的 4.0.1 精简版，保留现有的运行库名称和安装路径。
 
 两侧通过 `HImage` 的尺寸、位深、通道、步长和像素指针交换图像，不传递 `cv::Mat` 对象、OpenCvSharp 原生对象句柄或 C++ 容器。更换 C++ 版本须单独验证 ABI、校准结果和部署依赖。OpenCV 5 调整了最近邻缩放及仿射、透视、重映射插值，升级后这些算法的结果不保证与 4.x 逐像素一致，数值验收应使用实际输入及所属算法契约。
 
