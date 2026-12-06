@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 
 try:
     from .backend_client import upload_file_to_folder
-    from .desktop_delivery_paths import RETIRED_SPECTRUM_TOOL_PATHS
+    from .desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
     from .native_runtime_integrity import ensure_native_runtime_integrity, validate_native_archive
     from .optional_camera_runtimes import optional_camera_runtime_output_paths
     from .operations_watchdog_runtime import (
@@ -19,7 +19,7 @@ try:
     from .verify_release import verify_release
 except ImportError:
     from backend_client import upload_file_to_folder
-    from desktop_delivery_paths import RETIRED_SPECTRUM_TOOL_PATHS
+    from desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
     from native_runtime_integrity import ensure_native_runtime_integrity, validate_native_archive
     from optional_camera_runtimes import optional_camera_runtime_output_paths
     from operations_watchdog_runtime import (
@@ -227,7 +227,7 @@ def get_file_version(file_path):
 def get_all_files(directory, include_shell_extension=True):
     """获取目录下的所有文件路径"""
     file_paths = []
-    excluded_paths = optional_camera_runtime_output_paths() | RETIRED_SPECTRUM_TOOL_PATHS
+    excluded_paths = optional_camera_runtime_output_paths() | RETIRED_DESKTOP_OUTPUT_PATHS
     for root, dirs, files in os.walk(directory):
         dirs[:] = [d for d in dirs if d.lower() not in EXCLUDED_OUTPUT_DIRECTORIES]
         for file in files:

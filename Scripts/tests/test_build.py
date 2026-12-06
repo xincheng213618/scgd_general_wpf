@@ -142,8 +142,16 @@ class InstallerRuntimeValidationTests(unittest.TestCase):
         self.assertFalse(validate_installer_runtime_dlls(self.runtime_directory, aip_path, report=report))
         report.assert_called_with("Advanced Installer includes on-demand camera DLLs: toupcam.dll")
 
-    def test_installer_rejects_legacy_bundled_spectrometer_driver_tool(self) -> None:
+    def test_installer_excludes_retired_desktop_files(self) -> None:
+        retired_runtime = "runtimes/win-x64/native/pthreadVC2.dll"
+        stale_copy = self.runtime_directory / retired_runtime
+        stale_copy.parent.mkdir(parents=True)
+        stale_copy.write_bytes(b"retired runtime")
+        aip_path = self._write_aip(REQUIRED_SERVICE_HOST_RUNTIME_PATHS)
+        self.assertTrue(validate_installer_runtime_dlls(self.runtime_directory, aip_path, report=lambda _: None))
+
         aip_path = self._write_aip(REQUIRED_SERVICE_HOST_RUNTIME_PATHS, (
+            retired_runtime,
             "Tools/Spectrum/zadig-2.4.exe",
             "Tools/Spectrum/Zadig-NOTICE.txt",
         ))
@@ -151,7 +159,8 @@ class InstallerRuntimeValidationTests(unittest.TestCase):
 
         self.assertFalse(validate_installer_runtime_dlls(self.runtime_directory, aip_path, report=report))
         report.assert_called_with(
-            "Advanced Installer includes the on-demand spectrometer driver tool: "
+            "Advanced Installer includes retired desktop files: "
+            "runtimes/win-x64/native/pthreadvc2.dll, "
             "tools/spectrum/zadig-2.4.exe, tools/spectrum/zadig-notice.txt"
         )
 

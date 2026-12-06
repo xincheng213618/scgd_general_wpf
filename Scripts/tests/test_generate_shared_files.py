@@ -78,12 +78,15 @@ class SharedFilesGeneratorTests(unittest.TestCase):
 
         self.assertEqual(["runtimes/win-x64/native/qhyccd.dll"], collect_shared_files(self.root_dir))
 
-    def test_stale_spectrometer_driver_tool_is_not_a_host_shared_file(self) -> None:
+    def test_retired_desktop_files_are_not_host_shared_files(self) -> None:
         tools = self.root_dir / "Tools" / "Spectrum"
         tools.mkdir(parents=True)
         (tools / "zadig-2.4.exe").write_bytes(b"legacy tool")
         (tools / "zadig-NOTICE.txt").write_bytes(b"legacy notice")
         (tools / "other.exe").write_bytes(b"other tool")
+        native_folder = self.root_dir / "runtimes" / "win-x64" / "native"
+        native_folder.mkdir(parents=True)
+        (native_folder / "pthreadVC2.dll").write_bytes(b"retired runtime")
 
         self.assertEqual(["Tools/Spectrum/other.exe"], collect_shared_files(self.root_dir))
 

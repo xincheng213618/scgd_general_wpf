@@ -20,7 +20,7 @@ FOV、SFR、畸变、鬼影与清晰度测量使用本地算法。依赖 `FovImg
 
 ## 绑定与交付前提
 
-当前工程目标是 `net10.0-windows7.0`。`cvColorVision.csproj` 从 `DLL/scgd_internal_dll/` 复制和打包供应商 DLL，不在本工程编译这些 native 实现。全部 21 个 DLL 的工程链接、构建/发布输出和 NuGet 包路径统一为 `runtimes/win-x64/native/`，包含 `cvCamera.dll`、CommLibrary、OpenCV 及相机和光谱仪 SDK 的间接依赖。供应商原始输入继续保存在 `DLL/scgd_internal_dll/`。主程序与 PluginKit 的共享文件清单使用相同相对路径，安装工程也须从该目录取文件并安装到对应目录。具体功能还受设备驱动与部署配置约束。校正文件创建由主程序执行，本地校正统一使用 `opencv_helper.dll`；`cvCamera.dll` 继续负责相机等设备接口。
+当前工程目标是 `net10.0-windows7.0`。`cvColorVision.csproj` 从 `DLL/scgd_internal_dll/` 复制和打包供应商 DLL，不在本工程编译这些 native 实现。全部 20 个 DLL 的工程链接、构建/发布输出和 NuGet 包路径统一为 `runtimes/win-x64/native/`，包含 `cvCamera.dll`、CommLibrary、OpenCV 及相机和光谱仪 SDK 的间接依赖。供应商原始输入继续保存在 `DLL/scgd_internal_dll/`。主程序与 PluginKit 的共享文件清单使用相同相对路径，安装工程也须从该目录取文件并安装到对应目录。具体功能还受设备驱动与部署配置约束。校正文件创建由主程序执行，本地校正统一使用 `opencv_helper.dll`；`cvCamera.dll` 继续负责相机等设备接口。
 
 随包 `cvCamera.dll` 的旧独立校正、ND 校正文件、校正文件生成、旧键盘亮度、句柄式 XYZ/POI 及相机灯珠检测导出已退役。原来调用 `CM_InitCalibration`、`CM_LoadItemV1`、`CM_RoutineCalibrationV1` 或 `CM_TransformV1` 的客户端需要迁移到 `opencv_helper.dll` 的本地校正接口。相机取图接口继续提供 RAW，`CM_GetFrame` 最后一个参数保留原布局，占位时传空指针。相机内部 ND 滤轮及校正服务的 MQTT 接口沿用原有契约。
 

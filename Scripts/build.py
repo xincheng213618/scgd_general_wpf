@@ -34,7 +34,7 @@ try:
     from .generate_shared_files import build_release_manifest
     from .native_runtime_integrity import ensure_native_runtime_integrity
     from .build_update import FULL_RELEASE_ZIP_RE, build_update_packages, get_all_files, get_file_version
-    from .desktop_delivery_paths import RETIRED_SPECTRUM_TOOL_PATHS
+    from .desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
     from .installer_shared_files import collect_installer_shared_files
     from .optional_camera_runtimes import OptionalCameraRuntime, load_optional_camera_runtimes, optional_camera_runtime_output_paths
     from .build_basic_templates import validate_runtime as validate_basic_template_runtime
@@ -66,7 +66,7 @@ except ImportError:
     from generate_shared_files import build_release_manifest
     from native_runtime_integrity import ensure_native_runtime_integrity
     from build_update import FULL_RELEASE_ZIP_RE, build_update_packages, get_all_files, get_file_version
-    from desktop_delivery_paths import RETIRED_SPECTRUM_TOOL_PATHS
+    from desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
     from installer_shared_files import collect_installer_shared_files
     from optional_camera_runtimes import OptionalCameraRuntime, load_optional_camera_runtimes, optional_camera_runtime_output_paths
     from build_basic_templates import validate_runtime as validate_basic_template_runtime
@@ -234,21 +234,22 @@ def validate_installer_runtime_dlls(
         report("Advanced Installer includes on-demand camera DLLs: " + ", ".join(included_optional_runtimes))
         return False
 
-    included_spectrum_tool_paths = sorted(
-        path for path in RETIRED_SPECTRUM_TOOL_PATHS
+    included_retired_paths = sorted(
+        path for path in RETIRED_DESKTOP_OUTPUT_PATHS
         if installer_contains_relative_path(installer_source_paths, path)
     )
-    if included_spectrum_tool_paths:
-        report("Advanced Installer includes the on-demand spectrometer driver tool: " + ", ".join(included_spectrum_tool_paths))
+    if included_retired_paths:
+        report("Advanced Installer includes retired desktop files: " + ", ".join(included_retired_paths))
         return False
 
+    excluded_runtime_paths = optional_camera_paths | RETIRED_DESKTOP_OUTPUT_PATHS
     native_runtime_path = runtime_path / "runtimes" / "win-x64" / "native"
     runtime_dlls = [*runtime_path.glob("*.dll"), *native_runtime_path.glob("*.dll")]
     missing_dlls = sorted(
         file_path.name
         for file_path in runtime_dlls
         if (file_path.is_file()
-            and file_path.relative_to(runtime_path).as_posix().casefold() not in optional_camera_paths
+            and file_path.relative_to(runtime_path).as_posix().casefold() not in excluded_runtime_paths
             and file_path.name.casefold() not in installer_sources)
     )
     if missing_dlls:

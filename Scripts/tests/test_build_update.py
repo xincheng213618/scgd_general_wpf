@@ -350,12 +350,15 @@ class RuntimeDiagnosticsPackageTests(unittest.TestCase):
         self.assertEqual(expected, self._read_zip(full_zip))
         self.assertEqual(expected, self._read_zip(incremental_zip))
 
-    def test_full_and_incremental_packages_exclude_stale_spectrometer_driver_tool(self) -> None:
+    def test_full_and_incremental_packages_exclude_retired_desktop_files(self) -> None:
         tools = self.new_directory / "Tools" / "Spectrum"
         tools.mkdir(parents=True)
         (tools / "zadig-2.4.exe").write_bytes(b"legacy tool")
         (tools / "zadig-NOTICE.txt").write_bytes(b"legacy notice")
         (tools / "other.exe").write_bytes(b"other tool")
+        native_folder = self.new_directory / "runtimes" / "win-x64" / "native"
+        native_folder.mkdir(parents=True)
+        (native_folder / "pthreadVC2.dll").write_bytes(b"retired runtime")
 
         baseline = self.root / "old.zip"
         create_full_zip(self.old_directory, baseline)

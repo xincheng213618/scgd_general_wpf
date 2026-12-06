@@ -60,6 +60,8 @@ Scripts\release.bat
 
 桌面安装包、全量 ZIP 和增量 CVX 排除 `DLL/scgd_internal_dll/optional-camera-runtimes.json` 中登记的相机 SDK。正式发布校验每个文件的长度和 SHA-256，通过后先发布到 `Tool/CameraRuntime/<型号>/<SHA-256 小写>/<文件名>`，再发布主程序。桌面端首次按型号使用时从同一后台的 `/download/Tool/...` 下载并再次校验。更新 SDK 时同步更新该清单中的长度、哈希和路径。
 
+旧构建输出中残留的 `runtimes/win-x64/native/pthreadVC2.dll` 不进入全量 ZIP、增量 CVX 和共享文件清单。发布校验要求安装工程移除该文件条目。
+
 发布前会按 SHA-256 校验 OpenCV 原生运行库：OpenCvSharp 的源文件由主程序 `project.assets.json` 中实际解析的 NuGet 版本定位，本地 OpenCV 由 `packages/OpenCV.Release.x64.props` 定位。安装器构建前自动修复输出副本，复制后再次校验；缺少源文件、复制失败或校验不符会停止发布。增量打包前只读复查，包内包含的原生库还会在上传前再次校验，文件大小和修改时间相同不能代替内容一致性。
 
 OpenCV 原生运行库遵循普通内容差分：与所选历史基准内容相同的 DLL 不进入增量包；新增或内容变化的 DLL 正常进入增量包。文件完整性校验只保证内容正确，不会强制把未变化的库加入更新包，也不因历史版本异常增加额外修复载荷。

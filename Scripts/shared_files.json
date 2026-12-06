@@ -464,7 +464,6 @@
     "runtimes/win-x64/native/opencv_xfeatures2d500.dll",
     "runtimes/win-x64/native/opencv_ximgproc500.dll",
     "runtimes/win-x64/native/opencv_xphoto500.dll",
-    "runtimes/win-x64/native/pthreadVC2.dll",
     "runtimes/win-x64/native/qhyccd.dll",
     "runtimes/win-x64/native/xGCOM64.dll",
     "runtimes/win-x64/native/xGUSB64.dll",

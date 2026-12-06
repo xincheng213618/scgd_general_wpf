@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Iterable
 
 try:
-    from .desktop_delivery_paths import RETIRED_SPECTRUM_TOOL_PATHS
+    from .desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
     from .optional_camera_runtimes import optional_camera_runtime_output_paths
 except ImportError:
-    from desktop_delivery_paths import RETIRED_SPECTRUM_TOOL_PATHS
+    from desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
     from optional_camera_runtimes import optional_camera_runtime_output_paths
 
 
@@ -34,7 +34,7 @@ def normalize_relative_path(path: str | Path) -> str:
 def collect_shared_files(root_dir: Path, *, excluded_files: Iterable[Path] = ()) -> list[str]:
     root_dir = root_dir.resolve()
     resolved_excluded_files = {file_path.resolve() for file_path in excluded_files}
-    excluded_paths = optional_camera_runtime_output_paths() | RETIRED_SPECTRUM_TOOL_PATHS
+    excluded_paths = optional_camera_runtime_output_paths() | RETIRED_DESKTOP_OUTPUT_PATHS
     shared_files: list[str] = []
     for current_root, dir_names, file_names in os.walk(root_dir, topdown=True):
         dir_names[:] = sorted(dir_name for dir_name in dir_names if dir_name.lower() not in EXCLUDED_DIR_NAMES)
