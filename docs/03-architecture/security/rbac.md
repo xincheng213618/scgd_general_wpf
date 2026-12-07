@@ -87,7 +87,7 @@ RBAC 当前实现集中在独立项目 `UI/ColorVision.Rbac/`，并由 `ColorVis
 
 ### 登出与保存不是一项事务
 
-`RbacManagerWindow.BtnLogout_Click` 经确认后先尝试撤销当前 token，再尝试写审计；两处异常都被吞掉。随后清空 LoginResult、SessionToken、SavedUsername 和当前 `Authorization.SubjectId`，关闭 RememberMe，把当前全局权限设为 `Guest`，调用配置保存并重新显示登录窗口。重新登录可再次改变权限；本地状态清空不能证明数据库会话已成功撤销。
+账号菜单和用户中心共用 `RbacManager.LogoutAsync`。经确认后先尝试撤销当前 token，再尝试写审计；两处异常都被吞掉。若期间没有完成新的登录，随后清空 LoginResult、SessionToken、SavedUsername 和当前 `Authorization.SubjectId`，关闭 RememberMe，把当前全局权限设为 `Guest`，调用配置保存并重新显示登录窗口。重新登录可再次改变权限；本地状态清空不能证明数据库会话已成功撤销。
 
 登出当下的 `Guest` 与下次无结构有效缓存时初始化的 `Administrator` 是两条不同分支，不能承诺登出后重启仍保持 Guest。配置保存调用也不能替代对落盘结果的验证，保存层边界见[配置、恢复与保存](../../04-api-reference/ui-components/configuration.md)。
 
@@ -117,11 +117,11 @@ RBAC 当前实现集中在独立项目 `UI/ColorVision.Rbac/`，并由 `ColorVis
 
 `UserManagerWindow` 使用角色管理与用户列表两个分区，保留角色创建、权限管理、用户搜索及行内账户操作。`RbacManagerWindow` 使用原生标题栏，按账户资料、运行指标、流程活动和详情组织内容，窗口可调整大小。两个窗口共享 Themes 的更新窗口资源，背景、表格和统计文字随深浅主题变化；外观与布局不改变以下统计范围或账户权限边界。
 
-主窗口右侧 `MenuRbacManager` 账户入口通过 `ColorVision.Solution.Properties.Resources.UserCenter` 提供本地化名称，供按钮提示、辅助功能名称及紧凑标题栏“更多”菜单使用；入口命名不改变权限、会话或统计行为。
+主窗口右侧的账号图标打开圆角菜单，显示当前用户名和角色或未登录状态，并提供用户中心、云盘、激活与登录或退出登录。紧凑标题栏空间不足时，从“更多”菜单打开账号菜单。
 
 ## 用户中心统计：本机使用与业务库计数
 
-用户中心允许未登录时打开，账户操作仍走原有登录及权限边界；“云盘”入口不要求账号，打开后关闭模态用户中心并显示独立非模态窗口，便于后台上传时继续使用主程序。云盘复用远程匿名文件中转，与本地 RBAC 身份分离，上传、续传、二维码和过期规则见[文件中转](../../02-developer-guide/backend/file-transfer.md)。
+用户中心允许未登录时打开，账户操作遵循原有登录及权限边界。账号菜单中的“云盘”位于“用户中心”下方，未登录也可打开云盘窗口。上传、续传、二维码和过期规则见[文件中转](../../02-developer-guide/backend/file-transfer.md)。
 
 “激活”入口独立于 RBAC 登录与权限，只在激活窗口内申请许可证、查看设备占用和释放本机。设备绑定和到期规则见[许可证激活与设备名额](../../02-developer-guide/backend/activation.md)。
 

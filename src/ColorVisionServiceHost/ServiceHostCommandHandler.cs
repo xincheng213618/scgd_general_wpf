@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.Win32;
 using System.Security.Cryptography;
@@ -81,11 +82,11 @@ internal sealed class ServiceHostCommandHandler
                 "firewall-allow-application" => FirewallCommandService.AllowApplication(request),
                 "registry-set-values" => RegistryCommandService.SetValues(request),
                 "registry-delete-key" => RegistryCommandService.DeleteKey(request),
-                "install-mysql-from-zip" => InstallMySqlFromZip(request),
-                "install-existing-mysql-service" => RepairMySqlService(request),
-                "repair-mysql-service" => RepairMySqlService(request),
-                "service-install" => InstallWindowsService(request),
-                "service-uninstall" => UninstallWindowsService(request),
+                "install-mysql-from-zip" => TrackManagedRegistration(request, InstallMySqlFromZip, defaultServiceName: "MySQL"),
+                "install-existing-mysql-service" or "repair-mysql-service" => TrackManagedRegistration(request, r => RepairMySqlService(r), defaultServiceName: "MySQL"),
+                "service-check-and-restore" => CheckAndRestoreManagedService(request),
+                "service-install" => TrackManagedRegistration(request, r => InstallWindowsService(r)),
+                "service-uninstall" => TrackManagedRegistration(request, UninstallWindowsService, uninstalling: true),
                 "service-start" => StartWindowsService(request),
                 "service-stop" => StopWindowsService(request),
                 "service-restart" => RestartWindowsService(request),
@@ -456,13 +457,127 @@ internal sealed class ServiceHostCommandHandler
         }
     }
 
-    private static ServiceHostResponse RepairMySqlService(ServiceHostRequest request)
+    private static ServiceHostResponse TrackManagedRegistration(
+        ServiceHostRequest request, Func<ServiceHostRequest, ServiceHostResponse> execute,
+        string defaultServiceName = "", bool uninstalling = false)
+    {
+        string serviceName = GetOptionalDataValue(request, "serviceName", defaultServiceName).Trim();
+        if (!ManagedServiceRegistrationStore.ServiceLocks.TryGetValue(serviceName, out object? gate))
+            return execute(request);
+
+        lock (gate)
+        {
+            if (uninstalling)
+                TryRememberManagedRegistration(serviceName);
+
+            ServiceHostResponse response = execute(request);
+            if (response.Success && !uninstalling)
+                TryRememberManagedRegistration(serviceName);
+            return response;
+        }
+    }
+
+    private static bool TryRememberManagedRegistration(string serviceName)
+    {
+        try
+        {
+            return ManagedServiceRegistrationStore.RememberInstalledService(serviceName);
+        }
+        catch (Exception ex)
+        {
+            ServiceHostLog.Write($"Unable to save service registration: {serviceName}; {ex.Message}");
+            return false;
+        }
+    }
+
+    private static ServiceHostResponse CheckAndRestoreManagedService(ServiceHostRequest request)
+    {
+        string serviceName = ResolveRequestedServiceName(request);
+        if (!ManagedServiceRegistrationStore.ServiceLocks.TryGetValue(serviceName, out object? gate))
+            return ServiceHostResponse.FromObject(request.RequestId, false, $"Unsupported service recovery target: {serviceName}");
+
+        lock (gate)
+        {
+            return CheckOrRestoreRegistration(
+                request.RequestId, serviceName,
+                () => GetManagedServiceStatus(serviceName),
+                () => TryRememberManagedRegistration(serviceName),
+                () => ManagedServiceRegistrationStore.Read(serviceName),
+                registration =>
+                {
+                    ServiceHostResponse response = ManagedServiceRegistrationStore.IsMySql(serviceName)
+                        ? RepairMySqlService(request, registration)
+                        : InstallWindowsService(request, registration);
+                    if (response.Success)
+                        TryRememberManagedRegistration(serviceName);
+                    return response;
+                });
+        }
+    }
+
+    internal static ServiceHostResponse CheckOrRestoreRegistration(
+        string requestId, string serviceName, Func<ServiceControllerStatus?> getStatus, Func<bool> remember,
+        Func<ManagedServiceRegistration?> read, Func<ManagedServiceRegistration, ServiceHostResponse> restore)
+    {
+        if (getStatus() is ServiceControllerStatus status)
+        {
+            bool recorded = remember();
+            return ServiceHostResponse.FromObject(requestId, recorded,
+                recorded ? "service registration saved" : "无法保存当前服务注册信息。",
+                new { serviceName, installed = true, running = status == ServiceControllerStatus.Running });
+        }
+
+        ManagedServiceRegistration? registration = read();
+        if (registration == null)
+        {
+            return ServiceHostResponse.FromObject(requestId, false, "服务未安装，暂无上次安装记录。",
+                new { serviceName, reason = "no_saved_registration" });
+        }
+        if (!File.Exists(registration.ExecutablePath))
+        {
+            return ServiceHostResponse.FromObject(requestId, false,
+                $"服务未安装，原安装程序文件已缺失：{registration.ExecutablePath}");
+        }
+        if (registration.DefaultsFile is string defaultsFile && !File.Exists(defaultsFile))
+        {
+            return ServiceHostResponse.FromObject(requestId, false,
+                $"服务未安装，原启动配置文件已缺失：{defaultsFile}");
+        }
+        if (registration.StartMode == "disabled")
+            return ServiceHostResponse.FromObject(requestId, false, "服务未安装，上次注册的启动类型为禁用。");
+
+        ServiceHostResponse result = restore(registration);
+        if (!result.Success)
+        {
+            bool installed = getStatus().HasValue;
+            if (!installed)
+            {
+                result.Message = $"服务未安装，重新注册失败。{result.Message}";
+            }
+        }
+        return result;
+    }
+
+    private static ServiceControllerStatus? GetManagedServiceStatus(string serviceName)
+    {
+        using ServiceController service = new(serviceName);
+        try
+        {
+            return service.Status;
+        }
+        catch (InvalidOperationException ex) when (ex.InnerException is Win32Exception { NativeErrorCode: 1060 })
+        {
+            return null;
+        }
+    }
+
+    private static ServiceHostResponse RepairMySqlService(ServiceHostRequest request, ManagedServiceRegistration? registration = null)
     {
         string serviceName = GetOptionalDataValue(request, "serviceName", "MySQL").Trim();
         if (!IsAllowedMySqlServiceName(serviceName))
             return ServiceHostResponse.FromObject(request.RequestId, false, $"Unsupported MySQL service name: {serviceName}");
 
-        string mysqldExePath = Path.GetFullPath(GetRequiredDataValue(request, "mysqldExePath"));
+        string mysqldExePath = registration?.ExecutablePath ?? Path.GetFullPath(GetRequiredDataValue(request, "mysqldExePath"));
         if (!File.Exists(mysqldExePath))
             return ServiceHostResponse.FromObject(request.RequestId, false, $"mysqld.exe was not found: {mysqldExePath}");
 
@@ -479,7 +594,14 @@ internal sealed class ServiceHostCommandHandler
         List<string> steps = [];
         List<ProcessResult> processResults = [];
 
-        bool exists = ServiceExists(serviceName);
+        ServiceControllerStatus? currentStatus = registration == null ? null : GetManagedServiceStatus(serviceName);
+        if (currentStatus.HasValue)
+        {
+            return ServiceHostResponse.FromObject(request.RequestId, true, "service already installed",
+                new { serviceName, running = currentStatus == ServiceControllerStatus.Running });
+        }
+
+        bool exists = registration == null && ServiceExists(serviceName);
         string? registeredPath = exists ? GetServiceInstallPath(serviceName) : null;
         bool samePath = exists && IsSamePath(registeredPath, mysqldExePath);
         string action;
@@ -504,17 +626,33 @@ internal sealed class ServiceHostCommandHandler
         {
             action = exists ? "reinstalled" : "installed";
             steps.Add($"Installing MySQL service: {serviceName}");
-            ProcessResult installResult = RunProcess(mysqldExePath, $"--install {serviceName}", binDirectory, timeoutSeconds * 1000);
+            List<string> installArguments = ["--install", serviceName];
+            if (registration?.DefaultsFile is string defaultsFile)
+                installArguments.Add($"--defaults-file={defaultsFile}");
+            ProcessResult installResult = RunProcess(mysqldExePath, installArguments, binDirectory, timeoutSeconds * 1000);
             processResults.Add(installResult);
             if (installResult.ExitCode != 0)
-                return ServiceHostResponse.FromObject(request.RequestId, false, $"MySQL service install failed: {installResult.ExitCode}", new { steps, processResults });
+                return ServiceHostResponse.FromObject(request.RequestId, false, BuildProcessFailureMessage("MySQL service install failed", installResult), new { steps, processResults });
 
             WaitForServiceExists(serviceName, TimeSpan.FromSeconds(Math.Min(timeoutSeconds, 30)));
             if (!ServiceExists(serviceName))
                 return ServiceHostResponse.FromObject(request.RequestId, false, $"MySQL service was not created: {serviceName}", new { steps, processResults });
 
-            ProcessResult configResult = RunProcess("sc.exe", $"config \"{serviceName}\" start= auto", null, timeoutSeconds * 1000);
+            List<string> configArguments = ["config", serviceName, "start=", registration?.StartMode ?? "auto"];
+            if (registration != null)
+            {
+                configArguments.AddRange(["obj=", registration.Account]);
+                if (!string.IsNullOrWhiteSpace(registration.DisplayName))
+                    configArguments.AddRange(["DisplayName=", registration.DisplayName]);
+            }
+            ProcessResult configResult = RunProcess("sc.exe", configArguments, null, timeoutSeconds * 1000);
             processResults.Add(configResult);
+            if (registration != null && configResult.ExitCode != 0)
+            {
+                processResults.Add(RunProcess("sc.exe", ["delete", serviceName], null, timeoutSeconds * 1000));
+                return ServiceHostResponse.FromObject(request.RequestId, false,
+                    BuildProcessFailureMessage("MySQL service configuration failed", configResult), new { steps, processResults });
+            }
         }
         else
         {
@@ -525,7 +663,7 @@ internal sealed class ServiceHostCommandHandler
 
         bool started = StartServiceAndWait(serviceName, timeoutSeconds, steps);
         if (!started)
-            return ServiceHostResponse.FromObject(request.RequestId, false, $"MySQL service start failed: {serviceName}", new { action, steps, processResults });
+            return ServiceHostResponse.FromObject(request.RequestId, false, steps[^1], new { action, steps, processResults });
 
         string? finalPath = GetServiceInstallPath(serviceName);
         bool running = IsServiceRunning(serviceName);
@@ -726,13 +864,13 @@ internal sealed class ServiceHostCommandHandler
         });
     }
 
-    private static ServiceHostResponse InstallWindowsService(ServiceHostRequest request)
+    private static ServiceHostResponse InstallWindowsService(ServiceHostRequest request, ManagedServiceRegistration? registration = null)
     {
         string serviceName = ResolveRequestedServiceName(request);
         if (!IsAllowedServiceName(serviceName))
             return ServiceHostResponse.FromObject(request.RequestId, false, $"Unsupported service name: {serviceName}");
 
-        string executablePath = Path.GetFullPath(GetRequiredDataValue(request, "executablePath"));
+        string executablePath = registration?.ExecutablePath ?? Path.GetFullPath(GetRequiredDataValue(request, "executablePath"));
         if (!File.Exists(executablePath))
             return ServiceHostResponse.FromObject(request.RequestId, false, $"Service executable was not found: {executablePath}");
         if (!string.Equals(Path.GetExtension(executablePath), ".exe", StringComparison.OrdinalIgnoreCase))
@@ -740,10 +878,10 @@ internal sealed class ServiceHostCommandHandler
         if (!IsAllowedServiceExecutable(serviceName, executablePath))
             return ServiceHostResponse.FromObject(request.RequestId, false, $"Executable is not approved for service {serviceName}: {Path.GetFileName(executablePath)}");
 
-        string displayName = GetOptionalDataValue(request, "displayName", serviceName).Trim();
-        string description = GetOptionalDataValue(request, "description", string.Empty).Trim();
-        string startType = GetOptionalDataValue(request, "startType", "delayed-auto").Trim();
-        bool startAfterInstall = GetOptionalDataBool(request, "startAfterInstall", false);
+        string displayName = registration?.DisplayName ?? GetOptionalDataValue(request, "displayName", serviceName).Trim();
+        string description = registration?.Description ?? GetOptionalDataValue(request, "description", string.Empty).Trim();
+        string startType = registration?.StartMode ?? GetOptionalDataValue(request, "startType", "delayed-auto").Trim();
+        bool startAfterInstall = registration != null || GetOptionalDataBool(request, "startAfterInstall", false);
         int timeoutSeconds = Math.Clamp(GetOptionalDataInt(request, "timeoutSeconds", 45), 5, 180);
 
         if (string.IsNullOrWhiteSpace(displayName))
@@ -754,7 +892,14 @@ internal sealed class ServiceHostCommandHandler
         List<string> steps = [];
         List<ProcessResult> processResults = [];
 
-        if (ServiceExists(serviceName))
+        ServiceControllerStatus? currentStatus = registration == null ? null : GetManagedServiceStatus(serviceName);
+        if (currentStatus.HasValue)
+        {
+            return ServiceHostResponse.FromObject(request.RequestId, true, "service already installed",
+                new { serviceName, running = currentStatus == ServiceControllerStatus.Running });
+        }
+
+        if (registration == null && ServiceExists(serviceName))
         {
             string? registeredPath = GetServiceInstallPath(serviceName);
             if (IsSamePath(registeredPath, executablePath))
@@ -781,14 +926,13 @@ internal sealed class ServiceHostCommandHandler
             WaitForServiceDeleted(serviceName, TimeSpan.FromSeconds(Math.Min(timeoutSeconds, 30)));
         }
 
-        ProcessResult createResult = RunProcess(
-            "sc.exe",
-            ["create", serviceName, "binPath=", executablePath, "start=", startType, "DisplayName=", displayName],
-            null,
-            timeoutSeconds * 1000);
+        List<string> createArguments = ["create", serviceName, "binPath=", $"\"{executablePath}\"", "start=", startType, "DisplayName=", displayName];
+        if (registration != null)
+            createArguments.AddRange(["obj=", registration.Account]);
+        ProcessResult createResult = RunProcess("sc.exe", createArguments, null, timeoutSeconds * 1000);
         processResults.Add(createResult);
         if (createResult.ExitCode != 0)
-            return ServiceHostResponse.FromObject(request.RequestId, false, $"service install failed: {createResult.ExitCode}", new { serviceName, executablePath, steps, processResults });
+            return ServiceHostResponse.FromObject(request.RequestId, false, BuildProcessFailureMessage("service install failed", createResult), new { serviceName, executablePath, steps, processResults });
 
         if (!string.IsNullOrWhiteSpace(description))
         {
@@ -800,7 +944,8 @@ internal sealed class ServiceHostCommandHandler
         bool exists = ServiceExists(serviceName);
         bool started = !startAfterInstall || StartServiceAndWait(serviceName, timeoutSeconds, steps);
 
-        return ServiceHostResponse.FromObject(request.RequestId, exists && started, exists && started ? "service installed" : "service install incomplete", new
+        return ServiceHostResponse.FromObject(request.RequestId, exists && started,
+            !exists ? "service install incomplete" : started ? "service installed" : steps[^1], new
         {
             serviceName,
             executablePath,
@@ -1231,10 +1376,7 @@ internal sealed class ServiceHostCommandHandler
             || ServiceExecutableNames.Values.Any(names => names.Contains(executableName, StringComparer.OrdinalIgnoreCase));
     }
 
-    private static bool IsAllowedMySqlServiceName(string serviceName)
-    {
-        return serviceName is "MySQL" or "MySQL57" or "MySQL80";
-    }
+    private static bool IsAllowedMySqlServiceName(string serviceName) => ManagedServiceRegistrationStore.IsMySql(serviceName);
 
     private static bool LooksLikeMySqlServerExecutable(string filePath)
     {

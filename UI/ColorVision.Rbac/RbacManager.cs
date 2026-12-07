@@ -4,6 +4,7 @@ using ColorVision.Common.MVVM;
 using ColorVision.Rbac.Services;
 using ColorVision.Rbac.Services.Auth;
 using ColorVision.Rbac.Security;
+using ColorVision.UI;
 using ColorVision.UI.Authorizations;
 using SqlSugar;
 using System.IO;
@@ -43,6 +44,7 @@ namespace ColorVision.Rbac
 
         // 后台服务
         private SessionCleanupService? _sessionCleanupService;
+        private bool _isLoggingOut;
 
         public EditUserDetailAction EditUserDetailAction { get; set; }
         public RbacManager()
@@ -334,11 +336,65 @@ namespace ColorVision.Rbac
             return IsValidLoginResult(Config.LoginResult);
         }
 
-        private static bool IsValidLoginResult(Dtos.LoginResultDto? loginResult)
+        internal static bool IsValidLoginResult(Dtos.LoginResultDto? loginResult)
         {
             return loginResult?.User?.Id > 0 &&
                    !string.IsNullOrWhiteSpace(loginResult.User.Username) &&
                    loginResult.UserDetail?.UserId == loginResult.User.Id;
+        }
+
+        internal async Task<bool> LogoutAsync(Window owner)
+        {
+            if (_isLoggingOut || !IsUserLoggedIn())
+                return false;
+
+            _isLoggingOut = true;
+            try
+            {
+                var result = MessageBox.Show(owner, LocalizedText.Get("确定要退出登录吗？"), LocalizedText.Get("退出登录"),
+                    MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (result != MessageBoxResult.Yes)
+                    return false;
+
+                var login = Config.LoginResult;
+                var token = Config.SessionToken;
+                if (!string.IsNullOrEmpty(token))
+                {
+                    try
+                    {
+                        await SessionService.RevokeSessionAsync(token);
+                    }
+                    catch
+                    {
+                    }
+                }
+
+                try
+                {
+                    await AuditLogService.AddAsync(login.User.Id, login.User.Username, "user.logout",
+                        $"用户退出登录，设备: {Environment.MachineName}");
+                }
+                catch
+                {
+                }
+
+                // A login completed while the session was being revoked. Keep the newer login.
+                if (!ReferenceEquals(Config.LoginResult, login) || Config.SessionToken != token)
+                    return false;
+
+                Config.LoginResult = new Dtos.LoginResultDto();
+                Config.SessionToken = string.Empty;
+                Config.RememberMe = false;
+                Config.SavedUsername = string.Empty;
+                Authorization.Instance.SubjectId = null;
+                Authorization.Instance.PermissionMode = PermissionMode.Guest;
+                ConfigService.Instance.Save<RbacManagerConfig>();
+                return true;
+            }
+            finally
+            {
+                _isLoggingOut = false;
+            }
         }
 
         public async Task<bool> DeleteUserAsync(int userId, string username)

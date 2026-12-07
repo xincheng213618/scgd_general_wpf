@@ -4,8 +4,6 @@ using ColorVision.UI.ServiceHost;
 using ColorVision.Engine.Services;
 using log4net;
 using System;
-using System.IO;
-using System.ServiceProcess;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -26,7 +24,7 @@ namespace ColorVision.Engine
             try
             {
                 MySqlConnectionAttempt attempt = await MySqlControl.GetInstance().ConnectWithOutcomeAsync();
-                if (ShouldRepairLocalConnection(attempt))
+                if (attempt.IsCurrent && IsLocalMySqlHost(attempt.Host))
                     await TryRepairLocalMySqlViaServiceHostAsync(attempt);
             }
             finally
@@ -50,84 +48,35 @@ namespace ColorVision.Engine
 
             try
             {
-                if (TryGetServiceStatus(serviceName, out ServiceControllerStatus status))
+                ServiceHostResponse check = await StartupManagedService.CheckAsync(serviceName);
+                if (!check.Success || !ShouldRepairLocalConnection(attempt))
+                    return;
+
+                bool running = (bool?)check.Data?["running"] == true;
+                if (running && (bool?)check.Data?["installed"] == true)
+                    return;
+                if (!running)
                 {
-                    if (status == ServiceControllerStatus.Running)
+                    ServiceHostResponse started = await ColorVisionServiceHostClient.Default.StartServiceAsync(
+                        serviceName, timeout: TimeSpan.FromSeconds(60));
+                    if (!started.Success)
                     {
-                        log.Info($"MySQL服务 {serviceName} 已运行，但数据库连接失败，跳过启动阶段服务修复。");
+                        StartupManagedService.NotifyFailure(serviceName, started.Message);
                         return;
                     }
-
-                    if (!attempt.IsCurrent) return;
-                    log.Info($"检测MySQL服务 {serviceName}，状态{status}，正在通过ColorVisionServiceHost启动服务。");
-                    ServiceHostResponse response = await ColorVisionServiceHostClient.Default.StartServiceAsync(
-                        serviceName,
-                        timeoutSeconds: 45,
-                        timeout: TimeSpan.FromSeconds(60));
-
-                    if (!response.Success)
-                    {
-                        log.Warn($"ColorVisionServiceHost启动MySQL服务失败：{response.Message}");
-                        return;
-                    }
-
-                    await RetryAfterLocalRepairAsync(attempt, "MySQL服务已启动，但数据库仍无法连接。");
                 }
-                else
-                {
-                    await RepairMissingMySqlServiceViaServiceHostAsync(serviceName, attempt);
-                }
+                await RetryAfterLocalRepairAsync(attempt, "MySQL服务已启动，但数据库仍无法连接。");
             }
             catch (Exception ex)
             {
-                log.Warn("启动阶段通过ColorVisionServiceHost修复MySQL失败，已跳过UAC弹窗。", ex);
+                log.Warn("启动阶段连接或启动 MySQL 失败。", ex);
+                StartupManagedService.NotifyFailure(serviceName, ex.Message);
             }
         }
 
         // A missing service still needs to be restored under the saved identity.
         internal static string ResolveMySqlServiceName(string? configuredName) =>
             string.IsNullOrWhiteSpace(configuredName) ? DefaultMySqlServiceName : configuredName.Trim();
-
-        private static bool TryGetServiceStatus(string serviceName, out ServiceControllerStatus status)
-        {
-            status = default;
-            try
-            {
-                using ServiceController serviceController = new(serviceName);
-                status = serviceController.Status;
-                return true;
-            }
-            catch (InvalidOperationException)
-            {
-                return false;
-            }
-        }
-
-        private static async Task RepairMissingMySqlServiceViaServiceHostAsync(string serviceName, MySqlConnectionAttempt attempt)
-        {
-            string mysqldPath = MySqlLocalConfig.Instance.MysqldPath;
-            if (string.IsNullOrWhiteSpace(mysqldPath) || !File.Exists(mysqldPath))
-            {
-                log.Warn($"MySQL服务 {serviceName} 未安装，且保存的mysqld.exe路径无效：{mysqldPath}");
-                return;
-            }
-
-            if (!attempt.IsCurrent) return;
-            log.Info($"MySQL服务 {serviceName} 未安装，正在通过ColorVisionServiceHost静默注册并启动服务。");
-            ServiceHostResponse response = await ColorVisionServiceHostClient.Default.RepairMySqlServiceAsync(
-                serviceName,
-                mysqldPath,
-                timeoutSeconds: 60,
-                timeout: TimeSpan.FromSeconds(90));
-
-            if (!response.Success)
-            {
-                log.Warn($"ColorVisionServiceHost修复MySQL服务失败：{response.Message}");
-                return;
-            }
-
-            await RetryAfterLocalRepairAsync(attempt, "MySQL服务已修复并启动，但数据库仍无法连接。");
-        }
 
         private static async Task RetryAfterLocalRepairAsync(MySqlConnectionAttempt attempt, string failureMessage)
         {

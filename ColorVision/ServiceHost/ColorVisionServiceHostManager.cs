@@ -907,7 +907,7 @@ namespace ColorVision.ServiceHost
             return $"'{value.Replace("'", "''", StringComparison.Ordinal)}'";
         }
 
-        private static Version? GetExecutableVersion(string filePath)
+        internal static Version? GetExecutableVersion(string filePath)
         {
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
                 return null;

@@ -623,4 +623,24 @@
   </data>
   <data name="云盘正在上传，请先暂停，再添加图像。" xml:space="preserve"><value>雲端硬碟正在上傳。請先暫停，再加入影像。</value></data>
   <data name="所有文件|*.*" xml:space="preserve"><value>所有檔案|*.*</value></data>
+  <data name="添加文件" xml:space="preserve"><value>加入檔案</value></data>
+  <data name="添加文件夹" xml:space="preserve"><value>加入資料夾</value></data>
+  <data name="上传队列" xml:space="preserve"><value>上傳佇列</value></data>
+  <data name="已上传" xml:space="preserve"><value>已上傳</value></data>
+  <data name="搜索已上传文件" xml:space="preserve"><value>搜尋已上傳的檔案</value></data>
+  <data name="搜索文件名" xml:space="preserve"><value>搜尋檔名</value></data>
+  <data name="二维码" xml:space="preserve"><value>QR 碼</value></data>
+  <data name="分享链接" xml:space="preserve"><value>分享連結</value></data>
+  <data name="分享已过期" xml:space="preserve"><value>分享已過期</value></data>
+  <data name="移出队列" xml:space="preserve"><value>移出佇列</value></data>
+  <data name="拖入文件或文件夹，或使用上方按钮添加。" xml:space="preserve"><value>拖入檔案或資料夾，或使用上方按鈕加入。</value></data>
+  <data name="暂无上传记录。" xml:space="preserve"><value>目前沒有上傳記錄。</value></data>
+  <data name="没有匹配的上传记录。" xml:space="preserve"><value>找不到相符的上傳記錄。</value></data>
+  <data name="已添加 {0} 项。" xml:space="preserve"><value>已加入 {0} 項。</value></data>
+  <data name="已添加 {0} 项，跳过 {1} 个重复或不存在的路径。" xml:space="preserve"><value>已加入 {0} 項，略過 {1} 個重複或不存在的路徑。</value></data>
+  <data name="已移除 {0} 条本机记录。" xml:space="preserve"><value>已移除 {0} 筆本機記錄。</value></data>
+  <data name="已移除本机记录，部分临时压缩包未能清理。" xml:space="preserve"><value>已移除本機記錄，部分暫存 ZIP 檔未能清除。</value></data>
+  <data name="移除 {0} 条本机记录？已经发出的分享链接在原有效期内仍可使用。" xml:space="preserve"><value>移除 {0} 筆本機記錄？已傳出的分享連結在原有效期限內仍可使用。</value></data>
+  <data name="移出选中的 {0} 项？本机续传记录将一并移除。" xml:space="preserve"><value>移出選取的 {0} 項？本機續傳記錄將一併移除。</value></data>
+  <data name="本次完成 {0} / {1} 项，可在“已上传”中分享。" xml:space="preserve"><value>本次完成 {0} / {1} 項，可在「已上傳」中分享。</value></data>
 </root>

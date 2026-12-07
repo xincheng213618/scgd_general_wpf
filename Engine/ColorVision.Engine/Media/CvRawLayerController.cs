@@ -1,6 +1,7 @@
 using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 #pragma warning disable CA1859,CS8604
 using ColorVision.FileIO;
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.POI;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Layers;
@@ -110,11 +111,12 @@ namespace ColorVision.Engine.Media
         public static CvRawLayerController Create(ImageView imageView, string filePath, bool isCie, int channelCount, int bpp,
             bool hasRgbLayers, string displayedLayerId, CvcieFileRevision? fileRevision = null, CvcieAssociatedSource? associatedSource = null)
         {
-            return new CvRawLayerController(imageView, filePath, isCie, BuildLayers(isCie, channelCount, bpp, hasRgbLayers), displayedLayerId,
+            return new CvRawLayerController(imageView, filePath, isCie,
+                BuildLayers(isCie, channelCount, bpp, hasRgbLayers, bgrSource: !isCie && bpp == 8), displayedLayerId,
                 fileRevision: fileRevision, associatedSource: associatedSource);
         }
 
-        public static IImageLayerController CreateLive(ImageView imageView, CVCIEFile xyz, WriteableBitmap source, string displayedLayerId)
+        public static CvRawLayerController CreateLive(ImageView imageView, CVCIEFile xyz, WriteableBitmap source, string displayedLayerId)
         {
             return new CvRawLayerController(imageView, string.Empty, true, BuildLayers(true, xyz.Channels, xyz.Bpp, false), displayedLayerId, xyz, source);
         }
@@ -122,10 +124,18 @@ namespace ColorVision.Engine.Media
         internal static CvRawLayerController CreateCalibratedRaw(ImageView imageView, string path, RawColorMeasurementSource source,
             string displayedLayerId, BitmapSource? sourcePixels, bool includeSrgb)
         {
-            var layers = BuildLayers(true, source.Channels, 32, source.Channels >= 3, includeSrgb);
-            if (sourcePixels?.Format == PixelFormats.Bgr24)
-                layers = layers.Select(layer => layer.SourceChannelIndex is int channel ? layer with { SourceChannelIndex = 2 - channel } : layer).ToArray();
-            return new CvRawLayerController(imageView, path, true, layers, displayedLayerId, liveSource: sourcePixels, rawColor: source);
+            var layers = BuildLayers(true, source.Channels, 32, source.Channels >= 3, includeSrgb,
+                bgrSource: sourcePixels == null ? source.Bpp == 8 : IsBgrFormat(sourcePixels.Format));
+            return new CvRawLayerController(imageView, path, false, layers, displayedLayerId, liveSource: sourcePixels, rawColor: source);
+        }
+
+        internal static CvRawLayerController CreateCapturedRaw(ImageView imageView, LocalCameraPreview capture, CVCIEFile? xyz,
+            RawColorMeasurementSource? rawColor, string displayedLayerId)
+        {
+            int cieChannels = xyz?.Channels ?? rawColor?.Channels ?? 0;
+            var layers = BuildLayers(cieChannels > 0, cieChannels, xyz?.Bpp ?? 32, capture.Metadata.Channels >= 3,
+                bgrSource: IsBgrFormat(capture.Bitmap.Format));
+            return new CvRawLayerController(imageView, capture.RawFilePath, false, layers, displayedLayerId, xyz, capture.Bitmap, rawColor);
         }
 
         public static WriteableBitmap LoadSrgb(string filePath, CvcieBrightnessMode brightnessMode, double referenceWhiteLuminance, CancellationToken cancellationToken = default)
@@ -409,7 +419,7 @@ namespace ColorVision.Engine.Media
 
         public async void SelectLayer(ImageLayerDescriptor layer) => await SelectLayerAsync(layer);
 
-        internal async Task SelectLayerAsync(ImageLayerDescriptor layer)
+        internal async Task SelectLayerAsync(ImageLayerDescriptor layer, bool syncControllerSelection = false)
         {
             if (_disposed) return;
             _selection?.Cancel();
@@ -423,8 +433,7 @@ namespace ColorVision.Engine.Media
                 // A CVRAW RGB selection is a display choice, not a new document source.
                 // Keep the already loaded composite in place so channel changes neither
                 // reread the file nor publish a colored intermediate frame.
-                if ((!_isCie || (_rawColor != null && _lastSuccessfulLayer.Kind != ImageLayerKind.Derived))
-                    && (layer.Id == "composite" || layer.SourceChannelIndex.HasValue))
+                if (!_isCie && _lastSuccessfulLayer.Kind != ImageLayerKind.Derived && layer.Kind != ImageLayerKind.Derived)
                 {
                     _imageView.ExtractChannel(layer.SourceChannelIndex ?? -1);
                     _lastSuccessfulLayer = layer;
@@ -439,7 +448,7 @@ namespace ColorVision.Engine.Media
 
                 if (!IsCurrent(selection)) return;
                 StoreCache(displayedLayer.Id, source, mode, white);
-                if (!ReferenceEquals(layer, displayedLayer))
+                if (syncControllerSelection || !ReferenceEquals(layer, displayedLayer))
                 {
                     DefaultLayer = displayedLayer;
                     _imageView.SetLayerController(this);
@@ -463,6 +472,11 @@ namespace ColorVision.Engine.Media
             {
                 if (!IsCurrent(selection)) return;
                 Log.Warn($"CVCIE 图层 {layer.Id} 显示失败，回退原图：{_filePath}", ex);
+                if (syncControllerSelection && ReferenceEquals(_lastSuccessfulLayer, Layers[0]))
+                {
+                    RestoreLayerSelection();
+                    return;
+                }
                 try
                 {
                     var fallback = await PrepareLayerAsync(() => LoadSourceLayerAsync(Layers[0], selection.Token), selection.Token);
@@ -548,9 +562,10 @@ namespace ColorVision.Engine.Media
         }
 
         public void CacheSrgb(WriteableBitmap bitmap, CvcieBrightnessMode mode, double white)
-        {
-            StoreCache("cie-srgb", bitmap, mode, white);
-        }
+            => StoreCache("cie-srgb", bitmap, mode, white);
+
+        internal void CacheLayer(string layerId, WriteableBitmap bitmap, CvcieBrightnessMode mode, double white)
+            => StoreCache(layerId, bitmap, mode, white);
 
         private void StoreCache(string layerId, WriteableBitmap bitmap, CvcieBrightnessMode mode, double white)
         {
@@ -602,7 +617,7 @@ namespace ColorVision.Engine.Media
             }
             if (_rawColor != null)
             {
-                return (_rawColor.BorrowRaw(raw => ConvertForDisplay(raw, token)), layer);
+                return (ConvertRawColorForDisplay(_rawColor, token), layer);
             }
             if (_associatedSource is { } associated)
             {
@@ -655,21 +670,44 @@ namespace ColorVision.Engine.Media
             return CreateFrozenDisplayBitmap(mat);
         }
 
+        internal static WriteableBitmap LoadRawCieChannel(RawColorMeasurementSource source, int index, CancellationToken token)
+        {
+            int channel = source.Channels == 1 ? 0 : index;
+            if (!source.TryGetCachedChannel(channel, out var samples))
+            {
+                if (Rgb48MeasurementLayerRenderer.IsSupported && source.HasDeferredBitmap
+                    && source.TryGetBitmapMatrixChannel(channel, out var bitmap, out var factors)
+                    && Rgb48MeasurementLayerRenderer.TryRender(bitmap, factors, token) is { } preview)
+                    return preview;
+                samples = source.CreateChannel(channel, token);
+            }
+            return MediaHelper.RenderFloatChannel(samples, source.Width, source.Height, 32, token);
+        }
+
+        private static unsafe WriteableBitmap ConvertRawColorForDisplay(RawColorMeasurementSource source, CancellationToken token)
+        {
+            return source.BorrowRaw(raw =>
+            {
+                token.ThrowIfCancellationRequested();
+                if (!source.IsPlanarRgb) return ConvertForDisplay(raw, token);
+
+                int planeBytes = checked(raw.Cols * raw.Rows * (raw.Bpp / 8));
+                OpenCvSharp.MatType planeType = OpenCvSharp.MatType.MakeType(raw.Depth, 1);
+                fixed (byte* pointer = raw.Data)
+                {
+                    using OpenCvSharp.Mat red = OpenCvSharp.Mat.FromPixelData(raw.Rows, raw.Cols, planeType, (IntPtr)pointer);
+                    using OpenCvSharp.Mat green = OpenCvSharp.Mat.FromPixelData(raw.Rows, raw.Cols, planeType, (IntPtr)(pointer + planeBytes));
+                    using OpenCvSharp.Mat blue = OpenCvSharp.Mat.FromPixelData(raw.Rows, raw.Cols, planeType, (IntPtr)(pointer + 2 * planeBytes));
+                    using OpenCvSharp.Mat bgr = new();
+                    OpenCvSharp.Cv2.Merge(new[] { blue, green, red }, bgr);
+                    return CreateFrozenDisplayBitmap(bgr);
+                }
+            });
+        }
+
         private WriteableBitmap LoadCieChannel(int index, CancellationToken token)
         {
-            if (_rawColor != null)
-            {
-                int channel = _rawColor.Channels == 1 ? 0 : index;
-                if (!_rawColor.TryGetCachedChannel(channel, out var samples))
-                {
-                    if (Rgb48MeasurementLayerRenderer.IsSupported && _rawColor.HasDeferredBitmap
-                        && _rawColor.TryGetBitmapMatrixChannel(channel, out var source, out var factors)
-                        && Rgb48MeasurementLayerRenderer.TryRender(source, factors, token) is { } preview)
-                        return preview;
-                    samples = _rawColor.CreateChannel(channel, token);
-                }
-                return MediaHelper.RenderFloatChannel(samples, _rawColor.Width, _rawColor.Height, 32, token);
-            }
+            if (_rawColor != null) return LoadRawCieChannel(_rawColor, index, token);
             if (_liveXyz == null)
             {
                 using CVCIEFile planeFile = LoadFileChannel(_filePath, index, out WriteableBitmap? bitmap, token);
@@ -714,7 +752,8 @@ namespace ColorVision.Engine.Media
             return bitmap;
         }
 
-        private static IReadOnlyList<ImageLayerDescriptor> BuildLayers(bool isCie, int channelCount, int bpp, bool hasRgbLayers, bool includeSrgb = true)
+        private static IReadOnlyList<ImageLayerDescriptor> BuildLayers(bool hasCieLayers, int channelCount, int bpp, bool hasRgbLayers,
+            bool includeSrgb = true, bool bgrSource = false)
         {
             List<ImageLayerDescriptor> layers = new()
             {
@@ -726,19 +765,14 @@ namespace ColorVision.Engine.Media
                 }
             };
 
-            if (!isCie)
+            if (hasRgbLayers)
             {
-                if (channelCount >= 3)
-                {
-                    layers.AddRange(CreateRgbLayers());
-                }
-
-                return layers;
+                layers.AddRange(CreateRgbLayers(bgrSource));
             }
 
-            if (channelCount >= 3 && hasRgbLayers)
+            if (!hasCieLayers)
             {
-                layers.AddRange(CreateRgbLayers());
+                return layers;
             }
 
             if (includeSrgb && CvcieSrgbRenderer.Supports(channelCount, bpp))
@@ -785,14 +819,17 @@ namespace ColorVision.Engine.Media
             return layers;
         }
 
-        private static IEnumerable<ImageLayerDescriptor> CreateRgbLayers()
+        private static bool IsBgrFormat(PixelFormat format)
+            => format == PixelFormats.Bgr24 || format == PixelFormats.Bgr32 || format == PixelFormats.Bgra32 || format == PixelFormats.Pbgra32;
+
+        private static IEnumerable<ImageLayerDescriptor> CreateRgbLayers(bool bgrSource)
         {
             yield return new ImageLayerDescriptor
             {
                 Id = "red",
                 DisplayName = "Red",
                 Kind = ImageLayerKind.Channel,
-                SourceChannelIndex = 0,
+                SourceChannelIndex = bgrSource ? 2 : 0,
             };
             yield return new ImageLayerDescriptor
             {
@@ -806,7 +843,7 @@ namespace ColorVision.Engine.Media
                 Id = "blue",
                 DisplayName = "Blue",
                 Kind = ImageLayerKind.Channel,
-                SourceChannelIndex = 2,
+                SourceChannelIndex = bgrSource ? 0 : 2,
             };
         }
     }

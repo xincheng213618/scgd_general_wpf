@@ -35,6 +35,10 @@
                             <DataTrigger Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType={x:Type Window}}, FallbackValue=True}" Value="False">
                                 <Setter Property="Foreground" Value="{DynamicResource TitleBarActionInactiveForeground}" />
                             </DataTrigger>
+                            <DataTrigger Binding="{Binding ContextMenu.IsOpen, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
+                                <Setter TargetName="ActionSurface" Property="Background" Value="{DynamicResource ButtonBackground}" />
+                            </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
                                 <Setter TargetName="ActionSurface" Property="Background" Value="{DynamicResource EnvironmentCommandBarMenuItemMouseOver}" />

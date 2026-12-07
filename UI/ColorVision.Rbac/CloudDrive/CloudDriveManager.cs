@@ -1,3 +1,4 @@
+using LocalizedText = global::ColorVision.Rbac.DisplayText;
 using ColorVision.Common.MVVM;
 using ColorVision.UI.Marketplace;
 using System.Collections.ObjectModel;
@@ -22,7 +23,7 @@ public sealed class CloudDriveManager : ViewModelBase
     private bool _isBusy;
     public bool IsBusy { get => _isBusy; private set { SetProperty(ref _isBusy, value); OnPropertyChanged(nameof(IsIdle)); } }
     public bool IsIdle => !IsBusy;
-    private string _status = "选择文件或文件夹，也可以拖放到这里。文件夹将打包为 ZIP。";
+    private string _status = string.Empty;
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     private string _limitText = "免账号分享 · 分享有效期 24 小时 · 正在读取服务器限制…";
     public string LimitText { get => _limitText; private set => SetProperty(ref _limitText, value); }
@@ -44,10 +45,12 @@ public sealed class CloudDriveManager : ViewModelBase
         Save();
     }
 
-    private void Save()
+    private void Save(IEnumerable<CloudDriveItem>? newestFirst = null)
     {
-        _state.Items = Items.Reverse().ToList();
-        _store.Save(_state);
+        var previous = _state.Items;
+        _state.Items = (newestFirst ?? Items).Reverse().ToList();
+        try { _store.Save(_state); }
+        catch { _state.Items = previous; throw; }
     }
 
     public async Task RefreshCapabilitiesAsync()
@@ -71,12 +74,25 @@ public sealed class CloudDriveManager : ViewModelBase
     public void AddPaths(IEnumerable<string> paths)
     {
         if (IsBusy) return;
+        var pendingPaths = Items.Where(item => !item.IsComplete).Select(item => Path.TrimEndingDirectorySeparator(item.SourcePath))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = new List<CloudDriveItem>();
+        int skipped = 0;
         foreach (string path in paths)
         {
             bool folder = Directory.Exists(path);
-            if (!folder && !File.Exists(path)) continue;
+            if (!folder && !File.Exists(path))
+            {
+                skipped++;
+                continue;
+            }
             string fullPath = Path.GetFullPath(path);
-            if (Items.Any(item => !item.IsComplete && string.Equals(item.SourcePath, fullPath, StringComparison.OrdinalIgnoreCase))) continue;
+            if (folder) fullPath = Path.TrimEndingDirectorySeparator(fullPath);
+            if (!pendingPaths.Add(fullPath))
+            {
+                skipped++;
+                continue;
+            }
             string displayName = folder ? new DirectoryInfo(fullPath).Name + ".zip" : Path.GetFileName(fullPath);
             var entry = new CloudDriveItem
             {
@@ -84,19 +100,42 @@ public sealed class CloudDriveManager : ViewModelBase
                 RemoteName = TransferClient.UniqueRemoteName(displayName), Size = folder ? 0 : new FileInfo(fullPath).Length
             };
             entry.UploadPath = folder ? Path.Combine(_store.PackagesDirectory, entry.Id + ".zip") : fullPath;
-            Items.Insert(0, entry);
+            added.Add(entry);
         }
-        Save();
-        Status = "已加入队列，点击开始 / 继续上传。";
+        if (added.Count > 0)
+        {
+            Save(Enumerable.Reverse(added).Concat(Items));
+            foreach (var entry in added) Items.Insert(0, entry);
+        }
+        Status = skipped > 0
+            ? LocalizedText.Format($"已添加 {added.Count} 项，跳过 {skipped} 个重复或不存在的路径。")
+            : LocalizedText.Format($"已添加 {added.Count} 项。");
     }
 
-    public void Remove(CloudDriveItem item)
+    public void Remove(CloudDriveItem item) => RemoveRecords([item]);
+
+    internal void RemoveRecords(IEnumerable<CloudDriveItem> items)
     {
         if (IsBusy) return;
-        Items.Remove(item);
-        Save();
-        DeleteOwnedPackage(item);
-        Status = "已移除本机记录；已发出的分享链接仍在原有效期内可用。";
+        var selection = items.ToHashSet();
+        var removed = Items.Where(selection.Contains).ToArray();
+        if (removed.Length == 0) return;
+
+        Save(Items.Where(item => !selection.Contains(item)));
+        bool cleanupFailed = false;
+        foreach (var item in removed)
+        {
+            Items.Remove(item);
+            try { DeleteOwnedPackage(item); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                cleanupFailed = true;
+                Log.Warn("Unable to remove obsolete cloud drive package.", ex);
+            }
+        }
+        Status = cleanupFailed
+            ? LocalizedText.Get("已移除本机记录，部分临时压缩包未能清理。")
+            : LocalizedText.Format($"已移除 {removed.Length} 条本机记录。");
     }
 
     private void DeleteOwnedPackage(CloudDriveItem item)
@@ -109,10 +148,14 @@ public sealed class CloudDriveManager : ViewModelBase
 
     public void Pause() => _cancellation?.Cancel();
 
-    public async Task UploadAsync(CloudDriveItem? selected = null)
+    internal void ReportLinkCopied() => Status = LocalizedText.Get("分享链接已复制，可发送给其他人。");
+
+    public Task UploadAsync(CloudDriveItem? selected = null) => UploadSelectedAsync(selected == null ? null : [selected]);
+
+    internal async Task UploadSelectedAsync(IReadOnlyCollection<CloudDriveItem>? selected)
     {
         if (IsBusy) return;
-        var pending = Items.Where(item => !item.IsComplete && (selected == null || item == selected)).Reverse().ToList();
+        var pending = Items.Where(item => !item.IsComplete && (selected == null || selected.Contains(item))).Reverse().ToList();
         if (pending.Count == 0) { Status = "请先添加要上传的文件或文件夹。"; return; }
         IsBusy = true;
         using var cancellation = new CancellationTokenSource();
@@ -227,7 +270,7 @@ public sealed class CloudDriveManager : ViewModelBase
             }
             int done = pending.Count(item => item.IsComplete);
             Status = cancellation.IsCancellationRequested ? "已暂停，点击继续上传可恢复；退出软件也会保留记录。"
-                : $"本次完成 {done} / {pending.Count} 项。选择已完成的文件可复制链接或查看二维码。";
+                : LocalizedText.Format($"本次完成 {done} / {pending.Count} 项，可在“已上传”中分享。");
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { Status = "已暂停，上传记录已保留。"; }
         catch (Exception ex) { Status = ex.Message; }

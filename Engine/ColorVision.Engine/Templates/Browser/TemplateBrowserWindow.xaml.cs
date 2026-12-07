@@ -86,12 +86,8 @@ public partial class TemplateBrowserWindow : Window
         if (!Enum.IsDefined(grouping)) grouping = TemplateBrowserGroup.None;
         InitializeComponent();
         this.ApplyCaption();
-        HeadingText.Text = string.Format(EngineResources.TemplateBrowserHeading, options.Label);
         if (loadFailure != null)
-        {
-            HeadingText.Text += " · " + EngineLocalization.Get("模板读取失败");
-            HeadingText.ToolTip = loadFailure;
-        }
+            ShowLoadWarning(EngineLocalization.Get("模板读取失败"), loadFailure);
         NewLabel.Text = string.Format(EngineResources.TemplateBrowserNew, options.Label);
         NewButton.ToolTip = NewLabel.Text;
         System.Windows.Automation.AutomationProperties.SetName(NewButton, NewLabel.Text);
@@ -419,11 +415,18 @@ public partial class TemplateBrowserWindow : Window
         if (loadFailed)
         {
             loadFailed = false;
-            HeadingText.Text = string.Format(EngineResources.TemplateBrowserHeading, options.Label);
-            HeadingText.ToolTip = null;
+            LoadWarningText.Visibility = Visibility.Collapsed;
+            LoadWarningText.ToolTip = null;
         }
         ApplyOrganization();
     }, EngineResources.TemplateBrowserOpenFailed);
+
+    protected void ShowLoadWarning(string message, string details)
+    {
+        LoadWarningText.Text = message;
+        LoadWarningText.ToolTip = details;
+        LoadWarningText.Visibility = Visibility.Visible;
+    }
 
     private void Preview_Click(object sender, RoutedEventArgs e)
     {
@@ -565,8 +568,6 @@ public partial class TemplateBrowserWindow : Window
 
     private void UpdateStatus()
     {
-        if (CountText == null) return;
-        CountText.Text = items.Count == browserItems.Count ? string.Format(EngineResources.TemplateBrowserCount, browserItems.Count, options.Label) : string.Format(EngineResources.TemplateBrowserFilteredCount, items.Count, browserItems.Count, options.Label);
         int marked = browserItems.Count(item => item.IsSelected);
         int count = Math.Max(marked, TemplateList.SelectedItems.Count);
         SelectionText.Text = count == 0 ? EngineResources.TemplateBrowserNoSelection : EngineLocalization.Format($"已选择 {count} 项");

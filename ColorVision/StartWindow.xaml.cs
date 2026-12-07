@@ -127,6 +127,7 @@ namespace ColorVision
             LoadStartupProgressProfile();
             UpdateStartupProgress(0);
             await YieldToUiAsync();
+            await ServiceHostStartupUpdateChecker.CheckBeforeServiceRecoveryAsync();
             await InitializedOver();
         }
 

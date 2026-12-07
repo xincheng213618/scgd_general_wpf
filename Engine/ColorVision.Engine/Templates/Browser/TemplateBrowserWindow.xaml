@@ -237,79 +237,79 @@
         </DataTemplate>
     </Window.Resources>
     <Grid Margin="12,9">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <Grid Margin="0,0,0,8">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="260"/></Grid.ColumnDefinitions>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock x:Name="HeadingText" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource GlobalTextBrush}"/>
-                <TextBlock x:Name="CountText" FontSize="12" Margin="12,0,0,0" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.55" VerticalAlignment="Center"/>
-            </StackPanel>
-            <Border Grid.Column="1" Height="30" Background="{DynamicResource ButtonBackground}" BorderThickness="1" CornerRadius="3">
-                <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
-                    <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/></Trigger></Style.Triggers>
-                </Style></Border.Style>
-                <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.55" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12"/>
-                    <TextBox x:Name="SearchBox" Grid.Column="1" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="0,2" FontSize="12"
-                             ToolTip="{x:Static properties:Resources.TemplateBrowserSearchHint}" TextChanged="Search_TextChanged" KeyDown="Search_KeyDown"/>
-                    <TextBlock x:Name="SearchPlaceholder" Grid.Column="1" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.45" FontSize="12">
-                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/>
-                            <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
-                        </Style></TextBlock.Style>
-                    </TextBlock>
-                    <Button Grid.Column="2" Click="ClearSearch_Click" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="{x:Static properties:Resources.TemplateBrowserClearSearch}" AutomationProperties.Name="{x:Static properties:Resources.TemplateBrowserClearSearch}">
-                        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource ButtonDefault}">
-                            <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Hidden"/></DataTrigger></Style.Triggers>
-                        </Style></Button.Style>
-                        <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10"/>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Border BorderBrush="{DynamicResource GlobalBorderBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,7" Margin="0,0,0,6">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="6*" MaxWidth="260"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="NewButton" Command="ApplicationCommands.New" Style="{StaticResource BrowserAction}">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBlock x:Name="NewLabel"/></StackPanel>
                     </Button>
-                </Grid>
-            </Border>
-        </Grid>
-        <Border Grid.Row="1" BorderBrush="{DynamicResource GlobalBorderBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,7" Margin="0,0,0,6">
-            <StackPanel Orientation="Horizontal">
-                <Button x:Name="NewButton" Command="ApplicationCommands.New" Style="{StaticResource BrowserAction}">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,6,0"/><TextBlock x:Name="NewLabel"/></StackPanel>
-                </Button>
-                <Button Click="Import_Click" Content="{x:Static properties:Resources.Import}" ToolTip="{x:Static properties:Resources.TemplateBrowserImportHint}" Style="{StaticResource BrowserAction}"/>
-                <Button Click="Export_Click" Content="{x:Static properties:Resources.Export}" ToolTip="{x:Static properties:Resources.TemplateBrowserExportHint}" Style="{StaticResource BrowserAction}"/>
-                <Border Width="1" Height="18" Background="{DynamicResource GlobalBorderBrush}" Margin="5,0,9,0"/>
-                <Button x:Name="DeleteButton" Command="ApplicationCommands.Delete" ToolTip="{x:Static properties:Resources.TemplateBrowserDeleteHint}"
-                        AutomationProperties.Name="{x:Static properties:Resources.TemplateBrowserDeleteHint}" Style="{StaticResource BrowserAction}" Width="32" MinWidth="0">
-                    <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="14"/>
-                </Button>
-                <Border Width="1" Height="18" Background="{DynamicResource GlobalBorderBrush}" Margin="5,0,9,0"/>
-                <Menu VerticalAlignment="Center" Background="Transparent" Foreground="{DynamicResource GlobalTextBrush}" FontSize="12">
-                    <MenuItem x:Name="SortCommandsMenu">
-                        <MenuItem.Header><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8CB;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0"/><TextBlock Text="{engine:EngineLang 排序}"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="9" Margin="6,0,0,0" VerticalAlignment="Center"/></StackPanel></MenuItem.Header>
-                        <MenuItem x:Name="SortSavedMenu" Header="{engine:EngineLang 模板顺序}" IsCheckable="True" Tag="SavedOrder" Click="Sort_Click"/>
-                        <MenuItem x:Name="SortNameMenu" Header="{x:Static properties:Resources.Name}" IsCheckable="True" Tag="Name" Click="Sort_Click"/>
-                        <MenuItem x:Name="SortDateMenu" Header="{engine:EngineLang 日期}" IsCheckable="True" Tag="Date" Click="Sort_Click"/>
-                        <Separator/>
-                        <MenuItem x:Name="SortAscendingMenu" Header="{engine:EngineLang 升序}" IsCheckable="True" Tag="False" Click="SortDirection_Click"/>
-                        <MenuItem x:Name="SortDescendingMenu" Header="{engine:EngineLang 降序}" IsCheckable="True" Tag="True" Click="SortDirection_Click"/>
-                        <Separator/>
-                        <MenuItem x:Name="GroupingCommandsMenu" Header="{engine:EngineLang 分组依据}">
-                            <MenuItem x:Name="GroupNoneMenu" Header="{engine:EngineLang 不分组}" IsCheckable="True" Tag="None" Click="Group_Click"/>
-                            <MenuItem x:Name="GroupNameMenu" Header="{x:Static properties:Resources.Name}" IsCheckable="True" Tag="Name" Click="Group_Click"/>
-                            <MenuItem x:Name="GroupDateMenu" Header="{engine:EngineLang 日期}" IsCheckable="True" Tag="Date" Click="Group_Click"/>
+                    <Button Click="Import_Click" Content="{x:Static properties:Resources.Import}" ToolTip="{x:Static properties:Resources.TemplateBrowserImportHint}" Style="{StaticResource BrowserAction}"/>
+                    <Button Click="Export_Click" Content="{x:Static properties:Resources.Export}" ToolTip="{x:Static properties:Resources.TemplateBrowserExportHint}" Style="{StaticResource BrowserAction}"/>
+                    <Border Width="1" Height="18" Background="{DynamicResource GlobalBorderBrush}" Margin="5,0,9,0"/>
+                    <Button x:Name="DeleteButton" Command="ApplicationCommands.Delete" ToolTip="{x:Static properties:Resources.TemplateBrowserDeleteHint}"
+                            AutomationProperties.Name="{x:Static properties:Resources.TemplateBrowserDeleteHint}" Style="{StaticResource BrowserAction}" Width="32" MinWidth="0">
+                        <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="14"/>
+                    </Button>
+                    <Border Width="1" Height="18" Background="{DynamicResource GlobalBorderBrush}" Margin="5,0,9,0"/>
+                    <Menu VerticalAlignment="Center" Background="Transparent" Foreground="{DynamicResource GlobalTextBrush}" FontSize="12">
+                        <MenuItem x:Name="SortCommandsMenu">
+                            <MenuItem.Header><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8CB;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0"/><TextBlock Text="{engine:EngineLang 排序}"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="9" Margin="6,0,0,0" VerticalAlignment="Center"/></StackPanel></MenuItem.Header>
+                            <MenuItem x:Name="SortSavedMenu" Header="{engine:EngineLang 模板顺序}" IsCheckable="True" Tag="SavedOrder" Click="Sort_Click"/>
+                            <MenuItem x:Name="SortNameMenu" Header="{x:Static properties:Resources.Name}" IsCheckable="True" Tag="Name" Click="Sort_Click"/>
+                            <MenuItem x:Name="SortDateMenu" Header="{engine:EngineLang 日期}" IsCheckable="True" Tag="Date" Click="Sort_Click"/>
+                            <Separator/>
+                            <MenuItem x:Name="SortAscendingMenu" Header="{engine:EngineLang 升序}" IsCheckable="True" Tag="False" Click="SortDirection_Click"/>
+                            <MenuItem x:Name="SortDescendingMenu" Header="{engine:EngineLang 降序}" IsCheckable="True" Tag="True" Click="SortDirection_Click"/>
+                            <Separator/>
+                            <MenuItem x:Name="GroupingCommandsMenu" Header="{engine:EngineLang 分组依据}">
+                                <MenuItem x:Name="GroupNoneMenu" Header="{engine:EngineLang 不分组}" IsCheckable="True" Tag="None" Click="Group_Click"/>
+                                <MenuItem x:Name="GroupNameMenu" Header="{x:Static properties:Resources.Name}" IsCheckable="True" Tag="Name" Click="Group_Click"/>
+                                <MenuItem x:Name="GroupDateMenu" Header="{engine:EngineLang 日期}" IsCheckable="True" Tag="Date" Click="Group_Click"/>
+                            </MenuItem>
                         </MenuItem>
-                    </MenuItem>
-                    <MenuItem x:Name="ViewCommandsMenu">
-                        <MenuItem.Header><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A9;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0"/><TextBlock Text="{engine:EngineLang 查看}"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="9" Margin="6,0,0,0" VerticalAlignment="Center"/></StackPanel></MenuItem.Header>
-                        <MenuItem x:Name="ExtraLargeIconsMenu" Header="{engine:EngineLang 超大图标}" IsCheckable="True" Tag="ExtraLarge" Click="IconSize_Click"/>
-                        <MenuItem x:Name="LargeIconsMenu" Header="{engine:EngineLang 大图标}" IsCheckable="True" Tag="Large" Click="IconSize_Click"/>
-                        <MenuItem x:Name="MediumIconsMenu" Header="{engine:EngineLang 中等图标}" IsCheckable="True" Tag="Medium" Click="IconSize_Click"/>
-                        <MenuItem x:Name="SmallIconsMenu" Header="{engine:EngineLang 小图标}" IsCheckable="True" Tag="Small" Click="IconSize_Click"/>
-                        <MenuItem x:Name="ListViewMenu" Header="{engine:EngineLang TemplateBrowserList}" IsCheckable="True" Click="ListView_Click"/>
-                        <Separator/>
-                        <MenuItem x:Name="PreviewMenu" Header="{engine:EngineLang TemplateBrowserPreview}" IsCheckable="True" Click="Preview_Click"/>
-                    </MenuItem>
-                </Menu>
-            </StackPanel>
+                        <MenuItem x:Name="ViewCommandsMenu">
+                            <MenuItem.Header><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A9;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0"/><TextBlock Text="{engine:EngineLang 查看}"/><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="9" Margin="6,0,0,0" VerticalAlignment="Center"/></StackPanel></MenuItem.Header>
+                            <MenuItem x:Name="ExtraLargeIconsMenu" Header="{engine:EngineLang 超大图标}" IsCheckable="True" Tag="ExtraLarge" Click="IconSize_Click"/>
+                            <MenuItem x:Name="LargeIconsMenu" Header="{engine:EngineLang 大图标}" IsCheckable="True" Tag="Large" Click="IconSize_Click"/>
+                            <MenuItem x:Name="MediumIconsMenu" Header="{engine:EngineLang 中等图标}" IsCheckable="True" Tag="Medium" Click="IconSize_Click"/>
+                            <MenuItem x:Name="SmallIconsMenu" Header="{engine:EngineLang 小图标}" IsCheckable="True" Tag="Small" Click="IconSize_Click"/>
+                            <MenuItem x:Name="ListViewMenu" Header="{engine:EngineLang TemplateBrowserList}" IsCheckable="True" Click="ListView_Click"/>
+                            <Separator/>
+                            <MenuItem x:Name="PreviewMenu" Header="{engine:EngineLang TemplateBrowserPreview}" IsCheckable="True" Click="Preview_Click"/>
+                        </MenuItem>
+                    </Menu>
+                </StackPanel>
+                <Border Grid.Column="2" Height="30" Margin="8,0,0,0" Background="{DynamicResource ButtonBackground}" BorderThickness="1" CornerRadius="3">
+                    <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+                        <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/></Trigger></Style.Triggers>
+                    </Style></Border.Style>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.55" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12"/>
+                        <TextBox x:Name="SearchBox" Grid.Column="1" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Padding="0,2" FontSize="12"
+                                 ToolTip="{x:Static properties:Resources.TemplateBrowserSearchHint}" TextChanged="Search_TextChanged" KeyDown="Search_KeyDown"/>
+                        <TextBlock x:Name="SearchPlaceholder" Grid.Column="1" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.45" FontSize="12">
+                            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                            </Style></TextBlock.Style>
+                        </TextBlock>
+                        <Button Grid.Column="2" Click="ClearSearch_Click" Background="Transparent" BorderThickness="0" Padding="0" ToolTip="{x:Static properties:Resources.TemplateBrowserClearSearch}" AutomationProperties.Name="{x:Static properties:Resources.TemplateBrowserClearSearch}">
+                            <Button.Style><Style TargetType="Button" BasedOn="{StaticResource ButtonDefault}">
+                                <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Hidden"/></DataTrigger></Style.Triggers>
+                            </Style></Button.Style>
+                            <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10"/>
+                        </Button>
+                    </Grid>
+                </Border>
+            </Grid>
         </Border>
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions><ColumnDefinition Width="2*" MinWidth="200"/><ColumnDefinition Width="Auto"/><ColumnDefinition x:Name="PreviewColumn" Width="0"/></Grid.ColumnDefinitions>
             <Grid>
                 <ListView x:Name="TemplateList" Style="{StaticResource ListView.Small}" Background="{DynamicResource GlobalBackground}"
@@ -335,13 +335,16 @@
                 <local:TemplateBrowserPreview x:Name="PreviewContent"/>
             </Border>
         </Grid>
-        <Border Grid.Row="3" BorderBrush="{DynamicResource GlobalBorderBrush}" BorderThickness="0,1,0,0" Padding="0,7,0,0" Margin="0,6,0,0">
+        <Border Grid.Row="2" BorderBrush="{DynamicResource GlobalBorderBrush}" BorderThickness="0,1,0,0" Padding="0,7,0,0" Margin="0,6,0,0">
             <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock x:Name="SelectionText" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.65" VerticalAlignment="Center" FontSize="12"/>
                 <TextBlock x:Name="StatusText" Grid.Column="1" Text="{x:Static properties:Resources.TemplateBrowserInteractionHint}" TextTrimming="CharacterEllipsis" Margin="14,0" FontSize="11" Opacity="0.5"
                            ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <TextBlock x:Name="LoadWarningText" Grid.Column="2" Visibility="Collapsed" Margin="0,0,10,0"
+                           MaxWidth="230" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                           Foreground="{DynamicResource GlobalTextBrush}"/>
+                <StackPanel Grid.Column="3" Orientation="Horizontal">
                     <Button Command="ApplicationCommands.Save" Content="{x:Static properties:Resources.Save}" ToolTip="{x:Static properties:Resources.TemplateBrowserSaveHint}" Style="{StaticResource BrowserAction}"/>
                     <Button Click="Close_Click" Content="{x:Static properties:Resources.Close}" ToolTip="{x:Static properties:Resources.TemplateBrowserCloseHint}" Style="{StaticResource BrowserAction}"/>
                 </StackPanel>

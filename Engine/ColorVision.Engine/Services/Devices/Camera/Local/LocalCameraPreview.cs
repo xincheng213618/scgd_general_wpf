@@ -1,4 +1,5 @@
 using ColorVision.Engine.Media;
+using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using FlowEngineLib.Algorithm;
@@ -6,6 +7,7 @@ using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ColorVision.ImageEditor.Tif;
 
@@ -77,6 +79,20 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             return pixels;
         }
 
+        internal PoiMeasurementBuffer? CreateReplayMeasurement()
+        {
+            if (RawCalibration is not { CanReplay: true } snapshot) return null;
+            if (Bitmap.Format == PixelFormats.Rgb48)
+                return new PoiMeasurementBuffer(new RawColorMeasurementSource(Bitmap, snapshot with { InterleavedBgr = false }));
+
+            int stride = checked(Metadata.Width * Metadata.Channels * (Metadata.SourceBpp / 8));
+            byte[] pixels = GC.AllocateUninitializedArray<byte>(checked(stride * Metadata.Height));
+            Bitmap.CopyPixels(pixels, stride, 0);
+            using CVCIEFile raw = CreateExportHeader();
+            raw.Data = pixels;
+            return new PoiMeasurementBuffer(raw, snapshot with { InterleavedBgr = true });
+        }
+
         internal static BitmapSource CreateBitmap(LocalFlowFrame frame)
         {
             using LocalFlowFrameLease lease = frame.Acquire();
@@ -138,6 +154,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         public void Show(ImageView view, bool copyBitmap = true)
         {
             bool fit = view.ViewBitmapSource == null;
+            string? userSelectedLayerId = fit ? null : view.UserSelectedLayerId;
             view.ReleaseImageContent();
             view.IEditorToolFactory.ApplyImageOpenTools(null);
             view.SetLayerController(null);
@@ -151,15 +168,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 || !ReferenceEquals(view.ViewBitmapSource, display) || !ReferenceEquals(view.ImageOpenCompletion, fileOpen)) return;
             var openers = view.IEditorToolFactory.IImageOpens;
             CVRawOpen? rawOpener = openers.GetValueOrDefault(".cvraw") as CVRawOpen ?? openers.GetValueOrDefault(".cvcie") as CVRawOpen;
-            if (CieData.Length > 0 && rawOpener != null)
-            {
-                int cieChannels = CieData.Length / checked(Metadata.Width * Metadata.Height * sizeof(float));
-                if (!rawOpener.TryAttachLiveCvcie(view, (uint)Metadata.Width, (uint)Metadata.Height, (uint)Metadata.CieBpp,
-                    (uint)cieChannels, CieData, (float[])Exposure.Clone(), Bitmap)) return;
-            }
             if (Metadata.Width == Bitmap.PixelWidth && Metadata.Height == Bitmap.PixelHeight
-                && Metadata.SourceBpp is 8 or 16 && Metadata.Channels is 1 or 3)
-                rawOpener?.BindCapturedRawImage(this);
+                && Metadata.SourceBpp is 8 or 16 && Metadata.Channels is 1 or 3 && rawOpener != null
+                && !rawOpener.TryAttachCapturedRaw(view, this, userSelectedLayerId)) return;
             if (fit) view.UpdateZoomAndScale();
             view.SetImageParameterRecord(Parameters);
         }

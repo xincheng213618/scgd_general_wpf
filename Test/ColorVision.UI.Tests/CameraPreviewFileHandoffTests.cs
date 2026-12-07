@@ -7,6 +7,7 @@ using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Layers;
 using ColorVision.ImageEditor.Realtime;
 using ColorVision.ImageEditor.Settings;
 using ColorVision.ImageEditor.Tif;
@@ -193,7 +194,8 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
                 if (withCie)
                 {
                     Assert.Same(opener, view.EditorContext.IImageOpen);
-                    Assert.True(view.Config.GetProperties<bool>("IsCVCIE"));
+                    Assert.False(view.Config.GetProperties<bool>("IsCVCIE"));
+                    Assert.True(view.Config.GetProperties<bool>("HasCieMeasurements"));
                     float[] measured = Measurement!.Borrow((pointer, _) =>
                     {
                         float[] copy = new float[6];
@@ -237,6 +239,121 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             Assert.Equal(raw, Pixels(preview.Bitmap));
         }
         finally { if (held) gate.Release(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CalibratedRawCaptureKeepsRawIdentityAndStickyUserLayerSelection(bool deferred)
+    {
+        RawColorTransformV1 transform = RawColorTransformV1.Create();
+        transform.Coefficients = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+        ColorCalibrationSnapshot calibration = ColorCalibrationSnapshot.Create(transform, 3, 2, 16, [10, 10, 10], "calibrated-capture");
+        string savedPath = Path.Combine(root, "saved.cvraw");
+        LocalCameraPreview saved = CreatePreview(30, calibrated: true);
+        using CVCIEFile raw = saved.CreateExportHeader();
+        raw.Data = saved.CopyExportPixels();
+        Assert.True(CVFileUtil.WriteCVRaw(savedPath, raw));
+        CVFileMetadata.SetProperties(savedPath, saved.CreateExportProperties());
+        WpfTestHost.Invoke(() => CvcieDisplayConfig.Current.EnableTrueColor = true);
+
+        // An uncalibrated frame before the user chooses a layer must not block default true color on the first calibrated frame.
+        WpfTestHost.Invoke(() =>
+        {
+            CreatePreview(5, calibrated: false).Show(view);
+            Assert.Equal("composite", view.SelectedLayer!.Id);
+            Assert.Null(view.UserSelectedLayerId);
+        });
+        await WaitForSourceAsync(() => CreatePreview(10, calibrated: true).Show(view), PixelFormats.Bgr24);
+        WpfTestHost.Invoke(() => Assert.Equal("cie-srgb", view.SelectedLayer!.Id));
+
+        await WaitForSourceAsync(() => Select("composite"), PixelFormats.Rgb48);
+        WpfTestHost.Invoke(() =>
+        {
+            CreatePreview(20, calibrated: true).Show(view);
+            Assert.Equal("composite", view.SelectedLayer!.Id);
+            AssertRawCapture(20);
+        });
+        await OpenAsync(savedPath);
+        WpfTestHost.Invoke(() =>
+        {
+            Assert.Equal("composite", view.SelectedLayer!.Id);
+            AssertRawCapture(30);
+        });
+
+        await WaitForSourceAsync(() => Select("cie-z"), PixelFormats.Gray8);
+        WpfTestHost.Invoke(() =>
+        {
+            CreatePreview(25, calibrated: false).Show(view);
+            Assert.Equal("composite", view.SelectedLayer!.Id);
+            Assert.Equal("cie-z", view.UserSelectedLayerId);
+        });
+        await WaitForSourceAsync(() => CreatePreview(40, calibrated: true).Show(view), PixelFormats.Gray8);
+        await OpenAsync(savedPath);
+        WpfTestHost.Invoke(() =>
+        {
+            Assert.Equal("cie-z", view.SelectedLayer!.Id);
+            Assert.Equal(PixelFormats.Gray8, ((BitmapSource)view.ViewBitmapSource).Format);
+            view.Clear();
+            Assert.Null(view.UserSelectedLayerId);
+        });
+        await OpenAsync(savedPath);
+        WpfTestHost.Invoke(() =>
+        {
+            Assert.Equal("cie-srgb", view.SelectedLayer!.Id);
+            Assert.Equal(PixelFormats.Bgr24, ((BitmapSource)view.ViewBitmapSource).Format);
+        });
+
+        void AssertRawCapture(ushort red)
+        {
+            Assert.False(view.Config.GetProperties<bool>("IsCVCIE"));
+            Assert.True(view.Config.GetProperties<bool>("HasCieMeasurements"));
+            Assert.Equal(CVType.Raw, view.Config.GetProperties<CVType>("FileExtType"));
+            Assert.Equal(new[] { "Composite", "Red", "Green", "Blue" },
+                view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>().Take(4).Select(layer => layer.DisplayName));
+            Assert.Contains(view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>(), layer => layer.Id == "cie-x");
+            Assert.Contains(view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>(), layer => layer.Id == "cie-y");
+            Assert.Contains(view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>(), layer => layer.Id == "cie-z");
+            Assert.Equal(red, BitConverter.ToUInt16(Pixels((BitmapSource)view.ViewBitmapSource)));
+        }
+
+        LocalCameraPreview CreatePreview(ushort red, bool calibrated)
+        {
+            WriteableBitmap bitmap = WpfTestHost.Invoke(() =>
+            {
+                WriteableBitmap result = new(3, 2, 96, 96, PixelFormats.Rgb48, null);
+                ushort[] rgb = Enumerable.Range(0, 6).SelectMany(_ => new ushort[] { red, 2, 3 }).ToArray();
+                result.WritePixels(new Int32Rect(0, 0, 3, 2), rgb, 18, 0);
+                result.Freeze();
+                return result;
+            });
+            byte[] xyz = !calibrated || deferred ? [] : new byte[3 * 2 * 3 * sizeof(float)];
+            if (xyz.Length > 0) Buffer.BlockCopy(Enumerable.Repeat(1f, xyz.Length / sizeof(float)).ToArray(), 0, xyz, 0, xyz.Length);
+            return new LocalCameraPreview
+            {
+                Bitmap = bitmap, CieData = xyz, Exposure = [10, 10, 10], RawCalibration = calibrated ? calibration : null,
+                Metadata = new LocalFrameMetadata { Width = 3, Height = 2, Channels = 3, SourceBpp = 16, CieBpp = 32 },
+                Parameters = new ColorVisionTiffParameters(),
+            };
+        }
+
+        void Select(string id) => view.ComboBoxLayers.SelectedItem = view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>().Single(layer => layer.Id == id);
+
+        async Task WaitForSourceAsync(Action show, PixelFormat format)
+        {
+            TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnLoaded(object? sender, ImageViewImageSourceLoadedEventArgs args)
+            {
+                if (view.ViewBitmapSource is BitmapSource bitmap && bitmap.Format == format) completion.TrySetResult();
+            }
+            WpfTestHost.Invoke(() => view.ImageSourceLoaded += OnLoaded);
+            try
+            {
+                WpfTestHost.Invoke(show);
+                await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            finally { WpfTestHost.Invoke(() => view.ImageSourceLoaded -= OnLoaded); }
+        }
     }
 
     [Theory]

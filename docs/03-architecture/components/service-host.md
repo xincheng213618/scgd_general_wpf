@@ -72,6 +72,12 @@ related: ["platform.system", "platform.startup-integrity", "delivery.update", "d
 
 协议版本错误返回 `unsupported_protocol_version`；身份解析返回false时响应 `untrusted_pipe_client`；票据失败区分 `broker_ticket_required`、`invalid_broker_ticket`、`broker_ticket_scope_mismatch_or_expired`、`broker_ticket_replayed`。命令handler通常将异常转为失败响应，但畸形JSON、身份文件hash读取异常或连接关闭等可能只记日志并结束连接，不能假定每次失败都有结构化错误。
 
+## 本机服务注册恢复
+
+ColorVision 每次启动通过带票据的 `service-check-and-restore` 提交本地 MySQL 实例、`RegistrationCenterService`、`CVMainService_x64` 和 `CVMainService_dev` 的服务名。服务已注册时，代理从 Windows 读取实际程序路径和启动信息到 `HKLM\SOFTWARE\ColorVision\ServiceHost\ServiceRecovery`。通过代理安装成功后也刷新记录。通过代理卸载时先记录当前注册，原文件与恢复记录继续保留。
+
+Windows 注册缺失时，代理按服务名用保存的原程序重新注册并启动。MySQL 复用现有的 `mysqld --install`，沿用原选项文件及数据目录。成功时主程序静默继续。已使用的服务恢复失败时提示原因，原程序文件缺失显示“服务未安装”并标出原路径。未曾安装的可选 CV 服务没有记录时保持安静。
+
 ## 客户端超时与服务停止
 
 ### 通用进程终止

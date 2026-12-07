@@ -20,7 +20,7 @@ public sealed class FlowTemplateManagerWindow : TemplateBrowserWindow
         if (unavailable.Count == 0)
             return;
 
-        HeadingText.Text += " · " + EngineLocalization.Format($"{unavailable.Count} 个本地流程无法读取");
-        HeadingText.ToolTip = string.Join(Environment.NewLine, unavailable.Select(item => $"{item.Name} ({item.Id})"));
+        ShowLoadWarning(EngineLocalization.Format($"{unavailable.Count} 个本地流程无法读取"),
+            string.Join(Environment.NewLine, unavailable.Select(item => $"{item.Name} ({item.Id})")));
     }
 }

@@ -448,8 +448,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
 
             bool keepVideo = Device.DisplayConfig.IsLocalVideoOpen;
             bool hasImage = ImageView.ViewBitmapSource != null;
+            // A delayed persisted notification for an older capture must not replace the latest snapshot.
+            bool autoSelect = !keepVideo && Config.AutoRefreshView
+                && (fromRemoteCapture || !ReferenceEquals(databaseEndpoint, localPreviewEndpoint) || model.Id >= localPreviewResultId);
             bool previousSelectionUpdate = updatingLocalSelection;
-            updatingLocalSelection = previousSelectionUpdate || keepVideo;
+            // History can evict the selected row before inserting its replacement.
+            updatingLocalSelection = previousSelectionUpdate || keepVideo || autoSelect;
             try
             {
                 ViewResultImage? previous = ViewResults.FirstOrDefault(item => item.Id == model.Id);
@@ -465,11 +469,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
                 else
                     ViewResults.Add(result);
 
-                // A delayed persisted notification for an older capture must not replace the latest snapshot.
-                if (!keepVideo && Config.AutoRefreshView
-                    && (fromRemoteCapture || !ReferenceEquals(databaseEndpoint, localPreviewEndpoint) || model.Id >= localPreviewResultId)
-                    && _viewResults.ContainsId(model.Id))
+                if (autoSelect && _viewResults.ContainsId(model.Id))
                 {
+                    updatingLocalSelection = previousSelectionUpdate;
                     ViewResultImage? previousAutoSelection = capturePreservingViewport;
                     capturePreservingViewport = hasImage ? result : null;
                     try { listView1.SelectedItem = result; }

@@ -1,3 +1,4 @@
+using ColorVision.Core;
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Messages;
@@ -104,6 +105,56 @@ public sealed partial class CameraResultSelectionTests
             await control.DisconnectAsyncClient();
             WpfTestHost.Invoke(fixture.Dispose);
         }
+    }
+
+    [Fact]
+    public async Task CalibratedCaptureBeforeLayoutKeepsPendingFirstFitAcrossTrueColorSwitch()
+    {
+        await WpfTestHost.Invoke(async () =>
+        {
+            using var fixture = new ResultViewFixture();
+            ImageView view = fixture.View.ImageView;
+            view.IEditorToolFactory.IImageOpens.TryAdd(".cvraw", new CVRawOpen(view.EditorContext));
+            CvcieDisplayConfig.Current.EnableTrueColor = true;
+            Window window = new() { Content = fixture.View, Width = 800, Height = 600, ShowActivated = false, ShowInTaskbar = false };
+            try
+            {
+                Matrix previous = new(2, 0, 0, 2, 17, 23);
+                view.Zoombox1.RestoreView(previous);
+                WriteableBitmap rawBitmap = new(8, 6, 96, 96, PixelFormats.Rgb48, null);
+                rawBitmap.WritePixels(new Int32Rect(0, 0, 8, 6), Enumerable.Repeat((ushort)100, 8 * 6 * 3).ToArray(), 8 * 6, 0);
+                rawBitmap.Freeze();
+                RawColorTransformV1 transform = RawColorTransformV1.Create();
+                transform.Coefficients = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+                TaskCompletionSource srgbLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                void OnLoaded(object? s, ImageViewImageSourceLoadedEventArgs e)
+                {
+                    if (view.ViewBitmapSource is BitmapSource b && b.Format == PixelFormats.Bgr24) srgbLoaded.TrySetResult();
+                }
+                view.ImageSourceLoaded += OnLoaded;
+                try
+                {
+                    fixture.View.ShowLocalResult(null, new LocalCameraPreview
+                    {
+                        Bitmap = rawBitmap, CieData = [], Exposure = [1, 1, 1],
+                        RawCalibration = ColorCalibrationSnapshot.Create(transform, 8, 6, 16, [1, 1, 1], "fit"),
+                        Metadata = new LocalFrameMetadata { Width = 8, Height = 6, Channels = 3, SourceBpp = 16, CieBpp = 32 },
+                        Parameters = new(),
+                    }, forceDisplay: true, focusFrame: false);
+                    await srgbLoaded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                }
+                finally { view.ImageSourceLoaded -= OnLoaded; }
+
+                Assert.Equal("cie-srgb", view.SelectedLayer?.Id);
+                Assert.Equal(previous, view.Zoombox1.ContentMatrix);
+
+                window.Show();
+                window.UpdateLayout();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Assert.NotEqual(previous, view.Zoombox1.ContentMatrix);
+            }
+            finally { window.Close(); }
+        });
     }
 
     [Fact]

@@ -47,6 +47,60 @@ public sealed class CloudDriveTransferTests : IDisposable
         });
     }
 
+    [Fact]
+    public void CompletedItemsEnterSearchableHistoryAndBatchRemovalPreservesOriginals()
+    {
+        var store = new CloudDriveStore(_directory);
+        string[] files = ["measurement.csv", "reference.png", "capture.png"];
+        var paths = files.Select(name => Path.Combine(_directory, name)).ToArray();
+        foreach (var path in paths)
+            File.WriteAllBytes(path, []);
+        using var http = new HttpClient(new UploadServer());
+
+        WpfTestHost.Invoke(() =>
+        {
+            var manager = new CloudDriveManager(store, _server, http);
+            var window = new CloudDriveWindow(manager);
+            try
+            {
+                var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
+                var history = Assert.IsType<RadioButton>(window.FindName("HistoryTab"));
+                var queue = Assert.IsType<RadioButton>(window.FindName("QueueTab"));
+                var search = Assert.IsType<TextBox>(window.FindName("SearchBox"));
+                manager.AddPaths([.. paths, paths[0]]);
+                Assert.Equal(3, list.Items.Count);
+
+                history.IsChecked = true;
+                Assert.Empty(list.Items);
+                var uploaded = manager.Items.Single(item => item.SourcePath == paths[0]);
+                uploaded.ShareUrl = "https://fixture.invalid/transfer/share/measurement";
+                uploaded.Refresh();
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Assert.Same(uploaded, Assert.Single(list.Items));
+                search.Text = "measurement";
+                Assert.Same(uploaded, Assert.Single(list.Items));
+                search.Text = "reference";
+                Assert.Empty(list.Items);
+
+                queue.IsChecked = true;
+                foreach (var item in list.Items)
+                    list.SelectedItems.Add(item);
+                var remove = Assert.IsType<Button>(window.FindName("RemoveButton"));
+                Assert.True(remove.IsEnabled);
+                remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, remove));
+
+                Assert.Empty(list.Items);
+                Assert.Same(uploaded, Assert.Single(manager.Items));
+                Assert.Equal(files[0], Assert.Single(store.Load(_server.AbsoluteUri).Items).DisplayName);
+                Assert.All(paths, path => Assert.True(File.Exists(path)));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Theory]
     [InlineData(64 * 1024, 64 * 1024)]
     [InlineData(8 * 1024 * 1024, 1024 * 1024)]

@@ -12,7 +12,7 @@ related: ["engine.index", "operations.camera"]
 
 本方案的目标是：本地相机流程节点在 `SaveFiles=false` 时，也能把当前帧显示到所绑定设备的 `ViewCamera`，不借助临时 CVRAW/CVCIE 文件，不永久保留每帧，也不承诺重新打开无文件历史结果。
 
-**本地流程取图已有统一 CVRAW 显示链，本文保留无文件手动预览及后续优化设计。** `LocalCameraNode` 先完成校正、CVRAW 像素和色度参数写入，再创建或保存结果模型，通过现有 `ResultMessageBus` 一次通知相机视图。视图使用消息附带的模型进入 `ShowResult`，按 `FileUrl` 读取缓存或磁盘；不再同时提交独立预览请求。直接刷新与切换结果使用同一色度测量和图层初始化，本地相机节点不额外复制预览 RAW/CIE。L/BV 本地转发、主面板手动取图和独立自动曝光仍由 `LocalCameraPreview` 生成独立冻结位图和可选 CIE 快照，沿 `AttachLiveCvcie` 挂载。自动刷新关闭时只登记结果，显式手动取图仍显示；仅缓存结果被淘汰后不能重新打开。
+**本地流程取图已有统一 CVRAW 显示链，本文保留无文件手动预览及后续优化设计。** `LocalCameraNode` 先完成校正、CVRAW 像素和色度参数写入，再创建或保存结果模型，通过现有 `ResultMessageBus` 一次通知相机视图。视图使用消息附带的模型进入 `ShowResult`，按 `FileUrl` 读取缓存或磁盘；不再同时提交独立预览请求。直接刷新与切换结果使用同一色度测量和图层初始化，本地相机节点不额外复制预览 RAW/CIE。L/BV 本地转发、主面板手动取图和独立自动曝光仍由 `LocalCameraPreview` 生成独立冻结位图和可选 CIE 快照，通过 `TryAttachCapturedRaw` 挂载并保留 RAW 身份与原始通道。自动刷新关闭时只登记结果，显式手动取图仍显示；仅缓存结果被淘汰后不能重新打开。
 
 下文的独立 Preview Publisher、Off/Raw/FullCie 模式、可取消的后台转换调度和零拷贝优化仍未实现，不能视为现有功能。无文件手动预览的同步复制/位图转换仍增加取图耗时，Dispatcher 按设备仅保留一个最新待显示请求；高分辨率连续流程的内存和延迟仍需硬件验收。
 
@@ -91,7 +91,7 @@ RAW 与 CIE 可能处于不同翻转状态：只翻转最终 CIE 的流程，原
 
 ### CIE 使用当前测量与图层契约
 
-`CVRawOpen.AttachLiveCvcie` 接收 byte[]，由 `PoiMeasurementBuffer` 保留托管平面 CIE，测量时短暂固定数组并交给本地 `opencv_helper.dll`。图层控制器共享该 CIE 数据。主面板保留独立的可编辑显示，恢复 Composite 时复用相机预览已经持有的冻结原图。未传入捕获快照的接入方沿用图层控制器保存原图的行为。
+`CVRawOpen.TryAttachCapturedRaw` 为相机内存预览保留 CVRAW 身份并接入色度测量；`PoiMeasurementBuffer` 可使用已计算的托管平面 CIE，也可按当前显示方向从 RAW 回放校正。纯内存 CIE 仍可通过 `CVRawOpen.AttachLiveCvcie` 接入。图层控制器共享同一测量来源，主面板保留独立的可编辑显示，恢复 Composite 时复用相机预览已经持有的冻结原图。
 
 因此 FullCie 的指针优化需要覆盖 PoiMeasurementBuffer、测量调用与图层读取的共同所有权；仅把测量接口换成 IntPtr 不能替代当前挂载链，也不能证明零拷贝或 native 已接管数据。
 

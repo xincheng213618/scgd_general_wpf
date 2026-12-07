@@ -73,6 +73,8 @@ public sealed class CloudDriveItem : ViewModelBase
         OnPropertyChanged(string.Empty);
     }
 
+    internal void RefreshShareAvailability() => OnPropertyChanged(nameof(CanShare));
+
     public static string FormatSize(long bytes) => bytes switch
     {
         >= 1024L * 1024 * 1024 => $"{bytes / (1024d * 1024 * 1024):0.##} GB",

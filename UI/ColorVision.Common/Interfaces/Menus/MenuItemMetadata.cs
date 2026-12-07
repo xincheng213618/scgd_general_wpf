@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace ColorVision.UI.Menus
@@ -21,6 +22,10 @@ namespace ColorVision.UI.Menus
         public object? Icon { get; set; }
 
         public ICommand? Command { get; set; }
+
+        /// <summary>Optional popup for a right-hand toolbar button. Hosts without popup support can use Command.</summary>
+        public ContextMenu? ContextMenu { get; set; }
+
         public Visibility Visibility { get; set; }
         public bool? IsChecked { get; set; }
 

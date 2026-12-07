@@ -38,6 +38,8 @@ namespace ColorVision.UI.ServiceHost
 
         Task<ServiceHostResponse> RepairMySqlServiceAsync(string serviceName, string mysqldExePath, int timeoutSeconds = 60, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
 
+        Task<ServiceHostResponse> CheckAndRestoreServiceAsync(string serviceName, int timeoutSeconds = 60, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
+
         Task<ServiceHostResponse> InstallMySqlFromZipAsync(string serviceName, string zipFilePath, string targetDirectory, int port, string rootPassword, string appUser, string appPassword, string database, int timeoutSeconds = 120, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
 
         Task<ServiceHostResponse> InstallServiceAsync(string serviceName, string executablePath, string? displayName = null, string? description = null, string startType = "delayed-auto", bool startAfterInstall = false, int timeoutSeconds = 45, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
@@ -236,6 +238,12 @@ namespace ColorVision.UI.ServiceHost
                 },
                 timeout ?? TimeSpan.FromSeconds(90),
                 cancellationToken);
+        }
+
+        public Task<ServiceHostResponse> CheckAndRestoreServiceAsync(string serviceName, int timeoutSeconds = 60, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+        {
+            return SendAsync("service-check-and-restore", new { serviceName, timeoutSeconds },
+                timeout ?? TimeSpan.FromSeconds(90), cancellationToken);
         }
 
         public Task<ServiceHostResponse> InstallMySqlFromZipAsync(string serviceName, string zipFilePath, string targetDirectory, int port, string rootPassword, string appUser, string appPassword, string database, int timeoutSeconds = 120, TimeSpan? timeout = null, CancellationToken cancellationToken = default)

@@ -80,6 +80,7 @@ public sealed class CalibratedRawDisplayTests
                 {
                     Assert.Equal(id, view.SelectedLayer!.Id);
                     if (id == "cie-srgb") AssertTrueColor(view);
+                    if (id == "composite") AssertRawComposite(view, bpp, full);
                     Assert.Equal(path, view.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath));
                     Assert.False(view.Config.GetProperties<bool>("IsCVCIE"));
                     Assert.True(view.Config.GetProperties<bool>("HasCieMeasurements"));
@@ -95,6 +96,23 @@ public sealed class CalibratedRawDisplayTests
             if (view != null) WpfTestHost.Invoke(view.Dispose);
             TestEnvironment.SetConfig(previous);
             File.Delete(path);
+        }
+
+        static void AssertRawComposite(ImageView view, int bpp, byte full)
+        {
+            var bitmap = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
+            Assert.Equal(bpp == 8 ? PixelFormats.Bgr24 : PixelFormats.Rgb48, bitmap.Format);
+            int bytesPerChannel = bpp / 8;
+            byte[] pixels = new byte[4 * 3 * bytesPerChannel];
+            bitmap.CopyPixels(new Int32Rect(0, 0, 4, 1), pixels, pixels.Length, 0);
+            ushort Sample(int pixel, int channel) => bpp == 8
+                ? pixels[pixel * 3 + channel]
+                : BinaryPrimitives.ReadUInt16LittleEndian(pixels.AsSpan((pixel * 3 + channel) * 2));
+            // Pixel 0 = Red, Pixel 1 = Green, Pixel 2 = Blue; Bgr24 stores B,G,R while Rgb48 stores R,G,B.
+            Assert.Equal(full, Sample(0, bpp == 8 ? 2 : 0));
+            Assert.Equal(full, Sample(1, 1));
+            Assert.Equal(full, Sample(2, bpp == 8 ? 0 : 2));
+            Assert.Equal(0, Sample(3, 0));
         }
 
         static void AssertTrueColor(ImageView view)

@@ -149,7 +149,8 @@ namespace ColorVision.Engine.Templates
 
             this.PreviewKeyDown += (s, e) =>
             {
-                if (e.Key == Key.Escape && TemplateSearchBar.Visibility == Visibility.Visible && TemplateGrid.IsKeyboardFocusWithin)
+                if (e.Key == Key.Escape && TemplateSearchBar.Visibility == Visibility.Visible &&
+                    (TemplateGrid.IsKeyboardFocusWithin || TemplateSearchBar.IsKeyboardFocusWithin))
                 {
                     CloseTemplateSearch();
                     e.Handled = true;

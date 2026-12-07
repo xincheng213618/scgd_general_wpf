@@ -370,13 +370,22 @@ namespace ColorVision
                 Padding = new Thickness(0),
                 Margin = new Thickness(0, 0, 5, 0),
                 Content = NormalizeRightMenuIcon(item.Icon),
-                Command = item.Command,
+                Command = item.ContextMenu == null ? item.Command : null,
+                ContextMenu = item.ContextMenu,
                 ToolTip = item.Header,
                 Tag = item
             };
+            if (item.ContextMenu is { } menu)
+                button.Click += (_, _) => OpenRightMenu(button, menu);
             if (!string.IsNullOrWhiteSpace(item.Header))
                 System.Windows.Automation.AutomationProperties.SetName(button, item.Header);
             return button;
+        }
+
+        internal static void OpenRightMenu(FrameworkElement anchor, ContextMenu menu)
+        {
+            menu.PlacementTarget = anchor;
+            menu.IsOpen = true;
         }
 
         private static object? NormalizeRightMenuIcon(object? icon)

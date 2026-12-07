@@ -1,3 +1,4 @@
+using ColorVision.UI.ServiceHost;
 using log4net;
 using System;
 using System.Threading.Tasks;
@@ -16,6 +17,21 @@ namespace ColorVision.ServiceHost
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ServiceHostStartupUpdateChecker));
         private static bool _isChecking;
+
+        internal static async Task CheckBeforeServiceRecoveryAsync()
+        {
+            try
+            {
+                Version? packaged = ColorVisionServiceHostManager.GetExecutableVersion(ServiceHostProtocol.PackageExecutablePath);
+                Version? installed = ColorVisionServiceHostManager.GetExecutableVersion(ServiceHostProtocol.InstalledExecutablePath);
+                if (packaged != null && installed != null && packaged > installed)
+                    await CheckAndUpdateAsync();
+            }
+            catch (Exception ex)
+            {
+                log.Warn("Unable to verify the service host version before service recovery.", ex);
+            }
+        }
 
         public static async Task CheckAndUpdateAsync()
         {

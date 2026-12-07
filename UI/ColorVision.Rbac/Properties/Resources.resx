@@ -521,4 +521,24 @@
   <data name="释放本机" xml:space="preserve"><value>释放本机</value></data>
   <data name="云盘正在上传，请先暂停，再添加图像。" xml:space="preserve"><value>云盘正在上传，请先暂停，再添加图像。</value></data>
   <data name="所有文件|*.*" xml:space="preserve"><value>所有文件|*.*</value></data>
+  <data name="添加文件" xml:space="preserve"><value>添加文件</value></data>
+  <data name="添加文件夹" xml:space="preserve"><value>添加文件夹</value></data>
+  <data name="上传队列" xml:space="preserve"><value>上传队列</value></data>
+  <data name="已上传" xml:space="preserve"><value>已上传</value></data>
+  <data name="搜索已上传文件" xml:space="preserve"><value>搜索已上传文件</value></data>
+  <data name="搜索文件名" xml:space="preserve"><value>搜索文件名</value></data>
+  <data name="二维码" xml:space="preserve"><value>二维码</value></data>
+  <data name="分享链接" xml:space="preserve"><value>分享链接</value></data>
+  <data name="分享已过期" xml:space="preserve"><value>分享已过期</value></data>
+  <data name="移出队列" xml:space="preserve"><value>移出队列</value></data>
+  <data name="拖入文件或文件夹，或使用上方按钮添加。" xml:space="preserve"><value>拖入文件或文件夹，或使用上方按钮添加。</value></data>
+  <data name="暂无上传记录。" xml:space="preserve"><value>暂无上传记录。</value></data>
+  <data name="没有匹配的上传记录。" xml:space="preserve"><value>没有匹配的上传记录。</value></data>
+  <data name="已添加 {0} 项。" xml:space="preserve"><value>已添加 {0} 项。</value></data>
+  <data name="已添加 {0} 项，跳过 {1} 个重复或不存在的路径。" xml:space="preserve"><value>已添加 {0} 项，跳过 {1} 个重复或不存在的路径。</value></data>
+  <data name="已移除 {0} 条本机记录。" xml:space="preserve"><value>已移除 {0} 条本机记录。</value></data>
+  <data name="已移除本机记录，部分临时压缩包未能清理。" xml:space="preserve"><value>已移除本机记录，部分临时压缩包未能清理。</value></data>
+  <data name="移除 {0} 条本机记录？已经发出的分享链接在原有效期内仍可使用。" xml:space="preserve"><value>移除 {0} 条本机记录？已经发出的分享链接在原有效期内仍可使用。</value></data>
+  <data name="移出选中的 {0} 项？本机续传记录将一并移除。" xml:space="preserve"><value>移出选中的 {0} 项？本机续传记录将一并移除。</value></data>
+  <data name="本次完成 {0} / {1} 项，可在“已上传”中分享。" xml:space="preserve"><value>本次完成 {0} / {1} 项，可在“已上传”中分享。</value></data>
 </root>

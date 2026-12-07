@@ -65,6 +65,8 @@ namespace ColorVision.ImageEditor
         public ImagePresentation Presentation => _presentation;
         public bool EnableEditorImageServices { get; set; } = true;
         public ImageLayerDescriptor? SelectedLayer { get; private set; }
+        private string? _userSelectedLayerId;
+        public string? UserSelectedLayerId => _userSelectedLayerId;
         public bool AutoFollowImageGroup
         {
             get => _imageGroup.AutoFollow;
@@ -846,6 +848,7 @@ namespace ColorVision.ImageEditor
 
         public void Clear()
         {
+            _userSelectedLayerId = null;
             long releasedBytes = Math.Max(ImageMemoryReclaimer.GetPixelBytes(_document.Source),
                 ImageMemoryReclaimer.GetPixelBytes(Presentation.DisplaySource));
             _drawing.CancelPendingZoom();
@@ -1078,7 +1081,7 @@ namespace ColorVision.ImageEditor
         private void SetImageSourceCore(ImageSource imageSource, bool enableEditorImageServices, bool configureDefaultLayerController,
             ImageDocumentMutationKind mutationKind, bool? hasPixelEdits = null)
         {
-            _drawing.CancelPendingZoom();
+            if (mutationKind != ImageDocumentMutationKind.DisplayLayerChanged) _drawing.CancelPendingZoom();
             _channels.CancelPending();
             if (!_session.TryReplaceSource(imageSource, enableEditorImageServices, () => _isLayerSelectorEnabled = enableEditorImageServices,
                 mutationKind, hasPixelEdits))
@@ -1164,6 +1167,7 @@ namespace ColorVision.ImageEditor
             }
 
             SelectedLayer = layer;
+            _userSelectedLayerId = layer.Id;
             if (_layerController is BitmapImageLayerController)
             {
                 if (_channels.SelectChannel(layer.SourceChannelIndex ?? -1, preferStream: true,
@@ -1185,6 +1189,14 @@ namespace ColorVision.ImageEditor
         {
             _channels.SelectChannel(channel, frozenSource: _document.CaptureFrozenRgb48ChannelSource());
         }
+
+        /// <summary>Applies the selected source channel to a newly published image.</summary>
+        public void ApplySelectedSourceChannel()
+        {
+            ExtractChannel(GetSelectedLayerSourceChannelIndex());
+            EditorContext.ProcessingContext.DisplayEffects.RefreshForSelectedLayer();
+        }
+
         public void UpdateZoomAndScale() => _drawing.ZoomToFit();
 
 

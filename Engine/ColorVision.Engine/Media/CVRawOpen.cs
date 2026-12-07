@@ -676,26 +676,11 @@ namespace ColorVision.Engine.Media
         }
 
         public void AttachLiveCvcie(ImageView imageView, uint width, uint height, uint bpp, uint channels, byte[] xyzData, float[] exposure)
-            => TryAttachLiveCvcie(imageView, width, height, bpp, channels, xyzData, exposure, frozenComposite: null);
-
-        internal bool TryAttachLiveCvcie(ImageView imageView, uint width, uint height, uint bpp, uint channels, byte[] xyzData,
-            float[] exposure, WriteableBitmap? frozenComposite)
         {
-            var display = imageView.ViewBitmapSource as WriteableBitmap;
-            if (frozenComposite != null && (!frozenComposite.IsFrozen || display == null || frozenComposite.Format != display.Format
-                || frozenComposite.PixelWidth != display.PixelWidth || frozenComposite.PixelHeight != display.PixelHeight))
-                throw new ArgumentException("The frozen composite must match the published capture bitmap.", nameof(frozenComposite));
-
-            long revision = imageView.ImageRevision;
-            long contentVersion = imageView.ContentVersion;
-            Task fileOpen = imageView.ImageOpenCompletion;
-
-            bool OwnsDisplay(long version) => frozenComposite == null
-                || (imageView.IsCurrentImageRevision(revision) && imageView.ContentVersion == version
-                    && ReferenceEquals(imageView.ViewBitmapSource, display) && ReferenceEquals(imageView.ImageOpenCompletion, fileOpen));
+            if (imageView.ViewBitmapSource is not WriteableBitmap source) return;
+            string? userSelectedLayerId = imageView.UserSelectedLayerId;
 
             imageView.ReleaseImageContent();
-            if (!OwnsDisplay(contentVersion + 1)) return false;
             PoiMeasurementBuffer measurementBuffer = new(
                 xyzData,
                 checked((int)width),
@@ -707,41 +692,102 @@ namespace ColorVision.Engine.Media
             ShowDateFilePath = false;
             Points.Clear();
             RegisterBufferLifecycle(imageView);
-
             _probeOptions = CvcieMouseProbeOptions.GetOrCreate(imageView);
 
             imageView.Config.SetImageMetadata("FileExtType", CVType.CIE, nameof(CVRawOpen), "当前视图以本地内存 CVCIE 结果接入");
             imageView.Config.SetOpenerRuntime("IsCVCIE", true, nameof(CVRawOpen), "当前视图是否由 CVCIE 打开器接管");
+            imageView.Config.SetOpenerRuntime("HasCieMeasurements", true, nameof(CVRawOpen), "当前内存 CVCIE 提供色度测量数据");
             imageView.Config.SetOpenerRuntime("Exp", exposure, nameof(CVRawOpen), "当前内存 CVCIE 曝光数组");
 
             imageView.EditorContext.IImageOpen = this;
             imageView.AttachImageContentCapability(this);
 
-            if (!OwnsDisplay(contentVersion + 2)) return false;
-            if (imageView.ViewBitmapSource is WriteableBitmap source)
+            CVCIEFile xyz = new()
             {
-                CVCIEFile xyz = new()
-                {
-                    Cols = checked((int)width), Rows = checked((int)height), Bpp = checked((int)bpp),
-                    Channels = checked((int)channels), FileExtType = CVType.CIE, Data = xyzData,
-                };
-                imageView.SetLayerController(CvRawLayerController.CreateLive(imageView, xyz, frozenComposite ?? source, "composite"));
-                if (!OwnsDisplay(contentVersion + 2)) return false;
-                if (CvcieDisplayConfig.Current.EnableTrueColor && CvcieSrgbRenderer.Supports(xyz.Channels, xyz.Bpp))
-                {
-                    foreach (ColorVision.ImageEditor.Layers.ImageLayerDescriptor layer in imageView.ComboBoxLayers.Items)
-                    {
-                        if (layer.Id == "cie-srgb")
-                        {
-                            imageView.ComboBoxLayers.SelectedItem = layer;
-                            break;
-                        }
-                    }
-                }
+                Cols = checked((int)width), Rows = checked((int)height), Bpp = checked((int)bpp),
+                Channels = checked((int)channels), FileExtType = CVType.CIE, Data = xyzData,
+            };
+            CvRawLayerController controller = CvRawLayerController.CreateLive(imageView, xyz, source, "composite");
+            imageView.SetLayerController(controller);
+
+            string requestedLayerId = userSelectedLayerId ?? (CvcieDisplayConfig.Current.EnableTrueColor ? "cie-srgb" : "composite");
+            if (requestedLayerId != "composite"
+                && controller.Layers.FirstOrDefault(layer => layer.Id == requestedLayerId) is { Kind: ColorVision.ImageEditor.Layers.ImageLayerKind.Derived } selected)
+            {
+                _ = controller.SelectLayerAsync(selected, syncControllerSelection: true);
             }
-            // Initial layer selection can change the display revision while retaining this CIE owner.
-            return frozenComposite == null || (imageView.ContentVersion == contentVersion + 2
-                && ReferenceEquals(imageView.ImageContentCapability, this) && ReferenceEquals(imageView.ImageOpenCompletion, fileOpen));
+        }
+
+        internal bool TryAttachCapturedRaw(ImageView imageView, LocalCameraPreview capture, string? userSelectedLayerId)
+        {
+            var display = imageView.ViewBitmapSource as WriteableBitmap;
+            WriteableBitmap frozenComposite = capture.Bitmap;
+            if (!frozenComposite.IsFrozen || display == null || frozenComposite.Format != display.Format
+                || frozenComposite.PixelWidth != display.PixelWidth || frozenComposite.PixelHeight != display.PixelHeight)
+                throw new ArgumentException("The frozen composite must match the published capture bitmap.", nameof(capture));
+
+            long revision = imageView.ImageRevision;
+            long contentVersion = imageView.ContentVersion;
+            Task fileOpen = imageView.ImageOpenCompletion;
+
+            bool OwnsDisplay(long version) => imageView.IsCurrentImageRevision(revision)
+                && imageView.ContentVersion == version
+                && ReferenceEquals(imageView.ViewBitmapSource, display)
+                && ReferenceEquals(imageView.ImageOpenCompletion, fileOpen);
+
+            imageView.ReleaseImageContent();
+            if (!OwnsDisplay(contentVersion + 1)) return false;
+
+            var metadata = capture.Metadata;
+            CVCIEFile? xyz = capture.CieData.Length == 0 ? null : new CVCIEFile
+            {
+                Cols = metadata.Width, Rows = metadata.Height, Bpp = metadata.CieBpp,
+                Channels = capture.CieData.Length / checked(metadata.Width * metadata.Height * (metadata.CieBpp / 8)),
+                FileExtType = CVType.CIE, Data = capture.CieData,
+            };
+            PoiMeasurementBuffer? measurementBuffer = xyz != null
+                ? new PoiMeasurementBuffer(xyz.Data, xyz.Cols, xyz.Rows, xyz.Bpp, xyz.Channels)
+                : capture.CreateReplayMeasurement();
+            ReplaceMeasurementBuffer(measurementBuffer);
+
+            ShowDateFilePath = false;
+            Points.Clear();
+            if (measurementBuffer != null)
+            {
+                RegisterBufferLifecycle(imageView);
+                _probeOptions = CvcieMouseProbeOptions.GetOrCreate(imageView);
+                InstallProfileSources(measurementBuffer, capture.RawCalibration);
+            }
+
+            BindCapturedRawImage(capture);
+            imageView.Config.SetOpenerRuntime("IsCVCIE", false, nameof(CVRawOpen), "相机捕获保持 RAW 身份");
+            imageView.Config.SetOpenerRuntime("HasCieMeasurements", measurementBuffer != null, nameof(CVRawOpen), "当前采集是否提供色度测量数据");
+            imageView.Config.SetOpenerRuntime("Exp", (float[])capture.Exposure.Clone(), nameof(CVRawOpen), "本次采集曝光数组");
+            if (measurementBuffer != null) imageView.AttachImageContentCapability(this);
+
+            long attachedVersion = contentVersion + (measurementBuffer != null ? 2 : 1);
+            if (!OwnsDisplay(attachedVersion)) return false;
+
+            string requestedLayerId = userSelectedLayerId ?? (CvcieDisplayConfig.Current.EnableTrueColor ? "cie-srgb" : "composite");
+            bool selectRawChannel = metadata.Channels >= 3 && requestedLayerId is "red" or "green" or "blue";
+            CvRawLayerController controller = CvRawLayerController.CreateCapturedRaw(imageView, capture, xyz,
+                measurementBuffer?.RawSource, selectRawChannel ? requestedLayerId : "composite");
+            imageView.SetLayerController(controller);
+            if (!OwnsDisplay(attachedVersion)) return false;
+
+            if (selectRawChannel)
+            {
+                imageView.ApplySelectedSourceChannel();
+            }
+            else if (requestedLayerId != "composite"
+                && controller.Layers.FirstOrDefault(layer => layer.Id == requestedLayerId) is { Kind: ColorVision.ImageEditor.Layers.ImageLayerKind.Derived } derived)
+            {
+                _ = controller.SelectLayerAsync(derived, syncControllerSelection: true);
+            }
+
+            return imageView.ContentVersion == attachedVersion
+                && ReferenceEquals(imageView.EditorContext.IImageOpen, this)
+                && ReferenceEquals(imageView.ImageOpenCompletion, fileOpen);
         }
 
 
@@ -1125,7 +1171,7 @@ namespace ColorVision.Engine.Media
                 ? capturedRaw : null;
         }
 
-        internal void BindCapturedRawImage(LocalCameraPreview capture)
+        private void BindCapturedRawImage(LocalCameraPreview capture)
         {
             _capturedRaw = capture;
             ImageViewConfig config = EditorContext.Config;
@@ -1223,11 +1269,12 @@ namespace ColorVision.Engine.Media
             // Config.ClearProperties normally does this first. Also protect callers that invoke the opener directly.
             ReplaceMeasurementBuffer(null);
             CvcieDisplayConfig displayConfig = CvcieDisplayConfig.Current;
-            bool preferSrgb = displayConfig.EnableTrueColor;
             CvcieBrightnessMode brightnessMode = displayConfig.BrightnessMode;
             double referenceWhite = displayConfig.ReferenceWhiteLuminance;
             ImageView view = context.ImageView;
             var initialTarget = (Source: view.ViewBitmapSource, Revision: view.ImageRevision, ContentVersion: view.ContentVersion);
+            string? userSelectedLayer = initialTarget.Source != null ? view.UserSelectedLayerId : null;
+            bool preferSrgb = userSelectedLayer == null ? displayConfig.EnableTrueColor : userSelectedLayer == "cie-srgb";
             var reusableRawLayout = initialTarget.Source is WriteableBitmap { IsFrozen: false } bitmap
                 ? (bitmap.PixelWidth, bitmap.PixelHeight, bitmap.Format) : default;
 
@@ -1427,20 +1474,41 @@ namespace ColorVision.Engine.Media
                     }
                     CVCIEFile cVCIEFile = displaySource?.File ?? viewMetadata?.Header
                         ?? throw new InvalidDataException($"CVCIE 文件头无效：{requestedFilePath}");
-                    if (isRaw && preferSrgb && viewMetadata?.Calibration is { CanReplay: true, Channels: 3 } calibration)
+                    string sourceLayerId = "composite";
+                    WriteableBitmap? cieChannelBitmap = null;
+                    if (cVCIEFile.Channels >= 3 && !usesLuminance && srgb == null && userSelectedLayer is "red" or "green" or "blue")
+                        sourceLayerId = userSelectedLayer;
+                    if (isRaw && viewMetadata?.Calibration is { CanReplay: true } calibration)
                     {
+                        int cieChannel = userSelectedLayer switch
+                        {
+                            "cie-x" when calibration.Channels == 3 => 0,
+                            "cie-y" => 1,
+                            "cie-z" when calibration.Channels == 3 => 2,
+                            _ => -1,
+                        };
                         try
                         {
-                            // The file-open gate owns these RAW pixels until publication. Replay without allocating full XYZ planes.
-                            using RawColorMeasurementSource rawColor = new(cVCIEFile, calibration);
-                            srgb = await CvcieSrgbRenderer.RenderRawForDisplayAsync(rawColor, brightnessMode, referenceWhite,
-                                view.Dispatcher, CvRawLayerController.DisplayCacheBudgetBytes, cancellationToken);
-                            displayBitmap = srgb;
+                            if (preferSrgb && calibration.Channels == 3)
+                            {
+                                // The file-open gate owns these RAW pixels until publication. Replay without allocating full XYZ planes.
+                                using RawColorMeasurementSource rawColor = new(cVCIEFile, calibration);
+                                srgb = await CvcieSrgbRenderer.RenderRawForDisplayAsync(rawColor, brightnessMode, referenceWhite,
+                                    view.Dispatcher, CvRawLayerController.DisplayCacheBudgetBytes, cancellationToken);
+                                displayBitmap = srgb;
+                            }
+                            else if (cieChannel >= 0)
+                            {
+                                using RawColorMeasurementSource rawColor = new(cVCIEFile, calibration);
+                                cieChannelBitmap = CvRawLayerController.LoadRawCieChannel(rawColor, cieChannel, cancellationToken);
+                                displayBitmap = cieChannelBitmap;
+                                sourceLayerId = userSelectedLayer!;
+                            }
                         }
                         catch (OperationCanceledException) { throw; }
                         catch (Exception ex)
                         {
-                            log.Warn($"CVRAW 真彩转换失败，回退原图：{requestedFilePath}", ex);
+                            log.Warn($"CVRAW 色度图层显示失败，回退原图：{requestedFilePath}", ex);
                         }
                     }
                     if (stagedRaw is { } rawDisplay)
@@ -1477,7 +1545,7 @@ namespace ColorVision.Engine.Media
                         WriteableBitmap? editableDisplay = displaySource?.StreamedRaw != null || stagedRaw.HasValue || stagedFloatDisplay
                             || (isRaw && srgb is { IsFrozen: false }) ? displayBitmap : null;
                         (ImageSource? Source, long Revision, long ContentVersion)? stagingTarget =
-                            editableDisplay != null || cachedRawReuse.HasValue || (isRaw && srgb != null) ? initialTarget : null;
+                            editableDisplay != null || cachedRawReuse.HasValue || (isRaw && (srgb != null || cieChannelBitmap != null)) ? initialTarget : null;
                         if (displayBitmap is { IsFrozen: true } frozen && EditableBitmapCopy.ShouldCopyInBackground(frozen))
                         {
                             editableDisplay = await EditableBitmapCopy.CreateAsync(frozen, cancellationToken);
@@ -1512,9 +1580,10 @@ namespace ColorVision.Engine.Media
                         bool hasRgbLayers = cVCIEFile.Channels >= 3 && (isCie && srgb != null
                             ? associatedSource != null : !usesLuminance);
                         CvRawLayerController? controller = InitializeCvFileView(view, requestedFilePath,
-                            srgb != null ? "cie-srgb" : usesLuminance ? "cie-y" : "composite", hasRgbLayers, viewMetadata, cVCIEFile, fileRevision);
+                            srgb != null ? "cie-srgb" : usesLuminance ? "cie-y" : sourceLayerId, hasRgbLayers, viewMetadata, cVCIEFile, fileRevision);
                         VerifyStagingTarget(stagingTarget);
                         if (srgb != null) controller?.CacheSrgb(srgb, brightnessMode, referenceWhite);
+                        else if (cieChannelBitmap != null) controller?.CacheLayer(sourceLayerId, cieChannelBitmap, brightnessMode, referenceWhite);
 
                         WriteableBitmap source;
                         bool preservesView = false;
@@ -1587,6 +1656,8 @@ namespace ColorVision.Engine.Media
                         VerifyPublishedSource();
                         view.AttachImageContentCapability(this);
                         VerifyOpenTarget(checkCancellation: !cachedPixelsCommitted);
+                        if (controller?.DefaultLayer?.SourceChannelIndex != null)
+                            view.ApplySelectedSourceChannel();
                         published = true;
 
                         void VerifyPublishedSource()

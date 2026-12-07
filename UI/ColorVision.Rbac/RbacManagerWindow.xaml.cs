@@ -1,54 +1,17 @@
-using LocalizedText = global::ColorVision.Rbac.DisplayText;
 #pragma warning disable CA1822,CA1860,CS8625
 using ColorVision.Common.MVVM;
 using ColorVision.Database;
 using ColorVision.Rbac.Services;
 using ColorVision.Themes;
-using ColorVision.UI;
 using ColorVision.UI.Authorizations;
-using ColorVision.UI.Menus;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace ColorVision.Rbac
 {
-    public class MenuRbacManager : IRightMenuItemProvider
-    {
-        public IEnumerable<MenuItemMetadata> GetMenuItems()
-        {
-            var icon = new TextBlock
-            {
-                FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                FontSize = 15,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Text = "\uE77B",
-                TextAlignment = TextAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            icon.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
-
-            return new[]
-            {
-                new MenuItemMetadata
-                {
-                    Header = ColorVision.Solution.Properties.Resources.UserCenter,
-                    Order = 300,
-                    Command = new RelayCommand(_ => new RbacManagerWindow
-                    {
-                        Owner = Application.Current.GetActiveWindow(),
-                        WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    }.ShowDialog()),
-                    Icon = icon,
-                }
-            };
-        }
-    }
-
     /// <summary>
     /// 用户资料、应用使用情况和流程执行概览。
     /// </summary>
@@ -164,20 +127,6 @@ namespace ColorVision.Rbac
         private void Window_Closed(object? sender, EventArgs e) => Dispose();
 
         private void OpenActivation_Click(object sender, RoutedEventArgs e) => new Activation.ActivationWindow { Owner = this }.ShowDialog();
-
-        private void OpenCloudDrive_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                CloudDrive.CloudDriveWindow.ShowCloudDrive();
-                // Release the modal user center so uploads can continue while using the application.
-                Close();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, LocalizedText.Get("云盘"), MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
 
         public void Dispose()
         {
@@ -350,43 +299,8 @@ namespace ColorVision.Rbac
 
         private async void BtnLogout_Click(object sender, RoutedEventArgs e)
         {
-            var result = MessageBox.Show(LocalizedText.Get("确定要退出登录吗？"), LocalizedText.Get("退出登录"), MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (result != MessageBoxResult.Yes)
+            if (!await Manager.LogoutAsync(this) || !IsVisible)
                 return;
-
-            if (!string.IsNullOrEmpty(Config.SessionToken))
-            {
-                try
-                {
-                    await Manager.SessionService.RevokeSessionAsync(Config.SessionToken);
-                }
-                catch
-                {
-                }
-            }
-
-            try
-            {
-                if (Config.LoginResult?.User != null)
-                {
-                    await Manager.AuditLogService.AddAsync(
-                        Config.LoginResult.User.Id,
-                        Config.LoginResult.User.Username,
-                        "user.logout",
-                        $"用户退出登录，设备: {Environment.MachineName}");
-                }
-            }
-            catch
-            {
-            }
-
-            Config.LoginResult = new Dtos.LoginResultDto();
-            Config.SessionToken = string.Empty;
-            Config.RememberMe = false;
-            Config.SavedUsername = string.Empty;
-            Authorization.Instance.SubjectId = null;
-            Authorization.Instance.PermissionMode = PermissionMode.Guest;
-            ConfigService.Instance.Save<RbacManagerConfig>();
 
             var loginWindow = new LoginWindow
             {

@@ -63,7 +63,7 @@ pwsh -NoProfile -File .\Scripts\build_setup.ps1
 
 ## 内网更新跳板
 
-内网客户机可通过一台同时能访问官方更新服务、也能被客户机访问的 Windows 电脑更新。已安装 ColorVision 的电脑可在「应用与工具 → 内部工具 → 更新跳板」中配置。未安装 ColorVision 的跳板机可使用单独构建和分发的 `ColorVisionUpdateRelay.exe`。
+内网客户机可通过一台同时能访问官方更新服务、也能被客户机访问的 Windows 电脑更新。已安装 ColorVision 的电脑可在「应用与工具 → 更新跳板」中配置。未安装 ColorVision 的跳板机可使用单独构建和分发的 `ColorVisionUpdateRelay.exe`。
 
 1. 在跳板机打开「跳板机」页，点击「开启转发」并确认 Windows 管理员授权。内置工具配置 TCP 9998 到官方更新服务器，使用 IP Helper 和入站防火墙规则 `ColorVision Update Relay`。可用「测试转发」检查版本接口，再复制客户机可访问的本机地址。若同端口已有其它转发，工具会报告冲突。
 2. 在客户机的「客户机」页填写跳板机 IPv4 地址，选择「测试连接」或「添加更新源」。端口默认为 9998。工具将地址追加到现有更新源，按原有顺序尝试连接。客户机使用应用内设置时无需提权。只在使用独立 EXE 的「客户机」页配置早期客户端时写入 hosts。切换到应用内配置前，可用独立 EXE 移除它以前写入的映射。

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Shell;
+using System.Windows.Threading;
 
 namespace ColorVision.Windowing;
 
@@ -25,9 +26,27 @@ internal static class CompactTitleBarActions
         foreach (Button button in actionButtons)
         {
             var item = new MenuItem { Header = button.ToolTip ?? Properties.Resources.CompactTitleBarMoreActions };
-            item.SetBinding(MenuItem.CommandProperty, new Binding(nameof(Button.Command)) { Source = button });
-            item.SetBinding(MenuItem.CommandParameterProperty, new Binding(nameof(Button.CommandParameter)) { Source = button });
-            item.SetBinding(MenuItem.CommandTargetProperty, new Binding(nameof(Button.CommandTarget)) { Source = button, TargetNullValue = button });
+            if (button.ContextMenu is { } actionMenu)
+            {
+                item.Click += (_, _) =>
+                {
+                    if (menu.PlacementTarget is FrameworkElement anchor)
+                    {
+                        // Let the overflow menu release mouse capture before opening the next menu.
+                        anchor.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                        {
+                            if (anchor.IsVisible)
+                                MainWindow.OpenRightMenu(anchor, actionMenu);
+                        });
+                    }
+                };
+            }
+            else
+            {
+                item.SetBinding(MenuItem.CommandProperty, new Binding(nameof(Button.Command)) { Source = button });
+                item.SetBinding(MenuItem.CommandParameterProperty, new Binding(nameof(Button.CommandParameter)) { Source = button });
+                item.SetBinding(MenuItem.CommandTargetProperty, new Binding(nameof(Button.CommandTarget)) { Source = button, TargetNullValue = button });
+            }
             item.SetBinding(UIElement.IsEnabledProperty, new Binding(nameof(Button.IsEnabled)) { Source = button });
             menu.Items.Add(item);
         }

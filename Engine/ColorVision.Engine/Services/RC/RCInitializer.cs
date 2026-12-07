@@ -1,4 +1,4 @@
-﻿#pragma warning disable
+#pragma warning disable
 using ColorVision.Common.MVVM;
 using ColorVision.Common.Utilities;
 using ColorVision.Engine.MQTT;
@@ -11,7 +11,6 @@ using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.ServiceProcess;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -92,12 +91,12 @@ namespace ColorVision.Engine.Services.RC
 
     public class RCInitializer : InitializerBase, IInitializerDependencies
     {
-        private static readonly ILog log = LogManager.GetLogger(typeof(TemplateInitializer));
+        private static readonly ILog log = LogManager.GetLogger(typeof(RCInitializer));
 
 
         public override string Name => nameof(RCInitializer);
         public override int Order => 4;
-        public System.Collections.Generic.IReadOnlyCollection<string> Dependencies => [nameof(MQTT.MqttInitializer)];
+        public System.Collections.Generic.IReadOnlyCollection<string> Dependencies => [nameof(MQTT.MqttInitializer), nameof(MySqlInitializer)];
 
 
         public async Task SetServiceConfig()
@@ -108,121 +107,40 @@ namespace ColorVision.Engine.Services.RC
 
         public override async Task InitializeAsync()
         {
-
-            bool isConnect = await MqttRCService.GetInstance().Connect();
-            if (isConnect)
-            {
-                _ = Task.Run(SetServiceConfig);
-                return;
-            }
+            const string registrationCenter = nameof(ServiceConfig.RegistrationCenterService);
+            ServiceConfig configuration = ServiceConfig.Instance;
+            ServiceHostResponse registration = await StartupManagedService.CheckAsync(
+                registrationCenter, !string.IsNullOrWhiteSpace(configuration.RegistrationCenterService));
 
             try
             {
-                ServiceController serviceController = new ServiceController("RegistrationCenterService");
-                try
+                MqttRCService service = MqttRCService.GetInstance();
+                if (!await service.Connect() && registration.Success)
                 {
-                    var status = serviceController.Status; // 如果服务不存在会抛出异常
-                    log.Info("检测到本地注册中心配置, 正在尝试启动");
-
-                    if (status == ServiceControllerStatus.Stopped || status == ServiceControllerStatus.Paused)
+                    if ((bool?)registration.Data?["running"] != true)
                     {
-                        ServiceHostResponse response = await ColorVisionServiceHostClient.Default.StartServiceAsync(
-                            "RegistrationCenterService",
-                            timeoutSeconds: 45,
-                            timeout: TimeSpan.FromSeconds(60));
-
-                        if (!response.Success)
-                        {
-                            log.Info($"ColorVisionServiceHost 启动 RegistrationCenterService 服务失败：{response.Message}");
-                            return;
-                        }
+                        ServiceHostResponse started = await ColorVisionServiceHostClient.Default.StartServiceAsync(
+                            registrationCenter, timeout: TimeSpan.FromSeconds(60));
+                        if (started.Success)
+                            await service.Connect();
+                        else
+                            StartupManagedService.NotifyFailure(registrationCenter, started.Message);
                     }
-                    else if (status == ServiceControllerStatus.Running)
+                    else
                     {
-                        log.Info("RegistrationCenterService 服务已在运行。");
+                        await service.Connect();
                     }
-
-                    isConnect = await MqttRCService.GetInstance().Connect();
-                    if (isConnect) return;
-                }
-                catch (InvalidOperationException)
-                {
-                    if (File.Exists(ServiceConfig.Instance.RegistrationCenterService))
-                    {
-                        bool rcInstalled = await InstallMissingServiceViaServiceHostAsync(
-                            "RegistrationCenterService",
-                            ServiceConfig.Instance.RegistrationCenterService,
-                            startAfterInstall: true);
-
-                        await InstallMissingServiceViaServiceHostAsync(
-                            "CVMainService_x64",
-                            ServiceConfig.Instance.CVMainService_x64,
-                            startAfterInstall: false);
-
-                        await InstallMissingServiceViaServiceHostAsync(
-                            "CVMainService_dev",
-                            ServiceConfig.Instance.CVMainService_dev,
-                            startAfterInstall: false);
-
-                        if (rcInstalled)
-                        {
-                            isConnect = await MqttRCService.GetInstance().Connect();
-                            if (isConnect) return;
-                        }
-                    }
-
-
-                    log.Info("未检测到 RegistrationCenterService 服务，请确认已正确安装。");
-                    return;
                 }
             }
             catch (Exception ex)
             {
-                log.Error(ex);
-                return;
+                log.Warn("启动阶段连接或启动注册中心失败。", ex);
             }
+
+            await Task.WhenAll(
+                StartupManagedService.CheckAsync(nameof(ServiceConfig.CVMainService_x64), !string.IsNullOrWhiteSpace(configuration.CVMainService_x64)),
+                StartupManagedService.CheckAsync(nameof(ServiceConfig.CVMainService_dev), !string.IsNullOrWhiteSpace(configuration.CVMainService_dev)));
+            _ = Task.Run(SetServiceConfig);
         }
-
-        private static async Task<bool> InstallMissingServiceViaServiceHostAsync(string serviceName, string? executablePath, bool startAfterInstall)
-        {
-            if (string.IsNullOrWhiteSpace(executablePath) || !File.Exists(executablePath))
-                return false;
-
-            if (ServiceExists(serviceName))
-                return true;
-
-            log.Info($"{serviceName} 服务未安装，正在通过 ColorVisionServiceHost 静默安装。");
-            ServiceHostResponse response = await ColorVisionServiceHostClient.Default.InstallServiceAsync(
-                serviceName,
-                executablePath,
-                displayName: serviceName,
-                description: $"ColorVision service: {serviceName}",
-                startAfterInstall: startAfterInstall,
-                timeoutSeconds: 45,
-                timeout: TimeSpan.FromSeconds(90));
-
-            if (!response.Success)
-            {
-                log.Warn($"ColorVisionServiceHost 安装 {serviceName} 失败：{response.Message}");
-                return false;
-            }
-
-            return true;
-        }
-
-        private static bool ServiceExists(string serviceName)
-        {
-            try
-            {
-                using ServiceController serviceController = new(serviceName);
-                _ = serviceController.Status;
-                return true;
-            }
-            catch (InvalidOperationException)
-            {
-                return false;
-            }
-        }
-
     }
 }

@@ -2,7 +2,6 @@
 using ColorVision.Common.ThirdPartyApps;
 using ColorVision.Themes;
 using ColorVision.UI.Authorizations;
-using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -30,9 +29,7 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
             }
         }
 
-        private ObservableCollection<ThirdPartyAppInfo> _allApps = new();
-        private List<ThirdPartyAppGroupItem> _groups = new();
-        private string _allGroupsLabel = string.Empty;
+        private readonly ThirdPartyAppManager _appManager = ThirdPartyAppManager.GetInstance();
         private CustomAppsConfig _customConfig = null!;
         private CancellationTokenSource? _loadCancellation;
         private Authorization? _authorization;
@@ -46,80 +43,19 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
         private async void Window_Initialized(object sender, EventArgs e)
         {
             _customConfig = CustomAppsConfig.Instance;
-            _allGroupsLabel = GetResourceString("ThirdPartyAppsAll", "All");
             _authorization = Authorization.Instance;
             if (_authorization != null)
                 _authorization.PermissionModeChanged += Authorization_PermissionModeChanged;
 
-            SearchBox.ToolTip = Properties.Resources.Search;
             BtnAddApp.ToolTip = Properties.Resources.CustomApp_AddTooltip;
             BtnAddScript.ToolTip = Properties.Resources.CustomApp_AddScriptTooltip;
-            BtnRefresh.ToolTip = Properties.Resources.Refresh;
 
-            _allApps = ThirdPartyAppManager.GetInstance().Apps;
             await ReloadAllAppsAsync();
         }
 
-        private void RefreshGroups()
-        {
-            var authorizedApps = _allApps.Where(app => app.IsAuthorized).ToList();
-            _groups = authorizedApps
-                .GroupBy(GetDisplayGroupKey)
-                .OrderBy(group => group.Key.Category)
-                .ThenBy(group => group.Min(app => app.Order))
-                .ThenBy(group => group.Key.Group, StringComparer.CurrentCultureIgnoreCase)
-                .Select(group => new ThirdPartyAppGroupItem(
-                    GetDisplayGroupName(group.Key),
-                    group.Count(),
-                    group.Key))
-                .ToList();
-
-            GroupListBox.Items.Clear();
-            GroupListBox.Items.Add(new ThirdPartyAppGroupItem(_allGroupsLabel, authorizedApps.Count, null, true));
-            foreach (var group in _groups)
-            {
-                GroupListBox.Items.Add(group);
-            }
-            GroupListBox.SelectedIndex = 0;
-        }
-
-        private void GroupListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            ApplyFilter();
-        }
-
-        private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            ApplyFilter();
-        }
-
-        private void ApplyFilter()
-        {
-            string keyword = SearchBox.Text.Trim();
-            ThirdPartyAppGroupItem? selectedGroup = GroupListBox.SelectedItem as ThirdPartyAppGroupItem;
-
-            IEnumerable<ThirdPartyAppInfo> filtered = _allApps.Where(app => app.IsAuthorized);
-
-            if (selectedGroup is { IsAll: false, GroupKey: not null })
-            {
-                filtered = filtered.Where(app => GetDisplayGroupKey(app) == selectedGroup.GroupKey.Value);
-            }
-
-            if (!string.IsNullOrEmpty(keyword))
-            {
-                filtered = filtered.Where(app =>
-                    (app.Name?.Contains(keyword, StringComparison.OrdinalIgnoreCase) ?? false)
-                    || (app.Group?.Contains(keyword, StringComparison.OrdinalIgnoreCase) ?? false));
-            }
-
-            var result = filtered.OrderBy(a => a.Order).ThenBy(a => a.Name).ToList();
-            AppsListBox.ItemsSource = result;
-            AppCountText.Text = string.Format(
-                CultureInfo.CurrentUICulture,
-                GetResourceString("ThirdPartyAppsCountFormat", "{0} apps"),
-                result.Count);
-            CurrentGroupText.Text = selectedGroup?.DisplayName ?? _allGroupsLabel;
-        }
+        private void UpdateAppList() =>
+            AppsListBox.ItemsSource = _appManager.Apps.Where(app => app.IsAuthorized)
+                .OrderBy(app => app.Order).ThenBy(app => app.Name).ToList();
 
         private void AppsListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
@@ -240,14 +176,9 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
                 MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
                 _customConfig.Entries.Remove(entry);
-                _allApps.Remove(app);
-                RefreshGroups();
+                _appManager.Apps.Remove(app);
+                UpdateAppList();
             }
-        }
-
-        private async void BtnRefresh_Click(object sender, RoutedEventArgs e)
-        {
-            await ReloadAllAppsAsync(forceReload: true, forceProviderRefresh: true);
         }
 
         private async void BtnAddApp_Click(object sender, RoutedEventArgs e)
@@ -272,14 +203,11 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
             }
         }
 
-        private async Task ReloadAllAppsAsync(bool forceReload = false, bool forceProviderRefresh = false)
+        private async Task ReloadAllAppsAsync(bool forceReload = false)
         {
-            var manager = ThirdPartyAppManager.GetInstance();
-            if (!forceReload && manager.IsLoaded)
+            if (!forceReload && _appManager.IsLoaded)
             {
-                _allApps = manager.Apps;
-                RefreshGroups();
-                ApplyFilter();
+                UpdateAppList();
                 return;
             }
 
@@ -291,15 +219,7 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
 
             try
             {
-                await manager.LoadAppsAsync(
-                    forceReload: forceReload,
-                    forceProviderRefresh: forceProviderRefresh,
-                    cancellationToken: cancellation.Token);
-                if (cancellation.IsCancellationRequested)
-                    return;
-
-                _allApps = manager.Apps;
-                RefreshGroups();
+                await _appManager.LoadAppsAsync(forceReload: forceReload, cancellationToken: cancellation.Token);
             }
             catch (OperationCanceledException)
             {
@@ -314,7 +234,7 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
                 {
                     _loadCancellation = null;
                     SetLoadingState(false);
-                    ApplyFilter();
+                    UpdateAppList();
                 }
 
                 cancellation.Dispose();
@@ -323,50 +243,12 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
 
         private void SetLoadingState(bool isLoading)
         {
-            BtnRefresh.IsEnabled = !isLoading;
             BtnAddApp.IsEnabled = !isLoading;
             BtnAddScript.IsEnabled = !isLoading;
-            SearchBox.IsEnabled = !isLoading;
+            LoadingText.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
 
             if (isLoading)
-            {
-                AppCountText.Text = $"{Properties.Resources.Loading}...";
-                CurrentGroupText.Text = Properties.Resources.Loading;
                 AppsListBox.ItemsSource = null;
-                GroupListBox.Items.Clear();
-            }
-        }
-
-        private static string GetCategoryDisplayName(ThirdPartyAppCategory category)
-        {
-            bool isChinese = IsChineseUICulture();
-            return category switch
-            {
-                ThirdPartyAppCategory.Internal => GetResourceString("ThirdPartyAppsCategoryInternal", isChinese ? "内部工具" : "Internal Tools"),
-                ThirdPartyAppCategory.System => Properties.Resources.SystemTools,
-                ThirdPartyAppCategory.External => GetResourceString("ThirdPartyAppsCategoryExternal", isChinese ? "外部应用" : "External Apps"),
-                ThirdPartyAppCategory.Custom => GetResourceString("ThirdPartyAppsCategoryCustom", isChinese ? "自定义" : "Custom"),
-                _ => category.ToString(),
-            };
-        }
-
-        private static ThirdPartyAppGroupKey GetDisplayGroupKey(ThirdPartyAppInfo app)
-        {
-            string group = app.Category is ThirdPartyAppCategory.External or ThirdPartyAppCategory.Custom
-                ? app.Group?.Trim() ?? string.Empty
-                : string.Empty;
-            return new ThirdPartyAppGroupKey(app.Category, group);
-        }
-
-        private static string GetDisplayGroupName(ThirdPartyAppGroupKey key)
-        {
-            string category = GetCategoryDisplayName(key.Category);
-            return string.IsNullOrWhiteSpace(key.Group) ? category : $"{category} · {key.Group}";
-        }
-
-        private static bool IsChineseUICulture()
-        {
-            return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase);
         }
 
         protected override void OnClosed(EventArgs e)
@@ -383,36 +265,9 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
         {
             Dispatcher.InvokeAsync(() =>
             {
-                if (!IsLoaded)
-                    return;
-
-                RefreshGroups();
-                ApplyFilter();
+                if (IsLoaded && _loadCancellation == null)
+                    UpdateAppList();
             });
-        }
-
-        private static string GetResourceString(string key, string fallback)
-        {
-            return Properties.Resources.ResourceManager.GetString(key, CultureInfo.CurrentUICulture) ?? fallback;
-        }
-
-        internal readonly record struct ThirdPartyAppGroupKey(ThirdPartyAppCategory Category, string Group);
-
-        public sealed class ThirdPartyAppGroupItem
-        {
-            internal ThirdPartyAppGroupItem(string name, int count, ThirdPartyAppGroupKey? groupKey, bool isAll = false)
-            {
-                Name = name;
-                Count = count;
-                GroupKey = groupKey;
-                IsAll = isAll;
-            }
-
-            public string Name { get; }
-            public string DisplayName => Name;
-            public int Count { get; }
-            internal ThirdPartyAppGroupKey? GroupKey { get; }
-            public bool IsAll { get; }
         }
     }
 }
