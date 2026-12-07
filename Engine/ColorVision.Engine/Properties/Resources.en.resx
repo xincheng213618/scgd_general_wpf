@@ -7453,6 +7453,8 @@ Continue investigating with the original error below.</value></data>
   <data name="固定像素 ROI；0,0,0,0 使用整图。" xml:space="preserve"><value>Fixed pixel ROI. Use 0,0,0,0 for the full image.</value></data>
   <data name="留空使用算法服务的数据基础路径/服务标识/Data/当天日期；填写则覆盖默认目录。" xml:space="preserve"><value>Leave blank to use the algorithm service's data root/service ID/Data/current date. Enter a path to override that folder.</value></data>
   <data name="要计算的 POI 模板；上游为本地灯珠点集时使用该点集，无需选择模板且测量明细不入库。" xml:space="preserve"><value>POI template to calculate. With an upstream local LED point set, the node uses those points without a template and does not save measurement details to the database.</value></data>
+  <data name="保存到数据库" xml:space="preserve"><value>Save to Database</value></data>
+  <data name="关闭时仍向下游传递 POI 结果，结果列表中只显示已入库的 POI。" xml:space="preserve"><value>When disabled, the node still passes its POI results downstream. The results list shows database records only.</value></data>
   <data name="图像基础调整" xml:space="preserve"><value>Basic image adjustments</value></data>
   <data name="曝光补偿 (EV)" xml:space="preserve"><value>Exposure compensation (EV)</value></data>
   <data name="数字曝光补偿，范围 -5 到 5 EV。" xml:space="preserve"><value>Digital exposure compensation, from -5 to 5 EV.</value></data>

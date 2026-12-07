@@ -31,13 +31,12 @@ public sealed class LocalSpectrumCalibrationNode : LocalFlowNodeBase
 
     protected override LocalNodeExecutionResult ExecuteLocal(CVStartCFC action)
     {
-        if (!TryGetInputMasterResult(action, 0, out int poiId, out int poiType, out _)
-            || poiId <= 0
-            || !action.RuntimeResources.TryGet(LocalPoiCalculator.ResultResourceKey(poiId), out LocalPoiResultSet? poi) || poi == null
+        if (!TryGetInputMasterResult(action, 0, out int poiId, out int poiType, out string? poiHandle)
             || !action.TryGetCurrentFrame(out LocalFlowFrame? frame) || frame == null
             || poiType != (int)LocalPoiCalculator.ResolveResultType(frame.Metadata.Channels)
+            || LocalPoiCalculator.ResolveInputResult(action, poiId, poiHandle) is not LocalPoiResultSet poi
             || poi.FrameId != frame.FrameId.ToString("N"))
-            throw new InvalidOperationException("IN_POI 必须连接同一相机帧已入库的本地 POI 结果。单通道接亮度 POI，三通道接 XYZ POI。");
+            throw new InvalidOperationException("IN_POI 必须连接本次运行中同一相机帧的本地 POI 结果。单通道接亮度 POI，三通道接 XYZ POI。");
         if (!TryGetInputMasterResult(action, 1, out int spectrumId, out int spectrumType, out _)
             || spectrumId <= 0 || spectrumType != 300)
             throw new InvalidOperationException("IN_SPE 必须连接本次光谱仪的亮度测量结果。");

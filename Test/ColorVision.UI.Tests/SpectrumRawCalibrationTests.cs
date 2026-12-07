@@ -8,12 +8,14 @@ using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.POI;
+using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.Engine.Templates.POI.POIGenCali;
 using ColorVision.FileIO;
 using CVCommCore.CVAlgorithm;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using MQTTMessageLib.Algorithm;
+using Newtonsoft.Json.Linq;
 using SqlSugar;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -376,6 +378,94 @@ public sealed class SpectrumRawCalibrationTests
     }
 
     [Fact]
+    public void MemoryOnlyReferenceFeedsSpectrumCorrectionAndOnlyFinalPoiIsPersisted()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-spectrum-memory-poi-");
+        try
+        {
+            WpfTestHost.Invoke(() =>
+            {
+                var template = new TemplateModel<PoiParam>(directory.Name, LuminancePoiTemplate(1));
+                TemplatePoi.Params.Add(template);
+                try
+                {
+                    var endpoint = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
+                    {
+                        ConnectionString = $"Data Source={Path.Combine(directory.FullName, "results.db")};Pooling=False",
+                        DbType = DbType.Sqlite, IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
+                    }));
+                    using var db = endpoint.CreateDbClient();
+                    db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(SpectumResultEntity), typeof(MeasureResultImgModel),
+                        typeof(AlgResultMasterModel), typeof(PoiPointResultModel));
+
+                    var camera = new CVStartCFC(directory.Name) { PersistResults = true };
+                    using var resources = camera.RuntimeResources;
+                    var batch = new MeasureBatchModel { Code = camera.SerialNumber };
+                    FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
+                    int spectrumId = db.Insertable(new SpectumResultEntity { BatchId = batch.Id, fPh = 210 }).ExecuteReturnIdentity();
+                    var spectrum = new CVStartCFC(camera);
+                    spectrum.MasterValue(null!, spectrumId, 300);
+
+                    string path = Path.Combine(directory.FullName, "camera.cvraw");
+                    using CVCIEFile raw = WriteRaw(path, monochrome: true);
+                    MonochromeSnapshot().Save(path, true);
+                    LocalFlowFrame frame = LocalFrameFileService.Load(path);
+                    frame.MasterId = 117;
+                    camera.SetCurrentFrame(frame);
+                    camera.MasterValue(null!, frame.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
+
+                    var referenceAction = new CVStartCFC(camera);
+                    var referenceNode = new LocalPoiNode { POITempName = template.Key, SaveResultToDatabase = false };
+                    var reference = Assert.IsType<LocalPoiNodeResultData>(ExecuteLocalNode(referenceNode, referenceAction, camera));
+                    Assert.Equal(0, reference.MasterId);
+                    Assert.Equal((int)ViewResultAlgType.POI_Y, reference.MasterResultType);
+                    Assert.False(reference.DatabasePersisted);
+                    Assert.True(reference.MemoryOnly);
+                    Assert.Null(reference.ResultCsvFile);
+                    Assert.Equal(reference.ResultHandle, referenceAction.Data["MasterValue"]);
+                    Assert.True(resources.TryGet(reference.ResultHandle!, out LocalPoiResultSet? referencePoints));
+                    Assert.Equal(70f, Assert.IsType<POIResultDataCIEY>(Assert.Single(referencePoints!.Points).Value).Y);
+                    Assert.Empty(directory.EnumerateFiles("*.csv"));
+                    Assert.Empty(db.Queryable<AlgResultMasterModel>().ToList());
+                    Assert.Empty(db.Queryable<PoiPointResultModel>().ToList());
+
+                    var corrected = new CVStartCFC(referenceAction);
+                    ExecuteLocalNode(new LocalSpectrumCalibrationNode(), corrected, referenceAction, spectrum);
+                    MeasureResultImgModel calibrated = Assert.Single(db.Queryable<MeasureResultImgModel>().ToList());
+                    SpectrumColorCorrection audit = ColorCalibrationSnapshot.Read(calibrated.RawFile!, raw)!.SpectrumCorrection!;
+                    Assert.Equal(0, audit.PoiMasterId);
+                    Assert.Equal(spectrumId, audit.SpectrumMasterId);
+                    Assert.Equal(70d, audit.ReferenceLuminance);
+                    Assert.Equal(210d, audit.SpectrumLuminance);
+
+                    var finalAction = new CVStartCFC(corrected);
+                    var finalNode = new LocalPoiNode { POITempName = template.Key };
+                    Assert.True(finalNode.SaveResultToDatabase);
+                    var final = Assert.IsType<LocalPoiNodeResultData>(ExecuteLocalNode(finalNode, finalAction, corrected));
+                    Assert.True(final.DatabasePersisted);
+                    Assert.Equal((int)ViewResultAlgType.POI_Y, final.MasterResultType);
+                    AlgResultMasterModel result = Assert.Single(db.Queryable<AlgResultMasterModel>().ToList());
+                    Assert.Equal(final.MasterId, result.Id);
+                    Assert.Equal(batch.Id, result.BatchId);
+                    JObject resultParameters = JObject.Parse(result.Params!);
+                    Assert.Equal(calibrated.Id, resultParameters.Value<int>("CieMasterId"));
+                    Assert.Equal("RAW", resultParameters.Value<string>("InputBuffer"));
+                    PoiPointResultModel detail = Assert.Single(db.Queryable<PoiPointResultModel>().ToList());
+                    Assert.Equal(result.Id, detail.Pid);
+                    Assert.Equal("Reference", detail.PoiName);
+                    Assert.Equal(210f, JObject.Parse(detail.Value!).Value<float>("Y"));
+                }
+                finally { TemplatePoi.Params.Remove(template); }
+            });
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles()) file.Delete();
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public void ReferenceMustBeUniqueAndInvalidDataCannotProduceMatrix()
     {
         LocalPoiResultSet poi = new() { Points = [Point(), Point()] };
@@ -442,11 +532,7 @@ public sealed class SpectrumRawCalibrationTests
         {
             var action = new CVStartCFC(correctedImage) { PersistResults = false };
             var node = new LocalPoiNode { POITempName = template.Key };
-            node.Create();
-            using var execution = node.CreateCompatibilityExecution(new CVMQTTRequest { SerialNumber = correctedImage.SerialNumber }, null, correctedImage);
-            execution.Bind(action);
-            execution.Execute();
-            var measured = Assert.IsType<LocalPoiNodeResultData>(execution.Complete(action));
+            var measured = Assert.IsType<LocalPoiNodeResultData>(ExecuteLocalNode(node, action, correctedImage));
             Assert.Equal((int)ViewResultAlgType.POI_Y, measured.MasterResultType);
             Assert.True(action.RuntimeResources.TryGet(measured.ResultHandle!, out LocalPoiResultSet? result));
             return Assert.IsType<POIResultDataCIEY>(Assert.Single(result!.Points).Value).Y;
@@ -455,6 +541,15 @@ public sealed class SpectrumRawCalibrationTests
         {
             TemplatePoi.Params.Remove(template);
         }
+    }
+
+    private static object? ExecuteLocalNode(LocalFlowNodeBase node, CVStartCFC action, params CVStartCFC[] inputs)
+    {
+        node.Create();
+        using var execution = node.CreateCompatibilityExecution(new CVMQTTRequest { SerialNumber = action.SerialNumber }, null, inputs);
+        execution.Bind(action);
+        execution.Execute();
+        return execution.Complete(action);
     }
 
     private static PoiParam LuminancePoiTemplate(int row) => new()

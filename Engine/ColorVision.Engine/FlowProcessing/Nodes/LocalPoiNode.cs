@@ -47,6 +47,11 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         [Browsable(false)]
         public string POIReviseTempName { get => _POIReviseTempName; set { _POIReviseTempName = value ?? string.Empty; OnPropertyChanged(); } }
 
+        private bool saveResultToDatabase = true;
+
+        [Category("本地 POI"), STNodeProperty("保存到数据库", "关闭时仍向下游传递 POI 结果，结果列表中只显示已入库的 POI。", true)]
+        public bool SaveResultToDatabase { get => saveResultToDatabase; set { saveResultToDatabase = value; OnPropertyChanged(); } }
+
         private string resultDirectory = string.Empty;
         [Category("本地 POI"), STNodeProperty("本地结果目录", "仅内存测量时可选的 CSV 输出目录（绝对路径）；留空不写文件，不写数据库。", true)]
         public string ResultDirectory { get => resultDirectory; set { resultDirectory = value ?? string.Empty; OnPropertyChanged(); } }
@@ -91,7 +96,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     int totalTime = checked((int)Math.Min(stopwatch.ElapsedMilliseconds, int.MaxValue));
                     ViewResultAlgType resultType = LocalPoiCalculator.ResolveResultType(frame.Metadata.Channels);
                     action.RuntimeResources.StopToken.ThrowIfCancellationRequested();
-                    if (pointSet != null || !action.PersistResults)
+                    if (pointSet != null || !action.PersistResults || !SaveResultToDatabase)
                     {
                         (string handle, string? csvFile) = LocalPoiCalculator.StoreRuntimeResult(action, result, resultType, ResultDirectory);
                         action.SetCurrentFrame(currentFrame);

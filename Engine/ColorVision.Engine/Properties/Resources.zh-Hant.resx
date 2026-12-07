@@ -8421,6 +8421,8 @@
   <data name="固定像素 ROI；0,0,0,0 使用整图。" xml:space="preserve"><value>固定畫素 ROI；0,0,0,0 使用整圖。</value></data>
   <data name="留空使用算法服务的数据基础路径/服务标识/Data/当天日期；填写则覆盖默认目录。" xml:space="preserve"><value>留空使用演算法服務的資料基礎路徑/服務標識/Data/當天日期；填寫則覆蓋預設目錄。</value></data>
   <data name="要计算的 POI 模板；上游为本地灯珠点集时使用该点集，无需选择模板且测量明细不入库。" xml:space="preserve"><value>要計算的 POI 範本；上游為本地燈珠點集時使用該點集，無需選擇範本且測量明細不入庫。</value></data>
+  <data name="保存到数据库" xml:space="preserve"><value>儲存到資料庫</value></data>
+  <data name="关闭时仍向下游传递 POI 结果，结果列表中只显示已入库的 POI。" xml:space="preserve"><value>關閉時仍向下游傳遞 POI 結果，結果清單中只顯示已儲存到資料庫的 POI。</value></data>
   <data name="图像基础调整" xml:space="preserve"><value>影象基礎調整</value></data>
   <data name="曝光补偿 (EV)" xml:space="preserve"><value>曝光補償 (EV)</value></data>
   <data name="数字曝光补偿，范围 -5 到 5 EV。" xml:space="preserve"><value>數字曝光補償，範圍 -5 到 5 EV。</value></data>

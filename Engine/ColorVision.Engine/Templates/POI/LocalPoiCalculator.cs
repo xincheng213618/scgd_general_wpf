@@ -40,12 +40,25 @@ namespace ColorVision.Engine.Templates.POI
     /// </summary>
     internal static class LocalPoiCalculator
     {
+        private const string RuntimeResultHandlePrefix = "local-poi-result:";
+
         internal static string ResultResourceKey(int masterId) => $"ColorVision.LocalPoi.Result.{masterId}";
+
+        internal static LocalPoiResultSet? ResolveInputResult(CVStartCFC action, int masterId, string? handle)
+        {
+            string? resourceKey = masterId switch
+            {
+                > 0 => ResultResourceKey(masterId),
+                0 when handle != null && handle.StartsWith(RuntimeResultHandlePrefix, StringComparison.Ordinal) => handle,
+                _ => null
+            };
+            return resourceKey != null && action.RuntimeResources.TryGet<LocalPoiResultSet>(resourceKey, out var result) ? result : null;
+        }
 
         internal static (string Handle, string? CsvFile) StoreRuntimeResult(CVStartCFC action, LocalPoiResultSet result, ViewResultAlgType resultType, string resultDirectory)
         {
             action.RuntimeResources.StopToken.ThrowIfCancellationRequested();
-            string handle = "local-poi-result:" + Guid.NewGuid().ToString("N");
+            string handle = RuntimeResultHandlePrefix + Guid.NewGuid().ToString("N");
             string? file = ExportCsv(result, resultDirectory, action.RuntimeResources.StopToken);
             try
             {
