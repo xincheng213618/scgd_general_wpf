@@ -4,6 +4,7 @@
 用法:
     py Scripts/build_spectrum.py [-c Release] [-f net10.0-windows]
     py Scripts/build_spectrum.py --upload --release-notes "变更说明"
+    py Scripts/build_spectrum.py --upload --standalone-only --release-notes "变更说明"
 
 输出:
     Release/Spectrum/Spectrum<version>.zip     独立安装包
@@ -254,7 +255,7 @@ def zip_folder(folder_path: str | Path, zip_path: str | Path) -> None:
     """将编译产物目录打包为 ZIP（已过滤）。"""
     zip_path = Path(zip_path)
     zip_path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for absolute_path, relative_path in _collect_files(folder_path):
             archive.write(absolute_path, relative_path)
     print(f"成功打包: {zip_path}")
@@ -742,7 +743,7 @@ def publish_built_artifacts(
     version: str,
     release_notes: str,
     zip_path: str | Path,
-    cvxp_path: str | Path,
+    cvxp_path: str | Path | None,
     signed_release: SignedRelease,
     *,
     base_url: str | None = None,
@@ -750,7 +751,7 @@ def publish_built_artifacts(
     password: str | None = None,
     session: Any | None = None,
 ) -> None:
-    """先上传不可见的插件包，再发布独立包，最后提交插件 latest，之后只读验收。"""
+    """发布独立包；提供插件包时先上传插件文件，独立包发布成功后再提交插件 latest。"""
     resolved_base_url = resolve_upload_base_url(base_url)
     resolved_username, resolved_password = resolve_upload_credentials(username, password)
     if not resolved_username or not resolved_password:
@@ -759,24 +760,19 @@ def publish_built_artifacts(
         )
 
     http_session = session or create_http_session()
-    plugin_settings = RemoteUploadSettings(
+    upload_settings = RemoteUploadSettings(
         base_url=resolved_base_url,
-        folder_name=f"Plugins/{PROJECT_NAME}",
+        folder_name=PROJECT_NAME if cvxp_path is None else f"Plugins/{PROJECT_NAME}",
         username=resolved_username,
         password=resolved_password,
     )
-    if not preflight_remote_upload(plugin_settings, session=http_session):
+    if not preflight_remote_upload(upload_settings, session=http_session):
         raise SpectrumReleaseError("Spectrum 发布前后端预检失败。")
-    if not backend_upload_file(cvxp_path, plugin_settings, session=http_session):
-        raise SpectrumReleaseError("Spectrum 插件 .cvxp 上传失败。")
-    # The package file is still invisible until LATEST_RELEASE changes. Verify its bytes now so
-    # a truncated upload can never be advertised to plugin clients.
-    verify_plugin_package(
-        version,
-        cvxp_path,
-        base_url=resolved_base_url,
-        session=http_session,
-    )
+    if cvxp_path is not None:
+        if not backend_upload_file(cvxp_path, upload_settings, session=http_session):
+            raise SpectrumReleaseError("Spectrum 插件 .cvxp 上传失败。")
+        # 校验尚未对用户可见的插件包，避免损坏的包进入插件 latest。
+        verify_plugin_package(version, cvxp_path, base_url=resolved_base_url, session=http_session)
 
     # 独立服务在同一次请求中保存 ZIP/版本记录并原子替换独立 latest。
     effective_release = publish_standalone_release(
@@ -789,16 +785,11 @@ def publish_built_artifacts(
         password=resolved_password,
         session=http_session,
     )
-    # 最后提交插件可见版本；独立发布失败时不会提前暴露新插件版本。
-    if not backend_upload_content(
-        version,
-        "LATEST_RELEASE",
-        plugin_settings,
-        session=http_session,
-    ):
-        raise SpectrumReleaseError("Spectrum 插件 LATEST_RELEASE 上传失败。")
-
-    verify_plugin_latest(version, base_url=resolved_base_url, session=http_session)
+    if cvxp_path is not None:
+        # 最后提交插件可见版本，独立发布失败时不会提前暴露新插件版本。
+        if not backend_upload_content(version, "LATEST_RELEASE", upload_settings, session=http_session):
+            raise SpectrumReleaseError("Spectrum 插件 LATEST_RELEASE 上传失败。")
+        verify_plugin_latest(version, base_url=resolved_base_url, session=http_session)
     verify_standalone_release(
         version,
         zip_path,
@@ -819,7 +810,8 @@ def _create_argument_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--no-zip", action="store_true", help="仅本地打包时跳过独立 ZIP")
     parser.add_argument("--no-cvxp", action="store_true", help="仅本地打包时跳过插件 .cvxp")
-    parser.add_argument("--upload", action="store_true", help="签名并发布 ZIP 和 .cvxp 双通道")
+    parser.add_argument("--standalone-only", action="store_true", help="只打包独立 ZIP，启用 --upload 时只更新独立发布源")
+    parser.add_argument("--upload", action="store_true", help="签名并发布，默认更新独立版和插件两个发布源")
     parser.add_argument("--release-notes", default="", help="独立发布清单和网站显示的发布说明")
     return parser
 
@@ -827,8 +819,12 @@ def _create_argument_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _create_argument_parser().parse_args(argv)
     if args.upload and (args.no_zip or args.no_cvxp):
-        print("正式 --upload 必须同时生成独立 ZIP 和插件 .cvxp。", file=sys.stderr)
+        print("正式 --upload 不接受 --no-zip 或 --no-cvxp。只发布独立版时请使用 --standalone-only。", file=sys.stderr)
         return 1
+    if args.standalone_only and args.no_zip:
+        print("--standalone-only 需要生成独立 ZIP。", file=sys.stderr)
+        return 1
+    include_plugin = not (args.no_cvxp or args.standalone_only)
 
     output_dir_text = build_project(args.configuration, args.framework)
     if not output_dir_text:
@@ -846,14 +842,14 @@ def main(argv: list[str] | None = None) -> int:
         version = validate_four_part_version(version)
         print(f"版本号: {version}")
 
-        if not args.no_cvxp:
+        if include_plugin:
             synchronize_spectrum_manifest_versions(output_dir, version)
 
         if not args.no_zip:
             zip_path = BUILD_DIR / f"{PROJECT_NAME}{version}.zip"
             zip_folder(output_dir, zip_path)
 
-        if not args.no_cvxp:
+        if include_plugin:
             reference_dir = (
                 REPO_ROOT
                 / "ColorVision"
@@ -884,7 +880,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if zip_path is None or not zip_path.is_file():
             raise SpectrumReleaseError("正式发布缺少独立 ZIP。")
-        if cvxp_path is None or not cvxp_path.is_file():
+        if include_plugin and (cvxp_path is None or not cvxp_path.is_file()):
             raise SpectrumReleaseError("正式发布缺少插件 .cvxp。")
 
         # 签名必须先于任何远端写入；证书不可用时本次发布不会改变远端状态。
@@ -903,11 +899,13 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"Spectrum 发布失败: {exc}", file=sys.stderr)
         print(f"本地 ZIP 保留: {zip_path}", file=sys.stderr)
-        print(f"本地 .cvxp 保留: {cvxp_path}", file=sys.stderr)
+        if cvxp_path is not None:
+            print(f"本地 .cvxp 保留: {cvxp_path}", file=sys.stderr)
         return 1
 
-    cvxp_path.unlink()
-    print(f"完整远程验证通过，已删除本地 cvxp: {cvxp_path}")
+    if cvxp_path is not None:
+        cvxp_path.unlink()
+        print(f"完整远程验证通过，已删除本地 cvxp: {cvxp_path}")
     print(f"独立 ZIP 保留: {zip_path}")
     print("全部完成。")
     return 0

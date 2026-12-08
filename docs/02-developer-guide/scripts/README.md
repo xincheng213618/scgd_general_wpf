@@ -24,6 +24,7 @@ related: ["delivery.index","delivery.testing","delivery.backend","delivery.updat
 | 发布插件包 | `Scripts\package_plugin.bat <PluginName>` | 面向 `Plugins/<PluginName>/`，上传尝试结束后删除本地 `.cvxp` |
 | 发布项目包 | `Scripts\package_project.bat <ProjectName>` | 面向 `Projects/<ProjectName>/`，上传尝试结束后删除本地 `.cvxp` |
 | 发布 Spectrum 独立包和插件包 | `Scripts\Spectrum.bat --release-notes "<说明>"` | 同时维护独立更新源和 ColorVision 插件更新源，完整远程验收后才删除本地 `.cvxp` |
+| 仅发布 Spectrum 独立版 | `py Scripts\build_spectrum.py --upload --standalone-only --release-notes "<说明>"` | 签名并发布独立 ZIP，回读独立清单和下载内容 |
 | 导出离线更新文件夹 | `py Scripts\export_offline_updates.py --out <空目录> --from-version <现场版本> [--plugins <ID,...>]` | 只读取更新服务，导出主程序增量链、完整安装包和指定插件及 SHA-256 清单，供断网现场作为更新来源；用法见[离线更新文件夹](../deployment/auto-update.md#离线更新文件夹) |
 | 发布外部编译产物 | `py Scripts\package_cvxp.py --src-dir <输出目录>` | 适合只拿到插件输出目录的场景 |
 | 只校验插件清单 | `py Scripts\package_cvxp.py --project-file <插件.csproj> --validate-only` | 不构建、不打包、不上传 |
@@ -104,13 +105,17 @@ OpenCV 原生运行库遵循普通内容差分：与所选历史基准内容相�
 
 ## Spectrum 双通道发布
 
-Spectrum 同时提供无需安装 ColorVision 主程序的独立 ZIP，以及可随主程序更新的 `.cvxp` 插件包。正式发布使用 `Scripts\Spectrum.bat --release-notes "本次变更说明"`。
+Spectrum 同时提供无需安装 ColorVision 主程序的独立 ZIP，以及可随主程序更新的 `.cvxp` 插件包。双通道发布使用 `Scripts\Spectrum.bat --release-notes "本次变更说明"`。独立 ZIP 使用 Deflate 9 压缩运行文件。
 
 `build_spectrum.py` 从 `Spectrum.exe` 读取四段 PE 版本，并沿用 `package_cvxp.py` 的清单版本同步规则。独立清单使用 canonical UTF-8 JSON，包含版本、UTC 发布时间、发布说明和 ZIP 的文件名、大小、SHA-256；脚本通过 `Cert:\CurrentUser\My` 中 `CN=xincheng`、指纹 `0AFB92F7CF8B33F13C931B327B1BE5DC773F30FA` 的 RSA 私钥生成 PKCS#1 SHA-256 签名，私钥不会导出或上传。
 
 远端写入顺序是先上传尚未对用户可见的 `.cvxp` 文件，再调用独立包原子发布接口，最后提交插件 `LATEST_RELEASE`。随后脚本会校验插件 latest、独立 latest 和 latest-version，重新下载插件包比对长度及 SHA-256，并以 Range 请求重新下载独立 ZIP 做相同校验。任一步骤失败都会以非零状态结束并保留本地 ZIP 和 `.cvxp`；只有全部远程验证通过才删除本地 `.cvxp`。
 
-只生成本地包、不签名也不上传时，使用 `py Scripts\build_spectrum.py --release-notes "本地打包"`。正式 `--upload` 不允许配合 `--no-zip` 或 `--no-cvxp`，避免两个更新源出现人为缺口。
+### 仅发布独立版
+
+使用 `py Scripts\build_spectrum.py --upload --standalone-only --release-notes "本次变更说明"`。独立模式将打包、签名、后端预检、原子发布及远程验收限定在独立 ZIP 和独立更新源，验收包括独立 latest、latest-version 和 Range 下载的长度与 SHA-256。插件清单版本同步和 `.cvxp` 发布属于双通道流程。
+
+本地生成独立 ZIP 使用 `py Scripts\build_spectrum.py --standalone-only`。本地生成两个包使用 `py Scripts\build_spectrum.py`。`--no-zip` 和 `--no-cvxp` 是本地打包选项，正式单通道发布使用 `--standalone-only`。
 
 ## 上传配置
 

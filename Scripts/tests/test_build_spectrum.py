@@ -3,6 +3,7 @@ import base64
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -31,6 +32,63 @@ class SpectrumPackageFilterTests(unittest.TestCase):
             collected = build_spectrum._collect_files(root)
 
         self.assertEqual(["a/b.dll", "z.dll"], [relative for _, relative in collected])
+
+    def test_standalone_zip_uses_maximum_deflate_and_preserves_runtime_bytes(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="spectrum-zip-tests-") as temp_dir_name:
+            root = Path(temp_dir_name)
+            output_dir = root / "output"
+            native_runtime = output_dir / "runtimes/win-x64/native"
+            native_runtime.mkdir(parents=True)
+            (native_runtime / "OpenCvSharpExtern.dll").write_bytes(b"native runtime fixture")
+            (output_dir / "Spectrum.pdb").write_bytes(b"debug fixture")
+            package = root / "Spectrum.zip"
+
+            with mock.patch.object(build_spectrum.zipfile, "ZipFile", wraps=zipfile.ZipFile) as zip_file:
+                build_spectrum.zip_folder(output_dir, package)
+                zip_file.assert_called_once_with(package, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9)
+
+            with zipfile.ZipFile(package) as archive:
+                name = "runtimes/win-x64/native/OpenCvSharpExtern.dll"
+                self.assertEqual([name], archive.namelist())
+                self.assertEqual(zipfile.ZIP_DEFLATED, archive.getinfo(name).compress_type)
+                self.assertEqual(b"native runtime fixture", archive.read(name))
+
+
+class SpectrumStandaloneCliTests(unittest.TestCase):
+    def test_explicit_standalone_upload_builds_signs_and_publishes_zip_only(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="spectrum-standalone-tests-") as temp_dir_name:
+            root = Path(temp_dir_name)
+            output_dir = root / "output"
+            output_dir.mkdir()
+            (output_dir / "Spectrum.exe").write_bytes(b"standalone fixture")
+            old_plugin = root / "Spectrum-2.3.3.4.cvxp"
+            old_plugin.write_bytes(b"previous plugin")
+            zip_path = root / "Spectrum2.3.3.4.zip"
+            signed = object()
+
+            with (
+                mock.patch.object(build_spectrum, "BUILD_DIR", root),
+                mock.patch.object(build_spectrum, "build_project", return_value=str(output_dir)),
+                mock.patch.object(build_spectrum, "get_version_from_pe", return_value="2.3.3.4"),
+                mock.patch.object(build_spectrum, "synchronize_spectrum_manifest_versions") as synchronize,
+                mock.patch.object(build_spectrum, "build_cvxp") as build_plugin,
+                mock.patch.object(build_spectrum, "create_signed_release", return_value=signed) as sign,
+                mock.patch.object(build_spectrum, "publish_built_artifacts") as publish,
+            ):
+                result = build_spectrum.main(["--upload", "--standalone-only", "--release-notes", "notes"])
+
+            self.assertEqual(0, result)
+            self.assertTrue(zip_path.is_file())
+            self.assertEqual(b"previous plugin", old_plugin.read_bytes())
+            synchronize.assert_not_called()
+            build_plugin.assert_not_called()
+            sign.assert_called_once_with("2.3.3.4", "notes", zip_path)
+            publish.assert_called_once_with("2.3.3.4", "notes", zip_path, None, signed)
+
+    def test_local_no_cvxp_flag_does_not_enable_upload(self) -> None:
+        with mock.patch.object(build_spectrum, "build_project") as build:
+            self.assertEqual(1, build_spectrum.main(["--upload", "--no-cvxp"]))
+        build.assert_not_called()
 
 
 class SpectrumManifestTests(unittest.TestCase):
@@ -276,6 +334,36 @@ class SpectrumPublishFlowTests(unittest.TestCase):
             ],
             events,
         )
+
+    def test_standalone_only_upload_preflights_and_verifies_without_plugin_access(self) -> None:
+        session = object()
+        effective_release = SimpleNamespace(manifest_bytes=b"existing signed manifest")
+        with (
+            mock.patch.object(build_spectrum, "preflight_remote_upload", return_value=True) as preflight,
+            mock.patch.object(build_spectrum, "publish_standalone_release", return_value=effective_release) as publish,
+            mock.patch.object(build_spectrum, "verify_standalone_release") as verify,
+            mock.patch.object(build_spectrum, "backend_upload_file") as upload_plugin,
+            mock.patch.object(build_spectrum, "backend_upload_content") as update_plugin,
+            mock.patch.object(build_spectrum, "verify_plugin_package") as verify_plugin,
+            mock.patch.object(build_spectrum, "verify_plugin_latest") as verify_plugin_latest,
+        ):
+            build_spectrum.publish_built_artifacts(
+                "2.3.3.3", "notes", self.zip_path, None, self.signed_release,
+                base_url="http://example.test:9998", username="user", password="password", session=session,
+            )
+
+        preflight.assert_called_once()
+        self.assertEqual("Spectrum", preflight.call_args.args[0].folder_name)
+        self.assertIs(session, preflight.call_args.kwargs["session"])
+        publish.assert_called_once_with(
+            "2.3.3.3", "notes", self.zip_path, self.signed_release,
+            base_url="http://example.test:9998", username="user", password="password", session=session,
+        )
+        verify.assert_called_once_with("2.3.3.3", self.zip_path, effective_release, base_url="http://example.test:9998", session=session)
+        upload_plugin.assert_not_called()
+        update_plugin.assert_not_called()
+        verify_plugin.assert_not_called()
+        verify_plugin_latest.assert_not_called()
 
     def test_plugin_package_verification_checks_remote_bytes(self) -> None:
         response = mock.Mock(status_code=200, text="")
