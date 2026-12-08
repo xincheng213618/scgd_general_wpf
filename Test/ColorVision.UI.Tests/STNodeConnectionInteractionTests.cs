@@ -1,3 +1,7 @@
+using FlowEngineLib;
+using FlowEngineLib.Base;
+using FlowEngineLib.End;
+using FlowEngineLib.Start;
 using ST.Library.UI.NodeEditor;
 using System.Reflection;
 using System.Windows.Input;
@@ -80,6 +84,56 @@ public class STNodeConnectionInteractionTests
             editor.Undo();
             Assert.Empty(editor.GetConnections());
             Assert.False(editor.CanUndo);
+        });
+    }
+
+    [Fact]
+    public void TerminalLoopPortsShareOneCanvasPointAndRestoreLegacyWires()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var original = new STNodeEditor();
+            using var start = new MQTTStartNode();
+            var end = new CVEndNode();
+            var legacyTarget = new LoopNode();
+            var legacySource = new LoopNextNode();
+            foreach (var node in new STNode[] { start, legacyTarget, legacySource, end }) node.Create();
+            original.Nodes.AddRange([start, legacyTarget, legacySource, end]);
+            Assert.Equal(ConnectionStatus.Connected, start.GetAllOutputOptions()[2].ConnectOption(
+                legacyTarget.GetAllInputOptions().Single(option => option.DataType == typeof(CVLoopCFC))));
+            Assert.Equal(ConnectionStatus.Connected, legacySource.GetAllOutputOptions()
+                .Single(option => option.DataType == typeof(CVLoopCFC)).ConnectOption(end.GetAllInputOptions()[2]));
+            start.SetFixedSize(112, 86);
+            end.SetFixedSize(112, 86);
+
+            using var restored = new ConnectionEditor { EnableEdit = true, LimitCanvasToContentBounds = false };
+            restored.LoadCanvas(original.GetCanvasData());
+            using var restoredStart = restored.Nodes.OfType<MQTTStartNode>().Single();
+            var restoredEnd = restored.Nodes.OfType<CVEndNode>().Single();
+            var outputs = restoredStart.GetAllOutputOptions();
+            var inputs = restoredEnd.GetAllInputOptions();
+            foreach (var terminal in new CVDeviceNode[] { restoredStart, restoredEnd })
+                Assert.Equal(new Drawing.Size(CVCommonNode.StandardNodeWidth, CVCommonNode.StandardNodeMinHeight), terminal.Rectangle.Size);
+            Assert.Equal(outputs[1].DotRectangle, outputs[2].DotRectangle);
+            Assert.Equal(inputs[1].DotRectangle, inputs[2].DotRectangle);
+            Assert.NotEqual(outputs[0].DotTop, outputs[1].DotTop);
+            Assert.NotEqual(inputs[0].DotTop, inputs[1].DotTop);
+            Assert.Single(outputs[2].ConnectedOption);
+            Assert.Single(inputs[2].ConnectedOption);
+
+            restoredEnd.Location = new Drawing.Point(750, 80);
+            for (int i = 0; i < 2; i++)
+            {
+                var source = new LoopNextNode { Location = new Drawing.Point(400, 60 + i * 100) };
+                source.Create();
+                restored.Nodes.Add(source);
+                var output = source.GetAllOutputOptions().Single(option => option.DataType == typeof(CVLoopCFC));
+                restored.BeginConnection(output);
+                restored.ReleaseOver(inputs[1]);
+                Assert.Same(inputs[1], Assert.Single(output.ConnectedOption));
+            }
+            Assert.Equal(2, inputs[1].ConnectionCount);
+            Assert.Equal(4, restored.GetConnections().Length);
         });
     }
 

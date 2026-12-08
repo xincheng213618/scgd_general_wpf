@@ -938,7 +938,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 		SolidBrush solidBrush = dt.SolidBrush;
 		foreach (STNodeOption inputOption in _InputOptions)
 		{
-			if (inputOption != STNodeOption.Empty)
+			if (inputOption != STNodeOption.Empty && inputOption.DisplayAnchor == null)
 			{
 				OnDrawOptionDot(dt, inputOption);
 				if (ShouldDrawOptionText(inputOption))
@@ -949,7 +949,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 		}
 		foreach (STNodeOption outputOption in _OutputOptions)
 		{
-			if (outputOption != STNodeOption.Empty)
+			if (outputOption != STNodeOption.Empty && outputOption.DisplayAnchor == null)
 			{
 				OnDrawOptionDot(dt, outputOption);
 				if (ShouldDrawOptionText(outputOption))
@@ -1079,7 +1079,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 		int visibleInputCount = 0;
 		foreach (STNodeOption inputOption in _InputOptions)
 		{
-			if (inputOption != STNodeOption.Empty && ++visibleInputCount > 1)
+			if (inputOption != STNodeOption.Empty && inputOption.DisplayAnchor == null && ++visibleInputCount > 1)
 			{
 				return true;
 			}
@@ -1103,18 +1103,18 @@ public abstract partial class STNode : INotifyPropertyChanged
 		int num2 = 0;
 		foreach (STNodeOption inputOption in _InputOptions)
 		{
-			num += _ItemHeight;
+			if (inputOption.DisplayAnchor == null) num += _ItemHeight;
 		}
 		foreach (STNodeOption outputOption in _OutputOptions)
 		{
-			num2 += _ItemHeight;
+			if (outputOption.DisplayAnchor == null) num2 += _ItemHeight;
 		}
 		int height = _TitleHeight + ((num > num2) ? num : num2);
 		SizeF sizeF = SizeF.Empty;
 		SizeF sizeF2 = SizeF.Empty;
 		foreach (STNodeOption inputOption2 in _InputOptions)
 		{
-			if (ShouldDrawOptionText(inputOption2) && !string.IsNullOrEmpty(inputOption2.Text))
+			if (inputOption2.DisplayAnchor == null && ShouldDrawOptionText(inputOption2) && !string.IsNullOrEmpty(inputOption2.Text))
 			{
 				SizeF sizeF3 = g.MeasureString(inputOption2.Text, _Font);
 				if (sizeF3.Width > sizeF.Width)
@@ -1125,7 +1125,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 		}
 		foreach (STNodeOption outputOption2 in _OutputOptions)
 		{
-			if (ShouldDrawOptionText(outputOption2) && !string.IsNullOrEmpty(outputOption2.Text))
+			if (outputOption2.DisplayAnchor == null && ShouldDrawOptionText(outputOption2) && !string.IsNullOrEmpty(outputOption2.Text))
 			{
 				SizeF sizeF4 = g.MeasureString(outputOption2.Text, _Font);
 				if (sizeF4.Width > sizeF2.Width)
@@ -1514,6 +1514,11 @@ public abstract partial class STNode : INotifyPropertyChanged
 		Rectangle rect = new Rectangle(Left + 10, _Top + _TitleHeight, _Width - 20, _ItemHeight);
 		foreach (STNodeOption inputOption in _InputOptions)
 		{
+			if (inputOption.DisplayAnchor != null)
+			{
+				num++;
+				continue;
+			}
 			if (inputOption != STNodeOption.Empty)
 			{
 				Point point = OnSetOptionDotLocation(inputOption, new Point(Left - inputOption.DotSize / 2, rect.Y + (rect.Height - inputOption.DotSize) / 2), num);
@@ -1528,6 +1533,11 @@ public abstract partial class STNode : INotifyPropertyChanged
 		m_sf.Alignment = StringAlignment.Far;
 		foreach (STNodeOption outputOption in _OutputOptions)
 		{
+			if (outputOption.DisplayAnchor != null)
+			{
+				num++;
+				continue;
+			}
 			if (outputOption != STNodeOption.Empty)
 			{
 				Point point2 = OnSetOptionDotLocation(outputOption, new Point(_Left + _Width - outputOption.DotSize / 2, rect.Y + (rect.Height - outputOption.DotSize) / 2), num);

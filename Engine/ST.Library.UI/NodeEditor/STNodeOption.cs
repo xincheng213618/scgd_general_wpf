@@ -56,6 +56,9 @@ public class STNodeOption
 
 	public bool IsSingle => _IsSingle;
 
+	/// <summary>The visible port on the same node and side used to draw this port's connections.</summary>
+	public STNodeOption DisplayAnchor { get; init; }
+
 	public bool IsInput
 	{
 		get
@@ -123,7 +126,7 @@ public class STNodeOption
 	{
 		get
 		{
-			return _DotLeft;
+			return DisplayAnchor?._DotLeft ?? _DotLeft;
 		}
 		internal set
 		{
@@ -135,7 +138,7 @@ public class STNodeOption
 	{
 		get
 		{
-			return _DotTop;
+			return DisplayAnchor?._DotTop ?? _DotTop;
 		}
 		internal set
 		{
@@ -147,7 +150,7 @@ public class STNodeOption
 	{
 		get
 		{
-			return _DotSize;
+			return DisplayAnchor?._DotSize ?? _DotSize;
 		}
 		protected set
 		{
@@ -203,7 +206,7 @@ public class STNodeOption
 		}
 	}
 
-	public Rectangle DotRectangle => new Rectangle(_DotLeft, _DotTop, _DotSize, _DotSize);
+	public Rectangle DotRectangle => new Rectangle(DotLeft, DotTop, DotSize, DotSize);
 
 	public int ConnectionCount => m_hs_connected.Count;
 

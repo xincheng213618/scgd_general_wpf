@@ -17,7 +17,7 @@ internal sealed class FlowTemplateCoverService
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(FlowTemplateCoverService));
     private static readonly SemaphoreSlim RenderGate = new(1, 1);
-    private const int RendererVersion = 2;
+    private const int RendererVersion = 3;
     private const int MemoryCoverLimit = 64;
     internal const int PixelWidth = 640;
     internal const int PixelHeight = 360;

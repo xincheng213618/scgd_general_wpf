@@ -13,7 +13,11 @@ public sealed record STNodePreviewAppearance(string Title, Color TitleColor, str
     STNodePreviewPort[] Inputs, STNodePreviewPort[] Outputs);
 
 public sealed record STNodePreviewText(Rectangle Bounds, string Label, string Value, bool Centered = false);
-public sealed record STNodePreviewPort(string Name, bool IsSingle, bool IsEmpty, int DotSize, Color DotColor);
+public sealed record STNodePreviewPort(string Name, bool IsSingle, bool IsEmpty, int DotSize, Color DotColor)
+{
+    public int? DisplayAnchorIndex { get; init; }
+    public int DisplayRow { get; init; }
+}
 
 public abstract partial class STNode
 {
@@ -26,8 +30,22 @@ public abstract partial class STNode
             TitleHeight, ItemHeight, texts, CapturePorts(GetAllInputOptions()), CapturePorts(GetAllOutputOptions()));
     }
 
-    private static STNodePreviewPort[] CapturePorts(STNodeOption[] options) => options.Select(option =>
-        new STNodePreviewPort(option.Text, option.IsSingle, ReferenceEquals(option, STNodeOption.Empty), option.DotSize, option.DotColor)).ToArray();
+    private static STNodePreviewPort[] CapturePorts(STNodeOption[] options)
+    {
+        var preview = new STNodePreviewPort[options.Length];
+        int row = 0;
+        for (int i = 0; i < options.Length; i++)
+        {
+            var option = options[i];
+            int anchorIndex = option.DisplayAnchor == null ? -1 : Array.IndexOf(options, option.DisplayAnchor);
+            preview[i] = new STNodePreviewPort(option.Text, option.IsSingle, ReferenceEquals(option, STNodeOption.Empty), option.DotSize, option.DotColor)
+            {
+                DisplayAnchorIndex = anchorIndex >= 0 ? anchorIndex : null,
+                DisplayRow = anchorIndex < 0 ? row++ : -1
+            };
+        }
+        return preview;
+    }
 
     /// <summary>Reads an ordinary saved display value by the control's localized property label, without invoking a setter.</summary>
     public string ReadPreviewValue(string label, IReadOnlyDictionary<string, byte[]> savedProperties)

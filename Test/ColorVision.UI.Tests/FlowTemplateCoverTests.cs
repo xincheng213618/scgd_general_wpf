@@ -1,4 +1,6 @@
 using ColorVision.Engine.Templates.Flow;
+using FlowEngineLib.End;
+using FlowEngineLib.Start;
 using Microsoft.Data.Sqlite;
 using ST.Library.UI.NodeEditor;
 using System.IO;
@@ -9,6 +11,28 @@ namespace ColorVision.UI.Tests;
 
 public sealed class FlowTemplateCoverTests
 {
+    [Fact]
+    public void LegacyTerminalLoopPortsRenderAtTheVisibleLoopPort() => WpfTestHost.Invoke(() =>
+    {
+        byte[] Render(int portIndex)
+        {
+            using var editor = new STNodeEditor();
+            using var start = new MQTTStartNode();
+            var end = new CVEndNode();
+            start.Create();
+            end.Create();
+            start.Location = new System.Drawing.Point(20, 20);
+            end.Location = new System.Drawing.Point(300, 90);
+            editor.Nodes.AddRange([start, end]);
+            Assert.Equal(ConnectionStatus.Connected, start.GetAllOutputOptions()[portIndex]
+                .ConnectOption(end.GetAllInputOptions()[portIndex]));
+            return FlowTemplateCoverRenderer.Render(editor.GetCanvasData(),
+                new FlowTemplateCoverStyle(STNodeVisualTheme.Light, false, 10, 0.3f));
+        }
+
+        Assert.Equal(Render(1), Render(2));
+    });
+
     [Fact]
     public async Task ThemeSpecificCoversKeepSavedControlValuesAndPortGeometryWithoutLoadingRuntimeNodes()
     {

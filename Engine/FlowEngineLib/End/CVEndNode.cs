@@ -28,12 +28,8 @@ public class CVEndNode : CVDeviceNode
 	public CVEndNode()
 		: base("EndNode", "EndNode", "EN1", "DEV01")
 	{
-		base.AutoSize = false;
-		base.Width = CompactTerminalNodeWidth;
-		base.Height = base.TitleHeight + 3 * base.ItemHeight;
+		SetFixedSize(StandardNodeWidth, StandardNodeMinHeight);
 	}
-
-	protected override int MinimumNodeWidth => CompactTerminalNodeWidth;
 
 	protected override bool ShouldDrawOptionText(STNodeOption op) => false;
 
@@ -43,9 +39,14 @@ public class CVEndNode : CVDeviceNode
 		base.TitleColor = Color.FromArgb(200, Color.Goldenrod);
 		m_in_loop_next = new STNodeOption[2];
 		m_in_start = base.InputOptions.Add("IN", typeof(CVStartCFC), bSingle: true);
-		for (int i = 0; i < 2; i++)
+		// Keep the old second slot in saved flows and accept new connections on the visible port.
+		for (int i = 0; i < m_in_loop_next.Length; i++)
 		{
-			m_in_loop_next[i] = base.InputOptions.Add($"IN_LOOP_NEXT{i + 1}", typeof(CVLoopCFC), bSingle: true);
+			m_in_loop_next[i] = new STNodeOption($"IN_LOOP_NEXT{i + 1}", typeof(CVLoopCFC), bSingle: i != 0)
+			{
+				DisplayAnchor = i == 0 ? null : m_in_loop_next[0],
+			};
+			base.InputOptions.Add(m_in_loop_next[i]);
 			m_in_loop_next[i].Connected += m_in_loop_next_Connected;
 			m_in_loop_next[i].DisConnected += m_in_loop_next_DisConnected;
 			m_in_loop_next[i].DataTransfer += m_in_loop_next_DataTransfer;

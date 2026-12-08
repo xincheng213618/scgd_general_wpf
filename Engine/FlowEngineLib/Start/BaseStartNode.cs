@@ -75,14 +75,10 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		topicServer = new Dictionary<string, List<CVBaseServerNode>>();
 		topicServerProxy = new Dictionary<string, List<CVServiceProxy>>();
 		startActions = new Dictionary<string, CVStartCFC>();
-		base.AutoSize = false;
-		base.Width = CompactTerminalNodeWidth;
-		base.Height = base.TitleHeight + (LoopNum + 1) * base.ItemHeight;
+		SetFixedSize(StandardNodeWidth, StandardNodeMinHeight);
 		Ready = false;
 		Running = false;
 	}
-
-	protected override int MinimumNodeWidth => CompactTerminalNodeWidth;
 
 	protected override void OnCreate()
 	{
@@ -91,9 +87,14 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		m_op_start = new STNodeOption("OUT_START", typeof(CVStartCFC), bSingle: false);
 		base.OutputOptions.Add(m_op_start);
 		m_op_loop = new STNodeOption[LoopNum];
+		// Legacy flows address each slot separately. They share one port on the canvas.
 		for (int i = 0; i < LoopNum; i++)
 		{
-			m_op_loop[i] = base.OutputOptions.Add($"OUT_LOOP{i + 1}", typeof(CVLoopCFC), bSingle: false);
+			m_op_loop[i] = new STNodeOption($"OUT_LOOP{i + 1}", typeof(CVLoopCFC), bSingle: false)
+			{
+				DisplayAnchor = i == 0 ? null : m_op_loop[0],
+			};
+			base.OutputOptions.Add(m_op_loop[i]);
 			m_op_loop[i].Connected += m_op_loop_Connected;
 			m_op_loop[i].DisConnected += m_op_loop_DisConnected;
 		}

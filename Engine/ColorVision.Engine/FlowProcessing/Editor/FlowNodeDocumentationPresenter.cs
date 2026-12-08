@@ -97,7 +97,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         private static IReadOnlyList<FlowNodePortDocumentation> GetPorts(IEnumerable<STNodeOption> options)
         {
             return options
-                .Where(option => option != null && !ReferenceEquals(option, STNodeOption.Empty) && !string.IsNullOrWhiteSpace(option.Text))
+                .Where(option => option != null && !ReferenceEquals(option, STNodeOption.Empty)
+                    && option.DisplayAnchor == null && !string.IsNullOrWhiteSpace(option.Text))
                 .Where(option => option.Text is not ("IN" or "OUT" or "OUT_START")
                     || (!typeof(CVStartCFC).IsAssignableFrom(option.DataType) && !typeof(CVLoopCFC).IsAssignableFrom(option.DataType)))
                 .Select(option => new FlowNodePortDocumentation(option.Text))

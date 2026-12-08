@@ -137,14 +137,17 @@ internal static class FlowTemplateCoverRenderer
                 graphics.Restore(clip);
                 graphics.DrawPath(border, outline);
 
-                if (node.Source.Inputs.Count(port => !port.Schema.IsEmpty) > 1)
+                if (!node.Source.Schema.IsEnd && node.Source.Inputs.Count(port => !port.Schema.IsEmpty) > 1)
                 {
                     format.Alignment = StringAlignment.Near;
                     foreach (var input in node.Source.Inputs.Where(port => !port.Schema.IsEmpty))
                     {
+                        var port = appearance.Inputs.ElementAtOrDefault(input.LocalIndex);
+                        if (port?.DisplayAnchorIndex != null) continue;
                         string name = node.Ports?.Inputs.ElementAtOrDefault(input.LocalIndex)?.Name ?? input.Schema.Text;
                         graphics.DrawString(name, font, text, new RectangleF(bounds.Left + 10,
-                            bounds.Top + appearance.TitleHeight + input.LocalIndex * appearance.ItemHeight, Math.Max(0, bounds.Width - 20), appearance.ItemHeight), format);
+                            bounds.Top + appearance.TitleHeight + (port?.DisplayRow ?? input.LocalIndex) * appearance.ItemHeight,
+                            Math.Max(0, bounds.Width - 20), appearance.ItemHeight), format);
                     }
                 }
                 foreach (var control in appearance.Texts)
@@ -168,10 +171,13 @@ internal static class FlowTemplateCoverRenderer
 
     private static RectangleF PortBounds(Node node, bool input, int index)
     {
-        var defaults = (input ? node.Appearance.Inputs : node.Appearance.Outputs).ElementAtOrDefault(index);
-        float size = Math.Max(1, defaults?.DotSize ?? 10);
+        var ports = input ? node.Appearance.Inputs : node.Appearance.Outputs;
+        int anchorIndex = ports.ElementAtOrDefault(index)?.DisplayAnchorIndex ?? index;
+        var anchor = ports.ElementAtOrDefault(anchorIndex);
+        int row = anchor?.DisplayRow ?? index;
+        float size = Math.Max(1, anchor?.DotSize ?? 10);
         return new RectangleF((input ? node.Bounds.Left : node.Bounds.Right) - size / 2,
-            node.Bounds.Top + node.Appearance.TitleHeight + index * node.Appearance.ItemHeight + (node.Appearance.ItemHeight - size) / 2f, size, size);
+            node.Bounds.Top + node.Appearance.TitleHeight + row * node.Appearance.ItemHeight + (node.Appearance.ItemHeight - size) / 2f, size, size);
     }
 
     private static Color PortColor(Node node, bool input, int index, STNodeVisualTheme theme)
@@ -189,6 +195,7 @@ internal static class FlowTemplateCoverRenderer
     {
         var saved = (input ? node.Ports?.Inputs : node.Ports?.Outputs)?.ElementAtOrDefault(index);
         var defaults = (input ? node.Appearance.Inputs : node.Appearance.Outputs).ElementAtOrDefault(index);
+        if (defaults?.DisplayAnchorIndex != null) return;
         bool single = saved?.IsSingle ?? defaults?.IsSingle ?? input;
         var rect = PortBounds(node, input, index);
         Color color = PortColor(node, input, index, theme);

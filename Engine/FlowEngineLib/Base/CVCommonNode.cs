@@ -14,7 +14,6 @@ public partial class CVCommonNode : STNode
 {
 	public const int StandardNodeWidth = 160;
 	public const int StandardNodeMinHeight = 80;
-	protected const int CompactTerminalNodeWidth = 112;
 	protected const int StandardNodeContentPadding = 5;
 	protected const int StandardNodeContentWidth = StandardNodeWidth - StandardNodeContentPadding * 2;
 	protected const int CompactSummaryTop = 30;

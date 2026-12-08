@@ -2784,7 +2784,8 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		for (int index = options.Count - 1; index >= 0; index--)
 		{
 			STNodeOption option = options[index];
-			if (option != STNodeOption.Empty && PointInRectangle(Rectangle.Inflate(option.DotRectangle, dotPadding, dotPadding), pt.X, pt.Y))
+			if (option != STNodeOption.Empty && option.DisplayAnchor == null
+				&& PointInRectangle(Rectangle.Inflate(option.DotRectangle, dotPadding, dotPadding), pt.X, pt.Y))
 			{
 				return option;
 			}
