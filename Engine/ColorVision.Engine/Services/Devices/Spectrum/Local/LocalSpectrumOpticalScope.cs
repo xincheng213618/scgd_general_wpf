@@ -76,11 +76,11 @@ internal sealed class LocalSpectrumOpticalScope
             ? wheel.SysResourceModel.Id > 0 && endpoint != null && ReferenceEquals(wheel.ResultDatabaseEndpoint, endpoint)
             : localDao != null && ReferenceEquals(LocalDao(wheel), localDao);
         if (includesNd && ndBound && ndAvailable)
-            Nd = new LocalSpectrumWheelBinding(FindWheel(wheels.Where(SameHierarchy), ndCode), manager!, forceLocal: true);
+            Nd = new LocalSpectrumWheelBinding(FindWheel(wheels.Where(SameHierarchy), ndCode), manager!, openLocallyWhenIdle: true);
         if (includesShutter && shutterConfig.UseFilterWheel)
         {
             var wheel = FindWheel(wheels.Where(SameHierarchy), shutterConfig.FilterWheelDeviceCode);
-            Shutter = ReferenceEquals(NdDevice, wheel) ? Nd : new LocalSpectrumWheelBinding(wheel, manager!, forceLocal: false);
+            Shutter = ReferenceEquals(NdDevice, wheel) ? Nd : new LocalSpectrumWheelBinding(wheel, manager!, openLocallyWhenIdle: false);
         }
         if (directConnection != null)
         {
@@ -148,20 +148,23 @@ internal sealed class LocalSpectrumOpticalScope
 internal sealed class LocalSpectrumWheelBinding
 {
     private readonly Func<bool> ownsWheel;
-    private readonly bool forceLocal;
+    private readonly bool openLocallyWhenIdle;
     internal DeviceCfwPort Device { get; }
     internal MQTTCfwPort Service { get; }
     internal LocalCfwPortConnection Connection { get; }
     internal bool UsesLocal { get; }
     internal MQTTCfwPort.CalibrationRoute? RemoteRoute { get; }
     internal IReadOnlyList<(int Index, string Name)> Holes { get; }
-    internal bool IsCurrent => ownsWheel() && (forceLocal || Device.CfwBackend.OpensLocally == UsesLocal)
+    internal bool IsCurrent => ownsWheel()
+        && (openLocallyWhenIdle
+            ? UsesLocal || Device.CfwBackend.HasOpenServiceConnection(Connection.PortName)
+            : Device.CfwBackend.OpensLocally == UsesLocal)
         && (RemoteRoute is not { } route || Service.IsCalibrationRouteUsable(route));
 
-    internal LocalSpectrumWheelBinding(DeviceCfwPort device, ServiceManager manager, bool forceLocal)
+    internal LocalSpectrumWheelBinding(DeviceCfwPort device, ServiceManager manager, bool openLocallyWhenIdle)
     {
         Device = device;
-        this.forceLocal = forceLocal;
+        this.openLocallyWhenIdle = openLocallyWhenIdle;
         Service = device.DService;
         DeviceConfigurationTarget target = device.CaptureConfigurationTarget();
         var config = device.Config;
@@ -171,7 +174,9 @@ internal sealed class LocalSpectrumWheelBinding
         string subscribeTopic = Service.SubscribeTopic;
         int? parentId = device.SysResourceModel.Pid;
         Connection = LocalCfwPortConnection.From(device.Config);
-        UsesLocal = forceLocal || device.CfwBackend.OpensLocally;
+        UsesLocal = openLocallyWhenIdle
+            ? !device.CfwBackend.HasOpenServiceConnection(Connection.PortName)
+            : device.CfwBackend.OpensLocally;
         ownsWheel = () => !Service.IsDisposed && ReferenceEquals(device.DService, Service) && target.IsCurrent(device)
             && ReferenceEquals(LocalSpectrumOpticalScope.LocalDao(device), localDao)
             && parentId == device.SysResourceModel.Pid && ReferenceEquals(device.Config, config)

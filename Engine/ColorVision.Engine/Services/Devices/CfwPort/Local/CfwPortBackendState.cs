@@ -13,6 +13,12 @@ internal sealed class CfwPortBackendState(bool preference)
     internal bool LocalOwned { get { lock (Sync) return localStatus != DeviceStatusType.Closed || localCommands != 0; } }
     internal bool OpensLocally { get { lock (Sync) return LocalOwned || (preferLocal && !serviceMayOwn && serviceCommands == 0); } }
     internal DeviceStatusType Status { get { lock (Sync) return OpensLocally ? localStatus : serviceStatus; } }
+    internal bool HasOpenServiceConnection(string endpoint)
+    {
+        lock (Sync)
+            return !LocalOwned && serviceStatus is (DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free)
+                && (Endpoint == null || string.Equals(Endpoint, endpoint, StringComparison.OrdinalIgnoreCase));
+    }
     internal void SetPreference(bool value) { lock (Sync) preferLocal = value; Changed?.Invoke(); }
     internal void ObserveService(DeviceStatusType value)
     {

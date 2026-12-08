@@ -13,7 +13,7 @@ internal interface ILocalSpectrumNdOperation : IDisposable
     int RestorePort(int port) => SetPort(port);
 }
 
-// ND belongs to the spectrum connection. A bound wheel lends its existing session;
+// ND belongs to the spectrum connection. A bound wheel can lend its existing service or local session;
 // an unbound wheel is owned here and closed with the spectrum session.
 internal sealed class LocalSpectrumNd(Func<NDConfig, ILocalSpectrumNdOperation>? acquire = null, LocalCfwPortSession? directSession = null)
 {
@@ -63,8 +63,25 @@ internal sealed class LocalSpectrumNd(Func<NDConfig, ILocalSpectrumNdOperation>?
         private int Execute(string operation, int? port, bool restore = false)
         {
             if (!restore) scope.RequireNdCurrent();
-            return binding.ExecuteLocal(operation, port, autoConnect: !restore)
-                ?? throw new InvalidOperationException("ND 未返回确认孔位。");
+            if (binding.UsesLocal)
+                return binding.ExecuteLocal(operation, port, autoConnect: !restore)
+                    ?? throw new InvalidOperationException("ND 未返回确认孔位。");
+
+            if (port is int target && (target < 0 || target >= binding.Connection.Ports))
+                throw new ArgumentOutOfRangeException(nameof(port), "滤色轮孔位超出配置范围。");
+            var route = binding.RemoteRoute!;
+            bool OwnsConnection() => restore ? binding.IsCurrent : scope.IsNdCurrent;
+            if (port.HasValue)
+                LocalSpectrumFilterWheel.WaitForReply(binding.Service.SendCalibrationCommand(route, "SetPort", port, OwnsConnection), "设置 ND 滤色轮孔位");
+
+            var read = binding.Service.SendCalibrationCommand(route, "GetPort", ownsConnection: OwnsConnection);
+            LocalSpectrumFilterWheel.WaitForReply(read, "读取 ND 滤色轮孔位");
+            if (!OwnsConnection()) throw new InvalidOperationException("绑定的 ND 滤色轮服务连接已更改或关闭。");
+            if (MQTTCfwPort.ReadPortReply(read, null) is not int actual || actual >= binding.Connection.Ports)
+                throw new InvalidOperationException("ND 未返回有效的确认孔位。");
+            if (port.HasValue && actual != port.Value)
+                throw new InvalidOperationException($"ND 滤色轮未确认到达孔位 {port.Value}，实际孔位 {actual}。");
+            return actual;
         }
         public int GetPort() => Execute("GetPort", null);
         public int SetPort(int port) => Execute("SetPort", port);

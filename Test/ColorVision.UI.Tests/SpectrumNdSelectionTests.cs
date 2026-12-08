@@ -787,6 +787,114 @@ public sealed class SpectrumNdSelectionTests
         }
     }
 
+    [Theory]
+    [InlineData(DeviceStatusType.Opened, false)]
+    [InlineData(DeviceStatusType.Free, true)]
+    [InlineData(DeviceStatusType.LiveOpened, true)]
+    [InlineData(DeviceStatusType.Closed, false)]
+    public async Task BoundNdUsesConfirmedServiceConnectionOrOpensLocally(DeviceStatusType serviceStatus, bool openedByClient)
+    {
+        IMqttClient transport = DispatchProxy.Create<IMqttClient, CalibrationMqttClient>();
+        var client = (CalibrationMqttClient)(object)transport;
+        var control = new MQTTControl(transport);
+        var managerField = typeof(ServiceManager).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object? previousManager = managerField.GetValue(null);
+        TestScope? scope = null;
+        DeviceSpectrum? spectrum = null;
+        DeviceCfwPort? wheel = null;
+        var serial = new NdTransport { Port = 3 };
+        bool serviceOwnsWheel = serviceStatus != DeviceStatusType.Closed;
+        try
+        {
+            Assert.True(await control.Connect());
+            var optics = WpfTestHost.Invoke(() =>
+            {
+                scope = new TestScope();
+                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
+                managerField.SetValue(null, manager);
+                wheel = new DeviceCfwPort(new SysResourceModel { Id = -2, Code = "ND.BoundServiceWheel", Value = "{}" },
+                    new LocalCfwPortSession(serial));
+                wheel.DService.Dispose();
+                wheel.Config.SzComName = "COM9053";
+                wheel.Config.SendTopic = "test/nd/cmd";
+                wheel.Config.SubscribeTopic = "test/nd/status";
+                wheel.DisplayConfig.UseLocalCfwPort = false;
+                wheel.DService = new MQTTCfwPort(wheel.Config, control) { Device = wheel };
+                if (openedByClient)
+                {
+                    wheel.CfwBackend.Begin(false, "Open", wheel.Config.SzComName);
+                    wheel.CfwBackend.End(false);
+                }
+                wheel.DService.DeviceStatus = serviceStatus;
+                spectrum = CreateSpectrum();
+                spectrum.Config.NDConfig.IsNDPort = false;
+                spectrum.Config.NDConfig.IsBingNDDevice = true;
+                spectrum.Config.NDConfig.NDBindDeviceCode = wheel.Code;
+                manager.DeviceServices = [spectrum, wheel];
+                return LocalSpectrumOpticalScope.Capture(spectrum, spectrum.Config, includeShutter: false);
+            });
+
+            Assert.Equal(!serviceOwnsWheel, optics.Nd!.UsesLocal);
+            if (serviceOwnsWheel) Assert.NotNull(optics.Nd.RemoteRoute);
+            else Assert.Null(optics.Nd.RemoteRoute);
+
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            Task replies = serviceOwnsWheel ? ReplyToCommandsAsync(cancellation.Token) : Task.CompletedTask;
+            Task operation = Task.Run(() =>
+            {
+                using var nd = new LocalSpectrumNd().Acquire(optics.Configuration.NDConfig, optics);
+                Assert.Equal(3, nd.GetPort());
+                Assert.Equal(4, nd.SetPort(4));
+                if (serviceOwnsWheel)
+                {
+                    Assert.Throws<InvalidOperationException>(() => nd.GetPort());
+                    Assert.Throws<InvalidOperationException>(() => nd.SetPort(5));
+                }
+            });
+            await Task.WhenAll(replies, operation).WaitAsync(cancellation.Token);
+            Assert.Equal(serviceOwnsWheel ? 0 : 1, serial.Opens);
+            Assert.Equal(serviceOwnsWheel ? 3 : 4, serial.Port);
+            Assert.False(client.Commands.Reader.TryRead(out _));
+        }
+        finally
+        {
+            await control.DisconnectAsyncClient();
+            WpfTestHost.Invoke(() =>
+            {
+                spectrum?.Dispose();
+                wheel?.Dispose();
+                managerField.SetValue(null, previousManager);
+                scope?.Dispose();
+            });
+        }
+
+        async Task ReplyToCommandsAsync(CancellationToken token)
+        {
+            (string Event, int? RequestedPort, int? ReplyPort)[] commands =
+            [
+                ("GetPort", null, 3),
+                ("SetPort", 4, 2),
+                ("GetPort", null, 4),
+                ("GetPort", null, null),
+                ("SetPort", 5, 5),
+                ("GetPort", null, 4)
+            ];
+            foreach (var expected in commands)
+            {
+                var command = JsonConvert.DeserializeObject<MsgSend>(await client.Commands.Reader.ReadAsync(token))!;
+                Assert.Equal(expected.Event, command.EventName);
+                Assert.Equal(wheel!.Code, command.DeviceCode);
+                if (expected.RequestedPort is int port)
+                    Assert.Equal(port, ((JObject)command.Params).Value<int>("PortNum"));
+                await client.ReplyAsync(wheel.Config.SubscribeTopic, new MsgReturn
+                {
+                    MsgID = command.MsgID, EventName = command.EventName, DeviceCode = command.DeviceCode, Code = 0,
+                    Data = expected.ReplyPort is int position ? new JObject { ["Port"] = position } : new JObject()
+                });
+            }
+        }
+    }
+
     public class CalibrationMqttClient : MQTTControlTests.ClientProxy
     {
         private Func<MqttApplicationMessageReceivedEventArgs, Task>? _messageReceived;

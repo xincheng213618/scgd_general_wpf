@@ -147,6 +147,8 @@ public partial class DeviceSpectrum
         try
         {
             LocalSession.Open(config, opticalScope: optics, licenseSource: licenseSource);
+            if (optics.Nd is { UsesLocal: false } wheel)
+                log.Info($"本地光谱仪已通过服务连接读取绑定的 ND 滤色轮。Spectrum={Code}, Wheel={wheel.Device.Code}, Port={wheel.Connection.PortName}");
             SpectrumBackend.SetLocalStatus(DeviceStatusType.Opened);
         }
         catch { SpectrumBackend.SetLocalStatus(LocalSession.IsQuarantined ? DeviceStatusType.Unknown : DeviceStatusType.Closed); throw; }

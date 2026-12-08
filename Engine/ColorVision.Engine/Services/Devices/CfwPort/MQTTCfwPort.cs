@@ -102,7 +102,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
             }
         }
 
-        private MsgRecord SendCommand(MsgSend msg, CalibrationRoute? route = null)
+        private MsgRecord SendCommand(MsgSend msg, CalibrationRoute? route = null, Func<bool>? ownsConnection = null)
         {
             bool available;
             lock (commandGate)
@@ -113,7 +113,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
             if (!available)
                 return new MsgRecord(msg.CompleteWithoutDispatcher) { MsgSend = msg, MsgReturn = new MsgReturn { Code = -1, Message = "滤色轮正在用于光谱采集或校零，请等待完成。" }, MsgRecordState = MsgRecordState.Fail };
             MsgRecord record;
-            try { record = route == null ? PublishAsyncClient(msg) : PublishCalibrationCommand(msg, route); }
+            try { record = route == null ? PublishAsyncClient(msg) : PublishCalibrationCommand(msg, route, ownsConnection); }
             catch { lock (commandGate) pendingCommands--; throw; }
             CompleteAfterTerminalState(record, _ => { lock (commandGate) pendingCommands--; });
             return record;
@@ -230,22 +230,24 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
         private void RequireCalibrationRoute(CalibrationRoute route)
         {
-            if (!IsCalibrationRouteUsable(route)) throw new InvalidOperationException("原校零滤色轮服务已不可用，请检查光路。");
+            if (!IsCalibrationRouteUsable(route)) throw new InvalidOperationException("原滤色轮服务已不可用，请检查光路。");
         }
 
-        private MsgRecord PublishCalibrationCommand(MsgSend message, CalibrationRoute route)
+        private MsgRecord PublishCalibrationCommand(MsgSend message, CalibrationRoute route, Func<bool>? ownsConnection)
         {
             RequireCalibrationRoute(route);
             if (route.Device is not { } owner) return PublishOnMqttRoute(message, route.MqttRoute);
             lock (CfwPortBackendState.Sync)
             {
+                if (ownsConnection?.Invoke() == false) throw new InvalidOperationException("绑定的 ND 滤色轮服务连接已更改或关闭。");
                 owner.EnsureOtherCfwBackends(false, route.Connection);
                 owner.CfwBackend.Begin(false, message.EventName, route.Connection.PortName);
             }
             try
             {
                 RequireCalibrationRoute(route);
-                var record = PublishOnMqttRoute(message, route.MqttRoute);
+                var record = PublishOnMqttRoute(message, route.MqttRoute, canDispatch: ownsConnection,
+                    dispatchLock: ownsConnection == null ? null : CfwPortBackendState.Sync);
                 CompleteAfterTerminalState(record, state =>
                 {
                     owner.CfwBackend.End(false);
@@ -261,8 +263,8 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
         internal MsgRecord SendCalibrationCommand(string operation, int? port = null) =>
             SendCommand(CreateCalibrationMessage(operation, port));
 
-        internal MsgRecord SendCalibrationCommand(CalibrationRoute route, string operation, int? port = null) =>
-            SendCommand(CreateCalibrationMessage(operation, port), route);
+        internal MsgRecord SendCalibrationCommand(CalibrationRoute route, string operation, int? port = null, Func<bool>? ownsConnection = null) =>
+            SendCommand(CreateCalibrationMessage(operation, port), route, ownsConnection);
 
         private static MsgSend CreateCalibrationMessage(string operation, int? port)
         {
