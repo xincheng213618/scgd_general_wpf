@@ -336,34 +336,51 @@ class SpectrumPublishFlowTests(unittest.TestCase):
         )
 
     def test_standalone_only_upload_preflights_and_verifies_without_plugin_access(self) -> None:
-        session = object()
-        effective_release = SimpleNamespace(manifest_bytes=b"existing signed manifest")
+        base_url = "http://example.test:9998"
+        version = "2.3.3.3"
+        effective_release = build_spectrum.SignedRelease(self.signed_release.manifest, b"existing manifest", b"existing signature")
+        latest = mock.Mock(status_code=200)
+        latest.json.return_value = {
+            "manifestBase64": base64.b64encode(effective_release.manifest_bytes).decode("ascii"),
+            "signatureBase64": base64.b64encode(effective_release.signature_bytes).decode("ascii"),
+        }
+        latest_version = mock.Mock(status_code=200)
+        latest_version.json.return_value = {"version": version}
+        content = self.zip_path.read_bytes()
+        download = mock.Mock(status_code=206, headers={"Content-Range": f"bytes 0-{len(content) - 1}/{len(content)}"})
+        download.iter_content.return_value = [content]
+        session = mock.Mock()
+        session.get.side_effect = [latest, latest_version, download]
         with (
             mock.patch.object(build_spectrum, "preflight_remote_upload", return_value=True) as preflight,
             mock.patch.object(build_spectrum, "publish_standalone_release", return_value=effective_release) as publish,
-            mock.patch.object(build_spectrum, "verify_standalone_release") as verify,
             mock.patch.object(build_spectrum, "backend_upload_file") as upload_plugin,
             mock.patch.object(build_spectrum, "backend_upload_content") as update_plugin,
-            mock.patch.object(build_spectrum, "verify_plugin_package") as verify_plugin,
-            mock.patch.object(build_spectrum, "verify_plugin_latest") as verify_plugin_latest,
         ):
             build_spectrum.publish_built_artifacts(
-                "2.3.3.3", "notes", self.zip_path, None, self.signed_release,
-                base_url="http://example.test:9998", username="user", password="password", session=session,
+                version, "notes", self.zip_path, None, self.signed_release,
+                base_url=base_url, username="user", password="password", session=session,
             )
 
         preflight.assert_called_once()
         self.assertEqual("Spectrum", preflight.call_args.args[0].folder_name)
         self.assertIs(session, preflight.call_args.kwargs["session"])
         publish.assert_called_once_with(
-            "2.3.3.3", "notes", self.zip_path, self.signed_release,
-            base_url="http://example.test:9998", username="user", password="password", session=session,
+            version, "notes", self.zip_path, self.signed_release,
+            base_url=base_url, username="user", password="password", session=session,
         )
-        verify.assert_called_once_with("2.3.3.3", self.zip_path, effective_release, base_url="http://example.test:9998", session=session)
+        self.assertEqual(
+            [f"{base_url}{path}" for path in (
+                build_spectrum.SPECTRUM_LATEST_PATH,
+                build_spectrum.SPECTRUM_LATEST_VERSION_PATH,
+                f"{build_spectrum.SPECTRUM_DOWNLOAD_PATH}/{version}",
+            )],
+            [call.args[0] for call in session.get.call_args_list],
+        )
+        self.assertEqual({"Range": "bytes=0-"}, session.get.call_args.kwargs["headers"])
+        download.close.assert_called_once()
         upload_plugin.assert_not_called()
         update_plugin.assert_not_called()
-        verify_plugin.assert_not_called()
-        verify_plugin_latest.assert_not_called()
 
     def test_plugin_package_verification_checks_remote_bytes(self) -> None:
         response = mock.Mock(status_code=200, text="")
