@@ -1,5 +1,6 @@
 using cvColorVision;
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Runtime.InteropServices;
 using System.Linq;
@@ -14,6 +15,7 @@ internal interface ILocalSmuNative
     double[]? ExecuteAdvanced(int handle, LocalSmuSettings settings, double[] sources, double[] limits, double[] v, double[] i, double[] r, int[] status, bool includeTimestamps)
         => throw new NotSupportedException("当前源表 DLL 未提供本地高级测量，请更新 cvCamera.dll。");
     IDisposable? TraceCommunication(Action<string> record) => null;
+    IDisposable? ObservePulseReadback(Action<IReadOnlyList<LocalSmuPulsePoint>> report) => null;
     int Open(LocalSmuConnection connection);
     int GetIdn(int handle, StringBuilder text, ref int length);
     int SetWiring(int handle, bool fourWire, bool front);
@@ -32,9 +34,6 @@ internal interface ILocalSmuNative
 
 internal sealed class LocalSmuNative : ILocalSmuNative
 {
-    [DllImport("cvCamera.dll", EntryPoint = "cvPss_Sx_OpenNetDeviceWithError", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-    private static extern int NativeOpen([MarshalAs(UnmanagedType.Bool)] bool network, string deviceName, Pss_Type type,
-        int baudRate, out int failure, [Out] byte[] error, int capacity);
     [DllImport("cvCamera.dll", EntryPoint = "cvPss_Sx_GetLocalFamily", CallingConvention = CallingConvention.StdCall)]
     private static extern int NativeFamily(int handle);
     [DllImport("cvCamera.dll", EntryPoint = "cvPss_Sx_CloseLocalOutput", CallingConvention = CallingConvention.StdCall)]
@@ -56,6 +55,11 @@ internal sealed class LocalSmuNative : ILocalSmuNative
     [DllImport("cvCamera.dll", EntryPoint = "cvPss_Sx_SetThreadTraceCallback", CallingConvention = CallingConvention.StdCall)]
     private static extern void NativeSetTraceCallback(TraceCallback? callback);
 
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate void PulseReadCallback(int offset, int count, IntPtr volts, IntPtr amps, IntPtr ohms, IntPtr status, IntPtr timestamps);
+    [DllImport("cvCamera.dll", EntryPoint = "cvPss_Sx_SetThreadPulseReadCallback", CallingConvention = CallingConvention.StdCall)]
+    private static extern void NativeSetPulseReadCallback(PulseReadCallback? callback);
+
     private sealed class TraceScope(TraceCallback callback) : IDisposable
     {
         public void Dispose()
@@ -64,6 +68,43 @@ internal sealed class LocalSmuNative : ILocalSmuNative
             GC.KeepAlive(callback);
         }
     }
+
+    private sealed class PulseReadScope(PulseReadCallback callback) : IDisposable
+    {
+        public void Dispose()
+        {
+            NativeSetPulseReadCallback(null);
+            GC.KeepAlive(callback);
+        }
+    }
+
+    public IDisposable? ObservePulseReadback(Action<IReadOnlyList<LocalSmuPulsePoint>> report)
+    {
+        PulseReadCallback callback = (offset, count, volts, amps, ohms, status, timestamps) =>
+        {
+            try
+            {
+                var points = new LocalSmuPulsePoint[count];
+                for (int index = 0; index < count; index++)
+                {
+                    double voltage = ReadDouble(volts, index);
+                    double current = ReadDouble(amps, index) * 1000;
+                    if (!float.IsFinite((float)current)) return;
+                    points[index] = new(offset + index, voltage, current, ReadDouble(ohms, index),
+                        Marshal.ReadInt32(status, index * sizeof(int)), timestamps == IntPtr.Zero ? null : ReadDouble(timestamps, index));
+                }
+                report(points);
+            }
+            catch (Exception)
+            {
+                // Preview errors must not unwind into the native readback.
+            }
+        };
+        try { NativeSetPulseReadCallback(callback); return new PulseReadScope(callback); }
+        catch (EntryPointNotFoundException) { return null; }
+    }
+
+    private static double ReadDouble(IntPtr values, int index) => BitConverter.Int64BitsToDouble(Marshal.ReadInt64(values, index * sizeof(double)));
 
     public IDisposable? TraceCommunication(Action<string> record)
     {
@@ -119,7 +160,7 @@ internal sealed class LocalSmuNative : ILocalSmuNative
         byte[] error = new byte[4096];
         try
         {
-            int handle = NativeOpen(c.IsNet, c.DeviceName, c.DeviceType, c.BaudRate, out int failure, error, error.Length);
+            int handle = PassSx.OpenNetDeviceWithError(c.IsNet, c.DeviceName, c.DeviceType, c.BaudRate, out int failure, error, error.Length);
             if (handle >= 0) return handle;
             int end = Array.IndexOf(error, (byte)0);
             throw OpenFailure(failure, Encoding.UTF8.GetString(error, 0, end < 0 ? error.Length : end));

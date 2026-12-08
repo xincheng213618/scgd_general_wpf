@@ -145,6 +145,13 @@
   <data name="ControlPanel" xml:space="preserve"><value>控制面板</value></data>
   <data name="SpectrometerConnection" xml:space="preserve"><value>光譜儀連接</value></data>
   <data name="GetDeviceList" xml:space="preserve"><value>取得裝置列表</value></data>
+  <data name="当前型号不支持设备列表。请配置串口后直接连接。" xml:space="preserve"><value>目前型號不支援裝置清單。請設定序列埠後直接連線。</value></data>
+  <data name="未能获取光谱仪列表。请检查设备连接和驱动，或查看光谱仪原生日志。" xml:space="preserve"><value>無法取得光譜儀清單。請檢查裝置連線與驅動程式，或查看光譜儀原生日誌。</value></data>
+  <data name="未检测到光谱仪。请检查设备是否通电，以及连接方式是否正确。" xml:space="preserve"><value>未偵測到光譜儀。請確認裝置已通電，且連線方式正確。</value></data>
+  <data name="设备序列号：{0}" xml:space="preserve"><value>裝置序號：{0}</value></data>
+  <data name="检测到 {0} 台光谱仪" xml:space="preserve"><value>偵測到 {0} 台光譜儀</value></data>
+  <data name="打开许可证管理？" xml:space="preserve"><value>開啟授權管理？</value></data>
+  <data name="光谱仪 {0} 的许可证已过期。请导入新的许可证。" xml:space="preserve"><value>光譜儀 {0} 的授權已到期。請匯入新的授權文件。</value></data>
   <data name="SerialPortConnection" xml:space="preserve"><value>串列埠連接</value></data>
   <data name="SerialPort" xml:space="preserve"><value>串列埠</value></data>
   <data name="BaudRate" xml:space="preserve"><value>鮑率</value></data>
@@ -1149,4 +1156,61 @@
   <data name="通光" xml:space="preserve">
     <value>通光</value>
   </data>
+  <data name="文件修改时间" xml:space="preserve"><value>檔案修改時間</value></data>
+  <data name="格式无效" xml:space="preserve"><value>格式無效</value></data>
+  <data name="已过期" xml:space="preserve"><value>已過期</value></data>
+  <data name="未到期" xml:space="preserve"><value>未到期</value></data>
+  <data name="无法读取" xml:space="preserve"><value>無法讀取</value></data>
+  <data name="设备型号: {0}" xml:space="preserve"><value>裝置型號: {0}</value></data>
+  <data name="被许可人: {0}" xml:space="preserve"><value>被授權人: {0}</value></data>
+  <data name="签发机构: {0}" xml:space="preserve"><value>簽發機構: {0}</value></data>
+  <data name="签发日期: {0:yyyy-MM-dd}" xml:space="preserve"><value>簽發日期: {0:yyyy-MM-dd}</value></data>
+  <data name="到期时间: {0:yyyy-MM-dd HH:mm:ss}" xml:space="preserve"><value>到期時間: {0:yyyy-MM-dd HH:mm:ss}</value></data>
+  <data name="状态: {0}" xml:space="preserve"><value>狀態: {0}</value></data>
+  <data name="确认导入 {0} 个许可证？同名文件会被替换。" xml:space="preserve"><value>確認匯入 {0} 個授權檔？同名檔案會被取代。</value></data>
+  <data name="其中 {0} 个许可证已过期。" xml:space="preserve"><value>其中 {0} 個授權檔已過期。</value></data>
+  <data name="已保存 {0} 个许可证，失败 {1} 个。" xml:space="preserve"><value>已儲存 {0} 個授權檔，失敗 {1} 個。</value></data>
+  <data name="无法写入 {0}。请使用有安装目录写权限的账户运行 Spectrum。" xml:space="preserve"><value>無法寫入 {0}。請以具有安裝目錄寫入權限的帳戶執行 Spectrum。</value></data>
+  <data name="归档 {0} 中没有许可证文件。" xml:space="preserve"><value>壓縮檔 {0} 中沒有授權檔。</value></data>
+  <data name="文件 {0} 的扩展名不受支持。" xml:space="preserve"><value>不支援檔案 {0} 的副檔名。</value></data>
+  <data name="所选文件中存在重复的许可证 {0}。" xml:space="preserve"><value>所選檔案中有重複的授權檔 {0}。</value></data>
+  <data name="未找到光谱仪 {0} 的许可证。请先导入许可证。" xml:space="preserve"><value>找不到光譜儀 {0} 的授權檔。請先匯入授權檔。</value></data>
+  <data name="无法读取许可证 {0}。" xml:space="preserve"><value>無法讀取授權檔 {0}。</value></data>
+  <data name="无法确定有效的光谱仪序列号。" xml:space="preserve"><value>無法確認有效的光譜儀序號。</value></data>
+  <data name="许可证 {0} 的格式无效。" xml:space="preserve"><value>授權檔 {0} 的格式無效。</value></data>
+  <data name="源表配置" xml:space="preserve"><value>源表配置</value></data>
+  <data name="设备与连接" xml:space="preserve"><value>裝置與連線</value></data>
+  <data name="驱动类型" xml:space="preserve"><value>驅動類型</value></data>
+  <data name="连接方式" xml:space="preserve"><value>連線方式</value></data>
+  <data name="串口" xml:space="preserve"><value>串列埠</value></data>
+  <data name="网口" xml:space="preserve"><value>網路</value></data>
+  <data name="波特率" xml:space="preserve"><value>鮑率</value></data>
+  <data name="IP 地址" xml:space="preserve"><value>IP 位址</value></data>
+  <data name="测量设置" xml:space="preserve"><value>測量設定</value></data>
+  <data name="四线制测量" xml:space="preserve"><value>四線制測量</value></data>
+  <data name="使用前面板端子" xml:space="preserve"><value>使用前面板端子</value></data>
+  <data name="测量延时（ms）" xml:space="preserve"><value>測量延遲（ms）</value></data>
+  <data name="积分时间（NPLC）" xml:space="preserve"><value>積分時間（NPLC）</value></data>
+  <data name="{0}（原有配置）" xml:space="preserve"><value>{0}（原有設定）</value></data>
+  <data name="2450 使用 Keithley 2400 驱动时，请在仪器端选择 SCPI 2400 命令集并重启。" xml:space="preserve"><value>2450 使用 Keithley 2400 驅動時，請在儀器端選擇 SCPI 2400 命令集並重新啟動。</value></data>
+  <data name="无法读取串口列表，可手动输入。{0}" xml:space="preserve"><value>無法讀取串列埠清單，可手動輸入。{0}</value></data>
+  <data name="确定" xml:space="preserve"><value>確定</value></data>
+  <data name="请输入有效的测量延时。" xml:space="preserve"><value>請輸入有效的測量延遲。</value></data>
+  <data name="请输入有效的积分时间（NPLC）。" xml:space="preserve"><value>請輸入有效的積分時間（NPLC）。</value></data>
+  <data name="电流源" xml:space="preserve"><value>電流源</value></data>
+  <data name="通道 B" xml:space="preserve"><value>通道 B</value></data>
+  <data name="请输入有效的源值和保护限值。" xml:space="preserve"><value>請輸入有效的源值和保護限值。</value></data>
+  <data name="CalibrationGroup_ActiveGroup" xml:space="preserve"><value>目前分組</value></data>
+  <data name="CalibrationGroup_Rename" xml:space="preserve"><value>重新命名</value></data>
+  <data name="CalibrationGroup_NdAssociation" xml:space="preserve"><value>ND 關聯</value></data>
+  <data name="CalibrationGroup_NdHint" xml:space="preserve"><value>切換濾色輪時，優先載入關聯孔位的分組。沒有孔位關聯時，依孔位名稱尋找同名分組。</value></data>
+  <data name="CalibrationGroup_SaveLocation" xml:space="preserve"><value>設定檔</value></data>
+  <data name="CalibrationGroup_SaveHint" xml:space="preserve"><value>儲存後套用目前分組。</value></data>
+  <data name="CalibrationGroup_InvalidName" xml:space="preserve"><value>請輸入尚未使用的分組名稱。</value></data>
+  <data name="CalibrationGroup_SavedAndLoaded" xml:space="preserve"><value>標定分組已儲存並載入。</value></data>
+  <data name="CalibrationGroup_SavedWhileDisconnected" xml:space="preserve"><value>標定分組已儲存，將在連線光譜儀後載入。</value></data>
+  <data name="CalibrationGroup_UnknownDevice" xml:space="preserve"><value>裝置序號未知，無法儲存標定分組。</value></data>
+  <data name="CalibrationGroup_DeviceChanged" xml:space="preserve"><value>光譜儀已更換或中斷連線，請重新開啟分組管理視窗。</value></data>
+  <data name="CalibrationGroup_SelectGroup" xml:space="preserve"><value>請選擇有效的標定分組。</value></data>
+  <data name="CalibrationGroup_UnmappedPosition" xml:space="preserve"><value>未設定的孔位 {0}</value></data>
 </root>

@@ -5,7 +5,6 @@ using ColorVision.UI.Authorizations;
 using ColorVision.UI.Languages;
 using log4net;
 using log4net.Config;
-using Spectrum.License;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -77,7 +76,6 @@ namespace Spectrum
             ConfigHandler.GetInstance();
             Authorization.Instance = ConfigService.Instance.GetRequiredService<Authorization>();
             LogConfig.Instance.SetLog();
-            LicenseSync.EnsureLicensesSynchronized();
             this.ApplyTheme(ThemeConfig.Instance.Theme);
             Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(LanguageConfig.Instance.UICulture);
 

@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.SMU.Local;
 using Newtonsoft.Json.Linq;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading;
@@ -98,7 +99,7 @@ public partial class DeviceSMU
     }
 
     internal async Task<LocalSmuCapture?> ExecuteLocalSmuAsync(string operation, LocalSmuConnection config, LocalSmuParameters parameters,
-        bool autoConnect, bool checkLimits, CancellationToken token, object? flowOwner = null)
+        bool autoConnect, bool checkLimits, CancellationToken token, object? flowOwner = null, Action<IReadOnlyList<LocalSmuPulsePoint>>? pulseProgress = null)
     {
         ObjectDisposedException.ThrowIf(localDisposed, this);
         lock (SmuBackend.Sync)
@@ -120,7 +121,7 @@ public partial class DeviceSMU
                 return null;
             }
             if (operation == "Advanced") return await LocalSession.CaptureAdvancedAsync(config,
-                parameters.AdvancedSettings ?? throw new ArgumentException("缺少本地源表参数。"), checkLimits, token, flowOwner).ConfigureAwait(false);
+                parameters.AdvancedSettings ?? throw new ArgumentException("缺少本地源表参数。"), checkLimits, token, flowOwner, pulseProgress).ConfigureAwait(false);
             if (operation is not ("GetData" or "StepData" or "Scan" or "SMU.MeasureResult")) throw new NotSupportedException($"本地源表暂不支持 {operation}。");
             return await LocalSession.CaptureAsync(config, parameters, operation == "Scan", operation != "GetData", checkLimits,
                 read: operation == "SMU.MeasureResult", token: token, flowOwner: flowOwner).ConfigureAwait(false);

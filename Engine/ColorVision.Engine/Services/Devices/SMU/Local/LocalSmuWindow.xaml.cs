@@ -4,7 +4,9 @@ using ColorVision.UI;
 using Microsoft.Win32;
 using Newtonsoft.Json;
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -51,6 +53,12 @@ public partial class LocalSmuWindow : Window
     private LocalSmuCapture? latest;
     private CancellationTokenSource? operation;
     internal LocalSmuSettings Settings => settings;
+
+    private sealed record ReadingRow(int Index, double Source, double? RelativeTimeMs, double Voltage, double Current,
+        double? Resistance, int? Status)
+    {
+        public double Power => Voltage * Current / 1000;
+    }
 
     internal LocalSmuWindow(DeviceSMU device)
     {
@@ -314,11 +322,14 @@ public partial class LocalSmuWindow : Window
         Keyboard.ClearFocus();
         var snapshot = settings.Clone();
         var resultDatabase = device.CaptureLocalResultDatabase();
-        operation = new CancellationTokenSource();
+        var activeOperation = new CancellationTokenSource();
+        operation = activeOperation;
         ParameterModeHost.IsEnabled = false;
         ParameterTabs.IsEnabled = false; ExecuteButton.IsEnabled = false;
         RefreshSuggestedPulseSettingsButton();
         LocalSmuCapture? acquired = null;
+        ObservableCollection<ReadingRow>? liveReadings = null;
+        IEnumerable? previousReadings = null;
         string? settingsSaveError = null;
         try
         {
@@ -326,8 +337,35 @@ public partial class LocalSmuWindow : Window
             Message.Text = EngineLocalization.Get("正在执行…");
             var connection = LocalSmuConnection.From(device.Config, (int)device.DisplayConfig.LocalBaudRate);
             var parameters = new LocalSmuParameters { Channel = snapshot.Channel, AdvancedSettings = snapshot };
+            Action<IReadOnlyList<LocalSmuPulsePoint>>? pulseProgress = null;
+            if (command == "Advanced" && node == null && connection.DeviceType == cvColorVision.Pss_Type.Keithley_2600
+                && snapshot.Waveform == SmuWaveform.Pulse && snapshot.Operation != SmuOperation.SourceOnly)
+            {
+                double[] sources = snapshot.SourceValues();
+                var rows = new ObservableCollection<ReadingRow>();
+                liveReadings = rows;
+                pulseProgress = batch => Dispatcher.InvokeAsync(() =>
+                {
+                    if (!ReferenceEquals(operation, activeOperation) || activeOperation.IsCancellationRequested || acquired != null) return;
+                    if (!ReferenceEquals(Readings.ItemsSource, rows))
+                    {
+                        previousReadings = Readings.ItemsSource;
+                        Readings.ItemsSource = rows;
+                    }
+                    foreach (var point in batch)
+                    {
+                        if ((uint)point.Index >= (uint)sources.Length) continue;
+                        double? resistance = LocalSmuDetails.ResistanceFromVI(point.Voltage, point.Current);
+                        if (snapshot.Measurement == SmuMeasurement.Resistance)
+                            resistance = double.IsFinite(point.Resistance) && Math.Abs(point.Resistance) < 1e36 ? point.Resistance : null;
+                        rows.Add(new ReadingRow(point.Index + 1, sources[point.Index], point.TimestampSeconds * 1000,
+                            point.Voltage, point.Current, resistance, point.Status));
+                    }
+                    Message.Text = EngineLocalization.Format($"正在读回脉冲测量结果（{rows.Count} / {sources.Length} 点）…");
+                }, DispatcherPriority.Background);
+            }
             var capture = await device.ExecuteLocalSmuAsync(command, connection, parameters, command == "Advanced",
-                device.DisplayConfig.IsUseLimitSigned, operation.Token);
+                device.DisplayConfig.IsUseLimitSigned, activeOperation.Token, pulseProgress: pulseProgress);
             if (capture != null)
             {
                 acquired = capture;
@@ -336,7 +374,7 @@ public partial class LocalSmuWindow : Window
                 // Retain acquired data if persistence fails, while still reporting the failure.
                 device.PublishLocalSmu(capture, 0, resultDatabase);
                 int id = await System.Threading.Tasks.Task.Run(() => LocalSmuResultService.Save(capture, device.Code, resultDatabase));
-                operation.Token.ThrowIfCancellationRequested();
+                activeOperation.Token.ThrowIfCancellationRequested();
                 Message.Text = capture.HasMeasurements ? EngineLocalization.Format($"完成：{capture.Voltages.Length} 点，{capture.TotalTime} ms，结果 ID {id}。") : EngineLocalization.Get("输出设置完成；本次未执行测量。");
             }
             else
@@ -362,9 +400,10 @@ public partial class LocalSmuWindow : Window
         }
         finally
         {
+            if (liveReadings != null && ReferenceEquals(Readings.ItemsSource, liveReadings)) Readings.ItemsSource = previousReadings;
             if (settingsSaveError != null) Message.Text += Environment.NewLine + settingsSaveError;
             ParameterModeHost.IsEnabled = true;
-            operation.Dispose(); operation = null; ParameterTabs.IsEnabled = true; ExecuteButton.IsEnabled = true; RefreshIdentity();
+            operation = null; activeOperation.Dispose(); ParameterTabs.IsEnabled = true; ExecuteButton.IsEnabled = true; RefreshIdentity();
         }
     }
 
@@ -374,15 +413,11 @@ public partial class LocalSmuWindow : Window
         latest = capture;
         var timestamps = capture.Details?.RelativeTimestampsSeconds;
         bool hasTimestamps = timestamps?.Length == capture.Voltages.Length;
-        Readings.ItemsSource = Enumerable.Range(0, capture.Voltages.Length).Select(i => new
-        {
-            Index = i + 1, Source = capture.Details?.SourceValues[i] ?? capture.Parameters.MeasureValue,
-            RelativeTimeMs = hasTimestamps ? (double?)timestamps![i] * 1000 : null,
-            Voltage = capture.Voltages[i], Current = capture.Currents[i],
-            Resistance = capture.Details?.Settings.Measurement == SmuMeasurement.Resistance ? capture.Details.Resistance[i]
-                : LocalSmuDetails.ResistanceFromVI(capture.Voltages[i], capture.Currents[i]),
-            Power = capture.Voltages[i] * capture.Currents[i] / 1000, Status = capture.Details?.Status[i]
-        }).ToArray();
+        Readings.ItemsSource = Enumerable.Range(0, capture.Voltages.Length).Select(i => new ReadingRow(i + 1,
+            capture.Details?.SourceValues[i] ?? capture.Parameters.MeasureValue, hasTimestamps ? timestamps![i] * 1000 : null,
+            capture.Voltages[i], capture.Currents[i],
+            capture.Details?.Settings.Measurement == SmuMeasurement.Resistance ? capture.Details.Resistance[i]
+                : LocalSmuDetails.ResistanceFromVI(capture.Voltages[i], capture.Currents[i]), capture.Details?.Status[i])).ToArray();
         curves.ClearResults();
         if (capture.HasMeasurements) curves.AddViewResultSMU(LocalSmuResultService.CreateView(capture, device.Code, 0));
     }

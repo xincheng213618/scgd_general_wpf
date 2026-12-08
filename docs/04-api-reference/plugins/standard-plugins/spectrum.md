@@ -52,7 +52,7 @@ Windows build 22000 或更高版本固定尝试将菜单与原生最小化、最
 | --- | --- |
 | 工具菜单没有“光谱仪软件” | 插件目录、`manifest.json`、`Spectrum.dll`、宿主版本要求 |
 | 窗口状态栏为空 | `LoadMenuForWindow("Spectrum", ...)`、`StatusBarManager.Init(..., "Spectrum")` |
-| 连接失败 | 许可证同步、USB/COM 配置、native DLL、设备占用、驱动 |
+| 连接失败 | USB/COM 配置、原生 DLL、设备占用和驱动。设备已打开并读取到 SN 后，界面单独提示许可证问题 |
 | 已连接但测量按钮不可用 | `IsCalibrationReady`、`CalibrationStatus`、配置路径与已加载文件指纹 |
 | SN 为空或标定失败 | 设备序列号、当前 SN 的标定分组、`WavaLength.dat` / `Magiude.dat`，以及失败后的旧标定恢复状态 |
 | 自动校零失败 | 检查所选遮光方式：Shutter 的连接与开关确认，或滤色轮连接、遮光孔位和原孔位恢复；Socket/Job 同样要求所选控制器可用 |
@@ -73,7 +73,9 @@ Windows build 22000 或更高版本固定尝试将菜单与原生最小化、最
 
 Manager 将结果与测量画像写入同一数据库事务，并返回 `SpectrumMeasurementResult`。MainWindow 异步更新界面，历史曲线在第一次查看时生成。
 
-独立 WPF 入口是 `App.Application_Startup`，仍初始化配置、许可证和公共 Socket 模块，依赖匹配的 ColorVision 库、原生 DLL/驱动及标定资源；不是只复制一个可执行文件就能测量。独立更新在 `Update/SpectrumUpdateService.cs` 内维持自身责任边界，不应依赖主程序 ServiceHost 才能交付独立版。
+独立 WPF 入口 `App.Application_Startup` 初始化配置和公共 Socket 模块，依赖配套的 ColorVision 库、原生 DLL、设备驱动及标定资源。独立更新由 `Update/SpectrumUpdateService.cs` 负责。
+
+主测量的界面连接和 Socket 连接都在读到设备序列号后，由 C# 读取程序目录下 `license` 中对应的 LIC 并判断到期时间。文件名沿用原始序列号或其 MD5。导入支持现有 LIC 和含 LIC 的 ZIP，校验内容后保存到这个目录。安装目录没有写入权限时，导入窗口显示具体失败原因。续期在下次连接时读取。高利通当前的串口驱动路径不返回可用于许可证匹配的序列号，需使用可读到设备 SN 的连接方式。
 
 `MainWindow.PrepareForShutdownCoreAsync` 停止接收新测量、取消连续测量，等待在途测量结束（包括其保存路径），随后尝试断开光谱仪并关闭辅助设备。`CloseAuxiliaryDevicesAsync` 的 `12` 秒仅限制等待 `IsBusy` 消退的轮询，超时仍忙的设备会警告并跳过强制释放；后续非忙设备的关闭及前面的在途等待不受这个计时器限制。它不是窗口关闭的总截止时间，也不保证所有设备已经安全关闭。
 
@@ -90,11 +92,13 @@ Manager 将结果与测量画像写入同一数据库事务，并返回 `Spectru
 
 Shutter 的遮光/通光方向遵守[按设备配置的光闸约定](../../engine-components/spectrum-device.md)。在快门配置中填写打开/关闭指令，并设置 **遮光使用打开指令**（`OpenForDark`）；默认选中，可取消以反向控制，旧配置保持默认。回执随实际发送字符选择：`a → turn on`、`b → turn off`，不因 a/b 填在另一个字段而报告相反状态。手动按钮只显示 **遮光**、**通光**，与自动校零共用配置映射。`ExecuteDarkOperationWithShutterCoreAsync` 按配置遮光、采暗数据，再在 `finally` 中恢复通光；遮光失败时取消暗采集并仍尝试恢复通光，恢复失败拒绝报告校零成功。该实现也供 Socket 和 Job 使用。滤色轮模式按配置暗孔及原孔位控制，不使用串口 a/b 方向。
 
-`CalibrationGroupWindow` 编辑独立副本。保存要求已知设备 SN；已连接时先加载两个候选文件，加载成功且请求仍有效才提交配置。未连接分支不加载 native，但 SN 缺失仍会拒绝保存。配置保存在 Windows 文档目录的 `Spectrometer/<SN>/CalibrationGroups.json`，以临时文件替换写入；保存失败会尝试恢复原标定，恢复失败时保持不可测量状态。
+`CalibrationGroupWindow` 顶部集中选择、新增、重命名和移除分组。标定文件旁显示验证结果，关联区显示滤色轮孔位名称和按设备保存的路径。窗口编辑独立副本。保存要求已知设备 SN；已连接时先加载两个候选文件，加载成功且请求仍有效才提交配置。配置保存在 Windows 文档目录的 `Spectrometer/<SN>/CalibrationGroups.json`，以临时文件替换写入；保存失败会尝试恢复原标定，恢复失败时保持不可测量状态。
 
 波长与幅值选择器优先打开当前标定文件所在的目录。文件为空或找不到时，使用两个按钮共用的上次选择目录。选中后立即将目录写入客户端配置，标定文件仍随分组保存提交。
 
 关闭有未保存修改的窗口会询问保存、不保存或取消；保存失败保持窗口打开，保存进行中也不允许关闭。
+
+左侧源表面板提供手动连接、设置输出和读数、关闭输出。齿轮打开源表配置，串口填写 COM 和波特率，网口填写 IPv4 地址；测量设置含接线、端子、延时及 Keithley 普通测量的 NPLC。A/B 通道和电压源、电流源各有独立的源值和保护限值，界面统一使用 V 和 mA。新配置提供 Keithley 2400/2600，安装厂商 DLL 后也可选择 Precise S100。已保存的 VXI-11 配置仍可使用。虚拟源表已移除，编号 4 留空。
 
 EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打开且本次成功取得采样时，以实测电压、电流覆盖；未连接或没有取得本次采样时仍使用配置值。因此有 EQE 结果不等于本次读取过源表，配置值的来源必须与实验条件一致。
 
@@ -132,7 +136,7 @@ EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打�
 | 设备状态 | `SpectrometerManager.cs` | 原生句柄、标定快照、设备操作门禁和一次完整测量；不创建窗口或文件对话框 |
 | 标定 | `Calibration/` | 按光谱仪 SN 管理标定分组 |
 | 辅助设备 | `Configs/*Controller.cs` | Shutter、滤光轮、SMU 各自的连接、命令和释放门禁 |
-| 许可证 | `License/` | 许可证导入、同步和原生日志入口 |
+| 许可证 | `License/` | 本地许可证导入、读取和原生日志入口 |
 | SQLite | `%APPDATA%\Spectromer\Config\Spectrum.db` | 本地结果库 |
 | 光谱结果 | `SprectrumModel` | 光谱测量结果 |
 | 测量画像 | `SpectrumMeasurementProfile` | 测量上下文和配置快照 |
@@ -169,7 +173,7 @@ EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打�
 | 插件装载 | 工具菜单出现“光谱仪软件”，能打开 `MainWindow` |
 | 窗口扩展 | Spectrum 窗口菜单和状态栏出现，连接、型号、SN、标定组、模式可读 |
 | 交付资源 | 包含 `Spectrum.dll`、manifest、README、CHANGELOG、标定文件和 native DLL |
-| 许可证 | 连接前能同步许可证，异常能打开许可证管理或原生日志 |
+| 许可证 | 可导入现有 LIC，连接时按实际 SN 判断许可证状态。缺失、格式错误、过期和驱动故障分别提示 |
 | 设备连接 | 已知设备能读出型号和 SN；标定损坏时仍保持连接并明确显示不可测量状态，修复后可重新加载 |
 | 单次测量 | 曲线刷新，结果列表新增记录，测量画像写入数据库 |
 | EQE 测量 | 确认电压、电流来源，结果对象中的值、EQE 字段与导出结果一致 |

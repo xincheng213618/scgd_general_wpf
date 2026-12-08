@@ -1,4 +1,3 @@
-using LocalizedText = global::Spectrum.DisplayText;
 using ColorVision.UI;
 using log4net;
 using Microsoft.Win32;
@@ -6,213 +5,235 @@ using Spectrum.Configs;
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using LocalizedText = global::Spectrum.DisplayText;
 
 namespace Spectrum.Calibration
 {
-    /// <summary>
-    /// CalibrationGroupWindow.xaml — manages calibration groups for a specific spectrometer SN.
-    /// Changes are staged and only saved when user clicks "保存".
-    /// Closing without saving discards all in-memory changes.
-    /// </summary>
     public partial class CalibrationGroupWindow : Window
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CalibrationGroupWindow));
 
-        private SpectrometerManager Manager { get; }
-        private CalibrationGroupConfig WorkingConfig { get; }
-        private bool _suppressSelectionChanged;
+        private readonly SpectrometerManager _manager;
+        private readonly CalibrationGroupConfig _workingConfig;
+        private readonly string _serialNumber;
+        private bool _updatingSelection = true;
         private bool _hasUnsavedChanges;
         private bool _saveInProgress;
 
         public CalibrationGroupWindow(SpectrometerManager manager)
         {
-            Manager = manager;
-            WorkingConfig = Manager.CalibrationGroupConfig.Clone();
+            _manager = manager;
+            _serialNumber = manager.SerialNumber;
+            _workingConfig = manager.CalibrationGroupConfig.Clone();
 
             InitializeComponent();
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
-            RefreshGroupList();
-            UpdateConfigPathDisplay();
-            _hasUnsavedChanges = false;
+            ComboBoxGroups.ItemsSource = _workingConfig.Groups;
+            SelectGroup(_workingConfig.ActiveGroup ?? _workingConfig.Groups.FirstOrDefault());
+            TextConfigPath.Text = string.IsNullOrEmpty(_serialNumber)
+                ? LocalizedText.Get("设备未连接，SN未知")
+                : CalibrationGroupConfig.GetConfigFilePath(_serialNumber);
         }
 
-        private void MarkUnsaved()
+        private CalibrationGroup? SelectedGroup => ComboBoxGroups.SelectedItem as CalibrationGroup;
+
+        private void SelectGroup(CalibrationGroup? group)
         {
-            _hasUnsavedChanges = true;
-            Title = LocalizedText.Get("标定文件分组管理 *");
-        }
-
-        private void MarkSaved()
-        {
-            _hasUnsavedChanges = false;
-            Title = LocalizedText.Get("标定文件分组管理");
-        }
-
-        private void RefreshGroupList()
-        {
-            _suppressSelectionChanged = true;
-            ComboBoxGroups.ItemsSource = null;
-            ComboBoxGroups.ItemsSource = WorkingConfig.Groups;
-            ComboBoxGroups.DisplayMemberPath = "GroupName";
-
-            var active = WorkingConfig.ActiveGroup;
-            if (active != null)
-                ComboBoxGroups.SelectedItem = active;
-            else if (ComboBoxGroups.Items.Count > 0)
-                ComboBoxGroups.SelectedIndex = 0;
-
-            _suppressSelectionChanged = false;
+            _updatingSelection = true;
+            ComboBoxGroups.SelectedItem = group;
+            _updatingSelection = false;
             UpdateGroupDetail();
         }
 
         private void UpdateGroupDetail()
         {
-            var group = ComboBoxGroups.SelectedItem as CalibrationGroup;
-            if (group == null)
+            CalibrationGroup? group = SelectedGroup;
+            FileFields.DataContext = group;
+            FileFields.IsEnabled = group != null;
+            BtnRenameGroup.IsEnabled = group != null;
+            BtnRemoveGroup.IsEnabled = group != null && _workingConfig.Groups.Count > 1;
+            BtnSave.IsEnabled = group != null;
+
+            var positions = new List<FilterWheelPosition> { new(-1, LocalizedText.Get("无关联")) };
+            for (int position = 0; position <= 4; position++)
             {
-                TextBoxGroupName.Text = string.Empty;
-                TextBoxWavelengthFile.Text = string.Empty;
-                TextBoxMaguideFile.Text = string.Empty;
-                TextWavelengthValidation.Text = string.Empty;
-                TextMaguideValidation.Text = string.Empty;
-                TextWavelengthStatus.Text = "---";
-                TextMaguideStatus.Text = "---";
-                ComboBoxFilterWheelPosition.SelectedIndex = 0; // "无关联"
-                return;
+                string? name = _manager.FilterWheelConfig.GetHoleName(position);
+                positions.Add(new(position, string.IsNullOrWhiteSpace(name) ? position.ToString() : $"{position}: {name}"));
             }
 
-            TextBoxGroupName.Text = group.GroupName;
-            TextBoxWavelengthFile.Text = group.WavelengthFile;
-            TextBoxMaguideFile.Text = group.MaguideFile;
+            int selectedPosition = group?.FilterWheelPosition ?? -1;
+            if (selectedPosition is < -1 or > 4)
+                positions.Add(new(selectedPosition, string.Format(LocalizedText.Get("CalibrationGroup_UnmappedPosition"), selectedPosition)));
 
-            // Set filter wheel position combo (-1 maps to index 0 "无关联", 0-4 maps to index 1-5)
-            int fwIndex = group.FilterWheelPosition + 1;
-            if (fwIndex >= 0 && fwIndex < ComboBoxFilterWheelPosition.Items.Count)
-                ComboBoxFilterWheelPosition.SelectedIndex = fwIndex;
+            _updatingSelection = true;
+            ComboBoxFilterWheelPosition.ItemsSource = positions;
+            ComboBoxFilterWheelPosition.SelectedValue = selectedPosition;
+            ComboBoxFilterWheelPosition.IsEnabled = group != null;
+            _updatingSelection = false;
+
+            if (group != null)
+            {
+                _workingConfig.ActiveGroupName = group.GroupName;
+                ValidateWavelength(group.WavelengthFile);
+                ValidateMaguide(group.MaguideFile);
+            }
             else
-                ComboBoxFilterWheelPosition.SelectedIndex = 0;
-
-            // Auto-validate on selection
-            ValidateWavelength(group.WavelengthFile);
-            ValidateMaguide(group.MaguideFile);
+            {
+                TextWavelengthStatus.Text = string.Empty;
+                TextMaguideStatus.Text = string.Empty;
+            }
         }
 
-        private void UpdateConfigPathDisplay()
+        private sealed record FilterWheelPosition(int Position, string Label);
+
+        private void MarkUnsaved()
         {
-            if (!string.IsNullOrEmpty(Manager.SerialNumber))
-                TextConfigPath.Text = CalibrationGroupConfig.GetConfigDirectory(Manager.SerialNumber);
-            else
-                TextConfigPath.Text = LocalizedText.Get("设备未连接，SN未知");
+            if (_hasUnsavedChanges) return;
+            _hasUnsavedChanges = true;
+            Title = LocalizedText.Get("标定文件分组管理 *");
+            SaveHintText.Text = LocalizedText.Get("CalibrationGroup_SaveHint");
         }
 
         private void ComboBoxGroups_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (_suppressSelectionChanged) return;
-            var group = ComboBoxGroups.SelectedItem as CalibrationGroup;
-            if (group != null)
-            {
-                WorkingConfig.ActiveGroupName = group.GroupName;
-                MarkUnsaved();
-            }
+            if (_updatingSelection) return;
             UpdateGroupDetail();
+            MarkUnsaved();
         }
 
         private void BtnAddGroup_Click(object sender, RoutedEventArgs e)
         {
-            // Add group directly to config without auto-saving
-            int idx = WorkingConfig.Groups.Count;
-            string newName;
+            int index = _workingConfig.Groups.Count;
+            string suggestedName;
             do
             {
-                newName = $"Group{idx}";
-                idx++;
-            } while (WorkingConfig.Groups.Any(g => g.GroupName == newName));
+                suggestedName = $"Group{index++}";
+            }
+            while (GroupNameExists(suggestedName, null));
 
-            WorkingConfig.Groups.Add(new CalibrationGroup
+            string? name = PromptGroupName(LocalizedText.Get("添加分组"), suggestedName);
+            if (name == null) return;
+
+            var group = new CalibrationGroup
             {
-                GroupName = newName,
-                WavelengthFile = Manager.WavelengthFile,
-                MaguideFile = Manager.MaguideFile,
-            });
-
-            RefreshGroupList();
-            // Select the newly added group (last one)
-            if (ComboBoxGroups.Items.Count > 0)
-                ComboBoxGroups.SelectedIndex = ComboBoxGroups.Items.Count - 1;
+                GroupName = name,
+                WavelengthFile = _manager.WavelengthFile,
+                MaguideFile = _manager.MaguideFile
+            };
+            _workingConfig.Groups.Add(group);
+            SelectGroup(group);
             MarkUnsaved();
+        }
+
+        private void BtnRenameGroup_Click(object sender, RoutedEventArgs e)
+        {
+            if (SelectedGroup is not { } group) return;
+            string? name = PromptGroupName(LocalizedText.Get("CalibrationGroup_Rename"), group.GroupName, group);
+            if (name == null || name == group.GroupName) return;
+
+            group.GroupName = name;
+            _workingConfig.ActiveGroupName = name;
+            MarkUnsaved();
+        }
+
+        private bool GroupNameExists(string name, CalibrationGroup? renamedGroup)
+            => _workingConfig.Groups.Any(group => !ReferenceEquals(group, renamedGroup)
+                && string.Equals(group.GroupName?.Trim(), name, StringComparison.OrdinalIgnoreCase));
+
+        private string? PromptGroupName(string title, string initialName, CalibrationGroup? renamedGroup = null)
+        {
+            var dialog = new Window
+            {
+                Owner = this,
+                Title = title,
+                Width = 400,
+                SizeToContent = SizeToContent.Height,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            dialog.SetResourceReference(BackgroundProperty, "GlobalBackground");
+            ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(dialog);
+
+            var panel = new StackPanel { Margin = new Thickness(20) };
+            var label = new TextBlock { Text = LocalizedText.Get("分组名称") };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
+            var input = new TextBox { Text = initialName, Margin = new Thickness(0, 6, 0, 0), MinHeight = 32 };
+            ColorVision.Themes.InputKeyboardNavigation.SetEnterMovesFocus(input, false);
+            AutomationProperties.SetLabeledBy(input, label);
+            var error = new TextBlock
+            {
+                Text = LocalizedText.Get("CalibrationGroup_InvalidName"),
+                Visibility = Visibility.Collapsed,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            error.SetResourceReference(TextBlock.ForegroundProperty, "CV.Status.Error");
+            panel.Children.Add(label);
+            panel.Children.Add(input);
+            panel.Children.Add(error);
+
+            var actions = new StackPanel { Margin = new Thickness(0, 16, 0, 0), Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var cancel = new Button { Content = LocalizedText.Get("取消"), IsCancel = true, Style = (Style)FindResource("CV.Button.Secondary") };
+            var confirm = new Button
+            {
+                Content = LocalizedText.Get("确定"),
+                IsDefault = true,
+                Margin = new Thickness(8, 0, 0, 0),
+                Style = (Style)FindResource("CV.Button.Primary")
+            };
+            actions.Children.Add(cancel);
+            actions.Children.Add(confirm);
+            panel.Children.Add(actions);
+            dialog.Content = panel;
+
+            dialog.Loaded += (_, _) => { input.Focus(); input.SelectAll(); };
+            input.TextChanged += (_, _) => error.Visibility = Visibility.Collapsed;
+            confirm.Click += (_, _) =>
+            {
+                string name = input.Text.Trim();
+                if (name.Length == 0 || GroupNameExists(name, renamedGroup))
+                {
+                    error.Visibility = Visibility.Visible;
+                    input.Focus();
+                    return;
+                }
+
+                dialog.DialogResult = true;
+            };
+            return dialog.ShowDialog() == true ? input.Text.Trim() : null;
         }
 
         private void BtnRemoveGroup_Click(object sender, RoutedEventArgs e)
         {
-            if (WorkingConfig.Groups.Count <= 1)
-            {
-                MessageBox.Show(LocalizedText.Get("至少保留一个分组"), LocalizedText.Get("提示"), MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            // Remove group directly from config without auto-saving
-            var group = ComboBoxGroups.SelectedItem as CalibrationGroup;
-            if (group == null) return;
-            WorkingConfig.Groups.Remove(group);
-            WorkingConfig.ActiveGroupName = WorkingConfig.Groups.FirstOrDefault()?.GroupName ?? "Default";
-            RefreshGroupList();
+            if (SelectedGroup is not { } group || _workingConfig.Groups.Count <= 1) return;
+            int index = _workingConfig.Groups.IndexOf(group);
+            _updatingSelection = true;
+            _workingConfig.Groups.Remove(group);
+            SelectGroup(_workingConfig.Groups[Math.Min(index, _workingConfig.Groups.Count - 1)]);
             MarkUnsaved();
-        }
-
-        private void TextBoxGroupName_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            var group = ComboBoxGroups.SelectedItem as CalibrationGroup;
-            if (group == null || string.IsNullOrWhiteSpace(TextBoxGroupName.Text)) return;
-
-            string newName = TextBoxGroupName.Text.Trim();
-            if (newName != group.GroupName)
-            {
-                // Check for duplicate group names
-                if (WorkingConfig.Groups.Any(g => g != group && g.GroupName == newName))
-                    return;
-
-                group.GroupName = newName;
-                WorkingConfig.ActiveGroupName = newName;
-                MarkUnsaved();
-
-                // Refresh ComboBox display
-                _suppressSelectionChanged = true;
-                ComboBoxGroups.Items.Refresh();
-                _suppressSelectionChanged = false;
-            }
         }
 
         private void BtnSelectWavelength_Click(object sender, RoutedEventArgs e)
         {
-            var group = ComboBoxGroups.SelectedItem as CalibrationGroup;
-            if (group == null) return;
-
-            if (BrowseCalibrationFile(group.WavelengthFile) is string file)
-            {
-                group.WavelengthFile = file;
-                TextBoxWavelengthFile.Text = file;
-                MarkUnsaved();
-                ValidateWavelength(file);
-            }
+            if (SelectedGroup is not { } group || BrowseCalibrationFile(group.WavelengthFile) is not string file) return;
+            group.WavelengthFile = file;
+            MarkUnsaved();
+            ValidateWavelength(file);
         }
 
         private void BtnSelectMaguide_Click(object sender, RoutedEventArgs e)
         {
-            var group = ComboBoxGroups.SelectedItem as CalibrationGroup;
-            if (group == null) return;
-
-            if (BrowseCalibrationFile(group.MaguideFile) is string file)
-            {
-                group.MaguideFile = file;
-                TextBoxMaguideFile.Text = file;
-                MarkUnsaved();
-                ValidateMaguide(file);
-            }
+            if (SelectedGroup is not { } group || BrowseCalibrationFile(group.MaguideFile) is not string file) return;
+            group.MaguideFile = file;
+            MarkUnsaved();
+            ValidateMaguide(file);
         }
 
         private string? BrowseCalibrationFile(string? currentPath)
         {
-            // The plugin also runs on hosts with the original PathSelectionHelper API.
             var configService = ConfigService.Instance;
             var preferences = configService.GetRequiredService<CalibrationFilePickerConfig>();
             var dialog = new OpenFileDialog { Filter = "DAT files (*.dat)|*.dat|All Files|*.*", RestoreDirectory = true };
@@ -238,61 +259,46 @@ namespace Spectrum.Calibration
 
         private void BtnValidateWavelength_Click(object sender, RoutedEventArgs e)
         {
-            ValidateWavelength(TextBoxWavelengthFile.Text);
+            if (SelectedGroup is { } group) ValidateWavelength(group.WavelengthFile);
         }
 
         private void BtnValidateMaguide_Click(object sender, RoutedEventArgs e)
         {
-            ValidateMaguide(TextBoxMaguideFile.Text);
+            if (SelectedGroup is { } group) ValidateMaguide(group.MaguideFile);
         }
 
         private void ValidateWavelength(string filePath)
         {
             var result = CalibrationFileValidator.ValidateWavelengthFile(filePath);
-            TextWavelengthValidation.Text = result.Message;
-            TextWavelengthValidation.Foreground = result.IsValid
-                ? System.Windows.Media.Brushes.Green
-                : System.Windows.Media.Brushes.OrangeRed;
-            TextWavelengthStatus.Text = result.IsValid
-                ? LocalizedText.Format($"✓ {result.DataCount} 个数据点")
-                : $"✗ {result.Message}";
-            TextWavelengthStatus.Foreground = result.IsValid
-                ? System.Windows.Media.Brushes.Green
-                : System.Windows.Media.Brushes.OrangeRed;
+            ShowValidation(TextWavelengthStatus, result, result.IsValid ? LocalizedText.Format($"✓ {result.DataCount} 个数据点") : result.Message);
         }
 
         private void ValidateMaguide(string filePath)
         {
             var result = CalibrationFileValidator.ValidateMaguideFile(filePath);
-            TextMaguideValidation.Text = result.Message;
-            TextMaguideValidation.Foreground = result.IsValid
-                ? System.Windows.Media.Brushes.Green
-                : System.Windows.Media.Brushes.OrangeRed;
-            TextMaguideStatus.Text = result.IsValid
-                ? LocalizedText.Format($"✓ {result.DataCount} 点, 积分={result.MagExpTime}ms")
-                : $"✗ {result.Message}";
-            TextMaguideStatus.Foreground = result.IsValid
-                ? System.Windows.Media.Brushes.Green
-                : System.Windows.Media.Brushes.OrangeRed;
+            ShowValidation(TextMaguideStatus, result, result.IsValid ? LocalizedText.Format($"✓ {result.DataCount} 点, 积分={result.MagExpTime}ms") : result.Message);
+        }
+
+        private static void ShowValidation(TextBlock target, CalibrationFileValidationResult result, string message)
+        {
+            target.Text = message;
+            target.SetResourceReference(TextBlock.ForegroundProperty, result.IsValid ? "CV.Status.Success" : "CV.Status.Error");
         }
 
         private void ComboBoxFilterWheelPosition_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (_suppressSelectionChanged) return;
-            var group = ComboBoxGroups.SelectedItem as CalibrationGroup;
-            if (group == null) return;
+            if (_updatingSelection || SelectedGroup is not { } group) return;
+            if (ComboBoxFilterWheelPosition.SelectedValue is not int position || group.FilterWheelPosition == position) return;
 
-            if (ComboBoxFilterWheelPosition.SelectedItem is ComboBoxItem item && item.Tag is string tagStr && int.TryParse(tagStr, out int pos))
-            {
-                group.FilterWheelPosition = pos;
-                MarkUnsaved();
-            }
+            group.FilterWheelPosition = position;
+            MarkUnsaved();
         }
 
-        private async void BtnSave_Click(object sender, RoutedEventArgs e)
+        private async void BtnSave_Click(object sender, RoutedEventArgs e) => await SaveChangesAsync();
+
+        private async Task SaveChangesAsync(bool closeWhenSaved = false)
         {
-            if (_saveInProgress)
-                return;
+            if (_saveInProgress) return;
 
             _saveInProgress = true;
             IsEnabled = false;
@@ -301,13 +307,19 @@ namespace Spectrum.Calibration
                 SpectrumCalibrationApplyResult result = await ApplyAndSaveAsync();
                 if (!result.IsSuccess)
                 {
-                    MessageBox.Show(result.ErrorMessage, LocalizedText.Get("标定配置未完成"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(this, result.ErrorMessage, LocalizedText.Get("标定配置未完成"), MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
-                MarkSaved();
-                string message = Manager.IsConnected ? "标定配置已保存并加载" : "标定配置已保存，将在连接光谱仪时加载";
-                MessageBox.Show(message, LocalizedText.Get("提示"), MessageBoxButton.OK, MessageBoxImage.Information);
+                _hasUnsavedChanges = false;
+                Title = LocalizedText.Get("标定文件分组管理");
+                SaveHintText.Text = LocalizedText.Get(_manager.IsConnected ? "CalibrationGroup_SavedAndLoaded" : "CalibrationGroup_SavedWhileDisconnected");
+                if (closeWhenSaved) _ = Dispatcher.BeginInvoke(new Action(Close));
+            }
+            catch (Exception ex)
+            {
+                log.Error("Failed to save and apply calibration files", ex);
+                MessageBox.Show(this, ex.GetBaseException().Message, LocalizedText.Get("标定文件加载失败"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -316,40 +328,38 @@ namespace Spectrum.Calibration
             }
         }
 
-        /// <summary>
-        /// Applies the current edits to Manager and saves to disk.
-        /// </summary>
         private async Task<SpectrumCalibrationApplyResult> ApplyAndSaveAsync()
         {
-            // Apply active group files to Manager
-            CalibrationGroupConfig candidate = WorkingConfig.Clone();
+            if (string.IsNullOrEmpty(_serialNumber))
+                return new SpectrumCalibrationApplyResult(false, LocalizedText.Get("CalibrationGroup_UnknownDevice"));
+            if (!string.Equals(_serialNumber, _manager.SerialNumber, StringComparison.Ordinal))
+                return new SpectrumCalibrationApplyResult(false, LocalizedText.Get("CalibrationGroup_DeviceChanged"));
+
+            CalibrationGroupConfig candidate = _workingConfig.Clone();
             CalibrationGroup? group = candidate.ActiveGroup;
             if (group == null)
-                return new SpectrumCalibrationApplyResult(false, "请选择一个有效的标定分组");
+                return new SpectrumCalibrationApplyResult(false, LocalizedText.Get("CalibrationGroup_SelectGroup"));
 
-            SpectrumCalibrationApplyResult result = Manager.IsConnected
-                ? await Manager.ApplyCalibrationAsync(
-                    group.GroupName,
-                    group.WavelengthFile,
-                    group.MaguideFile).ConfigureAwait(false)
+            SpectrumCalibrationApplyResult result = _manager.IsConnected
+                ? await _manager.ApplyCalibrationAsync(group.GroupName, group.WavelengthFile, group.MaguideFile).ConfigureAwait(false)
                 : SpectrumCalibrationApplyResult.Success;
-            if (result.IsSuccess && !Manager.CommitCalibrationConfiguration(candidate, result.RequestVersion))
+            if (!result.IsSuccess) return result;
+            if (!string.Equals(_serialNumber, _manager.SerialNumber, StringComparison.Ordinal))
+                return new SpectrumCalibrationApplyResult(false, LocalizedText.Get("CalibrationGroup_DeviceChanged"));
+            if (_manager.CommitCalibrationConfiguration(candidate, result.RequestVersion)) return result;
+
+            string saveError = _manager.LastOperationError;
+            if (_manager.IsConnected && _manager.IsCalibrationRequestCurrent(result.RequestVersion))
             {
-                string saveError = Manager.LastOperationError;
-                if (Manager.IsConnected && Manager.IsCalibrationRequestCurrent(result.RequestVersion))
-                {
-                    SpectrumCalibrationApplyResult restore = await Manager
-                        .RestoreConfiguredCalibrationAsync(result.RequestVersion)
-                        .ConfigureAwait(false);
-                    if (!restore.IsSuccess)
-                        saveError = $"{saveError}；恢复原标定失败：{restore.ErrorMessage}";
-                }
-                return new SpectrumCalibrationApplyResult(false, saveError);
+                SpectrumCalibrationApplyResult restore = await _manager.RestoreConfiguredCalibrationAsync(result.RequestVersion).ConfigureAwait(false);
+                if (!restore.IsSuccess)
+                    saveError = $"{saveError}；恢复原标定失败：{restore.ErrorMessage}";
             }
-            return result;
+
+            return new SpectrumCalibrationApplyResult(false, saveError);
         }
 
-        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        protected override void OnClosing(CancelEventArgs e)
         {
             if (_saveInProgress)
             {
@@ -359,40 +369,23 @@ namespace Spectrum.Calibration
 
             if (_hasUnsavedChanges)
             {
-                var result = MessageBox.Show(LocalizedText.Get("有未保存的更改，是否保存？"), LocalizedText.Get("提示"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                var result = MessageBox.Show(this, LocalizedText.Get("有未保存的更改，是否保存？"), LocalizedText.Get("提示"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
                 if (result == MessageBoxResult.Yes)
                 {
-                    try
-                    {
-                        SpectrumCalibrationApplyResult applyResult = ApplyAndSaveAsync().GetAwaiter().GetResult();
-                        if (!applyResult.IsSuccess)
-                        {
-                            MessageBox.Show(applyResult.ErrorMessage, LocalizedText.Get("标定文件加载失败"), MessageBoxButton.OK, MessageBoxImage.Warning);
-                            e.Cancel = true;
-                            return;
-                        }
-                        MarkSaved();
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Error("Failed to save and apply calibration files", ex);
-                        MessageBox.Show(ex.GetBaseException().Message, LocalizedText.Get("标定文件加载失败"), MessageBoxButton.OK, MessageBoxImage.Error);
-                        e.Cancel = true;
-                        return;
-                    }
+                    e.Cancel = true;
+                    _ = SaveChangesAsync(closeWhenSaved: true);
+                    return;
                 }
-                else if (result == MessageBoxResult.Cancel)
+                if (result == MessageBoxResult.Cancel)
                 {
                     e.Cancel = true;
                     return;
                 }
             }
+
             base.OnClosing(e);
         }
 
-        private void BtnClose_Click(object sender, RoutedEventArgs e)
-        {
-            Close();
-        }
+        private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
     }
 }

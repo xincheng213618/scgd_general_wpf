@@ -35,7 +35,7 @@
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
-                    <GridViewColumn Header="{display:DisplayText Key='导入时间'}" Width="140" DisplayMemberBinding="{Binding ImportedAtDisplay}"/>
+                    <GridViewColumn Header="{display:DisplayText Key='文件修改时间'}" Width="140" DisplayMemberBinding="{Binding ModifiedAtDisplay}"/>
                 </GridView>
             </ListView.View>
         </ListView>
@@ -53,7 +53,7 @@
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="{display:DisplayText Key='导入许可证'}" Padding="12,6" Margin="0,0,8,0" Click="ImportButton_Click" Background="#27AE60" Foreground="White"/>
             <Button Content="{display:DisplayText Key='删除选中'}" Padding="12,6" Margin="0,0,8,0" Click="DeleteButton_Click"/>
-            <Button Content="{display:DisplayText Key='同步许可证'}" Padding="12,6" Margin="0,0,8,0" Click="SyncButton_Click"/>
+            <Button Content="{display:DisplayText Key='刷新'}" Padding="12,6" Margin="0,0,8,0" Click="RefreshButton_Click"/>
             <Button Content="{display:DisplayText Key='关闭'}" Padding="12,6" Click="CloseButton_Click"/>
         </StackPanel>
     </Grid>

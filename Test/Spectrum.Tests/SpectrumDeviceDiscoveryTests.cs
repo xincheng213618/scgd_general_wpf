@@ -5,6 +5,16 @@ namespace Spectrum.Tests;
 
 public sealed class SpectrumDeviceDiscoveryTests
 {
+    [Theory]
+    [InlineData(0, "{\"number\":0,\"ID\":[]}", true)]
+    [InlineData(0, "", false)]
+    [InlineData(cvColorVision.Spectrometer.SdkFaultErrorCode, "{\"number\":0,\"ID\":[]}", false)]
+    [InlineData(1, "{\"number\":1,\"ID\":[\"SN-001\"]}", true)]
+    public void StandaloneDiscovery_DistinguishesAnEmptyScanFromAnSdkFailure(int result, string json, bool hasDeviceList)
+    {
+        Assert.Equal(hasDeviceList, SpectrometerManager.HasDeviceList(result, json));
+    }
+
     [Fact]
     public void Discovery_SearchesEveryDriverEvenAfterFindingADevice()
     {

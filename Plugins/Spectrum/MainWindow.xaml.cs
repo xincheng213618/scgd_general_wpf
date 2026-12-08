@@ -81,7 +81,6 @@ namespace Spectrum
         private Task<string[]>? serialPortDiscoveryTask;
         private Task<TimeSpan>? cvCameraInitializationTask;
         private Task? deferredInitializationTask;
-        private Task? smuAutoConnectTask;
         private Task? closePreparationTask;
         private MeasurementAdmissionPause? measurementPause;
         private int latestSessionMeasurementResultId;
@@ -392,7 +391,6 @@ namespace Spectrum
             MarkPhase("历史结果与绑定");
 
             DockingManager.IsEnabled = true;
-            smuAutoConnectTask = AutoConnectSmuIfNeededAsync(cancellationToken);
 
             try
             {
@@ -491,16 +489,27 @@ namespace Spectrum
 
         private async void GetSpectrometerSerialNumbers_Click(object sender, RoutedEventArgs e)
         {
+            if (Manager.Config.SpectrometerType == SpectrometerType.LightModule)
+            {
+                MessageBox.Show(this, LocalizedText.Get("当前型号不支持设备列表。请配置串口后直接连接。"), SpectrumResources.GetDeviceList,
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
             try
             {
                 (int result, string json) = await Manager.GetSpectrometerSerialNumbersAsync(windowLifetimeCancellation.Token);
-                if (result != 1)
+                if (!SpectrometerManager.HasDeviceList(result, json))
                 {
-                    MessageBox1.Show(this, $"获取设备列表失败（原生返回值: {result}）", "Sprectrum");
+                    string message = result == Spectrometer.SdkFaultErrorCode
+                        ? Spectrometer.GetErrorMessage(result)
+                        : LocalizedText.Get("未能获取光谱仪列表。请检查设备连接和驱动，或查看光谱仪原生日志。");
+                    MessageBox.Show(this, message, SpectrumResources.GetDeviceList, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
-                MessageBox1.Show(this, SpectrometerManager.FormatSerialNumberResult(json), "Sprectrum");
+                MessageBox.Show(this, SpectrometerManager.FormatSerialNumberResult(json), SpectrumResources.GetDeviceList,
+                    MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (OperationCanceledException) when (windowLifetimeCancellation.IsCancellationRequested)
             {
@@ -508,7 +517,7 @@ namespace Spectrum
             catch (Exception ex)
             {
                 log.Error("获取光谱仪设备列表失败", ex);
-                MessageBox.Show(this, ex.GetBaseException().Message, SpectrumResources.PromptTitle,
+                MessageBox.Show(this, LocalizedText.Get("未能获取光谱仪列表。请检查设备连接和驱动，或查看光谱仪原生日志。"), SpectrumResources.GetDeviceList,
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
@@ -570,8 +579,12 @@ namespace Spectrum
         private void EditMeasurementDataConfig_Click(object sender, RoutedEventArgs e) =>
             ShowPropertyEditor(Manager.MeasurementDataConfig);
 
-        private void EditSmuConfig_Click(object sender, RoutedEventArgs e) =>
-            ShowPropertyEditor(Manager.SmuController.Config);
+        private void EditSmuConfig_Click(object sender, RoutedEventArgs e)
+        {
+            var controller = Manager.SmuController;
+            if (!controller.CanEditConnectionSettings) return;
+            new SmuSettingsWindow(controller) { Owner = this }.ShowDialog();
+        }
 
         private void EditShutterConfig_Click(object sender, RoutedEventArgs e) =>
             ShowPropertyEditor(Manager.ShutterController.Config);
@@ -872,25 +885,6 @@ namespace Spectrum
                     log.Warn("等待主窗口延后初始化结束失败", ex);
                 }
             }
-
-            if (smuAutoConnectTask is { } autoConnectTask)
-            {
-                try
-                {
-                    await autoConnectTask.WaitAsync(TimeSpan.FromSeconds(5));
-                }
-                catch (OperationCanceledException) when (windowLifetimeCancellation.IsCancellationRequested)
-                {
-                }
-                catch (TimeoutException)
-                {
-                    log.Warn("等待 SMU 自动连接结束超时，继续关闭窗口");
-                }
-                catch (Exception ex)
-                {
-                    log.Warn("等待 SMU 自动连接结束失败", ex);
-                }
-            }
         }
 
         private async Task CloseAuxiliaryDevicesAsync()
@@ -1039,49 +1033,6 @@ namespace Spectrum
             absoluteSpectrumPlotInitialized = true;
         }
 
-        private async Task AutoConnectSmuIfNeededAsync(CancellationToken cancellationToken)
-        {
-            if (cancellationToken.IsCancellationRequested || !Manager.SmuController.Config.IsAutoStart || Manager.SmuController.IsOpen || Manager.SmuController.IsBusy)
-            {
-                return;
-            }
-
-            await Task.Yield();
-            if (cancellationToken.IsCancellationRequested || isPreparingClose || disposed || !IsLoaded)
-            {
-                return;
-            }
-
-            bool ok = await Manager.SmuController.OpenAsync();
-            if (cancellationToken.IsCancellationRequested || isPreparingClose || disposed || !IsLoaded)
-            {
-                if (ok)
-                {
-                    try
-                    {
-                        await Manager.SmuController.CloseAsync();
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Warn("窗口关闭期间回收 SMU 自动连接失败", ex);
-                    }
-                }
-
-                return;
-            }
-
-            if (ok)
-            {
-                log.Info($"SMU 自动连接成功: {Manager.SmuController.Version}");
-                return;
-            }
-
-            if (!string.IsNullOrWhiteSpace(Manager.SmuController.LastErrorMessage))
-            {
-                log.Warn($"SMU 自动连接失败: {Manager.SmuController.LastErrorMessage}");
-            }
-        }
-
         /// <summary>
         /// Initialize the native C++ spectrometer log panel in the DockingManager.
         /// Searches for spectrometer log files and creates a LogLocalOutput UserControl.
@@ -1124,7 +1075,7 @@ namespace Spectrum
         {
             try
             {
-                int result = await Manager.ConnectAsync();
+                int result = await Manager.ConnectAsync(windowLifetimeCancellation.Token);
                 if (result == 1)
                 {
                     button3.IsEnabled = true;
@@ -1135,15 +1086,21 @@ namespace Spectrum
                 {
                     MessageBox.Show(LocalizedText.Get("光谱仪驱动当前不可用。请先关闭直连诊断窗口；若刚才释放失败，请重启程序。"));
                 }
+                else if (result == SpectrometerManager.LicenseUnavailable)
+                {
+                    string message = Manager.GetOperationErrorMessage(result) + Environment.NewLine + Environment.NewLine +
+                        LocalizedText.Get("打开许可证管理？");
+                    if (MessageBox.Show(this, message, LocalizedText.Get("许可证管理"), MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                        new LicenseManagerWindow { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
+                }
                 else
                 {
-                    string errorMsg = Manager.GetOperationErrorMessage(result);
-                    log.Error($"光谱仪连接失败: {errorMsg}");
-                    if (result == SpectrometerManager.CalibrationUnavailable)
-                        MessageBox.Show(Application.Current.GetActiveWindow(), errorMsg, SpectrumResources.PromptTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    else
-                        await CheckDeviceAndPromptLicenseAsync(errorMsg);
+                    string message = string.Format(SpectrumResources.ConnectionFailedWithError, Manager.GetOperationErrorMessage(result));
+                    MessageBox.Show(this, message, SpectrumResources.PromptTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
+            }
+            catch (OperationCanceledException) when (windowLifetimeCancellation.IsCancellationRequested)
+            {
             }
             catch (Exception ex)
             {
@@ -1168,41 +1125,6 @@ namespace Spectrum
                 log.Error("断开光谱仪异常", ex);
                 MessageBox.Show(ex.Message);
             }
-        }
-
-        /// <summary>
-        /// On connection failure, detect if a device exists via CM_Emission_GetAllSN.
-        /// If exactly one device is found, it's likely a license issue - open the license manager.
-        /// </summary>
-        private async Task CheckDeviceAndPromptLicenseAsync(string errorMsg)
-        {
-            try
-            {
-                string? serialNumber = await Task.Run(() => Manager.FindSingleDetectedSerialNumber());
-                if (!string.IsNullOrEmpty(serialNumber))
-                {
-                    log.Info($"检测到设备 {serialNumber}，连接失败可能是许可证问题");
-                    var msgResult = MessageBox.Show(
-                        Application.Current.GetActiveWindow(),
-                        string.Format(SpectrumResources.ConnectionFailedWithDeviceDetected, errorMsg, serialNumber),
-                        SpectrumResources.ConnectionFailedLicenseCheckTitle,
-                        MessageBoxButton.YesNo,
-                        MessageBoxImage.Warning);
-
-                    if (msgResult == MessageBoxResult.Yes)
-                    {
-                        new LicenseManagerWindow() { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
-                    }
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                log.Debug($"设备检测失败: {ex.Message}");
-            }
-
-            // Default: just show the error message
-            MessageBox.Show(Application.Current.GetActiveWindow(), string.Format(SpectrumResources.ConnectionFailedWithError, errorMsg));
         }
 
         private CancellationTokenSource? continuousMeasurementCancellation;
@@ -2242,6 +2164,12 @@ namespace Spectrum
         private async void SmuMeasure_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not Button button || !Manager.SmuController.IsOpen || Manager.SmuController.IsBusy) return;
+            if (Validation.GetHasError(SmuSourceValueBox) || Validation.GetHasError(SmuLimitValueBox))
+            {
+                MessageBox.Show(this, DisplayText.Get("请输入有效的源值和保护限值。"), SpectrumResources.ReadFailedTitle,
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
 
             TimedButtonOperationScope? operationScope = null;
             bool success = false;

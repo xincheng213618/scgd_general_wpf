@@ -216,6 +216,13 @@
   <data name="ControlPanel" xml:space="preserve"><value>Control Panel</value></data>
   <data name="SpectrometerConnection" xml:space="preserve"><value>Spectrometer Connection</value></data>
   <data name="GetDeviceList" xml:space="preserve"><value>Get Device List</value></data>
+  <data name="当前型号不支持设备列表。请配置串口后直接连接。" xml:space="preserve"><value>This model does not support device discovery. Configure the serial port and connect directly.</value></data>
+  <data name="未能获取光谱仪列表。请检查设备连接和驱动，或查看光谱仪原生日志。" xml:space="preserve"><value>Could not get the spectrometer list. Check the connection and driver, or view the native spectrometer log.</value></data>
+  <data name="未检测到光谱仪。请检查设备是否通电，以及连接方式是否正确。" xml:space="preserve"><value>No spectrometer found. Check the power and connection settings.</value></data>
+  <data name="设备序列号：{0}" xml:space="preserve"><value>Device serial number: {0}</value></data>
+  <data name="检测到 {0} 台光谱仪" xml:space="preserve"><value>Found {0} spectrometers</value></data>
+  <data name="打开许可证管理？" xml:space="preserve"><value>Open License Manager?</value></data>
+  <data name="光谱仪 {0} 的许可证已过期。请导入新的许可证。" xml:space="preserve"><value>The license for spectrometer {0} has expired. Import a renewed license.</value></data>
   <data name="SerialPortConnection" xml:space="preserve"><value>Serial Port Connection</value></data>
   <data name="SerialPort" xml:space="preserve"><value>Serial Port</value></data>
   <data name="BaudRate" xml:space="preserve"><value>Baud Rate</value></data>
@@ -1134,4 +1141,61 @@ File: {0}</value>
   <data name="通光" xml:space="preserve">
     <value>Pass Light</value>
   </data>
+  <data name="文件修改时间" xml:space="preserve"><value>File Modified</value></data>
+  <data name="格式无效" xml:space="preserve"><value>Invalid format</value></data>
+  <data name="已过期" xml:space="preserve"><value>Expired</value></data>
+  <data name="未到期" xml:space="preserve"><value>Not expired</value></data>
+  <data name="无法读取" xml:space="preserve"><value>Unreadable</value></data>
+  <data name="设备型号: {0}" xml:space="preserve"><value>Device model: {0}</value></data>
+  <data name="被许可人: {0}" xml:space="preserve"><value>Licensee: {0}</value></data>
+  <data name="签发机构: {0}" xml:space="preserve"><value>Issuer: {0}</value></data>
+  <data name="签发日期: {0:yyyy-MM-dd}" xml:space="preserve"><value>Issue date: {0:yyyy-MM-dd}</value></data>
+  <data name="到期时间: {0:yyyy-MM-dd HH:mm:ss}" xml:space="preserve"><value>Expiry: {0:yyyy-MM-dd HH:mm:ss}</value></data>
+  <data name="状态: {0}" xml:space="preserve"><value>Status: {0}</value></data>
+  <data name="确认导入 {0} 个许可证？同名文件会被替换。" xml:space="preserve"><value>Import {0} licenses? Files with matching names will be replaced.</value></data>
+  <data name="其中 {0} 个许可证已过期。" xml:space="preserve"><value>{0} of these licenses have expired.</value></data>
+  <data name="已保存 {0} 个许可证，失败 {1} 个。" xml:space="preserve"><value>Saved {0} licenses. {1} failed.</value></data>
+  <data name="无法写入 {0}。请使用有安装目录写权限的账户运行 Spectrum。" xml:space="preserve"><value>Could not write {0}. Run Spectrum with write access to its installation directory.</value></data>
+  <data name="归档 {0} 中没有许可证文件。" xml:space="preserve"><value>Archive {0} contains no license files.</value></data>
+  <data name="文件 {0} 的扩展名不受支持。" xml:space="preserve"><value>File {0} has an unsupported extension.</value></data>
+  <data name="所选文件中存在重复的许可证 {0}。" xml:space="preserve"><value>The selection contains duplicate licenses named {0}.</value></data>
+  <data name="未找到光谱仪 {0} 的许可证。请先导入许可证。" xml:space="preserve"><value>No license was found for spectrometer {0}. Import its license first.</value></data>
+  <data name="无法读取许可证 {0}。" xml:space="preserve"><value>Could not read license {0}.</value></data>
+  <data name="无法确定有效的光谱仪序列号。" xml:space="preserve"><value>A valid spectrometer serial number could not be determined.</value></data>
+  <data name="许可证 {0} 的格式无效。" xml:space="preserve"><value>License {0} has an invalid format.</value></data>
+  <data name="源表配置" xml:space="preserve"><value>Source Meter Settings</value></data>
+  <data name="设备与连接" xml:space="preserve"><value>Device and Connection</value></data>
+  <data name="驱动类型" xml:space="preserve"><value>Driver</value></data>
+  <data name="连接方式" xml:space="preserve"><value>Connection</value></data>
+  <data name="串口" xml:space="preserve"><value>Serial</value></data>
+  <data name="网口" xml:space="preserve"><value>LAN</value></data>
+  <data name="波特率" xml:space="preserve"><value>Baud Rate</value></data>
+  <data name="IP 地址" xml:space="preserve"><value>IP Address</value></data>
+  <data name="测量设置" xml:space="preserve"><value>Measurement Settings</value></data>
+  <data name="四线制测量" xml:space="preserve"><value>4-wire measurement</value></data>
+  <data name="使用前面板端子" xml:space="preserve"><value>Use front terminals</value></data>
+  <data name="测量延时（ms）" xml:space="preserve"><value>Measurement delay (ms)</value></data>
+  <data name="积分时间（NPLC）" xml:space="preserve"><value>Integration time (NPLC)</value></data>
+  <data name="{0}（原有配置）" xml:space="preserve"><value>{0} (saved configuration)</value></data>
+  <data name="2450 使用 Keithley 2400 驱动时，请在仪器端选择 SCPI 2400 命令集并重启。" xml:space="preserve"><value>For a 2450 using the Keithley 2400 driver, select the SCPI 2400 command set on the instrument and restart it.</value></data>
+  <data name="无法读取串口列表，可手动输入。{0}" xml:space="preserve"><value>Could not read the serial-port list. Enter the port manually. {0}</value></data>
+  <data name="确定" xml:space="preserve"><value>OK</value></data>
+  <data name="请输入有效的测量延时。" xml:space="preserve"><value>Enter a valid measurement delay.</value></data>
+  <data name="请输入有效的积分时间（NPLC）。" xml:space="preserve"><value>Enter a valid integration time (NPLC).</value></data>
+  <data name="电流源" xml:space="preserve"><value>Current Source</value></data>
+  <data name="通道 B" xml:space="preserve"><value>Channel B</value></data>
+  <data name="请输入有效的源值和保护限值。" xml:space="preserve"><value>Enter a valid source value and limit.</value></data>
+  <data name="CalibrationGroup_ActiveGroup" xml:space="preserve"><value>Active group</value></data>
+  <data name="CalibrationGroup_Rename" xml:space="preserve"><value>Rename</value></data>
+  <data name="CalibrationGroup_NdAssociation" xml:space="preserve"><value>ND association</value></data>
+  <data name="CalibrationGroup_NdHint" xml:space="preserve"><value>When the wheel moves, the associated group takes priority. If no group is linked to the position, Spectrum looks for a group with the same name as the position.</value></data>
+  <data name="CalibrationGroup_SaveLocation" xml:space="preserve"><value>Configuration file</value></data>
+  <data name="CalibrationGroup_SaveHint" xml:space="preserve"><value>Saving applies the active group.</value></data>
+  <data name="CalibrationGroup_InvalidName" xml:space="preserve"><value>Enter a group name that is not already in use.</value></data>
+  <data name="CalibrationGroup_SavedAndLoaded" xml:space="preserve"><value>Calibration groups saved and loaded.</value></data>
+  <data name="CalibrationGroup_SavedWhileDisconnected" xml:space="preserve"><value>Calibration groups saved. They will load when the spectrometer connects.</value></data>
+  <data name="CalibrationGroup_UnknownDevice" xml:space="preserve"><value>A device serial number is required to save calibration groups.</value></data>
+  <data name="CalibrationGroup_DeviceChanged" xml:space="preserve"><value>The spectrometer has changed or disconnected. Reopen the calibration group manager.</value></data>
+  <data name="CalibrationGroup_SelectGroup" xml:space="preserve"><value>Select a valid calibration group.</value></data>
+  <data name="CalibrationGroup_UnmappedPosition" xml:space="preserve"><value>Unconfigured position {0}</value></data>
 </root>

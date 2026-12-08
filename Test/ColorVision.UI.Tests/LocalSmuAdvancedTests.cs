@@ -17,6 +17,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Channel = ColorVision.Engine.Services.Devices.SMU.Dao.SMUChannelType;
 using FlowEngineLib;
 using FlowEngineLib.Base;
@@ -460,6 +461,13 @@ public sealed class LocalSmuAdvancedTests
                     bitmap.Render(background);bitmap.Render(window);
                     var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using var output=System.IO.File.Create(preview);encoder.Save(output);
                 }
+
+                window.Settings.Operation = SmuOperation.SourceMeasure;
+                window.Settings.Points = 3;
+                native.PreviewReadings = [new LocalSmuPulsePoint(0, 4.2, 10, 420, 0, 0)];
+                native.Timestamps = [0, 0.02, 0.04];
+                await VerifyReadbackAsync(window, native, fail: false);
+                await VerifyReadbackAsync(window, native, fail: true);
             }
             finally
             {
@@ -468,6 +476,45 @@ public sealed class LocalSmuAdvancedTests
                 managerField.SetValue(null,previousManager);foreach(var dictionary in dictionaries)Application.Current.Resources.MergedDictionaries.Remove(dictionary);TestEnvironment.SetConfig(previousConfig);
             }
         });
+
+        static async Task VerifyReadbackAsync(LocalSmuWindow window, FakeNative native, bool fail)
+        {
+            var execute = Assert.IsType<Button>(window.FindName("ExecuteButton"));
+            var readings = Assert.IsType<DataGrid>(window.FindName("Readings"));
+            var message = Assert.IsType<TextBox>(window.FindName("Message"));
+            var previousReadings = readings.ItemsSource;
+            var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnEnabled(object sender, DependencyPropertyChangedEventArgs e)
+            {
+                if (execute.IsEnabled) completed.TrySetResult();
+            }
+
+            native.Block = true;
+            native.Fail = fail;
+            native.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            native.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            execute.IsEnabledChanged += OnEnabled;
+            try
+            {
+                execute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await native.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                Assert.False(execute.IsEnabled);
+                Assert.Single(readings.Items);
+                Assert.NotSame(previousReadings, readings.ItemsSource);
+                Assert.Contains("1 / 3", message.Text);
+            }
+            finally
+            {
+                native.Release.TrySetResult();
+                try { if (!execute.IsEnabled) await completed.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
+                finally { execute.IsEnabledChanged -= OnEnabled; }
+            }
+
+            Assert.Equal(3, readings.Items.Count);
+            if (fail) Assert.Same(previousReadings, readings.ItemsSource);
+            else Assert.NotSame(previousReadings, readings.ItemsSource);
+        }
 
         static TextBox FindPointsEditor(TabItem tab)
         {
@@ -497,6 +544,8 @@ public sealed class LocalSmuAdvancedTests
         internal bool FailCloseOutput;
         internal bool TimestampsRequested;
         internal double[]? Timestamps;
+        internal LocalSmuPulsePoint[]? PreviewReadings;
+        private Action<IReadOnlyList<LocalSmuPulsePoint>>? pulseReadback;
         internal List<Channel>ClosedChannels=[];private Channel channel;
         internal readonly List<double> AppliedNplc = [];
         internal TaskCompletionSource Started=new(TaskCreationOptions.RunContinuationsAsynchronously),Release=new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -515,9 +564,19 @@ public sealed class LocalSmuAdvancedTests
             return 1;
         }
         public int SetSource(int h,bool voltage)=>1;
+        public IDisposable ObservePulseReadback(Action<IReadOnlyList<LocalSmuPulsePoint>> report)
+        {
+            pulseReadback = report;
+            return new PulseReadbackScope(this);
+        }
+        private sealed class PulseReadbackScope(FakeNative native) : IDisposable
+        {
+            public void Dispose() => native.pulseReadback = null;
+        }
         public double[]? ExecuteAdvanced(int h,LocalSmuSettings s,double[] sources,double[] limits,double[] v,double[] i,double[] r,int[] status,bool includeTimestamps)
         {
             TimestampsRequested = includeTimestamps;
+            if (PreviewReadings is { } batch) pulseReadback?.Invoke(batch);
             Captures++;Source=s.SourceValue;RequestedCloseOutput=s.CloseOutput;Started.TrySetResult();if(Block)Release.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             if(Fail)throw new InvalidOperationException("synthetic capture failure");
             for(int n=0;n<v.Length;n++){v[n]=5;i[n]=.01;r[n]=n==2?9.91e37:501+n;status[n]=0;}

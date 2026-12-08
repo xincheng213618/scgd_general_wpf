@@ -2,7 +2,9 @@
 using cvColorVision;
 using Newtonsoft.Json;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 
 namespace ColorVision.Engine.Services.Devices.SMU.Configs
 {
@@ -13,7 +15,7 @@ namespace ColorVision.Engine.Services.Devices.SMU.Configs
         public bool IsAutoStart { get => _IsAutoStart; set { _IsAutoStart = value; OnPropertyChanged(); } }
         private bool _IsAutoStart;
 
-        [DisplayName("驱动类型"), Description("2450 使用 Keithley_2400 驱动时，请在仪器端选择 SCPI 2400 命令集并重启；2604 使用 Keithley_2600。")]
+        [DisplayName("驱动类型"), Description("2450 使用 Keithley_2400 驱动时，请在仪器端选择 SCPI 2400 命令集并重启；2604 使用 Keithley_2600。"), PropertyEditorType(typeof(SmuDeviceTypeEditor))]
         public Pss_Type DevType { get => _DevType; set { _DevType = value; OnPropertyChanged(); OnPropertyChanged(nameof(SupportsNplc)); OnPropertyChanged(nameof(Nplc)); } }
         private Pss_Type _DevType;
 
@@ -66,5 +68,11 @@ namespace ColorVision.Engine.Services.Devices.SMU.Configs
             if (!double.IsFinite(nplc) || nplc < minimum || nplc > 10)
                 throw new ArgumentException(EngineLocalization.Format($"本地源表积分时间（NPLC）必须是 {minimum:G}～10 之间的有限值。"));
         }
+    }
+
+    public sealed class SmuDeviceTypeEditor : EnumPropertiesEditor
+    {
+        protected override IEnumerable<Enum> GetValues(Type enumType) => Enum.GetValues<Pss_Type>()
+            .Where(PassSx.IsSupportedDeviceType).Cast<Enum>();
     }
 }

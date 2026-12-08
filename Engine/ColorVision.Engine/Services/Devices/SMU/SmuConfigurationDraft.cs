@@ -106,6 +106,11 @@ namespace ColorVision.Engine.Services.Devices.SMU
         private bool TryPrepare(out string address, out string error)
         {
             address = SelectedAddress;
+            if (!PassSx.IsSupportedDeviceType(Config.DevType))
+            {
+                error = "请选择有效的源表类型。";
+                return false;
+            }
             if (DisplayConfig.UseLocalSmu)
             {
                 try { ConfigSMU.ValidateNplc(Config.DevType, Config.Nplc); }

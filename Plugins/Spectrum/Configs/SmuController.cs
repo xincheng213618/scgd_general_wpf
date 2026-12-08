@@ -180,41 +180,63 @@ namespace Spectrum.Configs
             return NormalizeIdn(Encoding.Default.GetString(idBuffer, 0, actualLength));
         }
 
-        private bool ApplyConnectionSettingsCore()
+        private static int OpenLocalDevice(bool network, string deviceName, Pss_Type type, int baudRate)
         {
-            if (!IsOpen) return false;
-
-            if (Config.DelayTime > 0)
+            try
             {
-                int delayTimeCode = PassSx.SetDelayTime(_deviceId, Config.DelayTime);
-                if (delayTimeCode != 1)
+                byte[] error = new byte[4096];
+                int handle = PassSx.OpenNetDeviceWithError(network, deviceName, type, baudRate, out int failure, error, error.Length);
+                if (handle >= 0) return handle;
+                int end = Array.IndexOf(error, (byte)0);
+                string detail = Encoding.UTF8.GetString(error, 0, end < 0 ? error.Length : end).Trim();
+                string reason = failure switch
                 {
-                    log.Warn(BuildPassSxError("SMU SetDelayTime", delayTimeCode, $"Delay={Config.DelayTime}"));
-                    return false;
-                }
-                else if (log.IsDebugEnabled)
+                    1 => DisplayText.Get("连接参数无效，请核对设备类型和连接设置。"),
+                    2 => DisplayText.Get("串口打开、配置或读写失败。请检查串口占用和接线。"),
+                    3 => DisplayText.Get("等待仪器响应超时。请检查电源、接线和波特率。"),
+                    4 => DisplayText.Get("仪器返回 TSP 错误，初始化未完成。"),
+                    5 => DisplayText.Get("仪器响应不符合预期。请核对设备型号和连接设置。"),
+                    _ => SpectrumResources.SourceMeterConnectFailedCheckSettings
+                };
+                throw new InvalidOperationException(detail.Length == 0 ? reason : reason + Environment.NewLine + detail);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                if (network || baudRate == 9600) return PassSx.OpenNetDevice(network, deviceName, type);
+                try { return PassSx.OpenNetDeviceEx(false, deviceName, type, baudRate); }
+                catch (EntryPointNotFoundException ex)
                 {
-                    log.Debug($"SMU SetDelayTime ok: DevID={_deviceId}, Ret={delayTimeCode}, Delay={Config.DelayTime}");
+                    throw new InvalidOperationException(DisplayText.Get("当前驱动不支持设置串口波特率，请更新原生驱动。"), ex);
                 }
             }
+        }
 
-            int set4WireFrontCode = PassSx.Set4WireFront(_deviceId, Config.Is4Wire, Config.IsFront);
-            if (set4WireFrontCode != 1)
+        private static void ApplyNplc(int deviceId, Pss_Type type, double nplc)
+        {
+            if (!SmuConfig.SupportsNplc(type)) return;
+            try { CheckNativeResult("设置源表积分时间（NPLC）", PassSx.SetNPLC(deviceId, nplc)); }
+            catch (EntryPointNotFoundException) when (nplc == SmuConfig.DefaultNplc(type)) { }
+            catch (EntryPointNotFoundException ex)
             {
-                log.Warn(BuildPassSxError("SMU Set4WireFront", set4WireFrontCode, $"Is4Wire={Config.Is4Wire}, IsFront={Config.IsFront}"));
-                return false;
+                throw new InvalidOperationException(DisplayText.Get("当前驱动不支持设置积分时间（NPLC），请更新原生驱动。"), ex);
             }
-            else if (log.IsDebugEnabled)
-            {
-                log.Debug($"SMU Set4WireFront ok: DevID={_deviceId}, Ret={set4WireFrontCode}, Is4Wire={Config.Is4Wire}, IsFront={Config.IsFront}");
-            }
+        }
 
-            return true;
+        private static void CheckNativeResult(string operation, int result)
+        {
+            if (result != 1) throw new InvalidOperationException(BuildPassSxError(operation, result));
         }
 
         private bool ApplyDisplaySettingsCore()
         {
             if (!IsOpen) return false;
+
+            int setSrcAorBCode = PassSx.SetSrcAorB(_deviceId, DisplayConfig.IsChannelA);
+            if (setSrcAorBCode != 1)
+            {
+                log.Warn(BuildPassSxError("选择源表通道", setSrcAorBCode, $"IsChannelA={DisplayConfig.IsChannelA}"));
+                return false;
+            }
 
             int setSourceVCode = PassSx.SetSourceV(_deviceId, DisplayConfig.IsSourceV);
             if (setSourceVCode != 1)
@@ -227,77 +249,43 @@ namespace Spectrum.Configs
                 log.Debug($"SMU SetSourceV ok: DevID={_deviceId}, Ret={setSourceVCode}, IsSourceV={DisplayConfig.IsSourceV}");
             }
 
-            int setSrcAorBCode = PassSx.SetSrcAorB(_deviceId, DisplayConfig.IsChannelA);
-            if (setSrcAorBCode != 1)
-            {
-                log.Warn(BuildPassSxError("SMU SetSrcAorB", setSrcAorBCode, $"IsChannelA={DisplayConfig.IsChannelA}"));
-                return false;
-            }
-            else if (log.IsDebugEnabled)
-            {
-                log.Debug($"SMU SetSrcAorB ok: DevID={_deviceId}, Ret={setSrcAorBCode}, IsChannelA={DisplayConfig.IsChannelA}");
-            }
-
             return true;
         }
 
         private static string ReadIdnCore(int deviceId)
         {
-            const int bufferSize = 1024;
-
-            int strLen = bufferSize;
-            StringBuilder idBuilder = new(bufferSize);
-            int stringBuilderResult = PassSx.GetIDN(deviceId, idBuilder, ref strLen);
-            string builderIdn = NormalizeIdn(idBuilder.ToString());
-            if (!string.IsNullOrWhiteSpace(builderIdn))
-            {
-                if (stringBuilderResult != 1 && log.IsDebugEnabled)
-                {
-                    log.Debug($"SMU GetIDN returned non-success code but produced content: DevID={deviceId}, Ret={stringBuilderResult}, StrLen={strLen}, IDN={builderIdn}");
-                }
-
-                return builderIdn;
-            }
-
-            strLen = bufferSize;
-            byte[] idBuffer = new byte[strLen];
-            int byteArrayResult = PassSx.GetIDN(deviceId, idBuffer, ref strLen);
-            string bufferIdn = DecodeIdnBuffer(idBuffer, strLen);
-            if (!string.IsNullOrWhiteSpace(bufferIdn))
-            {
-                if (byteArrayResult != 1 && log.IsDebugEnabled)
-                {
-                    log.Debug($"SMU GetIDN byte buffer produced content with non-success code: DevID={deviceId}, Ret={byteArrayResult}, StrLen={strLen}, IDN={bufferIdn}");
-                }
-
-                return bufferIdn;
-            }
-
-            log.Warn($"{BuildPassSxError("SMU GetIDN", byteArrayResult, $"DevID={deviceId}, StringBuilderRet={stringBuilderResult}, ByteArrayRet={byteArrayResult}")}");
-            return string.Empty;
+            byte[] buffer = new byte[1024];
+            int length = buffer.Length;
+            CheckNativeResult("读取源表仪器标识", PassSx.GetIDN(deviceId, buffer, ref length));
+            string idn = DecodeIdnBuffer(buffer, length);
+            if (idn.Length == 0) throw new InvalidOperationException(DisplayText.Get("源表未返回仪器标识。请检查连接设置。"));
+            return idn;
         }
 
-        private string? OpenCore()
+        private string OpenCore()
         {
             if (IsOpen)
             {
                 return Version;
             }
 
-            int devId = PassSx.OpenNetDevice(Config.IsNet, Config.DevName, Config.DevType);
-            if (devId < 0)
-            {
-                log.Warn(BuildPassSxError("源表连接失败", devId, $"DevName={Config.DevName}, IsNet={Config.IsNet}, DevType={Config.DevType}"));
-                return null;
-            }
+            Pss_Type type = Config.DevType;
+            bool isNet = Config.IsNet;
+            int baudRate = Config.BaudRate;
+            double delay = Config.DelayTime;
+            double nplc = Config.Nplc;
+            string address = SmuConfig.ValidateConnectionSettings(type, isNet, Config.DevName, baudRate, delay, nplc);
+            int devId = OpenLocalDevice(isNet, address, type, isNet ? 9600 : baudRate);
+            if (devId < 0) throw new InvalidOperationException(BuildPassSxError("连接源表", devId));
 
             _deviceId = devId;
             try
             {
-                if (!ApplyConnectionSettingsCore()) log.Warn($"SMU apply connection settings after open failed: DevID={devId}");
-                if (!ApplyDisplaySettingsCore()) log.Warn($"SMU apply display settings after open failed: DevID={devId}");
-
-                return ReadIdnCore(devId);
+                string idn = ReadIdnCore(devId);
+                CheckNativeResult("设置源表接线和端子", PassSx.Set4WireFront(devId, Config.Is4Wire, Config.IsFront));
+                CheckNativeResult("设置源表测量延时", PassSx.SetDelayTime(devId, delay));
+                ApplyNplc(devId, type, nplc);
+                return idn;
             }
             catch
             {
@@ -342,14 +330,20 @@ namespace Spectrum.Configs
                 return null;
             }
 
+            bool sourceVoltage = DisplayConfig.IsSourceV;
+            double source = DisplayConfig.MeasureVal;
+            double limit = DisplayConfig.LimitVal;
+            try { SmuConfig.ValidatePoint(Config.DevType, sourceVoltage, source, limit); }
+            catch (ArgumentException ex) { LastErrorMessage = ex.Message; return null; }
+
             if (!ApplyDisplaySettingsCore())
             {
                 log.Warn($"SMU apply display settings before measure failed: DevID={_deviceId}, IsSourceV={DisplayConfig.IsSourceV}, IsChannelA={DisplayConfig.IsChannelA}");
                 return null;
             }
 
-            double convertedMeasure = DisplayConfig.IsSourceV ? DisplayConfig.MeasureVal : DisplayConfig.MeasureVal / 1000.0;
-            double convertedLimit = DisplayConfig.IsSourceV ? DisplayConfig.LimitVal / 1000.0 : DisplayConfig.LimitVal;
+            double convertedMeasure = sourceVoltage ? source : source / 1000.0;
+            double convertedLimit = sourceVoltage ? limit / 1000.0 : limit;
             if (log.IsDebugEnabled)
             {
                 log.Debug($"SMU StepMeasureData request: DevID={_deviceId}, IsSourceV={DisplayConfig.IsSourceV}, IsChannelA={DisplayConfig.IsChannelA}, Measure={DisplayConfig.MeasureVal}, Limit={DisplayConfig.LimitVal}, ConvertedMeasure={convertedMeasure}, ConvertedLimit={convertedLimit}");
@@ -364,7 +358,10 @@ namespace Spectrum.Configs
                 return null;
             }
 
-            return new SmuMeasurementSnapshot((float)rstV, (float)(rstI * 1000.0));
+            float voltage = (float)rstV;
+            float currentMilliamp = (float)(rstI * 1000.0);
+            if (!float.IsFinite(voltage) || !float.IsFinite(currentMilliamp)) return null;
+            return new SmuMeasurementSnapshot(voltage, currentMilliamp);
         }
 
         private bool TryBeginOperation()
@@ -425,31 +422,13 @@ namespace Spectrum.Configs
             try
             {
                 if (IsOpen) return true;
-                if (string.IsNullOrWhiteSpace(Config.DevName))
-                {
-                    LastErrorMessage = SpectrumResources.DeviceNameRequired;
-                    StatusText = SpectrumResources.未连接;
-                    return false;
-                }
-
                 StatusText = SpectrumResources.ConnectingSourceMeter;
                 LastErrorMessage = string.Empty;
-                string? version = await Task.Run(OpenCore);
-                if (version is null)
-                {
-                    Version = string.Empty;
-                    LastErrorMessage = SpectrumResources.SourceMeterConnectFailedCheckSettings;
-                    StatusText = SpectrumResources.ConnectionFailedTitle;
-                    RefreshStateProperties();
-                    return false;
-                }
-
-                Version = version;
-                LastErrorMessage = string.Empty;
-                StatusText = SpectrumResources.ConnectedStatus;
-                RefreshStateProperties();
-                log.Info($"SMU opened: DevID={_deviceId}, Version={Version}");
-                return true;
+                return ReportOpened(await Task.Run(OpenCore));
+            }
+            catch (Exception ex) when (IsConnectionError(ex))
+            {
+                return ReportOpenFailure(ex);
             }
             finally
             {
@@ -464,28 +443,42 @@ namespace Spectrum.Configs
             try
             {
                 if (IsOpen) return true;
-                if (string.IsNullOrWhiteSpace(Config.DevName)) return false;
-
-                string? version = OpenCore();
-                if (version is null)
-                {
-                    LastErrorMessage = SpectrumResources.SourceMeterConnectFailedCheckSettings;
-                    StatusText = SpectrumResources.ConnectionFailedTitle;
-                    RefreshStateProperties();
-                    return false;
-                }
-
-                Version = version;
-                LastErrorMessage = string.Empty;
-                StatusText = SpectrumResources.ConnectedStatus;
-                RefreshStateProperties();
-                log.Info($"SMU opened: DevID={_deviceId}, Version={Version}");
-                return true;
+                return ReportOpened(OpenCore());
+            }
+            catch (Exception ex) when (IsConnectionError(ex))
+            {
+                return ReportOpenFailure(ex);
             }
             finally
             {
                 EndOperation();
             }
+        }
+
+        private static bool IsConnectionError(Exception exception) => exception is ArgumentException or InvalidOperationException
+            or DllNotFoundException or EntryPointNotFoundException or BadImageFormatException;
+
+        private bool ReportOpened(string idn)
+        {
+            if (Config.DevType != Pss_Type.Keithley_2600) DisplayConfig.IsChannelA = true;
+            Version = idn;
+            LastErrorMessage = string.Empty;
+            StatusText = SpectrumResources.ConnectedStatus;
+            RefreshStateProperties();
+            log.Info($"SMU opened: DevID={_deviceId}, Version={idn}");
+            return true;
+        }
+
+        private bool ReportOpenFailure(Exception exception)
+        {
+            Version = string.Empty;
+            StatusText = SpectrumResources.ConnectionFailedTitle;
+            LastErrorMessage = exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException
+                ? DisplayText.Get("源表原生驱动无法加载，请检查安装包中的驱动文件。")
+                : exception.Message;
+            log.Warn($"源表连接失败: Type={Config.DevType}, Address={Config.DevName}, BaudRate={Config.BaudRate}", exception);
+            RefreshStateProperties();
+            return false;
         }
 
         public async Task CloseAsync()
@@ -498,7 +491,7 @@ namespace Spectrum.Configs
 
                 StatusText = SpectrumResources.DisconnectingSourceMeter;
                 await Task.Run(CloseCore);
-                DisplayConfig.ClearOutput();
+                DisplayConfig.ClearReadings();
                 Version = string.Empty;
                 LastErrorMessage = string.Empty;
                 StatusText = SpectrumResources.未连接;
@@ -520,7 +513,7 @@ namespace Spectrum.Configs
                 if (!IsOpen) return;
 
                 CloseCore();
-                DisplayConfig.ClearOutput();
+                DisplayConfig.ClearReadings();
                 Version = string.Empty;
                 LastErrorMessage = string.Empty;
                 StatusText = SpectrumResources.未连接;
@@ -585,10 +578,11 @@ namespace Spectrum.Configs
                 if (!IsOpen) return false;
 
                 StatusText = SpectrumResources.MeasuringAndReading;
+                LastErrorMessage = string.Empty;
                 SmuMeasurementSnapshot? snapshot = await Task.Run(CaptureMeasurementCore);
                 if (snapshot is null)
                 {
-                    LastErrorMessage = SpectrumResources.SourceMeterReadFailed;
+                    if (LastErrorMessage.Length == 0) LastErrorMessage = SpectrumResources.SourceMeterReadFailed;
                     StatusText = SpectrumResources.ReadFailedTitle;
                     return false;
                 }
@@ -613,10 +607,11 @@ namespace Spectrum.Configs
             {
                 if (!IsOpen) return false;
 
+                LastErrorMessage = string.Empty;
                 SmuMeasurementSnapshot? snapshot = CaptureMeasurementCore();
                 if (snapshot is null)
                 {
-                    LastErrorMessage = SpectrumResources.SourceMeterReadFailed;
+                    if (LastErrorMessage.Length == 0) LastErrorMessage = SpectrumResources.SourceMeterReadFailed;
                     StatusText = SpectrumResources.ReadFailedTitle;
                     return false;
                 }
@@ -643,7 +638,8 @@ namespace Spectrum.Configs
             {
                 if (!IsOpen) return false;
 
-                int closeOutputCode = PassSx.CloseOutput(_deviceId);
+                int closeOutputCode = PassSx.SetSrcAorB(_deviceId, DisplayConfig.IsChannelA);
+                if (closeOutputCode == 1) closeOutputCode = PassSx.CloseOutput(_deviceId);
                 if (closeOutputCode != 1)
                 {
                     log.Warn(BuildPassSxError("关闭源表输出失败", closeOutputCode, $"DevID={_deviceId}"));

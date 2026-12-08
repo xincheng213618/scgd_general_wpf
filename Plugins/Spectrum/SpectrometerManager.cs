@@ -247,6 +247,7 @@ namespace Spectrum
         private int suppressFilterWheelCalibrationSwitchCount;
 
         public const int CalibrationUnavailable = int.MinValue + 1;
+        internal const int LicenseUnavailable = int.MinValue + 6;
 
         public SpectrumConfig Config => ConfigService.Instance.GetRequiredService<SpectrumConfig>();
 
@@ -310,7 +311,7 @@ namespace Spectrum
 
         public string GetOperationErrorMessage(int resultCode)
         {
-            return resultCode is CalibrationUnavailable or ShutterOperationFailed or FilterWheelOperationFailed or InvalidAdaptiveDarkSettings or AdaptiveDarkSaveFailed
+            return resultCode is CalibrationUnavailable or ShutterOperationFailed or FilterWheelOperationFailed or InvalidAdaptiveDarkSettings or AdaptiveDarkSaveFailed or LicenseUnavailable
                 ? LastOperationError
                 : Spectrometer.GetErrorMessage(resultCode);
         }
@@ -1117,10 +1118,12 @@ namespace Spectrum
                 return (nativeResult, result.ToString());
             }, token), cancellationToken).ConfigureAwait(false);
 
-            if (discovery.Result != 1)
+            if (!HasDeviceList(discovery.Result, discovery.Json))
                 log.Warn($"获取光谱仪设备列表失败: Type={Config.SpectrometerType}, NativeResult={discovery.Result}");
             return discovery;
         }
+
+        internal static bool HasDeviceList(int result, string json) => result == 1 || (result == 0 && !string.IsNullOrWhiteSpace(json));
 
 
         public class SpectrometerSnResult
@@ -1131,44 +1134,19 @@ namespace Spectrum
             [JsonProperty("ID")]
             public List<string> IDs { get; set; }
         }
-        /// <summary>
-        /// 将CM_Emission_GetAllSN返回的JSON格式化为用户友好的显示文本
-        /// </summary>
         internal static string FormatSerialNumberResult(string raw)
         {
-            if (string.IsNullOrWhiteSpace(raw))
-                return "未检测到设备 (返回为空)";
+            var result = JsonConvert.DeserializeObject<SpectrometerSnResult>(raw);
+            if (result?.IDs == null)
+                throw new JsonSerializationException("Missing spectrum discovery serial numbers.");
+            var serials = result.IDs.Where(sn => !string.IsNullOrWhiteSpace(sn)).ToArray();
+            if (serials.Length == 0)
+                return DisplayText.Get("未检测到光谱仪。请检查设备是否通电，以及连接方式是否正确。");
+            if (serials.Length == 1)
+                return DisplayText.Format($"设备序列号：{serials[0]}");
 
-            try
-            {
-                // 使用强类型反序列化（内部基于反射），直接将 JSON 映射到对象
-                var result = JsonConvert.DeserializeObject<SpectrometerSnResult>(raw);
-
-                // 如果解析出来的对象为空，或者包含的ID列表为空
-                if (result == null || result.IDs == null || result.IDs.Count == 0)
-                {
-                    return "未检测到设备";
-                }
-
-                // 只有1台设备
-                if (result.IDs.Count == 1)
-                {
-                    return $"设备序列号: {result.IDs[0]}";
-                }
-
-                // 多台设备
-                var formattedList = result.IDs.Select((sn, idx) => $"  {idx + 1}. {sn}");
-                return $"检测到 {result.Number} 台设备:\n" + string.Join("\n", formattedList);
-            }
-            catch (JsonException)
-            {
-                // 如果 C++ 那边发生了异常或者返回了非标准 JSON（比如报错信息），直接显示原始内容
-                return $"解析失败，原始内容: {raw}";
-            }
-            catch (Exception ex)
-            {
-                return $"发生未知错误: {ex.Message}\n原始内容: {raw}";
-            }
+            var formattedList = serials.Select((sn, index) => $"{index + 1}. {sn}");
+            return DisplayText.Format($"检测到 {serials.Length} 台光谱仪") + Environment.NewLine + string.Join(Environment.NewLine, formattedList);
         }
 
 
@@ -1283,7 +1261,6 @@ namespace Spectrum
 
             try
             {
-                LicenseSync.EnsureLicensesSynchronized();
                 Handle = Spectrometer.CM_CreateEmission((int)Config.SpectrometerType, MyCallback);
                 if (Handle == IntPtr.Zero)
                 {
@@ -1302,6 +1279,19 @@ namespace Spectrum
                 }
 
                 ReadSerialNumberCore();
+                try
+                {
+                    var license = SpectrumLicenseFiles.ReadForSerial(SerialNumber);
+                    if (license.IsExpired(DateTime.Now))
+                        throw new InvalidOperationException(DisplayText.Format($"光谱仪 {SerialNumber} 的许可证已过期。请导入新的许可证。"));
+                }
+                catch (InvalidOperationException ex)
+                {
+                    DisconnectCore();
+                    LastOperationError = ex.Message;
+                    log.Warn($"光谱仪许可证校验未通过: {LastOperationError}");
+                    return LicenseUnavailable;
+                }
                 RestoreAdaptiveDarkForSerialNumber();
 
                 // Loading the group updates both file paths. IsConnected remains false here,
@@ -1373,6 +1363,8 @@ namespace Spectrum
                         log.Info("光谱仪重连成功");
                         return true;
                     }
+                    if (result == LicenseUnavailable)
+                        return false;
 
                     log.Debug($"重连尝试 {attempt} 失败: {GetOperationErrorMessage(result)}");
                     if (attempt < maxAttempts)
@@ -1560,23 +1552,6 @@ namespace Spectrum
 
         public Task<int> ApplySp100ConfigurationAsync(CancellationToken cancellationToken = default) =>
             Task.Run(() => RunExclusive(ApplySp100ConfigurationCore, cancellationToken), cancellationToken);
-
-        public string? FindSingleDetectedSerialNumber(CancellationToken cancellationToken = default) =>
-            RunExclusive(FindSingleDetectedSerialNumberCore, cancellationToken);
-
-        private string? FindSingleDetectedSerialNumberCore()
-        {
-            StringBuilder resultJson = new(1024);
-            int nativeResult = Spectrometer.CM_Emission_GetAllSN((int)Config.SpectrometerType, GetDiscoveryComPort(), resultJson, resultJson.Capacity);
-            if (nativeResult != 1)
-            {
-                log.Debug($"连接失败后枚举光谱仪失败: Type={Config.SpectrometerType}, NativeResult={nativeResult}");
-                return null;
-            }
-
-            SpectrometerSnResult? result = JsonConvert.DeserializeObject<SpectrometerSnResult>(resultJson.ToString());
-            return result?.IDs?.Count == 1 ? result.IDs[0] : null;
-        }
 
         /// <summary>
         /// 执行校零操作，按配置自动处理快门或滤色轮遮光控制

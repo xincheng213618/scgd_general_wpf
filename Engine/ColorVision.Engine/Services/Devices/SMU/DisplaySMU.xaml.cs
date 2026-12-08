@@ -136,6 +136,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
                 EnsureTimedButtonOperations();
                 if (!Device.SmuBackend.LocalOwned && DService.DeviceStatus is not (DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free))
                 {
+                    if (!cvColorVision.PassSx.IsSupportedDeviceType(Config.DevType)) return;
                     MsgRecord msgRecord = DService.Open(Config.IsNet, Config.DevName);
                     ServicesHelper.SendTimedCommand(this, button, msgRecord, onTerminalStateChanged: (record, state) =>
                     {

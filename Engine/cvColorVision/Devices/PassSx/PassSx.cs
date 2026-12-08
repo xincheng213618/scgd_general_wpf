@@ -13,12 +13,15 @@ namespace cvColorVision
         Keithley_2600 = 1,
         Precise_S100 = 2,
         Vxi11Protocol = 3,
-        VictualPss = 4
+        // Keep 4 unused for configurations saved with the retired virtual driver.
     }
 
     public static class PassSx
     {
         private const string LIBRARY_CVCAMERA = "cvCamera.dll";
+
+        public static bool IsSupportedDeviceType(Pss_Type type) => type is Pss_Type.Keithley_2400 or Pss_Type.Keithley_2600
+            or Pss_Type.Precise_S100 or Pss_Type.Vxi11Protocol;
 
         // 打开
 #pragma warning disable CA2101 // cvCamera.dll 的既有 ABI 明确使用 ANSI char*。
@@ -27,6 +30,10 @@ namespace cvColorVision
 
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "cvPss_Sx_OpenNetDeviceEx", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int OpenNetDeviceEx([MarshalAs(UnmanagedType.Bool)] bool bNet, [MarshalAs(UnmanagedType.LPStr)] string devName, Pss_Type nType, int baudRate);
+
+        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "cvPss_Sx_OpenNetDeviceWithError", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
+        public static extern int OpenNetDeviceWithError([MarshalAs(UnmanagedType.Bool)] bool network, [MarshalAs(UnmanagedType.LPStr)] string deviceName, Pss_Type type,
+            int baudRate, out int failure, [Out] byte[] error, int capacity);
 
         // 关闭
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "cvPss_Sx_CloseDevice", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]

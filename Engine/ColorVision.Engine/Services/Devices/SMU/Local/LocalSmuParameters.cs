@@ -12,7 +12,8 @@ internal sealed record LocalSmuConnection(bool IsNet, string DeviceName, Pss_Typ
     internal string Endpoint => $"{(IsNet ? "NET" : "COM")}:{DeviceName.ToUpperInvariant()}";
     internal void Validate()
     {
-        if (string.IsNullOrWhiteSpace(DeviceName) || !Enum.IsDefined(DeviceType)) throw new ArgumentException("请设置有效的源表设备名和类型。");
+        if (string.IsNullOrWhiteSpace(DeviceName) || !PassSx.IsSupportedDeviceType(DeviceType))
+            throw new ArgumentException("请设置有效的源表设备名和类型。");
         if (!double.IsFinite(DelayTime) || DelayTime < 0) throw new ArgumentException("源表延时必须是非负有限值。");
         ConfigSMU.ValidateNplc(DeviceType, Nplc);
         if (!IsNet)
@@ -80,6 +81,8 @@ internal sealed record LocalSmuParameters
     internal double NativeSource(double value) => IsSourceV ? value : value / 1000;
     internal double NativeLimit => IsSourceV ? LimitValue / 1000 : LimitValue;
 }
+
+internal readonly record struct LocalSmuPulsePoint(int Index, double Voltage, double Current, double Resistance, int Status, double? TimestampSeconds);
 
 internal sealed record LocalSmuCapture(LocalSmuParameters Parameters, double[] Voltages, double[] Currents, int TotalTime, bool IsScan)
 {

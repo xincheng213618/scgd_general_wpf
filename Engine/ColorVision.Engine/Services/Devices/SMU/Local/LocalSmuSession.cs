@@ -282,7 +282,7 @@ internal sealed class LocalSmuSession : IAsyncDisposable
     }
 
     internal Task<LocalSmuCapture> CaptureAdvancedAsync(LocalSmuConnection config, LocalSmuSettings settings, bool checkLimits,
-        CancellationToken token = default, object? flowOwner = null)
+        CancellationToken token = default, object? flowOwner = null, Action<IReadOnlyList<LocalSmuPulsePoint>>? pulseProgress = null)
     {
         settings = settings.Clone();
         config.Validate();
@@ -304,7 +304,12 @@ internal sealed class LocalSmuSession : IAsyncDisposable
                 advancedMode = true;
                 bool measured = settings.Operation != SmuOperation.SourceOnly;
                 bool includeTimestamps = measured && LocalFamily == 4 && settings.Waveform == SmuWaveform.Pulse;
-                double[]? timestamps = native.ExecuteAdvanced(handle, settings, sources, limits, v, i, r, status, includeTimestamps);
+                double[]? timestamps;
+                using (includeTimestamps && pulseProgress != null ? native.ObservePulseReadback(points =>
+                {
+                    if (!token.IsCancellationRequested) pulseProgress(points);
+                }) : null)
+                    timestamps = native.ExecuteAdvanced(handle, settings, sources, limits, v, i, r, status, includeTimestamps);
                 token.ThrowIfCancellationRequested();
                 lock (sync) lifetime.Token.ThrowIfCancellationRequested();
                 if (measured)

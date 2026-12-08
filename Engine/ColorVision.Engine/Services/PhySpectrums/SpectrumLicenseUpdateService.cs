@@ -1,7 +1,6 @@
 using ColorVision.Engine.Services.PhyCameras.Licenses;
-using Newtonsoft.Json.Linq;
+using cvColorVision;
 using System;
-using System.Globalization;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -89,25 +88,15 @@ namespace ColorVision.Engine.Services.PhySpectrums
 
         internal static LicenseModel ParseLicense(string value, string sn)
         {
-            try
+            // The legacy payload has no SN field; the <SN>.lic name is its identity contract.
+            if (!SpectrumLicenseContents.TryParse(value, out var payload))
+                throw new InvalidDataException(Properties.Resources.SpectrumInvalidLicense);
+            return new LicenseModel
             {
-                // The legacy payload has no SN field; the <SN>.lic name is its identity contract.
-                // Signature validation remains the native driver's responsibility when it loads the license.
-                var payload = JObject.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(value)));
-                string? model = payload.Value<string>("device_mode");
-                if (string.IsNullOrWhiteSpace(model) || !long.TryParse(payload.Value<string>("expiry_date"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long expiry))
-                    throw new FormatException(Properties.Resources.SpectrumInvalidLicense);
-                return new LicenseModel
-                {
-                    MacAddress = sn, LiceType = 1, LicenseValue = value,
-                    Model = model, CusTomerName = payload.Value<string>("licensee"),
-                    ExpiryDate = DateTimeOffset.FromUnixTimeSeconds(expiry).LocalDateTime
-                };
-            }
-            catch (Exception ex) when (ex is FormatException or Newtonsoft.Json.JsonException or ArgumentException)
-            {
-                throw new InvalidDataException(Properties.Resources.SpectrumInvalidLicense, ex);
-            }
+                MacAddress = sn, LiceType = 1, LicenseValue = value,
+                Model = payload.DeviceModel, CusTomerName = payload.Licensee,
+                ExpiryDate = payload.Expiry.LocalDateTime
+            };
         }
     }
 }
