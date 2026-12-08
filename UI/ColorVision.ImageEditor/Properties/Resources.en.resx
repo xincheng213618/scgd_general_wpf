@@ -925,6 +925,7 @@ Double-click object: Focus</value>
   <data name="Algorithm_GroupStereo" xml:space="preserve"><value>Stereo and Eyebox</value></data>
   <data name="Algorithm_FindCross" xml:space="preserve"><value>Cross Center and Tilt</value></data>
   <data name="Algorithm_FindLuminousArea" xml:space="preserve"><value>Luminous Area Localization</value></data>
+  <data name="曲边发光区域定位" xml:space="preserve"><value>Curved Luminous Area Localization</value></data>
   <data name="Algorithm_FindLightBeads" xml:space="preserve"><value>LED Localization</value></data>
   <data name="Algorithm_FieldOfView" xml:space="preserve"><value>Field of View Measurement (FOV)</value></data>
   <data name="Algorithm_GridDistortion" xml:space="preserve"><value>Dot Grid Distortion</value></data>
@@ -934,6 +935,7 @@ Double-click object: Focus</value>
   <data name="Algorithm_SurfaceDefects" xml:space="preserve"><value>Surface Defect Detection (Mura)</value></data>
   <data name="Algorithm_RgbCross" xml:space="preserve"><value>RGB Cross Registration…</value></data>
   <data name="Algorithm_RgbRegistration" xml:space="preserve"><value>RGB Pattern Registration…</value></data>
+  <data name="Algorithm_WhiteFrameChromaticAberration" xml:space="preserve"><value>White Frame Lateral Chromatic Aberration…</value></data>
   <data name="Algorithm_GhostMetrology" xml:space="preserve"><value>Ghosting and Stray Light Analysis…</value></data>
   <data name="Algorithm_DisplayDefects" xml:space="preserve"><value>Display Defects (Points, Lines and Mura)…</value></data>
   <data name="Algorithm_BinocularQuality" xml:space="preserve"><value>Binocular Alignment and Signal Consistency…</value></data>
@@ -3772,4 +3774,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="主环平均亮度 {0:G6} cd/m²" xml:space="preserve"><value>Mean primary-ring luminance {0:G6} cd/m²</value></data>
   <data name="鬼影环平均亮度 {0:G6} cd/m²" xml:space="preserve"><value>Mean ghost-ring luminance {0:G6} cd/m²</value></data>
   <data name="相对信号" xml:space="preserve"><value>Relative signal</value></data>
+  <data name="二阶已检出，测量环带待复核。" xml:space="preserve"><value>Second-order ghost detected. Review the measurement band.</value></data>
+  <data name="二阶初测" xml:space="preserve"><value>Preliminary second-order result</value></data>
 </root>

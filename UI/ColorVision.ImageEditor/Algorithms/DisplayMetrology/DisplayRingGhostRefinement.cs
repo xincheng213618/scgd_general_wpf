@@ -3,6 +3,7 @@ using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 
 namespace ColorVision.ImageEditor.Algorithms;
@@ -11,7 +12,16 @@ public sealed partial class DisplayMetrologyProvider
 {
     private const int RingTraceSectors = 72;
 
-    private readonly record struct RingTrack(double Radius, double OffsetX, double OffsetY);
+    private readonly record struct RingTrack(double Radius, double OffsetX, double OffsetY, bool Circular = false)
+    {
+        public double RadiusAt((double X, double Y) direction)
+        {
+            double along = OffsetX * direction.X + OffsetY * direction.Y;
+            if (!Circular) return Radius + along;
+            double across = OffsetX * direction.Y - OffsetY * direction.X;
+            return along + Math.Sqrt(Math.Max(0, Radius * Radius - across * across));
+        }
+    }
     private static readonly (double X, double Y)[] RingSectorDirections = Enumerable.Range(0, RingTraceSectors)
         .Select(i => 2 * Math.PI * (i + .45) / RingTraceSectors)
         .Select(angle => (Math.Cos(angle), Math.Sin(angle))).ToArray();
@@ -37,9 +47,8 @@ public sealed partial class DisplayMetrologyProvider
             intervals.Add((existing[0].Region, existing[0].Band.Right * step, null, mainInnerRadius));
         }
 
-        // Precompute 72 sector median profiles once, then evaluate concave secant contrast at two scales
-        // (medium/broad shoulder rings and narrow halo-adjacent rings).
-        int maxSupportSigma = Math.Max(2, (int)Math.Ceiling(sampleRadius * .012));
+        // Precompute 72 sector median profiles once, then evaluate concave secant contrast across narrow, medium, and wide scales.
+        int maxSupportSigma = Math.Max(2, (int)Math.Ceiling(sampleRadius * .016));
         var sectorRaw = new double[RingTraceSectors][];
         var angularSamples = new double[RingAngles / RingTraceSectors];
         for (int sector = 0; sector < RingTraceSectors; sector++)
@@ -59,6 +68,12 @@ public sealed partial class DisplayMetrologyProvider
         double[][] mediumResponses = BuildConcaveSectorResponses(sectorRaw, Math.Max(1.5, sampleRadius * .009),
             [(mediumSpan, mediumSpan), (broadSpan, mediumSpan), (broadSpan, narrowSpan), (mediumSpan, narrowSpan), (narrowSpan, mediumSpan)]);
 
+        int wideSpan = Math.Max(broadSpan + 3, (int)Math.Round(sampleRadius * .095));
+        int extraWideSpan = Math.Max(wideSpan + 3, (int)Math.Round(sampleRadius * .145));
+        int wideWindowSpan = Math.Max(extraWideSpan + 4, (int)Math.Round(sampleRadius * .22));
+        double[][] wideResponses = BuildConcaveSectorResponses(sectorRaw, Math.Max(2, sampleRadius * .015),
+            [(wideSpan, wideSpan), (extraWideSpan, wideSpan), (wideSpan, broadSpan), (extraWideSpan, broadSpan), (broadSpan, wideSpan)]);
+
         var candidates = new List<RingReading>();
         foreach (var (innerRegion, innerRadius, outerRegion, outerRadius) in intervals)
         {
@@ -66,17 +81,46 @@ public sealed partial class DisplayMetrologyProvider
             double minLower = RingBandBoundary(primary, innerRegion, innerRadius, inner: true);
             double maxUpper = RingBandBoundary(primary, outerRegion, outerRadius, inner: false);
             int first = Math.Max(start, (int)Math.Ceiling(minLower / step) + gap);
-            int last = Math.Min(length - windowSpan - 2, (int)Math.Floor(maxUpper / step) - gap);
-            if (last - first < narrowSpan * 2) continue;
+            int standardLast = Math.Min(length - windowSpan - 2, (int)Math.Floor(maxUpper / step) - gap);
+            int extendedLast = Math.Min(length - narrowSpan - 2, (int)Math.Floor(maxUpper / step) - gap);
+            if (extendedLast - first < narrowSpan * 2) continue;
 
-            var mediumCandidates = EstimateInInterval(signal, width, height, primary, step, sampleRadius,
-                mediumResponses, first, last, mediumSpan, windowSpan, requiredProminence * .5,
-                innerRegion, innerRadius, outerRegion, outerRadius, token);
-            var narrowCandidates = EstimateInInterval(signal, width, height, primary, step, sampleRadius,
-                narrowResponses, first, last, narrowSpan, windowSpan, requiredProminence * .5,
-                innerRegion, innerRadius, outerRegion, outerRadius, token);
+            IReadOnlyList<RingReading> narrowMedium = [];
+            if (standardLast - first >= narrowSpan * 2)
+            {
+                var mediumCandidates = EstimateInInterval(signal, width, height, primary, step, sampleRadius,
+                    mediumResponses, first, standardLast, mediumSpan, windowSpan, requiredProminence * .5,
+                    innerRegion, innerRadius, outerRegion, outerRadius, token);
+                var narrowCandidates = EstimateInInterval(signal, width, height, primary, step, sampleRadius,
+                    narrowResponses, first, standardLast, narrowSpan, windowSpan, requiredProminence * .5,
+                    innerRegion, innerRadius, outerRegion, outerRadius, token);
+                narrowMedium = MergeIntervalCandidates(primary, mediumCandidates, narrowCandidates, step);
+            }
 
-            candidates.AddRange(MergeIntervalCandidates(primary, mediumCandidates, narrowCandidates, step));
+            var wideCandidates = EstimateExtendedInInterval(signal, width, height, primary, step, sampleRadius,
+                sectorRaw, wideResponses, start, gap, wideSpan, wideWindowSpan, Math.Max(broadSpan, wideSpan * 3 / 4), isWideScale: true, requiredProminence * .5,
+                innerRegion, innerRadius, outerRegion, outerRadius, token);
+            var intervalCandidates = MergeIntervalCandidates(primary, wideCandidates, narrowMedium, step);
+
+            if (intervalCandidates.Count == 0)
+            {
+                var mediumExtended = EstimateExtendedInInterval(signal, width, height, primary, step, sampleRadius,
+                    sectorRaw, mediumResponses, start, gap, mediumSpan, Math.Max(windowSpan, (int)Math.Round(sampleRadius * .09)), 2, isWideScale: false, requiredProminence * .5,
+                    innerRegion, innerRadius, outerRegion, outerRadius, token);
+                var narrowExtended = EstimateExtendedInInterval(signal, width, height, primary, step, sampleRadius,
+                    sectorRaw, narrowResponses, start, gap, narrowSpan, Math.Max(windowSpan, (int)Math.Round(sampleRadius * .07)), 2, isWideScale: false, requiredProminence * .5,
+                    innerRegion, innerRadius, outerRegion, outerRadius, token);
+                intervalCandidates = MergeIntervalCandidates(primary, mediumExtended, narrowExtended, step);
+                if (intervalCandidates.Count == 0)
+                {
+                    // At large displacements the radial peak no longer follows a sinusoid.
+                    intervalCandidates = EstimateExtendedInInterval(signal, width, height, primary, step, sampleRadius,
+                        sectorRaw, mediumResponses, start, gap, mediumSpan, Math.Max(windowSpan, (int)Math.Round(sampleRadius * .09)), 2,
+                        isWideScale: false, requiredProminence * .5, innerRegion, innerRadius, outerRegion, outerRadius, token, circularTrack: true);
+                }
+            }
+
+            candidates.AddRange(intervalCandidates);
         }
 
         var result = new List<RingReading>();
@@ -104,9 +148,9 @@ public sealed partial class DisplayMetrologyProvider
     private static bool BandsOverlapOnPrimary(RotatedRect primary, RingReading a, RingReading b, double step)
     {
         double[] aInner = RingDirectionalRadii(primary, a.Region, a.Band.Left * step);
-        double[] aOuter = RingDirectionalRadii(primary, a.Region, a.Band.Right * step);
+        double[] aOuter = RingDirectionalRadii(primary, a.Region, a.Band.Right * step, a.OuterClamp);
         double[] bInner = RingDirectionalRadii(primary, b.Region, b.Band.Left * step);
-        double[] bOuter = RingDirectionalRadii(primary, b.Region, b.Band.Right * step);
+        double[] bOuter = RingDirectionalRadii(primary, b.Region, b.Band.Right * step, b.OuterClamp);
         for (int s = 0; s < RingTraceSectors; s++)
         {
             if (aInner[s] <= bOuter[s] && bInner[s] <= aOuter[s]) return true;
@@ -128,7 +172,27 @@ public sealed partial class DisplayMetrologyProvider
         return true;
     }
 
-    private static double[] RingDirectionalRadii(RotatedRect primary, RotatedRect? region, double radius)
+    private static bool RingFitsBetweenExtended(RotatedRect primary, RotatedRect region, double bandInner, double bandPeak,
+        double bandOuter, double step, RotatedRect? innerRegion, double innerLimit, RotatedRect? outerRegion, double outerLimit)
+    {
+        double[] lower = RingDirectionalRadii(primary, innerRegion, innerLimit);
+        double[] upper = RingDirectionalRadii(primary, outerRegion, outerLimit);
+        double[] candidateInner = RingDirectionalRadii(primary, region, bandInner);
+        double[] candidatePeak = RingDirectionalRadii(primary, region, bandPeak);
+        double[] candidateOuter = RingDirectionalRadii(primary, region, bandOuter);
+        int freeOuterSectors = 0;
+        for (int s = 0; s < RingTraceSectors; s++)
+        {
+            if (candidateInner[s] <= lower[s] || candidatePeak[s] >= upper[s]) return false;
+            double minClearBand = Math.Max(2 * step, (candidateOuter[s] - candidateInner[s]) * .5);
+            if (upper[s] - candidateInner[s] < minClearBand) return false;
+            if (candidateOuter[s] < upper[s]) freeOuterSectors++;
+        }
+        return freeOuterSectors >= RingTraceSectors * 2 / 3;
+    }
+
+    private static double[] RingDirectionalRadii(RotatedRect primary, RotatedRect? region, double radius,
+        RingOuterClamp? outerClamp = null)
     {
         var radii = new double[RingTraceSectors];
         if (region is not { } fitted)
@@ -144,7 +208,9 @@ public sealed partial class DisplayMetrologyProvider
         const int samples = RingTraceSectors * 4;
         for (int k = 0; k < samples; k++)
         {
-            var pt = RingPoint(fitted, radius, 2 * Math.PI * k / samples);
+            double angle = 2 * Math.PI * k / samples;
+            double clampedRadius = ClampRadiusAlongRay(fitted, radius, angle, outerClamp);
+            var pt = RingPoint(fitted, clampedRadius, angle);
             double dx = pt.X - primary.Center.X, dy = pt.Y - primary.Center.Y;
             double u = (dx * cos + dy * sin) / (primary.Size.Width / 2);
             double v = (-dx * sin + dy * cos) / (primary.Size.Height / 2);
@@ -255,6 +321,7 @@ public sealed partial class DisplayMetrologyProvider
                 band.LeftBase + firstRadius, band.RightBase + firstRadius, band.Prominence);
             if (!RingFitsBetween(primary, region, imageBand.Left * step, imageBand.Right * step,
                 innerRegion, innerLimit, outerRegion, outerLimit)) continue;
+            if (!HasOppositeRayPeak(aligned, count, firstRadius, imageBand, sampleRadius, minimumResponse)) continue;
 
             RingReading reading = ReadRingBand(aligned, count, imageBand, minimumResponse * .15, localBackground: true, firstRadius: firstRadius);
             if (reading.Mean <= reading.Background || reading.Coverage < 2.0 / 3) continue;
@@ -375,7 +442,8 @@ public sealed partial class DisplayMetrologyProvider
         return selected;
     }
 
-    private static RingBand? FindAlignedCandidateBand(double[] profile, int center, int searchRadius, double minimumProminence)
+    private static RingBand? FindAlignedCandidateBand(double[] profile, int center, int searchRadius, double minimumProminence,
+        double minimumTopologicalProminence = 0, int minimumWidth = 2)
     {
         int n = profile.Length;
         int searchStart = Math.Max(2, center - searchRadius);
@@ -388,7 +456,7 @@ public sealed partial class DisplayMetrologyProvider
         foreach (int peak in FindRingPeaks(profile, searchStart, searchEnd))
         {
             RingBand topo = FindRingCandidateBand(profile, peak, 0, n - 1);
-            if (topo.Prominence <= 0 || topo.LeftBase >= peak || topo.RightBase <= peak)
+            if (topo.Prominence <= minimumTopologicalProminence || topo.LeftBase >= peak || topo.RightBase <= peak)
                 continue;
 
             int lb = topo.LeftBase, rb = topo.RightBase;
@@ -429,13 +497,559 @@ public sealed partial class DisplayMetrologyProvider
             int left = centeredPeak, right = centeredPeak;
             while (left > lb && profile[left - 1] - Chord(left - 1) >= halfExcess) left--;
             while (right < rb && profile[right + 1] - Chord(right + 1) >= halfExcess) right++;
-            if (right - left < 2 || left <= 0 || right >= n - 1) continue;
+            if (right - left < minimumWidth || left <= 0 || right >= n - 1) continue;
 
             var candidate = new RingBand(centeredPeak, left, right, lb, rb, maxChordExcess);
             if (best == null || candidate.Prominence > best.Prominence)
                 best = candidate;
         }
         return best;
+    }
+
+    private static IReadOnlyList<RingReading> EstimateExtendedInInterval(float[] signal, int width, int height,
+        RotatedRect primary, double step, double sampleRadius, double[][] sectorRaw, double[][] sectorResponses, int start, int gap,
+        int scaleSpan, int windowSpan, int minimumBandWidth, bool isWideScale, double minimumResponse,
+        RotatedRect? innerRegion, double innerLimit, RotatedRect? outerRegion, double outerLimit, CancellationToken token, bool circularTrack = false)
+    {
+        int length = sectorResponses[0].Length;
+        double[] lowerRadii = RingDirectionalRadii(primary, innerRegion, innerLimit);
+        double[] upperRadii = RingDirectionalRadii(primary, outerRegion, outerLimit);
+        var sectorBounds = new (int First, int Last)[RingTraceSectors];
+        int minFirst = length, maxLast = 0, usableSectors = 0;
+        for (int s = 0; s < RingTraceSectors; s++)
+        {
+            int sFirst = Math.Max(start, (int)Math.Ceiling(lowerRadii[s] / step) + gap);
+            int sLast = Math.Min(length - 3, (int)Math.Floor(upperRadii[s] / step) - gap);
+            sectorBounds[s] = (sFirst, sLast);
+            if (sLast - sFirst >= 6)
+            {
+                usableSectors++;
+                if (sFirst < minFirst) minFirst = sFirst;
+                if (sLast > maxLast) maxLast = sLast;
+            }
+        }
+        if (usableSectors < RingTraceSectors * 2 / 3 || maxLast <= minFirst) return [];
+
+        double maxOffset = circularTrack ? (maxLast - minFirst) * .5 : Math.Max(windowSpan, sampleRadius * .20);
+        List<RingTrack> proposals = ProposeExtendedRingTracks(sectorRaw, sectorResponses, sectorBounds, minFirst, maxLast,
+            sampleRadius, scaleSpan, maxOffset, minimumResponse, isWideScale, circularTrack, out double responseCap);
+        if (proposals.Count == 0) return [];
+
+        var accepted = new List<RingReading>();
+        double radiusAgreement = Math.Max(3.0, scaleSpan * .55);
+        double centerAgreement = Math.Max(4.0, scaleSpan * .7);
+        double supportThreshold = minimumResponse * .45;
+        RotatedRect outerBoundaryEllipse = outerRegion ?? primary;
+        double outerGuard = Math.Max(2 * step, sampleRadius * .005 * step);
+        double outerAllowedRadius = Math.Max(2 * step, outerLimit - outerGuard);
+
+        foreach (var seed in proposals)
+        {
+            token.ThrowIfCancellationRequested();
+            int searchLeft = Math.Max(minFirst, (int)Math.Floor(seed.Radius - maxOffset - scaleSpan));
+            int searchRight = Math.Min(maxLast, (int)Math.Ceiling(seed.Radius + maxOffset + scaleSpan));
+            var evenFit = RefineExtendedRingTrack(sectorResponses, sectorBounds, seed, searchLeft, searchRight, maxOffset, scaleSpan, minimumResponse, responseCap, 0);
+            var oddFit = RefineExtendedRingTrack(sectorResponses, sectorBounds, seed, searchLeft, searchRight, maxOffset, scaleSpan, minimumResponse, responseCap, 1);
+            double dx = evenFit.OffsetX - oddFit.OffsetX, dy = evenFit.OffsetY - oddFit.OffsetY;
+            if (Math.Abs(evenFit.Radius - oddFit.Radius) > radiusAgreement
+                || Math.Sqrt(dx * dx + dy * dy) > centerAgreement) continue;
+
+            var quadrantSupport = new int[4];
+            for (int i = 0; i < RingTraceSectors; i++)
+            {
+                var track = i % 2 == 0 ? oddFit : evenFit;
+                double predicted = track.RadiusAt(RingSectorDirections[i]);
+                if (predicted < sectorBounds[i].First || predicted > sectorBounds[i].Last) continue;
+                if (RingTrackResponse(sectorResponses[i], predicted) > supportThreshold)
+                    quadrantSupport[i * 4 / RingTraceSectors]++;
+            }
+            int supported = quadrantSupport.Sum();
+            if (supported < RingTraceSectors * 2 / 3 || quadrantSupport.Min() < RingTraceSectors / 10) continue;
+
+            double measuredRadius = (evenFit.Radius + oddFit.Radius) * .5;
+            double offsetX = (evenFit.OffsetX + oddFit.OffsetX) * .5, offsetY = (evenFit.OffsetY + oddFit.OffsetY) * .5;
+            if (Math.Sqrt(offsetX * offsetX + offsetY * offsetY) > measuredRadius * .75) continue;
+
+            var center = RingPoint(primary, Math.Sqrt(offsetX * offsetX + offsetY * offsetY) * step, Math.Atan2(offsetY, offsetX));
+            if (RingRadiusAt(outerBoundaryEllipse, center.X, center.Y) >= outerAllowedRadius) continue;
+
+            var region = new RotatedRect(new Point2f((float)center.X, (float)center.Y),
+                new Size2f((float)(primary.Size.Width * measuredRadius / sampleRadius),
+                    (float)(primary.Size.Height * measuredRadius / sampleRadius)), primary.Angle);
+
+            int expected = (int)Math.Round(measuredRadius);
+            int firstRadius = Math.Max(2, expected - windowSpan);
+            double regionSafeOuter = ComputeMaxInBoundsOuterFactor(region, measuredRadius * step, width, height);
+            int maxSafeRadius = (int)Math.Floor(regionSafeOuter * measuredRadius) - 1;
+            int lastRadius = Math.Min(expected + windowSpan, maxSafeRadius);
+            if (expected - firstRadius < 4 || lastRadius - expected < 4) continue;
+
+            int count = lastRadius - firstRadius + 1;
+            double[] aligned = SampleRing(signal, width, height, region, step, lastRadius + 1, token, firstRadius);
+
+            // Mask out ray samples that enter an already-detected neighbouring ring or the primary ring.
+            var rayMinRadius = new int[RingAngles];
+            var rayMaxRadius = new int[RingAngles];
+            var outerClampSpec = new RingOuterClamp(outerBoundaryEllipse, outerAllowedRadius);
+            for (int a = 0; a < RingAngles; a++)
+            {
+                double angle = a * 2 * Math.PI / RingAngles;
+                double maxR = ClampRadiusAlongRay(region, lastRadius * step, angle, outerClampSpec) / step;
+                rayMaxRadius[a] = Math.Clamp((int)Math.Floor(maxR), firstRadius - 1, lastRadius);
+                if (innerRegion is { } innerEllipse)
+                {
+                    double minTarget = innerLimit + outerGuard;
+                    var startPt = RingPoint(region, firstRadius * step, angle);
+                    if (RingRadiusAt(innerEllipse, startPt.X, startPt.Y) >= minTarget)
+                    {
+                        rayMinRadius[a] = firstRadius;
+                    }
+                    else
+                    {
+                        int lo = firstRadius, hi = lastRadius + 1;
+                        while (lo < hi)
+                        {
+                            int mid = (lo + hi) / 2;
+                            var pt = RingPoint(region, mid * step, angle);
+                            if (RingRadiusAt(innerEllipse, pt.X, pt.Y) >= minTarget) hi = mid;
+                            else lo = mid + 1;
+                        }
+                        rayMinRadius[a] = lo;
+                    }
+                }
+                else
+                {
+                    rayMinRadius[a] = firstRadius;
+                }
+            }
+
+            var unoccludedMedian = new double[count];
+            var usable = new bool[count];
+            var scratch = new List<double>(RingAngles);
+            for (int idx = 0; idx < count; idx++)
+            {
+                int r = firstRadius + idx;
+                scratch.Clear();
+                uint quadMask = 0;
+                for (int a = 0; a < RingAngles; a++)
+                {
+                    if (r < rayMinRadius[a] || r > rayMaxRadius[a]) continue;
+                    scratch.Add(aligned[a * count + idx]);
+                    quadMask |= 1u << (a * 4 / RingAngles);
+                }
+                if (scratch.Count >= RingAngles * 3 / 8 && BitOperations.PopCount(quadMask) >= 2)
+                {
+                    usable[idx] = true;
+                    unoccludedMedian[idx] = RingMedian(scratch.ToArray());
+                }
+            }
+
+            int expectedIndex = expected - firstRadius;
+            if (!usable[expectedIndex]) continue;
+            int usableStart = expectedIndex, usableEnd = expectedIndex;
+            while (usableStart > 0 && usable[usableStart - 1]) usableStart--;
+            while (usableEnd + 1 < count && usable[usableEnd + 1]) usableEnd++;
+            int usableLength = usableEnd - usableStart + 1;
+            if (expectedIndex - usableStart < 4 || usableEnd - expectedIndex < 4) continue;
+
+            var slice = new double[usableLength];
+            Array.Copy(unoccludedMedian, usableStart, slice, 0, usableLength);
+            double[] rawProfile = SmoothRingProfile(slice, Math.Max(1, sampleRadius * .0025));
+            double[] bandProfile = SmoothRingProfile(slice, Math.Max(2, sampleRadius * (isWideScale ? .008 : .006)));
+
+            int peakSearch = Math.Max(4, windowSpan * 2 / 3);
+            double minTopoProminence = minimumResponse * (isWideScale ? 1.0 : .5);
+            RingBand? band = FindAlignedCandidateBand(bandProfile, expectedIndex - usableStart, peakSearch,
+                minimumResponse, minTopoProminence, minimumBandWidth);
+            if (band == null) continue;
+
+            int alignedFirst = firstRadius + usableStart;
+            var imageBand = new RingBand(band.Peak + alignedFirst, band.Left + alignedFirst, band.Right + alignedFirst,
+                band.LeftBase + alignedFirst, band.RightBase + alignedFirst, band.Prominence);
+            if (!RingFitsBetweenExtended(primary, region, imageBand.Left * step, imageBand.Peak * step, imageBand.Right * step,
+                step, innerRegion, innerLimit, outerRegion, outerLimit)) continue;
+            if (!HasOppositeRayPeak(aligned, count, firstRadius, imageBand, sampleRadius, minimumResponse, rayMinRadius, rayMaxRadius)) continue;
+
+            bool needsOuterClamp = false;
+            for (int a = 0; a < RingAngles; a++)
+            {
+                if (rayMaxRadius[a] < imageBand.Right) { needsOuterClamp = true; break; }
+            }
+            RingOuterClamp? appliedClamp = needsOuterClamp ? outerClampSpec : null;
+
+            RingReading reading = ReadClampedRingBand(aligned, count, imageBand, rayMinRadius, rayMaxRadius,
+                bandProfile[band.LeftBase], bandProfile[band.RightBase], minimumResponse * .15, firstRadius);
+            if (reading.Mean <= reading.Background || reading.Coverage < 2.0 / 3) continue;
+
+            double combinedCoverage = Math.Min((double)supported / RingTraceSectors, reading.Coverage);
+            var verified = reading with
+            {
+                Region = region,
+                Coverage = combinedCoverage,
+                Estimated = true,
+                AlignedProfile = rawProfile,
+                AlignedFirstRadius = alignedFirst,
+                OuterClamp = appliedClamp,
+            };
+            int existingIndex = accepted.FindIndex(v => BandsOverlapOnPrimary(primary, v, verified, step));
+            if (existingIndex < 0)
+                accepted.Add(verified);
+            else if (verified.Band.Prominence > accepted[existingIndex].Band.Prominence)
+                accepted[existingIndex] = verified;
+        }
+        return accepted;
+    }
+
+    // Opposite rays cancel a planar illumination gradient. A monotone pupil edge then
+    // stays monotone, even when the ordinary angular median changes rays with radius.
+    private static bool HasOppositeRayPeak(double[] polar, int rayLength, int firstRadius, RingBand band,
+        double sampleRadius, double minimumResponse, int[]? rayMin = null, int[]? rayMax = null)
+    {
+        const int half = RingAngles / 2;
+        var pairs = new List<int>(half);
+        for (int a = 0; a < half; a++)
+        {
+            int opposite = a + half;
+            if (rayMin != null && (rayMin[a] > band.LeftBase || rayMin[opposite] > band.LeftBase)) continue;
+            if (rayMax != null && (rayMax[a] < band.RightBase || rayMax[opposite] < band.RightBase)) continue;
+            pairs.Add(a * rayLength);
+        }
+        // If the neighbouring ring masks most diameters, retain the masked sector validation.
+        if (pairs.Count < half / 2) return true;
+
+        var samples = new double[pairs.Count];
+        var profile = new double[band.RightBase - band.LeftBase + 1];
+        for (int i = 0; i < profile.Length; i++)
+        {
+            int r = band.LeftBase - firstRadius + i;
+            for (int p = 0; p < pairs.Count; p++)
+            {
+                int index = pairs[p] + r;
+                samples[p] = (polar[index] + polar[index + half * rayLength]) * .5;
+            }
+            profile[i] = RingMedian(samples);
+        }
+        var smooth = SmoothRingProfile(profile, Math.Max(1, sampleRadius * .0025));
+        int first = Math.Max(1, band.Left - band.LeftBase);
+        int end = Math.Min(smooth.Length - 1, band.Right - band.LeftBase + 1);
+        return FindRingPeaks(smooth, first, end).Any(peak =>
+            FindRingCandidateBand(smooth, peak, 0, smooth.Length - 1).Prominence >= minimumResponse * .15);
+    }
+
+    private static RingReading ReadClampedRingBand(double[] polar, int rayLength, RingBand band,
+        int[] rayMinRadius, int[] rayMaxRadius, double fallbackLeftBaseValue, double fallbackRightBaseValue,
+        double minimumContrast, int firstRadius)
+    {
+        double total = 0, totalBackground = 0, weights = 0;
+        var sectors = new double[24];
+        var sectorCounts = new int[24];
+        for (int a = 0; a < RingAngles; a++)
+        {
+            int rayLeft = Math.Max(band.Left, rayMinRadius[a]);
+            int rayRight = Math.Min(band.Right, rayMaxRadius[a]);
+            if (rayRight < rayLeft) continue;
+
+            int ray = a * rayLength - firstRadius;
+            int leftBaseIndex = Math.Max(band.LeftBase, rayMinRadius[a]);
+            double leftBaseValue = fallbackLeftBaseValue;
+            if (leftBaseIndex <= rayLeft)
+            {
+                leftBaseValue = polar[ray + leftBaseIndex];
+                for (int r = leftBaseIndex + 1; r < rayLeft; r++)
+                    if (polar[ray + r] < leftBaseValue) { leftBaseValue = polar[ray + r]; leftBaseIndex = r; }
+            }
+            else
+            {
+                leftBaseIndex = band.LeftBase;
+            }
+
+            int rightBaseIndex = band.RightBase;
+            double rightBaseValue = fallbackRightBaseValue;
+            if (rayMaxRadius[a] > band.Right)
+            {
+                int maxBase = Math.Min(band.RightBase, rayMaxRadius[a]);
+                rightBaseIndex = maxBase;
+                rightBaseValue = polar[ray + maxBase];
+                for (int r = band.Right + 1; r < maxBase; r++)
+                    if (polar[ray + r] < rightBaseValue) { rightBaseValue = polar[ray + r]; rightBaseIndex = r; }
+            }
+
+            double sum = 0, background = 0, weight = 0;
+            int denom = Math.Max(1, rightBaseIndex - leftBaseIndex);
+            for (int r = rayLeft; r <= rayRight; r++)
+            {
+                double t = Math.Clamp((double)(r - leftBaseIndex) / denom, 0, 1);
+                double b = leftBaseValue * (1 - t) + rightBaseValue * t;
+                sum += polar[ray + r] * r;
+                background += b * r;
+                weight += r;
+            }
+            total += sum;
+            totalBackground += background;
+            weights += weight;
+            int sectorIndex = a * sectors.Length / RingAngles;
+            sectors[sectorIndex] += (sum - background) / Math.Max(1, weight);
+            sectorCounts[sectorIndex]++;
+        }
+        int supportedSectors = 0;
+        int validSectors = 0;
+        for (int s = 0; s < sectors.Length; s++)
+        {
+            if (sectorCounts[s] == 0) continue;
+            validSectors++;
+            if (sectors[s] / sectorCounts[s] > minimumContrast) supportedSectors++;
+        }
+        double coverage = validSectors == 0 ? 0 : (double)supportedSectors / sectors.Length;
+        return new RingReading(band, total / Math.Max(1, weights), totalBackground / Math.Max(1, weights), coverage);
+    }
+
+    private static List<RingTrack> ProposeExtendedRingTracks(double[][] sectorRaw, double[][] sectorResponses,
+        (int First, int Last)[] sectorBounds, int minFirst, int maxLast, double sampleRadius, int scaleSpan,
+        double maxOffset, double minimumResponse, bool isWideScale, bool circularTrack, out double responseCap)
+    {
+        double peakFloor = minimumResponse * .35;
+        var sectorPeaks = new int[RingTraceSectors][];
+        var evenActive = new List<int>();
+        var topHeights = new List<double>(RingTraceSectors);
+        for (int s = 0; s < RingTraceSectors; s++)
+        {
+            var (sFirst, sLast) = sectorBounds[s];
+            int[] peaks = sLast - sFirst >= 4
+                ? FindRingPeaks(sectorResponses[s], sFirst, sLast)
+                    .Where(p => sectorResponses[s][p] >= peakFloor)
+                    .OrderByDescending(p => sectorResponses[s][p])
+                    .Take(3).ToArray()
+                : [];
+            sectorPeaks[s] = peaks;
+            if (peaks.Length > 0) topHeights.Add(sectorResponses[s][peaks[0]]);
+            if (s % 2 == 0 && peaks.Length > 0) evenActive.Add(s);
+        }
+
+        topHeights.Sort();
+        double upperQuartile = topHeights.Count > 0 ? topHeights[topHeights.Count * 3 / 4] : 0;
+        // Scale the outlier cap with the ring's own upper-quartile sector response so strong broad rings
+        // do not flatten into a constant plateau under the 4x noise-floor clip.
+        double cap = Math.Max(minimumResponse * 4, upperQuartile * 1.35);
+        responseCap = cap;
+
+        var scored = new List<(RingTrack Track, int Inliers, double Score)>();
+        double tolerance = Math.Clamp(scaleSpan * .32, 3.5, 22.0);
+
+        void Consider(RingTrack candidate)
+        {
+            double offset = Math.Sqrt(candidate.OffsetX * candidate.OffsetX + candidate.OffsetY * candidate.OffsetY);
+            if (!double.IsFinite(offset) || offset > maxOffset || offset > candidate.Radius * .75
+                || candidate.Radius < minFirst || candidate.Radius > maxLast)
+                return;
+            int inliers = 0;
+            double responseSum = 0;
+            for (int s = 0; s < RingTraceSectors; s += 2)
+            {
+                double predicted = candidate.RadiusAt(RingSectorDirections[s]);
+                if (predicted < sectorBounds[s].First || predicted > sectorBounds[s].Last) continue;
+                responseSum += Math.Clamp(RingTrackResponse(sectorResponses[s], predicted), -cap, cap);
+                foreach (int p in sectorPeaks[s])
+                {
+                    if (Math.Abs(p - predicted) <= tolerance) { inliers++; break; }
+                }
+            }
+            if (inliers >= RingTraceSectors / 6)
+                scored.Add((candidate, inliers, responseSum));
+        }
+
+        int length = sectorResponses[0].Length;
+        var meanResponse = new double[length];
+        for (int r = minFirst; r <= maxLast; r++)
+        {
+            double sum = 0;
+            int count = 0;
+            for (int s = 0; s < RingTraceSectors; s++)
+            {
+                if (r < sectorBounds[s].First || r > sectorBounds[s].Last) continue;
+                sum += Math.Clamp(sectorResponses[s][r], -cap, cap);
+                count++;
+            }
+            meanResponse[r] = count >= RingTraceSectors / 2 ? sum / count : 0;
+        }
+        foreach (int peak in FindRingPeaks(meanResponse, minFirst + 1, maxLast - 1)
+            .Where(p => meanResponse[p] >= minimumResponse * .3)
+            .OrderByDescending(p => meanResponse[p]).Take(4))
+        {
+            Consider(new RingTrack(peak, 0, 0, circularTrack));
+        }
+
+        if (evenActive.Count >= 12)
+        {
+            var random = new Random(7331);
+            for (int attempt = 0; attempt < 256; attempt++)
+            {
+                int i0 = evenActive[random.Next(evenActive.Count)];
+                int i1 = evenActive[random.Next(evenActive.Count)];
+                int i2 = evenActive[random.Next(evenActive.Count)];
+                if (i0 == i1 || i1 == i2 || i0 == i2) continue;
+                double c0 = RingSectorDirections[i0].X, s0 = RingSectorDirections[i0].Y;
+                double c1 = RingSectorDirections[i1].X, s1 = RingSectorDirections[i1].Y;
+                double c2 = RingSectorDirections[i2].X, s2 = RingSectorDirections[i2].Y;
+                double det = (c1 - c0) * (s2 - s0) - (s1 - s0) * (c2 - c0);
+                if (Math.Abs(det) < .2) continue;
+
+                double r0 = sectorPeaks[i0][random.Next(sectorPeaks[i0].Length)];
+                double r1 = sectorPeaks[i1][random.Next(sectorPeaks[i1].Length)];
+                double r2 = sectorPeaks[i2][random.Next(sectorPeaks[i2].Length)];
+                if (circularTrack)
+                {
+                    // Circumcenter of the three observed peaks in the primary ellipse's normalized plane.
+                    double x0 = r0 * c0, y0 = r0 * s0;
+                    double x1 = r1 * c1 - x0, y1 = r1 * s1 - y0;
+                    double x2 = r2 * c2 - x0, y2 = r2 * s2 - y0;
+                    double determinant = 2 * (x1 * y2 - x2 * y1);
+                    if (Math.Abs(determinant) < 1) continue;
+                    double q1 = x1 * x1 + y1 * y1, q2 = x2 * x2 + y2 * y2;
+                    double dx = (q1 * y2 - y1 * q2) / determinant;
+                    double dy = (x1 * q2 - q1 * x2) / determinant;
+                    Consider(new RingTrack(Math.Sqrt(dx * dx + dy * dy), x0 + dx, y0 + dy, Circular: true));
+                    continue;
+                }
+                double ox = ((r1 - r0) * (s2 - s0) - (s1 - s0) * (r2 - r0)) / det;
+                double oy = ((c1 - c0) * (r2 - r0) - (r1 - r0) * (c2 - c0)) / det;
+                double radius = r0 - ox * c0 - oy * s0;
+                Consider(new RingTrack(radius, ox, oy));
+            }
+        }
+
+        // Broad plateau rings have sharp rising inner cliffs even when their plateau tops are flat.
+        // Propose tracks anchored to the inner rising edge and shift outward into the plateau.
+        if (isWideScale)
+        {
+            int edgeSpan = Math.Max(3, (int)Math.Round(sampleRadius * .018));
+            double edgeSigma = Math.Max(1.5, sampleRadius * .01);
+            var edgeSectors = new List<(int Sector, int Radius)>();
+            for (int s = 0; s < RingTraceSectors; s += 2)
+            {
+                int eFirst = Math.Max(3 * edgeSpan, sectorBounds[s].First);
+                int eLast = Math.Min(length - 3 * edgeSpan - 1, sectorBounds[s].Last - edgeSpan);
+                if (eLast - eFirst < 4 * edgeSpan) continue;
+                double[] sm = SmoothRingProfile(sectorRaw[s], edgeSigma);
+                double EdgeSlope(int r) => sm[r + edgeSpan] - sm[r - edgeSpan];
+                int bestEdge = -1;
+                double bestSlope = minimumResponse * 3;
+                for (int r = eFirst; r <= eLast; r++)
+                {
+                    double sl = EdgeSlope(r);
+                    if (sl <= bestSlope || sl <= EdgeSlope(r - 1) || sl < EdgeSlope(r + 1)) continue;
+                    if (sl - Math.Max(EdgeSlope(r - 2 * edgeSpan), EdgeSlope(r + 2 * edgeSpan)) < minimumResponse * 1.5) continue;
+                    bestEdge = r;
+                    bestSlope = sl;
+                }
+                if (bestEdge > 0) edgeSectors.Add((s, bestEdge));
+            }
+            if (edgeSectors.Count >= 12)
+            {
+                var edgeRandom = new Random(9173);
+                double edgeTolerance = Math.Max(4.0, edgeSpan * 1.1);
+                RingTrack? bestEdgeTrack = null;
+                int bestEdgeInliers = 0;
+                for (int attempt = 0; attempt < 128; attempt++)
+                {
+                    var p0 = edgeSectors[edgeRandom.Next(edgeSectors.Count)];
+                    var p1 = edgeSectors[edgeRandom.Next(edgeSectors.Count)];
+                    var p2 = edgeSectors[edgeRandom.Next(edgeSectors.Count)];
+                    if (p0.Sector == p1.Sector || p1.Sector == p2.Sector || p0.Sector == p2.Sector) continue;
+                    double c0 = RingSectorDirections[p0.Sector].X, s0 = RingSectorDirections[p0.Sector].Y;
+                    double c1 = RingSectorDirections[p1.Sector].X, s1 = RingSectorDirections[p1.Sector].Y;
+                    double c2 = RingSectorDirections[p2.Sector].X, s2 = RingSectorDirections[p2.Sector].Y;
+                    double det = (c1 - c0) * (s2 - s0) - (s1 - s0) * (c2 - c0);
+                    if (Math.Abs(det) < .2) continue;
+                    double ox = ((p1.Radius - p0.Radius) * (s2 - s0) - (s1 - s0) * (p2.Radius - p0.Radius)) / det;
+                    double oy = ((c1 - c0) * (p2.Radius - p0.Radius) - (p1.Radius - p0.Radius) * (c2 - c0)) / det;
+                    double edgeR = p0.Radius - ox * c0 - oy * s0;
+                    double off = Math.Sqrt(ox * ox + oy * oy);
+                    if (!double.IsFinite(off) || off > maxOffset || edgeR < minFirst) continue;
+                    int edgeInliers = edgeSectors.Count(e =>
+                        Math.Abs(e.Radius - (edgeR + ox * RingSectorDirections[e.Sector].X + oy * RingSectorDirections[e.Sector].Y)) <= edgeTolerance);
+                    if (edgeInliers > bestEdgeInliers)
+                    {
+                        bestEdgeInliers = edgeInliers;
+                        bestEdgeTrack = new RingTrack(edgeR, ox, oy);
+                    }
+                }
+                if (bestEdgeTrack is { } edge && bestEdgeInliers >= RingTraceSectors / 4)
+                {
+                    Consider(edge with { Radius = edge.Radius + scaleSpan * .75 });
+                    Consider(edge with { Radius = edge.Radius + scaleSpan });
+                }
+            }
+        }
+
+        double radiusDedup = Math.Max(4.0, scaleSpan * .45);
+        double offsetDedup = Math.Clamp(scaleSpan * .3, 4.0, 18.0);
+        var selected = new List<RingTrack>();
+        foreach (var item in scored.OrderByDescending(x => x.Inliers).ThenByDescending(x => x.Score))
+        {
+            if (selected.Any(t => Math.Abs(t.Radius - item.Track.Radius) <= radiusDedup
+                && Math.Abs(t.OffsetX - item.Track.OffsetX) <= offsetDedup
+                && Math.Abs(t.OffsetY - item.Track.OffsetY) <= offsetDedup)) continue;
+            selected.Add(item.Track);
+            if (selected.Count == 6) break;
+        }
+        return selected;
+    }
+
+    private static RingTrack RefineExtendedRingTrack(double[][] responses, (int First, int Last)[] sectorBounds,
+        RingTrack seed, int start, int end, double maxOffset, int scaleSpan, double minimumResponse, double responseCap, int parity)
+    {
+        int profileLength = responses[0].Length;
+        var best = seed;
+        double score = Score(best);
+        double startDelta = 8;
+        while (startDelta * 2 <= Math.Max(16, scaleSpan / 3.0)) startDelta *= 2;
+        for (double delta = startDelta; delta >= .5; delta /= 2)
+        {
+            for (int iteration = 0; iteration < 8; iteration++)
+            {
+                var prior = best;
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    double shift = sign * delta;
+                    Try(prior with { Radius = prior.Radius + shift });
+                    Try(prior with { OffsetX = prior.OffsetX + shift });
+                    Try(prior with { OffsetY = prior.OffsetY + shift });
+                }
+                if (best == prior) break;
+            }
+        }
+        return best;
+
+        void Try(RingTrack candidate)
+        {
+            double candidateScore = Score(candidate);
+            if (candidateScore > score)
+            {
+                score = candidateScore;
+                best = candidate;
+            }
+        }
+
+        double Score(RingTrack candidate)
+        {
+            double dx = candidate.OffsetX, dy = candidate.OffsetY;
+            double offsetSquared = dx * dx + dy * dy;
+            double offset = Math.Sqrt(offsetSquared);
+            if (offset > maxOffset || offset > candidate.Radius * .75 || candidate.Radius < start || candidate.Radius > end
+                || candidate.Radius - offset < 2 || candidate.Radius + offset >= profileLength - 2)
+                return double.NegativeInfinity;
+            double sum = 0;
+            int active = 0;
+            for (int i = parity; i < responses.Length; i += 2)
+            {
+                double predicted = candidate.RadiusAt(RingSectorDirections[i]);
+                if (predicted < sectorBounds[i].First || predicted > sectorBounds[i].Last) continue;
+                sum += Math.Clamp(RingTrackResponse(responses[i], predicted), -responseCap, responseCap);
+                active++;
+            }
+            if (active < responses.Length / 4) return double.NegativeInfinity;
+            return sum / (responses.Length / 2) - minimumResponse * .15 * offsetSquared / Math.Max(1, maxOffset * maxOffset);
+        }
     }
 
     private static double RingBandBoundary(RotatedRect primary, RotatedRect? region, double radius, bool inner)
@@ -502,7 +1116,11 @@ public sealed partial class DisplayMetrologyProvider
 
     private static double RingTrackResponse(double[] profile, (double X, double Y) direction, RingTrack candidate)
     {
-        double radius = candidate.Radius + candidate.OffsetX * direction.X + candidate.OffsetY * direction.Y;
+        return RingTrackResponse(profile, candidate.RadiusAt(direction));
+    }
+
+    private static double RingTrackResponse(double[] profile, double radius)
+    {
         int index = (int)radius;
         if ((uint)index >= (uint)(profile.Length - 1)) return 0;
         double fraction = radius - index;
@@ -707,7 +1325,7 @@ public sealed partial class DisplayMetrologyProvider
             && Math.Min(ellipse.Size.Width, ellipse.Size.Height) / Math.Max(ellipse.Size.Width, ellipse.Size.Height) >= .6
             && Math.Max(ellipse.Size.Width, ellipse.Size.Height) < primaryRadius * 2;
 
-    private static RotatedRect? FitGhostEllipse(List<Point2f> points, double primaryRadius, double tolerance)
+    private static RotatedRect? FitGhostEllipse(List<Point2f> points, double primaryRadius, double tolerance, int minimumSupport = RingTraceSectors * 2 / 3)
     {
         // Neighbouring rings or dust can supply an occasional wrong radial peak. A plain
         // least-squares ellipse lets those points move the whole region; use bounded consensus first.
@@ -729,7 +1347,7 @@ public sealed partial class DisplayMetrologyProvider
             if (count > bestCount || count == bestCount && error < bestError)
             { best = ellipse; bestCount = count; bestError = error; }
         }
-        return bestCount >= RingTraceSectors * 2 / 3 ? best : null;
+        return bestCount >= minimumSupport ? best : null;
     }
 
     private static double RingRadiusAt(RotatedRect ellipse, double x, double y)

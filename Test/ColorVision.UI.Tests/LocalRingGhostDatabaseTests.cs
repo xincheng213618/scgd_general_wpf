@@ -21,11 +21,13 @@ public sealed class LocalRingGhostDatabaseTests
     private const string SaturationWarning = "主像测量环存在存储满量程像素，亮度比仅供参考。";
 
     [Theory]
-    [InlineData(false, false, null)]
-    [InlineData(true, false, null)]
-    [InlineData(false, true, null)]
-    [InlineData(false, false, SaturationWarning)]
-    public void BoundFlowKeepsImageResultAndSideDataOnItsDatabaseAfterReconnect(bool rejectDetail, bool replacesCurrentImage, string? warning)
+    [InlineData(false, false, null, false)]
+    [InlineData(true, false, null, false)]
+    [InlineData(false, true, null, false)]
+    [InlineData(false, false, SaturationWarning, false)]
+    [InlineData(false, false, null, true)]
+    public void BoundFlowKeepsImageResultAndSideDataOnItsDatabaseAfterReconnect(
+        bool rejectDetail, bool replacesCurrentImage, string? warning, bool overlapping)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-ring-ghost-db-");
         string resultDirectory = Path.Combine(directory.FullName, "results");
@@ -63,9 +65,11 @@ public sealed class LocalRingGhostDatabaseTests
                 if (rejectDetail)
                     originalDb.Ado.ExecuteCommand("CREATE TRIGGER reject_detail BEFORE INSERT ON t_scgd_algorithm_result_detail_common BEGIN SELECT RAISE(ABORT, 'synthetic ghost detail failure'); END");
 
-                var services = new SyntheticServices(warning);
+                var services = new SyntheticServices(warning, overlapping);
                 var node = new LocalRingGhostNode(services) { ResultDirectory = resultDirectory };
                 node.Create();
+                action.Data["InitialGMR2Percent"] = 10d;
+                if (overlapping) action.Data["GMR2"] = .5;
                 if (replacesCurrentImage)
                 {
                     LocalFlowFrame previous = LocalFlowFrame.Allocate(new LocalFrameMetadata
@@ -110,8 +114,8 @@ public sealed class LocalRingGhostDatabaseTests
                     Assert.Equal(originalPath, master.ImgFile);
                     Assert.Equal(imageId, JObject.Parse(master.Params!).Value<int>("SourceMasterId"));
                     Assert.Equal(LocalRingGhostResult.ResultVersion, master.version);
-                    Assert.Equal(warning == null ? 0 : 1, master.ResultCode);
-                    Assert.Equal(warning ?? "SECOND_NOT_DETECTED", master.Result);
+                    Assert.Equal(warning != null || overlapping ? 1 : 0, master.ResultCode);
+                    Assert.Equal(warning ?? (overlapping ? $"二阶初测 {.16857:0.##}%。" : "SECOND_NOT_DETECTED"), master.Result);
                     DetailCommonModel detail = Assert.Single(originalDb.Queryable<DetailCommonModel>().ToList());
                     Assert.Equal(master.Id, detail.PId);
                     Assert.Equal(saved.ResultFilePath, (string?)JObject.Parse(detail.ResultJson)["ResultFileName"]);
@@ -121,8 +125,22 @@ public sealed class LocalRingGhostDatabaseTests
                     var persisted = LocalRingGhostResult.Read(saved.ResultFilePath);
                     Assert.Equal(.75, persisted.GMR1);
                     Assert.Equal(warning, persisted.PrimarySaturationWarning);
-                    Assert.Equal(.75, action.Data["ReferenceRatio1Percent"]);
-                    Assert.False(action.Data.ContainsKey("GMR1"));
+                    if (overlapping)
+                    {
+                        Assert.NotNull(persisted.UnresolvedInnerRing);
+                        Assert.Equal("SECOND_DETECTED", persisted.MeasurementStatus);
+                        Assert.Equal(.16857, persisted.InitialGMR2Percent);
+                        Assert.Equal(.75, action.Data["GMR1"]);
+                        Assert.Equal(.16857, action.Data["InitialGMR2Percent"]);
+                        Assert.DoesNotContain("GMR2", action.Data.Keys);
+                        Assert.DoesNotContain("GMR2", persisted.GetOutputRatios().Keys);
+                    }
+                    else
+                    {
+                        Assert.Equal(.75, action.Data["ReferenceRatio1Percent"]);
+                        Assert.False(action.Data.ContainsKey("GMR1"));
+                        Assert.DoesNotContain("InitialGMR2Percent", action.Data.Keys);
+                    }
                     ResultMessage notice = Assert.Single(messages);
                     Assert.Equal((ResultRoutes.LocalFlow, ResultKinds.Algorithm, master.Id, (int)ViewResultAlgType.Ghost),
                         (notice.Route, notice.ResultKind, notice.Data.MasterId, notice.Data.MasterResultType));
@@ -152,7 +170,7 @@ public sealed class LocalRingGhostDatabaseTests
         return db.Insertable(new MeasureResultImgModel { FileUrl = imagePath }).ExecuteReturnIdentity();
     }
 
-    private sealed class SyntheticServices(string? primarySaturationWarning) : ILocalRingGhostNodeServices
+    private sealed class SyntheticServices(string? primarySaturationWarning, bool overlapping) : ILocalRingGhostNodeServices
     {
         private readonly LocalRingGhostNodeServices production = new();
         public string? LoadedPath { get; private set; }
@@ -171,21 +189,33 @@ public sealed class LocalRingGhostDatabaseTests
         public MeasureResultImgModel? GetImageResult(int id, MySqlConnectedEndpoint? endpoint) =>
             production.GetImageResult(id, endpoint);
 
-        public AlgorithmResult Detect(LocalFlowFrameLease frame, AlgorithmInvocation invocation) => new()
+        public AlgorithmResult Detect(LocalFlowFrameLease frame, AlgorithmInvocation invocation)
         {
-            AlgorithmId = DisplayMetrologyIds.RingGhost,
-            AlgorithmVersion = new(1, 0, 0),
-            Status = AlgorithmResultStatus.Succeeded,
-            Artifacts =
+            List<AlgorithmArtifact> artifacts =
             [
                 new AlgorithmTableArtifact("ring-ghost-candidates", [],
                     [new Dictionary<string, JsonElement> { ["平均信号比_%"] = JsonSerializer.SerializeToElement(.75) }]),
                 new AlgorithmGeometryArtifact("display-regions", AlgorithmCoordinateSpace.Pixel,
                     new[] { "primary-inner", "primary-outer", "ghost-inner", "ghost-outer" }.Select(Region).ToArray()),
                 new AlgorithmStructuredDataArtifact("ring-ghost-measurement", "colorvision.ring-ghost/v1",
-                    JsonSerializer.SerializeToElement(new { primarySaturationWarning })),
-            ],
-        };
+                    JsonSerializer.SerializeToElement(new
+                    {
+                        primarySaturationWarning,
+                        signalUnit = overlapping ? "luminance" : "code-8bit",
+                        initialGmr2Percent = overlapping ? .16857 : (double?)null
+                    })),
+            ];
+            if (overlapping)
+                artifacts.Add(new AlgorithmGeometryArtifact(DisplayMetrologyProvider.UnresolvedInnerRingArtifact,
+                    AlgorithmCoordinateSpace.Pixel, [Region("diagnostic-inner-contour")]));
+            return new()
+            {
+                AlgorithmId = DisplayMetrologyIds.RingGhost,
+                AlgorithmVersion = new(1, 0, 0),
+                Status = AlgorithmResultStatus.Succeeded,
+                Artifacts = artifacts,
+            };
+        }
 
         private static AlgorithmGeometry Region(string id) =>
             new(id, AlgorithmGeometryKind.Polyline, [new(1, 1), new(4, 1), new(1, 4)]);

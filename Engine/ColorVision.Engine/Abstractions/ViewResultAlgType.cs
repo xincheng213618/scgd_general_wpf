@@ -78,6 +78,7 @@ namespace ColorVision.Engine
         CalcEQE = 90,
         CaliAngleShift = 91,
         ImageROI = 92,
-        ImageConvert = 93
+        ImageConvert = 93,
+        WhiteFrameChromaticAberration = 94
     }
 }

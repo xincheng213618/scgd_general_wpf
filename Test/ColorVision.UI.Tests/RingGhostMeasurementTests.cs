@@ -1,15 +1,50 @@
 using ColorVision.Algorithms;
 using ColorVision.Engine.Templates.Jsons.RingGhost;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.EditorTools.Algorithms;
 using OpenCvSharp;
 using System.Buffers.Binary;
 using System.Reflection;
 using System.Text.Json;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class RingGhostMeasurementTests
 {
+    [Theory]
+    [InlineData(16, false, true)]
+    [InlineData(10, false, true)]
+    [InlineData(10, true, true)]
+    [InlineData(2, true, false)]
+    public async Task TightFrameUsesTheVisibleOuterFlankOfThePrimaryRing(int outsidePixels, bool allSides, bool measurable)
+    {
+        const int radius = 220;
+        using var full = RadialPattern(radius, r => 10 + 39000 * Gaussian(r - radius, 5)
+            + 310 * Gaussian(r - 150, 4) + 155 * Gaussian(r - 90, 4));
+        int left = full.Width / 2 - radius - outsidePixels;
+        int top = allSides ? left : 0;
+        int width = full.Width - left - top, height = full.Height - 2 * top;
+        var pixels = new byte[width * height * 2];
+        for (int y = 0; y < height; y++)
+            full.Data.Span.Slice((y + top) * full.Stride + left * 2, width * 2).CopyTo(pixels.AsSpan(y * width * 2));
+        using var cropped = new AlgorithmImageBuffer(width, height, width * 2, AlgorithmImageFormat.Gray16, pixels);
+        using var result = await Run(cropped, RingGhostOrderMapping.OuterIsFirst);
+        if (!measurable)
+        {
+            Assert.Equal(AlgorithmResultStatus.Failed, result.Status);
+            Assert.Empty(result.Artifacts);
+            return;
+        }
+
+        using var reference = await Run(full, RingGhostOrderMapping.OuterIsFirst);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, reference.Status);
+        for (int order = 1; order <= 2; order++)
+            Assert.InRange(CandidatePercent(result, order) / CandidatePercent(reference, order), .98, 1.02);
+    }
+
     [Fact]
     public void CompactPolarSamplingStillChecksTheFullRayMargin()
     {
@@ -254,6 +289,7 @@ public sealed class RingGhostMeasurementTests
         var output = LocalRingGhostResult.FromAlgorithm(result, image.Width, image.Height, mapping);
         Assert.Equal(shouldEstimate, output.InnerRingEstimated);
         Assert.Equal(shouldEstimate ? 2 : 1, rows.Count);
+        Assert.Null(output.UnresolvedInnerRing);
         if (shouldEstimate)
         {
             Assert.True(rows[1]["弱环估计"].GetBoolean());
@@ -501,6 +537,207 @@ public sealed class RingGhostMeasurementTests
         });
 
     private static double Gaussian(double distance, double sigma) => Math.Exp(-distance * distance / (2 * sigma * sigma));
+
+    [Theory]
+    [InlineData(1.32, true, false)]
+    [InlineData(1.32, true, true)]
+    [InlineData(1.15, true, true)]
+    [InlineData(.85, false, true)]
+    [InlineData(0, false, true)]
+    public async Task DisplacedShoulderCanProduceAnInitialResultWithoutAFormalSecondRatio(double returnHalfAngle, bool shouldLocate, bool calibrated)
+    {
+        const int size = 900;
+        int pixelBytes = calibrated ? 4 : 2;
+        var pixels = new byte[size * size * pixelBytes];
+        static double Step(double position, double width) => 1 / (1 + Math.Exp(-position / width));
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            double dx = x - 452.7, dy = y - 447.2;
+            double radius = Math.Sqrt(dx * dx + dy * dy);
+            double innerX = dx - 23, innerY = dy + 8;
+            double innerRadius = Math.Sqrt(innerX * innerX + innerY * innerY);
+            double angle = Math.Abs(Math.Atan2(innerY, innerX));
+            double returnArc = 1 - Step(angle - returnHalfAngle, .06);
+            double signal = 40 + 39000 * Gaussian(radius - 260, 5) + 280 * Gaussian(radius - 196, 6)
+                + 150 * Step(innerRadius - 110, 4) + 35 * (1 - 2 * returnArc) * Step(innerRadius - 149, 6);
+            var sample = pixels.AsSpan((y * size + x) * pixelBytes, pixelBytes);
+            if (calibrated) BinaryPrimitives.WriteSingleLittleEndian(sample, (float)Math.Round(signal));
+            else BinaryPrimitives.WriteUInt16LittleEndian(sample, (ushort)Math.Round(signal));
+        }
+
+        using var image = new AlgorithmImageBuffer(size, size, size * pixelBytes,
+            calibrated ? AlgorithmImageFormat.Gray32Float : AlgorithmImageFormat.Gray16, pixels);
+        const RingGhostOrderMapping mapping = RingGhostOrderMapping.OuterIsFirst;
+        using var result = await Run(image, mapping, colorSpace: calibrated ? AlgorithmInput.CieLuminance : "linear-device-values");
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var output = LocalRingGhostResult.FromAlgorithm(result, size, size, mapping);
+        Assert.Equal(1, output.CandidateCount);
+        Assert.Equal(shouldLocate, output.UnresolvedInnerRing != null);
+        Assert.Equal(shouldLocate ? "SECOND_DETECTED" : "SECOND_NOT_DETECTED", output.MeasurementStatus);
+        var ratios = output.GetOutputRatios();
+        Assert.Equal(!shouldLocate, ratios.ContainsKey(calibrated ? "GMR2" : "ReferenceRatio2Percent"));
+        Assert.Equal(shouldLocate && calibrated, ratios.ContainsKey("InitialGMR2Percent"));
+        if (shouldLocate && calibrated)
+        {
+            double initial = ratios["InitialGMR2Percent"];
+            Assert.InRange(initial, .35, .7);
+            var data = result.GetArtifact<AlgorithmStructuredDataArtifact>("ring-ghost-measurement")!.Data;
+            // The outer flank returns on a partial arc. Sectors still rising cannot supply its mean.
+            Assert.InRange(data.GetProperty("initialInnerSamplingCoverage").GetDouble(), 1.0 / 3, .45);
+            StaTest.Run(() =>
+            {
+                var scroll = Assert.IsType<ScrollViewer>(RingGhostResultView.Create(result));
+                var root = Assert.IsType<StackPanel>(scroll.Content);
+                var cards = Assert.Single(root.Children.OfType<UniformGrid>());
+                Assert.Equal(2, cards.Children.Count);
+                var initialCard = Assert.IsType<Border>(cards.Children[1]);
+                var lines = Assert.IsType<StackPanel>(initialCard.Child).Children.OfType<TextBlock>().Select(line => line.Text);
+                Assert.Equal(new[] { global::ColorVision.ImageEditor.DisplayText.Get("二阶初测"), $"{initial:0.##}%" }, lines);
+            });
+        }
+        if (output.UnresolvedInnerRing is { } contour)
+        {
+            double left = contour.Points.Min(point => point.X), right = contour.Points.Max(point => point.X);
+            double top = contour.Points.Min(point => point.Y), bottom = contour.Points.Max(point => point.Y);
+            Assert.InRange((left + right) / 2, 473, 479);
+            Assert.InRange((top + bottom) / 2, 436, 442);
+            Assert.InRange((right - left + bottom - top) / 4, 107, 113);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-18, 14)]
+    public async Task DoubleEccentricNarrowOuterAndBroadInnerRingsResolveBothOrdersAcrossTranslations(int shiftX, int shiftY)
+    {
+        const int size = 960;
+        const double primaryRadius = 260;
+        double cx = 472.4 + shiftX, cy = 468.6 + shiftY;
+        var floats = new float[size * size];
+        var random = new Random(20261207);
+        static double Step(double position, double width) => 1 / (1 + Math.Exp(-position / width));
+
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            double dx = x - cx, dy = y - cy;
+            double rPrimary = Math.Sqrt(dx * dx + dy * dy);
+            double rOuter = Math.Sqrt((dx - 1.5) * (dx - 1.5) + (dy + 8.5) * (dy + 8.5));
+            double rInner = Math.Sqrt((dx - 23.5) * (dx - 23.5) + (dy + 7.5) * (dy + 7.5));
+            double rHole = Math.Sqrt((dx + 4.0) * (dx + 4.0) + (dy + 19.0) * (dy + 19.0));
+
+            double haloSlope = Math.Clamp(rPrimary / primaryRadius - .30, 0, .68);
+            double halo = .24 + .42 * haloSlope + .65 * haloSlope * haloSlope;
+            double broadInner = .46 * Step(rInner - 115, 4.5) * (1 - Step(rInner - 165, 6.0));
+            double holeRipple = .07 * Gaussian(rHole - 82, 6.5);
+            double narrowOuter = .62 * Gaussian(rOuter - 198, 4.4);
+            double primary = 520.0 * Gaussian(rPrimary - primaryRadius, 5.8);
+            double noise = (random.NextDouble() - .5) * .04;
+            floats[y * size + x] = (float)(halo + broadInner + holeRipple + narrowOuter + primary + noise);
+        }
+
+        byte[] bytes = new byte[floats.Length * sizeof(float)];
+        Buffer.BlockCopy(floats, 0, bytes, 0, bytes.Length);
+        using var image = new AlgorithmImageBuffer(size, size, size * sizeof(float), AlgorithmImageFormat.Gray32Float, bytes);
+        const RingGhostOrderMapping mapping = RingGhostOrderMapping.OuterIsFirst;
+        using var result = await Run(image, mapping, colorSpace: AlgorithmInput.CieLuminance);
+        Assert.True(result.Status == AlgorithmResultStatus.Succeeded, string.Join(";", result.Failures.Select(f => f.Message)));
+
+        var output = LocalRingGhostResult.FromAlgorithm(result, size, size, mapping);
+        Assert.Equal(2, output.CandidateCount);
+        Assert.Equal("MEASURED", output.MeasurementStatus);
+        Assert.Null(output.UnresolvedInnerRing);
+        Assert.True(output.GMR1 > output.GMR2);
+        Assert.InRange(output.GMR1, .20, .34);
+        Assert.InRange(output.GMR2, .14, .24);
+
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("ring-ghost-candidates")!.Rows;
+        Assert.Equal(2, rows.Count);
+        Assert.InRange(rows[1]["中心X_px"].GetDouble(), cx + 23.5 - 8, cx + 23.5 + 8);
+        Assert.InRange(rows[1]["中心Y_px"].GetDouble(), cy - 7.5 - 8, cy - 7.5 + 8);
+        Assert.True(rows[1]["外边界_px"].GetDouble() - rows[1]["内边界_px"].GetDouble() >= 30);
+    }
+
+    [Theory]
+    [InlineData("noisy_step")]
+    [InlineData("partial_broad_arc")]
+    public async Task BroadDisplacedFlatStepOrPartialArcDoesNotManufactureSecondOrderGhost(string mode)
+    {
+        const int size = 900;
+        var pixels = new byte[size * size * 2];
+        var random = new Random(9071);
+        static double Step(double position, double width) => 1 / (1 + Math.Exp(-position / width));
+
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            double dx = x - 450.0, dy = y - 450.0;
+            double radius = Math.Sqrt(dx * dx + dy * dy);
+            double innerX = dx - 22.0, innerY = dy + 7.0;
+            double innerRadius = Math.Sqrt(innerX * innerX + innerY * innerY);
+            double innerFeature = mode == "noisy_step"
+                ? 140 * Step(innerRadius - 112, 4.0)
+                : Math.Abs(Math.Atan2(innerY, innerX)) <= .40 * Math.PI
+                    ? 140 * Step(innerRadius - 112, 4.0) * (1 - Step(innerRadius - 156, 5.0))
+                    : 0;
+            double signal = 45 + 39000 * Gaussian(radius - 260, 5.2) + 260 * Gaussian(radius - 196, 5.5)
+                + innerFeature + (random.NextDouble() - .5) * 6.0;
+            BinaryPrimitives.WriteUInt16LittleEndian(pixels.AsSpan((y * size + x) * 2, 2), (ushort)Math.Clamp(Math.Round(signal), 0, 65535));
+        }
+
+        using var image = new AlgorithmImageBuffer(size, size, size * 2, AlgorithmImageFormat.Gray16, pixels);
+        const RingGhostOrderMapping mapping = RingGhostOrderMapping.OuterIsFirst;
+        using var result = await Run(image, mapping);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var output = LocalRingGhostResult.FromAlgorithm(result, size, size, mapping);
+        Assert.Equal(1, output.CandidateCount);
+        Assert.Null(output.UnresolvedInnerRing);
+    }
+
+    [Theory]
+    [InlineData(36, -12, .68, 48, 1, 0, 1.0, true)]
+    [InlineData(36, -12, .68, 48, 1, 0, .35, false)]
+    [InlineData(48, -48, .76, 27, .55, 12, 1.0, true)]
+    [InlineData(-48, 48, .76, 27, 1.4, 12, 1.0, true)]
+    [InlineData(70, 0, .76, 48, 1, 8, 1.0, true)]
+    [InlineData(0, -70, .76, 48, 1, 8, 1.0, true)]
+    [InlineData(48, -48, .76, 27, .55, 12, .35, false)]
+    public async Task EccentricInnerRingPositionIsRecoveredAcrossDirectionsAndPartialArcsAreRejected(
+        int offsetX, int offsetY, double outerFraction, double contrast, double exposure, double noise, double arcFraction, bool shouldResolveSecond)
+    {
+        const int size = 960, center = size / 2, radius = 280;
+        var pixels = new byte[size * size * 2];
+        var random = new Random(20261207);
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            double dx = x - center, dy = y - center;
+            double radial = Math.Sqrt(dx * dx + dy * dy);
+            double ghostX = dx - offsetX, ghostY = dy - offsetY;
+            double ghostRadius = Math.Sqrt(ghostX * ghostX + ghostY * ghostY);
+            double slope = Math.Clamp(radial / radius - .25, 0, .62);
+            double value = 55 + 110 * slope + 480 * slope * slope
+                + 39000 * Gaussian(radial - radius, 6.8) + 210 * Gaussian(radial - outerFraction * radius, 7.5);
+            if (Math.Abs(Math.Atan2(ghostY, ghostX)) <= arcFraction * Math.PI)
+                value += contrast * Gaussian(ghostRadius - .44 * radius, 5.2);
+            double sample = value * exposure + (random.NextDouble() - .5) * noise;
+            BinaryPrimitives.WriteUInt16LittleEndian(pixels.AsSpan((y * size + x) * 2, 2), (ushort)Math.Round(sample));
+        }
+
+        using var image = new AlgorithmImageBuffer(size, size, size * 2, AlgorithmImageFormat.Gray16, pixels);
+        const RingGhostOrderMapping mapping = RingGhostOrderMapping.OuterIsFirst;
+        using var result = await Run(image, mapping);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("ring-ghost-candidates")!.Rows;
+        Assert.Equal(shouldResolveSecond ? 2 : 1, rows.Count);
+        if (shouldResolveSecond)
+        {
+            Assert.InRange(rows[1]["中心X_px"].GetDouble(), center + offsetX - 5, center + offsetX + 5);
+            Assert.InRange(rows[1]["中心Y_px"].GetDouble(), center + offsetY - 5, center + offsetY + 5);
+            Assert.InRange(rows[1]["环半径_px"].GetDouble(), .44 * radius - 3, .44 * radius + 3);
+        }
+    }
 
     private static AlgorithmImageBuffer NarrowOuterRingPattern(double fraction, bool includeInnerRing = true)
     {

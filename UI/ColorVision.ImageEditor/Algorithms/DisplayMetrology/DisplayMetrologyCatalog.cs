@@ -11,6 +11,7 @@ public static class DisplayMetrologyIds
 {
     public static readonly AlgorithmId RgbRegistration = new("colorvision.display.rgb-registration");
     public static readonly AlgorithmId RgbCrossRegistration = new("colorvision.display.rgb-cross-registration");
+    public static readonly AlgorithmId WhiteFrameChromaticAberration = new("colorvision.display.white-frame-chromatic-aberration");
     public static readonly AlgorithmId Ghost = new("colorvision.display.ghost-measurement");
     public static readonly AlgorithmId RingGhost = new("colorvision.display.ring-ghost-measurement");
     public static readonly AlgorithmId Defects = new("colorvision.display.defects");
@@ -19,7 +20,7 @@ public static class DisplayMetrologyIds
     public static readonly AlgorithmId Eyebox = new("colorvision.display.eyebox-scan");
     public static readonly AlgorithmId FieldSfr = new("colorvision.display.field-sfr");
     public static IReadOnlySet<AlgorithmId> All { get; } = new HashSet<AlgorithmId>
-        { RgbRegistration, RgbCrossRegistration, Ghost, RingGhost, Defects, Dust, Binocular, Eyebox, FieldSfr };
+        { RgbRegistration, RgbCrossRegistration, WhiteFrameChromaticAberration, Ghost, RingGhost, Defects, Dust, Binocular, Eyebox, FieldSfr };
 }
 
 internal static class DisplayMetrologyCatalog
@@ -32,6 +33,7 @@ internal static class DisplayMetrologyCatalog
     {
         Add(catalog, DisplayMetrologyIds.RgbRegistration, "RGB 图案套色", new RgbRegistrationParameters(), 1, 1, 2, AlgorithmMenuGroups.ColorRegistration, "Algorithm_RgbRegistration");
         Add(catalog, DisplayMetrologyIds.RgbCrossRegistration, "十字 RGB 分离", new RgbCrossRegistrationParameters(), 1, 1, 1, AlgorithmMenuGroups.ColorRegistration, "Algorithm_RgbCross");
+        Add(catalog, DisplayMetrologyIds.WhiteFrameChromaticAberration, "白框横向色差", new WhiteFrameChromaticAberrationParameters(), 1, 1, 3, AlgorithmMenuGroups.ColorRegistration, "Algorithm_WhiteFrameChromaticAberration");
         Add(catalog, DisplayMetrologyIds.Ghost, "鬼影与杂散光评价", new GhostMeasurementParameters(), 1, 1, 4, AlgorithmMenuGroups.Defects, "Algorithm_GhostMetrology");
         Add(catalog, DisplayMetrologyIds.RingGhost, "圆环鬼影亮度比", new RingGhostMeasurementParameters(), 1, 1, 5, AlgorithmMenuGroups.Defects, "Algorithm_RingGhostMetrology");
         Add(catalog, DisplayMetrologyIds.Defects, "亮暗点 / 线缺陷 / Mura", new DisplayDefectParameters(), 1, 1, 2, AlgorithmMenuGroups.Defects, "Algorithm_DisplayDefects");
@@ -46,15 +48,20 @@ internal static class DisplayMetrologyCatalog
         var fields = parameters.GetType().GetProperties().Where(p => p.CanWrite).Select(p => new AlgorithmParameterField(
             p.Name, p.PropertyType.Name, AlgorithmJson.ToElement(p.GetValue(parameters)),
             Description: p.GetCustomAttribute<DescriptionAttribute>()?.Description ?? p.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName)).ToArray();
-        bool requiresColor = id == DisplayMetrologyIds.RgbRegistration || id == DisplayMetrologyIds.RgbCrossRegistration;
+        bool whiteFrame = id == DisplayMetrologyIds.WhiteFrameChromaticAberration;
+        bool supportsRoi = whiteFrame || id == DisplayMetrologyIds.RgbCrossRegistration;
+        bool requiresColor = whiteFrame || id == DisplayMetrologyIds.RgbRegistration || id == DisplayMetrologyIds.RgbCrossRegistration;
         var formats = Enum.GetValues<AlgorithmImageFormat>().Where(f => (!requiresColor || f.Channels() >= 3)
+            && (!whiteFrame || !f.IsFloatingPoint())
             && (id != DisplayMetrologyIds.Dust || f.Channels() <= 3)).ToHashSet();
         catalog.Register(new AlgorithmDescriptor(id, id == DisplayMetrologyIds.RgbCrossRegistration ? new AlgorithmVersion(1, 6, 2)
-            : id == DisplayMetrologyIds.RingGhost ? new AlgorithmVersion(1, 3, 0) : new AlgorithmVersion(1, 0, 0), name, "显示计量",
-            "离线图案评价；输出像素坐标与相对信号，不附带客户 Recipe、量产合格判定或绝对光度标定。", parameters.GetType(),
+            : id == DisplayMetrologyIds.RingGhost ? new AlgorithmVersion(1, 4, 0)
+            : whiteFrame ? new AlgorithmVersion(1, 2, 0) : new AlgorithmVersion(1, 0, 0), name, "显示计量",
+            whiteFrame ? "定位黑底白框（含曲边/非完整四边形）的三通道线条，支持矩形 ROI，输出原图像素位置和水平色差角。"
+                : "离线图案评价；输出像素坐标与相对信号，不附带客户 Recipe、量产合格判定或绝对光度标定。", parameters.GetType(),
             new AlgorithmParameterSchema(1, fields, AlgorithmJson.ToElement(parameters)), formats,
-            Capabilities | (id == DisplayMetrologyIds.RgbCrossRegistration ? AlgorithmHostCapabilities.Roi : AlgorithmHostCapabilities.None) | (maximum > 1 ? AlgorithmHostCapabilities.MultiInput : 0), minimum, maximum,
-            SupportsRectangleRoi: id == DisplayMetrologyIds.RgbCrossRegistration,
+            Capabilities | (supportsRoi ? AlgorithmHostCapabilities.Roi : AlgorithmHostCapabilities.None) | (maximum > 1 ? AlgorithmHostCapabilities.MultiInput : 0), minimum, maximum,
+            SupportsRectangleRoi: supportsRoi,
             OutputFormats: new HashSet<AlgorithmImageFormat> { AlgorithmImageFormat.Gray8 }, OutputFormatPolicy: "analysis-only; masks=gray8")
         {
             ResultSemantics = AlgorithmResultSemantics.Analysis,

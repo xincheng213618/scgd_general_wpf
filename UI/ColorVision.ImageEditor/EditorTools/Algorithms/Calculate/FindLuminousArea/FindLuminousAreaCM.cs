@@ -22,6 +22,11 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
     {
         private static readonly string[] CornerNames = ["左上 LT", "右上 RT", "右下 RB", "左下 LB"];
 
+        internal static string CurvedMenuHeader => LocalizedText.Get("曲边发光区域定位");
+
+        internal void ExecuteCurved(RoiRect roi) =>
+            Execute(new FindLuminousAreaOptions { Algorithm = LuminousAreaDetectionMode.CurvedBoundary }, roi);
+
         public void Execute(FindLuminousAreaCorner findLuminousAreaCorner, RoiRect roiRect)
         {
             AlgorithmResultOverlay.ClearTagged(DrawContext, AlgorithmResultOverlay.FindLuminousAreaTag);
@@ -244,6 +249,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
                 return menuItems;
             }
 
+            RoiRect roi = new(roiX, roiY, roiW, roiH);
             var menuItem = new MenuItem { Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea + "..." };
             menuItem.Click += (s, e) =>
             {
@@ -251,12 +257,16 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
                 var PropertyEditorWindow = new PropertyEditorWindow(findLuminousAreaCorner) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
                 PropertyEditorWindow.Submitted += (_, _) =>
                 {
-                    new FindLuminousArea(_imageContext, _drawContext).Execute(findLuminousAreaCorner, new RoiRect(roiX, roiY, roiW,roiH));
+                    new FindLuminousArea(_imageContext, _drawContext).Execute(findLuminousAreaCorner, roi);
                 };
                 PropertyEditorWindow.ShowDialog();
             };
             menuItems.Add(menuItem);
-           return menuItems;
+
+            MenuItem curvedItem = new() { Header = FindLuminousArea.CurvedMenuHeader };
+            curvedItem.Click += (_, _) => new FindLuminousArea(_imageContext, _drawContext).ExecuteCurved(roi);
+            menuItems.Add(curvedItem);
+            return menuItems;
         }
     }
 
@@ -283,6 +293,14 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
                 Order = 2,
                 Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea + "...",
                 Command = FindLuminousAreaCommand
+            });
+            MenuItemMetadatas.Add(new MenuItemMetadata()
+            {
+                OwnerGuid = AlgorithmMenuGroups.Localization.Id,
+                GuidId = "FindLuminousAreaCurvedBoundary",
+                Order = 2,
+                Header = FindLuminousArea.CurvedMenuHeader,
+                Command = new RelayCommand(_ => new FindLuminousArea(ImageContext, DrawContext).ExecuteCurved(default))
             });
             return MenuItemMetadatas;
         }

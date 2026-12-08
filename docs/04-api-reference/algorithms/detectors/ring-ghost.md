@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "完整圆环与偏心弱环的区域平均信号比、GMR 阶次及 Flow 正常未检出零值约定；不自动证明光路阶次或现场精度。"
 aliases: ["圆环鬼影", "LocalRingGhostNode", "GMR1", "GMR2", "RingGhostMeasurementParameters", "ring-ghost/1.0", "平均信号比"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhost.cs", "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostRefinement.cs", "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostSaturation.cs", "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/RingGhostMeasurementParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/RingGhostOverlayRenderer.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RingGhostResultView.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RingGhostProfileChart.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalRingGhostNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/RingGhost"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhost.cs", "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostRefinement.cs", "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostOcclusion.cs", "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostSaturation.cs", "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/RingGhostMeasurementParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/RingGhostOverlayRenderer.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RingGhostResultView.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RingGhostProfileChart.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalRingGhostNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/RingGhost"]
 related: ["algorithms.display-metrology", "projects.arvr-pro-processes", "engine.results", "flow.node-extension"]
 ---
 
@@ -28,11 +28,13 @@ related: ["algorithms.display-metrology", "projects.arvr-pro-processes", "engine
 
 ### 主环与鬼环如何定位 {#detection}
 
-实现先在最长边不超过 1600 像素的定位图上做自动阈值分割，以存在内孔、形状和中心一致的嵌套轮廓拟合主像椭圆，再在原始解码信号上按 720 个角度采样径向曲线。主像外侧采样范围在完整包含主环裙边（至少约 12% 半径边距）的前提下自适应至最多 30% 半径，兼容紧凑视场图案而不将图外零值纳入测量。内侧搜索范围约为主像半径的 0.15～0.90 倍，并排除主像边缘邻域。弱环须在两种平滑尺度上保留径向峰，突出度超过径向噪声估计的六倍且至少为主像均值的 0.01%，并有至少三分之二圆周扇区支持。
+实现先在最长边不超过 1600 像素的定位图上做自动阈值分割，以存在内孔、形状和中心一致的嵌套轮廓拟合主像椭圆，再在原始解码信号上按 720 个角度采样径向曲线。紧凑视场中，主环测量带和带外采样点须在每个方向完整入图。画面边距较窄时，从图内可见的大段圆周或分布在四个象限的背景样本确定半高边界。主环被裁断或外侧无法辨认回落时提示复拍。内侧搜索范围约为主像半径的 0.15～0.90 倍，并排除主像边缘邻域。弱环须在两种平滑尺度上保留径向峰，突出度超过径向噪声估计的六倍且至少为主像均值的 0.01%，并有至少三分之二圆周扇区支持。
 
 偏心弱环按 72 个圆周扇区跟踪局部峰，使用有界一致性拟合及异常点剔除建立独立椭圆，确认位移超过轨迹误差后重新采样和计算测量环。圆周均值只提供可能被中位数展宽抹掉的候选，必须通过独立拟合才可加入结果；至少三分之二扇区须支持同一椭圆及局部对比，残弧不能仅凭均值曲线补成完整环。偏心环按各方向的局部谷值估计背景，避免主像光晕抬高某一侧背景而误拒绝；GMR 仍使用未扣背景的区域均值。
 
-常规检测得到 0 或 1 个候选时，算法在主环内侧尚未覆盖的区间补找偏心弱环。它用两个尺度的局部对比提出轨迹，由奇偶扇区分别拟合并交叉验证。72 个扇区中至少要有 48 个支持该轨迹，四个象限各至少 7 个。沿轨迹对齐后，用局部基线上的双侧峰确定半高宽环带。多个候选通过时，按峰高与圆周支持率的乘积择优，保留互不重叠的环带。结果标注补检环为估计，GMR 用原始校准 Y 的环带均值计算。
+常规检测得到 0 或 1 个候选时，算法在主环内侧尚未覆盖的区间迭代补找偏心弱环：首轮检出较强环后会自动按其边界剖分内外剩余区间再检第二环。补检综合窄、中、宽三种尺度的局部凹弦对比及宽平台内沿梯度提出偏心轨迹，按强环分位幅度自适应截断上限避免宽平顶响应退化回同心，并由奇偶扇区分别拟合并交叉验证。常规轨迹未找到候选时，按实际可用空间补查大偏心环，直接计算各方向射线与偏心圆的交点。72 个扇区中至少要有 48 个支持同一轨迹，四个象限各至少 7 个。相对两侧射线同时可见时，再用对径平均曲线核对环峰，避免将倾斜背景上的暗瞳台阶判成鬼影。沿轨迹对齐采样时剔除越入已检相邻环或主环的射线样本，在无遮挡圆周上由真实双侧径向峰确定半高宽环带，并在积分与绘制外边界时按射线裁剪越界区段以避免串入邻环能量。多个候选通过时，按峰高与圆周支持率的乘积择优，保留互不重叠的环带。结果标注补检环为估计，GMR 用原始校准 Y 的环带均值计算。
+
+只有一个完整测量环带时，偏心内沿须跨象限连续。绕拟合内环中心重新采样，至少三分之一圆周跨越两个象限出现强于当地背景斜坡的外侧回落，才记为二阶已检出。校准亮度图中，至少 24 个扇区、横跨两个象限有可分辨的双侧峰时，「二阶初测」取这些扇区半突出度环带的原始 Y 面积加权均值，除以主环平均亮度。可测扇区不足时保留已检出的内沿，初测和正式二阶 GMR 留空供复核。
 
 ### 区域均值和 GMR {#metrics}
 
@@ -85,7 +87,8 @@ Flow 节点按当前客户光波导方案“一阶（直透）必有、正常未
 | 正常完成后的候选数 | Flow 输出 | 状态 |
 | --- | --- | --- |
 | 2 | 按配置的亮度或内外圈顺序输出 `GMR1`、`GMR2` | `MEASURED` |
-| 1 | 唯一候选归一阶，`GMR2=0` | `SECOND_NOT_DETECTED` |
+| 1，未找到内环轮廓 | 唯一候选归一阶，`GMR2=0` | `SECOND_NOT_DETECTED` |
+| 1，已检出内环轮廓 | 保留一阶测量和内环内沿，有效初测值写入 `InitialGMR2Percent` | `SECOND_DETECTED`，主记录 `ResultCode=1`，初测值供复核 |
 | 0 | 主像及算法都有效时输出 `GMR1=0`、`GMR2=0` | `NOT_DETECTED` |
 | 超过 2、映射未设置、主像无效或算法失败 | 报错，不生成有效零 | 无成功测量 |
 
@@ -101,7 +104,7 @@ Flow 节点按当前客户光波导方案“一阶（直透）必有、正常未
 
 ## 入口与结果持久化
 
-**圆环鬼影亮度比**是独立入口，位于 **分析测量 → 缺陷与鬼影**，适用于 AR/VR 光波导圆环测试图，算法版本 `1.3.0` 的输入、执行和结果持久化不设置固定像素数量上限，也不采用其他显示计量功能的 512 MiB 输入数据预算；图像仍须尺寸合法、像素布局完整并可由当前数组表示，内存分配失败作为执行错误处理，不补 0。使用默认参数即可检测，不配置亮区阈值、鬼影阈值、形态学核或圆环坐标；保留共用的输入解码指数、测量通道和 `RingGhostMeasurementParameters.OrderMapping` 阶次对应。既有 `ghost-measurement`、本地 native `M_DetectGhosts` 与远端 Ghost2.0 的调用和结果契约不变。
+**圆环鬼影亮度比**是独立入口，位于 **分析测量 → 缺陷与鬼影**，适用于 AR/VR 光波导圆环测试图，算法版本 `1.4.0` 的输入、执行和结果持久化不设置固定像素数量上限，也不采用其他显示计量功能的 512 MiB 输入数据预算；图像仍须尺寸合法、像素布局完整并可由当前数组表示，内存分配失败作为执行错误处理，不补 0。使用默认参数即可检测，不配置亮区阈值、鬼影阈值、形态学核或圆环坐标；保留共用的输入解码指数、测量通道和 `RingGhostMeasurementParameters.OrderMapping` 阶次对应。既有 `ghost-measurement`、本地 native `M_DetectGhosts` 与远端 Ghost2.0 的调用和结果契约不变。
 
 节点输入优先上游内存帧（支持 CVCIE 校正亮度帧的 `Y` 平面及 8/16 位 RAW），没有内存帧时从 IN 的图像/校正记录读取文件；本地图片通过“加载图片”节点输入。成功后按 `Ghost` 类型、`ring-ghost/1.0` 版本保存主记录及唯一公共文件明细，结果文件含原图尺寸、测量区域与内部诊断；未配置目录时使用本机 LocalAppData 下的 `ColorVision/Results/RingGhost`。数据库事务提交后才更新流程输出和发布结果，保存失败清理本次未引用文件，不发布成功消息。历史处理器 `ViewHandleRingGhost` 只处理此版本，避免被远端 Ghost2.0 的处理器解析。项目配方、对外数据及判定见 [ARVRPro 流程与解析配置](../../projects/project-arvr-pro-processes.md)。
 
@@ -109,7 +112,7 @@ Flow 节点按当前客户光波导方案“一阶（直透）必有、正常未
 
 持久化图像读取、主从记录写入和结果通知沿用原批次的连接。连接切换后，设备视图忽略原连接的迟到通知。
 
-历史列表的“保存数据列”和自动数据列保存均为每条结果导出一个 JSON。校准 Y 记录使用字段 `GMR1`、`GMR2`。仅有相对信号或未记录来源的历史数据使用 `ReferenceRatio1Percent`、`ReferenceRatio2Percent`。文件名优先沿用 `<批次号>_Ghost.json`，同名时追加 `_result-Ghost-<结果ID>`，必要时继续追加序号。
+历史列表的“保存数据列”和自动数据列保存均为每条结果导出一个 JSON。校准 Y 记录使用字段 `GMR1`、`GMR2`。二阶初测写入 `InitialGMR2Percent`，正式二阶留空。仅有相对信号或未记录来源的历史数据使用 `ReferenceRatio1Percent`、`ReferenceRatio2Percent`。文件名优先沿用 `<批次号>_Ghost.json`，同名时追加 `_result-Ghost-<结果ID>`，必要时继续追加序号。
 
 ## 独立验证与现场一致性
 

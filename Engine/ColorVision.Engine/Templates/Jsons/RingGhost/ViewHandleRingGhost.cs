@@ -22,7 +22,8 @@ public sealed class RingGhostView : IViewResult
     public required string ResultFilePath { get; init; }
     public double GMR1 => Measurement.GMR1;
     public double GMR2 => Measurement.GMR2;
-    public string Status => Measurement.MeasurementStatus;
+    public double? AvailableGMR2 => Measurement.UnresolvedInnerRing != null ? null : GMR2;
+    public string Status => Measurement.UnresolvedInnerRing != null ? "二阶已检出" : Measurement.MeasurementStatus;
 }
 
 public sealed class ViewHandleRingGhost : IResultHandleBase
@@ -52,12 +53,13 @@ public sealed class ViewHandleRingGhost : IResultHandleBase
         if (context.ListView.View is GridView grid)
         {
             context.LeftGridViewColumnVisibilitys.Clear(); grid.Columns.Clear();
-            foreach (var (label, key) in new[] { (firstLabel, nameof(view.GMR1)), (secondLabel, nameof(view.GMR2)) })
-                grid.Columns.Add(new GridViewColumn { Header = label + " (%)", DisplayMemberBinding = new Binding(key) { StringFormat = "F4" } });
+            foreach (var (label, key) in new[] { (firstLabel, nameof(view.GMR1)), (secondLabel, nameof(view.AvailableGMR2)) })
+                grid.Columns.Add(new GridViewColumn { Header = label + " (%)", DisplayMemberBinding = new Binding(key) { StringFormat = "F4", TargetNullValue = "—" } });
         }
         context.ListView.ItemsSource = result.ViewResults;
         context.SideTextBox.Visibility = System.Windows.Visibility.Visible;
-        context.SideTextBox.Text = $"{firstLabel}: {view.GMR1:F4}%\n{secondLabel}: {view.GMR2:F4}%\n{view.Status}\n{view.Measurement.MeasurementBasis}";
+        string secondValue = view.AvailableGMR2 is double value ? $"{value:F4}%" : "—";
+        context.SideTextBox.Text = $"{firstLabel}: {view.GMR1:F4}%\n{secondLabel}: {secondValue}\n{view.Status}\n{view.Measurement.MeasurementBasis}";
         if (view.Measurement.ResultWarning is { } warning)
             context.SideTextBox.Text += $"\n{warning}";
         _ = RenderWhenImageReadyAsync(context, result, view.Measurement);
@@ -76,7 +78,8 @@ public sealed class ViewHandleRingGhost : IResultHandleBase
             if (!ReferenceEquals(context.ListView.ItemsSource, rows) || !ReferenceEquals(image.ImageOpenCompletion, imageOpen) ||
                 !string.Equals(image.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath), path, StringComparison.OrdinalIgnoreCase)) return;
 
-            RingGhostOverlayRenderer.Render(image, measurement.ImageWidth, measurement.ImageHeight, measurement.Regions);
+            RingGhostOverlayRenderer.Render(image, measurement.ImageWidth, measurement.ImageHeight,
+                measurement.UnresolvedInnerRing is { } contour ? [.. measurement.Regions, contour] : measurement.Regions);
         }
         catch (Exception error)
         {

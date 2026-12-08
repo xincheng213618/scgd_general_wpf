@@ -1,3 +1,4 @@
+using ColorVision.Core;
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services;
@@ -9,16 +10,22 @@ using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.Engine.Templates.Jsons.PoiAnalysis;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
+using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
+using ColorVision.Themes;
 using Microsoft.VisualBasic.FileIO;
 using SqlSugar;
 using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -372,6 +379,98 @@ public sealed class AlgorithmSideDataFilesTests
             Assert.Equal(string.Empty, missingAngle.Text);
         }
     });
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(FovMeasurementMode.FourCorners)]
+    [InlineData(FovMeasurementMode.CurvedBoundary)]
+    public async Task LocalFovHistoryDrawsSavedGeometryAndRecordedAngles(FovMeasurementMode? mode)
+    {
+        bool curved = mode == FovMeasurementMode.CurvedBoundary;
+        await WpfTestHost.Invoke(async () =>
+        {
+            var theme = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+                .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
+            foreach (ResourceDictionary dictionary in theme)
+                Application.Current.Resources.MergedDictionaries.Add(dictionary);
+            try
+            {
+                using var files = new ExportDirectory();
+                string imagePath = Path.Combine(files.RootDirectory, "fov-source.png");
+                const int width = 240;
+                const int height = 160;
+                PngBitmapEncoder encoder = new();
+                encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 120, 144, PixelFormats.Gray8, null, new byte[width * height], width)));
+                using (FileStream imageFile = File.Create(imagePath)) encoder.Save(imageFile);
+
+                LuminousAreaPoint[] corners = [new(10, 20), new(210, 20), new(210, 120), new(10, 120)];
+                string[] cornerNames = ["LT", "RT", "RB", "LB"];
+                FovBoundaryGeometry boundary = new()
+                {
+                    Center = new(110, 70), Left = new(35, 70), Right = new(185, 70), Top = new(110, 35), Bottom = new(110, 105),
+                    DiagonalPoints = corners,
+                    Contour = [corners[0], new(110, 35), corners[1], new(185, 70), corners[2], new(110, 105), corners[3], new(35, 70)]
+                };
+                string sidePath = Path.Combine(files.RootDirectory, "fov-measurement.json");
+                File.WriteAllText(sidePath, """{"result":{"D_Fov":26.125,"H_Fov":24.375,"V_FOV":10.625,"clolorVisionH_Fov":24.25,"clolorVisionV_Fov":9.75,"leftDownToRightUp":26,"leftUpToRightDown":26.25}}""");
+                var (result, database) = CreateFileBackedHistory(files, ViewResultAlgType.FOV);
+                using (database)
+                using (ImageView image = new())
+                {
+                    result.FilePath = imagePath;
+                    result.POITemplateName = "LocalFOV";
+                    result.ResultCode = 0;
+                    result.AlgResultMasterModel.ImgFile = imagePath;
+                    result.AlgResultMasterModel.TName = "LocalFOV";
+                    result.AlgResultMasterModel.ResultCode = 0;
+                    result.AlgResultMasterModel.Params = JsonSerializer.Serialize(new
+                    {
+                        Algorithm = "LocalFOV2",
+                        MeasurementMode = mode?.ToString(),
+                        BoundaryMode = curved ? "CurvedBoundary" : "RobustV2",
+                        FovDist = 9410d,
+                        cameraDegrees = 74.2,
+                        Boundary = curved ? boundary : null,
+                        Corners = corners.Take(curved ? 0 : corners.Length).Select((point, index) => new { Name = cornerNames[index], point.X, point.Y })
+                    });
+                    database.Insertable(FileBackedDetail(result.Id, sidePath)).ExecuteCommand();
+                    var context = new ViewResultContext
+                    {
+                        ImageView = image,
+                        ListView = new ListView { View = new GridView() },
+                        LeftGridViewColumnVisibilitys = [],
+                        SideTextBox = new TextBox()
+                    };
+                    ViewHandleDFOV handler = new();
+                    handler.Load(context, result);
+                    handler.Handle(context, result);
+                    await image.ImageOpenCompletion.WaitAsync(TimeSpan.FromSeconds(10));
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+                    BitmapSource bitmap = Assert.IsAssignableFrom<BitmapSource>(image.ViewBitmapSource);
+                    Assert.Equal(width, bitmap.PixelWidth);
+                    Assert.Single(context.ListView.Items.Cast<object>());
+                    DrawingVisualBase[] overlay = image.EditorContext.DrawEditorContext.DrawCanvas.Visuals.OfType<DrawingVisualBase>()
+                        .Where(visual => Equals(visual.BaseAttribute.Tag, AlgorithmResultOverlay.FovTag)).ToArray();
+                    DVPolygon outline = Assert.Single(overlay.OfType<DVPolygon>());
+                    double scaleX = 96 / bitmap.DpiX;
+                    double scaleY = 96 / bitmap.DpiY;
+                    Assert.Equal((curved ? boundary.Contour : corners).Select(point => new Point(point.X * scaleX, point.Y * scaleY)), outline.Attribute.Points);
+                    Assert.Equal(4, overlay.OfType<DVLine>().Count());
+                    DVCircleText[] labels = overlay.OfType<DVCircleText>().ToArray();
+                    Assert.Equal(curved ? 3 : 7, labels.Length);
+                    Assert.Contains(labels, label => label.Attribute.Msg == $"H {24.25:F4}°");
+                    Assert.Contains(labels, label => label.Attribute.Msg == $"V {9.75:F4}°");
+                    Assert.Contains(labels, label => label.Attribute.Msg == $"D {26.125:F4}°");
+                }
+            }
+            finally
+            {
+                foreach (ResourceDictionary dictionary in theme)
+                    Application.Current.Resources.MergedDictionaries.Remove(dictionary);
+            }
+        });
+    }
 
     private static (ViewResultAlg Result, SqlSugarClient Database) CreateFileBackedHistory(ExportDirectory files, ViewResultAlgType type)
     {

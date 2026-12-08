@@ -925,6 +925,7 @@
   <data name="Algorithm_GroupStereo" xml:space="preserve"><value>雙目與視區</value></data>
   <data name="Algorithm_FindCross" xml:space="preserve"><value>十字中心與傾角</value></data>
   <data name="Algorithm_FindLuminousArea" xml:space="preserve"><value>發光區域定位</value></data>
+  <data name="曲边发光区域定位" xml:space="preserve"><value>曲邊發光區域定位</value></data>
   <data name="Algorithm_FindLightBeads" xml:space="preserve"><value>燈珠定位</value></data>
   <data name="Algorithm_FieldOfView" xml:space="preserve"><value>視場角量測（FOV）</value></data>
   <data name="Algorithm_GridDistortion" xml:space="preserve"><value>點陣畸變量測</value></data>
@@ -934,6 +935,7 @@
   <data name="Algorithm_SurfaceDefects" xml:space="preserve"><value>表面缺陷檢測（Mura）</value></data>
   <data name="Algorithm_RgbCross" xml:space="preserve"><value>十字 RGB 分離量測…</value></data>
   <data name="Algorithm_RgbRegistration" xml:space="preserve"><value>RGB 圖案套色量測…</value></data>
+  <data name="Algorithm_WhiteFrameChromaticAberration" xml:space="preserve"><value>白框橫向色差…</value></data>
   <data name="Algorithm_GhostMetrology" xml:space="preserve"><value>鬼影與雜散光評估…</value></data>
   <data name="Algorithm_DisplayDefects" xml:space="preserve"><value>顯示缺陷檢測（亮暗點 / 線 / Mura）…</value></data>
   <data name="Algorithm_BinocularQuality" xml:space="preserve"><value>左右眼對準與訊號一致性…</value></data>
@@ -3772,4 +3774,6 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="主环平均亮度 {0:G6} cd/m²" xml:space="preserve"><value>主環平均亮度 {0:G6} cd/m²</value></data>
   <data name="鬼影环平均亮度 {0:G6} cd/m²" xml:space="preserve"><value>鬼影環平均亮度 {0:G6} cd/m²</value></data>
   <data name="相对信号" xml:space="preserve"><value>相對訊號</value></data>
+  <data name="二阶已检出，测量环带待复核。" xml:space="preserve"><value>二階已檢出，測量環帶待複核。</value></data>
+  <data name="二阶初测" xml:space="preserve"><value>二階初測</value></data>
 </root>

@@ -75,6 +75,28 @@ public sealed class FovCalculationTests
             JsonConvert.SerializeObject(new FovImageViewOptions { MeasurementMode = FovMeasurementMode.CurvedBoundary }))!.MeasurementMode);
     }
 
+    [Fact]
+    public void CurvedModeMeasuresPincushionWithCoarseSeedReentry()
+    {
+        const int centerX = 655, centerY = 437, halfWidth = 272, halfHeight = 144;
+        using SyntheticImage image = new(8, 1, (x, y) =>
+        {
+            int dx = x - centerX;
+            int dy = y - centerY;
+            double nx = dx / (double)halfWidth;
+            double ny = dy / (double)halfHeight;
+            return Math.Abs(dx) <= halfWidth + 26 * ny * ny && Math.Abs(dy) <= halfHeight + 25 * nx * nx;
+        }, width: 1320, height: 880);
+
+        FovMeasurement measurement = FovCalculator.DetectAndCalculate(image.Image, default, 9410, 74.2,
+            FovMeasurementMode.CurvedBoundary).Measurement;
+        FovBoundaryGeometry boundary = Assert.IsType<FovBoundaryGeometry>(measurement.Boundary);
+        Assert.InRange(boundary.Left.X, centerX - halfWidth - 1.5, centerX - halfWidth + 0.5);
+        Assert.InRange(boundary.Right.X, centerX + halfWidth - 0.5, centerX + halfWidth + 1.5);
+        Assert.InRange(boundary.Top.Y, centerY - halfHeight - 1.5, centerY - halfHeight + 0.5);
+        Assert.InRange(boundary.Bottom.Y, centerY + halfHeight - 0.5, centerY + halfHeight + 1.5);
+    }
+
     [Theory]
     [InlineData("circle")]
     [InlineData("ellipse")]

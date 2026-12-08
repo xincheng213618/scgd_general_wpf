@@ -29,7 +29,8 @@ public static class RingGhostOverlayRenderer
                 new AlgorithmGeometryArtifact("ring-ghost-regions", AlgorithmCoordinateSpace.Pixel, regions),
                 new AlgorithmOverlayArtifact("ring-ghost-result", AlgorithmOverlayLifetime.Transient,
                     regions.Select((region, index) => new AlgorithmOverlayItem(region.Id, new AlgorithmOverlayStyle(
-                        Stroke: index < 2 ? "#FF7BF15C" : index < 4 ? "#FFFFBA38" : "#FF4DE3FF", Label: region.Id))).ToArray())
+                        Stroke: region.Id == DisplayMetrologyProvider.UnresolvedInnerRingLabel ? DisplayMetrologyProvider.UnresolvedInnerRingStroke
+                            : index < 2 ? "#FF7BF15C" : index < 4 ? "#FFFFBA38" : "#FF4DE3FF", Label: region.Id))).ToArray())
             ]
         };
         session.Registration = AlgorithmOverlayRenderer.Apply(view.EditorContext.ProcessingContext, view.EditorContext.DrawEditorContext, result);

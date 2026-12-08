@@ -1381,6 +1381,7 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhost.cs",
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostRefinement.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostOcclusion.cs",
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostSaturation.cs",
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/RingGhostMeasurementParameters.cs",
         "UI/ColorVision.ImageEditor/Algorithms/RingGhostOverlayRenderer.cs",

@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.EditorTools.Algorithms;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousArea;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SFR;
 using ColorVision.ImageEditor.EditorTools.AppCommand;
@@ -302,6 +303,46 @@ public sealed class ImageFileContextMenuTests
             }
             finally { Application.Current.Resources.MergedDictionaries.Remove(theme); }
         });
+    }
+
+    [Fact]
+    public void CurvedLuminousAreaAppearsInWholeImageAndRectangleMenus()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            ResourceDictionary theme = AddTestTheme();
+            try
+            {
+                using ImageView view = new();
+                EditorContext context = view.EditorContext;
+                DrawEditorContext drawing = context.DrawEditorContext;
+                var providers = view.IEditorToolFactory.IIEditorToolContextMenus;
+                providers.Clear();
+                providers.Add(new AlgorithmsContextMenu(context.ProcessingContext, drawing));
+                providers.Add(new CMFindLuminousArea(context.ProcessingContext, drawing));
+                view.SetImageSource(new WriteableBitmap(16, 8, 96, 96, PixelFormats.Gray8, null));
+
+                MenuItem wholeImage = Assert.Single(OpenCanvasMenu(view), item => Equals(item.Header, Resources.Algorithm_AlgorithmCalls));
+                Assert.NotNull(AssertCurvedAction(wholeImage).Command);
+
+                context.ContextMenu.Items.Clear();
+                var drawingProviders = view.IEditorToolFactory.ContextMenuProviders;
+                drawingProviders.Clear();
+                drawingProviders.Add(new DVCMFindLuminousArea(context.ProcessingContext, drawing, view.Config));
+                drawingProviders.Add(new RoiStatisticsRectangleDrawingContextMenu(context.ProcessingContext, drawing));
+                new ImageContextMenuComposer(context).AddDrawingItems(new DVRectangle { Rect = new Rect(2, 2, 8, 4) });
+                MenuItem rectangle = Assert.Single(context.ContextMenu.Items.OfType<MenuItem>());
+                AssertCurvedAction(rectangle);
+            }
+            finally { Application.Current.Resources.MergedDictionaries.Remove(theme); }
+        });
+
+        static MenuItem AssertCurvedAction(MenuItem analysis)
+        {
+            MenuItem localization = Assert.Single(analysis.Items.OfType<MenuItem>(), item => Equals(item.Header, Resources.Algorithm_GroupLocalization));
+            Assert.Contains(localization.Items.OfType<MenuItem>(), item => Equals(item.Header, Resources.Algorithm_FindLuminousArea + "..."));
+            return Assert.Single(localization.Items.OfType<MenuItem>(), item => Equals(item.Header, EditorText.Get("曲边发光区域定位")));
+        }
     }
 
     [Fact]

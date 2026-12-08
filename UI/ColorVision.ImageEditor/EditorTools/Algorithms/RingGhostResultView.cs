@@ -1,4 +1,5 @@
 using ColorVision.Algorithms;
+using ColorVision.ImageEditor.Algorithms;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -21,6 +22,9 @@ internal static class RingGhostResultView
         bool hasLuminance = details.ValueKind == JsonValueKind.Object
             && details.TryGetProperty("signalUnit", out var unit) && unit.ValueKind == JsonValueKind.String
             && unit.GetString() == "luminance";
+        double? initialGmr2 = hasLuminance && details.TryGetProperty(DisplayMetrologyProvider.InitialGmr2PercentProperty, out var initial)
+            && initial.ValueKind == JsonValueKind.Number && initial.TryGetDouble(out double percent) && double.IsFinite(percent)
+            ? percent : null;
         double primaryRadius = result.Artifacts.OfType<AlgorithmMeasurementArtifact>()
             .SelectMany(artifact => artifact.Measurements).FirstOrDefault(metric => metric.Name == "ring_primary_radius")?.Value ?? 0;
 
@@ -45,8 +49,13 @@ internal static class RingGhostResultView
 
         if (details.ValueKind == JsonValueKind.Object && details.TryGetProperty("primarySaturationWarning", out var warning)
             && warning.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(warning.GetString()))
+            AddWarning(warning.GetString()!);
+        if (!initialGmr2.HasValue && result.GetArtifact<AlgorithmGeometryArtifact>(DisplayMetrologyProvider.UnresolvedInnerRingArtifact) != null)
+            AddWarning(DisplayMetrologyProvider.UnresolvedInnerRingWarning);
+
+        void AddWarning(string message)
         {
-            var notice = Text(LocalizedText.Get(warning.GetString()!), 13);
+            var notice = Text(LocalizedText.Get(message), 13);
             notice.FontWeight = FontWeights.SemiBold;
             var banner = Panel(notice);
             banner.Margin = new Thickness(0, 12, 0, 0);
@@ -55,11 +64,21 @@ internal static class RingGhostResultView
 
         if (rings is { Count: > 0 })
         {
-            var cards = new UniformGrid { Columns = Math.Min(rings.Count, 3), Margin = new Thickness(-5, 8, -5, 0) };
+            int cardCount = rings.Count + (initialGmr2.HasValue ? 1 : 0);
+            var cards = new UniformGrid { Columns = Math.Min(cardCount, 3), Margin = new Thickness(-5, 8, -5, 0) };
             for (int i = 0; i < rings.Count; i++)
             {
                 var card = CreateRingCard(rings[i], i, primaryRadius, hasLuminance);
                 card.Margin = new Thickness(5, 5, 5, 0);
+                cards.Children.Add(card);
+            }
+            if (initialGmr2 is double initialPercent)
+            {
+                var content = new StackPanel();
+                content.Children.Add(Text(LocalizedText.Get("二阶初测"), 14));
+                content.Children.Add(RatioValue(initialPercent, "0.##", .01));
+                var card = Panel(content);
+                card.Margin = new Thickness(5, 8, 5, 0);
                 cards.Children.Add(card);
             }
             body.Children.Add(cards);
@@ -92,12 +111,7 @@ internal static class RingGhostResultView
         var content = new StackPanel();
         content.Children.Add(Text(label, 14));
         double? ratio = Number(ring, "平均信号比_%");
-        var value = Text(ratio is double percent
-            ? percent.ToString(percent is > 0 and < 0.0001 ? "G4" : "0.####", CultureInfo.CurrentCulture) + "%"
-            : "—", 29);
-        value.FontWeight = FontWeights.SemiBold;
-        value.Margin = new Thickness(0, 2, 0, 2);
-        content.Children.Add(value);
+        content.Children.Add(RatioValue(ratio, "0.####"));
         if (hasLuminance && Number(ring, "环区平均信号") is double luminance)
             content.Children.Add(Text(LocalizedText.Format($"鬼影环平均亮度 {luminance:G6} cd/m²"), 12, secondary: true));
         if (Number(ring, "环半径_px") is double radius && primaryRadius > 0)
@@ -109,6 +123,15 @@ internal static class RingGhostResultView
             content.Children.Add(bandText);
         }
         return Panel(content);
+    }
+
+    private static TextBlock RatioValue(double? ratio, string format, double smallestFixedValue = .0001)
+    {
+        var value = Text(ratio is double percent
+            ? percent.ToString(percent > 0 && percent < smallestFixedValue ? "G4" : format, CultureInfo.CurrentCulture) + "%" : "—", 29);
+        value.FontWeight = FontWeights.SemiBold;
+        value.Margin = new Thickness(0, 2, 0, 2);
+        return value;
     }
 
     private static double? Number(IReadOnlyDictionary<string, JsonElement> row, string key)

@@ -37,7 +37,7 @@ namespace ColorVision.Engine.FlowProcessing.Algorithms
             ArgumentNullException.ThrowIfNull(invocation);
             cancellationToken.ThrowIfCancellationRequested();
 
-            AlgorithmInput input = CreateRawInput(frame, "source");
+            AlgorithmInput input = CreateRawInput(frame, "source", orientToResult: invocation.AlgorithmId == DisplayMetrologyIds.WhiteFrameChromaticAberration);
             return runtime.Runner.RunAsync(new AlgorithmRunRequest
             {
                 Invocation = invocation,
@@ -274,7 +274,7 @@ namespace ColorVision.Engine.FlowProcessing.Algorithms
             return luminance;
         }
 
-        private static AlgorithmInput CreateRawInput(LocalFlowFrameLease frame, string name)
+        private static unsafe AlgorithmInput CreateRawInput(LocalFlowFrameLease frame, string name, bool orientToResult = false)
         {
             LocalFrameMetadata metadata = frame.Metadata;
             AlgorithmImageFormat format = ResolveRawFormat(metadata.SourceBpp, metadata.Channels);
@@ -284,6 +284,12 @@ namespace ColorVision.Engine.FlowProcessing.Algorithms
             if (raw.Length < requiredLength)
                 throw new InvalidOperationException($"RAW frame {frame.FrameId:N} contains {raw.Length} bytes; {requiredLength} are required by its metadata.");
             if (raw.Length != requiredLength) Array.Resize(ref raw, requiredLength);
+            if (orientToResult && !frame.IsRawFlipApplied)
+            {
+                if (frame.IsBufferFlipFailed(LocalFrameBufferKind.CvRaw)) throw new InvalidOperationException("RAW 方向变换失败。");
+                fixed (byte* pixels = raw)
+                    LocalFrameMirrorService.FlipRaw((IntPtr)pixels, raw.Length, metadata.Width, metadata.Height, metadata.SourceBpp, metadata.Channels, metadata.FlipMode);
+            }
             return new AlgorithmInput
             {
                 Name = name,

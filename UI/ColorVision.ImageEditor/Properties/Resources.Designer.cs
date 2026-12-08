@@ -493,6 +493,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
 
         /// <summary>
+        ///   查找类似 白框横向色差… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_WhiteFrameChromaticAberration {
+            get {
+                return ResourceManager.GetString("Algorithm_WhiteFrameChromaticAberration", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 旋转模板匹配 的本地化字符串。
         /// </summary>
         public static string Algorithm_RotatedTemplate {

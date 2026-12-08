@@ -324,6 +324,7 @@ namespace ColorVision.Core
                 bool canEndAtImageEdge = (limitEdges & touchedEdges) == limitEdges;
                 double radius = 0;
                 double innerRadius = double.NaN;
+                double seedMargin = 4 * step;
                 while (true)
                 {
                     LuminousAreaPoint point = new(origin.X + dx * radius, origin.Y + dy * radius);
@@ -341,7 +342,10 @@ namespace ColorVision.Core
                 {
                     LuminousAreaPoint point = new(origin.X + dx * r, origin.Y + dy * r);
                     if (point.X < reader.X || point.Y < reader.Y || point.X >= reader.X + reader.Width || point.Y >= reader.Y + reader.Height) break;
-                    if (ComponentIndex(point) >= 0) throw new InvalidOperationException("曲边模式要求连续填充图案，当前轮廓含孔洞或同一方向的多段边界。");
+                    // Near a grazing edge, the nearest seed cell can still be lit while the ray is in background.
+                    if (ComponentIndex(point) >= 0
+                        && (r - radius > seedMargin || reader.SampleRobust(point.X, point.Y, 1) > threshold))
+                        throw new InvalidOperationException("曲边模式要求连续填充图案，当前轮廓含孔洞或同一方向的多段边界。");
                 }
                 // Confirm brightness at the actual image edge, including non-grid pixels.
                 // A dark opening in the edge must use its measured light-to-dark transition.
@@ -357,8 +361,8 @@ namespace ColorVision.Core
                 // The bright and dim seeds bracket vignetting. Allow four seed
                 // cells for sampling/median uncertainty, but do not search far
                 // outside this component and jump onto an unrelated lens ring.
-                double start = Math.Max(smoothing, (double.IsNaN(innerRadius) ? radius : innerRadius) - 4 * step);
-                double end = Math.Min(radius + 4 * step, limit);
+                double start = Math.Max(smoothing, (double.IsNaN(innerRadius) ? radius : innerRadius) - seedMargin);
+                double end = Math.Min(radius + seedMargin, limit);
                 if (search is { } guided)
                 {
                     start = Math.Max(start, guided.Start);

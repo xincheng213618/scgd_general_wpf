@@ -53,14 +53,14 @@ internal static class LocalRingGhostResultPersistence
     {
         if (batchId <= 0) throw new ArgumentOutOfRangeException(nameof(batchId));
         request.Measurement.Validate();
-        string? warning = request.Measurement.PrimarySaturationWarning;
+        bool requiresReview = request.Measurement.PrimarySaturationWarning != null || request.Measurement.UnresolvedInnerRing != null;
         return new()
         {
             TId = null, TName = "LocalRingGhost", ImgFileType = ViewResultAlgType.Ghost,
             version = LocalRingGhostResult.ResultVersion, BatchId = batchId, Zindex = request.ZIndex,
             ImgFile = request.ImageFile, Params = JsonConvert.SerializeObject(request.Parameters),
             // Keep diagnostic measurements available without marking them valid for customer judgment.
-            ResultCode = warning == null ? 0 : 1,
+            ResultCode = requiresReview ? 1 : 0,
             Result = request.Measurement.ResultWarning ?? request.Measurement.MeasurementStatus,
             TotalTime = request.TotalTime, CreateDate = DateTime.Now
         };
@@ -106,7 +106,7 @@ internal static class LocalRingGhostResultPersistence
 [STNode("Flow_LocalAlgorithms", "圆环鬼影", CategoryOrder = 9910, NodeOrder = 80)]
 [FlowEngineLib.FlowNodeDocumentation("定位主环和内侧鬼影环，用各环带在校准 Y 图上的平均亮度计算 GMR1、GMR2。",
     Usage = "优先使用校准的 Y 亮度，包括 CVCIE 和带可回放校正的 CVRAW。无亮度数据时测量原图相对信号。",
-    Notes = "当前流程采用一阶必有、正常未检出输出零的约定。主环饱和时继续检测并保存参考数值，带告警的结果不可用于客户判定。",
+    Notes = "正常未检出时按配方输出零。已检出偏心内环但环带无法独立测量时，保留轮廓及初测值供现场复核。",
     TopicId = "algorithms.ring-ghost")]
 public sealed class LocalRingGhostNode : LocalFlowNodeBase
 {
@@ -136,6 +136,7 @@ public sealed class LocalRingGhostNode : LocalFlowNodeBase
     {
         action.Data.Remove("GMR1"); action.Data.Remove("GMR2");
         action.Data.Remove("ReferenceRatio1Percent"); action.Data.Remove("ReferenceRatio2Percent");
+        action.Data.Remove(LocalRingGhostResult.InitialGMR2Key);
         RingGhostOrderMapping mapping = OrderMapping;
         if (mapping == RingGhostOrderMapping.Unconfirmed || !Enum.IsDefined(mapping))
             throw new InvalidOperationException("请确定鬼影阶次对应规则。");

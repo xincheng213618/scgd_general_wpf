@@ -5,8 +5,8 @@
     "relativePath": "algorithms.find-light-area.html",
     "markdownRelativePath": "algorithms.find-light-area.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/templates/find-light-area#algorithm-principles",
-    "sourceSha256": "5e7dd1f736e9c853fda70d121be63047296a585fb87b83e89ad6c237d2498648",
-    "markdownSha256": "8bc1bbc6039f2b1785f07ee05e4b45cd0fb7bda15a2291188c790f83eb54b229"
+    "sourceSha256": "55b052ef1767e07dccaf7320532564cec82400a7529922c7828724af8649cbb5",
+    "markdownSha256": "24cdf89b5f60aa71a7ed1b6b51b15002cd4860451947b9d37a65f0280609cc00"
   },
   {
     "id": "algorithms.light-beads",
@@ -23,8 +23,8 @@
     "relativePath": "algorithms.fov-local.html",
     "markdownRelativePath": "algorithms.fov-local.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/fov-v2-local#algorithm-principles",
-    "sourceSha256": "34f12fd315d61edb460e97aeeefc56e7152275dca24607856109b6d8155eb785",
-    "markdownSha256": "4918153ea94772cbdc39f86eba0632f9de8d14a03c984249dd7fc10f4428b57b"
+    "sourceSha256": "0acf587de836831854968a1728a28460270b118f00e114975ce902dbbbfce86e",
+    "markdownSha256": "75e47aa13f1ebafab99f70a357d1a24ff6a1ff0c2d21e2c9ff1903f865fb8639"
   },
   {
     "id": "algorithms.grid-distortion",
@@ -77,8 +77,8 @@
     "relativePath": "algorithms.ring-ghost.html",
     "markdownRelativePath": "algorithms.ring-ghost.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/ring-ghost#algorithm-principles",
-    "sourceSha256": "d3d277c4e23e260138f02dfaf3f939a8d87fa5d7679323ffa44d27e69020c2a4",
-    "markdownSha256": "427ea3101056a3a5b55e5c70f812b634b1e9df3e1c4e098cb7989555cdb3bc75"
+    "sourceSha256": "2153b35cbf8e2793cd283ce21eb1bf49013b9f37350931b6c1755e737fe32d7a",
+    "markdownSha256": "87d0df63f89a0d91c024cbf7fb679e6002c82473999fb9944ad979fd2e2dd4c7"
   },
   {
     "id": "ui.image-fusion",

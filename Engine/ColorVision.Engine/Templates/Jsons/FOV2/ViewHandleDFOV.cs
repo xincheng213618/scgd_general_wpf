@@ -1,11 +1,16 @@
 ﻿#pragma warning disable CA1725
 
 using ColorVision.Common.MVVM;
+using ColorVision.Core;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Database;
+using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
 using log4net;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -13,6 +18,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Controls;
 using System.Windows.Data;
 
@@ -103,6 +109,8 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
         public override void Handle(ViewResultContext ctx, ViewResultAlg result)
         {
             OpenSourceImage(ctx, result);
+            if (ctx.ImageView is { } image)
+                AlgorithmResultOverlay.ClearTagged(image.EditorContext.DrawEditorContext, AlgorithmResultOverlay.FovTag);
 
             if (ctx.ListView.View is GridView gridView)
             {
@@ -110,10 +118,66 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 gridView.Columns.Clear();
                 for (int i = 0; i < DFovView.AngleColumns.Length; i++)
                     gridView.Columns.Add(new GridViewColumn { Header = DFovView.AngleColumns[i], DisplayMemberBinding = new Binding($"[{i.ToString(CultureInfo.InvariantCulture)}]") });
-                ctx.ListView.ItemsSource = result.ViewResults?.OfType<DFovView>().Select(view => view.RecordedAngles).ToList();
+                DFovView[]? views = result.ViewResults?.OfType<DFovView>().ToArray();
+                var rows = views?.Select(view => view.RecordedAngles).ToList();
+                ctx.ListView.ItemsSource = rows;
+                if (views is [var localView] && result.AlgResultMasterModel is { ResultCode: 0, Params: { Length: > 0 } parameters }
+                    && ctx.ImageView != null && File.Exists(result.FilePath))
+                    _ = RenderWhenImageReadyAsync(ctx, result, parameters, localView, rows!);
             }
         }
 
+        private static async Task RenderWhenImageReadyAsync(ViewResultContext context, ViewResultAlg result, string parameters,
+            DFovView view, object rows)
+        {
+            ImageView image = context.ImageView;
+            string path = result.FilePath;
+            Task imageOpen = image.ImageOpenCompletion;
+            try
+            {
+                await imageOpen;
+                if (!ReferenceEquals(context.ListView.ItemsSource, rows) || !ReferenceEquals(image.ImageOpenCompletion, imageOpen)
+                    || image.ViewBitmapSource == null
+                    || !string.Equals(image.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath), path, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                if (ReadLocalMeasurement(parameters, view) is { } measurement)
+                    FovOverlayRenderer.Render(image.EditorContext.ProcessingContext, image.EditorContext.DrawEditorContext, measurement);
+            }
+            catch (Exception error)
+            {
+                // The result presenter already handles source image open failures.
+                if (imageOpen.IsCompletedSuccessfully)
+                    log.Warn($"本地视场角叠图失败：resultId={result.Id}", error);
+            }
+        }
+
+        private static FovMeasurement? ReadLocalMeasurement(string parameters, DFovView view)
+        {
+            JObject saved = JObject.Parse(parameters);
+            if (saved.Value<string>("Algorithm") != "LocalFOV2"
+                || view.RecordedAngles[0] is not double diagonal
+                || view.RecordedAngles[3] is not double horizontal
+                || view.RecordedAngles[4] is not double vertical)
+                return null;
+
+            double distance = saved.Value<double>("FovDist");
+            double angle = saved.Value<double>("cameraDegrees");
+            FovMeasurement? measurement = saved.Value<string>("MeasurementMode") switch
+            {
+                nameof(FovMeasurementMode.CurvedBoundary) when saved["Boundary"]?.ToObject<FovBoundaryGeometry>() is { } boundary =>
+                    FovCalculator.CalculateFromBoundary(boundary, distance, angle, null, string.Empty).Measurement,
+                null or nameof(FovMeasurementMode.FourCorners) when saved["Corners"]?.ToObject<LuminousAreaPoint[]>() is { Length: 4 } corners =>
+                    FovCalculator.Calculate(corners, distance, angle),
+                _ => null
+            };
+            return measurement == null ? null : measurement with
+            {
+                DirectionalHorizontalFovDegrees = horizontal,
+                DirectionalVerticalFovDegrees = vertical,
+                DiagonalFovDegrees = diagonal
+            };
+        }
 
 
     }
