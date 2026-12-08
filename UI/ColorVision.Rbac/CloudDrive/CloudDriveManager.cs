@@ -73,7 +73,6 @@ public sealed class CloudDriveManager : ViewModelBase
 
     public void AddPaths(IEnumerable<string> paths)
     {
-        if (IsBusy) return;
         var pendingPaths = Items.Where(item => !item.IsComplete).Select(item => Path.TrimEndingDirectorySeparator(item.SourcePath))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = new List<CloudDriveItem>();
@@ -107,9 +106,12 @@ public sealed class CloudDriveManager : ViewModelBase
             Save(Enumerable.Reverse(added).Concat(Items));
             foreach (var entry in added) Items.Insert(0, entry);
         }
-        Status = skipped > 0
+        string summary = skipped > 0
             ? LocalizedText.Format($"已添加 {added.Count} 项，跳过 {skipped} 个重复或不存在的路径。")
             : LocalizedText.Format($"已添加 {added.Count} 项。");
+        Status = IsBusy && added.Count > 0
+            ? summary + " " + LocalizedText.Get("当前批次结束后，点击“开始 / 继续上传”处理新加入的项目。")
+            : summary;
     }
 
     public void Remove(CloudDriveItem item) => RemoveRecords([item]);
@@ -155,6 +157,7 @@ public sealed class CloudDriveManager : ViewModelBase
     internal async Task UploadSelectedAsync(IReadOnlyCollection<CloudDriveItem>? selected)
     {
         if (IsBusy) return;
+        // Paths added during transfer stay queued for the next explicit start.
         var pending = Items.Where(item => !item.IsComplete && (selected == null || selected.Contains(item))).Reverse().ToList();
         if (pending.Count == 0) { Status = "请先添加要上传的文件或文件夹。"; return; }
         IsBusy = true;

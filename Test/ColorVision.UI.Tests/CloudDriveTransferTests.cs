@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -99,6 +100,83 @@ public sealed class CloudDriveTransferTests : IDisposable
                 window.Close();
             }
         });
+    }
+
+    [Fact]
+    public async Task FileDropWhileUploadingPersistsNewPathsWithoutChangingTheActiveBatch()
+    {
+        var store = new CloudDriveStore(_directory);
+        var secondBlockReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirmSecondBlock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var http = new HttpClient(new UploadServer
+        {
+            BeforePatchResponse = (offset, token) =>
+            {
+                if (offset == 0) return Task.CompletedTask;
+                secondBlockReceived.TrySetResult();
+                return confirmSecondBlock.Task.WaitAsync(token);
+            }
+        });
+        string activePath = CreateItem(65536 + 1).SourcePath;
+        string nextPath = Path.Combine(_directory, "next.cvraw");
+        string nextFolder = Directory.CreateDirectory(Path.Combine(_directory, "next-folder")).FullName;
+        File.WriteAllBytes(nextPath, [1]);
+
+        var (manager, window) = WpfTestHost.Invoke(() =>
+        {
+            var manager = new CloudDriveManager(store, _server, http);
+            manager.AddPaths([activePath]);
+            var window = new CloudDriveWindow(manager)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = -10000,
+                Top = -10000,
+                ShowActivated = false
+            };
+            window.Show();
+            return (manager, window);
+        });
+        Task upload = WpfTestHost.Invoke<Task>(() => manager.UploadAsync());
+
+        try
+        {
+            await secondBlockReceived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            WpfTestHost.Invoke(() =>
+            {
+                Assert.True(manager.IsBusy);
+                var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
+                var data = new DataObject(DataFormats.FileDrop, new[] { activePath, nextPath, nextFolder });
+                var constructor = Assert.Single(typeof(DragEventArgs).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic));
+                foreach (var routedEvent in new[] { DragDrop.PreviewDragOverEvent, DragDrop.PreviewDropEvent })
+                {
+                    var args = (DragEventArgs)constructor.Invoke(
+                        [data, DragDropKeyStates.None, DragDropEffects.Copy | DragDropEffects.Move, list, new Point()]);
+                    args.RoutedEvent = routedEvent;
+                    list.RaiseEvent(args);
+                    Assert.True(args.Handled);
+                    Assert.Equal(DragDropEffects.Copy, args.Effects);
+                }
+
+                Assert.Equal(3, list.Items.Count);
+                var records = store.Load(_server.AbsoluteUri).Items;
+                Assert.Equal(new[] { activePath, nextPath, nextFolder }, records.Select(item => item.SourcePath));
+                Assert.Equal(65536, records[0].Offset);
+                Assert.True(records[2].IsFolder);
+            });
+
+            confirmSecondBlock.SetResult();
+            await upload.WaitAsync(TimeSpan.FromSeconds(10));
+            var saved = store.Load(_server.AbsoluteUri).Items;
+            Assert.True(saved[0].IsComplete);
+            Assert.All(saved.Skip(1), item => Assert.Empty(item.UploadId));
+            Assert.True(File.Exists(nextPath));
+            Assert.True(Directory.Exists(nextFolder));
+        }
+        finally
+        {
+            WpfTestHost.Invoke(window.Close);
+            await upload.WaitAsync(TimeSpan.FromSeconds(10));
+        }
     }
 
     [Theory]

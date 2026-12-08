@@ -34,12 +34,7 @@ public partial class CloudDriveWindow : Window
     public static void ShowCloudDrive(IEnumerable<string> paths)
     {
         ShowCloudDrive();
-        if (_window!._manager.IsBusy)
-        {
-            _window.ShowError(new InvalidOperationException(LocalizedText.Get("云盘正在上传，请先暂停，再添加图像。")));
-            return;
-        }
-        _window.AddPaths(paths);
+        _window!.AddPaths(paths);
     }
 
     public CloudDriveWindow(CloudDriveManager? manager = null)
@@ -85,7 +80,7 @@ public partial class CloudDriveWindow : Window
         if (dialog.ShowDialog(this) == true) AddPaths(dialog.FolderNames);
     }
 
-    private void AddPaths(IEnumerable<string> paths)
+    private bool AddPaths(IEnumerable<string> paths)
     {
         try
         {
@@ -93,19 +88,29 @@ public partial class CloudDriveWindow : Window
             QueueTab.IsChecked = true;
             if (_view.Count > 0)
                 FilesList.ScrollIntoView(_view.GetItemAt(0));
+            return true;
         }
-        catch (Exception ex) { ShowError(ex); }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+            return false;
+        }
     }
 
     private void Files_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = _manager.IsIdle && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Effects = e.AllowedEffects & DragDropEffects.Copy;
         e.Handled = true;
     }
 
     private void Files_Drop(object sender, DragEventArgs e)
     {
-        if (_manager.IsIdle && e.Data.GetData(DataFormats.FileDrop) is string[] paths) AddPaths(paths);
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Effects = (e.AllowedEffects & DragDropEffects.Copy) != 0 &&
+            e.Data.GetData(DataFormats.FileDrop) is string[] paths && AddPaths(paths)
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
         e.Handled = true;
     }
 
