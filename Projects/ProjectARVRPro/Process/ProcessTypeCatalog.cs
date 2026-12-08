@@ -84,9 +84,11 @@ namespace ProjectARVRPro.Process
                 return ChessboardSubcategory;
 
             if (typeName is "BlackProcess"
+                or "BlackLuminanceProcess"
                 or "LuminanceChromaticityProcess"
                 or "LuminanceChromaticityYWProcess"
                 or "PoiDynamicProcess"
+                or "StrayLightProcess"
                 or "White51Process"
                 or "White255Process")
             {
@@ -95,7 +97,7 @@ namespace ProjectARVRPro.Process
 
             if (typeName.StartsWith("Distortion", StringComparison.Ordinal)
                 || typeName.StartsWith("OpticCenter", StringComparison.Ordinal)
-                || typeName == "FieldOfViewProcess" || typeName == "RgbCrossProcess")
+                || typeName is "FieldOfViewProcess" or "RgbCrossProcess" or "WhiteFrameChromaticAberrationProcess")
             {
                 return GeometrySubcategory;
             }
@@ -145,6 +147,7 @@ namespace ProjectARVRPro.Process
         {
             "BlankProcess" => ("空流程", "执行绑定的 Flow 模板，完成后直接通过，不解析业务指标。", "无需配置 · 无业务指标 · 无额外 CSV 项"),
             "BlackProcess" => ("黑画面", "解析黑画面测量结果，用于暗态亮度、漏光与黑画面区域判定。", "结果解析 · 阈值判定 · 区域叠加 · 文本结果"),
+            "BlackLuminanceProcess" => ("黑态亮度", "读取独立纯黑流程的 POI 实测亮度，计算最大值和最小值。", "亮度极值 · 独立 Recipe · 文本结果"),
             "ChessboardProcess" => ("棋盘格", "解析静态棋盘格结果，用于对比度及棋盘格亮暗区域评价。", "对比度 · 阈值判定 · 点位叠加 · 文本结果"),
             "ChessboardDynamicProcess" => ("动态棋盘格", "解析动态棋盘格结果，适合运行时生成点位的棋盘格对比度评价。", "动态点位 · 对比度 · 阈值判定 · 图形叠加"),
             "DistortionProcess" => ("畸变", "解析固定点位的畸变测量结果，计算并显示几何畸变数据。", "畸变计算 · 阈值判定 · 点位叠加 · 文本结果"),
@@ -161,12 +164,15 @@ namespace ProjectARVRPro.Process
             "MTFHVProcess" => ("MTF-HV 0368（特殊图案）", "解析0368测试点位方案的HV特殊图案结果。", "HV特殊图案 · 0368点位 · 阈值判定 · 区域叠加"),
             "MTFHVDynamicProcess" => ("动态 MTF-HV（特殊图案）", "解析HV特殊图案的动态测量区域；它不是横条纹与竖条纹流程的合并。", "HV特殊图案 · 动态区域 · 双向特征 · 独立Key"),
             "MTFHV048Process" => ("MTF-HV 048（特殊图案）", "解析048测试点位方案的HV特殊图案结果。", "HV特殊图案 · 048点位 · 阈值判定 · 区域叠加"),
+            "MTFHV0478_5Process" => ("MTFHV 0478_5", "解析 SZ 特殊图卡的 11 个点，按 0F、0.4F、0.7F、0.85F 分别判定水平和垂直 MTF。", "11 点 · 四视场独立限值 · SZ CSV"),
             "MTFHV058Process" => ("MTF-HV 058（特殊图案）", "解析058测试点位方案的HV特殊图案结果。", "HV特殊图案 · 058点位 · 阈值判定 · 区域叠加"),
             "RgbCrossProcess" => ("十字 RGB 分离", "读取十字测量 JSON，绘制 RGB 边缘；默认只测量，可由本项目配置分离判定。", "单十字/矩阵 · JSON 解析 · RGB 边缘叠加 · 可选判定"),
+            "WhiteFrameChromaticAberrationProcess" => ("白框横向色差", "解析黑底白框同侧红蓝角度分离，可判定指定侧或左右较大值。", "Δa · 角度标定 · 独立 Recipe · 严格上限"),
             "OpticCenterProcess" => ("光学中心", "解析固定点位光学中心结果，用于中心偏移及位置评价。", "中心定位 · 偏移评价 · 阈值判定 · 文本结果"),
             "OpticCenterLuxProcess" => ("光学中心（回包）", "复用光学中心解析与判定，选择此类型即可从本次流程结果生成三轴回包。", "光学中心 · 实例Recipe · 回包接口 · 本次结果快照"),
             "OpticCenterDynamicProcess" => ("动态光学中心", "解析动态点位光学中心结果，适配运行时变化的中心定位流程。", "动态点位 · 中心定位 · 偏移评价 · 文本结果"),
             "PoiDynamicProcess" => ("动态 POI", "解析动态 POI 测量结果，用于运行时生成点位的亮色度展示。", "动态点位 · POI 解析 · 图形叠加 · 文本结果"),
+            "StrayLightProcess" => ("杂散光", "按主像和杂散光平均亮度计算比值。配置背景光时扣除背景，留空时按 0 计算。", "POI 分组 · 比值判定 · SZ CSV"),
             "DetectScreenDefectsProcess" => ("屏幕缺陷", "解析屏幕缺陷算法结果，显示缺陷类型、位置、尺寸及缺陷区域。", "缺陷解析 · 缺陷列表 · 区域叠加 · 结构化结果"),
             "RingGhostProcess" => ("圆环鬼影", "解析本地圆环鬼影测量；正常未检出输出 0，对外输出 GMR1、GMR2。", "GMR1/GMR2 · 百分比 · 独立 Recipe · 测量区域叠加"),
             "White51Process" => ("White 51", "解析 White 51 点位结果，用于白画面亮度、色度与均匀性评价。", "51 点位 · 亮色度 · 均匀性 · 边界叠加"),

@@ -117,7 +117,7 @@ namespace ProjectARVRPro
         private bool _IsSaveImageReuslt;
 
         [DisplayName("保存 VID 对焦图像"), Category("标记图")]
-        [Description("本地 VID 自动聚焦或微聚焦完成后，在结果输出目录保存带 VID 和最佳电机位置的标记图、清晰度曲线及采样 CSV。CSV 需要支持该功能的主程序。")]
+        [Description("本地 VID 自动聚焦或微聚焦完成后，在图像保存目录写出带 VID 和最佳电机位置的标记图、清晰度曲线及采样 CSV。采样 CSV 需要支持该功能的主程序。")]
         public bool SaveVidFocusImages { get => _SaveVidFocusImages; set { _SaveVidFocusImages = value; OnPropertyChanged(); } }
         private bool _SaveVidFocusImages;
 
@@ -337,12 +337,30 @@ namespace ProjectARVRPro
         public bool ShowSourceTiffCompression => IsSaveSourceImage && SourceExportFormat == SourceImageFormat.TIFF;
 
         [DisplayName("结果输出目录"), PropertyEditorType(typeof(TextSelectFolderPropertiesEditor)), Category("输出路径")]
-        [Description("CSV、自动导出图像及原图快捷方式共用的根目录。")]
+        [Description("标准 CSV 和 LUX TCP 报表的根目录。图像保存开启跟随时也使用此目录。")]
         public string CsvSavePath { get => _CsvSavePath; set { _CsvSavePath = value; OnPropertyChanged(); } }
         private string _CsvSavePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "ARVR");
 
+        [DisplayName("跟随结果输出目录"), Category("图像路径")]
+        [Description("开启时，自动保存的图像和原图快捷方式使用结果输出目录。")]
+        public bool FollowResultDirectoryForImages
+        {
+            get => _followResultDirectoryForImages;
+            set { _followResultDirectoryForImages = value; OnPropertyChanged(); }
+        }
+        private bool _followResultDirectoryForImages = true;
+
+        [DisplayName("图像保存目录"), PropertyEditorType(typeof(TextSelectFolderPropertiesEditor)), Category("图像路径")]
+        [PropertyVisibility(nameof(FollowResultDirectoryForImages), isInverted: true)]
+        [Description("自动保存的图像和原图快捷方式使用此目录。留空时沿用结果输出目录。")]
+        public string ImageSavePath { get => _imageSavePath; set { _imageSavePath = value ?? string.Empty; OnPropertyChanged(); } }
+        private string _imageSavePath = string.Empty;
+
+        internal string EffectiveImageSavePath =>
+            FollowResultDirectoryForImages || string.IsNullOrWhiteSpace(ImageSavePath) ? CsvSavePath : ImageSavePath;
+
         [DisplayName("空间不足时自动清理"), Category("磁盘空间")]
-        [Description("保存前检查输出盘的剩余空间；不足时从最早的导出文件开始删除。仅清理结果输出目录和已启用的客户报表目录，不删除原始采集文件或数据库记录。默认关闭。")]
+        [Description("保存前检查输出盘的剩余空间，不足时从结果、图像或客户报表对应目录中最早的导出文件开始删除。保留原始采集文件和数据库记录。默认关闭。")]
         public bool AutoCleanupEnabled { get => _AutoCleanupEnabled; set { _AutoCleanupEnabled = value; OnPropertyChanged(); } }
         private bool _AutoCleanupEnabled;
 
@@ -396,7 +414,7 @@ namespace ProjectARVRPro
         private CustomTestResultOutputProfile _CustomOutputProfile = CustomTestResultOutputProfile.金星1_0光机抽检规格_视彩成像色度计;
 
         [Newtonsoft.Json.JsonIgnore, Browsable(false)]
-        public bool ShowCustomProjectName => IsSaveCustomXlsx && !CustomTestResultExportService.IsLuxProfile(CustomOutputProfile);
+        public bool ShowCustomProjectName => IsSaveCustomXlsx && !CustomTestResultExportService.IsCustomerCsvProfile(CustomOutputProfile);
 
         [Newtonsoft.Json.JsonIgnore, Browsable(false)]
         public bool ShowLuxMtfFormat => IsSaveCustomXlsx && CustomOutputProfile == CustomTestResultOutputProfile.LUX_Legacy_CSV;
@@ -408,7 +426,7 @@ namespace ProjectARVRPro
         private LuxMtfPointFormat _luxMtfFormat = LuxMtfPointFormat.Mtf058;
 
         [Newtonsoft.Json.JsonIgnore, Browsable(false)]
-        public bool ShowLuxLuminanceUniformityFormat => IsSaveCustomXlsx && CustomTestResultExportService.IsLuxProfile(CustomOutputProfile);
+        public bool ShowLuxLuminanceUniformityFormat => IsSaveCustomXlsx && CustomTestResultExportService.IsCustomerCsvProfile(CustomOutputProfile);
 
         [DisplayName("亮度均匀性格式"), Category("客制化输出")]
         [PropertyVisibility(nameof(ShowLuxLuminanceUniformityFormat))]

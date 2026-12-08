@@ -105,6 +105,7 @@ namespace ProjectARVRPro
         {
             string testResult = testItem.TestResult ? "pass" : "fail";
             string testItemName = string.IsNullOrWhiteSpace(testItem.Name) ? propertyName : testItem.Name;
+            if (testItem.MeasurementUnavailable) return ObjectiveTestCsvRow.Unavailable(testScreenName, testItemName, testItem, scale);
             return new ObjectiveTestCsvRow(testScreenName, testItemName, FormatNumber(testItem.Value * scale),
                 string.IsNullOrWhiteSpace(testItem.TestValue) ? FormatNumber(testItem.Value) : testItem.TestValue,
                 testItem.Unit ?? string.Empty, FormatNumber(testItem.LowLimit * scale), FormatNumber(testItem.UpLimit * scale), testResult);
@@ -146,12 +147,14 @@ namespace ProjectARVRPro
                     prop.Name == nameof(ObjectiveTestResult.DynamicScreenDefectResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicRgbCrossResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicMTFHV058TestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.MTFHV0478_5TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.MTFH07TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.MTFV07TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.StrayLightTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.ChessboardTestResults))
                     continue;
@@ -212,12 +215,21 @@ namespace ProjectARVRPro
             }
 
             CollectRowsFromKeyedResults(results.DynamicMTFHV058TestResults, rows, useUniformityDisplayUnits);
+            if (results.MTFHV0478_5TestResults != null)
+                foreach (var (screen, mtf) in results.MTFHV0478_5TestResults)
+                    rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(mtf, screen));
             CollectRowsFromKeyedResults(results.MTFH07TestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.MTFV07TestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.LuminanceChromaticityTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.LuminanceChromaticityYWTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.FieldOfViewTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.RingGhostTestResults, rows, useUniformityDisplayUnits);
+            if (results.StrayLightTestResults != null)
+            {
+                foreach (var (screen, item) in results.StrayLightTestResults)
+                    if (item != null)
+                        rows.Add(CreateCsvRow(screen, StrayLightProcess.MetricName, item));
+            }
             CollectRowsFromKeyedResults(results.DragGhostTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.ChessboardTestResults, rows, useUniformityDisplayUnits);
 

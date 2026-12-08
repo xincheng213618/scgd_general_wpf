@@ -305,6 +305,55 @@ public sealed class LuxCustomerCsvExporterTests
         }
     }
 
+    [Fact]
+    public void SzCustomerReportStartsWithTheLuxCurrentLayoutAndIncludesRingGhostAndWhiteFrameColorDifference()
+    {
+        var result = new ObjectiveTestResult
+        {
+            W255TestResult = new() { LuminanceUniformity = Item("LuminanceUniformity", 0.8, 0.9, 1) },
+            MTFHV048TestResults = [new() { MTF_HV_H_LeftUp_0_4F = Item("mtf", 0.53, 0.4) }],
+            RingGhostTestResults =
+            {
+                ["RingGhost"] = new()
+                {
+                    GMR1 = new() { Name = "GMR1", Value = 0.75, Unit = "%", UpLimit = 1 },
+                    GMR2 = new() { Name = "GMR2", Value = 0.625, Unit = "%", UpLimit = 0.5 }
+                }
+            },
+            DynamicTestResults = { ["LCA"] = [WhiteFrameChromaticAberrationProcess.CreateDeltaA(0.17, 0.18, new())] }
+        };
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("SzCustomerExport-");
+        string expectedPath = Path.Combine(directory.FullName, "C_SN_001.csv");
+        try
+        {
+            var context = new ObjectiveTestResultExportContext
+            {
+                Result = result,
+                SerialNumber = "SN/001",
+                OutputDirectory = directory.FullName,
+                BaseFileName = "daily-name-is-not-used",
+                LuxMtfFormat = LuxMtfPointFormat.Mtf048,
+                LuxLuminanceUniformityFormat = UniformityDisplayFormat.Decimal
+            };
+
+            Assert.Equal(expectedPath, CustomTestResultExportService.Export(context, CustomTestResultOutputProfile.LUX_Current_CSV));
+            byte[] luxBytes = File.ReadAllBytes(expectedPath);
+            Assert.Equal(expectedPath, CustomTestResultExportService.GetOutputPath(context, CustomTestResultOutputProfile.SZ_CSV));
+            Assert.Equal(expectedPath, CustomTestResultExportService.Export(context, CustomTestResultOutputProfile.SZ_CSV));
+            Assert.Equal(luxBytes, File.ReadAllBytes(expectedPath));
+
+            string[] szLines = File.ReadAllLines(expectedPath);
+            Assert.Equal("RingGhost,GMR1,0.75,%,0,1,pass", Assert.Single(szLines, line => line.StartsWith("RingGhost,GMR1,", StringComparison.Ordinal)));
+            Assert.Equal("RingGhost,GMR2,0.625,%,0,0.5,fail", Assert.Single(szLines, line => line.StartsWith("RingGhost,GMR2,", StringComparison.Ordinal)));
+            Assert.Equal("LCA,DeltaA,0.18,degree,0,0.18,fail", Assert.Single(szLines, line => line.StartsWith("LCA,DeltaA,", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.GetFiles()) file.Delete();
+            directory.Delete();
+        }
+    }
+
     [Theory]
     [InlineData(LuxCsvFormat.Current, "P")]
     [InlineData(LuxCsvFormat.Current, "P_")]
@@ -400,6 +449,37 @@ public sealed class LuxCustomerCsvExporterTests
         Assert.False(config.ShowLuxLuminanceUniformityFormat);
         Assert.DoesNotContain(nameof(config.ShowCustomProjectName), JsonConvert.SerializeObject(config), StringComparison.Ordinal);
         Assert.DoesNotContain(nameof(config.ShowLuxMtfFormat), saved, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SzReportProfilePersistsAndExposesTheCurrentCsvOptions()
+    {
+        const CustomTestResultOutputProfile profile = CustomTestResultOutputProfile.SZ_CSV;
+        Assert.Equal(profile, Assert.Single(Enum.GetValues<CustomTestResultOutputProfile>(),
+            candidate => candidate.ToString().StartsWith("SZ_", StringComparison.Ordinal)));
+        Assert.True(CustomTestResultExportService.IsCustomerCsvProfile(profile));
+        Assert.False(CustomTestResultExportService.IsLuxProfile(profile));
+        var config = new ViewResultManagerConfig
+        {
+            IsSaveCustomXlsx = true,
+            CustomOutputProfile = profile,
+            LuxMtfFormat = LuxMtfPointFormat.Mtf048,
+            LuxLuminanceUniformityFormat = UniformityDisplayFormat.Decimal,
+            CustomXlsxSavePath = "customer-reports",
+            CsvSavePath = "results"
+        };
+        var restored = JsonConvert.DeserializeObject<ViewResultManagerConfig>(JsonConvert.SerializeObject(config))!;
+
+        Assert.Equal(profile, restored.CustomOutputProfile);
+        Assert.False(restored.ShowCustomProjectName);
+        Assert.False(restored.ShowLuxMtfFormat);
+        Assert.True(restored.ShowLuxLuminanceUniformityFormat);
+        var options = CustomTestResultExportOptions.Capture(restored);
+        Assert.Equal(profile, options.Profile);
+        Assert.Equal(LuxMtfPointFormat.Mtf048, options.LuxMtfFormat);
+        Assert.Equal(UniformityDisplayFormat.Decimal, options.LuxLuminanceUniformityFormat);
+        Assert.Equal("customer-reports", options.Directory);
+        Assert.Equal("results", CustomTestResultExportOptions.Capture(restored, useResultDirectory: true).Directory);
     }
 
     private static ObjectiveTestItem Item(string name, double value, double min = 0, double max = 0) =>

@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Exports;
 using ProjectARVRPro.Exports.Lux;
 using ProjectARVRPro.ImageExport;
@@ -80,18 +81,28 @@ public partial class ARVRWindow
         try
         {
             _luxFlowMeta = ProcessManager.FindProcessMetaBySocketCode(session.Request.SocketCode);
+            // Bind even a failed white-frame attempt to this SN before resolving or starting its template.
+            if (_luxFlowMeta?.Process is WhiteFrameChromaticAberrationProcess)
+                EnsureTestSession(session.Request.SerialNumber);
             _luxFlowTemplate = _luxFlowMeta?.FindFlowTemplate();
             if (_luxFlowMeta == null || _luxFlowTemplate == null)
             {
                 log.Error($"未找到 LUX SocketCode={session.Request.SocketCode} 对应的流程或模板");
+                if (_luxFlowMeta?.Process is WhiteFrameChromaticAberrationProcess)
+                {
+                    await CompleteLuxFlowAsync("Failed", "白框色差流程模板缺失。");
+                    return;
+                }
                 session.Complete(session.Request.ResponsePrefix);
                 ReleaseLuxSession(session);
                 return;
             }
 
-            InitializeTestSession(session.Request.SerialNumber);
+            // LUX 同一 SN 的多条测量命令共用检测会话，结果累计到同一份 C_ 报表，各命令独立回包。
+            // 这是 LUX 的业务约定，性能优化须保留会话边界与结果累计行为。
+            ProjectConfig.SN = session.Request.SerialNumber;
             CurrentTestType = ProcessMetas.IndexOf(_luxFlowMeta);
-            FlowTemplate.SelectedValue = _luxFlowTemplate.Value;
+            SelectToolbarFlowTemplate(_luxFlowTemplate);
             await RunLuxTemplateAsync();
         }
         catch (Exception ex)
@@ -115,12 +126,11 @@ public partial class ARVRWindow
     {
         LuxCommandSession? session = _luxSession;
         if (session == null) return;
-        _objectiveSessionCompleted = true;
         bool wasExportPending = IsResultExportPending;
         IsResultExportPending = true;
         try
         {
-            if (eventName == "Completed")
+            if (PrepareLuxFlowReport(eventName, _luxFlowMeta?.Process, ObjectiveTestResult))
             {
                 try
                 {
@@ -137,10 +147,18 @@ public partial class ARVRWindow
                 catch (Exception ex) { log.Error("LUX CSV 导出失败", ex); }
             }
             FinalizeObjectiveTestResultRecord();
-            session.CompleteFlow(_currentFlowProcess, CurrentFlowResult, eventName, parameters);
+            session.CompleteFlow(_luxFlowMeta?.Process ?? _currentFlowProcess, CurrentFlowResult, eventName, parameters);
         }
         catch (Exception ex) { log.Error("LUX 流程回包失败", ex); }
         finally { IsResultExportPending = wasExportPending; ReleaseLuxSession(session); }
+    }
+
+    internal static bool PrepareLuxFlowReport(string? eventName, IProcess? process, ObjectiveTestResult result)
+    {
+        if (eventName == "Completed") return true;
+        if (process is not WhiteFrameChromaticAberrationProcess whiteFrame) return false;
+        whiteFrame.RecordUnavailable(result);
+        return true;
     }
 
     private async Task ExecuteLuxDeviceRequestAsync(LuxCommandSession session)

@@ -53,6 +53,8 @@ internal static class LuxCsvProjector
                 continue;
             if (property.Name == nameof(ObjectiveTestResult.DemuraTestResults))
                 continue; // File payloads are not measurement rows.
+            if (property.Name is nameof(ObjectiveTestResult.StrayLightTestResults) or nameof(ObjectiveTestResult.MTFHV0478_5TestResults))
+                continue; // SZ exports these results explicitly.
 
             object? value = property.GetValue(result);
             if (value == null || property.PropertyType.IsValueType || value is string)

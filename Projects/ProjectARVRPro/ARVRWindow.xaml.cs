@@ -72,6 +72,7 @@ namespace ProjectARVRPro
 
         private readonly PictureSwitchService _pictureSwitchService;
         private readonly string[] _initialResultColumnOrder;
+        private readonly FlowTemplatePicker _flowTemplatePicker;
 
         private readonly ResultImagePlaceholderCache _resultImagePlaceholderCache = new();
         private long _resultImagePresentationVersion;
@@ -89,6 +90,8 @@ namespace ProjectARVRPro
         {
             _pictureSwitchService = new PictureSwitchService(ThunderbirdSerialController.GetInstance());
             InitializeComponent();
+            _flowTemplatePicker = new FlowTemplatePicker(FlowTemplate, index => ProjectConfig.TemplateSelectedIndex = index);
+            RefreshFlowTemplatePicker();
             this.ApplyCaption(false);
             var windowConfig = ARVRWindowConfig.Instance;
             windowConfig.SetWindow(this);
@@ -153,7 +156,7 @@ namespace ProjectARVRPro
         private bool _isFlowCompletionPending;
         private bool _runAllSessionPrepared;
         private LegacySocketFlowStart? _pendingLegacySocketFlowStart;
-        private TemplateModel<FlowParam>? _legacySocketRetryTemplate;
+        private (TemplateModel<FlowParam> Template, bool LegacySocketFlow)? _retryFlow;
         internal bool IsResultExportPending { get; private set; }
         internal bool IsCompletingFlowBatch => BatchFinalization.IsCompleting || BatchFinalization.CloseRequested;
         internal int? CurrentFlowResultBatchId => CurrentFlowResult is { BatchId: > 0 } result ? result.BatchId : null;
@@ -202,6 +205,13 @@ namespace ProjectARVRPro
             return true;
         }
 
+        private void EnsureTestSession(string serialNumber)
+        {
+            if (_objectiveSessionCompleted || !ObjectiveTestResult.SessionStartTime.HasValue
+                || !string.Equals(_objectiveSessionSerialNumber, serialNumber, StringComparison.Ordinal))
+                InitializeTestSession(serialNumber);
+        }
+
         private string InitializeTestSession(string? serialNumber)
         {
             ResetStepProgress();
@@ -213,7 +223,7 @@ namespace ProjectARVRPro
             _lastFlowFailureMessage = string.Empty;
             _currentFlowProcess = null;
             _currentFlowTemplateId = 0;
-            _legacySocketRetryTemplate = null;
+            _retryFlow = null;
             _currentFlowBatch = null;
             ClearSocketSwitchSession();
             _pendingSwitchRequestedAt = null;
@@ -283,7 +293,7 @@ namespace ProjectARVRPro
                 return;
 
             SocketControl.Current.Stream = start.Stream;
-            FlowTemplate.SelectedItem = start.Template;
+            SelectToolbarFlowTemplate(start.Template);
             _ = RunSingleTemplateAsync(start.Template, legacySocketFlow: true);
         }
 
@@ -520,8 +530,30 @@ namespace ProjectARVRPro
         private TemplateModel<FlowParam> SelectFlowTemplate(ProcessMeta processMeta)
         {
             var template = processMeta.RequireFlowTemplate();
-            FlowTemplate.SelectedItem = template;
+            SelectToolbarFlowTemplate(template);
             return template;
+        }
+
+        private void SelectToolbarFlowTemplate(TemplateModel<FlowParam> template)
+        {
+            if (FlowTemplate.Items.Contains(template))
+            {
+                FlowTemplate.SelectedItem = template;
+                return;
+            }
+
+            int index = ProjectConfig.TemplateItemSource.IndexOf(template);
+            if (index >= 0)
+                ProjectConfig.TemplateSelectedIndex = index;
+        }
+
+        private void FlowTemplate_DropDownOpened(object sender, EventArgs e) => RefreshFlowTemplatePicker();
+
+        private void RefreshFlowTemplatePicker()
+        {
+            if (!_isDisposed)
+                _flowTemplatePicker?.ShowTemplates(ProjectConfig.TemplateItemSource, ProcessMetas,
+                    ProjectConfig.ShowOnlyActiveGroupFlowTemplates, ProjectConfig.TemplateSelectedIndex);
         }
  
         public STNodeEditor STNodeEditorMain { get; set; }
@@ -601,6 +633,7 @@ namespace ProjectARVRPro
         {
             if (!_isDisposed)
             {
+                RefreshFlowTemplatePicker();
                 RefreshStepBar();
                 ResetStepProgress();
             }
@@ -610,6 +643,7 @@ namespace ProjectARVRPro
         {
             if (!_isDisposed)
             {
+                RefreshFlowTemplatePicker();
                 RefreshStepBar();
                 ResetStepProgress();
             }
@@ -975,13 +1009,8 @@ namespace ProjectARVRPro
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string currentSerialNumber = ProjectARVRProConfig.Instance.SN;
-                if (_objectiveSessionCompleted
-                    || !ObjectiveTestResult.SessionStartTime.HasValue
-                    || !string.Equals(_objectiveSessionSerialNumber, currentSerialNumber, StringComparison.Ordinal))
-                {
-                    InitializeTestSession(currentSerialNumber);
-                }
-                _legacySocketRetryTemplate = legacySocketFlow ? flowTemplate : null;
+                EnsureTestSession(currentSerialNumber);
+                _retryFlow = (flowTemplate, legacySocketFlow);
                 TryCount++;
                 _currentFlowTemplateId = flowTemplate.Id;
                 CurrentFlowResult = new ProjectARVRReuslt { ObjectiveSessionKey = ObjectiveTestResult.ObjectiveSessionKey };
@@ -1013,10 +1042,7 @@ namespace ProjectARVRPro
                 ProcessMeta? cameraOverrideMeta = applyCameraParameterOverride ? runProcessMeta : null;
                 CaptureRuntimeEstimate(flowTemplate, cameraOverrideMeta);
 
-                if (legacySocketFlow)
-                    LoadFlowGraph(flowTemplate);
-                else
-                    await Refresh();
+                LoadFlowGraph(flowTemplate);
                 cancellationToken.ThrowIfCancellationRequested();
 
                 ApplyFlowCameraParameterOverride(cameraOverrideMeta);
@@ -1624,21 +1650,18 @@ namespace ProjectARVRPro
                 SaveFlowResult(CurrentFlowResult, receipt);
                 SaveObjectiveTestResultRecord(CurrentFlowResult);
 
-                TemplateModel<FlowParam>? legacyTemplate = _legacySocketRetryTemplate;
+                var retryFlow = _retryFlow;
                 flowEngine.LoadFromBase64(string.Empty);
-                if (legacyTemplate == null)
-                    await Refresh();
-                else
-                    LoadFlowGraph(legacyTemplate);
+                if (retryFlow is { } previous)
+                    LoadFlowGraph(previous.Template);
 
-                if (TryCount < ProjectARVRProConfig.Instance.TryCountMax)
+                if (TryCount < ProjectARVRProConfig.Instance.TryCountMax && (_luxSession != null || retryFlow.HasValue))
                 {
                     _isFlowLifecycleActive = false;
                     await Task.Delay(200);
                     log.Info("重新尝试运行流程");
                     if (_luxSession != null) _ = RunLuxTemplateAsync();
-                    else if (legacyTemplate != null) _ = RunSingleTemplateAsync(legacyTemplate, legacySocketFlow: true);
-                    else _ = RunTemplate();
+                    else if (retryFlow is { } retry) _ = RunSingleTemplateAsync(retry.Template, retry.LegacySocketFlow);
                     return default;
                 }
                 else
@@ -1778,15 +1801,16 @@ namespace ProjectARVRPro
                         string? sourceImagePath = result.FileName;
                         if (exportConfig.IsSaveLink && !string.IsNullOrWhiteSpace(sourceImagePath))
                         {
+                            string imageRoot = exportConfig.EffectiveImageSavePath;
                             Stopwatch linkSaveStopwatch = Stopwatch.StartNew();
                             bool wasExportPending = IsResultExportPending;
                             IsResultExportPending = true;
                             try
                             {
                                 string linkPath = ProjectImageExportService.BuildOutputDirectory(
-                                    exportConfig.CsvSavePath, exportConfig.SaveByDate, DateTime.Now, result.SN);
+                                    imageRoot, exportConfig.SaveByDate, DateTime.Now, result.SN);
                                 using var linkWrite = ResultStorageSpaceManager.Instance.BeginWrite(
-                                    exportConfig.CsvSavePath, exportConfig.AutoCleanupEnabled, exportConfig.MinimumFreeSpaceGB, linkPath);
+                                    imageRoot, exportConfig.AutoCleanupEnabled, exportConfig.MinimumFreeSpaceGB, linkPath);
                                 await linkWrite.EnsureSpaceAsync();
 
                                 Directory.CreateDirectory(linkPath);
@@ -1794,7 +1818,7 @@ namespace ProjectARVRPro
                             }
                             catch (Exception ex)
                             {
-                                log.Error($"保存原图快捷方式失败，流程={result.Model}，SN={result.SN}，结果输出目录={exportConfig.CsvSavePath}", ex);
+                                log.Error($"保存原图快捷方式失败，流程={result.Model}，SN={result.SN}，图像保存目录={imageRoot}", ex);
                             }
                             finally
                             {
@@ -2034,7 +2058,7 @@ namespace ProjectARVRPro
             string serialNumber = SNtextBox.Text;
             DateTime exportTime = DateTime.Now;
             int objectiveRecordId = ObjectiveTestResultRecordId;
-            bool usesLuxReport = customerOutput.Enabled && CustomTestResultExportService.IsLuxProfile(customerOutput.Profile);
+            bool usesCustomerCsv = customerOutput.Enabled && CustomTestResultExportService.IsCustomerCsvProfile(customerOutput.Profile);
             IReadOnlyList<ProjectARVRReuslt>? exportFlowResults = null;
 
             string csvOutputDirectory = outputConfig.CsvSavePath;
@@ -2050,7 +2074,7 @@ namespace ProjectARVRPro
                 {
                     string filePath = Path.Combine(csvOutputDirectory, ProjectARVRResultCsvExporter.BuildFileName(serialNumber, exportTime));
                     string currentSnDirectory = ProjectImageExportService.BuildOutputDirectory(
-                        outputConfig.CsvSavePath, outputConfig.SaveByDate, exportTime, serialNumber);
+                        customerOutput.ImageDirectory, outputConfig.SaveByDate, exportTime, serialNumber);
                     using var csvWrite = ResultStorageSpaceManager.Instance.BeginWrite(
                         outputConfig.CsvSavePath, outputConfig.AutoCleanupEnabled, outputConfig.MinimumFreeSpaceGB, currentSnDirectory, filePath);
                     await csvWrite.EnsureSpaceAsync();
@@ -2059,8 +2083,8 @@ namespace ProjectARVRPro
                     WriteAutomaticResultCsv(filePath, ObjectiveTestResult, outputConfig.UseLegacyARVROutput, () =>
                     {
                         exportFlowResults = ViewResultManager.GetObjectiveTestFlowResults(objectiveRecordId);
-                        // An extension's CSV extractor can modify its input. Preserve the saved rows for the LUX report.
-                        return usesLuxReport ? exportFlowResults.Select(static result => result.CopyForCsvExport()) : exportFlowResults;
+                        // An extension's CSV extractor can modify its input. Preserve the saved rows for the customer CSV.
+                        return usesCustomerCsv ? exportFlowResults.Select(static result => result.CopyForCsvExport()) : exportFlowResults;
                     });
                 }
                 catch (Exception ex)
@@ -2688,7 +2712,7 @@ namespace ProjectARVRPro
             SourceTiffCompression sourceTiffCompression = config.SourceTiffCompressionMode;
             string? resultFileNameTemplate = config.UseFlowNameForResultImage ? config.ResultImageFileNameTemplate : null;
             string? sourceFileNameTemplate = config.UseFlowNameForSourceImage ? config.SourceImageFileNameTemplate : null;
-            string outputRoot = config.CsvSavePath;
+            string outputRoot = config.EffectiveImageSavePath;
             bool saveByDate = config.SaveByDate;
             bool autoCleanupEnabled = config.AutoCleanupEnabled;
             int minimumFreeSpaceGB = config.MinimumFreeSpaceGB;
@@ -2990,10 +3014,14 @@ namespace ProjectARVRPro
 
         private void ProjectConfig_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (!string.IsNullOrEmpty(e.PropertyName) && !ResultOverlayConfigNames.Contains(e.PropertyName))
-                return;
+            string? propertyName = e.PropertyName;
+            if (string.IsNullOrEmpty(propertyName) || propertyName is nameof(ProjectARVRProConfig.ShowOnlyActiveGroupFlowTemplates) or nameof(ProjectARVRProConfig.TemplateItemSource))
+                RefreshFlowTemplatePicker();
+            else if (propertyName == nameof(ProjectARVRProConfig.TemplateSelectedIndex))
+                _flowTemplatePicker?.RestoreSelection(ProjectConfig.TemplateSelectedIndex);
 
-            ApplyResultOverlayConfig();
+            if (string.IsNullOrEmpty(propertyName) || ResultOverlayConfigNames.Contains(propertyName))
+                ApplyResultOverlayConfig();
         }
 
         public void GenoutputText(ProjectARVRReuslt result)
@@ -3196,7 +3224,7 @@ namespace ProjectARVRPro
                     // Reset state for this template run
                     TryCount = 0;
 
-                    await Refresh();
+                    LoadFlowGraph(templateParam);
 
                     ApplyFlowCameraParameterOverride(meta);
 
@@ -3471,6 +3499,7 @@ namespace ProjectARVRPro
             ImageView.ExternalRenderCompleted -= ImageView_ExternalRenderCompleted;
             ViewResluts.CollectionChanged -= ViewResults_CollectionChanged;
             ProjectConfig.PropertyChanged -= ProjectConfig_PropertyChanged;
+            _flowTemplatePicker.Dispose();
             DisPlayManager.GetInstance().IDisPlayControls.CollectionChanged -= DisplayControls_CollectionChanged;
             foreach (ViewConfigBase config in ConfigHandler.GetInstance().Configs.Values.OfType<ViewConfigBase>())
                 config.PropertyChanged -= ViewRefreshConfig_PropertyChanged;

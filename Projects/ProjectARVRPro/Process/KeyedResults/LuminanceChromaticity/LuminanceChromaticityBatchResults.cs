@@ -8,6 +8,7 @@ using MQTTMessageLib.Algorithm;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process.Uniformity;
+using ProjectARVRPro.Recipe;
 using System.Globalization;
 using System.IO;
 
@@ -83,14 +84,39 @@ internal sealed class LuminanceChromaticityBatchResults
 
     internal static double ReadMeasuredLuminance(PoiResultCIExyuvData point)
     {
-        string? payload = point.POIPointResultModel.Value;
-        if (string.IsNullOrWhiteSpace(payload)
-            || !JObject.Parse(payload).TryGetValue(nameof(POIResultDataCIExyuv.Y), StringComparison.Ordinal, out var token)
-            || !TryReadFiniteMeasurement(token, out _)
-            || !double.IsFinite(point.Y))
+        ReadRawLuminance(point.POIPointResultModel);
+        if (!double.IsFinite(point.Y))
             throw new InvalidDataException($"点位 [{point.Name}] 缺少有限的实测亮度 Y。");
 
         return point.Y;
+    }
+
+    internal static double ReadRawLuminance(PoiPointResultModel point)
+    {
+        string? payload = point.Value;
+        if (string.IsNullOrWhiteSpace(payload)
+            || !JObject.Parse(payload).TryGetValue(nameof(POIResultDataCIExyuv.Y), StringComparison.Ordinal, out var token)
+            || !TryReadFiniteMeasurement(token, out double measured))
+            throw new InvalidDataException($"点位 [{point.PoiName}] 缺少有限的实测亮度 Y。");
+
+        return measured;
+    }
+
+    internal static ObjectiveTestItem CreateLuminanceItem(string name, double value, RecipeBase recipe)
+    {
+        double corrected = recipe.Apply(value);
+        if (!double.IsFinite(corrected))
+            throw new InvalidDataException($"亮度统计项 [{name}] 的配方修正值无效。");
+
+        return new ObjectiveTestItem
+        {
+            Name = name,
+            Value = corrected,
+            TestValue = corrected.ToString("F4"),
+            Unit = "nit",
+            LowLimit = recipe.Min,
+            UpLimit = recipe.Max
+        };
     }
 
     private static bool TryReadFiniteMeasurement(JToken token, out double numeric)

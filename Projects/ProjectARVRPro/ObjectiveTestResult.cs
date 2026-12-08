@@ -8,6 +8,7 @@ using ProjectARVRPro.Process.MTF.MTF07.MTFH;
 using ProjectARVRPro.Process.MTF.MTF07.MTFV;
 using ProjectARVRPro.Process.MTF.MTFHV;
 using ProjectARVRPro.Process.MTF.MTFHV048;
+using ProjectARVRPro.Process.MTF.MTFHV0478_5;
 using ProjectARVRPro.Process.MTF.MTFHV058;
 using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
@@ -56,6 +57,10 @@ namespace ProjectARVRPro
         [DisplayName("圆环鬼影")]
         public Dictionary<string, Process.Ghost.RingGhostTestResult> RingGhostTestResults { get; set; } = new();
 
+        [DisplayName("杂散光")]
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public Dictionary<string, ObjectiveTestItem>? StrayLightTestResults { get; set; }
+
         [DisplayName("拖影亮度比")]
         public Dictionary<string, Process.Ghost.DragGhostTestResult> DragGhostTestResults { get; set; } = new();
         public bool ShouldSerializeDragGhostTestResults() => DragGhostTestResults is { Count: > 0 };
@@ -77,6 +82,10 @@ namespace ProjectARVRPro
 
         [DisplayName("MTF048")]
         public List<MTFHV048TestResult> MTFHV048TestResults { get; set; } = new List<MTFHV048TestResult>();
+
+        [DisplayName("MTFHV 0478_5")]
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public Dictionary<string, MTFHV0478_5TestResult>? MTFHV0478_5TestResults { get; set; }
 
         [DisplayName("MTF058")]
         public List<MTFHV058TestResult> MTFHV058TestResults { get; set; } = new List<MTFHV058TestResult>();

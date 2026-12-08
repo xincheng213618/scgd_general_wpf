@@ -30,6 +30,10 @@ public sealed record ObjectiveTestCsvRow(
 
     public string ToCsvLine() => FormatCsvLine(TestScreen, TestItem, TestValue, Unit, LowerLimit, UpperLimit, TestResult);
 
+    internal static ObjectiveTestCsvRow Unavailable(string screen, string name, ObjectiveTestItem item, double scale) =>
+        new(screen, name, "", "", item.Unit ?? "", (item.LowLimit * scale).ToString("R", CultureInfo.InvariantCulture),
+            (item.UpLimit * scale).ToString("R", CultureInfo.InvariantCulture), "fail");
+
     internal static string FormatCsvLine(params string?[] fields) => string.Join(",", fields.Select(EscapeCsvField));
 
     internal static string EscapeCsvField(string? field)
@@ -46,27 +50,33 @@ public static class ObjectiveTestCsvRowCollector
     public static IReadOnlyList<ObjectiveTestCsvRow> FromJson<TResult>(string? json, string testScreen)
         where TResult : class
     {
-        if (string.IsNullOrWhiteSpace(json) || string.IsNullOrWhiteSpace(testScreen))
+        if (string.IsNullOrWhiteSpace(testScreen))
             return Array.Empty<ObjectiveTestCsvRow>();
+        return FromObject(ReadResult<TResult>(json), testScreen, useUniformityDisplayUnits: true);
+    }
 
-        TResult? result;
+    internal static TResult? ReadResult<TResult>(string? json) where TResult : class
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+
         try
         {
-            result = JsonConvert.DeserializeObject<TResult>(json);
+            return JsonConvert.DeserializeObject<TResult>(json);
         }
         catch (JsonException)
         {
-            return Array.Empty<ObjectiveTestCsvRow>();
+            return null;
         }
-
-        return FromObject(result, testScreen, useUniformityDisplayUnits: true);
     }
 
     internal static IReadOnlyList<ObjectiveTestCsvRow> FromReader<TResult>(TextReader text, string testScreen)
-        where TResult : class
+        where TResult : class => FromObject(ReadResult<TResult>(text), testScreen, useUniformityDisplayUnits: true);
+
+    internal static TResult? ReadResult<TResult>(TextReader text) where TResult : class
     {
         if (JsonConvert.DefaultSettings != null)
-            return FromJson<TResult>(text.ReadToEnd(), testScreen);
+            return ReadResult<TResult>(text.ReadToEnd());
 
         using var json = new JsonTextReader(text) { CloseInput = false };
         var serializer = JsonSerializer.Create();
@@ -84,7 +94,7 @@ public static class ObjectiveTestCsvRowCollector
         // A JSON error or early parser exit must still surface corruption in the compressed tail.
         Span<char> buffer = stackalloc char[1024];
         while (text.Read(buffer) > 0) { }
-        return FromObject(result, testScreen, useUniformityDisplayUnits: true);
+        return result;
     }
 
     internal static IReadOnlyList<ObjectiveTestCsvRow> FromObject(object? result, string testScreen, bool useUniformityDisplayUnits = false)
@@ -202,6 +212,7 @@ public static class ObjectiveTestCsvRowCollector
     private static ObjectiveTestCsvRow CreateItemRow(string testScreen, string fallbackItemName, ObjectiveTestItem item, double scale = 1)
     {
         string itemName = string.IsNullOrWhiteSpace(item.Name) ? fallbackItemName : item.Name;
+        if (item.MeasurementUnavailable) return ObjectiveTestCsvRow.Unavailable(testScreen, itemName, item, scale);
         string rawValue = item.Value.ToString("R", CultureInfo.InvariantCulture);
         string metricValue = string.IsNullOrWhiteSpace(item.TestValue)
             ? rawValue

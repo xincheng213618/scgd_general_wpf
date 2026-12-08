@@ -208,7 +208,8 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <DockPanel x:Name="ExecutionToolbar" Margin="0,0,0,5">
-                        <ComboBox  x:Name="FlowTemplate" Height="10" SelectedIndex="{Binding TemplateSelectedIndex}" ItemsSource="{Binding TemplateItemSource}" SelectedValuePath="Value" DisplayMemberPath="Key" Width="200" HorizontalAlignment="Left" />
+                        <ComboBox x:Name="FlowTemplate" Height="10" DisplayMemberPath="Key" Width="200" HorizontalAlignment="Left"
+                                  DropDownOpened="FlowTemplate_DropDownOpened" />
                         <Button Width="30" Margin="5,0" HorizontalAlignment="Left"
                                 Style="{DynamicResource CV.Button.SettingsIcon}" Content="&#xE713;"
                                 FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
@@ -216,7 +217,21 @@
                                 AutomationProperties.Name="{display:DisplayText Key='打开流程模板'}"/>
                         <Grid Width="30" >
                             <Image Source="{DynamicResource DrawingImageEdit}" Width="15" Margin="0" />
-                            <Button x:Name="ButtonEdit" Background="Transparent" BorderThickness="0" Command="{Binding OpenFlowEngineToolCommand}"/>
+                            <Button x:Name="ButtonEdit" Background="Transparent" BorderThickness="0" Command="{Binding OpenFlowEngineToolCommand}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding ShowOnlyActiveGroupFlowTemplates}" Value="True" />
+                                                    <Condition Binding="{Binding ElementName=FlowTemplate, Path=SelectedIndex}" Value="-1" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="IsEnabled" Value="False" />
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                         </Grid>
                         <DockPanel DockPanel.Dock="Left" HorizontalAlignment="Right" Margin="20,0,0,0">
                             <TextBox x:Name="SNtextBox" Text="{Binding SN,UpdateSourceTrigger=PropertyChanged}" Width="230" Style="{StaticResource TextBox.Small}" FontFamily="Courier New"  AcceptsReturn="True"  PreviewKeyDown="SNtextBox_PreviewKeyDown"/>

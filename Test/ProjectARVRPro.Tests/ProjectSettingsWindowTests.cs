@@ -1,5 +1,6 @@
 using ColorVision.Themes;
 using ColorVision.Engine.Services;
+using Newtonsoft.Json;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,6 +16,32 @@ namespace ProjectARVRPro.Tests;
 [Collection(nameof(FlowExecutionStatusTestGroup))]
 public sealed class ProjectSettingsWindowTests
 {
+    [Fact]
+    public void ActiveGroupFlowTemplateFilterIsOffByDefaultAndSavesFromDisplaySettings()
+    {
+        RunUi(true, () =>
+        {
+            var project = JsonConvert.DeserializeObject<ProjectARVRProConfig>("{}")!;
+            int saves = 0;
+            var window = CreateWindow(new(project, new ViewResultManagerConfig(), false), ProjectSettingsPage.Display, 840, () => saves++);
+            try
+            {
+                window.Show();
+                Pump();
+                var toggle = FindEditor<ToggleButton>(window, nameof(ProjectARVRProConfig.ShowOnlyActiveGroupFlowTemplates));
+                Assert.False(toggle.IsChecked);
+                Assert.False(project.ShowOnlyActiveGroupFlowTemplates);
+                toggle.IsChecked = true;
+                Pump();
+                Assert.True(project.ShowOnlyActiveGroupFlowTemplates);
+                Assert.Equal(1, saves);
+                var restored = JsonConvert.DeserializeObject<ProjectARVRProConfig>(JsonConvert.SerializeObject(project))!;
+                Assert.True(restored.ShowOnlyActiveGroupFlowTemplates);
+            }
+            finally { window.Close(); }
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -303,6 +330,43 @@ public sealed class ProjectSettingsWindowTests
                 Assert.False(results.IsSaveSourceImage);
                 Assert.Equal(2, saves);
                 Assert.Equal(Visibility.Collapsed, ((TextBlock)window.FindName("StatusText")).Visibility);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public void ImageDirectoryEditorAppearsWhenImagesStopFollowingTheResultDirectory()
+    {
+        RunUi(true, () =>
+        {
+            const string resultDirectory = @"\\server\share\results";
+            const string imageDirectory = @"D:\InspectionImages";
+            var results = new ViewResultManagerConfig { CsvSavePath = resultDirectory };
+            var window = CreateWindow(new(new(), results, true), ProjectSettingsPage.Images, 840, () => { });
+            try
+            {
+                window.Show();
+                Pump();
+                var follow = FindEditor<ToggleButton>(window, nameof(ViewResultManagerConfig.FollowResultDirectoryForImages));
+                var path = FindEditor<TextBox>(window, nameof(ViewResultManagerConfig.ImageSavePath));
+                Assert.True(follow.IsChecked);
+                Assert.False(path.IsVisible);
+
+                follow.IsChecked = false;
+                Pump();
+                Assert.True(path.IsVisible);
+                path.Text = imageDirectory;
+                path.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+                Pump();
+                Assert.False(results.FollowResultDirectoryForImages);
+                Assert.Equal(imageDirectory, results.EffectiveImageSavePath);
+
+                follow.IsChecked = true;
+                Pump();
+                Assert.False(path.IsVisible);
+                Assert.Equal(imageDirectory, results.ImageSavePath);
+                Assert.Equal(resultDirectory, results.EffectiveImageSavePath);
             }
             finally { window.Close(); }
         });

@@ -83,6 +83,11 @@ namespace ProjectARVRPro
         public int StepIndex { get => _StepIndex; set { _StepIndex = value; OnPropertyChanged(); } }
         private int _StepIndex = 0;
 
+        [DisplayName("流程下拉仅显示当前组"), Category("界面")]
+        [Description("开启后，主窗口的流程下拉框仅显示当前流程组引用的模板。")]
+        public bool ShowOnlyActiveGroupFlowTemplates { get => _showOnlyActiveGroupFlowTemplates; set => SetProperty(ref _showOnlyActiveGroupFlowTemplates, value); }
+        private bool _showOnlyActiveGroupFlowTemplates;
+
         [DisplayName("显示日志栏"), Category("界面")]
         public bool LogControlVisibility { get => _LogControlVisibility; set { _LogControlVisibility = value; OnPropertyChanged(); } }
         private bool _LogControlVisibility = true;

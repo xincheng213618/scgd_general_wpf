@@ -83,12 +83,22 @@ namespace ProjectARVRPro
 
             CollectDynamicItems(result.DynamicTestResults, addMetric);
             CollectKeyedObjects(result.DynamicMTFHV058TestResults, addMetric);
+            if (result.MTFHV0478_5TestResults != null)
+                foreach (var (screen, mtf) in result.MTFHV0478_5TestResults)
+                    foreach (var item in mtf?.Items ?? [])
+                        AddItem(screen, item.Name, item, addMetric);
             CollectKeyedObjects(result.MTFH07TestResults, addMetric);
             CollectKeyedObjects(result.MTFV07TestResults, addMetric);
             CollectKeyedObjects(result.LuminanceChromaticityTestResults, addMetric);
             CollectKeyedObjects(result.LuminanceChromaticityYWTestResults, addMetric);
             CollectKeyedObjects(result.FieldOfViewTestResults, addMetric);
             CollectKeyedObjects(result.RingGhostTestResults, addMetric);
+            if (result.StrayLightTestResults != null)
+            {
+                foreach (var (screen, item) in result.StrayLightTestResults)
+                    if (item != null)
+                        AddItem(screen, StrayLightProcess.MetricName, item, addMetric);
+            }
             CollectKeyedObjects(result.DragGhostTestResults, addMetric);
             CollectKeyedObjects(result.ChessboardTestResults, addMetric);
             CollectDynamicPois(result.DynamicPoixyuvDatas, addMetric);
@@ -112,12 +122,14 @@ namespace ProjectARVRPro
                    propertyName == nameof(ObjectiveTestResult.DynamicScreenDefectResults) ||
                    propertyName == nameof(ObjectiveTestResult.DynamicRgbCrossResults) ||
                    propertyName == nameof(ObjectiveTestResult.DynamicMTFHV058TestResults) ||
+                   propertyName == nameof(ObjectiveTestResult.MTFHV0478_5TestResults) ||
                    propertyName == nameof(ObjectiveTestResult.MTFH07TestResults) ||
                    propertyName == nameof(ObjectiveTestResult.MTFV07TestResults) ||
                    propertyName == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                   propertyName == nameof(ObjectiveTestResult.StrayLightTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.ChessboardTestResults);
         }
@@ -241,7 +253,7 @@ namespace ProjectARVRPro
             Action<string, string, string> addMetric)
         {
             string itemName = string.IsNullOrWhiteSpace(item.Name) ? fallbackItemName : item.Name;
-            string value = string.IsNullOrWhiteSpace(item.TestValue)
+            string value = item.MeasurementUnavailable ? string.Empty : string.IsNullOrWhiteSpace(item.TestValue)
                 ? item.Value.ToString("R", CultureInfo.InvariantCulture)
                 : item.TestValue;
             AddMetric(testName, itemName, value, addMetric);

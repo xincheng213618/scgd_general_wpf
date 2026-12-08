@@ -125,8 +125,6 @@ public partial class ProjectSettingsWindow : Window
                 Margin = new Thickness(2, 0, 0, 10), ToolTip = section.Description };
             AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level1);
             panel.Children.Add(heading);
-            if (section.Id == ProjectSettingsPage.Images)
-                panel.Children.Add(new TextBlock { Text = LocalizedText.Get("图像保存在“结果保存”指定的目录。"), Margin = new Thickness(0, 0, 0, 10) });
             foreach (var group in section.Groups)
             {
                 var normalProperties = group.Properties.Where(property => property.GetCustomAttribute<CategoryAttribute>()?.Category != "结果编号").ToArray();

@@ -170,6 +170,11 @@ namespace ProjectARVRPro.Process.W255
                 if (!TryPopulateUniformity(ctx, testResult, hasLuminanceUniformity, hasColorUniformity))
                     throw new InvalidDataException("未能计算有效的亮度和色度均匀性。");
 
+                var luminances = testResult.ViewPoixyuvDatas.Select(LuminanceChromaticityBatchResults.ReadMeasuredLuminance).ToArray();
+                testResult.MaximumLuminance = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(testResult.MaximumLuminance), luminances.Max(), recipeConfig.MaximumLuminance);
+                testResult.MinimumLuminance = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(testResult.MinimumLuminance), luminances.Min(), recipeConfig.MinimumLuminance);
+                ctx.Result.Result &= testResult.MaximumLuminance.TestResult && testResult.MinimumLuminance.TestResult;
+
                 ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
                 // The view model is local to Execute. Its objective items now belong to the session result.
                 ctx.ObjectiveTestResult.W255TestResult = testResult.CreateObjectiveResult();
@@ -339,6 +344,12 @@ namespace ProjectARVRPro.Process.W255
             outtext += $"Color_uniformity:{FormatUniformityValue(testResult.ColorUniformity)} LowLimit:{testResult.ColorUniformity.LowLimit} UpLimit:{testResult.ColorUniformity.UpLimit},Rsult{(testResult.ColorUniformity.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
             outtext += $"ColorCenterRmsToD65:{testResult.ColorCenterRmsToD65.TestValue} LowLimit:{testResult.ColorCenterRmsToD65.LowLimit} UpLimit:{testResult.ColorCenterRmsToD65.UpLimit},Rsult{(testResult.ColorCenterRmsToD65.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
             outtext += $"CenterCorrelatedColorTemperature:{testResult.CenterCorrelatedColorTemperature.TestValue} LowLimit:{testResult.CenterCorrelatedColorTemperature.LowLimit} UpLimit:{testResult.CenterCorrelatedColorTemperature.UpLimit},Rsult{(testResult.CenterCorrelatedColorTemperature.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
+
+            foreach (var item in new[] { testResult.MaximumLuminance, testResult.MinimumLuminance })
+            {
+                if (item != null)
+                    outtext += $"{item.Name}:{item.TestValue} {item.Unit} LowLimit:{item.LowLimit} UpLimit:{item.UpLimit},Result:{(item.TestResult ? "PASS" : "FAIL")}{Environment.NewLine}";
+            }
 
             outtext += $"HorizontalFieldOfViewAngle:{testResult.HorizontalFieldOfViewAngle.TestValue} LowLimit:{testResult.HorizontalFieldOfViewAngle.LowLimit} UpLimit:{testResult.HorizontalFieldOfViewAngle.UpLimit} ,Rsult{(testResult.HorizontalFieldOfViewAngle.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
             outtext += $"VerticalFieldOfViewAngle:{testResult.VerticalFieldOfViewAngle.TestValue} LowLimit:{testResult.VerticalFieldOfViewAngle.LowLimit} UpLimit:{testResult.VerticalFieldOfViewAngle.UpLimit},Rsult{(testResult.VerticalFieldOfViewAngle.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";

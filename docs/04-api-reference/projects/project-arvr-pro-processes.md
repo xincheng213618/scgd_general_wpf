@@ -25,6 +25,8 @@ ARVRPro 用流程组组织测试顺序，用处理类型解释 Engine 输出，�
 
 `FindProcessMetaForTemplate` 先在活动组查找，再查流程解析映射，模板名忽略大小写，取首个具有处理实例的匹配项。该查找不检查 `IsEnabled`；步骤是否执行与能否作为解析映射命中是不同判断。
 
+在 **模组检测设置 → 界面显示** 开启 **流程下拉仅显示当前组** 后，检测窗口右上角只列出底部当前组关联的流程模板。组内禁用步骤的模板仍可从下拉框选择单独测试。开关默认关闭，仅应用于这个下拉框；流程组配置、一键执行和外部指令仍使用各自原有的流程选择规则。
+
 运行中的结果优先使用该次启动选定的处理实例。历史记录的解析、判定和导出优先根据保存的处理类型和配置快照恢复实例，不能假设修改今天的 Recipe 就会重新解释全部历史结果；结果图片回看在当前流程仍映射到相同处理类型时，使用当前实例的显示配置，使绘制开关和标签模板可以立即调整。
 
 流程和批次重放通过 `IProcessExecutionContext` 使用该批次的数据库读取采集图、算法主记录及明细。屏幕缺陷、POI、FOV、MTF、畸变和 Demura 等解析沿用此连接。切换数据库后，同号的图像或明细不会补入正在处理的批次；原库数据缺失或读取失败时按该解析器的缺测规则处理。独立调用无参上下文或 `DemuraAoiParser.ParseAsync(int, …)` 仍使用已配置的连接。
@@ -156,6 +158,7 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | 固定白场 | `White255Process`，`W255/` | 白场亮色度、均匀性等结果 |
 | 固定视场角 | `White51Process`，`W51/` | 读取 FOV 输出并写入 W51 结果 |
 | 黑场与 FOFO | `BlackProcess`，`Black/` | 黑场需有可读的 POI 实测点位，任一黑场 POI 主记录执行失败或缺测时清除本步旧输出。已有 W255 时，普通 FOFO 使用两场中心亮度，黑场中心由 `Key_Center` 指定。`IsUsingNing` 要求各黑场点有有限的实测 `Y`，按两场全点亮度之和计算一次。单独黑场保留点位，省略 FOFO |
+| 黑态亮度 | `BlackLuminanceProcess`，`BlackLuminance/` | 添加独立流程步骤，选择全屏纯黑的采集和 POI 测量模板。Recipe 单独配置最大、最小亮度，输出画面名为 `BlackLuminance` |
 | 按 Key 亮色度 | `LuminanceChromaticityProcess`，`KeyedResults/LuminanceChromaticity/` | 独立输出 Key、中心点 Key；`Key=White` 同时写入 W255 兼容结果 |
 | YW 亮色度 | `LuminanceChromaticityYWProcess`，同上 | 12×7 与 8×7 两组 POI、均匀性及独立 Recipe；同批次同点数候选重复时取结果主表 Id 最大的后生成结果 |
 | 按 Key 视场角 | `FieldOfViewProcess`，`KeyedResults/FieldOfView/` | 水平、垂直、对角 FOV；`Key=White` 同时写入 W51 兼容结果 |
@@ -166,9 +169,11 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | 十字 RGB 分离 | `RgbCrossProcess`，`OpticCenter/` | 与原十字/光学中心同属“光学与几何”；读取 JSON、绘制 RGB 边缘，可选在本项目判定 |
 | 圆环鬼影 | `RingGhostProcess`，`Ghost/` | 在“缺陷检测”分类读取本地圆环结果，对外输出 GMR1/GMR2，正常未检出为 0 |
 | 动态 POI | `PoiDynamicProcess`，`POI/` | 解析当前批次的 `POI_XYZ`。填写“算法名称过滤”后，仅汇总 `TName` 包含该文本的记录，忽略大小写。没有匹配点位时，默认判失败并清除本步旧输出。关闭“无关注点判失败”后可保留空结果 |
+| 杂散光 | `StrayLightProcess`，`POI/` | 按主像和杂散光 POI 亮度计算比值，背景光可选 |
 | 通用 MTF | `MTFProcess`，`MTF/` | 判定 MTF 2.0 的 `result[].mtfValue`，至少需要一个实测点。缺测、非有限值或匹配平铺的记录执行码非零时失败，并清除该输出 Key。实测零值按配方判断 |
 | VR MTF 分区 | `VRMtfPartitionProcess`，`MTF/VRPartition/` | H/V 实例分别配置网格、圆环及输出 Key，各区 Min/Max/Average 使用独立 Recipe |
 | HV 特殊图案 | `MTFHVProcess` / `MTFHV048Process` / `MTFHV058Process` | 分别对应 0368、048、058 点位方案 |
+| MTFHV 0478_5 | ARVR → MTF | 狮子项目 0F、0.4F、0.7F、0.85F 共 11 个点位，每点分别判定 H/V |
 | 动态 HV | `MTFHVDynamicProcess` | 至少需要一个命名的 `resultChild` 分组，每组须有有限的 `horizontalAverage` 和 `verticalAverage`。H/V 各按配方判定，实测零值有效。缺测、无效数据或匹配分组的记录执行码非零时失败，并清除该输出 Key。两种通用解析优先按明细确定角色，缺少可用明细时只使用本地 `StripeMtf` 显式图案，无法归属的非零执行码记录警告 |
 | 058 条纹 | `MTFHProcess` / `MTFVProcess` | 横条纹或竖条纹的 058 方案 |
 | 07 条纹 | `MTFH07Process` / `MTFV07Process` | 中心 0F 和四角 0.7F，共五个点位 |
@@ -176,6 +181,14 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | AOI | `AOIProcess` | OLED AOI 结果。同一 SN 的原图和算法附件保存在同一目录。已有同名文件时，新附件使用 `_2`、`_3` 等后缀，已有证据保留 |
 | Demura | `DemuraProcess` / `DemuraAoiProcess` | 补偿准备与[烧录](./project-arvr-pro-demura.md)，或补偿后的 AOI 判定。选中的 W255 图像关联记录执行码非零时，跳过该图像的均匀性计算。W255 必需时报告数据错误，选配时记录警告。执行码缺省的旧记录继续校验图像 |
 | 空处理 | `BlankProcess` | 无业务解析的回退处理，不作为普通处理类型选项展示 |
+
+### 杂散光 POI
+
+在流程步骤或解析映射选择 **杂散光**。同一流程使用现有 POI 节点测量 ROI 并保存 `POI_XYZ` 到数据库。
+
+- 主像和杂散光必填，各组至少填写模板名或点位名。背景光的模板和点位都留空时，背景光按 `0` 计算，CSV 省略背景光点位行。在 **Process** 点击 **编辑点位列表** 逐项增删，或粘贴用逗号、中文逗号或换行分隔的点位全名。只填模板时取其全部点位。匹配忽略大小写和首尾空格。使用「关注点布点(Re) → 校正+实时 POI」时，模板名留空，按结果点名分组。
+- 各组取 Y 亮度算术平均。`Lstray light =（杂散光均值 − 背景光均值）÷ 主像均值 × 100%`，保留带符号的结果。**Recipe → 杂散光上限 (%)** 默认 `0.1`，等于上限时通过。主像均值须大于零。缺少点位、亮度无效或分组重叠时，步骤报告原因并清除该前缀的旧点位结果。
+- 标准 CSV 和 SZ CSV 写入 `Lstray light`（`%`），并保留现有分组 POI 明细。SZ 遇到无效测量时比值留空并标记 `fail`。默认上报画面名为 `StrayLight`，分组点位在 `StrayLight_MainImage`、`StrayLight_BackgroundLight`、`StrayLight_Signal` 下。历史结果使用测量时保存的分组、比值和上限。
 
 ### VR MTF 分区
 
@@ -187,12 +200,26 @@ H/V 使用两个独立实例和不同输出 Key，如 `VRMTFH`、`VRMTFV`。迁�
 
 配置完成后用现场 Flow 和测量批次核对点名排序及网格方向。
 
+### MTFHV 0478_5
+
+在流程步骤或解析映射中选择 **ARVR → MTF → MTFHV 0478_5**，上游沿用现有分组 H/V MTF 节点。解析读取 MTF 2.0 的 `resultChild`，用分组的 `horizontalAverage`、`verticalAverage` 分别作为 H、V 实测值。有多份 MTF 结果时可配置结果主记录名称筛选。上游分组按下表使用点位全名。
+
+| 视场 | 分组点名（报表顺序） | Recipe 默认下限 |
+| --- | --- | --- |
+| 0F | `Center_0F` | 0.6 |
+| 0.4F | `Left_0.4F`、`Up_0.4F`、`Right_0.4F`、`Down_0.4F` | 0.5 |
+| 0.7F | `Left_0.7F`、`Right_0.7F` | 0.4 |
+| 0.85F | `LeftUp_0.85F`、`RightUp_0.85F`、`RightDown_0.85F`、`LeftDown_0.85F` | 0.3 |
+
+配方按视场配置四个下限，H/V 共用一个上限，默认 `1`。每个测量值必须严格大于所在视场的下限，且严格小于上限，等于任一边界时判失败。11 个点的 22 个方向全部通过，步骤才通过。缺测或无效的方向数值留空并判失败。现场需核对各视场的实际采样位置及直径 4° 的采样区域，解析按上游返回的点名和实测值判定。
+
 ### 解析 Key 与输出 Key
 
 解析 Key 用于匹配 Engine 已产生的结果名称；输出 Key 用于区分项目聚合结果中的不同画面，不能互相替代。
 
 - 按 Key 亮色度默认 `Key=White`、`CenterKey=P_5`。固定 W255 默认 `Key_Center=P_5`。若 W25 模板使用 `P_9`，按实际点名配置。中心点必须包含有限的 `Y`、`x`、`y`、`u`、`v`、`CCT` 实测值。实测零值沿用既有非正值处理和配方判断。中心色温 K/B 修正后参与步骤判定，默认范围为 6000–7000 K，边界值通过，限值为 0 的一侧不限。
-- 按 Key 亮色度对当前 POI 的修正后亮度计算 `AverageLuminance`、`MaximumLuminance`、`MinimumLuminance`，使用 nit。三项分别应用自己的 Recipe K/B，按各自上下限参与步骤和批次判定。边界值通过，默认 `0/0` 表示两侧不限。值、限值和判定随结果详情、标准 CSV 和嵌套 Socket 结果输出，旧快照缺少的项目省略。
+- 固定 W255 和按 Key 亮色度对当前 POI 修正后的实测亮度计算 `MaximumLuminance`、`MinimumLuminance`，单位为 nit。按 Key 亮色度还计算 `AverageLuminance`。各项在 Recipe 中分别应用自己的 K/B，按各自上下限参与步骤和批次判定。边界值通过，默认 `0/0` 表示两侧不限。值、限值和判定随结果详情、标准 CSV 和嵌套 Socket 结果输出，旧快照缺少的项目省略。
+- 黑态亮度从该步骤的 `POI_XYZ` 或 `POI_Y` 读取实测 Y，保留实测零值。最大、最小亮度各自应用 Recipe K/B 和上下限，默认两侧不限，显示在结果详情和标准 CSV。任一 POI 主记录执行失败、明细为空或点位缺少实测 Y 时，本步骤失败并清除 `BlackLuminance` 旧输出。需要同时测 FOFO 时，单独保留原黑画面步骤。
 - 固定 W255 在没有 FOV 主记录时仍可执行亮色度判定，标准步骤 CSV 省略未测量的视场角。批次中有 FOV 时逐条校验，执行码缺省的旧记录和执行码为 `0` 的记录均须有且仅有一条结果明细，包含有限的 `clolorVisionH_Fov`、`clolorVisionV_Fov`、`D_Fov`。实测零值参与正常配方判定，并保留在 CSV 中。任一记录执行码非零、明细不完整或实测值无效时，W255 解析失败并清除本步骤的旧输出。
 - 固定 W255、按 Key 亮色度和 YW 的均匀性在快照中保留比例。标准步骤 CSV 与旧聚合的标准导出按快照单位写值和上下限，单位为 `%` 时将比例乘以 100，小数模式直接写比例。历史重放以保存的单位为准。LUX 客户 CSV 和批次指标继续沿用各自的取值格式。
 - Demura AOI 的 `W255LuminanceUniformity` 在标准步骤 CSV 中也按百分数输出测量值和上下限。光谱仪原生百分数直接使用实测值。

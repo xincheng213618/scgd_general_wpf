@@ -2,6 +2,8 @@ using ColorVision.ImageEditor;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
+using Newtonsoft.Json;
+using ProjectARVRPro.Exports;
 using ProjectARVRPro.ImageExport;
 using System.IO;
 using System.Windows.Media;
@@ -11,6 +13,33 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class ProjectImageExportServiceTests
 {
+    [Fact]
+    public void ExistingImageLayoutsFollowTheResultDirectoryUntilAnIndependentDirectoryIsSet()
+    {
+        const string resultDirectory = @"D:\Production\ARVR";
+        const string imageDirectory = @"E:\InspectionImages";
+        var config = JsonConvert.DeserializeObject<ViewResultManagerConfig>(
+            """{"CsvSavePath":"D:\\Production\\ARVR","SaveByDate":true}""")!;
+        var time = new DateTime(2026, 12, 7, 10, 30, 15);
+
+        Assert.True(config.FollowResultDirectoryForImages);
+        Assert.Equal(Path.Combine(resultDirectory, "2026-12-07", "SN42"), BuildDirectory());
+
+        config.FollowResultDirectoryForImages = false;
+        Assert.Equal(Path.Combine(resultDirectory, "2026-12-07", "SN42"), BuildDirectory());
+        config.ImageSavePath = imageDirectory;
+        Assert.Equal(Path.Combine(imageDirectory, "2026-12-07", "SN42"), BuildDirectory());
+        Assert.Equal(resultDirectory, CustomTestResultExportOptions.Capture(config, useResultDirectory: true).Directory);
+
+        config.SaveByDate = false;
+        Assert.Equal(Path.Combine(imageDirectory, "SN42"), BuildDirectory());
+        config.FollowResultDirectoryForImages = true;
+        Assert.Equal(Path.Combine(resultDirectory, "SN42"), BuildDirectory());
+
+        string BuildDirectory() =>
+            ProjectImageExportService.BuildOutputDirectory(config.EffectiveImageSavePath, config.SaveByDate, time, "SN42");
+    }
+
     [Fact]
     public async Task VidExportSavesBothPngsAndTheOrderedSamplesFromTheSameFocusResult()
     {

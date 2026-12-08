@@ -26,7 +26,7 @@ internal sealed class VidFocusImageExport(string root, bool saveByDate, string s
     internal static bool HostSupportsEvidence => FocusWithEvidence != null;
 
     internal static VidFocusImageExport? Capture(ViewResultManagerConfig config, string serialNumber) =>
-        config.SaveVidFocusImages ? new(config.CsvSavePath, config.SaveByDate, serialNumber, DateTime.Now) : null;
+        config.SaveVidFocusImages ? new(config.EffectiveImageSavePath, config.SaveByDate, serialNumber, DateTime.Now) : null;
 
     internal static MsgRecord Measure(DeviceCamera camera, AutoFocusParam template, CancellationToken token, bool fineFocus) =>
         FocusWithEvidence!(camera, template, token, fineFocus);

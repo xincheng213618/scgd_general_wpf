@@ -10,18 +10,20 @@ related: ["projects.lux-protocol", "projects.arvr-pro", "projects.arvr-pro-proce
 
 # 配置 LUX 客户 CSV
 
-ARVRPro 的客户报表提供旧独立 ProjectLUX 的 `Current`、`Legacy` 两种逐项 CSV 格式，覆盖现场使用的 W51、W255、棋盘格、MTF、畸变和十字/光学中心。两者均为七列、多行，按 SN 单独保存；与按天追加一行记录的金星 XLSX、旧版 ARVR 横向输出分别选择。
+ARVRPro 的客户报表提供旧独立 ProjectLUX 的 `Current`、`Legacy` 两种逐项 CSV 格式，覆盖现场使用的 W51、W255、棋盘格、MTF、畸变和十字/光学中心。SZ 使用独立的 `SZ_CSV` 格式，首版采用 LUX Current 的七列、多行及按 SN 保存规则。金星 XLSX 和旧版 ARVR 横向输出有各自的配置。
+
+SZ 启用[杂散光解析](./project-arvr-pro-processes.md#杂散光-poi)后，按流程的输出 Key 写入 `Lstray light`、百分数值、Recipe 上限和判定。默认上限为 `0.1%`，缺测值留空并记 `fail`。
 
 ## 现场配置
 
 1. 更新 ARVRPro 项目包，并满足随包 manifest 的宿主版本要求。
 2. 打开 **模组检测设置 → 结果保存**，开启 **保存客户报表**。
-3. **报表格式** 按旧 LUX 的 `CSV导出格式` 选择：原 `Current` 对应 `LUX_Current_CSV`，原 `Legacy` 对应 `LUX_Legacy_CSV`。
-4. 选择 `LUX_Legacy_CSV` 时，按项目设置 **MTF 点位格式**：默认 **058（0F / 0.5F / 0.8F）**，需要旧名称的项目选 **048（0F / 0.4F / 0.8F）**。该设置保存到项目配置，只决定报表点位名称；实际数据和 Recipe 始终来自所选流程。
-5. 按客户要求选择 **亮度均匀性格式**。LUX TCP 使用 **结果输出目录**，可通过协议的 `ResultSavePath` 修改。普通 Pro 测试使用 **报表保存目录**，留空时使用结果输出目录。LUX CSV 文件名按 SN 生成。
+3. **报表格式** 按现场约定选择。LUX 使用 `LUX_Current_CSV` 或 `LUX_Legacy_CSV`，SZ 使用 `SZ_CSV`。
+4. 选择 `LUX_Legacy_CSV` 时，按项目设置 **MTF 点位格式**。默认 **058（0F / 0.5F / 0.8F）**，需要旧名称的项目选 **048（0F / 0.4F / 0.8F）**。设置只决定报表点位名称，实际数据和 Recipe 来自流程。
+5. 按客户要求选择 **亮度均匀性格式**。普通 Pro 测试使用 **报表保存目录**，留空时使用结果输出目录。LUX TCP 使用 **结果输出目录**，可通过协议的 `ResultSavePath` 修改。两种客户 CSV 文件名均按 SN 生成。
 6. 核对流程的输出 Key、Recipe 和实际 POI，再用同一 SN 完成多条命令，确认 `C_<SN>.csv` 更新为该 SN 的累计结果；换 SN 产生另一个文件。
 
-普通 Pro 测试完成时，客户 CSV 与标准 CSV 分别受自己的保存开关控制。LUX 文本流程选择上述格式后，每条成功的普通测量命令会更新客户格式的 `C_<SN>.csv`。未开启或未选 LUX 客户格式时使用内置 C_ 格式。C_、VID 的 B_ 与光通量的 D_ 共用 **结果输出目录**。TCP 回包格式与时机由测量协议决定，CSV 写入错误单独记录日志。
+普通 Pro 测试完成时，客户 CSV 与标准 CSV 分别受自己的保存开关控制。LUX 文本流程选择上述任一格式后，每条成功的普通测量命令会更新客户格式的 `C_<SN>.csv`。未开启客户报表或选用其他格式时使用内置 C_ 格式。C_、VID 的 B_ 与光通量的 D_ 共用 **结果输出目录**。TCP 回包格式与时机由测量协议决定，CSV 写入错误单独记录日志。
 
 ## 格式与数值
 
@@ -38,7 +40,11 @@ Test_Screen,Test_item,Test_Value,unit,lower_limit,upper_limit,Test_Result
 | W255 亮度均匀性（小数） | 数值及限值使用比值，单位沿用 `%` | 数值及限值使用比值，单位沿用空值 |
 | 048 / 058 MTF | `P1_H1`、`P1_horizontal` 等点号名称 | 按点位格式输出 `0.5F_LeftUp_horizontal`（058）或 `0.4F_LeftUp_horizontal`（048）等位置名称，单位 `%` |
 
+LUX 白框命令取得有效角差时按配方判定。测量失败、最终超时或模板缺失时，刷新同一 SN 报表，保留其他项目，白框行的测量值留空并标为 `fail`。该行保留至同项复测产生新结果。SZ 报表按本次已生成的结果输出圆环鬼影和白框色差。默认圆环鬼影画面 `RingGhost` 输出 `GMR1` 和 `GMR2`，单位 `%`。白框色差画面 `LCA` 输出 `DeltaA`，单位 `degree`。项目名、限值及判定沿用结果中的配置。
+
 两种数值格式都使用 `Luminance_Uniformity(min_max_100)`，供客户解析器按固定名称读取。旧配置继续使用百分比。此设置独立于流程的均匀性显示格式，并在下次生成 `C_<SN>.csv` 时生效。MTF 数值沿用现有 MTF 结果，Legacy 的 `%` 标签不触发额外乘以 100。角度符号 `°` 在客户 CSV 中统一为 `degree`，避免电子表格按不同编码打开时显示乱码。格式投影不修改测量值、Recipe 或主程序的总判定。
+
+SZ 的 [MTFHV 0478_5](./project-arvr-pro-processes.md) 默认画面为 `MTFHV0478_5`，依 0F、0.4F、0.7F、0.85F 和组内点位顺序输出 22 行。每点写 `<point>_H`、`<point>_V`，例如 `Center_0F_H` 和 `Center_0F_V`。测量值用小数比例表示，如 `0.65`。每行使用该点的 Recipe 上下限和严格边界判定。缺测或无效方向的 `Test_Value` 留空，`Test_Result` 为 `fail`。
 
 048、058 流程在客户报表中均只输出所选 LUX 格式的 54 项，不叠加 Pro 通用字段；水平、垂直平均值沿用当前结果和限值，原始四分量读取本次记录的流程快照。不同处理类型及各次未命名结果分别匹配，058 的自定义输出 Key 取最新快照。解析使用实际流程保存的点位 Key，报表名称选择不会改变采样位置。旧 LUX 曾以 `0.4F` 名称读取 `0.5F`；需要这种兼容名称时可选 048，普通 Pro 导出保持原有名称。原始分量不额外缩放或恢复旧独立修正参数；缺少原始快照时保持旧模型默认值。
 

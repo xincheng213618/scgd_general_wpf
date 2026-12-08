@@ -31,6 +31,16 @@ namespace ProjectARVRPro.Process.W255
         private RecipeBase _CenterLunimance = new RecipeBase(0, 0);
 
         [Category("W255")]
+        [DisplayName("Maximum Luminance (nit)")]
+        public RecipeBase MaximumLuminance { get => _MaximumLuminance; set { _MaximumLuminance = value; OnPropertyChanged(); } }
+        private RecipeBase _MaximumLuminance = new(0, 0);
+
+        [Category("W255")]
+        [DisplayName("Minimum Luminance (nit)")]
+        public RecipeBase MinimumLuminance { get => _MinimumLuminance; set { _MinimumLuminance = value; OnPropertyChanged(); } }
+        private RecipeBase _MinimumLuminance = new(0, 0);
+
+        [Category("W255")]
         public RecipeBase CenterCIE1931ChromaticCoordinatesx { get => _CenterCIE1931ChromaticCoordinatesx; set { _CenterCIE1931ChromaticCoordinatesx = value; OnPropertyChanged(); } }
         private RecipeBase _CenterCIE1931ChromaticCoordinatesx = new RecipeBase(0, 0);
 

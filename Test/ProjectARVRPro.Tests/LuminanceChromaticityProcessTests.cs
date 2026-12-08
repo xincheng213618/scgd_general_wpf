@@ -361,6 +361,86 @@ public sealed class LuminanceChromaticityProcessTests
     }
 
     [Theory]
+    [InlineData(true, 467, 98, null)]
+    [InlineData(false, 467, 98, null)]
+    [InlineData(true, 466, 98, "MaximumLuminance")]
+    [InlineData(false, 467, 99, "MinimumLuminance")]
+    public async Task FixedWhite255LuminanceExtremaApplyEachRecipeToCorrectedPointsAndGateTheStep(
+        bool useTemplate, int maximumMax, int minimumMin, string? failingItem)
+    {
+        using var data = new BatchData();
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("P_1", 90), CreatePoint("P_2", 110)]);
+        if (useTemplate)
+            data.AddUniformityFiles();
+        data.AddFov(4, 0, PassingFovJson);
+
+        var process = new White255Process { BatchResults = data.Source };
+        var recipe = process.Config.RecipeConfig;
+        recipe.CenterLunimance.Fix = 2;
+        recipe.CenterLunimance.B = 10;
+        recipe.MaximumLuminance.Fix = 2;
+        recipe.MaximumLuminance.B = 7;
+        recipe.MaximumLuminance.Min = 400;
+        recipe.MaximumLuminance.Max = maximumMax;
+        recipe.MinimumLuminance.Fix = 0.5;
+        recipe.MinimumLuminance.B = 3;
+        recipe.MinimumLuminance.Min = minimumMin;
+        recipe.MinimumLuminance.Max = 120;
+        var ctx = CreateContext();
+
+        Assert.True(await process.Execute(ctx));
+        Assert.Equal(failingItem == null, ctx.Result.Result);
+        var measured = Assert.IsType<W255TestResult>(ctx.ObjectiveTestResult.W255TestResult);
+        Assert.Equal(24, measured.HorizontalFieldOfViewAngle.Value);
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        string summary = string.Empty;
+        StaTest.Run(() =>
+        {
+            var paragraph = new Paragraph();
+            process.GenText(ctx, paragraph, Brushes.Black, 12);
+            summary = new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text;
+        });
+        var expected = new[]
+        {
+            (Item: measured.MaximumLuminance, Name: "MaximumLuminance", Value: 467, Min: 400, Max: maximumMax),
+            (Item: measured.MinimumLuminance, Name: "MinimumLuminance", Value: 98, Min: minimumMin, Max: 120),
+        };
+        foreach (var (result, name, value, lower, upper) in expected)
+        {
+            var item = Assert.IsType<ObjectiveTestItem>(result);
+            bool passed = name != failingItem;
+            Assert.Equal(value, item.Value);
+            Assert.Equal(passed, item.TestResult);
+            var row = Assert.Single(rows, row => row.TestItem == name);
+            Assert.Equal(value.ToString(CultureInfo.InvariantCulture), row.TestValue);
+            Assert.Equal("nit", row.Unit);
+            Assert.Equal(lower.ToString(CultureInfo.InvariantCulture), row.LowerLimit);
+            Assert.Equal(upper.ToString(CultureInfo.InvariantCulture), row.UpperLimit);
+            Assert.Equal(passed ? "pass" : "fail", row.TestResult);
+            Assert.Contains($"{name}:{item.TestValue} nit LowLimit:{lower} UpLimit:{upper},Result:{(passed ? "PASS" : "FAIL")}", summary);
+        }
+    }
+
+    [Fact]
+    public void FixedWhite255LoadsExistingRecipesAndResultsWithoutLuminanceExtrema()
+    {
+        var process = new White255Process();
+        process.SetProcessConfig("""{"RecipeConfig":{"CenterLunimance":{"Min":150}}}""");
+        var recipe = Assert.IsType<W255RecipeConfig>(process.GetRecipeConfig());
+        Assert.Equal(150, recipe.CenterLunimance.Min);
+        Assert.All(new[] { recipe.MaximumLuminance, recipe.MinimumLuminance }, limit =>
+            Assert.Equal((0d, 0d, 1d, 0d), (limit.Min, limit.Max, limit.Fix, limit.B)));
+
+        var saved = new ProjectARVRReuslt
+        {
+            ViewResultJson = """{"CenterLunimance":{"Name":"CenterLunimance","Value":175,"Unit":"nit"}}"""
+        };
+        var rows = process.GetObjectiveCsvRows(saved);
+        Assert.Contains(rows, row => row.TestItem == "CenterLunimance" && row.TestValue == "175");
+        Assert.DoesNotContain(rows, row => row.TestItem is "MaximumLuminance" or "MinimumLuminance");
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

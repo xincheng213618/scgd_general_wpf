@@ -1,4 +1,5 @@
 using ProjectARVRPro.Exports.Lux;
+using ProjectARVRPro.Exports.Sz;
 using System.IO;
 
 namespace ProjectARVRPro.Exports
@@ -10,6 +11,7 @@ namespace ProjectARVRPro.Exports
             new JinxingInspectionXlsxExporter(),
             new LuxCsvExporter(LuxCsvFormat.Current),
             new LuxCsvExporter(LuxCsvFormat.Legacy),
+            new SzCsvExporter(),
         ];
 
         public static string Export(ObjectiveTestResultExportContext context, CustomTestResultOutputProfile profile)
@@ -22,6 +24,9 @@ namespace ProjectARVRPro.Exports
 
         public static bool IsLuxProfile(CustomTestResultOutputProfile profile) =>
             profile is CustomTestResultOutputProfile.LUX_Current_CSV or CustomTestResultOutputProfile.LUX_Legacy_CSV;
+
+        internal static bool IsCustomerCsvProfile(CustomTestResultOutputProfile profile) =>
+            IsLuxProfile(profile) || profile == CustomTestResultOutputProfile.SZ_CSV;
 
         private static ITestResultCustomExporter GetExporter(CustomTestResultOutputProfile profile) =>
             Exporters.FirstOrDefault(item => item.Profile == profile) ?? Exporters[0];

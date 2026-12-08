@@ -12,12 +12,12 @@ public partial class ARVRWindow
         int objectiveRecordId, LuxCsvWriteContext? csvLog = null, IReadOnlyList<ProjectARVRReuslt>? flowResults = null)
     {
         CustomTestResultOutputProfile profile = options.Profile;
-        bool luxProfile = CustomTestResultExportService.IsLuxProfile(profile);
-        if (!options.Enabled || (csvLog != null && !luxProfile))
+        bool csvProfile = CustomTestResultExportService.IsCustomerCsvProfile(profile);
+        if (!options.Enabled || (csvLog != null && !csvProfile))
             return false;
 
         string directory = options.Directory;
-        if (luxProfile)
+        if (csvProfile)
             csvLog ??= new(serialNumber, CurrentFlowResult?.BatchId, ProjectConfig.LuxMachineNo, ProcessManager.ActiveGroup?.Name, null);
         var elapsed = Stopwatch.StartNew();
         string outputPath = directory;
@@ -32,13 +32,13 @@ public partial class ARVRWindow
                 ExportTime = exportTime,
                 LuxMtfFormat = options.LuxMtfFormat,
                 LuxLuminanceUniformityFormat = options.LuxLuminanceUniformityFormat,
-                FlowResults = luxProfile
+                FlowResults = csvProfile
                     ? flowResults ?? ViewResultManager.ReadObjectiveTestFlowResults(objectiveRecordId, LuxCsvProjector.RequiresFlowPayload)
                     : Array.Empty<ProjectARVRReuslt>()
             };
             outputPath = CustomTestResultExportService.GetOutputPath(context, profile);
             outputPath = Path.GetFullPath(outputPath);
-            string currentSnDirectory = ProjectImageExportService.BuildOutputDirectory(options.CsvDirectory, options.SaveByDate, exportTime, serialNumber);
+            string currentSnDirectory = ProjectImageExportService.BuildOutputDirectory(options.ImageDirectory, options.SaveByDate, exportTime, serialNumber);
             using var write = ResultStorageSpaceManager.Instance.BeginWrite(directory, options.AutoCleanupEnabled, options.MinimumFreeSpaceGB, currentSnDirectory, outputPath);
             await write.EnsureSpaceAsync();
             string savedPath = CustomTestResultExportService.Export(context, profile);

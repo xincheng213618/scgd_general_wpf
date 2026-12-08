@@ -53,7 +53,7 @@ internal sealed class ProjectSettingsSession
             Section(ProjectSettingsPage.Testing, "检测设置", "设置失败处理及 SN 锁定方式。", ["测试策略"]),
             Section(ProjectSettingsPage.Display, "界面显示", "调整工作区、结果图层和默认查询条数。", ["界面", "结果图层", "结果列表"]),
             Section(ProjectSettingsPage.Results, "结果保存", "设置保存位置、CSV、兼容格式、客户报表和磁盘空间清理。", ["输出路径", "保存选项", "兼容格式", "客制化输出", "磁盘空间", "结果编号"]),
-            Section(ProjectSettingsPage.Images, "图像保存", "标记图和原图保存在结果输出目录；开启后显示格式等选项。", ["标记图", "原图"]),
+            Section(ProjectSettingsPage.Images, "图像保存", "设置图像保存目录和导出格式。", ["图像路径", "标记图", "原图"]),
         ];
     }
 
@@ -135,11 +135,12 @@ internal sealed class ProjectSettingsSession
             if (property is nameof(ViewResultManagerConfig.ResultImageFileNameTemplate) or nameof(ViewResultManagerConfig.SourceImageFileNameTemplate)
                 && !ProjectImageExportService.IsValidFileNameTemplate(value as string))
                 return "请输入不含路径或扩展名的有效文件名模板。支持 {FlowName} 和 {SN}。";
-            if (property is nameof(ViewResultManagerConfig.CsvSavePath) or nameof(ViewResultManagerConfig.CustomXlsxSavePath))
+            if (property is nameof(ViewResultManagerConfig.CsvSavePath) or nameof(ViewResultManagerConfig.CustomXlsxSavePath)
+                or nameof(ViewResultManagerConfig.ImageSavePath))
             {
                 string path = value as string ?? "";
                 if (string.IsNullOrWhiteSpace(path))
-                    return property == nameof(ViewResultManagerConfig.CustomXlsxSavePath) ? null : "结果输出目录不能为空。";
+                    return property == nameof(ViewResultManagerConfig.CsvSavePath) ? "结果输出目录不能为空。" : null;
                 try
                 {
                     string fullPath = Path.GetFullPath(path);
@@ -193,6 +194,7 @@ internal sealed class ProjectSettingsSession
         {
             if (setting.Source is not ViewResultManagerConfig || setting.Property.Name is not
                 (nameof(ViewResultManagerConfig.CsvSavePath) or nameof(ViewResultManagerConfig.CustomXlsxSavePath)
+                or nameof(ViewResultManagerConfig.FollowResultDirectoryForImages) or nameof(ViewResultManagerConfig.ImageSavePath)
                 or nameof(ViewResultManagerConfig.CustomOutputProfile) or nameof(ViewResultManagerConfig.IsSaveCustomXlsx)
                 or nameof(ViewResultManagerConfig.IsSaveCsv) or nameof(ViewResultManagerConfig.UseLegacyARVROutput)
                 or nameof(ViewResultManagerConfig.LuxMtfFormat) or nameof(ViewResultManagerConfig.LuxLuminanceUniformityFormat)))

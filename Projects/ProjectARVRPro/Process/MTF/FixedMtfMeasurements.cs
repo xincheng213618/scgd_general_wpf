@@ -61,19 +61,21 @@ internal static class FixedMtfMeasurements
 
     internal static double ReadValue(JObject row, string field, string pointName)
     {
+        if (TryReadValue(row, field, out double value)) return value;
+        throw new InvalidDataException($"MTF 测量点 [{pointName}] 缺少有限的实测字段 {field}。");
+    }
+
+    internal static bool TryReadValue(JObject row, string field, out double value)
+    {
         var token = row.GetValue(field, StringComparison.OrdinalIgnoreCase);
         if (token?.Type is JTokenType.Float or JTokenType.Integer)
         {
-            double value = token.Value<double>();
-            if (double.IsFinite(value)) return value;
+            value = token.Value<double>();
+            return double.IsFinite(value);
         }
-        else if (token?.Type == JTokenType.String && double.TryParse(token.Value<string>(), NumberStyles.Float | NumberStyles.AllowThousands,
-            CultureInfo.InvariantCulture, out double parsed) && double.IsFinite(parsed))
-        {
-            return parsed;
-        }
-
-        throw new InvalidDataException($"MTF 测量点 [{pointName}] 缺少有限的实测字段 {field}。");
+        value = default;
+        return token?.Type == JTokenType.String && double.TryParse(token.Value<string>(), NumberStyles.Float | NumberStyles.AllowThousands,
+            CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
     }
 
     internal static bool Populate(ObjectiveTestItem item, RecipeBase recipe, double measured, MtfRecipeCorrection correction)

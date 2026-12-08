@@ -123,7 +123,7 @@ namespace ProjectARVRPro.Process.POI
             return value.ToString(Config.ShowConfig);
         }
 
-        private static PoixyuvData ToPoixyuvData(PoiResultCIExyuvData poi)
+        internal static PoixyuvData ToPoixyuvData(PoiResultCIExyuvData poi)
         {
             return new PoixyuvData
             {
@@ -141,7 +141,7 @@ namespace ProjectARVRPro.Process.POI
             };
         }
 
-        private static void SavePoixyuvDatas(IEnumerable<PoiResultCIExyuvData>? poixyuvDatas, IProcessExecutionContext ctx, string outputName)
+        internal static void SavePoixyuvDatas(IEnumerable<PoiResultCIExyuvData>? poixyuvDatas, IProcessExecutionContext ctx, string outputName)
         {
             try
             {

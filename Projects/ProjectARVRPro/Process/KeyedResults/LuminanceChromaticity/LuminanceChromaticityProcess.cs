@@ -187,19 +187,10 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
         {
             var values = testResult.ViewPoixyuvDatas.Select(LuminanceChromaticityBatchResults.ReadMeasuredLuminance).ToArray();
             var recipe = Config.RecipeConfig;
-            testResult.AverageLuminance = CreateLuminanceItem(nameof(testResult.AverageLuminance), values.Average(), recipe.AverageLuminance);
-            testResult.MaximumLuminance = CreateLuminanceItem(nameof(testResult.MaximumLuminance), values.Max(), recipe.MaximumLuminance);
-            testResult.MinimumLuminance = CreateLuminanceItem(nameof(testResult.MinimumLuminance), values.Min(), recipe.MinimumLuminance);
+            testResult.AverageLuminance = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(testResult.AverageLuminance), values.Average(), recipe.AverageLuminance);
+            testResult.MaximumLuminance = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(testResult.MaximumLuminance), values.Max(), recipe.MaximumLuminance);
+            testResult.MinimumLuminance = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(testResult.MinimumLuminance), values.Min(), recipe.MinimumLuminance);
             ctx.Result.Result &= testResult.AverageLuminance.TestResult && testResult.MaximumLuminance.TestResult && testResult.MinimumLuminance.TestResult;
-        }
-
-        private static ObjectiveTestItem CreateLuminanceItem(string name, double value, RecipeBase recipe)
-        {
-            double corrected = recipe.Apply(value);
-            if (!double.IsFinite(corrected))
-                throw new InvalidDataException($"亮度统计项 [{name}] 的配方修正值无效。");
-
-            return CreateItem(name, corrected, recipe, "F4", "nit");
         }
 
         internal bool TryPopulateUniformity(IProcessExecutionContext ctx, LuminanceChromaticityViewTestResult testResult, bool hasLuminanceUniformity, bool hasColorUniformity)
