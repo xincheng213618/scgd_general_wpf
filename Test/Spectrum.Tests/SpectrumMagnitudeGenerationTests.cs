@@ -12,7 +12,7 @@ namespace Spectrum.Tests;
 public sealed class SpectrumMagnitudeGenerationTests
 {
     [Fact]
-    public void Generate_MatchesLegacySplineIncludingExtrapolationAndSignedCoefficients()
+    public void Generate_CorrectsShortWavelengthExtrapolationAndPreservesOtherCoefficients()
     {
         using var files = new CalibrationFiles();
         files.WriteWavelengths([390, 500, 610, 777]);
@@ -28,8 +28,10 @@ public sealed class SpectrumMagnitudeGenerationTests
         for (int index = 0; index <= 4000; index++)
             Assert.Equal(index * .1 + 380, reader.ReadDouble());
 
+        // At 380 nm both splines use their first-knot tangent.
+        AssertCoefficient(0, .1293733448544595);
+
         // Values from the baseline CM_Emission_CreateMagiude with these same input files.
-        AssertCoefficient(0, .12232990810990285);
         AssertCoefficient(100, .1546952914796481);
         AssertCoefficient(1199, -525.3565922350302);
         AssertCoefficient(1201, 520.6608057050142);
@@ -55,6 +57,19 @@ public sealed class SpectrumMagnitudeGenerationTests
             reader.BaseStream.Position = 24 + (4001 + index) * sizeof(double);
             Assert.InRange(Math.Abs(reader.ReadDouble() - expected), 0, Math.Abs(expected) * 1e-11);
         }
+    }
+
+    [Fact]
+    public void Generate_ExtrapolatesTwoWavelengthsLinearly()
+    {
+        using var files = new CalibrationFiles();
+        files.WriteWavelengths([400, 700]);
+        File.WriteAllLines(files.Reference, ["NUM:2", "390\t9", "770\t9"]);
+        MagnitudeCalibrationGenerator.Generate(1, [], [20, 50], files.Reference, files.Wavelength, files.Output, default);
+
+        MagnitudeCalibrationFile output = MagnitudeCalibrationFile.Load(files.Output);
+        Assert.Equal(.5, output.Coefficients[0]);
+        Assert.Equal(.45, output.Coefficients[200]);
     }
 
     [Fact]

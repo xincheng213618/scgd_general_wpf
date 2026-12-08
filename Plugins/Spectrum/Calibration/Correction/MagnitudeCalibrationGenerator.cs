@@ -146,7 +146,7 @@ internal static class MagnitudeCalibrationGenerator
         internal double Evaluate(double wavelength)
         {
             if (wavelength <= wavelengths[0])
-                return (Slope(0) - 2 * Width(0) * secondDerivatives[1] / 6) * (wavelength - wavelengths[0]) + energy[0];
+                return (Slope(0) - Width(0) * secondDerivatives[1] / 6) * (wavelength - wavelengths[0]) + energy[0];
             if (wavelength >= wavelengths[^1])
             {
                 int lastSegment = wavelengths.Length - 2;
