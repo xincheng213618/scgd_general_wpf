@@ -6,7 +6,9 @@ using log4net;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Local
@@ -19,6 +21,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
     internal sealed class LocalCameraSession : IDisposable
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(LocalCameraSession));
+        private static readonly CameraSensorRoi HardwareFocusFullFrame = new(0, 0, 9568, 6380);
+        private static readonly CameraSensorRoi HardwareFocusTestRegion = new(3744, 2164, 2048, 2048);
         private readonly ILocalCameraNative native;
         private readonly CameraBackendState backend;
         private readonly Action<string?> ensureAvailable;
@@ -42,6 +46,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         public bool OpenedHikOutputBgr { get; private set; }
         internal CameraPreviewColorOrder OpenedPreviewColorOrder { get; private set; }
         internal int OpenedBpp => openedBpp;
+        internal bool SupportsHardwareFocusRoiTest => backend.LocalOwned && (backend.Status is DeviceStatusType.Opened or DeviceStatusType.LiveOpened)
+            && OpenedUseHikMvs && openedCameraType is (CameraModel.HK_USB or CameraModel.HK_CARD, not CameraMode.CV_MODE)
+            && !requiresCloseAfterFailedOpen && !requiresCloseAfterFocusRoiRestoreFailure;
         private IntPtr handle;
         private sealed record PreviewRegistration(Func<IntPtr, int> Register, Action Stop);
         private PreviewRegistration? preview;
@@ -51,6 +58,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         private bool identitySavePending;
         private bool filterWheelPrepared;
         private bool requiresCloseAfterFailedOpen;
+        private bool requiresCloseAfterFocusRoiRestoreFailure;
         private bool nativeClosePending;
         private readonly Func<MotorConfig> getMotorConfig;
         private readonly LocalCameraMotorSession motor;
@@ -68,7 +76,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             saveConfig = () => device.SaveResolvedCameraId(device.Config.CameraID);
             resolveCameraId = id => device.ResolveCameraId(id);
             getUseHikMvs = () => device.DisplayConfig.UseHikMvs;
-            getHikBayerQuality = () => (int)device.DisplayConfig.HikBayerQuality;
+            getHikBayerQuality = () => (int)device.DisplayConfig.HikCaptureBayerMode;
             getHikOutputBgr = () => device.DisplayConfig.HikOutputBgr;
             measurementAvailabilityChanged = active =>
             {
@@ -90,7 +98,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             this.saveConfig = saveConfig ?? (() => { });
             this.resolveCameraId = resolveCameraId ?? (id => id);
             this.getUseHikMvs = getUseHikMvs ?? (() => true);
-            this.getHikBayerQuality = getHikBayerQuality ?? (() => 3);
+            this.getHikBayerQuality = getHikBayerQuality ?? (() => (int)HikBayerQuality.AcceleratedQ2);
             this.getHikOutputBgr = getHikOutputBgr ?? (() => true);
             this.measurementAvailabilityChanged = measurementAvailabilityChanged;
             getMotorConfig = () => cameraConfig.MotorConfig;
@@ -310,6 +318,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 
         private void EnsureOpenRecoveryCompleted()
         {
+            if (requiresCloseAfterFocusRoiRestoreFailure)
+                throw new InvalidOperationException("自动聚焦后未能恢复相机硬件 ROI，请先关闭相机后重新连接。");
             if (nativeClosePending && !IsOpen)
                 throw new InvalidOperationException("本地相机断开后仍有资源未释放，请重试关闭。");
             if (requiresCloseAfterFailedOpen)
@@ -532,7 +542,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     motor.Close();
                     if (handle == IntPtr.Zero) return;
                     bool isOpen = native.IsOpen(handle);
-                    if (!isOpen && !nativeClosePending) return;
+                    if (!isOpen && !nativeClosePending && !requiresCloseAfterFocusRoiRestoreFailure) return;
                     if (isOpen && unregisterCallback) DetachPreviewCore();
                     CloseNativeCamera();
                 }
@@ -551,6 +561,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             native.Close(handle);
             if (native.IsOpen(handle)) throw new InvalidOperationException(failureMessage);
             nativeClosePending = false;
+            requiresCloseAfterFocusRoiRestoreFailure = false;
             filterWheelPrepared = false;
             SetMeasurementActive(false);
         }
@@ -608,24 +619,85 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             try
             {
                 cancellation.Token.ThrowIfCancellationRequested();
+                if (settings.UseHardwareFocusRoiTest && !SupportsHardwareFocusRoiTest)
+                    throw new InvalidOperationException("硬件 ROI 聚焦测试适用于使用 MVS 的本地海康相机。");
                 if (OpenedMode == TakeImageMode.Live)
                 {
                     log.Info($"[LocalAutoFocus] Switching from live preview to measurement Camera={OpenedCameraId}");
                     EnsureMeasurement(autoConnect: false);
                 }
                 cancellation.Token.ThrowIfCancellationRequested();
-                log.Info(FormattableString.Invariant($"[LocalAutoFocus] Begin Camera={OpenedCameraId} Method={settings.Method} FineOnly={settings.FineOnly} Evaluation={settings.Evaluation} Range=[{settings.Minimum},{settings.Maximum}] InitialStep={settings.InitialStep} FineStep={settings.FineStep} Reduction={settings.Reduction} StopStep={settings.StopStep} MinimumScore={settings.MinimumScore} TimeoutMs={settings.Timeout} ExposureMs={exposure} Gain={gain} Preview={preview != null}"));
-                var result = motor.AutoFocus(manager, settings, exposure, gain, cancellation.Token, preview, progress, includeVid);
+                string roiDetails = settings.UseHardwareFocusRoiTest ? $" HardwareRoi={HardwareFocusTestRegion}" : string.Empty;
+                log.Info(FormattableString.Invariant($"[LocalAutoFocus] Begin Camera={OpenedCameraId} Method={settings.Method} FineOnly={settings.FineOnly} Evaluation={settings.Evaluation} Range=[{settings.Minimum},{settings.Maximum}] InitialStep={settings.InitialStep} FineStep={settings.FineStep} Reduction={settings.Reduction} StopStep={settings.StopStep} MinimumScore={settings.MinimumScore} TimeoutMs={settings.Timeout} ExposureMs={exposure} Gain={gain} Preview={preview != null}{roiDetails}"));
+                var result = settings.UseHardwareFocusRoiTest ? RunHardwareFocusRoiTest(manager, RunFocus, cancellation.Token) : RunFocus();
                 string vidDetails = result.ActualPosition is int actualPosition
                     ? FormattableString.Invariant($" ActualPosition={actualPosition} VidMm={result.VidPosition:R} VidSource=ActualPosition")
                     : result.VidPosition is double vid ? FormattableString.Invariant($" VidMm={vid:R} VidSource=TargetPosition") : string.Empty;
-                log.Info(FormattableString.Invariant($"[LocalAutoFocus] Completed Camera={OpenedCameraId} Position={result.Position} Score={result.Score} Samples={result.Samples} TotalMs={result.TotalTime}{vidDetails}"));
+                log.Info(FormattableString.Invariant($"[LocalAutoFocus] Completed Camera={OpenedCameraId} Position={result.Position} Score={result.Score} Samples={result.Samples} TotalMs={result.TotalTime}{vidDetails}{roiDetails}"));
                 return result;
+
+                LocalAutoFocusResult RunFocus() => motor.AutoFocus(manager, settings, exposure, gain, cancellation.Token, preview, progress, includeVid);
             }
             catch (OperationCanceledException) { log.Info($"[LocalAutoFocus] Stopped Camera={OpenedCameraId}"); throw; }
             catch (Exception error) { log.Error($"[LocalAutoFocus] Failed Camera={OpenedCameraId}", error); throw; }
             finally { lock (focusSync) focusCancellation = null; }
         });
+
+        private LocalAutoFocusResult RunHardwareFocusRoiTest(IntPtr manager, Func<LocalAutoFocusResult> focus, CancellationToken cancellation)
+        {
+            var watch = Stopwatch.StartNew();
+            var original = native.ReadCameraRoi(manager);
+            if (original != HardwareFocusFullFrame)
+                throw new InvalidOperationException($"硬件 ROI 聚焦测试需要完整的 9568×6380 画面，相机当前 ROI 为 {original}。");
+
+            log.Info($"[LocalAutoFocusRoi] Camera={OpenedCameraId} Original={original} Requested={HardwareFocusTestRegion}");
+            cancellation.ThrowIfCancellationRequested();
+            LocalAutoFocusResult? result = null;
+            Exception? failure = null, restoreFailure = null;
+            try
+            {
+                SetAndVerifyRoi(HardwareFocusTestRegion, "Apply");
+                result = focus();
+            }
+            catch (Exception error) { failure = error; }
+            finally
+            {
+                // Even a failed SDK write can alter the rectangle before reporting the error.
+                try { SetAndVerifyRoi(original, "Restore"); }
+                catch (Exception error)
+                {
+                    requiresCloseAfterFocusRoiRestoreFailure = true;
+                    restoreFailure = error;
+                }
+            }
+
+            if (restoreFailure != null)
+            {
+                var error = failure == null ? restoreFailure : new AggregateException(failure, restoreFailure);
+                throw new InvalidOperationException("自动聚焦后未能恢复相机硬件 ROI，请先关闭相机后重新连接。", error);
+            }
+            if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
+            Debug.Assert(result != null);
+            log.Info(FormattableString.Invariant($"[LocalAutoFocusRoi] Camera={OpenedCameraId} FocusMs={result.TotalTime} EndToEndMs={watch.Elapsed.TotalMilliseconds:F3}"));
+            return result;
+
+            void SetAndVerifyRoi(CameraSensorRoi requested, string phase)
+            {
+                var timer = Stopwatch.StartNew();
+                try
+                {
+                    native.SetCameraRoi(manager, requested);
+                    var actual = native.ReadCameraRoi(manager);
+                    if (actual != requested) throw new InvalidOperationException($"相机硬件 ROI 读回不一致，预期 {requested}，实际 {actual}。");
+                    log.Info(FormattableString.Invariant($"[LocalAutoFocusRoi] Camera={OpenedCameraId} Phase={phase} Actual={actual} SwitchMs={timer.Elapsed.TotalMilliseconds:F3}"));
+                }
+                catch (Exception error)
+                {
+                    log.Warn(FormattableString.Invariant($"[LocalAutoFocusRoi] Camera={OpenedCameraId} Phase={phase} Requested={requested} SwitchMs={timer.Elapsed.TotalMilliseconds:F3}"), error);
+                    throw;
+                }
+            }
+        }
 
         public void DetachCallback()
         {
@@ -713,7 +785,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     // The camera may have closed during a failed mode switch while its
                     // motor still owns a port. Keep Disconnect available for a retry.
                     log.Warn("本地相机已关闭，但电机句柄尚未释放，请重试关闭。", error);
-                    backend.SetLocalStatus(nativeClosePending ? DeviceStatusType.Unknown : DeviceStatusType.Opened);
+                    backend.SetLocalStatus(nativeClosePending || requiresCloseAfterFocusRoiRestoreFailure ? DeviceStatusType.Unknown : DeviceStatusType.Opened);
                     return;
                 }
                 if (nativeClosePending)
@@ -723,7 +795,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 }
                 requiresCloseAfterFailedOpen = false;
             }
-            backend.SetLocalStatus(isOpen
+            backend.SetLocalStatus(requiresCloseAfterFocusRoiRestoreFailure ? DeviceStatusType.Unknown : isOpen
                 ? (OpenedMode == TakeImageMode.Live ? DeviceStatusType.LiveOpened : DeviceStatusType.Opened)
                 : DeviceStatusType.Closed);
         }
@@ -744,7 +816,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     motor.Close();
                     bool isOpen = native.IsOpen(handle);
                     if (isOpen) DetachPreviewCore();
-                    if (isOpen || nativeClosePending) CloseNativeCamera();
+                    if (isOpen || nativeClosePending || requiresCloseAfterFocusRoiRestoreFailure) CloseNativeCamera();
                 }
                 finally
                 {

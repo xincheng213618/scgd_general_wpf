@@ -711,30 +711,32 @@ public class LocalCameraSessionTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
     public void HikCapturePreferencesOnlyApplyOnTheNextOpen(int quality)
     {
         var preferences = Newtonsoft.Json.JsonConvert.DeserializeObject<ColorVision.Engine.Services.Devices.Camera.DisplayCameraConfig>("{}")!;
         var native = new FakeNative();
-        using var session = new LocalCameraSession(native, new CameraBackendState(true), getUseHikMvs: () => preferences.UseHikMvs, getHikBayerQuality: () => (int)preferences.HikBayerQuality, getHikOutputBgr: () => preferences.HikOutputBgr);
+        using var session = new LocalCameraSession(native, new CameraBackendState(true), getUseHikMvs: () => preferences.UseHikMvs, getHikBayerQuality: () => (int)preferences.HikCaptureBayerMode, getHikOutputBgr: () => preferences.HikOutputBgr);
 
         Assert.True(preferences.UseHikMvs);
         Assert.True(preferences.HikOutputBgr);
-        Assert.Equal(3, (int)preferences.HikBayerQuality);
+        Assert.Equal(4, (int)preferences.HikCaptureBayerMode);
         Assert.Equal(cvErrorDefine.CV_ERR_SUCCESS, session.Open("camera-1", TakeImageMode.Measure_Normal, 16));
         Assert.True(native.OpenedUseHikMvs);
-        Assert.Equal(3, native.OpenedHikBayerQuality);
+        Assert.Equal(4, native.OpenedHikBayerQuality);
         Assert.True(native.OpenedHikOutputBgr);
         preferences.UseHikMvs = false;
         preferences.HikOutputBgr = false;
-        preferences.HikBayerQuality = (ColorVision.Engine.Services.Devices.Camera.HikBayerQuality)quality;
+        preferences.HikCaptureBayerMode = (ColorVision.Engine.Services.Devices.Camera.HikBayerQuality)quality;
         Assert.True(session.IsOpen);
         Assert.Equal(cvErrorDefine.CV_ERR_SUCCESS, session.Open("camera-1", TakeImageMode.Measure_Normal, 16));
         Assert.Equal(1, native.Opens);
         Assert.True(session.OpenedUseHikMvs);
         Assert.True(session.OpenedHikOutputBgr);
         Assert.True(native.OpenedHikOutputBgr);
-        Assert.Equal(3, session.OpenedHikBayerQuality);
-        Assert.Equal(3, native.OpenedHikBayerQuality);
+        Assert.Equal(4, session.OpenedHikBayerQuality);
+        Assert.Equal(4, native.OpenedHikBayerQuality);
 
         session.Close(true);
         Assert.Equal(cvErrorDefine.CV_ERR_SUCCESS, session.Open("camera-1", TakeImageMode.Measure_Normal, 16));
@@ -1356,6 +1358,9 @@ public class LocalCameraSessionTests
         public Exception? CloseError { get; set; }
         public Exception? DetachError { get; set; }
         public LocalCalibrationRoi OpenedCalibrationRoi { get; set; }
+        public CameraSensorRoi SensorRoi { get; set; }
+        public readonly List<CameraSensorRoi> RoiWrites = [];
+        public Action<CameraSensorRoi>? OnSetCameraRoi;
         public int Releases;
         public int Scans, Initializations, Opens, Closes, Switches;
         public int MeasurementPreparations;
@@ -1379,6 +1384,13 @@ public class LocalCameraSessionTests
         }
         public IntPtr Initialize() { Initializations++; return new IntPtr(42); }
         public bool IsOpen(IntPtr handle) => opened;
+        public CameraSensorRoi ReadCameraRoi(IntPtr handle) => SensorRoi;
+        public void SetCameraRoi(IntPtr handle, CameraSensorRoi roi)
+        {
+            RoiWrites.Add(roi);
+            SensorRoi = roi;
+            OnSetCameraRoi?.Invoke(roi);
+        }
         public void PrepareMeasurement(IntPtr handle) { MeasurementPreparations++; OnPrepareMeasurement?.Invoke(); }
         public int SwitchMode(IntPtr handle, TakeImageMode mode, int bpp)
         {

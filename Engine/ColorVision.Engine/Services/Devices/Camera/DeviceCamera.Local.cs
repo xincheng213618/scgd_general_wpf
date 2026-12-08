@@ -123,7 +123,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             if (IsDisposed) return;
             if (e.PropertyName == nameof(DisplayCameraConfig.UseLocalCamera))
                 CameraBackend.SetPreference(DisplayConfig.UseLocalCamera);
-            else if (e.PropertyName != nameof(DisplayCameraConfig.UseHikMvs) && e.PropertyName != nameof(DisplayCameraConfig.HikBayerQuality) && e.PropertyName != nameof(DisplayCameraConfig.HikOutputBgr)) return;
+            else if (e.PropertyName != nameof(DisplayCameraConfig.UseHikMvs) && e.PropertyName != nameof(DisplayCameraConfig.HikCaptureBayerMode) && e.PropertyName != nameof(DisplayCameraConfig.HikOutputBgr)) return;
             if (!applyingAcquisitionSettings) ConfigHandler.GetInstance().Save<DisplayConfigManager>();
         }
 

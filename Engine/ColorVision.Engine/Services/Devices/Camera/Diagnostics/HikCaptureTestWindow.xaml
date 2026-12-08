@@ -45,11 +45,13 @@
                     </StackPanel>
                     <StackPanel Width="210">
                         <TextBlock Text="{engine:EngineLang HikTest_Quality}" Margin="0,0,0,4" />
-                        <ComboBox x:Name="QualityBox" SelectedIndex="3">
+                        <ComboBox x:Name="QualityBox">
                             <ComboBoxItem Content="{engine:EngineLang HikTest_Fast}" />
                             <ComboBoxItem Content="{engine:EngineLang HikTest_Balanced}" />
                             <ComboBoxItem Content="{engine:EngineLang HikTest_Optimal}" />
                             <ComboBoxItem Content="{engine:EngineLang HikTest_OptimalPlus}" />
+                            <ComboBoxItem Content="{engine:EngineLang Camera_HikBayerQuality4}" />
+                            <ComboBoxItem Content="{engine:EngineLang Camera_HikBayerQuality5}" ToolTip="{engine:EngineLang HikTest_AcceleratedQ3Reference}" />
                         </ComboBox>
                     </StackPanel>
                 </WrapPanel>
@@ -59,6 +61,7 @@
             <WrapPanel>
                 <Button x:Name="RunButton" Style="{StaticResource ActionButton}" Content="{engine:EngineLang HikTest_Run}" Click="Run_Click" />
                 <Button x:Name="CaptureButton" Style="{StaticResource ActionButton}" Content="{engine:EngineLang HikTest_Capture}" Click="Capture_Click" IsEnabled="False" />
+                <Button x:Name="HardwareRoiButton" Style="{StaticResource ActionButton}" Content="{engine:EngineLang HikTest_HardwareRoi}" ToolTip="{engine:EngineLang HikTest_HardwareRoiTip}" Click="HardwareRoi_Click" IsEnabled="False" />
                 <Button x:Name="SaveRawButton" Style="{StaticResource ActionButton}" Content="{engine:EngineLang HikTest_SaveRaw}" ToolTip="{engine:EngineLang HikTest_SaveRawTip}" Click="SaveRaw_Click" IsEnabled="False" />
                 <Button x:Name="StopButton" Style="{StaticResource ActionButton}" Content="{engine:EngineLang HikTest_Stop}" Click="Stop_Click" IsEnabled="False" />
                 <Button x:Name="CopyButton" Style="{StaticResource ActionButton}" Content="{engine:EngineLang HikTest_Copy}" Click="Copy_Click" />
@@ -76,6 +79,24 @@
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="{engine:EngineLang HikTest_RunNumber}" Binding="{Binding Run}" Width="50" />
                     <DataGridTextColumn Header="{engine:EngineLang HikTest_Index}" Binding="{Binding Index}" Width="65" />
+                    <DataGridTextColumn Header="{engine:EngineLang HikTest_RoiPhase}" Width="108">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                <Setter Property="Margin" Value="2,0,2,0" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding RoiPhase}" Value="Before">
+                                        <Setter Property="Text" Value="{engine:EngineLang HikTest_RoiBefore}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding RoiPhase}" Value="Roi">
+                                        <Setter Property="Text" Value="ROI" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding RoiPhase}" Value="Restored">
+                                        <Setter Property="Text" Value="{engine:EngineLang HikTest_RoiRestored}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
                     <DataGridTextColumn Header="{engine:EngineLang HikTest_Cycle}" Binding="{Binding CycleMs, StringFormat=F3}" Width="110" />
                     <DataGridTextColumn Header="{engine:EngineLang HikTest_Total}" Binding="{Binding CaptureMs, StringFormat=F3}" Width="115" />
                     <DataGridTextColumn Header="{engine:EngineLang HikTest_Wait}" Binding="{Binding WaitMs, StringFormat=F3}" Width="135" />

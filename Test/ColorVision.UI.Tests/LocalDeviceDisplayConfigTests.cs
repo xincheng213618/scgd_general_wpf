@@ -63,7 +63,7 @@ public class LocalDeviceDisplayConfigTests
             string[] editableProperties =
             [
                 nameof(DisplayCameraConfig.UseLocalCamera),
-                nameof(DisplayCameraConfig.HikBayerQuality),
+                nameof(DisplayCameraConfig.HikCaptureBayerMode),
                 nameof(DisplayCameraConfig.UseMotorReadbackForVid),
                 nameof(DisplayCameraConfig.SaveLocalAutoFocusChart),
                 nameof(DisplayCameraConfig.LocalAutoFocusChartDirectory)
@@ -79,11 +79,10 @@ public class LocalDeviceDisplayConfigTests
             var draft = new CameraAcquisitionSettingsDraft(config);
             Assert.False(draft.Apply(config));
             Assert.Equal(config.LocalAutoFocusChartDirectory, draft.Settings.LocalAutoFocusChartDirectory);
-            Assert.Equal(HikBayerQuality.OptimalPlus, draft.Settings.HikBayerQuality);
-            Assert.Equal(HikBayerQuality.OptimalPlus, JsonConvert.DeserializeObject<DisplayCameraConfig>("{}")!.HikBayerQuality);
+            Assert.Equal(HikBayerQuality.AcceleratedQ2, draft.Settings.HikCaptureBayerMode);
 
             draft.Settings.UseLocalCamera = false;
-            draft.Settings.HikBayerQuality = HikBayerQuality.Fast;
+            draft.Settings.HikCaptureBayerMode = HikBayerQuality.Fast;
             draft.Settings.SaveLocalAutoFocusChart = true;
             draft.Settings.LocalAutoFocusChartDirectory = string.Empty;
             Assert.True(config.UseLocalCamera);
@@ -104,19 +103,34 @@ public class LocalDeviceDisplayConfigTests
             var restored = restoredManager.GetDisplayConfig<DisplayCameraConfig>("camera");
             Assert.False(restored.UseLocalCamera);
             Assert.False(restored.UseHikMvs);
-            Assert.Equal(HikBayerQuality.Fast, restored.HikBayerQuality);
+            Assert.Equal(HikBayerQuality.Fast, restored.HikCaptureBayerMode);
             Assert.False(restored.HikOutputBgr);
             Assert.False(restored.SaveLocalCaptureFiles);
             Assert.False(restored.UseMotorReadbackForVid);
             Assert.True(restored.SaveLocalAutoFocusChart);
             Assert.Empty(restored.LocalAutoFocusChartDirectory);
             Assert.Equal(75, restored.TakePictureDelay);
-            Assert.Equal(HikBayerQuality.Fast, new CameraAcquisitionSettingsDraft(restored).Settings.HikBayerQuality);
+            Assert.Equal(HikBayerQuality.Fast, new CameraAcquisitionSettingsDraft(restored).Settings.HikCaptureBayerMode);
         });
     }
 
+    [Theory]
+    [InlineData("{}", HikBayerQuality.AcceleratedQ2)]
+    [InlineData("{\"HikBayerQuality\":3}", HikBayerQuality.AcceleratedQ2)]
+    [InlineData("{\"HikBayerQuality\":0}", HikBayerQuality.AcceleratedQ2)]
+    [InlineData("{\"HikBayerQuality\":0,\"HikCaptureBayerMode\":3}", HikBayerQuality.OptimalPlus)]
+    [InlineData("{\"HikCaptureBayerMode\":5}", HikBayerQuality.AcceleratedQ3)]
+    public void HikBayerModeUsesNewPreferenceAndSerializesTheChosenValue(string json, HikBayerQuality expected)
+    {
+        var config = JsonConvert.DeserializeObject<DisplayCameraConfig>(json)!;
+        Assert.Equal(expected, config.HikCaptureBayerMode);
+        var saved = JObject.FromObject(config);
+        Assert.Null(saved["HikBayerQuality"]);
+        Assert.Equal((int)expected, (int?)saved[nameof(DisplayCameraConfig.HikCaptureBayerMode)]);
+    }
+
     [Fact]
-    public void CameraEditorShowsFocusPreferencesOnlyForTheDraftLocalBackend()
+    public void CameraEditorShowsBayerChoicesAndDraftLocalFocusPreferences()
     {
         WpfTestHost.Invoke(() =>
         {
@@ -134,6 +148,14 @@ public class LocalDeviceDisplayConfigTests
                     window.Show();
                     var section = Assert.IsType<StackPanel>(window.FindName("AcquisitionFields"));
                     var fields = section.Children.OfType<DockPanel>().ToDictionary(field => Assert.IsAssignableFrom<PropertyInfo>(field.Tag).Name);
+                    var quality = Assert.Single(fields[nameof(DisplayCameraConfig.HikCaptureBayerMode)].Children.OfType<ComboBox>());
+                    var choices = quality.Items.Cast<KeyValuePair<object?, string>>().ToArray();
+                    Assert.Equal(6, choices.Length);
+                    Assert.Equal(HikBayerQuality.AcceleratedQ2, choices[4].Key);
+                    Assert.Equal(HikBayerQuality.AcceleratedQ3, choices[5].Key);
+                    Assert.StartsWith("4 - ", choices[4].Value);
+                    Assert.StartsWith("5 - ", choices[5].Value);
+                    Assert.Equal(HikBayerQuality.AcceleratedQ2, quality.SelectedValue);
                     var toggle = Assert.Single(fields[nameof(DisplayCameraConfig.UseLocalCamera)].Children.OfType<ToggleSwitch>());
                     DockPanel[] focusFields =
                     [

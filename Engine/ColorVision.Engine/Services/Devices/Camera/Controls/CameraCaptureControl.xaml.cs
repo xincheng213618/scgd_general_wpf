@@ -8,7 +8,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
     {
         public CameraCaptureControl() => InitializeComponent();
 
-        internal void SetFocusOperationState(bool operating, bool busy, Button? activeFocus, bool canStop, bool stopping, bool? motorPowerEnabled = null)
+        internal bool IsHardwareFocusRoiTestSelected => HardwareFocusRoiTestCheckBox.IsEnabled && HardwareFocusRoiTestCheckBox.IsChecked == true;
+
+        internal void SetFocusOperationState(bool operating, bool busy, Button? activeFocus, bool canStop, bool stopping,
+            bool? motorPowerEnabled = null, bool hardwareFocusRoiSupported = false)
         {
             IsEnabled = !operating || activeFocus != null;
             ExposurePanel.IsEnabled = !operating;
@@ -32,6 +35,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
             JogRightButton.IsEnabled = motionEnabled;
             ApertureButton.IsEnabled = motionEnabled;
             HomeButton.IsEnabled = motionEnabled;
+            HardwareFocusRoiTestCheckBox.Visibility = hardwareFocusRoiSupported ? Visibility.Visible : Visibility.Collapsed;
+            HardwareFocusRoiTestCheckBox.IsEnabled = hardwareFocusRoiSupported && motionEnabled && !busy;
+            if (!hardwareFocusRoiSupported) HardwareFocusRoiTestCheckBox.IsChecked = false;
             AutoFocusButton.IsEnabled = motionEnabled && !busy || ReferenceEquals(activeFocus, AutoFocusButton) && canStop;
             FineFocusButton.IsEnabled = motionEnabled && !busy || ReferenceEquals(activeFocus, FineFocusButton) && canStop;
             if (activeFocus == null) return;

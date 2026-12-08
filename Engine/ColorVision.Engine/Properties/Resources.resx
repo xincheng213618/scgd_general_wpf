@@ -2744,8 +2744,9 @@
   <data name="HikTest_Quality" xml:space="preserve"><value>彩色 Bayer 插值质量</value></data>
   <data name="HikTest_Fast" xml:space="preserve"><value>0 · 快速</value></data>
   <data name="HikTest_Balanced" xml:space="preserve"><value>1 · 均衡</value></data>
-  <data name="HikTest_Optimal" xml:space="preserve"><value>2 · 最优（默认）</value></data>
+  <data name="HikTest_Optimal" xml:space="preserve"><value>2 · 最优</value></data>
   <data name="HikTest_OptimalPlus" xml:space="preserve"><value>3 · 最优+</value></data>
+  <data name="HikTest_AcceleratedQ3Reference" xml:space="preserve"><value>测试页使用海康 SDK 3 档作为参考。正式拍照在校验通过后启用自研加速。</value></data>
   <data name="HikTest_Run" xml:space="preserve"><value>连接相机</value></data>
   <data name="HikTest_Stop" xml:space="preserve"><value>关闭相机</value></data>
   <data name="HikTest_Copy" xml:space="preserve"><value>复制报告</value></data>
@@ -2773,6 +2774,14 @@
   <data name="首次 {0:F3} ms；后续 {1} 帧：中位数 {2:F3} ms，P95 {3:F3} ms，平均 {4:F3} ms。" xml:space="preserve"><value>首次 {0:F3} ms；后续 {1} 帧：中位数 {2:F3} ms，P95 {3:F3} ms，平均 {4:F3} ms。</value></data>
   <data name="HikTest_Cycle" xml:space="preserve"><value>单帧总计 ms</value></data>
   <data name="HikTest_Capture" xml:space="preserve"><value>取一张</value></data>
+  <data name="HikTest_HardwareRoi" xml:space="preserve"><value>硬件 ROI 往返测试</value></data>
+  <data name="HikTest_HardwareRoiTip" xml:space="preserve"><value>用同一连接拍原画幅、居中硬件 ROI（最大 2048 × 2048）和恢复后的原画幅。详细日志记录两次切换耗时。</value></data>
+  <data name="HikTest_RoiPhase" xml:space="preserve"><value>ROI 阶段</value></data>
+  <data name="HikTest_RoiBefore" xml:space="preserve"><value>原画幅</value></data>
+  <data name="HikTest_RoiRestored" xml:space="preserve"><value>恢复后</value></data>
+  <data name="HikTest_RoiRunning" xml:space="preserve"><value>正在测试硬件 ROI，完成后恢复原画幅…</value></data>
+  <data name="HikTest_RoiCompleted" xml:space="preserve"><value>硬件 ROI 测试完成，已恢复原画幅并验证取图。</value></data>
+  <data name="原画幅 {0:F3} ms，ROI 首帧 {1:F3} ms，ROI 后续帧平均 {2:F3} ms，恢复后首帧 {3:F3} ms。" xml:space="preserve"><value>原画幅 {0:F3} ms，ROI 首帧 {1:F3} ms，ROI 后续帧平均 {2:F3} ms，恢复后首帧 {3:F3} ms。</value></data>
   <data name="HikTest_Connected" xml:space="preserve"><value>相机已连接，等待手动取图。</value></data>
   <data name="HikTest_SaveRaw" xml:space="preserve"><value>取一张并保存原始帧</value></data>
   <data name="HikTest_SaveRawTip" xml:space="preserve"><value>额外触发一帧，把相机原始数据和参数保存为 ZIP。保存时间不计入取图统计。</value></data>
@@ -2780,11 +2789,13 @@
   <data name="Camera_UseHikMvs" xml:space="preserve"><value>海康使用新取图</value></data>
   <data name="Camera_UseHikMvsHint" xml:space="preserve"><value>默认开启，使用 MVS；关闭使用旧 SCGDCamLayer。适用于 HK_USB 和 HK_CARD 的 BV/LV/LVTOBV。只在下次打开前设置，修改不会关闭或切换当前连接。</value></data>
   <data name="Camera_HikBayerQuality" xml:space="preserve"><value>MVS 拍照插值质量</value></data>
-  <data name="Camera_HikBayerQualityHint" xml:space="preserve"><value>默认 3（最优+）。0 快速、1 均衡、2 最优、3 最优+。海康 MVS 使用原生 BayerRG16 拍照并输出 BGR16 时，选 3 使用 2 档插值。通过校验后启用自研加速。视频固定使用 2（最优）。旧后端和灰度取图忽略此项。拍照配置在下次打开相机时生效，切回拍照时恢复本次连接的配置。</value></data>
+  <data name="Camera_HikBayerQualityHint" xml:space="preserve"><value>默认 4。0–3 使用海康对应档位。4 在原生 BayerRG16 拍照输出 BGR16 时按海康 2 档校验自研插值，其他彩色格式使用海康 3 档。5 在符合条件的 MV-CH610-10TC-TF 全幅拍照时按海康 3 档校验自研插值，其余情况使用海康 3 档。视频固定使用海康 2 档。配置在下次打开相机时生效。</value></data>
   <data name="Camera_HikBayerQuality0" xml:space="preserve"><value>0 - 快速</value></data>
   <data name="Camera_HikBayerQuality1" xml:space="preserve"><value>1 - 均衡</value></data>
   <data name="Camera_HikBayerQuality2" xml:space="preserve"><value>2 - 最优</value></data>
   <data name="Camera_HikBayerQuality3" xml:space="preserve"><value>3 - 最优+</value></data>
+  <data name="Camera_HikBayerQuality4" xml:space="preserve"><value>4 - 最优</value></data>
+  <data name="Camera_HikBayerQuality5" xml:space="preserve"><value>5 - 最优+</value></data>
   <data name="Camera_HikOutputBgr" xml:space="preserve"><value>MVS 输出 BGR（兼容旧流程）</value></data>
   <data name="Camera_HikOutputBgrHint" xml:space="preserve"><value>默认开启，将 MVS 彩色输出转换为旧流程使用的 BGR 顺序；关闭保留 RGB，仅用于对照。仅下次打开前设置，修改不会关闭或改变当前连接；旧后端和灰度取图不受影响。</value></data>
   <data name="拍照（普通）" xml:space="preserve">
@@ -2815,6 +2826,8 @@
   <data name="CameraFocusChart_AutoFocus" xml:space="preserve"><value>自动对焦曲线</value></data>
   <data name="CameraPanel_FineFocus" xml:space="preserve"><value>微对焦</value></data>
   <data name="CameraPanel_FineFocusHint" xml:space="preserve"><value>从当前位置开始，仅在附近细搜</value></data>
+  <data name="CameraPanel_HardwareFocusRoiTest" xml:space="preserve"><value>硬件 ROI 对焦测试</value></data>
+  <data name="CameraPanel_HardwareFocusRoiTestHint" xml:space="preserve"><value>在 9568 × 6380 原画幅下临时切到居中 2048 × 2048 硬件 ROI，结束后恢复原画幅。</value></data>
   <data name="CameraPanel_FineFocusOutsideRange" xml:space="preserve"><value>电机当前位置不在对焦模板的搜索范围内。请先移动到焦点附近，再开始微对焦。</value></data>
   <data name="CameraFocusChart_Video" xml:space="preserve"><value>视频清晰度趋势</value></data>
   <data name="CameraFocusChart_Waiting" xml:space="preserve"><value>等待采样…</value></data>

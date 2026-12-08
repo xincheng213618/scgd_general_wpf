@@ -10,7 +10,7 @@ internal sealed class CameraAcquisitionSettingsDraft
     internal static IReadOnlyList<string> EditableProperties { get; } =
     [
         nameof(DisplayCameraConfig.UseLocalCamera),
-        nameof(DisplayCameraConfig.HikBayerQuality),
+        nameof(DisplayCameraConfig.HikCaptureBayerMode),
         nameof(DisplayCameraConfig.UseMotorReadbackForVid),
         nameof(DisplayCameraConfig.SaveLocalAutoFocusChart),
         nameof(DisplayCameraConfig.LocalAutoFocusChartDirectory)

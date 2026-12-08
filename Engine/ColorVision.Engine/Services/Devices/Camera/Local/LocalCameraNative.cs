@@ -12,6 +12,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
     {
     }
 
+    internal readonly record struct CameraSensorRoi(uint X, uint Y, uint Width, uint Height)
+    {
+        public override string ToString() => FormattableString.Invariant($"({X},{Y},{Width},{Height})");
+    }
+
     internal interface ILocalCameraNative
     {
         IReadOnlyList<string> GetCameraIds();
@@ -22,6 +27,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         int Open(IntPtr handle, string cameraId, (CameraModel Model, CameraMode Mode) cameraType, TakeImageMode mode, int bpp,
             bool useHikMvs, int hikBayerQuality, bool hikOutputBgr);
         int SwitchMode(IntPtr handle, TakeImageMode mode, int bpp);
+        CameraSensorRoi ReadCameraRoi(IntPtr handle) => throw new NotSupportedException();
+        void SetCameraRoi(IntPtr handle, CameraSensorRoi roi) => throw new NotSupportedException();
         void Close(IntPtr handle);
         void DetachCallback(IntPtr handle);
         void Release(IntPtr handle);
@@ -32,6 +39,21 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         public LocalCalibrationRoi OpenedCalibrationRoi { get; private set; }
 
         public int SwitchMode(IntPtr handle, TakeImageMode mode, int bpp) => cvCameraCSLib.CM_SwitchCaptureMode(handle, mode, bpp);
+
+        public CameraSensorRoi ReadCameraRoi(IntPtr handle)
+        {
+            uint x = 0, y = 0, width = 0, height = 0;
+            int result = cvCameraCSLib.CM_GetCameraROI(handle, ref x, ref y, ref width, ref height);
+            if (result != cvErrorDefine.CV_ERR_SUCCESS) throw LocalCameraCaptureService.CreateNativeException("读取相机硬件 ROI 失败", result);
+            if (width == 0 || height == 0) throw new InvalidOperationException("相机硬件 ROI 的宽度或高度无效。");
+            return new(x, y, width, height);
+        }
+
+        public void SetCameraRoi(IntPtr handle, CameraSensorRoi roi)
+        {
+            int result = cvCameraCSLib.CM_SetCameraROI(handle, roi.X, roi.Y, roi.Width, roi.Height);
+            if (result != cvErrorDefine.CV_ERR_SUCCESS) throw LocalCameraCaptureService.CreateNativeException("设置相机硬件 ROI 失败", result);
+        }
 
         public IReadOnlyList<string> GetCameraIds()
         {

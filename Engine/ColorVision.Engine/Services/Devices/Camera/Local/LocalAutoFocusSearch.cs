@@ -14,6 +14,7 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
 {
     internal bool FineOnly { get; init; }
     internal bool UseMotorReadbackForVid { get; init; } = true;
+    internal bool UseHardwareFocusRoiTest { get; init; }
 
     // 0 disables early stopping. Otherwise a full-range coarse scan ends once the peak is bracketed:
     // an earlier sample and EarlyStopCount consecutive later samples score below EarlyStopRatio × peak.

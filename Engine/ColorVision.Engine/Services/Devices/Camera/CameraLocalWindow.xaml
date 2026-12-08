@@ -65,7 +65,7 @@
 
                     <DockPanel Margin="0,3" ToolTip="{engine:EngineLang Camera_HikBayerQualityHint}">
                         <TextBlock Width="78" Text="{engine:EngineLang Camera_HikBayerQuality}" />
-                        <ComboBox x:Name="CBHikBayerQuality" DisplayMemberPath="Key" SelectedValuePath="Value" SelectedValue="{Binding DisplayConfig.HikBayerQuality, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <ComboBox x:Name="CBHikBayerQuality" DisplayMemberPath="Key" SelectedValuePath="Value" SelectedValue="{Binding DisplayConfig.HikCaptureBayerMode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     </DockPanel>
 
                     <DockPanel Margin="0,3">

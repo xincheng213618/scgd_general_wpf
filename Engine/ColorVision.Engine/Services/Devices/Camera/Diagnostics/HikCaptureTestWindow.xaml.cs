@@ -90,12 +90,16 @@ public partial class HikCaptureTestWindow : Window
             var progress = new Progress<HikCaptureSample>(sample =>
             {
                 samples.Add(sample);
-                UpdateSummary(currentRun);
-                AppendLog(FormattableString.Invariant($"[CameraCaptureCompare] Path=MVS Run={sample.Run} Index={sample.Index} FirstFrame={sample.FirstFrame} Serial={settings.CameraId} RequestedExposureMs={settings.ExposureMs} ActualExposureUs={sample.ActualExposureUs} RequestedGain={settings.Gain} ActualGain={sample.ActualGain} Width={sample.Width} Height={sample.Height} Bits=16 Channels={sample.Channels} Format={sample.OutputFormat} BayerQuality={(sample.Channels == 3 ? settings.BayerQuality.ToString() : "N/A")} SetupMs={sample.SetupMs:F3} CaptureMs={sample.CaptureMs:F3} TriggerWaitMs={sample.WaitMs:F3} ConvertMs={sample.ConvertMs:F3} ThreadCpuMs={sample.ThreadCpuMs:F3} CycleMs={sample.CycleMs:F3} FrameId={sample.FrameId} RawExport={sample.RawExportPath != null}"));
-                if (cancellation?.IsCancellationRequested == false)
+                bool roiCompleted = sample.RoiPhase == "Restored";
+                if (sample.RoiPhase == null) UpdateSummary(currentRun);
+                else if (roiCompleted) UpdateRoiSummary(sample);
+                string phase = sample.RoiPhase == null ? string.Empty : $" RoiPhase={sample.RoiPhase}";
+                AppendLog(FormattableString.Invariant($"[CameraCaptureCompare] Path=MVS Run={sample.Run} Index={sample.Index} FirstFrame={sample.FirstFrame} Serial={settings.CameraId} RequestedExposureMs={settings.ExposureMs} ActualExposureUs={sample.ActualExposureUs} RequestedGain={settings.Gain} ActualGain={sample.ActualGain} Width={sample.Width} Height={sample.Height} Bits=16 Channels={sample.Channels} Format={sample.OutputFormat} BayerQuality={(sample.Channels == 3 ? settings.BayerQuality.ToString() : "N/A")} BayerRoute={sample.BayerRoute ?? "N/A"} SetupMs={sample.SetupMs:F3} CaptureMs={sample.CaptureMs:F3} TriggerWaitMs={sample.WaitMs:F3} ConvertMs={sample.ConvertMs:F3} ThreadCpuMs={sample.ThreadCpuMs:F3} CycleMs={sample.CycleMs:F3} FrameId={sample.FrameId} RawExport={sample.RawExportPath != null}{phase}"));
+                if (cancellation?.IsCancellationRequested == false && (sample.RoiPhase == null || roiCompleted))
                 {
                     SetBusy(false);
-                    StatusText.Text = sample.RawExportPath == null ? EngineLocalization.Get("HikTest_Connected")
+                    StatusText.Text = roiCompleted ? EngineLocalization.Get("HikTest_RoiCompleted")
+                        : sample.RawExportPath == null ? EngineLocalization.Get("HikTest_Connected")
                         : EngineLocalization.Format($"原始帧已保存：{sample.RawExportPath}");
                 }
             });
@@ -122,6 +126,9 @@ public partial class HikCaptureTestWindow : Window
     private void Capture_Click(object sender, RoutedEventArgs e)
         => QueueCapture(new HikCaptureRequest());
 
+    private void HardwareRoi_Click(object sender, RoutedEventArgs e)
+        => QueueCapture(new HikCaptureRequest(TestHardwareRoi: true));
+
     private void SaveRaw_Click(object sender, RoutedEventArgs e)
     {
         if (!connected || busy || cancellation?.IsCancellationRequested != false) return;
@@ -138,13 +145,18 @@ public partial class HikCaptureTestWindow : Window
     {
         if (!connected || busy || cancellation?.IsCancellationRequested != false) return;
         SetBusy(true);
+        if (request.TestHardwareRoi)
+        {
+            SummaryText.Text = string.Empty;
+            StatusText.Text = EngineLocalization.Get("HikTest_RoiRunning");
+        }
         captureRequests!.Add(request);
     }
 
     private void UpdateSummary(int currentRun)
     {
-        var rows = samples.Where(s => s.Run == currentRun).ToArray();
-        double[] warm = rows.Where(s => !s.FirstFrame).Select(s => s.CaptureMs).Order().ToArray();
+        var rows = samples.Where(s => s.Run == currentRun && s.RoiPhase == null).ToArray();
+        double[] warm = rows.Skip(1).Select(s => s.CaptureMs).Order().ToArray();
         if (warm.Length == 0)
         {
             SummaryText.Text = EngineLocalization.Format($"首次取图 {rows[0].CaptureMs:F3} ms；等待后续样本。");
@@ -153,6 +165,13 @@ public partial class HikCaptureTestWindow : Window
         double median = warm.Length % 2 == 0 ? (warm[warm.Length / 2 - 1] + warm[warm.Length / 2]) / 2 : warm[warm.Length / 2];
         double p95 = warm[(int)Math.Ceiling(warm.Length * 0.95) - 1];
         SummaryText.Text = EngineLocalization.Format($"首次 {rows[0].CaptureMs:F3} ms；后续 {warm.Length} 帧：中位数 {median:F3} ms，P95 {p95:F3} ms，平均 {warm.Average():F3} ms。");
+    }
+
+    private void UpdateRoiSummary(HikCaptureSample restored)
+    {
+        var baseline = samples.Last(s => s.Run == restored.Run && s.RoiPhase == "Before");
+        var roi = samples.Where(s => s.Run == restored.Run && s.Index > baseline.Index && s.Index < restored.Index && s.RoiPhase == "Roi").ToArray();
+        SummaryText.Text = EngineLocalization.Format($"原画幅 {baseline.CaptureMs:F3} ms，ROI 首帧 {roi[0].CaptureMs:F3} ms，ROI 后续帧平均 {roi.Skip(1).Average(s => s.CaptureMs):F3} ms，恢复后首帧 {restored.CaptureMs:F3} ms。");
     }
 
     private void ReportFailure(Exception ex)
@@ -182,7 +201,7 @@ public partial class HikCaptureTestWindow : Window
         busy = value;
         SettingsPanel.IsEnabled = RunButton.IsEnabled = !value && cancellation == null;
         CopyButton.IsEnabled = !value;
-        SaveRawButton.IsEnabled = CaptureButton.IsEnabled = connected && !value && cancellation?.IsCancellationRequested == false;
+        HardwareRoiButton.IsEnabled = SaveRawButton.IsEnabled = CaptureButton.IsEnabled = connected && !value && cancellation?.IsCancellationRequested == false;
         StopButton.IsEnabled = cancellation?.IsCancellationRequested == false;
         if (value) StatusText.Text = EngineLocalization.Get("HikTest_Running");
         else if (closeWhenFinished) Close();
@@ -198,9 +217,9 @@ public partial class HikCaptureTestWindow : Window
     private void Copy_Click(object sender, RoutedEventArgs e)
     {
         var report = new StringBuilder(DetailsBox.Text);
-        report.AppendLine().AppendLine("run,index,first_frame,actual_exposure_us,actual_gain,cycle_ms,setup_ms,capture_ms,trigger_wait_ms,convert_ms,thread_cpu_ms,frame_id,width,height,format,raw_export");
+        report.AppendLine().AppendLine("run,index,first_frame,actual_exposure_us,actual_gain,cycle_ms,setup_ms,capture_ms,trigger_wait_ms,convert_ms,thread_cpu_ms,frame_id,width,height,format,raw_export,roi_phase");
         foreach (var sample in samples)
-            report.AppendLine(FormattableString.Invariant($"{sample.Run},{sample.Index},{sample.FirstFrame},{sample.ActualExposureUs},{sample.ActualGain},{sample.CycleMs:F3},{sample.SetupMs:F3},{sample.CaptureMs:F3},{sample.WaitMs:F3},{sample.ConvertMs:F3},{sample.ThreadCpuMs:F3},{sample.FrameId},{sample.Width},{sample.Height},{sample.OutputFormat},{sample.RawExportPath != null}"));
+            report.AppendLine(FormattableString.Invariant($"{sample.Run},{sample.Index},{sample.FirstFrame},{sample.ActualExposureUs},{sample.ActualGain},{sample.CycleMs:F3},{sample.SetupMs:F3},{sample.CaptureMs:F3},{sample.WaitMs:F3},{sample.ConvertMs:F3},{sample.ThreadCpuMs:F3},{sample.FrameId},{sample.Width},{sample.Height},{sample.OutputFormat},{sample.RawExportPath != null},{sample.RoiPhase}"));
         try { Clipboard.SetText(report.ToString()); StatusText.Text = EngineLocalization.Get("HikTest_Copied"); }
         catch (Exception ex) { ReportFailure(ex); }
     }

@@ -69,12 +69,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         [Category("AcquisitionDisplay"), LocalizedDisplayName("Camera_HikBayerQuality")]
         [LocalizedDescription("Camera_HikBayerQualityHint")]
-        public HikBayerQuality HikBayerQuality
+        public HikBayerQuality HikCaptureBayerMode
         {
             get => _hikBayerQuality;
             set { if (_hikBayerQuality == value) return; _hikBayerQuality = value; OnPropertyChanged(); }
         }
-        private HikBayerQuality _hikBayerQuality = HikBayerQuality.OptimalPlus;
+        private HikBayerQuality _hikBayerQuality = HikBayerQuality.AcceleratedQ2;
 
         [Category("AcquisitionDisplay"), LocalizedDisplayName("Camera_HikOutputBgr")]
         [LocalizedDescription("Camera_HikOutputBgrHint")]
@@ -1035,8 +1035,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.Visibility = Visible(state.ShowParameters);
             bool stoppingFocus = _panelAutoFocusCancellation?.IsCancellationRequested == true;
             bool? motorPowerEnabled = Device.CameraBackend.LocalOwned ? Device.LocalCameraSession.MotorPowerEnabled : null;
+            var motor = Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig;
+            bool hardwareFocusRoiSupported = Device.CameraBackend.LocalOwned && motor.IsUseMotor && Device.LocalCameraSession.SupportsHardwareFocusRoiTest;
             Capture.SetFocusOperationState(panelOperating && !readingPosition, state.Busy, _panelAutoFocusButton,
-                _panelOperation?.IsSend == true && !stoppingFocus, stoppingFocus, motorPowerEnabled);
+                _panelOperation?.IsSend == true && !stoppingFocus, stoppingFocus, motorPowerEnabled, hardwareFocusRoiSupported);
             Capture.ReadFilterButton.IsEnabled = !state.Busy;
             Capture.ChangeFilterButton.IsEnabled = !state.Busy;
             Capture.AutoExposureButton.IsEnabled = state.CanCapture;
@@ -1045,7 +1047,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.CaptureOnlyPanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
             Capture.MotorControls.Visibility = Visible(!Device.CameraBackend.VideoOwned);
             Capture.FineFocusButton.Visibility = Visible(Device.RoutesLocally);
-            var motor = Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig;
             Capture.VidTargetPanel.Visibility = Visible(Device.CameraBackend.LocalOwned
                 && motor.IsUseMotor && motor.VID?.IsUseVID == true);
             Capture.AveragePanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
@@ -1422,7 +1423,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
             {
                 var cancellation = new CancellationTokenSource();
                 bool resumePreview = _sharedVideoActive && DisplayCameraConfig.IsLocalVideoOpen;
-                try { msgRecord = Device.AutoFocusLocally(param, cancellation.Token, fineOnly); }
+                try
+                {
+                    msgRecord = Capture.IsHardwareFocusRoiTestSelected
+                        ? Device.TestAutoFocusWithHardwareRoi(param, cancellation.Token, fineOnly)
+                        : Device.AutoFocusLocally(param, cancellation.Token, fineOnly);
+                }
                 catch { cancellation.Dispose(); throw; }
                 _resumeLocalVideoAfterAutoFocus = resumePreview;
                 _panelAutoFocusCancellation = cancellation;
@@ -2305,7 +2311,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             bool useHikMvs = Device.DisplayConfig.UseHikMvs;
             bool outputBgr = Device.DisplayConfig.HikOutputBgr;
             cameraConfig["useHikMvs"] = useHikMvs;
-            cameraConfig["hikBayerQuality"] = (int)Device.DisplayConfig.HikBayerQuality;
+            cameraConfig["hikBayerQuality"] = (int)Device.DisplayConfig.HikCaptureBayerMode;
             cameraConfig["hikOutputBgr"] = outputBgr;
             int configResult = cvCameraCSLib.UpdateCfgJson(m_hCamHandle, ConfigType.Cfg_Camera, cameraConfig.ToString());
             if (configResult != cvErrorDefine.CV_ERR_SUCCESS)

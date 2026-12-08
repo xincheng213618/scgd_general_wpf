@@ -16,7 +16,7 @@ internal sealed class HikCaptureTestSettings
     public float ExposureMs { get; set; } = 15.67f;
     public float Gain { get; set; }
     public string Culture { get; set; } = CultureInfo.CurrentUICulture.Name;
-    public uint BayerQuality { get; set; } = 3;
+    public uint BayerQuality { get; set; } = (uint)HikBayerQuality.AcceleratedQ2;
 
     internal static void Launch(DeviceCamera device)
     {
@@ -30,7 +30,7 @@ internal sealed class HikCaptureTestSettings
             CameraModel = device.Config.CameraModel,
             ExposureMs = (float)device.DisplayConfig.ExpTime,
             Gain = device.DisplayConfig.Gain,
-            BayerQuality = (uint)device.DisplayConfig.HikBayerQuality
+            BayerQuality = (uint)device.DisplayConfig.HikCaptureBayerMode
         };
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "ColorVision.Engine.exe"))
         {

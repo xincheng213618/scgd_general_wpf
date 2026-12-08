@@ -5985,8 +5985,9 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="HikTest_Quality" xml:space="preserve"><value>Color Bayer quality</value></data>
   <data name="HikTest_Fast" xml:space="preserve"><value>0 · Fast</value></data>
   <data name="HikTest_Balanced" xml:space="preserve"><value>1 · Balanced</value></data>
-  <data name="HikTest_Optimal" xml:space="preserve"><value>2 · Optimal (default)</value></data>
+  <data name="HikTest_Optimal" xml:space="preserve"><value>2 · Optimal</value></data>
   <data name="HikTest_OptimalPlus" xml:space="preserve"><value>3 · Optimal+</value></data>
+  <data name="HikTest_AcceleratedQ3Reference" xml:space="preserve"><value>This test uses Hikvision SDK quality 3 as the reference. Production capture enables custom acceleration after validation.</value></data>
   <data name="HikTest_Run" xml:space="preserve"><value>Connect camera</value></data>
   <data name="HikTest_Stop" xml:space="preserve"><value>Close camera</value></data>
   <data name="HikTest_Copy" xml:space="preserve"><value>Copy report</value></data>
@@ -6014,6 +6015,14 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="首次 {0:F3} ms；后续 {1} 帧：中位数 {2:F3} ms，P95 {3:F3} ms，平均 {4:F3} ms。" xml:space="preserve"><value>First {0:F3} ms; next {1} frames: median {2:F3} ms, P95 {3:F3} ms, mean {4:F3} ms.</value></data>
   <data name="HikTest_Cycle" xml:space="preserve"><value>Frame total ms</value></data>
   <data name="HikTest_Capture" xml:space="preserve"><value>Capture one</value></data>
+  <data name="HikTest_HardwareRoi" xml:space="preserve"><value>Test hardware ROI</value></data>
+  <data name="HikTest_HardwareRoiTip" xml:space="preserve"><value>Capture the original area, a centered hardware ROI (up to 2048 × 2048), and the restored area on the same connection. The log records both switch times.</value></data>
+  <data name="HikTest_RoiPhase" xml:space="preserve"><value>ROI phase</value></data>
+  <data name="HikTest_RoiBefore" xml:space="preserve"><value>Original</value></data>
+  <data name="HikTest_RoiRestored" xml:space="preserve"><value>Restored</value></data>
+  <data name="HikTest_RoiRunning" xml:space="preserve"><value>Testing hardware ROI and restoring the original area…</value></data>
+  <data name="HikTest_RoiCompleted" xml:space="preserve"><value>Hardware ROI test complete. Capture was verified at the restored area.</value></data>
+  <data name="原画幅 {0:F3} ms，ROI 首帧 {1:F3} ms，ROI 后续帧平均 {2:F3} ms，恢复后首帧 {3:F3} ms。" xml:space="preserve"><value>Original {0:F3} ms, first ROI frame {1:F3} ms, later ROI frames averaged {2:F3} ms, first restored frame {3:F3} ms.</value></data>
   <data name="HikTest_Connected" xml:space="preserve"><value>Camera connected; waiting for manual capture.</value></data>
   <data name="HikTest_SaveRaw" xml:space="preserve"><value>Capture and save raw</value></data>
   <data name="HikTest_SaveRawTip" xml:space="preserve"><value>Trigger an extra frame and save the camera's raw data and parameters as a ZIP. Export time is excluded from capture statistics.</value></data>
@@ -6021,11 +6030,13 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="Camera_UseHikMvs" xml:space="preserve"><value>Use new Hikrobot capture</value></data>
   <data name="Camera_UseHikMvsHint" xml:space="preserve"><value>Enabled by default: MVS; disabled: legacy SCGDCamLayer. Applies to HK_USB and HK_CARD BV/LV/LVTOBV. Set before the next open; changing this preference does not close or switch the current connection.</value></data>
   <data name="Camera_HikBayerQuality" xml:space="preserve"><value>MVS capture Bayer quality</value></data>
-  <data name="Camera_HikBayerQualityHint" xml:space="preserve"><value>Default: 3 (Optimal+). 0 Fast, 1 Balanced, 2 Optimal, 3 Optimal+. For MVS native BayerRG16 still captures with BGR16 output, selecting 3 uses quality 2 interpolation. A successful comparison enables the accelerated converter. Video always uses 2 (Optimal). Legacy and monochrome capture ignore this setting. The preference applies the next time the camera opens and is restored when switching back to still capture.</value></data>
+  <data name="Camera_HikBayerQualityHint" xml:space="preserve"><value>Default: 4. Settings 0–3 use the corresponding Hikvision quality. Mode 4 validates custom interpolation against Hikvision quality 2 for native BayerRG16 stills with BGR16 output and uses quality 3 for other color formats. Mode 5 validates custom interpolation against Hikvision quality 3 for eligible MV-CH610-10TC-TF full-frame stills and uses quality 3 otherwise. Video always uses Hikvision quality 2. The preference applies the next time the camera opens.</value></data>
   <data name="Camera_HikBayerQuality0" xml:space="preserve"><value>0 - Fast</value></data>
   <data name="Camera_HikBayerQuality1" xml:space="preserve"><value>1 - Balanced</value></data>
   <data name="Camera_HikBayerQuality2" xml:space="preserve"><value>2 - Optimal</value></data>
   <data name="Camera_HikBayerQuality3" xml:space="preserve"><value>3 - Optimal+</value></data>
+  <data name="Camera_HikBayerQuality4" xml:space="preserve"><value>4 - Optimal</value></data>
+  <data name="Camera_HikBayerQuality5" xml:space="preserve"><value>5 - Optimal+</value></data>
   <data name="Camera_HikOutputBgr" xml:space="preserve"><value>MVS BGR output (legacy compatible)</value></data>
   <data name="Camera_HikOutputBgrHint" xml:space="preserve"><value>Enabled by default: use the BGR channel order expected by existing calibration. Disable to keep RGB for comparison. Applies on the next open only; the current connection, legacy backend and monochrome capture are unchanged.</value></data>
   <data name="拍照（普通）" xml:space="preserve">
@@ -6056,6 +6067,8 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraFocusChart_AutoFocus" xml:space="preserve"><value>Autofocus curve</value></data>
   <data name="CameraPanel_FineFocus" xml:space="preserve"><value>Fine focus</value></data>
   <data name="CameraPanel_FineFocusHint" xml:space="preserve"><value>Refine focus around the current position</value></data>
+  <data name="CameraPanel_HardwareFocusRoiTest" xml:space="preserve"><value>Test focus with hardware ROI</value></data>
+  <data name="CameraPanel_HardwareFocusRoiTestHint" xml:space="preserve"><value>Temporarily use a centered 2048 × 2048 hardware ROI from the 9568 × 6380 original area and restore it after focusing.</value></data>
   <data name="CameraPanel_FineFocusOutsideRange" xml:space="preserve"><value>The current motor position is outside the template's search range. Move near the focus point before starting fine focus.</value></data>
   <data name="CameraFocusChart_Video" xml:space="preserve"><value>Video sharpness trend</value></data>
   <data name="CameraFocusChart_Waiting" xml:space="preserve"><value>Waiting for samples…</value></data>

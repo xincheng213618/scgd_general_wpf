@@ -24,7 +24,7 @@ internal sealed record HikTestDevice(string Serial, string Model, string Transpo
 
 internal sealed record HikCaptureSample(int Run, int Index, double SetupMs, double CaptureMs,
     double WaitMs, double ConvertMs, double ThreadCpuMs, uint FrameId, uint Width, uint Height, float ActualExposureUs, float ActualGain,
-    uint Channels, string? RawExportPath = null)
+    uint Channels, string? RawExportPath = null, string? RoiPhase = null, string? BayerRoute = null)
 {
     public bool FirstFrame => Index == 1;
     public double CycleMs => SetupMs + CaptureMs;
@@ -55,6 +55,8 @@ internal static class HikCaptureBenchmark
     private const int NodeNotFound = unchecked((int)0x80000109);
     private static bool sdkInitialized;
     private static readonly object enumerationLock = new();
+
+    private readonly record struct CameraRegion(long X, long Y, uint Width, uint Height);
 
     internal static IReadOnlyList<HikTestDevice> Discover(CameraModel model, IProgress<string>? log = null)
     {
@@ -148,7 +150,7 @@ internal static class HikCaptureBenchmark
     {
         if (!HikCaptureTestSettings.SupportsModel(settings.CameraModel) || string.IsNullOrWhiteSpace(settings.CameraId) || !float.IsFinite(settings.ExposureMs) || settings.ExposureMs <= 0
             || settings.ExposureMs > 60000 || !float.IsFinite(settings.Gain) || settings.Gain < 0
-            || settings.BayerQuality > 3)
+            || settings.BayerQuality > (uint)HikBayerQuality.AcceleratedQ3)
             throw new InvalidOperationException(EngineLocalization.Get("HikTest_InvalidSettings"));
         EnsureSdk();
         cancellation.ThrowIfCancellationRequested();
@@ -205,27 +207,45 @@ internal static class HikCaptureBenchmark
             int exposureUs = checked((int)(settings.ExposureMs * 1000));
             SetFloat("ExposureTime", exposureUs);
             SetFloat("Gain", settings.Gain);
-            if (format.Channels == 3) Check(camera.MV_CC_SetBayerCvtQuality_NET(settings.BayerQuality), "SetBayerCvtQuality");
+            var requestedQuality = (HikBayerQuality)settings.BayerQuality;
+            bool tryCustomQ2 = requestedQuality == HikBayerQuality.AcceleratedQ2 && source == PixelType.PixelType_Gvsp_BayerRG16;
+            // This diagnostic uses the SDK 3 reference for the native qualified Q3 path.
+            uint sdkQuality = (uint)(requestedQuality switch
+            {
+                HikBayerQuality.AcceleratedQ2 when tryCustomQ2 => HikBayerQuality.Optimal,
+                HikBayerQuality.AcceleratedQ2 or HikBayerQuality.AcceleratedQ3 => HikBayerQuality.OptimalPlus,
+                _ => requestedQuality
+            });
+            if (format.Channels == 3) Check(camera.MV_CC_SetBayerCvtQuality_NET(sdkQuality), "SetBayerCvtQuality");
             Check(camera.MV_CC_SetImageNodeNum_NET(2), "SetImageNodeNum");
-            uint width = checked((uint)GetInt(camera, "Width")), height = checked((uint)GetInt(camera, "Height"));
-            int sourceLength = OutputLength(width, height, 1);
-            int length = OutputLength(width, height, format.Channels);
-            output = Marshal.AllocHGlobal(length);
-            if (format.ExpandedBayerFormat.HasValue) expandedBayer = Marshal.AllocHGlobal(sourceLength);
+            uint baselineWidth = checked((uint)GetInt(camera, "Width")), baselineHeight = checked((uint)GetInt(camera, "Height"));
+            int baselineOutputLength = OutputLength(baselineWidth, baselineHeight, format.Channels);
+            output = Marshal.AllocHGlobal(baselineOutputLength);
+            if (format.ExpandedBayerFormat.HasValue) expandedBayer = Marshal.AllocHGlobal(OutputLength(baselineWidth, baselineHeight, 1));
             string cameraSettings = LogCameraNodes(camera, log, "Capture");
             string conversionPath = format.ExpandedBayerFormat is { } expanded ? $"{source} → {expanded} (12-bit samples left-aligned) → {format.OutputFormat}"
                 : $"{source} → {format.OutputFormat}";
-            log.Report($"Output: {conversionPath}; Bayer quality={(format.Channels == 3 ? settings.BayerQuality.ToString() : "N/A")}; destination={length} bytes; reused\n"
+            log.Report($"Output: {conversionPath}; SDK Bayer quality={(format.Channels == 3 ? sdkQuality.ToString() : "N/A")}; destination={baselineOutputLength} bytes; reused\n"
                 + "ADC depth, ROI, black level, white balance and transport settings are read back for this capture; no UserSetSave is used.");
             Check(camera.MV_CC_StartGrabbing_NET(), "StartGrabbing");
             grabbing = true;
             uint? lastFrame = null;
+            int sampleIndex = 0;
             ready.Report(true);
-            for (int i = 1; ; i++)
+            while (true)
             {
                 // Keep the same connection and buffer between manual clicks. Idle time is not measured.
                 HikCaptureRequest request = captureRequests.Take(cancellation);
+                if (request.TestHardwareRoi) CaptureHardwareRoi();
+                else Capture(baselineWidth, baselineHeight, request.RawExportPath);
+            }
+
+            void Capture(uint width, uint height, string? rawExportPath = null, string? roiPhase = null)
+            {
                 cancellation.ThrowIfCancellationRequested();
+                int i = ++sampleIndex;
+                int sourceLength = OutputLength(width, height, 1);
+                int length = OutputLength(width, height, format.Channels);
                 var setup = Stopwatch.StartNew();
                 // Match CameraManager's readback tolerances (0.05 gain / 200 us, 2 s deadline).
                 float actualGain = SetAndVerifyFloat(camera, "Gain", settings.Gain, 0.05f, cancellation);
@@ -246,10 +266,11 @@ internal static class HikCaptureBenchmark
                     if (capture.ElapsedMilliseconds >= timeout) throw new TimeoutException("GetImageBuffer timed out.");
                 }
                 double waitMs = capture.Elapsed.TotalMilliseconds, convertMs;
+                var frameInfo = frame.stFrameInfo;
                 DateTimeOffset receivedAt = DateTimeOffset.Now;
+                string? bayerRoute = null;
                 try
                 {
-                    var frameInfo = frame.stFrameInfo;
                     if (frame.pBufAddr == IntPtr.Zero || frameInfo.nWidth != width || frameInfo.nHeight != height || frameInfo.enPixelType != source
                         || frameInfo.nFrameLen < (uint)sourceLength || frameInfo.nLostPacket != 0 || frameInfo.nFrameNum == lastFrame)
                         throw new InvalidOperationException("Incomplete, repeated or unexpected MVS frame; sample excluded.");
@@ -257,6 +278,13 @@ internal static class HikCaptureBenchmark
                     if (format.Channels == 1)
                     {
                         new ReadOnlySpan<byte>((void*)frame.pBufAddr, length).CopyTo(new Span<byte>((void*)output, length));
+                    }
+                    else if (tryCustomQ2 && rawExportPath == null && frameInfo.nFrameLen == (uint)sourceLength
+                        && HikBayerConversion.CanAccelerate(source, width, height)
+                        && HikBayerConversion.TryAccelerate(new ReadOnlySpan<ushort>((void*)frame.pBufAddr, sourceLength / sizeof(ushort)),
+                            new Span<ushort>((void*)output, length / sizeof(ushort)), width, height))
+                    {
+                        bayerRoute = HikBayerConversion.AcceleratedRoute;
                     }
                     else
                     {
@@ -280,10 +308,11 @@ internal static class HikCaptureBenchmark
                         }
                         Check(camera.MV_CC_ConvertPixelTypeEx_NET(ref conversion), "ConvertPixelTypeEx");
                         if (conversion.nDstLen != length) throw new InvalidOperationException("Unexpected RGB48 output length.");
+                        bayerRoute = $"MVS-{sdkQuality}";
                     }
                     convertMs = converting.Elapsed.TotalMilliseconds;
                     lastFrame = frameInfo.nFrameNum;
-                    if (request.RawExportPath != null)
+                    if (rawExportPath != null)
                     {
                         // Export only on explicit request; ordinary captures add no copy or retained frame.
                         // Pause timing, keep ownership until writing ends, then return the SDK buffer normally.
@@ -291,7 +320,7 @@ internal static class HikCaptureBenchmark
                         double exportCpu = ThreadCpuMilliseconds();
                         var exporting = Stopwatch.StartNew();
                         ReadOnlySpan<byte> sdkRgb16 = format.Channels == 3 ? new ReadOnlySpan<byte>((void*)output, length) : default;
-                        HikRawFrameExport.Save(request.RawExportPath, frame.pBufAddr, checked((int)frameInfo.nFrameLen), format.RawFileName, new
+                        HikRawFrameExport.Save(rawExportPath, frame.pBufAddr, checked((int)frameInfo.nFrameLen), format.RawFileName, new
                         {
                             RawFile = format.RawFileName, ReceivedAt = receivedAt,
                             CameraSerial = device.Serial, CameraModel = device.Model, device.Transport,
@@ -303,11 +332,11 @@ internal static class HikCaptureBenchmark
                             ImageBytes = sourceLength, PayloadBytes = frameInfo.nFrameLen,
                             RowStrideBytes = frameInfo.nFrameLen == (uint)sourceLength ? (long?)width * 2 : null,
                             OffsetX = frameInfo.nOffsetX, OffsetY = frameInfo.nOffsetY, UnparsedChunks = frameInfo.nUnparsedChunkNum,
-                            ExposureUs = actualExposure, Gain = actualGain, settings.BayerQuality,
+                            ExposureUs = actualExposure, Gain = actualGain, BayerQuality = sdkQuality, RequestedBayerQuality = settings.BayerQuality,
                             SdkVersion = $"0x{MyCamera.MV_CC_GetSDKVersion_NET():X8}", CameraSettings = cameraSettings,
                             LayoutNote = "Exact SDK source payload, before output conversion/copy; no calibration, flip or normalization. If RowStrideBytes is null, inspect payload/chunk layout before decoding."
                         }, sdkRgb16, cancellation);
-                        log.Report(FormattableString.Invariant($"[HikRawExport] Run={run} Index={i} FrameId={lastFrame} Path={request.RawExportPath} PayloadBytes={frameInfo.nFrameLen} ExportMs={exporting.Elapsed.TotalMilliseconds:F3} (excluded from capture timing)"));
+                        log.Report(FormattableString.Invariant($"[HikRawExport] Run={run} Index={i} FrameId={lastFrame} Path={rawExportPath} PayloadBytes={frameInfo.nFrameLen} ExportMs={exporting.Elapsed.TotalMilliseconds:F3} (excluded from capture timing)"));
                         cpu += ThreadCpuMilliseconds() - exportCpu;
                         capture.Start();
                     }
@@ -315,7 +344,107 @@ internal static class HikCaptureBenchmark
                 finally { Check(camera.MV_CC_FreeImageBuffer_NET(ref frame), "FreeImageBuffer"); }
                 double captureMs = capture.Elapsed.TotalMilliseconds;
                 double cpuMs = ThreadCpuMilliseconds() - cpu;
-                samples.Report(new(run, i, setupMs, captureMs, waitMs, convertMs, cpuMs, lastFrame!.Value, width, height, actualExposure, actualGain, format.Channels, request.RawExportPath));
+                if (roiPhase != null)
+                    log.Report(FormattableString.Invariant($"[HikHardwareROI] Phase={roiPhase} Index={i} FrameId={lastFrame} PixelFormat={frameInfo.enPixelType} FrameOffsetX={frameInfo.nOffsetX} FrameOffsetY={frameInfo.nOffsetY} PayloadBytes={frameInfo.nFrameLen}"));
+                samples.Report(new(run, i, setupMs, captureMs, waitMs, convertMs, cpuMs, lastFrame!.Value, width, height,
+                    actualExposure, actualGain, format.Channels, rawExportPath, roiPhase, bayerRoute));
+            }
+
+            void CaptureHardwareRoi()
+            {
+                CameraRegion original = ReadRegion();
+                if (original.Width != baselineWidth || original.Height != baselineHeight)
+                    throw new InvalidOperationException("Camera dimensions changed after opening the capture session.");
+
+                const uint maximumRoiSide = 2048;
+                bool halve = original.Width <= maximumRoiSide && original.Height <= maximumRoiSide;
+                long? widthPhase = color ? original.Width : null;
+                long? heightPhase = color ? original.Height : null;
+                uint roiWidth = checked((uint)AlignRoiNodeValue(ReadRoiLimits("Width", "Before"), 1, Math.Min(original.Width, maximumRoiSide),
+                    halve ? original.Width / 2 : maximumRoiSide, widthPhase));
+                uint roiHeight = checked((uint)AlignRoiNodeValue(ReadRoiLimits("Height", "Before"), 1, Math.Min(original.Height, maximumRoiSide),
+                    halve ? original.Height / 2 : maximumRoiSide, heightPhase));
+                if (roiWidth == original.Width && roiHeight == original.Height)
+                    throw new InvalidOperationException("The camera does not expose a smaller centered ROI with its current geometry.");
+
+                CameraRegion current = original;
+                LogRegion("Before", current);
+                CompareHardwareRoi(phase => Capture(current.Width, current.Height, roiPhase: phase), Apply, Restore, cancellation);
+
+                void Apply()
+                {
+                    var switchTime = Stopwatch.StartNew();
+                    StopForRoi();
+                    SetRoiSize(roiWidth, roiHeight);
+                    // The camera's maximum offsets depend on the new dimensions.
+                    long x = AlignRoiNodeValue(ReadRoiLimits("OffsetX", "RoiSize"), original.X, original.X + original.Width - roiWidth,
+                        original.X + (original.Width - roiWidth) / 2, color ? original.X : null);
+                    long y = AlignRoiNodeValue(ReadRoiLimits("OffsetY", "RoiSize"), original.Y, original.Y + original.Height - roiHeight,
+                        original.Y + (original.Height - roiHeight) / 2, color ? original.Y : null);
+                    FinishRoiSwitch("Roi", new(x, y, roiWidth, roiHeight), switchTime);
+                }
+
+                void Restore()
+                {
+                    var switchTime = Stopwatch.StartNew();
+                    StopForRoi();
+                    SetRoiSize(original.Width, original.Height);
+                    FinishRoiSwitch("Restored", original, switchTime);
+                }
+
+                void FinishRoiSwitch(string phase, CameraRegion requested, Stopwatch switchTime)
+                {
+                    SetIntNode("OffsetX", requested.X);
+                    SetIntNode("OffsetY", requested.Y);
+                    var actual = ReadRegion();
+                    if (actual != requested) throw new InvalidOperationException($"Camera ROI readback differs. Requested {requested}, read {actual}.");
+                    VerifyEnum("PixelFormat", (uint)source);
+                    Check(camera.MV_CC_StartGrabbing_NET(), "StartGrabbing after changing hardware ROI");
+                    grabbing = true;
+                    lastFrame = null;
+                    current = actual;
+                    LogRegion(phase, current, switchTime.Elapsed.TotalMilliseconds);
+                }
+            }
+
+            CameraRegion ReadRegion()
+                => new(GetInt(camera, "OffsetX"), GetInt(camera, "OffsetY"), checked((uint)GetInt(camera, "Width")), checked((uint)GetInt(camera, "Height")));
+
+            MyCamera.MVCC_INTVALUE_EX ReadRoiLimits(string name, string phase)
+            {
+                var node = ReadIntNode(camera, name);
+                log.Report(FormattableString.Invariant($"[HikHardwareROI] Phase={phase} Node={name} Current={node.nCurValue} Min={node.nMin} Max={node.nMax} Increment={node.nInc}"));
+                return node;
+            }
+
+            void StopForRoi()
+            {
+                if (!grabbing) return;
+                Check(camera.MV_CC_StopGrabbing_NET(), "StopGrabbing before changing hardware ROI");
+                grabbing = false;
+            }
+
+            void SetRoiSize(uint width, uint height)
+            {
+                // Move the offsets out of the way before expanding either dimension.
+                SetIntNode("OffsetX", ReadIntNode(camera, "OffsetX").nMin);
+                SetIntNode("OffsetY", ReadIntNode(camera, "OffsetY").nMin);
+                SetIntNode("Width", width);
+                SetIntNode("Height", height);
+            }
+
+            void SetIntNode(string name, long value)
+            {
+                if (GetInt(camera, name) != value) Check(camera.MV_CC_SetIntValueEx_NET(name, value), $"Set {name}");
+            }
+
+            void LogRegion(string phase, CameraRegion region, double? switchMs = null)
+            {
+                MyCamera.MVCC_INTVALUE_EX payload = new();
+                int code = camera.MV_CC_GetIntValueEx_NET("PayloadSize", ref payload);
+                string bytes = code == MyCamera.MV_OK ? payload.nCurValue.ToString(CultureInfo.InvariantCulture) : $"N/A(0x{code:X8})";
+                string timing = switchMs is double duration ? FormattableString.Invariant($" SwitchMs={duration:F3}") : string.Empty;
+                log.Report(FormattableString.Invariant($"[HikHardwareROI] Phase={phase} X={region.X} Y={region.Y} Width={region.Width} Height={region.Height} PayloadSize={bytes}{timing}"));
             }
         }
         catch (Exception ex)
@@ -506,11 +635,76 @@ internal static class HikCaptureBenchmark
         return settings;
     }
 
-    private static long GetInt(MyCamera camera, string key)
+    private static long GetInt(MyCamera camera, string key) => ReadIntNode(camera, key).nCurValue;
+
+    private static MyCamera.MVCC_INTVALUE_EX ReadIntNode(MyCamera camera, string key)
     {
         MyCamera.MVCC_INTVALUE_EX value = new();
         Check(camera.MV_CC_GetIntValueEx_NET(key, ref value), $"Get {key}");
-        return value.nCurValue;
+        return value;
+    }
+
+    internal static long AlignRoiNodeValue(MyCamera.MVCC_INTVALUE_EX node, long lower, long upper, long preferred, long? phaseReference = null)
+    {
+        long firstValue = node.nMin;
+        long step = node.nInc;
+        if (firstValue < 0 || node.nMax < firstValue || step <= 0)
+            throw new InvalidOperationException("MVS returned an invalid ROI node range or increment.");
+
+        if (phaseReference is long reference)
+        {
+            if ((firstValue & 1) != (reference & 1))
+            {
+                if ((step & 1) == 0) throw new InvalidOperationException("The ROI node cannot preserve the Bayer phase.");
+                firstValue = checked(firstValue + step);
+            }
+            if ((step & 1) != 0) step = checked(step * 2);
+        }
+
+        lower = Math.Max(lower, firstValue);
+        upper = Math.Min(upper, node.nMax);
+        if (lower > upper) throw new InvalidOperationException("No valid setting for the requested ROI node range.");
+        long firstIndex = Math.DivRem(lower - firstValue, step, out long remainder) + (remainder == 0 ? 0 : 1);
+        long lastIndex = (upper - firstValue) / step;
+        if (firstIndex > lastIndex) throw new InvalidOperationException("The requested ROI does not fit the camera increments.");
+
+        long nearest = Math.DivRem(Math.Clamp(preferred, lower, upper) - firstValue, step, out remainder);
+        if (remainder > step - remainder) nearest++;
+        return firstValue + Math.Clamp(nearest, firstIndex, lastIndex) * step;
+    }
+
+    internal static void CompareHardwareRoi(Action<string> capture, Action applyRoi, Action restoreRoi, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        capture("Before");
+        cancellation.ThrowIfCancellationRequested();
+        Exception? failure = null, restoreFailure = null;
+        try
+        {
+            applyRoi();
+            for (int i = 0; i < 3; i++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                capture("Roi");
+            }
+        }
+        catch (Exception error)
+        {
+            failure = error;
+        }
+        finally
+        {
+            try { restoreRoi(); }
+            catch (Exception error) { restoreFailure = error; }
+        }
+        if (restoreFailure != null)
+        {
+            if (failure != null) throw new AggregateException("The capture comparison failed and the original camera ROI could not be restored.", failure, restoreFailure);
+            throw new InvalidOperationException("The original camera ROI could not be restored.", restoreFailure);
+        }
+        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
+        cancellation.ThrowIfCancellationRequested();
+        capture("Restored");
     }
 
     private static float SetAndVerifyFloat(MyCamera camera, string key, float requested, float tolerance, CancellationToken cancellation)
@@ -611,11 +805,14 @@ internal static class HikCaptureBenchmark
 
     private static void EnsureSdk()
     {
-        if (sdkInitialized) return;
-        if (!Environment.Is64BitProcess) throw new InvalidOperationException("MVS capture test requires x64.");
-        // MVS also serves native cvCamera sessions. Keep its process-wide runtime alive when this window closes.
-        Check(MyCamera.MV_CC_Initialize_NET(), "Initialize MVS SDK");
-        sdkInitialized = true;
+        lock (enumerationLock)
+        {
+            if (sdkInitialized) return;
+            if (!Environment.Is64BitProcess) throw new InvalidOperationException("MVS capture test requires x64.");
+            // MVS also serves native cvCamera sessions. Keep its process-wide runtime alive when this window closes.
+            Check(MyCamera.MV_CC_Initialize_NET(), "Initialize MVS SDK");
+            sdkInitialized = true;
+        }
     }
 
     private static void Check(int code, string operation)

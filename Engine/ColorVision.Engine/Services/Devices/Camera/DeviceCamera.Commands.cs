@@ -221,14 +221,24 @@ namespace ColorVision.Engine.Services.Devices.Camera
         internal MsgRecord AutoFocusLocally(AutoFocusParam template, CancellationToken stop = default, bool fineOnly = false) =>
             RunLocalAutoFocus(template, stop, fineOnly, captureEvidence: false);
 
+        internal MsgRecord TestAutoFocusWithHardwareRoi(AutoFocusParam template, CancellationToken stop, bool fineOnly) =>
+            RunLocalAutoFocus(template, stop, fineOnly, captureEvidence: false, useHardwareFocusRoiTest: true);
+
         /// <summary>Runs local autofocus and returns a detached <see cref="CameraAutoFocusEvidence"/> in the completed command.</summary>
         public MsgRecord AutoFocusLocallyWithEvidence(AutoFocusParam template, CancellationToken stop, bool fineOnly) =>
             RunLocalAutoFocus(template, stop, fineOnly, captureEvidence: true);
 
-        private MsgRecord RunLocalAutoFocus(AutoFocusParam template, CancellationToken stop, bool fineOnly, bool captureEvidence)
+        private MsgRecord RunLocalAutoFocus(AutoFocusParam template, CancellationToken stop, bool fineOnly, bool captureEvidence, bool useHardwareFocusRoiTest = false)
         {
             LocalAutoFocusSettings settings;
-            try { settings = LocalAutoFocusSettings.FromTemplate(template, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig) with { FineOnly = fineOnly }; }
+            try
+            {
+                settings = LocalAutoFocusSettings.FromTemplate(template, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig) with
+                {
+                    FineOnly = fineOnly,
+                    UseHardwareFocusRoiTest = useHardwareFocusRoiTest
+                };
+            }
             catch (Exception ex) { return RunLocalCommand("AutoFocus", () => throw ex); }
             float exposure = (float)(Config.CameraMode == CameraMode.CV_MODE ? DisplayConfig.ExpTimeR : DisplayConfig.ExpTime);
             float gain = DisplayConfig.Gain;
@@ -248,6 +258,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 using (capture.Frame)
                 {
                     stop.ThrowIfCancellationRequested();
+                    if (useHardwareFocusRoiTest)
+                    {
+                        var metadata = capture.Frame.Metadata;
+                        MQTTServiceBase.log.Info(FormattableString.Invariant($"[LocalAutoFocusRoi] RestoredCapture Camera={Code} Width={metadata.Width} Height={metadata.Height} Bits={metadata.SourceBpp} Channels={metadata.Channels} CaptureMs={capture.CaptureTimeMs} TotalMs={capture.TotalTimeMs}"));
+                    }
                     PublishLocalPreview(capture.Frame, null, forceDisplay: true, focusFrame: true);
                     if (curve != null)
                     {

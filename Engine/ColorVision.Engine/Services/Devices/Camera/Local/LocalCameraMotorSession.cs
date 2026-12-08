@@ -286,9 +286,11 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         int positionTimeout = focus.Remaining(watch.ElapsedMilliseconds, token, readPositionOperation);
         int positionCode = native.GetPosition(handle, out int initialPosition, Math.Min(settings.Timeout, positionTimeout));
         CheckFocusOperation(positionCode, focus, watch.ElapsedMilliseconds, readPositionOperation, token);
+        double movementMs = 0, evaluationMs = 0;
 
         void MoveForFocus(int position, string operation)
         {
+            long started = Stopwatch.GetTimestamp();
             int remaining = focus.Remaining(watch.ElapsedMilliseconds, token, operation);
             int code = native.Move(handle, position, Math.Min(settings.Timeout, remaining));
             if (code == 0 && settings.Controller == FOCUS_COMMUN.VID_SERIAL)
@@ -298,6 +300,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
                 code = native.Move(handle, position, retryTimeout);
             }
             CheckFocusOperation(code, focus, watch.ElapsedMilliseconds, operation, token);
+            movementMs += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         }
 
         var result = LocalAutoFocusSearch.Run(focus, (position, _) =>
@@ -307,7 +310,9 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
             double? vid = progress == null ? null : ConvertVid(vidMapping, position);
             progress?.Invoke(position, vid, null);
             focus.Remaining(watch.ElapsedMilliseconds, token, "自动对焦取图评价");
+            long started = Stopwatch.GetTimestamp();
             CheckFocusOperation(native.EvaluateFocus(cameraHandle, focus.Evaluation, out double value, preview), focus, watch.ElapsedMilliseconds, "自动对焦取图评价", token);
+            evaluationMs += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             progress?.Invoke(position, vid, value);
             return value;
         }, (position, _) => MoveForFocus(position, $"移动至最佳对焦位置 {position}"), token, () => watch.ElapsedMilliseconds, initialPosition);
@@ -322,7 +327,9 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         }
         result = result with { VidPosition = ConvertVid(vidMapping, result.MotorPosition) };
         progress?.Invoke(result.MotorPosition, result.VidPosition, null);
-        return result with { TotalTime = watch.ElapsedMilliseconds };
+        long totalMs = watch.ElapsedMilliseconds;
+        MQTTServiceBase.log.Info(FormattableString.Invariant($"[LocalAutoFocusTiming] Port={settings.Port} HardwareRoiTest={focus.UseHardwareFocusRoiTest} StartPosition={initialPosition} Samples={result.Samples} MovementMs={movementMs:F3} EvaluationWithPreviewMs={evaluationMs:F3} TotalMs={totalMs}"));
+        return result with { TotalTime = totalMs };
     }
 
     internal static void CheckFocusOperation(int code, LocalAutoFocusSettings focus, long elapsedMilliseconds, string operation, CancellationToken token)

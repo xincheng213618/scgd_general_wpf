@@ -38,6 +38,61 @@ public sealed class HikCaptureBenchmarkTests
         Assert.Equal(CameraModel.HK_USB, HikCaptureTestSettings.Parse([HikCaptureTestSettings.LaunchArgument, payload]).CameraModel);
     }
 
+    [Fact]
+    public void HardwareRoiCapturesAgainOnlyAfterRestoringTheOriginalRegion()
+    {
+        List<string> events = [];
+        HikCaptureBenchmark.CompareHardwareRoi(events.Add, () => events.Add("Apply"), () => events.Add("Restore"), CancellationToken.None);
+
+        Assert.Equal(new[] { "Before", "Apply", "Roi", "Roi", "Roi", "Restore", "Restored" }, events);
+    }
+
+    [Fact]
+    public void HardwareRoiRestoresOnCancellationAfterTheFirstRoiFrame()
+    {
+        using var cancellation = new CancellationTokenSource();
+        List<string> events = [];
+        Assert.ThrowsAny<OperationCanceledException>(() => HikCaptureBenchmark.CompareHardwareRoi(phase =>
+        {
+            events.Add(phase);
+            if (phase == "Roi") cancellation.Cancel();
+        }, () => events.Add("Apply"), () => events.Add("Restore"), cancellation.Token));
+
+        Assert.Equal(new[] { "Before", "Apply", "Roi", "Restore" }, events);
+    }
+
+    [Fact]
+    public void HardwareRoiReportsBothTheSetAndRestoreFailures()
+    {
+        var setFailure = new InvalidOperationException("Set ROI failed after writing an offset.");
+        var restoreFailure = new InvalidOperationException("Restore ROI failed.");
+        List<string> captures = [];
+
+        var error = Assert.Throws<AggregateException>(() => HikCaptureBenchmark.CompareHardwareRoi(
+            captures.Add, () => throw setFailure, () => throw restoreFailure, CancellationToken.None));
+
+        Assert.Equal(new[] { "Before" }, captures);
+        Assert.Equal(new Exception[] { setFailure, restoreFailure }, error.InnerExceptions);
+    }
+
+    [Theory]
+    [InlineData(18, 4, 40, null, 38)]
+    [InlineData(0, 3, 8, 0L, 6)]
+    [InlineData(0, 3, 8, 1L, 9)]
+    public void HardwareRoiUsesTheNodeIncrementAndRetainsBayerOffsetParity(long minimum, long increment,
+        long preferred, long? phaseReference, long expected)
+    {
+        MyCamera.MVCC_INTVALUE_EX node = new() { nMin = minimum, nMax = 100, nInc = increment };
+        Assert.Equal(expected, HikCaptureBenchmark.AlignRoiNodeValue(node, minimum, 50, preferred, phaseReference));
+    }
+
+    [Fact]
+    public void HardwareRoiRejectsAnOffsetGridThatCannotRetainBayerParity()
+    {
+        MyCamera.MVCC_INTVALUE_EX node = new() { nMin = 0, nMax = 100, nInc = 4 };
+        Assert.Throws<InvalidOperationException>(() => HikCaptureBenchmark.AlignRoiNodeValue(node, 0, 50, 25, 1));
+    }
+
     [Theory]
     [InlineData(7u, 23u)]
     [InlineData(7u, null)]

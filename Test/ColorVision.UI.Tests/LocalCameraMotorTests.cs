@@ -358,6 +358,96 @@ public class LocalCameraMotorTests
         Assert.Throws<OperationCanceledException>(() => LocalCameraMotorSession.CheckFocusOperation(0, focus, 30001, "移动", stop.Token));
     }
 
+    private static readonly CameraSensorRoi FullFocusTestRegion = new(0, 0, 9568, 6380);
+    private static readonly CameraSensorRoi SmallFocusTestRegion = new(3744, 2164, 2048, 2048);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HardwareRoiFocusRestoresAcquisitionOnCompletionOrCancellation(bool cancel)
+    {
+        var camera = new LocalCameraSessionTests.FakeNative { SensorRoi = FullFocusTestRegion };
+        using var cancellation = new CancellationTokenSource();
+        var motor = new FakeMotor { OnSample = () =>
+        {
+            Assert.Equal(SmallFocusTestRegion, camera.SensorRoi);
+            if (cancel) cancellation.Cancel();
+        } };
+        using var session = OpenHardwareRoiTestSession(camera, motor);
+        var focus = Settings() with { UseHardwareFocusRoiTest = true };
+
+        if (cancel) Assert.ThrowsAny<OperationCanceledException>(() => session.AutoFocus(focus, 10, 1, cancellation.Token));
+        else Assert.Equal(463, session.AutoFocus(focus, 10, 1, cancellation.Token).Position);
+
+        Assert.Equal(new[] { SmallFocusTestRegion, FullFocusTestRegion }, camera.RoiWrites);
+        Assert.Equal(FullFocusTestRegion, session.UseOpened(camera.ReadCameraRoi));
+        Assert.Equal(0, motor.Homes);
+    }
+
+    [Fact]
+    public void HardwareRoiFocusRejectsUnverifiedGeometryBeforeMovingTheMotor()
+    {
+        var camera = new LocalCameraSessionTests.FakeNative { SensorRoi = new(0, 0, 4096, 2160) };
+        var motor = new FakeMotor();
+        using var session = OpenHardwareRoiTestSession(camera, motor);
+
+        Assert.Throws<InvalidOperationException>(() => session.AutoFocus(Settings() with { UseHardwareFocusRoiTest = true }, 10, 1));
+
+        Assert.Empty(camera.RoiWrites);
+        Assert.Equal(0, motor.Moves);
+        Assert.True(session.IsOpen);
+    }
+
+    [Fact]
+    public void HardwareRoiFocusRestoresOriginalAfterAPartialSetFailure()
+    {
+        var camera = new LocalCameraSessionTests.FakeNative { SensorRoi = FullFocusTestRegion };
+        camera.OnSetCameraRoi = roi =>
+        {
+            if (roi == SmallFocusTestRegion) throw new InvalidOperationException("failed after changing geometry");
+        };
+        var motor = new FakeMotor();
+        using var session = OpenHardwareRoiTestSession(camera, motor);
+
+        Assert.Throws<InvalidOperationException>(() => session.AutoFocus(Settings() with { UseHardwareFocusRoiTest = true }, 10, 1));
+
+        Assert.Equal(new[] { SmallFocusTestRegion, FullFocusTestRegion }, camera.RoiWrites);
+        Assert.Equal(FullFocusTestRegion, session.UseOpened(camera.ReadCameraRoi));
+        Assert.Equal(0, motor.Moves);
+    }
+
+    [Fact]
+    public void HardwareRoiFocusRequiresACloseAfterRestoreFailure()
+    {
+        var camera = new LocalCameraSessionTests.FakeNative { SensorRoi = FullFocusTestRegion };
+        camera.OnSetCameraRoi = roi =>
+        {
+            if (roi != FullFocusTestRegion) return;
+            camera.SensorRoi = SmallFocusTestRegion;
+            throw new InvalidOperationException("cannot restore geometry");
+        };
+        using var session = OpenHardwareRoiTestSession(camera, new FakeMotor());
+        var focus = Settings() with { UseHardwareFocusRoiTest = true };
+
+        Assert.Throws<InvalidOperationException>(() => session.AutoFocus(focus, 10, 1));
+        Assert.Throws<InvalidOperationException>(() => session.UseOpened(camera.ReadCameraRoi));
+
+        session.Close(true);
+        camera.SensorRoi = FullFocusTestRegion;
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+        Assert.Equal(FullFocusTestRegion, session.UseOpened(camera.ReadCameraRoi));
+    }
+
+    private static LocalCameraSession OpenHardwareRoiTestSession(LocalCameraSessionTests.FakeNative camera, FakeMotor motor)
+    {
+        var config = Configuration();
+        config.CameraModel = CameraModel.HK_USB;
+        config.CameraMode = CameraMode.BV_MODE;
+        var session = new LocalCameraSession(camera, new CameraBackendState(true), config, getUseHikMvs: () => true, motorNative: motor);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+        return session;
+    }
+
     [Fact]
     public void AutofocusRetriesTheSameVidMotorTargetBeforeSampling()
     {

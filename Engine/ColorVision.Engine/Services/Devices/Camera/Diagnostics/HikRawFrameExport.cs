@@ -9,7 +9,7 @@ using System.Threading;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Diagnostics;
 
-internal sealed record HikCaptureRequest(string? RawExportPath = null);
+internal sealed record HikCaptureRequest(string? RawExportPath = null, bool TestHardwareRoi = false);
 
 internal static class HikRawFrameExport
 {

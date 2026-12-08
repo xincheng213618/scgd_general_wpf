@@ -6,6 +6,10 @@ namespace cvColorVision
 {
     public partial class cvCameraCSLib
     {
+        [DllImport(LIBRARY_CVCAMERA, ExactSpelling = true, CallingConvention = CallingConvention.StdCall)]
+        public static extern unsafe int CM_ConvertHikBayerRg16Q2(ushort* raw, nuint rawSamples,
+            ushort* rgb, nuint rgbSamples, int width, int height);
+
         [DllImport(LIBRARY_CVCAMERA, CharSet = CharSet.Auto, EntryPoint = "CM_SetCallBack",  CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_SetCallBack(IntPtr handle, QHYCCDProcCallBack callback, IntPtr obj);
 
