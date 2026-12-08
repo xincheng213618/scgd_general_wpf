@@ -109,7 +109,12 @@ namespace ColorVision.Engine.Services.PhyCameras
             ComboxCameraTakeImageMode.ItemsSource = from e1 in Enum.GetValues<TakeImageMode>().Cast<TakeImageMode>()
                                                     select new KeyValuePair<TakeImageMode, string>(e1, e1.ToDescription());
 
-            ConfigEditor.Initialize(CreateConfig);
+            ConfigEditor.Initialize(CreateConfig, ResolveCameraModelAnchor(CreateConfig));
+            CreateConfig.PropertyChanged += (s, e) =>
+            {
+                if (e.PropertyName == nameof(ConfigPhyCamera.Code))
+                    ConfigEditor.SetCameraModelConstraint(ResolveCameraModelAnchor(CreateConfig));
+            };
 
             DataContext = this;
         }
@@ -144,7 +149,12 @@ namespace ColorVision.Engine.Services.PhyCameras
             }
         }
 
-        private void OpenPropertyEditor_Click(object sender, RoutedEventArgs e) => ConfigEditor.OpenPropertyEditor(this);
+        private CameraModel? ResolveCameraModelAnchor(ConfigPhyCamera config) =>
+            _InitialCameraModel is { } model && string.Equals(config.Code, _InitialCameraCode, StringComparison.OrdinalIgnoreCase)
+                ? model : PhysicalCameraModelSelection.FindDiscoveredModel(config.Code);
+
+        private void OpenPropertyEditor_Click(object sender, RoutedEventArgs e) =>
+            ConfigEditor.OpenPropertyEditor(this, ResolveCameraModelAnchor);
 
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {

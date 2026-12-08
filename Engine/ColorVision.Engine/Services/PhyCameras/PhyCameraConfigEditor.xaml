@@ -42,9 +42,10 @@
                         <TextBlock Text="{x:Static properties:Resources.CameraType}" Style="{StaticResource FieldLabelStyle}"/>
                         <hc:ComboBox x:Name="ComboxCameraModel"
                                      Height="30"
-                                     SelectedValue="{Binding EditConfig.CameraModel}"
+                                     SelectedValue="{Binding EditConfig.CameraModel, Mode=OneWay}"
                                      SelectedValuePath="Key"
-                                     DisplayMemberPath="Value"/>
+                                     DisplayMemberPath="Value"
+                                     SelectionChanged="ComboxCameraModel_SelectionChanged"/>
                     </StackPanel>
 
                     <StackPanel Grid.Column="2">

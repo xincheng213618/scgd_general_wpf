@@ -15,6 +15,7 @@ namespace ColorVision.Engine.Services.PhyCameras
     public partial class PhyCameraConfigEditor : UserControl
     {
         private bool _isInitializing = true;
+        private CameraModel? _cameraModelAnchor;
 
         public ConfigPhyCamera EditConfig { get; private set; } = null!;
 
@@ -23,13 +24,16 @@ namespace ColorVision.Engine.Services.PhyCameras
             InitializeComponent();
         }
 
-        public void Initialize(ConfigPhyCamera config)
+        public void Initialize(ConfigPhyCamera config) => Initialize(config, null);
+
+        internal void Initialize(ConfigPhyCamera config, CameraModel? cameraModelAnchor)
         {
             ArgumentNullException.ThrowIfNull(config);
             _isInitializing = true;
             EditConfig = config;
             EditConfig.CFW.EnsureChannelCfgsForEdit();
             DataContext = this;
+            SetCameraModelConstraint(cameraModelAnchor);
             InitializeComboSources();
             InitializeChannelOptions();
             RebuildGeneratedFields();
@@ -40,11 +44,36 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         public void SelectCameraParameters() => ConfigTabs.SelectedItem = CameraTab;
 
+        internal void SetCameraModelConstraint(CameraModel? cameraModelAnchor)
+        {
+            bool wasInitializing = _isInitializing;
+            _isInitializing = true;
+            try
+            {
+                _cameraModelAnchor = cameraModelAnchor is { } established && Enum.IsDefined(established) ? established : null;
+                CameraModel selected = EditConfig.CameraModel;
+                if (_cameraModelAnchor is { } anchor && !PhysicalCameraModelSelection.Allows(anchor, selected))
+                    selected = anchor;
+                ComboxCameraModel.ItemsSource = Enum.GetValues<CameraModel>()
+                    .Where(model => PhysicalCameraModelSelection.Allows(_cameraModelAnchor, model))
+                    .Select(model => new KeyValuePair<CameraModel, string>(model, model.ToDescription()))
+                    .ToArray();
+                EditConfig.CameraModel = selected;
+                ComboxCameraModel.SetCurrentValue(ComboBox.SelectedValueProperty,
+                    Enum.IsDefined(selected) ? selected : null);
+            }
+            finally { _isInitializing = wasInitializing; }
+        }
+
+        private void ComboxCameraModel_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isInitializing && ComboxCameraModel.SelectedItem is KeyValuePair<CameraModel, string> choice
+                && PhysicalCameraModelSelection.Allows(_cameraModelAnchor, choice.Key))
+                EditConfig.CameraModel = choice.Key;
+        }
+
         private void InitializeComboSources()
         {
-            ComboxCameraModel.ItemsSource = Enum.GetValues<CameraModel>()
-                .Select(item => new KeyValuePair<CameraModel, string>(item, item.ToDescription()));
-
             var cameraModes = Enum.GetValues<CameraMode>();
             if (!cameraModes.Contains(EditConfig.CameraMode))
             {
@@ -210,6 +239,9 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         internal bool TryValidateCameraParameters(out string message)
         {
+            if (!TryValidateCameraModel(_cameraModelAnchor, EditConfig.CameraModel, out message))
+                return false;
+
             if (HasInvalidTextInput(CameraCfgPanel) || HasInvalidTextInput(CameraParameterLimitPanel))
             {
                 message = EngineLocalization.Get("请检查相机参数中标出的输入值。");
@@ -222,6 +254,13 @@ namespace ColorVision.Engine.Services.PhyCameras
 
             SelectCameraParameters();
             return false;
+        }
+
+        private static bool TryValidateCameraModel(CameraModel? anchor, CameraModel model, out string message)
+        {
+            bool allowed = PhysicalCameraModelSelection.Allows(anchor, model);
+            message = allowed ? string.Empty : EngineLocalization.Get("PhysicalCamera_ModelFamilyMismatch");
+            return allowed;
         }
 
         private static bool HasInvalidTextInput(DependencyObject element)
@@ -281,7 +320,9 @@ namespace ColorVision.Engine.Services.PhyCameras
             EditConfig.CFW.EnsureChannelCfgsForEdit();
         }
 
-        public void OpenPropertyEditor(Window owner)
+        public void OpenPropertyEditor(Window owner) => OpenPropertyEditor(owner, _ => _cameraModelAnchor);
+
+        internal void OpenPropertyEditor(Window owner, Func<ConfigPhyCamera, CameraModel?> resolveCameraModelAnchor)
         {
             var originalCameraCfg = EditConfig.CameraCfg;
             var propertyEditorWindow = new PropertyEditorWindow(EditConfig, PropertyEditorEditMode.Transactional)
@@ -292,7 +333,8 @@ namespace ColorVision.Engine.Services.PhyCameras
             propertyEditorWindow.Submitting += (s, e) =>
             {
                 var draft = (ConfigPhyCamera)propertyEditorWindow.EditConfig;
-                if (!draft.CameraParameterLimit.TryValidate(out string message))
+                if (!TryValidateCameraModel(resolveCameraModelAnchor(draft), draft.CameraModel, out string message)
+                    || !draft.CameraParameterLimit.TryValidate(out message))
                 {
                     e.ErrorMessage = message;
                     e.Cancel = true;
@@ -309,6 +351,7 @@ namespace ColorVision.Engine.Services.PhyCameras
 
                 _isInitializing = true;
                 EditConfig.CFW.EnsureChannelCfgsForEdit();
+                SetCameraModelConstraint(resolveCameraModelAnchor(EditConfig));
                 InitializeComboSources();
                 UpdateChannelOptions(false);
                 DataContext = null;

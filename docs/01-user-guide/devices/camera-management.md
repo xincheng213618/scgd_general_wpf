@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "物理相机的扫描、创建、许可证及校正 ZIP 导入导出。首次创建唯一物理相机时，程序补齐空设备绑定并静默重启本机注册中心。"
 aliases: ["物理相机","相机管理","相机许可证","导入lic","唯一相机自动绑定","校准文件上传","校正文件管理","四色校正采集","四色校正文件修正","PhyCameraManager","PhyCamera","SearchCameraIds","SetLicense","UploadDataAsync","CalibrationEdit","扫描在线相机","添加相机","上传校正文件","校正 ZIP 导入导出","CameraSearchResultViewModel","PhysicalCamera_Load","t_scgd_camera_license","LicenseState","ExpiryDateTime","许可证过期字段"]
-code_paths: ["Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManager.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraCreationBatch.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraInitialBinding.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraIdentity.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCamera.cs","Engine/ColorVision.Engine/Services/PhyCameras/Licenses/PhyLicenseDao.cs","Engine/ColorVision.Engine/Services/PhyCameras/CalibrationUploadRunner.cs","Engine/ColorVision.Engine/Services/PhyCameras/CalibrationUploadWorkspace.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManagerWindow.xaml","Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManagerWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CameraSearchTypeWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CameraSearchResultWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CreateWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/InfoPhyCamera.xaml","Engine/ColorVision.Engine/Services/PhyCameras/Group","Engine/ColorVision.Engine/Services/PhyCameras/Calibration/LumFourColorCalibrationWorkflow.cs","Engine/ColorVision.Engine/Services/PhyCameras/Calibration/LumFourColorCalibrationWorkflowWindow.xaml","Engine/cvColorVision/Camera/cvCameraCSLib.Discovery.cs"]
+code_paths: ["Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManager.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraCreationBatch.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraInitialBinding.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraIdentity.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraDiscoveryStore.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCamera.cs","Engine/ColorVision.Engine/Services/PhyCameras/Licenses/PhyLicenseDao.cs","Engine/ColorVision.Engine/Services/PhyCameras/CalibrationUploadRunner.cs","Engine/ColorVision.Engine/Services/PhyCameras/CalibrationUploadWorkspace.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManagerWindow.xaml","Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraManagerWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CameraSearchTypeWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CameraSearchResultWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/CreateWindow.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/InfoPhyCamera.xaml","Engine/ColorVision.Engine/Services/PhyCameras/Group","Engine/ColorVision.Engine/Services/PhyCameras/Calibration/LumFourColorCalibrationWorkflow.cs","Engine/ColorVision.Engine/Services/PhyCameras/Calibration/LumFourColorCalibrationWorkflowWindow.xaml","Engine/cvColorVision/Camera/cvCameraCSLib.Discovery.cs"]
 related: ["operations.camera","operations.camera-configuration","operations.calibration","engine.devices"]
 ---
 
@@ -23,7 +23,7 @@ related: ["operations.camera","operations.camera-configuration","operations.cali
 1. 点击“扫描”，选择要搜索的型号。默认勾选 `QHY_USB`、`HK_USB`、`HK_CARD`、`HK_FG_CARD`，也可用“全选”“清除”调整。未选择型号不能开始，取消型号窗口不会扫描。
 2. 点击“搜索”，在结果窗口先查看各型号的数量、耗时和状态。SDK 返回成功但数量为 0，与型号搜索失败是两种结果；某个型号失败不会阻止其它已选型号继续搜索。搜索进行中再次发起会被拒绝。
 3. 在下方相机列表核对 `CameraID`、MD5 和识别型号。托管发现按“型号 + CameraID”去重，结果窗口又将相同 MD5 的条目合并，所以各型号数量之和可能大于窗口的相机总数。
-4. 对未创建的条目点击“创建”，在创建窗口核对代码、ID、型号与物理参数，再确认。该入口预填扫描结果，不要求数据库中事先已有空配置候选。确认会插入或更新物理资源，并进入下文的目录请求和关联流程。
+4. 对未创建的条目点击“创建”，在创建窗口核对代码、ID、型号与物理参数，再确认。该入口预填扫描结果，不要求数据库中事先已有空配置候选。已有条目可点“编辑”确认型号并保存到同一物理相机，适用于修正旧的 `QHY_USB` 等默认值。
 
 桌面端首次扫描或本地打开图谱（`TOUP_USB`）、NN（`NN_USB`）或 IKap（`IKAP_CARD`）时，联网从 ColorVision 后台下载缺失的 SDK。IKap 同时下载图谱 SDK，采集卡驱动和 GenICam 依赖由厂商安装程序提供。校验通过的副本缓存到当前 Windows 用户，之后可离线使用。如果本次启动的原生相机层已经初始化，界面可能提示重启 ColorVision 后再试。许可证管理的“读取相机许可证”只使用本机已有的 SDK。首次读取上述型号的许可证前，可先在这里扫描对应型号。
 
@@ -38,6 +38,8 @@ related: ["operations.camera","operations.camera-configuration","operations.cali
 已有资源 ID 会复用原对象，只刷新名称、资源模型和相机身份，不重载全部参数或子资源；配置库中不存在或配置为空的旧对象会被移除。首次加载与复用对象采用同一身份读取规则：优先取配置 JSON 的 `CameraID`，缺失时兼容旧 `Name`；空 `Name` 不覆盖已有 ID。若旧值与物理 Code 不匹配，而其他旧字段存在完整 MD5 匹配的 ID，则取匹配值修复；不能把界面显示用的 Code 当作 CameraID。物理配置保存时同时保持资源 `Name` 与配置中的 ID 一致。
 
 手动 `SearchCameraIds` 在后台依次调用所选型号的 SDK 枚举，再加载管理对象。底层返回 ID 和可用的传输信息，托管层计算 MD5。`PhysicalCameraIdentity` 将成功搜索的完整 `MD5(CameraID)` 与已有物理 Code 匹配，保存物理 ID 及兼容 `Name`，并同步同一配置库中逻辑相机、校准设备的 ID 镜像；不会改 Code、自动切换绑定、重置参数或重启设备。身份更新使用最新读取的配置 JSON 并保留其他字段，删除或尚未配置的物理记录不被搜索重新创建。
+
+手动扫描实际检测到的相机按 MD5 和识别型号缓存到当前 Windows 用户的 `%LOCALAPPDATA%\ColorVision\Camera\Discovery.db`。从结果页编辑直接使用本次成功检测的数据；从相机详情编辑读取该 MD5 最近一次有检测结果的缓存。自动状态刷新只使用内存。型号选项和提交规则见[相机配置](./camera-configuration.md)。
 
 原生枚举返回 `CV_ERR_CAM_SCAN (-10005)` 时，搜索结果显示未发现相机，数量为 0；其它失败保留返回码或异常信息。未发现、搜索失败或 MD5 不匹配时保留原 ID。身份同步持久化失败会报告错误；物理与各逻辑记录分开保存，重复搜索可补齐未完成的同步。
 
@@ -86,7 +88,7 @@ related: ["operations.camera","operations.camera-configuration","operations.cali
 | `PhyCameraManager.Import` | 支持 `.lic` / `.zip`；ZIP 中只处理 `.lic` 项，以文件名（不含扩展名）作为 `MacAddress`，解析许可证并保存许可证/物理资源 |
 | `PhyCamera.SetLicense` | 更新当前相机，文件名必须匹配该物理资源 `Code`；只有保存返回 `1` 且许可证内容确实变化时才提示用户是否重启当前节点的后端服务，使相机、校准、算法、光谱与滤光轮等模块统一重新加载许可证；保存未替换或新旧内容相同时不重启 |
 
-管理器批量导入会按许可证文件名与物理相机 `Code`（忽略大小写）匹配。已存在且已有配置的物理相机只更新许可证及界面状态，不覆盖物理配置，也不请求创建目录；没有对应资源或只有空配置候选时，才写入默认 `new ConfigPhyCamera()` 并进入创建流程。
+管理器批量导入按许可证文件名与物理相机 `Code`（忽略大小写）匹配。已有配置的相机只更新许可证及界面状态。首次创建时，若该 Code 最近的扫描记录能确定唯一 SDK，则使用检测到的型号初始化；否则沿用旧版默认 `QHY_USB`，之后可在配置中选择正确型号。
 
 许可证解析/数据库保存与硬件运行授权是不同判据；不要因“导入成功”就宣称采集可用。当前相机入口会忽略新旧许可证首尾空白差异；内容变化且保存成功后由用户确认是否发送整体重启命令。该命令不等待各后端完成，RC 未连接或令牌不可用时也没有成功回执，因此仍须通过服务日志或实际算法调用确认新许可证已经生效。执行导入、更新或创建前，确认目标相机代码、可覆盖配置/许可证的范围、关联服务和写入授权；不要把重导许可证作为默认排障步骤。
 

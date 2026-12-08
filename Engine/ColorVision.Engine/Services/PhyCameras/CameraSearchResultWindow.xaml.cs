@@ -26,7 +26,9 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         public CameraSearchResultViewModel(cvCameraCSLib.CameraDiscoverySummary summary, PhyCameraManager phyCameraManager)
         {
-            var existingCodes = new HashSet<string>(phyCameraManager.PhyCameras.Select(a => a.Code).Where(a => !string.IsNullOrWhiteSpace(a)), StringComparer.OrdinalIgnoreCase);
+            var existingCameras = phyCameraManager.PhyCameras.Where(camera => !string.IsNullOrWhiteSpace(camera.Code))
+                .ToLookup(camera => camera.Code, StringComparer.OrdinalIgnoreCase);
+            var successfulModels = summary.Models.Where(model => model.Success).Select(model => model.CameraModel).ToHashSet();
 
             foreach (var model in summary.Models)
             {
@@ -35,7 +37,11 @@ namespace ColorVision.Engine.Services.PhyCameras
 
             foreach (var cameraGroup in GroupDiscoveredCameras(summary.Cameras))
             {
-                Cameras.Add(new CameraSearchCameraViewModel(cameraGroup, phyCameraManager, cameraGroup.Any(camera => existingCodes.Contains(camera.MD5Id))));
+                CameraModel[] confirmedModels = cameraGroup.Where(camera => successfulModels.Contains(camera.CameraModel)
+                        && PhysicalCameraModelSelection.IsValidObservation(camera))
+                    .Select(camera => camera.CameraModel).ToArray();
+                Cameras.Add(new CameraSearchCameraViewModel(cameraGroup, phyCameraManager,
+                    existingCameras[cameraGroup[0].MD5Id].FirstOrDefault(), confirmedModels));
             }
 
             SummaryText = string.Format(Properties.Resources.FoundCamerasCount, Cameras.Count);
@@ -93,22 +99,25 @@ namespace ColorVision.Engine.Services.PhyCameras
     public class CameraSearchCameraViewModel : ViewModelBase
     {
         private readonly PhyCameraManager _phyCameraManager;
+        private readonly PhyCamera? _existingCamera;
+        private readonly CameraModel[] _confirmedModels;
 
         public CameraModel CameraModel { get; }
         public string SupportedCameraModelsText { get; }
         public string CameraId { get; }
         public string MD5Id { get; }
         public string SearchElapsedText { get; }
-        public RelayCommand CreateCommand { get; }
+        public RelayCommand ConfigureCommand { get; }
 
-        public bool IsCreated { get => _IsCreated; private set { _IsCreated = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanCreate)); OnPropertyChanged(nameof(StatusText)); OnPropertyChanged(nameof(ActionText)); } }
+        public bool IsCreated { get => _IsCreated; private set { _IsCreated = value; OnPropertyChanged(); OnPropertyChanged(nameof(StatusText)); OnPropertyChanged(nameof(ActionText)); ConfigureCommand.RaiseCanExecuteChanged(); } }
         private bool _IsCreated;
 
-        public bool CanCreate => !IsCreated;
         public string StatusText => IsCreated ? Properties.Resources.CameraStatusOnline : Properties.Resources.CameraStatusNotCreated;
-        public string ActionText => IsCreated ? Properties.Resources.CameraActionCreated : Properties.Resources.CameraActionCreate;
+        public string ActionText => _existingCamera != null && _confirmedModels.Length > 0 ? Properties.Resources.Edit
+            : IsCreated ? Properties.Resources.CameraActionCreated : Properties.Resources.CameraActionCreate;
 
-        public CameraSearchCameraViewModel(IReadOnlyList<cvCameraCSLib.CameraDiscoveryItem> cameras, PhyCameraManager phyCameraManager, bool isCreated)
+        internal CameraSearchCameraViewModel(IReadOnlyList<cvCameraCSLib.CameraDiscoveryItem> cameras, PhyCameraManager phyCameraManager,
+            PhyCamera? existingCamera, CameraModel[] confirmedModels)
         {
             if (cameras == null || cameras.Count == 0)
             {
@@ -118,19 +127,23 @@ namespace ColorVision.Engine.Services.PhyCameras
             var primaryCamera = cameras[0];
 
             _phyCameraManager = phyCameraManager;
+            _existingCamera = existingCamera;
+            _confirmedModels = confirmedModels;
             CameraModel = primaryCamera.CameraModel;
             SupportedCameraModelsText = string.Join(" / ", cameras.Select(camera => camera.CameraModel.ToString()).Distinct(StringComparer.Ordinal));
             CameraId = cameras.Select(camera => camera.CameraId).FirstOrDefault(cameraId => !string.IsNullOrWhiteSpace(cameraId)) ?? string.Empty;
             MD5Id = cameras.Select(camera => camera.MD5Id).FirstOrDefault(cameraId => !string.IsNullOrWhiteSpace(cameraId)) ?? string.Empty;
             SearchElapsedText = CameraSearchResultViewModel.FormatElapsed(cameras.Max(camera => camera.SearchElapsed));
-            _IsCreated = isCreated;
-            CreateCommand = new RelayCommand(a => Create(), a => CanCreate);
+            _IsCreated = existingCamera != null;
+            ConfigureCommand = new RelayCommand(_ => Configure(), _ => !IsCreated || (_confirmedModels.Length > 0 && _existingCamera?.CanConfigure == true));
         }
 
-        private void Create()
+        private void Configure()
         {
-            if (!CanCreate)
+            if (IsCreated)
             {
+                if (_confirmedModels.Length > 0 && _existingCamera?.EditConfiguration(PhysicalCameraModelSelection.SingleFamilyModel(_confirmedModels)) == true)
+                    _phyCameraManager.LoadPhyCamera();
                 return;
             }
 

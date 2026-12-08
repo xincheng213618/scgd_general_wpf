@@ -79,8 +79,8 @@
                     <DataGridTemplateColumn Header="{x:Static properties:Resources.Operation}" Width="120">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <Button Content="{Binding ActionText}" Command="{Binding CreateCommand}"
-                                        IsEnabled="{Binding CanCreate}" MinWidth="76" Padding="8,3"/>
+                                <Button Content="{Binding ActionText}" Command="{Binding ConfigureCommand}"
+                                        MinWidth="76" Padding="8,3"/>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>

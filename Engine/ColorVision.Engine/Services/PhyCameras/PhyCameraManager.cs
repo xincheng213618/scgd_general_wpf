@@ -13,6 +13,7 @@ using SqlSugar;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Data.Common;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -362,6 +363,21 @@ namespace ColorVision.Engine.Services.PhyCameras
             try
             {
                 var summary = await DiscoverCamerasAsync(selectedCameraModels, CancellationToken.None);
+                if (summary.Cameras.Count != 0)
+                {
+                    await Task.Run(() =>
+                    {
+                        try
+                        {
+                            var successfulModels = summary.Models.Where(result => result.Success).Select(result => result.CameraModel).ToHashSet();
+                            PhysicalCameraDiscoveryStore.Local.Save(summary.Cameras.Where(camera => successfulModels.Contains(camera.CameraModel)));
+                        }
+                        catch (Exception ex) when (ex is IOException or DbException or UnauthorizedAccessException)
+                        {
+                            log4net.LogManager.GetLogger(typeof(PhyCameraManager)).Warn("Could not cache the manually detected cameras.", ex);
+                        }
+                    });
+                }
                 LoadPhyCamera();
                 SynchronizeDiscoveredCameraIdentities(summary);
 
@@ -523,6 +539,8 @@ namespace ColorVision.Engine.Services.PhyCameras
                 Type = (int)ServiceTypes.PhyCamera
             };
             ConfigPhyCamera config = new() { Code = sysDictionaryModel.Code, CameraID = sysDictionaryModel.Name ?? string.Empty };
+            if (PhysicalCameraModelSelection.FindDiscoveredModel(config.Code) is { } discoveredModel)
+                config.CameraModel = discoveredModel;
             EnsurePhysicalCameraDirectory(config.FileServerCfg.FileBasePath, sysDictionaryModel.Code);
             sysDictionaryModel.Value = JsonConvert.SerializeObject(config);
 

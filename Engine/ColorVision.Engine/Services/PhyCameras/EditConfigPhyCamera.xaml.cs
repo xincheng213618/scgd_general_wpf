@@ -3,6 +3,7 @@ using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Themes;
 using ColorVision.Themes.Controls;
+using cvColorVision;
 using System;
 using System.Windows;
 
@@ -17,6 +18,11 @@ namespace ColorVision.Engine.Services.PhyCameras
         public ConfigPhyCamera EditConfig { get; }
 
         public EditConfigPhyCamera(PhyCamera phyCamera)
+            : this(phyCamera, PhysicalCameraModelSelection.FindDiscoveredModel(phyCamera?.Code))
+        {
+        }
+
+        internal EditConfigPhyCamera(PhyCamera phyCamera, CameraModel? discoveredModel)
         {
             PhyCamera = phyCamera ?? throw new ArgumentNullException(nameof(phyCamera));
             EditConfig = PhyCamera.Config.Clone();
@@ -26,7 +32,7 @@ namespace ColorVision.Engine.Services.PhyCameras
             this.ApplyCaption();
             DataContext = this;
 
-            ConfigEditor.Initialize(EditConfig);
+            ConfigEditor.Initialize(EditConfig, discoveredModel);
         }
 
         private void OkButton_Click(object sender, RoutedEventArgs e)

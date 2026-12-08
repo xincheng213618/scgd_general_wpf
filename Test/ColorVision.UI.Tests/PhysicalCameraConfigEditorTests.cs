@@ -1,3 +1,4 @@
+using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Themes;
@@ -68,6 +69,68 @@ public sealed class PhysicalCameraConfigEditorTests
                 foreach (var dictionary in dictionaries) appDictionaries.Remove(dictionary);
             }
         });
+    }
+
+    [Fact]
+    public void PhysicalCameraModelChoicesFollowTheEstablishedBackendAndRejectOtherFamilies()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var dictionaries = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+                .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
+            var appDictionaries = Application.Current.Resources.MergedDictionaries;
+            foreach (var dictionary in dictionaries) appDictionaries.Add(dictionary);
+            try
+            {
+                var editor = new PhyCameraConfigEditor();
+                var saved = new ConfigPhyCamera { CameraMode = CameraMode.CV_MODE };
+                Assert.Equal(CameraModel.QHY_USB, saved.CameraModel);
+                var draft = saved.Clone();
+                editor.Initialize(draft);
+                var model = (ComboBox)editor.FindName("ComboxCameraModel");
+                CameraModel[] Models() => model.Items.Cast<KeyValuePair<CameraModel, string>>().Select(option => option.Key).ToArray();
+                Assert.Equal(Enum.GetValues<CameraModel>(), Models());
+
+                editor.Initialize(draft, CameraModel.HK_USB);
+                Assert.Equal(new[] { CameraModel.HK_USB, CameraModel.HK_CARD, CameraModel.HK_FG_CARD }, Models());
+                Assert.Equal(CameraModel.HK_USB, model.SelectedValue);
+                Assert.Equal(CameraModel.QHY_USB, saved.CameraModel);
+
+                draft.CameraModel = CameraModel.HK_CARD;
+                editor.SetCameraModelConstraint(CameraModel.HK_USB);
+                Assert.Equal(CameraModel.HK_CARD, model.SelectedValue);
+                model.SelectedIndex = 2;
+                Assert.Equal(CameraModel.HK_FG_CARD, draft.CameraModel);
+                Assert.Equal(CameraMode.CV_MODE, draft.CameraMode);
+
+                draft.CameraModel = CameraModel.QHY_USB;
+                Assert.False(editor.TryValidateCameraParameters(out string error));
+                Assert.NotEmpty(error);
+
+                editor.SetCameraModelConstraint(CameraModel.QHY_USB);
+                Assert.Equal(new[] { CameraModel.QHY_USB }, Models());
+                Assert.Equal(CameraModel.QHY_USB, model.SelectedValue);
+                Assert.True(editor.TryValidateCameraParameters(out _));
+
+                editor.SetCameraModelConstraint(CameraModel.MIL_CXP_CARD);
+                Assert.Equal(new[] { CameraModel.MIL_CL_CARD, CameraModel.MIL_CXP_CARD }, Models());
+                Assert.Equal(CameraModel.MIL_CXP_CARD, draft.CameraModel);
+                editor.SetCameraModelConstraint(null);
+                Assert.Equal(Enum.GetValues<CameraModel>(), Models());
+            }
+            finally
+            {
+                foreach (var dictionary in dictionaries) appDictionaries.Remove(dictionary);
+            }
+        });
+    }
+
+    [Fact]
+    public void CachedModelsRequireAnUnambiguousBackendFamily()
+    {
+        Assert.Null(PhysicalCameraModelSelection.SingleFamilyModel([]));
+        Assert.Equal(CameraModel.HK_CARD, PhysicalCameraModelSelection.SingleFamilyModel([CameraModel.HK_CARD, CameraModel.HK_FG_CARD]));
+        Assert.Null(PhysicalCameraModelSelection.SingleFamilyModel([CameraModel.QHY_USB, CameraModel.HK_USB]));
     }
 
     private static double VerticalCenter(FrameworkElement element, UIElement row) =>

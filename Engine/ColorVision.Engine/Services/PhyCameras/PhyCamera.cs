@@ -160,19 +160,7 @@ namespace ColorVision.Engine.Services.PhyCameras
             Config = ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigPhyCamera>(SysResourceModel.Value);
             Config.CameraID = PhysicalCameraIdentity.ReadCameraId(SysResourceModel, Config.CameraID);
             DeleteCommand = new RelayCommand(a => DeleteFromCommand(), a => CanDelete);
-            EditCommand = new RelayCommand(a =>
-            {
-                if (!CanConfigure) return;
-                EditConfigPhyCamera window = new EditConfigPhyCamera(this);
-                window.Owner = Application.Current.GetActiveWindow();
-                window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-                if (window.ShowDialog() == true)
-                {
-                    if (!CanConfigure) return;
-                    DemandConfigurationAccess();
-                    Save();
-                }
-            }, _ => CanConfigure);
+            EditCommand = new RelayCommand(_ => EditConfiguration(PhysicalCameraModelSelection.FindDiscoveredModel(Code)), _ => CanConfigure);
 
             UploadCalibrationCommand = new RelayCommand(a => UploadCalibration(a), a => !_calibrationUploadRunner.IsRunning);
             _calibrationUploadRunner.RunningStateChanged += (_, _) => RaiseUploadCalibrationCommandCanExecuteChanged();
@@ -1468,6 +1456,20 @@ namespace ColorVision.Engine.Services.PhyCameras
             ContextMenu = new ContextMenu();
             ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Edit, Command = EditCommand });
             ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Delete, Command = DeleteCommand });
+        }
+
+        internal bool EditConfiguration(CameraModel? discoveredModel)
+        {
+            if (!CanConfigure) return false;
+            var window = new EditConfigPhyCamera(this, discoveredModel)
+            {
+                Owner = Application.Current.GetActiveWindow(),
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            if (window.ShowDialog() != true || !CanConfigure) return false;
+            DemandConfigurationAccess();
+            Save();
+            return true;
         }
 
         public event EventHandler<ConfigPhyCamera> ConfigChanged;
