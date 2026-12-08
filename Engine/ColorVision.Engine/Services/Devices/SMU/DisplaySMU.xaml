@@ -41,17 +41,18 @@
                     <Button x:Name="ConfigureButton" DockPanel.Dock="Left" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
                             Command="{Binding EditCommand}" ToolTip="{i18n:EngineLang Key='修改源表配置'}" AutomationProperties.Name="{i18n:EngineLang Key='修改源表配置'}" />
                 </DockPanel>
+                <DockPanel x:Name="ManualMeasurementOptions" Margin="0,0,0,3" Visibility="{Binding Visibility, ElementName=StackPanelContent}">
+                    <TextBlock x:Name="ManualChannelLabel" Text="{x:Static properties:Resources.Channel}" Margin="0,0,6,0" />
+                    <ComboBox Name="CbChannel" Width="80" SelectedValue="{Binding DisplayConfig.Channel}" Style="{StaticResource ComboBox.Small}"
+                              AutomationProperties.LabeledBy="{Binding ElementName=ManualChannelLabel}" />
+                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                        <RadioButton Margin="0,0,3,0" Content="{x:Static properties:Resources.V}" IsChecked="{Binding DisplayConfig.IsSourceV}"
+                                     ToolTip="{i18n:EngineLang Key='电压源'}" AutomationProperties.Name="{i18n:EngineLang Key='电压源'}" />
+                        <RadioButton Content="{x:Static properties:Resources.I}" IsChecked="{Binding DisplayConfig.IsSourceV, Converter={StaticResource inverseBooleanConverter}}"
+                                     ToolTip="{i18n:EngineLang Key='电流源'}" AutomationProperties.Name="{i18n:EngineLang Key='电流源'}" />
+                    </StackPanel>
+                </DockPanel>
                 <StackPanel x:Name="StackPanelOpen">
-
-                    <DockPanel Margin="0,0,0,3">
-                        <ComboBox Name="CbChannel" Width="80" SelectedValue="{Binding DisplayConfig.Channel}" Style="{StaticResource ComboBox.Small}" />
-                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
-                            <RadioButton Margin="0,0,3,0" Content="{x:Static properties:Resources.V}" IsChecked="{Binding DisplayConfig.IsSourceV}" />
-                            <RadioButton Content="{x:Static properties:Resources.I}" IsChecked="{Binding DisplayConfig.IsSourceV, Converter={StaticResource inverseBooleanConverter}}" />
-                        </StackPanel>
-
-                    </DockPanel>
-
                     <StackPanel Margin="0,0,0,3">
                         <DockPanel Margin="0,0,0,3">
                             <TextBlock Width="60" Margin="0,0,3,0" Text="{x:Static properties:Resources.SourceValue}" />

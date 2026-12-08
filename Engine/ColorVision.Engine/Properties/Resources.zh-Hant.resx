@@ -2483,6 +2483,10 @@
   <data name="SpectrumCalibrationGroups_NdCalibrationRequired" xml:space="preserve"><value>請先為孔位 {0} 設定波長和幅值檔案。</value></data>
   <data name="SpectrumCalibrationGroups_NdLocalSaveHint" xml:space="preserve"><value>修改濾光輪連線後，請重新開啟光譜儀。</value></data>
   <data name="SpectrumCalibrationGroups_Title" xml:space="preserve"><value>標定檔案群組</value></data>
+  <data name="SpectrumCalibrationGroups_LinkedHoleFormat" xml:space="preserve"><value>孔位 {0}</value></data>
+  <data name="SpectrumCalibrationGroups_SelectedGroupSettings" xml:space="preserve"><value>目前群組設定</value></data>
+  <data name="SpectrumCalibrationGroups_SharedDeviceSettings" xml:space="preserve"><value>裝置共用設定</value></data>
+  <data name="SpectrumCalibrationGroups_SharedWavelengthHint" xml:space="preserve"><value>同一光譜儀的各 ND 群組可選用同一份波長檔案。</value></data>
   <data name="SpectrumCalibrationGroups_WavelengthCalibration" xml:space="preserve"><value>波長標定</value></data>
   <data name="TemplateEditor_ConfirmSetJsonAsDefault" xml:space="preserve"><value>將使用目前範本的 JSON 作為新建或重設範本時的預設參數。是否繼續？</value></data>
   <data name="TemplateEditor_DefaultParametersNotSupported" xml:space="preserve"><value>目前範本不支援設定預設參數</value></data>
@@ -2793,6 +2797,8 @@
   <data name="SpectrumEditorTitle" xml:space="preserve"><value>編輯光譜儀配置</value></data>
   <data name="SpectrumEditorLicenseHint" xml:space="preserve"><value>授權依上方 SN 配對。上傳後立即儲存；取消設定編輯不會撤銷授權匯入。</value></data>
   <data name="SpectrumEditorUpload" xml:space="preserve"><value>上傳授權</value></data>
+  <data name="SpectrumEditorSearchAction" xml:space="preserve"><value>搜尋光譜儀</value></data>
+  <data name="SpectrumEditorManageAction" xml:space="preserve"><value>管理授權</value></data>
   <data name="SpectrumEditorManage" xml:space="preserve"><value>管理授權</value></data>
   <data name="SpectrumEditorSerial" xml:space="preserve"><value>序列埠連線</value></data>
   <data name="SpectrumEditorConnectionHint" xml:space="preserve"><value>預設使用 USB / 預設連線。僅使用序列埠裝置時開啟「序列埠連線」，並選擇連接埠及鮑率。</value></data>

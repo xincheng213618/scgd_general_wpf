@@ -3467,6 +3467,10 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumCalibrationGroups_NdCalibrationRequired" xml:space="preserve"><value>Select wavelength and amplitude files for position {0}.</value></data>
   <data name="SpectrumCalibrationGroups_NdLocalSaveHint" xml:space="preserve"><value>Reopen the spectrometer after changing the filter wheel connection.</value></data>
   <data name="SpectrumCalibrationGroups_Title" xml:space="preserve"><value>Calibration file groups</value></data>
+  <data name="SpectrumCalibrationGroups_LinkedHoleFormat" xml:space="preserve"><value>Position {0}</value></data>
+  <data name="SpectrumCalibrationGroups_SelectedGroupSettings" xml:space="preserve"><value>Selected group settings</value></data>
+  <data name="SpectrumCalibrationGroups_SharedDeviceSettings" xml:space="preserve"><value>Shared device settings</value></data>
+  <data name="SpectrumCalibrationGroups_SharedWavelengthHint" xml:space="preserve"><value>ND groups on the same spectrometer can use the same wavelength file.</value></data>
   <data name="SpectrumCalibrationGroups_WavelengthCalibration" xml:space="preserve"><value>Wavelength calibration</value></data>
   <data name="TemplateEditor_ConfirmSetJsonAsDefault" xml:space="preserve"><value>Use the current template JSON as the default parameters for new and reset templates. Continue?</value></data>
   <data name="TemplateEditor_DefaultParametersNotSupported" xml:space="preserve"><value>This template does not support setting default parameters</value></data>
@@ -4417,6 +4421,8 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumEditorTitle" xml:space="preserve"><value>Edit spectrometer configuration</value></data>
   <data name="SpectrumEditorLicenseHint" xml:space="preserve"><value>Licenses match the SN above. Uploads are saved immediately and are not undone when configuration editing is canceled.</value></data>
   <data name="SpectrumEditorUpload" xml:space="preserve"><value>Upload license</value></data>
+  <data name="SpectrumEditorSearchAction" xml:space="preserve"><value>Search</value></data>
+  <data name="SpectrumEditorManageAction" xml:space="preserve"><value>Manage</value></data>
   <data name="SpectrumEditorManage" xml:space="preserve"><value>Manage licenses</value></data>
   <data name="SpectrumEditorSerial" xml:space="preserve"><value>Serial connection</value></data>
   <data name="SpectrumEditorConnectionHint" xml:space="preserve"><value>Use USB / the default connection unless your device requires a serial port. Enable serial connection to select its port and baud rate.</value></data>

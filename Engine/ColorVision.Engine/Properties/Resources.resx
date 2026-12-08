@@ -856,6 +856,10 @@
   <data name="SpectrumCalibrationGroups_NdCalibrationRequired" xml:space="preserve"><value>请先为孔位 {0} 配置波长和幅值文件。</value></data>
   <data name="SpectrumCalibrationGroups_NdLocalSaveHint" xml:space="preserve"><value>修改滤光轮连接后，请重新打开光谱仪。</value></data>
   <data name="SpectrumCalibrationGroups_Title" xml:space="preserve"><value>标定文件分组</value></data>
+  <data name="SpectrumCalibrationGroups_LinkedHoleFormat" xml:space="preserve"><value>孔位 {0}</value></data>
+  <data name="SpectrumCalibrationGroups_SelectedGroupSettings" xml:space="preserve"><value>当前分组设置</value></data>
+  <data name="SpectrumCalibrationGroups_SharedDeviceSettings" xml:space="preserve"><value>设备共用设置</value></data>
+  <data name="SpectrumCalibrationGroups_SharedWavelengthHint" xml:space="preserve"><value>同一光谱仪的各 ND 分组可选用同一份波长文件。</value></data>
   <data name="SpectrumCalibrationGroups_WavelengthCalibration" xml:space="preserve"><value>波长标定</value></data>
   <data name="TemplateEditor_ConfirmSetJsonAsDefault" xml:space="preserve"><value>将把当前模板的 JSON 设置为默认参数，新建或重置模板时会使用该 JSON。是否继续？</value></data>
   <data name="TemplateEditor_DefaultParametersNotSupported" xml:space="preserve"><value>当前模板不支持设置默认参数</value></data>
@@ -1142,6 +1146,8 @@
   <data name="SpectrumEditorTitle" xml:space="preserve"><value>编辑光谱仪配置</value></data>
   <data name="SpectrumEditorLicenseHint" xml:space="preserve"><value>许可证按上方 SN 匹配。上传后立即保存；取消配置编辑不会撤销许可证导入。</value></data>
   <data name="SpectrumEditorUpload" xml:space="preserve"><value>上传许可证</value></data>
+  <data name="SpectrumEditorSearchAction" xml:space="preserve"><value>搜索光谱仪</value></data>
+  <data name="SpectrumEditorManageAction" xml:space="preserve"><value>管理许可证</value></data>
   <data name="SpectrumEditorManage" xml:space="preserve"><value>管理许可证</value></data>
   <data name="SpectrumEditorSerial" xml:space="preserve"><value>串口连接</value></data>
   <data name="SpectrumEditorConnectionHint" xml:space="preserve"><value>默认使用 USB / 默认连接。仅使用串口设备时开启“串口连接”，并选择端口和波特率。</value></data>

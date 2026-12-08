@@ -6,6 +6,7 @@ using cvColorVision;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -256,6 +257,12 @@ public sealed class SmuConfigurationDraftTests
                 window = new EditSMU(config, display);
                 window.ShowActivated = false; window.ShowInTaskbar = false; window.Left = -10000; window.Top = -10000;
                 window.Show(); window.UpdateLayout();
+                var measurementFields = Assert.IsType<StackPanel>(window.FindName("MeasurementFields"));
+                Assert.Equal(new[] { nameof(ConfigSMU.Is4Wire), nameof(ConfigSMU.IsFront), nameof(ConfigSMU.DelayTime) },
+                    measurementFields.Children.OfType<DockPanel>().Select(row => Assert.IsAssignableFrom<PropertyInfo>(row.Tag).Name));
+                var displayFields = Assert.IsType<StackPanel>(window.FindName("DisplayFields"));
+                var limitField = Assert.IsType<DockPanel>(Assert.Single(displayFields.Children.Cast<UIElement>()));
+                Assert.Equal(nameof(DisplaySMUConfig.IsUseLimitSigned), Assert.IsAssignableFrom<PropertyInfo>(limitField.Tag).Name);
                 var licenseFields = Assert.IsType<StackPanel>(window.FindName("LicenseFields"));
                 var autoConnectFields = Assert.IsType<StackPanel>(window.FindName("AutoConnectFields"));
                 Assert.Equal(Visibility.Collapsed, licenseFields.Visibility);

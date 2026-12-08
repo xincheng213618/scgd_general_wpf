@@ -36,9 +36,9 @@ namespace ColorVision.Engine.Services.Devices.SMU
             AddFields(LocalFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.UseLocalSmu));
             AddFields(SerialFields, Draft, nameof(SmuConfigurationDraft.SerialPortName));
             AddFields(BaudRateFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.LocalBaudRate));
-            AddFields(MeasurementFields, EditConfig, nameof(ConfigSMU.Is4Wire), nameof(ConfigSMU.IsFront), nameof(ConfigSMU.IsSrcA), nameof(ConfigSMU.DelayTime));
+            AddFields(MeasurementFields, EditConfig, nameof(ConfigSMU.Is4Wire), nameof(ConfigSMU.IsFront), nameof(ConfigSMU.DelayTime));
             AddFields(NplcFields, EditConfig, nameof(ConfigSMU.Nplc));
-            AddFields(DisplayFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.IsUseLimitSigned), nameof(DisplaySMUConfig.IsSourceV), nameof(DisplaySMUConfig.Channel));
+            AddFields(DisplayFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.IsUseLimitSigned));
         }
 
         private static void AddFields(Panel panel, object config, params string[] names)
