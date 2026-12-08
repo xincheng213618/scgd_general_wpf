@@ -6,14 +6,19 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
+from requests.exceptions import ConnectionError, Timeout
+
 from Scripts.package_cvxp import (
+    DEFAULT_RETRY_COUNT,
     REPO_ROOT,
     ensure_default_shared_files_are_current,
     is_repository_package_project,
     load_shared_files_manifest,
     package_plugin,
+    preflight_remote_upload,
     resolve_primary_dll_path,
     synchronize_manifest_version,
+    upload_file,
     validate_plugin_manifest,
     verify_plugin_publication,
 )
@@ -177,6 +182,74 @@ class PackageCvxManifestValidationTests(unittest.TestCase):
 
     def _write_manifest(self, manifest: dict) -> None:
         self.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
+class PackageUploadPreflightTests(unittest.TestCase):
+    origin = "http://fixture.example"
+    auth = ("fixture", "test-password")
+
+    @staticmethod
+    def _response(status):
+        return mock.Mock(status_code=status, text="")
+
+    def test_retries_only_the_failed_endpoint_after_temporary_errors(self):
+        session = mock.Mock()
+        session.get.side_effect = [
+            ConnectionError("remote end closed connection"),
+            self._response(408),
+            self._response(200),
+            Timeout("read timed out"),
+            self._response(503),
+            self._response(200),
+        ]
+        with (
+            mock.patch("Scripts.package_cvxp.time.sleep") as sleep,
+            mock.patch("builtins.print") as output,
+        ):
+            self.assertTrue(preflight_remote_upload(session, self.origin, self.auth))
+
+        self.assertEqual(
+            [call.args[0] for call in session.get.call_args_list],
+            [f"{self.origin}/api/health"] * 3 + [f"{self.origin}/api/ready"] * 3,
+        )
+        for call in session.get.call_args_list:
+            self.assertEqual(call.kwargs["auth"], self.auth)
+        self.assertEqual(sleep.call_args_list, [mock.call(1), mock.call(2)] * 2)
+        messages = "\n".join(call.args[0] for call in output.call_args_list)
+        self.assertIn("/api/health", messages)
+        self.assertIn("/api/ready", messages)
+
+    def test_exhausted_readiness_preflight_stops_before_upload(self):
+        session = mock.Mock()
+        session.get.side_effect = [self._response(200)] + [self._response(429)] * DEFAULT_RETRY_COUNT
+        with (
+            mock.patch("Scripts.package_cvxp.create_http_session", return_value=session),
+            mock.patch("Scripts.package_cvxp.time.sleep") as sleep,
+            mock.patch("builtins.print"),
+        ):
+            self.assertFalse(upload_file(Path("Fixture.cvxp"), "Plugins/Fixture", self.origin, *self.auth))
+
+        self.assertEqual(
+            [call.args[0] for call in session.get.call_args_list],
+            [f"{self.origin}/api/health"] + [f"{self.origin}/api/ready"] * DEFAULT_RETRY_COUNT,
+        )
+        self.assertEqual(sleep.call_args_list, [mock.call(1), mock.call(2)])
+        session.put.assert_not_called()
+
+    def test_legacy_and_auth_responses_keep_the_existing_preflight_behavior(self):
+        for status, expected in [(404, True), (401, False)]:
+            for preceding_statuses in [[], [200]]:
+                with self.subTest(status=status, preceded_by_health_check=bool(preceding_statuses)):
+                    session = mock.Mock()
+                    statuses = [*preceding_statuses, status]
+                    session.get.side_effect = [self._response(code) for code in statuses]
+                    with (
+                        mock.patch("Scripts.package_cvxp.time.sleep") as sleep,
+                        mock.patch("builtins.print"),
+                    ):
+                        self.assertEqual(preflight_remote_upload(session, self.origin, self.auth), expected)
+                    self.assertEqual(session.get.call_count, len(statuses))
+                    sleep.assert_not_called()
 
 
 class PackagePublicationVerificationTests(unittest.TestCase):

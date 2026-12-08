@@ -188,19 +188,30 @@ def preflight_remote_upload(session, base_url: str, auth: tuple[str, str]) -> bo
 
     for endpoint in ("/api/health", "/api/ready"):
         url = f"{base_url.rstrip('/')}{endpoint}"
-        try:
-            response = session.get(url, auth=auth, timeout=timeout)
-        except requests_module.RequestException as exc:
-            print(f"Upload preflight failed: {exc}")
-            return False
+        for attempt in range(1, DEFAULT_RETRY_COUNT + 1):
+            try:
+                response = session.get(url, auth=auth, timeout=timeout)
+            except requests_module.RequestException as exc:
+                failure = str(exc)
+                retryable = isinstance(exc, (requests_module.ConnectionError, requests_module.Timeout))
+            else:
+                if response.status_code == 200:
+                    break
+                if response.status_code == 404:
+                    print(f"Preflight endpoint not available ({endpoint}); continuing with legacy upload flow.")
+                    return True
 
-        if response.status_code == 404:
-            print(f"Preflight endpoint not available ({endpoint}); continuing with legacy upload flow.")
-            return True
+                failure = f"HTTP {response.status_code} {response.text.strip()}".rstrip()
+                retryable = response.status_code in {408, 429} or 500 <= response.status_code < 600
 
-        if response.status_code != 200:
-            print(f"Upload preflight failed: HTTP {response.status_code} {response.text.strip()}")
-            return False
+            check = f"{endpoint}, attempt {attempt}/{DEFAULT_RETRY_COUNT}"
+            if not retryable or attempt == DEFAULT_RETRY_COUNT:
+                print(f"Upload preflight failed ({check}): {failure}")
+                return False
+
+            wait_seconds = min(2 ** (attempt - 1), 5)
+            print(f"Upload preflight failed ({check}): {failure}; retrying in {wait_seconds} second(s)...")
+            time.sleep(wait_seconds)
 
     print("Upload preflight passed.")
     return True

@@ -124,7 +124,7 @@ $env:COLORVISION_UPLOAD_PASSWORD = "<password>"
 $env:COLORVISION_UPLOAD_USE_SYSTEM_PROXY = "1"
 ```
 
-上传脚本会先做后端预检。新后端走 `/api/health` 和 `/api/ready`；旧后端没有这些接口时会按兼容模式继续上传。
+上传脚本先检查后端的 `/api/health` 和 `/api/ready`。项目包和插件包的预检遇到连接异常、超时、HTTP 408、429 或 5xx 时，仅重试失败的端点，每个端点最多尝试三次。其他错误终止上传，日志记录失败的端点。旧后端返回 HTTP 404 时按兼容模式继续上传。
 
 ## 内部步骤与其他工具
 
