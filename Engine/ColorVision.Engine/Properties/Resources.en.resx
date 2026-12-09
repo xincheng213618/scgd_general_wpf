@@ -6359,6 +6359,20 @@ Continue investigating with the original error below.</value></data>
   <data name="可读回显" xml:space="preserve"><value>Readable Output</value></data>
   <data name="固定值脉冲的源值是峰值，点数是脉冲次数；每次保持目标脉宽后返回基线，周期是相邻脉冲起点间隔。有测量时每个脉冲返回一组 V/I。整组执行结束后才进入后续节点；相机若需在峰值期间曝光，须另行安排硬件触发同步。" xml:space="preserve"><value>For fixed-value pulses, the source value is the peak and point count is the number of pulses. Each pulse holds for the target width and returns to baseline; period is the interval between pulse starts. When measurement is enabled, each pulse returns V/I readings. Subsequent nodes start after the entire group finishes. Camera exposure at the peak requires separate hardware trigger synchronization.</value></data>
   <data name="填充选定范围" xml:space="preserve"><value>Fill Selected Range</value></data>
+  <data name="导入 IV CSV" xml:space="preserve"><value>Import IV CSV</value></data>
+  <data name="读取旧源表 CSV 的 No、SrcValue 和 LimitValue 列。" xml:space="preserve"><value>Read the No, SrcValue, and LimitValue columns from a legacy source meter CSV.</value></data>
+  <data name="当前源表模式不使用逐轮源值。请改用固定值输出或普通点测后再导入。" xml:space="preserve"><value>The current source meter mode does not use per-round source values. Switch to fixed-value output or standard point measurement before importing.</value></data>
+  <data name="无法读取 IV CSV 文件。请检查文件是否可访问。" xml:space="preserve"><value>Unable to read the IV CSV file. Check that the file is accessible.</value></data>
+  <data name="已按 CSV 逐行填入源值和保护限值。请核对表格后点击确定。" xml:space="preserve"><value>Source values and protection limits were filled from each CSV row. Review the table and click OK.</value></data>
+  <data name="IV CSV 缺少表头，需包含 No、SrcValue 和 LimitValue 列。" xml:space="preserve"><value>The IV CSV is missing its header. The header must include No, SrcValue, and LimitValue.</value></data>
+  <data name="IV CSV 缺少必需列，需包含 No、SrcValue 和 LimitValue。" xml:space="preserve"><value>The IV CSV must contain the No, SrcValue, and LimitValue columns.</value></data>
+  <data name="IV CSV 的 No、SrcValue 和 LimitValue 列不能重复。" xml:space="preserve"><value>The No, SrcValue, and LimitValue columns must each appear once in the IV CSV.</value></data>
+  <data name="IV CSV 第 {0} 行超过最多 {1} 轮的限制。" xml:space="preserve"><value>IV CSV row {0} exceeds the limit of {1} rounds.</value></data>
+  <data name="IV CSV 第 {0} 行缺少必需字段。" xml:space="preserve"><value>IV CSV row {0} is missing a required field.</value></data>
+  <data name="IV CSV 第 {0} 行的 No 必须是整数。" xml:space="preserve"><value>No in IV CSV row {0} must be an integer.</value></data>
+  <data name="IV CSV 第 {0} 行的格式无效。" xml:space="preserve"><value>IV CSV row {0} has an invalid format.</value></data>
+  <data name="IV CSV 至少需要一行数据。" xml:space="preserve"><value>The IV CSV must contain at least one data row.</value></data>
+  <data name="IV CSV 第 {0} 行的 {1} 必须是有限数值。" xml:space="preserve"><value>{1} in IV CSV row {0} must be a finite number.</value></data>
   <data name="填写服务电脑上的串口名，例如 COM7。" xml:space="preserve"><value>Enter the serial port on the service computer, such as COM7.</value></data>
   <data name="增加一轮" xml:space="preserve"><value>Add Round</value></data>
   <data name="复制 Hex" xml:space="preserve"><value>Copy Hex</value></data>
@@ -7650,4 +7664,57 @@ Continue investigating with the original error below.</value></data>
   <data name="CameraParameter_GainRangeError" xml:space="preserve"><value>Gain must satisfy 0 ≤ minimum ≤ default ≤ maximum, with all values finite.</value></data>
   <data name="CameraParameter_ExposureRangeError" xml:space="preserve"><value>Exposure must satisfy 0 &lt; minimum ≤ default ≤ maximum, with all values finite.</value></data>
   <data name="CameraParameter_ValueOutOfRange" xml:space="preserve"><value>Enter a value between {0} and {1}.</value></data>
+  <data name="图形" xml:space="preserve"><value>Graph</value></data>
+  <data name="列表" xml:space="preserve"><value>List</value></data>
+  <data name="流程步骤" xml:space="preserve"><value>Workflow steps</value></data>
+  <data name="添加步骤" xml:space="preserve"><value>Add step</value></data>
+  <data name="选择输入来源" xml:space="preserve"><value>Choose input source</value></data>
+  <data name="生成关注点" xml:space="preserve"><value>Generate points of interest</value></data>
+  <data name="测量 MTF" xml:space="preserve"><value>Measure MTF</value></data>
+  <data name="测量 SFR" xml:space="preserve"><value>Measure SFR</value></data>
+  <data name="检测区域" xml:space="preserve"><value>Inspection region</value></data>
+  <data name="输入来源" xml:space="preserve"><value>Input sources</value></data>
+  <data name="待选来源" xml:space="preserve"><value>Choose a source</value></data>
+  <data name="步骤配置" xml:space="preserve"><value>Step settings</value></data>
+  <data name="高级" xml:space="preserve"><value>Advanced</value></data>
+  <data name="流程连接不完整，可切换到节点图修改。" xml:space="preserve"><value>Some connections are missing. Switch to the node graph to edit them.</value></data>
+  <data name="流程开始" xml:space="preserve"><value>Workflow start</value></data>
+  <data name="{0}来自 {1}" xml:space="preserve"><value>{0} from {1}</value></data>
+  <data name="{0}未连接" xml:space="preserve"><value>{0} disconnected</value></data>
+  <data name="步骤操作" xml:space="preserve"><value>Step actions</value></data>
+  <data name="添加第一个步骤，系统会连接流程首尾。" xml:space="preserve"><value>Add the first step to connect the start and end automatically.</value></data>
+  <data name="选择步骤以编辑参数" xml:space="preserve"><value>Select a step to edit its parameters</value></data>
+  <data name="流程尚未接完整，请核对输入来源。" xml:space="preserve"><value>Check the input sources to complete the workflow.</value></data>
+  <data name="添加到流程末尾" xml:space="preserve"><value>Add to the end of the workflow</value></data>
+  <data name="在选中步骤后插入" xml:space="preserve"><value>Insert after the selected step</value></data>
+  <data name="此节点无法自动接入当前位置，请在图形模式连接。" xml:space="preserve"><value>This step cannot be connected automatically here. Use Graph view to wire it.</value></data>
+  <data name="没有可用的输入来源" xml:space="preserve"><value>No available input sources</value></data>
+  <data name="无法更改此输入来源，请核对节点和端口。" xml:space="preserve"><value>Could not change the input source. Check the node and port.</value></data>
+  <data name="图像" xml:space="preserve"><value>Image</value></data>
+  <data name="Flow_ViewSelector_List" xml:space="preserve"><value>List view</value></data>
+  <data name="Flow_ViewSelector_ShowList" xml:space="preserve"><value>Switch to list view</value></data>
+  <data name="Flow_ViewSelector_ShowGraph" xml:space="preserve"><value>Switch to graph view</value></data>
+  <data name="Flow_ViewReset_Heading" xml:space="preserve"><value>Flow view</value></data>
+  <data name="Flow_ViewReset_Description" xml:space="preserve"><value>With defaults based on complexity, simple flows open as lists. Both actions clear saved view choices on this computer. You can still switch views for individual flows.</value></data>
+  <data name="Flow_ViewReset_Adaptive" xml:space="preserve"><value>Reset by complexity</value></data>
+  <data name="Flow_ViewReset_Graph" xml:space="preserve"><value>Use node graphs for all</value></data>
+  <data name="Flow_ViewReset_AdaptiveSuccess" xml:space="preserve"><value>All flow views were reset based on complexity.</value></data>
+  <data name="Flow_ViewReset_GraphSuccess" xml:space="preserve"><value>The node graph is now the default view for all flows.</value></data>
+  <data name="Flow_ViewReset_Failed" xml:space="preserve"><value>Could not reset flow views. Try again.</value></data>
+  <data name="CameraMotor_ConfirmVidSpeedWrite" xml:space="preserve"><value>Write these speed settings to the drive on {0}?&#10;Select No to continue using the current drive settings.&#10;&#10;Current drive value → ColorVision setting</value></data>
+  <data name="删除步骤" xml:space="preserve"><value>Delete step</value></data>
+  <data name="无法删除此步骤" xml:space="preserve"><value>Unable to delete this step</value></data>
+  <data name="第 {0} 步" xml:space="preserve"><value>step {0}</value></data>
+  <data name="CameraMotor_SpeedSettings" xml:space="preserve"><value>Motor Speed Settings</value></data>
+  <data name="CameraMotor_SaveSpeedToDatabase" xml:space="preserve"><value>Also save to the database</value></data>
+  <data name="CameraMotor_ReadSpeedParameters" xml:space="preserve"><value>Reading speed settings from the drive…</value></data>
+  <data name="CameraMotor_WriteSpeedParameters" xml:space="preserve"><value>Writing and verifying the drive speed settings…</value></data>
+  <data name="CameraMotor_SpeedReadFailed" xml:space="preserve"><value>Could not read the drive speed settings. {0}</value></data>
+  <data name="CameraMotor_SpeedWriteFailed" xml:space="preserve"><value>Could not complete the speed change. {0}</value></data>
+  <data name="CameraMotor_InvalidSpeedValue" xml:space="preserve"><value>{0} must be a positive whole number.</value></data>
+  <data name="CameraMotor_SpeedDatabaseSaveFailed" xml:space="preserve"><value>The drive speed settings were confirmed. The database save failed. {0}</value></data>
+  <data name="CameraMotor_RetryReadSpeed" xml:space="preserve"><value>Read Again</value></data>
+  <data name="CameraMotor_RetrySaveSpeed" xml:space="preserve"><value>Retry Save</value></data>
+  <data name="CameraMotor_SpeedPermissionDenied" xml:space="preserve"><value>You do not have permission to change motor speed settings.</value></data>
+  <data name="CameraMotor_SpeedReconnect" xml:space="preserve"><value>Close and reconnect the camera, then read the drive speed settings again.</value></data>
 </root>

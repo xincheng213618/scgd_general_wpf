@@ -115,6 +115,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 {0} X小于0 ({1}) 的本地化字符串。
+        /// </summary>
+        public static string _0__X小于0___1__ {
+            get {
+                return ResourceManager.GetString("{0} X小于0 ({1})", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 {0} Y小于0 ({1}) 的本地化字符串。
+        /// </summary>
+        public static string _0__Y小于0___1__ {
+            get {
+                return ResourceManager.GetString("{0} Y小于0 ({1})", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 {0} 个分片 的本地化字符串。
         /// </summary>
         public static string _0__个分片 {
@@ -138,6 +156,15 @@ namespace ColorVision.Engine.Properties {
         public static string _0__个慢节点 {
             get {
                 return ResourceManager.GetString("{0} 个慢节点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 {0} 个本地流程无法读取 的本地化字符串。
+        /// </summary>
+        public static string _0__个本地流程无法读取 {
+            get {
+                return ResourceManager.GetString("{0} 个本地流程无法读取", resourceCulture);
             }
         }
         
@@ -214,6 +241,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 {0}未连接 的本地化字符串。
+        /// </summary>
+        public static string _0_未连接 {
+            get {
+                return ResourceManager.GetString("{0}未连接", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 0 条 的本地化字符串。
         /// </summary>
         public static string _0_条 {
@@ -228,6 +264,24 @@ namespace ColorVision.Engine.Properties {
         public static string _0_条消息 {
             get {
                 return ResourceManager.GetString("0 条消息", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 {0}来自 {1} 的本地化字符串。
+        /// </summary>
+        public static string _0_来自__1_ {
+            get {
+                return ResourceManager.GetString("{0}来自 {1}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 9点校准 的本地化字符串。
+        /// </summary>
+        public static string _9点校准 {
+            get {
+                return ResourceManager.GetString("9点校准", resourceCulture);
             }
         }
         
@@ -826,6 +880,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 B 增益 的本地化字符串。
+        /// </summary>
+        public static string B_增益 {
+            get {
+                return ResourceManager.GetString("B 增益", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 背景 的本地化字符串。
         /// </summary>
         public static string Background {
@@ -1230,15 +1293,6 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CalibrationFileFilter", resourceCulture);
             }
         }
-
-        /// <summary>
-        ///   查找类似 请选择 .zip 格式的校正包。 的本地化字符串。
-        /// </summary>
-        public static string CalibrationZipRequired {
-            get {
-                return ResourceManager.GetString("CalibrationZipRequired", resourceCulture);
-            }
-        }
         
         /// <summary>
         ///   查找类似 校正文件管理 的本地化字符串。
@@ -1309,6 +1363,15 @@ namespace ColorVision.Engine.Properties {
         public static string CalibrationViewSettings {
             get {
                 return ResourceManager.GetString("CalibrationViewSettings", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请选择 .zip 格式的校正包。 的本地化字符串。
+        /// </summary>
+        public static string CalibrationZipRequired {
+            get {
+                return ResourceManager.GetString("CalibrationZipRequired", resourceCulture);
             }
         }
         
@@ -1448,7 +1511,25 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 默认 3（最优+）。0 快速、1 均衡、2 最优、3 最优+；只影响 MVS 彩色拍照，视频固定使用 2（最优）。旧后端和灰度取图忽略此项。拍照配置在下次打开相机时生效，切回拍照时恢复本次连接的配置。 的本地化字符串。
+        ///   查找类似 4 - 最优 的本地化字符串。
+        /// </summary>
+        public static string Camera_HikBayerQuality4 {
+            get {
+                return ResourceManager.GetString("Camera_HikBayerQuality4", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 5 - 最优+ 的本地化字符串。
+        /// </summary>
+        public static string Camera_HikBayerQuality5 {
+            get {
+                return ResourceManager.GetString("Camera_HikBayerQuality5", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 默认 4。0–3 使用海康对应档位。4 在原生 BayerRG16 拍照输出 BGR16 时按海康 2 档校验自研插值，其他彩色格式使用海康 3 档。5 在符合条件的 MV-CH610-10TC-TF 全幅拍照时按海康 3 档校验自研插值，其余情况使用海康 3 档。视频固定使用海康 2 档。配置在下次打开相机时生效。 的本地化字符串。
         /// </summary>
         public static string Camera_HikBayerQualityHint {
             get {
@@ -1913,6 +1994,126 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 是否将以下速度配置写入 {0} 上的驱动器？
+        ///选择“否”将继续使用驱动器当前值。
+        ///
+        ///驱动器当前值 → ColorVision 配置值 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_ConfirmVidSpeedWrite {
+            get {
+                return ResourceManager.GetString("CameraMotor_ConfirmVidSpeedWrite", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 {0}必须为正整数。 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_InvalidSpeedValue {
+            get {
+                return ResourceManager.GetString("CameraMotor_InvalidSpeedValue", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在读取驱动器速度参数… 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_ReadSpeedParameters {
+            get {
+                return ResourceManager.GetString("CameraMotor_ReadSpeedParameters", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重新读取 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_RetryReadSpeed {
+            get {
+                return ResourceManager.GetString("CameraMotor_RetryReadSpeed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重试保存 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_RetrySaveSpeed {
+            get {
+                return ResourceManager.GetString("CameraMotor_RetrySaveSpeed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 同时保存到数据库 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_SaveSpeedToDatabase {
+            get {
+                return ResourceManager.GetString("CameraMotor_SaveSpeedToDatabase", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 驱动器速度已确认，数据库保存失败。{0} 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_SpeedDatabaseSaveFailed {
+            get {
+                return ResourceManager.GetString("CameraMotor_SpeedDatabaseSaveFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 当前权限不足，无法设置电机速度。 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_SpeedPermissionDenied {
+            get {
+                return ResourceManager.GetString("CameraMotor_SpeedPermissionDenied", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 读取驱动器速度失败。{0} 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_SpeedReadFailed {
+            get {
+                return ResourceManager.GetString("CameraMotor_SpeedReadFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请关闭并重新连接相机，再读取驱动器速度。 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_SpeedReconnect {
+            get {
+                return ResourceManager.GetString("CameraMotor_SpeedReconnect", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机速度设置 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_SpeedSettings {
+            get {
+                return ResourceManager.GetString("CameraMotor_SpeedSettings", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 应用速度未完成。{0} 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_SpeedWriteFailed {
+            get {
+                return ResourceManager.GetString("CameraMotor_SpeedWriteFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在写入并核对驱动器速度参数… 的本地化字符串。
+        /// </summary>
+        public static string CameraMotor_WriteSpeedParameters {
+            get {
+                return ResourceManager.GetString("CameraMotor_WriteSpeedParameters", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 自曝 ND 的本地化字符串。
         /// </summary>
         public static string CameraPanel_AutoExposureND {
@@ -2003,6 +2204,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 硬件 ROI 对焦测试 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_HardwareFocusRoiTest {
+            get {
+                return ResourceManager.GetString("CameraPanel_HardwareFocusRoiTest", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 在 9568 × 6380 原画幅下临时切到居中 2048 × 2048 硬件 ROI，结束后恢复原画幅。 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_HardwareFocusRoiTestHint {
+            get {
+                return ResourceManager.GetString("CameraPanel_HardwareFocusRoiTestHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 本机参数 的本地化字符串。
         /// </summary>
         public static string CameraPanel_LocalExposure {
@@ -2017,6 +2236,42 @@ namespace ColorVision.Engine.Properties {
         public static string CameraPanel_MotorAperture {
             get {
                 return ResourceManager.GetString("CameraPanel_MotorAperture", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 下使能（手动调焦） 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorDisablePower {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorDisablePower", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 解除电机使能后，可手动调焦。 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorDisablePowerHint {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorDisablePowerHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 上使能（软件控制） 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorEnablePower {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorEnablePower", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 恢复电机使能后，可在软件中操作电机。点击「自动聚焦」开始自动对焦。 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorEnablePowerHint {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorEnablePowerHint", resourceCulture);
             }
         }
         
@@ -2323,6 +2578,51 @@ namespace ColorVision.Engine.Properties {
         public static string CameraParam {
             get {
                 return ResourceManager.GetString("CameraParam", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 曝光时间必须满足 0 &lt; 最小值 ≤ 默认值 ≤ 最大值，且均为有限数值。 的本地化字符串。
+        /// </summary>
+        public static string CameraParameter_ExposureRangeError {
+            get {
+                return ResourceManager.GetString("CameraParameter_ExposureRangeError", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 增益必须满足 0 ≤ 最小值 ≤ 默认值 ≤ 最大值，且均为有限数值。 的本地化字符串。
+        /// </summary>
+        public static string CameraParameter_GainRangeError {
+            get {
+                return ResourceManager.GetString("CameraParameter_GainRangeError", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最大值 的本地化字符串。
+        /// </summary>
+        public static string CameraParameter_Maximum {
+            get {
+                return ResourceManager.GetString("CameraParameter_Maximum", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最小值 的本地化字符串。
+        /// </summary>
+        public static string CameraParameter_Minimum {
+            get {
+                return ResourceManager.GetString("CameraParameter_Minimum", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请输入 {0} 至 {1} 范围内的值。 的本地化字符串。
+        /// </summary>
+        public static string CameraParameter_ValueOutOfRange {
+            get {
+                return ResourceManager.GetString("CameraParameter_ValueOutOfRange", resourceCulture);
             }
         }
         
@@ -3342,7 +3642,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceAccessDenied", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 上一步 的本地化字符串。
         /// </summary>
@@ -3351,7 +3651,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceBack", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 请修正标记的配置项。 的本地化字符串。
         /// </summary>
@@ -3360,7 +3660,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceInvalidSetting", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 读取许可证失败，请重新打开创建设备窗口。 的本地化字符串。
         /// </summary>
@@ -3369,7 +3669,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceLicenseLoadFailed", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 所选许可证已失效，请重新打开创建设备窗口。 的本地化字符串。
         /// </summary>
@@ -3378,7 +3678,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceLicenseUnavailable", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 下一步 的本地化字符串。
         /// </summary>
@@ -3387,7 +3687,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceNext", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 没有可创建的设备类型。 的本地化字符串。
         /// </summary>
@@ -3396,7 +3696,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceNoTypes", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 设备已创建，但许可证关联未更新，请在设备配置中重新保存关联。 的本地化字符串。
         /// </summary>
@@ -3405,7 +3705,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDevicePhysicalLinkFailed", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 所选物理相机已变更或已被同类型设备关联，请重新选择。 的本地化字符串。
         /// </summary>
@@ -3414,7 +3714,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDevicePhysicalUnavailable", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 设备已保存，请从原配置库刷新设备列表。 的本地化字符串。
         /// </summary>
@@ -3423,7 +3723,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceSavedRefresh", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 设备配置保存失败，请重试。 的本地化字符串。
         /// </summary>
@@ -3432,7 +3732,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceSaveFailed", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 设备配置来源已变更，请重新打开创建设备窗口。 的本地化字符串。
         /// </summary>
@@ -3441,7 +3741,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceSourceChanged", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 算法 的本地化字符串。
         /// </summary>
@@ -3450,7 +3750,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CreateDeviceTypeAlgorithm", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 创建目录失败：{0} 的本地化字符串。
         /// </summary>
@@ -3511,6 +3811,15 @@ namespace ColorVision.Engine.Properties {
         public static string CrossCalculationTemplateManagement {
             get {
                 return ResourceManager.GetString("CrossCalculationTemplateManagement", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 CSV 保存目录 的本地化字符串。
+        /// </summary>
+        public static string CSV_保存目录 {
+            get {
+                return ResourceManager.GetString("CSV 保存目录", resourceCulture);
             }
         }
         
@@ -4485,15 +4794,6 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("Engine_Msg_CalculateCie", resourceCulture);
             }
         }
-
-        /// <summary>
-        ///   查找类似 更正 CIE 校正 的本地化字符串。
-        /// </summary>
-        public static string Engine_Msg_CorrectCieCalibration {
-            get {
-                return ResourceManager.GetString("Engine_Msg_CorrectCieCalibration", resourceCulture);
-            }
-        }
         
         /// <summary>
         ///   查找类似 清理历史结果失败 的本地化字符串。
@@ -4573,6 +4873,15 @@ namespace ColorVision.Engine.Properties {
         public static string Engine_Msg_ConfirmResetTitle {
             get {
                 return ResourceManager.GetString("Engine_Msg_ConfirmResetTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 更正 CIE 校正 的本地化字符串。
+        /// </summary>
+        public static string Engine_Msg_CorrectCieCalibration {
+            get {
+                return ResourceManager.GetString("Engine_Msg_CorrectCieCalibration", resourceCulture);
             }
         }
         
@@ -4865,11 +5174,47 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 第一输入通道的增益，按历史 ColorMulti 顺序对应矩阵第一列。 的本地化字符串。
+        /// </summary>
+        public static string Engine_PG_GainXDesc {
+            get {
+                return ResourceManager.GetString("Engine_PG_GainXDesc", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 第二输入通道的增益，按历史 ColorMulti 顺序对应矩阵第二列。 的本地化字符串。
+        /// </summary>
+        public static string Engine_PG_GainYDesc {
+            get {
+                return ResourceManager.GetString("Engine_PG_GainYDesc", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 第三输入通道的增益，按历史 ColorMulti 顺序对应矩阵第三列。 的本地化字符串。
+        /// </summary>
+        public static string Engine_PG_GainZDesc {
+            get {
+                return ResourceManager.GetString("Engine_PG_GainZDesc", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 包含子文件夹 的本地化字符串。
         /// </summary>
         public static string Engine_PG_IncludeSubfolders {
             get {
                 return ResourceManager.GetString("Engine_PG_IncludeSubfolders", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输入归一化 的本地化字符串。
+        /// </summary>
+        public static string Engine_PG_InputNormalization {
+            get {
+                return ResourceManager.GetString("Engine_PG_InputNormalization", resourceCulture);
             }
         }
         
@@ -4891,69 +5236,6 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
-        /// <summary>
-        ///   查找类似 输入归一化 的本地化字符串。
-        /// </summary>
-        public static string Engine_PG_InputNormalization {
-            get {
-                return ResourceManager.GetString("Engine_PG_InputNormalization", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   查找类似 第一输入通道的增益，按历史 ColorMulti 顺序对应矩阵第一列。 的本地化字符串。
-        /// </summary>
-        public static string Engine_PG_GainXDesc {
-            get {
-                return ResourceManager.GetString("Engine_PG_GainXDesc", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   查找类似 第二输入通道的增益，按历史 ColorMulti 顺序对应矩阵第二列。 的本地化字符串。
-        /// </summary>
-        public static string Engine_PG_GainYDesc {
-            get {
-                return ResourceManager.GetString("Engine_PG_GainYDesc", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   查找类似 第三输入通道的增益，按历史 ColorMulti 顺序对应矩阵第三列。 的本地化字符串。
-        /// </summary>
-        public static string Engine_PG_GainZDesc {
-            get {
-                return ResourceManager.GetString("Engine_PG_GainZDesc", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   查找类似 第一输入通道曝光，填 0 时回退到文件里的曝光值。 的本地化字符串。
-        /// </summary>
-        public static string Engine_PG_TexpXDesc {
-            get {
-                return ResourceManager.GetString("Engine_PG_TexpXDesc", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   查找类似 第二输入通道曝光，填 0 时回退到文件里的曝光值。 的本地化字符串。
-        /// </summary>
-        public static string Engine_PG_TexpYDesc {
-            get {
-                return ResourceManager.GetString("Engine_PG_TexpYDesc", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   查找类似 第三输入通道曝光，填 0 时回退到文件里的曝光值。 的本地化字符串。
-        /// </summary>
-        public static string Engine_PG_TexpZDesc {
-            get {
-                return ResourceManager.GetString("Engine_PG_TexpZDesc", resourceCulture);
-            }
-        }
-
         /// <summary>
         ///   查找类似 矩阵 X 行 的本地化字符串。
         /// </summary>
@@ -5162,6 +5444,33 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 第一输入通道曝光，填 0 时回退到文件里的曝光值。 的本地化字符串。
+        /// </summary>
+        public static string Engine_PG_TexpXDesc {
+            get {
+                return ResourceManager.GetString("Engine_PG_TexpXDesc", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 第二输入通道曝光，填 0 时回退到文件里的曝光值。 的本地化字符串。
+        /// </summary>
+        public static string Engine_PG_TexpYDesc {
+            get {
+                return ResourceManager.GetString("Engine_PG_TexpYDesc", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 第三输入通道曝光，填 0 时回退到文件里的曝光值。 的本地化字符串。
+        /// </summary>
+        public static string Engine_PG_TexpZDesc {
+            get {
+                return ResourceManager.GetString("Engine_PG_TexpZDesc", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 电压 的本地化字符串。
         /// </summary>
         public static string Engine_PG_Voltage {
@@ -5248,6 +5557,15 @@ namespace ColorVision.Engine.Properties {
         public static string Enum {
             get {
                 return ResourceManager.GetString("Enum", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 EQE 的电压输入 的本地化字符串。
+        /// </summary>
+        public static string EQE_的电压输入 {
+            get {
+                return ResourceManager.GetString("EQE 的电压输入", resourceCulture);
             }
         }
         
@@ -6794,6 +7112,96 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 按复杂度恢复默认 的本地化字符串。
+        /// </summary>
+        public static string Flow_ViewReset_Adaptive {
+            get {
+                return ResourceManager.GetString("Flow_ViewReset_Adaptive", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 已按复杂度重置所有流程视图。 的本地化字符串。
+        /// </summary>
+        public static string Flow_ViewReset_AdaptiveSuccess {
+            get {
+                return ResourceManager.GetString("Flow_ViewReset_AdaptiveSuccess", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 按复杂度设置时，简单流程默认显示列表。两项操作都会清除本机记住的流程视图，之后仍可逐个切换。 的本地化字符串。
+        /// </summary>
+        public static string Flow_ViewReset_Description {
+            get {
+                return ResourceManager.GetString("Flow_ViewReset_Description", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 无法重置流程视图，请重试。 的本地化字符串。
+        /// </summary>
+        public static string Flow_ViewReset_Failed {
+            get {
+                return ResourceManager.GetString("Flow_ViewReset_Failed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 统一使用节点图 的本地化字符串。
+        /// </summary>
+        public static string Flow_ViewReset_Graph {
+            get {
+                return ResourceManager.GetString("Flow_ViewReset_Graph", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 已将节点图设为所有流程的默认视图。 的本地化字符串。
+        /// </summary>
+        public static string Flow_ViewReset_GraphSuccess {
+            get {
+                return ResourceManager.GetString("Flow_ViewReset_GraphSuccess", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 流程显示 的本地化字符串。
+        /// </summary>
+        public static string Flow_ViewReset_Heading {
+            get {
+                return ResourceManager.GetString("Flow_ViewReset_Heading", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 列表视图 的本地化字符串。
+        /// </summary>
+        public static string Flow_ViewSelector_List {
+            get {
+                return ResourceManager.GetString("Flow_ViewSelector_List", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 切换到图形视图 的本地化字符串。
+        /// </summary>
+        public static string Flow_ViewSelector_ShowGraph {
+            get {
+                return ResourceManager.GetString("Flow_ViewSelector_ShowGraph", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 切换到列表视图 的本地化字符串。
+        /// </summary>
+        public static string Flow_ViewSelector_ShowList {
+            get {
+                return ResourceManager.GetString("Flow_ViewSelector_ShowList", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 流程编辑器 的本地化字符串。
         /// </summary>
         public static string FlowEditor {
@@ -7037,6 +7445,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 G 增益 的本地化字符串。
+        /// </summary>
+        public static string G_增益 {
+            get {
+                return ResourceManager.GetString("G 增益", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 增益 的本地化字符串。
         /// </summary>
         public static string Gain {
@@ -7190,6 +7607,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 测试页使用海康 SDK 3 档作为参考。正式拍照在校验通过后启用自研加速。 的本地化字符串。
+        /// </summary>
+        public static string HikTest_AcceleratedQ3Reference {
+            get {
+                return ResourceManager.GetString("HikTest_AcceleratedQ3Reference", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 1 · 均衡 的本地化字符串。
         /// </summary>
         public static string HikTest_Balanced {
@@ -7199,7 +7625,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 相机不支持所需的 Mono16 或无法确定对应的 Bayer16 格式。请在 MVS 中确认像素格式后关闭相机。 的本地化字符串。
+        ///   查找类似 无法确定所需的 Bayer16 或非打包 Bayer12 格式。请在 MVS 中确认像素格式后关闭相机。 的本地化字符串。
         /// </summary>
         public static string HikTest_Bayer16Required {
             get {
@@ -7334,7 +7760,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 16 位取图：灰度保持 Mono16，彩色 Bayer16 转 RGB48；复用输出缓冲。不校正、不翻转、不自动存图、不落库。原始帧需单独点击保存。首次取图单列，统计不含打开/设参/导出/界面时间。比较原取图前需核对尺寸、实际曝光、ADC 位深及彩色插值质量；耗时更低不代表测量结果等价。 的本地化字符串。
+        ///   查找类似 输出为 Mono16 或 RGB48。彩色优先采集 Bayer16，必要时用同相位的非打包 Bayer12 转换。复用输出缓冲。不校正、不翻转、不自动存图、不落库。原始帧需单独点击保存。首次取图单列，统计不含打开/设参/导出/界面时间。比较原取图前需核对尺寸、实际曝光、ADC 位深及彩色插值质量。 的本地化字符串。
         /// </summary>
         public static string HikTest_Footnote {
             get {
@@ -7348,6 +7774,24 @@ namespace ColorVision.Engine.Properties {
         public static string HikTest_Gain {
             get {
                 return ResourceManager.GetString("HikTest_Gain", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 硬件 ROI 往返测试 的本地化字符串。
+        /// </summary>
+        public static string HikTest_HardwareRoi {
+            get {
+                return ResourceManager.GetString("HikTest_HardwareRoi", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 用同一连接拍原画幅、居中硬件 ROI（最大 2048 × 2048）和恢复后的原画幅。详细日志记录两次切换耗时。 的本地化字符串。
+        /// </summary>
+        public static string HikTest_HardwareRoiTip {
+            get {
+                return ResourceManager.GetString("HikTest_HardwareRoiTip", resourceCulture);
             }
         }
         
@@ -7397,7 +7841,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 2 · 最优（默认） 的本地化字符串。
+        ///   查找类似 2 · 最优 的本地化字符串。
         /// </summary>
         public static string HikTest_Optimal {
             get {
@@ -7442,6 +7886,51 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 原画幅 的本地化字符串。
+        /// </summary>
+        public static string HikTest_RoiBefore {
+            get {
+                return ResourceManager.GetString("HikTest_RoiBefore", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 硬件 ROI 测试完成，已恢复原画幅并验证取图。 的本地化字符串。
+        /// </summary>
+        public static string HikTest_RoiCompleted {
+            get {
+                return ResourceManager.GetString("HikTest_RoiCompleted", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 ROI 阶段 的本地化字符串。
+        /// </summary>
+        public static string HikTest_RoiPhase {
+            get {
+                return ResourceManager.GetString("HikTest_RoiPhase", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 恢复后 的本地化字符串。
+        /// </summary>
+        public static string HikTest_RoiRestored {
+            get {
+                return ResourceManager.GetString("HikTest_RoiRestored", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在测试硬件 ROI，完成后恢复原画幅… 的本地化字符串。
+        /// </summary>
+        public static string HikTest_RoiRunning {
+            get {
+                return ResourceManager.GetString("HikTest_RoiRunning", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 连接相机 的本地化字符串。
         /// </summary>
         public static string HikTest_Run {
@@ -7478,7 +7967,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 额外触发一帧，将原始 Mono16 或插值前的 Bayer16 数据与参数保存为 ZIP；不保存已取过的帧。保存时间不计入取图统计。 的本地化字符串。
+        ///   查找类似 额外触发一帧，把相机原始数据和参数保存为 ZIP。保存时间不计入取图统计。 的本地化字符串。
         /// </summary>
         public static string HikTest_SaveRawTip {
             get {
@@ -8713,6 +9202,42 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 电机回原点失败。驱动器报错，故障码 0x{0:X4}（状态字 0x{1:X4}）。 的本地化字符串。
+        /// </summary>
+        public static string LocalMotor_HomingDriveFault {
+            get {
+                return ResourceManager.GetString("LocalMotor_HomingDriveFault", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机回原点失败。驱动器报错（状态字 0x{0:X4}），未能读取故障码。 的本地化字符串。
+        /// </summary>
+        public static string LocalMotor_HomingDriveFaultCodeUnavailable {
+            get {
+                return ResourceManager.GetString("LocalMotor_HomingDriveFaultCodeUnavailable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机回原点失败。请查看电机日志（{0}）。 的本地化字符串。
+        /// </summary>
+        public static string LocalMotor_HomingFailed {
+            get {
+                return ResourceManager.GetString("LocalMotor_HomingFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机回原点超时。{0} ms 内未收到回零完成信号（{1}）。 的本地化字符串。
+        /// </summary>
+        public static string LocalMotor_HomingTimedOut {
+            get {
+                return ResourceManager.GetString("LocalMotor_HomingTimedOut", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 低速回原点 的本地化字符串。
         /// </summary>
         public static string LowSpeedHoming {
@@ -9249,6 +9774,15 @@ namespace ColorVision.Engine.Properties {
         public static string MtfV2TemplateManagement {
             get {
                 return ResourceManager.GetString("MtfV2TemplateManagement", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 MTF计算(V2) 的本地化字符串。
+        /// </summary>
+        public static string MTF计算_V2_ {
+            get {
+                return ResourceManager.GetString("MTF计算(V2)", resourceCulture);
             }
         }
         
@@ -9883,7 +10417,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 设置相机参数、配置文件与滤光轮 的本地化字符串。
+        ///   查找类似 设置相机参数和滤光轮 的本地化字符串。
         /// </summary>
         public static string PhyCameraConfigurationHint {
             get {
@@ -9901,7 +10435,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 重置将清除当前相机的校正资源与模板 的本地化字符串。
+        ///   查找类似 重置将清除当前相机的校正组、资源记录和模板 的本地化字符串。
         /// </summary>
         public static string PhyCameraResetHint {
             get {
@@ -9915,6 +10449,15 @@ namespace ColorVision.Engine.Properties {
         public static string PhysicalCamera {
             get {
                 return ResourceManager.GetString("PhysicalCamera", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相机型号必须与当前物理相机的后端类型一致。 的本地化字符串。
+        /// </summary>
+        public static string PhysicalCamera_ModelFamilyMismatch {
+            get {
+                return ResourceManager.GetString("PhysicalCamera_ModelFamilyMismatch", resourceCulture);
             }
         }
         
@@ -10792,6 +11335,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 R 增益 的本地化字符串。
+        /// </summary>
+        public static string R_增益 {
+            get {
+                return ResourceManager.GetString("R 增益", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 显色性指数Ra 的本地化字符串。
         /// </summary>
         public static string Ra {
@@ -10900,6 +11452,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 重置校正 的本地化字符串。
+        /// </summary>
+        public static string ResetCameraCalibration {
+            get {
+                return ResourceManager.GetString("ResetCameraCalibration", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 重置数据库 的本地化字符串。
         /// </summary>
         public static string ResetDatabase {
@@ -11004,6 +11565,15 @@ namespace ColorVision.Engine.Properties {
         public static string RevCmd {
             get {
                 return ResourceManager.GetString("RevCmd", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 RGB 通道处理 的本地化字符串。
+        /// </summary>
+        public static string RGB_通道处理 {
+            get {
+                return ResourceManager.GetString("RGB 通道处理", resourceCulture);
             }
         }
         
@@ -12752,6 +13322,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 孔位 {0} 的本地化字符串。
+        /// </summary>
+        public static string SpectrumCalibrationGroups_LinkedHoleFormat {
+            get {
+                return ResourceManager.GetString("SpectrumCalibrationGroups_LinkedHoleFormat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 ND 滤光轮关联 的本地化字符串。
         /// </summary>
         public static string SpectrumCalibrationGroups_NdAssociation {
@@ -12856,6 +13435,33 @@ namespace ColorVision.Engine.Properties {
         public static string SpectrumCalibrationGroups_SaveHint {
             get {
                 return ResourceManager.GetString("SpectrumCalibrationGroups_SaveHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 当前分组设置 的本地化字符串。
+        /// </summary>
+        public static string SpectrumCalibrationGroups_SelectedGroupSettings {
+            get {
+                return ResourceManager.GetString("SpectrumCalibrationGroups_SelectedGroupSettings", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设备共用设置 的本地化字符串。
+        /// </summary>
+        public static string SpectrumCalibrationGroups_SharedDeviceSettings {
+            get {
+                return ResourceManager.GetString("SpectrumCalibrationGroups_SharedDeviceSettings", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 同一光谱仪的各 ND 分组可选用同一份波长文件。 的本地化字符串。
+        /// </summary>
+        public static string SpectrumCalibrationGroups_SharedWavelengthHint {
+            get {
+                return ResourceManager.GetString("SpectrumCalibrationGroups_SharedWavelengthHint", resourceCulture);
             }
         }
         
@@ -13031,11 +13637,56 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 已找到通过校验的本地驱动工具。 的本地化字符串。
+        /// </summary>
+        public static string SpectrumDriverToolCached {
+            get {
+                return ResourceManager.GetString("SpectrumDriverToolCached", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Zadig 下载失败，请在下载管理器中查看详情。 的本地化字符串。
+        /// </summary>
+        public static string SpectrumDriverToolDownloadFailed {
+            get {
+                return ResourceManager.GetString("SpectrumDriverToolDownloadFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在下载 Zadig，进度可在下载管理器中查看。 的本地化字符串。
+        /// </summary>
+        public static string SpectrumDriverToolDownloading {
+            get {
+                return ResourceManager.GetString("SpectrumDriverToolDownloading", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 下载并打开 的本地化字符串。
+        /// </summary>
+        public static string SpectrumDriverToolDownloadOpen {
+            get {
+                return ResourceManager.GetString("SpectrumDriverToolDownloadOpen", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 打开 Zadig 配置 GCS 光谱仪的 libusb-win32 驱动 的本地化字符串。
         /// </summary>
         public static string SpectrumDriverToolHint {
             get {
                 return ResourceManager.GetString("SpectrumDriverToolHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 首次使用时按需下载 Zadig。打开后，选择 Options → List All Devices，为 GCS Spectrameter 手动配置 libusb-win32 驱动。 的本地化字符串。
+        /// </summary>
+        public static string SpectrumDriverToolInstructions {
+            get {
+                return ResourceManager.GetString("SpectrumDriverToolInstructions", resourceCulture);
             }
         }
         
@@ -13063,6 +13714,24 @@ namespace ColorVision.Engine.Properties {
         public static string SpectrumDriverToolOpenFailed {
             get {
                 return ResourceManager.GetString("SpectrumDriverToolOpenFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重新检测 的本地化字符串。
+        /// </summary>
+        public static string SpectrumDriverToolRecheck {
+            get {
+                return ResourceManager.GetString("SpectrumDriverToolRecheck", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 查看官方发布页 的本地化字符串。
+        /// </summary>
+        public static string SpectrumDriverToolReleasePage {
+            get {
+                return ResourceManager.GetString("SpectrumDriverToolReleasePage", resourceCulture);
             }
         }
         
@@ -13119,6 +13788,24 @@ namespace ColorVision.Engine.Properties {
         public static string SpectrumEditorManage {
             get {
                 return ResourceManager.GetString("SpectrumEditorManage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 管理许可证 的本地化字符串。
+        /// </summary>
+        public static string SpectrumEditorManageAction {
+            get {
+                return ResourceManager.GetString("SpectrumEditorManageAction", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 搜索光谱仪 的本地化字符串。
+        /// </summary>
+        public static string SpectrumEditorSearchAction {
+            get {
+                return ResourceManager.GetString("SpectrumEditorSearchAction", resourceCulture);
             }
         }
         
@@ -15656,11 +16343,29 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 亮度 (%) 的本地化字符串。
+        /// </summary>
+        public static string 亮度____ {
+            get {
+                return ResourceManager.GetString("亮度 (%)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 亮度/单色系数 的本地化字符串。
         /// </summary>
         public static string 亮度_单色系数 {
             get {
                 return ResourceManager.GetString("亮度/单色系数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮度修正倍率 的本地化字符串。
+        /// </summary>
+        public static string 亮度修正倍率 {
+            get {
+                return ResourceManager.GetString("亮度修正倍率", resourceCulture);
             }
         }
         
@@ -15688,6 +16393,15 @@ namespace ColorVision.Engine.Properties {
         public static string 亮度校正系数 {
             get {
                 return ResourceManager.GetString("亮度校正系数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮度边界比例 的本地化字符串。
+        /// </summary>
+        public static string 亮度边界比例 {
+            get {
+                return ResourceManager.GetString("亮度边界比例", resourceCulture);
             }
         }
         
@@ -15724,6 +16438,15 @@ namespace ColorVision.Engine.Properties {
         public static string 亮点检测模板管理 {
             get {
                 return ResourceManager.GetString("亮点检测模板管理", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮点模式 的本地化字符串。
+        /// </summary>
+        public static string 亮点模式 {
+            get {
+                return ResourceManager.GetString("亮点模式", resourceCulture);
             }
         }
         
@@ -15854,6 +16577,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 传感器有效宽度 (mm) 的本地化字符串。
+        /// </summary>
+        public static string 传感器有效宽度__mm_ {
+            get {
+                return ResourceManager.GetString("传感器有效宽度 (mm)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 传感器有效高度 (mm) 的本地化字符串。
+        /// </summary>
+        public static string 传感器有效高度__mm_ {
+            get {
+                return ResourceManager.GetString("传感器有效高度 (mm)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 传感器类型 的本地化字符串。
         /// </summary>
         public static string 传感器类型 {
@@ -15868,6 +16609,15 @@ namespace ColorVision.Engine.Properties {
         public static string 传感器配置 {
             get {
                 return ResourceManager.GetString("传感器配置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 伪彩色输出 的本地化字符串。
+        /// </summary>
+        public static string 伪彩色输出 {
+            get {
+                return ResourceManager.GetString("伪彩色输出", resourceCulture);
             }
         }
         
@@ -15899,6 +16649,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 使用 ND 的本地化字符串。
+        /// </summary>
+        public static string 使用_ND {
+            get {
+                return ResourceManager.GetString("使用 ND", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 使用上游源表电压/流 的本地化字符串。
+        /// </summary>
+        public static string 使用上游源表电压_流 {
+            get {
+                return ResourceManager.GetString("使用上游源表电压/流", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 使用刚复制或导入的模板内容 的本地化字符串。
         /// </summary>
         public static string 使用刚复制或导入的模板内容 {
@@ -15913,6 +16681,24 @@ namespace ColorVision.Engine.Properties {
         public static string 使用前面板端子 {
             get {
                 return ResourceManager.GetString("使用前面板端子", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 使用单点或 RGBW 测量修正校正文件 的本地化字符串。
+        /// </summary>
+        public static string 使用单点或_RGBW_测量修正校正文件 {
+            get {
+                return ResourceManager.GetString("使用单点或 RGBW 测量修正校正文件", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 使用已初始化的自适应暗数据 的本地化字符串。
+        /// </summary>
+        public static string 使用已初始化的自适应暗数据 {
+            get {
+                return ResourceManager.GetString("使用已初始化的自适应暗数据", resourceCulture);
             }
         }
         
@@ -15998,6 +16784,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 使能本地电机 的本地化字符串。
+        /// </summary>
+        public static string 使能本地电机 {
+            get {
+                return ResourceManager.GetString("使能本地电机", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 保存 的本地化字符串。
         /// </summary>
         public static string 保存 {
@@ -16007,11 +16802,29 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 保存 PNG 的本地化字符串。
+        /// </summary>
+        public static string 保存_PNG {
+            get {
+                return ResourceManager.GetString("保存 PNG", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 保存 POI 模板 的本地化字符串。
         /// </summary>
         public static string 保存_POI_模板 {
             get {
                 return ResourceManager.GetString("保存 POI 模板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存到数据库 的本地化字符串。
+        /// </summary>
+        public static string 保存到数据库 {
+            get {
+                return ResourceManager.GetString("保存到数据库", resourceCulture);
             }
         }
         
@@ -16084,6 +16897,15 @@ namespace ColorVision.Engine.Properties {
         public static string 保存校正参数 {
             get {
                 return ResourceManager.GetString("保存校正参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保护限值 ({0}) 的本地化字符串。
+        /// </summary>
+        public static string 保护限值___0__ {
+            get {
+                return ResourceManager.GetString("保护限值 ({0})", resourceCulture);
             }
         }
         
@@ -16277,6 +17099,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 光谱参考校正 的本地化字符串。
+        /// </summary>
+        public static string 光谱参考校正 {
+            get {
+                return ResourceManager.GetString("光谱参考校正", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 光谱数据 (*.csv;*.txt;*.dat)|*.csv;*.txt;*.dat|所有文件 (*.*)|*.* 的本地化字符串。
         /// </summary>
         public static string 光谱数据____csv___txt___dat____csv___txt___dat_所有文件__________ {
@@ -16300,6 +17131,15 @@ namespace ColorVision.Engine.Properties {
         public static string 光谱校正预览 {
             get {
                 return ResourceManager.GetString("光谱校正预览", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 光通量/EQE 的本地化字符串。
+        /// </summary>
+        public static string 光通量_EQE {
+            get {
+                return ResourceManager.GetString("光通量/EQE", resourceCulture);
             }
         }
         
@@ -16637,6 +17477,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 列表 的本地化字符串。
+        /// </summary>
+        public static string 列表 {
+            get {
+                return ResourceManager.GetString("列表", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 列表扫描 的本地化字符串。
         /// </summary>
         public static string 列表扫描 {
@@ -16714,6 +17563,15 @@ namespace ColorVision.Engine.Properties {
         public static string 删除末项 {
             get {
                 return ResourceManager.GetString("删除末项", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 删除步骤 的本地化字符串。
+        /// </summary>
+        public static string 删除步骤 {
+            get {
+                return ResourceManager.GetString("删除步骤", resourceCulture);
             }
         }
         
@@ -16862,11 +17720,29 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 匹配配置 的本地化字符串。
+        /// </summary>
+        public static string 匹配配置 {
+            get {
+                return ResourceManager.GetString("匹配配置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 十六进制 的本地化字符串。
         /// </summary>
         public static string 十六进制 {
             get {
                 return ResourceManager.GetString("十六进制", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 十字 RGB 分离 的本地化字符串。
+        /// </summary>
+        public static string 十字_RGB_分离 {
+            get {
+                return ResourceManager.GetString("十字 RGB 分离", resourceCulture);
             }
         }
         
@@ -17078,6 +17954,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 压缩包包含不安全的路径: {0} 的本地化字符串。
+        /// </summary>
+        public static string 压缩包包含不安全的路径___0_ {
+            get {
+                return ResourceManager.GetString("压缩包包含不安全的路径: {0}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 原始信息 的本地化字符串。
         /// </summary>
         public static string 原始信息 {
@@ -17159,6 +18044,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 参考方向 的本地化字符串。
+        /// </summary>
+        public static string 参考方向 {
+            get {
+                return ResourceManager.GetString("参考方向", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 参考白亮度 的本地化字符串。
         /// </summary>
         public static string 参考白亮度 {
@@ -17191,6 +18085,15 @@ namespace ColorVision.Engine.Properties {
         public static string 双目融合模板 {
             get {
                 return ResourceManager.GetString("双目融合模板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 反选 的本地化字符串。
+        /// </summary>
+        public static string 反选 {
+            get {
+                return ResourceManager.GetString("反选", resourceCulture);
             }
         }
         
@@ -17447,6 +18350,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 启用本地光谱仪 的本地化字符串。
+        /// </summary>
+        public static string 启用本地光谱仪 {
+            get {
+                return ResourceManager.GetString("启用本地光谱仪", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 启用校正 的本地化字符串。
         /// </summary>
         public static string 启用校正 {
@@ -17479,6 +18391,15 @@ namespace ColorVision.Engine.Properties {
         public static string 启用真彩显示 {
             get {
                 return ResourceManager.GetString("启用真彩显示", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 启用限值检查 的本地化字符串。
+        /// </summary>
+        public static string 启用限值检查 {
+            get {
+                return ResourceManager.GetString("启用限值检查", resourceCulture);
             }
         }
         
@@ -17537,6 +18458,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 固定上限 的本地化字符串。
+        /// </summary>
+        public static string 固定上限 {
+            get {
+                return ResourceManager.GetString("固定上限", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 固定下限 的本地化字符串。
+        /// </summary>
+        public static string 固定下限 {
+            get {
+                return ResourceManager.GetString("固定下限", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 固定值 的本地化字符串。
         /// </summary>
         public static string 固定值 {
@@ -17555,11 +18494,56 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 固定测量量程 ({0}) 的本地化字符串。
+        /// </summary>
+        public static string 固定测量量程___0__ {
+            get {
+                return ResourceManager.GetString("固定测量量程 ({0})", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 固定源量程 ({0}) 的本地化字符串。
+        /// </summary>
+        public static string 固定源量程___0__ {
+            get {
+                return ResourceManager.GetString("固定源量程 ({0})", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 固定范围消息 的本地化字符串。
         /// </summary>
         public static string 固定范围消息 {
             get {
                 return ResourceManager.GetString("固定范围消息", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像 的本地化字符串。
+        /// </summary>
+        public static string 图像 {
+            get {
+                return ResourceManager.GetString("图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像中心 的本地化字符串。
+        /// </summary>
+        public static string 图像中心 {
+            get {
+                return ResourceManager.GetString("图像中心", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像基础调整 的本地化字符串。
+        /// </summary>
+        public static string 图像基础调整 {
+            get {
+                return ResourceManager.GetString("图像基础调整", resourceCulture);
             }
         }
         
@@ -17654,6 +18638,33 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 图卡列数 的本地化字符串。
+        /// </summary>
+        public static string 图卡列数 {
+            get {
+                return ResourceManager.GetString("图卡列数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图卡行数 的本地化字符串。
+        /// </summary>
+        public static string 图卡行数 {
+            get {
+                return ResourceManager.GetString("图卡行数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图形 的本地化字符串。
+        /// </summary>
+        public static string 图形 {
+            get {
+                return ResourceManager.GetString("图形", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 图形回显内容 的本地化字符串。
         /// </summary>
         public static string 图形回显内容 {
@@ -17690,11 +18701,29 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 圆环鬼影 的本地化字符串。
+        /// </summary>
+        public static string 圆环鬼影 {
+            get {
+                return ResourceManager.GetString("圆环鬼影", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 在文件夹中显示 的本地化字符串。
         /// </summary>
         public static string 在文件夹中显示 {
             get {
                 return ResourceManager.GetString("在文件夹中显示", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 在选中步骤后插入 的本地化字符串。
+        /// </summary>
+        public static string 在选中步骤后插入 {
+            get {
+                return ResourceManager.GetString("在选中步骤后插入", resourceCulture);
             }
         }
         
@@ -17726,11 +18755,38 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 基线 的本地化字符串。
+        /// </summary>
+        public static string 基线 {
+            get {
+                return ResourceManager.GetString("基线", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 基线 ({0}) 的本地化字符串。
+        /// </summary>
+        public static string 基线___0__ {
+            get {
+                return ResourceManager.GetString("基线 ({0})", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 填充选定范围 的本地化字符串。
         /// </summary>
         public static string 填充选定范围 {
             get {
                 return ResourceManager.GetString("填充选定范围", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 填入推荐量程与采样 的本地化字符串。
+        /// </summary>
+        public static string 填入推荐量程与采样 {
+            get {
+                return ResourceManager.GetString("填入推荐量程与采样", resourceCulture);
             }
         }
         
@@ -17875,6 +18931,15 @@ namespace ColorVision.Engine.Properties {
         public static string 复制数值 {
             get {
                 return ResourceManager.GetString("复制数值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制日志 的本地化字符串。
+        /// </summary>
+        public static string 复制日志 {
+            get {
+                return ResourceManager.GetString("复制日志", resourceCulture);
             }
         }
         
@@ -18167,6 +19232,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 对应等效像素焦距 (px) 的本地化字符串。
+        /// </summary>
+        public static string 对应等效像素焦距__px_ {
+            get {
+                return ResourceManager.GetString("对应等效像素焦距 (px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 对数扫描 的本地化字符串。
         /// </summary>
         public static string 对数扫描 {
@@ -18181,6 +19255,15 @@ namespace ColorVision.Engine.Properties {
         public static string 对比度 {
             get {
                 return ResourceManager.GetString("对比度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 对比度 (%) 的本地化字符串。
+        /// </summary>
+        public static string 对比度____ {
+            get {
+                return ResourceManager.GetString("对比度 (%)", resourceCulture);
             }
         }
         
@@ -18212,11 +19295,29 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 对角 的本地化字符串。
+        /// </summary>
+        public static string 对角 {
+            get {
+                return ResourceManager.GetString("对角", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 导入 的本地化字符串。
         /// </summary>
         public static string 导入 {
             get {
                 return ResourceManager.GetString("导入", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导入 IV CSV 的本地化字符串。
+        /// </summary>
+        public static string 导入_IV_CSV {
+            get {
+                return ResourceManager.GetString("导入 IV CSV", resourceCulture);
             }
         }
         
@@ -18469,6 +19570,24 @@ namespace ColorVision.Engine.Properties {
         public static string 属性与_JSON_内容同步 {
             get {
                 return ResourceManager.GetString("属性与 JSON 内容同步", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 峰值 的本地化字符串。
+        /// </summary>
+        public static string 峰值 {
+            get {
+                return ResourceManager.GetString("峰值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 峰值 ({0}) 的本地化字符串。
+        /// </summary>
+        public static string 峰值___0__ {
+            get {
+                return ResourceManager.GetString("峰值 ({0})", resourceCulture);
             }
         }
         
@@ -18797,6 +19916,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 常见安装目录 的本地化字符串。
+        /// </summary>
+        public static string 常见安装目录 {
+            get {
+                return ResourceManager.GetString("常见安装目录", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 幅值标定文件 (*.dat)|*.dat 的本地化字符串。
         /// </summary>
         public static string 幅值标定文件____dat____dat {
@@ -18838,6 +19966,15 @@ namespace ColorVision.Engine.Properties {
         public static string 应用 {
             get {
                 return ResourceManager.GetString("应用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 应用 PATH 的本地化字符串。
+        /// </summary>
+        public static string 应用_PATH {
+            get {
+                return ResourceManager.GetString("应用 PATH", resourceCulture);
             }
         }
         
@@ -18932,6 +20069,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 当前 cameraDegrees 的本地化字符串。
+        /// </summary>
+        public static string 当前_cameraDegrees {
+            get {
+                return ResourceManager.GetString("当前 cameraDegrees", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 当前 DAT 的本地化字符串。
         /// </summary>
         public static string 当前_DAT {
@@ -18946,6 +20092,15 @@ namespace ColorVision.Engine.Properties {
         public static string 当前匹配 {
             get {
                 return ResourceManager.GetString("当前匹配", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 当前参数 的本地化字符串。
+        /// </summary>
+        public static string 当前参数 {
+            get {
+                return ResourceManager.GetString("当前参数", resourceCulture);
             }
         }
         
@@ -19054,6 +20209,15 @@ namespace ColorVision.Engine.Properties {
         public static string 待归还释放 {
             get {
                 return ResourceManager.GetString("待归还释放", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 待选来源 的本地化字符串。
+        /// </summary>
+        public static string 待选来源 {
+            get {
+                return ResourceManager.GetString("待选来源", resourceCulture);
             }
         }
         
@@ -19229,6 +20393,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 所有文件 的本地化字符串。
+        /// </summary>
+        public static string 所有文件 {
+            get {
+                return ResourceManager.GetString("所有文件", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 手动测量通道 的本地化字符串。
+        /// </summary>
+        public static string 手动测量通道 {
+            get {
+                return ResourceManager.GetString("手动测量通道", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 手动激励 的本地化字符串。
         /// </summary>
         public static string 手动激励 {
@@ -19252,6 +20434,15 @@ namespace ColorVision.Engine.Properties {
         public static string 打开当前消息所属的节点执行分析 {
             get {
                 return ResourceManager.GetString("打开当前消息所属的节点执行分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 打开目录 的本地化字符串。
+        /// </summary>
+        public static string 打开目录 {
+            get {
+                return ResourceManager.GetString("打开目录", resourceCulture);
             }
         }
         
@@ -19346,6 +20537,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 执行直流 的本地化字符串。
+        /// </summary>
+        public static string 执行直流 {
+            get {
+                return ResourceManager.GetString("执行直流", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 执行脉冲 的本地化字符串。
+        /// </summary>
+        public static string 执行脉冲 {
+            get {
+                return ResourceManager.GetString("执行脉冲", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 执行节点 的本地化字符串。
         /// </summary>
         public static string 执行节点 {
@@ -19369,6 +20578,15 @@ namespace ColorVision.Engine.Properties {
         public static string 扫描方式 {
             get {
                 return ResourceManager.GetString("扫描方式", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 扫描点数 的本地化字符串。
+        /// </summary>
+        public static string 扫描点数 {
+            get {
+                return ResourceManager.GetString("扫描点数", resourceCulture);
             }
         }
         
@@ -19612,6 +20830,24 @@ namespace ColorVision.Engine.Properties {
         public static string 搜索 {
             get {
                 return ResourceManager.GetString("搜索", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 搜索区域 的本地化字符串。
+        /// </summary>
+        public static string 搜索区域 {
+            get {
+                return ResourceManager.GetString("搜索区域", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 搜索区域关注点 的本地化字符串。
+        /// </summary>
+        public static string 搜索区域关注点 {
+            get {
+                return ResourceManager.GetString("搜索区域关注点", resourceCulture);
             }
         }
         
@@ -19940,6 +21176,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 无法删除此步骤 的本地化字符串。
+        /// </summary>
+        public static string 无法删除此步骤 {
+            get {
+                return ResourceManager.GetString("无法删除此步骤", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 无法计算校正预览 的本地化字符串。
         /// </summary>
         public static string 无法计算校正预览 {
@@ -20066,6 +21311,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 显示前两个脉冲 的本地化字符串。
+        /// </summary>
+        public static string 显示前两个脉冲 {
+            get {
+                return ResourceManager.GetString("显示前两个脉冲", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 显示或隐藏测量列表 的本地化字符串。
         /// </summary>
         public static string 显示或隐藏测量列表 {
@@ -20098,6 +21352,15 @@ namespace ColorVision.Engine.Properties {
         public static string 显示节点阴影 {
             get {
                 return ResourceManager.GetString("显示节点阴影", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 显示首个设定值 的本地化字符串。
+        /// </summary>
+        public static string 显示首个设定值 {
+            get {
+                return ResourceManager.GetString("显示首个设定值", resourceCulture);
             }
         }
         
@@ -20237,6 +21500,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 曝光补偿 (EV) 的本地化字符串。
+        /// </summary>
+        public static string 曝光补偿__EV_ {
+            get {
+                return ResourceManager.GetString("曝光补偿 (EV)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 曝光设置 的本地化字符串。
         /// </summary>
         public static string 曝光设置 {
@@ -20300,11 +21572,38 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 最低可信度 的本地化字符串。
+        /// </summary>
+        public static string 最低可信度 {
+            get {
+                return ResourceManager.GetString("最低可信度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 最大半径(px) 的本地化字符串。
         /// </summary>
         public static string 最大半径_px_ {
             get {
                 return ResourceManager.GetString("最大半径(px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最小对比度 的本地化字符串。
+        /// </summary>
+        public static string 最小对比度 {
+            get {
+                return ResourceManager.GetString("最小对比度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最小置信度 的本地化字符串。
+        /// </summary>
+        public static string 最小置信度 {
+            get {
+                return ResourceManager.GetString("最小置信度", resourceCulture);
             }
         }
         
@@ -20345,6 +21644,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 有序文件列表 的本地化字符串。
+        /// </summary>
+        public static string 有序文件列表 {
+            get {
+                return ResourceManager.GetString("有序文件列表", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 服务实测 的本地化字符串。
         /// </summary>
         public static string 服务实测 {
@@ -20381,11 +21689,38 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 未打开时按当前设备配置连接本机光谱仪 的本地化字符串。
+        /// </summary>
+        public static string 未打开时按当前设备配置连接本机光谱仪 {
+            get {
+                return ResourceManager.GetString("未打开时按当前设备配置连接本机光谱仪", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 未找到 的本地化字符串。
         /// </summary>
         public static string 未找到 {
             get {
                 return ResourceManager.GetString("未找到", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未检测到 pip 的本地化字符串。
+        /// </summary>
+        public static string 未检测到_pip {
+            get {
+                return ResourceManager.GetString("未检测到 pip", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未检测到随附 npm 的本地化字符串。
+        /// </summary>
+        public static string 未检测到随附_npm {
+            get {
+                return ResourceManager.GetString("未检测到随附 npm", resourceCulture);
             }
         }
         
@@ -20489,6 +21824,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 本地 MTF 的本地化字符串。
+        /// </summary>
+        public static string 本地_MTF {
+            get {
+                return ResourceManager.GetString("本地 MTF", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 本地 POI 的本地化字符串。
         /// </summary>
         public static string 本地_POI {
@@ -20516,6 +21860,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 本地光谱采集 的本地化字符串。
+        /// </summary>
+        public static string 本地光谱采集 {
+            get {
+                return ResourceManager.GetString("本地光谱采集", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 本地关注点布点(Re) 的本地化字符串。
         /// </summary>
         public static string 本地关注点布点_Re_ {
@@ -20530,6 +21883,24 @@ namespace ColorVision.Engine.Properties {
         public static string 本地关注点布点_参数_ {
             get {
                 return ResourceManager.GetString("本地关注点布点(参数)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地十字定位 的本地化字符串。
+        /// </summary>
+        public static string 本地十字定位 {
+            get {
+                return ResourceManager.GetString("本地十字定位", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地发光区定位 的本地化字符串。
+        /// </summary>
+        public static string 本地发光区定位 {
+            get {
+                return ResourceManager.GetString("本地发光区定位", resourceCulture);
             }
         }
         
@@ -20588,6 +21959,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 本地点阵畸变 的本地化字符串。
+        /// </summary>
+        public static string 本地点阵畸变 {
+            get {
+                return ResourceManager.GetString("本地点阵畸变", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地电机回零 的本地化字符串。
+        /// </summary>
+        public static string 本地电机回零 {
+            get {
+                return ResourceManager.GetString("本地电机回零", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 本地相机 的本地化字符串。
         /// </summary>
         public static string 本地相机 {
@@ -20638,6 +22027,15 @@ namespace ColorVision.Engine.Properties {
         public static string 本地通信调试 {
             get {
                 return ResourceManager.GetString("本地通信调试", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地通用传感器 的本地化字符串。
+        /// </summary>
+        public static string 本地通用传感器 {
+            get {
+                return ResourceManager.GetString("本地通用传感器", resourceCulture);
             }
         }
         
@@ -20728,6 +22126,24 @@ namespace ColorVision.Engine.Properties {
         public static string 本次服务实测值 {
             get {
                 return ResourceManager.GetString("本次服务实测值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本次测量的平均次数 的本地化字符串。
+        /// </summary>
+        public static string 本次测量的平均次数 {
+            get {
+                return ResourceManager.GetString("本次测量的平均次数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本次测量的积分时间 的本地化字符串。
+        /// </summary>
+        public static string 本次测量的积分时间 {
+            get {
+                return ResourceManager.GetString("本次测量的积分时间", resourceCulture);
             }
         }
         
@@ -21227,6 +22643,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 检测区域 的本地化字符串。
+        /// </summary>
+        public static string 检测区域 {
+            get {
+                return ResourceManager.GetString("检测区域", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 棋盘格对比度 的本地化字符串。
         /// </summary>
         public static string 棋盘格对比度 {
@@ -21277,6 +22702,15 @@ namespace ColorVision.Engine.Properties {
         public static string 模板校正配置 {
             get {
                 return ResourceManager.GetString("模板校正配置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 模板读取失败 的本地化字符串。
+        /// </summary>
+        public static string 模板读取失败 {
+            get {
+                return ResourceManager.GetString("模板读取失败", resourceCulture);
             }
         }
         
@@ -21434,6 +22868,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 步骤操作 的本地化字符串。
+        /// </summary>
+        public static string 步骤操作 {
+            get {
+                return ResourceManager.GetString("步骤操作", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 步骤配置 的本地化字符串。
+        /// </summary>
+        public static string 步骤配置 {
+            get {
+                return ResourceManager.GetString("步骤配置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 每轮增加 的本地化字符串。
         /// </summary>
         public static string 每轮增加 {
@@ -21511,6 +22963,15 @@ namespace ColorVision.Engine.Properties {
         public static string 没有可变换的POI点 {
             get {
                 return ResourceManager.GetString("没有可变换的POI点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 没有可用的输入来源 的本地化字符串。
+        /// </summary>
+        public static string 没有可用的输入来源 {
+            get {
+                return ResourceManager.GetString("没有可用的输入来源", resourceCulture);
             }
         }
         
@@ -21632,6 +23093,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 流程开始 的本地化字符串。
+        /// </summary>
+        public static string 流程开始 {
+            get {
+                return ResourceManager.GetString("流程开始", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 流程执行分析 的本地化字符串。
         /// </summary>
         public static string 流程执行分析 {
@@ -21731,6 +23201,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 流程步骤 的本地化字符串。
+        /// </summary>
+        public static string 流程步骤 {
+            get {
+                return ResourceManager.GetString("流程步骤", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 流程版本 的本地化字符串。
         /// </summary>
         public static string 流程版本 {
@@ -21812,6 +23291,33 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 测量 MTF 的本地化字符串。
+        /// </summary>
+        public static string 测量_MTF {
+            get {
+                return ResourceManager.GetString("测量 MTF", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量 SFR 的本地化字符串。
+        /// </summary>
+        public static string 测量_SFR {
+            get {
+                return ResourceManager.GetString("测量 SFR", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量区域 的本地化字符串。
+        /// </summary>
+        public static string 测量区域 {
+            get {
+                return ResourceManager.GetString("测量区域", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 测量数据 的本地化字符串。
         /// </summary>
         public static string 测量数据 {
@@ -21826,6 +23332,15 @@ namespace ColorVision.Engine.Properties {
         public static string 测量时间 {
             get {
                 return ResourceManager.GetString("测量时间", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量模式 的本地化字符串。
+        /// </summary>
+        public static string 测量模式 {
+            get {
+                return ResourceManager.GetString("测量模式", resourceCulture);
             }
         }
         
@@ -21938,6 +23453,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 添加到流程末尾 的本地化字符串。
+        /// </summary>
+        public static string 添加到流程末尾 {
+            get {
+                return ResourceManager.GetString("添加到流程末尾", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 添加坐标 的本地化字符串。
         /// </summary>
         public static string 添加坐标 {
@@ -21952,6 +23476,15 @@ namespace ColorVision.Engine.Properties {
         public static string 添加失败 {
             get {
                 return ResourceManager.GetString("添加失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 添加步骤 的本地化字符串。
+        /// </summary>
+        public static string 添加步骤 {
+            get {
+                return ResourceManager.GetString("添加步骤", resourceCulture);
             }
         }
         
@@ -22100,6 +23633,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 源值 ({0}) 的本地化字符串。
+        /// </summary>
+        public static string 源值___0__ {
+            get {
+                return ResourceManager.GetString("源值 ({0})", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 源值 / 扫描范围 的本地化字符串。
         /// </summary>
         public static string 源值___扫描范围 {
@@ -22181,6 +23723,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 源通道 的本地化字符串。
+        /// </summary>
+        public static string 源通道 {
+            get {
+                return ResourceManager.GetString("源通道", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 滤波 的本地化字符串。
         /// </summary>
         public static string 滤波 {
@@ -22213,6 +23764,15 @@ namespace ColorVision.Engine.Properties {
         public static string 灯条检测模板 {
             get {
                 return ResourceManager.GetString("灯条检测模板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 灯珠定位 的本地化字符串。
+        /// </summary>
+        public static string 灯珠定位 {
+            get {
+                return ResourceManager.GetString("灯珠定位", resourceCulture);
             }
         }
         
@@ -22388,6 +23948,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 生成关注点 的本地化字符串。
+        /// </summary>
+        public static string 生成关注点 {
+            get {
+                return ResourceManager.GetString("生成关注点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 生成新 DAT 失败 的本地化字符串。
         /// </summary>
         public static string 生成新_DAT_失败 {
@@ -22451,6 +24020,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 电压(V) 的本地化字符串。
+        /// </summary>
+        public static string 电压_V_ {
+            get {
+                return ResourceManager.GetString("电压(V)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 电压上限 的本地化字符串。
         /// </summary>
         public static string 电压上限 {
@@ -22469,6 +24047,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 电压源模式 的本地化字符串。
+        /// </summary>
+        public static string 电压源模式 {
+            get {
+                return ResourceManager.GetString("电压源模式", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 电压随时间变化 的本地化字符串。
         /// </summary>
         public static string 电压随时间变化 {
@@ -22483,6 +24070,15 @@ namespace ColorVision.Engine.Properties {
         public static string 电流__mA_ {
             get {
                 return ResourceManager.GetString("电流 (mA)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电流(A) 的本地化字符串。
+        /// </summary>
+        public static string 电流_A_ {
+            get {
+                return ResourceManager.GetString("电流(A)", resourceCulture);
             }
         }
         
@@ -22874,6 +24470,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 积分时间(ms) 的本地化字符串。
+        /// </summary>
+        public static string 积分时间_ms_ {
+            get {
+                return ResourceManager.GetString("积分时间(ms)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 移动到末尾 的本地化字符串。
         /// </summary>
         public static string 移动到末尾 {
@@ -22978,6 +24583,15 @@ namespace ColorVision.Engine.Properties {
         public static string 端口地址 {
             get {
                 return ResourceManager.GetString("端口地址", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 第 {0} 步 的本地化字符串。
+        /// </summary>
+        public static string 第__0__步 {
+            get {
+                return ResourceManager.GetString("第 {0} 步", resourceCulture);
             }
         }
         
@@ -23108,6 +24722,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 算法参数 的本地化字符串。
+        /// </summary>
+        public static string 算法参数 {
+            get {
+                return ResourceManager.GetString("算法参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 算法结果 的本地化字符串。
         /// </summary>
         public static string 算法结果 {
@@ -23198,6 +24821,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 系统 / 用户 PATH 的本地化字符串。
+        /// </summary>
+        public static string 系统___用户_PATH {
+            get {
+                return ResourceManager.GetString("系统 / 用户 PATH", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 系统维护 的本地化字符串。
         /// </summary>
         public static string 系统维护 {
@@ -23279,11 +24911,29 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 结果名称 的本地化字符串。
+        /// </summary>
+        public static string 结果名称 {
+            get {
+                return ResourceManager.GetString("结果名称", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 结果数据 的本地化字符串。
         /// </summary>
         public static string 结果数据 {
             get {
                 return ResourceManager.GetString("结果数据", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 结果目录 的本地化字符串。
+        /// </summary>
+        public static string 结果目录 {
+            get {
+                return ResourceManager.GetString("结果目录", resourceCulture);
             }
         }
         
@@ -23540,6 +25190,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 脉冲次数 的本地化字符串。
+        /// </summary>
+        public static string 脉冲次数 {
+            get {
+                return ResourceManager.GetString("脉冲次数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 自动曝光 的本地化字符串。
         /// </summary>
         public static string 自动曝光 {
@@ -23621,6 +25280,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 自动选择积分时间 的本地化字符串。
+        /// </summary>
+        public static string 自动选择积分时间 {
+            get {
+                return ResourceManager.GetString("自动选择积分时间", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 自定义传感器指令 的本地化字符串。
         /// </summary>
         public static string 自定义传感器指令 {
@@ -23662,6 +25330,15 @@ namespace ColorVision.Engine.Properties {
         public static string 色偏 {
             get {
                 return ResourceManager.GetString("色偏", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 色图 的本地化字符串。
+        /// </summary>
+        public static string 色图 {
+            get {
+                return ResourceManager.GetString("色图", resourceCulture);
             }
         }
         
@@ -23828,6 +25505,33 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 范围模式 的本地化字符串。
+        /// </summary>
+        public static string 范围模式 {
+            get {
+                return ResourceManager.GetString("范围模式", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 融合参数 的本地化字符串。
+        /// </summary>
+        public static string 融合参数 {
+            get {
+                return ResourceManager.GetString("融合参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 融合高级参数 的本地化字符串。
+        /// </summary>
+        public static string 融合高级参数 {
+            get {
+                return ResourceManager.GetString("融合高级参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 行数 的本地化字符串。
         /// </summary>
         public static string 行数 {
@@ -23927,6 +25631,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 解除本地电机使能 的本地化字符串。
+        /// </summary>
+        public static string 解除本地电机使能 {
+            get {
+                return ResourceManager.GetString("解除本地电机使能", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 触发源 的本地化字符串。
         /// </summary>
         public static string 触发源 {
@@ -23986,6 +25699,15 @@ namespace ColorVision.Engine.Properties {
         public static string 计算校正 {
             get {
                 return ResourceManager.GetString("计算校正", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 计算模式 的本地化字符串。
+        /// </summary>
+        public static string 计算模式 {
+            get {
+                return ResourceManager.GetString("计算模式", resourceCulture);
             }
         }
         
@@ -24062,6 +25784,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 设定波形 的本地化字符串。
+        /// </summary>
+        public static string 设定波形 {
+            get {
+                return ResourceManager.GetString("设定波形", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 设定电压 的本地化字符串。
         /// </summary>
         public static string 设定电压 {
@@ -24094,6 +25825,15 @@ namespace ColorVision.Engine.Properties {
         public static string 设置到折线布点 {
             get {
                 return ResourceManager.GetString("设置到折线布点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 诊断选中事故 的本地化字符串。
+        /// </summary>
+        public static string 诊断选中事故 {
+            get {
+                return ResourceManager.GetString("诊断选中事故", resourceCulture);
             }
         }
         
@@ -24494,6 +26234,33 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 输入文件夹 的本地化字符串。
+        /// </summary>
+        public static string 输入文件夹 {
+            get {
+                return ResourceManager.GetString("输入文件夹", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输入方式 的本地化字符串。
+        /// </summary>
+        public static string 输入方式 {
+            get {
+                return ResourceManager.GetString("输入方式", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输入来源 的本地化字符串。
+        /// </summary>
+        public static string 输入来源 {
+            get {
+                return ResourceManager.GetString("输入来源", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 输入模板名称筛选 的本地化字符串。
         /// </summary>
         public static string 输入模板名称筛选 {
@@ -24548,11 +26315,29 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 输出目录 的本地化字符串。
+        /// </summary>
+        public static string 输出目录 {
+            get {
+                return ResourceManager.GetString("输出目录", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 输出视场参数 α 的本地化字符串。
         /// </summary>
         public static string 输出视场参数_α {
             get {
                 return ResourceManager.GetString("输出视场参数 α", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输出通道 的本地化字符串。
+        /// </summary>
+        public static string 输出通道 {
+            get {
+                return ResourceManager.GetString("输出通道", resourceCulture);
             }
         }
         
@@ -24854,6 +26639,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 选择性系数 α 的本地化字符串。
+        /// </summary>
+        public static string 选择性系数_α {
+            get {
+                return ResourceManager.GetString("选择性系数 α", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 选择文件 的本地化字符串。
         /// </summary>
         public static string 选择文件 {
@@ -24881,6 +26675,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 选择步骤以编辑参数 的本地化字符串。
+        /// </summary>
+        public static string 选择步骤以编辑参数 {
+            get {
+                return ResourceManager.GetString("选择步骤以编辑参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择输入来源 的本地化字符串。
+        /// </summary>
+        public static string 选择输入来源 {
+            get {
+                return ResourceManager.GetString("选择输入来源", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 逐点数据 的本地化字符串。
         /// </summary>
         public static string 逐点数据 {
@@ -24890,11 +26702,29 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 通信日志 的本地化字符串。
+        /// </summary>
+        public static string 通信日志 {
+            get {
+                return ResourceManager.GetString("通信日志", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 通信调试 的本地化字符串。
         /// </summary>
         public static string 通信调试 {
             get {
                 return ResourceManager.GetString("通信调试", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 通光 的本地化字符串。
+        /// </summary>
+        public static string 通光 {
+            get {
+                return ResourceManager.GetString("通光", resourceCulture);
             }
         }
         
@@ -24944,11 +26774,38 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 遮光 的本地化字符串。
+        /// </summary>
+        public static string 遮光 {
+            get {
+                return ResourceManager.GetString("遮光", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 配置有误 的本地化字符串。
         /// </summary>
         public static string 配置有误 {
             get {
                 return ResourceManager.GetString("配置有误", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 采样相对时间 (ms) 的本地化字符串。
+        /// </summary>
+        public static string 采样相对时间__ms_ {
+            get {
+                return ResourceManager.GetString("采样相对时间 (ms)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 采样起点 的本地化字符串。
+        /// </summary>
+        public static string 采样起点 {
+            get {
+                return ResourceManager.GetString("采样起点", resourceCulture);
             }
         }
         
@@ -25264,6 +27121,15 @@ namespace ColorVision.Engine.Properties {
         public static string 键盘检测模板 {
             get {
                 return ResourceManager.GetString("键盘检测模板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 镜头有效焦距 (mm) 的本地化字符串。
+        /// </summary>
+        public static string 镜头有效焦距__mm_ {
+            get {
+                return ResourceManager.GetString("镜头有效焦距 (mm)", resourceCulture);
             }
         }
         

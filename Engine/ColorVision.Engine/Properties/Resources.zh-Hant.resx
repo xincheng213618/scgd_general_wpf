@@ -7327,6 +7327,20 @@
   <data name="可读回显" xml:space="preserve"><value>可讀回顯</value></data>
   <data name="固定值脉冲的源值是峰值，点数是脉冲次数；每次保持目标脉宽后返回基线，周期是相邻脉冲起点间隔。有测量时每个脉冲返回一组 V/I。整组执行结束后才进入后续节点；相机若需在峰值期间曝光，须另行安排硬件触发同步。" xml:space="preserve"><value>固定值脈衝的源值是峯值，點數是脈衝次數；每次保持目標脈寬後返回基線，週期是相鄰脈衝起點間隔。有測量時每個脈衝返回一組 V/I。整組執行結束後才進入後續節點；相機若需在峯值期間曝光，須另行安排硬件觸發同步。</value></data>
   <data name="填充选定范围" xml:space="preserve"><value>填充選定範圍</value></data>
+  <data name="导入 IV CSV" xml:space="preserve"><value>導入 IV CSV</value></data>
+  <data name="读取旧源表 CSV 的 No、SrcValue 和 LimitValue 列。" xml:space="preserve"><value>讀取舊源表 CSV 的 No、SrcValue 和 LimitValue 欄。</value></data>
+  <data name="当前源表模式不使用逐轮源值。请改用固定值输出或普通点测后再导入。" xml:space="preserve"><value>目前源表模式不使用逐輪源值。請改用固定值輸出或普通點測後再導入。</value></data>
+  <data name="无法读取 IV CSV 文件。请检查文件是否可访问。" xml:space="preserve"><value>無法讀取 IV CSV 檔案。請確認檔案是否可存取。</value></data>
+  <data name="已按 CSV 逐行填入源值和保护限值。请核对表格后点击确定。" xml:space="preserve"><value>已按 CSV 逐行填入源值和保護限值。請核對表格後按一下「確定」。</value></data>
+  <data name="IV CSV 缺少表头，需包含 No、SrcValue 和 LimitValue 列。" xml:space="preserve"><value>IV CSV 缺少標題列，需包含 No、SrcValue 和 LimitValue 欄。</value></data>
+  <data name="IV CSV 缺少必需列，需包含 No、SrcValue 和 LimitValue。" xml:space="preserve"><value>IV CSV 缺少必要欄位，需包含 No、SrcValue 和 LimitValue。</value></data>
+  <data name="IV CSV 的 No、SrcValue 和 LimitValue 列不能重复。" xml:space="preserve"><value>IV CSV 的 No、SrcValue 和 LimitValue 欄不可重複。</value></data>
+  <data name="IV CSV 第 {0} 行超过最多 {1} 轮的限制。" xml:space="preserve"><value>IV CSV 第 {0} 行超過最多 {1} 輪的限制。</value></data>
+  <data name="IV CSV 第 {0} 行缺少必需字段。" xml:space="preserve"><value>IV CSV 第 {0} 行缺少必要欄位。</value></data>
+  <data name="IV CSV 第 {0} 行的 No 必须是整数。" xml:space="preserve"><value>IV CSV 第 {0} 行的 No 必須是整數。</value></data>
+  <data name="IV CSV 第 {0} 行的格式无效。" xml:space="preserve"><value>IV CSV 第 {0} 行的格式無效。</value></data>
+  <data name="IV CSV 至少需要一行数据。" xml:space="preserve"><value>IV CSV 至少需要一行資料。</value></data>
+  <data name="IV CSV 第 {0} 行的 {1} 必须是有限数值。" xml:space="preserve"><value>IV CSV 第 {0} 行的 {1} 必須是有限數值。</value></data>
   <data name="填写服务电脑上的串口名，例如 COM7。" xml:space="preserve"><value>填寫服務電腦上的串口名，例如 COM7。</value></data>
   <data name="增加一轮" xml:space="preserve"><value>增加一輪</value></data>
   <data name="复制 Hex" xml:space="preserve"><value>複製 Hex</value></data>
@@ -8618,4 +8632,57 @@
   <data name="CameraParameter_GainRangeError" xml:space="preserve"><value>增益必須符合 0 ≤ 最小值 ≤ 預設值 ≤ 最大值，且均為有限數值。</value></data>
   <data name="CameraParameter_ExposureRangeError" xml:space="preserve"><value>曝光時間必須符合 0 &lt; 最小值 ≤ 預設值 ≤ 最大值，且均為有限數值。</value></data>
   <data name="CameraParameter_ValueOutOfRange" xml:space="preserve"><value>請輸入 {0} 至 {1} 範圍內的值。</value></data>
+  <data name="图形" xml:space="preserve"><value>圖形</value></data>
+  <data name="列表" xml:space="preserve"><value>清單</value></data>
+  <data name="流程步骤" xml:space="preserve"><value>流程步驟</value></data>
+  <data name="添加步骤" xml:space="preserve"><value>新增步驟</value></data>
+  <data name="选择输入来源" xml:space="preserve"><value>選擇輸入來源</value></data>
+  <data name="生成关注点" xml:space="preserve"><value>產生關注點</value></data>
+  <data name="测量 MTF" xml:space="preserve"><value>量測 MTF</value></data>
+  <data name="测量 SFR" xml:space="preserve"><value>量測 SFR</value></data>
+  <data name="检测区域" xml:space="preserve"><value>檢測區域</value></data>
+  <data name="输入来源" xml:space="preserve"><value>輸入來源</value></data>
+  <data name="待选来源" xml:space="preserve"><value>待選來源</value></data>
+  <data name="步骤配置" xml:space="preserve"><value>步驟設定</value></data>
+  <data name="高级" xml:space="preserve"><value>進階</value></data>
+  <data name="流程连接不完整，可切换到节点图修改。" xml:space="preserve"><value>流程連線不完整，可切換至節點圖修改。</value></data>
+  <data name="流程开始" xml:space="preserve"><value>流程開始</value></data>
+  <data name="{0}来自 {1}" xml:space="preserve"><value>{0}來自 {1}</value></data>
+  <data name="{0}未连接" xml:space="preserve"><value>{0}未連接</value></data>
+  <data name="步骤操作" xml:space="preserve"><value>步驟操作</value></data>
+  <data name="添加第一个步骤，系统会连接流程首尾。" xml:space="preserve"><value>新增第一個步驟，系統會連接流程首尾。</value></data>
+  <data name="选择步骤以编辑参数" xml:space="preserve"><value>選取步驟以編輯參數</value></data>
+  <data name="流程尚未接完整，请核对输入来源。" xml:space="preserve"><value>流程尚未連接完整，請核對輸入來源。</value></data>
+  <data name="添加到流程末尾" xml:space="preserve"><value>新增至流程結尾</value></data>
+  <data name="在选中步骤后插入" xml:space="preserve"><value>在選取的步驟後插入</value></data>
+  <data name="此节点无法自动接入当前位置，请在图形模式连接。" xml:space="preserve"><value>此節點無法自動接入目前位置，請在圖形模式連接。</value></data>
+  <data name="没有可用的输入来源" xml:space="preserve"><value>沒有可用的輸入來源</value></data>
+  <data name="无法更改此输入来源，请核对节点和端口。" xml:space="preserve"><value>無法變更此輸入來源，請核對節點和連接埠。</value></data>
+  <data name="图像" xml:space="preserve"><value>影像</value></data>
+  <data name="Flow_ViewSelector_List" xml:space="preserve"><value>清單檢視</value></data>
+  <data name="Flow_ViewSelector_ShowList" xml:space="preserve"><value>切換至清單檢視</value></data>
+  <data name="Flow_ViewSelector_ShowGraph" xml:space="preserve"><value>切換至圖形檢視</value></data>
+  <data name="Flow_ViewReset_Heading" xml:space="preserve"><value>流程顯示</value></data>
+  <data name="Flow_ViewReset_Description" xml:space="preserve"><value>依複雜度設定時，簡單流程預設顯示清單。兩項操作都會清除本機記住的流程檢視，之後仍可逐一切換。</value></data>
+  <data name="Flow_ViewReset_Adaptive" xml:space="preserve"><value>依複雜度恢復預設</value></data>
+  <data name="Flow_ViewReset_Graph" xml:space="preserve"><value>統一使用節點圖</value></data>
+  <data name="Flow_ViewReset_AdaptiveSuccess" xml:space="preserve"><value>已依複雜度重設所有流程檢視。</value></data>
+  <data name="Flow_ViewReset_GraphSuccess" xml:space="preserve"><value>已將節點圖設為所有流程的預設檢視。</value></data>
+  <data name="Flow_ViewReset_Failed" xml:space="preserve"><value>無法重設流程檢視，請重試。</value></data>
+  <data name="CameraMotor_ConfirmVidSpeedWrite" xml:space="preserve"><value>是否將以下速度設定寫入 {0} 上的驅動器？&#10;選擇「否」將繼續使用驅動器目前的設定。&#10;&#10;驅動器目前值 → ColorVision 設定值</value></data>
+  <data name="删除步骤" xml:space="preserve"><value>刪除步驟</value></data>
+  <data name="无法删除此步骤" xml:space="preserve"><value>無法刪除此步驟</value></data>
+  <data name="第 {0} 步" xml:space="preserve"><value>第 {0} 步</value></data>
+  <data name="CameraMotor_SpeedSettings" xml:space="preserve"><value>電機速度設定</value></data>
+  <data name="CameraMotor_SaveSpeedToDatabase" xml:space="preserve"><value>同時儲存至資料庫</value></data>
+  <data name="CameraMotor_ReadSpeedParameters" xml:space="preserve"><value>正在讀取驅動器速度設定…</value></data>
+  <data name="CameraMotor_WriteSpeedParameters" xml:space="preserve"><value>正在寫入並核對驅動器速度設定…</value></data>
+  <data name="CameraMotor_SpeedReadFailed" xml:space="preserve"><value>讀取驅動器速度失敗。{0}</value></data>
+  <data name="CameraMotor_SpeedWriteFailed" xml:space="preserve"><value>套用速度未完成。{0}</value></data>
+  <data name="CameraMotor_InvalidSpeedValue" xml:space="preserve"><value>{0}必須為正整數。</value></data>
+  <data name="CameraMotor_SpeedDatabaseSaveFailed" xml:space="preserve"><value>驅動器速度已確認，資料庫儲存失敗。{0}</value></data>
+  <data name="CameraMotor_RetryReadSpeed" xml:space="preserve"><value>重新讀取</value></data>
+  <data name="CameraMotor_RetrySaveSpeed" xml:space="preserve"><value>重試儲存</value></data>
+  <data name="CameraMotor_SpeedPermissionDenied" xml:space="preserve"><value>目前權限不足，無法設定電機速度。</value></data>
+  <data name="CameraMotor_SpeedReconnect" xml:space="preserve"><value>請關閉並重新連接相機，再讀取驅動器速度。</value></data>
 </root>
