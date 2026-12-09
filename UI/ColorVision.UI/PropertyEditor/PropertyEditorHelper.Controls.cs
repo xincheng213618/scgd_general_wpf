@@ -79,6 +79,14 @@ namespace ColorVision.UI
                 MinWidth = LabelMinWidth,
                 ToolTip = string.IsNullOrWhiteSpace(desc) ? null : desc
             };
+            if (PropertyLabelWidthContext.Value is double labelWidth)
+            {
+                tb.HorizontalAlignment = HorizontalAlignment.Left;
+                tb.MinWidth = labelWidth;
+                tb.MaxWidth = labelWidth;
+                tb.TextTrimming = TextTrimming.CharacterEllipsis;
+                tb.ToolTip ??= tb.Text;
+            }
             tb.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
 
             return tb;

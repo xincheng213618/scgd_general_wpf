@@ -1,5 +1,8 @@
 using ColorVision.Engine.FlowProcessing.Editor;
+using ColorVision.Engine.Templates.Flow;
 using FlowEngineLib.Base;
+using FlowEngineLib.End;
+using FlowEngineLib.Node.OLED;
 using FlowEngineLib.Start;
 using ST.Library.UI.NodeEditor;
 using System.Drawing;
@@ -84,6 +87,28 @@ public sealed class SugiyamaLayoutTests
             editor.Redo();
             Assert.Equal(after, editor.Nodes.Cast<STNode>().Select(node => node.Location));
             Assert.Equal(expectedBounds, editor.CanvasValidBounds);
+        });
+    }
+
+    [Fact]
+    public void AutoLayoutAlignsTheMtfRoiOutputWithTheEndInput()
+    {
+        StaTest.Run(() =>
+        {
+            using var editor = new STNodeEditor { EnableHistory = true, ClientSize = new Size(1200, 800) };
+            var preset = Assert.IsType<FlowTemplatePreset>(FlowTemplatePresets.Find("flow-camera-mtf-roi"));
+            editor.LoadCanvas(Convert.FromBase64String(FlowTemplatePresets.CreateDraft(preset).DataBase64));
+            editor.ClearHistory();
+            ConnectionInfo[] connections = editor.GetConnections();
+            ConnectionInfo terminal = Assert.Single(connections, link => link.Output.Owner is Algorithm2InNode && link.Input.Owner is CVEndNode);
+            Point[] originalLocations = editor.Nodes.Cast<STNode>().Select(node => node.Location).ToArray();
+
+            new FlowGraphLayoutService(editor).Apply();
+
+            Assert.Equal(terminal.Output.DotTop + terminal.Output.DotSize / 2, terminal.Input.DotTop + terminal.Input.DotSize / 2);
+            Assert.Equal(connections, editor.GetConnections());
+            editor.Undo();
+            Assert.Equal(originalLocations, editor.Nodes.Cast<STNode>().Select(node => node.Location));
         });
     }
 

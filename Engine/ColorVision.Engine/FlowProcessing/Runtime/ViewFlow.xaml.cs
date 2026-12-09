@@ -210,11 +210,12 @@ namespace ColorVision.Engine.FlowProcessing
             EditorCanvas.AttachEditCommandRouting(this);
             _executionNavigator = new FlowExecutionNavigator(STNodeEditorMain);
             _nodeContextMenuService = new FlowNodeContextMenuService(STNodeEditorMain, _executionNavigator);
+            EditorCanvas.NodeContextMenus = _nodeContextMenuService;
             _layoutService = new FlowGraphLayoutService(STNodeEditorMain);
             _executionSession = new FlowExecutionSession(flowEngineManager, this, getBatchEndpoint);
 
-            AutoSizeCommand = new RelayCommand(a => _layoutService.FitToViewport());
-            RefreshCommand = new RelayCommand(a => Refresh());
+            AutoSizeCommand = new RelayCommand(a => _layoutService.FitToViewport(), _ => !EditorCanvas.IsListView);
+            RefreshCommand = new RelayCommand(_ => RefreshDocument(confirmReplacement: false));
             RunFlowCommand = new RelayCommand(a => RunFlow(), _ => !IsExecutionActive);
             StopFlowCommand = new RelayCommand(a => StopFlow(), _ => IsExecutionActive && !IsExecutionStopping);
             ClearCommand = new RelayCommand(a => Clear(), _ => CanEditFlow);
@@ -225,7 +226,7 @@ namespace ColorVision.Engine.FlowProcessing
                     && !IsExecutionActive);
             IncidentManagementCommand =
                 new RelayCommand(_ => ShowIncidentManagement());
-            AutoAlignmentCommand = new RelayCommand(a => AutoAlignment(), _ => CanEditFlow);
+            AutoAlignmentCommand = new RelayCommand(a => AutoAlignment(), _ => CanEditFlow && !EditorCanvas.IsListView);
             OpenFlowTemplateCommand = new RelayCommand(a => OpenFlowTemplate());
             NewFlowCommand =
                 new RelayCommand(_ => ExecuteNewFlowCommand(), _ => CanEditFlow);
@@ -281,6 +282,7 @@ namespace ColorVision.Engine.FlowProcessing
             }));
             DataContext = this;
             FlowControl.PropertyChanged += FlowControl_PropertyChanged;
+            EditorCanvas.ResetCanvasInteractionMode();
         }
 
         public void OpenFlowTemplate()
@@ -389,8 +391,9 @@ namespace ColorVision.Engine.FlowProcessing
             _layoutService.FitToViewport();
         }
 
-        internal void FitLoadedFlowToViewport()
+        internal void FitLoadedFlowToViewport(string? documentViewKey)
         {
+            EditorCanvas.SetFlowDocumentViewKey(documentViewKey);
             EditorCanvas.ResetCanvasInteractionMode();
             EditorCanvas.FitCanvasToNodesAfterLayout();
         }
@@ -486,20 +489,28 @@ namespace ColorVision.Engine.FlowProcessing
             _runtimeSelectionInitialized = true;
             _executionSession.AdoptSavedCanvas(created);
             SetDocumentBaseline(created.Value);
+            EditorCanvas.SetFlowDocumentViewKey(FlowViewPreferenceStore.TemplateKey(created.Value), carryExplicitChoice: true);
             STNodeEditorMain.MarkSaved();
             return true;
         }
 
 
-        public void Refresh()
+        public void Refresh() => RefreshDocument(confirmReplacement: true);
+
+        private void RefreshDocument(bool confirmReplacement)
         {
             if (_isStandalone)
             {
-                ReloadStandaloneDocument();
+                ReloadStandaloneDocument(confirmReplacement);
                 return;
             }
 
-            _ = RefreshRuntimeAsync(FlowWorkspaceReplacementMode.Confirm);
+            if (!confirmReplacement && _executionSession.RequestedTemplateId == null)
+                return;
+
+            _ = RefreshRuntimeAsync(confirmReplacement
+                ? FlowWorkspaceReplacementMode.Confirm
+                : FlowWorkspaceReplacementMode.AlreadyConfirmed);
         }
 
         private FlowParam? GetActiveFlowParam()
@@ -654,12 +665,12 @@ namespace ColorVision.Engine.FlowProcessing
             TryOpenStandaloneFile(filePath);
         }
 
-        private bool TryOpenStandaloneFile(string filePath)
+        private bool TryOpenStandaloneFile(string filePath, bool confirmReplacement = true)
         {
             if (!CanEditFlow) return false;
             if (!_isStandalone)
                 throw new InvalidOperationException("Only a standalone ViewFlow can open a file document.");
-            if (!ConfirmDocumentReplacement() || !CanEditFlow)
+            if (confirmReplacement && (!ConfirmDocumentReplacement() || !CanEditFlow))
                 return false;
 
             try
@@ -719,10 +730,10 @@ namespace ColorVision.Engine.FlowProcessing
             SetDocumentBaseline(packageFlowParam);
             ShowExecutionSummary(string.Empty);
             _standaloneNodeManager!.UpdateDevice(MqttRCService.GetInstance().ServiceTokens);
-            FitLoadedFlowToViewport();
             RefreshStandaloneStartNodeSelection();
             STNodeEditorMain.ClearHistory();
             UpdateStandaloneWindowTitle(Path.GetFileName(filePath));
+            FitLoadedFlowToViewport(FlowViewPreferenceStore.FileKey(filePath));
         }
 
         public void OpenStandaloneFlowParam(FlowParam flowParam, bool saveToTemplate)
@@ -730,12 +741,13 @@ namespace ColorVision.Engine.FlowProcessing
             TryOpenStandaloneFlowParam(flowParam, saveToTemplate);
         }
 
-        private bool TryOpenStandaloneFlowParam(FlowParam flowParam, bool saveToTemplate, bool reloadSavedContent = false)
+        private bool TryOpenStandaloneFlowParam(FlowParam flowParam, bool saveToTemplate,
+            bool reloadSavedContent = false, bool confirmReplacement = true)
         {
             if (!CanEditFlow) return false;
             if (!_isStandalone)
                 throw new InvalidOperationException("Only a standalone ViewFlow can open a template document.");
-            if (!ConfirmDocumentReplacement() || !CanEditFlow)
+            if (confirmReplacement && (!ConfirmDocumentReplacement() || !CanEditFlow))
                 return false;
 
             try
@@ -768,10 +780,10 @@ namespace ColorVision.Engine.FlowProcessing
             SetDocumentBaseline(flowParam);
             ShowExecutionSummary(string.Empty);
             _standaloneNodeManager!.UpdateDevice(MqttRCService.GetInstance().ServiceTokens);
-            FitLoadedFlowToViewport();
             RefreshStandaloneStartNodeSelection();
             STNodeEditorMain.ClearHistory();
             UpdateStandaloneWindowTitle(flowParam.Name);
+            FitLoadedFlowToViewport(FlowViewPreferenceStore.TemplateKey(flowParam));
         }
 
         public bool HasStandaloneChanges()
@@ -821,6 +833,7 @@ namespace ColorVision.Engine.FlowProcessing
             StopStandaloneFlow();
             ShowExecutionSummary(string.Empty);
             FlowEngineControl.FlowClear();
+            EditorCanvas.SetFlowDocumentViewKey(null);
             EditorCanvas.ResetCanvasInteractionMode();
             RefreshStandaloneStartNodeSelection();
             _standaloneNodeManager!.ClearDevice();
@@ -828,15 +841,16 @@ namespace ColorVision.Engine.FlowProcessing
             UpdateStandaloneWindowTitle(Properties.Resources.New);
         }
 
-        private void ReloadStandaloneDocument()
+        private void ReloadStandaloneDocument(bool confirmReplacement)
         {
             if (_standaloneFlowParam != null)
             {
-                TryOpenStandaloneFlowParam(_standaloneFlowParam, _saveStandaloneFlowParam, reloadSavedContent: true);
+                TryOpenStandaloneFlowParam(_standaloneFlowParam, _saveStandaloneFlowParam,
+                    reloadSavedContent: true, confirmReplacement: confirmReplacement);
             }
             else if (!string.IsNullOrEmpty(_standaloneFilePath))
             {
-                TryOpenStandaloneFile(_standaloneFilePath);
+                TryOpenStandaloneFile(_standaloneFilePath, confirmReplacement);
             }
         }
 
@@ -923,6 +937,7 @@ namespace ColorVision.Engine.FlowProcessing
             _standaloneFileContentHash = savedHash;
             _standaloneFlowParam = null;
             _standaloneDocumentName = Path.GetFileName(destination);
+            EditorCanvas.SetFlowDocumentViewKey(FlowViewPreferenceStore.FileKey(destination), carryExplicitChoice: true);
             UpdateStandaloneWindowTitle(_standaloneDocumentName);
             return true;
         }
@@ -1081,6 +1096,8 @@ namespace ColorVision.Engine.FlowProcessing
 
         private void UserControl_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
+            if (EditorCanvas.IsListView)
+                return;
             if (STNodeEditorMain.ActiveNode == null && STNodeEditorMain.GetSelectedNode().Length == 0)
             {
                 if (e.Key == Key.Add)

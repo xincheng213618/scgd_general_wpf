@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "流程编辑器的打开与保存步骤、导出/删除范围、切换提示和工作区隔离；区分当前画布与已保存模板。"
 aliases: ["流程设计","拖节点","节点参数","保存流程","ViewFlow","FlowEditorCanvas","ActiveFlowParam","FlowTemplateWorkspaceController","流程编辑器","流程引擎模板管理","自动对齐","适应全部节点"]
-code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEngineToolWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorOperations.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs"]
+code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEngineToolWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorOperations.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowRepeatRegionWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs"]
 related: ["flow.architecture","flow.editor","flow.templates","flow.session","flow.headless","ui.property-grid"]
 ---
 
@@ -13,6 +13,18 @@ related: ["flow.architecture","flow.editor","flow.templates","flow.session","flo
 使用流程编辑器创建节点图、配置参数、保存流程或打开本地画布。先确认编辑对象是数据库模板还是本地文件，再执行保存、刷新和导出。
 
 `ViewFlow` 组合 `FlowEditorCanvas`、模板工作区和执行会话；独立窗口 `FlowEngineToolWindow` 复用同一个 `ViewFlow`。底层节点与画布输入见 [ST.Library.UI](../../04-api-reference/engine-components/ST.Library.UI.md)，数据库和包格式见[模板持久化](../../04-api-reference/engine-components/template-flow-chain.md)。
+
+顶部的清单图标在图形和列表之间切换，亮起时表示当前处于列表视图。按复杂度决定默认视图时，空流程、只有首尾或一个普通步骤的流程，以及直线流程打开时默认使用列表。最多一次两路分流与汇合的流程默认使用图形，也可手动切换到列表。手动选择按流程模板或本地文件保存在当前用户的本地数据库中。含条件分支、循环、重复框或其它特殊连接时使用图形并隐藏入口。
+
+在「工作流程设置 → 流程显示」点击「按复杂度恢复默认」或「统一使用节点图」，可清除当前用户为各流程记住的视图。已打开的流程会随即切换，此后打开流程也会应用所选规则。仍可通过清单图标为单个流程重新选择视图，流程的节点、连线和未保存编辑均保留。
+
+列表按依赖顺序横排一体式步骤卡片，每步在同一张卡片内组合步骤标题与自动属性表，可以同时核对和编辑多步参数。各列宽度随窗口空间自适应放宽；放得下时整组居中，超出宽度时从左起平铺排列，选中被边缘裁切的步骤会自动滚入可视范围，已在屏内的步骤保持原地不动。在步骤标题或无需纵向滚动的卡片上滚动鼠标滚轮（或按住 Shift 滚轮）可左右浏览，长表单则在卡片内单独上下滚动。点击任意卡片右上角的说明图标可单独切换该步的节点说明，顶部的「高级」显示更多属性。
+
+需要查看或修改输入来源时，点击顶部清单图标切回节点图。缺少输入的步骤会标为「未连接」。切换视图会保留当前步骤和已编辑的参数。切回节点图后，点击节点即可打开浮动属性面板。
+
+「逻辑与」在节点图中显示和编辑，列表会跳过这一列，流程执行时仍按原连线汇合。「定时器（Timer）」用一对端口接入流程时可在列表里添加和修改等待时间，单位为毫秒。使用多对端口的定时器流程在节点图中编辑。
+
+点击「添加步骤」可直接按节点名称或分类搜索，在列表中单击或按 Enter 添加。选择器会显示插入位置。选中位置可明确接续时，系统会在该步骤后接入，否则使用流程末尾的可接续位置。在空白画布添加第一步会生成起止节点；已有首尾时会直接接到这两个节点之间。选中行的「…」菜单提供「删除步骤」，也支持右键添加或删除、按 Delete 删除。删除可明确接续的单进单出步骤会尝试接回前后节点。删除分流步骤或通向动态汇合端口的普通步骤时会移除该步骤关联的连线。添加和删除均可一次撤销。
 
 从画布右上角点击“流程处理”，在同一窗口的“预处理”和“后处理”页签管理两阶段动作。预处理面向所有流程，后处理项按流程模板绑定。主工作区和独立流程窗口都使用这个入口，旁边的齿轮打开画布设置。
 
@@ -27,7 +39,7 @@ related: ["flow.architecture","flow.editor","flow.templates","flow.session","flo
 1. 从“模板 > 流程”或左侧“工作流程”下拉框旁的齿轮打开“流程引擎模板管理”，双击目标流程进入编辑器。使用画布左上工具栏的“刷新”按当前模板重新加载画布并重新绑定服务。通过 `.stn` / `.cvflow` 文件打开的窗口则使用文件文档模式。
 2. 在画布空白处右击添加节点。选中节点后编辑属性，再核对端口连接、设备 Code 和模板绑定。
 3. 用“自动对齐”（画布内 Ctrl+L）整理位置，用“适应全部节点”查看完整图。布局和视口调整不会代替保存。
-4. 核对窗口标题及下表中的保存目标，点击“保存”。切换模板或刷新时，若画布有未保存修改，会询问保存、放弃或取消；选择保存时，需保存成功才继续。导出前仍需自行确认保存成功。
+4. 核对窗口标题及下表中的保存目标，点击“保存”。通过下拉框切换模板时，若画布有未保存修改，会询问保存、放弃或取消。点击工具栏“刷新”会直接重读已保存流程，成功后放弃当前未保存的修改。
 
 编辑完成后要运行当前画布，使用同一编辑器工具栏中工具提示为“执行流程”的按钮。“工作流程”面板也提供同名按钮。启动前提、停止行为和最终状态见[流程执行](./execution.md)；保存流程与执行流程是两个命令，执行不会替代保存。
 
@@ -44,7 +56,7 @@ ARVRPro、KB 的流程编辑按钮在未选择模板时仍可打开空白独立�
 | 保存 | `TrySave` 校验画布后写入当前已加载模板 | `SaveStandaloneDocument`：本地文件写回文件；明确以可保存模板模式打开的 `FlowParam` 才写数据库 |
 | 导出 | 在流程模板管理器选定已保存的模板并导出 | 工具栏的导出按钮调用 `SaveStandaloneDocument`，保存目标由文档模式决定 |
 | 删除 | 确认框显示已加载模板名；实际删除范围仍受共享勾选项影响 | 模板删除命令不可用 |
-| 刷新 | 确认未保存修改后从原配置库重读流程并刷新保存基线。活动运行会先停止并完成收尾 | 确认未保存修改后，从原文件或配置库重读 |
+| 刷新 | 从原配置库重读流程并刷新保存基线。活动运行会先停止并完成收尾 | 从原文件或配置库重读。尚未建立保存来源的文档保留当前草稿 |
 
 导出与删除按[模板勾选规则](../../04-api-reference/engine-components/template-flow-chain.md#导出与删除的目标选择)确定对象。模板管理器从已保存的 `DataBase64` 导出画布。
 
@@ -72,6 +84,8 @@ ARVRPro、KB 的流程编辑按钮在未选择模板时仍可打开空白独立�
 
 数组直接保存在流程中，不依赖外部文件。首次编辑默认将节点当前值填满所有轮次；可逐格手动修改、用起始值和每轮增量批量填充范围（增量 0 为统一赋值，负数为递减），也可增加一轮、删除选中轮次或调整总次数。所有节点同步调整轮次；新增项使用各节点当前默认值，减少时保留前部数据。逐轮参数编辑最多支持 100,000 轮，参数数值仍须满足设备范围；无参数数组的旧重复框运行次数不受该编辑界面上限影响。取消勾选某参数后使用节点自身固定值。对话框先编辑工作副本，确定才作为一次可撤销操作提交，取消不改变画布。
 
+在重复框编辑器左侧选中“本地设备 → 源表”节点，点击“导入 IV CSV”可读取旧 `源表[CSV]` 参数表，表头为 `No,SrcValue,LimitValue`。普通点测和使用所填源值的高级固定值模式支持导入。窗口设置中的内置扫描、仅测量和自动电阻模式会忽略所填源值，无法导入。按文件顺序将每行的源值和保护限值填入对应轮次，数据行数成为重复框的总轮数。其它节点参数按现有规则保留前部数据或用默认值补齐。源值与限值的单位随节点的源类型显示。预览逐轮参数后点“确定”并保存流程，后续运行直接读取流程内的逐轮参数。
+
 相机自动曝光开启时不允许手动曝光数组，平均次数仍可编辑；光谱自动积分开启时不允许积分时间数组；光谱设备同步频率模式会重新计算积分及平均次数，因此该模式下两项均不可逐轮覆盖。界面显示禁用原因，已保存的冲突或非法数值在执行前明确报错，不静默忽略。平均次数是设备一次节点执行内部的平均次数，与重复框轮数独立。
 
 每次运行先校验整个框并冻结参数数组，第 N 轮按索引读取本轮值，不修改节点保存的默认属性；请求记录与实际执行使用同一份节点参数快照。旧流程未保存数组时继续使用节点默认值。源表输出使用权属于整次流程，跨轮保持，供后续相机和光谱仪测量；按源表节点配置在正常完成时关闭，失败或取消始终尝试关闭，不作为轮间图像临时资源回收。
@@ -96,7 +110,7 @@ ARVRPro、KB 的流程编辑按钮在未选择模板时仍可打开空白独立�
 
 从模板管理返回时，主工作区按稳定 `FlowKey` 核对当前模板。MySQL 重排改变编号但画布内容相同时，保留编辑和撤销历史，并更新后续运行的模板编号。重排后保存内容也发生变化时，拒绝加载会保留未关联的草稿。
 
-主工作区通过下拉框切换或点击刷新前，若画布有未保存修改，会询问保存、放弃或取消。选择保存后只有保存成功才继续；取消或保存失败保留当前画布、未保存状态、撤销/重做历史和保存基线，并恢复当前模板选择。确认期间首次保存无关联模板的画布时，先建立其保存目标，再继续原来的切换请求；若期间出现更新的选择，只允许最新请求加载。新建流程已经确认过文档替换，不重复询问。
+主工作区通过下拉框切换时，若画布有未保存修改，会询问保存、放弃或取消。选择保存后只有保存成功才继续。取消或保存失败保留当前画布、未保存状态、撤销/重做历史和保存基线，并恢复当前模板选择。确认期间首次保存无关联模板的画布时，先建立其保存目标，再继续原来的切换请求。若期间出现更新的选择，只允许最新请求加载。工具栏刷新直接重读已保存的来源，尚未建立保存来源时保留草稿。
 
 关闭模板管理时先同步模板列表。当前模板仍存在且编号、已保存画布未变时，只同步模板信息与选择索引，保留编辑、撤销历史、执行摘要和视口，运行也继续。待加载的选择按 `FlowKey` 跟随重编号；目标删除或无法唯一识别时保留原画布，并拒绝这次运行请求。
 

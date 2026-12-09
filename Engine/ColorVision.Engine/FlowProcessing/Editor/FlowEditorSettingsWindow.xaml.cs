@@ -25,10 +25,12 @@ public partial class FlowEditorSettingsWindow : Window
 
     private readonly PropertyEditSession session;
     private readonly FlowEditorSettings settings;
+    private readonly FlowViewPreferenceStore viewPreferences;
 
-    internal FlowEditorSettingsWindow(FlowEditorSettings settings)
+    internal FlowEditorSettingsWindow(FlowEditorSettings settings, FlowViewPreferenceStore? viewPreferences = null)
     {
         this.settings = settings;
+        this.viewPreferences = viewPreferences ?? FlowViewPreferenceStore.Default;
         session = PropertyEditSession.Create(settings, PropertyEditorEditMode.Immediate);
         InitializeComponent();
         this.ApplyCaption();
@@ -36,6 +38,20 @@ public partial class FlowEditorSettingsWindow : Window
         PropertyChangedEventManager.AddHandler(settings, OnThemeModeChanged, nameof(FlowEditorSettings.ThemeMode));
         UpdateThemeChoices();
         RefreshColors();
+    }
+
+    private void ResetViewsToAdaptive_Click(object sender, RoutedEventArgs e) => ResetViews(useGraphByDefault: false);
+
+    private void ResetViewsToGraph_Click(object sender, RoutedEventArgs e) => ResetViews(useGraphByDefault: true);
+
+    private void ResetViews(bool useGraphByDefault)
+    {
+        bool saved = viewPreferences.TryResetAll(useGraphByDefault);
+        ViewResetStatus.Text = EngineLocalization.Get(saved
+            ? useGraphByDefault ? "Flow_ViewReset_GraphSuccess" : "Flow_ViewReset_AdaptiveSuccess"
+            : "Flow_ViewReset_Failed");
+        ViewResetStatus.SetResourceReference(TextBlock.ForegroundProperty, saved ? "CV.Text.Secondary" : "DangerBrush");
+        ViewResetStatus.Visibility = Visibility.Visible;
     }
 
     private void ThemeChoice_Click(object sender, RoutedEventArgs e)

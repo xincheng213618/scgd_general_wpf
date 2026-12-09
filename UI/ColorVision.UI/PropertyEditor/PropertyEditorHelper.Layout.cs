@@ -15,6 +15,8 @@ namespace ColorVision.UI
 {
     public static partial class PropertyEditorHelper
     {
+        private static readonly AsyncLocal<double?> PropertyLabelWidthContext = new();
+
         public static StackPanel GenPropertyEditorControl(
             object obj,
             ResourceManager? resourceManager = null,
@@ -53,8 +55,11 @@ namespace ColorVision.UI
             Action? advancedChanged = null)
         {
             var previousProvider = MetadataProviderContext.Value;
+            double? previousLabelWidth = PropertyLabelWidthContext.Value;
             if (metadataProvider != null)
                 MetadataProviderContext.Value = metadataProvider;
+            if (advancedOptions?.PropertyLabelWidth is { } labelWidth)
+                PropertyLabelWidthContext.Value = labelWidth;
 
             try
             {
@@ -64,6 +69,7 @@ namespace ColorVision.UI
             {
                 if (metadataProvider != null)
                     MetadataProviderContext.Value = previousProvider;
+                PropertyLabelWidthContext.Value = previousLabelWidth;
             }
         }
 

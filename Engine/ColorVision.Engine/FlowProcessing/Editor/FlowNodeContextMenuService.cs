@@ -12,6 +12,7 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 
 namespace ColorVision.Engine.FlowProcessing.Editor
@@ -294,8 +295,53 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private void AddNodeCreationMenuItems(ItemCollection items)
         {
-            NodeMenuCategory root = BuildNodeMenuCatalog();
-            AddNodeMenuCategories(items, root);
+            AddNodeMenuCategories(items, BuildNodeMenuCatalog(), type =>
+            {
+                STNode node = CreateInitializedNode(type, _contextCanvasPoint);
+                _nodeEditor.Nodes.Add(node);
+                _nodeEditor.SetActiveNode(node);
+            });
+        }
+
+        internal ContextMenu CreateStepMenu(Action<Type> selectStep, string? placementLabel)
+        {
+            var menu = new ContextMenu();
+            if (placementLabel != null)
+                menu.Items.Add(new MenuItem { Header = placementLabel, IsEnabled = false });
+            AddNodeMenuCategories(menu.Items, BuildNodeMenuCatalog(), selectStep, FlowListEditing.IsStepType);
+            return menu;
+        }
+
+        internal Popup CreateStepPicker(Action<Type> onChoose, string placementLabel)
+        {
+            var steps = new List<(NodeMenuCatalogEntry Entry, FlowStepPickerItem Item)>();
+            foreach (NodeMenuCatalogEntry entry in GetNodeMenuCatalogEntries())
+            {
+                if (!FlowListEditing.IsStepType(entry.NodeType) || !TryGetNodeTitle(entry.NodeType, out string title))
+                    continue;
+
+                string category = LocalizeNodeMenuPath(string.Join("/", entry.PathSegments));
+                steps.Add((entry, new FlowStepPickerItem(entry.NodeType, title, category)));
+            }
+
+            FlowStepPickerItem[] items = steps.OrderBy(step => step.Entry.CategoryOrder)
+                .ThenBy(step => step.Item.Category, LogicalStringComparer.Instance)
+                .ThenBy(step => step.Entry.NodeOrder)
+                .ThenBy(step => step.Item.Title, LogicalStringComparer.Instance)
+                .ThenBy(step => step.Item.NodeType.FullName, StringComparer.Ordinal)
+                .Select(step => step.Item)
+                .ToArray();
+            var popup = new Popup { StaysOpen = false, AllowsTransparency = true };
+            void Close() => popup.IsOpen = false;
+            var picker = new FlowStepPicker(items, placementLabel, type =>
+            {
+                Close();
+                if (_nodeEditor.EnableEdit)
+                    onChoose(type);
+            }, Close);
+            popup.Child = picker;
+            popup.Opened += (_, _) => picker.FocusSearch();
+            return popup;
         }
 
         private static IReadOnlyList<NodeMenuCatalogEntry> GetNodeMenuCatalogEntries()
@@ -395,14 +441,14 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             return resolvedTitle != null;
         }
 
-        private void AddNodeMenuCategories(ItemCollection items, NodeMenuCategory parent)
+        private void AddNodeMenuCategories(ItemCollection items, NodeMenuCategory parent, Action<Type> select, Predicate<Type>? include = null)
         {
             foreach (NodeMenuCategory category in parent.Categories
                 .OrderBy(item => item.Order)
                 .ThenBy(item => item.SortText, LogicalStringComparer.Instance))
             {
                 var categoryItem = new MenuItem { Header = category.Header };
-                AddNodeMenuCategories(categoryItem.Items, category);
+                AddNodeMenuCategories(categoryItem.Items, category, select, include);
                 if (categoryItem.Items.Count > 0)
                     items.Add(categoryItem);
             }
@@ -413,9 +459,11 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 .ThenBy(item => item.NodeType.FullName, StringComparer.Ordinal))
             {
                 Type nodeType = node.NodeType;
+                if (include != null && !include(nodeType))
+                    continue;
                 if (node.SeparatorBefore && items.Count > 0 && items[items.Count - 1] is not Separator)
                     items.Add(new Separator());
-                items.Add(CreateEditMenuItem(node.Header, () => CreateNode(nodeType)));
+                items.Add(CreateEditMenuItem(node.Header, () => select(nodeType)));
             }
         }
 
@@ -433,14 +481,12 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             }
         }
 
-        private void CreateNode(Type type)
+        internal static STNode CreateInitializedNode(Type type, System.Drawing.Point position)
         {
-            if (Activator.CreateInstance(type) is not STNode node)
-                return;
-
+            var node = (STNode)Activator.CreateInstance(type)!;
             node.Create();
-            node.Left = _contextCanvasPoint.X;
-            node.Top = _contextCanvasPoint.Y;
+            node.Left = position.X;
+            node.Top = position.Y;
             CameraNodeCreationDefaults.InitializeFromCurrentCamera(node);
 
             if (node is CVBaseServerNode serverNode)
@@ -456,8 +502,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 startNode.Port = MQTTControl.Port;
             }
 
-            _nodeEditor.Nodes.Add(node);
-            _nodeEditor.SetActiveNode(node);
+            return node;
         }
 
         public void Dispose()

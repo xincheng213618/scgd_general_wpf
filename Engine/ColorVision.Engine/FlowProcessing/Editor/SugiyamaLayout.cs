@@ -1,8 +1,10 @@
 #pragma warning disable CA1854
 using FlowEngineLib.Base;
+using FlowEngineLib.End;
 using ST.Library.UI.NodeEditor;
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 
 namespace ColorVision.Engine.FlowProcessing.Editor
@@ -455,7 +457,39 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 }
             }
 
+            AlignEndInputPorts();
             NormalizeLayoutOrigin();
+        }
+
+        private void AlignEndInputPorts()
+        {
+            // The last backward pass can move the node feeding the End after the End has been placed.
+            var incomingByEnd = _connections
+                .Where(connection => connection.Input.Owner is CVEndNode { LockLocation: false } end && _reachable.Contains(end))
+                .GroupBy(connection => (CVEndNode)connection.Input.Owner);
+
+            foreach (var incoming in incomingByEnd)
+            {
+                CVEndNode end = incoming.Key;
+                ConnectionInfo[] links = incoming.Take(2).ToArray();
+                if (links.Length != 1 || links[0].Input != end.m_in_start)
+                    continue;
+
+                STNodeOption input = links[0].Input;
+                STNodeOption output = links[0].Output;
+                if (!_reachable.Contains(output.Owner) || output.DotLeft + output.DotSize >= input.DotLeft - 1)
+                    continue;
+
+                int deltaY = (output.DotTop + output.DotSize / 2) - (input.DotTop + input.DotSize / 2);
+                if (deltaY == 0)
+                    continue;
+
+                Rectangle candidate = end.Rectangle;
+                candidate.Offset(0, deltaY);
+                var canvasNodes = end.Owner?.Nodes.Cast<STNode>() ?? _reachable;
+                if (!canvasNodes.Any(node => node != end && IntersectsWithMargin(candidate, node.Rectangle)))
+                    end.Top = candidate.Top;
+            }
         }
 
         private void InitialStackLayers()
@@ -1371,7 +1405,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             node.Top = y;
 
             int guard = 0;
-            while (placed.Any(other => IntersectsWithMargin(node, other)) && guard < _reachable.Count)
+            while (placed.Any(other => IntersectsWithMargin(node.Rectangle, other.Rectangle)) && guard < _reachable.Count)
             {
                 node.Top += GetLayoutHeight(node) + Math.Max(25, _verticalSpacing / 2);
                 guard++;
@@ -1380,14 +1414,10 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             placed.Add(node);
         }
 
-        private static bool IntersectsWithMargin(STNode a, STNode b)
+        private static bool IntersectsWithMargin(Rectangle a, Rectangle b)
         {
-            const int marginX = 24;
-            const int marginY = 18;
-            return a.Left - marginX < b.Left + b.Width
-                && a.Left + a.Width + marginX > b.Left
-                && a.Top - marginY < b.Top + b.Height
-                && a.Top + a.Height + marginY > b.Top;
+            a.Inflate(24, 18);
+            return a.IntersectsWith(b);
         }
 
         private STNode? FindMajorMergeNode()

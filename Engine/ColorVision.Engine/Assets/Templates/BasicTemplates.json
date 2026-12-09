@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "content_version": "2026.10.24",
+  "content_version": "2026.12.08",
   "presets": [
     {
       "id": "pg-power-on",
@@ -1449,6 +1449,65 @@
           "Start：在流程编辑器使用运行命令启动，无需为开始节点配置 MQTT 连接。",
           "通用传感器：选择本机传感器设备，核对 TCP/串口连接参数。",
           "先从传感器模板新建适用协议的指令模板，再在流程节点选择；PG 文本与 SA 灯控等协议须与设备匹配。"
+        ],
+        "start": "mqtt"
+      }
+    },
+    {
+      "id": "flow-camera-tv-distortion",
+      "template_code": "flow",
+      "title": "拍照与 TV 畸变",
+      "description": "Start → L/BV 相机 → AI 畸变算法 → End。",
+      "category": "畸变",
+      "suggested_name": "Camera_TV_Distortion_Flow",
+      "module_guide": "模板 → 流程 → 新建，选中本流程。创建后双击打开，可在工具栏切换图形和列表。",
+      "device_guide": "运行前绑定本机相机和算法服务，并选择对应的畸变参数模板。",
+      "purpose": "从相机采集一张图像，交给 AI 畸变算法测量。",
+      "payload": {
+        "version": 1,
+        "kind": "flow-recipe",
+        "stages": [
+          { "type": "lv-camera", "name": "L/BV 相机" },
+          { "type": "ai-distortion", "name": "AI 畸变算法" }
+        ],
+        "setup": [
+          "确认统一 MQTT 连接和对应服务已就绪。",
+          "L/BV 相机选择本机设备，核对曝光、增益、平均次数和校正模板。",
+          "AI 算法选择算法设备及适用于当前图案的 TV 畸变参数模板。"
+        ],
+        "start": "mqtt"
+      }
+    },
+    {
+      "id": "flow-camera-mtf-roi",
+      "template_code": "flow",
+      "title": "拍照、布点与 MTF",
+      "description": "相机图像送往关注点布点和 AI 算法，布点结果接入 AI 的 ROI 输入。",
+      "category": "MTF",
+      "suggested_name": "Camera_MTF_ROI_Flow",
+      "module_guide": "模板 → 流程 → 新建，选中本流程。创建后双击打开，可在工具栏切换图形和列表。",
+      "device_guide": "运行前绑定本机相机和算法服务，并选择对应的布点与 MTF 参数模板。",
+      "purpose": "用同一张相机图像生成 ROI，结合原图和 ROI 测量 MTF。",
+      "payload": {
+        "version": 1,
+        "kind": "flow-recipe",
+        "stages": [
+          { "type": "lv-camera", "name": "L/BV 相机" },
+          { "type": "build-poi", "name": "关注点布点", "row": 1 },
+          { "type": "ai-mtf-roi", "name": "AI算法2" }
+        ],
+        "links": [
+          { "from": "开始", "output": "OUT_START", "to": "L/BV 相机", "input": "IN" },
+          { "from": "L/BV 相机", "output": "OUT", "to": "关注点布点", "input": "IN" },
+          { "from": "L/BV 相机", "output": "OUT", "to": "AI算法2", "input": "IN_IMG" },
+          { "from": "关注点布点", "output": "OUT", "to": "AI算法2", "input": "IN_ROI" },
+          { "from": "AI算法2", "output": "OUT", "to": "结束", "input": "IN" }
+        ],
+        "setup": [
+          "确认统一 MQTT 连接和对应服务已就绪。",
+          "L/BV 相机选择本机设备，核对曝光、增益、平均次数和校正模板。",
+          "关注点布点选择算法设备，按图案配置布点参数及数据库输出。",
+          "AI 算法2 选择算法设备和 MTF 参数模板，保留图像与 ROI 两路输入。"
         ],
         "start": "mqtt"
       }

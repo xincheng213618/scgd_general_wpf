@@ -5,9 +5,38 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:engine="clr-namespace:ColorVision.Engine"
              xmlns:local="clr-namespace:ColorVision.Engine.FlowProcessing.Editor"
+             xmlns:sys="clr-namespace:System;assembly=mscorlib"
              xmlns:st="clr-namespace:ST.Library.UI.NodeEditor;assembly=ST.Library.UI"
              mc:Ignorable="d"
              d:DesignHeight="600" d:DesignWidth="1000">
+    <UserControl.Resources>
+        <SolidColorBrush x:Key="FlowList.Background" Color="#EFF3F8"/>
+        <SolidColorBrush x:Key="FlowList.CardBackground" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="FlowList.CardHeaderBackground" Color="#F7F9FC"/>
+        <SolidColorBrush x:Key="FlowList.CardHeaderHoverBackground" Color="#EDF2F8"/>
+        <SolidColorBrush x:Key="FlowList.CardHeaderSelectedBackground" Color="#E6F1FC"/>
+        <SolidColorBrush x:Key="FlowList.CardBorder" Color="#D5DEE8"/>
+        <SolidColorBrush x:Key="FlowList.HeaderDivider" Color="#E5ECF3"/>
+        <SolidColorBrush x:Key="FlowList.BadgeBackground" Color="#E4EBF3"/>
+        <SolidColorBrush x:Key="FlowList.BadgeForeground" Color="#4A5568"/>
+        <SolidColorBrush x:Key="FlowList.ConnectorBrush" Color="#94A3B8"/>
+        <SolidColorBrush x:Key="FlowList.ScrollThumb" Color="#94A3B8"/>
+        <Style x:Key="FlowFloatingToolbarSurfaceStyle" TargetType="{x:Type Border}">
+            <Setter Property="Background" Value="{DynamicResource GlobalBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource GlobalBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Opacity" Value="0.82"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Visibility, ElementName=FlowListSurface}" Value="{x:Static Visibility.Visible}">
+                    <Setter Property="Background" Value="{DynamicResource FlowList.CardBackground}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource FlowList.CardBorder}"/>
+                    <Setter Property="Opacity" Value="1"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
     <Grid>
         <st:STNodeEditor x:Name="STNodeEditorMain"
                          LimitCanvasToContentBounds="False"
@@ -20,6 +49,517 @@
                          HorizontalAlignment="Stretch"
                          VerticalAlignment="Stretch"/>
 
+        <Grid x:Name="FlowListSurface" Visibility="Collapsed" Background="{DynamicResource FlowList.Background}"
+              PreviewMouseRightButtonUp="FlowList_RightButtonUp">
+            <Grid.Resources>
+                <Style x:Key="FlowListPageRepeatButton" TargetType="{x:Type RepeatButton}">
+                    <Setter Property="OverridesDefaultStyle" Value="True"/>
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Focusable" Value="False"/>
+                    <Setter Property="IsTabStop" Value="False"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                <Border Background="Transparent"/>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+
+                <Style x:Key="FlowListScrollThumb" TargetType="{x:Type Thumb}">
+                    <Setter Property="OverridesDefaultStyle" Value="True"/>
+                    <Setter Property="IsTabStop" Value="False"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                <Border x:Name="ThumbSurface" CornerRadius="4"
+                                        Background="{DynamicResource FlowList.ScrollThumb}" Opacity="0.52"
+                                        SnapsToDevicePixels="True"/>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="ThumbSurface" Property="Opacity" Value="0.82"/>
+                                    </Trigger>
+                                    <Trigger Property="IsDragging" Value="True">
+                                        <Setter TargetName="ThumbSurface" Property="Opacity" Value="1"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+
+                <Style TargetType="{x:Type ScrollBar}">
+                    <Setter Property="OverridesDefaultStyle" Value="True"/>
+                    <Setter Property="Stylus.IsPressAndHoldEnabled" Value="False"/>
+                    <Setter Property="Stylus.IsFlicksEnabled" Value="False"/>
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Width" Value="6"/>
+                    <Setter Property="MinWidth" Value="6"/>
+                    <Setter Property="Margin" Value="1,3,1,3"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type ScrollBar}">
+                                <Grid Background="Transparent" SnapsToDevicePixels="True">
+                                    <Track x:Name="PART_Track" IsDirectionReversed="True" IsEnabled="{TemplateBinding IsMouseOver}">
+                                        <Track.DecreaseRepeatButton>
+                                            <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageUpCommand"/>
+                                        </Track.DecreaseRepeatButton>
+                                        <Track.IncreaseRepeatButton>
+                                            <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageDownCommand"/>
+                                        </Track.IncreaseRepeatButton>
+                                        <Track.Thumb>
+                                            <Thumb Style="{StaticResource FlowListScrollThumb}"/>
+                                        </Track.Thumb>
+                                    </Track>
+                                </Grid>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                    <Style.Triggers>
+                        <Trigger Property="Orientation" Value="Horizontal">
+                            <Setter Property="Width" Value="Auto"/>
+                            <Setter Property="MinWidth" Value="0"/>
+                            <Setter Property="Height" Value="8"/>
+                            <Setter Property="MinHeight" Value="8"/>
+                            <Setter Property="Margin" Value="2,6,2,0"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="{x:Type ScrollBar}">
+                                        <Grid Background="Transparent" SnapsToDevicePixels="True">
+                                            <Track x:Name="PART_Track" IsDirectionReversed="False" IsEnabled="{TemplateBinding IsMouseOver}">
+                                                <Track.DecreaseRepeatButton>
+                                                    <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageLeftCommand"/>
+                                                </Track.DecreaseRepeatButton>
+                                                <Track.IncreaseRepeatButton>
+                                                    <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageRightCommand"/>
+                                                </Track.IncreaseRepeatButton>
+                                                <Track.Thumb>
+                                                    <Thumb Style="{StaticResource FlowListScrollThumb}"/>
+                                                </Track.Thumb>
+                                            </Track>
+                                        </Grid>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+
+                <Style x:Key="FlowListToolbarToggleStyle" TargetType="{x:Type ToggleButton}">
+                    <Setter Property="Height" Value="28"/>
+                    <Setter Property="Padding" Value="10,0"/>
+                    <Setter Property="Background" Value="{DynamicResource FlowList.CardBackground}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource FlowList.CardBorder}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+                    <Setter Property="BorderThickness" Value="1"/>
+                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type ToggleButton}">
+                                <Border x:Name="PillSurface"
+                                        Background="{TemplateBinding Background}"
+                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                        CornerRadius="6"
+                                        Padding="{TemplateBinding Padding}"
+                                        SnapsToDevicePixels="True">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="PillSurface" Property="Background" Value="{DynamicResource FlowList.CardHeaderHoverBackground}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="PillSurface" Property="Background" Value="{DynamicResource FlowList.CardHeaderSelectedBackground}"/>
+                                        <Setter TargetName="PillSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="PillSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter TargetName="PillSurface" Property="Opacity" Value="0.45"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+
+                <Style x:Key="FlowListAddStepButtonStyle" TargetType="{x:Type Button}">
+                    <Setter Property="Height" Value="28"/>
+                    <Setter Property="Padding" Value="12,0"/>
+                    <Setter Property="Background" Value="{DynamicResource CV.Accent.Primary}"/>
+                    <Setter Property="Foreground" Value="White"/>
+                    <Setter Property="BorderThickness" Value="0"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type Button}">
+                                <Border x:Name="ActionSurface"
+                                        Background="{TemplateBinding Background}"
+                                        CornerRadius="6"
+                                        Padding="{TemplateBinding Padding}"
+                                        SnapsToDevicePixels="True">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="ActionSurface" Property="Opacity" Value="0.9"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="ActionSurface" Property="Opacity" Value="0.78"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="ActionSurface" Property="BorderBrush" Value="{DynamicResource CV.Text.Primary}"/>
+                                        <Setter TargetName="ActionSurface" Property="BorderThickness" Value="1"/>
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter TargetName="ActionSurface" Property="Opacity" Value="0.42"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+
+                <Style x:Key="FlowStepHeaderDocToggleStyle" TargetType="{x:Type ToggleButton}">
+                    <Setter Property="Width" Value="24"/>
+                    <Setter Property="Height" Value="24"/>
+                    <Setter Property="Padding" Value="0"/>
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
+                    <Setter Property="BorderThickness" Value="1"/>
+                    <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
+                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type ToggleButton}">
+                                <Border x:Name="DocSurface"
+                                        Background="{TemplateBinding Background}"
+                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                        CornerRadius="4"
+                                        SnapsToDevicePixels="True">
+                                    <TextBlock Text="&#xE946;"
+                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                               FontSize="12.5"
+                                               Foreground="{TemplateBinding Foreground}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="DocSurface" Property="Background" Value="{DynamicResource CV.Surface.WorkspaceHover}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="DocSurface" Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
+                                        <Setter TargetName="DocSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="DocSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Grid.Resources>
+
+            <Grid x:Name="FlowListLayout" Margin="20,63,20,16" HorizontalAlignment="Center">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <DockPanel Margin="0,0,0,10">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <ToggleButton x:Name="ListAdvancedButton"
+                                      Style="{StaticResource FlowListToolbarToggleStyle}"
+                                      Margin="0,0,8,0"
+                                      Click="ListAdvanced_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <Canvas Width="14" Height="14" Margin="0,0,5,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                    <Line X1="1.5" X2="12.5" Y1="3" Y2="3"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"
+                                          StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    <Ellipse Canvas.Left="8" Canvas.Top="1" Width="4" Height="4"
+                                             Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"/>
+                                    <Line X1="1.5" X2="12.5" Y1="7" Y2="7"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"
+                                          StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    <Ellipse Canvas.Left="3" Canvas.Top="5" Width="4" Height="4"
+                                             Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"/>
+                                    <Line X1="1.5" X2="12.5" Y1="11" Y2="11"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"
+                                          StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    <Ellipse Canvas.Left="7" Canvas.Top="9" Width="4" Height="4"
+                                             Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"/>
+                                </Canvas>
+                                <TextBlock Text="{engine:EngineLang 高级}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <Button x:Name="AddFlowStepButton"
+                                Style="{StaticResource FlowListAddStepButtonStyle}"
+                                AutomationProperties.Name="{engine:EngineLang 添加步骤}"
+                                Click="AddFlowStep_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE710;"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                           FontSize="11.5"
+                                           Margin="0,0,5,0"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="{engine:EngineLang 添加步骤}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{engine:EngineLang 流程步骤}"
+                                   FontSize="15.5"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource CV.Text.Primary}"/>
+                        <Border x:Name="FlowStepCountBadge"
+                                Margin="8,0,0,0"
+                                Padding="7,1"
+                                CornerRadius="9"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource FlowList.BadgeBackground}"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="FlowStepCountText"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource FlowList.BadgeForeground}"/>
+                        </Border>
+                    </StackPanel>
+                </DockPanel>
+                <Border Grid.Row="1"
+                        Margin="0,0,0,10"
+                        Padding="12,8"
+                        CornerRadius="7"
+                        Background="{DynamicResource FlowList.CardBackground}"
+                        BorderBrush="{DynamicResource FlowList.CardBorder}"
+                        BorderThickness="1"
+                        Visibility="{Binding Visibility, ElementName=FlowListNotice}">
+                    <TextBlock x:Name="FlowListNotice"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource CV.Text.Secondary}"
+                               Visibility="Collapsed"/>
+                </Border>
+                <ListBox x:Name="FlowStepsList"
+                         Grid.Row="2"
+                         BorderThickness="0"
+                         Padding="0"
+                         Background="Transparent"
+                         HorizontalAlignment="Center"
+                         PreviewMouseWheel="FlowStepsList_MouseWheel"
+                         AutomationProperties.Name="{engine:EngineLang 流程步骤}"
+                         ScrollViewer.CanContentScroll="False"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                         ScrollViewer.PanningMode="HorizontalOnly"
+                         PreviewMouseDown="FlowStepsList_PreviewMouseDown"
+                         GotKeyboardFocus="FlowStepsList_GotKeyboardFocus"
+                         SelectionChanged="FlowStepsList_SelectionChanged">
+                    <ListBox.Resources>
+                        <sys:Double x:Key="FlowColumnWidth">332</sys:Double>
+                    </ListBox.Resources>
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="0"/>
+                            <Setter Property="Margin" Value="0"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Grid Margin="0,0,0,2" VerticalAlignment="Stretch">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="StepCard"
+                                                    Width="{DynamicResource FlowColumnWidth}"
+                                                    VerticalAlignment="Top"
+                                                    Background="{DynamicResource FlowList.CardBackground}"
+                                                    BorderBrush="{DynamicResource FlowList.CardBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="8"
+                                                    SnapsToDevicePixels="True">
+                                                <Grid>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="*"/>
+                                                    </Grid.RowDefinitions>
+                                                    <Border x:Name="StepHeader"
+                                                            MinHeight="60"
+                                                            Padding="12,8,8,8"
+                                                            CornerRadius="7,7,0,0"
+                                                            Background="{DynamicResource FlowList.CardHeaderBackground}"
+                                                            BorderBrush="{DynamicResource FlowList.HeaderDivider}"
+                                                            BorderThickness="0,0,0,1"
+                                                            MouseWheel="FlowStepsList_MouseWheel">
+                                                        <DockPanel>
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                                <ToggleButton x:Name="StepDocumentationButton"
+                                                                              Style="{StaticResource FlowStepHeaderDocToggleStyle}"
+                                                                              IsChecked="{Binding ShowsDocumentation, Mode=TwoWay}"
+                                                                              Click="FlowStepDocumentation_Click"
+                                                                              ToolTip="{engine:EngineLang Flow_NodeInspector_Documentation}"
+                                                                              AutomationProperties.Name="{engine:EngineLang Flow_NodeInspector_Documentation}"/>
+                                                                <Button x:Name="StepActions"
+                                                                        Content="&#xE712;"
+                                                                        Margin="2,0,0,0"
+                                                                        Style="{DynamicResource CV.Button.WorkspaceIcon}"
+                                                                        Click="FlowStepActions_Click"
+                                                                        ToolTip="{engine:EngineLang 步骤操作}"
+                                                                        AutomationProperties.Name="{engine:EngineLang 步骤操作}"/>
+                                                            </StackPanel>
+                                                            <Grid VerticalAlignment="Center">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border x:Name="StepBadge"
+                                                                        MinWidth="24"
+                                                                        Height="22"
+                                                                        Padding="5,0"
+                                                                        Margin="0,1,9,0"
+                                                                        CornerRadius="5"
+                                                                        VerticalAlignment="Top"
+                                                                        Background="{DynamicResource FlowList.BadgeBackground}">
+                                                                    <TextBlock x:Name="StepNumberText"
+                                                                               Text="{Binding Number, StringFormat={}{0:D2}}"
+                                                                               FontSize="11.5"
+                                                                               FontWeight="SemiBold"
+                                                                               HorizontalAlignment="Center"
+                                                                               VerticalAlignment="Center"
+                                                                               Foreground="{DynamicResource FlowList.BadgeForeground}"/>
+                                                                </Border>
+                                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding Title}"
+                                                                               FontSize="14"
+                                                                               FontWeight="SemiBold"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               ToolTip="{Binding Title}"
+                                                                               Foreground="{DynamicResource CV.Text.Primary}"/>
+                                                                    <TextBlock x:Name="StepSummary"
+                                                                               Text="{Binding Summary}"
+                                                                               FontSize="12"
+                                                                               Margin="0,2,0,0"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               ToolTip="{Binding Summary}"
+                                                                               Foreground="{DynamicResource CV.Text.Secondary}"/>
+                                                                </StackPanel>
+                                                            </Grid>
+                                                        </DockPanel>
+                                                    </Border>
+                                                    <Border x:Name="SelectionAccentBar"
+                                                            Grid.Row="0"
+                                                            Height="3"
+                                                            VerticalAlignment="Top"
+                                                            CornerRadius="7,7,0,0"
+                                                            Background="{DynamicResource CV.Accent.Primary}"
+                                                            IsHitTestVisible="False"
+                                                            Visibility="Collapsed"/>
+                                                    <Border x:Name="ParameterColumn"
+                                                            Grid.Row="1"
+                                                            Background="Transparent"
+                                                            CornerRadius="0,0,7,7">
+                                                        <ScrollViewer x:Name="StepScroll"
+                                                                      PanningMode="VerticalOnly"
+                                                                      VerticalScrollBarVisibility="Auto"
+                                                                      HorizontalScrollBarVisibility="Disabled"
+                                                                      PreviewMouseWheel="FlowStepScroll_PreviewMouseWheel"
+                                                                      Padding="10,8,8,10">
+                                                            <ContentPresenter x:Name="StepContent"/>
+                                                        </ScrollViewer>
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                            <Grid x:Name="StepConnector"
+                                                  Grid.Column="1"
+                                                  Width="20"
+                                                  Height="60"
+                                                  VerticalAlignment="Top"
+                                                  Background="Transparent"
+                                                  MouseWheel="FlowStepsList_MouseWheel">
+                                                <Path Data="M 3,10 H 16 M 12,6 L 16.5,10 L 12,14"
+                                                      Width="20"
+                                                      Height="20"
+                                                      Stroke="{DynamicResource FlowList.ConnectorBrush}"
+                                                      StrokeThickness="1.5"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round"
+                                                      HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center"
+                                                      IsHitTestVisible="False"/>
+                                            </Grid>
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger SourceName="StepHeader" Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="StepHeader" Property="Background" Value="{DynamicResource FlowList.CardHeaderHoverBackground}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="StepCard" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                                <Setter TargetName="SelectionAccentBar" Property="Visibility" Value="Visible"/>
+                                                <Setter TargetName="StepHeader" Property="Background" Value="{DynamicResource FlowList.CardHeaderSelectedBackground}"/>
+                                                <Setter TargetName="StepBadge" Property="Background" Value="{DynamicResource CV.Accent.Primary}"/>
+                                                <Setter TargetName="StepNumberText" Property="Foreground" Value="White"/>
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding Summary}" Value="">
+                                                <Setter TargetName="StepSummary" Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding HasMissingInput}" Value="True">
+                                                <Setter TargetName="StepSummary" Property="Visibility" Value="Visible"/>
+                                                <Setter TargetName="StepSummary" Property="Text" Value="{engine:EngineLang 未连接}"/>
+                                                <Setter TargetName="StepSummary" Property="Foreground" Value="{DynamicResource CV.Status.Error}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CanDelete}" Value="False">
+                                                <Setter TargetName="StepActions" Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsLast}" Value="True">
+                                                <Setter TargetName="StepConnector" Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <ContentPresenter x:Name="Parameters" Content="{Binding Configuration}"/>
+                                <ContentPresenter x:Name="Help" Visibility="Collapsed"/>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding ShowsDocumentation}" Value="True">
+                                    <Setter TargetName="Parameters" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="Help" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="Help" Property="Content" Value="{Binding Documentation}"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </Grid>
+
         <Grid Margin="0,10,10,0" VerticalAlignment="Top" Panel.ZIndex="20">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -29,12 +569,64 @@
                   HorizontalAlignment="Center"
                   VerticalAlignment="Top"
                   Panel.ZIndex="20">
-                <Border Background="{DynamicResource GlobalBackground}"
-                        BorderBrush="{DynamicResource GlobalBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="7"
-                        Opacity="0.82"/>
+                <Border Style="{StaticResource FlowFloatingToolbarSurfaceStyle}"/>
                 <StackPanel Orientation="Horizontal" Margin="5">
+                    <ToggleButton x:Name="FlowViewSelector" Width="38" Height="32" Margin="2,0,6,0"
+                                  AutomationProperties.Name="{engine:EngineLang Flow_ViewSelector_List}"
+                                  AutomationProperties.HelpText="{engine:EngineLang Flow_ViewSelector_ShowList}"
+                                  ToolTip="{engine:EngineLang Flow_ViewSelector_ShowList}"
+                                  Visibility="Collapsed" FocusVisualStyle="{x:Null}" Click="FlowViewSelector_Click">
+                        <ToggleButton.Template>
+                            <ControlTemplate TargetType="ToggleButton">
+                                <Border x:Name="ModeSurface" Background="{DynamicResource CV.Surface.Control}"
+                                        BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"
+                                        CornerRadius="6" SnapsToDevicePixels="True">
+                                    <Grid IsHitTestVisible="False">
+                                        <Border x:Name="ModeFeedback" Background="{DynamicResource CV.Text.Primary}"
+                                                CornerRadius="5" Opacity="0"/>
+                                        <Grid Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Path x:Name="ModeListLines" Data="M 8,5 H 17.5 M 8,10 H 17.5 M 8,15 H 17.5"
+                                                  Stroke="{DynamicResource CV.Text.Primary}" StrokeThickness="1.6"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                            <Path x:Name="ModeListBullets" Stroke="{DynamicResource CV.Text.Primary}"
+                                                  StrokeThickness="1.4" Fill="Transparent">
+                                                <Path.Data>
+                                                    <GeometryGroup>
+                                                        <EllipseGeometry Center="3.5,5" RadiusX="1.25" RadiusY="1.25"/>
+                                                        <EllipseGeometry Center="3.5,10" RadiusX="1.25" RadiusY="1.25"/>
+                                                        <EllipseGeometry Center="3.5,15" RadiusX="1.25" RadiusY="1.25"/>
+                                                    </GeometryGroup>
+                                                </Path.Data>
+                                            </Path>
+                                        </Grid>
+                                    </Grid>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="ModeSurface" Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
+                                        <Setter TargetName="ModeSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        <Setter TargetName="ModeFeedback" Property="Background" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        <Setter TargetName="ModeListLines" Property="Stroke" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        <Setter TargetName="ModeListBullets" Property="Stroke" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        <Setter TargetName="ModeListBullets" Property="Fill" Value="{DynamicResource CV.Accent.Primary}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="ModeFeedback" Property="Opacity" Value="0.07"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="ModeFeedback" Property="Opacity" Value="0.14"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="ModeSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        <Setter TargetName="ModeSurface" Property="BorderThickness" Value="2"/>
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter TargetName="ModeSurface" Property="Opacity" Value="0.45"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </ToggleButton.Template>
+                    </ToggleButton>
                     <ContentPresenter Content="{Binding ToolbarContent, RelativeSource={RelativeSource AncestorType={x:Type local:FlowEditorCanvas}}}"
                                       VerticalAlignment="Center"/>
                     <ToggleButton x:Name="CanvasDragLockButton"
@@ -65,8 +657,7 @@
             </Grid>
 
             <Grid Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Top">
-                <Border Background="{DynamicResource GlobalBackground}" BorderBrush="{DynamicResource GlobalBorderBrush}"
-                        BorderThickness="1" CornerRadius="7" Opacity="0.82"/>
+                <Border Style="{StaticResource FlowFloatingToolbarSurfaceStyle}"/>
                 <StackPanel Orientation="Horizontal" Margin="4">
                     <ContentPresenter Content="{Binding RightToolbarContent, RelativeSource={RelativeSource AncestorType={x:Type local:FlowEditorCanvas}}}"
                                       VerticalAlignment="Center"/>
@@ -150,13 +741,11 @@
                                        Foreground="{DynamicResource GlobalTextBrush}"/>
                         </DockPanel>
                     </Border>
-                    <ScrollViewer Grid.Row="1"
+                    <ScrollViewer x:Name="InspectorScroll" Grid.Row="1"
                                   HorizontalScrollBarVisibility="Disabled"
                                   VerticalScrollBarVisibility="Auto"
                                   Background="Transparent">
-                        <StackPanel x:Name="NodePropertyPanelContent"
-                                    Orientation="Vertical"
-                                    Margin="5"/>
+                        <StackPanel x:Name="NodePropertyPanelContent" Margin="5"/>
                     </ScrollViewer>
                 </Grid>
             </Grid>

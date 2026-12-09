@@ -3242,7 +3242,10 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		UpdateAnimationTimerState();
 	}
 
-	public STNode SetActiveNode(STNode node)
+	public STNode SetActiveNode(STNode node) => SetActiveNode(node, bringToFront: true);
+
+	/// <summary>Activates a node and optionally brings it to the front of the canvas.</summary>
+	public STNode SetActiveNode(STNode node, bool bringToFront)
 	{
 		if (node != null && !_Nodes.Contains(node))
 		{
@@ -3253,7 +3256,8 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		{
 			if (node != null)
 			{
-				_Nodes.MoveToEnd(node);
+				if (bringToFront)
+					_Nodes.MoveToEnd(node);
 				node.IsActive = true;
 				node.SetSelected(bSelected: true, bRedraw: false);
 				node.OnGotFocus(EventArgs.Empty);

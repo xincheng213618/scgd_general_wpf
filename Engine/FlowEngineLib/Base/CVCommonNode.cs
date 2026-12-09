@@ -165,6 +165,12 @@ public partial class CVCommonNode : STNode
 		return string.Empty;
 	}
 
+	public string GetCompactSummary()
+	{
+		string value = GetCompactSummaryValue();
+		return string.IsNullOrWhiteSpace(value) ? string.Empty : (GetCompactSummaryLabel().TrimEnd() + " " + value).Trim();
+	}
+
 	protected virtual int MinimumNodeWidth => StandardNodeWidth;
 
 	protected bool ShouldDrawCompactSummary()

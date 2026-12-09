@@ -84,6 +84,24 @@
             <StackPanel>
                 <Border Style="{StaticResource SettingsCard}">
                     <StackPanel>
+                        <TextBlock Text="{engine:EngineLang Flow_ViewReset_Heading}" Style="{StaticResource SectionHeading}"/>
+                        <TextBlock Text="{engine:EngineLang Flow_ViewReset_Description}"
+                                   Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                        <WrapPanel>
+                            <Button x:Name="ResetViewsToAdaptiveButton" Style="{DynamicResource CV.Button.Secondary}"
+                                    Content="{engine:EngineLang Flow_ViewReset_Adaptive}" MinWidth="0" Margin="0,0,8,0"
+                                    Click="ResetViewsToAdaptive_Click"/>
+                            <Button x:Name="ResetViewsToGraphButton" Style="{DynamicResource CV.Button.Secondary}"
+                                    Content="{engine:EngineLang Flow_ViewReset_Graph}" MinWidth="0"
+                                    Click="ResetViewsToGraph_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="ViewResetStatus" Visibility="Collapsed" Margin="0,8,0,0"
+                                   TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource SettingsCard}" Margin="0,10,0,0">
+                    <StackPanel>
                         <TextBlock Text="{engine:EngineLang 画布主题}" Style="{StaticResource SectionHeading}"
                                    ToolTip="{engine:EngineLang Key='默认跟随软件主题。选择浅色、深色或自定义配色后，仅改变流程编辑器的显示。'}"/>
                         <UniformGrid x:Name="ThemeChoices" Columns="2">

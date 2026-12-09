@@ -1,3 +1,4 @@
+using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
@@ -168,6 +169,7 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
             }
             _flowEngineManager.SelectedFlowParam = null;
             _view.SetDocumentBaseline(null);
+            _view.EditorCanvas.SetFlowDocumentViewKey(null);
             if (RequestedTemplateId == null && !unavailable)
                 UpdateSelectedTemplateIndex(null);
             if (_workspaceState.IsPending)
@@ -417,7 +419,6 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
             serverNodes.Clear();
             _resetNodeTitleProgress();
             _view.SetDocumentBaseline(flowParam);
-            _view.FitLoadedFlowToViewport();
             RefreshStartNodeSelection();
 
             lock (_selectionSync)
@@ -439,6 +440,7 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
             _view.STNodeEditorMain.Invalidate();
             _flowEngineManager.Copilot.PublishContext();
             CompleteLoadedSelection(generation, flowParam, selectedTemplate);
+            _view.FitLoadedFlowToViewport(FlowViewPreferenceStore.TemplateKey(flowParam));
             return LoadedSelectionResult(generation, flowParam);
         }
         catch (Exception ex)
@@ -713,6 +715,7 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
 
         _resetNodeTitleProgress();
         _view.FlowEngineControl.LoadFromBase64(string.Empty);
+        _view.EditorCanvas.SetFlowDocumentViewKey(FlowViewPreferenceStore.TemplateKey(flowParam));
         _view.EditorCanvas.ResetCanvasInteractionMode();
         _view.SetDocumentBaseline(flowParam);
         RefreshStartNodeSelection();

@@ -34,6 +34,8 @@ internal class Timer : CVCommonNode, ISTNodeHub
         TitleColor = Color.FromArgb(200, Color.DarkOrange);
     }
 
+    protected override string GetCompactSummaryValue() => $"{Time} ms";
+
     private void InputDataTransfer(object sender, STNodeOptionEventArgs e)
     {
         int index = InputOptions.IndexOf((STNodeOption)sender);

@@ -55,24 +55,23 @@ public sealed class STNodeHubPorts
     {
         var input = (STNodeOption)sender;
         int index = node.InputOptions.IndexOf(input);
-        if (input.DataType == typeof(object))
-        {
+        var output = node.OutputOptions[index];
+        bool newPair = input.DataType == typeof(object);
+        if (newPair)
             input.DataType = e.TargetOption.DataType;
-            node.OutputOptions[index].DataType = input.DataType;
-            EnsureSpare();
-        }
-        else
-        {
-            node.OutputOptions[index].TransferData(e.TargetOption.Data);
-        }
+        output.DataType = input.DataType;
+        // Undo and redo can restore an already typed option before raising Connected.
+        EnsureSpare();
+        if (!newPair)
+            output.TransferData(e.TargetOption.Data);
     }
 
     public void OutputConnected(object sender, STNodeOptionEventArgs e)
     {
         var output = (STNodeOption)sender;
         int index = node.OutputOptions.IndexOf(output);
-        if (node.InputOptions[index].DataType != typeof(object)) return;
-        output.DataType = e.TargetOption.DataType;
+        if (output.DataType == typeof(object))
+            output.DataType = e.TargetOption.DataType;
         node.InputOptions[index].DataType = output.DataType;
         EnsureSpare();
     }

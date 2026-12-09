@@ -35,6 +35,11 @@
                     <TextBlock x:Name="NodeTitle" FontSize="17" FontWeight="SemiBold"/>
                     <WrapPanel x:Name="ParameterOptions" Margin="0,8,0,0"/>
                     <TextBlock x:Name="UnavailableText" Margin="0,6,0,0" TextWrapping="Wrap" Opacity="0.75"/>
+                    <StackPanel x:Name="IvCsvImportOptions" Visibility="Collapsed" Margin="0,8,0,0">
+                        <Button x:Name="ImportIvCsvButton" Content="{i18n:EngineLang Key='导入 IV CSV'}" Click="ImportIvCsv_Click"
+                                HorizontalAlignment="Left" Padding="10,4" AutomationProperties.HelpText="{i18n:EngineLang Key='读取旧源表 CSV 的 No、SrcValue 和 LimitValue 列。'}"/>
+                        <TextBlock x:Name="IvCsvStatusText" Margin="0,6,0,0" TextWrapping="Wrap" Opacity="0.75" Visibility="Collapsed"/>
+                    </StackPanel>
                 </StackPanel>
                 <WrapPanel Grid.Row="1" Margin="0,0,0,10" VerticalAlignment="Center">
                     <ComboBox x:Name="ParameterSelector" MinWidth="145" Margin="0,0,12,6" SelectionChanged="ParameterSelector_SelectionChanged"/>

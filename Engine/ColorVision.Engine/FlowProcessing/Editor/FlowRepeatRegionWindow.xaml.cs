@@ -1,8 +1,12 @@
+using ColorVision.Engine.FlowProcessing.Nodes;
+using ColorVision.Engine.Services.Devices.SMU.Local;
 using ColorVision.Themes;
 using FlowEngineLib.Base;
+using Microsoft.Win32;
 using System;
 using System.Data;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -40,7 +44,20 @@ public partial class FlowRepeatRegionWindow : Window
             return;
         }
         selectedNode = NodeList.SelectedItem as RepeatNodeEditModel;
+        UpdateIvCsvOptions();
         RefreshTable();
+    }
+
+    private static bool SupportsIvCsv(LocalSmuNode node) => node.LocalSettings is not (
+        { Sweep: not SmuSweep.Fixed } or { Operation: SmuOperation.MeasureOnly } or { OhmsMode: SmuOhmsMode.Auto });
+
+    private void UpdateIvCsvOptions()
+    {
+        IvCsvImportOptions.Visibility = selectedNode?.Node is LocalSmuNode ? Visibility.Visible : Visibility.Collapsed;
+        bool available = selectedNode?.Node is LocalSmuNode smu && SupportsIvCsv(smu);
+        ImportIvCsvButton.IsEnabled = available;
+        IvCsvStatusText.Visibility = available ? Visibility.Collapsed : Visibility.Visible;
+        IvCsvStatusText.Text = available ? string.Empty : EngineLocalization.Get("当前源表模式不使用逐轮源值。请改用固定值输出或普通点测后再导入。");
     }
 
     private void RefreshTable()
@@ -163,6 +180,55 @@ public partial class FlowRepeatRegionWindow : Window
     }
 
     private void ApplyCount_Click(object sender, RoutedEventArgs e) => ApplyCount();
+
+    private void ImportIvCsv_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = EngineLocalization.Get("CSV 文件|*.csv"), DefaultExt = ".csv" };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            using var stream = File.Open(dialog.FileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            ImportIvCsv(reader);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ErrorText.Text = EngineLocalization.Get("无法读取 IV CSV 文件。请检查文件是否可访问。");
+        }
+    }
+
+    internal bool ImportIvCsv(TextReader reader)
+    {
+        if (selectedNode?.Node is not LocalSmuNode node || !SupportsIvCsv(node)) return false;
+        try
+        {
+            var (sources, limits) = IvRepeatCsv.Read(reader);
+            var sourceSeries = selectedNode.Parameters.Single(parameter => parameter.Definition.Key == nameof(LocalSmuNode.MeasureValue));
+            var limitSeries = selectedNode.Parameters.Single(parameter => parameter.Definition.Key == nameof(LocalSmuNode.LimitValue));
+            for (int index = 0; index < sources.Length; index++)
+            {
+                if (!sourceSeries.Definition.TryValidate(sources[index], out string error)
+                    || !limitSeries.Definition.TryValidate(limits[index], out error))
+                    throw new InvalidDataException(EngineLocalization.Format($"第 {index + 1} 轮：{error}"));
+            }
+
+            if (sources.Length != Session.Count) Session.Resize(sources.Length);
+            sourceSeries.Replace(sources);
+            limitSeries.Replace(limits);
+            sourceSeries.Enabled = limitSeries.Enabled = true;
+            RepeatCountBox.Text = Session.Count.ToString(CultureInfo.CurrentCulture);
+            ErrorText.Text = string.Empty;
+            RefreshTable();
+            IvCsvStatusText.Text = EngineLocalization.Get("已按 CSV 逐行填入源值和保护限值。请核对表格后点击确定。");
+            IvCsvStatusText.Visibility = Visibility.Visible;
+            return true;
+        }
+        catch (InvalidDataException ex)
+        {
+            ErrorText.Text = ex.Message;
+            return false;
+        }
+    }
 
     private void AddRound_Click(object sender, RoutedEventArgs e)
     {

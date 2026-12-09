@@ -32,7 +32,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration
 
                 PropertyChangedEventHandler handler = (_, e) =>
                 {
-                    if ((string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == propertyName) && ReferenceEquals(STNodeEditor.ActiveNode, node))
+                    if ((string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == propertyName)
+                        && (ReferenceEquals(STNodeEditor.ActiveNode, node) || SignStackPanel.IsVisible))
                         Refresh();
                 };
                 handlers[propertyName] = handler;

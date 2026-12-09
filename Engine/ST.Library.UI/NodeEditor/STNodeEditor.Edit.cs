@@ -214,6 +214,25 @@ internal sealed class STNodeOptionReference
 				{
 					collection.RemoveAt(_index);
 				}
+				else if (_isInput && _node is STNodeInHub && _option is STNodeHubOption)
+				{
+					// Restoring a hub's saved count can append a spare while the original slot holds another edge.
+					int trailingSpareIndex = -1;
+					for (int index = collection.Count - 1; index >= 0; index--)
+					{
+						STNodeOption spare = collection[index];
+						if (spare is not STNodeHubOption || spare.DataType != typeof(object) || spare.ConnectionCount != 0)
+						{
+							continue;
+						}
+						if (trailingSpareIndex > _index)
+						{
+							collection.RemoveAt(trailingSpareIndex);
+							break;
+						}
+						trailingSpareIndex = index;
+					}
+				}
 			}
 			collection.Insert(Math.Min(_index, collection.Count), _option);
 			return _option;

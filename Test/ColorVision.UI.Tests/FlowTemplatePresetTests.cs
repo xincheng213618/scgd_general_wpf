@@ -7,8 +7,10 @@ using ColorVision.Engine.Templates.Flow;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using ColorVision.Themes;
 using FlowEngineLib;
+using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
+using FlowEngineLib.Node.OLED;
 using FlowEngineLib.Start;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
@@ -51,7 +53,7 @@ public sealed class FlowTemplatePresetTests
                 Assert.Equal(Visibility.Visible, sections.Visibility);
                 Assert.Equal(2, sections.Items.Count);
                 Assert.Same(view.FindName("BuiltInSourcesTab"), sections.SelectedItem);
-                Assert.Equal(9, sources.Items.Count);
+                Assert.Equal(11, sources.Items.Count);
                 Assert.All(sources.Items.Cast<object>(), source => Assert.Equal(TemplateCreateSourceKind.Preset, SourceKind(source)));
                 Assert.NotNull(template.ImportTemp?.CreationPreset);
                 Assert.True(create.IsEnabled);
@@ -74,7 +76,7 @@ public sealed class FlowTemplatePresetTests
                 Assert.True(create.IsEnabled);
                 sections.SelectedItem = view.FindName("BuiltInSourcesTab");
                 Assert.Equal("手填名称", ((TextBox)view.FindName("CreateNameTextBox")).Text);
-                Assert.Equal(9, sources.Items.Count);
+                Assert.Equal(11, sources.Items.Count);
                 string selectedDraft = template.ImportTemp!.DataBase64;
                 create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var created = storage.Load();
@@ -192,6 +194,72 @@ public sealed class FlowTemplatePresetTests
         });
     }
 
+    [Theory]
+    [InlineData("flow-camera-tv-distortion", false)]
+    [InlineData("flow-camera-mtf-roi", true)]
+    public void CameraExamplesReopenWithTheIntendedAlgorithmsAndInputSources(string id, bool hasRoi)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var preset = Assert.IsType<FlowTemplatePreset>(FlowTemplatePresets.Find(id));
+            AlgorithmType previousAlgorithm = AlgorithmObjType.instance.algorithmType;
+            var draft = FlowTemplatePresets.CreateDraft(preset);
+            Assert.Equal(previousAlgorithm, AlgorithmObjType.instance.algorithmType);
+            try
+            {
+                using var editor = new STNodeEditor();
+                editor.LoadCanvas(Convert.FromBase64String(draft.DataBase64));
+                Assert.Equal(hasRoi ? 5 : 4, editor.Nodes.Count);
+                var start = Assert.IsType<MQTTStartNode>(editor.Nodes[0]);
+                var camera = Assert.IsType<LVCameraNode>(editor.Nodes[1]);
+                var end = Assert.IsType<CVEndNode>(editor.Nodes[editor.Nodes.Count - 1]);
+                Assert.Equal("SVR.Camera.Default", camera.NodeName);
+                Assert.Empty(camera.CaliTempName);
+                Assert.All(editor.Nodes.OfType<IFlowDeviceNode>(), node => Assert.Empty(node.DeviceCode));
+                ConnectionInfo[] connections = editor.GetConnectionInfo();
+                Assert.Equal(hasRoi ? 5 : 3, connections.Length);
+                AssertLink(connections, start, "OUT_START", camera, "IN");
+                if (hasRoi)
+                {
+                    var poi = Assert.IsType<BuildPOINode>(editor.Nodes[2]);
+                    var mtf = Assert.IsType<Algorithm2InNode>(editor.Nodes[3]);
+                    Assert.Equal(Algorithm2Type.MTF, mtf.Algorithm);
+                    Assert.Equal("SVR.Algorithm.Default", mtf.NodeName);
+                    Assert.Empty(mtf.TempName);
+                    Assert.Empty(poi.TemplateName);
+                    AssertLink(connections, camera, "OUT", poi, "IN");
+                    AssertLink(connections, camera, "OUT", mtf, "IN_IMG");
+                    AssertLink(connections, poi, "OUT", mtf, "IN_ROI");
+                    AssertLink(connections, mtf, "OUT", end, "IN");
+                }
+                else
+                {
+                    var distortion = Assert.IsType<AlgorithmNode>(editor.Nodes[2]);
+                    Assert.Equal(AlgorithmType.畸变, distortion.Algorithm);
+                    Assert.Equal("SVR.Algorithm.Default", distortion.NodeName);
+                    Assert.Empty(distortion.TempName);
+                    AssertLink(connections, camera, "OUT", distortion, "IN");
+                    AssertLink(connections, distortion, "OUT", end, "IN");
+                }
+                byte[] png = FlowTemplateCoverRenderer.Render(Convert.FromBase64String(draft.DataBase64), FlowTemplateCoverStyle.Current);
+                Assert.Equal(new byte[] { 137, 80, 78, 71 }, png.Take(4));
+            }
+            finally
+            {
+                AlgorithmObjType.instance.algorithmType = previousAlgorithm;
+            }
+        });
+    }
+
+    private static void AssertLink(ConnectionInfo[] connections, STNode source, string output, STNode target, string input)
+    {
+        Assert.Contains(connections, connection =>
+            connection.Output.Owner == source && (source is BaseStartNode start
+                ? ReferenceEquals(connection.Output, start.m_op_start) : connection.Output.Text == output) &&
+            connection.Input.Owner == target && (target is CVEndNode end
+                ? ReferenceEquals(connection.Input, end.m_in_start) : connection.Input.Text == input));
+    }
+
     [Fact]
     public void SelectingAndCancellingNeverCreatesAFlowAndCreatingTwiceHasIndependentIdentities()
     {
@@ -205,7 +273,7 @@ public sealed class FlowTemplatePresetTests
             try
             {
                 var template = new TemplateFlow(storage, () => false, () => throw new InvalidOperationException("Preset creation must not open MySQL."));
-                Assert.Equal(9, template.GetCreatePresets().Count());
+                Assert.Equal(11, template.GetCreatePresets().Count());
                 Assert.True(template.ApplyCreatePreset("flow-camera-capture"));
                 var preview = Assert.IsType<FlowParam>(template.CreateDefault());
                 Assert.Equal(template.ImportTemp!.DataBase64, preview.DataBase64);

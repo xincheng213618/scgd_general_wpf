@@ -3,7 +3,7 @@ using System.Reflection;
 namespace ColorVision.UI
 {
     /// <summary>
-    /// Configures an optional advanced-property filter for a generated property editor.
+    /// Configures advanced-property visibility and layout for a generated property editor.
     /// </summary>
     public sealed class PropertyEditorAdvancedOptions
     {
@@ -38,5 +38,8 @@ namespace ColorVision.UI
         /// An owning inspector can render and control the toggle itself.
         /// </summary>
         public bool ShowAdvancedToggleInCategoryHeader { get; set; } = true;
+
+        /// <summary>Sets a compact label width for an owning inspector.</summary>
+        public double? PropertyLabelWidth { get; init; }
     }
 }

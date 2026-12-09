@@ -1114,7 +1114,7 @@ namespace FlowEngineLib.Properties {
         }
         
         /// <summary>
-        ///   查找类似 Timer 的本地化字符串。
+        ///   查找类似 定时器 的本地化字符串。
         /// </summary>
         internal static string Timer {
             get {
@@ -1123,7 +1123,7 @@ namespace FlowEngineLib.Properties {
         }
         
         /// <summary>
-        ///   查找类似 Time 的本地化字符串。
+        ///   查找类似 等待时间 (ms) 的本地化字符串。
         /// </summary>
         internal static string Timer_Time {
             get {

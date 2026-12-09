@@ -37,6 +37,16 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             ShowAdvancedToggleInCategoryHeader = false
         };
 
+        internal static PropertyEditorAdvancedOptions GetInspectorOptions(bool useCompactLabels)
+            => useCompactLabels ? new PropertyEditorAdvancedOptions(IsAdvancedProperty)
+            {
+                ToolTip = AdvancedOptions.ToolTip,
+                ShowAdvancedProperties = AdvancedOptions.ShowAdvancedProperties,
+                ShowFirstCategoryHeader = AdvancedOptions.ShowFirstCategoryHeader,
+                ShowAdvancedToggleInCategoryHeader = AdvancedOptions.ShowAdvancedToggleInCategoryHeader,
+                PropertyLabelWidth = 86
+            } : AdvancedOptions;
+
         private FlowNodePropertyMetadataProvider()
         {
             FlowNodePropertyEditorRegistration.EnsureRegistered();

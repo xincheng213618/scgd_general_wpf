@@ -6,6 +6,7 @@ using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Templates.AutoExpTimeParam;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.PhyCameras.Configs;
+using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Jsons.AAFindPoints;
 using ColorVision.Engine.Templates.POI;
@@ -118,7 +119,7 @@ public sealed class CompatibilityCameraPropertyEditorTests
             node.Create();
             PropertyInfo property = node.GetType().GetProperty(propertyName)!;
             var direct = (IPropertyEditor)Activator.CreateInstance(property.GetCustomAttribute<PropertyEditorTypeAttribute>()!.EditorType!)!;
-            VerifySelection(direct, node, property, added);
+            VerifySelection(direct, node, property, added, expectedTemplateActions: direct is PoiTemplatePropertiesEditor ? 2 : 1);
 
         }
         finally { templates.Remove(added); }
@@ -138,7 +139,7 @@ public sealed class CompatibilityCameraPropertyEditorTests
             PropertyInfo property = typeof(CommCameraNode).GetProperty(nameof(CommCameraNode.CamTempName))!;
             Assert.Equal(typeof(CameraRunTemplatePropertiesEditor), property.GetCustomAttribute<PropertyEditorTypeAttribute>()!.EditorType);
             Assert.Null(NodeConfiguratorRegistry.GetConfigurator(typeof(CommCameraNode)));
-            VerifySelection(new CameraRunTemplatePropertiesEditor(), node, property, template);
+            VerifySelection(new CameraRunTemplatePropertiesEditor(), node, property, template, expectedTemplateActions: 1);
         }
         finally { TemplateCameraRunParam.Params = originalTemplates; }
     });
@@ -157,11 +158,38 @@ public sealed class CompatibilityCameraPropertyEditorTests
             Assert.Equal(EngineLocalization.Format($"找不到模板：{node.CaliTempName}"), combo.Text);
             Assert.Equal(missing.Key, combo.ToolTip);
             Assert.Equal("unavailable-calibration", node.CaliTempName);
-            Assert.All(grid.Children.OfType<Button>(), button => Assert.False(button.IsEnabled));
+            Assert.False(Assert.Single(grid.Children.OfType<Button>()).IsEnabled);
             combo.SelectedItem = null;
             Assert.Equal(string.Empty, node.CaliTempName);
         }
         finally { panel.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); }
+    });
+
+    [Fact]
+    public void CalibrationManagerButtonOpensAtTheSelectedTemplate() => WpfTestHost.Invoke(() =>
+    {
+        using var resources = new EditorResources();
+        var template = new CalibrationWithManagerEditor();
+        template.TemplateParams.Add(new TemplateModel<CalibrationParam>("calibration0", new CalibrationParam()));
+        var selectedTemplate = new TemplateModel<CalibrationParam>("calibration1", new CalibrationParam());
+        template.TemplateParams.Add(selectedTemplate);
+        var node = new LocalCameraNode { CalibTempName = selectedTemplate.Key };
+        PropertyInfo property = typeof(LocalCameraNode).GetProperty(nameof(LocalCameraNode.CalibTempName))!;
+        DockPanel panel = FlowNodePropertyEditorRegistration.CreateTemplateEditor(
+            property, node, () => template, refreshPropertyName: null, hasDirectTemplateEditor: false);
+        var grid = Assert.IsType<Grid>(Assert.Single(panel.Children));
+        var combo = Assert.Single(grid.Children.OfType<HandyControl.Controls.ComboBox>());
+        var manager = Assert.Single(grid.Children.OfType<Button>());
+
+        Assert.Same(selectedTemplate, combo.SelectedItem);
+        Assert.True(manager.IsEnabled);
+        manager.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(1, template.OpenedIndex);
+        Assert.Same(selectedTemplate, combo.SelectedItem);
+        Assert.Equal(selectedTemplate.Key, node.CalibTempName);
+
+        combo.SelectedItem = null;
+        Assert.True(manager.IsEnabled);
     });
 
     [Fact]
@@ -326,7 +354,7 @@ public sealed class CompatibilityCameraPropertyEditorTests
         finally { combo.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); }
     });
 
-    private static void VerifySelection(IPropertyEditor editor, STNode node, PropertyInfo property, TemplateBase template)
+    private static void VerifySelection(IPropertyEditor editor, STNode node, PropertyInfo property, TemplateBase template, int expectedTemplateActions)
     {
         property.SetValue(node, "unavailable-template");
         DockPanel panel = editor.GenProperties(property, node);
@@ -334,6 +362,7 @@ public sealed class CompatibilityCameraPropertyEditorTests
         {
             Assert.Equal("unavailable-template", property.GetValue(node));
             var grid = Assert.IsType<Grid>(Assert.Single(panel.Children));
+            Assert.Equal(expectedTemplateActions, grid.Children.OfType<Button>().Count());
             var combo = Assert.Single(grid.Children.OfType<HandyControl.Controls.ComboBox>());
             var missing = Assert.IsType<TemplateSelectionDisplay.MissingTemplate>(combo.SelectedItem);
             Assert.Equal(missing.Key, combo.Text);
@@ -362,6 +391,19 @@ public sealed class CompatibilityCameraPropertyEditorTests
         [PropertyEditorType] public bool Enabled { get; set; }
         [PropertyEditorType] public DayOfWeek Day { get; set; }
         [PropertyEditorType] public int Attempts { get; set; } = 3;
+    }
+
+    private sealed class CalibrationWithManagerEditor : ITemplate<CalibrationParam>
+    {
+        public int? OpenedIndex { get; private set; }
+
+        public override Window CreateManagerWindow(int selectedIndex = 0)
+        {
+            OpenedIndex = selectedIndex;
+            var window = new Window { Width = 1, Height = 1, Opacity = 0, ShowInTaskbar = false };
+            window.Loaded += (_, _) => window.Close();
+            return window;
+        }
     }
 
     private sealed class EditorResources : IDisposable

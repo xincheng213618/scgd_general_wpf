@@ -32,7 +32,6 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         private bool _disposed;
         private bool _executionReadOnly;
         private bool _editingEnabledBeforeExecution;
-        private readonly StackPanel _generatedPropertyPanel = new();
         private readonly List<(UIElement Host, CommandBinding Binding)> _editCommandForwarders = [];
         private readonly FlowEditorSettings _settings;
         private readonly ThemeManager _themeManager;
@@ -91,6 +90,10 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             _executionReadOnly = value;
             STNodeEditorMain.EnableEdit = value ? false : _editingEnabledBeforeExecution;
             NodePropertyPanel.IsEnabled = _showNodeDocumentation || STNodeEditorMain.EnableEdit;
+            foreach (StepItem step in FlowStepsList.Items)
+                step.UpdateEditAccess();
+            CloseFlowListMenu();
+            QueueFlowListRefresh();
             CommandManager.InvalidateRequerySuggested();
         }
 
@@ -121,6 +124,12 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             STNodeEditorMain.PreviewMouseLeftButtonDown += STNodeEditorMain_PreviewMouseLeftButtonDown;
             STNodeEditorMain.CanvasMoved += STNodeEditorMain_CanvasChanged;
             STNodeEditorMain.CanvasScaled += STNodeEditorMain_CanvasChanged;
+            STNodeEditorMain.HistoryChanged += FlowListHistoryChanged;
+            STNodeEditorMain.NodeAdded += FlowListHistoryChanged;
+            STNodeEditorMain.NodeRemoved += FlowListHistoryChanged;
+            STNodeEditorMain.OptionConnected += FlowListHistoryChanged;
+            STNodeEditorMain.OptionDisConnected += FlowListHistoryChanged;
+            FlowViewPreferences.PreferencesReset += FlowViewPreferencesReset;
 
             _settings.PropertyChanged += SettingsChanged;
             _themeManager.CurrentUIThemeChanged += ThemeChanged;
@@ -136,7 +145,9 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private static void OnPropertyPanelMarginChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
-            ((FlowEditorCanvas)d).QueuePropertyPanelPositionUpdate();
+            var canvas = (FlowEditorCanvas)d;
+            canvas.UpdatePropertyPanelSizeLimit();
+            canvas.QueuePropertyPanelPositionUpdate();
         }
 
         private void FlowEditorCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -206,11 +217,9 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private void PropertyEditorPanel_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
+            UpdatePropertyPanelSizeLimit();
             if (PropertyEditorPanel.IsVisible)
-            {
-                UpdatePropertyPanelSizeLimit();
                 QueuePropertyPanelPositionUpdate();
-            }
         }
 
         private void PropertyEditorPanel_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -220,13 +229,14 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private void STNodeEditorMain_SelectionChanged(object? sender, EventArgs e)
         {
-            if (!_hasEnteredCanvasEditMode && STNodeEditorMain.GetSelectedNode().Length > 0)
+            if (!IsListView && !_hasEnteredCanvasEditMode && STNodeEditorMain.GetSelectedNode().Length > 0)
             {
                 _hasEnteredCanvasEditMode = true;
                 STNodeEditorMain.EnableBlankLeftDragCanvas = false;
             }
 
             _hidePropertyEditorUntilNextSelection = false;
+            SyncFlowListSelection();
             RefreshNodePropertyPanel();
             QueuePropertyPanelPositionUpdate();
         }
@@ -235,10 +245,14 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         {
             _hasEnteredCanvasEditMode = false;
             STNodeEditorMain.EnableBlankLeftDragCanvas = true;
+            CloseFlowListMenu();
+            ApplyDocumentFlowView();
         }
 
         private void STNodeEditorMain_NodeLocationChanged(object? sender, EventArgs e)
         {
+            if (IsListView)
+                return;
             _hidePropertyEditorUntilNextSelection = true;
             HideNodePropertyPanel();
         }
@@ -290,6 +304,16 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             signPanel.Children.Clear();
 
             STNode? activeNode = STNodeEditorMain.ActiveNode;
+            if (IsListView)
+            {
+                PropertyEditorPanel.Visibility = Visibility.Collapsed;
+                if (_showNodeDocumentation)
+                {
+                    foreach (StepItem step in FlowStepsList.Items)
+                        step.ShowsDocumentation = ReferenceEquals(step.Row.Node, activeNode);
+                }
+                return;
+            }
             if (_hidePropertyEditorUntilNextSelection || !ShouldShowPropertyEditor(STNodeEditorMain))
             {
                 signPanel.Visibility = Visibility.Collapsed;
@@ -297,7 +321,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 return;
             }
 
-            NodeInspectorTitle.Text = activeNode is STMissingNode missingNode ? missingNode.OriginalModelKey : activeNode!.GetType().Name;
+            NodeInspectorTitle.Text = activeNode is STMissingNode missingNode ? missingNode.OriginalModelKey
+                : activeNode!.GetType().Name;
 
             if (activeNode is STMissingNode missing)
             {
@@ -325,36 +350,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             }
             else
             {
-                UniformGrid commandGrid = new()
-                {
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    Margin = new Thickness(0, 0, 0, 4)
-                };
-                PropertyEditorHelper.GenCommand(activeNode!, commandGrid, compact: true);
-                if (commandGrid.Children.Count > 0)
-                    signPanel.Children.Add(commandGrid);
-
-                var configurator = NodeConfiguratorRegistry.GetConfigurator(activeNode!.GetType());
-                if (configurator != null)
-                {
-                    var context = new NodeConfiguratorContext
-                    {
-                        Node = activeNode,
-                        SignStackPanel = signPanel,
-                        STNodeEditor = STNodeEditorMain,
-                        Refresh = RefreshNodePropertyPanel
-                    };
-                    configurator.Configure(context);
-                }
-
-                _generatedPropertyPanel.Children.Clear();
-                var resourceManager = PropertyEditorHelper.GetResourceManager(activeNode);
-                _generatedPropertyPanel.Children.Add(PropertyEditorHelper.GenPropertyEditorControl(
-                    activeNode,
-                    resourceManager,
-                    metadataProvider: FlowNodePropertyMetadataProvider.Instance,
-                    advancedOptions: FlowNodePropertyMetadataProvider.AdvancedOptions));
-                signPanel.Children.Add(_generatedPropertyPanel);
+                PopulateNodeConfiguration(activeNode!, signPanel, RefreshNodePropertyPanel);
             }
             signPanel.Visibility = signPanel.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             if (signPanel.Visibility != Visibility.Visible)
@@ -372,14 +368,40 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             PreparePropertyPanelForFirstRender();
         }
 
+        private void PopulateNodeConfiguration(STNode node, StackPanel panel, Action refresh)
+        {
+            panel.Children.Clear();
+            var commands = new UniformGrid { Margin = new Thickness(0, 0, 0, 4) };
+            PropertyEditorHelper.GenCommand(node, commands, compact: true);
+            if (commands.Children.Count > 0)
+                panel.Children.Add(commands);
+
+            NodeConfiguratorRegistry.GetConfigurator(node.GetType())?.Configure(new NodeConfiguratorContext
+            {
+                Node = node,
+                SignStackPanel = panel,
+                STNodeEditor = STNodeEditorMain,
+                Refresh = refresh
+            });
+            panel.Children.Add(PropertyEditorHelper.GenPropertyEditorControl(node,
+                PropertyEditorHelper.GetResourceManager(node), metadataProvider: FlowNodePropertyMetadataProvider.Instance,
+                advancedOptions: FlowNodePropertyMetadataProvider.GetInspectorOptions(IsListView)));
+        }
+
         internal bool IsShowingNodeDocumentation => _showNodeDocumentation;
 
         internal void ShowNodeDocumentation(bool showDocumentation)
         {
-            if (_showNodeDocumentation == showDocumentation)
+            bool changed = _showNodeDocumentation != showDocumentation;
+            _showNodeDocumentation = showDocumentation;
+            if (!showDocumentation)
+            {
+                foreach (StepItem step in FlowStepsList.Items)
+                    step.ShowsDocumentation = false;
+            }
+            if (!changed && !IsListView)
                 return;
 
-            _showNodeDocumentation = showDocumentation;
             UpdateInspectorViewButtons();
             RefreshNodePropertyPanel();
             QueuePropertyPanelPositionUpdate();
@@ -394,6 +416,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         {
             ShowNodeDocumentation(true);
         }
+
+        private void ListAdvanced_Click(object sender, RoutedEventArgs e) => SetAdvancedPropertiesVisibility(ListAdvancedButton.IsChecked == true);
 
         private void AdvancedPropertiesButton_Checked(object sender, RoutedEventArgs e)
         {
@@ -411,6 +435,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 return;
 
             FlowNodePropertyMetadataProvider.AdvancedOptions.ShowAdvancedProperties = showAdvancedProperties;
+            foreach (StepItem step in FlowStepsList.Items)
+                step.RefreshConfiguration();
             UpdateInspectorViewButtons();
             RefreshNodePropertyPanel();
             QueuePropertyPanelPositionUpdate();
@@ -418,6 +444,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private void UpdateInspectorViewButtons()
         {
+            ListAdvancedButton.IsChecked = FlowNodePropertyMetadataProvider.AdvancedOptions.ShowAdvancedProperties;
+            ListAdvancedButton.ToolTip = FlowNodePropertyMetadataProvider.AdvancedOptions.ToolTip;
             ConfigurationViewButton.FontWeight = _showNodeDocumentation ? FontWeights.Normal : FontWeights.SemiBold;
             DocumentationViewButton.FontWeight = _showNodeDocumentation ? FontWeights.SemiBold : FontWeights.Normal;
             ConfigurationViewButton.Opacity = _showNodeDocumentation ? 0.65 : 1;
@@ -437,12 +465,21 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private void UpdatePropertyPanelSizeLimit()
         {
+            if (PropertyEditorPanel == null)
+                return;
+
             double availableWidth = Math.Max(0, ActualWidth - PropertyPanelMargin.Left - PropertyPanelMargin.Right);
             double availableHeight = Math.Max(0, ActualHeight - PropertyPanelMargin.Top - PropertyPanelMargin.Bottom);
             if (availableWidth > 0)
                 PropertyEditorPanel.MaxWidth = Math.Min(PropertyPanelMaxWidth, availableWidth);
             if (availableHeight > 0)
                 PropertyEditorPanel.MaxHeight = Math.Min(PropertyPanelMaxHeight, availableHeight);
+            FlowListLayout.Margin = new Thickness(
+                FlowListHorizontalMargin,
+                Math.Max(63, PropertyPanelMargin.Top + 9),
+                FlowListHorizontalMargin,
+                Math.Max(16, PropertyPanelMargin.Bottom - 10));
+            UpdateFlowListColumnLayout();
         }
 
         private void PreparePropertyPanelForFirstRender()
@@ -484,6 +521,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private void UpdatePropertyPanelPosition(System.Windows.Size panelSize, bool allowHidden = false)
         {
+            if (IsListView)
+                return;
             STNode? activeNode = STNodeEditorMain.ActiveNode;
             if (_disposed ||
                 (PropertyEditorPanel.Visibility != Visibility.Visible &&
@@ -578,6 +617,13 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 ShouldPreserveNativeTextCommand(e.Command, e.OriginalSource as DependencyObject))
                 return;
 
+            if (IsListView && e.Command != ApplicationCommands.Undo && e.Command != ApplicationCommands.Redo)
+            {
+                e.CanExecute = e.Command == ApplicationCommands.Delete && CanDeleteFlowStep(SelectedFlowStep);
+                e.Handled = true;
+                return;
+            }
+
             _forwardingEditCommand = true;
             try
             {
@@ -596,6 +642,14 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 IsWithinNodeEditor(e.OriginalSource as DependencyObject) ||
                 ShouldPreserveNativeTextCommand(e.Command, e.OriginalSource as DependencyObject))
                 return;
+
+            if (IsListView && e.Command != ApplicationCommands.Undo && e.Command != ApplicationCommands.Redo)
+            {
+                if (e.Command == ApplicationCommands.Delete)
+                    DeleteFlowStep(SelectedFlowStep);
+                e.Handled = true;
+                return;
+            }
 
             _forwardingEditCommand = true;
             try
@@ -739,6 +793,47 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             SetBrush("PrimaryTextBrush", theme.Text);
             SetBrush("SecondaryTextBrush", theme.SecondaryText);
             SetBrush("PrimaryBrush", theme.Accent);
+            ApplyFlowListPalette(theme);
+        }
+
+        private void ApplyFlowListPalette(STNodeVisualTheme theme)
+        {
+            if (theme.IsDark)
+            {
+                Color headerBase = Color.FromArgb(255, 38, 43, 53);
+                SetBrush("FlowList.Background", Color.FromArgb(255, 21, 24, 30));
+                SetBrush("FlowList.CardBackground", Color.FromArgb(255, 31, 35, 43));
+                SetBrush("FlowList.CardHeaderBackground", headerBase);
+                SetBrush("FlowList.CardHeaderHoverBackground", Color.FromArgb(255, 45, 51, 64));
+                SetBrush("FlowList.CardHeaderSelectedBackground", BlendColor(headerBase, theme.Accent, 0.22));
+                SetBrush("FlowList.CardBorder", Color.FromArgb(255, 53, 60, 74));
+                SetBrush("FlowList.HeaderDivider", Color.FromArgb(255, 46, 52, 64));
+                SetBrush("FlowList.BadgeBackground", Color.FromArgb(255, 50, 57, 72));
+                SetBrush("FlowList.BadgeForeground", Color.FromArgb(255, 203, 213, 225));
+                SetBrush("FlowList.ConnectorBrush", Color.FromArgb(255, 100, 116, 139));
+                SetBrush("FlowList.ScrollThumb", Color.FromArgb(255, 100, 116, 139));
+            }
+            else
+            {
+                Color headerBase = Color.FromArgb(255, 247, 249, 252);
+                SetBrush("FlowList.Background", Color.FromArgb(255, 239, 243, 248));
+                SetBrush("FlowList.CardBackground", Color.White);
+                SetBrush("FlowList.CardHeaderBackground", headerBase);
+                SetBrush("FlowList.CardHeaderHoverBackground", Color.FromArgb(255, 237, 242, 248));
+                SetBrush("FlowList.CardHeaderSelectedBackground", BlendColor(Color.White, theme.Accent, 0.11));
+                SetBrush("FlowList.CardBorder", Color.FromArgb(255, 213, 222, 232));
+                SetBrush("FlowList.HeaderDivider", Color.FromArgb(255, 230, 236, 242));
+                SetBrush("FlowList.BadgeBackground", Color.FromArgb(255, 228, 235, 243));
+                SetBrush("FlowList.BadgeForeground", Color.FromArgb(255, 74, 85, 104));
+                SetBrush("FlowList.ConnectorBrush", Color.FromArgb(255, 148, 163, 184));
+                SetBrush("FlowList.ScrollThumb", Color.FromArgb(255, 148, 163, 184));
+            }
+        }
+
+        private static Color BlendColor(Color background, Color foreground, double weight)
+        {
+            int Mix(byte a, byte b) => Math.Clamp((int)Math.Round(a + (b - a) * weight), 0, 255);
+            return Color.FromArgb(255, Mix(background.R, foreground.R), Mix(background.G, foreground.G), Mix(background.B, foreground.B));
         }
 
         private void SetBrush(string key, Color color)
@@ -750,7 +845,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private void SettingsButton_Click(object sender, RoutedEventArgs e)
         {
-            var window = new FlowEditorSettingsWindow(_settings)
+            var window = new FlowEditorSettingsWindow(_settings, FlowViewPreferences)
             {
                 Owner = Window.GetWindow(this)
             };
@@ -779,6 +874,13 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         {
             if (_disposed) return;
             _disposed = true;
+            FlowViewPreferences.PreferencesReset -= FlowViewPreferencesReset;
+            CloseFlowListMenu();
+            STNodeEditorMain.HistoryChanged -= FlowListHistoryChanged;
+            STNodeEditorMain.NodeAdded -= FlowListHistoryChanged;
+            STNodeEditorMain.NodeRemoved -= FlowListHistoryChanged;
+            STNodeEditorMain.OptionConnected -= FlowListHistoryChanged;
+            STNodeEditorMain.OptionDisConnected -= FlowListHistoryChanged;
             _settings.PropertyChanged -= SettingsChanged;
             _themeManager.CurrentUIThemeChanged -= ThemeChanged;
             SizeChanged -= FlowEditorCanvas_SizeChanged;

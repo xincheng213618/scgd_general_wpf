@@ -476,6 +476,15 @@ internal static class StnV1NeutralCodec
         string typeKey,
         string modelKey)
     {
+        // The live editor already registers node GUIDs. Older aliases and types
+        // unavailable to that registry still use the discovery path below.
+        if (typeKey.Length == 36 && Guid.TryParseExact(typeKey, "D", out Guid nodeId)
+            && STNodeTypeRegistry.TryGetNodeType(nodeId.ToString("D"), string.Empty, out Type registeredType)
+            && registeredType.GUID == nodeId)
+        {
+            return registeredType;
+        }
+
         Type[] candidates = AppDomain.CurrentDomain
             .GetAssemblies()
             .Where(assembly => !assembly.IsDynamic)

@@ -8,7 +8,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 
 namespace ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration
 {
@@ -25,15 +24,16 @@ namespace ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration
 
         private static TextBlock CreateSignLabel(string text, double minWidth = DefaultSignLabelMinWidth)
         {
-            return new TextBlock
+            var label = new TextBlock
             {
                 Text = text,
                 MinWidth = minWidth,
                 Margin = new Thickness(0, 0, 6, 0),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                ToolTip = text,
-                Foreground = (Brush)Application.Current.Resources["GlobalTextBrush"]
+                ToolTip = text
             };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
+            return label;
         }
 
         private (DockPanel Panel, HandyControl.Controls.ComboBox ComboBox, Action Refresh) CreateTemplateSelector<T>(string propertyName, string signName, IEnumerable<TemplateModel<T>> itemSource) where T : ParamBase

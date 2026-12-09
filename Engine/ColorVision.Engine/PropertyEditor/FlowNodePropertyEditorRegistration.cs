@@ -175,10 +175,10 @@ namespace ColorVision.Engine.PropertyEditor
                 openButton.Click += (_, _) =>
                 {
                     ITemplate? currentTemplate = template;
-                    if (currentTemplate == null || combo.SelectedItem is not TemplateBase)
+                    if (currentTemplate == null || combo.SelectedItem is not TemplateBase selection)
                         return;
 
-                    int selectedIndex = GetSelectedTemplateIndex(currentTemplate, property.GetValue(obj)?.ToString(), combo.SelectedIndex);
+                    int selectedIndex = currentTemplate.GetSourceIndex(selection);
                     if (selectedIndex >= 0)
                     {
                         currentTemplate.PreviewMouseDoubleClick(selectedIndex);
@@ -196,9 +196,12 @@ namespace ColorVision.Engine.PropertyEditor
                     return;
 
                 int defaultIndex = GetTemplateIndex(currentTemplate, property.GetValue(obj)?.ToString(), combo.SelectedItem is TemplateBase ? combo.SelectedIndex : -1);
+                Window? owner = Window.GetWindow(dockPanel) ?? Application.Current.GetActiveWindow();
+                if (owner != null && PresentationSource.FromVisual(owner) == null)
+                    owner = null;
                 var window = currentTemplate.CreateManagerWindow(defaultIndex);
-                window.Owner = Application.Current.GetActiveWindow();
-                window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                window.Owner = owner;
+                window.WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner;
                 window.ShowDialog();
                 RefreshItems();
             };
@@ -430,6 +433,7 @@ namespace ColorVision.Engine.PropertyEditor
                 Padding = new Thickness(2),
                 BorderThickness = new Thickness(0),
                 Margin = new Thickness(5, 0, 0, 0),
+                ToolTip = Properties.Resources.Open,
                 Content = image
             };
         }

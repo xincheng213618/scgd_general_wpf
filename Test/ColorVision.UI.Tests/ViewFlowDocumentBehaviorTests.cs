@@ -20,7 +20,7 @@ namespace ColorVision.UI.Tests;
 public class ViewFlowDocumentBehaviorTests
 {
     [Fact]
-    public void RefreshStandaloneTemplateReadsTheLatestSavedCanvas()
+    public void RefreshStandaloneTemplateReplacesDraftWithTheLatestSavedCanvas()
     {
         WithStandaloneWindow(window =>
         {
@@ -30,6 +30,8 @@ public class ViewFlowDocumentBehaviorTests
             storage.Save(original);
             ViewFlow view = window.View;
             view.LoadStandaloneFlowParam(original, true);
+            view.STNodeEditorMain.Nodes[0].Title = "Unsaved draft";
+            Assert.True(view.STNodeEditorMain.IsModified);
 
             FlowParam saved = storage.Read(original.Id);
             saved.DataBase64 = Convert.ToBase64String(CreateCanvas("Saved elsewhere"));
@@ -40,6 +42,31 @@ public class ViewFlowDocumentBehaviorTests
             Assert.Equal("Saved elsewhere", view.STNodeEditorMain.Nodes[0].Title);
             Assert.Equal(saved.LoadedContentHash, GetField(view, "_documentLoadedContentHash"));
             Assert.False(view.STNodeEditorMain.IsModified);
+            Assert.False(view.STNodeEditorMain.CanUndo);
+        });
+    }
+
+    [Fact]
+    public void RefreshStandaloneFileReplacesDraftWithTheLatestSavedCanvas()
+    {
+        WithStandaloneWindow(window =>
+        {
+            string path = Path.Combine(Environments.DirAppData, $"standalone-refresh-{Guid.NewGuid():N}.stn");
+            File.WriteAllBytes(path, CreateCanvas("Original"));
+            ViewFlow view = window.View;
+            view.LoadStandaloneFile(path);
+            view.STNodeEditorMain.Nodes[0].Title = "Unsaved draft";
+            Assert.True(view.STNodeEditorMain.IsModified);
+
+            byte[] saved = CreateCanvas("Saved elsewhere");
+            File.WriteAllBytes(path, saved);
+            view.RefreshCommand.Execute(null);
+
+            Assert.Equal("Saved elsewhere", view.STNodeEditorMain.Nodes[0].Title);
+            Assert.Equal(saved, File.ReadAllBytes(path));
+            Assert.Equal(FlowSemanticHash.ComputeBinaryHash(saved), GetField(view, "_standaloneFileContentHash"));
+            Assert.False(view.STNodeEditorMain.IsModified);
+            Assert.False(view.STNodeEditorMain.CanUndo);
         });
     }
 

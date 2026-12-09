@@ -15,6 +15,15 @@ public sealed class StnV1NodeTypeDiscoveryTests
         .GetMethod("ResolveNodeType", BindingFlags.NonPublic | BindingFlags.Static)!
         .CreateDelegate<Func<string, string, Type>>();
 
+    [Fact]
+    public void RegisteredGuidKeepsPriorityOverAnotherValidModelName()
+    {
+        Type node = typeof(FlowEngineLib.Logical.FlowRerouteNode);
+        string otherModel = STNodeTypeRegistry.GetModelByType(typeof(FlowEngineLib.End.CVEndNode));
+
+        Assert.Same(node, Resolve(node.GUID.ToString("D").ToUpperInvariant(), otherModel));
+    }
+
     // Missing dependencies can recover after discovery has already examined an assembly.
     [Theory]
     [InlineData(false)]

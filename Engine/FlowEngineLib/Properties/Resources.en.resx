@@ -88,7 +88,7 @@
     <value>Timer</value>
   </data>
   <data name="Timer.Time" xml:space="preserve">
-    <value>Time</value>
+    <value>Delay (ms)</value>
   </data>
   <data name="Command" xml:space="preserve">
     <value>Command</value>

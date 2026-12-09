@@ -16,6 +16,7 @@ using SqlSugar;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -40,6 +41,7 @@ namespace ColorVision.Engine.Templates.Flow
         public override bool UseCatalogCreateSources => true;
 
         private static readonly ILog log = LogManager.GetLogger(typeof(TemplateFlow));
+        private const long SlowSaveMilliseconds = 250;
 
         private static ObservableCollection<TemplateModel<FlowParam>> parameters = [];
         public static ObservableCollection<TemplateModel<FlowParam>> Params
@@ -276,10 +278,15 @@ namespace ColorVision.Engine.Templates.Flow
             FlowTemplateSaveCondition? condition = null)
         {
             ArgumentNullException.ThrowIfNull(flowParam);
+            var saveTimer = Stopwatch.StartNew();
             if (LocalFlowTemplateStorage.IsLocalId(flowParam.Id))
             {
                 (flowParam.LocalStorage ?? LocalFlowTemplateStorage.Default).Save(flowParam, condition);
+                long catalogStartedAt = saveTimer.ElapsedMilliseconds;
                 TryRecordCatalogRevision(flowParam);
+                long totalMilliseconds = saveTimer.ElapsedMilliseconds;
+                if (totalMilliseconds >= SlowSaveMilliseconds)
+                    log.Info($"Save2DB: 本地流程慢保存 {totalMilliseconds} ms，模板写入 {catalogStartedAt} ms，版本与索引 {totalMilliseconds - catalogStartedAt} ms");
                 return;
             }
             string? expectedContentHash =
@@ -289,6 +296,8 @@ namespace ColorVision.Engine.Templates.Flow
             {
                 using var Db = (flowParam.Database ?? TemplateStorageSource.Workstation.CaptureDatabase()).Open();
                 SysResourceModel? savedResource = null;
+                long detailMilliseconds = 0;
+                long commitMilliseconds;
                 Db.Ado.BeginTran();
                 try
                 {
@@ -365,9 +374,11 @@ namespace ColorVision.Engine.Templates.Flow
                         }
 
                         // 3. 更新明细表
+                        long detailStartedAt = saveTimer.ElapsedMilliseconds;
                         int detailResult = Db.Updateable(details)
                             .Where(md => md.Pid == flowParam.Id)
                             .ExecuteCommand();
+                        detailMilliseconds = saveTimer.ElapsedMilliseconds - detailStartedAt;
                         log.Debug($"Save2DB: 更新明细表结果={detailResult}");
                         savedResource = res;
                     }
@@ -376,7 +387,9 @@ namespace ColorVision.Engine.Templates.Flow
                         log.Warn("Save2DB: details为空, 没有明细数据需要保存");
                     }
 
+                    long commitStartedAt = saveTimer.ElapsedMilliseconds;
                     Db.Ado.CommitTran();
+                    commitMilliseconds = saveTimer.ElapsedMilliseconds - commitStartedAt;
                 }
                 catch
                 {
@@ -394,7 +407,11 @@ namespace ColorVision.Engine.Templates.Flow
                 if (savedResource != null)
                     AssignRuntimeIdentity(flowParam, savedResource);
                 UpdateLoadedContentHash(flowParam);
+                long catalogStartedAt = saveTimer.ElapsedMilliseconds;
                 TryRecordCatalogRevision(flowParam);
+                long totalMilliseconds = saveTimer.ElapsedMilliseconds;
+                if (totalMilliseconds >= SlowSaveMilliseconds)
+                    log.Info($"Save2DB: MySQL 流程慢保存 {totalMilliseconds} ms，连接/主表/资源准备 {catalogStartedAt - detailMilliseconds - commitMilliseconds} ms，明细更新 {detailMilliseconds} ms，事务提交 {commitMilliseconds} ms，版本与索引 {totalMilliseconds - catalogStartedAt} ms");
                 log.Info("Save2DB: 保存完成");
             }
             catch (Exception ex)
@@ -783,12 +800,14 @@ namespace ColorVision.Engine.Templates.Flow
 
             try
             {
+                var catalogTimer = Stopwatch.StartNew();
                 byte[] canvasData =
                     Convert.FromBase64String(flowParam.DataBase64);
                 flowParam.LoadedContentHash =
                     FlowSemanticHash.ComputeBinaryHash(canvasData);
                 FlowCatalogService catalog =
                     FlowCatalogProvider.Shared;
+                long projectionStartedAt = catalogTimer.ElapsedMilliseconds;
                 FlowCanvasCatalogBuildResult projection =
                     new FlowCanvasCatalogBuilder().Build(canvasData);
                 FlowNodeSearchDocument[] searchDocuments =
@@ -798,6 +817,7 @@ namespace ColorVision.Engine.Templates.Flow
                                 document,
                                 flowParam.Name))
                         .ToArray();
+                long revisionStartedAt = catalogTimer.ElapsedMilliseconds;
                 FlowRevision revision = catalog.RecordEditorSave(
                     flowParam.FlowKey,
                     canvasData,
@@ -806,6 +826,9 @@ namespace ColorVision.Engine.Templates.Flow
                     message: $"Save template {flowParam.Name}");
                 flowParam.TemplateRevision = revision.Revision;
                 flowParam.TemplateContentHash = revision.BinaryHash;
+                long totalMilliseconds = catalogTimer.ElapsedMilliseconds;
+                if (totalMilliseconds >= SlowSaveMilliseconds)
+                    log.Info($"流程版本与索引耗时 {totalMilliseconds} ms，目录准备 {projectionStartedAt} ms，画布解析 {revisionStartedAt - projectionStartedAt} ms，记录版本与索引 {totalMilliseconds - revisionStartedAt} ms");
             }
             catch (Exception ex)
             {

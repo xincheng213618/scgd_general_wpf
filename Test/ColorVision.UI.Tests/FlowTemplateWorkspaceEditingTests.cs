@@ -86,8 +86,10 @@ public sealed class FlowTemplateWorkspaceEditingTests
         });
     }
 
-    [Fact]
-    public void RefreshAfterConcurrentStorageEditDiscardsTheDraftOnlyWithConfirmation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefreshAfterConcurrentStorageEditDiscardsTheDraftOnToolbarReloadOrConfirmation(bool useToolbar)
     {
         WithSavedCameraFlow((fixture, storage, template) =>
         {
@@ -116,13 +118,14 @@ public sealed class FlowTemplateWorkspaceEditingTests
             Assert.Equal(35f, camera.ExpTime);
             Assert.True(fixture.Editor.IsModified);
 
-            fixture.Confirm = () => true;
-            Assert.Equal(latest.LoadedContentHash, RefreshSavedFlow(fixture).LoadedContentHash);
+            fixture.Confirm = () => !useToolbar;
+            Assert.Equal(latest.LoadedContentHash, RefreshSavedFlow(fixture, useToolbar).LoadedContentHash);
             Assert.Equal(latest.LoadedContentHash, fixture.DocumentBaseline);
             camera = Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>());
             Assert.Equal(30f, camera.ExpTime);
             Assert.False(fixture.Editor.IsModified);
-            Assert.Equal(2, fixture.ConfirmCalls);
+            Assert.Equal(useToolbar ? 1 : 2, fixture.ConfirmCalls);
+            Assert.Equal(latest.LoadedContentHash, storage.Read(template.Id).LoadedContentHash);
 
             fixture.Editor.ExecuteEditTransaction("Change exposure after reloading", () => camera.ExpTime = 40);
             Assert.True(fixture.View.TrySave());
@@ -130,6 +133,25 @@ public sealed class FlowTemplateWorkspaceEditingTests
             Assert.NotEqual(latest.LoadedContentHash, saved.LoadedContentHash);
             Assert.Equal(saved.LoadedContentHash, fixture.DocumentBaseline);
         });
+    }
+
+    [Fact]
+    public void ToolbarRefreshPreservesAnUnsavedCanvasWithNoReloadSource()
+    {
+        WithFixture(fixture =>
+        {
+            fixture.MakeDirty();
+            byte[] canvas = fixture.Editor.GetCanvasData();
+            Assert.Null(fixture.Controller.RequestedTemplateId);
+
+            fixture.View.RefreshCommand.Execute(null);
+
+            Assert.Equal(canvas, fixture.Editor.GetCanvasData());
+            Assert.True(fixture.Editor.IsModified);
+            Assert.True(fixture.Editor.CanUndo);
+            Assert.Equal(0, fixture.ConfirmCalls);
+            Assert.Equal(0, fixture.CloseCalls);
+        }, associateInitialTemplate: false);
     }
 
     [Theory]
@@ -866,9 +888,12 @@ public sealed class FlowTemplateWorkspaceEditingTests
             () => throw new InvalidOperationException("This workflow test must not open MySQL.")));
     }
 
-    private static FlowTemplateExecutionSnapshot RefreshSavedFlow(WorkspaceFixture fixture)
+    private static FlowTemplateExecutionSnapshot RefreshSavedFlow(WorkspaceFixture fixture, bool useToolbar = false)
     {
-        fixture.View.Refresh();
+        if (useToolbar)
+            fixture.View.RefreshCommand.Execute(null);
+        else
+            fixture.View.Refresh();
         var refreshed = fixture.Controller.WaitForExecutionSnapshotAsync();
         PumpUntil(refreshed);
         return Assert.IsType<FlowTemplateExecutionSnapshot>(refreshed.Result.Snapshot);

@@ -6083,7 +6083,9 @@
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEngineToolWindow.xaml.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorOperations.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowRepeatRegionWindow.xaml.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs"
       ],
       "related": [
         "flow.architecture",

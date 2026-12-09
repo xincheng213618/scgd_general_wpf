@@ -88,10 +88,10 @@
     <value>Start</value>
   </data>
   <data name="Timer" xml:space="preserve">
-    <value>Timer</value>
+    <value>定时器</value>
   </data>
   <data name="Timer.Time" xml:space="preserve">
-    <value>Time</value>
+    <value>等待时间 (ms)</value>
   </data>
   <data name="Command" xml:space="preserve">
     <value>Command</value>

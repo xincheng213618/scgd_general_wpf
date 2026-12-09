@@ -1,7 +1,10 @@
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.MQTT;
+using FlowEngineLib;
+using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
+using FlowEngineLib.Node.OLED;
 using FlowEngineLib.Node.POI;
 using FlowEngineLib.Start;
 using Newtonsoft.Json;
@@ -13,8 +16,17 @@ using System.Linq;
 
 namespace ColorVision.Engine.Templates.Flow;
 
-public sealed record FlowPresetStage(string Type, string Name, float? ExposureMs = null);
-public sealed record FlowTemplatePreset(TemplateCreatePreset Source, string Start, IReadOnlyList<FlowPresetStage> Stages, IReadOnlyList<string> Setup);
+public sealed record FlowPresetStage(string Type, string Name, float? ExposureMs = null)
+{
+    [JsonProperty]
+    internal int? Row { get; init; }
+}
+public sealed record FlowTemplatePreset(TemplateCreatePreset Source, string Start, IReadOnlyList<FlowPresetStage> Stages, IReadOnlyList<string> Setup)
+{
+    internal IReadOnlyList<FlowPresetLink>? Links { get; init; }
+}
+
+internal sealed record FlowPresetLink(string From, string Output, string To, string Input);
 
 /// <summary>Builds actual connected canvases from a small, release-owned node vocabulary.</summary>
 public static class FlowTemplatePresets
@@ -27,18 +39,19 @@ public static class FlowTemplatePresets
     {
         var payload = JsonConvert.DeserializeObject<FlowRecipe>(preset.PayloadJson);
         if (payload?.Version != 1 || payload.Kind != "flow-recipe" || payload.Start is not ("manual" or "mqtt") || payload.Stages == null || payload.Setup == null ||
-            payload.Stages.Count is < 1 or > 12 || payload.Stages.Any(stage => stage == null || string.IsNullOrWhiteSpace(stage.Name) || stage.Name is "开始" or "结束") ||
+            payload.Stages.Count is < 1 or > 12 || payload.Stages.Any(stage => stage == null || string.IsNullOrWhiteSpace(stage.Name) || stage.Name is "开始" or "结束" || stage.Row is < 0 or > 5) ||
             payload.Stages.Select(stage => stage.Name).Distinct(StringComparer.Ordinal).Count() != payload.Stages.Count ||
-            payload.Setup.Any(string.IsNullOrWhiteSpace))
+            payload.Setup.Any(string.IsNullOrWhiteSpace) || payload.Links?.Any(link => link == null) == true)
             throw new InvalidDataException($"基础流程“{preset.Source.Title}”格式不兼容。");
-        if (payload.Stages.Any(stage => stage.Type == "analysis") && payload.Start != "mqtt")
-            throw new InvalidDataException("服务端 POI 分析流程需要 MQTT 开始节点。");
-        return new(preset.Source, payload.Start, payload.Stages.AsReadOnly(), payload.Setup.AsReadOnly());
+        if (payload.Stages.Any(stage => stage.Type is "analysis" or "lv-camera" or "build-poi" or "ai-distortion" or "ai-mtf-roi") && payload.Start != "mqtt")
+            throw new InvalidDataException("服务端流程需要 MQTT 开始节点。");
+        return new(preset.Source, payload.Start, payload.Stages.AsReadOnly(), payload.Setup.AsReadOnly()) { Links = payload.Links?.AsReadOnly() };
     }
 
     internal static FlowParam CreateDraft(FlowTemplatePreset preset)
     {
         var nodes = new List<STNode>();
+        string[] names = ["开始", .. preset.Stages.Select(stage => stage.Name), "结束"];
         try
         {
             nodes.Add(new MQTTStartNode { Server = MQTTControl.Host, Port = MQTTControl.Port, DeviceCode = string.Empty });
@@ -50,17 +63,24 @@ public static class FlowTemplatePresets
                 // No live canvas or connected options are used while preparing the example.
                 // In particular, connection events cannot subscribe services or send messages.
                 node.Create();
-                ((CVCommonNode)node).NodeName = index == 0 ? "开始" : index == nodes.Count - 1 ? "结束" : preset.Stages[index - 1].Name;
-                int row = nodes.Count <= 4 ? 0 : index / 3;
-                int column = nodes.Count <= 4 ? index : row % 2 == 0 ? index % 3 : 2 - index % 3;
+                // These service nodes use NodeName for routing, so the recipe stage name is only a lookup key.
+                if (node is not (LVCameraNode or BuildPOINode or AlgorithmNode or Algorithm2InNode))
+                    ((CVCommonNode)node).NodeName = names[index];
+                if (node is AlgorithmNode algorithm)
+                {
+                    AlgorithmType selected = AlgorithmObjType.instance.algorithmType;
+                    try { algorithm.Algorithm = AlgorithmType.畸变; }
+                    finally { AlgorithmObjType.instance.algorithmType = selected; }
+                }
+                bool sequentialLayout = preset.Links == null && nodes.Count > 4;
+                int row = sequentialLayout ? index / 3 : 0;
+                int column = sequentialLayout ? (row % 2 == 0 ? index % 3 : 2 - index % 3) : index;
+                if (index > 0 && index < nodes.Count - 1 && preset.Stages[index - 1].Row is int stageRow)
+                    row = stageRow;
                 node.Left = 30 + 220 * column;
                 node.Top = 30 + 150 * row;
             }
-            var connections = Enumerable.Range(1, nodes.Count - 1).Select(index => new ConnectionInfo
-            {
-                Output = nodes[index - 1].GetAllOutputOptions()[0],
-                Input = nodes[index].GetAllInputOptions()[0]
-            }).ToArray();
+            var connections = ConnectPreset(preset, nodes, names);
             using var stream = new MemoryStream();
             STNodeCanvasWriter.Write(stream, nodes, connections, 0, 0, 1);
             byte[] bytes = stream.ToArray();
@@ -71,6 +91,35 @@ public static class FlowTemplatePresets
         {
             foreach (var disposable in nodes.OfType<IDisposable>()) disposable.Dispose();
         }
+    }
+
+    private static ConnectionInfo[] ConnectPreset(FlowTemplatePreset preset, List<STNode> nodes, string[] names)
+    {
+        if (preset.Links == null)
+            return Enumerable.Range(1, nodes.Count - 1).Select(index => new ConnectionInfo
+            {
+                Output = nodes[index - 1].GetAllOutputOptions()[0],
+                Input = nodes[index].GetAllInputOptions()[0]
+            }).ToArray();
+
+        var connections = new List<ConnectionInfo>();
+        foreach (FlowPresetLink link in preset.Links)
+        {
+            int from = Array.IndexOf(names, link.From);
+            int to = Array.IndexOf(names, link.To);
+            if (from < 0 || to <= from)
+                throw new InvalidDataException($"基础流程“{preset.Source.Title}”包含无效的连接。");
+            STNodeOption? output = nodes[from].GetAllOutputOptions().SingleOrDefault(port => port.Text == link.Output);
+            STNodeOption? input = nodes[to].GetAllInputOptions().SingleOrDefault(port => port.Text == link.Input);
+            if (output == null || input == null || !input.DataType.IsAssignableFrom(output.DataType) ||
+                connections.Any(edge => edge.Input == input || (output.IsSingle && edge.Output == output)))
+                throw new InvalidDataException($"基础流程“{preset.Source.Title}”包含无效的端口连接。");
+            connections.Add(new ConnectionInfo { Output = output, Input = input });
+        }
+        if (nodes.Skip(1).Any(node => connections.All(edge => edge.Input.Owner != node)) ||
+            nodes.Take(nodes.Count - 1).Any(node => connections.All(edge => edge.Output.Owner != node)))
+            throw new InvalidDataException($"基础流程“{preset.Source.Title}”包含未连接的节点。");
+        return connections.ToArray();
     }
 
     private static STNode CreateNode(FlowPresetStage stage)
@@ -87,9 +136,13 @@ public static class FlowTemplatePresets
             "mtf" => new LocalMtfNode { ResultName = "MTF", ResultDirectory = string.Empty },
             "luminous" => new LocalFindLuminousAreaNode { SavePOITempName = string.Empty },
             "sensor" => new LocalSensorNode { DeviceCode = string.Empty, TemplateName = string.Empty },
+            "lv-camera" => new LVCameraNode { DeviceCode = string.Empty },
+            "build-poi" => new BuildPOINode { DeviceCode = string.Empty },
+            "ai-distortion" => new AlgorithmNode { DeviceCode = string.Empty },
+            "ai-mtf-roi" => new Algorithm2InNode { DeviceCode = string.Empty },
             _ => throw new InvalidDataException($"不支持的基础流程步骤：{stage.Type}")
         };
     }
 
-    private sealed record FlowRecipe(int Version, string Kind, string Start, List<FlowPresetStage> Stages, List<string> Setup);
+    private sealed record FlowRecipe(int Version, string Kind, string Start, List<FlowPresetStage> Stages, List<string> Setup, List<FlowPresetLink>? Links = null);
 }
