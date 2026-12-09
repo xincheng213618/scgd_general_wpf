@@ -173,6 +173,35 @@ public sealed class MTFHV0478_5ProcessTests
     }
 
     [Fact]
+    public async Task SzOutputsAllConfiguredMtfGroupsAndIdentifiesDuplicateKeysBeforeRun()
+    {
+        using var files = new MtfResults();
+        var context = files.CreateContext();
+        var group = new ProcessGroup();
+        foreach (var (key, value) in new[] { ("MTF_R", 0.75), ("MTF_G", 0.8), ("MTF_B", 0.85) })
+        {
+            files.Add(CompleteGroups((_, _) => value), name: key);
+            var process = new MTFHV0478_5Process { Config = new() { ResultName = key, OutputKey = key } };
+            group.ProcessMetas.Add(new ProcessMeta { Name = key, Process = process });
+            Assert.True(await process.Execute(context));
+            Assert.Equal(22, GetItems(context, key).Count);
+        }
+
+        Assert.Null(group.GetDuplicateMtfOutputKeyError());
+        Assert.Equal(3, context.ObjectiveTestResult.MTFHV0478_5TestResults!.Count);
+        foreach (ProcessMeta step in group.ProcessMetas)
+            Assert.Equal(22, files.ExportSzRows(context, step.Name).Length);
+
+        var last = (MTFHV0478_5Process)group.ProcessMetas[2].Process!;
+        last.Config.OutputKey = " mtf_r ";
+        string error = Assert.IsType<string>(group.GetDuplicateMtfOutputKeyError());
+        Assert.Contains("MTF_R", error, StringComparison.Ordinal);
+        Assert.Contains("MTF_B", error, StringComparison.Ordinal);
+        group.ProcessMetas[2].IsEnabled = false;
+        Assert.Null(group.GetDuplicateMtfOutputKeyError());
+    }
+
+    [Fact]
     public async Task ScopedMasterSuppliesValuesAndMissingFileCannotReuseOtherMasterOrStaleData()
     {
         using var files = new MtfResults();

@@ -1,4 +1,5 @@
 ﻿using ColorVision.Common.MVVM;
+using ProjectARVRPro.Process.MTF.MTFHV0478_5;
 using System.Collections.ObjectModel;
 
 namespace ProjectARVRPro.Process
@@ -18,5 +19,22 @@ namespace ProjectARVRPro.Process
         /// 组内的流程列表
         /// </summary>
         public ObservableCollection<ProcessMeta> ProcessMetas { get; set; } = new();
+
+        internal string? GetDuplicateMtfOutputKeyError()
+        {
+            var stepsByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ProcessMeta step in ProcessMetas)
+            {
+                if (!step.IsEnabled || step.Process is not MTFHV0478_5Process mtf)
+                    continue;
+
+                string key = mtf.Config.GetOutputKey();
+                if (stepsByKey.TryGetValue(key, out string? previousStep))
+                    return DisplayText.Format($"流程“{previousStep}”和“{step.Name}”的 MTF 输出 Key 都是“{key}”。请在导出配置中为两步填写不同的 Key。");
+
+                stepsByKey.Add(key, step.Name);
+            }
+            return null;
+        }
     }
 }

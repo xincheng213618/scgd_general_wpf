@@ -3141,6 +3141,11 @@ namespace ProjectARVRPro
             await RunAllAsync();
         }
 
+        internal string? GetRunAllConfigurationError() =>
+            ViewResultManager.Config is { IsSaveCustomXlsx: true, CustomOutputProfile: CustomTestResultOutputProfile.SZ_CSV }
+                ? ProcessManager.ActiveGroup?.GetDuplicateMtfOutputKeyError()
+                : null;
+
         /// <summary>
         /// 一键执行当前组的所有启用的 ProcessMeta
         /// </summary>
@@ -3155,6 +3160,12 @@ namespace ProjectARVRPro
             if (_isFlowStartPending || flowControl.IsFlowRun || _isFlowLifecycleActive || IsResultExportPending)
             {
                 log.Info("当前存在流程执行或正在处理流程结果，无法一键执行");
+                return;
+            }
+            if (GetRunAllConfigurationError() is string configurationError)
+            {
+                ShowExecutionResult("Failed", configurationError);
+                log.Warn(configurationError);
                 return;
             }
             _isRunAllRunning = true;

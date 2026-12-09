@@ -111,7 +111,7 @@ public sealed class MTFHV0478_5Process : ProcessBase<MTFHV0478_5ProcessConfig>
     {
         var recipe = Config.RecipeConfig;
         double[] lowerLimits = [recipe.CenterMin, recipe.Field04Min, recipe.Field07Min, recipe.Field085Min];
-        var saved = new ViewResult { OutputKey = KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, "MTFHV0478_5") };
+        var saved = new ViewResult { OutputKey = Config.GetOutputKey() };
         expected = new Dictionary<string, (ObjectiveTestItem, ObjectiveTestItem)>(StringComparer.OrdinalIgnoreCase);
         for (int field = 0; field < FieldPoints.Length; field++)
         {

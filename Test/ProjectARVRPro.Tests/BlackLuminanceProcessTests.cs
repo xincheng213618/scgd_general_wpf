@@ -2,11 +2,13 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.Testing;
+using ProjectARVRPro.Exports;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.BlackLuminance;
 using ProjectARVRPro.Process.W255;
 using System.Globalization;
+using System.IO;
 using System.Windows.Documents;
 using System.Windows.Media;
 
@@ -20,11 +22,22 @@ public sealed class BlackLuminanceProcessTests
     [InlineData(null)]
     [InlineData("MaximumLuminance")]
     [InlineData("MinimumLuminance")]
+    [InlineData("Ldark")]
     public async Task BlackLuminanceUsesMeasuredZeroAndJudgesEachRecipeWithoutFofo(string? failingItem)
     {
         var process = CreateProcess(
-            (ViewResultAlgType.POI_XYZ, 0, [Point("dark", """{"Y":0,"y":0.35}""")]),
-            (ViewResultAlgType.POI_Y, null, [Point("bright", """{"Y":"0.125"}"""), Point("middle", """{"Y":0.0625}""")]));
+            (ViewResultAlgType.POI_XYZ, 0, [Point("P1", """{"Y":0,"y":0.35}""")]),
+            (ViewResultAlgType.POI_Y, null,
+            [
+                Point("P2", """{"Y":"0.125"}"""),
+                Point("P3", """{"Y":0.0625}"""),
+                Point("P4", """{"Y":0.125}"""),
+                Point("P5", """{"Y":0.0625}"""),
+                Point("P6", """{"Y":0.0625}"""),
+                Point("P7", """{"Y":0.0625}"""),
+                Point("P8", """{"Y":0.03125}"""),
+                Point("P9", """{"Y":0.03125}""")
+            ]));
         var recipe = process.Config.RecipeConfig;
         recipe.MaximumLuminance.Fix = 2;
         recipe.MaximumLuminance.B = 0.125;
@@ -32,21 +45,28 @@ public sealed class BlackLuminanceProcessTests
         recipe.MinimumLuminance.Fix = 0.5;
         recipe.MinimumLuminance.B = 0.03125;
         recipe.MinimumLuminance.Min = failingItem == "MinimumLuminance" ? 0.0625 : 0.03125;
+        recipe.Ldark.Fix = 2;
+        recipe.Ldark.B = 0.03125;
+        recipe.Ldark.Max = failingItem == "Ldark" ? 0.125 : 0.15625;
         var context = CreateContext();
 
         Assert.True(await process.Execute(context), context.Result.Msg);
         Assert.Equal(failingItem == null, context.Result.Result);
+        Assert.Equal(failingItem == null, context.ObjectiveTestResult.TotalResult);
         Assert.Null(context.ObjectiveTestResult.BlackTestResult);
         Assert.Null(context.ObjectiveTestResult.W255TestResult);
         var items = context.ObjectiveTestResult.DynamicTestResults[ResultKey];
-        Assert.Equal(2, items.Count);
-        var rows = process.GetObjectiveCsvRows(context.Result);
+        Assert.Equal(3, items.Count);
+        ResultProcessResolver.Capture(context.Result, process);
+        var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([new BlackLuminanceProcess()]).CollectRows([context.Result]);
         var expected = new[]
         {
             (Name: "MaximumLuminance", Value: 0.375, Low: 0d, High: recipe.MaximumLuminance.Max),
             (Name: "MinimumLuminance", Value: 0.03125, Low: recipe.MinimumLuminance.Min, High: 0d),
+            (Name: "Ldark", Value: 0.15625, Low: 0d, High: recipe.Ldark.Max),
         };
 
+        string[] szRows = ExportSzRows(context.ObjectiveTestResult);
         StaTest.Run(() =>
         {
             var paragraph = new Paragraph();
@@ -66,9 +86,31 @@ public sealed class BlackLuminanceProcessTests
                 Assert.Equal(low.ToString("R", CultureInfo.InvariantCulture), row.LowerLimit);
                 Assert.Equal(high.ToString("R", CultureInfo.InvariantCulture), row.UpperLimit);
                 Assert.Equal(passed ? "pass" : "fail", row.TestResult);
+                Assert.Contains(row.ToCsvLine(), szRows);
                 Assert.Contains($"{name}:{item.TestValue} nit LowLimit:{low} UpLimit:{high},Result:{(passed ? "PASS" : "FAIL")}", details);
             }
         });
+    }
+
+    [Fact]
+    public void LegacyBlackLuminanceSnapshotReplaysOnlyTheRecordedExtrema()
+    {
+        var process = new BlackLuminanceProcess();
+        var result = new ProjectARVRReuslt
+        {
+            ViewResultJson = """
+                {
+                    "MaximumLuminance": {"Name":"MaximumLuminance","TestValue":"0.1250","Value":0.125,"Unit":"nit"},
+                    "MinimumLuminance": {"Name":"MinimumLuminance","TestValue":"0.0000","Value":0,"Unit":"nit"}
+                }
+                """
+        };
+        ResultProcessResolver.Capture(result, process);
+        var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([process]).CollectRows([result]);
+
+        Assert.Collection(rows,
+            maximum => Assert.Equal("BlackLuminance,MaximumLuminance,0.125,nit,0,0,pass", maximum.ToCsvLine()),
+            minimum => Assert.Equal("BlackLuminance,MinimumLuminance,0,nit,0,0,pass", minimum.ToCsvLine()));
     }
 
     [Theory]
@@ -111,8 +153,26 @@ public sealed class BlackLuminanceProcessTests
         Assert.Equal(ProcessTypeCatalog.LuminanceSubcategory, luminanceOption.Subcategory);
         Assert.NotEqual(Assert.Single(options, option => option.Process is BlackProcess).DisplayName, luminanceOption.DisplayName);
         var recipe = luminance.Config.RecipeConfig;
-        Assert.All(new[] { recipe.MaximumLuminance, recipe.MinimumLuminance }, limit =>
+        Assert.All(new[] { recipe.MaximumLuminance, recipe.MinimumLuminance, recipe.Ldark }, limit =>
             Assert.Equal((0d, 0d, 1d, 0d), (limit.Min, limit.Max, limit.Fix, limit.B)));
+    }
+
+    private static string[] ExportSzRows(ObjectiveTestResult result)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-black-luminance-");
+        try
+        {
+            string path = CustomTestResultExportService.Export(new ObjectiveTestResultExportContext
+            {
+                Result = result, SerialNumber = "SZ-Ldark", BaseFileName = "SZ-Ldark", OutputDirectory = directory.FullName,
+            }, CustomTestResultOutputProfile.SZ_CSV);
+            return File.ReadAllLines(path);
+        }
+        finally
+        {
+            foreach (FileInfo file in directory.EnumerateFiles()) file.Delete();
+            directory.Delete();
+        }
     }
 
     private static BlackLuminanceProcess CreateProcess(params (ViewResultAlgType Type, int? Status, PoiPointResultModel[] Points)[] records) => new()

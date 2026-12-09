@@ -10,9 +10,13 @@ related: ["projects.lux-protocol", "projects.arvr-pro", "projects.arvr-pro-proce
 
 # 配置 LUX 客户 CSV
 
-ARVRPro 的客户报表提供旧独立 ProjectLUX 的 `Current`、`Legacy` 两种逐项 CSV 格式，覆盖现场使用的 W51、W255、棋盘格、MTF、畸变和十字/光学中心。SZ 使用独立的 `SZ_CSV` 格式，首版采用 LUX Current 的七列、多行及按 SN 保存规则。金星 XLSX 和旧版 ARVR 横向输出有各自的配置。
+ARVRPro 的客户报表提供旧独立 ProjectLUX 的 `Current`、`Legacy` 两种逐项 CSV 格式，覆盖现场使用的 W51、W255、棋盘格、MTF、畸变和十字/光学中心。SZ 使用独立的 `SZ_CSV` 格式，采用相同的七列、多行及按 SN 保存规则。金星 XLSX 和旧版 ARVR 横向输出有各自的配置。
 
 SZ 启用[杂散光解析](./project-arvr-pro-processes.md#杂散光-poi)后，按流程的输出 Key 写入 `Lstray light`、百分数值、Recipe 上限和判定。默认上限为 `0.1%`，缺测值留空并记 `fail`。
+
+SZ 导出实测的水平、垂直、对角 FOV，省略未测项。独立绿图按输出 Key 写入 `Test_Screen`，例如 `FOV_Green`。输出 Key 为 `White` 时对应 `W255` 分组。棋盘格优先使用已保存的均值，缺项时按保存的行列、左上角颜色和实测 POI 坐标计算原始白格、黑格均值。无法计算时对应值留空并记 `fail`。对比度沿用流程结果。
+
+SZ 的 `W255` 分组写入 `Maximum_Luminance` 和 `Minimum_Luminance`（`cd/m^2`），沿用已测值、Recipe 限值和判定，历史结果缺项时省略对应行。
 
 ## 现场配置
 
@@ -44,7 +48,7 @@ LUX 白框命令取得有效角差时按配方判定。测量失败、最终超�
 
 两种数值格式都使用 `Luminance_Uniformity(min_max_100)`，供客户解析器按固定名称读取。旧配置继续使用百分比。此设置独立于流程的均匀性显示格式，并在下次生成 `C_<SN>.csv` 时生效。MTF 数值沿用现有 MTF 结果，Legacy 的 `%` 标签不触发额外乘以 100。角度符号 `°` 在客户 CSV 中统一为 `degree`，避免电子表格按不同编码打开时显示乱码。格式投影不修改测量值、Recipe 或主程序的总判定。
 
-SZ 的 [MTFHV 0478_5](./project-arvr-pro-processes.md) 默认画面为 `MTFHV0478_5`，依 0F、0.4F、0.7F、0.85F 和组内点位顺序输出 22 行。每点写 `<point>_H`、`<point>_V`，例如 `Center_0F_H` 和 `Center_0F_V`。测量值用小数比例表示，如 `0.65`。每行使用该点的 Recipe 上下限和严格边界判定。缺测或无效方向的 `Test_Value` 留空，`Test_Result` 为 `fail`。
+SZ 的 [MTFHV 0478_5](./project-arvr-pro-processes.md) 默认画面为 `MTFHV0478_5`，依 0F、0.4F、0.7F、0.85F 和组内点位顺序输出 22 行。多组测量时，为同一一键流程组内每个启用的该类型步骤填写不同的 **输出 Key**。一键执行前会检查重复，比较时忽略大小写和首尾空白。每组通过自己的 Key 写入 `Test_Screen`。每点写 `<point>_H`、`<point>_V`，例如 `Center_0F_H` 和 `Center_0F_V`。测量值用小数比例表示，如 `0.65`。每行使用该点的 Recipe 上下限和严格边界判定。缺测或无效方向的 `Test_Value` 留空，`Test_Result` 为 `fail`。
 
 048、058 流程在客户报表中均只输出所选 LUX 格式的 54 项，不叠加 Pro 通用字段；水平、垂直平均值沿用当前结果和限值，原始四分量读取本次记录的流程快照。不同处理类型及各次未命名结果分别匹配，058 的自定义输出 Key 取最新快照。解析使用实际流程保存的点位 Key，报表名称选择不会改变采样位置。旧 LUX 曾以 `0.4F` 名称读取 `0.5F`；需要这种兼容名称时可选 048，普通 Pro 导出保持原有名称。原始分量不额外缩放或恢复旧独立修正参数；缺少原始快照时保持旧模型默认值。
 

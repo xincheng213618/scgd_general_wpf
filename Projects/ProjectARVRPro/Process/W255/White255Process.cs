@@ -279,14 +279,10 @@ namespace ProjectARVRPro.Process.W255
             [OnDeserialized]
             private void OmitUnmeasuredAngles(StreamingContext context)
             {
-                HorizontalFieldOfViewAngle = KeepMeasuredAngle(HorizontalFieldOfViewAngle);
-                VerticalFieldOfViewAngle = KeepMeasuredAngle(VerticalFieldOfViewAngle);
-                DiagonalFieldOfViewAngle = KeepMeasuredAngle(DiagonalFieldOfViewAngle);
+                HorizontalFieldOfViewAngle = FovBatchResults.KeepMeasuredAngle(HorizontalFieldOfViewAngle);
+                VerticalFieldOfViewAngle = FovBatchResults.KeepMeasuredAngle(VerticalFieldOfViewAngle);
+                DiagonalFieldOfViewAngle = FovBatchResults.KeepMeasuredAngle(DiagonalFieldOfViewAngle);
             }
-
-            // A measured W255 angle has formatted text even when the actual value and both limits are zero.
-            private static ObjectiveTestItem? KeepMeasuredAngle(ObjectiveTestItem? angle) =>
-                angle is { Value: 0, LowLimit: 0, UpLimit: 0 } && string.IsNullOrWhiteSpace(angle.TestValue) ? null : angle;
         }
 
         public override void Render (IProcessExecutionContext ctx)

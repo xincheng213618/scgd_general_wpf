@@ -14,12 +14,15 @@ namespace ProjectARVRPro.Services
 
         public SocketResponse Handle(NetworkStream stream, SocketRequest request)
         {
-            (bool accepted, string resolvedSerialNumber) = Application.Current.Dispatcher.Invoke(() =>
+            (bool accepted, string resolvedSerialNumber, string? configurationError) = Application.Current.Dispatcher.Invoke(() =>
             {
                 bool needsShow = ProjectWindowInstance.WindowInstance == null;
                 ARVRWindow window = ProjectARVRWindowHost.GetOrCreate();
                 if (needsShow)
                     window.Show();
+
+                if (window.GetRunAllConfigurationError() is string error)
+                    return (false, request.SerialNumber ?? string.Empty, (string?)error);
 
                 bool accepted = window.TryPrepareRunAllSession(request.SerialNumber, out string resolvedSerialNumber);
                 if (accepted)
@@ -27,7 +30,7 @@ namespace ProjectARVRPro.Services
                     SocketControl.Current.Stream = stream;
                     _ = window.RunAllAsync();
                 }
-                return (accepted, resolvedSerialNumber);
+                return (accepted, resolvedSerialNumber, (string?)null);
             });
             if (!accepted)
             {
@@ -36,7 +39,7 @@ namespace ProjectARVRPro.Services
                     MsgID = request.MsgID,
                     EventName = EventName,
                     Code = -4,
-                    Msg = "ARVR test is busy",
+                    Msg = configurationError ?? "ARVR test is busy",
                     SerialNumber = resolvedSerialNumber,
                 };
             }

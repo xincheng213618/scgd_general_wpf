@@ -67,58 +67,12 @@ namespace ProjectARVRPro.Process.Chessboard
             if (!double.IsFinite(strayLightCoefficient) || strayLightCoefficient < 0)
                 return Fail("杂散光系数必须是大于或等于0的有限数值。");
 
-            if (!TryResolveDimensions(points.Count, configuredRowCount, configuredColumnCount, out int rowCount, out int columnCount, out string dimensionError))
-                return Fail(dimensionError);
+            GridLuminance? grid = MeasureGrid(points, configuredRowCount, configuredColumnCount, firstPointColor, out string error);
+            if (grid is not { } measured)
+                return Fail(error);
 
-            if (points.Any(point => point?.Point == null || !double.IsFinite(point.Y)))
-                return Fail("POI中存在无效的位置或亮度数据。");
-
-            var spatiallyOrderedPoints = points
-                .OrderBy(point => point.Point.PixelY)
-                .ThenBy(point => point.Point.PixelX)
-                .Chunk(columnCount)
-                .SelectMany(row => row.OrderBy(point => point.Point.PixelX))
-                .ToList();
-
-            LuminanceMetrics firstPattern = default;
-            LuminanceMetrics secondPattern = default;
-            for (int row = 0; row < rowCount; row++)
-            {
-                for (int column = 0; column < columnCount; column++)
-                {
-                    double luminance = spatiallyOrderedPoints[row * columnCount + column].Y;
-                    if (((row + column) & 1) == 0)
-                        firstPattern.Add(luminance);
-                    else
-                        secondPattern.Add(luminance);
-                }
-            }
-
-            if (firstPattern.Count == 0 || secondPattern.Count == 0)
-                return Fail("棋盘格必须同时包含黑格和白格。");
-
-            ChessboardCellColor resolvedFirstPointColor;
-            if (firstPointColor == ChessboardFirstPointColor.Auto)
-            {
-                double firstAverage = firstPattern.Average;
-                double secondAverage = secondPattern.Average;
-                if (AreNearlyEqual(firstAverage, secondAverage))
-                    return Fail("Auto无法根据亮度判断左上角黑白属性，请检查POI数据或手动指定左上角颜色。");
-
-                resolvedFirstPointColor = firstAverage < secondAverage
-                    ? ChessboardCellColor.Black
-                    : ChessboardCellColor.White;
-            }
-            else
-            {
-                resolvedFirstPointColor = firstPointColor == ChessboardFirstPointColor.Black
-                    ? ChessboardCellColor.Black
-                    : ChessboardCellColor.White;
-            }
-
+            var (rowCount, columnCount, resolvedFirstPointColor, spatiallyOrderedPoints, bright, dark) = measured;
             bool firstPatternIsBlack = resolvedFirstPointColor == ChessboardCellColor.Black;
-            LuminanceMetrics dark = firstPatternIsBlack ? firstPattern : secondPattern;
-            LuminanceMetrics bright = firstPatternIsBlack ? secondPattern : firstPattern;
             double brightLuminance = bright.Average;
             double rawDarkLuminance = dark.Average;
             double brightMinLuminance = bright.Minimum;
@@ -177,6 +131,89 @@ namespace ProjectARVRPro.Process.Chessboard
                 CorrectedContrast = correctedContrast,
                 AllowNegativeCorrectedDarkLuminance = allowNegativeCorrectedDarkLuminance
             };
+        }
+
+        internal static (double White, double Black)? MeasureAverages(IReadOnlyList<PoiResultCIExyuvData> points,
+            int rowCount, int columnCount, ChessboardFirstPointColor firstPointColor)
+        {
+            if (MeasureGrid(points, rowCount, columnCount, firstPointColor, out _) is not { } grid)
+                return null;
+            double white = grid.Bright.Average, black = grid.Dark.Average;
+            return double.IsFinite(white) && double.IsFinite(black) ? (white, black) : null;
+        }
+
+        private readonly record struct GridLuminance(int RowCount, int ColumnCount, ChessboardCellColor FirstPointColor,
+            IReadOnlyList<PoiResultCIExyuvData> Points, LuminanceMetrics Bright, LuminanceMetrics Dark);
+
+        private static GridLuminance? MeasureGrid(IReadOnlyList<PoiResultCIExyuvData> points,
+            int configuredRowCount, int configuredColumnCount, ChessboardFirstPointColor firstPointColor, out string error)
+        {
+            if (!TryResolveDimensions(points.Count, configuredRowCount, configuredColumnCount, out int rowCount, out int columnCount, out string dimensionError))
+            {
+                error = dimensionError;
+                return null;
+            }
+
+            if (points.Any(point => point?.Point == null || !double.IsFinite(point.Y)))
+            {
+                error = "POI中存在无效的位置或亮度数据。";
+                return null;
+            }
+
+            var spatiallyOrderedPoints = points
+                .OrderBy(point => point.Point.PixelY)
+                .ThenBy(point => point.Point.PixelX)
+                .Chunk(columnCount)
+                .SelectMany(row => row.OrderBy(point => point.Point.PixelX))
+                .ToList();
+
+            LuminanceMetrics firstPattern = default;
+            LuminanceMetrics secondPattern = default;
+            for (int row = 0; row < rowCount; row++)
+            {
+                for (int column = 0; column < columnCount; column++)
+                {
+                    double luminance = spatiallyOrderedPoints[row * columnCount + column].Y;
+                    if (((row + column) & 1) == 0)
+                        firstPattern.Add(luminance);
+                    else
+                        secondPattern.Add(luminance);
+                }
+            }
+
+            if (firstPattern.Count == 0 || secondPattern.Count == 0)
+            {
+                error = "棋盘格必须同时包含黑格和白格。";
+                return null;
+            }
+
+            ChessboardCellColor resolvedFirstPointColor;
+            if (firstPointColor == ChessboardFirstPointColor.Auto)
+            {
+                double firstAverage = firstPattern.Average;
+                double secondAverage = secondPattern.Average;
+                if (AreNearlyEqual(firstAverage, secondAverage))
+                {
+                    error = "Auto无法根据亮度判断左上角黑白属性，请检查POI数据或手动指定左上角颜色。";
+                    return null;
+                }
+
+                resolvedFirstPointColor = firstAverage < secondAverage
+                    ? ChessboardCellColor.Black
+                    : ChessboardCellColor.White;
+            }
+            else
+            {
+                resolvedFirstPointColor = firstPointColor == ChessboardFirstPointColor.Black
+                    ? ChessboardCellColor.Black
+                    : ChessboardCellColor.White;
+            }
+
+            bool firstPatternIsBlack = resolvedFirstPointColor == ChessboardCellColor.Black;
+            LuminanceMetrics dark = firstPatternIsBlack ? firstPattern : secondPattern;
+            LuminanceMetrics bright = firstPatternIsBlack ? secondPattern : firstPattern;
+            error = string.Empty;
+            return new(rowCount, columnCount, resolvedFirstPointColor, spatiallyOrderedPoints, bright, dark);
         }
 
         private struct LuminanceMetrics

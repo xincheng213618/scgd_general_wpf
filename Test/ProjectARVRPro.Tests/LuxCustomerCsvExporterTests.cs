@@ -337,12 +337,14 @@ public sealed class LuxCustomerCsvExporterTests
             };
 
             Assert.Equal(expectedPath, CustomTestResultExportService.Export(context, CustomTestResultOutputProfile.LUX_Current_CSV));
-            byte[] luxBytes = File.ReadAllBytes(expectedPath);
+            string[] luxLines = File.ReadAllLines(expectedPath);
             Assert.Equal(expectedPath, CustomTestResultExportService.GetOutputPath(context, CustomTestResultOutputProfile.SZ_CSV));
             Assert.Equal(expectedPath, CustomTestResultExportService.Export(context, CustomTestResultOutputProfile.SZ_CSV));
-            Assert.Equal(luxBytes, File.ReadAllBytes(expectedPath));
-
             string[] szLines = File.ReadAllLines(expectedPath);
+            Assert.Contains("W255,Horizontal_Field_Of_View_Angle,0,degree,0,0,pass", luxLines);
+            Assert.Contains("W255,Vertical_Field of_View_Angle,0,degree,0,0,pass", luxLines);
+            Assert.Equal(luxLines.Where(line => !line.StartsWith("W255,Horizontal_Field_", StringComparison.Ordinal)
+                && !line.StartsWith("W255,Vertical_Field ", StringComparison.Ordinal)), szLines);
             Assert.Equal("RingGhost,GMR1,0.75,%,0,1,pass", Assert.Single(szLines, line => line.StartsWith("RingGhost,GMR1,", StringComparison.Ordinal)));
             Assert.Equal("RingGhost,GMR2,0.625,%,0,0.5,fail", Assert.Single(szLines, line => line.StartsWith("RingGhost,GMR2,", StringComparison.Ordinal)));
             Assert.Equal("LCA,DeltaA,0.18,degree,0,0.18,fail", Assert.Single(szLines, line => line.StartsWith("LCA,DeltaA,", StringComparison.Ordinal)));

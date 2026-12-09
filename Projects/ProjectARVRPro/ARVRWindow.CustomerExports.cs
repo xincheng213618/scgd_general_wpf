@@ -1,5 +1,6 @@
 using ProjectARVRPro.Exports;
 using ProjectARVRPro.Exports.Lux;
+using ProjectARVRPro.Exports.Sz;
 using ProjectARVRPro.ImageExport;
 using System.Diagnostics;
 using System.IO;
@@ -33,7 +34,8 @@ public partial class ARVRWindow
                 LuxMtfFormat = options.LuxMtfFormat,
                 LuxLuminanceUniformityFormat = options.LuxLuminanceUniformityFormat,
                 FlowResults = csvProfile
-                    ? flowResults ?? ViewResultManager.ReadObjectiveTestFlowResults(objectiveRecordId, LuxCsvProjector.RequiresFlowPayload)
+                    ? flowResults ?? ViewResultManager.ReadObjectiveTestFlowResults(objectiveRecordId,
+                        profile == CustomTestResultOutputProfile.SZ_CSV ? SzCsvProjector.RequiresFlowPayload : LuxCsvProjector.RequiresFlowPayload)
                     : Array.Empty<ProjectARVRReuslt>()
             };
             outputPath = CustomTestResultExportService.GetOutputPath(context, profile);

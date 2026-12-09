@@ -1,12 +1,14 @@
 using ColorVision.Common.MVVM;
 using System.ComponentModel;
+using ProjectARVRPro.Process.KeyedResults;
 
 namespace ProjectARVRPro.Process.MTF.MTFHV0478_5;
 
 public sealed class MTFHV0478_5ProcessConfig : ViewModelBase
 {
+    private const string DefaultOutputKey = "MTFHV0478_5";
     private string _resultName = string.Empty;
-    private string _outputKey = "MTFHV0478_5";
+    private string _outputKey = DefaultOutputKey;
     private MTFHV0478_5RecipeConfig _recipeConfig = new();
 
     [Browsable(false)]
@@ -19,8 +21,10 @@ public sealed class MTFHV0478_5ProcessConfig : ViewModelBase
 
     [Category("导出配置")]
     [DisplayName("输出 Key")]
-    [Description("SZ CSV 和标准 CSV 中的测试画面名称。")]
+    [Description("SZ CSV 和标准 CSV 中的测试画面名称。同一 SZ 一键流程组内，每个启用的 MTFHV 0478_5 步骤需填写不同的 Key。")]
     public string OutputKey { get => _outputKey; set => SetProperty(ref _outputKey, value); }
+
+    internal string GetOutputKey() => KeyedTestResultDictionary.NormalizeKey(OutputKey, DefaultOutputKey);
 }
 
 public sealed class MTFHV0478_5RecipeConfig : ViewModelBase, IRecipeConfig

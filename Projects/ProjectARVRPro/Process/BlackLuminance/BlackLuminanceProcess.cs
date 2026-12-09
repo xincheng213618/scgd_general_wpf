@@ -11,7 +11,7 @@ namespace ProjectARVRPro.Process.BlackLuminance;
 public sealed class BlackLuminanceProcess : ProcessWithRecipeBase<BlackLuminanceProcessConfig, BlackLuminanceRecipeConfig>
 {
     private const string OutputKey = "BlackLuminance";
-    private sealed record ResultSnapshot(ObjectiveTestItem MaximumLuminance, ObjectiveTestItem MinimumLuminance);
+    private sealed record ResultSnapshot(ObjectiveTestItem MaximumLuminance, ObjectiveTestItem MinimumLuminance, ObjectiveTestItem? Ldark);
 
     internal LuminanceChromaticityBatchResults BatchResults { get; init; } = new();
 
@@ -45,10 +45,11 @@ public sealed class BlackLuminanceProcess : ProcessWithRecipeBase<BlackLuminance
             var recipe = Config.RecipeConfig;
             var maximum = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(ResultSnapshot.MaximumLuminance), luminances.Max(), recipe.MaximumLuminance);
             var minimum = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(ResultSnapshot.MinimumLuminance), luminances.Min(), recipe.MinimumLuminance);
-            ctx.Result.ViewResultJson = JsonConvert.SerializeObject(new ResultSnapshot(maximum, minimum));
-            KeyedTestResultDictionary.Set(ctx.ObjectiveTestResult.DynamicTestResults ??= new(), OutputKey, [maximum, minimum]);
+            var average = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(ResultSnapshot.Ldark), luminances.Average(), recipe.Ldark);
+            ctx.Result.ViewResultJson = JsonConvert.SerializeObject(new ResultSnapshot(maximum, minimum, average));
+            KeyedTestResultDictionary.Set(ctx.ObjectiveTestResult.DynamicTestResults ??= new(), OutputKey, [maximum, minimum, average]);
 
-            bool passed = maximum.TestResult && minimum.TestResult;
+            bool passed = maximum.TestResult && minimum.TestResult && average.TestResult;
             ctx.Result.Result &= passed;
             ctx.ObjectiveTestResult.TotalResult &= passed;
             return Task.FromResult(true);
@@ -93,7 +94,7 @@ public sealed class BlackLuminanceProcess : ProcessWithRecipeBase<BlackLuminance
             return;
 
         var lines = new List<string> { "黑态亮度" };
-        foreach (var item in new[] { result.MaximumLuminance, result.MinimumLuminance })
+        foreach (var item in new[] { result.MaximumLuminance, result.MinimumLuminance, result.Ldark })
         {
             if (item != null)
                 lines.Add($"{item.Name}:{item.TestValue} {item.Unit} LowLimit:{item.LowLimit} UpLimit:{item.UpLimit},Result:{(item.TestResult ? "PASS" : "FAIL")}");

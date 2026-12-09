@@ -92,6 +92,10 @@ internal sealed class FovBatchResults
         return item.TestResult;
     }
 
+    // A measured zero still has formatted text, even when both limits are zero.
+    internal static ObjectiveTestItem? KeepMeasuredAngle(ObjectiveTestItem? angle) =>
+        angle is { Value: 0, LowLimit: 0, UpLimit: 0 } && string.IsNullOrWhiteSpace(angle.TestValue) ? null : angle;
+
     internal static void Reject(IProcessExecutionContext context, string message)
     {
         context.Result.Result = false;

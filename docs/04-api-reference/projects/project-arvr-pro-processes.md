@@ -158,7 +158,7 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | 固定白场 | `White255Process`，`W255/` | 白场亮色度、均匀性等结果 |
 | 固定视场角 | `White51Process`，`W51/` | 读取 FOV 输出并写入 W51 结果 |
 | 黑场与 FOFO | `BlackProcess`，`Black/` | 黑场需有可读的 POI 实测点位，任一黑场 POI 主记录执行失败或缺测时清除本步旧输出。已有 W255 时，普通 FOFO 使用两场中心亮度，黑场中心由 `Key_Center` 指定。`IsUsingNing` 要求各黑场点有有限的实测 `Y`，按两场全点亮度之和计算一次。单独黑场保留点位，省略 FOFO |
-| 黑态亮度 | `BlackLuminanceProcess`，`BlackLuminance/` | 添加独立流程步骤，选择全屏纯黑的采集和 POI 测量模板。Recipe 单独配置最大、最小亮度，输出画面名为 `BlackLuminance` |
+| 黑态亮度 | `BlackLuminanceProcess`，`BlackLuminance/` | 独立采集纯黑图，输出 `BlackLuminance` 分组的最大、最小和 `Ldark` 平均亮度 |
 | 按 Key 亮色度 | `LuminanceChromaticityProcess`，`KeyedResults/LuminanceChromaticity/` | 独立输出 Key、中心点 Key；`Key=White` 同时写入 W255 兼容结果 |
 | YW 亮色度 | `LuminanceChromaticityYWProcess`，同上 | 12×7 与 8×7 两组 POI、均匀性及独立 Recipe；同批次同点数候选重复时取结果主表 Id 最大的后生成结果 |
 | 按 Key 视场角 | `FieldOfViewProcess`，`KeyedResults/FieldOfView/` | 水平、垂直、对角 FOV；`Key=White` 同时写入 W51 兼容结果 |
@@ -219,7 +219,7 @@ H/V 使用两个独立实例和不同输出 Key，如 `VRMTFH`、`VRMTFV`。迁�
 
 - 按 Key 亮色度默认 `Key=White`、`CenterKey=P_5`。固定 W255 默认 `Key_Center=P_5`。若 W25 模板使用 `P_9`，按实际点名配置。中心点必须包含有限的 `Y`、`x`、`y`、`u`、`v`、`CCT` 实测值。实测零值沿用既有非正值处理和配方判断。中心色温 K/B 修正后参与步骤判定，默认范围为 6000–7000 K，边界值通过，限值为 0 的一侧不限。
 - 固定 W255 和按 Key 亮色度对当前 POI 修正后的实测亮度计算 `MaximumLuminance`、`MinimumLuminance`，单位为 nit。按 Key 亮色度还计算 `AverageLuminance`。各项在 Recipe 中分别应用自己的 K/B，按各自上下限参与步骤和批次判定。边界值通过，默认 `0/0` 表示两侧不限。值、限值和判定随结果详情、标准 CSV 和嵌套 Socket 结果输出，旧快照缺少的项目省略。
-- 黑态亮度从该步骤的 `POI_XYZ` 或 `POI_Y` 读取实测 Y，保留实测零值。最大、最小亮度各自应用 Recipe K/B 和上下限，默认两侧不限，显示在结果详情和标准 CSV。任一 POI 主记录执行失败、明细为空或点位缺少实测 Y 时，本步骤失败并清除 `BlackLuminance` 旧输出。需要同时测 FOFO 时，单独保留原黑画面步骤。
+- 黑态亮度使用本步骤 `POI_XYZ` / `POI_Y` 的实测 Y（含 0）。`Ldark` 平均全部点位，狮子 1.0 使用 `Leo10_test_dark.bmp` 和九点模板。各项独立应用 Recipe K/B 和限值，写入详情、标准与 SZ CSV。旧快照缺项省略。POI 执行失败、明细为空或缺少实测 Y 时，本步骤失败并清除旧输出。
 - 固定 W255 在没有 FOV 主记录时仍可执行亮色度判定，标准步骤 CSV 省略未测量的视场角。批次中有 FOV 时逐条校验，执行码缺省的旧记录和执行码为 `0` 的记录均须有且仅有一条结果明细，包含有限的 `clolorVisionH_Fov`、`clolorVisionV_Fov`、`D_Fov`。实测零值参与正常配方判定，并保留在 CSV 中。任一记录执行码非零、明细不完整或实测值无效时，W255 解析失败并清除本步骤的旧输出。
 - 固定 W255、按 Key 亮色度和 YW 的均匀性在快照中保留比例。标准步骤 CSV 与旧聚合的标准导出按快照单位写值和上下限，单位为 `%` 时将比例乘以 100，小数模式直接写比例。历史重放以保存的单位为准。LUX 客户 CSV 和批次指标继续沿用各自的取值格式。
 - Demura AOI 的 `W255LuminanceUniformity` 在标准步骤 CSV 中也按百分数输出测量值和上下限。光谱仪原生百分数直接使用实测值。

@@ -1,5 +1,3 @@
-using ProjectARVRPro.Exports.Lux;
-
 namespace ProjectARVRPro.Exports.Sz;
 
 internal sealed class SzCsvExporter : ITestResultCustomExporter
@@ -13,12 +11,7 @@ internal sealed class SzCsvExporter : ITestResultCustomExporter
     public string Export(ObjectiveTestResultExportContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        IEnumerable<ObjectiveTestCsvRow> rows = LuxCsvProjector.CollectRows(context.Result, LuxCsvFormat.Current, context.FlowResults,
-            luminanceUniformityFormat: context.LuxLuminanceUniformityFormat);
-        if (context.Result.StrayLightTestResults is { Count: > 0 } strayLightResults)
-            rows = rows.Concat(strayLightResults.SelectMany(static entry => ObjectiveTestCsvRowCollector.FromObject(new[] { entry.Value }, entry.Key)));
-        if (context.Result.MTFHV0478_5TestResults is { Count: > 0 } mtfResults)
-            rows = rows.Concat(mtfResults.SelectMany(static entry => ObjectiveTestCsvRowCollector.FromObject(entry.Value, entry.Key)));
+        IReadOnlyList<ObjectiveTestCsvRow> rows = SzCsvProjector.CollectRows(context.Result, context.FlowResults, context.LuxLuminanceUniformityFormat);
         return CustomerCsvFile.Write(context.OutputDirectory, GetFileName(context), rows);
     }
 }
