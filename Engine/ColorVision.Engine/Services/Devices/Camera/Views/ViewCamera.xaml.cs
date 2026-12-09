@@ -536,11 +536,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             };
         }
 
-        private static List<MeasureResultImgModel> ReadConnectedHistory(MySqlConnectedEndpoint endpoint, OrderByType order, int count)
-        {
-            using var db = endpoint.CreateDbClient();
-            return ReadHistory(db, order, count);
-        }
+        private static List<MeasureResultImgModel> ReadConnectedHistory(MySqlConnectedEndpoint endpoint, OrderByType order, int count) =>
+            MeasureImgResultDao.ExecuteWithLegacyNdPortRepair(endpoint, db => ReadHistory(db, order, count));
 
         private static List<MeasureResultImgModel> ReadHistory(ISqlSugarClient db, OrderByType order, int count)
         {

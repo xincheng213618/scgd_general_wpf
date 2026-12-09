@@ -48,7 +48,9 @@ POI 本地 ID 使用小于 -1 的值，-1 保留为空模板；MySQL ID 保持�
 
 `IsConnect` 和 `ConnectedEndpoint` 由最新连接请求发布。新请求开始时旧连接对象立即失去当前资格，较早请求的迟到成功或失败均被丢弃。`ConnectedEndpoint.CreateDbClient()` 始终使用固定目标，持有旧对象的调用者在查询前与提交结果前检查 `IsCurrent`。`GetConnectionString()` 仍读取当前编辑配置，供使用该配置的入口创建连接。业务 DAO 和直接创建的 client 仍须分别核对连接门禁。
 
-“初始化表”按 `IInitTables` 实体逐表补齐或创建结构，一张表失败后继续其它表并汇总失败；不会在启动时自动执行。该入口使用独立 client，将 SqlSugar 生成的独立 `ALTER TABLE ... ALTER COLUMN ... SET DEFAULT (CURRENT_TIMESTAMP)` 改为兼容 MySQL 5.7 的无外层括号写法，保留时间精度，不改业务 SQL 或字符串默认值。旧库出现 `nd_port`、`version` 等缺列时，需要在确认目标库和备份后手动执行初始化表；本地代码检查不代表现场迁移已完成。
+“初始化表”按 `IInitTables` 实体逐表补齐或创建结构，一张表失败后继续其它表并汇总失败；不会在启动时自动执行。该入口使用独立 client。当 SqlSugar 在 MySQL 5.7 上为时间列发出 `ALTER COLUMN ... SET DEFAULT (CURRENT_TIMESTAMP)` 时，从列元数据保留时间精度、可空性、注释和 `ON UPDATE`，通过 `MODIFY COLUMN ... DEFAULT CURRENT_TIMESTAMP` 设置默认值。旧库出现 `version` 等缺列时，可在确认目标库和备份后手动执行初始化表，再验证对应的采集和入库操作。
+
+相机普通历史查询或图像结果读写遇到 `nd_port` 未知列时，桌面提示是否修复。确认后在原连接目标直接为 `t_scgd_measure_result_img` 添加可空 `nd_port` 列，成功后重试原操作一次。交互取图保存先回滚失败的批次事务，修复后再重新写入批次和图像记录。选择否时保留原报错。
 
 ## 业务 DAO 与批 SQL
 

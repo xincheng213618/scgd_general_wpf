@@ -20,6 +20,13 @@ namespace ColorVision.Database
 
     public static class MySqlTableInitializer
     {
+        private const string TimestampExpression = @"CURRENT_TIMESTAMP(?:\([0-6]?\))?";
+        private const RegexOptions SqlRegexOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        private static readonly Regex SetTimestampDefault = new(
+            $@"\A\s*ALTER\s+TABLE\s+(?<table>`[^`]+`)\s+ALTER\s+COLUMN\s+(?<column>`[^`]+`)\s+SET\s+DEFAULT\s+\(\s*{TimestampExpression}\s*\)\s*;?\s*\z",
+            SqlRegexOptions);
+        private static readonly Regex TemporalColumnType = new(@"\A(?:datetime|timestamp)(?<precision>\([0-6]\))?\z", SqlRegexOptions);
+        private static readonly Regex TemporalColumnExtra = new($@"\A(?:ON UPDATE {TimestampExpression})?\z", SqlRegexOptions);
         private static readonly ILog log = LogManager.GetLogger(typeof(MySqlTableInitializer));
 
         public static async Task InitializeWithNotificationAsync(Window? owner = null)
@@ -56,16 +63,56 @@ namespace ColorVision.Database
         internal static SqlSugarClient CreateInitializationClient(string connectionString)
         {
             var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = connectionString, DbType = SqlSugar.DbType.MySql, IsAutoCloseConnection = true });
-            // SqlSugar wraps timestamp defaults in an expression, which MySQL 5.7 rejects.
-            // Restrict the compatibility rewrite to the standalone DDL emitted by AddDefaultValue.
             db.Aop.OnExecutingChangeSql = (sql, parameters) => new KeyValuePair<string, SugarParameter[]>(
-                NormalizeInitializationSql(sql), parameters);
+                RewriteTimestampDefault(sql, (table, column) => ReadLegacyTimestampColumn(db, table, column)), parameters);
             return db;
         }
 
-        internal static string NormalizeInitializationSql(string sql) => Regex.Replace(sql,
-            @"\A(?<prefix>\s*ALTER\s+TABLE\s+`[^`]+`\s+ALTER\s+COLUMN\s+`[^`]+`\s+SET\s+DEFAULT\s+)\(\s*(?<value>CURRENT_TIMESTAMP(?:\([0-6]?\))?)\s*\)(?<suffix>\s*;?\s*)\z",
-            "${prefix}${value}${suffix}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        internal readonly record struct TimestampColumn(string Type, bool IsNullable, string Extra, string Comment, bool NoBackslashEscapes);
+
+        private static TimestampColumn? ReadLegacyTimestampColumn(SqlSugarClient db, string table, string column)
+        {
+            var rows = db.Ado.GetDataTable("""
+                SELECT COLUMN_TYPE, IS_NULLABLE, EXTRA, COLUMN_COMMENT,
+                       FIND_IN_SET('NO_BACKSLASH_ESCAPES', @@SESSION.sql_mode) <> 0
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = @column
+                  AND IF(@@lower_case_table_names = 0, BINARY TABLE_NAME = @table, TABLE_NAME = @table)
+                  AND VERSION() LIKE '5.7.%'
+                """, new SugarParameter("@table", table), new SugarParameter("@column", column)).Rows;
+            if (rows.Count != 1)
+                return null;
+
+            var row = rows[0];
+            return new((string)row[0], (string)row[1] == "YES", (string)row[2], (string)row[3], Convert.ToBoolean(row[4]));
+        }
+
+        internal static string RewriteTimestampDefault(string sql, Func<string, string, TimestampColumn?> readColumn)
+        {
+            Match statement = SetTimestampDefault.Match(sql);
+            if (!statement.Success)
+                return sql;
+
+            // MySQL 5.7 only accepts literals in ALTER COLUMN SET DEFAULT. MODIFY requires
+            // the full column definition, including its precision, ON UPDATE clause and comment.
+            string table = statement.Groups["table"].Value;
+            string column = statement.Groups["column"].Value;
+            if (readColumn(table[1..^1], column[1..^1]) is not { } definition)
+                return sql;
+
+            Match type = TemporalColumnType.Match(definition.Type);
+            if (!type.Success || !TemporalColumnExtra.IsMatch(definition.Extra))
+                return sql;
+
+            string nullability = definition.IsNullable ? "NULL" : "NOT NULL";
+            string onUpdate = definition.Extra.Length == 0 ? string.Empty : $" {definition.Extra}";
+            // The connector's DDL parameter expansion can still escape backslashes in this SQL mode.
+            string comment = definition.Comment.Replace("'", "''", StringComparison.Ordinal);
+            if (!definition.NoBackslashEscapes)
+                comment = comment.Replace("\\", "\\\\", StringComparison.Ordinal);
+
+            return $"ALTER TABLE {table} MODIFY COLUMN {column} {definition.Type} {nullability} DEFAULT CURRENT_TIMESTAMP{type.Groups["precision"]}{onUpdate} COMMENT '{comment}'";
+        }
 
         internal static void InitTableTypes(IEnumerable<Type> tableTypes, Action<Type> initializer)
         {

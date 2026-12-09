@@ -1,7 +1,11 @@
 ﻿using ColorVision.Database;
+using MySqlConnector;
 using SqlSugar;
 using log4net;
 using System;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Windows;
 
 #pragma warning disable CA1822
 
@@ -66,6 +70,14 @@ namespace ColorVision.Engine
     public class MeasureImgResultDao : BaseTableDao<MeasureResultImgModel>
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(MeasureImgResultDao));
+        private static readonly ConditionalWeakTable<MySqlConnectedEndpoint, NdPortRepairState> NdPortRepairs = new();
+
+        private sealed class NdPortRepairState
+        {
+            public readonly SemaphoreSlim Gate = new(1);
+            public int Attempt;
+            public bool Succeeded;
+        }
 
         public static MeasureImgResultDao Instance { get;} = new MeasureImgResultDao();
 
@@ -104,25 +116,103 @@ namespace ColorVision.Engine
             }
         }
 
-        internal static MeasureResultImgModel? ReadResult(MySqlConnectedEndpoint endpoint, int id)
+        internal static MeasureResultImgModel? ReadResult(MySqlConnectedEndpoint endpoint, int id) =>
+            ExecuteWithLegacyNdPortRepair(endpoint, db => db.Queryable<MeasureResultImgModel>().First(result => result.Id == id));
+
+        internal static int InsertResult(MySqlConnectedEndpoint endpoint, MeasureResultImgModel result) =>
+            ExecuteWithLegacyNdPortRepair(endpoint, db => db.Insertable(result).ExecuteReturnIdentity());
+
+        private static MeasureResultImgModel? ReadLatestResult(MySqlConnectedEndpoint endpoint, string? deviceCode, int? lowerBound) =>
+            ExecuteWithLegacyNdPortRepair(endpoint, db =>
+            {
+                var query = db.Queryable<MeasureResultImgModel>();
+                if (!string.IsNullOrWhiteSpace(deviceCode)) query = query.Where(result => result.DeviceCode == deviceCode);
+                if (lowerBound is int id) query = query.Where(result => result.Id > id);
+                return query.OrderBy(result => result.Id, OrderByType.Desc).First();
+            });
+
+        // Revisit in the second half of 2027, after the remaining early databases have been migrated.
+        // Callers using a transaction must roll it back before the exception reaches this retry.
+        internal static T ExecuteWithLegacyNdPortRepair<T>(MySqlConnectedEndpoint endpoint, Func<SqlSugarClient, T> operation)
         {
+            NdPortRepairState repair = NdPortRepairs.GetOrCreateValue(endpoint);
+            int attempt = Volatile.Read(ref repair.Attempt);
             using var db = endpoint.CreateDbClient();
-            return db.Queryable<MeasureResultImgModel>().First(result => result.Id == id);
+            try
+            {
+                return operation(db);
+            }
+            catch (MySqlException error) when (error.Number == 1054 &&
+                (error.Message.Contains("'nd_port'", StringComparison.OrdinalIgnoreCase) ||
+                 error.Message.Contains(".nd_port'", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!TryRepairNdPort(endpoint, repair, attempt) || !endpoint.IsCurrent) throw;
+                return operation(db);
+            }
         }
 
-        internal static int InsertResult(MySqlConnectedEndpoint endpoint, MeasureResultImgModel result)
+        private static bool TryRepairNdPort(MySqlConnectedEndpoint endpoint, NdPortRepairState repair, int attempt)
         {
-            using var db = endpoint.CreateDbClient();
-            return db.Insertable(result).ExecuteReturnIdentity();
+            Application? app = Application.Current;
+            if (app == null || !endpoint.IsCurrent) return false;
+
+            // A background caller holding the gate may be waiting for the dispatcher to show the prompt.
+            if (app.Dispatcher.CheckAccess())
+            {
+                if (!repair.Gate.Wait(0)) return false;
+            }
+            else
+            {
+                repair.Gate.Wait();
+            }
+
+            try
+            {
+                if (!endpoint.IsCurrent) return false;
+                if (repair.Attempt != attempt) return repair.Succeeded;
+
+                repair.Succeeded = false;
+                try
+                {
+                    if (!app.Dispatcher.Invoke(() => endpoint.IsCurrent && ConfirmNdPortRepair(app, endpoint)) || !endpoint.IsCurrent)
+                        return false;
+
+                    using var db = endpoint.CreateDbClient();
+                    db.Ado.ExecuteCommand("ALTER TABLE `t_scgd_measure_result_img` ADD COLUMN `nd_port` TINYINT(2) NULL COMMENT 'ND滤轮'");
+                    log.Info("Added missing nd_port to t_scgd_measure_result_img for a legacy database.");
+                    repair.Succeeded = true;
+                }
+                catch (MySqlException error) when (error.Number == 1060)
+                {
+                    // Another client has already added the column.
+                    repair.Succeeded = true;
+                }
+                catch (Exception error)
+                {
+                    log.Warn("Unable to add nd_port to the legacy camera result table.", error);
+                }
+                finally
+                {
+                    Interlocked.Increment(ref repair.Attempt);
+                }
+                return repair.Succeeded;
+            }
+            finally
+            {
+                repair.Gate.Release();
+            }
         }
 
-        private static MeasureResultImgModel? ReadLatestResult(MySqlConnectedEndpoint endpoint, string? deviceCode, int? lowerBound)
+        private static bool ConfirmNdPortRepair(Application app, MySqlConnectedEndpoint endpoint)
         {
-            using var db = endpoint.CreateDbClient();
-            var query = db.Queryable<MeasureResultImgModel>();
-            if (!string.IsNullOrWhiteSpace(deviceCode)) query = query.Where(result => result.DeviceCode == deviceCode);
-            if (lowerBound is int id) query = query.Where(result => result.Id > id);
-            return query.OrderBy(result => result.Id, OrderByType.Desc).First();
+            string database = endpoint.DatabaseTarget?.Database ?? string.Empty;
+            string message = EngineLocalization.Format($"读取或保存图像结果时出现 nd_port 错误。是否修复数据库 {database} 中的图像结果表并重试？");
+            string title = EngineLocalization.Get("修复图像结果表");
+            Window? owner = app.GetActiveWindow();
+            MessageBoxResult result = owner == null
+                ? MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+                : MessageBox.Show(owner, message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            return result == MessageBoxResult.Yes;
         }
     }
 }

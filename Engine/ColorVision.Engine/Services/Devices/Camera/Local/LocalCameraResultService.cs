@@ -27,33 +27,33 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         }
 
         internal static MeasureResultImgModel SaveInteractiveModel(MySqlConnectedEndpoint endpoint, string serialNumber,
-            LocalCameraCaptureResult capture, CameraRunParam? cameraParameters, CalibrationParam? calibration, bool isAutoExposure)
-        {
-            using var db = endpoint.CreateDbClient();
-            db.Ado.BeginTran();
-            try
+            LocalCameraCaptureResult capture, CameraRunParam? cameraParameters, CalibrationParam? calibration, bool isAutoExposure) =>
+            MeasureImgResultDao.ExecuteWithLegacyNdPortRepair(endpoint, db =>
             {
-                var batch = new MeasureBatchModel { Code = serialNumber, Name = serialNumber, ArchiveStatus = ArchiveStatus.NotArchived };
-                int batchId = db.Insertable(batch).ExecuteReturnIdentity();
-                if (batchId <= 0) throw new InvalidOperationException("保存本地相机批次失败；已采集图像仍可预览。");
-
-                MeasureResultImgModel model = CreateModel(batchId, -1, capture.Frame, capture, cameraParameters, calibration, isAutoExposure);
-                model.Id = db.Insertable(model).ExecuteReturnIdentity();
-                if (model.Id <= 0) throw new InvalidOperationException("保存本地相机结果失败；已采集图像仍可预览。");
-
-                db.Ado.CommitTran();
-                return model;
-            }
-            catch (Exception error)
-            {
-                try { db.Ado.RollbackTran(); }
-                catch (Exception rollbackError)
+                db.Ado.BeginTran();
+                try
                 {
-                    throw new AggregateException("保存本地相机结果失败，且数据库事务回滚失败。", error, rollbackError);
+                    var batch = new MeasureBatchModel { Code = serialNumber, Name = serialNumber, ArchiveStatus = ArchiveStatus.NotArchived };
+                    int batchId = db.Insertable(batch).ExecuteReturnIdentity();
+                    if (batchId <= 0) throw new InvalidOperationException("保存本地相机批次失败；已采集图像仍可预览。");
+
+                    MeasureResultImgModel model = CreateModel(batchId, -1, capture.Frame, capture, cameraParameters, calibration, isAutoExposure);
+                    model.Id = db.Insertable(model).ExecuteReturnIdentity();
+                    if (model.Id <= 0) throw new InvalidOperationException("保存本地相机结果失败；已采集图像仍可预览。");
+
+                    db.Ado.CommitTran();
+                    return model;
                 }
-                throw;
-            }
-        }
+                catch (Exception error)
+                {
+                    try { db.Ado.RollbackTran(); }
+                    catch (Exception rollbackError)
+                    {
+                        throw new AggregateException("保存本地相机结果失败，且数据库事务回滚失败。", error, rollbackError);
+                    }
+                    throw;
+                }
+            });
 
         internal static MeasureResultImgModel CreateModel(int batchId, int zIndex, LocalFlowFrame frame, LocalCameraCaptureResult capture,
             CameraRunParam? cameraParameters, CalibrationParam? calibration, bool isAutoExposure)
