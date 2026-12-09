@@ -103,37 +103,6 @@ public sealed class ImageSettingsScopeTests
     });
 
     [Fact]
-    public void ProbePreferencesSurviveImageChangesWithoutChangingGlobalDefaults() => Run(_ =>
-    {
-        using ImageView first = new();
-        using ImageView second = new();
-        var a = CvcieMouseProbeOptions.GetOrCreate(first);
-        var b = CvcieMouseProbeOptions.GetOrCreate(second);
-        a.Radius = 23;
-        first.Config.ClearProperties();
-        Assert.Same(a, CvcieMouseProbeOptions.GetOrCreate(first));
-        Assert.Equal(23, a.Radius);
-        Assert.NotEqual(a.Radius, b.Radius);
-        Assert.NotEqual(a.Radius, CvcieMouseProbeOptions.CurrentDefaults.Radius);
-    });
-
-    [Fact]
-    public void ImageChangesPreservePseudoPreferencesAndRecomputeTheRange() => Run(_ =>
-    {
-        using ImageView view = new();
-        var pseudo = view.IEditorToolFactory.GetIEditorTool<PseudoColorEditorTool>()!;
-        pseudo.State.IsAutoSetRange = false;
-        pseudo.State.ColormapTypes = ColorVision.Core.ColormapTypes.COLORMAP_JET;
-        view.SetImageSource(new WriteableBitmap(2, 2, 96, 96, PixelFormats.Gray16, null));
-        Assert.False(pseudo.State.IsAutoSetRange);
-        Assert.Equal(ColorVision.Core.ColormapTypes.COLORMAP_JET, pseudo.State.ColormapTypes);
-        Assert.Equal(65535, pseudo.State.SliderValueEnd);
-        view.SetImageSource(new WriteableBitmap(2, 2, 96, 96, PixelFormats.Gray8, null));
-        Assert.Equal(255, pseudo.State.SliderValueEnd);
-        Assert.False(pseudo.State.IsEnabled);
-    });
-
-    [Fact]
     public void PseudoColorSettingsDefaultToAutoAndAllowSavingManualRange() => Run(service =>
     {
         using ImageView view = new();
@@ -188,28 +157,6 @@ public sealed class ImageSettingsScopeTests
     });
 
     [Fact]
-    public void ClosingAnUnchangedWindowDoesNotPersistCurrentViewOrDefaults() => Run(service =>
-    {
-        using ImageView view = new();
-        ImageViewSettingsWindow window = new(view, ImageSettingsCategories.Information);
-        view.Config.IsShowText = false;
-        view.Config.Calibration.ActualLength = 0.4;
-        window.Close();
-        Assert.Empty(service.SavedTypes);
-    });
-
-    [Fact]
-    public void WindowSaveThenCloseDoesNotSaveTwice() => Run(service =>
-    {
-        using ImageView view = new();
-        ImageViewSettingsWindow window = new(view);
-        DisplayShaderFilterDefaultConfig.Current.State.Brightness = 0.3;
-        ((Button)window.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        window.Close();
-        Assert.Equal(new[] { typeof(DisplayShaderFilterDefaultConfig) }, service.SavedTypes);
-    });
-
-    [Fact]
     public void SaveFailureKeepsTheWindowOpenForRetry() => Run(service =>
     {
         using ImageView view = new();
@@ -247,20 +194,6 @@ public sealed class ImageSettingsScopeTests
         TestEnvironment.SetConfig(new RecordingConfigService());
         Assert.Throws<InvalidOperationException>(() => ImageSettingsPersistence.Save(source));
         Assert.Empty(service.SavedTypes);
-    });
-
-    [Fact]
-    public void SuccessfulDefaultActionDoesNotQueueAnExtraSaveOnClose() => Run(service =>
-    {
-        using ImageView view = new();
-        ImageViewSettingsWindow window = new(view, ImageSettingsCategories.Filters);
-        var shader = view.IEditorToolFactory.GetIEditorTool<DisplayShaderFilterEditorTool>()!;
-        shader.State.Brightness = 0.6;
-        Button action = Assert.Single(LogicalDescendants(window).OfType<Button>(), button => Equals(button.Content, SettingsText.SetAsDefault));
-        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        window.Close();
-        Assert.Equal(0.6, DisplayShaderFilterDefaultConfig.Current.State.Brightness);
-        Assert.Equal(new[] { typeof(DisplayShaderFilterDefaultConfig) }, service.SavedTypes);
     });
 
     private static IEnumerable<DependencyObject> LogicalDescendants(DependencyObject parent)

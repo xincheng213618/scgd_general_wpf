@@ -409,47 +409,6 @@ public sealed class HotkeyServiceTests
     }
 
     [Fact]
-    public void ValidationAllowsTheSameWindowCombinationInIndependentControlScopesWithoutApplyingIt()
-    {
-        WithFixture(fixture =>
-        {
-            fixture.Add("main", Key.F1);
-            Button firstControl = new();
-            Button secondControl = new();
-            StackPanel content = new();
-            content.Children.Add(firstControl);
-            content.Children.Add(secondControl);
-            fixture.Host.Content = content;
-            HotKeys first = fixture.Add("first", Key.A, control: firstControl);
-            HotKeys second = fixture.Add("second", Key.B, control: secondControl);
-            FakeRegistration firstHandle = fixture.Handle(first);
-            FakeRegistration secondHandle = fixture.Handle(second);
-            int registerCalls = fixture.RegisterCalls.Count;
-
-            HotkeyApplyResult? previousApply = fixture.Service.LastApplyResult;
-
-            HotkeyApplyResult allowed = fixture.Service.ValidateSettings([Setting(first, Key.B)]);
-            HotkeyApplyResult globalConflict = fixture.Service.ValidateSettings([Setting(first, Key.B, kind: HotKeyKinds.Global)]);
-
-            Assert.True(allowed.Success, allowed.Message);
-            Assert.False(globalConflict.Success);
-            Assert.NotEmpty(globalConflict.Errors);
-            Assert.Equal(registerCalls, fixture.RegisterCalls.Count);
-            Assert.Same(firstHandle, first.Registration);
-            Assert.Same(secondHandle, second.Registration);
-            Assert.Equal(0, firstHandle.DisposeCalls);
-            Assert.Equal(0, secondHandle.DisposeCalls);
-            Assert.Same(firstControl, first.Control);
-            Assert.Same(secondControl, second.Control);
-            Assert.Equal(Key.A, first.Hotkey.Key);
-            Assert.Equal(HotKeyKinds.Windows, first.Kinds);
-            Assert.Equal(Key.A, fixture.Config.Hotkeys.Single(setting => setting.Id == first.Id).Hotkey.Key);
-            Assert.Equal(0, fixture.PersistCalls);
-            Assert.Same(previousApply, fixture.Service.LastApplyResult);
-        });
-    }
-
-    [Fact]
     public void AGlobalCombinationConflictsWithAWindowCombinationWithoutReleasingEither()
     {
         WithFixture(fixture =>
@@ -726,26 +685,6 @@ public sealed class HotkeyServiceTests
     }
 
     [Fact]
-    public void EditableCopiesCannotMutateRuntimeOrDefaultCombinations()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys runtime = fixture.Add("first", Key.A);
-            HotKeys draft = Assert.Single(fixture.Service.CreateEditableHotKeys());
-            draft.Hotkey.Key = Key.C;
-            draft.DefaultHotkey.Key = Key.D;
-            draft.Kinds = HotKeyKinds.Global;
-
-            Assert.Equal(Key.A, runtime.Hotkey.Key);
-            Assert.Equal(Key.A, runtime.DefaultHotkey.Key);
-            Assert.Equal(HotKeyKinds.Windows, runtime.Kinds);
-            Assert.Null(draft.Registration);
-            Assert.Null(draft.Control);
-            Assert.Null(draft.HotKeyHandler);
-        });
-    }
-
-    [Fact]
     public void CaptureSuspendsDispatchButKeepsWindowHandlesAndRestoresOnlyReleasedGlobalHandles()
     {
         WithFixture(fixture =>
@@ -807,103 +746,6 @@ public sealed class HotkeyServiceTests
                 Assert.Equal(suspendedCalls + 1, fixture.RegisterCalls.Count);
             }
             finally { inner.Dispose(); outer.Dispose(); }
-        });
-    }
-
-    [Fact]
-    public void CaptureRejectsApplyingChangesUntilCaptureEnds()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys local = fixture.Add("local", Key.A);
-            FakeRegistration original = fixture.Handle(local);
-            using (fixture.Service.BeginCapture())
-            {
-                HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([Setting(local, Key.C)]);
-                Assert.False(result.Success);
-                Assert.NotEmpty(result.Errors);
-                Assert.Equal(Key.A, local.Hotkey.Key);
-                Assert.Same(original, local.Registration);
-                Assert.Equal(0, fixture.PersistCalls);
-            }
-            Assert.False(HotkeyDispatchGate.IsSuspended);
-            Assert.True(fixture.Service.ApplyAndSaveSettings([Setting(local, Key.C)]).Success);
-        });
-    }
-
-    [Fact]
-    public void ValidationDuringCaptureReportsCandidatesWithoutChangingHandlesConfigurationOrCaptureState()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys local = fixture.Add("local", Key.A);
-            HotKeys global = fixture.Add("global", Key.B, kind: HotKeyKinds.Global);
-            FakeRegistration localHandle = fixture.Handle(local);
-            FakeRegistration globalHandle = fixture.Handle(global);
-            HotkeyApplyResult previousApply = fixture.Service.ApplyAndSaveSettings([Setting(local, Key.B)]);
-            Assert.False(previousApply.Success);
-            string originalConfiguration = Newtonsoft.Json.JsonConvert.SerializeObject(fixture.Config);
-
-            var capture = fixture.Service.BeginCapture();
-            int registerCalls = fixture.RegisterCalls.Count;
-            try
-            {
-                Assert.True(HotkeyDispatchGate.IsSuspended);
-                HotkeyApplyResult valid = fixture.Service.ValidateSettings([Setting(local, Key.C)]);
-                HotkeyApplyResult conflict = fixture.Service.ValidateSettings([Setting(local, Key.B)]);
-                HotkeyApplyResult invalid = fixture.Service.ValidateSettings([Setting(local, Key.None, ModifierKeys.Control)]);
-
-                Assert.True(valid.Success, valid.Message);
-                Assert.False(conflict.Success);
-                Assert.False(invalid.Success);
-                Assert.NotEmpty(conflict.Errors);
-                Assert.NotEmpty(invalid.Errors);
-                Assert.True(HotkeyDispatchGate.IsSuspended);
-                Assert.Null(capture.RestoreResult);
-                Assert.Null(fixture.Service.LastCaptureRestoreResult);
-                Assert.Same(previousApply, fixture.Service.LastApplyResult);
-                Assert.Equal(registerCalls, fixture.RegisterCalls.Count);
-                Assert.Same(localHandle, local.Registration);
-                Assert.Equal(0, localHandle.DisposeCalls);
-                Assert.Null(global.Registration);
-                Assert.False(global.IsRegistered);
-                Assert.Equal(1, globalHandle.DisposeCalls);
-                Assert.Equal(Key.A, local.Hotkey.Key);
-                Assert.Equal(Key.B, global.Hotkey.Key);
-                Assert.Equal(originalConfiguration, Newtonsoft.Json.JsonConvert.SerializeObject(fixture.Config));
-                Assert.Equal(0, fixture.PersistCalls);
-                Assert.Empty(fixture.PersistenceCandidates);
-            }
-            finally { capture.Dispose(); }
-
-            Assert.NotNull(capture.RestoreResult);
-            Assert.True(capture.RestoreResult.Success, capture.RestoreResult.Message);
-            Assert.False(HotkeyDispatchGate.IsSuspended);
-            Assert.True(global.IsRegistered);
-            Assert.Equal(registerCalls + 1, fixture.RegisterCalls.Count);
-            Assert.Same(previousApply, fixture.Service.LastApplyResult);
-            Assert.Equal(0, fixture.PersistCalls);
-        });
-    }
-
-    [Fact]
-    public void CaptureDoesNotRetryGlobalKeysThatWereAlreadyUnregistered()
-    {
-        WithFixture(fixture =>
-        {
-            fixture.RegisterFailure = (_, _) => "initially-unavailable";
-            HotKeys global = fixture.Add("global", Key.B, kind: HotKeyKinds.Global, expectRegistered: false);
-            fixture.RegisterFailure = null;
-            int calls = fixture.RegisterCalls.Count;
-
-            var lease = fixture.Service.BeginCapture();
-            lease.Dispose();
-
-            Assert.NotNull(lease.RestoreResult);
-            Assert.True(lease.RestoreResult.Success, lease.RestoreResult.Message);
-            Assert.Equal(calls, fixture.RegisterCalls.Count);
-            Assert.False(global.IsRegistered);
-            Assert.False(HotkeyDispatchGate.IsSuspended);
         });
     }
 

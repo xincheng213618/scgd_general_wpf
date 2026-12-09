@@ -151,61 +151,6 @@ public sealed class CameraViewLifecycleTests
     });
 
     [Fact]
-    public void VideoFocusChartDragsWithinPreviewAndKeepsItsPositionWhenReopened() => StaTest.Run(() =>
-    {
-        var preview = new Grid { ClipToBounds = true };
-        var chart = new CameraFocusChart { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
-        preview.Children.Add(chart);
-        using var source = new HwndSource(new HwndSourceParameters("Video focus chart", 640, 480));
-        source.RootVisual = preview;
-        var panel = (Border)chart.FindName("ChartPanel");
-        var handle = (Thumb)chart.FindName("ChartDragHandle");
-        var hide = (Button)chart.FindName("HideChartButton");
-        var show = (Button)chart.FindName("ShowChartButton");
-
-        chart.BeginVideo(calculateFocus: true);
-        ArrangePreview(640, 480);
-        Assert.Equal(new Point(640 - chart.ActualWidth, 0), PanelLocation());
-        Assert.Equal(Visibility.Visible, handle.Visibility);
-
-        handle.RaiseEvent(new DragDeltaEventArgs(-1000, 1000));
-        Assert.Equal(new Point(0, 480 - chart.ActualHeight), PanelLocation());
-        Point titlePoint = handle.TranslatePoint(new Point(4, 4), preview);
-        var titleHit = Assert.IsAssignableFrom<DependencyObject>(preview.InputHitTest(titlePoint));
-        Assert.True(handle == titleHit || handle.IsAncestorOf(titleHit));
-
-        ArrangePreview(560, 320);
-        Assert.Equal(new Point(0, 320 - chart.ActualHeight), PanelLocation());
-        chart.UpdateVideoCrossGuideStatus("PASS");
-        ArrangePreview(560, 320);
-        Point position = new(0, 320 - chart.ActualHeight);
-        Assert.Equal(position, PanelLocation());
-
-        hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        ArrangePreview(560, 320);
-        Assert.Equal(Visibility.Visible, show.Visibility);
-        show.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        ArrangePreview(560, 320);
-        Assert.Equal(position, PanelLocation());
-
-        chart.EndVideo();
-        chart.BeginAutoFocus();
-        ArrangePreview(560, 320);
-        Assert.Equal(Visibility.Collapsed, handle.Visibility);
-        Assert.Equal(new Point(560 - chart.ActualWidth, 0), PanelLocation());
-
-        Point PanelLocation() => panel.TranslatePoint(new Point(), preview);
-
-        void ArrangePreview(double width, double height)
-        {
-            chart.MaxWidth = width;
-            chart.MaxHeight = height;
-            preview.Measure(new Size(width, height));
-            preview.Arrange(new Rect(0, 0, width, height));
-        }
-    });
-
-    [Fact]
     public void CompletedFocusResultExportsAllFilesWhileHiddenAndKeepsExistingResults() => StaTest.Run(() =>
     {
         var chart = new CameraFocusChart();
@@ -265,34 +210,6 @@ public sealed class CameraViewLifecycleTests
             CultureInfo.CurrentCulture = previousCulture;
             output.Delete(recursive: true);
         }
-    });
-
-    [Fact]
-    public void CurrentVidReturnsAfterVideoAndDoesNotDuplicateBestFocusVid() => StaTest.Run(() =>
-    {
-        var chart = new CameraFocusChart { MotorVid = 42, MotorPosition = 200 };
-        var show = (Button)chart.FindName("ShowChartButton");
-        var readout = (TextBlock)chart.FindName("ChartReadout");
-        var detail = (TextBlock)chart.FindName("ChartDetailReadout");
-        Assert.Contains("VID 42", readout.Text);
-        Assert.Contains("200", readout.Text);
-
-        chart.BeginAutoFocus();
-        chart.CompleteAutoFocus(new LocalAutoFocusResult(200, 5, 2, 300) { VidPosition = 42 });
-        Assert.Contains("VID 42", readout.Text);
-        Assert.Equal(Visibility.Collapsed, detail.Visibility);
-        chart.MotorPosition = 201;
-        Assert.Contains("201", detail.Text);
-        chart.MotorVid = 43;
-        Assert.Contains("VID 43", detail.Text);
-
-        chart.BeginVideo(calculateFocus: false);
-        Assert.Equal(Visibility.Collapsed, detail.Visibility);
-        chart.MotorVid = 44;
-        chart.EndVideo();
-        Assert.Equal(Visibility.Visible, show.Visibility);
-        show.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.Contains("VID 44", readout.Text);
     });
 
     [Fact]

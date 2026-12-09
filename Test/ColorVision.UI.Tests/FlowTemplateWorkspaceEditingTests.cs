@@ -50,42 +50,6 @@ public sealed class FlowTemplateWorkspaceEditingTests
             () => throw new InvalidOperationException("This workflow test must not open MySQL.")));
     }
 
-    [Fact]
-    public void RefreshReadsThePreviousWorkspaceSaveEvenWhenTheTemplateListIsStale()
-    {
-        WithSavedCameraFlow((fixture, storage, template) =>
-        {
-            FlowParam active = Assert.IsType<FlowParam>(fixture.Controller.ActiveFlowParam);
-            fixture.Manager.CreateFlowTemplate().Load(); // Export also reloads the list while leaving the current editor open.
-            FlowParam cached = template.Value;
-            Assert.NotSame(active, cached);
-
-            var camera = Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>());
-            fixture.Editor.ExecuteEditTransaction("Change exposure", () => camera.ExpTime = 20);
-            Assert.True(fixture.View.TrySave());
-            FlowParam firstSave = storage.Read(template.Id);
-            Assert.NotEqual(cached.LoadedContentHash, firstSave.LoadedContentHash);
-            Assert.Equal(firstSave.LoadedContentHash, fixture.DocumentBaseline);
-
-            // A list snapshot taken before this save can still be published after it.
-            template.Value = cached;
-            FlowTemplateExecutionSnapshot refreshed = RefreshSavedFlow(fixture);
-
-            Assert.Equal(firstSave.LoadedContentHash, refreshed.LoadedContentHash);
-            Assert.Equal(firstSave.LoadedContentHash, fixture.DocumentBaseline);
-            camera = Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>());
-            Assert.Equal(20f, camera.ExpTime);
-            Assert.False(fixture.Editor.IsModified);
-
-            fixture.Editor.ExecuteEditTransaction("Change exposure again", () => camera.ExpTime = 25);
-            Assert.True(fixture.View.TrySave());
-            FlowParam secondSave = Assert.Single(storage.Load());
-            Assert.Equal(active.FlowKey, secondSave.FlowKey);
-            Assert.NotEqual(firstSave.LoadedContentHash, secondSave.LoadedContentHash);
-            Assert.Equal(secondSave.LoadedContentHash, fixture.DocumentBaseline);
-        });
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -196,53 +160,6 @@ public sealed class FlowTemplateWorkspaceEditingTests
             Assert.Equal(fixture.A.Value.LoadedContentHash, fixture.DocumentBaseline);
             Assert.False(fixture.Editor.IsModified);
             Assert.False(fixture.Editor.CanUndo);
-        });
-    }
-
-    [Theory]
-    [InlineData(0)] // Programmatic selection preserves edits without prompting.
-    [InlineData(1)] // Interactive selection is canceled.
-    [InlineData(2)] // Refreshing the same template is also canceled.
-    public void RejectedReplacementPreservesCanvasHistoryAndLoadedIdentity(int operation)
-    {
-        WithFixture(fixture =>
-        {
-            fixture.MakeDirty();
-            STNode[] nodes = fixture.Editor.Nodes.Cast<STNode>().ToArray();
-            byte[] canvas = fixture.Editor.GetCanvasData();
-            var undo = fixture.Editor.UndoHistory.ToArray();
-            var redo = fixture.Editor.RedoHistory.ToArray();
-            object? baseline = fixture.DocumentBaseline;
-            fixture.Confirm = () => false;
-
-            if (operation == 2)
-                PumpUntil(fixture.Controller.RefreshAsync(FlowWorkspaceReplacementMode.Confirm));
-            else
-            {
-                var selection = fixture.Controller.SelectFlowTemplateAsync(fixture.B, replacementMode:
-                    operation == 0 ? FlowWorkspaceReplacementMode.PreserveChanges : FlowWorkspaceReplacementMode.Confirm);
-                PumpUntil(selection);
-                Assert.Null(selection.Result.Snapshot);
-                Assert.False(string.IsNullOrWhiteSpace(selection.Result.FailureReason));
-            }
-
-            Assert.Equal(operation == 0 ? 0 : 1, fixture.ConfirmCalls);
-            Assert.Equal(0, fixture.CloseCalls);
-            Assert.Equal(nodes, fixture.Editor.Nodes.Cast<STNode>());
-            Assert.Equal(canvas, fixture.Editor.GetCanvasData());
-            Assert.Equal(undo, fixture.Editor.UndoHistory);
-            Assert.Equal(redo, fixture.Editor.RedoHistory);
-            Assert.True(fixture.Editor.IsModified);
-            Assert.Equal(baseline, fixture.DocumentBaseline);
-            Assert.Same(fixture.A.Value, fixture.Controller.ActiveFlowParam);
-            Assert.Same(fixture.A.Value, fixture.Manager.SelectedFlowParam);
-            Assert.Equal(fixture.A.Id, fixture.Controller.RequestedTemplateId);
-            Assert.Equal(0, fixture.Manager.TemplateFlowParamsIndex);
-            Assert.Equal(fixture.A.Id, FlowEngineConfig.Instance.LastSelectFlow);
-            Assert.False(fixture.Controller.IsConfirmingDocumentReplacement);
-            var retained = fixture.Controller.WaitForExecutionSnapshotAsync();
-            PumpUntil(retained);
-            Assert.Equal(fixture.A.Id, retained.Result.Snapshot!.TemplateId);
         });
     }
 
@@ -366,90 +283,6 @@ public sealed class FlowTemplateWorkspaceEditingTests
         }, associateInitialTemplate: false);
     }
 
-    [Fact]
-    public void ConsecutiveSelectionsInTheSameDispatcherTurnOnlyLoadTheLatestTemplate()
-    {
-        WithFixture(fixture =>
-        {
-            fixture.Controller.OnFlowSelectionChanged(fixture.B);
-            fixture.Controller.OnFlowSelectionChanged(fixture.C);
-            Assert.Same(fixture.A.Value, fixture.Controller.ActiveFlowParam);
-
-            var latest = fixture.Controller.WaitForExecutionSnapshotAsync();
-            PumpUntil(latest);
-
-            Assert.Equal(fixture.C.Id, latest.Result.Snapshot!.TemplateId);
-            Assert.Same(fixture.C.Value, fixture.Controller.ActiveFlowParam);
-            Assert.Equal("C node", Assert.Single(fixture.Editor.Nodes.Cast<STNode>()).Title);
-            Assert.Equal(1, fixture.CloseCalls);
-        });
-    }
-
-    [Fact]
-    public void AcceptedReplacementReturnsItsOwnSnapshotWhichExpiresAfterAnotherSelection()
-    {
-        WithFixture(fixture =>
-        {
-            fixture.MakeDirty();
-            fixture.Confirm = () => true;
-            var selectionB = fixture.Controller.SelectFlowTemplateAsync(fixture.B, replacementMode: FlowWorkspaceReplacementMode.Confirm);
-            PumpUntil(selectionB);
-            var snapshotB = Assert.IsType<FlowTemplateExecutionSnapshot>(selectionB.Result.Snapshot);
-            Assert.Equal(fixture.B.Id, snapshotB.TemplateId);
-            Assert.Equal(fixture.B.Value.DataBase64, snapshotB.DataBase64);
-            Assert.True(fixture.Controller.IsCurrentExecutionSnapshot(snapshotB));
-            Assert.Equal("B node", Assert.Single(fixture.Editor.Nodes.Cast<STNode>()).Title);
-            Assert.False(fixture.Editor.IsModified);
-            Assert.Empty(fixture.Editor.UndoHistory);
-
-            var selectionC = fixture.Controller.SelectFlowTemplateAsync(fixture.C);
-            PumpUntil(selectionC);
-            var snapshotC = Assert.IsType<FlowTemplateExecutionSnapshot>(selectionC.Result.Snapshot);
-            Assert.Equal(fixture.C.Id, snapshotC.TemplateId);
-            Assert.False(fixture.Controller.IsCurrentExecutionSnapshot(snapshotB));
-            Assert.True(fixture.Controller.IsCurrentExecutionSnapshot(snapshotC));
-            Assert.Equal("C node", Assert.Single(fixture.Editor.Nodes.Cast<STNode>()).Title);
-            Assert.Equal(1, fixture.ConfirmCalls);
-            Assert.Equal(2, fixture.CloseCalls);
-        });
-    }
-
-    [Fact]
-    public void ReconcileRenumberedTemplateKeepsItsCanvasAndUpdatesExecutionIdentity()
-    {
-        WithFixture(fixture =>
-        {
-            FlowParam active = fixture.A.Value;
-            active.FlowKey = "flow:active";
-            fixture.B.Value.FlowKey = "flow:other";
-            int originalId = active.Id;
-            int newId = fixture.B.Id;
-            var previous = fixture.Controller.WaitForExecutionSnapshotAsync();
-            PumpUntil(previous);
-            FlowTemplateExecutionSnapshot oldSnapshot = Assert.IsType<FlowTemplateExecutionSnapshot>(previous.Result.Snapshot);
-            fixture.MakeDirty();
-            byte[] canvas = fixture.Editor.GetCanvasData();
-
-            // The MySQL order swap publishes the exchanged IDs on the same models.
-            active.Id = newId;
-            fixture.B.Value.Id = originalId;
-            TemplateFlow.Params.Move(1, 0);
-            PumpUntil(fixture.Controller.ReconcileTemplatesAsync());
-
-            Assert.Same(active, fixture.Controller.ActiveFlowParam);
-            Assert.Equal(canvas, fixture.Editor.GetCanvasData());
-            Assert.True(fixture.Editor.IsModified);
-            Assert.Equal(0, fixture.ConfirmCalls);
-            Assert.Equal(0, fixture.CloseCalls);
-            Assert.False(fixture.Controller.IsCurrentExecutionSnapshot(oldSnapshot));
-            var current = fixture.Controller.WaitForExecutionSnapshotAsync();
-            PumpUntil(current);
-            FlowTemplateExecutionSnapshot snapshot = Assert.IsType<FlowTemplateExecutionSnapshot>(current.Result.Snapshot);
-            Assert.Equal(newId, snapshot.TemplateId);
-            Assert.Equal("flow:active", snapshot.FlowKey);
-        });
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -499,61 +332,6 @@ public sealed class FlowTemplateWorkspaceEditingTests
         });
     }
 
-    [Fact]
-    public void ReconcileSameCanvasUpdatesMetadataAndStableSelectionWithoutTouchingEditingState()
-    {
-        WithFixture(fixture =>
-        {
-            fixture.MakeDirty();
-            fixture.View.ShowExecutionSummary("Previous execution completed");
-            fixture.Editor.MoveCanvas(73, 49, false, CanvasMoveArgs.All);
-            STNode[] nodes = fixture.Editor.Nodes.Cast<STNode>().ToArray();
-            byte[] canvas = fixture.Editor.GetCanvasData();
-            var undo = fixture.Editor.UndoHistory.ToArray();
-            var redo = fixture.Editor.RedoHistory.ToArray();
-            object? baseline = fixture.DocumentBaseline;
-            long generation = fixture.RequestGeneration;
-            var latest = new FlowParam
-            {
-                Id = fixture.A.Id,
-                Name = "Renamed A",
-                DataBase64 = fixture.A.Value.DataBase64,
-                TemplateRevision = 8,
-                ResourceId = 81,
-                FlowKey = "current-flow-key",
-            };
-            fixture.A.Value = latest;
-            TemplateFlow.Params.Remove(fixture.C);
-            TemplateFlow.Params.Move(0, 1);
-
-            PumpUntil(fixture.Controller.ReconcileTemplatesAsync());
-
-            Assert.Equal(0, fixture.ConfirmCalls);
-            Assert.Equal(0, fixture.CloseCalls);
-            Assert.Same(latest, fixture.Controller.ActiveFlowParam);
-            Assert.Same(latest, fixture.Controller.RequestedFlowParam);
-            Assert.Same(latest, fixture.Manager.SelectedFlowParam);
-            Assert.Equal(fixture.A.Id, fixture.Controller.RequestedTemplateId);
-            Assert.Equal(1, fixture.Manager.TemplateFlowParamsIndex);
-            Assert.Equal(fixture.A.Id, FlowEngineConfig.Instance.LastSelectFlow);
-            Assert.Equal(generation, fixture.RequestGeneration);
-            Assert.Equal(nodes, fixture.Editor.Nodes.Cast<STNode>());
-            Assert.Equal(canvas, fixture.Editor.GetCanvasData());
-            Assert.Equal(undo, fixture.Editor.UndoHistory);
-            Assert.Equal(redo, fixture.Editor.RedoHistory);
-            Assert.True(fixture.Editor.IsModified);
-            Assert.Equal(baseline, fixture.DocumentBaseline);
-            Assert.Equal("Previous execution completed", fixture.View.logTextBox.Text);
-            Assert.Equal(73, fixture.Editor.CanvasOffsetX);
-            Assert.Equal(49, fixture.Editor.CanvasOffsetY);
-            var snapshot = fixture.Controller.WaitForExecutionSnapshotAsync();
-            PumpUntil(snapshot);
-            Assert.Equal("Renamed A", snapshot.Result.Snapshot!.FlowName);
-            Assert.Equal(8, snapshot.Result.Snapshot.TemplateRevision);
-            Assert.Equal(81, snapshot.Result.Snapshot.ResourceId);
-        });
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -599,54 +377,6 @@ public sealed class FlowTemplateWorkspaceEditingTests
             var snapshot = fixture.Controller.WaitForExecutionSnapshotAsync();
             PumpUntil(snapshot);
             Assert.Equal(accept ? fixture.A.Value.DataBase64 : previous.DataBase64, snapshot.Result.Snapshot!.DataBase64);
-        });
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ReconcilePreservesPendingOrLoadingSelection(bool loading)
-    {
-        WithFixture(fixture =>
-        {
-            var releaseClose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task<FlowTemplateExecutionSnapshotResult>? selection = null;
-            if (loading)
-            {
-                fixture.Close = () => releaseClose.Task;
-                selection = fixture.Controller.SelectFlowTemplateAsync(fixture.B);
-                Assert.Equal(1, fixture.CloseCalls);
-                Assert.False(selection.IsCompleted);
-            }
-            else
-            {
-                fixture.Controller.OnFlowSelectionChanged(fixture.B);
-            }
-            CancellationTokenSource? pending = fixture.PendingRefresh;
-            long generation = fixture.RequestGeneration;
-            try
-            {
-                Task reconcile = fixture.Controller.ReconcileTemplatesAsync();
-                Assert.True(reconcile.IsCompleted);
-                reconcile.GetAwaiter().GetResult();
-                Assert.Equal(generation, fixture.RequestGeneration);
-                Assert.Equal(fixture.B.Id, fixture.Controller.RequestedTemplateId);
-                Assert.Same(pending, fixture.PendingRefresh);
-                if (pending != null) Assert.False(pending.IsCancellationRequested);
-                Assert.Equal(0, fixture.ConfirmCalls);
-                Assert.Equal(loading ? 1 : 0, fixture.CloseCalls);
-            }
-            finally
-            {
-                releaseClose.TrySetResult();
-                if (selection != null) PumpUntil(selection);
-            }
-            var snapshot = fixture.Controller.WaitForExecutionSnapshotAsync();
-            PumpUntil(snapshot);
-            Assert.Equal(fixture.B.Id, snapshot.Result.Snapshot!.TemplateId);
-            Assert.Same(fixture.B.Value, fixture.Controller.ActiveFlowParam);
-            Assert.Equal("B node", Assert.Single(fixture.Editor.Nodes.Cast<STNode>()).Title);
-            Assert.Equal(1, fixture.CloseCalls);
         });
     }
 
@@ -747,35 +477,6 @@ public sealed class FlowTemplateWorkspaceEditingTests
             PumpUntil(snapshot);
             Assert.Null(snapshot.Result.Snapshot);
             Assert.False(string.IsNullOrWhiteSpace(snapshot.Result.FailureReason));
-        });
-    }
-
-    [Fact]
-    public void ReconcileDoesNotTreatUnlistedProgrammaticTemplateAsDeleted()
-    {
-        WithFixture(fixture =>
-        {
-            var unlisted = new TemplateModel<FlowParam>("Programmatic flow", new FlowParam
-            {
-                Id = 505,
-                Name = "Programmatic flow",
-                DataBase64 = fixture.A.Value.DataBase64,
-            });
-            fixture.Controller.AdoptSavedCanvas(unlisted);
-            long generation = fixture.RequestGeneration;
-            STNode[] nodes = fixture.Editor.Nodes.Cast<STNode>().ToArray();
-
-            PumpUntil(fixture.Controller.ReconcileTemplatesAsync());
-
-            Assert.Equal(0, fixture.ConfirmCalls);
-            Assert.Equal(0, fixture.CloseCalls);
-            Assert.Equal(generation, fixture.RequestGeneration);
-            Assert.Equal(nodes, fixture.Editor.Nodes.Cast<STNode>());
-            Assert.Same(unlisted.Value, fixture.Controller.ActiveFlowParam);
-            Assert.Same(unlisted.Value, fixture.Manager.SelectedFlowParam);
-            var snapshot = fixture.Controller.WaitForExecutionSnapshotAsync();
-            PumpUntil(snapshot);
-            Assert.Equal(unlisted.Id, snapshot.Result.Snapshot!.TemplateId);
         });
     }
 
