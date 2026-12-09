@@ -10,7 +10,6 @@
 		<VersionPrefix>1.5.1.15</VersionPrefix>
 		<AssemblyOriginatorKeyFile>..\..\ColorVision.snk</AssemblyOriginatorKeyFile>
 		<SignAssembly Condition="Exists('$(AssemblyOriginatorKeyFile)')">true</SignAssembly>
-		<CETCompat>false</CETCompat>
 	</PropertyGroup>
 	
 	<ItemGroup>
