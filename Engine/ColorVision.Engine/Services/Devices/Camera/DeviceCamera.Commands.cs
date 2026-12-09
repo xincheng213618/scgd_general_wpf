@@ -6,7 +6,6 @@ using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Results;
-using ColorVision.Engine.Templates;
 using cvColorVision;
 using System;
 using System.Collections.Generic;
@@ -373,11 +372,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 null, forceDisplay: true, focusFrame: true);
         }
 
-        internal MsgRecord AutoExposeLocally(ParamBase template, CalibrationParam? calibration)
+        internal MsgRecord AutoExposeLocally(CalibrationParam? calibration)
         {
             CameraRunParam parameters = BuildLocalCameraParameters(calibration: calibration);
             string configuration;
-            try { configuration = LocalAutoExposureTemplate.BuildConfiguration(template, DisplayConfig.LocalAutoExposureConfig); }
+            try { configuration = LocalCameraAutoExposure.BuildDeviceConfiguration(DisplayConfig); }
             catch (Exception ex) { return RunLocalCommand("GetAutoExpTime", () => throw ex); }
             return RunLocalCommand("GetAutoExpTime", () =>
             {
@@ -395,7 +394,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             });
         }
 
-        internal MsgRecord CaptureLocally(double[] exposure, CalibrationParam calibration, ParamBase autoExposure,
+        internal MsgRecord CaptureLocally(double[] exposure, CalibrationParam calibration, bool autoExposure,
             Func<LocalCameraCaptureRequest, LocalCameraCaptureResult>? captureImage = null)
         {
             MySqlConnectedEndpoint? endpoint = ResultDatabaseEndpoint;
@@ -404,12 +403,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             CameraRunParam parameters = BuildLocalCameraParameters(exposure, calibration);
             string? configuration;
-            try { configuration = autoExposure.Id == -1 ? null : LocalAutoExposureTemplate.BuildConfiguration(autoExposure, DisplayConfig.LocalAutoExposureConfig); }
+            try { configuration = autoExposure ? LocalCameraAutoExposure.BuildDeviceConfiguration(DisplayConfig) : null; }
             catch (Exception ex) { return RunLocalCommand("GetData", () => throw ex); }
             LocalCameraCaptureRequest request = new()
             {
                 Device = this, CameraParameters = parameters, Calibration = calibration,
-                IsAutoExposure = autoExposure.Id != -1, AutoExposureConfiguration = configuration, SaveFiles = DisplayConfig.SaveLocalCaptureFiles,
+                IsAutoExposure = autoExposure, AutoExposureConfiguration = configuration, SaveFiles = DisplayConfig.SaveLocalCaptureFiles,
                 FlipMode = DisplayConfig.FlipMode
             };
             return RunLocalCommand("GetData", () =>

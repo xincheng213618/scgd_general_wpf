@@ -36,13 +36,8 @@ public sealed class LocalAutoExposurePropertiesEditor : IPropertyEditor
             var node = (LocalCameraNode)obj;
             var device = ServiceManager.Current?.DeviceServices.OfType<DeviceCamera>()
                 .FirstOrDefault(camera => string.Equals(camera.Code, node.DeviceCode, StringComparison.Ordinal));
-            var owner = Window.GetWindow(panel);
-            var window = new LocalAutoExposureConfigurationWindow(node.AutoExposureJson, device?.DisplayConfig.LocalAutoExposureConfig)
-            {
-                Owner = owner,
-                WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner
-            };
-            if (window.ShowDialog() == true) node.AutoExposureJson = window.ResultJson;
+            if (LocalAutoExposureConfigurationWindow.Edit(Window.GetWindow(panel), device?.DisplayConfig, node.AutoExposureJson) is string result)
+                node.AutoExposureJson = result;
         };
         return panel;
     }

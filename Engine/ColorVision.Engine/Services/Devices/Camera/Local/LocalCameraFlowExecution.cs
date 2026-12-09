@@ -108,7 +108,7 @@ internal sealed class LocalCameraFlowExecution : FlowLocalExecution
                     if (common.IsAutoExpWithND)
                         throw new NotSupportedException("本地自动曝光尚不支持 ND 自动切换，请关闭节点的启用ND选项后重试。");
                     autoExposureConfiguration = LocalAutoExposureTemplate.BuildFlowConfiguration(
-                        common.AutoExpTimeTemplate?.Name, device.DisplayConfig.LocalAutoExposureConfig);
+                        common.AutoExpTimeTemplate?.Name, device.DisplayConfig);
                 }
                 break;
             default:

@@ -112,7 +112,10 @@
                     <Button x:Name="HikCaptureTestButton" Margin="0,0,0,8" Click="HikCaptureTest_Click" Content="{engine:EngineLang HikTest_Title}" ToolTip="{engine:EngineLang HikTest_EntryHint}" />
 
                     <TextBlock Margin="0,0,0,6" FontWeight="Bold" Text="{x:Static properties:Resources.CaptureSettings}" />
-                    <CheckBox Margin="0,0,0,6" Content="{x:Static properties:Resources.AutoExposure}" IsChecked="{Binding Config.IsAutoExpose, Mode=TwoWay}" />
+                    <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Padding="5,2" Content="{engine:EngineLang 自动曝光参数}" Click="EditAutoExposure_Click"/>
+                        <CheckBox Content="{x:Static properties:Resources.AutoExposure}" IsChecked="{Binding Config.IsAutoExpose, Mode=TwoWay}" />
+                    </DockPanel>
 
                     <DockPanel Margin="0,3">
                         <Button x:Name="btn_EditCalibrationTemplate" Width="70" Margin="5,0,0,0" Padding="5,2" Click="EditCalibrationTemplate_Click" Content="{x:Static properties:Resources.EditTemplate}" DockPanel.Dock="Right" />

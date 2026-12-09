@@ -5,8 +5,6 @@ using ColorVision.Engine.Services.Devices.Camera.Templates.AutoExpTimeParam;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Templates;
-using ColorVision.Engine.Templates.Jsons;
-using ColorVision.Engine.Templates.Jsons.AutoExpTime;
 using ColorVision.ImageEditor.Realtime;
 using cvColorVision;
 using FlowEngineLib.Algorithm;
@@ -190,46 +188,33 @@ public class CameraCaptureSettingsTests
     }
 
     [Fact]
-    public void V1AndV2ExposureTemplatesReachNativeConfigurationWithoutLosingV2Options()
-    {
-        var v1 = new AutoExpTimeParam { Id = 8, autoExpSaturation = 83, autoExpTimeBegin = 17, minExpTime = 0.5, maxExpTime = 1200 };
-        string snapshot = LocalAutoExposureTemplate.BuildConfiguration(v1, new PhyExpTimeCfg());
-        v1.autoExpSaturation = 60;
-        JObject values = JObject.Parse(snapshot);
-        Assert.Equal(83, values["expTimeCfg"]!["autoExpSaturation"]);
-        Assert.Equal(17, values["expTimeCfg"]!["autoExpTimeBegin"]);
-        values["expTimeCfg"]!["type"] = 1;
-        values["expTimeCfg"]!["RoiMarginRatio"] = new JObject { ["margin_RatioTop"] = 0.2, ["margin_RatioLeft"] = 0.1 };
-        var v2 = new TemplateJsonParam { Id = 9, JsonValue = values.ToString() };
-        JObject roundTrip = JObject.Parse(LocalAutoExposureTemplate.BuildConfiguration(v2, new PhyExpTimeCfg()));
-        Assert.True(JToken.DeepEquals(values, roundTrip));
-    }
-
-    [Fact]
     public void LocalDefaultsAreExplicitAndMalformedTemplateCannotSilentlyUsePreviousSettings()
     {
-        var defaults = new PhyExpTimeCfg { AutoExpSaturation = 65, MaxExpTime = 800, AutoExpSyncFreq = 75 };
-        JObject configuration = JObject.Parse(LocalAutoExposureTemplate.BuildFlowConfiguration(null, defaults));
+        var display = new DisplayCameraConfig
+        {
+            LocalAutoExposureConfig = new PhyExpTimeCfg { AutoExpSaturation = 65, MaxExpTime = 800, AutoExpSyncFreq = 75 }
+        };
+        JObject configuration = JObject.Parse(LocalAutoExposureTemplate.BuildFlowConfiguration(null, display));
         Assert.Equal(65, configuration["expTimeCfg"]!["autoExpSaturation"]);
         Assert.Equal(800, configuration["expTimeCfg"]!["maxExpTime"]);
         Assert.Equal(75, configuration["expTimeCfg"]!["autoExpSyncFreq"]);
-        Assert.Throws<InvalidOperationException>(() => LocalAutoExposureTemplate.BuildFlowConfiguration("missing-exposure", defaults));
-        var invalid = new TemplateJsonParam { Id = 10, JsonValue = "{\"expTimeCfg\":{\"minExpTime\":1}}" };
-        Assert.Throws<InvalidOperationException>(() => LocalAutoExposureTemplate.BuildConfiguration(invalid, defaults));
-        Assert.Throws<InvalidOperationException>(() => LocalAutoExposureTemplate.BuildConfiguration(new ParamBase { Id = -1 }, defaults));
+        Assert.Throws<InvalidOperationException>(() => LocalAutoExposureTemplate.BuildFlowConfiguration("missing-exposure", display));
     }
 
     [Fact]
     public void InlineAutoExposureUsesDeviceDefaultsOnlyWhenBlank()
     {
-        var defaults = new PhyExpTimeCfg { AutoExpSyncFreq = 75 };
-        var settings = JObject.Parse(LocalCameraAutoExposure.BuildConfiguration(string.Empty, defaults));
+        var display = new DisplayCameraConfig { LocalAutoExposureConfig = new PhyExpTimeCfg { AutoExpSyncFreq = 75 } };
+        var settings = JObject.Parse(LocalCameraAutoExposure.BuildDeviceConfiguration(display));
         Assert.Equal(75, settings["expTimeCfg"]!["autoExpSyncFreq"]);
         settings["expTimeCfg"]!["autoExpSyncFreq"] = 60;
-        Assert.True(JToken.DeepEquals(settings, JObject.Parse(LocalCameraAutoExposure.BuildConfiguration(settings.ToString(), defaults))));
-        Assert.Throws<InvalidOperationException>(() => LocalCameraAutoExposure.BuildConfiguration("{}", defaults));
+        display.LocalAutoExposureJson = settings.ToString();
+        Assert.Equal(60, JObject.Parse(LocalCameraAutoExposure.BuildDeviceConfiguration(display))["expTimeCfg"]!["autoExpSyncFreq"]);
+        settings["expTimeCfg"]!["autoExpSyncFreq"] = 50;
+        Assert.True(JToken.DeepEquals(settings, JObject.Parse(LocalCameraAutoExposure.BuildDeviceConfiguration(display, settings.ToString()))));
+        Assert.Throws<InvalidOperationException>(() => LocalCameraAutoExposure.BuildDeviceConfiguration(display, "{}"));
         settings["expTimeCfg"]!["minExpTime"] = 0;
-        Assert.Throws<InvalidOperationException>(() => LocalCameraAutoExposure.BuildConfiguration(settings.ToString(), defaults));
+        Assert.Throws<InvalidOperationException>(() => LocalCameraAutoExposure.BuildDeviceConfiguration(display, settings.ToString()));
     }
 
     [Theory]
@@ -340,28 +325,21 @@ public class CameraCaptureSettingsTests
     }
 
     [Fact]
-    public void FlowExposureTemplateLookupPrefersV2AndPreservesV1Frequency()
+    public void NamedFlowExposureTemplatePreservesV1Frequency()
     {
-        StaTest.Run(() =>
+        WpfTestHost.Invoke(() =>
         {
             const string name = "flow-exposure-test";
-            var defaults = new PhyExpTimeCfg();
+            var display = new DisplayCameraConfig();
             var v1 = new TemplateModel<AutoExpTimeParam>(name, new AutoExpTimeParam { Name = name, autoExpSyncFreq = 60 });
-            JObject settings = JObject.Parse(LocalAutoExposureTemplate.BuildConfiguration(v1.Value, defaults));
-            settings["expTimeCfg"]!["autoExpSyncFreq"] = 90;
-            settings["expTimeCfg"]!["type"] = 1;
-            var v2 = new TemplateModel<TemplateJsonParam>(name, new TemplateJsonParam { Name = name, JsonValue = settings.ToString() });
             TemplateAutoExpTime.Params.Add(v1);
             try
             {
-                JObject v1Snapshot = JObject.Parse(LocalAutoExposureTemplate.BuildFlowConfiguration(name, defaults));
+                JObject v1Snapshot = JObject.Parse(LocalAutoExposureTemplate.BuildFlowConfiguration(name, display));
                 Assert.Equal(60, v1Snapshot["expTimeCfg"]!["autoExpSyncFreq"]);
-                TemplateAutoExpTimeV2.Params.Add(v2);
-                Assert.True(JToken.DeepEquals(settings, JObject.Parse(LocalAutoExposureTemplate.BuildFlowConfiguration(name, defaults))));
             }
             finally
             {
-                TemplateAutoExpTimeV2.Params.Remove(v2);
                 TemplateAutoExpTime.Params.Remove(v1);
             }
         });

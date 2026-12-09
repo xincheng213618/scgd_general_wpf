@@ -206,7 +206,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             if (CalibrationGroupGainResolver.TryResolve(calibration, device.PhyCamera?.VisualChildren.OfType<GroupResource>() ?? Enumerable.Empty<GroupResource>(), out float calibrationGain, out _))
                 cameraParameters.Gain = calibrationGain;
             string? autoExposureConfiguration = IsAutoExp
-                ? LocalCameraAutoExposure.BuildConfiguration(AutoExposureJson, device.DisplayConfig.LocalAutoExposureConfig)
+                ? LocalCameraAutoExposure.BuildDeviceConfiguration(device.DisplayConfig, AutoExposureJson)
                 : null;
             LocalCameraFocusMode mode = FocusMode;
             var (focus, templateName) = ResolveAutoFocus(device, mode);

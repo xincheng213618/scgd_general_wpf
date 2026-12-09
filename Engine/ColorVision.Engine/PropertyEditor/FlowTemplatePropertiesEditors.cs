@@ -3,7 +3,6 @@ using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Templates.Jsons.AAFindPoints;
-using ColorVision.Engine.Templates.Jsons.AutoExpTime;
 using ColorVision.Engine.Templates.Jsons.BlackMura;
 using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.Templates.Jsons.LedCheck2;
@@ -45,7 +44,7 @@ public sealed class PoiReviseTemplatePropertiesEditor : IPropertyEditor
 
 public sealed class AutoExposureTemplatePropertiesEditor : IPropertyEditor
 {
-    public DockPanel GenProperties(PropertyInfo property, object obj) => FlowNodePropertyEditorRegistration.CreateMultiTemplateEditor(property, obj, new TemplateAutoExpTimeV2(), new TemplateAutoExpTime());
+    public DockPanel GenProperties(PropertyInfo property, object obj) => FlowNodePropertyEditorRegistration.CreateTemplateEditor(property, obj, new TemplateAutoExpTime());
 }
 
 public sealed class CameraRunTemplatePropertiesEditor : IPropertyEditor

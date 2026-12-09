@@ -409,6 +409,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                     category = category.GetOrAddCategory(entry.PathSegments[index], categoryOrder);
                 }
                 category.Nodes.Add(new NodeMenuItemEntry(entry.NodeType, title, entry.NodeOrder, entry.SeparatorBefore));
+                if (entry.NodeType == typeof(LocalCameraNode))
+                    root.GetOrAddCategory("相机", 200).Nodes.Add(new NodeMenuItemEntry(entry.NodeType, title, 31, false));
             }
             return root;
         }

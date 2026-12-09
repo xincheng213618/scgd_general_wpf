@@ -3,7 +3,6 @@ using ColorVision.Engine.Services.Devices.Camera.Templates.AutoExpTimeParam;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Jsons;
-using ColorVision.Engine.Templates.Jsons.AutoExpTime;
 using ColorVision.Engine.Templates.Jsons.PoiAnalysis;
 using ColorVision.Engine.Templates.POI.BuildPoi;
 using ColorVision.Themes;
@@ -25,7 +24,6 @@ public sealed class ParameterTemplatePresetTests
         Assert.Equal(["poi-quadrilateral-3x3"], classic);
         Assert.Equal(["aa-layout-3x3"], json);
         Assert.Equal(2, new TemplateAutoExpTime().GetCreatePresets().Count());
-        Assert.Empty(new TemplateAutoExpTimeV2().GetCreatePresets());
         Assert.Equal(2, new TemplateCameraRunParam().GetCreatePresets().Count());
         Assert.Empty(new ITemplateJson<TemplateJsonParam> { Code = "Camera.RunParams" }.GetCreatePresets());
     }

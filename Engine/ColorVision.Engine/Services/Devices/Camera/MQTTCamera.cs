@@ -387,7 +387,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         public MsgRecord GetData(double[] expTime, CalibrationParam param, ParamBase autoExpTimeParam)
         {
-            if (Device.RoutesLocally) return Device.CaptureLocally(expTime, param, autoExpTimeParam);
+            if (Device.RoutesLocally) return Device.CaptureLocally(expTime, param, autoExpTimeParam.Id != -1);
             return CaptureRemotely(expTime, param, autoExpTimeParam);
         }
 
@@ -444,7 +444,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         public MsgRecord GetAutoExpTime(ParamBase autoExpTimeParam)
         {
-            if (Device.RoutesLocally) return Device.AutoExposeLocally(autoExpTimeParam, null);
+            if (Device.RoutesLocally) return Device.AutoExposeLocally(null);
             var Params = new Dictionary<string, object>() { };
             Params.Add("AutoExpTimeTemplate", new CVTemplateParam() { ID = autoExpTimeParam.Id, Name = autoExpTimeParam.Name });
             Params.Add("IsAutoExpWithND",  Config.IsAutoExpWithND);

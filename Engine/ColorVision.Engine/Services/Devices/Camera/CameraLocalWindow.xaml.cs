@@ -703,13 +703,15 @@ namespace ColorVision.Engine.Services.Devices.Camera
             {
                 CameraRunParam cameraParameters = BuildLocalCameraParameters();
                 CalibrationParam? calibration = GetSelectedCalibrationTemplate();
+                bool autoExposure = Device.Config.IsAutoExpose;
                 LocalCameraCaptureRequest request = new()
                 {
                     Device = Device,
                     CameraParameters = cameraParameters,
                     Calibration = calibration,
                     FlipMode = Device.DisplayConfig.FlipMode,
-                    IsAutoExposure = Device.Config.IsAutoExpose,
+                    IsAutoExposure = autoExposure,
+                    AutoExposureConfiguration = autoExposure ? BuildAutoExposureConfiguration() : null,
                     SaveFiles = Device.DisplayConfig.SaveLocalCaptureFiles
                 };
                 LocalCaptureDisplayResult display = await Task.Run(() => CaptureAndPrepareDisplay(request));
@@ -772,6 +774,20 @@ namespace ColorVision.Engine.Services.Devices.Camera
             preview.Show(ImageView, copyBitmap: false);
         }
 
+        private string BuildAutoExposureConfiguration() =>
+            LocalCameraAutoExposure.BuildDeviceConfiguration(Device.DisplayConfig, _sourceNode?.AutoExposureJson);
+
+        private void EditAutoExposure_Click(object sender, RoutedEventArgs e)
+        {
+            if (_sourceNode is not { } node)
+            {
+                LocalAutoExposureConfigurationWindow.EditForCamera(Device.DisplayConfig, this);
+                return;
+            }
+            if (LocalAutoExposureConfigurationWindow.Edit(this, Device.DisplayConfig, node.AutoExposureJson) is string json)
+                node.AutoExposureJson = json;
+        }
+
         private async void btn_CalAutoExp_Click(object sender, RoutedEventArgs e)
         {
             if (_isCapturing) return;
@@ -780,19 +796,20 @@ namespace ColorVision.Engine.Services.Devices.Camera
             try
             {
                 CameraRunParam parameters = BuildLocalCameraParameters();
+                string configuration = BuildAutoExposureConfiguration();
                 if (m_etakeImageMode == TakeImageMode.Live)
                 {
                     // Live already displays callback frames; retain its existing exposure-only path.
                     await Task.Run(() => Device.LocalCameraSession.UseOpened(handle =>
                     {
-                        LocalCameraAutoExposure.Measure(Device, handle, parameters);
+                        LocalCameraAutoExposure.Measure(Device, handle, parameters, configuration);
                         return 0;
                     }));
                     return;
                 }
                 LocalCameraPreview preview = await Task.Run(() => Device.LocalCameraSession.UseOpened(handle =>
                 {
-                    using LocalFlowFrame frame = LocalCameraAutoExposure.MeasureFrame(Device, handle, parameters);
+                    using LocalFlowFrame frame = LocalCameraAutoExposure.MeasureFrame(Device, handle, parameters, configuration);
                     return LocalCameraPreview.Create(frame);
                 }));
                 rawArray = Array.Empty<byte>();

@@ -1,9 +1,13 @@
+using ColorVision.Database;
+using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Themes;
 using ColorVision.UI;
 using ICSharpCode.AvalonEdit.Highlighting;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -14,6 +18,9 @@ namespace ColorVision.Engine.FlowProcessing.Nodes;
 
 public partial class LocalAutoExposureConfigurationWindow : Window
 {
+    private const string LocalTemplateKind = "camera.auto-exposure";
+    private const int TemplateVersion = 1;
+    private readonly LocalTemplateStore templates = new(LocalTemplateStore.DefaultDatabasePath);
     private static readonly string[] BasicProperties =
         [nameof(LocalAutoExposureConfigurationDraft.StartTime), nameof(LocalAutoExposureConfigurationDraft.Saturation),
          nameof(LocalAutoExposureConfigurationDraft.MinTime), nameof(LocalAutoExposureConfigurationDraft.MaxTime)];
@@ -23,23 +30,108 @@ public partial class LocalAutoExposureConfigurationWindow : Window
          nameof(LocalAutoExposureConfigurationDraft.BurstThreshold)];
 
     private readonly string deviceJson;
+    private readonly bool editingCamera;
     private LocalAutoExposureConfigurationDraft? draft;
     private bool followsDevice;
     private bool jsonMode;
 
     internal string ResultJson { get; private set; } = string.Empty;
 
-    internal LocalAutoExposureConfigurationWindow(string json, PhyExpTimeCfg? deviceSettings)
+    internal LocalAutoExposureConfigurationWindow(string json, PhyExpTimeCfg? deviceSettings,
+        string? inheritedJson = null, bool editingCamera = false)
     {
         InitializeComponent();
+        this.editingCamera = editingCamera;
         this.ApplyCaption();
         JsonText.SyntaxHighlighting = HighlightingManager.Instance.GetDefinition("JavaScript");
-        deviceJson = new JObject { ["expTimeCfg"] = JObject.FromObject(deviceSettings ?? new PhyExpTimeCfg()) }.ToString(Formatting.Indented);
+        deviceJson = string.IsNullOrWhiteSpace(inheritedJson)
+            ? new JObject { ["expTimeCfg"] = JObject.FromObject(deviceSettings ?? new PhyExpTimeCfg()) }.ToString(Formatting.Indented)
+            : inheritedJson;
         if (deviceSettings == null)
             HelpText.Text = EngineLocalization.Get("当前相机不可用。跟随设备时，表单预览软件默认值。");
+        if (editingCamera)
+        {
+            HelpText.Text = EngineLocalization.Get("应用后，参数用于当前相机的自动曝光。");
+            UseDeviceButton.Content = EngineLocalization.Get("恢复基础参数");
+            UseDeviceButton.ToolTip = null;
+        }
+        Loaded += (_, _) => TryTemplateOperation(() => RefreshTemplates());
         followsDevice = string.IsNullOrWhiteSpace(json);
         JsonText.Text = followsDevice ? deviceJson : json;
         if (!TryOpenForm()) SetMode(true);
+    }
+
+    internal static string? Edit(Window? owner, DisplayCameraConfig? display, string? flowJson)
+    {
+        bool editingCamera = flowJson == null;
+        var window = new LocalAutoExposureConfigurationWindow(flowJson ?? display?.LocalAutoExposureJson ?? string.Empty,
+            display?.LocalAutoExposureConfig, editingCamera ? null : display?.LocalAutoExposureJson, editingCamera)
+        {
+            Owner = owner,
+            WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner
+        };
+        return window.ShowDialog() == true ? window.ResultJson : null;
+    }
+
+    internal static void EditForCamera(DisplayCameraConfig display, Window? owner)
+    {
+        if (Edit(owner, display, flowJson: null) is not string result) return;
+        display.LocalAutoExposureJson = result;
+        ConfigHandler.GetInstance().Save<DisplayConfigManager>();
+    }
+
+    private void RefreshTemplates(string name = "")
+    {
+        var documents = templates.List(LocalTemplateKind).Where(item => item.SchemaVersion == TemplateVersion).ToArray();
+        LocalTemplates.ItemsSource = documents;
+        LocalTemplates.SelectedItem = documents.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+        LocalTemplates.Text = name;
+    }
+
+    private void LoadTemplate_Click(object sender, RoutedEventArgs e) => TryTemplateOperation(() =>
+    {
+        string name = LocalTemplates.Text.Trim();
+        var selected = templates.ReadByName(LocalTemplateKind, name);
+        if (selected.SchemaVersion != TemplateVersion) throw new InvalidOperationException("当前版本无法读取该曝光模板。");
+        followsDevice = false;
+        JsonText.Text = selected.Payload;
+        if (!TryOpenForm(EngineLocalization.Get("已载入本地模板。"))) SetMode(true);
+        RefreshTemplates(selected.Name);
+    });
+
+    private void SaveTemplate_Click(object sender, RoutedEventArgs e)
+    {
+        string name = LocalTemplates.Text.Trim();
+        if (name.Length == 0) { ShowStatus(EngineLocalization.Get("请输入模板名称。"), isError: true); return; }
+        if (!TryReadJson(out string json)) return;
+        TryTemplateOperation(() =>
+        {
+            var existing = templates.List(LocalTemplateKind).FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                if (existing.SchemaVersion != TemplateVersion) throw new InvalidOperationException("当前版本无法更新该曝光模板。");
+                if (MessageBox.Show(this, EngineLocalization.Format($"要覆盖模板“{existing.Name}”吗？"), Title,
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if (!templates.TryUpdate(LocalTemplateKind, existing, existing.Name, TemplateVersion, json))
+                    throw new InvalidOperationException("模板已更改，请重新载入后保存。");
+                name = existing.Name;
+            }
+            else if (!templates.TryInsertDocuments(LocalTemplateKind, name, TemplateVersion, (documents, insert) =>
+            {
+                if (documents.Any(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))) return false;
+                insert(json);
+                return true;
+            }, static () => true))
+                throw new InvalidOperationException("模板名称已存在，请重新选择后保存。");
+            RefreshTemplates(name);
+            ShowStatus(EngineLocalization.Get("已保存到本地模板。"));
+        });
+    }
+
+    private void TryTemplateOperation(Action operation)
+    {
+        try { operation(); }
+        catch (Exception error) { ShowStatus(error.Message, isError: true); }
     }
 
     private bool TryOpenForm(string status = "")
@@ -84,13 +176,14 @@ public partial class LocalAutoExposureConfigurationWindow : Window
     {
         followsDevice = true;
         JsonText.Text = deviceJson;
-        TryOpenForm(EngineLocalization.Get("载入设备参数，点击应用后恢复跟随设备。"));
+        TryOpenForm(EngineLocalization.Get(editingCamera ? "已载入基础参数。" : "载入设备参数，点击应用后恢复跟随设备。"));
     }
 
     internal bool TryGetConfiguration(out string json)
     {
         if (!TryReadJson(out json)) return false;
-        if (followsDevice && json == deviceJson) json = string.Empty;
+        if (followsDevice && LocalAutoExposureConfigurationDraft.TryCreate(deviceJson, out var inherited, out _)
+            && inherited.TryGetJson(out string inheritedJson, out _) && json == inheritedJson) json = string.Empty;
         return true;
     }
 

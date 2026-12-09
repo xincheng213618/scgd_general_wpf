@@ -6,7 +6,6 @@ using ColorVision.Engine.Services.Devices.Camera.Configs;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Results;
-using ColorVision.Engine.Templates;
 using ColorVision.UI.Views;
 using cvColorVision;
 using Newtonsoft.Json.Linq;
@@ -75,7 +74,7 @@ public sealed class LocalCameraInteractiveCommandTests
             LocalFlowFrame? frame = null;
             WpfTestHost.Invoke(() =>
             {
-                MsgRecord record = device.CaptureLocally([1], new CalibrationParam { Id = -1 }, new ParamBase { Id = -1 }, _ =>
+                MsgRecord record = device.CaptureLocally([1], new CalibrationParam { Id = -1 }, autoExposure: false, _ =>
                 {
                     frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
                     {

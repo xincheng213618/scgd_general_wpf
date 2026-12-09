@@ -14,6 +14,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 {
     internal static class LocalCameraAutoExposure
     {
+        internal static string BuildDeviceConfiguration(DisplayCameraConfig display, string? flowJson = null) =>
+            BuildConfiguration(string.IsNullOrWhiteSpace(flowJson) ? display.LocalAutoExposureJson : flowJson, display.LocalAutoExposureConfig);
+
         internal static string BuildConfiguration(string? json, PhyExpTimeCfg defaults)
         {
             JObject settings = string.IsNullOrWhiteSpace(json)

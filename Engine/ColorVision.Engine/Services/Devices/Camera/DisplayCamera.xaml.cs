@@ -2,6 +2,7 @@
 using ColorVision.Core;
 using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services.Devices.Camera.Local;
@@ -14,7 +15,6 @@ using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates;
-using ColorVision.Engine.Templates.Jsons.AutoExpTime;
 using ColorVision.Engine.Utilities;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
@@ -110,6 +110,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public int ExpTimeParamTemplate1Index { get; set; } = 0;
         [Browsable(false)]
         public PhyExpTimeCfg LocalAutoExposureConfig { get; set; } = new();
+        [Browsable(false)]
+        public string LocalAutoExposureJson { get; set; } = string.Empty;
 
         public int AutoFocusTemplateIndex { get; set; }
 
@@ -344,7 +346,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
         {
             Empty,
             V1Detail,
-            V2Json,
             LocalDefault
         }
 
@@ -417,6 +418,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.ComboxAutoExpTimeParamTemplate.ItemsSource = _autoExpTimeTemplateOptions;
             Capture.ComboxAutoExpTimeParamTemplate.SelectedIndex = 0;
             Capture.ComboxAutoExpTimeParamTemplate.DataContext = Device.DisplayConfig;
+            if (_templateOptionsAreLocal && DisplayCameraConfig.ExpTimeParamTemplate1Index > 1)
+                DisplayCameraConfig.ExpTimeParamTemplate1Index = 1;
 
             Capture.ComboxAutoExpTimeParamTemplate1.ItemsSource = _autoExpTimeTemplateOptionsWithEmpty;
             Capture.ComboxAutoExpTimeParamTemplate1.SelectedIndex = 0;
@@ -467,8 +470,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
         {
             TemplateAutoExpTime.Params.CollectionChanged -= AutoExpTimeTemplateParams_CollectionChanged;
             TemplateAutoExpTime.Params.CollectionChanged += AutoExpTimeTemplateParams_CollectionChanged;
-            TemplateAutoExpTimeV2.Params.CollectionChanged -= AutoExpTimeTemplateParams_CollectionChanged;
-            TemplateAutoExpTimeV2.Params.CollectionChanged += AutoExpTimeTemplateParams_CollectionChanged;
             RefreshAutoExpTimeTemplateOptions();
         }
 
@@ -481,17 +482,22 @@ namespace ColorVision.Engine.Services.Devices.Camera
         {
             var selectedOption = Capture.ComboxAutoExpTimeParamTemplate?.SelectedItem as AutoExpTimeTemplateOption;
             var selectedOptionWithEmpty = Capture.ComboxAutoExpTimeParamTemplate1?.SelectedItem as AutoExpTimeTemplateOption;
+            bool enableLocalCaptureExposure = DisplayCameraConfig.ExpTimeParamTemplate1Index > 0;
 
             _autoExpTimeTemplateOptions.Clear();
-            _templateOptionsAreLocal = Device.RoutesLocally;
-            foreach (var option in EnumerateAutoExpTimeTemplateOptions())
-                _autoExpTimeTemplateOptions.Add(option);
-            if (_templateOptionsAreLocal && _autoExpTimeTemplateOptions.Count == 0)
+            _templateOptionsAreLocal = Device.CameraBackend.OpensLocally;
+            if (_templateOptionsAreLocal)
                 _autoExpTimeTemplateOptions.Add(new AutoExpTimeTemplateOption
                 {
                     DisplayName = EngineLocalization.Get("CameraPanel_LocalExposure"),
                     Value = new ParamBase { Id = -2 }, Kind = AutoExpTimeTemplateKind.LocalDefault
                 });
+            else
+                foreach (var template in TemplateAutoExpTime.Params)
+                    _autoExpTimeTemplateOptions.Add(new AutoExpTimeTemplateOption
+                    {
+                        DisplayName = template.Key, Value = template.Value, Kind = AutoExpTimeTemplateKind.V1Detail
+                    });
             _autoExpTimeTemplateOptionsWithEmpty.Clear();
             _autoExpTimeTemplateOptionsWithEmpty.Add(new AutoExpTimeTemplateOption
             {
@@ -503,30 +509,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 _autoExpTimeTemplateOptionsWithEmpty.Add(option);
 
             RestoreAutoExpTimeSelection(Capture.ComboxAutoExpTimeParamTemplate, _autoExpTimeTemplateOptions, selectedOption, 0);
-            RestoreAutoExpTimeSelection(Capture.ComboxAutoExpTimeParamTemplate1, _autoExpTimeTemplateOptionsWithEmpty, selectedOptionWithEmpty, 0);
-        }
-
-        private static IEnumerable<AutoExpTimeTemplateOption> EnumerateAutoExpTimeTemplateOptions()
-        {
-            foreach (var template in TemplateAutoExpTime.Params)
-            {
-                yield return new AutoExpTimeTemplateOption
-                {
-                    DisplayName = $"[V1] {template.Key}",
-                    Value = template.Value,
-                    Kind = AutoExpTimeTemplateKind.V1Detail
-                };
-            }
-
-            foreach (var template in TemplateAutoExpTimeV2.Params)
-            {
-                yield return new AutoExpTimeTemplateOption
-                {
-                    DisplayName = $"[V2] {template.Key}",
-                    Value = template.Value,
-                    Kind = AutoExpTimeTemplateKind.V2Json
-                };
-            }
+            RestoreAutoExpTimeSelection(Capture.ComboxAutoExpTimeParamTemplate1, _autoExpTimeTemplateOptionsWithEmpty,
+                selectedOptionWithEmpty, _templateOptionsAreLocal && enableLocalCaptureExposure ? 1 : 0);
         }
 
         private static void RestoreAutoExpTimeSelection(ComboBox? comboBox, ObservableCollection<AutoExpTimeTemplateOption> options, AutoExpTimeTemplateOption? previousSelection, int defaultIndex)
@@ -1012,7 +996,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             bool readingPosition = _panelOperation?.MsgSend?.EventName == "GetPosition";
             CameraPanelState state = CameraPanelState.Create(Device.CameraBackend, previewing, panelOperating);
             static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
-            if (_templateOptionsAreLocal != Device.RoutesLocally) RefreshAutoExpTimeTemplateOptions();
+            if (_templateOptionsAreLocal != Device.CameraBackend.OpensLocally) RefreshAutoExpTimeTemplateOptions();
             bool opening = _panelOperation?.MsgSend?.EventName == "Open";
             bool closing = _panelOperation?.MsgSend?.EventName == "Close";
             Actions.ToolTip = state.Busy ? EngineLocalization.Get(state.StatusKey) : null;
@@ -1306,7 +1290,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
 
             return Device.RoutesLocally
-                ? Device.CaptureLocally(expTime, param, autoExpTimeParam)
+                ? Device.CaptureLocally(expTime, param, autoExpTimeParam.Id != -1)
                 : DService.GetData(expTime, param, autoExpTimeParam);
 
         }
@@ -1322,7 +1306,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             else expTime = new double[] { Device.DisplayConfig.ExpTime };
 
             return Device.RoutesLocally
-                ? Device.CaptureLocally(expTime, param, autoExpTimeParam)
+                ? Device.CaptureLocally(expTime, param, autoExpTimeParam.Id != -1)
                 : DService.GetData(expTime, param, autoExpTimeParam);
         }
 
@@ -1331,9 +1315,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
             if (_panelOperation != null || _isOpeningLocalVideo) return;
             if (Device.RoutesLocally)
             {
-                ParamBase template = CameraTemplateSelection.ResolveOptional<ParamBase>(Capture.ComboxAutoExpTimeParamTemplate.SelectedValue);
                 CalibrationParam calibration = CameraTemplateSelection.ResolveOptional<CalibrationParam>(Capture.ComboxCalibrationTemplate.SelectedValue);
-                MsgRecord local = Device.AutoExposeLocally(template, calibration);
+                MsgRecord local = Device.AutoExposeLocally(calibration);
                 local.MsgRecordStateChanged += (_, state) =>
                 {
                     if (state == MsgRecordState.Fail) MessageBox1.Show(Application.Current.GetActiveWindow(), local.MsgReturn.Message, "ColorVision");
@@ -1478,40 +1461,17 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void EditSelectedAutoExpTimeTemplate(ComboBox comboBox)
         {
-            if (comboBox.SelectedItem is AutoExpTimeTemplateOption { Kind: AutoExpTimeTemplateKind.LocalDefault })
+            if (Device.CameraBackend.OpensLocally)
             {
-                new PropertyEditorWindow(DisplayCameraConfig.LocalAutoExposureConfig) { Owner = Application.Current.GetActiveWindow() }.ShowDialog();
-                SaveDisplayConfig();
+                LocalAutoExposureConfigurationWindow.EditForCamera(DisplayCameraConfig, Window.GetWindow(this));
                 return;
             }
-            ITemplate template;
-            int defaultIndex;
-
-            if (comboBox.SelectedItem is AutoExpTimeTemplateOption { Kind: AutoExpTimeTemplateKind.V1Detail } v1Option)
-            {
-                template = new TemplateAutoExpTime();
-                defaultIndex = FindTemplateIndex(TemplateAutoExpTime.Params, v1Option.Value);
-            }
-            else if (comboBox.SelectedItem is AutoExpTimeTemplateOption { Kind: AutoExpTimeTemplateKind.V2Json } v2Option)
-            {
-                template = new TemplateAutoExpTimeV2();
-                defaultIndex = FindTemplateIndex(TemplateAutoExpTimeV2.Params, v2Option.Value);
-            }
-            else
-            {
-                template = new TemplateAutoExpTimeV2();
-                defaultIndex = 0;
-            }
-
+            var template = new TemplateAutoExpTime();
+            int defaultIndex = comboBox.SelectedItem is AutoExpTimeTemplateOption { Kind: AutoExpTimeTemplateKind.V1Detail } option
+                ? Math.Max(0, template.FindIndex(option.Value.Id)) : 0;
             var windowTemplate = new TemplateEditorWindow(template, defaultIndex) { Owner = Application.Current.GetActiveWindow() };
             windowTemplate.ShowDialog();
             RefreshAutoExpTimeTemplateOptions();
-        }
-
-        private static int FindTemplateIndex<T>(ObservableCollection<TemplateModel<T>> templates, ParamBase selectedValue) where T : ParamBase
-        {
-            int index = templates.ToList().FindIndex(item => item.Value.Id == selectedValue.Id);
-            return index < 0 ? 0 : index;
         }
 
 
@@ -1751,7 +1711,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             PhyCameraManager.GetInstance().Loaded -= PhyCameraManager_Loaded;
             DService.DeviceStatusChanged -= DService_DeviceStatusChanged;
             TemplateAutoExpTime.Params.CollectionChanged -= AutoExpTimeTemplateParams_CollectionChanged;
-            TemplateAutoExpTimeV2.Params.CollectionChanged -= AutoExpTimeTemplateParams_CollectionChanged;
             DisplayCameraConfig.PropertyChanged -= DisplayCameraConfig_PropertyChanged;
             Device.RealtimeCameraConfig.PropertyChanged -= RealtimeCameraConfig_PropertyChanged;
 

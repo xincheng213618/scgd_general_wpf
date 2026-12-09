@@ -1,5 +1,4 @@
 using ColorVision.Engine.Services.Devices.Camera.Templates.AutoExpTimeParam;
-using ColorVision.Engine.Templates.Jsons.AutoExpTime;
 using FlowEngineLib;
 
 namespace ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration
@@ -11,8 +10,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration
         {
             var node = (FlowEngineLib.Node.Camera.CVAOICameraNode)context.Node;
 
-            context.AddTemplatePanel(nameof(node.TempName), $"{Properties.Resources.ExposureTemplate} V1", new TemplateAutoExpTime());
-            context.AddTemplateJsonPanel(nameof(node.TempName), $"{Properties.Resources.ExposureTemplate} V2", new TemplateAutoExpTimeV2());
+            context.AddTemplatePanel(nameof(node.TempName), Properties.Resources.ExposureTemplate, new TemplateAutoExpTime());
         }
     }
 
@@ -23,8 +21,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration
         {
             var node = (AOILocatePixelsCameraNode)context.Node;
 
-            context.AddTemplatePanel(nameof(node.AutoExpTempName), $"{Properties.Resources.ExposureTemplate} V1", new TemplateAutoExpTime());
-            context.AddTemplateJsonPanel(nameof(node.AutoExpTempName), $"{Properties.Resources.ExposureTemplate} V2", new TemplateAutoExpTimeV2());
+            context.AddTemplatePanel(nameof(node.AutoExpTempName), Properties.Resources.ExposureTemplate, new TemplateAutoExpTime());
         }
     }
 
@@ -35,8 +32,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration
         {
             var node = (AOIRegisterPixelsCameraNode)context.Node;
 
-            context.AddTemplatePanel(nameof(node.AutoExpTempName), $"{Properties.Resources.ExposureTemplate} V1", new TemplateAutoExpTime());
-            context.AddTemplateJsonPanel(nameof(node.AutoExpTempName), $"{Properties.Resources.ExposureTemplate} V2", new TemplateAutoExpTimeV2());
+            context.AddTemplatePanel(nameof(node.AutoExpTempName), Properties.Resources.ExposureTemplate, new TemplateAutoExpTime());
         }
     }
 
@@ -47,8 +43,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration
         {
             var node = (AOILocAndRegPixelsCameraNode)context.Node;
 
-            context.AddTemplatePanel(nameof(node.AutoExpTempName), $"{Properties.Resources.ExposureTemplate} V1", new TemplateAutoExpTime());
-            context.AddTemplateJsonPanel(nameof(node.AutoExpTempName), $"{Properties.Resources.ExposureTemplate} V2", new TemplateAutoExpTimeV2());
+            context.AddTemplatePanel(nameof(node.AutoExpTempName), Properties.Resources.ExposureTemplate, new TemplateAutoExpTime());
         }
     }
     
@@ -60,8 +55,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration
         {
             var node = (FlowEngineLib.Node.Camera.CVAOI2CameraNode)context.Node;
 
-            context.AddTemplatePanel(nameof(node.TempName), $"{Properties.Resources.ExposureTemplate} V1", new TemplateAutoExpTime());
-            context.AddTemplateJsonPanel(nameof(node.TempName), $"{Properties.Resources.ExposureTemplate} V2", new TemplateAutoExpTimeV2());
+            context.AddTemplatePanel(nameof(node.TempName), Properties.Resources.ExposureTemplate, new TemplateAutoExpTime());
         }
     }
 }

@@ -28,7 +28,7 @@ public sealed class FlowNodeContextMenuTests
 
                 Assert.Equal(new[]
                 {
-                    "校正", "L/BV相机", "CV相机", "通用相机"
+                    "校正", "L/BV相机", "CV相机", "通用相机", "相机取图"
                 }, camera.Items.Cast<object>().Select(item => item is Separator ? "---" : Assert.IsType<MenuItem>(item).Header));
 
                 MenuItem sensor = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "传感器"));
