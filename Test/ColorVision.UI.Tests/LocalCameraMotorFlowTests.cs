@@ -65,22 +65,6 @@ public class LocalCameraMotorFlowTests
     }
 
     [Fact]
-    public void SelectionKeepsTheServiceOwnerAndUsesLocalPreferenceOnlyWhenClosed()
-    {
-        using var scope = new Scope();
-        var node = new CamMotorNode { DeviceCode = scope.Device.Code };
-        Assert.False(node.RequiresRemoteService);
-        scope.Backend.ObserveService(DeviceStatusType.Opened);
-        Assert.True(node.RequiresRemoteService);
-        var request = new CVMQTTRequest { DeviceCode = scope.Device.Code, EventName = "Move", Data = new FocusPosData(150, true) };
-        Assert.Null(LocalCameraMotorExecution.Create(request));
-        scope.Backend.ObserveService(DeviceStatusType.Closed);
-        scope.Backend.SetPreference(false);
-        Assert.True(node.RequiresRemoteService);
-        Assert.Null(LocalCameraMotorExecution.Create(request));
-    }
-
-    [Fact]
     public async Task FlowStopWaitsForCurrentFocusSampleAndPreventsFurtherMotion()
     {
         using var scope = new Scope();

@@ -20,15 +20,15 @@ internal sealed class LocalCameraMotorExecution : FlowLocalExecution
 
     public override bool UseNodeTimeout => false;
 
-    private static DeviceCamera? Find(string code) => ServiceManager.Current?.DeviceServices.OfType<DeviceCamera>()
-        .FirstOrDefault(camera => string.Equals(camera.Code, code, StringComparison.Ordinal));
-
-    internal static bool UsesLocalCamera(string deviceCode) => Find(deviceCode)?.CameraBackend.OpensLocally == true;
-
-    internal static FlowLocalExecution? Create(CVMQTTRequest request) => CreateForDevice(Find(request.DeviceCode), request);
-
-    internal static FlowLocalExecution? CreateForDevice(DeviceCamera? device, CVMQTTRequest request)
-        => device?.CameraBackend.OpensLocally == true ? new LocalCameraMotorExecution(device, request) : null;
+    internal static FlowLocalExecution Create(CVMQTTRequest request)
+    {
+        var device = ServiceManager.Current?.DeviceServices.OfType<DeviceCamera>()
+            .FirstOrDefault(camera => string.Equals(camera.Code, request.DeviceCode, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException($"找不到相机：{request.DeviceCode}");
+        if (!device.CameraBackend.OpensLocally)
+            throw new InvalidOperationException("相机电机仅支持本地相机。请先关闭服务相机会话，再启用本地取图。");
+        return new LocalCameraMotorExecution(device, request);
+    }
 
     private LocalCameraMotorExecution(DeviceCamera device, CVMQTTRequest request)
     {
@@ -54,7 +54,8 @@ internal sealed class LocalCameraMotorExecution : FlowLocalExecution
                 LocalAutoFocusSettings settings = LocalAutoFocusSettings.FromTemplate(template, device.PhyCamera?.Config.MotorConfig ?? device.Config.MotorConfig);
                 float exposure = (float)(device.Config.CameraMode == CameraMode.CV_MODE ? device.DisplayConfig.ExpTimeR : device.DisplayConfig.ExpTime);
                 float gain = device.DisplayConfig.Gain;
-                operation = token => device.ExecuteLocalAutoFocus(settings, exposure, gain, token);
+                operation = token => device.ExecuteLocalAutoFocus(settings, exposure, gain, token,
+                    showProgress: device.HasVisibleCameraView, previewBestPosition: true);
                 break;
             default:
                 throw new InvalidOperationException("本地相机电机请求格式无效。");

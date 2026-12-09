@@ -1,5 +1,6 @@
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using cvColorVision;
+using log4net;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -23,16 +24,27 @@ internal sealed record LocalMotorSettings(bool Enabled, bool CameraLinkage, FOCU
 
     internal bool SupportsPowerControl => Controller is FOCUS_COMMUN.VID_SERIAL or FOCUS_COMMUN.SV6100;
 
+    internal VidMotorSpeedParameters SpeedParameters => new(Speed, Acceleration, Deceleration, HomeAcceleration, HomeHighSpeed, HomeLowSpeed);
+
     internal void Validate()
     {
         if (!Enabled) return;
         if (!Enum.IsDefined(Controller) || !Regex.IsMatch(Port, @"^COM[1-9][0-9]*$") || !int.TryParse(Port.AsSpan(3), out _) || BaudRate <= 0)
             throw new ArgumentException("请配置有效的电机类型、COM 端口和波特率。");
         if (Minimum < 0 || Minimum >= Maximum || Timeout <= 0 || HomeTimeout <= 0 || !Enum.IsDefined(HomeWay) || !Enum.IsDefined(Search)
-            || Speed <= 0 || Acceleration <= 0 || Deceleration <= 0 || HomeAcceleration <= 0 || HomeHighSpeed <= 0 || HomeLowSpeed <= 0)
+            || (Controller != FOCUS_COMMUN.VID_SERIAL && !SpeedParameters.IsValid))
             throw new ArgumentException("电机行程、运行/回零速度、加减速度和超时配置无效。");
     }
 }
+
+internal readonly record struct VidMotorSpeedParameters(int RunSpeed, int RunAcceleration, int Deceleration, int HomeAcceleration, int HomeHighSpeed, int HomeLowSpeed)
+{
+    internal bool IsValid => RunSpeed > 0 && RunAcceleration > 0 && Deceleration > 0 && HomeAcceleration > 0 && HomeHighSpeed > 0 && HomeLowSpeed > 0;
+
+    public override string ToString() => FormattableString.Invariant($"RunSpeed={RunSpeed}, RunAcceleration={RunAcceleration}, Deceleration={Deceleration}, HomeAcceleration={HomeAcceleration}, HomeHighSpeed={HomeHighSpeed}, HomeLowSpeed={HomeLowSpeed}");
+}
+
+internal sealed record VidMotorSpeedSnapshot(Guid Id, string Port, VidMotorSpeedParameters Current);
 
 // Pixels are borrowed only for the duration of the synchronous evaluation callback.
 internal readonly record struct LocalAutoFocusFrame(IntPtr Pixels, int Width, int Height, int Bits, int Channels);
@@ -41,6 +53,9 @@ internal interface ILocalCameraMotorNative
 {
     int Open(ref IntPtr handle, LocalMotorSettings settings);
     void Configure(IntPtr handle, LocalMotorSettings settings);
+    VidMotorSpeedParameters ReadVidSpeedParameters(IntPtr handle, int timeout);
+    void WriteVidSpeedParameters(IntPtr handle, VidMotorSpeedParameters parameters);
+    void PrepareVidMotor(IntPtr handle, LocalMotorSettings settings);
     int Close(IntPtr handle);
     int SetPowerEnabled(IntPtr handle, bool enabled);
     int Move(IntPtr handle, int position, int timeout);
@@ -69,6 +84,46 @@ internal sealed class LocalCameraMotorNative : ILocalCameraMotorNative
             LocalCameraMotorSession.Check(cvCameraCSLib.CM_SetMotorScope(handle, settings.Minimum, settings.Maximum), "设置电机行程");
         }
     }
+
+    public VidMotorSpeedParameters ReadVidSpeedParameters(IntPtr handle, int timeout)
+    {
+        lock (nativeSync)
+        {
+            try
+            {
+                LocalCameraMotorSession.Check(cvCameraCSLib.CM_GetVidMotorSpeedParameters(handle, out int runSpeed, out int runAcceleration,
+                    out int deceleration, out int homeAcceleration, out int homeHighSpeed, out int homeLowSpeed, (uint)timeout), "读取 VID 电机速度参数");
+                return new(runSpeed, runAcceleration, deceleration, homeAcceleration, homeHighSpeed, homeLowSpeed);
+            }
+            catch (EntryPointNotFoundException error)
+            {
+                throw new InvalidOperationException("相机驱动库缺少 VID 电机参数读取接口，请更新 ColorVision 安装。", error);
+            }
+        }
+    }
+
+    public void WriteVidSpeedParameters(IntPtr handle, VidMotorSpeedParameters parameters)
+    {
+        lock (nativeSync)
+        {
+            LocalCameraMotorSession.Check(cvCameraCSLib.CM_SetGoHomeSpeed(handle, parameters.HomeAcceleration, parameters.HomeHighSpeed, parameters.HomeLowSpeed), "设置电机回零速度");
+            LocalCameraMotorSession.Check(cvCameraCSLib.CM_SetRunSpeed(handle, parameters.RunSpeed, parameters.RunAcceleration, parameters.Deceleration), "设置电机运行速度");
+        }
+    }
+
+    public void PrepareVidMotor(IntPtr handle, LocalMotorSettings settings)
+    {
+        lock (nativeSync)
+        {
+            try { LocalCameraMotorSession.Check(cvCameraCSLib.CM_PrepareVidMotorForExplicitSpeedControl(handle), "初始化 VID 电机"); }
+            catch (EntryPointNotFoundException error)
+            {
+                throw new InvalidOperationException("相机驱动库缺少 VID 电机初始化接口，请更新 ColorVision 安装。", error);
+            }
+            LocalCameraMotorSession.Check(cvCameraCSLib.CM_SetMotorScope(handle, settings.Minimum, settings.Maximum), "设置电机行程");
+        }
+    }
+
     public int Close(IntPtr handle) { lock (nativeSync) return cvCameraCSLib.CM_ShutDown(handle); }
     public int SetPowerEnabled(IntPtr handle, bool enabled) { lock (nativeSync) return cvCameraCSLib.CM_EnablePower(handle, enabled); }
     public int Move(IntPtr handle, int position, int timeout) { lock (nativeSync) return cvCameraCSLib.CM_MoveAbsPostion(handle, position, (uint)timeout); }
@@ -126,6 +181,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
     private enum PowerState { Unavailable, Enabled, Released }
 
     private const string VidMappingError = "读取电机 VID 映射失败，请检查映射文件和系数。";
+    private static readonly ILog log = LogManager.GetLogger(typeof(LocalCameraMotorSession));
     private static readonly object ownersSync = new();
     private static readonly Dictionary<string, LocalCameraMotorSession> owners = new(StringComparer.OrdinalIgnoreCase);
     private IntPtr handle;
@@ -133,6 +189,10 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
     private bool ready;
     private volatile PowerState powerState;
     private string? openError;
+
+    private VidMotorSpeedSnapshot? activeVidSpeedSnapshot;
+
+    internal bool CanEditVidMotorSpeedParameters => powerState != PowerState.Unavailable && connection?.Controller == FOCUS_COMMUN.VID_SERIAL;
 
     internal bool? PowerEnabled => powerState switch
     {
@@ -158,7 +218,8 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
             }
             Check(native.Open(ref handle, settings), "打开本地相机电机");
             if (handle == IntPtr.Zero) throw new InvalidOperationException("电机返回打开成功，但未建立句柄。");
-            native.Configure(handle, settings);
+            if (settings.Controller == FOCUS_COMMUN.VID_SERIAL) native.PrepareVidMotor(handle, settings);
+            else native.Configure(handle, settings);
             ready = true;
             openError = null;
             powerState = settings.SupportsPowerControl ? PowerState.Enabled : PowerState.Unavailable;
@@ -175,9 +236,108 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         }
     }
 
+    internal VidMotorSpeedSnapshot ReadVidMotorSpeedParameters()
+    {
+        LocalMotorSettings settings = RequireVidSpeedController();
+        activeVidSpeedSnapshot = null;
+        Guid id = Guid.NewGuid();
+        VidMotorSpeedParameters current = ReadVidSpeedParameters(id, settings, "InitialRead");
+        return activeVidSpeedSnapshot = new VidMotorSpeedSnapshot(id, settings.Port, current);
+    }
+
+    internal void CompleteVidMotorSpeedChange(VidMotorSpeedSnapshot snapshot, VidMotorSpeedParameters requested, bool approved, TimeSpan confirmationElapsed)
+    {
+        LocalMotorSettings settings = RequireVidSpeedController();
+        if (!ReferenceEquals(activeVidSpeedSnapshot, snapshot))
+            throw new InvalidOperationException("VID 电机连接或参数读取已更新，请重新读取当前值。");
+
+        LogVidSpeedStage(snapshot.Id, settings.Port, "Confirm", approved ? "Approved" : "Declined", confirmationElapsed);
+        if (!approved || requested == snapshot.Current) return;
+        if (!requested.IsValid) throw new ArgumentException("电机速度和加减速度必须为正整数。", nameof(requested));
+
+        activeVidSpeedSnapshot = null;
+        long started = Stopwatch.GetTimestamp();
+        bool writeAttempted = false;
+        try
+        {
+            VidMotorSpeedParameters current = ReadVidSpeedParameters(snapshot.Id, settings, "PreWriteRead");
+            if (current != snapshot.Current)
+                throw new InvalidOperationException("驱动器当前速度参数在确认期间发生变化，请重新读取后再确认。");
+
+            long writeStarted = Stopwatch.GetTimestamp();
+            writeAttempted = true;
+            try
+            {
+                native.WriteVidSpeedParameters(handle, requested);
+                LogVidSpeedStage(snapshot.Id, settings.Port, "Write", "Success", Stopwatch.GetElapsedTime(writeStarted), $"Requested=[{requested}]");
+            }
+            catch (Exception error)
+            {
+                LogVidSpeedStage(snapshot.Id, settings.Port, "Write", "Failed", Stopwatch.GetElapsedTime(writeStarted), error.Message);
+                throw;
+            }
+
+            VidMotorSpeedParameters readBack = ReadVidSpeedParameters(snapshot.Id, settings, "ReadBack");
+            if (readBack != requested)
+                throw new InvalidOperationException($"VID 电机速度参数读回不一致。下发 [{requested}]，读回 [{readBack}]。请关闭并重新连接相机。");
+
+            LogVidSpeedStage(snapshot.Id, settings.Port, "Complete", "Verified", Stopwatch.GetElapsedTime(started));
+        }
+        catch (Exception error)
+        {
+            if (writeAttempted)
+            {
+                ready = false;
+                openError = error.Message;
+                powerState = PowerState.Unavailable;
+            }
+            LogVidSpeedStage(snapshot.Id, settings.Port, "Complete", "Failed", Stopwatch.GetElapsedTime(started), error.Message);
+            throw;
+        }
+    }
+
+    private LocalMotorSettings RequireVidSpeedController()
+    {
+        LocalMotorSettings settings = RequireOpen();
+        if (settings.Controller != FOCUS_COMMUN.VID_SERIAL)
+            throw new InvalidOperationException("当前电机不支持在线读取和设置速度参数。");
+        return settings;
+    }
+
+    private VidMotorSpeedParameters ReadVidSpeedParameters(Guid id, LocalMotorSettings settings, string stage)
+    {
+        long started = Stopwatch.GetTimestamp();
+        try
+        {
+            VidMotorSpeedParameters result = native.ReadVidSpeedParameters(handle, settings.Timeout);
+            LogVidSpeedStage(id, settings.Port, stage, "Success", Stopwatch.GetElapsedTime(started), $"Values=[{result}]");
+            return result;
+        }
+        catch (Exception error)
+        {
+            LogVidSpeedStage(id, settings.Port, stage, "Failed", Stopwatch.GetElapsedTime(started), error.Message);
+            throw;
+        }
+    }
+
+    private static void LogVidSpeedStage(Guid id, string port, string stage, string result, TimeSpan elapsed, string? details = null)
+    {
+        string message = FormattableString.Invariant($"[VidMotorSpeed] Id={id:N} Port={port} Timestamp={DateTimeOffset.Now:O} Stage={stage} Result={result} ElapsedMs={elapsed.TotalMilliseconds:F1}");
+        if (details != null) message += " " + details;
+        if (result == "Failed") log.Warn(message);
+        else log.Info(message);
+    }
+
     internal void EnsureConfiguration(MotorConfig config)
     {
-        if (connection != LocalMotorSettings.FromConfig(config)) throw new InvalidOperationException("电机配置已更改，请先关闭本地相机后重新连接。");
+        LocalMotorSettings next = LocalMotorSettings.FromConfig(config);
+        if (connection is { Controller: FOCUS_COMMUN.VID_SERIAL } running && next.Controller == FOCUS_COMMUN.VID_SERIAL)
+        {
+            // The live VID controller owns these six values. Saving a database copy does not replace the session.
+            next = next with { Speed = running.Speed, Acceleration = running.Acceleration, Deceleration = running.Deceleration,
+                HomeAcceleration = running.HomeAcceleration, HomeHighSpeed = running.HomeHighSpeed, HomeLowSpeed = running.HomeLowSpeed };
+        }
+        if (connection != next) throw new InvalidOperationException("电机配置已更改，请先关闭本地相机后重新连接。");
     }
 
     private LocalMotorSettings RequireOpen()
@@ -270,7 +430,8 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
     }
 
     internal LocalAutoFocusResult AutoFocus(IntPtr cameraHandle, LocalAutoFocusSettings focus, float exposure, float gain, CancellationToken token,
-        Action<LocalAutoFocusFrame>? preview = null, Action<int, double?, double?>? progress = null, bool includeVid = true)
+        Action<LocalAutoFocusFrame>? preview = null, Action<int, double?, double?>? progress = null, bool includeVid = true,
+        bool previewBestPosition = false)
     {
         var settings = EnsureMotionAllowed();
         focus.Validate();
@@ -329,6 +490,17 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         progress?.Invoke(result.MotorPosition, result.VidPosition, null);
         long totalMs = watch.ElapsedMilliseconds;
         MQTTServiceBase.log.Info(FormattableString.Invariant($"[LocalAutoFocusTiming] Port={settings.Port} HardwareRoiTest={focus.UseHardwareFocusRoiTest} StartPosition={initialPosition} Samples={result.Samples} MovementMs={movementMs:F3} EvaluationWithPreviewMs={evaluationMs:F3} TotalMs={totalMs}"));
+        if (previewBestPosition && preview != null)
+        {
+            token.ThrowIfCancellationRequested();
+            // The final search sample may come from a different position than the selected focus.
+            try { Check(native.EvaluateFocus(cameraHandle, focus.Evaluation, out _, preview), "采集最佳对焦位置预览"); }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                MQTTServiceBase.log.Warn("最佳对焦位置预览失败，自动对焦结果仍有效。", error);
+            }
+            token.ThrowIfCancellationRequested();
+        }
         return result with { TotalTime = totalMs };
     }
 
@@ -356,6 +528,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
 
     internal void Close()
     {
+        activeVidSpeedSnapshot = null;
         if (handle != IntPtr.Zero)
         {
             // On failure retain the handle and port reservation for an explicit retry.

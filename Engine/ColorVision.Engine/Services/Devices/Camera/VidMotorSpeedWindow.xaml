@@ -1,0 +1,72 @@
+<Window x:Class="ColorVision.Engine.Services.Devices.Camera.VidMotorSpeedWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:engine="clr-namespace:ColorVision.Engine"
+        xmlns:resources="clr-namespace:ColorVision.Engine.Properties"
+        Title="{engine:EngineLang CameraMotor_SpeedSettings}"
+        Width="470"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Foreground="{DynamicResource GlobalTextBrush}"
+        Background="{DynamicResource GlobalBackground}"
+        Loaded="Read_Click"
+        Closing="Window_Closing"
+        Closed="Window_Closed"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True">
+    <Window.Resources>
+        <Style TargetType="Label">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="TextBox" BasedOn="{StaticResource TextBox.Small}">
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="MinHeight" Value="27"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+    <StackPanel Margin="20,16">
+        <TextBlock x:Name="PortText" Margin="0,0,0,10" FontWeight="SemiBold" Visibility="Collapsed"/>
+        <Grid x:Name="ParameterEditor" IsEnabled="False">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Label Grid.Row="0" Content="{x:Static resources:Resources.MotorSteadySpeed}" Target="{Binding ElementName=RunSpeedBox}"/>
+            <TextBox Grid.Row="0" Grid.Column="2" x:Name="RunSpeedBox"/>
+            <Label Grid.Row="1" Content="{x:Static resources:Resources.MotorAcceleration}" Target="{Binding ElementName=RunAccelerationBox}"/>
+            <TextBox Grid.Row="1" Grid.Column="2" x:Name="RunAccelerationBox"/>
+            <Label Grid.Row="2" Content="{x:Static resources:Resources.MotorDeceleration}" Target="{Binding ElementName=DecelerationBox}"/>
+            <TextBox Grid.Row="2" Grid.Column="2" x:Name="DecelerationBox"/>
+            <Label Grid.Row="3" Content="{x:Static resources:Resources.HomingAcceleration}" Target="{Binding ElementName=HomeAccelerationBox}"/>
+            <TextBox Grid.Row="3" Grid.Column="2" x:Name="HomeAccelerationBox"/>
+            <Label Grid.Row="4" Content="{x:Static resources:Resources.HighSpeedHoming}" Target="{Binding ElementName=HomeHighSpeedBox}"/>
+            <TextBox Grid.Row="4" Grid.Column="2" x:Name="HomeHighSpeedBox"/>
+            <Label Grid.Row="5" Content="{x:Static resources:Resources.LowSpeedHoming}" Target="{Binding ElementName=HomeLowSpeedBox}"/>
+            <TextBox Grid.Row="5" Grid.Column="2" x:Name="HomeLowSpeedBox"/>
+        </Grid>
+
+        <CheckBox x:Name="SaveToDatabase" Content="{engine:EngineLang CameraMotor_SaveSpeedToDatabase}"
+                  IsChecked="False" IsEnabled="False" Margin="0,7,0,12"/>
+        <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed"
+                   AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="RetryReadButton" Content="{engine:EngineLang CameraMotor_RetryReadSpeed}" MinWidth="88" Margin="0,0,8,0"
+                    Click="Read_Click" Visibility="Collapsed"/>
+            <Button x:Name="ApplyButton" Content="{x:Static resources:Resources.ApplySettings}" MinWidth="88" Margin="0,0,8,0"
+                    IsDefault="True" IsEnabled="False" Click="Apply_Click"/>
+            <Button x:Name="CancelButton" Content="{x:Static resources:Resources.Cancel}" MinWidth="88" IsCancel="True"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

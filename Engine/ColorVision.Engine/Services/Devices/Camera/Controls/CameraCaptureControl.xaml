@@ -136,7 +136,7 @@
                 <StackPanel Margin="0,5,0,0">
                     <DockPanel>
                         <Button Content="{x:Static properties:Resources.AutoFocus}" Padding="5,1" DockPanel.Dock="Right" x:Name="AutoFocusButton"/>
-                        <Button x:Name="FineFocusButton" DockPanel.Dock="Right" Margin="0,0,3,0" Padding="5,1" Visibility="Collapsed"
+                        <Button x:Name="FineFocusButton" DockPanel.Dock="Right" Margin="0,0,3,0" Padding="5,1"
                                 Content="{engine:EngineLang CameraPanel_FineFocus}" ToolTip="{engine:EngineLang CameraPanel_FineFocusHint}"/>
                         <Grid Width="20" Margin="5,0" HorizontalAlignment="Left" DockPanel.Dock="Right">
                             <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}" RenderTransformOrigin="0.5,0.5" Text="">
@@ -210,6 +210,10 @@
                                     Content="{engine:EngineLang CameraPanel_MotorReadPosition}"
                                     ToolTip="{x:Static properties:Resources.AcquirePosition}"
                                     AutomationProperties.Name="{x:Static properties:Resources.AcquirePosition}"/>
+                            <Button x:Name="MotorSpeedSettingsButton" DockPanel.Dock="Right" Padding="5,1" Margin="0,0,3,0" Visibility="Collapsed"
+                                    Content="{x:Static properties:Resources.Settings}"
+                                    ToolTip="{engine:EngineLang CameraMotor_SpeedSettings}"
+                                    AutomationProperties.Name="{engine:EngineLang CameraMotor_SpeedSettings}"/>
                             <TextBlock Text="{engine:EngineLang CameraPanel_MotorPosition}"/>
                             <TextBox Margin="4,0" Background="Transparent" BorderThickness="0" IsReadOnly="True"
                                      Text="{Binding Config.MotorConfig.Position, Mode=OneWay}"

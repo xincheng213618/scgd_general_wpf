@@ -98,6 +98,16 @@ namespace ColorVision.Engine.Services.Devices.Camera
         internal MsgRecord RunLocalMotorCommand(string eventName, Func<LocalCameraMotorSession, int?> operation)
             => RunLocalCommand(eventName, () => ExecuteLocalMotor(operation, allowLive: true));
 
+        internal MsgRecord HomeMotorLocally() => RunLocalMotorCommand("GoHome", motor => motor.Home());
+
+        internal MsgRecord ReadMotorPositionLocally() => RunLocalMotorCommand("GetPosition", motor => motor.ReadPosition());
+
+        internal MsgRecord MoveDiaphragmLocally(double position) => RunLocalMotorCommand("MoveDiaphragm", motor =>
+        {
+            motor.Aperture(position);
+            return null;
+        });
+
         internal MsgRecord SetLocalMotorPower(bool enabled) => RunLocalCommand("SetMotorPower", () =>
         {
             LocalCameraSession.SetMotorPowerEnabled(enabled);
@@ -294,8 +304,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
             });
         }
 
+        internal bool HasVisibleCameraView => _view is { IsVisible: true, Current: ViewCamera };
+
         internal LocalAutoFocusResult ExecuteLocalAutoFocus(LocalAutoFocusSettings settings, float exposure, float gain,
-            CancellationToken stop = default, bool showProgress = false, IDictionary<int, double>? evidenceSamples = null)
+            CancellationToken stop = default, bool showProgress = false, IDictionary<int, double>? evidenceSamples = null,
+            bool previewBestPosition = false)
         {
             settings = settings with { UseMotorReadbackForVid = DisplayConfig.UseMotorReadbackForVid };
             Action<LocalAutoFocusFrame>? preview = showProgress ? source =>
@@ -314,7 +327,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                         if (evidenceSamples != null) evidenceSamples[position] = score.Value;
                         if (showProgress) DispatchFocusView(view => view.FocusChart.AddAutoFocusSample(position, score.Value));
                     }
-                });
+                }, previewBestPosition: previewBestPosition);
                 stop.ThrowIfCancellationRequested();
                 if (showProgress) DispatchFocusView(view => view.FocusChart.CompleteAutoFocus(result));
                 return result;

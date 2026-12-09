@@ -66,7 +66,7 @@ related: ["engine.devices","operations.device-configuration","engine.mqtt","flow
 
 `Engine/FlowEngineLib/MotorNode.cs` 面向 `Motor` 服务，当前按运行类型发送焦距 `Move` 或光圈 `MoveDiaphragm`，使用自己的位置和绝对/相对参数。不要由手动服务存在 `GoHome` 推断该节点也提供回原点。
 
-`CamMotorNode` 面向 `Camera` 服务，包含相机电机移动、光圈和自动对焦，是另一条设备路由。排查时先确定节点的服务类型、设备 Code 和实际载荷，再核对[Flow 执行会话](../workflow/execution.md)；不把“先手动移动一次”作为无需授权的排障步骤。
+`CamMotorNode` 使用[本地相机会话](./camera.md)，支持相机电机移动、光圈和自动对焦。排查独立电机时，先核对节点类型、设备 Code 和实际载荷，再检查[流程执行会话](../workflow/execution.md)。手动移动电机需要现场授权。
 
 ## 验证边界
 

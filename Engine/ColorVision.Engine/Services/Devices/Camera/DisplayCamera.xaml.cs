@@ -398,6 +398,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.JogRightButton.Click += JogMotor_Click;
             Capture.ApertureButton.Click += Move1_Click;
             Capture.HomeButton.Click += GoHome_Click;
+            Capture.MotorSpeedSettingsButton.Click += MotorSpeedSettings_Click;
             Capture.ReadPositionButton.Click += GetPosition_Click;
             Capture.MotorPowerButton.Click += MotorPower_Click;
             Preview.DefaultRegionButton.Click += LocalVideoRoiDefault_Click;
@@ -1045,8 +1046,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.AutoExposureButton.Visibility = Visible(_autoExpTimeTemplateOptions.Count > 0);
             Capture.AutoExposureButton.ToolTip = Device.RoutesLocally ? null : EngineLocalization.Get("独立自曝沿用相机当前增益；拍前自曝使用本次取图增益");
             Capture.CaptureOnlyPanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
-            Capture.MotorControls.Visibility = Visible(!Device.CameraBackend.VideoOwned);
-            Capture.FineFocusButton.Visibility = Visible(Device.RoutesLocally);
+            Capture.MotorControls.Visibility = Visible(Device.CameraBackend.LocalOwned);
+            Capture.MotorSpeedSettingsButton.Visibility = Visible(Device.CameraBackend.LocalOwned && motor.IsUseMotor && motor.eFOCUSCOMMUN == FOCUS_COMMUN.VID_SERIAL);
+            Capture.MotorSpeedSettingsButton.IsEnabled = !state.Busy && Device.CanConfigure && Device.LocalCameraSession.CanEditVidMotorSpeedParameters;
             Capture.VidTargetPanel.Visibility = Visible(Device.CameraBackend.LocalOwned
                 && motor.IsUseMotor && motor.VID?.IsUseVID == true);
             Capture.AveragePanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
@@ -1412,43 +1414,35 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 }
                 return;
             }
-            if (_panelOperation != null || _isOpeningLocalVideo || (fineOnly && !Device.CameraBackend.OpensLocally)) return;
+            if (_panelOperation != null || _isOpeningLocalVideo || !Device.CameraBackend.LocalOwned) return;
             if (!CameraTemplateSelection.TryResolveRequired(Capture.ComboxAutoFocus.SelectedItem, out AutoFocusParam param))
             {
                 ShowRequiredTemplateMessage(Properties.Resources.AutoFocusTemplate);
                 return;
             }
             MsgRecord msgRecord;
-            if (Device.CameraBackend.OpensLocally)
+            var cancellation = new CancellationTokenSource();
+            bool resumePreview = _sharedVideoActive && DisplayCameraConfig.IsLocalVideoOpen;
+            try
             {
-                var cancellation = new CancellationTokenSource();
-                bool resumePreview = _sharedVideoActive && DisplayCameraConfig.IsLocalVideoOpen;
-                try
-                {
-                    msgRecord = Capture.IsHardwareFocusRoiTestSelected
-                        ? Device.TestAutoFocusWithHardwareRoi(param, cancellation.Token, fineOnly)
-                        : Device.AutoFocusLocally(param, cancellation.Token, fineOnly);
-                }
-                catch { cancellation.Dispose(); throw; }
-                _resumeLocalVideoAfterAutoFocus = resumePreview;
-                _panelAutoFocusCancellation = cancellation;
-                _panelAutoFocusButton = button;
-                msgRecord.MsgRecordStateChanged += DisposeCancellation;
-                DisposeCancellation(null, msgRecord.MsgRecordState);
-
-                void DisposeCancellation(object? _, MsgRecordState state)
-                {
-                    if (state is MsgRecordState.Initial or MsgRecordState.Sended) return;
-                    msgRecord.MsgRecordStateChanged -= DisposeCancellation;
-                    Dispatcher.BeginInvoke(cancellation.Dispose);
-                }
+                msgRecord = Capture.IsHardwareFocusRoiTestSelected
+                    ? Device.TestAutoFocusWithHardwareRoi(param, cancellation.Token, fineOnly)
+                    : Device.AutoFocusLocally(param, cancellation.Token, fineOnly);
             }
-            else
-            {
-                msgRecord = DService.AutoFocus(param);
-            }
+            catch { cancellation.Dispose(); throw; }
+            _resumeLocalVideoAfterAutoFocus = resumePreview;
+            _panelAutoFocusCancellation = cancellation;
+            _panelAutoFocusButton = button;
+            msgRecord.MsgRecordStateChanged += DisposeCancellation;
+            DisposeCancellation(null, msgRecord.MsgRecordState);
             TrackPanelOperation(msgRecord);
-            if (_panelAutoFocusButton == null) ServicesHelper.SendCommand(button, msgRecord);
+
+            void DisposeCancellation(object? _, MsgRecordState state)
+            {
+                if (state is MsgRecordState.Initial or MsgRecordState.Sended) return;
+                msgRecord.MsgRecordStateChanged -= DisposeCancellation;
+                Dispatcher.BeginInvoke(cancellation.Dispose);
+            }
         }
 
         private void MenuItem_Template(object sender, RoutedEventArgs e)
@@ -1525,7 +1519,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         {
             if (sender is not Button button || !int.TryParse(Capture.TextPos.Text, out int pos)) return;
             bool absolute = Capture.CheckBoxIsAbs.IsChecked ?? true;
-            MsgRecord record = Device.CameraBackend.OpensLocally ? Device.MoveMotorAndCaptureLocally(pos, absolute) : DService.Move(pos, absolute);
+            MsgRecord record = Device.MoveMotorAndCaptureLocally(pos, absolute);
             TrackPanelOperation(record);
             ServicesHelper.SendCommand(button, record);
         }
@@ -1543,9 +1537,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
 
             int offset = ReferenceEquals(sender, Capture.JogLeftButton) ? -step : step;
-            MsgRecord record = Device.CameraBackend.OpensLocally
-                ? Device.MoveMotorAndCaptureLocally(offset, absolute: false) : DService.Move(offset, IsbAbs: false);
-            TrackPanelOperation(record);
+            TrackPanelOperation(Device.MoveMotorAndCaptureLocally(offset, absolute: false));
         }
 
         private void MoveToVid_Click(object sender, RoutedEventArgs e)
@@ -1566,7 +1558,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void GoHome_Click(object sender, RoutedEventArgs e)
         {
-            MsgRecord record = DService.GoHome();
+            MsgRecord record = Device.HomeMotorLocally();
             TrackPanelOperation(record);
             ServicesHelper.SendCommand(sender, record);
         }
@@ -1574,7 +1566,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private void GetPosition_Click(object sender, RoutedEventArgs e)
         {
             if (_panelOperation != null || _isOpeningLocalVideo) return;
-            TrackPanelOperation(DService.GetPosition());
+            TrackPanelOperation(Device.ReadMotorPositionLocally());
         }
 
         private void MotorPower_Click(object sender, RoutedEventArgs e)
@@ -1584,10 +1576,18 @@ namespace ColorVision.Engine.Services.Devices.Camera
             TrackPanelOperation(Device.SetLocalMotorPower(!enabled));
         }
 
+        private void MotorSpeedSettings_Click(object sender, RoutedEventArgs e)
+        {
+            if (IsDisposed || !Device.CanConfigure || !Capture.MotorSpeedSettingsButton.IsEnabled) return;
+            var window = new VidMotorSpeedWindow(Device) { Owner = Window.GetWindow(this) };
+            window.ShowDialog();
+            RefreshPanelState();
+        }
+
         private void Move1_Click(object sender, RoutedEventArgs e)
         {
             if (double.TryParse(Capture.TextDiaphragm.Text, out double pos))
-                TrackPanelOperation(DService.MoveDiaphragm(pos));
+                TrackPanelOperation(Device.MoveDiaphragmLocally(pos));
         }
 
         private bool CanQueueLocalClose => Device.RoutesLocally && !_isOpeningLocalVideo

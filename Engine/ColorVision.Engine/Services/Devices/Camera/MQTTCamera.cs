@@ -334,81 +334,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void MQTTCamera_MsgReturnChanged(MsgReturn msg)
         {
-            //string Msg = "{\"Data\":{\"Position\":1800,\"ImageTmpFile\":\"D:\\\\CVTest\\\\DEV.Camera.Default\\\\Data\\\\2025-03-26\\\\AutoFocus_.4425280117077446656_4.cvraw\"},\"Code\":102,\"Message\":\"Pending\",\"ServiceVersion\":\"1.0\",\"ServiceName\":\"RC_local/Camera/SVR.Camera.Default/CMD\",\"DeviceCode\":\"DEV.Camera.Default\",\"EventName\":\"AutoFocus\",\"SerialNumber\":\"\",\"MsgID\":\"5ee93a80-af4c-4621-9dc6-2fb0584c523b\",\"ZIndex\":-1}";
-            //msg = JsonConvert.DeserializeObject<MsgReturn>(Msg);
-            //信息在这里添加一次过滤，让信息只能在对应的相机上显示,同时如果ID为空的话，就默认是服务端的信息，不进行过滤，这里后续在进行优化
-
-            //string Msg = "{\"Data\":{\"nPosition\":2311,\"VidPos\":-1127.522865999267},\"Code\":0,\"Message\":\"ok\",\"ServiceVersion\":\"1.0\",\"ServiceName\":\"RC_local/Camera/SVR.Camera.Default/CMD\",\"DeviceCode\":\"DEV.Camera.Default\",\"EventName\":\"GetPosition\",\"SerialNumber\":\"\",\"MsgID\":\"1c364974-45c4-4e2f-8071-10b3d898e8af\",\"ZIndex\":-1}";
-            //msg = JsonConvert.DeserializeObject<MsgReturn>(Msg);
-
-            //string Msg = "{\"ServiceVersion\":\"1.0\",\"EventName\":\"AutoFocus\",\"ServiceName\":\"RC_local/Camera/SVR.Camera.Default/CMD\",\"DeviceName\":null,\"DeviceCode\":\"DEV.Camera.Default1\",\"SerialNumber\":\"\",\"Code\":0,\"MsgID\":\"ac152c4d-9501-49fe-b082-03110dc26479\",\"Data\":{\"Position\":157909,\"VidPosition\":111.15504121214114,\"TotalTime\":23759,\"MasterId\":54,\"MasterResultType\":108,\"MasterValue\":null}}";
-            //msg = JsonConvert.DeserializeObject<MsgReturn>(Msg);
-
-            //string Msg = "{\"ServiceVersion\":\"1.0\",\"EventName\":\"GetAutoExpTime\",\"ServiceName\":\"RC_local/Camera/SVR.Camera.Default/CMD\",\"DeviceName\":null,\"DeviceCode\":\"DEV.Camera.Default\",\"SerialNumber\":null,\"Code\":0,\"MsgID\":\"21ea4913-3f22-42d7-9946-d85e5b05f2d8\",\"Data\":{\"ExpTime\":[{\"result\":28.9528713,\"resultSaturation\":0.0},{\"result\":216.322388,\"resultSaturation\":0.0},{\"result\":2382.22241,\"resultSaturation\":0.0}],\"NDPort\":2}}";
-            //msg = JsonConvert.DeserializeObject<MsgReturn>(Msg);
-
+            if (msg.EventName != "GetAutoExpTime" || msg.Code != 0) return;
             if (Config.Code != null && msg.DeviceCode != Config.Code) return;
             if (Device.RoutesLocally) return;
-
-            if (msg.EventName == "AutoFocus" && msg.Code == 102 && msg.Data != null)
-            {
-                JObject data = msg.Data is JObject json ? json : JObject.FromObject((object)msg.Data);
-                int? position = data.Value<int?>("Position");
-                double? vid = data.Value<double?>("VidPosition");
-                Application.Current.Dispatcher.BeginInvoke(() =>
-                {
-                    if (position.HasValue) Config.MotorConfig.Position = position.Value;
-                    if (vid.HasValue) Config.MotorConfig.VIDPosition = vid.Value;
-                });
-            }
-
-            if (msg.Code == 0)
-            {
-                switch (msg.EventName)
-                {
-                    case "GetAutoExpTime":
-                        QueueAutoExposureResult((object?)msg.Data);
-                        break;
-                    case "AutoFocus":
-                        Application.Current.Dispatcher.Invoke(() =>
-                        {
-                            try
-                            {
-                                if (msg.Data != null)
-                                {
-                                    Config.MotorConfig.Position = msg.Data.Position;
-                                    Config.MotorConfig.VIDPosition = msg.Data.VidPosition;
-                                }
-                            }
-                            catch(Exception ex)
-                            {
-                                log.Error(ex);
-                            }
-                        });
-                        break;
-                    case "GetPosition":
-                        Application.Current.Dispatcher.Invoke(() =>
-                        {
-                            try
-                            {
-                                if (msg.Data != null)
-                                {
-                                    Config.MotorConfig.Position = msg.Data.nPosition;
-                                    Config.MotorConfig.VIDPosition = msg.Data.VidPos;
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                log.Error(ex);
-                            }
-                        });
-                        break;
-                    case "SetCfg":
-                        break;
-                    default:
-                        break;
-                }
-            }
+            QueueAutoExposureResult((object?)msg.Data);
         }
         public MsgRecord Open(string CameraID, TakeImageMode TakeImageMode, int ImageBpp)
         {
@@ -513,20 +442,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         public MsgRecord GetCameraID() => PublishAsyncClient(new MsgSend { EventName = "CM_GetSnID" });
 
-        public MsgRecord AutoFocus(AutoFocusParam param)
-        {
-            if (Device.CameraBackend.OpensLocally) return Device.AutoFocusLocally(param);
-            var Params = new Dictionary<string, object>() { };
-
-            MsgSend msg = new()
-            {
-                EventName = "AutoFocus",
-                Params = Params
-            };
-            Params.Add("AutoFocusTemplate", new CVTemplateParam() { ID = param.Id, Name = param.Name });
-            return PublishAsyncClient(msg, param.nTimeout);
-        }
-
         public MsgRecord GetAutoExpTime(ParamBase autoExpTimeParam)
         {
             if (Device.RoutesLocally) return Device.AutoExposeLocally(autoExpTimeParam, null);
@@ -552,56 +467,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
         }
 
 
+        // Keep the command API for existing plugins. Camera motors use the local session.
         public MsgRecord Move(int nPosition, bool IsbAbs = true, int dwTimeOut = 5000)
-        {
-            if (Device.CameraBackend.OpensLocally) return Device.RunLocalMotorCommand("Move", motor => motor.Move(nPosition, IsbAbs));
-
-            MsgSend msg = new()
-            {
-                EventName = "Move",
-                Params = new Dictionary<string, object>() {
-                    {"nPosition",nPosition },{"dwTimeOut", Config.MotorConfig.DwTimeOut },{ "bAbs", IsbAbs}
-                }
-            };
-            return PublishAsyncClient(msg);
-        }
-        public MsgRecord MoveDiaphragm(double dPosition, int dwTimeOut = 5000)
-        {
-            if (Device.CameraBackend.OpensLocally) return Device.RunLocalMotorCommand("MoveDiaphragm", motor => { motor.Aperture(dPosition); return null; });
-
-            MsgSend msg = new()
-            {
-                EventName = "MoveDiaphragm",
-                Params = new Dictionary<string, object>() { { "dPosition", dPosition }, { "dwTimeOut", Config.MotorConfig.DwTimeOut } }
-            };
-            return PublishAsyncClient(msg);
-        }
-
-
-
-        public MsgRecord GoHome()
-        {
-            if (Device.CameraBackend.OpensLocally) return Device.RunLocalMotorCommand("GoHome", motor => motor.Home());
-            MsgSend msg = new()
-            {
-                EventName = "GoHome",
-                Params = new Dictionary<string, object>() { { "dwTimeOut", Config.MotorConfig.DwTimeOut } }
-            };
-            return PublishAsyncClient(msg);
-        }
-
-        public MsgRecord GetPosition()
-        {
-            if (Device.CameraBackend.OpensLocally) return Device.RunLocalMotorCommand("GetPosition", motor => motor.ReadPosition());
-            MsgSend msg = new()
-            {
-                EventName = "GetPosition",
-                Params = new Dictionary<string, object>() { { "dwTimeOut", Config.MotorConfig.DwTimeOut } }
-            };
-            return PublishAsyncClient(msg);
-        }
-
-
-
+            => Device.RunLocalMotorCommand("Move", motor => motor.Move(nPosition, IsbAbs));
+        public MsgRecord MoveDiaphragm(double dPosition, int dwTimeOut = 5000) => Device.MoveDiaphragmLocally(dPosition);
+        public MsgRecord GoHome() => Device.HomeMotorLocally();
+        public MsgRecord GetPosition() => Device.ReadMotorPositionLocally();
+        public MsgRecord AutoFocus(AutoFocusParam param) => Device.AutoFocusLocally(param);
     }
 }

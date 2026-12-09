@@ -590,6 +590,16 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 
         internal bool? MotorPowerEnabled => motor.PowerEnabled;
 
+        internal bool CanEditVidMotorSpeedParameters => backend.LocalOwned && motor.CanEditVidMotorSpeedParameters;
+
+        internal VidMotorSpeedSnapshot ReadVidMotorSpeedParameters() => UseMotor(motorSession => motorSession.ReadVidMotorSpeedParameters(), allowLive: true);
+
+        internal void CompleteVidMotorSpeedChange(VidMotorSpeedSnapshot snapshot, VidMotorSpeedParameters requested, bool approved, TimeSpan confirmationElapsed) => UseMotor(motorSession =>
+        {
+            motorSession.CompleteVidMotorSpeedChange(snapshot, requested, approved, confirmationElapsed);
+            return true;
+        }, allowLive: true);
+
         internal void SetMotorPowerEnabled(bool enabled) => UseOpened(_ =>
         {
             motor.EnsureConfiguration(getMotorConfig());
@@ -605,7 +615,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         });
 
         internal LocalAutoFocusResult AutoFocus(LocalAutoFocusSettings settings, float exposure, float gain, CancellationToken stop = default,
-            Action<LocalAutoFocusFrame>? preview = null, Action<int, double?, double?>? progress = null, bool includeVid = true) => UseOpened(manager =>
+            Action<LocalAutoFocusFrame>? preview = null, Action<int, double?, double?>? progress = null, bool includeVid = true,
+            bool previewBestPosition = false) => UseOpened(manager =>
         {
             stop.ThrowIfCancellationRequested();
             motor.EnsureConfiguration(getMotorConfig());
@@ -636,7 +647,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 log.Info(FormattableString.Invariant($"[LocalAutoFocus] Completed Camera={OpenedCameraId} Position={result.Position} Score={result.Score} Samples={result.Samples} TotalMs={result.TotalTime}{vidDetails}{roiDetails}"));
                 return result;
 
-                LocalAutoFocusResult RunFocus() => motor.AutoFocus(manager, settings, exposure, gain, cancellation.Token, preview, progress, includeVid);
+                LocalAutoFocusResult RunFocus() => motor.AutoFocus(manager, settings, exposure, gain, cancellation.Token, preview, progress,
+                    includeVid, previewBestPosition);
             }
             catch (OperationCanceledException) { log.Info($"[LocalAutoFocus] Stopped Camera={OpenedCameraId}"); throw; }
             catch (Exception error) { log.Error($"[LocalAutoFocus] Failed Camera={OpenedCameraId}", error); throw; }

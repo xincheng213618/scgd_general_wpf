@@ -3,7 +3,6 @@ using ColorVision.Common.MVVM;
 using ColorVision.Common.Utilities;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Database;
-using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates.Jsons.FOV2;
 using ColorVision.ImageEditor;
@@ -38,7 +37,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(App));
         private int _disposeState;
-        private bool _messageSubscribed;
         private IDisposable? _resultSubscription;
         private CameraPseudoColorRangePreference? _pseudoColorRangePreference;
         private bool _initializationStarted;
@@ -94,8 +92,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             _service = device.DService;
             _readResult = readResult ?? MeasureImgResultDao.ReadResult;
             _readHistory = readHistory ?? ReadConnectedHistory;
-            _service.MsgReturnReceived += DeviceService_OnMessageRecved;
-            _messageSubscribed = true;
             _resultSubscription = ResultMessageBus.Default.Subscribe(ResultPublished);
             Loaded += View_Loaded;
             IsVisibleChanged += View_IsVisibleChanged;
@@ -196,28 +192,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         }
 
         private void ClearList_Click(object sender, RoutedEventArgs e) => ViewResults.Clear();
-
-        private void DeviceService_OnMessageRecved(MsgReturn arg)
-        {
-            DeviceCamera owner = Device;
-            if (arg.Code != 102 || arg.EventName != "AutoFocus" || !OwnsAutoFocus()) return;
-
-            try
-            {
-                Dispatcher.Invoke(() =>
-                {
-                    if (!OwnsAutoFocus()) return;
-                    owner.Config.MotorConfig.Position = arg.Data.Position;
-                    OpenAutoFocusImage((string?)arg.Data.ImageTmpFile);
-                });
-            }
-            catch (Exception ex)
-            {
-                log.Error(ex);
-            }
-
-            bool OwnsAutoFocus() => CanApplyResult(owner, serviceOnly: true) && arg.DeviceCode == owner.Config.Code;
-        }
 
         public ObservableCollection<GridViewColumnVisibility> GridViewColumnVisibilitys { get; set; } = new ObservableCollection<GridViewColumnVisibility>();
 
@@ -380,18 +354,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
 
         private readonly record struct ResultNotice(DeviceCamera Owner, string DeviceCode, int MasterId,
             MeasureResultImgModel? Attachment, bool ServiceOnly, MySqlConnectedEndpoint? Endpoint);
-
-        private void OpenAutoFocusImage(string? filePath)
-        {
-            if (IsDisposed) return;
-            EnsureInitialized();
-            BeginPreviewSelection();
-            FocusChart.ClearCompletedAutoFocus();
-            if (string.IsNullOrWhiteSpace(filePath))
-                ImageView.Clear();
-            else
-                ImageView.OpenImage(filePath, preserveViewport: ImageView.ViewBitmapSource != null);
-        }
 
         private void listView1_PreviewKeyDown(object sender, KeyEventArgs e)
         {
@@ -599,11 +561,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             _viewResults.CollectionChanged -= ViewResults_CollectionChanged;
             Loaded -= View_Loaded;
             IsVisibleChanged -= View_IsVisibleChanged;
-            if (_messageSubscribed)
-            {
-                _service.MsgReturnReceived -= DeviceService_OnMessageRecved;
-                _messageSubscribed = false;
-            }
             _resultSubscription?.Dispose();
             _resultSubscription = null;
 

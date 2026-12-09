@@ -24,6 +24,13 @@ public partial class cvCameraCSLib
     public static extern int CM_SetGoHomeSpeed(IntPtr handle, int acceleration, int highSpeed, int lowSpeed);
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
+    public static extern int CM_GetVidMotorSpeedParameters(IntPtr handle, out int runSpeed, out int runAcceleration, out int deceleration,
+        out int homeAcceleration, out int homeHighSpeed, out int homeLowSpeed, uint timeout);
+
+    [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
+    public static extern int CM_PrepareVidMotorForExplicitSpeedControl(IntPtr handle);
+
+    [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
     public static extern int CM_SetMotorScope(IntPtr handle, int minPosition, int maxPosition);
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]

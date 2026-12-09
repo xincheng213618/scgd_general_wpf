@@ -133,8 +133,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public bool ServiceControlsEnabled => !RoutesLocally && !CameraBackend.VideoOwned;
 
         [Browsable(false)]
-        public bool MotorReadoutAvailable => CameraBackend.Status is DeviceStatusType.Opened or DeviceStatusType.LiveOpened
-            or DeviceStatusType.Free or DeviceStatusType.Busy;
+        public bool MotorReadoutAvailable => CameraBackend.LocalOwned
+            && CameraBackend.Status is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free or DeviceStatusType.Busy;
 
         private void CameraBackend_Changed(object? sender, EventArgs e)
         {
