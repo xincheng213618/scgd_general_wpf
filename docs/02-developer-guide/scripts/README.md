@@ -107,6 +107,8 @@ OpenCV 原生运行库遵循普通内容差分：与所选历史基准内容相�
 
 Spectrum 同时提供无需安装 ColorVision 主程序的独立 ZIP，以及可随主程序更新的 `.cvxp` 插件包。双通道发布使用 `Scripts\Spectrum.bat --release-notes "本次变更说明"`。独立 ZIP 使用 Deflate 9 压缩运行文件。
 
+独立 ZIP 跳过图像处理工具使用的原生 OpenCV 5 文件，包括 `opencv_helper.dll`、`opencv_cuda.dll`、`opencv_*500.dll` 和 `OpenCvSharpExtern.dll`。光谱采集使用的 `opencv_world401.dll` 与共享程序集所需的 OpenCvSharp 托管 DLL 继续随包。`.cvxp` 仍按宿主文件差异打包。
+
 `build_spectrum.py` 从 `Spectrum.exe` 读取四段 PE 版本，并沿用 `package_cvxp.py` 的清单版本同步规则。独立清单使用 canonical UTF-8 JSON，包含版本、UTC 发布时间、发布说明和 ZIP 的文件名、大小、SHA-256；脚本通过 `Cert:\CurrentUser\My` 中 `CN=xincheng`、指纹 `0AFB92F7CF8B33F13C931B327B1BE5DC773F30FA` 的 RSA 私钥生成 PKCS#1 SHA-256 签名，私钥不会导出或上传。
 
 远端写入顺序是先上传尚未对用户可见的 `.cvxp` 文件，再调用独立包原子发布接口，最后提交插件 `LATEST_RELEASE`。随后脚本会校验插件 latest、独立 latest 和 latest-version，重新下载插件包比对长度及 SHA-256，并以 Range 请求重新下载独立 ZIP 做相同校验。任一步骤失败都会以非零状态结束并保留本地 ZIP 和 `.cvxp`；只有全部远程验证通过才删除本地 `.cvxp`。

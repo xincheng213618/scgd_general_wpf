@@ -92,6 +92,9 @@ _FILE_EXCLUDE = {
     "scgdmilcam.dll",
     "scbase.dll",
     "cvcalibration.dll",
+    "opencv_helper.dll",
+    "opencv_cuda.dll",
+    "opencvsharpextern.dll",
     "opencv_videoio_ffmpeg4110_64.dll",
     "opencv_videoio_ffmpeg4130_64.dll",
     "opencv_videoio_ffmpeg4140_64.dll",
@@ -233,6 +236,10 @@ def _should_include(rel_path: str) -> bool:
     if normalized.endswith(".pdb"):
         return False
     if filename in _FILE_EXCLUDE:
+        return False
+    # The standalone app uses cvCamera's OpenCV 4 runtime. The shared image editor's
+    # OpenCV 5 native modules are only needed by its image-processing tools.
+    if filename.startswith("opencv_") and filename.endswith("500.dll"):
         return False
     return should_keep_runtime_path(normalized)
 

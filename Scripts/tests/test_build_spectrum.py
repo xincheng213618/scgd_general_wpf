@@ -33,13 +33,26 @@ class SpectrumPackageFilterTests(unittest.TestCase):
 
         self.assertEqual(["a/b.dll", "z.dll"], [relative for _, relative in collected])
 
-    def test_standalone_zip_uses_maximum_deflate_and_preserves_runtime_bytes(self) -> None:
+    def test_standalone_zip_uses_maximum_deflate_and_filters_native_opencv(self) -> None:
         with tempfile.TemporaryDirectory(prefix="spectrum-zip-tests-") as temp_dir_name:
             root = Path(temp_dir_name)
             output_dir = root / "output"
             native_runtime = output_dir / "runtimes/win-x64/native"
             native_runtime.mkdir(parents=True)
-            (native_runtime / "OpenCvSharpExtern.dll").write_bytes(b"native runtime fixture")
+            retained = {
+                "OpenCvSharp.dll": b"managed dependency",
+                "OpenCvSharp.WpfExtensions.dll": b"managed WPF dependency",
+                "runtimes/win-x64/native/cvCamera.dll": b"camera runtime",
+                "runtimes/win-x64/native/opencv_world401.dll": b"OpenCV 4 runtime",
+            }
+            excluded_native = [
+                "OpenCvSharpExtern.dll", "OPENCV_Core500.DLL", "opencv_imgproc500.dll",
+                "opencv_helper.dll", "opencv_cuda.dll",
+            ]
+            for name, payload in retained.items():
+                (output_dir / name).write_bytes(payload)
+            for name in excluded_native:
+                (native_runtime / name).write_bytes(b"excluded fixture")
             (output_dir / "Spectrum.pdb").write_bytes(b"debug fixture")
             package = root / "Spectrum.zip"
 
@@ -48,10 +61,22 @@ class SpectrumPackageFilterTests(unittest.TestCase):
                 zip_file.assert_called_once_with(package, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9)
 
             with zipfile.ZipFile(package) as archive:
-                name = "runtimes/win-x64/native/OpenCvSharpExtern.dll"
-                self.assertEqual([name], archive.namelist())
-                self.assertEqual(zipfile.ZIP_DEFLATED, archive.getinfo(name).compress_type)
-                self.assertEqual(b"native runtime fixture", archive.read(name))
+                self.assertEqual(sorted(retained, key=str.lower), archive.namelist())
+                for name, payload in retained.items():
+                    self.assertEqual(zipfile.ZIP_DEFLATED, archive.getinfo(name).compress_type)
+                    self.assertEqual(payload, archive.read(name))
+
+            plugin_ref = root / "host"
+            plugin_ref.mkdir()
+            plugin = root / "Spectrum.cvxp"
+            with (
+                mock.patch.object(build_spectrum, "BUILD_DIR", root),
+                mock.patch.object(build_spectrum, "_find_extra_files", return_value=[]),
+            ):
+                self.assertTrue(build_spectrum.build_cvxp(output_dir, plugin_ref, plugin))
+            with zipfile.ZipFile(plugin) as archive:
+                for name in excluded_native:
+                    self.assertIn(f"Spectrum/runtimes/win-x64/native/{name}", archive.namelist())
 
 
 class SpectrumStandaloneCliTests(unittest.TestCase):

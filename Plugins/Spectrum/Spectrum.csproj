@@ -7,8 +7,7 @@
     <UseWPF>true</UseWPF>
     <Company>Spectromer</Company>
 	<ApplicationIcon>pic.ico</ApplicationIcon>
-	<VersionPrefix>2.3.3.36</VersionPrefix>
-	  <CETCompat>false</CETCompat>
+	<VersionPrefix>2.3.3.37</VersionPrefix>
   </PropertyGroup>
 
   <ItemGroup>
