@@ -1,10 +1,14 @@
 using ColorVision.UI.Desktop.Download;
 using ColorVision.UI.Desktop.Marketplace;
+using ColorVision.UI;
+using ColorVision.UI.Marketplace;
 using ColorVision.Update;
 using Newtonsoft.Json;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
 using Resources = ColorVision.Properties.Resources;
 
 namespace ColorVision.UI.Tests
@@ -30,6 +34,33 @@ namespace ColorVision.UI.Tests
             Assert.False(application.IsAutoUpdate);
             Assert.Equal(850, marketplace.Width);
             Assert.DoesNotContain("IsAutoUpdate", JsonConvert.SerializeObject(marketplace), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task StartupAndExitWithAutomaticUpdatesDisabledDoNotConnectToTheConfiguredSource()
+        {
+            IConfigService previousConfig = ConfigService.Instance;
+            IReadOnlyList<string> previousSources = MarketplaceConfig.ServiceBaseUrls;
+            string previousActiveSource = MarketplaceConfig.UpdateSourceUrl;
+            using var server = new TcpListener(IPAddress.Loopback, 0);
+            server.Start();
+
+            try
+            {
+                TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+                AutoUpdateConfig.Instance.IsAutoUpdate = false;
+                MarketplaceConfig.SetServiceBaseUrls([$"http://127.0.0.1:{((IPEndPoint)server.LocalEndpoint).Port}"]);
+
+                await new AutoUpdateService().Initialize().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.False(CombinedUpdateCoordinator.TryApplyPrefetchedUpdateOnExit());
+                Assert.False(server.Pending());
+            }
+            finally
+            {
+                TestEnvironment.SetConfig(previousConfig);
+                MarketplaceConfig.SetServiceBaseUrls(previousSources);
+                MarketplaceConfig.SetActiveServiceBaseUrl(previousActiveSource);
+            }
         }
 
         [Fact]

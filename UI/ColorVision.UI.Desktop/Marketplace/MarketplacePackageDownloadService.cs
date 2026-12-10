@@ -18,6 +18,7 @@ namespace ColorVision.UI.Desktop.Marketplace
     {
         public required string PluginId { get; init; }
         public required string Version { get; init; }
+        public Version? InstalledVersion { get; init; }
         public string? ExpectedHash { get; init; }
         public string? SourceUrl { get; init; }
     }
@@ -183,7 +184,10 @@ namespace ColorVision.UI.Desktop.Marketplace
         private readonly IMarketplacePackageInstaller _installer;
         private readonly IMarketplacePackageUi _ui;
 
-        private sealed record PackageDownload(MarketplacePackageRequest Request, string Url, string? ExpectedHash, bool IsOffline);
+        private sealed record PackageDownload(MarketplacePackageRequest Request, string Url, string? ExpectedHash, bool IsOffline)
+        {
+            public Uri? HistoryEndpoint { get; init; }
+        }
 
         public static MarketplacePackageDownloadService GetInstance()
         {
@@ -362,9 +366,15 @@ namespace ColorVision.UI.Desktop.Marketplace
             if (MarketplaceConfig.IsFolderSource(downloadUrl))
                 return await Task.Run(() => PrepareOfflinePackageAsync(request, downloadUrl, showFailureDialog, cancellationToken), cancellationToken).ConfigureAwait(false);
 
+            var download = new PackageDownload(request, downloadUrl, request.ExpectedHash, IsOffline: false)
+            {
+                HistoryEndpoint = Uri.TryCreate(downloadUrl, UriKind.Absolute, out Uri? uri)
+                    ? UpdateHistoryDeviceIdentity.TryGetHistoryEndpointForRequest(uri) : null
+            };
+
             // A shared cache filename does not identify the source. Let the downloader validate against the requested URL.
             if (request.SourceUrl != null && string.IsNullOrWhiteSpace(request.ExpectedHash))
-                return (null, new PackageDownload(request, downloadUrl, request.ExpectedHash, IsOffline: false));
+                return (null, download);
 
             string? existingFile = _client.GetExistingFileIfValid(_ui.DownloadDirectory, request.PluginId, request.Version, request.ExpectedHash);
             if (existingFile != null)
@@ -374,7 +384,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             }
 
             MoveInvalidPreferredPackageToRecovery(request);
-            return (null, new PackageDownload(request, downloadUrl, request.ExpectedHash, IsOffline: false));
+            return (null, download);
         }
 
         private async Task<(MarketplacePreparedPackage? Cached, PackageDownload? Download)> PrepareOfflinePackageAsync(MarketplacePackageRequest request,
@@ -485,6 +495,8 @@ namespace ColorVision.UI.Desktop.Marketplace
                 return false;
             }
 
+            await UpdateDownloadHistory.WaitForPackageDeliveriesAsync([packagePath], cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             _installer.Install(restartArguments, packagePath);
             return true;
         }
@@ -537,6 +549,8 @@ namespace ColorVision.UI.Desktop.Marketplace
                     return;
                 }
 
+                await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(packagePaths, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 _installer.Install(restartArguments, packagePaths.ToArray());
             }
             catch (OperationCanceledException)
@@ -559,11 +573,55 @@ namespace ColorVision.UI.Desktop.Marketplace
                 .ToList();
         }
 
+        internal static (string Id, string Version)? ReadDownloadIdentity(
+            string path, MarketplacePackageRequest request, string? verifiedSha256)
+        {
+            if (!PluginUpdater.IsPluginPackageFileReady(path))
+                return null;
+
+            MarketplacePackagePreflight preflight = MarketplacePackagePreflightReader.Read(path, request);
+            if (!preflight.IsValid)
+                return null;
+
+            string? id = preflight.Manifest?.Id?.Trim();
+            string? version = preflight.Manifest?.Version?.Trim();
+            // A trusted digest ties a legacy package without complete metadata to the selected release.
+            if (verifiedSha256 is { Length: 64 } && verifiedSha256.All(Uri.IsHexDigit))
+            {
+                if (string.IsNullOrWhiteSpace(id))
+                    id = request.PluginId.Trim();
+                if (string.IsNullOrWhiteSpace(version))
+                    version = request.Version.Trim();
+            }
+
+            return id is { Length: > 0 and <= 128 } && !id.Any(char.IsControl)
+                && version is { Length: > 0 and <= 128 } && !version.Any(char.IsControl) ? (id, version) : null;
+        }
+
+        private static async Task RecordVerifiedPluginDownloadAsync(PackageDownload download, string completedPath)
+        {
+            if (download.HistoryEndpoint is not { } endpoint)
+                return;
+
+            try
+            {
+                var identity = await Task.Run(() => ReadDownloadIdentity(completedPath, download.Request, download.ExpectedHash))
+                    .ConfigureAwait(false);
+                if (identity is { } package)
+                    await UpdateDownloadHistory.RecordPluginDownloadAsync(endpoint, package.Id,
+                        download.Request.InstalledVersion, package.Version, completedPath).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                log.Debug("Unable to record a verified plugin package download.", ex);
+            }
+        }
+
         private async Task<MarketplacePreparedPackage?> StartDownloadAsync(PackageDownload download, bool showFailureDialog, CancellationToken cancellationToken)
         {
             MarketplacePackageRequest request = download.Request;
             string fileName = GetPackageFileName(request);
-            var completionSource = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var completionSource = new TaskCompletionSource<(string? Path, bool NetworkTransfer)>(TaskCreationOptions.RunContinuationsAsynchronously);
             DownloadTask? downloadTask = null;
 
             using CancellationTokenRegistration registration = cancellationToken.Register(() =>
@@ -596,7 +654,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                     if (task.Status == DownloadStatus.Deleted)
                     {
                         log.Info($"Marketplace package download was deleted by the user: {request.PluginId} v{request.Version}.");
-                        completionSource.TrySetResult(null);
+                        completionSource.TrySetResult(default);
                         return;
                     }
 
@@ -608,11 +666,11 @@ namespace ColorVision.UI.Desktop.Marketplace
                             _ui.ShowWarning(task.ErrorMessage ?? Resources.MarketplaceLoadFailed, Resources.PluginManagerWindow);
                         }
 
-                        completionSource.TrySetResult(null);
+                        completionSource.TrySetResult(default);
                         return;
                     }
 
-                    completionSource.TrySetResult(task.SavePath);
+                    completionSource.TrySetResult((task.SavePath, task.CompletedNetworkTransfer));
                 }, fileName, download.ExpectedHash);
 
                 if (cancellationToken.IsCancellationRequested)
@@ -633,10 +691,10 @@ namespace ColorVision.UI.Desktop.Marketplace
                     _ui.ShowWarning(ex.Message, Resources.PluginManagerWindow);
                 }
 
-                completionSource.TrySetResult(null);
+                completionSource.TrySetResult(default);
             }
 
-            string? completedPath = await completionSource.Task.ConfigureAwait(false);
+            var (completedPath, networkTransfer) = await completionSource.Task.ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(completedPath)) return null;
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -650,7 +708,11 @@ namespace ColorVision.UI.Desktop.Marketplace
                         return new MarketplacePreparedPackage(completedPath, receipt);
                 }
                 else if (_client.VerifyFileHash(completedPath, download.ExpectedHash))
+                {
+                    if (networkTransfer)
+                        await RecordVerifiedPluginDownloadAsync(download, completedPath).ConfigureAwait(false);
                     return new MarketplacePreparedPackage(completedPath);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -267,6 +267,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                 {
                     PluginId = PackageName!,
                     Version = candidate.Version,
+                    InstalledVersion = AssemblyVersion,
                     SourceUrl = detail?.UpdateSourceUrl,
                     ExpectedHash = candidate.FileHash,
                 }, cancellationToken: cancellationToken);

@@ -134,7 +134,7 @@
     <value>Detect updates when software starts</value>
   </data>
   <data name="CheckUpdatesOnStartupDescription" xml:space="preserve">
-    <value>Automatically checks whether updates are available when the application starts.</value>
+    <value>Check for updates at startup and send pending download receipts when online. Manual online checks and downloads also send the machine name, device ID and pending receipts.</value>
   </data>
 
   <data name="SolutionExplorer" xml:space="preserve">

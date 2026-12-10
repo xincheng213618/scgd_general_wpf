@@ -8,6 +8,7 @@ namespace ColorVision.UI.Desktop.Download
         internal string? DownloadDirectory { get; set; }
         internal string? WorkingPath { get; set; }
         internal string? ContentSha256 { get; set; }
+        public bool CompletedNetworkTransfer { get; internal set; }
         public string? ExpectedSha256 { get; set; }
 
         public int Id { get => _Id; set { if (_Id == value) return; _Id = value; OnPropertyChanged(); } }

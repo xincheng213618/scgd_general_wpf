@@ -440,6 +440,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             {
                 PluginId = PackageName,
                 Version = versionInfo.Version,
+                InstalledVersion = _installedPlugin?.AssemblyVersion,
                 ExpectedHash = versionInfo.FileHash,
                 SourceUrl = _sourceUrl,
             };

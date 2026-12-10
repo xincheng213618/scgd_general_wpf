@@ -3,7 +3,7 @@ using ColorVision.Common.Utilities;
 using ColorVision.Themes;
 using ColorVision.Themes.Controls;
 using ColorVision.UI.LogImp;
-using ColorVision.UI.Marketplace;
+using ColorVision.Update;
 using log4net;
 using Microsoft.Win32;
 using System.Collections.ObjectModel;
@@ -650,9 +650,7 @@ namespace ColorVision.UI.Desktop.Feedback
             bool feedbackSubmitted = false;
             try
             {
-                string baseUrl = MarketplaceConfig.ServiceBaseUrl;
-
-                using var httpClient = new HttpClient { Timeout = TimeSpan.FromHours(4) };
+                Uri endpoint = UpdateHistoryDeviceIdentity.OfficialFeedbackEndpoint;
                 using var form = new MultipartFormDataContent();
 
                 form.Add(new StringContent(message), "message");
@@ -663,6 +661,8 @@ namespace ColorVision.UI.Desktop.Feedback
                 form.Add(new StringContent(FormatFeedbackTimestamp(DateTimeOffset.UtcNow)), "clientSubmittedAt");
                 if (_diagnosticsCollectedAtUtc is DateTimeOffset collectedAt)
                     form.Add(new StringContent(FormatFeedbackTimestamp(collectedAt)), "diagnosticsCollectedAt");
+
+                string? updateDeviceId = await FeedbackUploadDeviceIdentity.TryGetAsync(endpoint, uploadCancellation.Token);
 
                 foreach (var attachment in _attachments)
                 {
@@ -719,7 +719,8 @@ namespace ColorVision.UI.Desktop.Feedback
                 });
 
                 using var progressContent = new ProgressableStreamContent(form, progress);
-                using var response = await httpClient.PostAsync($"{baseUrl}/api/feedback", progressContent, uploadCancellation.Token);
+                using var httpClient = FeedbackUploadDeviceIdentity.CreateClient(updateDeviceId);
+                using var response = await httpClient.PostAsync(endpoint, progressContent, uploadCancellation.Token);
                 uploadCompleted = true;
                 if (response.IsSuccessStatusCode)
                 {

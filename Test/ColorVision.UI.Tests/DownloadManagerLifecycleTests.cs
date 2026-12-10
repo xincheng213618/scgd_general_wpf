@@ -299,6 +299,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
             onCompleted: _ => { callbacks++; throw new InvalidOperationException("Consumer failure"); }, expectedSha256: Hash(contents));
         await Idle(manager, task);
         Assert.Equal(DownloadStatus.Completed, task.Status);
+        Assert.False(task.CompletedNetworkTransfer);
         Assert.Equal(contents, File.ReadAllText(task.SavePath));
         Assert.Equal(1, callbacks);
         Assert.DoesNotContain(rpc.Calls, call => call.Method == "aria2.addUri");
@@ -317,6 +318,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         rpc.Complete(task, contents);
         await manager.PollAsync();
         Assert.Equal(DownloadStatus.Completed, task.Status);
+        Assert.True(task.CompletedNetworkTransfer);
         Assert.Equal(contents, File.ReadAllText(task.SavePath));
         Assert.False(File.Exists(task.WorkingPath!));
         Assert.Equal(Hash(contents), Entry(task.Id).ContentSha256);

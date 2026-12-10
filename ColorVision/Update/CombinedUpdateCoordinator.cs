@@ -1029,10 +1029,12 @@ namespace ColorVision.Update
             if (action == CombinedIncrementalCompletionAction.DownloadFullInstaller)
             {
                 log.Warn($"Combined incremental application packages are incomplete; falling back to the full installer for {applicationPlan.LatestVersion}.");
-                AutoUpdater.StartFullUpdate(applicationPlan.LatestVersion, ShowUpdateDownloadFailedMessage, applicationPlan.SourceUrl);
+                AutoUpdater.StartFullUpdate(applicationPlan.LatestVersion, ShowUpdateDownloadFailedMessage, applicationPlan.SourceUrl,
+                    alreadyDownloadedPackages: pluginPackagePaths);
                 return;
             }
 
+            await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(applicationPackagePaths.Concat(pluginPackagePaths));
             if (action == CombinedIncrementalCompletionAction.ApplyApplicationOnly)
             {
                 log.Warn("Plugin packages are incomplete; applying the application update now and leaving plugins for the next update check.");

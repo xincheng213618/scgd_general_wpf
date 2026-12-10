@@ -403,6 +403,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                 {
                     PluginId = item.Plugin.PackageName!,
                     Version = item.VersionInfo.Version,
+                    InstalledVersion = item.Plugin.AssemblyVersion,
                     ExpectedHash = item.VersionInfo.FileHash,
                     SourceUrl = plan.SourceUrl,
                 })
@@ -462,6 +463,8 @@ namespace ColorVision.UI.Desktop.Marketplace
             if (!_packageDownloadService.TryValidateBatchInstall(packagePaths, requests))
                 return;
 
+            await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(packagePaths, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             await Application.Current!.Dispatcher.InvokeAsync(() => PluginUpdater.UpdatePlugin(packagePaths.ToArray()));
         }
 
@@ -506,6 +509,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                 {
                     PluginId = SearchName,
                     Version = candidate.Version,
+                    InstalledVersion = FindInstalledPlugin(SearchName)?.AssemblyVersion,
                     SourceUrl = detail?.UpdateSourceUrl,
                     ExpectedHash = candidate.FileHash,
                 }, cancellationToken: cancellationToken);

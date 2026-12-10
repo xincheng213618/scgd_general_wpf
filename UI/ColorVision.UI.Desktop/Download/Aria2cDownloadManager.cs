@@ -673,7 +673,7 @@ namespace ColorVision.UI.Desktop.Download
                 _store.UpdatePath(task.Id, path, Path.GetFileName(path));
                 await OnUIAsync(() => { if (task.Runtime.IsCurrent(version)) { task.SavePath = path; task.FileName = Path.GetFileName(path); } }).ConfigureAwait(false);
             }
-            await CompleteTaskAsync(task, version, actual, actual).ConfigureAwait(false);
+            await CompleteTaskAsync(task, version, actual, actual, completedNetworkTransfer: true).ConfigureAwait(false);
         }
 
         private static long ParseLong(JToken? value) => long.TryParse(value?.ToString(), out long result) ? result : 0;
@@ -690,9 +690,10 @@ namespace ColorVision.UI.Desktop.Download
             task.ProgressValue = total > 0 ? (int)Math.Clamp(completed * 100 / total, 0, 100) : 0;
             task.SpeedText = speed; task.ErrorMessage = error;
         });
-        private async Task CompleteTaskAsync(DownloadTask task, long version, long total, long completed)
+        private async Task CompleteTaskAsync(DownloadTask task, long version, long total, long completed, bool completedNetworkTransfer = false)
         {
             if (IsStopping || !task.Runtime.Finish(version, DownloadStatus.Completed)) return;
+            task.CompletedNetworkTransfer = completedNetworkTransfer;
             try { _store.MarkCompleted(task.Id, total, completed, DateTime.Now); }
             catch (Exception ex) { log.Error($"Unable to persist completed download {task.Id}; the completed file was preserved.", ex); }
             await UpdateTaskAsync(task, version, DownloadStatus.Completed, total, completed, string.Empty, null).ConfigureAwait(false);

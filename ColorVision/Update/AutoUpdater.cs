@@ -409,7 +409,8 @@ namespace ColorVision.Update
             StartFullUpdate(version, downloadFailedAction, sourceUrl: null);
         }
 
-        internal static void StartFullUpdate(Version version, Action? downloadFailedAction, string? sourceUrl)
+        internal static void StartFullUpdate(Version version, Action? downloadFailedAction, string? sourceUrl,
+            IReadOnlyList<string>? alreadyDownloadedPackages = null)
         {
             AutoUpdatePlan plan = new()
             {
@@ -419,10 +420,11 @@ namespace ColorVision.Update
                 IsIncremental = false,
                 SourceUrl = sourceUrl,
             };
-            _ = StartUpdatePlanAsync(plan, downloadFailedAction);
+            _ = StartUpdatePlanAsync(plan, downloadFailedAction, alreadyDownloadedPackages);
         }
 
-        private static async Task StartUpdatePlanAsync(AutoUpdatePlan plan, Action? downloadFailedAction)
+        private static async Task StartUpdatePlanAsync(AutoUpdatePlan plan, Action? downloadFailedAction,
+            IReadOnlyList<string>? alreadyDownloadedPackages = null)
         {
             try
             {
@@ -431,6 +433,8 @@ namespace ColorVision.Update
                     showDownloadWindow: true,
                     CancellationToken.None).ConfigureAwait(false);
                 IReadOnlyList<string> packagePaths = prepared.Paths;
+                IEnumerable<string> receiptPackagePaths = alreadyDownloadedPackages == null
+                    ? packagePaths : packagePaths.Concat(alreadyDownloadedPackages);
 
                 if (plan.IsIncremental)
                 {
@@ -438,10 +442,11 @@ namespace ColorVision.Update
                     if (RequiresFullInstallerFallback(expectedCount, packagePaths.Count))
                     {
                         log.Warn($"Incremental update chain is incomplete; falling back to the full installer for {plan.LatestVersion}.");
-                        PostToUiThread(() => StartFullUpdate(plan.LatestVersion, downloadFailedAction, prepared.SourceUrl));
+                        PostToUiThread(() => StartFullUpdate(plan.LatestVersion, downloadFailedAction, prepared.SourceUrl, alreadyDownloadedPackages));
                         return;
                     }
 
+                    await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(receiptPackagePaths).ConfigureAwait(false);
                     if (!UpdateIncrementalApplications(packagePaths))
                         PostToUiThread(() => downloadFailedAction?.Invoke());
                     return;
@@ -449,6 +454,7 @@ namespace ColorVision.Update
 
                 if (packagePaths.Count == 1)
                 {
+                    await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(receiptPackagePaths).ConfigureAwait(false);
                     if (!StartDownloadedFullInstaller(packagePaths[0]))
                         PostToUiThread(() => downloadFailedAction?.Invoke());
                     return;
@@ -492,7 +498,7 @@ namespace ColorVision.Update
                 return new PreparedApplicationPackages(sourceUrl, receipts.Select(receipt => receipt.Path).ToArray(), receipts);
             }
 
-            List<Task<string?>> downloads = new();
+            List<Task<(string? Path, bool NetworkTransfer)>> downloads = new();
             foreach (Version version in versions)
             {
                 string fileName = plan.IsIncremental
@@ -508,17 +514,25 @@ namespace ColorVision.Update
                 downloads.Add(DownloadPackageAsync(downloadUrl, downloadDirectory, fileName, plan.IsIncremental, version, cancellationToken));
             }
 
+            bool hasNetworkTransfer = false;
             if (downloads.Count > 0)
             {
                 if (showDownloadWindow)
                     PostToUiThread(DownloadWindow.ShowInstance);
-                await Task.WhenAll(downloads).ConfigureAwait(false);
+                var completed = await Task.WhenAll(downloads).ConfigureAwait(false);
+                hasNetworkTransfer = completed.Any(item => item.NetworkTransfer);
             }
 
             if (plan.IsIncremental && TryGetCachedIncrementalPackagePaths(plan, out IReadOnlyList<string> packagePaths))
+            {
+                if (hasNetworkTransfer)
+                    await UpdateDownloadHistory.RecordApplicationDownloadAsync(sourceUrl, plan.CurrentVersion, plan.TargetVersion, packagePaths).ConfigureAwait(false);
                 return new PreparedApplicationPackages(sourceUrl, packagePaths, Array.Empty<OfflinePackageReceipt>());
+            }
 
             string? installerPath = plan.IsIncremental ? null : GetCachedFullInstallerPath(plan.TargetVersion);
+            if (hasNetworkTransfer && installerPath != null)
+                await UpdateDownloadHistory.RecordApplicationDownloadAsync(sourceUrl, plan.CurrentVersion, plan.TargetVersion, new[] { installerPath }).ConfigureAwait(false);
             return new PreparedApplicationPackages(sourceUrl, installerPath == null ? Array.Empty<string>() : new[] { installerPath }, Array.Empty<OfflinePackageReceipt>());
         }
 
@@ -560,7 +574,7 @@ namespace ColorVision.Update
 
             async Task DownloadAndVerifyAsync(int index, (Version Version, string FileName, string Url, string Sha256) request)
             {
-                string? path = await DownloadPackageAsync(request.Url, directory, request.FileName, isIncremental,
+                var (path, _) = await DownloadPackageAsync(request.Url, directory, request.FileName, isIncremental,
                     request.Version, cancellationToken, request.Sha256).ConfigureAwait(false);
                 if (path != null)
                     receipts[index] = await OfflineUpdateFolder.VerifyPackageAsync(request.Url, path, request.Sha256, cancellationToken).ConfigureAwait(false);
@@ -676,7 +690,7 @@ namespace ColorVision.Update
                 && long.TryParse(suffix.AsSpan(1), out _);
         }
 
-        private static async Task<string?> DownloadPackageAsync(
+        private static async Task<(string? Path, bool NetworkTransfer)> DownloadPackageAsync(
             string url,
             string downloadDirectory,
             string fileName,
@@ -686,7 +700,7 @@ namespace ColorVision.Update
             string? expectedSha256 = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            TaskCompletionSource<string?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<(string? Path, bool NetworkTransfer)> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Aria2cDownloadManager manager = Aria2cDownloadManager.GetInstance();
             DownloadTask? downloadTask = null;
             using CancellationTokenRegistration registration = cancellationToken.Register(() =>
@@ -718,7 +732,7 @@ namespace ColorVision.Update
                     _ = MoveInvalidApplicationPackageToRecovery(task.SavePath, isIncremental, expectedVersion);
                 }
 
-                completion.TrySetResult(ready ? task.SavePath : null);
+                completion.TrySetResult(ready ? (task.SavePath, task.CompletedNetworkTransfer) : (null, false));
             }, fileName, expectedSha256);
 
             if (cancellationToken.IsCancellationRequested)

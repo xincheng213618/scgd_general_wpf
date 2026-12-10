@@ -148,8 +148,11 @@ namespace ColorVision.Update
 
         private static HttpClient CreateClient(bool useProxy)
         {
-            HttpClientHandler handler = new() { UseProxy = useProxy };
-            return new HttpClient(new OfflineUpdateFolderHandler(handler)) { Timeout = TimeSpan.FromSeconds(15) };
+            CookieContainer cookies = new();
+            HttpClientHandler normal = new() { UseProxy = useProxy, CookieContainer = cookies };
+            HttpClientHandler firstHop = new() { UseProxy = useProxy, CookieContainer = cookies, AllowAutoRedirect = false };
+            return new HttpClient(new OfflineUpdateFolderHandler(new UpdateRequestIdentityHandler(normal, firstHop)))
+                { Timeout = TimeSpan.FromSeconds(15) };
         }
     }
 }

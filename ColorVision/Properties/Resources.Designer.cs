@@ -368,7 +368,7 @@ namespace ColorVision.Properties {
         }
         
         /// <summary>
-        ///   查找类似 启动软件时自动检测是否有可用更新。 的本地化字符串。
+        ///   查找类似 启动时检查更新，联网时补发本机的下载回执。手动联网检查和下载也会发送机器名、设备编号及待发回执。 的本地化字符串。
         /// </summary>
         public static string CheckUpdatesOnStartupDescription {
             get {

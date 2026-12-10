@@ -9,6 +9,7 @@ namespace ColorVision.UI.Desktop.Marketplace
     internal sealed class MarketplacePackagePreflight
     {
         public bool IsValid { get; init; }
+        public PluginManifest? Manifest { get; init; }
 
         public string ErrorMessage { get; init; } = string.Empty;
     }
@@ -48,7 +49,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                     return Invalid($"Manifest id '{manifest.Id.Trim()}' does not match requested package '{request.PluginId.Trim()}'.");
                 }
 
-                return Valid();
+                return Valid(manifest);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or ArgumentException)
             {
@@ -89,9 +90,9 @@ namespace ColorVision.UI.Desktop.Marketplace
             return path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         }
 
-        private static MarketplacePackagePreflight Valid()
+        private static MarketplacePackagePreflight Valid(PluginManifest? manifest = null)
         {
-            return new MarketplacePackagePreflight { IsValid = true };
+            return new MarketplacePackagePreflight { IsValid = true, Manifest = manifest };
         }
 
         private static MarketplacePackagePreflight Invalid(string message)

@@ -134,7 +134,7 @@
     <value>軟體啟動時偵測更新</value>
   </data>
   <data name="CheckUpdatesOnStartupDescription" xml:space="preserve">
-    <value>啟動軟體時自動偵測是否有可用更新。</value>
+    <value>啟動時檢查更新，連線時補送本機的下載回執。手動連線檢查及下載也會傳送電腦名稱、裝置編號及待送回執。</value>
   </data>
 
   <data name="SolutionExplorer" xml:space="preserve">
