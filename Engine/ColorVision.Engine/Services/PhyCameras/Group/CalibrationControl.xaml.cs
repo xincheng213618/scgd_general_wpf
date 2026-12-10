@@ -369,6 +369,31 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
                 row.Resource?.Edit();
         }
 
+        private void RefreshCalibrationGroups_Click(object sender, System.Windows.RoutedEventArgs e) => RefreshCalibrationGroups();
+
+        private void RefreshCalibrationGroups()
+        {
+            foreach (var group in groupResources)
+                group.SetCalibrationResource();
+
+            var selectedGroup = ComboBoxList.SelectedItem as GroupResource;
+            if (selectedGroup != null)
+            {
+                foreach (var slot in CalibrationSlotDefinitions.AllSlots)
+                {
+                    var calibration = slot.ParamGetter(CalibrationParam);
+                    var resource = slot.GroupGetter(selectedGroup);
+                    if (!string.IsNullOrWhiteSpace(calibration.FilePath) || string.IsNullOrWhiteSpace(resource?.Name))
+                        continue;
+
+                    calibration.IsSelected = false;
+                    SetCalibrationFile(calibration, resource);
+                }
+            }
+
+            RefreshRows(selectedGroup);
+        }
+
         private void OpenCalibrationManager_Click(object sender, System.Windows.RoutedEventArgs e)
         {
             CalibrationEdit calibrationEdit = new(PhyCamera, ComboBoxList.SelectedIndex)
@@ -376,7 +401,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
                 Owner = System.Windows.Window.GetWindow(this),
             };
             calibrationEdit.ShowDialog();
-            RefreshRows(ComboBoxList.SelectedItem as GroupResource);
+            RefreshCalibrationGroups();
         }
 
     }
