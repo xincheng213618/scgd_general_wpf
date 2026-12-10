@@ -76,7 +76,7 @@ internal sealed record FlowListProjection(IReadOnlyList<FlowListRow> Rows, BaseS
             && steps.All(node => inputs[node].Length > 0 && inputs[node].All(port => port.ConnectionCount == 1)
                 && outgoing[node].Any());
         bool isLinear = isComplete && links.Length == steps.Length + 1;
-        bool preferListByDefault = isLinear || (steps.Length <= 1
+        bool preferListByDefault = isComplete || (steps.Length <= 1
             && outgoing.All(group => group.Count() <= 1) && incoming.All(group => group.Count() <= 1));
 
         FlowListRow[] rows = visibleSteps.Select(CreateRow).ToArray();

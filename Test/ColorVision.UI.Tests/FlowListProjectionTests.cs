@@ -48,7 +48,7 @@ public sealed class FlowListProjectionTests
 
             FlowListProjection list = FlowListProjection.Build(editor);
             Assert.True(list.CanShowList);
-            Assert.False(list.PreferListByDefault);
+            Assert.True(list.PreferListByDefault);
             Assert.True(list.IsComplete);
             Assert.Equal(4, list.Rows.Count);
             Assert.Collection(list.Rows[3].Inputs,
@@ -89,6 +89,7 @@ public sealed class FlowListProjectionTests
             FlowListProjection list = FlowListProjection.Build(restored);
 
             Assert.True(list.CanShowList);
+            Assert.True(list.PreferListByDefault);
             Assert.True(list.IsComplete);
             Assert.Equal([1, 2, 3], list.Rows.Select(row => row.Number));
             var join = Assert.IsType<LogicalANDNode>(list.LastStep);
@@ -261,6 +262,7 @@ public sealed class FlowListProjectionTests
             Assert.True(result.CanShowList);
             Assert.False(result.IsLinear);
             Assert.True(result.IsComplete);
+            Assert.True(result.PreferListByDefault);
             Assert.False(result.SupportsLinearEditing);
             Assert.True(result.SupportsInputEditing);
             Assert.Equal(new STNode[] { camera, poi, algorithm }, result.Rows.Select(row => row.Node));
@@ -279,6 +281,7 @@ public sealed class FlowListProjectionTests
             FlowListRow incompleteAlgorithm = incomplete.Rows.Single(row => ReferenceEquals(algorithm, row.Node));
             Assert.True(incomplete.CanShowList);
             Assert.False(incomplete.IsComplete);
+            Assert.False(incomplete.PreferListByDefault);
             Assert.True(incomplete.SupportsInputEditing);
             Assert.Equal(new[] { image, roi }, incompleteAlgorithm.InputPorts);
             Assert.Same(image, Assert.Single(incompleteAlgorithm.Inputs).Input);
@@ -357,6 +360,7 @@ public sealed class FlowListProjectionTests
             FlowListProjection result = FlowListProjection.Build(editor);
 
             Assert.False(result.CanShowList);
+            Assert.False(result.PreferListByDefault);
             Assert.Empty(result.Rows);
         });
     }
