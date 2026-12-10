@@ -44,6 +44,10 @@ namespace ColorVision.Engine.Templates.POI
         public double PixWidth { set; get; }
         public double PixHeight { set; get; }
 
+        internal bool IsUnsetLuminousAreaCorner =>
+            PointType is PoiShape.Point or PoiShape.LegacySolidPoint &&
+            Name is "PointInt1" or "PointInt2" or "PointInt3" or "PointInt4" && PixX == 0 && PixY == 0;
+
         // Result JSON and older callers use these names. Keep them as aliases while
         // the canonical storage remains the existing Pix* template contract.
         public double PixelX { get => PixX; set => PixX = value; }

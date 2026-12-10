@@ -24,7 +24,8 @@ internal static class PoiImageTemplateCapture
         if (snapshot.PoiPoints.Any(x => x.PointType is PoiShape.Polygon or PoiShape.Quadrilateral))
             throw new InvalidOperationException("此模板包含当前图像工具栏不能完整保存的形状，请通过 POI 管理编辑。");
 
-        snapshot.PoiPoints.Clear();
+        var originalPoints = snapshot.PoiPoints;
+        snapshot.PoiPoints = [];
         var imageBounds = new System.Windows.Rect(0, 0, snapshot.Width, snapshot.Height);
         foreach (var visual in view.EditorContext.DrawingVisualLists)
         {
@@ -62,11 +63,19 @@ internal static class PoiImageTemplateCapture
             else if (properties is PolygonProperties)
                 throw new InvalidOperationException("POI 模板暂不支持保存此多边形，请通过 POI 管理编辑。");
             if (point == null) continue; // Rulers and annotations are not POI regions.
-            point.Id = snapshot.PoiPoints.Count + 1;
-            if (string.IsNullOrWhiteSpace(point.Name)) point.Name = $"P_{point.Id}";
+            if (string.IsNullOrWhiteSpace(point.Name)) point.Name = $"P_{snapshot.PoiPoints.Count + 1}";
             snapshot.PoiPoints.Add(point);
         }
         if (snapshot.PoiPoints.Count == 0) throw new InvalidOperationException("请先绘制要保存的 POI 区域。");
+
+        // The template picker hides unset corner placeholders used to pass geometry between flows.
+        for (int index = 0; index < originalPoints.Count; index++)
+        {
+            PoiPoint point = originalPoints[index];
+            if (point.IsUnsetLuminousAreaCorner) snapshot.PoiPoints.Insert(Math.Min(index, snapshot.PoiPoints.Count), point);
+        }
+        for (int index = 0; index < snapshot.PoiPoints.Count; index++) snapshot.PoiPoints[index].Id = index + 1;
+
         snapshot.Storage = selected?.Storage;
         snapshot.DetailsLoaded = true;
         return snapshot;

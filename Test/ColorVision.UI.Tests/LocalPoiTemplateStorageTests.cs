@@ -447,6 +447,87 @@ public sealed class LocalPoiTemplateStorageTests
         }
     }
 
+    [Fact]
+    public async Task SelectingTemplateSkipsUnsetLuminousAreaCornersWhenDrawing()
+    {
+        var storage = Offline(NewPath());
+        var template = Sample();
+        template.PoiPoints =
+        [
+            new(-1, -1, "PointInt1", PoiShape.Point, 0, 0, 1, 1),
+            new(-1, -1, "PointInt2", PoiShape.Point, 0, 0, 1, 1),
+            new(-1, -1, "PointInt3", PoiShape.LegacySolidPoint, 0, 0, 1, 1),
+            new(-1, -1, "PointInt4", PoiShape.Point, 0, 0, 1, 1),
+            new(-1, -1, "PointInt1", PoiShape.Circle, 0, 0, 6, 6),
+            new(-1, -1, "Origin", PoiShape.Point, 0, 0, 1, 1),
+            new(-1, -1, "PointInt3", PoiShape.Point, 0, 32, 1, 1),
+        ];
+        storage.Save(template);
+
+        await WpfTestHost.Invoke(async () =>
+        {
+            var themes = Application.Current.Resources.MergedDictionaries;
+            var theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
+            var previous = TemplatePoi.Params.ToArray();
+            themes.Add(theme);
+            try
+            {
+                using ImageView view = new() { EnableEditorImageServices = false };
+                PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, false);
+                await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+                PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, true);
+                new PoiImageViewComponent(storage).Execute(view);
+                await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
+                view.SetImageSource(new WriteableBitmap(template.Width, template.Height, 96, 96, PixelFormats.Gray8, null),
+                    enableEditorImageServices: false, configureDefaultLayerController: false);
+
+                var selector = view.ToolBarAl.Items.OfType<ComboBox>().Single(x => x.Name == "PoiTemplateSelector");
+                selector.SelectedValue = Assert.Single(TemplatePoi.Params).Value;
+
+                Assert.True(PoiImageViewComponent.TryGetSelectedTemplate(view, out var selected));
+                Assert.Equal(template.PoiPoints.Count, selected.PoiPoints.Count);
+                Assert.Collection(view.EditorContext.DrawingVisualLists.Select(drawing => Assert.IsType<PoiPoint>(drawing.BaseAttribute.Tag)),
+                    point => Assert.Equal(("PointInt1", PoiShape.Circle, 0d, 0d), (point.Name, point.PointType, point.PixX, point.PixY)),
+                    point => Assert.Equal(("Origin", PoiShape.Point, 0d, 0d), (point.Name, point.PointType, point.PixX, point.PixY)),
+                    point => Assert.Equal(("PointInt3", PoiShape.Point, 0d, 32d), (point.Name, point.PointType, point.PixX, point.PixY)));
+            }
+            finally
+            {
+                TemplatePoi.Params.Clear();
+                foreach (var item in previous) TemplatePoi.Params.Add(item);
+                themes.Remove(theme);
+            }
+        }).WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public void CapturingTemplateKeepsHiddenLuminousAreaCornerPlaceholders()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var themes = Application.Current.Resources.MergedDictionaries;
+            var theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
+            themes.Add(theme);
+            try
+            {
+                var template = Sample();
+                var drawablePoints = template.PoiPoints.ToArray();
+                template.PoiPoints.Insert(1, new PoiPoint(-1, -1, "PointInt1", PoiShape.Point, 0, 0, 1, 1));
+                using ImageView view = new() { EnableEditorImageServices = false };
+                PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, false);
+                view.SetImageSource(new WriteableBitmap(template.Width, template.Height, 96, 96, PixelFormats.Gray8, null),
+                    enableEditorImageServices: false, configureDefaultLayerController: false);
+                Assert.Equal(2, ColorVision.Engine.PoiOverlayRenderer.AddRange(view, drawablePoints));
+
+                var captured = PoiImageTemplateCapture.Capture(view, template);
+
+                Assert.Equal(template.PoiPoints.Select(point => (point.Name, point.PointType, point.PixX, point.PixY, point.PixWidth, point.PixHeight)),
+                    captured.PoiPoints.Select(point => (point.Name, point.PointType, point.PixX, point.PixY, point.PixWidth, point.PixHeight)));
+            }
+            finally { themes.Remove(theme); }
+        });
+    }
+
     private static async Task CloseEditorAsync(EditPoiParam editor)
     {
         // Wait for the owner's cleanup before restoring the shared configuration.

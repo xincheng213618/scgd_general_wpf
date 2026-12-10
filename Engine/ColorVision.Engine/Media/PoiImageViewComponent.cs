@@ -232,6 +232,7 @@ namespace ColorVision.Engine.Media
 
             foreach (PoiPoint item in poiParams.PoiPoints)
             {
+                if (item.IsUnsetLuminousAreaCorner) continue;
                 PoiOverlayRenderer.Add(imageView, item, style: new PoiOverlayStyle
                 {
                     StrokeThickness = item.PixWidth / 30
