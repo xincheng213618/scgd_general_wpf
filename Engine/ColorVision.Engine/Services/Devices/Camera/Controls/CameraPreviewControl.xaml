@@ -10,6 +10,25 @@
              xmlns:winf="clr-namespace:System.Windows.Forms;assembly=System.Windows.Forms"
              x:Class="ColorVision.Engine.Services.Devices.Camera.Controls.CameraPreviewControl" MinWidth="240" mc:Ignorable="d">
     <StackPanel>
+        <Grid x:Name="VidJogPanel" Margin="0,2,0,3" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock Margin="0,0,6,2" VerticalAlignment="Center" Text="{engine:EngineLang CameraPanel_VidJogSpeed}"/>
+            <TextBox x:Name="VidJogSpeedBox" Grid.Column="1" Margin="0,0,0,2" HorizontalContentAlignment="Right"
+                     Text="{Binding DisplayConfig.VidJogSpeed, Mode=OneWay}"
+                     ToolTip="{engine:EngineLang CameraPanel_VidJogSpeedHint}"
+                     AutomationProperties.Name="{engine:EngineLang CameraPanel_VidJogSpeed}"/>
+            <TextBlock Grid.Row="1" Margin="0,0,6,0" VerticalAlignment="Center" Text="{engine:EngineLang CameraPanel_VidActualSpeed}"/>
+            <TextBlock x:Name="VidActualSpeedText" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right" Text="—"
+                       ToolTip="{engine:EngineLang CameraPanel_VidActualSpeedHint}"
+                       AutomationProperties.Name="{engine:EngineLang CameraPanel_VidActualSpeed}"/>
+        </Grid>
         <DockPanel Margin="0,2,0,0">
             <Button DockPanel.Dock="Right" Style="{DynamicResource CV.Button.SettingsIcon}"
                     Command="{Binding EditRealtimeCameraConfigCommand}" ToolTip="{engine:EngineLang CameraPanel_PreviewSettings}" />

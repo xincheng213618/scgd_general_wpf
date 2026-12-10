@@ -11,6 +11,8 @@ namespace cvColorVision
         public const int CV_ERR_MOTOR_GOHOME = -10067;
         public const int CV_ERR_MOTOR_GOHOME_TIMEOUT = -10095;
         public const int CV_ERR_MOTOR_GOHOME_DRIVE_FAULT = -10096;
+        public const int CV_ERR_MOTOR_STOP_UNCONFIRMED = -10097;
+        public const int CV_ERR_MOTOR_JOG_SPEED_RESTORE_FAILED = -10098;
     }
 
 }

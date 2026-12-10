@@ -50,7 +50,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             && OpenedUseHikMvs && openedCameraType is (CameraModel.HK_USB or CameraModel.HK_CARD, not CameraMode.CV_MODE)
             && !requiresCloseAfterFailedOpen && !requiresCloseAfterFocusRoiRestoreFailure;
         private IntPtr handle;
-        private sealed record PreviewRegistration(Func<IntPtr, int> Register, Action Stop);
+        private sealed record PreviewRegistration(Func<IntPtr, int> Register, Action Stop)
+        {
+            public volatile bool MotorStopRequested;
+        }
         private PreviewRegistration? preview;
         private PreviewRegistration? retiringPreview;
         private bool retiredPreviewDetached;
@@ -64,6 +67,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         private readonly LocalCameraMotorSession motor;
         private readonly object focusSync = new();
         private CancellationTokenSource? focusCancellation;
+        private (PreviewRegistration Preview, CancellationTokenSource Cancellation)? vidJog;
         private bool closingRequested;
 
         public LocalCameraSession(DeviceCamera device)
@@ -534,7 +538,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 
         public void Close(bool unregisterCallback)
         {
-            RequestFocusStop();
+            RequestMotorStopForClose();
             lock (SyncRoot)
             {
                 try
@@ -574,12 +578,13 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             catch (Exception error) { log.Warn("更新本地校正预热状态失败。", error); }
         }
 
-        private void RequestFocusStop()
+        private void RequestMotorStopForClose()
         {
             lock (focusSync)
             {
                 closingRequested = true;
                 focusCancellation?.Cancel();
+                vidJog?.Cancellation.Cancel();
             }
         }
 
@@ -613,6 +618,54 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             motor.EnsureConfiguration(getMotorConfig());
             return operation(motor);
         });
+
+        internal (int Position, double? VidPosition)? JogVidMotor(Action previewOwner, bool towardMaximum, int speed,
+            CancellationToken stop, Action<int?> reportSpeed)
+        {
+            if (stop.IsCancellationRequested) return null;
+            return UseMotor<(int, double?)?>(motorSession =>
+            {
+                if (OpenedMode != TakeImageMode.Live || preview is not { } registration || registration.Stop != previewOwner)
+                    throw new InvalidOperationException("VID 连续移动需要当前相机的本地视频预览。");
+
+                using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                lock (focusSync)
+                {
+                    if (closingRequested || registration.MotorStopRequested || cancellation.IsCancellationRequested) return null;
+                    vidJog = (registration, cancellation);
+                }
+                try
+                {
+                    int position = motorSession.JogVid(towardMaximum, speed, cancellation.Token, reportSpeed);
+                    return (position, motorSession.ConvertVid(position));
+                }
+                finally { lock (focusSync) vidJog = null; }
+            }, allowLive: true);
+        }
+
+        internal int? TryReadVidJogSpeed(Action previewOwner)
+        {
+            if (!Monitor.TryEnter(SyncRoot)) return null;
+            try
+            {
+                if (disposed || !backend.LocalOwned || backend.IsCommandRunning || OpenedMode != TakeImageMode.Live
+                    || preview is not { MotorStopRequested: false } registration || registration.Stop != previewOwner
+                    || handle == IntPtr.Zero || !native.IsOpen(handle))
+                    return null;
+                return motor.TryReadVidActualVelocity();
+            }
+            finally { Monitor.Exit(SyncRoot); }
+        }
+
+        internal void StopVidMotorJogForPreview(Action? owner = null)
+        {
+            if (Volatile.Read(ref preview) is not { } registration || (owner != null && registration.Stop != owner)) return;
+            lock (focusSync)
+            {
+                registration.MotorStopRequested = true;
+                if (vidJog is { } jog && ReferenceEquals(jog.Preview, registration)) jog.Cancellation.Cancel();
+            }
+        }
 
         internal LocalAutoFocusResult AutoFocus(LocalAutoFocusSettings settings, float exposure, float gain, CancellationToken stop = default,
             Action<LocalAutoFocusFrame>? preview = null, Action<int, double?, double?>? progress = null, bool includeVid = true,
@@ -726,6 +779,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         // A replaced/closed view must not detach another view's preview.
         internal void StopPreview(Action owner, bool closeCamera)
         {
+            StopVidMotorJogForPreview(owner);
             lock (SyncRoot)
             {
                 if (preview?.Stop != owner && retiringPreview?.Stop != owner) return;
@@ -814,7 +868,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 
         public void Dispose()
         {
-            RequestFocusStop();
+            RequestMotorStopForClose();
             lock (SyncRoot)
             {
                 if (disposed) return;

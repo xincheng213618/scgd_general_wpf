@@ -55,10 +55,12 @@ internal interface ILocalCameraMotorNative
     void Configure(IntPtr handle, LocalMotorSettings settings);
     VidMotorSpeedParameters ReadVidSpeedParameters(IntPtr handle, int timeout);
     void WriteVidSpeedParameters(IntPtr handle, VidMotorSpeedParameters parameters);
-    void PrepareVidMotor(IntPtr handle, LocalMotorSettings settings);
+    int PrepareVidMotor(IntPtr handle, LocalMotorSettings settings, bool requireHalt);
     int Close(IntPtr handle);
     int SetPowerEnabled(IntPtr handle, bool enabled);
     int Move(IntPtr handle, int position, int timeout);
+    int JogVid(IntPtr handle, LocalMotorSettings settings, bool towardMaximum, int speed, CancellationToken stop, Action<int?> reportSpeed);
+    int? TryReadVidActualVelocity(IntPtr handle);
     int GetPosition(IntPtr handle, out int position, int timeout);
     int Home(IntPtr handle, LocalMotorSettings settings, out ushort statusWord, out int driveErrorCode);
     int Aperture(IntPtr handle, float aperture, int timeout);
@@ -111,22 +113,65 @@ internal sealed class LocalCameraMotorNative : ILocalCameraMotorNative
         }
     }
 
-    public void PrepareVidMotor(IntPtr handle, LocalMotorSettings settings)
+    public int PrepareVidMotor(IntPtr handle, LocalMotorSettings settings, bool requireHalt)
     {
         lock (nativeSync)
         {
-            try { LocalCameraMotorSession.Check(cvCameraCSLib.CM_PrepareVidMotorForExplicitSpeedControl(handle), "初始化 VID 电机"); }
+            int result;
+            try { result = cvCameraCSLib.CM_PrepareVidMotorForReconnect(handle, settings.Minimum, settings.Maximum, requireHalt); }
             catch (EntryPointNotFoundException error)
             {
-                throw new InvalidOperationException("相机驱动库缺少 VID 电机初始化接口，请更新 ColorVision 安装。", error);
+                throw new InvalidOperationException("相机驱动库缺少 VID 电机安全重连接口，请更新 ColorVision 安装。", error);
             }
-            LocalCameraMotorSession.Check(cvCameraCSLib.CM_SetMotorScope(handle, settings.Minimum, settings.Maximum), "设置电机行程");
+            return result == cvErrorDefine.CV_ERR_SUCCESS
+                ? cvCameraCSLib.CM_SetMotorScope(handle, settings.Minimum, settings.Maximum)
+                : result;
         }
     }
 
     public int Close(IntPtr handle) { lock (nativeSync) return cvCameraCSLib.CM_ShutDown(handle); }
     public int SetPowerEnabled(IntPtr handle, bool enabled) { lock (nativeSync) return cvCameraCSLib.CM_EnablePower(handle, enabled); }
     public int Move(IntPtr handle, int position, int timeout) { lock (nativeSync) return cvCameraCSLib.CM_MoveAbsPostion(handle, position, (uint)timeout); }
+
+    public int JogVid(IntPtr handle, LocalMotorSettings settings, bool towardMaximum, int speed, CancellationToken stop, Action<int?> reportSpeed)
+    {
+        lock (nativeSync)
+        {
+            if (stop.IsCancellationRequested) return cvErrorDefine.CV_ERR_SUCCESS;
+            bool canReport = true;
+            try
+            {
+                return cvCameraCSLib.CM_RunVidJog(handle, settings.Minimum, settings.Maximum, towardMaximum, speed,
+                    (uint)settings.Timeout, () => !canReport || stop.IsCancellationRequested ? 1 : 0, velocity =>
+                    {
+                        if (!canReport) return;
+                        try { reportSpeed(velocity); }
+                        catch (Exception error)
+                        {
+                            canReport = false;
+                            MQTTServiceBase.log.Warn("VID 实时速度回调失败，正在停止电机移动。", error);
+                        }
+                    });
+            }
+            catch (EntryPointNotFoundException error)
+            {
+                throw new InvalidOperationException("相机驱动库缺少 VID 连续移动接口，请更新 ColorVision 安装。", error);
+            }
+        }
+    }
+
+    public int? TryReadVidActualVelocity(IntPtr handle)
+    {
+        if (!Monitor.TryEnter(nativeSync)) return null;
+        try
+        {
+            int result = cvCameraCSLib.CM_ReadVidActualVelocity(handle, out int velocity, 250);
+            return result == cvErrorDefine.CV_ERR_SUCCESS ? velocity : null;
+        }
+        catch (EntryPointNotFoundException) { return null; }
+        finally { Monitor.Exit(nativeSync); }
+    }
+
     public int GetPosition(IntPtr handle, out int position, int timeout) { lock (nativeSync) return cvCameraCSLib.CM_GetPosition(handle, out position, (uint)timeout); }
     public int Home(IntPtr handle, LocalMotorSettings settings, out ushort statusWord, out int driveErrorCode)
     {
@@ -184,6 +229,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
     private static readonly ILog log = LogManager.GetLogger(typeof(LocalCameraMotorSession));
     private static readonly object ownersSync = new();
     private static readonly Dictionary<string, LocalCameraMotorSession> owners = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (int Code, string Reason)> lockedVidPorts = new(StringComparer.OrdinalIgnoreCase);
     private IntPtr handle;
     private LocalMotorSettings? connection;
     private bool ready;
@@ -210,16 +256,38 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         {
             settings.Validate();
             if (!settings.Enabled) return;
+            bool requireHalt = false;
             lock (ownersSync)
             {
+                if (lockedVidPorts.TryGetValue(settings.Port, out var lockout))
+                {
+                    if (settings.Controller != FOCUS_COMMUN.VID_SERIAL || lockout.Code != cvErrorDefine.CV_ERR_MOTOR_STOP_UNCONFIRMED)
+                        throw new InvalidOperationException(lockout.Reason);
+                    requireHalt = true;
+                }
                 if (owners.TryGetValue(settings.Port, out var owner) && !ReferenceEquals(owner, this))
                     throw new InvalidOperationException($"电机端口 {settings.Port} 已由另一台本地相机占用，请先关闭该相机。");
                 owners[settings.Port] = this;
             }
             Check(native.Open(ref handle, settings), "打开本地相机电机");
             if (handle == IntPtr.Zero) throw new InvalidOperationException("电机返回打开成功，但未建立句柄。");
-            if (settings.Controller == FOCUS_COMMUN.VID_SERIAL) native.PrepareVidMotor(handle, settings);
-            else native.Configure(handle, settings);
+            if (settings.Controller == FOCUS_COMMUN.VID_SERIAL)
+            {
+                int result = native.PrepareVidMotor(handle, settings, requireHalt);
+                if (result == cvErrorDefine.CV_ERR_MOTOR_STOP_UNCONFIRMED)
+                {
+                    const string message = "VID 电机重连时未能确认停稳及旧目标已清除，电机保持锁定。";
+                    lock (ownersSync) lockedVidPorts[settings.Port] = (result, message);
+                    throw new InvalidOperationException(message);
+                }
+                Check(result, "初始化 VID 电机");
+                if (requireHalt)
+                    lock (ownersSync) lockedVidPorts.Remove(settings.Port);
+            }
+            else
+            {
+                native.Configure(handle, settings);
+            }
             ready = true;
             openError = null;
             powerState = settings.SupportsPowerControl ? PowerState.Enabled : PowerState.Unavailable;
@@ -379,6 +447,34 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         Check(native.Move(handle, (int)target, settings.Timeout), "移动本地电机");
         return ReadPosition();
     }
+
+    internal int JogVid(bool towardMaximum, int speed, CancellationToken stop, Action<int?> reportSpeed)
+    {
+        var settings = EnsureMotionAllowed();
+        if (settings.Controller != FOCUS_COMMUN.VID_SERIAL)
+            throw new InvalidOperationException("当前电机不支持 VID 连续移动。");
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(speed);
+
+        int result = native.JogVid(handle, settings, towardMaximum, speed, stop, reportSpeed);
+        if (result is cvErrorDefine.CV_ERR_MOTOR_STOP_UNCONFIRMED or cvErrorDefine.CV_ERR_MOTOR_JOG_SPEED_RESTORE_FAILED)
+        {
+            ready = false;
+            powerState = PowerState.Unavailable;
+            openError = result == cvErrorDefine.CV_ERR_MOTOR_STOP_UNCONFIRMED
+                ? "无法确认 VID 电机已安全停止并清除移动指令。请在设备侧确认停止后关闭相机，再重新连接电机。"
+                : "VID 电机已停止，但未能确认原运行速度已恢复。请在设备侧检查速度设置后再重启软件。";
+            lock (ownersSync) lockedVidPorts[settings.Port] = (result, openError);
+            log.Error($"[VidMotorHold] Port={settings.Port} Code={result} {openError}");
+            throw new InvalidOperationException(openError);
+        }
+
+        Check(result, "连续移动 VID 电机");
+        return ReadPosition();
+    }
+
+    internal int? TryReadVidActualVelocity() => handle != IntPtr.Zero && connection?.Controller == FOCUS_COMMUN.VID_SERIAL
+        ? native.TryReadVidActualVelocity(handle)
+        : null;
 
     internal (int Position, double? VidPosition) MoveToVid(double targetMm)
     {

@@ -2874,6 +2874,10 @@
   <data name="CameraPanel_MotorJogRight" xml:space="preserve"><value>向右点动</value></data>
   <data name="CameraPanel_MotorJogStep" xml:space="preserve"><value>步长</value></data>
   <data name="CameraPanel_MotorJogStepHint" xml:space="preserve"><value>请输入正整数步长（电机位置单位）。</value></data>
+  <data name="CameraPanel_VidJogSpeed" xml:space="preserve"><value>长按速度</value></data>
+  <data name="CameraPanel_VidJogSpeedHint" xml:space="preserve"><value>请输入正整数。使用驱动器速度单位，仅用于 VID 长按移动。</value></data>
+  <data name="CameraPanel_VidActualSpeed" xml:space="preserve"><value>实时速度</value></data>
+  <data name="CameraPanel_VidActualSpeedHint" xml:space="preserve"><value>驱动器回读的实际速度。正负表示方向，— 表示暂无读数。</value></data>
   <data name="CameraPanel_MotorAperture" xml:space="preserve"><value>光圈</value></data>
   <data name="CameraPanel_MotorSetAperture" xml:space="preserve"><value>设定</value></data>
   <data name="CameraPanel_MotorHome" xml:space="preserve"><value>回原点</value></data>

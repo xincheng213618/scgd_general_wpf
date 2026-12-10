@@ -6115,6 +6115,10 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraPanel_MotorJogRight" xml:space="preserve"><value>Jog right</value></data>
   <data name="CameraPanel_MotorJogStep" xml:space="preserve"><value>Step</value></data>
   <data name="CameraPanel_MotorJogStepHint" xml:space="preserve"><value>Enter a positive integer step in motor position units.</value></data>
+  <data name="CameraPanel_VidJogSpeed" xml:space="preserve"><value>Hold speed</value></data>
+  <data name="CameraPanel_VidJogSpeedHint" xml:space="preserve"><value>Enter a positive integer in drive speed units. Applies only to continuous VID jog.</value></data>
+  <data name="CameraPanel_VidActualSpeed" xml:space="preserve"><value>Actual speed</value></data>
+  <data name="CameraPanel_VidActualSpeedHint" xml:space="preserve"><value>Speed read from the drive. The sign indicates direction. A dash means no reading is available.</value></data>
   <data name="CameraPanel_MotorAperture" xml:space="preserve"><value>Iris</value></data>
   <data name="CameraPanel_MotorSetAperture" xml:space="preserve"><value>Set</value></data>
   <data name="CameraPanel_MotorHome" xml:space="preserve"><value>Home</value></data>

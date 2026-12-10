@@ -31,10 +31,28 @@ public partial class cvCameraCSLib
     public static extern int CM_PrepareVidMotorForExplicitSpeedControl(IntPtr handle);
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
+    public static extern int CM_PrepareVidMotorForReconnect(IntPtr handle, int minimum, int maximum,
+        [MarshalAs(UnmanagedType.Bool)] bool requireHalt);
+
+    [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
     public static extern int CM_SetMotorScope(IntPtr handle, int minPosition, int maxPosition);
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
     public static extern int CM_MoveAbsPostion(IntPtr handle, int position, uint timeout);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    public delegate int VidMoveShouldStop();
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    public delegate void VidJogSpeedCallback(int velocity);
+
+    [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
+    public static extern int CM_RunVidJog(IntPtr handle, int minimum, int maximum,
+        [MarshalAs(UnmanagedType.Bool)] bool towardMaximum, int speed, uint timeout,
+        VidMoveShouldStop shouldStop, VidJogSpeedCallback reportSpeed);
+
+    [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
+    public static extern int CM_ReadVidActualVelocity(IntPtr handle, out int velocity, uint timeout);
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
     public static extern int CM_GetPosition(IntPtr handle, out int position, uint timeout);

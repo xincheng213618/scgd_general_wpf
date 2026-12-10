@@ -21,6 +21,98 @@ public class LocalCameraMotorTests
         MotorConfig = new MotorConfig { IsUseMotor = true, IsCameraLinkage = true, SzComName = port, MaxPosition = 1000 }
     };
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ContinuousVidJogStopsOnReleaseOrClosePreview(bool closePreview)
+    {
+        var config = Configuration("COM793");
+        config.MotorConfig.eFOCUSCOMMUN = FOCUS_COMMUN.VID_SERIAL;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new CancellationTokenSource();
+        var speeds = new List<int?>();
+        var motor = new FakeMotor
+        {
+            JogResponse = (settings, towardMaximum, speed, stop, reportSpeed) =>
+            {
+                Assert.True(towardMaximum);
+                Assert.Equal(1000, settings.Maximum);
+                Assert.Equal(10000, speed);
+                reportSpeed(6234);
+                started.SetResult();
+                Assert.True(stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(10)));
+                reportSpeed(0);
+                return cvErrorDefine.CV_ERR_SUCCESS;
+            },
+            Position = 300
+        };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: motor);
+        session.Open("camera", TakeImageMode.Live, 8);
+        Action owner = () => { };
+        session.RegisterPreview(_ => cvErrorDefine.CV_ERR_SUCCESS, owner);
+
+        var move = Task.Run(() => session.JogVidMotor(owner, towardMaximum: true, 10000, release.Token, speeds.Add));
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Null(session.TryReadVidJogSpeed(owner));
+            if (closePreview) await Task.Run(() => session.StopPreview(owner, closeCamera: false)).WaitAsync(TimeSpan.FromSeconds(5));
+            else release.Cancel();
+
+            Assert.Equal(300, (await move.WaitAsync(TimeSpan.FromSeconds(5)))?.Position);
+            Assert.Equal(!closePreview, session.HasRegisteredPreview);
+            Assert.Equal(0, motor.Moves);
+            Assert.Equal(new int?[] { 6234, 0 }, speeds);
+            if (!closePreview)
+            {
+                motor.VidActualVelocity = -847;
+                Assert.Equal(-847, session.TryReadVidJogSpeed(owner));
+                Assert.Null(session.TryReadVidJogSpeed(() => { }));
+            }
+        }
+        finally { release.Cancel(); }
+    }
+
+    [Fact]
+    public void UnconfirmedVidStopRequiresVerifiedRecoveryOnReconnect()
+    {
+        var config = Configuration("COM797");
+        config.MotorConfig.eFOCUSCOMMUN = FOCUS_COMMUN.VID_SERIAL;
+        var reconnectRequests = new List<bool>();
+        bool canRecover = false;
+        var motor = new FakeMotor
+        {
+            JogResponse = (_, _, _, _, _) => cvErrorDefine.CV_ERR_MOTOR_STOP_UNCONFIRMED,
+            PrepareVidResponse = requireHalt =>
+            {
+                reconnectRequests.Add(requireHalt);
+                return requireHalt && !canRecover ? cvErrorDefine.CV_ERR_MOTOR_STOP_UNCONFIRMED : cvErrorDefine.CV_ERR_SUCCESS;
+            }
+        };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: motor);
+        session.Open("camera", TakeImageMode.Live, 8);
+        Action owner = () => { };
+        session.RegisterPreview(_ => cvErrorDefine.CV_ERR_SUCCESS, owner);
+
+        Assert.Throws<InvalidOperationException>(() => session.JogVidMotor(owner, towardMaximum: false, 10000, CancellationToken.None, _ => { }));
+        Assert.Throws<InvalidOperationException>(() => session.UseMotor(m => m.Move(10, absolute: false), allowLive: true));
+        Assert.Null(session.MotorPowerEnabled);
+        Assert.Equal(0, motor.Moves);
+        session.Close(unregisterCallback: true);
+        Assert.Throws<InvalidOperationException>(() => session.Open("camera", TakeImageMode.Live, 8));
+        Assert.Equal(new[] { false, true }, reconnectRequests);
+        Assert.Null(session.MotorPowerEnabled);
+        Assert.Equal(0, motor.Moves);
+
+        canRecover = true;
+        session.Open("camera", TakeImageMode.Live, 8);
+        Assert.True(session.MotorPowerEnabled);
+        Assert.Equal(new[] { false, true, true }, reconnectRequests);
+        session.Close(unregisterCallback: true);
+        session.Open("camera", TakeImageMode.Live, 8);
+        Assert.Equal(new[] { false, true, true, false }, reconnectRequests);
+    }
+
     [Fact]
     public void CameraOwnsConfiguredMotorAndReusesItUntilClose()
     {
@@ -954,8 +1046,11 @@ public class LocalCameraMotorTests
         internal LocalMotorSettings? Settings;
         internal VidMotorSpeedParameters? ActiveVidSpeedParameters;
         internal Func<VidMotorSpeedParameters, VidMotorSpeedParameters>? VidWriteResponse;
+        internal Func<bool, int>? PrepareVidResponse;
         internal Action? BeforeVidRead;
         internal Func<int, int>? MoveResponse;
+        internal Func<LocalMotorSettings, bool, int, CancellationToken, Action<int?>, int>? JogResponse;
+        internal int? VidActualVelocity;
         internal Func<(int Position, int Code)>? PositionResponse;
         internal Action? OnSample;
         internal Action<Action<LocalAutoFocusFrame>?>? OnPreview;
@@ -977,11 +1072,18 @@ public class LocalCameraMotorTests
             ActiveVidSpeedParameters = VidWriteResponse?.Invoke(parameters) ?? parameters;
         }
 
-        public void PrepareVidMotor(IntPtr handle, LocalMotorSettings settings) => Configure(handle, settings);
+        public int PrepareVidMotor(IntPtr handle, LocalMotorSettings settings, bool requireHalt)
+        {
+            Configure(handle, settings);
+            return PrepareVidResponse?.Invoke(requireHalt) ?? cvErrorDefine.CV_ERR_SUCCESS;
+        }
 
         public int Close(IntPtr handle) { Closes++; Events.Add("close"); return CloseResult; }
         public int SetPowerEnabled(IntPtr handle, bool enabled) { PowerCommands.Add(enabled); return PowerResult; }
         public int Move(IntPtr handle, int position, int timeout) { Moves++; Position = position; return MoveResponse?.Invoke(position) ?? MoveResult; }
+        public int JogVid(IntPtr handle, LocalMotorSettings settings, bool towardMaximum, int speed, CancellationToken stop, Action<int?> reportSpeed)
+            => JogResponse!(settings, towardMaximum, speed, stop, reportSpeed);
+        public int? TryReadVidActualVelocity(IntPtr handle) => VidActualVelocity;
         public int GetPosition(IntPtr handle, out int position, int timeout)
         {
             (position, int code) = PositionResponse?.Invoke() ?? (Position, 1);

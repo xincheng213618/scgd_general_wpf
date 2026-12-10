@@ -118,6 +118,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public double OpenTime { get; set; } = 10;
         public double CloseTime { get; set; } = 10;
         public double LocalVideoOpenTime { get; set; } = 3000;
+        [Browsable(false)]
+        public int VidJogSpeed
+        {
+            get => _vidJogSpeed;
+            set { if (value > 0) SetProperty(ref _vidJogSpeed, value); }
+        }
+        private int _vidJogSpeed = 10000;
 
         [LocalizedDisplayName(nameof(Properties.Resources.Camera_RoiRegion))]
         public Rect LocalVideoRoi
@@ -397,6 +404,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.MoveToVidButton.Click += MoveToVid_Click;
             Capture.JogLeftButton.Click += JogMotor_Click;
             Capture.JogRightButton.Click += JogMotor_Click;
+            InitializeVidMotorJog();
             Capture.ApertureButton.Click += Move1_Click;
             Capture.HomeButton.Click += GoHome_Click;
             Capture.MotorSpeedSettingsButton.Click += MotorSpeedSettings_Click;
@@ -991,6 +999,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         {
             if (IsDisposed) return;
             if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RefreshPanelState); return; }
+            if (_vidJogPress != null && !CanHoldVidJog) StopVidJogPress();
             bool previewing = DisplayCameraConfig.IsLocalVideoOpen;
             bool panelOperating = _isOpeningLocalVideo || _panelOperation != null;
             bool readingPosition = _panelOperation?.MsgSend?.EventName == "GetPosition";
@@ -1050,6 +1059,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.AutoExposureND.Visibility = Visible(Device.Config.IsAutoExpWithND || (state.ShowServiceSettings && Device.Config.CFW.IsNDPort));
             Preview.Visibility = Visible(previewing);
             Preview.IsEnabled = !state.Busy;
+            RefreshVidJogPanel(state.Busy);
         }
 
         private void TrackPanelOperation(MsgRecord record)
@@ -1068,6 +1078,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Dispatcher.BeginInvoke(async () =>
             {
                 if (!ReferenceEquals(_panelOperation, sender)) return;
+                if (sender is MsgRecord completed && completed.MsgSend.EventName == DeviceCamera.VidMotorJogEvent) EndVidJog();
                 bool canceledByUser = state == MsgRecordState.Fail && _panelAutoFocusCancellation?.IsCancellationRequested == true
                     && sender is MsgRecord canceled && canceled.MsgReturn.Code == DeviceCamera.LocalAutoFocusCanceledCode;
                 bool resumePreview = _resumeLocalVideoAfterAutoFocus && !_sharedVideoActive && Device.CameraBackend.LocalOwned;
@@ -1080,7 +1091,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     await StartLocalVideoPreviewAsync(restoreSharedPreview: true);
                 else RefreshPanelState();
                 if (!IsDisposed && !canceledByUser && state == MsgRecordState.Fail && sender is MsgRecord failed
-                    && failed.MsgSend.EventName is "Move" or "MoveDiaphragm" or "GoHome" or "GetPosition" or "AutoFocus" or "SetMotorPower")
+                    && failed.MsgSend.EventName is "Move" or "MoveDiaphragm" or "GoHome" or "GetPosition" or "AutoFocus" or "SetMotorPower" or DeviceCamera.VidMotorJogEvent)
                     MessageBox.Show(Application.Current.GetActiveWindow(), failed.MsgReturn.Message, "ColorVision");
             });
         }
@@ -1487,7 +1498,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void JogMotor_Click(object sender, RoutedEventArgs e)
         {
-            if (IsDisposed || !Capture.IsEnabled || _panelOperation != null || _isOpeningLocalVideo) return;
+            if (sender is Button button) JogMotor(button);
+        }
+
+        private void JogMotor(Button button)
+        {
+            if (IsDisposed || !button.IsEnabled || _panelOperation != null || _isOpeningLocalVideo) return;
             if (!int.TryParse(Capture.JogStepBox.Text, out int step) || step <= 0)
             {
                 MessageBox.Show(Application.Current.GetActiveWindow(), EngineLocalization.Get("CameraPanel_MotorJogStepHint"), "ColorVision");
@@ -1496,7 +1512,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 return;
             }
 
-            int offset = ReferenceEquals(sender, Capture.JogLeftButton) ? -step : step;
+            int offset = ReferenceEquals(button, Capture.JogLeftButton) ? -step : step;
             TrackPanelOperation(Device.MoveMotorAndCaptureLocally(offset, absolute: false));
         }
 
@@ -1697,6 +1713,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void DisposeCore()
         {
+            EndVidJog();
             _localVideoTimer.Stop();
             _previewParameterUpdates.Dispose();
             Device.ConfigChanged -= Device_ConfigChanged;
@@ -1808,6 +1825,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         {
             if (IsDisposed || !DisplayCameraConfig.IsLocalVideoOpen) return;
             UpdateLocalVideoReadout(Device.ExistingView);
+            _ = RefreshIdleVidMotorSpeedAsync();
             if (!_sharedVideoActive || _isOpeningLocalVideo || _panelOperation != null) return;
             var action = _localVideoWatchdog.Check(Environment.TickCount64, DisplayCameraConfig.ExpTime, out long lastFrameAt);
             if (!_localVideoWatchdog.IsRecovering && LocalVideoStatus.Visibility == Visibility.Visible) SetLocalVideoStatus(null);

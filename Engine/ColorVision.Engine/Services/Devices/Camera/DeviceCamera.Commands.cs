@@ -19,6 +19,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
     public partial class DeviceCamera
     {
         internal const int LocalAutoFocusCanceledCode = -2;
+        internal const string VidMotorJogEvent = "JogVidMotor";
         private object? motorMovePreviewSync;
         private CancellationTokenSource? motorMovePreview;
         private long motorMovePreviewVersion;
@@ -38,7 +39,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Task? pendingCommand = null;
             try
             {
-                if (closing) pendingCommand = CameraBackend.BeginLocalClose();
+                if (closing)
+                {
+                    pendingCommand = CameraBackend.BeginLocalClose();
+                    LocalCameraSession.StopVidMotorJogForPreview();
+                }
                 else CameraBackend.BeginLocalCommand();
             }
             catch (Exception ex) { reservationError = ex; }
@@ -120,6 +125,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
         });
 
         internal MsgRecord MoveToVidLocally(double targetMm) => RunLocalMotorMove(motor => motor.MoveToVid(targetMm));
+
+        internal MsgRecord JogVidMotorLocally(Action previewOwner, bool towardMaximum, int speed, CancellationToken stop, Action<int?> reportSpeed) =>
+            RunLocalCommand(VidMotorJogEvent, () =>
+            {
+                var reached = LocalCameraSession.JogVidMotor(previewOwner, towardMaximum, speed, stop, reportSpeed);
+                return reached is { } result ? CompleteMotorMove(result.Position, result.VidPosition, capturePreview: false) : null;
+            });
 
         private MsgRecord RunLocalMotorMove(Func<LocalCameraMotorSession, (int Position, double? VidPosition)> move) => RunLocalCommand("Move", () =>
         {
