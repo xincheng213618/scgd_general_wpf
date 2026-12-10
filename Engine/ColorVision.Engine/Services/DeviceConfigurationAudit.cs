@@ -9,9 +9,14 @@ using System.Linq;
 
 namespace ColorVision.Engine.Services;
 
+internal enum DeviceConfigurationAuditMode { Disabled, Plaintext, Redacted }
+
 internal sealed class DeviceConfigurationAudit(object displayConfig, IReadOnlyList<string> properties)
 {
+    // Code only. Plaintext includes credentials in application logs and any feedback containing them.
+    internal static DeviceConfigurationAuditMode Mode { get; set; } = DeviceConfigurationAuditMode.Disabled;
     private static readonly ILog Log = LogManager.GetLogger(typeof(DeviceConfigurationAudit));
+    private static bool IsRecording => Mode != DeviceConfigurationAuditMode.Disabled && Log.IsInfoEnabled;
     private readonly JObject? before = ReadDisplaySettings(displayConfig, properties);
 
     internal void SaveDisplaySettings(string deviceCode, IConfigService configService)
@@ -23,40 +28,62 @@ internal sealed class DeviceConfigurationAudit(object displayConfig, IReadOnlyLi
         else configService.Save<DisplayConfigManager>();
     }
 
-    internal void LogDisplayChanges(string deviceCode) =>
-        LogChanges(deviceCode, displayConfig.GetType().Name, before, ReadDisplaySettings(displayConfig, properties));
-
-    internal static void LogSavedDeviceConfig(SysResourceModel resource, Type configType, string? previousValue, string previousName, string previousCode)
+    internal void LogDisplayChanges(string deviceCode)
     {
-        if (!Log.IsInfoEnabled || string.Equals(previousValue, resource.Value, StringComparison.Ordinal)) return;
-
-        JObject? ReadConfig(string? json, string name, string code) => Snapshot(() =>
-        {
-            var config = (DeviceServiceConfig)Activator.CreateInstance(configType)!;
-            if (!string.IsNullOrWhiteSpace(json)) JsonConvert.PopulateObject(json, config, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore });
-            config.Name = name;
-            config.Code = code;
-            return JObject.FromObject(config);
-        });
-
-        LogChanges(resource.Code, configType.Name, ReadConfig(previousValue, previousName, previousCode), ReadConfig(resource.Value, resource.Name, resource.Code));
+        if (before != null && ReadDisplaySettings(displayConfig, properties) is { } after)
+            LogChanges(deviceCode, "DisplayConfig", displayConfig.GetType().Name, before, after);
     }
 
-    private static JObject? ReadDisplaySettings(object config, IReadOnlyList<string> properties) => Snapshot(() =>
+    // Capture the row used by the write, not the potentially stale editor. Invoke only after commit.
+    internal static Action? PrepareSave(DeviceService device, SysResourceModel row, string? value, string source,
+        string? code = null, string? name = null)
     {
-        var settings = new JObject();
-        foreach (string property in properties)
-        {
-            object? value = config.GetType().GetProperty(property)!.GetValue(config);
-            settings[property] = value == null ? JValue.CreateNull() : JToken.FromObject(value);
-        }
-        return settings;
-    });
+        if (!IsRecording || device.ConfigurationIdentity is not DeviceServiceConfig config) return null;
+        var (id, oldCode, oldName, previous) = (row.Id, row.Code, row.Name, row.Value);
+        code ??= oldCode;
+        name ??= oldName;
+        if (previous == value && oldCode == code && oldName == name) return null;
 
-    private static JObject? Snapshot(Func<JObject> read)
+        string section = config.GetType().Name;
+        bool cachedJsonMatched = string.Equals(device.SysResourceModel.Value, previous, StringComparison.Ordinal);
+        return () =>
+        {
+            if (!IsRecording) return;
+            try
+            {
+                LogChanges(code, source, section, ReadStored(previous, oldCode, oldName), ReadStored(value, code, name), id, cachedJsonMatched);
+            }
+            catch (Exception ex)
+            {
+                // A diagnostic failure cannot turn a committed write into a failed save.
+                Log.Warn($"Cannot audit saved device configuration. ResourceId={id}, Source={source}, Error={ex.GetType().Name}.");
+            }
+        };
+    }
+
+    private static JObject ReadStored(string? json, string? code, string? name)
     {
-        if (!Log.IsInfoEnabled) return null;
-        try { return read(); }
+        // Preserve retired/unknown fields and ISO-looking command strings without applying model defaults.
+        var settings = string.IsNullOrWhiteSpace(json) ? new JObject()
+            : JsonConvert.DeserializeObject<JObject>(json, new JsonSerializerSettings { DateParseHandling = DateParseHandling.None }) ?? new JObject();
+        settings[nameof(BaseConfig.Code)] = code;
+        settings[nameof(BaseConfig.Name)] = name;
+        return settings;
+    }
+
+    private static JObject? ReadDisplaySettings(object config, IReadOnlyList<string> properties)
+    {
+        if (!IsRecording) return null;
+        try
+        {
+            var settings = new JObject();
+            foreach (string property in properties)
+            {
+                object? value = config.GetType().GetProperty(property)!.GetValue(config);
+                settings[property] = value == null ? JValue.CreateNull() : JToken.FromObject(value);
+            }
+            return settings;
+        }
         catch (Exception ex)
         {
             Log.Debug($"Cannot snapshot device settings ({ex.GetType().Name}).");
@@ -64,32 +91,63 @@ internal sealed class DeviceConfigurationAudit(object displayConfig, IReadOnlyLi
         }
     }
 
-    private static void LogChanges(string deviceCode, string section, JObject? before, JObject? after)
+    private static void LogChanges(string? deviceCode, string source, string section, JObject before, JObject after,
+        int? resourceId = null, bool? cachedJsonMatched = null)
     {
-        if (before == null || after == null) return;
+        var mode = Mode;
+        if (mode == DeviceConfigurationAuditMode.Disabled) return;
         var changes = new JArray();
-        foreach (string name in before.Properties().Concat(after.Properties()).Select(p => p.Name).Distinct())
-        {
-            if (JToken.DeepEquals(before[name], after[name])) continue;
-            changes.Add(new JObject
-            {
-                ["Setting"] = $"{section}.{name}",
-                ["PreviousValue"] = ForLog(name, before[name]),
-                ["Value"] = ForLog(name, after[name])
-            });
-        }
+        CompareObject(before, after);
         if (changes.Count == 0) return;
         Log.Info(new JObject
         {
             ["Event"] = "SettingsChanged",
             ["DeviceCode"] = deviceCode,
+            ["ResourceId"] = resourceId,
+            ["CachedJsonMatched"] = cachedJsonMatched,
+            ["Source"] = source,
             ["Changes"] = changes
         }.ToString(Formatting.None));
+
+        void CompareObject(JObject left, JObject right)
+        {
+            foreach (string name in left.Properties().Concat(right.Properties()).Select(p => p.Name).Distinct())
+                Compare(name, left[name], right[name]);
+        }
+
+        void Compare(string name, JToken? left, JToken? right)
+        {
+            if (JToken.DeepEquals(left, right)) return;
+            if (mode == DeviceConfigurationAuditMode.Plaintext)
+            {
+                if (left is JObject oldObject && right is JObject newObject)
+                {
+                    CompareObject(oldObject, newObject);
+                    return;
+                }
+                // Keep both complete arrays for insertions/removals so the original order is recoverable.
+                if (left is JArray oldArray && right is JArray newArray && oldArray.Count == newArray.Count)
+                {
+                    for (int i = 0; i < oldArray.Count; i++) Compare(name, oldArray[i], newArray[i]);
+                    return;
+                }
+            }
+
+            string path = (right ?? left)!.Path;
+            changes.Add(new JObject
+            {
+                ["Setting"] = path.StartsWith('[') ? section + path : $"{section}.{path}",
+                ["Operation"] = left == null ? "Added" : right == null ? "Removed" : "Modified",
+                ["PreviousValue"] = ForLog(name, left, mode),
+                ["Value"] = ForLog(name, right, mode)
+            });
+        }
     }
 
-    private static JToken ForLog(string name, JToken? value) =>
-        CopilotBusinessContextBuilder.IsSensitivePropertyName(name)
-            || value?.Type is not (null or JTokenType.Null or JTokenType.Boolean or JTokenType.Integer or JTokenType.Float)
+    private static JToken ForLog(string name, JToken? value, DeviceConfigurationAuditMode mode) =>
+        mode == DeviceConfigurationAuditMode.Redacted &&
+            (CopilotBusinessContextBuilder.IsSensitivePropertyName(name)
+                || value?.Type is not (null or JTokenType.Null or JTokenType.Boolean or JTokenType.Integer or JTokenType.Float))
             ? new JValue("[REDACTED]")
             : value?.DeepClone() ?? JValue.CreateNull();
 }

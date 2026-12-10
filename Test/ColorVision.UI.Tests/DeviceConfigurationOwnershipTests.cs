@@ -5,6 +5,7 @@ using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.CfwPort;
+using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Types;
 using ColorVision.Themes;
 using ColorVision.UI;
@@ -29,67 +30,192 @@ public sealed class DeviceConfigurationOwnershipTests
 {
     private const string OriginalCode = "offline-config-owner";
 
-    [Fact]
-    public void DeviceConfigurationAuditRecordsPersistedChangesAndRedactsLicenseValues() => AsAdministrator(() =>
+    private static void WithAudit(Action<MemoryAppender, ConfigHandler> verify) => AsAdministrator(() =>
     {
-        using var fixture = new Fixture(ServiceTypes.FilterWheel);
+        var previousMode = DeviceConfigurationAudit.Mode;
         var previousConfig = ConfigService.Instance;
         var handler = new ConfigHandler { IsAutoSave = false };
         TestEnvironment.SetConfig(handler);
         var logger = (Logger)LogManager.GetLogger(typeof(DeviceConfigurationAudit)).Logger;
-        var hierarchy = (Hierarchy)logger.Repository;
+        var hierarchy = Assert.IsType<Hierarchy>(logger.Repository);
         bool wasConfigured = hierarchy.Configured;
         var previousLevel = logger.Level;
         var appender = new MemoryAppender();
         hierarchy.Configured = true;
         logger.Level = Level.Info;
         logger.AddAppender(appender);
-        try
-        {
-            using var device = new DeviceCfwPort(fixture.ReadRow("original"))
-            {
-                ResultDatabaseEndpoint = fixture.Original, RestartRequest = fixture.RecordRestart
-            };
-            device.CommitConfiguration(() =>
-            {
-                device.Config.IsAutoOpen = false;
-                device.Config.SN = "license-value-must-not-appear";
-            });
-            var audit = new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
-            device.DisplayConfig.UseLocalCfwPort = true;
-            audit.SaveDisplaySettings(device.Code, handler);
-            new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)])
-                .SaveDisplaySettings(device.Code, handler);
-            var failedSave = new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
-            File.WriteAllText(handler.ConfigFilePath, string.Empty);
-            device.DisplayConfig.UseLocalCfwPort = false;
-            failedSave.SaveDisplaySettings(device.Code, handler);
-
-            var events = appender.GetEvents().Select(entry => JObject.Parse(entry.RenderedMessage)).ToArray();
-            Assert.Equal(2, events.Length);
-            Assert.All(events, entry =>
-            {
-                Assert.Equal("SettingsChanged", entry.Value<string>("Event"));
-                Assert.Equal(OriginalCode, entry.Value<string>("DeviceCode"));
-            });
-            var serviceChanges = Assert.IsType<JArray>(events[0]["Changes"]).ToDictionary(change => change.Value<string>("Setting")!);
-            Assert.Equal(2, serviceChanges.Count);
-            Assert.True(serviceChanges["ConfigCfwPort.IsAutoOpen"].Value<bool>("PreviousValue"));
-            Assert.False(serviceChanges["ConfigCfwPort.IsAutoOpen"].Value<bool>("Value"));
-            Assert.Equal("[REDACTED]", serviceChanges["ConfigCfwPort.SN"].Value<string>("Value"));
-            var displayChange = Assert.Single(Assert.IsType<JArray>(events[1]["Changes"]));
-            Assert.Equal("DisplayCfwPortConfig.UseLocalCfwPort", displayChange.Value<string>("Setting"));
-            Assert.False(displayChange.Value<bool>("PreviousValue"));
-            Assert.True(displayChange.Value<bool>("Value"));
-        }
+        try { verify(appender, handler); }
         finally
         {
+            DeviceConfigurationAudit.Mode = previousMode;
             logger.RemoveAppender(appender);
             appender.Close();
             logger.Level = previousLevel;
             hierarchy.Configured = wasConfigured;
             TestEnvironment.SetConfig(previousConfig);
         }
+    });
+
+    [Fact]
+    public void DeviceAuditIsOffByDefaultAndDoesNotPreventEitherSave() => WithAudit((appender, handler) =>
+    {
+        Assert.Equal(DeviceConfigurationAuditMode.Disabled, DeviceConfigurationAudit.Mode);
+        using var fixture = new Fixture(ServiceTypes.FilterWheel);
+        using var device = new DeviceCfwPort(fixture.ReadRow("original"))
+        {
+            ResultDatabaseEndpoint = fixture.Original, RestartRequest = fixture.RecordRestart
+        };
+        device.CommitConfiguration(() => device.Config.SzComName = "COM19");
+        var audit = new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
+        device.DisplayConfig.UseLocalCfwPort = true;
+        audit.SaveDisplaySettings(device.Code, handler);
+
+        Assert.Equal("COM19", JObject.Parse(fixture.ReadRow("original").Value!).Value<string>("SzComName"));
+        Assert.Contains(nameof(DisplayCfwPortConfig.UseLocalCfwPort), File.ReadAllText(handler.ConfigFilePath));
+        Assert.Empty(appender.GetEvents());
+    });
+
+    [Fact]
+    public void DeviceAuditShowsStoredShutterFieldsEvenWhenTheEditorWasStale() => WithAudit((appender, _) =>
+    {
+        DeviceConfigurationAudit.Mode = DeviceConfigurationAuditMode.Plaintext;
+        using var fixture = new Fixture(ServiceTypes.Spectrum);
+        using var device = new DeviceService<ConfigSpectrum>(fixture.ReadRow("original"))
+        {
+            ResultDatabaseEndpoint = fixture.Original, RestartRequest = fixture.RecordRestart
+        };
+        device.Config.ShutterCfg.Addr = "COM10";
+        device.Config.ServiceToken = "test-new-token";
+        device.Config.SN = "test-new-license";
+        var stored = JObject.FromObject(device.Config);
+        stored["ShutterCfg"]!["OpenCmd"] = "b";
+        stored["ShutterCfg"]!["CloseCmd"] = "a";
+        stored["ShutterCfg"]!["DelayTime"] = 5000;
+        stored["ServiceToken"] = "test-old-token";
+        stored["SN"] = "test-old-license";
+        fixture.WriteConfiguration(stored.ToString(Formatting.None));
+
+        device.CommitConfiguration();
+        device.SaveConfig();
+
+        var entry = JObject.Parse(Assert.Single(appender.GetEvents()).RenderedMessage!);
+        Assert.Equal(device.SysResourceModel.Id, entry.Value<int>("ResourceId"));
+        Assert.Equal("TrySaveConfiguration", entry.Value<string>("Source"));
+        Assert.False(entry.Value<bool?>("CachedJsonMatched"));
+        var changes = ((JArray)entry["Changes"]!).ToDictionary(c => c.Value<string>("Setting")!);
+        Assert.Equal(5, changes.Count);
+        void Check(string key, string oldValue, string newValue)
+        {
+            var change = changes["ConfigSpectrum." + key];
+            Assert.Equal("Modified", change.Value<string>("Operation"));
+            Assert.Equal(oldValue, change.Value<string>("PreviousValue"));
+            Assert.Equal(newValue, change.Value<string>("Value"));
+        }
+        Check("ShutterCfg.OpenCmd", "b", "a");
+        Check("ShutterCfg.CloseCmd", "a", "b");
+        Check("ServiceToken", "test-old-token", "test-new-token");
+        Check("SN", "test-old-license", "test-new-license");
+        var delay = changes["ConfigSpectrum.ShutterCfg.DelayTime"];
+        Assert.Equal(5000, delay.Value<int>("PreviousValue"));
+        Assert.Equal(1000, delay.Value<int>("Value"));
+    });
+
+    [Fact]
+    public void DeviceAuditDistinguishesMissingNullAndIndexedValuesAndSkipsConflicts() => WithAudit((appender, _) =>
+    {
+        DeviceConfigurationAudit.Mode = DeviceConfigurationAuditMode.Plaintext;
+        using var fixture = new Fixture();
+        using var device = fixture.CreateDevice();
+        var target = device.CaptureConfigurationTarget();
+        fixture.WriteConfiguration("""{"Old":null,"Groups":[{"File":"old.dat"}],"List":[1]}""");
+        Assert.True(target.TrySave(device, _ => """{"New":null,"Groups":[{"File":"new.dat"}],"List":[1,2]}"""));
+        Assert.False(target.TrySave(device, _ =>
+        {
+            fixture.WriteConfiguration("""{"AnotherWriter":true}""");
+            return """{"NotCommitted":true}""";
+        }));
+
+        var entry = JObject.Parse(Assert.Single(appender.GetEvents()).RenderedMessage!);
+        Assert.Equal(nameof(DeviceAuditDistinguishesMissingNullAndIndexedValuesAndSkipsConflicts), entry.Value<string>("Source"));
+        var changes = ((JArray)entry["Changes"]!).ToDictionary(c => c.Value<string>("Setting")!);
+        Assert.Equal("Removed", changes["OfflineConfiguration.Old"].Value<string>("Operation"));
+        Assert.Equal("Added", changes["OfflineConfiguration.New"].Value<string>("Operation"));
+        Assert.Equal("old.dat", changes["OfflineConfiguration.Groups[0].File"].Value<string>("PreviousValue"));
+        Assert.Equal("new.dat", changes["OfflineConfiguration.Groups[0].File"].Value<string>("Value"));
+        Assert.True(JToken.DeepEquals(new JArray(1, 2), changes["OfflineConfiguration.List"]["Value"]));
+    });
+
+    [Fact]
+    public void LocalAuditRecordsRenameAndCommittedBatchOnly() => WithAudit((appender, _) =>
+    {
+        DeviceConfigurationAudit.Mode = DeviceConfigurationAuditMode.Plaintext;
+        using var fixture = new Fixture();
+        var store = new SysResourceDao(new LocalTemplateStore(fixture.PathFor("local-audit")), () => false);
+        var row = Resource("original");
+        store.Save(row);
+        using var device = new DeviceService<OfflineConfiguration>(row) { LocalConfigurationResourceDao = store };
+        var target = device.CaptureConfigurationTarget();
+        device.RenameDevice("renamed", target);
+        Assert.True(DeviceConfigurationTarget.TrySaveBatch([(device, target)], (_, _) =>
+            """{"Name":"renamed","Note":"2026-12-10T12:00:00.000Z"}""", out var changed));
+        Assert.Same(device, Assert.Single(changed));
+        Assert.True(DeviceConfigurationTarget.TrySaveBatch([(device, target)], (_, json) => json!, out var noChanges));
+        Assert.Empty(noChanges);
+
+        var events = appender.GetEvents().Select(entry => JObject.Parse(entry.RenderedMessage!)).ToArray();
+        Assert.Equal(2, events.Length);
+        Assert.Equal("RenameDevice", events[0].Value<string>("Source"));
+        var rename = Assert.Single((JArray)events[0]["Changes"]!);
+        Assert.Equal("original name", rename.Value<string>("PreviousValue"));
+        Assert.Equal("renamed", rename.Value<string>("Value"));
+        Assert.True(events[1].Value<bool?>("CachedJsonMatched"));
+        Assert.Equal("TrySaveBatch", events[1].Value<string>("Source"));
+        var note = Assert.Single((JArray)events[1]["Changes"]!);
+        Assert.Equal("OfflineConfiguration.Note", note.Value<string>("Setting"));
+        Assert.Contains("2026-12-10T12:00:00.000Z", appender.GetEvents()[1].RenderedMessage);
+    });
+
+    [Fact]
+    public void DeviceConfigurationAuditRecordsPersistedChangesAndRedactsLicenseValues() => WithAudit((appender, handler) =>
+    {
+        DeviceConfigurationAudit.Mode = DeviceConfigurationAuditMode.Redacted;
+        using var fixture = new Fixture(ServiceTypes.FilterWheel);
+        fixture.WriteConfiguration(JsonConvert.SerializeObject(new ConfigCfwPort()));
+        using var device = new DeviceCfwPort(fixture.ReadRow("original"))
+        {
+            ResultDatabaseEndpoint = fixture.Original, RestartRequest = fixture.RecordRestart
+        };
+        device.CommitConfiguration(() =>
+        {
+            device.Config.IsAutoOpen = false;
+            device.Config.SN = "license-value-must-not-appear";
+        });
+        var audit = new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
+        device.DisplayConfig.UseLocalCfwPort = true;
+        audit.SaveDisplaySettings(device.Code, handler);
+        new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)])
+            .SaveDisplaySettings(device.Code, handler);
+        var failedSave = new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
+        File.WriteAllText(handler.ConfigFilePath, string.Empty);
+        device.DisplayConfig.UseLocalCfwPort = false;
+        failedSave.SaveDisplaySettings(device.Code, handler);
+
+        var events = appender.GetEvents().Select(entry => JObject.Parse(entry.RenderedMessage!)).ToArray();
+        Assert.Equal(2, events.Length);
+        Assert.All(events, entry =>
+        {
+            Assert.Equal("SettingsChanged", entry.Value<string>("Event"));
+            Assert.Equal(OriginalCode, entry.Value<string>("DeviceCode"));
+        });
+        var serviceChanges = Assert.IsType<JArray>(events[0]["Changes"]).ToDictionary(change => change.Value<string>("Setting")!);
+        Assert.Equal(2, serviceChanges.Count);
+        Assert.True(serviceChanges["ConfigCfwPort.IsAutoOpen"].Value<bool>("PreviousValue"));
+        Assert.False(serviceChanges["ConfigCfwPort.IsAutoOpen"].Value<bool>("Value"));
+        Assert.Equal("[REDACTED]", serviceChanges["ConfigCfwPort.SN"].Value<string>("Value"));
+        var displayChange = Assert.Single(Assert.IsType<JArray>(events[1]["Changes"]));
+        Assert.Equal("DisplayCfwPortConfig.UseLocalCfwPort", displayChange.Value<string>("Setting"));
+        Assert.False(displayChange.Value<bool>("PreviousValue"));
+        Assert.True(displayChange.Value<bool>("Value"));
     });
 
     [Theory]

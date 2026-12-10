@@ -18,6 +18,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -83,19 +84,22 @@ namespace ColorVision.Engine.Services
             return true;
         }
 
-        internal bool TrySave(DeviceService current, Func<string?, string> updateValue)
+        internal bool TrySave(DeviceService current, Func<string?, string> updateValue, [CallerMemberName] string source = "")
         {
             if (!IsCurrent(current)) return false;
             if (id is 0 or -1) return true;
 
             string? value = null;
+            Action? audit = null;
             bool saved;
             if (localResources != null)
             {
                 saved = localResources.TryUpdateLocal(id, row =>
                 {
                     if (!Matches(row) || !IsCurrent(current)) return false;
-                    value = row.Value = updateValue(row.Value);
+                    value = updateValue(row.Value);
+                    audit = DeviceConfigurationAudit.PrepareSave(current, row, value, source);
+                    row.Value = value;
                     return true;
                 });
             }
@@ -109,6 +113,7 @@ namespace ColorVision.Engine.Services
                 string? previous = row.Value;
                 value = updateValue(previous);
                 if (!IsCurrent(current)) return false;
+                audit = DeviceConfigurationAudit.PrepareSave(current, row, value, source);
                 saved = string.Equals(previous, value, StringComparison.Ordinal) || db.Updateable<SysResourceModel>()
                     .SetColumns(item => item.Value == value)
                     .Where(item => item.Id == id && item.Code == code && item.Type == type && item.TenantId == tenant
@@ -116,7 +121,9 @@ namespace ColorVision.Engine.Services
             }
             else return false;
 
-            if (!saved || !IsCurrent(current)) return false;
+            if (!saved) return false;
+            audit?.Invoke();
+            if (!IsCurrent(current)) return false;
             resource.Value = value;
             return true;
         }
@@ -139,7 +146,7 @@ namespace ColorVision.Engine.Services
                 if (!sameSource || !target.IsCurrent(device) || !byId.TryAdd(target.id, (device, target))) return false;
             }
 
-            var pending = new Dictionary<int, string>();
+            var pending = new Dictionary<int, (string Value, Action? Audit)>();
             bool IsCurrent() => ordered.All(entry => entry.Target.IsCurrent(entry.Device));
             bool Prepare(SysResourceModel row)
             {
@@ -148,7 +155,7 @@ namespace ColorVision.Engine.Services
                 string value = updateValue(device, row.Value);
                 if (!string.Equals(value, row.Value, StringComparison.Ordinal))
                 {
-                    pending.Add(row.Id, value);
+                    pending.Add(row.Id, (value, DeviceConfigurationAudit.PrepareSave(device, row, value, nameof(TrySaveBatch))));
                     row.Value = value;
                 }
                 return true;
@@ -162,8 +169,9 @@ namespace ColorVision.Engine.Services
             var storedChanges = new List<DeviceService>(pending.Count);
             foreach (var (device, target) in ordered)
             {
-                if (!pending.TryGetValue(target.id, out string? value)) continue;
-                if (target.IsCurrent(device)) target.resource.Value = value;
+                if (!pending.TryGetValue(target.id, out var change)) continue;
+                change.Audit?.Invoke();
+                if (target.IsCurrent(device)) target.resource.Value = change.Value;
                 storedChanges.Add(device);
             }
             changed = storedChanges;
@@ -186,7 +194,8 @@ namespace ColorVision.Engine.Services
                         if (row == null) return false;
                         string? previous = row.Value;
                         if (!Prepare(row)) return false;
-                        if (!pending.TryGetValue(row.Id, out string? value)) continue;
+                        if (!pending.TryGetValue(row.Id, out var change)) continue;
+                        string value = change.Value;
 
                         var update = db.Updateable<SysResourceModel>().SetColumns(item => item.Value == value)
                             .Where(item => item.Id == target.id && item.Type == target.type && item.TenantId == target.tenant
@@ -214,12 +223,14 @@ namespace ColorVision.Engine.Services
         {
             if (!IsCurrent(current)) return false;
 
+            Action? audit = null;
             bool saved;
             if (localResources != null)
             {
                 saved = localResources.TryUpdateLocal(id, row =>
                 {
                     if (!Matches(row) || !IsCurrent(current)) return false;
+                    audit = DeviceConfigurationAudit.PrepareSave(current, row, value, nameof(TrySaveConfiguration), nextCode, name);
                     row.Code = nextCode;
                     row.Name = name;
                     row.Value = value;
@@ -233,6 +244,7 @@ namespace ColorVision.Engine.Services
                 var row = db.Queryable<SysResourceModel>().First(item => item.Id == id);
                 if (row == null || !Matches(row) || !IsCurrent(current)) return false;
 
+                audit = DeviceConfigurationAudit.PrepareSave(current, row, value, nameof(TrySaveConfiguration), nextCode, name);
                 saved = (string.Equals(row.Code, nextCode, StringComparison.Ordinal)
                     && string.Equals(row.Name, name, StringComparison.Ordinal)
                     && string.Equals(row.Value, value, StringComparison.Ordinal))
@@ -245,6 +257,7 @@ namespace ColorVision.Engine.Services
             else return false;
 
             if (!saved) return false;
+            audit?.Invoke();
             if (IsCurrent(current))
             {
                 resource.Code = code = nextCode;
@@ -372,6 +385,7 @@ namespace ColorVision.Engine.Services
 
             var resource = new ServiceResourceTarget(SysResourceModel, target.Endpoint, target.LocalResources);
             SysResourceModel? saved;
+            Action? audit = null;
             try
             {
                 saved = resource.UpdateConfiguration(row =>
@@ -381,8 +395,10 @@ namespace ColorVision.Engine.Services
                     var storedName = storedConfig.Property(nameof(BaseConfig.Name), StringComparison.OrdinalIgnoreCase);
                     if (storedName == null) storedConfig.Add(nameof(BaseConfig.Name), name);
                     else storedName.Value = name;
+                    string value = storedConfig.ToString(Formatting.None);
+                    audit = DeviceConfigurationAudit.PrepareSave(this, row, value, nameof(RenameDevice), name: name);
                     row.Name = name;
-                    row.Value = storedConfig.ToString(Formatting.None);
+                    row.Value = value;
                 }, () => target.IsCurrent(this));
             }
             catch (Exception error)
@@ -391,6 +407,7 @@ namespace ColorVision.Engine.Services
                 throw new DeviceConfigurationSaveException(EngineLocalization.Get("设备配置写入失败，详情请查看日志。"), error);
             }
             if (saved == null) throw new DeviceConfigurationSaveException(EngineLocalization.Get("设备配置已失效或记录已被修改，请重新选择设备后重试。"));
+            audit?.Invoke();
             if (!target.IsCurrent(this)) return;
 
             SysResourceModel.Name = saved.Name;
@@ -439,12 +456,9 @@ namespace ColorVision.Engine.Services
         private protected void SaveEditedConfiguration(DeviceConfigurationTarget target, Action? prepare)
         {
             RequireConfigurationTarget(target);
-            var (previousValue, previousName, previousCode) = (SysResourceModel.Value, SysResourceModel.Name, SysResourceModel.Code);
             prepare?.Invoke();
             RequireConfigurationTarget(target);
             Save();
-            if (ConfigurationIdentity is DeviceServiceConfig config)
-                DeviceConfigurationAudit.LogSavedDeviceConfig(SysResourceModel, config.GetType(), previousValue, previousName, previousCode);
         }
 
         internal bool TryCommitConfiguration(Window? owner, Action? prepare = null, DeviceConfigurationTarget? expectedTarget = null)

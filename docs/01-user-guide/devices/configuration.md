@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "终端与设备配置引用、创建、保存、重启和删除清理；保存不保证远端已应用配置，未保存的活对象改动可影响运行，删除不保证显示项和通信对象一并释放。"
 aliases: ["创建设备","添加设备","保存设备","删除设备","设备配置引用","通信订阅清理","设备Code","设备配置保存失败","RestartRCService","SaveConfig","DeviceService","DeviceServiceConfig","DeviceServiceCreateContext","TryDeserializeConfig","txt_value","SQL修改设备配置"]
-code_paths: ["Engine/ColorVision.Engine/Dao/SysResourceModel.cs","Engine/ColorVision.Engine/Services/DeviceService.cs","Engine/ColorVision.Engine/Services/Core/ServiceObjectBaseExtensions.cs","Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs","Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceConfig.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs","Engine/ColorVision.Engine/Services/PhyCameras/Licenses/PhyLicenseDao.cs","Engine/ColorVision.Engine/Services/Devices/SMU/DeviceSMU.cs","Engine/ColorVision.Engine/Services/Devices/SMU/MQTTSMU.cs","Engine/ColorVision.Engine/Services/CreateDeviceWindow.xaml.cs","Engine/ColorVision.Engine/Services/DeviceCreationSession.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalDeviceCreation.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalService.cs","Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs"]
+code_paths: ["Engine/ColorVision.Engine/Dao/SysResourceModel.cs","Engine/ColorVision.Engine/Services/DeviceService.cs","Engine/ColorVision.Engine/Services/DeviceConfigurationAudit.cs","Engine/ColorVision.Engine/Services/Core/ServiceObjectBaseExtensions.cs","Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs","Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceConfig.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs","Engine/ColorVision.Engine/Services/PhyCameras/Licenses/PhyLicenseDao.cs","Engine/ColorVision.Engine/Services/Devices/SMU/DeviceSMU.cs","Engine/ColorVision.Engine/Services/Devices/SMU/MQTTSMU.cs","Engine/ColorVision.Engine/Services/CreateDeviceWindow.xaml.cs","Engine/ColorVision.Engine/Services/DeviceCreationSession.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalDeviceCreation.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalService.cs","Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs"]
 related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-grid","operations.acceptance"]
 ---
 
@@ -71,7 +71,11 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 
 设备配置窗口在确认时核对打开时的设备、运行配置对象和配置库。切库、重载、更换配置对象后，原窗口拒绝提交，需从当前设备重新打开。直接保存也验证设备及其配置库。
 
-「修改配置」成功保存后，程序日志中的 `SettingsChanged` 记录设备 Code 和变更字段。自动连接、本地模式等布尔值记录前后值，凭据、自由文本和结构化值脱敏。相机、光谱仪、源表、PG、通用传感器和独立滤色轮的本机选项在保存成功后也记录变更。
+设备配置审计默认关闭。内部代码 `DeviceConfigurationAudit.Mode` 控制记录方式，界面和配置文件没有此选项。关闭审计不影响设备配置或本机选项保存。没有 `SettingsChanged` 记录不能说明现场没有修改过配置。
+
+启用审计后，设备配置写入成功才记录设备 Code、资源 ID、写入来源和字段前后值。旧值取自本次写入读取的配置行。`CachedJsonMatched=false` 表示写入前设备缓存与库中 JSON 文本不同，格式差异也可能导致此值为假。本机选项记录编辑前后的值，来源为 `DisplayConfig`。
+
+明文模式按路径记录新增、删除和修改，例如 `ConfigSpectrum.ShutterCfg.OpenCmd`。数组长度发生变化时保留变更前后的完整数组。**明文日志及包含日志的反馈包可能含有密码、令牌和授权信息。** 脱敏模式只保留非敏感的数值和布尔值，字符串和结构化值隐藏。
 
 在「设备控制管理」点击设备名称旁的编辑按钮，可以只修改设备名称。操作沿用设备配置权限，在原配置库更新资源名称和配置 JSON 的 `Name`，保留其余字段。保存后更新设备的界面标题，设备连接和运行继续，服务无需重启。
 
