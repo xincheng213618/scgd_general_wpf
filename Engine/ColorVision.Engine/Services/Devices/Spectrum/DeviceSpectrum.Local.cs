@@ -95,12 +95,17 @@ public partial class DeviceSpectrum
         };
     }
 
-    internal ConfigSpectrum SnapshotLocalConfiguration() => JsonConvert.DeserializeObject<ConfigSpectrum>(JsonConvert.SerializeObject(Config))!;
+    internal ConfigSpectrum SnapshotLocalConfiguration()
+    {
+        var snapshot = JsonConvert.DeserializeObject<ConfigSpectrum>(JsonConvert.SerializeObject(Config))!;
+        snapshot.ShutterCfg.ReverseLocalShutter = DisplayConfig.ReverseLocalShutter;
+        return snapshot;
+    }
 
     internal LocalSpectrumOpticalScope SnapshotLocalOptics(string operation)
     {
         ConfigSpectrum config = SnapshotLocalConfiguration();
-        bool measures = operation is "GetData" or "EQE.GetData" or "GetDataAuto" or "EQE.GetDataAuto" or "InitDark" or "InitAutoDark";
+        bool measures = operation is "GetData" or "EQE.GetData" or "GetDataAuto" or "EQE.GetDataAuto" or "InitDark" or "InitAutoDark" or "CheckShutterDirection";
         return LocalSpectrumOpticalScope.Capture(this, config,
             includeNd: config.NDConfig.HasConfiguredWheel && (measures || operation == "Open"),
             includeShutter: measures || operation is "ShutterConnect" or "ShutterDoOpen" or "ShutterDoClose");
@@ -113,8 +118,7 @@ public partial class DeviceSpectrum
     {
         lock (SpectrumBackend.Sync)
         {
-            bool open = SpectrumBackend.OpensLocally ? transmitting != Config.ShutterCfg.OpenForDark : transmitting;
-            return open ? DService.ShutterDoopen() : DService.ShutterDoclose();
+            return transmitting ? DService.ShutterDoopen() : DService.ShutterDoclose();
         }
     }
 
@@ -278,6 +282,20 @@ public partial class DeviceSpectrum
             else throw new NotSupportedException($"本地光谱仪暂不支持 {eventName} 操作。");
             return null;
         });
+    }
+
+    internal MsgRecord RunLocalShutterCheck(IProgress<int> progress, CancellationToken cancellationToken)
+    {
+        const string command = "CheckShutterDirection";
+        var optics = SnapshotLocalOptics(command);
+        var parameters = new LocalSpectrumParameters { IntegralTime = (float)DisplayConfig.IntTime, NumberOfAverage = DisplayConfig.AveNum };
+        return RunLocalSpectrumWork(command, () =>
+        {
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(SpectrumBackend.LocalCancellationToken, cancellationToken);
+            stop.Token.ThrowIfCancellationRequested();
+            EnsureLocalSpectrumConnected(optics);
+            return LocalSession.CheckShutterDirection(parameters, optics.Configuration, optics, stop.Token, progress);
+        }, () => optics.IsCurrent);
     }
 
     internal bool UsesLocalNd => SpectrumBackend.OpensLocally || (Config.NDConfig.IsBingNDDevice && GetBoundCfwPort()?.CfwBackend.OpensLocally == true);

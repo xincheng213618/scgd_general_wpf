@@ -321,6 +321,87 @@ public sealed class SpectrumNdSelectionTests
     }
 
     [Fact]
+    public void SpectrumNdPositionSurvivesMissingMappingsWithoutBindingErrorsOrMoves()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new TestScope();
+            scope.AddZeroBasedPhysicalWheel();
+            var transport = new NdTransport();
+            using var wheel = new DeviceCfwPort(new SysResourceModel
+            {
+                Id = -2, Code = "ND.Spectrum.CardWheel", Value = """{"SN":"PHY.CFW.TEST"}"""
+            }, new LocalCfwPortSession(transport));
+            wheel.DisplayConfig.UseLocalCfwPort = true;
+            using var device = CreateSpectrum();
+            device.SysResourceModel.Id = -3;
+            device.Config.NDConfig.IsBingNDDevice = true;
+            device.Config.NDConfig.NDBindDeviceCode = wheel.Code;
+            device.SpectrumBackend.SetPreference(true);
+            device.SpectrumBackend.SetLocalStatus(DeviceStatusType.Opened);
+            device.DisplayConfig.PortNum = 0;
+
+            var devices = ServiceManager.GetInstance().DeviceServices;
+            devices.Add(wheel);
+            Window? window = null;
+            try
+            {
+                using var card = new DisplaySpectrum(device);
+                window = ShowCard(card);
+                var choice = Assert.IsType<ComboBox>(card.FindName("ComboBoxNDPort"));
+                var change = Assert.IsType<Button>(card.FindName("ChangeNDPortButton"));
+                var read = Assert.IsType<Button>(card.FindName("ReadNDPortButton"));
+                var mappings = wheel.FilterWheelConfig;
+
+                Assert.Equal(0, Assert.IsType<int>(choice.SelectedValue));
+                Assert.False(Validation.GetHasError(choice));
+                Assert.True(change.IsEnabled);
+
+                mappings.HoleMapping = [new HoleMap { HoleIndex = 1, HoleName = "ND1" }];
+                card.RefreshNDHoleMappings();
+                Pump();
+                Assert.Null(choice.SelectedItem);
+                Assert.Equal(0, device.DisplayConfig.PortNum);
+                Assert.False(Validation.GetHasError(choice));
+
+                mappings.HoleMapping = [];
+                card.RefreshNDHoleMappings();
+                Pump();
+                Assert.Empty(choice.Items);
+                Assert.Equal(0, device.DisplayConfig.PortNum);
+                Assert.False(Validation.GetHasError(choice));
+                Assert.False(change.IsEnabled);
+                Assert.True(read.IsEnabled);
+
+                mappings.HoleMapping = [new HoleMap { HoleIndex = 0, HoleName = "Restored ND0" }, new HoleMap { HoleIndex = 1, HoleName = "ND1" }];
+                card.RefreshNDHoleMappings();
+                Pump();
+                Assert.Equal("Restored ND0", Assert.IsType<HoleMap>(choice.SelectedItem).HoleName);
+                Assert.False(Validation.GetHasError(choice));
+                Assert.True(change.IsEnabled);
+
+                choice.SetCurrentValue(ComboBox.SelectedIndexProperty, 1);
+                Pump();
+                Assert.Equal(1, device.DisplayConfig.PortNum);
+                Assert.True(device.ApplyLocalNdState(0, null, device.CaptureConfigurationTarget()));
+                Pump();
+                Assert.Equal(0, Assert.IsType<int>(choice.SelectedValue));
+                Assert.Equal(0, transport.Opens);
+            }
+            finally
+            {
+                if (window != null)
+                {
+                    window.Content = null;
+                    window.Close();
+                }
+                DockViewManager.GetInstance().RemoveView(device.ViewShell);
+                devices.Remove(wheel);
+            }
+        });
+    }
+
+    [Fact]
     public void FilterWheelShowsActualPositionAndOnlySwitchesOnButtonClick()
     {
         WpfTestHost.Invoke(() =>
@@ -1024,14 +1105,14 @@ public sealed class SpectrumNdSelectionTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void ShutterButtonsUseLocalDirectionWithoutChangingServiceConvention(bool local, bool openForDark)
+    public void ShutterButtonsSendTheSamePhysicalIntentToBothBackends(bool local, bool reverseLocalShutter)
     {
         WpfTestHost.Invoke(() =>
         {
             using var scope = new TestScope();
             using var device = CreateSpectrum();
             device.SpectrumBackend.SetPreference(local);
-            device.Config.ShutterCfg.OpenForDark = openForDark;
+            device.DisplayConfig.ReverseLocalShutter = reverseLocalShutter;
             device.DService.Dispose();
             using var mqtt = new RecordingSpectrum(device);
             device.DService = mqtt;
@@ -1039,9 +1120,34 @@ public sealed class SpectrumNdSelectionTests
             MsgRecord dark = device.SetShutterTransmitting(false);
             MsgRecord light = device.SetShutterTransmitting(true);
 
-            Assert.Equal(local && openForDark ? "ShutterDoOpen" : "ShutterDoClose", dark.MsgSend.EventName);
-            Assert.Equal(local && openForDark ? "ShutterDoClose" : "ShutterDoOpen", light.MsgSend.EventName);
+            Assert.Equal("ShutterDoClose", dark.MsgSend.EventName);
+            Assert.Equal("ShutterDoOpen", light.MsgSend.EventName);
             Assert.Equal(2, mqtt.Commands);
+        });
+    }
+
+    [Fact]
+    public void LocalShutterSnapshotUsesTheDisplaySettingWithoutChangingSharedConfiguration()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new TestScope();
+            using var device = CreateSpectrum();
+            device.Config.IsShutterEnable = true;
+            string sharedConfiguration = JsonConvert.SerializeObject(device.Config);
+
+            device.DisplayConfig.ReverseLocalShutter = false;
+            var forward = device.SnapshotLocalOptics("ShutterDoClose");
+            Assert.True(forward.IsShutterCurrent);
+            device.DisplayConfig.ReverseLocalShutter = true;
+            var reversed = device.SnapshotLocalOptics("ShutterDoOpen");
+
+            Assert.False(forward.IsShutterCurrent);
+            Assert.True(reversed.IsShutterCurrent);
+            Assert.False(forward.Configuration.ShutterCfg.ReverseLocalShutter);
+            Assert.True(reversed.Configuration.ShutterCfg.ReverseLocalShutter);
+            Assert.False(device.Config.ShutterCfg.ReverseLocalShutter);
+            Assert.Equal(sharedConfiguration, JsonConvert.SerializeObject(device.Config));
         });
     }
 

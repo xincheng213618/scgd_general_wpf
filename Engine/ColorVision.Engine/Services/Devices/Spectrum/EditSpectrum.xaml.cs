@@ -78,7 +78,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 nameof(ConfigSpectrum.BeginIntegralTime), nameof(ConfigSpectrum.AutoTestTime));
             AddGroup(AcquisitionFields, Properties.Resources.SpectrumAcquisitionSettings, EditConfig.GetDataConfig);
             AddFields(ShutterFields, EditConfig, nameof(ConfigSpectrum.IsShutterEnable));
-            ShutterDetails.Children.Add(PropertyEditorHelper.GenPropertyEditorControl(EditConfig.ShutterCfg, showCategoryHeader: false));
+            AddFields(ShutterModeFields, EditConfig.ShutterCfg, nameof(ShutterConfig.UseFilterWheel));
+            AddFields(ShutterWheelFields, EditConfig.ShutterCfg, nameof(ShutterConfig.FilterWheelDeviceCode),
+                nameof(ShutterConfig.MeasurementPort), nameof(ShutterConfig.DarkPort));
+            AddFields(ReverseShutterFields, Draft.DisplayConfig, nameof(DisplaySpectrumConfig.ReverseLocalShutter));
+            AddFields(ShutterConnectionFields, EditConfig.ShutterCfg, nameof(ShutterConfig.Addr), nameof(ShutterConfig.BaudRate));
+            AddFields(ServiceShutterCommandFields, EditConfig.ShutterCfg, nameof(ShutterConfig.OpenCmd), nameof(ShutterConfig.CloseCmd));
+            AddFields(ShutterDelayFields, EditConfig.ShutterCfg, nameof(ShutterConfig.DelayTime));
         }
 
         private static void AddFields(Panel panel, object config, params string[] names)

@@ -51,10 +51,10 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <TextBlock Text="{display:EngineLang Key='积分时间 (ms)'}" Margin="0,0,12,8"/>
-                    <TextBox Grid.Column="1" MinHeight="30" Margin="0,0,0,8" VerticalContentAlignment="Center"
+                    <TextBox x:Name="IntegrationTimeBox" Grid.Column="1" MinHeight="30" Margin="0,0,0,8" VerticalContentAlignment="Center"
                              Text="{Binding DisplayConfig.IntTime, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}"/>
                     <TextBlock Grid.Row="1" Text="{display:EngineLang Key='平均次数'}" Margin="0,0,12,8"/>
-                    <TextBox Grid.Row="1" Grid.Column="1" MinHeight="30" Margin="0,0,0,8" VerticalContentAlignment="Center"
+                    <TextBox x:Name="AverageCountBox" Grid.Row="1" Grid.Column="1" MinHeight="30" Margin="0,0,0,8" VerticalContentAlignment="Center"
                              Text="{Binding DisplayConfig.AveNum, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}"/>
                 </Grid>
                 <CheckBox Content="{display:EngineLang Key='自动积分'}" IsChecked="{Binding DisplayConfig.IsAutoIntTime}"/>
@@ -85,10 +85,42 @@
                 <Button Content="{display:EngineLang Key='重置'}" Tag="ResetDark" Click="Command_Click" Margin="0,0,0,8"
                         ToolTip="{display:EngineLang Key='清除当前连接的暗数据，并关闭自动校零和自适应暗校正。'}"/>
                 <UniformGrid Columns="2" Margin="0,0,0,8" Visibility="{Binding Config.IsShutterEnable, Converter={StaticResource bool2VisibilityConverter}}">
-                    <Button Content="{display:EngineLang Key='遮光'}" Tag="ShutterDoOpen" Click="Command_Click" Margin="0,0,4,0" ToolTip="{display:EngineLang Key='按光闸配置遮光。此按钮只切换光路，不执行校零。'}"/>
-                    <Button Content="{display:EngineLang Key='通光'}" Tag="ShutterDoClose" Click="Command_Click" Margin="4,0,0,0" ToolTip="{display:EngineLang Key='按光闸配置通光，用于正常测量。'}"/>
+                    <Button Content="{display:EngineLang Key='遮光'}" Tag="ShutterDoClose" Click="Command_Click" Margin="0,0,4,0" ToolTip="{display:EngineLang Key='按光闸配置遮光。此按钮只切换光路，不执行校零。'}"/>
+                    <Button Content="{display:EngineLang Key='通光'}" Tag="ShutterDoOpen" Click="Command_Click" Margin="4,0,0,0" ToolTip="{display:EngineLang Key='按光闸配置通光，用于正常测量。'}"/>
                 </UniformGrid>
-                <UniformGrid Columns="2" Margin="0,0,0,8">
+                <Button x:Name="CheckShutterButton" Content="{display:EngineLang Key='快门方向检测'}" Click="CheckShutter_Click" Margin="0,0,0,8"
+                        ToolTip="{display:EngineLang Key='请保持光源常亮。按相同积分时间和平均次数分别测量 a 和 b，较小的 IP 对应遮光。检测不自动积分、不校零、不切换 ND。'}">
+                    <Button.Style>
+                        <Style TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Config.IsShutterEnable}" Value="True"/>
+                                        <Condition Binding="{Binding Config.ShutterCfg.UseFilterWheel}" Value="False"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <StackPanel Visibility="{Binding Visibility, ElementName=CheckShutterButton}">
+                    <Border x:Name="ShutterCheckPanel" Visibility="Collapsed" Margin="0,0,0,8" Padding="10,8" CornerRadius="4"
+                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Background="{DynamicResource GlobalBackground}">
+                        <StackPanel>
+                            <TextBlock x:Name="CheckHeading" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <UniformGrid x:Name="CheckReadings" Columns="2" Margin="0,8,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="CommandALabel" TextAlignment="Center"/>
+                                <TextBlock x:Name="CommandBLabel" TextAlignment="Center"/>
+                                <TextBlock x:Name="CommandAIp" TextAlignment="Center" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="CommandBIp" TextAlignment="Center" FontWeight="SemiBold"/>
+                            </UniformGrid>
+                            <TextBlock x:Name="CheckAdvice" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <UniformGrid x:Name="ConfigurationButtons" Columns="2" Margin="0,0,0,8">
                     <Button Content="{display:EngineLang Key='设备配置'}" Command="{Binding EditCommand}" Margin="0,0,4,0"/>
                     <Button Content="{display:EngineLang Key='校正组'}" Command="{Binding OpenCalibrationGroupWindowCommand}" Margin="4,0,0,0"/>
                 </UniformGrid>

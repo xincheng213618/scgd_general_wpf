@@ -632,17 +632,20 @@ public sealed class LocalSpectrumTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void ShutterCaptureBlocksOnlyForDarkAndThenRestoresTransmission(bool eqe, bool useFilterWheel)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    public void ShutterCaptureBlocksOnlyForDarkAndThenRestoresTransmission(bool eqe, bool useFilterWheel, bool reverseLocalShutter)
     {
         using var files = new CalibrationFiles();
         files.Config.IsShutterEnable = true;
         files.Config.ShutterCfg.UseFilterWheel = useFilterWheel;
+        files.Config.ShutterCfg.ReverseLocalShutter = !reverseLocalShutter;
         var native = new FakeNative();
-        var port = new FakeShutterPort(native.Calls);
+        var port = new FakeShutterPort(native.Calls) { DarkCommand = reverseLocalShutter ? "b" : "a" };
         var wheel = new FakeFilterWheel(native.Calls, files.Config.ShutterCfg);
         using var session = new LocalSpectrumSession(native, shutter: new(_ => port, _ => wheel, ms =>
         {
@@ -650,45 +653,202 @@ public sealed class LocalSpectrumTests
             native.Calls.Add("shutter-settled");
         }));
         session.Open(files.Config);
+        files.Config.ShutterCfg.ReverseLocalShutter = reverseLocalShutter;
         var result = session.Capture(new() { AutoIntegration = true, AutoInitDark = true, Eqe = eqe, Current = 1 }, files.Config);
         Assert.Equal(240, result.IntegralTime);
-        string[] expected = ["smoothing", "wave", "magnitude", "auto", "shutter-dark", "shutter-settled", "dark", "shutter-light", "shutter-settled", "capture"];
-        Assert.Equal(useFilterWheel ? expected.Where(call => call != "shutter-settled") : expected, native.Calls);
-        Assert.Equal(240, native.DarkTime);
+        string[] expected = useFilterWheel
+            ? ["smoothing", "wave", "magnitude", "auto", "shutter-dark", "dark", "shutter-light", "capture"]
+            : ["smoothing", "wave", "magnitude", "shutter-dark", "shutter-settled", "dark", "shutter-light", "shutter-settled", "auto", "capture"];
+        Assert.Equal(expected, native.Calls);
+        Assert.Equal((useFilterWheel ? 240f : 100f, 1), Assert.Single(native.DarkCaptureSettings));
+        Assert.Equal((240f, 1), native.CaptureTiming);
         Assert.Equal(useFilterWheel ? 0 : 2, port.DiscardCalls);
         if (useFilterWheel)
         {
+            Assert.Empty(port.Commands);
             Assert.Equal(new[] { 0, 5 }, wheel.Ports);
             Assert.True(wheel.Disposed);
+        }
+        else
+        {
+            string[] expectedCommands = reverseLocalShutter ? ["b", "a"] : ["a", "b"];
+            Assert.Equal(expectedCommands, port.Commands);
         }
         session.Close();
         Assert.Equal(!useFilterWheel, port.Disposed);
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    public void SerialShutterDarkAndLightUseConfiguredDirectionAndCommandAcknowledgements(bool openForDark, bool swappedCommands)
+    [InlineData("a", "b", false)]
+    [InlineData("b", "a", false)]
+    [InlineData("OPEN", "CLOSE", false)]
+    [InlineData("a", "b", true)]
+    [InlineData("b", "a", true)]
+    [InlineData("OPEN", "CLOSE", true)]
+    public void LocalSerialShutterUsesItsOwnDirectionForManualControlAndCalibration(string serviceOpen, string serviceClose, bool reverseLocalShutter)
     {
         using var files = new CalibrationFiles();
         files.Config.IsShutterEnable = true;
-        files.Config.ShutterCfg.OpenForDark = openForDark;
-        files.Config.ShutterCfg.OpenCmd = swappedCommands ? "b" : "a";
-        files.Config.ShutterCfg.CloseCmd = swappedCommands ? "a" : "b";
+        files.Config.ShutterCfg.OpenCmd = serviceOpen;
+        files.Config.ShutterCfg.CloseCmd = serviceClose;
+        files.Config.ShutterCfg.ReverseLocalShutter = reverseLocalShutter;
         var native = new FakeNative();
         var port = new FakeShutterPort(native.Calls);
         using var session = new LocalSpectrumSession(native, shutter: new(_ => port, waitForSettle: _ => { }));
         session.Open(files.Config);
+        string[] expectedCommands = reverseLocalShutter ? ["b", "a"] : ["a", "b"];
+
+        session.ControlShutter("ShutterDoClose", files.Config);
+        session.ControlShutter("ShutterDoOpen", files.Config);
+        Assert.Equal(expectedCommands, port.Commands);
+        port.Commands.Clear();
+
+        session.Dark(new(), files.Config);
+        Assert.Equal(expectedCommands, port.Commands);
+        port.Commands.Clear();
 
         session.Capture(new() { AutoInitDark = true }, files.Config);
 
-        string block = openForDark ? files.Config.ShutterCfg.OpenCmd : files.Config.ShutterCfg.CloseCmd;
-        string light = openForDark ? files.Config.ShutterCfg.CloseCmd : files.Config.ShutterCfg.OpenCmd;
-        Assert.Equal(new[] { block, light }, port.Commands);
-        Assert.Equal(1, native.DarkCalls);
+        Assert.Equal(expectedCommands, port.Commands);
+        Assert.Equal(2, native.DarkCalls);
         Assert.Equal(1, native.CaptureCalls);
+    }
+
+    [Theory]
+    [InlineData(false, 2000f, 40000f, nameof(LocalShutterDirection.Normal))]
+    [InlineData(true, 2000f, 40000f, nameof(LocalShutterDirection.Reversed))]
+    [InlineData(false, 40000f, 2000f, nameof(LocalShutterDirection.Reversed))]
+    [InlineData(true, 40000f, 2000f, nameof(LocalShutterDirection.Normal))]
+    [InlineData(false, 2000f, 65535f, nameof(LocalShutterDirection.Normal))]
+    [InlineData(false, 65535f, 67000f, nameof(LocalShutterDirection.Inconclusive))]
+    [InlineData(false, 2000f, 2500f, nameof(LocalShutterDirection.Inconclusive))]
+    public void ShutterDirectionCheckUsesFixedRawSamplesAndPreservesDarkCalibration(bool reverseLocalShutter,
+        float aPeak, float bPeak, string direction)
+    {
+        using var files = new CalibrationFiles();
+        var config = files.Config;
+        config.IsShutterEnable = true;
+        config.ShutterCfg.ReverseLocalShutter = reverseLocalShutter;
+        var native = new FakeNative { DarkValue = 123 };
+        var port = new FakeShutterPort(native.Calls) { DarkCommand = reverseLocalShutter ? "b" : "a" };
+        using var session = new LocalSpectrumSession(native, shutter: new(_ => port, waitForSettle: _ => { }), adaptiveDarkStore: files.DarkStore);
+        session.Open(config);
+        session.Dark(new(), config);
+        port.Commands.Clear();
+        native.Calls.Clear();
+        native.DarkCaptureSettings.Clear();
+        var peaks = new Queue<float>([aPeak, bPeak]);
+        native.DarkSampleValue = _ => peaks.Dequeue();
+
+        var result = session.CheckShutterDirection(new() { IntegralTime = 123.5f, NumberOfAverage = 3,
+            AutoIntegration = true, AutoInitDark = true }, config);
+
+        Assert.Equal(direction, result.Direction.ToString());
+        Assert.Equal((aPeak, bPeak), (result.APeak, result.BPeak));
+        Assert.Equal((123.5f, 3), (result.IntegralTime, result.NumberOfAverage));
+        Assert.Equal(new[] { (123.5f, 3), (123.5f, 3) }, native.DarkCaptureSettings);
+        string[] expectedCommands = reverseLocalShutter ? ["a", "b", "a"] : ["a", "b"];
+        Assert.Equal(expectedCommands, port.Commands);
+        string[] expectedCalls = reverseLocalShutter
+            ? ["shutter-light", "dark", "shutter-dark", "dark", "shutter-light"]
+            : ["shutter-dark", "dark", "shutter-light", "dark"];
+        Assert.Equal(expectedCalls, native.Calls);
+        Assert.Equal(0, native.CaptureCalls);
+        Assert.Equal(reverseLocalShutter, result.ReverseLocalShutter);
+        Assert.Equal(reverseLocalShutter, config.ShutterCfg.ReverseLocalShutter);
+
+        session.Capture(new(), config);
+        Assert.Equal(new[] { 123f, 123f, 0f }, native.LastCaptureDark[..3]);
+    }
+
+    [Theory]
+    [InlineData(false, "acknowledgement")]
+    [InlineData(false, "capture")]
+    [InlineData(false, "cancellation")]
+    [InlineData(true, "acknowledgement")]
+    [InlineData(true, "capture")]
+    [InlineData(true, "cancellation")]
+    public void ShutterDirectionCheckRestoresTransmissionWhenTheConfiguredDarkStepFails(bool reverseLocalShutter, string failure)
+    {
+        using var files = new CalibrationFiles();
+        var config = files.Config;
+        config.IsShutterEnable = true;
+        config.ShutterCfg.ReverseLocalShutter = reverseLocalShutter;
+        string darkCommand = reverseLocalShutter ? "b" : "a";
+        int darkSampleIndex = reverseLocalShutter ? 2 : 1;
+        using var stop = new CancellationTokenSource();
+        var native = new FakeNative();
+        native.OnDark = () =>
+        {
+            if (native.DarkCalls != darkSampleIndex) return;
+            if (failure == "cancellation") stop.Cancel();
+            else if (failure == "capture") native.DarkCode = -3;
+        };
+        var port = new FakeShutterPort(native.Calls)
+        {
+            DarkCommand = darkCommand,
+            Reply = command =>
+            {
+                bool acknowledgeOn = command == "a";
+                if (failure == "acknowledgement" && command == darkCommand) acknowledgeOn = !acknowledgeOn;
+                return [acknowledgeOn ? "turn on" : "turn off"];
+            }
+        };
+        using var session = new LocalSpectrumSession(native, shutter: new(_ => port, waitForSettle: _ => { }));
+        session.Open(config);
+
+        var error = Record.Exception(() => { session.CheckShutterDirection(new(), config, cancellationToken: stop.Token); });
+
+        if (failure == "cancellation") Assert.IsAssignableFrom<OperationCanceledException>(error);
+        else Assert.IsType<InvalidOperationException>(error);
+        string[] expectedCommands = reverseLocalShutter ? ["a", "b", "a"] : ["a", "b"];
+        Assert.Equal(expectedCommands, port.Commands);
+        Assert.Equal(darkSampleIndex - (failure == "acknowledgement" ? 1 : 0), native.DarkCalls);
+        Assert.Equal(0, native.CaptureCalls);
+        Assert.True(session.IsOpen);
+    }
+
+    [Fact]
+    public void ShutterDirectionCheckRejectsAnNdPositionChangeAndRestoresTransmission()
+    {
+        using var files = new CalibrationFiles();
+        var config = files.Config;
+        config.IsShutterEnable = true;
+        ConfigureNd(config, config);
+        var wheel = new FakeNd { Port = 1 };
+        var native = new FakeNative { OnDark = () => wheel.Port = 0 };
+        var port = new FakeShutterPort(native.Calls);
+        using var session = new LocalSpectrumSession(native, shutter: new(_ => port, waitForSettle: _ => { }), nd: new(_ => wheel));
+        session.Open(config);
+
+        var error = Assert.Throws<InvalidOperationException>(() => session.CheckShutterDirection(new(), config));
+
+        Assert.Contains("ND 孔位发生变化", error.Message);
+        Assert.Equal(new[] { "a", "b" }, port.Commands);
+        Assert.Equal(1, native.DarkCalls);
+        Assert.Empty(wheel.Moves);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void ShutterDirectionCheckRejectsNonSerialShuttersBeforeAnyOpticalIo(bool enabled, bool useFilterWheel)
+    {
+        using var files = new CalibrationFiles();
+        var config = files.Config;
+        config.IsShutterEnable = enabled;
+        config.ShutterCfg.UseFilterWheel = useFilterWheel;
+        var native = new FakeNative();
+        int opticalOpens = 0;
+        var shutter = new LocalSpectrumShutter(_ => { opticalOpens++; return new FakeShutterPort(native.Calls); },
+            _ => { opticalOpens++; return new FakeFilterWheel(native.Calls, config.ShutterCfg); }, _ => { });
+        using var session = new LocalSpectrumSession(native, shutter: shutter);
+        session.Open(config);
+        native.Calls.Clear();
+
+        Assert.Throws<InvalidOperationException>(() => session.CheckShutterDirection(new(), config));
+        Assert.Equal(0, opticalOpens);
+        Assert.Empty(native.Calls);
     }
 
     [Theory]
@@ -700,49 +860,58 @@ public sealed class LocalSpectrumTests
     [InlineData(true, false, true)]
     [InlineData(false, true, true)]
     [InlineData(true, true, true)]
-    public void CaptureWithoutDarkPreservesManualShutterState(bool actuatorOpen, bool autoIntegration, bool useFilterWheel)
+    public void CaptureWithoutDarkPreservesManualShutterState(bool shutterClosed, bool autoIntegration, bool useFilterWheel)
     {
         using var files = new CalibrationFiles();
         files.Config.IsShutterEnable = true;
         files.Config.ShutterCfg.UseFilterWheel = useFilterWheel;
         var native = new FakeNative();
-        using var session = new LocalSpectrumSession(native, shutter: new(_ => new FakeShutterPort(native.Calls),
+        var port = new FakeShutterPort(native.Calls);
+        using var session = new LocalSpectrumSession(native, shutter: new(_ => port,
             config => new FakeFilterWheel(native.Calls, config), _ => { }));
         session.Open(files.Config);
-        session.ControlShutter(actuatorOpen ? "ShutterDoOpen" : "ShutterDoClose", files.Config);
-        Assert.Equal(new[] { actuatorOpen ? "shutter-dark" : "shutter-light" }, native.Calls);
+        session.ControlShutter(shutterClosed ? "ShutterDoClose" : "ShutterDoOpen", files.Config);
+        Assert.Equal(new[] { shutterClosed ? "shutter-dark" : "shutter-light" }, native.Calls);
         native.Calls.Clear();
 
         session.Capture(new() { AutoIntegration = autoIntegration }, files.Config);
 
         string[] expected = ["smoothing", "wave", "magnitude"];
         Assert.Equal(expected.Concat(autoIntegration ? ["auto", "capture"] : new[] { "capture" }), native.Calls);
+        string[] expectedCommands = useFilterWheel ? [] : [shutterClosed ? "a" : "b"];
+        Assert.Equal(expectedCommands, port.Commands);
     }
 
     [Theory]
-    [InlineData(true, 1, false, false)]
-    [InlineData(false, -3, false, false)]
-    [InlineData(false, 1, true, false)]
-    [InlineData(false, -3, true, false)]
-    [InlineData(true, 1, false, true)]
-    [InlineData(false, -3, false, true)]
-    [InlineData(false, 1, true, true)]
-    [InlineData(false, -3, true, true)]
-    public void FailedShutterOrDarkRestoresLightAndStopsMeasurement(bool closeFails, int darkCode, bool reopenFails, bool useFilterWheel)
+    [InlineData(true, 1, false, false, false)]
+    [InlineData(false, -3, false, false, false)]
+    [InlineData(false, 1, true, false, false)]
+    [InlineData(false, -3, true, false, false)]
+    [InlineData(true, 1, false, true, false)]
+    [InlineData(false, -3, false, true, false)]
+    [InlineData(false, 1, true, true, false)]
+    [InlineData(false, -3, true, true, false)]
+    [InlineData(true, 1, false, false, true)]
+    [InlineData(false, -3, false, false, true)]
+    [InlineData(false, 1, true, false, true)]
+    public void FailedShutterOrDarkRestoresLightAndStopsMeasurement(bool closeFails, int darkCode, bool reopenFails, bool useFilterWheel, bool reverseLocalShutter)
     {
         using var files = new CalibrationFiles();
         files.Config.IsShutterEnable = true;
         files.Config.ShutterCfg.UseFilterWheel = useFilterWheel;
+        files.Config.ShutterCfg.ReverseLocalShutter = reverseLocalShutter;
+        string darkCommand = reverseLocalShutter ? "b" : "a";
         var native = new FakeNative { DarkCode = darkCode };
         bool Confirm(bool transmitting) => transmitting ? !reopenFails : !closeFails;
         var wheel = new FakeFilterWheel(native.Calls, files.Config.ShutterCfg) { Confirm = Confirm };
         int wheelAcquisitions = 0;
         var shutter = new LocalSpectrumShutter(_ => new FakeShutterPort(native.Calls)
         {
+            DarkCommand = darkCommand,
             Reply = command =>
             {
-                bool transmitting = command == "b";
-                return [Confirm(transmitting) == transmitting ? "turn off" : "turn on"];
+                bool succeeded = Confirm(command != darkCommand);
+                return [succeeded == (command == "a") ? "turn on" : "turn off"];
             }
         }, _ => { wheelAcquisitions++; return wheel; }, _ => { });
         using var session = new LocalSpectrumSession(native, shutter: shutter);
@@ -752,6 +921,7 @@ public sealed class LocalSpectrumTests
         Assert.Equal(expected.Concat(closeFails ? ["shutter-light"] : new[] { "dark", "shutter-light" }), native.Calls);
         Assert.Equal(closeFails ? 0 : 1, native.DarkCalls);
         Assert.Equal(0, native.CaptureCalls);
+        if (closeFails && !useFilterWheel) Assert.Contains($"快门返回了相反状态：{(reverseLocalShutter ? "turn on" : "turn off")}", error.Message);
         if (reopenFails) Assert.Contains(useFilterWheel ? "恢复滤色轮测量位失败" : "恢复光闸通光状态失败", error.Message);
         if (darkCode != 1) Assert.Contains("光谱校零失败", error.Message);
         Assert.Equal(useFilterWheel ? 1 : 0, wheelAcquisitions);
@@ -759,31 +929,60 @@ public sealed class LocalSpectrumTests
         if (useFilterWheel) Assert.True(wheel.Disposed);
     }
 
-    [Fact]
-    public void FailedShutterAcknowledgementPreventsDarkAndCapture()
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public void FailedShutterAcknowledgementPreventsAutoIntegrationAndCapture(bool failsWhenBlocking, int expectedDarkCaptures)
     {
         using var files = new CalibrationFiles();
         files.Config.IsShutterEnable = true;
         var native = new FakeNative();
-        using var session = new LocalSpectrumSession(native, shutter: new(_ => new FakeShutterPort(native.Calls) { Reply = _ => ["turn off"] }, waitForSettle: _ => { }));
+        var port = new FakeShutterPort(native.Calls) { Reply = _ => [failsWhenBlocking ? "turn off" : "turn on"] };
+        using var session = new LocalSpectrumSession(native, shutter: new(_ => port, waitForSettle: _ => { }));
         session.Open(files.Config);
         Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoIntegration = true, AutoInitDark = true }, files.Config));
-        Assert.Contains("auto", native.Calls);
-        Assert.Equal(0, native.DarkCalls);
+        Assert.Equal(new[] { "a", "b" }, port.Commands);
+        Assert.DoesNotContain("auto", native.Calls);
+        Assert.Equal(expectedDarkCaptures, native.DarkCalls);
         Assert.Equal(0, native.CaptureCalls);
     }
 
     [Theory]
-    [InlineData(false)]
     [InlineData(true)]
-    public void AdaptiveInitializationClosesShutterButReadingTheDarkTableDoesNot(bool useFilterWheel)
+    [InlineData(false)]
+    public void CombinedShutterCaptureRestoresPreviousDarkIfAutoIntegrationOrMeasurementFails(bool autoIntegrationFails)
+    {
+        using var files = new CalibrationFiles();
+        files.Config.IsShutterEnable = true;
+        var native = new FakeNative { DarkValue = 17 };
+        using var session = new LocalSpectrumSession(native, shutter: new(_ => new FakeShutterPort(native.Calls), waitForSettle: _ => { }));
+        session.Open(files.Config);
+        session.Dark(new() { IntegralTime = 55 }, files.Config);
+        native.DarkValue = 99;
+        native.AutoTimeCode = autoIntegrationFails ? Spectrometer.AutoExposureNotConvergedErrorCode : 1;
+        native.CaptureFails = !autoIntegrationFails;
+
+        Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoIntegration = true, AutoInitDark = true }, files.Config));
+        Assert.Equal(new[] { (55f, 1), (100f, 1) }, native.DarkCaptureSettings);
+
+        native.CaptureFails = false;
+        session.Capture(new(), files.Config);
+        Assert.Equal(new[] { 17f, 17f, 0f }, native.LastCaptureDark[..3]);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AdaptiveInitializationClosesShutterButReadingTheDarkTableDoesNot(bool useFilterWheel, bool reverseLocalShutter)
     {
         using var files = new CalibrationFiles();
         files.Config.IsShutterEnable = true;
         files.Config.ShutterCfg.UseFilterWheel = useFilterWheel;
+        files.Config.ShutterCfg.ReverseLocalShutter = reverseLocalShutter;
         files.Config.SelfAdaptionInitDark.StepCount = 1;
         var native = new FakeNative { DarkSampleValue = time => time };
-        using var session = new LocalSpectrumSession(native, shutter: new(_ => new FakeShutterPort(native.Calls),
+        using var session = new LocalSpectrumSession(native, shutter: new(_ => new FakeShutterPort(native.Calls) { DarkCommand = reverseLocalShutter ? "b" : "a" },
             config => new FakeFilterWheel(native.Calls, config), _ => { }), adaptiveDarkStore: files.DarkStore);
         session.Open(files.Config);
         session.InitAutoDark(files.Config);
@@ -909,8 +1108,8 @@ public sealed class LocalSpectrumTests
         using var session = new LocalSpectrumSession(native, shutter: shutter);
         session.Open(config);
         session.ControlShutter("ShutterConnect", config);
-        session.ControlShutter("ShutterDoOpen", config);
         session.ControlShutter("ShutterDoClose", config);
+        session.ControlShutter("ShutterDoOpen", config);
         Assert.Single(ports);
         Assert.Equal(new[] { "shutter-dark", "shutter-light" }, native.Calls);
         session.ControlShutter("ShutterDisconnect", config);
@@ -1661,6 +1860,7 @@ public sealed class LocalSpectrumTests
         public bool Disposed;
         public Exception? DisposeFailure;
         public int DiscardCalls;
+        public string DarkCommand { get; init; } = "a";
         public List<string> Commands = [];
         public Queue<string> Pending = new();
         public Func<string, string[]> Reply = command => command == "a" ? ["TURN ", "ON"] : ["turn ", "off"];
@@ -1669,7 +1869,7 @@ public sealed class LocalSpectrumTests
         public void Write(string command)
         {
             Commands.Add(command);
-            calls.Add(command == "a" ? "shutter-dark" : "shutter-light");
+            calls.Add(command == DarkCommand ? "shutter-dark" : "shutter-light");
             foreach (string response in Reply(command)) Pending.Enqueue(response);
         }
         public string ReadExisting() => Pending.TryDequeue(out string? value) ? value : string.Empty;

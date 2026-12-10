@@ -4304,6 +4304,7 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumComPort" xml:space="preserve"><value>Serial port</value></data>
   <data name="SpectrumActiveGroup" xml:space="preserve"><value>Active calibration group</value></data>
   <data name="SpectrumShutterEnabled" xml:space="preserve"><value>Enable shutter</value></data>
+  <data name="SpectrumReverseLocalShutter" xml:space="preserve"><value>Reverse shutter (local)</value></data>
   <data name="SpectrumShutterSettings" xml:space="preserve"><value>Shutter settings</value></data>
   <data name="SpectrumDarkSettings" xml:space="preserve"><value>Adaptive dark settings</value></data>
   <data name="SpectrumNdSettings" xml:space="preserve"><value>ND filter wheel settings</value></data>

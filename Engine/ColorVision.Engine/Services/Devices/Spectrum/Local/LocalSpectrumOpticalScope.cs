@@ -69,7 +69,9 @@ internal sealed class LocalSpectrumOpticalScope
 
         ShutterConfig shutterConfig = config.ShutterCfg;
         var shutterSettings = ReadShutterSettings(shutterConfig);
-        ownsShutter = () => IsDeviceCurrent && live.IsShutterEnable && ReadShutterSettings(live.ShutterCfg) == shutterSettings;
+        bool reverseLocalShutter = shutterConfig.ReverseLocalShutter;
+        ownsShutter = () => IsDeviceCurrent && live.IsShutterEnable && ReadShutterSettings(live.ShutterCfg) == shutterSettings
+            && (shutterConfig.UseFilterWheel || owner.DisplayConfig.ReverseLocalShutter == reverseLocalShutter);
 
         DeviceCfwPort[] wheels = members.OfType<DeviceCfwPort>().ToArray();
         bool SameHierarchy(DeviceCfwPort wheel) => resourceId > 0
@@ -140,9 +142,9 @@ internal sealed class LocalSpectrumOpticalScope
         wheel.LocalSession.Endpoint ?? wheel.CfwBackend.Endpoint ?? LocalCfwPortConnection.From(wheel.Config).PortName,
         port, StringComparison.OrdinalIgnoreCase);
 
-    private static (bool, string, int, int, string, int, string, string, bool, int) ReadShutterSettings(ShutterConfig config)
+    private static (bool, string, int, int, string, int, int) ReadShutterSettings(ShutterConfig config)
         => (config.UseFilterWheel, config.FilterWheelDeviceCode, config.MeasurementPort, config.DarkPort,
-            config.Addr, config.BaudRate, config.OpenCmd, config.CloseCmd, config.OpenForDark, config.DelayTime);
+            config.Addr, config.BaudRate, config.DelayTime);
 }
 
 internal sealed class LocalSpectrumWheelBinding

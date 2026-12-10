@@ -325,8 +325,14 @@ internal sealed class LocalSpectrumSession : IDisposable
             int? initialNdPort = ndPort;
             float[] initialDark = dark;
             bool ndMoveAttempted = false;
+            // A serial shutter can still be in the previous direction after the user changes the mapping.
+            // Run the same one-shot zero as the manual command before starting the exposure search.
+            bool zeroBeforeSearch = parameters.AutoIntegration && parameters.AutoInitDark && !parameters.SelfAdaptionInitDark
+                && config.IsShutterEnable && !config.ShutterCfg.UseFilterWheel;
             try
             {
+                if (zeroBeforeSearch)
+                    DarkCore(parameters.WithSyncFrequencyTiming(settings), config, false, ndOperation, opticalScope, cancellationToken);
                 if (parameters.AutoIntegration)
                 {
                     float time = withNd
@@ -346,12 +352,14 @@ internal sealed class LocalSpectrumSession : IDisposable
                     effective = parameters.WithSyncFrequencyTiming(settings);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                if (parameters.AutoInitDark || parameters.SelfAdaptionInitDark)
+                if (!zeroBeforeSearch && (parameters.AutoInitDark || parameters.SelfAdaptionInitDark))
                     DarkCore(effective, config, parameters.SelfAdaptionInitDark,
                         UsesNdDarkPath(config, opticalScope) ? ndOperation : null, opticalScope, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 opticalScope?.EnsureCurrent();
                 var result = native.Capture(handle, effective, settings, dark);
+                if (zeroBeforeSearch)
+                    Log.Info($"本地光谱仪 {config.Code} 校零后自动积分，正式采集积分时间={effective.IntegralTime} ms，峰值={result.Data.fIp}");
                 result.EffectiveAverageCount = effective.NumberOfAverage;
                 result.UsedSyncFrequency = settings.IsSyncFrequencyEnabled;
                 result.NDPort = ndPort;
@@ -363,9 +371,10 @@ internal sealed class LocalSpectrumSession : IDisposable
                 });
                 return result;
             }
-            catch (Exception failure) when (ndMoveAttempted && initialNdPort is int port)
+            catch (Exception failure) when (zeroBeforeSearch || ndMoveAttempted)
             {
                 dark = initialDark;
+                if (!ndMoveAttempted || initialNdPort is not int port) throw;
                 try
                 {
                     if (ndOperation!.RestorePort(port) != port)
@@ -417,7 +426,9 @@ internal sealed class LocalSpectrumSession : IDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 opticalScope?.EnsureCurrent();
-                Check(native.CaptureRaw(handle, p.IntegralTime, p.NumberOfAverage, buffer, out _), "光谱校零");
+                Check(native.CaptureRaw(handle, p.IntegralTime, p.NumberOfAverage, buffer, out int sampleCount), "光谱校零");
+                if (Log.IsInfoEnabled && sampleCount > 0 && c.IsShutterEnable && !c.ShutterCfg.UseFilterWheel)
+                    Log.Info($"本地光谱仪 {c.Code} 采暗，积分时间={p.IntegralTime} ms，暗谱峰值={buffer.Take(sampleCount).Max()}");
             }, opticalScope);
         }
         cancellationToken.ThrowIfCancellationRequested();
@@ -607,15 +618,85 @@ internal sealed class LocalSpectrumSession : IDisposable
             switch (eventName)
             {
                 case "ShutterConnect": shutter.Connect(config.ShutterCfg, opticalScope); break;
-                case "ShutterDoOpen": shutter.SetTransmitting(!config.ShutterCfg.OpenForDark, config.ShutterCfg, opticalScope); break;
-                case "ShutterDoClose": shutter.SetTransmitting(config.ShutterCfg.OpenForDark, config.ShutterCfg, opticalScope); break;
+                case "ShutterDoOpen": shutter.SetTransmitting(true, config.ShutterCfg, opticalScope); break;
+                case "ShutterDoClose": shutter.SetTransmitting(false, config.ShutterCfg, opticalScope); break;
                 default: throw new NotSupportedException($"未知快门操作：{eventName}。");
             }
             opticalScope?.EnsureCurrent();
         }
     }
 
-    private void WithShutterBlocked(ConfigSpectrum config, Action operation, LocalSpectrumOpticalScope? opticalScope)
+    internal LocalShutterCheckResult CheckShutterDirection(LocalSpectrumParameters parameters, ConfigSpectrum config,
+        LocalSpectrumOpticalScope? opticalScope = null, CancellationToken cancellationToken = default, IProgress<int>? progress = null)
+    {
+        lock (gate)
+        {
+            var settings = config.ShutterCfg;
+            if (!config.IsShutterEnable || settings.UseFilterWheel)
+                throw new InvalidOperationException("快门方向检测仅适用于已启用的串口快门。");
+            EnsureOpen(config);
+            var timing = new LocalSpectrumParameters { IntegralTime = parameters.IntegralTime, NumberOfAverage = parameters.NumberOfAverage };
+            timing.Validate();
+            timing = timing.WithSyncFrequencyTiming(config.GetDataConfig);
+            EnsureCurrent();
+            using var wheel = config.NDConfig.HasConfiguredWheel ? nd.Acquire(config.NDConfig, opticalScope) : null;
+            int? port = wheel?.GetPort();
+            var buffer = new float[10000];
+            int? expectedCount = null;
+
+            void EnsureCurrent()
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                opticalScope?.EnsureCurrent();
+            }
+
+            float ReadPeak()
+            {
+                EnsureCurrent();
+                Check(native.CaptureRaw(handle, timing.IntegralTime, timing.NumberOfAverage, buffer, out int count), "快门检测采样");
+                EnsureCurrent();
+                if (wheel?.GetPort() != port) throw new InvalidOperationException("检测期间 ND 孔位发生变化，请保持孔位固定后重试。");
+                if (count <= 0 || count > buffer.Length || (expectedCount.HasValue && count != expectedCount))
+                    throw new InvalidOperationException("原始光谱采样点数异常，无法判断快门方向。");
+                expectedCount = count;
+                float peak = 0;
+                foreach (float value in buffer.AsSpan(0, count))
+                {
+                    if (!float.IsFinite(value)) throw new InvalidOperationException("原始光谱数据无效，无法判断快门方向。");
+                    peak = Math.Max(peak, value);
+                }
+                return peak;
+            }
+
+            EnsureCurrent();
+            progress?.Report(1);
+            // Measure literal a then b, independent of which command currently means "transmit".
+            float a = 0, b = 0;
+            if (settings.ReverseLocalShutter)
+            {
+                shutter.SetTransmitting(true, settings, opticalScope);
+                a = ReadPeak();
+                EnsureCurrent();
+                progress?.Report(2);
+                WithShutterBlocked(config, () => b = ReadPeak(), opticalScope, "快门检测");
+            }
+            else
+            {
+                WithShutterBlocked(config, () =>
+                {
+                    a = ReadPeak();
+                    progress?.Report(2);
+                }, opticalScope, "快门检测");
+                b = ReadPeak();
+            }
+            EnsureCurrent();
+            var result = new LocalShutterCheckResult(a, b, timing.IntegralTime, timing.NumberOfAverage, settings.ReverseLocalShutter);
+            Log.Info($"本地光谱仪 {config.Code} 快门方向检测，串口={settings.Addr}，反接={settings.ReverseLocalShutter}，ND={port}，积分={timing.IntegralTime} ms，平均={timing.NumberOfAverage}，原始峰值 a={a}，b={b}，结果={result.Direction}");
+            return result;
+        }
+    }
+
+    private void WithShutterBlocked(ConfigSpectrum config, Action operation, LocalSpectrumOpticalScope? opticalScope, string operationName = "校零")
     {
         if (!config.IsShutterEnable) { operation(); return; }
         opticalScope?.EnsureCurrent();
@@ -631,7 +712,7 @@ internal sealed class LocalSpectrumSession : IDisposable
         catch (Exception ex)
         {
             string restore = config.ShutterCfg.UseFilterWheel ? "恢复滤色轮测量位失败" : "恢复光闸通光状态失败";
-            throw new InvalidOperationException($"{failure?.Message} 校零后{restore}：{ex.Message} 请检查光路。".Trim(),
+            throw new InvalidOperationException($"{failure?.Message} {operationName}后{restore}：{ex.Message} 请检查光路。".Trim(),
                 failure == null ? ex : new AggregateException(failure, ex));
         }
         if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();

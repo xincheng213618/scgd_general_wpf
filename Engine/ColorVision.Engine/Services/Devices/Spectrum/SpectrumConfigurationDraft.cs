@@ -13,7 +13,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
     {
         private static readonly JsonSerializerSettings CopySettings = new() { ObjectCreationHandling = ObjectCreationHandling.Replace };
         private JObject appliedServiceSettings;
-        private (bool UseLocal, bool FluxMode) appliedDisplaySettings;
+        private (bool UseLocal, bool FluxMode, bool ReverseLocalShutter) appliedDisplaySettings;
         public ConfigSpectrum Config { get; }
         public DisplaySpectrumConfig DisplayConfig { get; }
         internal bool ServiceSettingsChanged { get; private set; }
@@ -29,11 +29,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             {
                 DisplayConfig.UseLocalSpectrum = displaySource.UseLocalSpectrum;
                 DisplayConfig.IsLuminousFluxMode = displaySource.IsLuminousFluxMode;
+                DisplayConfig.ReverseLocalShutter = displaySource.ReverseLocalShutter;
             }
             IsSerialConnection = !string.IsNullOrWhiteSpace(Config.ComPort) && Config.ComPort.Trim() != "0";
             SerialPortName = IsSerialConnection ? Config.ComPortView : string.Empty;
             appliedServiceSettings = GetServiceSettings();
-            appliedDisplaySettings = (DisplayConfig.UseLocalSpectrum, DisplayConfig.IsLuminousFluxMode);
+            appliedDisplaySettings = (DisplayConfig.UseLocalSpectrum, DisplayConfig.IsLuminousFluxMode, DisplayConfig.ReverseLocalShutter);
         }
 
         public bool IsSerialConnection { get => isSerialConnection; set { isSerialConnection = value; OnPropertyChanged(); } }
@@ -121,7 +122,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     displayTarget.UseLocalSpectrum = DisplayConfig.UseLocalSpectrum;
                     DisplaySettingsChanged = true;
                 }
-                appliedDisplaySettings = (DisplayConfig.UseLocalSpectrum, DisplayConfig.IsLuminousFluxMode);
+                if (appliedDisplaySettings.ReverseLocalShutter != DisplayConfig.ReverseLocalShutter
+                    && displayTarget.ReverseLocalShutter != DisplayConfig.ReverseLocalShutter)
+                {
+                    displayTarget.ReverseLocalShutter = DisplayConfig.ReverseLocalShutter;
+                    DisplaySettingsChanged = true;
+                }
+                appliedDisplaySettings = (DisplayConfig.UseLocalSpectrum, DisplayConfig.IsLuminousFluxMode, DisplayConfig.ReverseLocalShutter);
             }
             return true;
         }

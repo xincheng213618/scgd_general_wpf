@@ -1053,6 +1053,7 @@
   <data name="SpectrumComPort" xml:space="preserve"><value>串口</value></data>
   <data name="SpectrumActiveGroup" xml:space="preserve"><value>当前标定分组</value></data>
   <data name="SpectrumShutterEnabled" xml:space="preserve"><value>启用快门</value></data>
+  <data name="SpectrumReverseLocalShutter" xml:space="preserve"><value>反接（本地）</value></data>
   <data name="SpectrumShutterSettings" xml:space="preserve"><value>快门设置</value></data>
   <data name="SpectrumDarkSettings" xml:space="preserve"><value>自适应校零设置</value></data>
   <data name="SpectrumNdSettings" xml:space="preserve"><value>ND 滤光轮设置</value></data>

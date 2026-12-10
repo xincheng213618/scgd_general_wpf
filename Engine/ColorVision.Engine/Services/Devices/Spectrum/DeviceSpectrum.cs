@@ -70,6 +70,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
         }
         private bool _useLocalSpectrum = true;
+
+        [DisplayName("SpectrumReverseLocalShutter")]
+        [Description("对调本地串口快门的遮光和通光动作。确认方向后请重新校零。")]
+        public bool ReverseLocalShutter { get => _reverseLocalShutter; set { _reverseLocalShutter = value; OnPropertyChanged(); } }
+        private bool _reverseLocalShutter;
+
         /// <summary>
         /// 是否光通量模式
         /// </summary>
@@ -429,7 +435,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 window.Owner = Application.Current.GetActiveWindow();
                 window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
                 var audit = new DeviceConfigurationAudit(DisplayConfig,
-                    [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode)]);
+                    [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode), nameof(DisplaySpectrumConfig.ReverseLocalShutter)]);
                 if (window.ShowDialog() == true && window.OpeningConfigurationTarget is { } target
                     && TryAdmitConfigurationEdit(target, window.Owner))
                 {

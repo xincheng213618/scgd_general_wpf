@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
+using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.UI;
 using log4net;
 using System;
@@ -31,6 +32,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         public string PersistenceKey => Device.Config.Code;
         private bool _isInitialized;
         private bool _disposed;
+        private bool _refreshingNdHoles;
 
         public DisplaySpectrum(DeviceSpectrum DeviceSpectrum)
         {
@@ -72,7 +74,20 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         public void RefreshNDHoleMappings()
         {
-            ComboBoxNDPort.ItemsSource = Device.GetNDHoleMappings();
+            _refreshingNdHoles = true;
+            try
+            {
+                ComboBoxNDPort.ItemsSource = Device.GetNDHoleMappings();
+                ComboBoxNDPort.GetBindingExpression(ComboBox.SelectedValueProperty)?.UpdateTarget();
+            }
+            finally { _refreshingNdHoles = false; }
+        }
+
+        private void NdPort_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isInitialized || _disposed || _refreshingNdHoles || e.OriginalSource != ComboBoxNDPort) return;
+            if (ComboBoxNDPort.SelectedItem is HoleMap hole && Device.DisplayConfig.PortNum != hole.HoleIndex)
+                Device.DisplayConfig.PortNum = hole.HoleIndex;
         }
 
         private void CalibrationGroup_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -405,7 +420,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         }
 
-        private void Button_Click_Shutter_Doopen(object sender, RoutedEventArgs e)
+        private void BlockLight_Click(object sender, RoutedEventArgs e)
         {
             ExecuteSpectrumCommand(sender, () => Device.SetShutterTransmitting(false), (record, state) =>
             {
@@ -420,7 +435,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             });
         }
 
-        private void Button_Click_Shutter_Doclose(object sender, RoutedEventArgs e)
+        private void TransmitLight_Click(object sender, RoutedEventArgs e)
         {
             ExecuteSpectrumCommand(sender, () => Device.SetShutterTransmitting(true), (record, state) =>
             {
@@ -437,8 +452,9 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         private void NDport_Click(object sender, RoutedEventArgs e)
         {
+            if (ComboBoxNDPort.SelectedItem is not HoleMap hole) return;
             if (Device.Config.NDConfig.IsBingNDDevice && Device.GetBoundCfwPort() == null) return;
-            RunManualNdCommand(sender, Device.DisplayConfig.PortNum);
+            RunManualNdCommand(sender, hole.HoleIndex);
         }
 
         private void GetNDport_Click(object sender, RoutedEventArgs e) => RunManualNdCommand(sender, null);

@@ -2679,6 +2679,7 @@
   <data name="SpectrumComPort" xml:space="preserve"><value>序列埠</value></data>
   <data name="SpectrumActiveGroup" xml:space="preserve"><value>目前標定分組</value></data>
   <data name="SpectrumShutterEnabled" xml:space="preserve"><value>啟用快門</value></data>
+  <data name="SpectrumReverseLocalShutter" xml:space="preserve"><value>反接（本機）</value></data>
   <data name="SpectrumShutterSettings" xml:space="preserve"><value>快門設定</value></data>
   <data name="SpectrumDarkSettings" xml:space="preserve"><value>自適應校零設定</value></data>
   <data name="SpectrumNdSettings" xml:space="preserve"><value>ND 濾光輪設定</value></data>

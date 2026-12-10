@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Calibration;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
+using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Themes;
@@ -116,7 +117,8 @@ public sealed class SpectrumConfigurationDraftTests
         Assert.Equal("original.dat", config.ActiveCalibrationGroup.WavelengthFile);
         Assert.Equal(9600, config.ShutterCfg.BaudRate);
         Assert.False(config.ShutterCfg.UseFilterWheel);
-        Assert.True(config.ShutterCfg.OpenForDark);
+        Assert.Equal("a", config.ShutterCfg.OpenCmd);
+        Assert.Equal("b", config.ShutterCfg.CloseCmd);
         Assert.Equal(string.Empty, config.ShutterCfg.FilterWheelDeviceCode);
         Assert.Equal(0, config.ShutterCfg.DarkPort);
         Assert.Equal(2, Assert.Single(config.NDConfig.LocalNDRates!).Value);
@@ -614,10 +616,14 @@ public sealed class SpectrumConfigurationDraftTests
         Assert.True(draft.TryApply(config, out _));
     }
 
-    [Fact]
-    public void FilterWheelSettingsStayInsideShutterAndRoundTripWithLegacyDefaults()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FilterWheelSettingsRoundTripWithServiceCommandsAndIgnoreLegacyShutterDirection(bool legacyDirection)
     {
-        var config = JObject.Parse("{\"ShutterCfg\":{\"Addr\":\"COM7\",\"OpenCmd\":\"OPEN\"}}").ToObject<ConfigSpectrum>()!;
+        var legacy = JObject.FromObject(new { ShutterCfg = new { Addr = "COM7", OpenCmd = "OPEN", CloseCmd = "CLOSE", OpenForDark = legacyDirection } });
+        var config = legacy.ToObject<ConfigSpectrum>()!;
+        Assert.False(config.ShutterCfg.ReverseLocalShutter);
         Assert.False(config.ShutterCfg.UseFilterWheel);
         Assert.Equal(5, config.ShutterCfg.MeasurementPort);
         Assert.Equal(0, config.ShutterCfg.DarkPort);
@@ -627,10 +633,11 @@ public sealed class SpectrumConfigurationDraftTests
         draft.Config.ShutterCfg.FilterWheelDeviceCode = "ND-1";
         draft.Config.ShutterCfg.MeasurementPort = 3;
         draft.Config.ShutterCfg.DarkPort = 2;
-        draft.Config.ShutterCfg.OpenForDark = false;
         Assert.True(draft.TryApply(config, out _));
         var payload = JObject.FromObject(config);
         Assert.Null(payload["UseFilterWheel"]);
+        Assert.Null(payload["ShutterCfg"]!["OpenForDark"]);
+        Assert.Null(payload["ShutterCfg"]!["ReverseLocalShutter"]);
         var restored = payload.ToObject<ConfigSpectrum>()!;
         Assert.True(restored.ShutterCfg.UseFilterWheel);
         Assert.Equal("ND-1", restored.ShutterCfg.FilterWheelDeviceCode);
@@ -638,19 +645,142 @@ public sealed class SpectrumConfigurationDraftTests
         Assert.Equal(2, restored.ShutterCfg.DarkPort);
         Assert.Equal("COM7", restored.ShutterCfg.Addr);
         Assert.Equal("OPEN", restored.ShutterCfg.OpenCmd);
-        Assert.False(restored.ShutterCfg.OpenForDark);
+        Assert.Equal("CLOSE", restored.ShutterCfg.CloseCmd);
+    }
+
+    [Fact]
+    public void LocalShutterReverseAppearsBetweenShutterModeAndConnectionFields()
+    {
+        WithCalibrationEditorTheme(() =>
+        {
+            var display = new DisplaySpectrumConfig { UseLocalSpectrum = true };
+            var config = new ConfigSpectrum { IsShutterEnable = true };
+            config.ShutterCfg.OpenCmd = "b";
+            config.ShutterCfg.CloseCmd = "a";
+            var editor = new EditSpectrum(config, display);
+            try
+            {
+                var details = Assert.IsType<Border>(editor.FindName("ShutterDetails"));
+                var fields = Assert.IsType<StackPanel>(details.Child);
+                var wheelFields = Assert.IsType<StackPanel>(editor.FindName("ShutterWheelFields"));
+                var serialFields = Assert.IsType<StackPanel>(editor.FindName("SerialShutterFields"));
+                var reverseFields = Assert.IsType<StackPanel>(editor.FindName("ReverseShutterFields"));
+                var connectionFields = Assert.IsType<StackPanel>(editor.FindName("ShutterConnectionFields"));
+                var commandFields = Assert.IsType<StackPanel>(editor.FindName("ServiceShutterCommandFields"));
+                Assert.Contains(serialFields, fields.Children.Cast<UIElement>());
+                Assert.Same(reverseFields, serialFields.Children[0]);
+                Assert.Same(connectionFields, serialFields.Children[1]);
+                Assert.Equal(new[] { nameof(ShutterConfig.OpenCmd), nameof(ShutterConfig.CloseCmd) },
+                    commandFields.Children.OfType<DockPanel>().Select(field => Assert.IsAssignableFrom<PropertyInfo>(field.Tag).Name));
+
+                var reverseField = Assert.Single(reverseFields.Children.OfType<DockPanel>());
+                var toggle = Assert.Single(reverseField.Children.OfType<ToggleSwitch>());
+                var binding = toggle.GetBindingExpression(ToggleSwitch.IsCheckedProperty)?.ParentBinding;
+                Assert.NotNull(binding);
+                Assert.Same(editor.Draft.DisplayConfig, binding.Source);
+                Assert.Equal(nameof(DisplaySpectrumConfig.ReverseLocalShutter), binding.Path.Path);
+
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Assert.Equal(Visibility.Visible, serialFields.Visibility);
+                Assert.Equal(Visibility.Visible, reverseFields.Visibility);
+                Assert.Equal(Visibility.Collapsed, commandFields.Visibility);
+                toggle.SetCurrentValue(ToggleSwitch.IsCheckedProperty, true);
+                Assert.True(editor.Draft.DisplayConfig.ReverseLocalShutter);
+                Assert.False(display.ReverseLocalShutter);
+
+                editor.Draft.DisplayConfig.UseLocalSpectrum = false;
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Assert.Equal(Visibility.Collapsed, reverseFields.Visibility);
+                Assert.Equal(Visibility.Visible, commandFields.Visibility);
+
+                editor.EditConfig.ShutterCfg.UseFilterWheel = true;
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Assert.Equal(Visibility.Collapsed, serialFields.Visibility);
+                Assert.Equal(Visibility.Visible, wheelFields.Visibility);
+
+                editor.Draft.DisplayConfig.UseLocalSpectrum = true;
+                editor.EditConfig.ShutterCfg.UseFilterWheel = false;
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Assert.Equal(Visibility.Visible, reverseFields.Visibility);
+                Assert.Equal(Visibility.Collapsed, wheelFields.Visibility);
+                Assert.Equal(Visibility.Collapsed, commandFields.Visibility);
+                Assert.True(editor.Draft.DisplayConfig.ReverseLocalShutter);
+                Assert.Equal("b", editor.EditConfig.ShutterCfg.OpenCmd);
+                Assert.Equal("a", editor.EditConfig.ShutterCfg.CloseCmd);
+            }
+            finally { editor.Close(); }
+        });
+    }
+
+    [Fact]
+    public void LocalShutterCheckIsOnlyVisibleForAnEnabledSerialShutter()
+    {
+        WithCalibrationEditorTheme(() =>
+        {
+            var previousConfig = ConfigService.Instance;
+            ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+            try
+            {
+                var device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
+                device.SysResourceModel = new SysResourceModel { Code = "spectrum-shutter-check" };
+                device.Config = new ConfigSpectrum { Code = device.Code };
+                var window = new LocalSpectrumWindow(device);
+                try
+                {
+                    var button = Assert.IsType<Button>(window.FindName("CheckShutterButton"));
+                    window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(Visibility.Collapsed, button.Visibility);
+
+                    device.Config.IsShutterEnable = true;
+                    window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(Visibility.Visible, button.Visibility);
+
+                    device.Config.ShutterCfg.UseFilterWheel = true;
+                    window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(Visibility.Collapsed, button.Visibility);
+                }
+                finally { window.Close(); }
+            }
+            finally { ConfigService.SetInstance(previousConfig); }
+        });
+    }
+
+    [Fact]
+    public void LocalSerialShutterReverseRoundTripsOnlyInDisplaySettings()
+    {
+        var config = new ConfigSpectrum { IsShutterEnable = true };
+        config.ShutterCfg.OpenCmd = "b";
+        config.ShutterCfg.CloseCmd = "a";
+        var originalConfig = JObject.FromObject(config);
+        var display = new DisplaySpectrumConfig { UseLocalSpectrum = true };
+        var draft = new SpectrumConfigurationDraft(config, display);
+        draft.DisplayConfig.ReverseLocalShutter = true;
+        Assert.False(display.ReverseLocalShutter);
+        Assert.True(draft.TryApply(config, out _, display));
+        Assert.True(draft.DisplaySettingsChanged);
+        Assert.False(draft.ServiceSettingsChanged);
+        var servicePayload = JObject.FromObject(config);
+        Assert.True(JToken.DeepEquals(originalConfig, servicePayload));
+        Assert.Null(servicePayload["ShutterCfg"]!["ReverseLocalShutter"]);
+
+        var restored = JObject.FromObject(display).ToObject<DisplaySpectrumConfig>()!;
+        Assert.True(restored.ReverseLocalShutter);
+        var reopened = new SpectrumConfigurationDraft(config, restored);
+        Assert.True(reopened.DisplayConfig.ReverseLocalShutter);
+        reopened.DisplayConfig.ReverseLocalShutter = false;
+        Assert.True(reopened.TryApply(config, out _, restored));
+        Assert.False(restored.ReverseLocalShutter);
+        Assert.False(reopened.ServiceSettingsChanged);
+        Assert.True(JToken.DeepEquals(originalConfig, JObject.FromObject(config)));
     }
 
     [Theory]
     [InlineData("a", "b", "turn on", "turn off")]
     [InlineData("b", "a", "turn off", "turn on")]
     [InlineData("OPEN", "CLOSE", "turn on", "turn off")]
-    public void MainAndPluginAcknowledgeTheConfiguredCommand(string openCommand, string closeCommand, string openReply, string closeReply)
+    public void PluginAcknowledgesTheConfiguredCommand(string openCommand, string closeCommand, string openReply, string closeReply)
     {
-        var config = new ShutterConfig { OpenCmd = openCommand, CloseCmd = closeCommand };
         var pluginConfig = new global::Spectrum.Configs.ShutterConfig { OpenCmd = openCommand, CloseCmd = closeCommand, OpenForDark = false };
-        Assert.Equal(openReply, config.GetExpectedResponse(true));
-        Assert.Equal(closeReply, config.GetExpectedResponse(false));
         Assert.Equal(openReply, pluginConfig.GetExpectedResponse(true));
         Assert.Equal(closeReply, pluginConfig.GetExpectedResponse(false));
         var restored = JObject.FromObject(pluginConfig).ToObject<global::Spectrum.Configs.ShutterConfig>()!;

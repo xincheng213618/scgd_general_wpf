@@ -18,6 +18,7 @@ public partial class LocalSpectrumWindow : Window
     private readonly DeviceConfigurationTarget configurationTarget;
     private readonly ViewSpectrum results;
     private readonly CancellationTokenSource lifetime = new();
+    private CancellationTokenSource? shutterCheck;
     private LocalSpectrumCapture? latest;
     private LocalSpectrumNode? node;
     private bool closed;
@@ -72,31 +73,125 @@ public partial class LocalSpectrumWindow : Window
     private async void Command_Click(object sender, RoutedEventArgs e)
     {
         if (!CanUseWindow || sender is not Button { Tag: string command }) return;
+        if (shutterCheck != null && command != "Close")
+        {
+            Message.Text = LocalizedText.Get("正在检测快门方向，请先停止检测或等待检测完成。");
+            return;
+        }
         try
         {
             CancellationToken cancellation = lifetime.Token;
             Message.Text = command is "GetDataAutoStop" or "Close"
                 ? "正在停止，等待当前采集返回…" : LocalizedText.Get("正在执行…");
-            string eventName = command;
-            if (command is "ShutterDoOpen" or "ShutterDoClose")
-            {
-                bool transmitting = command == "ShutterDoClose";
-                eventName = transmitting != device.Config.ShutterCfg.OpenForDark ? "ShutterDoOpen" : "ShutterDoClose";
-            }
-            MsgRecord record = device.RunLocalSpectrumCommand(eventName);
+            MsgRecord record = device.RunLocalSpectrumCommand(command);
             MsgRecordState state = await ScheduledDeviceJobHelper.WaitForTerminalStateAsync(record, TimeSpan.FromMinutes(20), cancellation);
             if (!CanUseWindow) return;
             Message.Text = state == MsgRecordState.Success
                 ? LocalizedText.Get(command switch
                 {
                     "ResetDark" => "校零数据已重置，请重新采集。",
-                    "ShutterDoOpen" => "遮光指令已完成。",
-                    "ShutterDoClose" => "通光指令已完成。",
+                    "ShutterDoClose" => "遮光指令已完成。",
+                    "ShutterDoOpen" => "通光指令已完成。",
                     _ => "操作完成"
                 })
                 : record.MsgReturn?.Message ?? LocalizedText.Get("操作失败");
         }
         catch (Exception ex) { if (CanUseWindow) Message.Text = ex.Message; }
+    }
+
+    private async void CheckShutter_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanUseWindow) return;
+        if (shutterCheck != null)
+        {
+            shutterCheck.Cancel();
+            CheckHeading.Text = LocalizedText.Get("正在停止检测…");
+            CheckAdvice.Text = LocalizedText.Get("请等待当前操作和快门复位完成。");
+            return;
+        }
+
+        ShutterCheckPanel.Visibility = Visibility.Collapsed;
+        if (Validation.GetHasError(IntegrationTimeBox) || Validation.GetHasError(AverageCountBox))
+        {
+            Message.Text = LocalizedText.Get("请填写有效的积分时间和平均次数。");
+            return;
+        }
+        if (!device.IsConfigurationTargetCurrent(configurationTarget))
+        {
+            Message.Text = LocalizedText.Get("光谱仪配置已更改，请重新打开本地光谱仪窗口。");
+            return;
+        }
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        shutterCheck = stop;
+        ConfigurationButtons.IsEnabled = false;
+        CheckShutterButton.Content = LocalizedText.Get("停止检测");
+        CheckReadings.Visibility = Visibility.Collapsed;
+        CheckHeading.Text = LocalizedText.Get("准备检测快门方向…");
+        CheckAdvice.Text = LocalizedText.Get("请保持光源常亮，检测期间不要切换 ND。");
+        ShutterCheckPanel.Visibility = Visibility.Visible;
+        CheckAdvice.BringIntoView();
+        Message.Text = CheckAdvice.Text;
+        try
+        {
+            var progress = new Progress<int>(step =>
+            {
+                if (!CanUseWindow || shutterCheck != stop || stop.IsCancellationRequested) return;
+                string command = step == 1 ? "a" : "b";
+                CheckHeading.Text = LocalizedText.Format($"快门检测  {step}/2  指令 {command}");
+            });
+            MsgRecord record = device.RunLocalShutterCheck(progress, stop.Token);
+            // A stop request must wait for the worker's attempt to restore transmission.
+            var state = await ScheduledDeviceJobHelper.WaitForTerminalStateAsync(record, Timeout.InfiniteTimeSpan, lifetime.Token);
+            if (!CanUseWindow) return;
+            if (state != MsgRecordState.Success || record.MsgReturn?.Data is not LocalShutterCheckResult result)
+                throw new InvalidOperationException(record.MsgReturn?.Message ?? LocalizedText.Get("快门检测失败。"));
+            if (!device.IsConfigurationTargetCurrent(configurationTarget) || device.DisplayConfig.ReverseLocalShutter != result.ReverseLocalShutter)
+                throw new InvalidOperationException(LocalizedText.Get("快门设置已更改，请重新检测。"));
+            ShowShutterCheck(result);
+        }
+        catch (Exception ex)
+        {
+            if (!CanUseWindow) return;
+            CheckHeading.Text = LocalizedText.Get("检测未完成");
+            Message.Text = CheckAdvice.Text = ex.Message;
+        }
+        finally
+        {
+            shutterCheck = null;
+            if (CanUseWindow)
+            {
+                ConfigurationButtons.IsEnabled = true;
+                CheckShutterButton.Content = LocalizedText.Get("快门方向检测");
+                CheckAdvice.BringIntoView();
+            }
+        }
+    }
+
+    private void ShowShutterCheck(LocalShutterCheckResult result)
+    {
+        static string Ip(float peak) => $"{peak / LocalShutterCheckResult.FullScale * 100:0.00}%";
+        bool known = result.Direction != LocalShutterDirection.Inconclusive;
+        CommandALabel.Text = known ? LocalizedText.Get(result.APeak < result.BPeak ? "a · 遮光" : "a · 通光") : "a";
+        CommandBLabel.Text = known ? LocalizedText.Get(result.BPeak < result.APeak ? "b · 遮光" : "b · 通光") : "b";
+        CommandAIp.Text = Ip(result.APeak);
+        CommandBIp.Text = Ip(result.BPeak);
+        CheckReadings.Visibility = Visibility.Visible;
+        CheckHeading.Text = LocalizedText.Get(result.Direction switch
+        {
+            LocalShutterDirection.Normal => "快门方向正常",
+            LocalShutterDirection.Reversed => "快门方向与设置相反",
+            _ => "无法判断快门方向"
+        });
+        CheckAdvice.Text = LocalizedText.Get(result.Direction switch
+        {
+            LocalShutterDirection.Normal => result.ReverseLocalShutter ? "保持「反接（本地）」开启。" : "保持「反接（本地）」关闭。",
+            LocalShutterDirection.Reversed => result.ReverseLocalShutter
+                ? "建议关闭「反接（本地）」，复测后重新校零。" : "建议开启「反接（本地）」，复测后重新校零。",
+            _ when result.BothSaturated => "两次信号均饱和，请缩短积分时间后重试。",
+            _ => "明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。"
+        });
+        Message.Text = LocalizedText.Format($"快门检测  {DateTime.Now:HH:mm:ss}  原始 IP  a {CommandAIp.Text}  b {CommandBIp.Text}  积分 {result.IntegralTime:0.###} ms  平均 {result.NumberOfAverage} 次");
     }
 
     private void ApplyNode_Click(object sender, RoutedEventArgs e)

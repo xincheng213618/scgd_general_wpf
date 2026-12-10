@@ -172,21 +172,32 @@
                                         </Style.Triggers>
                                     </Style>
                                 </DockPanel.Style>
-                                <Button Click="GetNDport_Click" Content="{x:Static properties:Resources.FilterWheelReadPosition}" DockPanel.Dock="Right" />
-                                <Button Click="NDport_Click" Content="{x:Static properties:Resources.ChangeNDPort}" DockPanel.Dock="Right" />
+                                <Button x:Name="ReadNDPortButton" Click="GetNDport_Click" Content="{x:Static properties:Resources.FilterWheelReadPosition}" DockPanel.Dock="Right" />
+                                <Button x:Name="ChangeNDPortButton" Click="NDport_Click" Content="{x:Static properties:Resources.ChangeNDPort}" DockPanel.Dock="Right">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedItem, ElementName=ComboBoxNDPort}" Value="{x:Null}">
+                                                    <Setter Property="IsEnabled" Value="False" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
                                 <TextBlock Text="{x:Static properties:Resources.NDFilterPosition}" />
                                 <ComboBox x:Name="ComboBoxNDPort"
                                           MinWidth="96"
                                           Margin="5,0"
                                           DisplayMemberPath="HoleName"
-                                           Style="{StaticResource ComboBox.Small}"
-                                          SelectedValue="{Binding DisplayConfig.PortNum, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                          SelectedValuePath="HoleIndex" />
+                                          Style="{StaticResource ComboBox.Small}"
+                                          SelectedValue="{Binding DisplayConfig.PortNum, Mode=OneWay}"
+                                          SelectedValuePath="HoleIndex"
+                                          SelectionChanged="NdPort_SelectionChanged" />
                             </DockPanel>
                         </StackPanel>
                         <StackPanel Margin="0,0,0,5" Orientation="Horizontal" Visibility="{Binding Config.IsShutterEnable, Converter={StaticResource bool2VisibilityConverter}}">
-                            <Button Click="Button_Click_Shutter_Doopen" Content="{display:EngineLang Key='遮光'}" ToolTip="{display:EngineLang Key='按光闸配置遮光。此按钮只切换光路，不执行校零。'}" />
-                            <Button Margin="5,0,0,0" Click="Button_Click_Shutter_Doclose" Content="{display:EngineLang Key='通光'}" ToolTip="{display:EngineLang Key='按光闸配置通光，用于正常测量。'}" />
+                            <Button Click="BlockLight_Click" Content="{display:EngineLang Key='遮光'}" ToolTip="{display:EngineLang Key='按光闸配置遮光。此按钮只切换光路，不执行校零。'}" />
+                            <Button Margin="5,0,0,0" Click="TransmitLight_Click" Content="{display:EngineLang Key='通光'}" ToolTip="{display:EngineLang Key='按光闸配置通光，用于正常测量。'}" />
                         </StackPanel>
 
                     </StackPanel>

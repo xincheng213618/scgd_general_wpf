@@ -1,4 +1,5 @@
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
+using log4net;
 using System;
 using System.Diagnostics;
 using System.IO.Ports;
@@ -32,6 +33,7 @@ internal sealed class LocalSpectrumShutterPort(ShutterConfig config) : ILocalSpe
 internal sealed class LocalSpectrumShutter(Func<ShutterConfig, ILocalSpectrumShutterPort>? createPort = null,
     Func<ShutterConfig, ILocalSpectrumFilterWheelOperation>? acquireFilterWheel = null, Action<int>? waitForSettle = null)
 {
+    private static readonly ILog Log = LogManager.GetLogger(typeof(LocalSpectrumShutter));
     private readonly Func<ShutterConfig, ILocalSpectrumShutterPort> createPort = createPort ?? (config => new LocalSpectrumShutterPort(config));
     private readonly Action<int> waitForSettle = waitForSettle ?? Thread.Sleep;
     private ILocalSpectrumShutterPort? port;
@@ -76,7 +78,6 @@ internal sealed class LocalSpectrumShutter(Func<ShutterConfig, ILocalSpectrumShu
         }
     }
 
-    // Optical direction is configurable; acknowledgements follow the actuator command.
     public void SetTransmitting(bool transmitting, ShutterConfig config, LocalSpectrumOpticalScope? opticalScope = null)
     {
         if (config.UseFilterWheel)
@@ -85,17 +86,18 @@ internal sealed class LocalSpectrumShutter(Func<ShutterConfig, ILocalSpectrumShu
             filterWheel!.SetTransmitting(transmitting);
             return;
         }
-        bool open = transmitting != config.OpenForDark;
-        string command = open ? config.OpenCmd : config.CloseCmd;
-        if (string.IsNullOrEmpty(command)) throw new InvalidOperationException("请先配置快门开关指令。");
+        // Reversing the blade changes which byte we send. The reply still follows the byte.
+        bool sendB = transmitting != config.ReverseLocalShutter;
+        var (command, expected, opposite) = sendB
+            ? ("b", "turn off", "turn on")
+            : ("a", "turn on", "turn off");
         Connect(config);
-        string expected = config.GetExpectedResponse(open);
-        string opposite = expected == "turn on" ? "turn off" : "turn on";
         try
         {
             // A delayed acknowledgement from a previous command must not confirm this command.
             port!.DiscardInBuffer();
             port.Write(command);
+            Log.Info($"本地快门 {config.Addr} {(transmitting ? "通光" : "遮光")}，反接={config.ReverseLocalShutter}，发送={command}");
             var response = new StringBuilder();
             var elapsed = Stopwatch.StartNew();
             int timeout = config.DelayTime > 0 ? config.DelayTime : 1000;
@@ -107,6 +109,7 @@ internal sealed class LocalSpectrumShutter(Func<ShutterConfig, ILocalSpectrumShu
                     throw new InvalidOperationException($"快门返回了相反状态：{opposite}。");
                 if (text.Contains(expected, StringComparison.OrdinalIgnoreCase))
                 {
+                    Log.Info($"本地快门 {config.Addr} 指令={command}，收到回执={expected}");
                     // A command acknowledgement does not guarantee that the shutter has finished moving.
                     waitForSettle(timeout);
                     return;
