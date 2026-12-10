@@ -514,6 +514,7 @@ def register_all_blueprints(app, ctx, services, helpers):
     register_frontend_spa(app, FrontendSpaContext(
         check_auth=_check_admin_auth,
         dist_dir=Path(__file__).resolve().parents[1] / "Frontend" / "dist",
+        check_update_history_access=lambda: _check_admin_auth(["updates:history:read"]),
     ))
 
     try:

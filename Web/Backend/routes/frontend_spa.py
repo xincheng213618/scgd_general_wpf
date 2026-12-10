@@ -15,13 +15,14 @@ from urllib.parse import urlencode
 
 from flask import Blueprint, abort, current_app, redirect, request, send_from_directory
 
-from services.update_history import is_update_device_id
+from services.update_history import COMPONENT_TYPES, MAX_MACHINE_LENGTH, is_update_device_id
 
 
 @dataclass(frozen=True)
 class FrontendSpaContext:
     check_auth: Callable[[], bool]
     dist_dir: Path
+    check_update_history_access: Callable[[], bool] | None = None
 
 
 frontend_spa = Blueprint("frontend_spa", __name__)
@@ -53,6 +54,27 @@ def _get_ctx() -> FrontendSpaContext:
 
 def _current_internal_path() -> str:
     return request.full_path.rstrip("?")
+
+
+def _update_history_preload() -> str | None:
+    view = request.args.get("view")
+    if view == "devices":
+        return None
+
+    query = {"page": "1", "pageSize": "50"}
+    machine = request.args.get("machine", "").strip()
+    if machine:
+        if len(machine) > MAX_MACHINE_LENGTH or not machine.isprintable():
+            return None
+        query["machine"] = machine
+    component_type = request.args.get("componentType", "")
+    if component_type in COMPONENT_TYPES:
+        query["componentType"] = component_type
+
+    # Match the URLSearchParams URL used by the table so Chrome can reuse the response.
+    search = urlencode(query, safe="*").replace("~", "%7E")
+    endpoint = "update-requests" if view == "requests" else "update-history"
+    return f"/api/admin/stats/{endpoint}?{search}"
 
 
 def _identity_is_acceptable() -> bool:
@@ -114,7 +136,7 @@ def _send_static_file(dist: Path, asset_path: str, *, max_age: int):
     return response
 
 
-def _serve_spa(route_entry: str | None = None, *, data_preload: str | None = None):
+def _serve_spa(route_entry: str | None = None, *, data_preload: str | None = None, private: bool = False):
     ctx = _get_ctx()
     dist = ctx.dist_dir
     if not dist.exists():
@@ -131,9 +153,8 @@ def _serve_spa(route_entry: str | None = None, *, data_preload: str | None = Non
         )
     entry = route_entry if route_entry and (dist / route_entry).is_file() else "index.html"
     response = _send_static_file(dist, entry, max_age=0)
-    # The HTML names hashed chunks, so it must revalidate on every navigation
-    # while those immutable chunks can be cached aggressively.
-    response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    # The preload hint for a protected route depends on the current session.
+    response.headers["Cache-Control"] = "private, no-store" if private else "no-cache, must-revalidate"
     if (
         data_preload and entry == route_entry and request.method == "GET"
         and response.status_code in (200, 304)
@@ -197,8 +218,13 @@ def admin_spa(spa_path: str = ""):
     if not is_device_list and (device_path == _ADMIN_DEVICE_PATH or device_path.startswith(device_prefix)):
         if not is_update_device_id(device_path.removeprefix(device_prefix)):
             abort(404)
-    if not _get_ctx().check_auth():
+    ctx = _get_ctx()
+    if not ctx.check_auth():
         return redirect(f"/login?{urlencode({'next': _current_internal_path()})}")
+    if spa_path in ("update-history", "update-history/") and request.method == "GET":
+        preload = _update_history_preload()
+        if preload and ctx.check_update_history_access and ctx.check_update_history_access():
+            return _serve_spa("index.html", data_preload=preload, private=True)
     return _serve_spa()
 
 

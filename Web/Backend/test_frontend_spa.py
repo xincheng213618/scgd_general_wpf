@@ -194,6 +194,40 @@ class FrontendSpaTests(unittest.TestCase):
         self.assertEqual(admin.status_code, 302)
         self.assertTrue(admin.location.startswith("/login?"))
 
+    def test_update_history_preloads_only_the_selected_table_with_the_same_filters(self):
+        frontend_spa_module._ctx = FrontendSpaContext(
+            check_auth=lambda: True, dist_dir=self.dist, check_update_history_access=lambda: True,
+        )
+        for path, target in (
+            ("/admin/update-history", "/api/admin/stats/update-history?page=1&pageSize=50"),
+            (
+                "/admin/update-history?view=requests&componentType=plugin&machine=+PC~*+",
+                "/api/admin/stats/update-requests?page=1&pageSize=50&machine=PC%7E*&componentType=plugin",
+            ),
+            ("/admin/update-history?view=devices", None),
+        ):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.responses.append(response)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers.getlist("Link"), [
+                    f"<{target}>; rel=preload; as=fetch; crossorigin=anonymous",
+                ] if target else [])
+                if target:
+                    self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+
+    def test_update_history_preload_respects_login_and_history_access(self):
+        for authenticated, has_history_access, status in ((False, True, 302), (True, False, 200)):
+            with self.subTest(authenticated=authenticated, has_history_access=has_history_access):
+                frontend_spa_module._ctx = FrontendSpaContext(
+                    check_auth=lambda: authenticated, dist_dir=self.dist,
+                    check_update_history_access=lambda: has_history_access,
+                )
+                response = self.client.get("/admin/update-history?view=requests")
+                self.responses.append(response)
+                self.assertEqual(response.status_code, status)
+                self.assertNotIn("Link", response.headers)
+
     def test_device_detail_preserves_login_destination_and_serves_refreshes(self):
         for root in ("/admin/devices", "/admin/update-history/devices"):
             with self.subTest(root=root):
