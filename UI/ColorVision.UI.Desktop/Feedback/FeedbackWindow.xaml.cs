@@ -34,8 +34,6 @@ namespace ColorVision.UI.Desktop.Feedback
     /// </summary>
     public class CollectorItem : INotifyPropertyChanged
     {
-        private static readonly int[] TimeRangeDays = [1, 3, 7, 14, 30];
-
         public event PropertyChangedEventHandler? PropertyChanged;
         private void OnPropertyChanged([CallerMemberName] string? name = null) =>
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
@@ -51,7 +49,7 @@ namespace ColorVision.UI.Desktop.Feedback
             && Directory.Exists(collector.LogDirectory);
         public int SelectedDays
         {
-            get => Collector is IFeedbackLogTimeRangeCollector collector ? collector.RecentDays : 7;
+            get => Collector is IFeedbackLogTimeRangeCollector collector ? collector.RecentDays : FeedbackConfig.DefaultLogRangeDays;
             set
             {
                 if (Collector is IFeedbackLogTimeRangeCollector collector && collector.RecentDays != value)
@@ -69,7 +67,7 @@ namespace ColorVision.UI.Desktop.Feedback
         {
             Collector = collector;
             _isChecked = collector.IsSelectedByDefault;
-            TimeRangeOptions = TimeRangeDays
+            TimeRangeOptions = FeedbackConfig.LogRangeOptions
                 .Select(days => new FeedbackLogRangeOption(
                     days,
                     string.Format(Properties.Resources.FeedbackRecentDays, days)))
@@ -251,6 +249,8 @@ namespace ColorVision.UI.Desktop.Feedback
             AttachmentsList.ItemsSource = _attachments;
             DiagnosticsPanel.DataContext = _collectorItems;
             _attachments.CollectionChanged += (_, _) => UpdateDiagnosticSummary();
+            int logRangeDays = ConfigService.Instance?.GetRequiredService<FeedbackConfig>().LogRangeDays
+                ?? FeedbackConfig.DefaultLogRangeDays;
 
             // Discover all IFeedbackLogCollector implementations and show them in the list
             try
@@ -259,7 +259,7 @@ namespace ColorVision.UI.Desktop.Feedback
                 collectors.Sort((a, b) => a.Order.CompareTo(b.Order));
                 foreach (var collector in collectors)
                 {
-                    var item = new CollectorItem(collector);
+                    var item = new CollectorItem(collector) { SelectedDays = logRangeDays };
                     item.PropertyChanged += (_, args) =>
                     {
                         if (args.PropertyName == nameof(CollectorItem.IsChecked))
@@ -273,10 +273,11 @@ namespace ColorVision.UI.Desktop.Feedback
                 log.Debug($"Failed to discover collectors: {ex.Message}");
             }
 
-            LogRangeComboBox.ItemsSource = new[] { 1, 3, 7, 14, 30 }
+            LogRangeComboBox.ItemsSource = FeedbackConfig.LogRangeOptions
                 .Select(days => new FeedbackLogRangeOption(days, string.Format(Properties.Resources.FeedbackRecentDays, days)))
                 .ToArray();
-            LogRangeComboBox.SelectedValue = 7;
+            LogRangeComboBox.SelectedValue = logRangeDays;
+            LogRangeComboBox.SelectionChanged += LogRange_SelectionChanged;
             SetInputEnabled(true);
             UpdateDiagnosticSummary();
         }
@@ -288,10 +289,17 @@ namespace ColorVision.UI.Desktop.Feedback
 
         private void LogRange_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (LogRangeComboBox.SelectedValue is int days)
+            if (LogRangeComboBox.SelectedValue is not int days)
+                return;
+
+            foreach (CollectorItem item in _collectorItems)
+                item.SelectedDays = days;
+
+            var configService = ConfigService.Instance;
+            if (configService?.GetRequiredService<FeedbackConfig>() is FeedbackConfig config && config.LogRangeDays != days)
             {
-                foreach (CollectorItem item in _collectorItems)
-                    item.SelectedDays = days;
+                config.LogRangeDays = days;
+                configService.Save<FeedbackConfig>();
             }
         }
 

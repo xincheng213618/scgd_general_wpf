@@ -230,8 +230,7 @@
                         <ComboBox x:Name="LogRangeComboBox" Width="120"
                                   AutomationProperties.Name="{x:Static properties:Resources.FeedbackLogRange}"
                                   ToolTip="{x:Static properties:Resources.FeedbackSharedLogRangeHint}"
-                                  DisplayMemberPath="DisplayName" SelectedValuePath="Days"
-                                  SelectionChanged="LogRange_SelectionChanged"/>
+                                  DisplayMemberPath="DisplayName" SelectedValuePath="Days"/>
                     </StackPanel>
                     <Button x:Name="OpenLogFoldersButton" Content="{x:Static properties:Resources.OpenLogFolder}"
                             Click="OpenLogFolders_Click" Padding="10,4" Margin="0,0,8,4"/>

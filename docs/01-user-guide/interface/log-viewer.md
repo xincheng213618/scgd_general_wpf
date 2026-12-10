@@ -36,6 +36,8 @@ related: ["operations.index","ui.framework","ui.configuration","ui.core"]
 
 ## 反馈打包的应用日志范围
 
+“发送反馈”窗口在修改“日志范围”时将选择保存到应用配置。下次打开会恢复上次选择，首次使用时默认最近 7 天。
+
 `AppLogCollector` 同时收集 `%APPDATA%\ColorVision\Log`、当前程序安装目录下的 `log`，以及当前文件 appender 所在目录。安装目录从 `AppDomain.CurrentDomain.BaseDirectory` 获取，覆盖安装在 `C:\Program Files` 下的程序，不扫描其他软件目录。更新后重启和正常启动可能选择不同日志目录，反馈不能只收当前正在写入的位置。
 
 目录转为绝对路径、忽略大小写和末尾分隔符后去重。ZIP 中分别使用 `AppLogs/AppData/`、`AppLogs/Installation/` 和 `AppLogs/Current/`，保留不同目录内同名的日志；当前目录与前两者重合时只收一次。按 `LastWriteTimeUtc` 筛选所选时间范围（默认最近 7 天），仅读取顶层文件。每份应用日志从文件开头复制到打开时记录的长度，之后追加的内容留待下次收集。缺失目录会跳过，某个目录无法读取或某个文件复制失败不会阻止收集其他来源。“打开日志目录”仍指向当前 appender 所在目录，打包范围更广。
