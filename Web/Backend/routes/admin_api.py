@@ -106,6 +106,9 @@ ENDPOINT_SCOPES: dict[str, list[str]] = {
     "benchmark_device_history": ["benchmark:read"],
     "stats_overview": ["stats:read"],
     "traffic_stats": ["stats:read"],
+    "stats_update_history": ["updates:history:read"],
+    "stats_update_requests": ["updates:history:read"],
+    "stats_update_devices": ["updates:history:read"],
     "list_users": ["users:manage"],
     "user_details": ["users:manage"],
     "create_user_account": ["users:manage"],
@@ -953,6 +956,8 @@ def feedback_inbox():
             query=request.args.get("query", "").strip() or None,
             limit=limit,
             offset=offset,
+            device_id=request.args.get("device_id"),
+            legacy_machine=request.args.get("legacy_machine"),
         )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
@@ -1189,6 +1194,86 @@ def traffic_stats():
                                           for name, group in recent["groups"].items()}}
         return jsonify({**query.get_health(), "recent": recent})
     return jsonify(query.get_traffic(days=days, limit=limit))
+
+
+def _parse_update_detail_filters() -> tuple[str, str, int, int]:
+    from services.access_analytics import parse_bounded_int
+    from services.update_history import COMPONENT_TYPES, MAX_MACHINE_LENGTH
+
+    machine = request.args.get("machine", "").strip()
+    if machine and (len(machine) > MAX_MACHINE_LENGTH or not machine.isprintable()):
+        raise ValueError(f"machine must be at most {MAX_MACHINE_LENGTH} printable characters")
+    component_type = request.args.get("componentType", "")
+    if component_type and component_type not in COMPONENT_TYPES:
+        raise ValueError("componentType must be app or plugin")
+    page = parse_bounded_int(request.args.get("page"), name="page", default=1, minimum=1, maximum=2**31 - 1)
+    page_size = parse_bounded_int(request.args.get("pageSize"), name="pageSize", default=50, minimum=1, maximum=100)
+    return machine, component_type, page, page_size
+
+
+@admin_api.get("/stats/update-history")
+def stats_update_history():
+    """Return confirmed client-side downloads for the admin dashboard."""
+    from db.repositories.update_history import SqliteUpdateHistoryRepository
+    from services.update_history import normalize_update_timestamp
+
+    try:
+        machine, component_type, page, page_size = _parse_update_detail_filters()
+        supplied_before = request.args.get("before")
+        before = normalize_update_timestamp(supplied_before, field="before") if supplied_before is not None else None
+    except ValueError as exc:
+        return jsonify({"error": str(exc), "status": 400}), 400
+    history = SqliteUpdateHistoryRepository(_get_ctx().get_db)
+    return jsonify(history.query(machine, component_type, page, page_size, before=before)), 200, {"Cache-Control": "no-store"}
+
+
+@admin_api.get("/stats/update-requests")
+def stats_update_requests():
+    """Return version checks and package requests for the admin dashboard."""
+    from db.repositories.update_requests import list_update_requests
+
+    try:
+        machine, component_type, page, page_size = _parse_update_detail_filters()
+    except ValueError as exc:
+        return jsonify({"error": str(exc), "status": 400}), 400
+    result = list_update_requests(
+        _get_ctx().cache.get_read_db, machine=machine, component_type=component_type, page=page, page_size=page_size,
+    )
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
+
+
+@admin_api.get("/stats/update-devices")
+def stats_update_devices():
+    """Return one row per identified update device."""
+    from db.repositories.update_devices import list_update_devices
+    from services.feedback_admin import has_full_feedback_access, summarize_feedback_by_device
+
+    ctx = _get_ctx()
+    try:
+        machine, component_type, page, page_size = _parse_update_detail_filters()
+        machine_match = request.args.get("machineMatch", "")
+        if machine_match not in ("", "exact"):
+            raise ValueError("machineMatch must be exact when provided")
+    except ValueError as exc:
+        return jsonify({"error": str(exc), "status": 400}), 400
+    result = list_update_devices(
+        ctx.cache.get_read_db, machine=machine, component_type=component_type, page=page, page_size=page_size,
+        exact_machine_name=machine_match == "exact",
+    )
+    if request.args.get("includeFeedback") == "true" and has_full_feedback_access(
+        ctx.request_context_factory().actor, session.get("user_id"),
+    ):
+        items = result["items"]
+        try:
+            feedback = summarize_feedback_by_device(
+                ctx.storage_getter(), {item["deviceId"]: item["machineName"] for item in items}, ctx.feedback_inventory,
+            )
+        except OSError:
+            pass
+        else:
+            for item in items:
+                item["feedbackSummary"] = feedback[item["deviceId"]]
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 
 # ---------------------------------------------------------------------------

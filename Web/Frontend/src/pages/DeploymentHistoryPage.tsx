@@ -1,7 +1,8 @@
 import { EyeOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
-import { ProTable, type ProColumns } from '@ant-design/pro-components'
+import type { ProColumns } from '@ant-design/pro-components'
 import { Alert, Button, Card, Col, Descriptions, Drawer, Empty, List, Row, Space, Statistic, Tag, Typography } from 'antd'
 import { useState } from 'react'
+import { CompactSearchProTable } from '../components/CompactSearchProTable'
 import { getDeploymentHistory } from '../services/admin'
 import type { DeploymentHistoryEntry, DeploymentHistoryResponse, DeploymentRetentionSummary } from '../types/admin'
 import {
@@ -145,7 +146,7 @@ export function DeploymentHistoryPage() {
         <Col xs={12} lg={6}><Card><Statistic title="失败" value={summary.statuses.failed ?? 0} valueStyle={{ color: summary.statuses.failed ? '#cf1322' : undefined }} /></Card></Col>
         <Col xs={12} lg={6}><Card><Statistic title="异常记录" value={summary.malformed_records} valueStyle={{ color: summary.malformed_records ? '#d46b08' : undefined }} /></Card></Col>
       </Row>
-      <ProTable<DeploymentHistoryEntry>
+      <CompactSearchProTable<DeploymentHistoryEntry>
         rowKey="sequence"
         columns={columns}
         request={async (params) => {
@@ -163,7 +164,6 @@ export function DeploymentHistoryPage() {
         options={{ density: true, fullScreen: true, reload: true, setting: true }}
         cardBordered
         headerTitle="部署历史"
-        toolBarRender={() => [<Typography.Text type="secondary" key="privacy">详情保留诊断结论，但不暴露服务器路径与原始错误</Typography.Text>]}
         scroll={{ x: 1580 }}
       />
 

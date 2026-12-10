@@ -4,6 +4,7 @@ import base64
 import copy
 import importlib
 import io
+import json
 import tempfile
 import unittest
 from unittest import mock
@@ -110,7 +111,7 @@ class FeedbackRouteTests(unittest.TestCase):
         return response.get_json()
 
     @staticmethod
-    def _submit(client, *, machine: str, message: str):
+    def _submit(client, *, machine: str, message: str, fields=None, headers=None):
         return client.post(
             "/api/feedback",
             data={
@@ -119,8 +120,10 @@ class FeedbackRouteTests(unittest.TestCase):
                 "machineName": machine,
                 "machineInfo": f"{machine} / Windows",
                 "files": (io.BytesIO(b"diagnostics"), "diagnostics.zip"),
+                **(fields or {}),
             },
             content_type="multipart/form-data",
+            headers=headers,
         )
 
     def test_feedback_is_not_restricted_by_package_upload_cap(self):
@@ -220,6 +223,80 @@ class FeedbackRouteTests(unittest.TestCase):
             "/api/feedback?limit=20&offset=0",
             headers={"Authorization": f"Bearer {expired['key']}"},
         ).status_code, 401)
+
+    def test_update_device_filters_preserve_legacy_candidates_and_ownership(self):
+        owner = self.app.test_client()
+        self._login(owner, "alice-user", "alice password phrase 123")
+        current_device = "a" * 64
+        other_device = "b" * 64
+        records = {}
+        for label, name, fields in (
+            ("current", "Straße-PC", {"updateDeviceId": current_device}),
+            ("renamed", "NEW-PC", {"updateDeviceId": current_device}),
+            ("same-name", "Straße-PC", {"updateDeviceId": other_device}),
+            ("legacy", "Straße-PC", {}),
+            ("partial", "Straße-PC-EXTRA", {}),
+        ):
+            submission = self._submit(owner, machine=name, message=label, fields=fields)
+            self.assertEqual(submission.status_code, 201)
+            records[label] = submission.json["feedbackId"]
+
+        developer = self.app.test_client()
+        self._login(developer, "sdk-developer", "developer password 789")
+        exact = developer.get("/api/feedback", query_string={"device_id": current_device})
+        self.assertEqual(exact.status_code, 200)
+        self.assertEqual(exact.headers["Cache-Control"], "no-store")
+        self.assertEqual({item["feedback_id"] for item in exact.json["items"]}, {records["current"], records["renamed"]})
+        self.assertEqual({item["update_device_id"] for item in exact.json["items"]}, {current_device})
+        self.assertEqual(exact.json["summary"]["records"], 2)
+        legacy = developer.get("/api/feedback", query_string={"legacy_machine": "STRASSE-pc"}).json
+        self.assertEqual([item["feedback_id"] for item in legacy["items"]], [records["legacy"]])
+        name_search = developer.get("/api/feedback", query_string={"machine": "strasse-pc"}).json
+        self.assertEqual(name_search["total"], 4)
+        self.assertEqual(developer.get(f"/api/feedback/{records['current']}").json["update_device_id"], current_device)
+        self.assertEqual(developer.get("/api/admin/stats/update-devices").status_code, 403)
+        for invalid in ("", current_device.upper(), current_device[:63]):
+            self.assertEqual(developer.get("/api/feedback", query_string={"device_id": invalid}).status_code, 400)
+        long_name = "工" * 255
+        long_feedback = self._submit(owner, machine=long_name, message="legacy long name").json["feedbackId"]
+        long_match = developer.get("/api/feedback", query_string={"legacy_machine": long_name}).json
+        self.assertEqual([item["feedback_id"] for item in long_match["items"]], [long_feedback])
+        self.assertEqual(developer.get("/api/feedback", query_string={"legacy_machine": long_name + "工"}).status_code, 400)
+
+        self.assertTrue(all("update_device_id" not in item for item in owner.get("/api/feedback").json["items"]))
+        self.assertNotIn("update_device_id", owner.get(f"/api/feedback/{records['current']}").json)
+        for filters in ({"device_id": current_device}, {"legacy_machine": "Straße-PC"}):
+            self.assertEqual(owner.get("/api/feedback", query_string=filters).status_code, 403)
+            self.assertEqual(owner.get("/api/feedback", query_string={**filters, "view": "summary"}).status_code, 403)
+        # Owner-only projection must not remove a field from the shared inventory cache.
+        self.assertEqual(developer.get("/api/feedback", query_string={"device_id": current_device}).json["total"], 2)
+        updates_key = create_api_key(self.cache, name="updates-only", scopes="updates:history:read")
+        token = {"Authorization": f"Bearer {updates_key['key']}", "X-Update-Device-Id": current_device}
+        self.assertEqual(self.app.test_client().get("/api/feedback", headers=token).status_code, 403)
+
+    def test_feedback_device_id_accepts_valid_header_and_form_without_changing_upload_access(self):
+        client = self.app.test_client()
+        field = "c" * 64
+        header = "d" * 64
+        for index, (form_value, header_value, expected) in enumerate((
+            (field, header, header), (field, "D" * 64, field), (None, header, header), (None, None, None),
+            (field + " ", None, None), ("C" * 64, None, None), ("x" * 1024, None, None), ("../" + field, "bad", None),
+        )):
+            with self.subTest(index=index):
+                fields = {"updateDeviceId": form_value} if form_value is not None else {}
+                headers = {"X-Update-Device-Id": header_value} if header_value is not None else {}
+                result = self._submit(client, machine="FIXTURE-PC", message="fixture", fields=fields, headers=headers)
+                self.assertEqual(result.status_code, 201)
+                self.assertNotIn("updateDeviceId", result.json)
+                directory = self.storage / "Feedback" / "FIXTURE-PC" / result.json["feedbackId"]
+                metadata = json.loads((directory / "feedback.json").read_text(encoding="utf-8"))
+                if expected is None:
+                    self.assertNotIn("updateDeviceId", metadata)
+                else:
+                    self.assertEqual(metadata["updateDeviceId"], expected)
+                self.assertIsNone(metadata["ownerUserId"])
+                self.assertEqual((directory / "diagnostics.zip").read_bytes(), b"diagnostics")
+        self.assertEqual(client.get("/api/feedback", headers={"X-Update-Device-Id": header}).status_code, 401)
 
     def test_fixed_basic_account_downloads_attachment_and_writes_database_audit(self):
         client = self.app.test_client()

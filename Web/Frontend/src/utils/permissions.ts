@@ -1,5 +1,6 @@
 import type { RolePermissionChange } from '../types/admin'
 import type { AccountPermissionDefinition, AuthSession } from '../types/site'
+import { devicesOverviewPath, isUpdateDeviceDetailPath } from './updateDevices.ts'
 
 const highRiskPermissions = new Set(['admin:access', 'permissions:manage'])
 
@@ -177,6 +178,8 @@ export const adminRoutePermissions: Record<string, string[]> = {
   '/admin/cache': ['cache:read', 'cache:refresh', 'backups:manage'],
   '/admin/jobs': ['jobs:read'],
   '/admin/deployments': ['deployments:read'],
+  '/admin/update-history': ['updates:history:read'],
+  [devicesOverviewPath]: ['updates:history:read'],
   '/admin/operations/hosts': ['operations:manage'],
   '/admin/benchmarks': ['benchmark:read'],
   '/admin/feedback': ['feedback:read', 'feedback:manage'],
@@ -192,9 +195,18 @@ export const adminRoutePermissions: Record<string, string[]> = {
 
 export function canOpenAdminRoute(session: AuthSession | null, path: string): boolean {
   if (!hasPermission(session, 'admin:access')) return false
-  if (path === '/admin/activation') return session?.is_config_admin === true
-  const required = adminRoutePermissions[path] ?? ['admin:access']
+  const canonicalPath = path.toLowerCase().replace(/\/+$/, '')
+  if (canonicalPath === '/admin/activation') return session?.is_config_admin === true
+  const section = isUpdateDeviceDetailPath(canonicalPath) ? devicesOverviewPath : canonicalPath
+  const required = adminRoutePermissions[section] ?? ['admin:access']
   return hasPermission(session, ...required)
+}
+
+export function canLinkFeedbackAndUpdates(session: AuthSession | null): boolean {
+  return session?.can_access_admin === true
+    && (session.is_admin === true || session.role === 'developer')
+    && canOpenAdminRoute(session, '/admin/feedback')
+    && canOpenAdminRoute(session, devicesOverviewPath)
 }
 
 export function reviewPermissionSelection(

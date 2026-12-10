@@ -3,13 +3,13 @@ import {
   ModalForm,
   ProFormSelect,
   ProFormText,
-  ProTable,
   type ActionType,
   type ProColumns,
 } from '@ant-design/pro-components'
 import { Alert, App, Button, Dropdown, Popconfirm, Space, Tag, Typography } from 'antd'
 import { useRef, useState, type Key } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { CompactSearchProTable } from '../components/CompactSearchProTable'
 import { UserDetailsDrawer } from '../components/UserDetailsDrawer'
 import {
   bulkUserSecurityAction,
@@ -470,7 +470,7 @@ export function UsersPage() {
         message="反馈权限按普通用户、研发只读和管理员分离"
         description="普通用户只查看本人反馈；研发只读账号可查看全部反馈和附件；只有反馈管理权限可更新处理状态。"
       />
-      <ProTable<UserAccount>
+      <CompactSearchProTable<UserAccount>
         actionRef={actionRef}
         rowKey="id"
         columns={columns}

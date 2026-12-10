@@ -646,8 +646,13 @@ class CacheManager:
         """
         )
         from db.schema_version import ensure_schema_version
+        from db.update_history_schema import create_update_history_schema
+        from db.update_request_schema import create_update_request_schema
 
         ensure_schema_version(db)
+        # These independent tables also work in the shared database after a rollback.
+        create_update_history_schema(db)
+        create_update_request_schema(db)
         db.commit()
         db.close()
 

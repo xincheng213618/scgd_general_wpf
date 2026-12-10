@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   canOpenAdminRoute,
+  canLinkFeedbackAndUpdates,
   changePermissionSelection,
   getAdminDashboardCapabilities,
   getAdminOperationsCapabilities,
@@ -14,6 +15,7 @@ import {
   sessionAuthorizationKey,
   summarizePermissionChanges,
 } from '../src/utils/permissions.ts'
+import { devicesOverviewPath, isUpdateDeviceDetailPath, updateDeviceDetailPath } from '../src/utils/updateDevices.ts'
 
 test('registered users can enter the admin area with default role permissions', () => {
   const session = {
@@ -67,6 +69,38 @@ test('the benchmark leaderboard requires admin access and benchmark read permiss
   assert.equal(canOpenAdminRoute(session, '/admin/benchmarks'), false)
   assert.equal(canOpenAdminRoute({ ...session, permissions: ['benchmark:read'] }, '/admin/benchmarks'), false)
   assert.equal(canOpenAdminRoute({ ...session, permissions: ['admin:access', 'benchmark:read'] }, '/admin/benchmarks'), true)
+})
+
+test('update details require a dedicated permission independently of statistics read access', () => {
+  const session = { authenticated: true, permissions: ['admin:access'] }
+  assert.equal(canOpenAdminRoute(session, '/admin/update-history'), false)
+  assert.equal(canOpenAdminRoute({ ...session, permissions: ['admin:access', 'stats:read'] }, '/admin/update-history'), false)
+  assert.equal(canOpenAdminRoute({ ...session, permissions: ['updates:history:read'] }, '/admin/update-history'), false)
+  assert.equal(canOpenAdminRoute({ ...session, permissions: ['admin:access', 'updates:history:read'] }, '/admin/update-history'), true)
+  assert.equal(canOpenAdminRoute({ ...session, is_admin: true }, '/admin/update-history'), true)
+  const deviceId = 'a'.repeat(64)
+  const devicePath = updateDeviceDetailPath(deviceId)
+  assert.equal(devicePath, `/admin/devices/${deviceId}`)
+  const legacyDevicePath = `/admin/update-history/devices/${deviceId}`
+  assert.equal(isUpdateDeviceDetailPath(devicePath), true)
+  assert.equal(isUpdateDeviceDetailPath(legacyDevicePath), true)
+  assert.equal(isUpdateDeviceDetailPath(devicesOverviewPath), false)
+  for (const path of [devicesOverviewPath, devicePath, legacyDevicePath, '/ADMIN/DEVICES/']) {
+    assert.equal(canOpenAdminRoute(session, path), false)
+    assert.equal(canOpenAdminRoute({ ...session, permissions: ['admin:access', 'feedback:read'] }, path), false)
+    assert.equal(canOpenAdminRoute({ ...session, permissions: ['admin:access', 'updates:history:read'] }, path), true)
+  }
+})
+
+test('linking feedback to update records requires both routes and full feedback access', () => {
+  const developer = { authenticated: true, can_access_admin: true, role: 'developer' }
+  const both = ['admin:access', 'feedback:read', 'updates:history:read']
+  assert.equal(canLinkFeedbackAndUpdates({ ...developer, permissions: both }), true)
+  assert.equal(canLinkFeedbackAndUpdates({ ...developer, permissions: ['admin:access', 'feedback:manage', 'updates:history:read'] }), true)
+  assert.equal(canLinkFeedbackAndUpdates({ ...developer, permissions: ['admin:access', 'feedback:read'] }), false)
+  assert.equal(canLinkFeedbackAndUpdates({ ...developer, permissions: ['admin:access', 'updates:history:read'] }), false)
+  assert.equal(canLinkFeedbackAndUpdates({ ...developer, role: 'user', permissions: both }), false)
+  assert.equal(canLinkFeedbackAndUpdates({ ...developer, is_admin: true }), true)
 })
 
 test('dashboard capabilities expose only data the current role may request', () => {

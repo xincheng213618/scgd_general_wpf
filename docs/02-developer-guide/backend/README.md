@@ -186,6 +186,8 @@ ZIP 启动器通过 `COLORVISION_WEB_DATA_DIR` 指定配置、数据库和运行
 | `/admin/api-keys` | [API key](./authentication.md) |
 | `/admin/audit` | [审计日志](./management-records.md) |
 | `/admin/traffic` | [HTTP/SPA 访问与体验统计](./observability.md) |
+| `/admin/devices` / `/admin/devices/<deviceId>` | 查看设备总览及单台设备的运行版本、下载、版本请求和关联反馈 |
+| `/admin/update-history` | 全站主程序和插件的[版本请求与下载回执](./observability.md#设备更新记录) |
 | `/admin/settings` | 浏览器外观、[注册策略](./accounts.md)和[六项保留设置](./backup-retention.md)；受保护或需重启的配置仍由部署配置管理 |
 
 ## 缓存管理接口

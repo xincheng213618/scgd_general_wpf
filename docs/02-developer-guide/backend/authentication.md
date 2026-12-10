@@ -41,6 +41,7 @@ related: ["delivery.backend", "delivery.backend-accounts", "delivery.file-transf
 | 数据库备份 | `backups:manage` |
 | 审计、部署历史、运维概览 | 分别为 `audit:read`、`deployments:read`、`operations:manage` |
 | 缓存读取/刷新、任务读取/写入、统计 | `cache:read` / `cache:refresh`、`jobs:read` / `jobs:write`、`stats:read` |
+| [设备汇总、版本请求与下载回执](./observability.md#设备更新记录) | 查询要求 `updates:history:read`，默认授予管理员，也可单独授权给角色或 API key |
 | 反馈全局只读与处理状态 | `feedback:read` / `feedback:manage`；普通账号本人范围不要求全局只读 permission |
 
 角色中具备相应permission的普通Session可以访问，不要求把角色改成admin。当前可申请的API key scope目录并不包含上述 `users:manage`、`permissions:manage`、`api_keys:manage`、`settings:manage` 等细粒度管理permission，所以不能据Session目录造出可创建的key scope；这些管理入口对现有Bearer key通常需要 `admin:*`。

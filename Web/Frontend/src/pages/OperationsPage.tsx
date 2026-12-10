@@ -1,10 +1,10 @@
 import {
   DesktopOutlined,
+  InfoCircleOutlined,
   KeyOutlined,
   MessageOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
-  WarningOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -13,12 +13,14 @@ import {
   Card,
   Col,
   Descriptions,
+  Flex,
   Input,
   Row,
   Space,
   Statistic,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -292,60 +294,90 @@ export function OperationsPage() {
     return next
   })
   return (
-    <Space direction="vertical" size={16} className="page-stack">
-      <Card title={hostId ? data?.hosts[0]?.displayName || '终端详情' : '终端运维'}>
-        <Space direction="vertical" size={12} className="wide-space">
-          <Input.Search key={hostId} defaultValue={hostId} placeholder="输入完整终端 ID，查看该终端" aria-label="终端 ID" allowClear enterButton="查看" onSearch={chooseHost} style={{ maxWidth: 540 }} />
-          {hostId && <Space wrap>
-            <Button onClick={() => chooseHost('')}>查看全部终端</Button>
-            <Typography.Text copyable={{ text: window.location.href }}>复制终端详情链接</Typography.Text>
-            <Typography.Text type="secondary" style={{ overflowWrap: 'anywhere' }}>{hostId}</Typography.Text>
-          </Space>}
-          <Typography.Text type="secondary">{hostId ? '以下统计、任务、配对设备和支持会话均属于当前终端。' : '统计覆盖全部终端；列表显示最近上报的 100 台终端及最近 100 条活动，可通过完整终端 ID 查找更早的记录。'}</Typography.Text>
-        </Space>
-      </Card>
+    <Space direction="vertical" size={12} className="page-stack">
       {loadError && <Alert type="error" showIcon message="终端状态更新失败" description={`${loadError}${data ? `；以下为 ${shortDate(data.generatedAt)} 的旧快照，当前连接状态尚未确认。` : '；当前状态未知。'}`} action={<Button onClick={() => void load(false)}>重试</Button>} />}
-      <Alert
-        type="info"
-        showIcon
-        icon={<SafetyCertificateOutlined />}
-        message="只读终端运维总览"
-        description="查看终端最近上报的运行状态和活动记录。心跳未更新可能来自关机或网络中断；任务历史中的失败记录需要结合具体时间判断。"
-      />
-
-      {data && data.summary.totalHosts === 0 && (
-        <Alert
-          type="warning"
-          showIcon
-          message="尚无终端连接 Web Relay"
-          description="支持签名 Relay 的桌面端启动并完成首次同步后，终端和本机已批准的配对设备会自动出现在这里；旧版 API Key Relay 仍兼容。"
-        />
-      )}
-
-      <Row gutter={[16, 16]}>
+      <Row gutter={[12, 12]}>
         <Col xs={12} xl={6}>
-          <Card loading={loading}><Statistic title="已登记终端" value={summary?.totalHosts ?? '—'} prefix={<DesktopOutlined />} /></Card>
+          <Card size="small"><Statistic loading={loading} title="已登记终端" value={summary?.totalHosts ?? '—'} prefix={<DesktopOutlined />} /></Card>
         </Col>
         <Col xs={12} xl={6}>
-          <Card loading={loading}><Statistic title="在线终端" value={summary?.onlineHosts ?? '—'} valueStyle={{ color: summary?.onlineHosts && !loadError ? '#389e0d' : undefined }} /></Card>
+          <Card size="small"><Statistic loading={loading} title="在线终端" value={summary?.onlineHosts ?? '—'} valueStyle={{ color: summary?.onlineHosts && !loadError ? '#389e0d' : undefined }} /></Card>
         </Col>
         <Col xs={12} xl={6}>
-          <Card loading={loading}><Statistic title="待处理任务" value={summary?.pendingTasks ?? '—'} prefix={<ReloadOutlined />} /></Card>
+          <Card size="small"><Statistic loading={loading} title="待处理任务" value={summary?.pendingTasks ?? '—'} prefix={<ReloadOutlined />} /></Card>
         </Col>
         <Col xs={12} xl={6}>
-          <Card loading={loading}><Statistic title="活动支持会话" value={summary?.activeSupportSessions ?? '—'} prefix={<MessageOutlined />} /></Card>
+          <Card size="small"><Statistic loading={loading} title="活动支持会话" value={summary?.activeSupportSessions ?? '—'} prefix={<MessageOutlined />} /></Card>
         </Col>
       </Row>
 
       <Card
-        title="签名设备 Relay"
+        size="small"
+        title={(
+          <Flex align="center" justify="space-between" gap={8} wrap style={{ paddingBlock: 6 }}>
+            <Flex align="center" gap={4}>
+              <span>Relay 终端</span>
+              <Tooltip
+                title={data ? `${data.onlineThresholdSeconds} 秒未收到心跳即视为未连接。可用完整终端 ID 查找最近 100 台以外的终端。` : '请输入完整终端 ID 查询。'}
+                trigger={['hover', 'focus', 'click']}
+              >
+                <Button type="text" size="small" icon={<InfoCircleOutlined />} aria-label="终端连接与查询说明" />
+              </Tooltip>
+            </Flex>
+            <Flex align="center" gap={8} style={{ flex: '1 1 280px', justifyContent: 'flex-end', minWidth: 0 }}>
+              <Input.Search
+                key={hostId}
+                defaultValue={hostId}
+                placeholder="输入完整终端 ID"
+                aria-label="终端 ID"
+                allowClear
+                enterButton="查看"
+                onSearch={chooseHost}
+                style={{ width: '100%', maxWidth: 320, minWidth: 0 }}
+              />
+              <Button icon={<ReloadOutlined />} loading={refreshing} onClick={() => void load(false)}>刷新</Button>
+            </Flex>
+          </Flex>
+        )}
+      >
+        {(hostId || data) && (
+          <Flex align="center" gap={8} wrap style={{ marginBottom: 8, overflowWrap: 'anywhere' }}>
+            {hostId && (
+              <>
+                <Button type="link" size="small" onClick={() => chooseHost('')}>查看全部终端</Button>
+                <Typography.Text strong>{data?.hosts[0]?.displayName || hostId}</Typography.Text>
+                <Typography.Text copyable={{ text: window.location.href }}>复制终端详情链接</Typography.Text>
+              </>
+            )}
+            {data && <Typography.Text type="secondary">更新于 {shortDate(data.generatedAt)}</Typography.Text>}
+            {(summary?.staleHosts ?? 0) > 0 && <Tag color="gold">{summary?.staleHosts} 台心跳未更新</Tag>}
+          </Flex>
+        )}
+        <Table
+          rowKey="hostId"
+          size="small"
+          columns={hostColumns}
+          loading={loading}
+          dataSource={data?.hosts ?? []}
+          pagination={false}
+          locale={{ emptyText: hostId ? '未找到该终端' : '尚无终端连接 Web Relay' }}
+          expandable={{ expandedRowRender: hostDetails, ...(hostId ? { expandedRowKeys: [hostId] } : {}) }}
+          scroll={{ x: 900 }}
+        />
+      </Card>
+
+      <Card
+        size="small"
         loading={loading}
-        extra={(
-          <Space wrap>
-            <Tag icon={<SafetyCertificateOutlined />} color={summary ? 'blue' : 'default'}>{summary?.signedRelayHosts ?? '—'} 台终端已建立身份</Tag>
-            <Tag icon={<KeyOutlined />} color={summary ? 'green' : 'default'}>{summary?.activeRelayDevices ?? '—'} 台有效设备</Tag>
-            {(summary?.revokedRelayDevices ?? 0) > 0 && <Tag>{summary?.revokedRelayDevices} 台已撤销</Tag>}
-          </Space>
+        title={(
+          <Flex align="center" justify="space-between" gap={6} wrap style={{ paddingBlock: 4 }}>
+            <span>签名设备 Relay</span>
+            <Space wrap size={[4, 4]}>
+              <Tag icon={<SafetyCertificateOutlined />} color={summary ? 'blue' : 'default'}>{summary?.signedRelayHosts ?? '—'} 台终端已建立身份</Tag>
+              <Tag icon={<KeyOutlined />} color={summary ? 'green' : 'default'}>{summary?.activeRelayDevices ?? '—'} 台有效设备</Tag>
+              {(summary?.revokedRelayDevices ?? 0) > 0 && <Tag>{summary?.revokedRelayDevices} 台已撤销</Tag>}
+            </Space>
+          </Flex>
         )}
       >
         <Table
@@ -359,49 +391,17 @@ export function OperationsPage() {
         />
       </Card>
 
-      {summary && summary.staleHosts > 0 && (
-        <Alert
-          type="warning"
-          showIcon
-          icon={<WarningOutlined />}
-          message={`${summary.staleHosts} 台终端心跳未更新`}
-          description="请先核对是否正常关机，再检查网络与桌面端运行状态。"
-        />
-      )}
-
       <Card
-        title="Relay 终端"
+        size="small"
         loading={loading}
-        extra={(
-          <Space wrap>
-            <Typography.Text type="secondary">
-              {data ? `${data.onlineThresholdSeconds} 秒无心跳视为未连接 · 更新于 ${shortDate(data.generatedAt)}` : loading ? '加载中' : '状态未知'}
-            </Typography.Text>
-            <Button icon={<ReloadOutlined />} loading={refreshing} onClick={() => void load(false)}>刷新</Button>
-          </Space>
-        )}
-      >
-        <Table
-          rowKey="hostId"
-          size="small"
-          columns={hostColumns}
-          dataSource={data?.hosts ?? []}
-          pagination={false}
-          locale={{ emptyText: '尚无终端心跳' }}
-          expandable={{ expandedRowRender: hostDetails, ...(hostId ? { expandedRowKeys: [hostId] } : {}) }}
-          scroll={{ x: 900 }}
-        />
-      </Card>
-
-      <Card
-        title="最近任务"
-        loading={loading}
-        extra={(
-          <Space wrap>
-            <Tag>历史失败或拒绝 {summary?.failedTasks ?? '—'} 次</Tag>
-            <Tag color="purple">{summary?.deviceTasks ?? '—'} 个来自配对设备</Tag>
-            <Tag>不显示任务输入与回执详情</Tag>
-          </Space>
+        title={(
+          <Flex align="center" justify="space-between" gap={6} wrap style={{ paddingBlock: 4 }}>
+            <span>最近任务</span>
+            <Space wrap size={[4, 4]}>
+              <Tag>历史失败或拒绝 {summary?.failedTasks ?? '—'} 次</Tag>
+              <Tag color="purple">{summary?.deviceTasks ?? '—'} 个来自配对设备</Tag>
+            </Space>
+          </Flex>
         )}
       >
         <Table
@@ -415,7 +415,7 @@ export function OperationsPage() {
         />
       </Card>
 
-      <Card title="支持会话" loading={loading} extra={<Tag>仅状态与计数</Tag>}>
+      <Card size="small" title="支持会话" loading={loading}>
         <Table
           rowKey={(session) => `${session.hostId}:${session.sessionId}`}
           size="small"

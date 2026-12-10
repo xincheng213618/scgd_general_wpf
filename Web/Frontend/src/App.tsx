@@ -2,13 +2,14 @@ import { App as AntApp, ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { Component, lazy, Suspense, useEffect, useState } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { PublicLayout } from './layouts/PublicLayout'
 import { getSession } from './services/auth'
 import { AUTHORIZATION_STATE_STALE_EVENT } from './services/request'
 import { startWebVitals, trackPageView } from './services/webExperience'
 import type { UiDensity } from './types/admin'
 import type { AuthSession, AuthSessionUpdater } from './types/site'
+import { devicesOverviewPath, isUpdateDeviceDetailPath, updateDeviceDetailPath } from './utils/updateDevices'
 
 const densityStorageKey = 'colorvision-web-density'
 
@@ -41,6 +42,8 @@ const documentTitles: Record<string, string> = {
   '/admin/cache': '缓存与索引 - ColorVision',
   '/admin/jobs': '任务调度 - ColorVision',
   '/admin/deployments': '部署历史 - ColorVision',
+  '/admin/update-history': '更新记录 - ColorVision',
+  [devicesOverviewPath]: '设备 - ColorVision',
   '/admin/operations/hosts': '终端运维 - ColorVision',
   '/admin/benchmarks': '性能排行 - ColorVision',
   '/admin/feedback': '反馈收件箱 - ColorVision',
@@ -60,6 +63,7 @@ function documentTitle(pathname: string) {
   if (pathname.startsWith('/plugins/')) return '插件详情 - ColorVision'
   if (pathname.startsWith('/transfer/share/')) return '文件分享 - ColorVision'
   if (pathname.startsWith('/browse')) return '文件浏览 - ColorVision'
+  if (isUpdateDeviceDetailPath(pathname)) return '设备详情 - ColorVision'
   if (pathname.startsWith('/admin')) return '管理控制台 - ColorVision'
   return 'ColorVision'
 }
@@ -99,6 +103,9 @@ const CachePage = lazy(() => import('./pages/CachePage').then((module) => ({ def
 const ChangelogPage = lazy(() => import('./pages/ChangelogPage').then((module) => ({ default: module.ChangelogPage })))
 const Dashboard = lazy(() => import('./pages/Dashboard').then((module) => ({ default: module.Dashboard })))
 const DeploymentHistoryPage = lazy(() => import('./pages/DeploymentHistoryPage').then((module) => ({ default: module.DeploymentHistoryPage })))
+const DeviceListPage = lazy(() => import('./pages/DeviceListPage').then((module) => ({ default: module.DeviceListPage })))
+const DeviceUpdateDetailPage = lazy(() => import('./pages/DeviceUpdateDetailPage').then((module) => ({ default: module.DeviceUpdateDetailPage })))
+const DeviceUpdateHistoryPage = lazy(() => import('./pages/DeviceUpdateHistoryPage').then((module) => ({ default: module.DeviceUpdateHistoryPage })))
 const FilesPage = lazy(() => import('./pages/FilesPage').then((module) => ({ default: module.FilesPage })))
 const FeedbackPage = lazy(() => import('./pages/FeedbackPage').then((module) => ({ default: module.FeedbackPage })))
 const HomePage = lazy(() => import('./pages/HomePage').then((module) => ({ default: module.HomePage })))
@@ -122,6 +129,12 @@ const UpdatesPage = lazy(() => import('./pages/UpdatesPage').then((module) => ({
 
 function RouteFallback() {
   return <div className="route-loading" role="status">页面加载中…</div>
+}
+
+function LegacyDeviceUpdateDetailRoute() {
+  const { deviceId } = useParams()
+  const { search, hash, state } = useLocation()
+  return <Navigate to={{ pathname: deviceId ? updateDeviceDetailPath(deviceId) : devicesOverviewPath, search, hash }} state={state} replace />
 }
 
 class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -284,6 +297,10 @@ function App() {
               <Route path="cache" element={<CachePage session={session} />} />
               <Route path="jobs" element={<JobsPage session={session} />} />
               <Route path="deployments" element={<DeploymentHistoryPage />} />
+              <Route path="update-history" element={<DeviceUpdateHistoryPage />} />
+              <Route path="update-history/devices/:deviceId" element={<LegacyDeviceUpdateDetailRoute />} />
+              <Route path="devices" element={<DeviceListPage session={session} />} />
+              <Route path="devices/:deviceId" element={<DeviceUpdateDetailPage session={session} />} />
               <Route path="operations/hosts" element={<OperationsPage />} />
               <Route path="benchmarks" element={<BenchmarksPage />} />
               <Route path="feedback" element={<FeedbackPage session={session} />} />

@@ -26,7 +26,7 @@ test('backup file availability does not conceal a failed or disabled automatic b
   assert.equal(summarizeDashboardBackup(inventory, [{ ...job, latest_run: null, enabled: false }]).label, '自动备份已停用')
   assert.equal(summarizeDashboardBackup({ ...inventory, backups: [], count: 0 }, null).label, '暂无备份文件')
   assert.equal(summarizeDashboardBackup(inventory, null).label, '已有备份文件')
-  assert.match(summarizeDashboardBackup(inventory, null).detail, /不代表.*恢复/)
+  assert.equal(summarizeDashboardBackup(inventory, null).detail, `保留 ${inventory.count} 份`)
 })
 
 function accountSummary(passwordChanges: number, passwordRecoveries: number) {

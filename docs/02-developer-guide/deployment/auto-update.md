@@ -3,9 +3,9 @@ knowledge_id: "delivery.update"
 knowledge_type: "topic"
 status: "current"
 summary: "检查更新、重新安装与程序备份入口，以及主程序和插件的检查复用、下载安装、失败回退与启动恢复。"
-aliases: ["检查更新","变更日志","程序备份","更新前创建程序快照","正常启动后自动存档","自动更新","更新失败","重新安装","最新完整安装包","插件回滚","重复检查更新","更新检查缓存","十分钟缓存","空结果不缓存","启动检查结果","PluginUpdater","CombinedUpdateCoordinator","UpdateCheckReuseState","LatestVersionCheckRequestCache","CanReusePluginCoverage","GetPluginUpdateMetadataAsync","ServerUnavailable","NoInternetConnection","forceRefresh","ApplicationSnapshotService","ApplicationSnapshotConfig","ApplicationSnapshotsWindow","自动存档位置","autosave.zip","还原所选",".cvx","离线升级","增量包版本链","IncrementalUpdatePackageFileProcessor","更新服务器地址","内网更新源","UpdateServerUrls","UpdateSourceSelector","CanReachUpdateService","离线更新文件夹","断网更新","OfflineUpdateFolder","export_offline_updates.py"]
-code_paths: ["ColorVision/Update","ColorVision/Recovery","UI/ColorVision.UI.Desktop/Update/","UI/ColorVision.UI/Marketplace/MarketplaceConfig.cs","Scripts/export_offline_updates.py","UI/ColorVision.UI/ServiceHost/ApplicationUpdatePrivilegeBroker.cs","UI/ColorVision.UI.Desktop/Plugins/PluginUpdater.cs","UI/ColorVision.UI.Desktop/Plugins/PluginRecoveryBackupService.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceClient.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceManager.cs"]
-related: ["delivery.deployment","delivery.scripts","platform.service-host","delivery.update-scan-protection","platform.startup-integrity"]
+aliases: ["检查更新","变更日志","程序备份","更新前创建程序快照","正常启动后自动存档","自动更新","更新失败","重新安装","最新完整安装包","插件回滚","重复检查更新","更新检查缓存","十分钟缓存","空结果不缓存","启动检查结果","PluginUpdater","CombinedUpdateCoordinator","UpdateCheckReuseState","LatestVersionCheckRequestCache","CanReusePluginCoverage","GetPluginUpdateMetadataAsync","ServerUnavailable","NoInternetConnection","forceRefresh","ApplicationSnapshotService","ApplicationSnapshotConfig","ApplicationSnapshotsWindow","自动存档位置","autosave.zip","还原所选",".cvx","离线升级","增量包版本链","IncrementalUpdatePackageFileProcessor","更新服务器地址","内网更新源","UpdateServerUrls","UpdateSourceSelector","CanReachUpdateService","离线更新文件夹","断网更新","OfflineUpdateFolder","export_offline_updates.py","下载回执"]
+code_paths: ["ColorVision/Update","ColorVision/Recovery","UI/ColorVision.UI.Desktop/Update/","UI/ColorVision.UI/Marketplace/MarketplaceConfig.cs","Scripts/export_offline_updates.py","UI/ColorVision.UI/ServiceHost/ApplicationUpdatePrivilegeBroker.cs","UI/ColorVision.UI.Desktop/Plugins/PluginUpdater.cs","UI/ColorVision.UI.Desktop/Plugins/PluginRecoveryBackupService.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceClient.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceManager.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplacePackageDownloadService.cs"]
+related: ["delivery.deployment","delivery.scripts","platform.service-host","delivery.update-scan-protection","platform.startup-integrity","delivery.backend-observability"]
 ---
 
 # 检查更新、重新安装与程序备份
@@ -30,6 +30,12 @@ ColorVision 在“检查更新”窗口中统一查看主程序与插件更新�
 “设置 → 更新 → 更新服务器地址”留空时使用官方服务器。只填一个跳板或镜像地址（如 `http://192.168.1.20:9998`）时，官方服务器优先。只填离线文件夹时从该文件夹更新。多个来源以分号分隔，按填写顺序尝试。手动检查重新探测，选择第一个能返回有效版本的来源。主程序和插件计划记住所选来源，下载和完整安装包回退沿用该来源。反馈、激活、云盘和网页入口使用官方服务。
 
 配置了跳板、镜像或离线文件夹后，即使 Windows 报告“无 Internet”也会尝试更新。应用管理员可在「应用与工具 → 更新跳板」测试、添加和移除跳板地址。早期客户端通过 hosts 指向内网的配置仍兼容，迁移步骤见[更新跳板工具](./overview.md#内网更新跳板)。
+
+设备编号按更新源的协议、主机和端口分别生成。同一台电脑通过内网跳板地址和直连域名访问同一后台时，可以按机器名查到这两个编号的记录。跳板下载的待发回执会在下次通过原跳板查版或下载时补传。
+
+在线查版本时，支持设备记录的 ColorVision 向配置的更新服务提供机器名、该服务专用的设备编号和当前主程序版本。主程序所需更新包全部就绪或单个插件包完成下载校验后，客户端保存下载时间和版本，并在后台向原更新源发送回执。复用已有缓存、读取离线文件夹和单纯检查版本都不会产生新的下载成功记录。
+
+“启动时检查更新”开启时，启动检查顺便补传待发回执。关闭后跳过启动检查及这次补传，手动联网检查和下载仍可发送。手动安装主程序或插件需要退出时，给正在发送的回执最多 1.25 秒，整次安装共用这一时限。超时后继续安装，原服务确认后才从队列移除。补传保留原下载时间。可在管理后台打开「设备」[按设备查阅](../backend/observability.md#设备更新记录)。
 
 ### 离线更新文件夹
 

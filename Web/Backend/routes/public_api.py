@@ -55,6 +55,8 @@ def _verified_feedback_owner() -> tuple[int | None, str]:
 
 def _feedback_reader_access():
     """Authenticate a feedback reader and calculate its filesystem view."""
+    from services.feedback_admin import has_full_feedback_access
+
     ctx = _get_ctx()
     request_context = ctx.request_context_factory()
     decision = ctx.auth_policy.authorize(
@@ -75,35 +77,21 @@ def _feedback_reader_access():
     principal = decision.principal
     from routes.request_context import set_authenticated_request_context
     set_authenticated_request_context(request_context.with_actor(principal))
+    if has_full_feedback_access(principal, session.get("user_id")):
+        can_manage = (
+            principal.is_admin or principal.auth_method == "basic" or "feedback:manage" in principal.scopes
+            or (principal.auth_method == "bearer" and "admin:*" in principal.scopes)
+        )
+        return {"owner_user_id": None, "scope": "all", "can_manage": can_manage}, None, None
     if principal.auth_method == "session":
-        if principal.is_admin:
-            return {"owner_user_id": None, "scope": "all", "can_manage": True}, None, None
         try:
             user_id = int(session.get("user_id"))
         except (TypeError, ValueError):
             user_id = 0
         if user_id <= 0:
             return None, jsonify({"error": "Database account required", "status": 403}), 403
-        if principal.role == "developer" and (
-            "feedback:read" in principal.scopes or "feedback:manage" in principal.scopes
-        ):
-            return {
-                "owner_user_id": None,
-                "scope": "all",
-                "can_manage": "feedback:manage" in principal.scopes,
-            }, None, None
         return {"owner_user_id": user_id, "scope": "own", "can_manage": False}, None, None
 
-    if principal.auth_method == "basic" or principal.is_admin:
-        return {"owner_user_id": None, "scope": "all", "can_manage": True}, None, None
-    if principal.auth_method == "bearer" and (
-        "feedback:read" in principal.scopes or "feedback:manage" in principal.scopes
-    ):
-        return {
-            "owner_user_id": None,
-            "scope": "all",
-            "can_manage": "feedback:manage" in principal.scopes or "admin:*" in principal.scopes,
-        }, None, None
     return None, jsonify({
         "error": "Insufficient scope",
         "code": "insufficient_scope",
@@ -143,6 +131,7 @@ def api_feedback():
             hash_ip=hash_ip,
             owner_user_id=owner_user_id,
             owner_username=owner_username,
+            header_update_device_id=request.headers.get("X-Update-Device-Id"),
         )
     except FeedbackValidationError as exc:
         return jsonify({"error": exc.message}), 400
@@ -153,7 +142,7 @@ def api_feedback():
 
 @public_api.route("/api/feedback", methods=["GET"])
 def api_feedback_inbox():
-    from services.feedback_admin import query_feedback
+    from services.feedback_admin import FeedbackDeviceFilterForbidden, query_feedback
 
     access, error_response, status_code = _feedback_reader_access()
     if error_response is not None:
@@ -170,16 +159,20 @@ def api_feedback_inbox():
             offset=offset,
             owner_user_id=access["owner_user_id"],
             machine=request.args.get("machine", "").strip() or None,
+            device_id=request.args.get("device_id"),
+            legacy_machine=request.args.get("legacy_machine"),
             app_version=request.args.get("app_version", "").strip() or None,
             created_from=request.args.get("created_from", "").strip() or None,
             created_to=request.args.get("created_to", "").strip() or None,
         )
+    except FeedbackDeviceFilterForbidden as exc:
+        return jsonify({"error": str(exc), "code": "insufficient_scope", "required": ["feedback:read"], "status": 403}), 403
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     result["access"] = {"scope": access["scope"], "can_manage": access["can_manage"]}
     if request.args.get("view") == "summary":
-        return jsonify({"summary": result["summary"], "access": result["access"]})
-    return jsonify(result)
+        return jsonify({"summary": result["summary"], "access": result["access"]}), 200, {"Cache-Control": "no-store"}
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 
 @public_api.route("/api/feedback/<feedback_id>", methods=["GET"])
@@ -199,7 +192,7 @@ def api_feedback_detail(feedback_id: str):
     except FileNotFoundError:
         return jsonify({"error": "Feedback not found"}), 404
     result["access"] = {"scope": access["scope"], "can_manage": access["can_manage"]}
-    return jsonify(result)
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 
 @public_api.route("/api/feedback/<feedback_id>/attachments/<path:filename>", methods=["GET"])

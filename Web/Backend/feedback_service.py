@@ -11,6 +11,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from services.update_history import is_update_device_id
+
 
 @dataclass(slots=True)
 class FeedbackValidationError(ValueError):
@@ -115,6 +117,7 @@ def save_feedback(
     hash_ip: Callable[[str | None], str],
     owner_user_id: int | None = None,
     owner_username: str = "",
+    header_update_device_id: str | None = None,
 ) -> FeedbackSaveResult:
     message = read_limited_form_value(
         form,
@@ -198,6 +201,9 @@ def save_feedback(
         "ownerUsername": owner_username if owner_user_id else "",
         "files": [],
     }
+    update_device_id = header_update_device_id if is_update_device_id(header_update_device_id) else form.get("updateDeviceId")
+    if is_update_device_id(update_device_id):
+        metadata["updateDeviceId"] = update_device_id
 
     for uploaded in uploaded_files:
         safe_name = sanitize_filename(uploaded.filename)

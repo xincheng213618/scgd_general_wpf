@@ -1,11 +1,11 @@
 import { LockOutlined, UnlockOutlined } from '@ant-design/icons'
 import {
-  ProTable,
   type ActionType,
   type ProColumns,
 } from '@ant-design/pro-components'
 import { Alert, App, Button, Popconfirm, Space, Tabs, Tag, Tooltip, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react'
+import { CompactSearchProTable } from '../components/CompactSearchProTable'
 import { RegistrationSecurityCard } from '../components/RegistrationSecurityCard'
 import { listLoginSecurity, unlockLoginSecurity } from '../services/admin'
 import type {
@@ -184,7 +184,7 @@ export function LoginSecurityPage() {
                 message="登录保护策略：15 分钟内失败 5 次，临时锁定 15 分钟"
                 description="失败次数按账号跨来源地址累计。成功登录、观察窗口到期或管理员手工清除后，记录会从这里消失；所有手工操作都会写入审计日志。"
               />
-              <ProTable<LoginSecurityEntry>
+              <CompactSearchProTable<LoginSecurityEntry>
                 actionRef={actionRef}
                 rowKey="username"
                 columns={columns}

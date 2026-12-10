@@ -1,0 +1,144 @@
+import { Button, Descriptions, Flex, List, Table, Tag, Typography } from 'antd'
+import type { TableColumnsType } from 'antd'
+import type { ReactNode } from 'react'
+import type { DeviceUpdateHistoryItem, DeviceUpdateOverviewItem, DeviceUpdateRequestItem, UpdateHistoryComponentType } from '../types/admin'
+
+type DeviceFilter = (value: string) => void
+
+const componentLabels: Record<UpdateHistoryComponentType, string> = { app: '主程序', plugin: '插件' }
+const requestLabels: Record<DeviceUpdateRequestItem['requestKind'], string> = {
+  check: '检查版本',
+  full: '完整包下载',
+  incremental: '增量包下载',
+  package: '插件包下载',
+}
+const beijingDateTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+})
+const wrapText = { overflowWrap: 'anywhere' } as const
+const emptyValue = '—'
+
+function dateTime(value: string | null) {
+  if (!value) return emptyValue
+  const instant = Date.parse(value)
+  return Number.isFinite(instant) ? beijingDateTime.format(instant) : emptyValue
+}
+
+function DeviceIdentity({ item, onFilter }: { item: DeviceUpdateHistoryItem | DeviceUpdateRequestItem; onFilter: DeviceFilter }) {
+  const { machineName, deviceId } = item
+  const source = 'sourceHint' in item ? item.sourceHint : null
+  return (
+    <Flex vertical gap={2} style={wrapText}>
+      {machineName && <Typography.Text strong>{machineName}</Typography.Text>}
+      {deviceId && (
+        <Typography.Text copyable={{ text: deviceId }}>
+          <Button type="link" onClick={() => onFilter(deviceId)} title="按完整设备标识查询"
+            style={{ ...wrapText, display: 'inline', padding: 0, height: 'auto', whiteSpace: 'normal', textAlign: 'left' }}>
+            {deviceId}
+          </Button>
+        </Typography.Text>
+      )}
+      {source && <Typography.Text type="secondary" copyable={{ text: source }}>来源代号 {source}</Typography.Text>}
+      {!machineName && !deviceId && !source && emptyValue}
+    </Flex>
+  )
+}
+
+function UpdateComponent({ item }: { item: DeviceUpdateHistoryItem | DeviceUpdateRequestItem }) {
+  return (
+    <Flex align="baseline" gap={4} style={wrapText}>
+      <Tag color={item.componentType === 'app' ? 'blue' : 'default'}>{componentLabels[item.componentType]}</Tag>
+      <Typography.Text>{item.componentId || emptyValue}</Typography.Text>
+    </Flex>
+  )
+}
+
+function requestStage(item: DeviceUpdateRequestItem) {
+  return item.componentType === 'plugin' && item.requestKind === 'check' && !item.componentId
+    ? '插件批量检查'
+    : requestLabels[item.requestKind]
+}
+
+function httpStatus(status: number) {
+  if (status >= 400) return <Tag color={status >= 500 ? 'red' : 'orange'}>{status}</Tag>
+  return <Tag>{status}</Tag>
+}
+
+function historyKey(item: DeviceUpdateHistoryItem) {
+  return `${item.deviceId}:${item.eventId}`
+}
+
+export function UpdateResults<T extends object>({ items, columns, rowKey, renderPhone, isPhone }: {
+  items: T[]
+  columns: TableColumnsType<T>
+  rowKey: (item: T) => string | number
+  renderPhone: (item: T) => ReactNode
+  isPhone: boolean
+}) {
+  return isPhone ? (
+    <List<T> rowKey={rowKey} dataSource={items} renderItem={(item) => <List.Item>{renderPhone(item)}</List.Item>} />
+  ) : (
+    <Table<T> size="small" rowKey={rowKey} columns={columns} dataSource={items} pagination={false} scroll={{ x: 'max-content' }} />
+  )
+}
+
+export function HistoryResults({ items, onFilter, isPhone }: { items: DeviceUpdateHistoryItem[]; onFilter?: DeviceFilter; isPhone: boolean }) {
+  const columns: TableColumnsType<DeviceUpdateHistoryItem> = [
+    { title: '下载完成时间（北京时间）', dataIndex: 'updatedAt', width: 205, render: dateTime },
+    { title: '组件', key: 'component', width: 210, render: (_, item) => <UpdateComponent item={item} /> },
+    { title: '下载前版本', dataIndex: 'fromVersion', width: 120, render: (version: string | null) => version || emptyValue },
+    { title: '已下载版本', dataIndex: 'toVersion', width: 120, render: (version: string) => version || emptyValue },
+  ]
+  if (onFilter) columns.splice(1, 0, { title: '设备', key: 'device', width: 320, render: (_, item) => <DeviceIdentity item={item} onFilter={onFilter} /> })
+  return (
+    <UpdateResults items={items} columns={columns} rowKey={historyKey} isPhone={isPhone} renderPhone={(item) => (
+      <Descriptions size="small" column={1} style={{ width: '100%', ...wrapText }}>
+        <Descriptions.Item label="下载完成时间（北京时间）">{dateTime(item.updatedAt)}</Descriptions.Item>
+        {onFilter && <Descriptions.Item label="设备"><DeviceIdentity item={item} onFilter={onFilter} /></Descriptions.Item>}
+        <Descriptions.Item label="组件"><UpdateComponent item={item} /></Descriptions.Item>
+        <Descriptions.Item label="下载前版本">{item.fromVersion || emptyValue}</Descriptions.Item>
+        <Descriptions.Item label="已下载版本">{item.toVersion || emptyValue}</Descriptions.Item>
+      </Descriptions>
+    )} />
+  )
+}
+
+export function RequestResults({ items, onFilter, isPhone }: { items: DeviceUpdateRequestItem[]; onFilter?: DeviceFilter; isPhone: boolean }) {
+  const columns: TableColumnsType<DeviceUpdateRequestItem> = [
+    { title: '请求时间（北京时间）', dataIndex: 'requestedAt', width: 185, render: dateTime },
+    { title: '组件', key: 'component', width: 185, render: (_, item) => <UpdateComponent item={item} /> },
+    { title: '请求阶段', key: 'stage', width: 125, render: (_, item) => requestStage(item) },
+    { title: '客户端版本', dataIndex: 'fromVersion', width: 135, render: (version: string | null) => version || emptyValue },
+    { title: '请求 / 返回版本', dataIndex: 'targetVersion', width: 135, render: (version: string | null) => version || emptyValue },
+    { title: 'HTTP 状态', dataIndex: 'status', width: 100, render: httpStatus },
+  ]
+  if (onFilter) columns.splice(1, 0, { title: '设备 / 来源', key: 'device', width: 310, render: (_, item) => <DeviceIdentity item={item} onFilter={onFilter} /> })
+  return (
+    <UpdateResults items={items} columns={columns} rowKey={(item) => item.id} isPhone={isPhone} renderPhone={(item) => (
+      <Descriptions size="small" column={1} style={{ width: '100%', ...wrapText }}>
+        <Descriptions.Item label="请求时间（北京时间）">{dateTime(item.requestedAt)}</Descriptions.Item>
+        {onFilter && <Descriptions.Item label="设备 / 来源"><DeviceIdentity item={item} onFilter={onFilter} /></Descriptions.Item>}
+        <Descriptions.Item label="组件"><UpdateComponent item={item} /></Descriptions.Item>
+        <Descriptions.Item label="请求阶段">{requestStage(item)}</Descriptions.Item>
+        <Descriptions.Item label="客户端版本">{item.fromVersion || emptyValue}</Descriptions.Item>
+        <Descriptions.Item label="请求 / 返回版本">{item.targetVersion || emptyValue}</Descriptions.Item>
+        <Descriptions.Item label="HTTP 状态">{httpStatus(item.status)}</Descriptions.Item>
+      </Descriptions>
+    )} />
+  )
+}
+
+export function LatestDeviceDownload({ download, emptyLabel = '暂无主程序下载回执' }: {
+  download: DeviceUpdateOverviewItem['latestDownload']
+  emptyLabel?: string
+}) {
+  if (!download) return <Typography.Text type="secondary">{emptyLabel}</Typography.Text>
+  return (
+    <Flex vertical gap={2} style={wrapText}>
+      {download.componentType === 'plugin' && <Typography.Text type="secondary">{download.componentId}</Typography.Text>}
+      <Typography.Text>{download.fromVersion ? `${download.fromVersion} → ${download.toVersion}` : download.toVersion}</Typography.Text>
+      <Typography.Text type="secondary">{dateTime(download.updatedAt)}</Typography.Text>
+    </Flex>
+  )
+}

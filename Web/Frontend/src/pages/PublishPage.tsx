@@ -1,14 +1,14 @@
-import { CloudUploadOutlined } from '@ant-design/icons'
+import { CloudUploadOutlined, ReloadOutlined } from '@ant-design/icons'
 import {
   Alert,
   App,
   Button,
   Card,
   Checkbox,
+  Flex,
   Form,
   Input,
   List,
-  Progress,
   Space,
   Table,
   Tabs,
@@ -20,6 +20,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { TransferPanel } from '../components/TransferPanel'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getPublishIntegrity } from '../services/admin'
 import {
   getCvwsContext,
@@ -27,7 +28,7 @@ import {
   publishCvwsPackage,
   publishPluginPackage,
 } from '../services/site'
-import type { PublishIntegrityPluginIssue, PublishIntegrityReport } from '../types/admin'
+import type { PublishIntegrityPluginIssue } from '../types/admin'
 import type { AuthSession, CvwsContext, UploadContext } from '../types/site'
 import { humanSize, shortDate } from '../utils/format'
 import {
@@ -45,10 +46,10 @@ const integrityStatusText = {
   error: '存在缺失项',
 }
 
-const integrityStatusType = {
-  ok: 'success',
-  warning: 'warning',
-  error: 'error',
+const integrityStatusColor = {
+  ok: 'green',
+  warning: 'gold',
+  error: 'red',
 } as const
 
 interface PublishIntegrityPanelProps {
@@ -64,107 +65,95 @@ function PublishIntegrityPanel({
   onPreparePluginPublish,
   session,
 }: PublishIntegrityPanelProps) {
-  const { message } = App.useApp()
-  const [report, setReport] = useState<PublishIntegrityReport | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      setReport(await getPublishIntegrity())
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : '发布完整性检查失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [message])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void getPublishIntegrity(controller.signal)
-      .then((payload) => {
-        if (!controller.signal.aborted) setReport(payload)
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          message.error(error instanceof Error ? error.message : '发布完整性检查失败')
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-    return () => controller.abort()
-  }, [message, refreshToken])
-
-  const status = report?.status || 'warning'
+  const [expanded, setExpanded] = useState(false)
+  const { data: report, loading, error, reload } = useAsyncResource(true, getPublishIntegrity, { requestKey: String(refreshToken) })
 
   return (
-    <Card loading={loading} title="发布完整性">
-      {report && (
-        <Space direction="vertical" size={16} className="wide-space">
-          <Alert
-            type={integrityStatusType[status]}
-            showIcon
-            message={integrityStatusText[status]}
-            description={`安装包、增量包、发布说明、插件文档和文档站索引的当前检查结果。`}
-            action={<Button onClick={() => void load()}>重新检查</Button>}
-          />
-          <Space wrap size={18}>
-            <Progress type="circle" percent={report.score} size={86} status={report.status === 'error' ? 'exception' : undefined} />
-            <Space wrap>
+    <Card size="small">
+      <Flex gap={8} wrap align="center" justify="space-between">
+        <Flex gap={8} wrap align="center">
+          <Typography.Text strong>发布完整性</Typography.Text>
+          {error ? (
+            <Typography.Text type="danger" role="alert" style={{ overflowWrap: 'anywhere' }}>{error}</Typography.Text>
+          ) : report ? (
+            <Space wrap size={[0, 4]} role="status" aria-label={integrityStatusText[report.status]}>
               <Tag color="green">通过 {report.okCount}</Tag>
-              <Tag color="gold">提醒 {report.warningCount}</Tag>
-              <Tag color="red">缺失 {report.errorCount}</Tag>
-              <Tag>最新版本 {report.app.latestVersion || '-'}</Tag>
+              <Tag color={report.warningCount ? 'gold' : undefined}>提醒 {report.warningCount}</Tag>
+              <Tag color={report.errorCount ? 'red' : undefined}>缺失 {report.errorCount}</Tag>
+            </Space>
+          ) : (
+            <Typography.Text type="secondary" role="status">检查中</Typography.Text>
+          )}
+        </Flex>
+        <Space size={4}>
+          <Button size="small" icon={<ReloadOutlined />} loading={loading} onClick={reload}>重新检查</Button>
+          <Button
+            size="small"
+            type="link"
+            disabled={!report}
+            aria-expanded={expanded}
+            aria-controls="publish-integrity-checks"
+            onClick={() => setExpanded((value) => !value)}
+          >{expanded ? '收起明细' : '查看明细'}</Button>
+        </Space>
+      </Flex>
+      <div id="publish-integrity-checks" hidden={!expanded}>
+        {expanded && report && (
+          <>
+            <Space wrap size={[0, 4]} style={{ marginTop: 12 }}>
+              {error && <Tag color={integrityStatusColor[report.status]}>上次检查</Tag>}
+              <Tag>最新版本 {report.app.latestVersion || '—'}</Tag>
               <Tag>插件 {report.plugins.total}</Tag>
               <Tag>文档 {report.docs.indexedDocumentCount}</Tag>
             </Space>
-          </Space>
-          <List
-            size="small"
-            dataSource={report.checks}
-            renderItem={(item) => {
-              const pluginIssues = publishIntegrityPluginIssues(report, item.key)
-              const canOpenAction = !item.actionHref?.startsWith('/admin')
-                || (item.actionHref === '/admin/publish'
-                  ? canPublishPlugins
-                  : canOpenAdminRoute(session, item.actionHref))
-              const actions = item.status !== 'ok' && item.actionHref && pluginIssues.length === 0 && canOpenAction
-                ? [<Link to={item.actionHref} key="fix">处理</Link>]
-                : undefined
-              return (
-                <List.Item actions={actions}>
-                  <List.Item.Meta
-                    title={(
-                      <Space wrap>
-                        <Tag color={item.status === 'ok' ? 'green' : item.status === 'warning' ? 'gold' : 'red'}>{item.title}</Tag>
-                        <Typography.Text>{item.detail}</Typography.Text>
-                      </Space>
-                    )}
-                    description={pluginIssues.length > 0 ? (
-                      <Space direction="vertical" size={4} style={{ marginTop: 8 }}>
-                        <Typography.Text type="secondary">受影响插件</Typography.Text>
-                        {pluginIssues.map((issue) => (
-                          <Space key={issue.pluginId || issue.name} wrap size={4}>
-                            <Link to={pluginIntegrityIssueHref(issue)}>
-                              <Tag color="gold">{pluginIntegrityIssueLabel(issue)}</Tag>
-                            </Link>
-                            {canPublishPlugins && (
-                              <Button type="link" size="small" onClick={() => onPreparePluginPublish(issue)}>
-                                补充发布资料
-                              </Button>
-                            )}
-                          </Space>
-                        ))}
-                      </Space>
-                    ) : undefined}
-                  />
-                </List.Item>
-              )
-            }}
-          />
-        </Space>
-      )}
+            <List
+              size="small"
+              dataSource={report.checks}
+              renderItem={(item) => {
+                const pluginIssues = publishIntegrityPluginIssues(report, item.key)
+                const canOpenAction = !item.actionHref?.startsWith('/admin')
+                  || (item.actionHref === '/admin/publish'
+                    ? canPublishPlugins
+                    : canOpenAdminRoute(session, item.actionHref))
+                const actions = item.status !== 'ok' && item.actionHref && pluginIssues.length === 0 && canOpenAction
+                  ? [<Link to={item.actionHref} key="fix">处理</Link>]
+                  : undefined
+                return (
+                  <List.Item actions={actions}>
+                    <List.Item.Meta
+                      title={(
+                        <Space wrap size={[0, 4]}>
+                          <Tag color={integrityStatusColor[item.status]}>{item.title}</Tag>
+                          <Typography.Text>{item.detail}</Typography.Text>
+                        </Space>
+                      )}
+                      description={pluginIssues.length > 0 ? (
+                        <Space direction="vertical" size={4} style={{ marginTop: 8 }}>
+                          {pluginIssues.map((issue) => (
+                            <Space key={issue.pluginId || issue.name} wrap size={4}>
+                              <Link to={pluginIntegrityIssueHref(issue)}>
+                                <Tag color="gold">{pluginIntegrityIssueLabel(issue)}</Tag>
+                              </Link>
+                              {canPublishPlugins && (
+                                <Button type="link" size="small" onClick={() => {
+                                  setExpanded(false)
+                                  onPreparePluginPublish(issue)
+                                }}>
+                                  补充发布资料
+                                </Button>
+                              )}
+                            </Space>
+                          ))}
+                        </Space>
+                      ) : undefined}
+                    />
+                  </List.Item>
+                )
+              }}
+            />
+          </>
+        )}
+      </div>
     </Card>
   )
 }
@@ -211,7 +200,6 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
               onClearDraft()
             }}
             message={`正在补充 ${pluginIntegrityIssueLabel(draft)} 的发布资料`}
-            description="插件 ID、版本和名称已带入。请选择对应插件包并补齐缺失资料；发布成功后完整性检查会自动刷新。"
           />
         )}
         <Space wrap>
@@ -439,7 +427,7 @@ export function PublishPage({ session }: PublishPageProps) {
     : tabItems[0]?.key
 
   return (
-    <Space direction="vertical" size={16} className="page-stack">
+    <Space direction="vertical" size={12} className="page-stack">
       {readIntegrity && (
         <PublishIntegrityPanel
           canPublishPlugins={publishPlugins}

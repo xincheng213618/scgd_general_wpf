@@ -51,6 +51,10 @@ class ColorVisionRequest(FlaskRequest):
         if self.method == "POST" and self.path == "/api/benchmarks/runs":
             from routes.benchmark_api import MAX_BENCHMARK_BYTES
             return MAX_BENCHMARK_BYTES
+        if self.method == "POST" and self.path == "/api/app/update-history":
+            from routes.update_history import MAX_UPDATE_HISTORY_BYTES
+            # Read one extra byte to detect and reject an oversized streaming body.
+            return MAX_UPDATE_HISTORY_BYTES + 1
         if self.path == "/api/activation/secure":
             return 8192
         if self.path.startswith("/api/activation/"):
@@ -339,6 +343,8 @@ def register_all_blueprints(app, ctx, services, helpers):
     """Register all blueprints on the app."""
     from routes.activation_api import register_activation_api
     from routes.benchmark_api import register_benchmark_api
+    from routes.update_history import register_update_history_routes
+    from routes.update_requests import register_update_request_tracking
     from routes.public_pages import PublicPageContext, register_public_pages
     from routes.health_api import register_health_api
     from routes.public_api import register_public_api
@@ -379,6 +385,8 @@ def register_all_blueprints(app, ctx, services, helpers):
     # Public API (stats, feedback, legacy)
     register_public_api(app, ctx)
     register_benchmark_api(app, cache)
+    register_update_history_routes(app, ctx)
+    register_update_request_tracking(app, ctx)
     activation_key_path = os.environ.get("COLORVISION_ACTIVATION_HTTP_PRIVATE_KEY_FILE") or config.get(
         "activation_http_private_key_file",
     )

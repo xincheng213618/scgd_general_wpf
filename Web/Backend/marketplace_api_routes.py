@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from flask import abort, jsonify, request
+from flask import abort, g, jsonify, request
 
 from package_publish import PackageValidationError
 from routes.artifact_delivery import deliver_artifact
@@ -155,6 +155,8 @@ def register_marketplace_api_routes(app, ctx: MarketplaceApiRouteContext) -> Non
         )
         if not info:
             return jsonify({"error": "Plugin not found"}), 404
+        if view == "update":
+            g.update_target_version = info.get("latestVersion")
         return jsonify(info)
 
     @app.route("/api/plugins/<plugin_id>/latest-version", methods=["GET"])
@@ -164,6 +166,7 @@ def register_marketplace_api_routes(app, ctx: MarketplaceApiRouteContext) -> Non
             abort(400, description="Invalid plugin_id")
         indexed = ctx.services.catalog.latest_versions([plugin_id])
         if plugin_id in indexed:
+            g.update_target_version = indexed[plugin_id]
             return _plain_version_response(indexed[plugin_id])
         return "Plugin not found", 404
 

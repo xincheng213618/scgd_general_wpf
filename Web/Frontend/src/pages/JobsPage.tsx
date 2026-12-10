@@ -3,6 +3,7 @@ import { ProTable, type ActionType, type ProColumns } from '@ant-design/pro-comp
 import { Alert, App, Button, Card, Col, Drawer, Popconfirm, Radio, Row, Space, Statistic, Tag, Typography } from 'antd'
 import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { CompactSearchProTable } from '../components/CompactSearchProTable'
 import { getJobRuns, listJobs, runJob, setJobEnabled } from '../services/admin'
 import type { JobRun, ScheduledJob } from '../types/admin'
 import type { AuthSession } from '../types/site'
@@ -345,7 +346,7 @@ export function JobsPage({ session }: JobsPageProps) {
                 description="中断记录由服务启动时的恢复流程标记，可结合开始时间和结果核对执行情况。"
               />
             )}
-            <ProTable<JobRun>
+            <CompactSearchProTable<JobRun>
               key={selectedJob.id}
               actionRef={historyActionRef}
               rowKey="id"

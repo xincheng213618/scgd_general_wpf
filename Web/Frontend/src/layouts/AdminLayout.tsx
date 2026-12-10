@@ -9,6 +9,8 @@ import {
   DatabaseOutlined,
   DesktopOutlined,
   FolderOpenOutlined,
+  HistoryOutlined,
+  HddOutlined,
   InboxOutlined,
   LogoutOutlined,
   LockOutlined,
@@ -20,12 +22,13 @@ import {
 } from '@ant-design/icons'
 import type { ProSettings } from '@ant-design/pro-components'
 import { PageContainer, ProLayout } from '@ant-design/pro-components'
-import { App, Button, Dropdown, Space, Spin } from 'antd'
+import { App, Button, Dropdown, Spin } from 'antd'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { logout } from '../services/auth'
 import type { AuthSession, AuthSessionUpdater } from '../types/site'
 import { canOpenAdminRoute } from '../utils/permissions'
+import { devicesOverviewPath, isUpdateDeviceDetailPath } from '../utils/updateDevices'
 
 const routeTitles: Record<string, string> = {
   '/admin': '管理控制台',
@@ -34,6 +37,8 @@ const routeTitles: Record<string, string> = {
   '/admin/cache': '缓存与索引',
   '/admin/jobs': '任务调度',
   '/admin/deployments': '部署历史',
+  '/admin/update-history': '更新记录',
+  [devicesOverviewPath]: '设备',
   '/admin/operations/hosts': '终端运维',
   '/admin/benchmarks': '性能排行',
   '/admin/feedback': '反馈收件箱',
@@ -83,6 +88,11 @@ const route = {
           icon: <DesktopOutlined />,
         },
         {
+          path: '/admin/update-history',
+          name: '更新记录',
+          icon: <HistoryOutlined />,
+        },
+        {
           path: '/admin/benchmarks',
           name: '性能排行',
           icon: <DashboardOutlined />,
@@ -123,6 +133,11 @@ const route = {
           icon: <BarChartOutlined />,
         },
       ],
+    },
+    {
+      path: devicesOverviewPath,
+      name: '设备',
+      icon: <HddOutlined />,
     },
     {
       path: '/admin/access-control',
@@ -181,7 +196,8 @@ export function AdminLayout({
   const location = useLocation()
   const navigate = useNavigate()
   const [loggingOut, setLoggingOut] = useState(false)
-  const title = routeTitles[location.pathname] ?? '管理控制台'
+  const isDeviceDetail = isUpdateDeviceDetailPath(location.pathname)
+  const title = isDeviceDetail ? '设备详情' : routeTitles[location.pathname] ?? '管理控制台'
   const visibleRoute = useMemo(() => ({
     ...route,
     routes: route.routes
@@ -209,7 +225,7 @@ export function AdminLayout({
       title="ColorVision"
       logo={<div className="pro-brand-mark">CV</div>}
       route={visibleRoute}
-      location={{ pathname: location.pathname }}
+      location={{ pathname: isDeviceDetail ? devicesOverviewPath : location.pathname }}
       token={{
         header: {
           colorBgHeader: '#ffffff',
@@ -257,12 +273,6 @@ export function AdminLayout({
           </Button>
         </Dropdown>,
       ]}
-      menuFooterRender={() => (
-        <Space direction="vertical" size={4} className="layout-footer-note">
-          <span>Web 管理端</span>
-          <span>React + Ant Design</span>
-        </Space>
-      )}
       {...proSettings}
     >
       <PageContainer title={title} className="page-container">

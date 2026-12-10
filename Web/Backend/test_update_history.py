@@ -1,0 +1,532 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import tempfile
+import unittest
+from contextlib import closing, redirect_stdout
+from importlib import import_module
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import quote
+from uuid import uuid4
+
+from app_setup import (
+    RuntimeOverrides, create_app_and_context, register_all_blueprints, register_slow_request_logging,
+)
+from config_loader import DEFAULT_CONFIG
+from db.schema_version import read_schema_version
+from db.repositories.update_history import SUBMIT_DEVICE_LIMIT
+from db.repositories.update_requests import UpdateRequestEvent, write_update_request
+from routes.update_history import MAX_UPDATE_HISTORY_BYTES, UPDATE_HISTORY_PATH
+from runtime_health import prepare_public_catalogs
+from services.api_key_service import create_api_key
+from services.csrf_protection import register_csrf_protection
+from services.permission_service import ensure_permission_catalog, get_role_permission_codes, replace_role_permissions
+
+
+ADMIN_PATH = "/api/admin/stats/update-history"
+REQUESTS_PATH = "/api/admin/stats/update-requests"
+DEVICES_PATH = "/api/admin/stats/update-devices"
+HISTORY_SCOPE = "updates:history:read"
+DEVICE_KEY = hashlib.sha256(b"update history unit test fixture").hexdigest()
+SECOND_DEVICE_KEY = hashlib.sha256(b"second update history unit test fixture").hexdigest()
+
+
+class UpdateHistoryTests(unittest.TestCase):
+    def setUp(self):
+        for name in (
+            "admin_api", "cvws_api", "frontend_spa", "health_api", "operations_relay",
+            "pages", "public_api", "public_pages", "spectrum_api", "transfer",
+        ):
+            module = import_module(f"routes.{name}")
+            self.enterContext(patch.object(module, "_ctx", module._ctx))
+        temporary = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(temporary)
+        self.storage = self.root / "storage"
+        self.storage.mkdir()
+        config = dict(
+            DEFAULT_CONFIG, storage_path=str(self.storage), secret_key="download-receipt-test-session",
+            upload_auth={"username": "config-admin", "password": "fixture-only"}, access_analytics_enabled=False,
+        )
+        app, self.ctx, services, helpers = create_app_and_context(
+            RuntimeOverrides(lambda: config, lambda: self.storage, lambda: self.root / "marketplace.db"),
+        )
+        self.addCleanup(self.ctx.access_recorder.close)
+        app.config["TESTING"] = True
+        register_slow_request_logging(app, self.ctx)
+        register_csrf_protection(app)
+        register_all_blueprints(app, self.ctx, services, helpers)
+        self.app = app
+        self.client = app.test_client()
+        self.history_headers = self.bearer(HISTORY_SCOPE)
+
+    def bearer(self, scope):
+        key = create_api_key(self.ctx.cache, name=scope, scopes=scope)
+        return {"Authorization": "Bearer " + key["key"]}
+
+    @staticmethod
+    def event(**overrides):
+        return {
+            "eventId": str(uuid4()), "componentType": "app", "componentId": "ColorVision",
+            "fromVersion": "1.4.18.79", "toVersion": "1.4.18.80", "updatedAt": "2026-12-10T12:00:01.1234567+08:00",
+            **overrides,
+        }
+
+    def submit(self, *events, key=DEVICE_KEY, machine="UNIT-PC", headers=None):
+        return self.client.post(
+            UPDATE_HISTORY_PATH, json={"machineName": machine, "events": list(events)},
+            headers={"X-Update-Device-Key": key, **(headers or {})},
+        )
+
+    def query(self, path=ADMIN_PATH, **query_string):
+        response = self.client.get(path, headers=self.history_headers, query_string=query_string)
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        return response.json
+
+    def record_request(
+        self, device_id, requested_at, *, machine=None, component="app", client_version=None, source_hint=None,
+    ):
+        event = UpdateRequestEvent(
+            requested_at, requested_at[:10], source_hint, device_id, machine, component,
+            "ColorVision" if component == "app" else "Fixture.Plugin", "check", client_version, "9.8.7", 200,
+        )
+        with closing(self.ctx.get_db()) as db, db:
+            write_update_request(db, event)
+
+    def test_native_reports_and_read_permission_do_not_use_the_same_credential(self):
+        event = self.event()
+        self.assertEqual(self.submit(event, headers={"Origin": "https://elsewhere.test"}).status_code, 403)
+        self.assertEqual(self.submit(event, headers={"Sec-Fetch-Site": "cross-site"}).status_code, 403)
+        stats_headers = self.bearer("stats:read")
+        self.assertEqual(self.submit(event, key="A" * 64, headers=self.history_headers).status_code, 401)
+        for path, handler in (
+            (ADMIN_PATH, "stats_update_history"), (REQUESTS_PATH, "stats_update_requests"),
+            (DEVICES_PATH, "stats_update_devices"),
+        ):
+            endpoint, _ = self.app.url_map.bind("localhost").match(path)
+            self.assertEqual(endpoint, f"admin_api.{handler}")
+        with self.client.session_transaction() as session:
+            session.update(username="operator", role="user", user_authenticated=True)
+        self.assertEqual(self.submit(event, headers={"Origin": "http://localhost"}).status_code, 403)
+        self.assertEqual(self.submit(event).status_code, 200)
+        for path in (ADMIN_PATH, REQUESTS_PATH, DEVICES_PATH):
+            self.assertEqual(self.client.get(path).status_code, 403)
+        with self.client.session_transaction() as session:
+            session.clear()
+        for path in (ADMIN_PATH, REQUESTS_PATH, DEVICES_PATH):
+            self.assertEqual(self.client.get(path, headers={"X-Update-Device-Key": DEVICE_KEY}).status_code, 401)
+            self.assertEqual(self.client.get(path, headers=stats_headers).status_code, 403)
+            self.assertEqual(self.client.get(path, headers=self.history_headers).status_code, 200)
+        self.assertEqual(self.query()["total"], 1)
+
+    def test_existing_permission_catalog_grants_history_only_to_admin_by_default(self):
+        cache = self.ctx.cache
+        with closing(cache.get_db()) as db, db:
+            db.execute("DELETE FROM role_permissions WHERE permission_code = ?", (HISTORY_SCOPE,))
+            db.execute("DELETE FROM permissions WHERE code = ?", (HISTORY_SCOPE,))
+        ensure_permission_catalog(cache)
+        self.assertIn(HISTORY_SCOPE, get_role_permission_codes(cache, "admin"))
+        self.assertNotIn(HISTORY_SCOPE, get_role_permission_codes(cache, "developer"))
+        self.assertNotIn(HISTORY_SCOPE, get_role_permission_codes(cache, "user"))
+        self.assertIn("stats:read", get_role_permission_codes(cache, "user"))
+
+        with self.client.session_transaction() as session:
+            session.update(username="operator", role="developer", user_authenticated=True)
+        permissions = get_role_permission_codes(cache, "developer") | {HISTORY_SCOPE}
+        replace_role_permissions(cache, "developer", permissions)
+        ensure_permission_catalog(cache)
+        for path in (ADMIN_PATH, REQUESTS_PATH, DEVICES_PATH):
+            self.assertEqual(self.client.get(path).status_code, 200)
+
+    def test_idempotent_batch_preserves_receipts_and_rolls_back_a_conflict(self):
+        event = self.event()
+        self.assertEqual(self.submit(event, machine="OLD-PC").status_code, 200)
+        retry = {**event, "eventId": event["eventId"].upper(), "updatedAt": "2026-12-10T04:00:01.1234567Z"}
+        self.assertEqual(self.submit(retry, machine="NEW-PC").status_code, 200)
+
+        conflict = {**event, "toVersion": "1.4.18.81"}
+        self.assertEqual(self.submit(self.event(), conflict).status_code, 409)
+        self.assertEqual(self.submit(conflict, key=SECOND_DEVICE_KEY, machine="OLD-PC").status_code, 200)
+        items = self.query(machine="old-pc")["items"]
+        self.assertEqual(len(items), 2)
+        self.assertEqual({row["toVersion"] for row in items}, {"1.4.18.80", "1.4.18.81"})
+        self.assertEqual({row["machineName"] for row in items}, {"OLD-PC"})
+        self.assertEqual(len({row["deviceId"] for row in items}), 2)
+
+    def test_machine_aliases_literal_search_and_stable_pagination(self):
+        version = "1.4.18.80"
+        app_event = self.event(fromVersion=version, toVersion=version)
+        plugin_event = self.event(componentType="plugin", componentId="Fixture.Plugin", fromVersion=None, toVersion="2.0.0")
+        unrelated = self.event(fromVersion="1.5", toVersion="1.4")
+        self.assertEqual(self.submit(app_event, machine="站位%_!OLD").status_code, 200)
+        self.assertEqual(self.submit(plugin_event, machine="站位-NEW").status_code, 200)
+        self.assertEqual(self.submit(unrelated, key=SECOND_DEVICE_KEY, machine="站位XYZ!OLD").status_code, 200)
+        machine_id = hashlib.sha256(DEVICE_KEY.encode("utf-8")).hexdigest()
+
+        old_name = self.query(machine="%_!")
+        self.assertEqual(old_name, self.query(machine="站位-new"))
+        self.assertEqual(old_name, self.query(machine=machine_id.upper()))
+        self.assertEqual(old_name["total"], 2)
+        first = self.query(machine=machine_id, pageSize=1)
+        second = self.query(machine=machine_id, page=2, pageSize=1)
+        self.assertEqual(first["total"], second["total"])
+        self.assertEqual(first["items"] + second["items"], old_name["items"])
+        self.assertEqual([item["eventId"] for item in old_name["items"]], sorted(
+            (app_event["eventId"], plugin_event["eventId"]), reverse=True,
+        ))
+        self.assertEqual(self.query(machine=machine_id, page=3, pageSize=1)["items"], [])
+
+        plugin_items = self.query(machine="%_!", componentType="plugin")["items"]
+        self.assertEqual(plugin_items, [{
+            "deviceId": machine_id, "machineName": "站位-NEW", "eventId": plugin_event["eventId"],
+            "componentType": "plugin", "componentId": "Fixture.Plugin", "fromVersion": None,
+            "toVersion": "2.0.0", "updatedAt": "2026-12-10T04:00:01.1234567Z",
+        }])
+
+    def test_both_admin_tabs_accept_machine_names_through_255_characters(self):
+        self.ctx.active_config["access_analytics_enabled"] = True
+        for name, key in (("工" * 129, DEVICE_KEY), ("\U0001f600" * 255, SECOND_DEVICE_KEY)):
+            with self.subTest(length=len(name)):
+                device = hashlib.sha256(key.encode("utf-8")).hexdigest()
+                check = self.client.get("/api/app/latest-version", headers={
+                    "X-Update-Device-Id": device, "X-Update-Machine": quote(name),
+                })
+                self.assertEqual(check.status_code, 200)
+                self.assertEqual(self.submit(self.event(), machine=name, key=key).status_code, 200)
+                for path in (ADMIN_PATH, REQUESTS_PATH):
+                    response = self.client.get(
+                        path, query_string={"machine": name, "page": "", "pageSize": ""}, headers=self.history_headers,
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    self.assertEqual((response.json["page"], response.json["pageSize"]), (1, 50))
+                    self.assertEqual(response.json["total"], 1)
+                    self.assertEqual(response.json["items"][0]["machineName"], name)
+                    self.assertEqual(response.json["items"][0]["deviceId"], device)
+
+    def test_overlong_headers_keep_version_checks_available_without_a_machine_label(self):
+        self.ctx.active_config["access_analytics_enabled"] = True
+        device = "a" * 64
+        for name in ("a" * 256, "\U0001f600" * 256):
+            with self.subTest(name_length=len(name), encoded_length=len(quote(name))):
+                check = self.client.get("/api/app/latest-version", headers={
+                    "X-Update-Device-Id": device, "X-Update-Machine": quote(name),
+                })
+                self.assertEqual(check.status_code, 200)
+                self.assertEqual(self.submit(self.event(), machine=name).status_code, 400)
+                for path in (ADMIN_PATH, REQUESTS_PATH):
+                    response = self.client.get(path, query_string={"machine": name}, headers=self.history_headers)
+                    self.assertEqual(response.status_code, 400)
+        by_id = self.client.get(REQUESTS_PATH, query_string={"machine": device}, headers=self.history_headers)
+        self.assertEqual(by_id.status_code, 200)
+        self.assertEqual(by_id.json["total"], 2)
+        self.assertTrue(all(row["machineName"] is None for row in by_id.json["items"]))
+
+    def test_device_summary_combines_requests_and_receipts_without_counting_anonymous_sources(self):
+        device_id = hashlib.sha256(DEVICE_KEY.encode("utf-8")).hexdigest()
+        reported_source = "9" * 24
+        self.record_request(device_id, "2026-12-10T04:00:01+00:00", machine="OLD%_!STATION", client_version="1.4.18.79")
+        self.record_request(
+            device_id, "2026-12-10T04:00:01.123456+00:00", machine="EARLIER", component="plugin", client_version="1.4.18.80",
+        )
+        self.record_request(device_id, "2026-12-10T04:00:01.123457+00:00", machine=" ")
+        self.record_request(None, "2026-12-10T05:00:00+00:00", source_hint=device_id)
+        self.record_request("", "2026-12-10T06:00:00+00:00", source_hint=reported_source)
+        event = self.event(updatedAt="2026-12-10T04:00:01.1234567Z")
+        self.assertEqual(self.submit(event, machine="NEW-STATION").status_code, 200)
+        self.assertEqual(self.submit(event, machine="RETRY-NAME").status_code, 200)
+
+        result = self.query(DEVICES_PATH, machine="%_!")
+        self.assertEqual(result, {
+            "total": 1, "page": 1, "pageSize": 50, "items": [{
+                "deviceId": device_id, "machineName": "NEW-STATION", "requestCount": 3, "downloadCount": 1,
+                "lastRequestAt": "2026-12-10T04:00:01.1234570Z",
+                "lastDownloadAt": "2026-12-10T04:00:01.1234567Z", "lastReportedAppVersion": "1.4.18.80",
+                "latestDownload": {
+                    "updatedAt": "2026-12-10T04:00:01.1234567Z", "componentType": "app", "componentId": "ColorVision",
+                    "fromVersion": "1.4.18.79", "toVersion": "1.4.18.80",
+                },
+            }],
+        })
+        self.assertEqual(self.query(DEVICES_PATH), result)
+        self.assertEqual(self.query(DEVICES_PATH, machine=device_id.upper()), result)
+        self.assertEqual(self.query(DEVICES_PATH, machine=reported_source)["total"], 0)
+        self.assertEqual(self.query(DEVICES_PATH, machine="xyz!")["total"], 0)
+
+    def test_device_summary_scopes_counts_but_matches_names_and_versions_across_components(self):
+        device_id = hashlib.sha256(DEVICE_KEY.encode("utf-8")).hexdigest()
+        self.record_request(device_id, "2026-12-10T03:00:00+00:00", machine="Ä-STATION-OLD", client_version="1.4.18.60")
+        self.record_request(
+            device_id, "2026-12-10T04:00:00+00:00", machine="STATION-CURRENT", component="plugin", client_version="1.4.18.81",
+        )
+        self.record_request("b" * 64, "2026-12-10T05:00:00+00:00", machine="Ä-STATION-OLD")
+        app_receipt = self.event(updatedAt="2026-12-10T03:00:00.0000001Z")
+        plugin_receipt = self.event(
+            updatedAt="2026-12-10T04:00:00.0000001Z", componentType="plugin", componentId="Fixture.Plugin",
+        )
+        self.assertEqual(self.submit(app_receipt, machine="STATION-APP").status_code, 200)
+        self.assertEqual(self.submit(plugin_receipt, machine="STATION-LAST").status_code, 200)
+
+        plugin = self.query(DEVICES_PATH, machine="Ä-station-old", componentType="plugin")
+        self.assertEqual(plugin["total"], 1)
+        self.assertEqual(plugin["items"], [{
+            "deviceId": device_id, "machineName": "STATION-LAST", "requestCount": 1, "downloadCount": 1,
+            "lastRequestAt": "2026-12-10T04:00:00.0000000Z",
+            "lastDownloadAt": "2026-12-10T04:00:00.0000001Z", "lastReportedAppVersion": "1.4.18.81",
+            "latestDownload": {
+                "updatedAt": "2026-12-10T04:00:00.0000001Z", "componentType": "plugin", "componentId": "Fixture.Plugin",
+                "fromVersion": "1.4.18.79", "toVersion": "1.4.18.80",
+            },
+        }])
+        app = self.query(DEVICES_PATH, machine="station-last", componentType="app")
+        self.assertEqual(app["items"], [{
+            **plugin["items"][0], "lastRequestAt": "2026-12-10T03:00:00.0000000Z",
+            "lastDownloadAt": "2026-12-10T03:00:00.0000001Z",
+            "latestDownload": {
+                "updatedAt": "2026-12-10T03:00:00.0000001Z", "componentType": "app", "componentId": "ColorVision",
+                "fromVersion": "1.4.18.79", "toVersion": "1.4.18.80",
+            },
+        }])
+        all_components = self.query(DEVICES_PATH, machine=device_id)["items"][0]
+        self.assertEqual(all_components["lastDownloadAt"], plugin["items"][0]["lastDownloadAt"])
+        self.assertEqual(all_components["latestDownload"], app["items"][0]["latestDownload"])
+
+    def test_device_summary_keeps_same_name_devices_separate_and_pages_by_precise_activity(self):
+        request_ids = ["a" * 64, "f" * 64]
+        for device_id in request_ids:
+            self.record_request(device_id, "2026-12-10T04:00:00.123456+00:00", machine="SAME-NAME")
+        download_id = hashlib.sha256(SECOND_DEVICE_KEY.encode("utf-8")).hexdigest()
+        self.assertEqual(self.submit(
+            self.event(updatedAt="2026-12-10T04:00:00.1234561Z"), key=SECOND_DEVICE_KEY, machine="SAME-NAME",
+        ).status_code, 200)
+
+        result = self.query(DEVICES_PATH, machine="same-name")
+        self.assertEqual(result["total"], 3)
+        self.assertEqual([row["deviceId"] for row in result["items"]], [download_id, *request_ids])
+        self.assertEqual([row["requestCount"] for row in result["items"]], [0, 1, 1])
+        self.assertEqual([row["downloadCount"] for row in result["items"]], [1, 0, 0])
+        self.assertIsNone(result["items"][0]["lastRequestAt"])
+        self.assertIsNone(result["items"][0]["lastReportedAppVersion"])
+        self.assertIsNone(result["items"][1]["lastDownloadAt"])
+        self.assertIsNone(result["items"][1]["latestDownload"])
+        for page, item in enumerate(result["items"], 1):
+            part = self.query(DEVICES_PATH, machine="same-name", page=page, pageSize=1)
+            self.assertEqual(part, {"items": [item], "total": 3, "page": page, "pageSize": 1})
+        self.assertEqual(
+            self.query(DEVICES_PATH, machine="same-name", page=4, pageSize=1), {"items": [], "total": 3, "page": 4, "pageSize": 1},
+        )
+
+    def test_complete_device_id_selects_only_that_device_in_summary_and_details(self):
+        target = hashlib.sha256(DEVICE_KEY.encode("utf-8")).hexdigest()
+        other = hashlib.sha256(SECOND_DEVICE_KEY.encode("utf-8")).hexdigest()
+        source_hint = "be" * 12
+        self.record_request(target, "2026-12-10T04:00:00+00:00", machine="Ä-PC", source_hint=source_hint)
+        self.record_request(other, "2026-12-10T05:00:00+00:00", machine=target)
+        self.assertEqual(self.submit(self.event(), machine="Ä-PC", key=DEVICE_KEY).status_code, 200)
+        self.assertEqual(self.submit(self.event(), machine=target, key=SECOND_DEVICE_KEY).status_code, 200)
+
+        for path in (DEVICES_PATH, REQUESTS_PATH, ADMIN_PATH):
+            with self.subTest(path=path):
+                result = self.query(path, machine=target.upper())
+                self.assertEqual(result["total"], 1)
+                self.assertEqual([item["deviceId"] for item in result["items"]], [target])
+        for machine in ("Ä-pc", source_hint.upper()):
+            self.assertEqual([item["deviceId"] for item in self.query(REQUESTS_PATH, machine=machine)["items"]], [target])
+        by_name = self.query(DEVICES_PATH, machine=target.upper(), machineMatch="exact")
+        self.assertEqual([item["deviceId"] for item in by_name["items"]], [other])
+
+    def test_exact_machine_candidates_reuse_all_historical_names_without_substring_matches(self):
+        device = hashlib.sha256(DEVICE_KEY.encode("utf-8")).hexdigest()
+        other = hashlib.sha256(SECOND_DEVICE_KEY.encode("utf-8")).hexdigest()
+        self.record_request(device, "2026-12-10T03:00:00+00:00", machine="Straße-PC", component="plugin")
+        self.record_request(other, "2026-12-10T03:00:00+00:00", machine="Straße-PC0")
+        self.record_request("e" * 64, "2026-12-10T03:00:00+00:00", machine="Straße-PC0")
+        self.assertEqual(self.submit(self.event(), machine="RENAMED").status_code, 200)
+        self.assertEqual(self.submit(self.event(), machine="Straße-PC", key=SECOND_DEVICE_KEY).status_code, 200)
+
+        summary = self.query(DEVICES_PATH, machine="STRASSE-pc", machineMatch="exact")
+        self.assertEqual(summary["total"], 2)
+        self.assertEqual({row["machineName"] for row in summary["items"]}, {"RENAMED", "Straße-PC"})
+        self.assertEqual(self.query(DEVICES_PATH, machine="TRASSE-pc", machineMatch="exact")["total"], 0)
+        self.assertEqual(self.query(DEVICES_PATH, machine="TRASSE-pc0", machineMatch="exact")["total"], 0)
+        self.assertEqual(self.query(DEVICES_PATH, machine="STRAße-PC")["total"], 3)
+        invalid_mode = self.client.get(DEVICES_PATH, query_string={"machineMatch": "invalid"}, headers=self.history_headers)
+        self.assertEqual(invalid_mode.status_code, 400)
+
+    def test_feedback_snapshot_uses_the_last_app_download_at_or_before_the_timestamp(self):
+        device = hashlib.sha256(DEVICE_KEY.encode("utf-8")).hexdigest()
+        first = self.event(updatedAt="2026-12-10T04:00:01.1234566Z")
+        boundary = self.event(updatedAt="2026-12-10T04:00:01.1234567Z", toVersion="1.4.18.81")
+        later = self.event(updatedAt="2026-12-10T04:00:01.1234568Z", toVersion="1.4.18.82")
+        plugin = self.event(updatedAt="2026-12-10T04:00:01.1234567Z", componentType="plugin", componentId="Fixture.Plugin")
+        self.assertEqual(self.submit(first, boundary, later, plugin, machine="SAME-NAME").status_code, 200)
+        self.assertEqual(self.submit(self.event(), machine="SAME-NAME", key=SECOND_DEVICE_KEY).status_code, 200)
+
+        snapshot = self.query(machine=device, componentType="app", before="2026-12-10T12:00:01.1234567+08:00", pageSize=1)
+        self.assertEqual(snapshot["total"], 2)
+        self.assertEqual([row["eventId"] for row in snapshot["items"]], [boundary["eventId"]])
+        self.assertEqual(self.query(machine=device, before="2026-12-10T04:00:01Z")["total"], 0)
+        for bad_time in ("", "2026-12-10T04:00:01", "2026-12-10T04:00:01+29:00"):
+            status = self.client.get(ADMIN_PATH, query_string={"before": bad_time}, headers=self.history_headers)
+            self.assertEqual(status.status_code, 400)
+        status = self.client.get(ADMIN_PATH, query_string={"before": "2026-12-10T04:00:00Z"}, headers=self.bearer("feedback:read"))
+        self.assertEqual(status.status_code, 403)
+
+    def test_feedback_counts_batched_on_page_require_both_permissions_and_exact_ids(self):
+        device = hashlib.sha256(DEVICE_KEY.encode("utf-8")).hexdigest()
+        other = hashlib.sha256(SECOND_DEVICE_KEY.encode("utf-8")).hexdigest()
+        machine_name = "Straße-PC"
+        self.assertEqual(self.submit(self.event(updatedAt="2026-12-10T04:00:01Z"), machine=machine_name).status_code, 200)
+        self.assertEqual(self.submit(self.event(updatedAt="2026-12-10T04:00:00Z"), machine=machine_name, key=SECOND_DEVICE_KEY).status_code, 200)
+        for name, update_device_id in (
+            (machine_name, device), (machine_name, device), ("STRASSE-PC", None), ("STRASSE-PC-EXTRA", None),
+        ):
+            data = {"message": "fixture feedback", "machineName": name}
+            if update_device_id:
+                data["updateDeviceId"] = update_device_id
+            self.assertEqual(self.client.post("/api/feedback", data=data, content_type="multipart/form-data").status_code, 201)
+        auth = self.bearer(HISTORY_SCOPE + ",feedback:read")
+        query = {"includeFeedback": "true"}
+        with patch.object(self.ctx.feedback_inventory, "records", wraps=self.ctx.feedback_inventory.records) as scan:
+            both = self.client.get(DEVICES_PATH, query_string=query, headers=auth)
+            self.assertEqual(both.status_code, 200)
+            counts = {row["deviceId"]: row["feedbackSummary"] for row in both.json["items"]}
+            self.assertEqual(counts, {
+                device: {"count": 2, "legacyCount": 1},
+                other: {"count": 0, "legacyCount": 1},
+            })
+            scan.assert_called_once()
+            updates_only = self.query(DEVICES_PATH, **query)
+            self.assertTrue(all("feedbackSummary" not in row for row in updates_only["items"]))
+            unrequested = self.client.get(DEVICES_PATH, headers=auth)
+            self.assertTrue(all("feedbackSummary" not in row for row in unrequested.json["items"]))
+            denied = self.client.get(DEVICES_PATH, query_string=query, headers=self.bearer("feedback:read"))
+            self.assertEqual(denied.status_code, 403)
+            scan.assert_called_once()
+        second_page = self.client.get(DEVICES_PATH, query_string={**query, "page": 2, "pageSize": 1}, headers=auth).json
+        self.assertEqual(second_page["total"], 2)
+        self.assertEqual(second_page["items"][0]["feedbackSummary"], {"count": 0, "legacyCount": 1})
+
+    def test_legacy_feedback_candidates_follow_the_displayed_name_and_require_a_name(self):
+        renamed = "a" * 64
+        unnamed = "b" * 64
+        self.record_request(renamed, "2026-12-10T04:00:00+00:00", machine="EARLIER")
+        self.record_request(renamed, "2026-12-10T04:00:01+00:00", machine="CURRENT")
+        self.record_request(unnamed, "2026-12-10T04:00:02+00:00")
+        for name in ("EARLIER", "EARLIER", "current", ""):
+            data = {"message": "fixture feedback", "machineName": name}
+            self.assertEqual(self.client.post("/api/feedback", data=data, content_type="multipart/form-data").status_code, 201)
+
+        auth = self.bearer(HISTORY_SCOPE + ",feedback:read")
+        result = self.client.get(DEVICES_PATH, query_string={"machine": "earlier", "includeFeedback": "true"}, headers=auth)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json["total"], 1)
+        self.assertEqual(result.json["items"][0]["machineName"], "CURRENT")
+        self.assertEqual(result.json["items"][0]["feedbackSummary"], {"count": 0, "legacyCount": 1})
+        no_name = self.client.get(DEVICES_PATH, query_string={"machine": unnamed, "includeFeedback": "true"}, headers=auth)
+        self.assertEqual(no_name.status_code, 200)
+        self.assertIsNone(no_name.json["items"][0]["machineName"])
+        self.assertEqual(no_name.json["items"][0]["feedbackSummary"], {"count": 0, "legacyCount": 0})
+
+    def test_unavailable_feedback_does_not_turn_into_a_zero_count_or_fail_the_device_list(self):
+        self.assertEqual(self.submit(self.event()).status_code, 200)
+        auth = self.bearer(HISTORY_SCOPE + ",feedback:read")
+        query = {"includeFeedback": "true"}
+        empty = self.client.get(DEVICES_PATH, query_string=query, headers=auth)
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(empty.json["items"][0]["feedbackSummary"], {"count": 0, "legacyCount": 0})
+        with patch.object(self.ctx, "storage_getter", return_value=self.root / "missing-storage"):
+            unavailable_storage = self.client.get(DEVICES_PATH, query_string=query, headers=auth)
+        with patch.object(self.ctx.feedback_inventory, "records", side_effect=PermissionError("fixture I/O failure")):
+            unavailable_inventory = self.client.get(DEVICES_PATH, query_string=query, headers=auth)
+        for response in (unavailable_storage, unavailable_inventory):
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json["total"], 1)
+            self.assertNotIn("feedbackSummary", response.json["items"][0])
+
+    def test_bad_fields_batches_and_overflow_are_rejected(self):
+        for event in (
+            self.event(eventId="not-uuid"), self.event(componentType="other"), self.event(componentId="OtherApp"),
+            self.event(updatedAt="2026-12-10T12:00:01"), self.event(updatedAt="2026-12-10T12:00:01+08:91"),
+            self.event(toVersion=""), self.event(fromVersion=1),
+        ):
+            with self.subTest(event=event):
+                self.assertEqual(self.submit(event).status_code, 400)
+        escaped_json = json.dumps({"machineName": "UNIT-PC", "events": [self.event(toVersion="\ud800")]})
+        self.assertEqual(self.client.post(
+            UPDATE_HISTORY_PATH, data=escaped_json, content_type="application/json",
+            headers={"X-Update-Device-Key": DEVICE_KEY},
+        ).status_code, 400)
+        self.assertEqual(self.submit().status_code, 400)
+        self.assertEqual(self.submit(*(self.event() for _ in range(51))).status_code, 400)
+        valid = json.dumps({"machineName": "UNIT-PC", "events": [self.event()]}).encode("ascii")
+        oversized = valid.ljust(MAX_UPDATE_HISTORY_BYTES + 64, b" ")
+        for overrides in ({}, {"wsgi.input_terminated": True, "CONTENT_LENGTH": ""}):
+            response = self.client.post(
+                UPDATE_HISTORY_PATH, headers={"X-Update-Device-Key": DEVICE_KEY},
+                data=oversized, content_type="application/json", environ_overrides=overrides,
+            )
+            self.assertEqual(response.status_code, 413)
+        for query in (
+            {"page": "huge"}, {"page": "999999999999999999999"}, {"pageSize": 101},
+            {"componentType": "other"}, {"machine": "name\x00station"},
+        ):
+            for path in (ADMIN_PATH, REQUESTS_PATH, DEVICES_PATH):
+                with self.subTest(path=path, query=query):
+                    response = self.client.get(path, query_string=query, headers=self.history_headers)
+                    self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.query()["total"], 0)
+
+    @patch("db.repositories.update_history.time", return_value=120)
+    def test_request_limits_are_scoped_and_expire(self, now):
+        event = self.event()
+        for _ in range(SUBMIT_DEVICE_LIMIT):
+            self.assertEqual(self.submit(event).status_code, 200)
+        limited = self.submit(event)
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited.headers["Retry-After"], "60")
+        self.assertEqual(self.submit(event, key=SECOND_DEVICE_KEY).status_code, 200)
+        now.return_value += 60
+        self.assertEqual(self.submit(event).status_code, 200)
+        self.assertEqual(self.query()["total"], 2)
+
+    def test_credential_is_absent_from_responses_storage_and_slow_request_logs(self):
+        self.ctx.slow_request_threshold_ms = 0
+        stream = StringIO()
+        with redirect_stdout(stream):
+            rejected = self.submit(self.event(), machine=DEVICE_KEY)
+            self.assertEqual(rejected.status_code, 400)
+            accepted = self.submit(self.event(unused=DEVICE_KEY))
+            self.assertEqual(accepted.status_code, 200)
+            self.assertNotIn(DEVICE_KEY, rejected.get_data(as_text=True))
+            self.assertNotIn(DEVICE_KEY, accepted.get_data(as_text=True))
+            self.assertNotIn(DEVICE_KEY, json.dumps(self.query()))
+        self.assertIn("POST /api/app/update-history", stream.getvalue())
+        self.assertNotIn(DEVICE_KEY, stream.getvalue())
+        with closing(self.ctx.get_db()) as db:
+            self.assertNotIn(DEVICE_KEY, "\n".join(db.iterdump()))
+
+    def test_existing_v31_database_bootstraps_tables_without_inventing_receipts(self):
+        cache = self.ctx.cache
+        with closing(self.ctx.get_db()) as db, db:
+            self.assertEqual(read_schema_version(db), 31)
+            db.execute("DROP TABLE update_history")
+            db.execute("DROP TABLE update_history_submit_rate_limits")
+            db.execute("INSERT INTO download_log (plugin_id, version) VALUES ('legacy', '1.2.3')")
+        cache.init_db()
+        self.assertEqual(self.query()["total"], 0)
+        self.assertEqual(self.submit(self.event()).status_code, 200)
+        cache.init_db()
+        self.assertEqual(self.query()["total"], 1)
+        with closing(self.ctx.get_db()) as db:
+            self.assertEqual(read_schema_version(db), 31)
+            self.assertEqual(db.execute("SELECT plugin_id FROM download_log").fetchone()[0], "legacy")
+
+        self.assertEqual(self.client.get("/api/health").json["status"], "ok")
+        self.assertTrue(prepare_public_catalogs(cache, self.storage)["ready"])
+        ready = self.client.get("/api/ready?scope=public")
+        self.assertEqual(ready.status_code, 200)
+        self.assertTrue(ready.json["ready"])

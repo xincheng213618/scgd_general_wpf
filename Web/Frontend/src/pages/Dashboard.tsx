@@ -1,18 +1,9 @@
-import {
-  AppstoreOutlined,
-  BarChartOutlined,
-  CloudDownloadOutlined,
-  DatabaseOutlined,
-  ReloadOutlined,
-  SafetyCertificateOutlined,
-  TeamOutlined,
-} from '@ant-design/icons'
-import { Alert, Badge, Button, Card, Col, Descriptions, Row, Space, Statistic, Tag, Typography } from 'antd'
+import { ReloadOutlined } from '@ant-design/icons'
+import { Button, Card, Descriptions, Space, Spin, Tag, Typography } from 'antd'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { AdminLinkButton } from '../components/AdminLinkButton'
 import {
   getAdminStats,
-  getCacheStatus,
   getDeploymentHistory,
   getDocsStatus,
   getIndexStatus,
@@ -33,12 +24,12 @@ import {
   summarizeDashboardBackup,
   type DashboardHealthLevel,
 } from '../utils/dashboardOverview'
-import { humanSize, shortDate } from '../utils/format'
-import { feedbackAgeInfo, feedbackBeijingTime } from '../utils/feedback'
+import { shortDate } from '../utils/format'
+import { feedbackAgeInfo } from '../utils/feedback'
 import { jobHistoryPath, jobNeedsAttention } from '../utils/jobOperations'
 import { canOpenAdminRoute, getAdminDashboardCapabilities, sessionAuthorizationKey } from '../utils/permissions'
 
-const { Text, Title } = Typography
+const { Text } = Typography
 
 const healthColors: Record<DashboardHealthLevel, string> = {
   ok: 'green',
@@ -47,7 +38,7 @@ const healthColors: Record<DashboardHealthLevel, string> = {
   unknown: 'default',
 }
 
-const loadOperations = (signal: AbortSignal) => getOperationsOverview(signal, { hostLimit: 3, activityLimit: 1 })
+const loadOperations = (signal: AbortSignal) => getOperationsOverview(signal, { hostLimit: 1, activityLimit: 1 })
 const loadDeployment = (signal: AbortSignal) => getDeploymentHistory({ current: 1, pageSize: 1 }, signal)
 const loadUsers = (signal: AbortSignal) => listUsers({ current: 1, pageSize: 1 }, signal).then((value) => value.summary)
 
@@ -60,10 +51,8 @@ export function Dashboard({ session }: DashboardProps) {
 
 function DashboardContent({ session }: DashboardProps) {
   const { readCache, readDeployments, readStats, readUsers, readFeedback, readJobs, readBackups, readOperations } = getAdminDashboardCapabilities(session)
-  const hasDashboardDataAccess = readCache || readDeployments || readStats || readUsers || readFeedback || readJobs || readBackups || readOperations
   const statsResource = useAsyncResource(readStats, getAdminStats)
   const trafficResource = useAsyncResource(readStats, getTrafficHealth)
-  const cacheResource = useAsyncResource(readCache, getCacheStatus)
   const docsResource = useAsyncResource(readCache, getDocsStatus)
   const indexesResource = useAsyncResource(readCache, getIndexStatus)
   const deploymentsResource = useAsyncResource(readDeployments, loadDeployment)
@@ -74,7 +63,6 @@ function DashboardContent({ session }: DashboardProps) {
   const operationsResource = useAsyncResource(readOperations, loadOperations)
   const stats = statsResource.data
   const traffic = trafficResource.data
-  const cache = cacheResource.data
   const docs = docsResource.data
   const indexes = indexesResource.data
   const deployments = deploymentsResource.data
@@ -86,7 +74,6 @@ function DashboardContent({ session }: DashboardProps) {
   const resources = [
     { label: '发布统计', enabled: readStats, ...statsResource },
     { label: '访问健康', enabled: readStats, ...trafficResource },
-    { label: '缓存状态', enabled: readCache, ...cacheResource },
     { label: '文档状态', enabled: readCache, ...docsResource },
     { label: '索引状态', enabled: readCache, ...indexesResource },
     { label: '部署历史', enabled: readDeployments, ...deploymentsResource },
@@ -100,345 +87,214 @@ function DashboardContent({ session }: DashboardProps) {
   const loadErrors = resources.filter((item) => item.error)
   const indexSummary = summarizeDashboardIndexes(indexes)
   const trafficSummary = summarizeDashboardTraffic(traffic)
-  const latestDeployment = deployments?.entries[0]
-  const deploymentSummary = summarizeDashboardDeployment(latestDeployment)
-  const accountTaskSummary = summarizeDashboardAccountTasks(userSummary)
+  const deployment = deployments?.entries[0]
+  const deploymentSummary = summarizeDashboardDeployment(deployment)
+  const accountTasks = summarizeDashboardAccountTasks(userSummary)
   const jobSummary = summarizeDashboardJobs(jobs)
   const backupSummary = summarizeDashboardBackup(backups, jobs)
   const backupJob = jobs?.find((job) => job.job_type === 'database_backup')
   const latestBackup = backups?.backups[0]
-  const docsHealth = docs?.healthStatus || (docs?.built ? 'ok' : 'warning')
-  const docsAlertType = docsHealth === 'error' ? 'error' : docsHealth === 'warning' ? 'warning' : 'success'
-  const healthCardCount = Number(readStats) + Number(readCache) + Number(readDeployments)
-  const healthCardSpan = healthCardCount <= 1 ? 24 : healthCardCount === 2 ? 12 : 8
-  const operationsCardCount = Number(readJobs) + Number(readBackups) + Number(readOperations)
-  const operationsCardSpan = operationsCardCount <= 1 ? 24 : operationsCardCount === 2 ? 12 : 8
+  const problemJobs = jobs?.filter((job) => jobNeedsAttention(job) && !(readBackups && backups && job === backupJob)) ?? []
+  const openFeedback = feedbackSummary ? feedbackSummary.status_counts.new + feedbackSummary.status_counts.in_progress : 0
+  const docsHealth = docs?.healthStatus ?? (docs?.built ? 'ok' : 'warning')
   const canOpenPublish = canOpenAdminRoute(session, '/admin/publish')
-  const canOpenCache = canOpenAdminRoute(session, '/admin/cache')
-  const canOpenJobs = canOpenAdminRoute(session, '/admin/jobs')
-  const canOpenTraffic = canOpenAdminRoute(session, '/admin/traffic')
+  const canOpenDevices = canOpenAdminRoute(session, '/admin/devices')
+  const tasks = [
+    {
+      show: deploymentSummary.level === 'error' || deploymentSummary.level === 'warning',
+      title: deploymentSummary.level === 'error' ? '最近部署失败' : '最近部署待确认',
+      detail: deployment?.timestamp ? shortDate(deployment.timestamp) : undefined,
+      level: deploymentSummary.level,
+      to: '/admin/deployments', action: '查看部署',
+    },
+    {
+      show: Boolean(readBackups && backups && (!latestBackup || backupSummary.level === 'error')),
+      title: backupSummary.label,
+      detail: latestBackup ? `最近备份 ${shortDate(latestBackup.created_at)}` : undefined,
+      level: backupSummary.level,
+      to: backupSummary.level === 'error' && backupJob ? jobHistoryPath(backupJob.id) : '/admin/cache#database-backups',
+      action: '查看备份',
+    },
+    {
+      show: problemJobs.length > 0,
+      title: `${problemJobs.length} 项任务执行异常`,
+      detail: problemJobs.slice(0, 2).map((job) => job.name).join('、'),
+      level: problemJobs.some((job) => job.latest_run?.status === 'error') ? 'error' : 'warning',
+      to: problemJobs.length === 1 ? jobHistoryPath(problemJobs[0].id) : '/admin/jobs?view=attention',
+      action: '查看任务',
+    },
+    {
+      show: indexSummary.level === 'error',
+      title: '索引异常', detail: indexSummary.problemScopes.join('、'),
+      level: indexSummary.level,
+      to: '/admin/cache', action: '查看索引',
+    },
+    {
+      show: trafficSummary.level === 'error',
+      title: trafficSummary.label, detail: trafficSummary.detail,
+      level: trafficSummary.level,
+      to: '/admin/traffic', action: '查看访问统计',
+    },
+    {
+      show: accountTasks.passwordRecoveries > 0,
+      title: `${accountTasks.passwordRecoveries} 个密码找回申请`,
+      level: accountTasks.level,
+      to: '/admin/users?recovery_state=pending', action: '处理申请',
+    },
+    {
+      show: openFeedback > 0,
+      title: `${openFeedback} 条反馈未解决`,
+      detail: feedbackSummary && [
+        `新反馈 ${feedbackSummary.status_counts.new}`,
+        `处理中 ${feedbackSummary.status_counts.in_progress}`,
+        feedbackSummary.oldest_open_at && `最早一条 · ${feedbackAgeInfo('new', feedbackSummary.oldest_open_at).label}`,
+      ].filter(Boolean).join(' · '),
+      level: 'warning',
+      to: '/admin/feedback?status=open', action: '查看反馈',
+    },
+    {
+      show: Boolean(docs && docsHealth !== 'ok'),
+      title: docs?.healthMessage || '文档站待检查',
+      level: docsHealth,
+      to: '/admin/cache', action: '查看文档索引',
+    },
+  ].filter((item) => item.show)
 
   return (
     <Space direction="vertical" size={16} className="page-stack">
-      {loadErrors.length > 0 && (
-        <Alert
-          type="warning"
-          showIcon
-          message="部分总览数据加载失败"
-          description={<Space direction="vertical">{loadErrors.map((item) => (
-            <Space key={item.label} wrap>
-              <Text>{item.label}：{item.error}。{item.updatedAt ? `保留 ${shortDate(new Date(item.updatedAt).toISOString())} 的结果` : '尚无成功结果'}</Text>
-              <Button size="small" loading={item.loading} onClick={item.reload}>重试{item.label}</Button>
-            </Space>
-          ))}</Space>}
-        />
+      {resources.length > 0 && (
+        <Card
+          size="small"
+          title={<>待处理{tasks.length > 0 && <Text type="secondary"> · {tasks.length} 项</Text>}</>}
+          extra={<Button size="small" icon={<ReloadOutlined />} loading={loading} onClick={() => resources.forEach((item) => item.reload())}>刷新</Button>}
+        >
+          {tasks.length > 0 ? (
+            <ul className="dashboard-task-list">
+              {tasks.map((item) => (
+                <li key={item.action}>
+                  <Space size={8} wrap>
+                    {item.level === 'error' && <Tag color="red">异常</Tag>}
+                    <Text strong>{item.title}</Text>
+                  </Space>
+                  <Text type="secondary">{item.detail}</Text>
+                  <AdminLinkButton type="link" size="small" to={item.to}>{item.action}</AdminLinkButton>
+                </li>
+              ))}
+            </ul>
+          ) : loading ? <Space><Spin size="small" />正在读取待处理事项</Space>
+            : <Text type="secondary">{loadErrors.length ? '已加载的模块暂无待处理事项' : '暂无待处理事项'}</Text>}
+          {loadErrors.length > 0 && (
+            <details className="dashboard-resource-state">
+              <summary><Text type="danger">{loadErrors.length} 个模块读取失败</Text></summary>
+              <Space direction="vertical" size={4}>
+                {loadErrors.map((item) => (
+                  <Space key={item.label} wrap>
+                    <Text>{item.label} · {item.error}</Text>
+                    <Button size="small" onClick={item.reload}>重试</Button>
+                  </Space>
+                ))}
+              </Space>
+            </details>
+          )}
+        </Card>
       )}
 
-      <Card className="hero-card">
-        <Space direction="vertical" size={12} className="wide-space">
-          <Tag color="blue">Web Admin</Tag>
-          <Title level={2}>管理与运维总览</Title>
-          <Text type="secondary">
-            {hasDashboardDataAccess
-              ? '先确认已授权模块的运行健康，再进入对应页面执行操作。'
-              : '你已进入管理后台，可以从左侧菜单访问当前角色获准使用的功能。'}
-          </Text>
-          <Space wrap className="dashboard-shortcuts">
-            {canOpenPublish && <AdminLinkButton type="primary" to="/admin/publish">发布中心</AdminLinkButton>}
-            {canOpenCache && <AdminLinkButton to="/admin/cache">缓存与索引</AdminLinkButton>}
-            {canOpenJobs && <AdminLinkButton to="/admin/jobs">任务调度</AdminLinkButton>}
-            {canOpenTraffic && <AdminLinkButton to="/admin/traffic">访问统计</AdminLinkButton>}
-            {readUsers && <AdminLinkButton to="/admin/users">账号管理</AdminLinkButton>}
-            {hasDashboardDataAccess && (
-              <Button
-                icon={<ReloadOutlined />}
-                loading={loading}
-                onClick={() => resources.forEach((item) => item.reload())}
-              >
-                刷新数据
-              </Button>
+      {(canOpenPublish || canOpenDevices) && (
+        <Space wrap>
+          {canOpenPublish && <AdminLinkButton size="small" to="/admin/publish">发布中心</AdminLinkButton>}
+          {canOpenDevices && <AdminLinkButton size="small" to="/admin/devices">设备</AdminLinkButton>}
+        </Space>
+      )}
+
+      {resources.length > 0 && (
+        <Card size="small" title="运行状态">
+          <Descriptions column={{ xs: 1, md: 2, xl: 3 }} size="small" className="dashboard-status">
+            {readStats && (
+              <>
+                <Descriptions.Item label="最新版本">{stats?.latestReleaseVersion || '—'}</Descriptions.Item>
+                <Descriptions.Item label="今日下载">{stats?.downloadsToday ?? '—'}</Descriptions.Item>
+                <Descriptions.Item label="插件 / 包索引">{stats ? `${stats.pluginCount} / ${stats.packageCount}` : '—'}</Descriptions.Item>
+                <Descriptions.Item label="访问">
+                  <Space size={8} wrap>
+                    <Tag color={healthColors[trafficSummary.level]}>{trafficSummary.label}</Tag>
+                    <AdminLinkButton type="link" size="small" to="/admin/traffic">查看</AdminLinkButton>
+                  </Space>
+                </Descriptions.Item>
+              </>
             )}
-          </Space>
-          {hasDashboardDataAccess && <details>
-            <summary>数据更新时间{loading ? ' · 刷新中' : ''}</summary>
-            <Space direction="vertical" size={2} style={{ marginTop: 8 }}>{resources.map((item) => (
-              <Text key={item.label} type={item.error ? 'warning' : 'secondary'}>
-                {item.label}：{item.updatedAt ? shortDate(new Date(item.updatedAt).toISOString()) : '尚未取得'}{item.loading ? ' · 更新中' : item.error ? ' · 更新失败' : ''}
+            {readBackups && (
+              <Descriptions.Item label="数据库备份">
+                <Space size={8} wrap>
+                  <Text>{latestBackup ? `最近 ${shortDate(latestBackup.created_at)} · 保留 ${backups?.count ?? 0} 份` : backupSummary.label}</Text>
+                  {latestBackup && backupSummary.level === 'warning' && <Tag color="gold">{backupSummary.label}</Tag>}
+                  <AdminLinkButton type="link" size="small" to="/admin/cache#database-backups">查看</AdminLinkButton>
+                </Space>
+              </Descriptions.Item>
+            )}
+            {readOperations && (
+              <Descriptions.Item label="终端">
+                <Space size={8} wrap>
+                  <Text>{operations ? `${operations.summary.onlineHosts} / ${operations.summary.totalHosts} 台在线` : '—'}</Text>
+                  <AdminLinkButton type="link" size="small" to="/admin/operations/hosts">查看</AdminLinkButton>
+                </Space>
+              </Descriptions.Item>
+            )}
+            {readJobs && (
+              <Descriptions.Item label="任务调度">
+                <Space size={8} wrap>
+                  <Tag color={healthColors[jobSummary.level]}>{jobSummary.label}</Tag>
+                  <AdminLinkButton type="link" size="small" to="/admin/jobs">查看</AdminLinkButton>
+                </Space>
+              </Descriptions.Item>
+            )}
+            {readCache && (
+              <Descriptions.Item label="索引">
+                <Space size={8} wrap>
+                  <Text>{indexes ? `${indexSummary.ready} / ${indexSummary.total} 已就绪` : '—'}</Text>
+                  <AdminLinkButton type="link" size="small" to="/admin/cache">查看</AdminLinkButton>
+                </Space>
+              </Descriptions.Item>
+            )}
+            {readDeployments && (
+              <Descriptions.Item label="最近部署">
+                <Space size={8} wrap>
+                  <Tag color={healthColors[deploymentSummary.level]}>{deploymentSummary.label}</Tag>
+                  {deployment?.timestamp && <Text>{shortDate(deployment.timestamp)}</Text>}
+                  <AdminLinkButton type="link" size="small" to="/admin/deployments">查看</AdminLinkButton>
+                </Space>
+              </Descriptions.Item>
+            )}
+            {readFeedback && (
+              <Descriptions.Item label="反馈">
+                <Space size={8} wrap>
+                  <Text>{feedbackSummary ? `${openFeedback} 条未解决` : '—'}</Text>
+                  <AdminLinkButton type="link" size="small" to="/admin/feedback">查看</AdminLinkButton>
+                </Space>
+              </Descriptions.Item>
+            )}
+            {readUsers && (
+              <Descriptions.Item label="账号">
+                <Space size={8} wrap>
+                  <Text>{userSummary ? `${userSummary.active} 个启用` : '—'}</Text>
+                  {accountTasks.passwordChanges > 0 && (
+                    <AdminLinkButton type="link" size="small" to="/admin/users?password_state=pending">{accountTasks.passwordChanges} 个待改密</AdminLinkButton>
+                  )}
+                  <AdminLinkButton type="link" size="small" to="/admin/users">查看</AdminLinkButton>
+                </Space>
+              </Descriptions.Item>
+            )}
+          </Descriptions>
+          <details className="dashboard-resource-state">
+            <summary>数据更新时间</summary>
+            <Space direction="vertical" size={2}>{resources.map((item) => (
+              <Text key={item.label} type="secondary">
+                {item.label} · {item.updatedAt ? shortDate(new Date(item.updatedAt).toISOString()) : '—'}{item.loading ? ' · 更新中' : item.error ? ' · 更新失败' : ''}
               </Text>
             ))}</Space>
-          </details>}
-        </Space>
-      </Card>
-
-      {!hasDashboardDataAccess && (
-        <Alert
-          type="info"
-          showIcon
-          message="当前角色没有总览数据权限"
-          description="这里不会请求未授权的数据；你仍可通过左侧菜单使用其他已授权功能。"
-        />
-      )}
-
-      {(readJobs || readBackups || readOperations) && (
-        <Row gutter={[16, 16]}>
-          {readJobs && (
-            <Col xs={24} xl={operationsCardSpan}>
-              <Card title="任务待办" loading={jobsResource.loading && !jobs} extra={<AdminLinkButton type="link" to="/admin/jobs">全部任务</AdminLinkButton>}>
-                <Space direction="vertical" size={12} className="wide-space">
-                  <Tag color={healthColors[jobSummary.level]}>{jobSummary.label}</Tag>
-                  <Text type="secondary">{jobSummary.detail}</Text>
-                  {jobs?.filter(jobNeedsAttention).slice(0, 3).map((job) => (
-                    <AdminLinkButton className="dashboard-detail-link" key={job.id} to={jobHistoryPath(job.id)}>{job.name} · 查看原因</AdminLinkButton>
-                  ))}
-                  {(jobs?.filter(jobNeedsAttention).length || 0) > 3 && <AdminLinkButton to="/admin/jobs?view=attention">查看全部异常任务</AdminLinkButton>}
-                </Space>
-              </Card>
-            </Col>
-          )}
-          {readBackups && (
-            <Col xs={24} xl={operationsCardSpan}>
-              <Card title="数据库备份" loading={backupsResource.loading && !backups} extra={<AdminLinkButton type="link" to="/admin/cache#database-backups">查看备份</AdminLinkButton>}>
-                <Space direction="vertical" size={12} className="wide-space">
-                  <Tag color={healthColors[backupSummary.level]}>{backupSummary.label}</Tag>
-                  <Text type="secondary">{backupSummary.detail}</Text>
-                  <Text>最近文件：{latestBackup ? shortDate(latestBackup.created_at) : backups ? '暂无' : '未知'}</Text>
-                  <Text type="secondary">保留文件 {backups?.count ?? '—'} 份</Text>
-                  {backupJob && <AdminLinkButton to={jobHistoryPath(backupJob.id)}>查看自动备份执行记录</AdminLinkButton>}
-                </Space>
-              </Card>
-            </Col>
-          )}
-          {readOperations && (
-            <Col xs={24} xl={operationsCardSpan}>
-              <Card title="终端连接" loading={operationsResource.loading && !operations} extra={<AdminLinkButton type="link" to="/admin/operations/hosts">查看终端</AdminLinkButton>}>
-                <Space direction="vertical" size={12} className="wide-space">
-                  {operations ? <>
-                    <Space wrap>
-                      <Tag color={operations.summary.staleHosts ? 'gold' : operations.summary.totalHosts ? 'green' : 'default'}>
-                        {operations.summary.totalHosts ? `${operations.summary.onlineHosts} / ${operations.summary.totalHosts} 台在线` : '尚无已登记终端'}
-                      </Tag>
-                      {operations.summary.staleHosts > 0 && <Tag color="gold">{operations.summary.staleHosts} 台心跳未更新</Tag>}
-                    </Space>
-                    <Text type="secondary">超过 {operations.onlineThresholdSeconds} 秒无心跳视为未连接，请结合终端开关机情况检查。</Text>
-                    {operations.hosts.map((host) => <AdminLinkButton className="dashboard-detail-link" key={host.hostId} to={`/admin/operations/hosts?host=${encodeURIComponent(host.hostId)}`}>{host.displayName} · {host.online ? '在线' : '未连接'}</AdminLinkButton>)}
-                    <Text type="secondary">最近上报的终端 · {shortDate(operations.generatedAt)}</Text>
-                  </> : <Text type="secondary">终端状态未知，请刷新重试。</Text>}
-                </Space>
-              </Card>
-            </Col>
-          )}
-        </Row>
-      )}
-
-      {readFeedback && (
-        <Card title="反馈待办" loading={feedbackResource.loading && !feedbackSummary}
-          extra={<AdminLinkButton type="link" to="/admin/feedback?status=open">查看未解决反馈</AdminLinkButton>}>
-          {feedbackSummary ? (
-            <Space direction="vertical" size={14} className="wide-space">
-              <Space wrap>
-                <AdminLinkButton to="/admin/feedback?status=open">未解决 {feedbackSummary.status_counts.new + feedbackSummary.status_counts.in_progress}</AdminLinkButton>
-                <AdminLinkButton to="/admin/feedback?status=new">待处理 {feedbackSummary.status_counts.new}</AdminLinkButton>
-                <AdminLinkButton to="/admin/feedback?status=in_progress">处理中 {feedbackSummary.status_counts.in_progress}</AdminLinkButton>
-              </Space>
-              <Text type="secondary">
-                {feedbackSummary.oldest_open_at
-                  ? `最早未解决：${feedbackBeijingTime(feedbackSummary.oldest_open_at)} · ${feedbackAgeInfo('new', feedbackSummary.oldest_open_at).label}`
-                  : feedbackSummary.status_counts.new + feedbackSummary.status_counts.in_progress > 0
-                    ? '存在未解决反馈，接收时间未知'
-                    : '当前没有未解决反馈'}
-              </Text>
-            </Space>
-          ) : <Text type="secondary">反馈摘要暂不可用，请刷新重试。</Text>}
+          </details>
         </Card>
       )}
-
-      {readUsers && (
-        <Card
-          title="账号安全待办"
-          loading={usersResource.loading && !userSummary}
-          extra={<AdminLinkButton type="link" to="/admin/users">进入账号管理</AdminLinkButton>}
-        >
-          <Space direction="vertical" size={14} className="wide-space">
-            <Space wrap>
-              <Tag color={healthColors[accountTaskSummary.level]}>
-                {accountTaskSummary.label}
-              </Tag>
-              <Text type="secondary">{accountTaskSummary.detail}</Text>
-              <Tag icon={<TeamOutlined />}>账号 {userSummary?.total ?? 0}</Tag>
-              <Tag color="green">启用 {userSummary?.active ?? 0}</Tag>
-            </Space>
-            {accountTaskSummary.pending > 0 && (
-              <Alert
-                type="warning"
-                showIcon
-                icon={<SafetyCertificateOutlined />}
-                message="账号安全事项需要处理"
-                description="密码找回申请应优先核验并重置临时密码；待改密账号仍需用户本人完成首次密码更新。"
-                action={(
-                  <Space wrap>
-                    {accountTaskSummary.passwordRecoveries > 0 && (
-                      <AdminLinkButton type="primary" danger to="/admin/users?recovery_state=pending">
-                        处理找回申请 ({accountTaskSummary.passwordRecoveries})
-                      </AdminLinkButton>
-                    )}
-                    {accountTaskSummary.passwordChanges > 0 && (
-                      <AdminLinkButton to="/admin/users?password_state=pending">
-                        查看待改密账号 ({accountTaskSummary.passwordChanges})
-                      </AdminLinkButton>
-                    )}
-                  </Space>
-                )}
-              />
-            )}
-          </Space>
-        </Card>
-      )}
-
-      {readStats && (
-        <Row gutter={[16, 16]}>
-          <Col xs={24} sm={12} xl={6}>
-            <Card loading={statsResource.loading && !stats}>
-              <Statistic title="插件数量" value={stats?.pluginCount ?? '—'} prefix={<AppstoreOutlined />} />
-            </Card>
-          </Col>
-          <Col xs={24} sm={12} xl={6}>
-            <Card loading={statsResource.loading && !stats}>
-              <Statistic title="包索引" value={stats?.packageCount ?? '—'} prefix={<DatabaseOutlined />} />
-            </Card>
-          </Col>
-          <Col xs={24} sm={12} xl={6}>
-            <Card loading={statsResource.loading && !stats}>
-              <Statistic title="今日下载" value={stats?.downloadsToday ?? '—'} prefix={<CloudDownloadOutlined />} />
-            </Card>
-          </Col>
-          <Col xs={24} sm={12} xl={6}>
-            <Card loading={statsResource.loading && !stats}>
-              <Statistic title="最新版本" value={stats ? stats.latestReleaseVersion || '未检测到' : '未知'} />
-            </Card>
-          </Col>
-        </Row>
-      )}
-
-      {hasDashboardDataAccess && (
-        <Row gutter={[16, 16]}>
-        {readStats && (
-          <Col xs={24} xl={healthCardSpan}>
-          <Card
-            title="访问健康"
-            loading={trafficResource.loading && !traffic}
-            extra={<AdminLinkButton type="link" to="/admin/traffic">查看详情</AdminLinkButton>}
-          >
-            <Space direction="vertical" size={10} className="wide-space">
-              <Space wrap>
-                <Tag color={healthColors[trafficSummary.level]}>{trafficSummary.label}</Tag>
-                <Text type="secondary">{trafficSummary.detail}</Text>
-              </Space>
-              <Statistic title="今日请求" value={traffic?.today.visits ?? stats?.visitsToday ?? '—'} prefix={<BarChartOutlined />} />
-              <Space wrap>
-                <Tag>平均响应 {traffic || stats ? Math.round(traffic?.today.avgResponseMs ?? stats?.avgResponseMsToday ?? 0) : '—'} ms</Tag>
-                <Tag color={(traffic?.today.clientErrorResponses || 0) > 0 ? 'gold' : 'default'}>
-                  今日 4xx {traffic?.today.clientErrorResponses ?? '—'}
-                </Tag>
-                <Tag color={!traffic ? 'default' : traffic.today.serverErrorResponses > 0 ? 'red' : 'green'}>
-                  今日 5xx {traffic?.today.serverErrorResponses ?? '—'}
-                </Tag>
-              </Space>
-            </Space>
-          </Card>
-          </Col>
-        )}
-
-        {readCache && (
-          <Col xs={24} xl={healthCardSpan}>
-          <Card
-            title="索引健康"
-            loading={indexesResource.loading && !indexes}
-            extra={<AdminLinkButton type="link" to="/admin/cache">进入运维</AdminLinkButton>}
-          >
-            <Space direction="vertical" size={10} className="wide-space">
-              <Space wrap>
-                <Tag color={healthColors[indexSummary.level]}>{indexSummary.label}</Tag>
-                <Text type="secondary">{indexSummary.detail}</Text>
-              </Space>
-              <Statistic title="已就绪" value={indexes ? indexSummary.ready : '—'} suffix={`/ ${indexSummary.total}`} prefix={<DatabaseOutlined />} />
-              <Text type="secondary">
-                索引刷新和数据库备份只在“缓存与索引”页执行。
-              </Text>
-            </Space>
-          </Card>
-          </Col>
-        )}
-
-        {readDeployments && (
-          <Col xs={24} xl={healthCardSpan}>
-          <Card
-            title="最近部署"
-            loading={deploymentsResource.loading && !deployments}
-            extra={<AdminLinkButton type="link" to="/admin/deployments">查看历史</AdminLinkButton>}
-          >
-            <Space direction="vertical" size={10} className="wide-space">
-              <Space wrap>
-                <Tag color={healthColors[deploymentSummary.level]}>{deploymentSummary.label}</Tag>
-                {latestDeployment?.source && <Tag>{latestDeployment.source}</Tag>}
-              </Space>
-              <div className="status-value">
-                <Typography.Text code>{latestDeployment?.commit?.slice(0, 10) || '-'}</Typography.Text>
-              </div>
-              <Text type="secondary">{deploymentSummary.detail}</Text>
-              <Text type="secondary">
-                {latestDeployment?.timestamp ? shortDate(latestDeployment.timestamp) : deployments ? '尚无部署时间' : '部署记录读取未完成'}
-              </Text>
-            </Space>
-          </Card>
-          </Col>
-        )}
-        </Row>
-      )}
-
-      {readCache && (
-        <Card
-        title="存储与文档"
-        loading={(cacheResource.loading || docsResource.loading) && !cache && !docs}
-        extra={(
-          <Space wrap>
-            <AdminLinkButton to="/admin/cache">索引运维</AdminLinkButton>
-            <Button href="/docs">打开文档</Button>
-          </Space>
-        )}
-      >
-        {docs && docsHealth !== 'ok' && (
-          <Alert
-            type={docsAlertType}
-            showIcon
-            message={docs.healthMessage || '文档中心需要检查'}
-            description={docs.actionHint || '刷新索引或重新构建文档站后再打开文档中心。'}
-            className="admin-doc-alert"
-          />
-        )}
-        <Descriptions column={{ xs: 1, md: 2, xl: 3 }} styles={{ content: { minWidth: 0 } }}>
-          <Descriptions.Item label="插件目录">
-            <Badge status={!cache ? 'default' : cache.plugins_dir_exists ? 'success' : 'warning'} text={!cache ? '未知' : cache.plugins_dir_exists ? '可用' : '待创建'} />
-          </Descriptions.Item>
-          <Descriptions.Item label="缓存条目">{cache?.cache_entry_count ?? '—'}</Descriptions.Item>
-          <Descriptions.Item label="过期缓存">{cache?.expired_cache_entry_count ?? '—'}</Descriptions.Item>
-          {readStats && <Descriptions.Item label="数据库大小">{humanSize(stats?.dbSizeBytes)}</Descriptions.Item>}
-          <Descriptions.Item label="Markdown 文档">{docs?.sourceDocumentCount ?? '—'}</Descriptions.Item>
-          <Descriptions.Item label="文档索引">{docs?.indexedDocumentCount ?? '—'}</Descriptions.Item>
-          <Descriptions.Item label="文档站">
-            <Badge status={!docs ? 'default' : docs.built ? 'success' : 'warning'} text={!docs ? '未知' : docs.built ? '已构建' : '待构建'} />
-          </Descriptions.Item>
-          <Descriptions.Item label="文档搜索">
-            <Tag color={docs?.searchIndexExists ? 'green' : 'default'}>{!docs ? '未知' : docs.searchIndexExists ? '可用' : '未生成'}</Tag>
-          </Descriptions.Item>
-          <Descriptions.Item label="索引更新时间">
-            {docs?.indexUpdatedAt ? shortDate(docs.indexUpdatedAt) : '-'}
-          </Descriptions.Item>
-          <Descriptions.Item label="存储路径" span={3}>
-            <div className="mono-line">{cache?.storage_path || '-'}</div>
-          </Descriptions.Item>
-        </Descriptions>
-        </Card>
-      )}
+      {resources.length === 0 && <Text type="secondary">当前角色没有总览数据权限</Text>}
     </Space>
   )
 }

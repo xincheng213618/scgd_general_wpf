@@ -15,6 +15,8 @@ from urllib.parse import urlencode
 
 from flask import Blueprint, abort, current_app, redirect, request, send_from_directory
 
+from services.update_history import is_update_device_id
+
 
 @dataclass(frozen=True)
 class FrontendSpaContext:
@@ -27,6 +29,7 @@ frontend_spa = Blueprint("frontend_spa", __name__)
 _ctx: FrontendSpaContext | None = None
 _PRECOMPRESSED_SUFFIXES = (("br", ".br"), ("gzip", ".gz"))
 _PRECOMPRESSED_FILE_SUFFIXES = tuple(suffix for _, suffix in _PRECOMPRESSED_SUFFIXES)
+_ADMIN_DEVICE_PATH = "devices"
 _PUBLIC_ROUTE_ENTRIES = {
     "/": ("route-entries/home.html", "/api/site/home/downloads"),
     "/plugins": (
@@ -188,6 +191,12 @@ def favicon_ico():
 @frontend_spa.route("/admin/")
 @frontend_spa.route("/admin/<path:spa_path>")
 def admin_spa(spa_path: str = ""):
+    device_path = spa_path.removeprefix("update-history/")
+    device_prefix = f"{_ADMIN_DEVICE_PATH}/"
+    is_device_list = spa_path in (_ADMIN_DEVICE_PATH, device_prefix)
+    if not is_device_list and (device_path == _ADMIN_DEVICE_PATH or device_path.startswith(device_prefix)):
+        if not is_update_device_id(device_path.removeprefix(device_prefix)):
+            abort(404)
     if not _get_ctx().check_auth():
         return redirect(f"/login?{urlencode({'next': _current_internal_path()})}")
     return _serve_spa()

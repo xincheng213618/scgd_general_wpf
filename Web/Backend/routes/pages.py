@@ -13,7 +13,7 @@ from contextlib import closing
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from flask import Blueprint, abort, current_app, jsonify, redirect, request
+from flask import Blueprint, abort, current_app, g, jsonify, redirect, request
 from werkzeug.exceptions import Forbidden
 from routes.artifact_delivery import deliver_artifact
 from routes.browser_auth import apply_basic_auth_challenge, is_browser_navigation
@@ -476,6 +476,7 @@ def api_app_latest_version():
             "Retry-After": "5",
         }
 
+    g.update_target_version = version
     etag = latest_version_etag(storage, version)
     response = (current_app.response_class(status=304) if request.if_none_match.contains_weak(etag)
                 else jsonify({"version": version}))

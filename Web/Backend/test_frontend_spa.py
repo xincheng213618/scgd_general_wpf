@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from flask import Flask
 
@@ -192,6 +193,63 @@ class FrontendSpaTests(unittest.TestCase):
             self.assertIn(b'<div id="root">', response.data)
         self.assertEqual(admin.status_code, 302)
         self.assertTrue(admin.location.startswith("/login?"))
+
+    def test_device_detail_preserves_login_destination_and_serves_refreshes(self):
+        for root in ("/admin/devices", "/admin/update-history/devices"):
+            with self.subTest(root=root):
+                path = f"{root}/{'af' * 32}?view=downloads"
+                frontend_spa_module._ctx = FrontendSpaContext(check_auth=lambda: False, dist_dir=self.dist)
+
+                denied = self.client.get(path)
+                self.responses.append(denied)
+                self.assertEqual(denied.status_code, 302)
+                login = urlsplit(denied.location)
+                self.assertEqual(login.path, "/login")
+                self.assertEqual(parse_qs(login.query), {"next": [path]})
+
+                frontend_spa_module._ctx = FrontendSpaContext(check_auth=lambda: True, dist_dir=self.dist)
+                for _ in range(2):
+                    loaded = self.client.get(path)
+                    self.responses.append(loaded)
+                    self.assertEqual(loaded.status_code, 200)
+                    self.assertEqual(loaded.data, self.index_bytes)
+                    self.assertEqual(loaded.headers["Cache-Control"], "no-cache, must-revalidate")
+
+    def test_device_list_preserves_login_destination_and_serves_refreshes(self):
+        for root in ("/admin/devices", "/admin/devices/"):
+            with self.subTest(root=root):
+                path = f"{root}?machine=PC-01&machineMatch=exact"
+                frontend_spa_module._ctx = FrontendSpaContext(check_auth=lambda: False, dist_dir=self.dist)
+                denied = self.client.get(path)
+                self.responses.append(denied)
+                self.assertEqual(denied.status_code, 302)
+                login = urlsplit(denied.location)
+                self.assertEqual(login.path, "/login")
+                self.assertEqual(parse_qs(login.query), {"next": [path]})
+
+                frontend_spa_module._ctx = FrontendSpaContext(check_auth=lambda: True, dist_dir=self.dist)
+                loaded = self.client.get(path)
+                self.responses.append(loaded)
+                self.assertEqual(loaded.status_code, 200)
+                self.assertEqual(loaded.data, self.index_bytes)
+
+    def test_device_detail_subtree_rejects_invalid_ids_and_extra_paths(self):
+        device_id = "af" * 32
+        invalid_suffixes = (
+            f"/{device_id[:-1]}", f"/{device_id}1", f"/{'g' * 64}", f"/{device_id.upper()}",
+            f"/{device_id}/assets/removed-build.js", "/removed-build.js",
+        )
+        for allow in (False, True):
+            frontend_spa_module._ctx = FrontendSpaContext(check_auth=lambda: allow, dist_dir=self.dist)
+            for root in ("/admin/devices", "/admin/update-history/devices"):
+                suffixes = invalid_suffixes if root == "/admin/devices" else ("", "/", *invalid_suffixes)
+                for suffix in suffixes:
+                    path = root + suffix
+                    with self.subTest(authenticated=allow, path=path):
+                        response = self.client.get(path)
+                        self.responses.append(response)
+                        self.assertEqual(response.status_code, 404)
+                        self.assertNotIn(b'<div id="root">', response.data)
 
     def test_assets_negotiate_precompressed_representations(self):
         brotli = self.client.get(

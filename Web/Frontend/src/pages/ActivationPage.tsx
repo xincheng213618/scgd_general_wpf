@@ -1,5 +1,6 @@
 import { EyeOutlined } from '@ant-design/icons'
 import { ProTable, type ProColumns } from '@ant-design/pro-components'
+import { CompactSearchProTable } from '../components/CompactSearchProTable'
 import { App, Button, Drawer, Space, Tag, Typography } from 'antd'
 import { useState } from 'react'
 import { getActivationDevices, getActivationLicenses } from '../services/admin'
@@ -64,7 +65,7 @@ export function ActivationPage() {
 
   return (
     <>
-      <ProTable<ActivationLicense>
+      <CompactSearchProTable<ActivationLicense>
         rowKey="id"
         headerTitle="已签发许可证"
         columns={columns}

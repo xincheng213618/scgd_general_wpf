@@ -10,10 +10,14 @@ import re
 import threading
 import time
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import quote
+
+from services.request_context import Actor
+from services.update_history import MAX_MACHINE_LENGTH, is_update_device_id
 
 
 FEEDBACK_STATUSES = ("new", "in_progress", "resolved")
@@ -23,6 +27,31 @@ _STATE_NAME = ".admin.json"
 _MAX_JSON_BYTES = 1024 * 1024
 _MAX_QUERY_LENGTH = 200
 _write_lock = threading.Lock()
+
+
+class FeedbackDeviceFilterForbidden(PermissionError):
+    """Device association filters require access to the full inbox."""
+
+
+class FeedbackInventoryUnavailable(OSError):
+    """The feedback directory cannot be enumerated."""
+
+
+def has_full_feedback_access(actor: Actor, session_user_id: Any = None) -> bool:
+    if not actor.authenticated:
+        return False
+    if actor.is_admin or actor.auth_method == "basic":
+        return True
+    if not {"feedback:read", "feedback:manage"}.intersection(actor.scopes):
+        return False
+    if actor.auth_method == "bearer":
+        return True
+    if actor.auth_method != "session" or actor.role != "developer":
+        return False
+    try:
+        return int(session_user_id) > 0
+    except (ValueError, TypeError):
+        return False
 
 
 class FeedbackInventoryIndex:
@@ -41,14 +70,27 @@ class FeedbackInventoryIndex:
             self._storage = None
             self._records = []
 
-    def records(self, storage: Path):
+    def records(self, storage: Path, *, require_available: bool = False):
         key = Path(storage).resolve()
         with self._lock:
             if key != self._storage or self._clock() >= self._expires:
-                records = _all_feedback(storage)
+                try:
+                    records = _all_feedback(storage, require_available=True)
+                except FeedbackInventoryUnavailable:
+                    if require_available:
+                        raise
+                    return []
                 self._records = records
                 self._storage = key
                 self._expires = self._clock() + self._ttl
+            elif require_available:
+                root = _available_feedback_directory(storage)
+                if root is None:
+                    return []
+                # Open the directory to validate a warm cache without reading
+                # every feedback record again.
+                with os.scandir(root):
+                    pass
             return [dict(record) for record in self._records]
 
 
@@ -122,11 +164,24 @@ def _is_link(path: Path) -> bool:
     return path.is_symlink() or bool(getattr(path.lstat(), "st_file_attributes", 0) & 0x400)
 
 
-def _feedback_directories(storage: Path) -> list[Path]:
-    """Read both historical flat records and machine/record directories, at most two levels."""
+def _available_feedback_directory(storage: Path) -> Path | None:
     root = _feedback_root(storage)
     try:
         if _is_link(root) or not root.is_dir():
+            raise OSError("Feedback directory is unavailable")
+    except FileNotFoundError:
+        # A readable artifact root may have received no feedback yet.
+        with os.scandir(storage):
+            pass
+        return None
+    return root
+
+
+def _feedback_directories(storage: Path, *, require_available: bool = False) -> list[Path]:
+    """Read both historical flat records and machine/record directories, at most two levels."""
+    try:
+        root = _available_feedback_directory(storage)
+        if root is None:
             return []
         result = []
         for parent in root.iterdir():
@@ -139,7 +194,9 @@ def _feedback_directories(storage: Path) -> list[Path]:
             else:
                 result.extend(groups)
         return result
-    except OSError:
+    except OSError as exc:
+        if require_available:
+            raise FeedbackInventoryUnavailable("Feedback directory is unavailable") from exc
         return []
 
 
@@ -236,6 +293,9 @@ def _record_from_directory(directory: Path, *, include_details: bool, include_ha
         "metadata_valid": metadata_valid,
         "state_valid": state_valid if state_path.exists() else True,
     }
+    update_device_id = metadata.get("updateDeviceId")
+    if is_update_device_id(update_device_id):
+        record["update_device_id"] = update_device_id
     if include_details:
         record.update({
             "message": message,
@@ -248,9 +308,11 @@ def _record_from_directory(directory: Path, *, include_details: bool, include_ha
     return record
 
 
-def _all_feedback(storage: Path, *, include_details: bool = False) -> list[dict[str, Any]]:
+def _all_feedback(
+    storage: Path, *, include_details: bool = False, require_available: bool = False,
+) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
-    for directory in _feedback_directories(storage):
+    for directory in _feedback_directories(storage, require_available=require_available):
         records.append(_record_from_directory(directory, include_details=include_details))
     records.sort(key=lambda item: (
         _parse_timestamp(item["created_at"]) or datetime.min.replace(tzinfo=timezone.utc),
@@ -316,11 +378,22 @@ def query_feedback(
     offset: int = 0,
     owner_user_id: int | None = None,
     machine: str | None = None,
+    device_id: str | None = None,
+    legacy_machine: str | None = None,
     app_version: str | None = None,
     created_from: str | None = None,
     created_to: str | None = None,
     inventory_index: FeedbackInventoryIndex | None = None,
 ) -> dict[str, Any]:
+    if owner_user_id is not None and (device_id is not None or legacy_machine is not None):
+        raise FeedbackDeviceFilterForbidden("Full feedback access required for device filters")
+    if device_id is not None and not is_update_device_id(device_id):
+        raise ValueError("device_id must be a complete lowercase update device ID")
+    legacy_name = (legacy_machine or "").strip()
+    if legacy_machine is not None and (
+        not legacy_name or len(legacy_name) > MAX_MACHINE_LENGTH or not legacy_name.isprintable()
+    ):
+        raise ValueError(f"legacy_machine must contain 1 to {MAX_MACHINE_LENGTH} printable characters")
     if status and status not in FEEDBACK_FILTERS:
         raise ValueError("status must be open, new, in_progress, or resolved")
     normalized_query = (query or "").strip()
@@ -349,6 +422,16 @@ def query_feedback(
     records = inventory_index.records(storage) if inventory_index is not None else _all_feedback(storage)
     if owner_user_id is not None:
         records = [item for item in records if item["owner_user_id"] == owner_user_id]
+        for item in records:
+            item.pop("update_device_id", None)
+    if device_id is not None:
+        records = [item for item in records if item.get("update_device_id") == device_id]
+    if legacy_name:
+        needle = legacy_name.casefold()
+        records = [
+            item for item in records
+            if "update_device_id" not in item and item["machine_name"].casefold() == needle
+        ]
     if normalized_machine:
         needle = normalized_machine.casefold()
         records = [item for item in records if needle in item["machine_name"].casefold()]
@@ -411,6 +494,32 @@ def query_feedback(
     }
 
 
+def summarize_feedback_by_device(
+    storage: Path, device_names: Mapping[str, str | None], inventory_index: FeedbackInventoryIndex | None = None,
+) -> dict[str, dict[str, int]]:
+    if not device_names:
+        return {}
+    normalized_names = {device_id: (name or "").strip().casefold() for device_id, name in device_names.items()}
+    page_names = set(normalized_names.values()) - {""}
+    records = (
+        inventory_index.records(storage, require_available=True)
+        if inventory_index is not None else _all_feedback(storage, require_available=True)
+    )
+    exact_counts: Counter[str] = Counter()
+    legacy_counts: Counter[str] = Counter()
+    for item in records:
+        device_id = item.get("update_device_id")
+        if device_id is not None:
+            if device_id in device_names:
+                exact_counts[device_id] += 1
+        elif (name := item["machine_name"].casefold()) in page_names:
+            legacy_counts[name] += 1
+    return {
+        device_id: {"count": exact_counts[device_id], "legacyCount": legacy_counts[name]}
+        for device_id, name in normalized_names.items()
+    }
+
+
 def get_feedback_detail(
     storage: Path,
     feedback_id: str,
@@ -423,7 +532,10 @@ def get_feedback_detail(
         record = _record_from_directory(directory, include_details=False)
         if record["owner_user_id"] != owner_user_id:
             raise FileNotFoundError("Feedback not found")
-    return _record_from_directory(directory, include_details=True, include_hashes=include_hashes)
+    detail = _record_from_directory(directory, include_details=True, include_hashes=include_hashes)
+    if owner_user_id is not None:
+        detail.pop("update_device_id", None)
+    return detail
 
 
 def resolve_feedback_attachment(

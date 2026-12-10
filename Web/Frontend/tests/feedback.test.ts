@@ -10,6 +10,10 @@ import {
   applyFeedbackStatusUpdate,
   feedbackFilterFromSearch,
   feedbackDetailPath,
+  deviceFeedbackPath,
+  feedbackUpdateFilterFromSearch,
+  feedbackUpdateHistoryPath,
+  feedbackDownloadCutoff,
 } from '../src/utils/feedback.ts'
 import type { FeedbackDetail } from '../src/types/admin.ts'
 
@@ -22,6 +26,38 @@ test('feedback links preserve selected filter and encode the stable record ID', 
   assert.equal(feedbackFilterFromSearch('?status=new'), 'new')
   assert.equal(feedbackFilterFromSearch('?status=all'), 'all')
   assert.equal(feedbackFilterFromSearch('?status=in_progress'), 'in_progress')
+})
+
+test('feedback associations keep exact device IDs distinct from legacy machine names', () => {
+  const deviceId = 'e'.repeat(64)
+  const exact = new URL(deviceFeedbackPath({ deviceId })!, 'http://localhost')
+  assert.deepEqual(feedbackUpdateFilterFromSearch(exact.searchParams), { deviceId })
+  assert.equal(feedbackFilterFromSearch(exact.search, true), 'all')
+  assert.equal(feedbackFilterFromSearch('', true), 'all')
+  assert.equal(feedbackFilterFromSearch('?status=open', true), 'open')
+  assert.equal(feedbackFilterFromSearch(''), 'open')
+  assert.equal(feedbackUpdateFilterFromSearch(new URLSearchParams({ device_id: deviceId.toUpperCase() })), undefined)
+  assert.equal(deviceFeedbackPath({ legacyMachine: 'x'.repeat(256) }), undefined)
+
+  const legacy = new URL(deviceFeedbackPath({ legacyMachine: '  PC+A & B  ' })!, 'http://localhost')
+  assert.deepEqual(feedbackUpdateFilterFromSearch(legacy.searchParams), { legacyMachine: 'PC+A & B' })
+  const overview = new URL(feedbackUpdateHistoryPath({ update_device_id: deviceId, machine_name: 'PC' })!, 'http://localhost')
+  assert.equal(overview.pathname, `/admin/devices/${deviceId}`)
+  assert.equal(overview.search, '')
+  const candidates = new URL(feedbackUpdateHistoryPath({ machine_name: deviceId })!, 'http://localhost')
+  assert.equal(candidates.pathname, '/admin/devices')
+  assert.deepEqual(Object.fromEntries(candidates.searchParams), { machine: deviceId, machineMatch: 'exact' })
+  assert.equal(feedbackUpdateHistoryPath({ machine_name: ' ' }), undefined)
+  assert.equal(feedbackDetailPath('/admin/feedback', 'safe', exact.search), '/admin/feedback?status=all&id=safe')
+})
+
+test('download comparison prefers a zoned submission time, then a zoned receive time', () => {
+  const created_at = '2026-12-10T03:00:00Z'
+  const client_submitted_at = '2026-12-10T09:45:00.1234567+08:00'
+  assert.equal(feedbackDownloadCutoff({ client_submitted_at, created_at }), client_submitted_at)
+  assert.equal(feedbackDownloadCutoff({ client_submitted_at: '2026-12-10T09:45:00', created_at }), created_at)
+  assert.equal(feedbackDownloadCutoff({ client_submitted_at: '2026-02-30T09:45:00Z', created_at }), created_at)
+  assert.equal(feedbackDownloadCutoff({ client_submitted_at: null, created_at: 'invalid' }), undefined)
 })
 
 test('status updates preserve drawer permissions and attachments without accepting stale targets', () => {

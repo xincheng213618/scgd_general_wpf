@@ -1953,49 +1953,52 @@ a:hover {
   background: var(--cv-muted);
 }
 
-.hero-card {
-  overflow: hidden;
+.dashboard-task-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
 }
 
-.admin-doc-alert {
-  margin-bottom: 16px;
-}
-
-.hero-card .ant-card-body {
-  min-height: 150px;
-  display: flex;
+.dashboard-task-list li {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr) auto;
   align-items: center;
-}
-
-.dashboard-detail-link.ant-btn {
-  max-width: 100%;
-  height: auto;
-  white-space: normal;
+  gap: 4px 12px;
+  padding-block: 8px;
   overflow-wrap: anywhere;
-  text-align: left;
 }
 
-.dashboard-shortcuts {
-  max-width: 100%;
+.dashboard-task-list li + li {
+  border-top: 1px solid var(--cv-border);
 }
 
-.status-value {
-  margin-top: 6px;
-  font-size: 18px;
-  font-weight: 750;
+.dashboard-task-list .ant-tag,
+.dashboard-status .ant-tag {
+  margin-inline-end: 0;
 }
 
-.mono-line {
-  margin-top: 6px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  color: #1f2937;
-  background: rgba(22, 119, 255, 0.06);
-  font-family: Consolas, "Courier New", monospace;
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dashboard-resource-state {
+  margin-top: 8px;
+}
+
+.dashboard-resource-state summary {
+  cursor: pointer;
+  color: var(--cv-muted-text);
+}
+
+@media (max-width: 680px) {
+  .dashboard-task-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .dashboard-task-list li > .ant-typography {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .dashboard-task-list li > .ant-typography:empty {
+    display: none;
+  }
 }
 
 .empty-icon {
@@ -2023,12 +2026,6 @@ a:hover {
 
 .auth-actions {
   margin-top: 20px;
-}
-
-.layout-footer-note {
-  padding: 10px 14px;
-  color: rgba(0, 0, 0, 0.45);
-  font-size: 12px;
 }
 
 .page-container .ant-pro-page-container-children-container {
@@ -2273,10 +2270,6 @@ a:hover {
     flex-direction: column;
   }
 
-  .hero-card .ant-card-body {
-    min-height: auto;
-  }
-
   .page-container .ant-pro-page-container-children-container {
     padding-inline: 12px;
   }
@@ -2303,23 +2296,6 @@ a:hover {
 }
 
 @media (max-width: 520px) {
-  .hero-card h2.ant-typography {
-    font-size: 26px;
-    line-height: 1.2;
-  }
-
-  .dashboard-shortcuts {
-    width: 100%;
-  }
-
-  .dashboard-shortcuts .ant-space-item {
-    flex: 1 1 132px;
-  }
-
-  .dashboard-shortcuts .ant-btn {
-    width: 100%;
-  }
-
   .site-header-inner {
     width: calc(100% - 18px);
   }

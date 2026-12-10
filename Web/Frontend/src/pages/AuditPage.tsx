@@ -1,7 +1,8 @@
 import { EyeOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
-import { ProTable, type ProColumns } from '@ant-design/pro-components'
+import type { ProColumns } from '@ant-design/pro-components'
 import { Alert, Button, Descriptions, Drawer, Space, Tag, Typography } from 'antd'
 import { useState } from 'react'
+import { CompactSearchProTable } from '../components/CompactSearchProTable'
 import { getAuditLog } from '../services/admin'
 import type { AuditLogEntry } from '../types/admin'
 import {
@@ -120,7 +121,7 @@ export function AuditPage() {
 
   return (
     <>
-      <ProTable<AuditLogEntry>
+      <CompactSearchProTable<AuditLogEntry>
         rowKey={(record, index) => String(record.id ?? index)}
         columns={columns}
         request={async (params) => {

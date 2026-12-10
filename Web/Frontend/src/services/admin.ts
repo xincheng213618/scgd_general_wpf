@@ -18,6 +18,11 @@ import type {
   CreateApiKeyResult,
   DocsStatus,
   DeploymentHistoryResponse,
+  DeviceUpdateHistoryItem,
+  DeviceUpdateHistoryQuery,
+  DeviceUpdateOverviewItem,
+  DeviceUpdatePage,
+  DeviceUpdateRequestItem,
   FeedbackDetail,
   FeedbackHandling,
   FeedbackHandlingValues,
@@ -72,6 +77,34 @@ import { deleteJson, getJson, postJson, putJson } from './request'
 
 export function getAdminStats(signal?: AbortSignal) {
   return getJson<AdminStats>('/api/admin/stats/overview', signal)
+}
+
+function updateHistorySearch(query: DeviceUpdateHistoryQuery) {
+  const search = new URLSearchParams({
+    page: String(query.page),
+    pageSize: String(query.pageSize),
+  })
+  if (query.machine) search.set('machine', query.machine)
+  if (query.componentType) search.set('componentType', query.componentType)
+  return search
+}
+
+export function getDeviceUpdateHistory(query: DeviceUpdateHistoryQuery, signal?: AbortSignal, options?: { redirectOnUnauthorized?: boolean }) {
+  const search = updateHistorySearch(query)
+  if (query.before) search.set('before', query.before)
+  return getJson<DeviceUpdatePage<DeviceUpdateHistoryItem>>(`/api/admin/stats/update-history?${search}`, signal, options)
+}
+
+export function getDeviceUpdateRequests(query: DeviceUpdateHistoryQuery, signal?: AbortSignal) {
+  const search = updateHistorySearch(query)
+  return getJson<DeviceUpdatePage<DeviceUpdateRequestItem>>(`/api/admin/stats/update-requests?${search}`, signal)
+}
+
+export function getDeviceUpdateOverview(query: DeviceUpdateHistoryQuery, includeFeedback: boolean, signal?: AbortSignal) {
+  const search = updateHistorySearch(query)
+  if (query.machineMatch) search.set('machineMatch', query.machineMatch)
+  if (includeFeedback) search.set('includeFeedback', 'true')
+  return getJson<DeviceUpdatePage<DeviceUpdateOverviewItem>>(`/api/admin/stats/update-devices?${search}`, signal)
 }
 
 export function getActivationLicenses(params: { current?: number; pageSize?: number; q?: string; status?: string }) {
@@ -322,6 +355,8 @@ export interface FeedbackInboxParams {
   status?: FeedbackInboxFilter
   query?: string
   machine?: string
+  deviceId?: string
+  legacyMachine?: string
   appVersion?: string
   createdFrom?: string
   createdTo?: string
@@ -337,6 +372,8 @@ export function getFeedbackInbox(params: FeedbackInboxParams, signal?: AbortSign
   if (params.status && params.status !== 'all') search.set('status', params.status)
   if (params.query) search.set('query', params.query)
   if (params.machine) search.set('machine', params.machine)
+  if (params.deviceId) search.set('device_id', params.deviceId)
+  if (params.legacyMachine) search.set('legacy_machine', params.legacyMachine)
   if (params.appVersion) search.set('app_version', params.appVersion)
   if (params.createdFrom) search.set('created_from', params.createdFrom)
   if (params.createdTo) search.set('created_to', params.createdTo)

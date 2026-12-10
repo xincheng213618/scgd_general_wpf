@@ -1,8 +1,8 @@
 """Privacy-friendly access analytics for the ColorVision Web service.
 
-Only aggregate counters and a daily, keyed visitor identifier are persisted.
-Raw addresses, query strings, user-agent strings, and referrer paths never enter
-the event or database boundary.
+The general traffic tables contain aggregates and daily visitor identifiers.
+Selected update routes also submit individual request records. Raw addresses,
+query strings, user-agent strings, and referrers are omitted from both.
 """
 
 from __future__ import annotations
@@ -20,9 +20,12 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Protocol, Sequence
 
+from db.repositories.update_requests import UpdateRequestEvent, write_update_request
+
 
 CLIENT_TYPES = frozenset({"desktop", "mobile", "tablet", "bot", "other"})
 ACCESS_ANALYTICS_TABLES = (
+    "update_request_log",
     "access_error_daily",
     "web_page_visitor_daily",
     "web_vital_daily",
@@ -124,7 +127,7 @@ class WebVitalEvent:
     rating: str
 
 
-AnalyticsEvent = AccessEvent | WebPageViewEvent | WebVitalEvent
+AnalyticsEvent = AccessEvent | WebPageViewEvent | WebVitalEvent | UpdateRequestEvent
 
 
 class AccessEventSink(Protocol):
@@ -653,6 +656,8 @@ def _write_access_batch(db_path: Path, events: Sequence[AnalyticsEvent]):
                     _write_web_page_view(db, event)
                 elif isinstance(event, WebVitalEvent):
                     _write_web_vital(db, event)
+                elif isinstance(event, UpdateRequestEvent):
+                    write_update_request(db, event)
                 else:  # pragma: no cover - guarded by the typed sink boundary
                     raise TypeError("unsupported analytics event")
     finally:

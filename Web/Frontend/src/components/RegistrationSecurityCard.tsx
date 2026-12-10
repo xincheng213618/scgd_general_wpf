@@ -1,11 +1,11 @@
 import { LockOutlined, UnlockOutlined } from '@ant-design/icons'
 import {
-  ProTable,
   type ActionType,
   type ProColumns,
 } from '@ant-design/pro-components'
 import { Alert, App, Button, Popconfirm, Space, Tag, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react'
+import { CompactSearchProTable } from './CompactSearchProTable'
 import { clearRegistrationSecurity, listRegistrationSecurity } from '../services/admin'
 import type {
   RegistrationSecurityEntry,
@@ -162,7 +162,7 @@ export function RegistrationSecurityCard() {
         message="注册保护策略：10 分钟最多尝试 20 次，每小时最多成功注册 5 个账号"
         description="计数按来源地址持久化。窗口到期会自动清除；管理员也可手工解除误伤，正在处理的请求预留不会被丢弃。"
       />
-      <ProTable<RegistrationSecurityEntry>
+      <CompactSearchProTable<RegistrationSecurityEntry>
         actionRef={actionRef}
         rowKey="ip_address"
         columns={columns}

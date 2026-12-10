@@ -5,12 +5,12 @@ import {
   ProFormSelect,
   ProFormText,
   ProFormTextArea,
-  ProTable,
   type ActionType,
   type ProColumns,
 } from '@ant-design/pro-components'
 import { Alert, App, Button, Descriptions, Drawer, Empty, List, Popconfirm, Space, Spin, Tag, Typography } from 'antd'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { CompactSearchProTable } from '../components/CompactSearchProTable'
 import {
   createApiKey,
   getApiKeyScopeCatalog,
@@ -250,12 +250,15 @@ export function ApiKeysPage() {
         message="API Key 只在创建或轮换后显示一次"
         description="到期时间由服务端按 UTC 校验；已过期或时间异常的 Key 会立即拒绝认证。最后使用时间最多每分钟更新一次。"
       />
-      <ProTable<ApiKeyItem>
+      <CompactSearchProTable<ApiKeyItem>
         actionRef={actionRef}
         rowKey="id"
         columns={columns}
-        request={async () => {
-          const data = await listApiKeys()
+        request={async ({ name, key_prefix }) => {
+          const nameFilter = typeof name === 'string' ? name.trim().toLowerCase() : ''
+          const prefixFilter = typeof key_prefix === 'string' ? key_prefix.trim().toLowerCase() : ''
+          const keys = await listApiKeys()
+          const data = keys.filter((key) => key.name.toLowerCase().includes(nameFilter) && key.key_prefix.toLowerCase().includes(prefixFilter))
           return { data, success: true, total: data.length }
         }}
         options={{ density: true, fullScreen: true, reload: true, setting: true }}

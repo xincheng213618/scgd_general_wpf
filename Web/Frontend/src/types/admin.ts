@@ -34,6 +34,61 @@ export interface AdminStats {
   errorResponsesToday: number
 }
 
+export type UpdateHistoryComponentType = 'app' | 'plugin'
+
+export interface DeviceUpdateHistoryItem {
+  deviceId: string
+  machineName: string
+  eventId: string
+  componentType: UpdateHistoryComponentType
+  componentId: string
+  fromVersion: string | null
+  toVersion: string
+  updatedAt: string
+}
+
+export interface DeviceUpdateHistoryQuery {
+  machine: string
+  machineMatch?: 'exact'
+  componentType?: UpdateHistoryComponentType
+  page: number
+  pageSize: number
+  before?: string
+}
+
+export interface DeviceUpdateRequestItem {
+  id: number
+  requestedAt: string
+  deviceId: string | null
+  machineName: string | null
+  sourceHint: string | null
+  componentType: UpdateHistoryComponentType
+  componentId: string | null
+  requestKind: 'check' | 'full' | 'incremental' | 'package'
+  fromVersion: string | null
+  targetVersion: string | null
+  status: number
+}
+
+export interface DeviceUpdateOverviewItem {
+  deviceId: string
+  machineName: string | null
+  lastRequestAt: string | null
+  lastDownloadAt: string | null
+  requestCount: number
+  downloadCount: number
+  lastReportedAppVersion: string | null
+  latestDownload: Pick<DeviceUpdateHistoryItem, 'updatedAt' | 'fromVersion' | 'toVersion' | 'componentType' | 'componentId'> | null
+  feedbackSummary?: { count: number, legacyCount?: number } | null
+}
+
+export interface DeviceUpdatePage<T> {
+  items: T[]
+  total: number
+  page: number
+  pageSize: number
+}
+
 export interface TrafficErrorBreakdown {
   errorResponses: number
   errorRate: number
@@ -639,6 +694,7 @@ export interface FeedbackItem {
   owner_username: string
   ownership: 'account' | 'legacy_unbound'
   machine_name: string
+  update_device_id?: string | null
   app_version: string
   message_preview: string
   attachment_count: number

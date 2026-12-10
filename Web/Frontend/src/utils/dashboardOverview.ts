@@ -19,7 +19,7 @@ export function summarizeDashboardJobs(jobs: ScheduledJob[] | null): DashboardHe
   }
   const neverRun = jobs.filter((job) => !job.latest_run).length
   if (neverRun) return { level: 'unknown', label: `${neverRun} 项尚未运行`, detail: '暂无执行结果的任务不能确认是否正常' }
-  return { level: 'ok', label: '最近执行无失败', detail: '历史失败次数保留在任务运行历史中' }
+  return { level: 'ok', label: '最近执行无失败', detail: '' }
 }
 
 export function summarizeDashboardBackup(inventory: DatabaseBackupInventory | null, jobs: ScheduledJob[] | null): DashboardHealthSummary {
@@ -28,7 +28,7 @@ export function summarizeDashboardBackup(inventory: DatabaseBackupInventory | nu
   if (backupJob && jobNeedsAttention(backupJob)) return { level: 'error', label: '最近自动备份异常', detail: backupJob.latest_run?.error || backupJob.latest_run?.summary || '请查看备份任务运行历史' }
   if (!inventory.backups.length) return { level: 'warning', label: '暂无备份文件', detail: '请进入备份管理检查或创建备份' }
   if (backupJob && !backupJob.enabled) return { level: 'warning', label: '自动备份已停用', detail: '已有备份保留；请确认是否需要恢复定时执行' }
-  return { level: 'ok', label: '已有备份文件', detail: '文件清单不代表已完成恢复演练' }
+  return { level: 'ok', label: '已有备份文件', detail: `保留 ${inventory.count} 份` }
 }
 
 export type DashboardHealthLevel = 'ok' | 'warning' | 'error' | 'unknown'

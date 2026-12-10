@@ -538,7 +538,7 @@ class SchemaVersionTests(unittest.TestCase):
             }
             self.assertEqual(
                 user_permissions,
-            admin_permissions - {"feedback:read", "feedback:manage", "benchmark:read"},
+            admin_permissions - {"feedback:read", "feedback:manage", "benchmark:read", "updates:history:read"},
             )
             self.assertIn("admin:access", user_permissions)
             self.assertIn("permissions:manage", user_permissions)

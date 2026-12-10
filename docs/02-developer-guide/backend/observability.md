@@ -3,8 +3,8 @@ knowledge_id: "delivery.backend-observability"
 knowledge_type: "topic"
 status: "current"
 summary: "Backend HTTP访问、SPA体验与性能观测的统计口径、异步丢事件、每日HMAC关联边界、日界线和进程缓存；不等于真实人数或下载完成。"
-aliases: ["访问统计", "性能观测", "Access Analytics", "Statistics", "AccessAnalyticsRecorder", "SqliteAccessTrafficQuery", "build_access_event", "build_web_experience_event", "daily_visitor_key", "uniqueVisitorDays", "errorDiagnostics", "reporting_utc_offset_minutes", "access_analytics_enabled", "record_slow_request", "build_performance_summary", "slow_requests", "stats/traffic", "perf/summary", "api/v1/analytics/events"]
-code_paths: ["Web/Backend/services/access_analytics.py", "Web/Backend/services/performance_observability.py", "Web/Backend/app_setup.py", "Web/Backend/context.py", "Web/Backend/routes/public_api.py", "Web/Backend/routes/admin_api.py", "Web/Backend/config_loader.py", "Web/Backend/db/schema_version.py", "Web/Backend/db/repositories/jobs.py", "Web/Backend/services/scheduler.py", "Web/Frontend/src/pages/TrafficPage.tsx", "Web/Frontend/src/services/admin.ts"]
+aliases: ["访问统计", "性能观测", "Access Analytics", "Statistics", "AccessAnalyticsRecorder", "SqliteAccessTrafficQuery", "build_access_event", "build_web_experience_event", "daily_visitor_key", "uniqueVisitorDays", "errorDiagnostics", "reporting_utc_offset_minutes", "access_analytics_enabled", "record_slow_request", "build_performance_summary", "slow_requests", "stats/traffic", "perf/summary", "api/v1/analytics/events", "设备更新记录", "版本请求", "下载回执"]
+code_paths: ["Web/Backend/services/access_analytics.py", "Web/Backend/services/performance_observability.py", "Web/Backend/app_setup.py", "Web/Backend/context.py", "Web/Backend/routes/public_api.py", "Web/Backend/routes/admin_api.py", "Web/Backend/config_loader.py", "Web/Backend/db/schema_version.py", "Web/Backend/db/repositories/jobs.py", "Web/Backend/services/scheduler.py", "Web/Frontend/src/pages/TrafficPage.tsx", "Web/Frontend/src/services/admin.ts", "Web/Backend/routes/update_requests.py", "Web/Backend/routes/update_history.py", "Web/Backend/services/update_history.py", "Web/Backend/db/repositories/update_history.py", "Web/Backend/db/repositories/update_requests.py", "Web/Backend/db/repositories/update_devices.py", "Web/Frontend/src/pages/DeviceUpdateHistoryPage.tsx", "Web/Frontend/src/pages/DeviceListPage.tsx", "Web/Frontend/src/pages/DeviceUpdateDetailPage.tsx"]
 related: ["delivery.backend", "delivery.artifact-delivery", "delivery.backend-auth"]
 ---
 
@@ -23,6 +23,24 @@ related: ["delivery.backend", "delivery.artifact-delivery", "delivery.backend-au
 | `GET /api/stats` | 旧插件下载统计，由 `download_stats.py` 读取，不是HTTP访问或SPA页面数 |
 
 三个管理GET的端点要求均为 `stats:read`。`traffic` 的days默认30、范围1–365；limit默认10、范围1–100，非法值返回400。limit限制top路由、错误路由和top页面条数，不限制每天或客户端分类的行数。页面、HTTP请求和插件完成事件分开统计，不能相加成同一“访问量”。
+
+## 设备更新记录
+
+管理后台「设备」是设备总览和详情入口，「系统运维 → 更新记录」是全站下载与查版明细入口。两个入口均要求 `updates:history:read`，默认授予管理员。可按 Windows 机器名或设备编号筛选主程序和插件，页面以北京时间显示。
+
+| 页面 | 时间和版本的来源 |
+| --- | --- |
+| 设备 | `GET /api/admin/stats/update-devices` 对留存的版本请求和下载回执按设备编号去重。总览展示最近上报的运行版本和最近下载的更新包，包含下载时间、原版本和目标版本。默认展示主程序包，筛选插件时展示最近的插件包。可按设备曾上报的机器名查找，再进入下载和请求明细。|
+| 下载成功 | 客户端用 `POST /api/app/update-history` 回传本机下载校验完成的 UTC 时间、组件、下载前版本及所下载的版本。设备编号与其更新源绑定，同一事件重发只保留一条。管理员通过 `GET /api/admin/stats/update-history` 查询。|
+| 版本请求 | `GET /api/admin/stats/update-requests` 展示服务端处理查版或包请求的时间、阶段、返回状态及已知版本。桌面查版会携带设备标识，下载器的分段请求和旧版请求通常只有本报告日的来源代号。同一出口可能对应多台机器。|
+
+版本请求自部署后开始采集，沿用 HTTP 访问统计开关、异步写入及请求保留窗口。请求明细保存由来源地址和报告日派生的代号。客户端实际提供的机器名、设备编号才写入设备字段；常规访问统计和 Web 服务器运行日志各有独立的数据范围。插件批量检查按 HTTP 请求记录一次，批次可能涵盖多个目标版本。
+
+查询某台设备实际下载过哪些包，使用「下载成功」。静默预下载通过校验时记一次，再从缓存安装不会增加记录。下载回执允许断网补传、跳版或同版重下。插件原版本未知时留空。仅用离线包安装及后续实际安装结果无法从这些记录确定。
+
+设备总数只统计有设备编号的留存记录。同名的不同编号分别计数，只有来源代号的请求仍可在「版本请求」中查询。同一台电脑使用跳板和直连时可能有不同编号。
+
+从 `/admin/devices` 点击机器名可进入 `/admin/devices/<deviceId>`。详情按完整设备号显示最近上报的运行版本、最近更新包及该设备的下载和版本请求。没有主程序下载回执时，页面显示「暂无主程序下载回执」。具备全量反馈读取权限的用户可查看[设备反馈](./feedback.md#关联设备更新记录)，总览分别显示精确关联数和当前完整机器名匹配的历史候选数。旧反馈先进入设备候选总览，带设备号的反馈直接打开设备详情。旧的设备总览及详情链接会跳转到独立设备入口。
 
 ## HTTP事件在响应钩子产生，不等待文件发送
 

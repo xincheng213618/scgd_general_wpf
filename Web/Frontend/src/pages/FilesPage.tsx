@@ -1,5 +1,5 @@
-import { FolderOpenOutlined, SearchOutlined } from '@ant-design/icons'
-import { App, Button, Card, Input, Space, Table, Tag, Typography } from 'antd'
+import { FolderOpenOutlined } from '@ant-design/icons'
+import { App, Button, Card, Flex, Form, Input, Modal, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useCallback, useEffect, useState } from 'react'
 import { getBrowse } from '../services/site'
@@ -12,6 +12,7 @@ export function FilesPage() {
   const [draftPath, setDraftPath] = useState('')
   const [data, setData] = useState<BrowseDirectoryPayload | null>(null)
   const [loading, setLoading] = useState(true)
+  const [pathDialogOpen, setPathDialogOpen] = useState(false)
 
   const load = useCallback(async (path: string) => {
     setLoading(true)
@@ -80,32 +81,40 @@ export function FilesPage() {
   ]
 
   return (
-    <Space direction="vertical" size={16} className="page-stack">
-      <Card>
-        <Space direction="vertical" className="wide-space">
-          <Space wrap>
-            <Tag icon={<FolderOpenOutlined />} color="blue">{subpath || 'Storage Root'}</Tag>
+    <>
+      <Card title={`${data?.items.length || 0} 个项目`} extra={(
+        <Button icon={<FolderOpenOutlined />} aria-haspopup="dialog" onClick={() => setPathDialogOpen(true)}>打开路径</Button>
+      )}>
+        <Flex vertical gap={12}>
+          <Flex gap={8} wrap align="center">
+            <Tag icon={<FolderOpenOutlined />} color="blue" style={{ maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+              {subpath || '根目录'}
+            </Tag>
+            <Button size="small" onClick={() => load('')}>根目录</Button>
+            {data?.parent_subpath !== undefined && subpath && <Button size="small" onClick={() => load(data.parent_subpath)}>上级</Button>}
             <Tag>目录 {data?.summary.directory_count || 0}</Tag>
             <Tag>文件 {data?.summary.file_count || 0}</Tag>
             <Tag>大小 {humanSize(data?.summary.total_size)}</Tag>
-          </Space>
-          <Space.Compact className="path-input">
+          </Flex>
+          <Table rowKey="relative_path" loading={loading} columns={columns} dataSource={data?.items || []} scroll={{ x: 680 }} />
+        </Flex>
+      </Card>
+      <Modal title="打开路径" open={pathDialogOpen} width={440} footer={null} onCancel={() => setPathDialogOpen(false)}>
+        <Form layout="vertical" onFinish={() => {
+          setPathDialogOpen(false)
+          void load(draftPath)
+        }}>
+          <Form.Item label="路径" htmlFor="admin-file-path">
             <Input
-              prefix={<SearchOutlined />}
+              id="admin-file-path"
               placeholder="输入目录，例如 Plugins 或 Tool/CVWindowsService"
               value={draftPath}
               onChange={(event) => setDraftPath(event.target.value)}
-              onPressEnter={() => load(draftPath)}
             />
-            <Button type="primary" onClick={() => load(draftPath)}>打开</Button>
-            <Button onClick={() => load('')}>根目录</Button>
-            {data?.parent_subpath !== undefined && subpath && <Button onClick={() => load(data.parent_subpath)}>上级</Button>}
-          </Space.Compact>
-        </Space>
-      </Card>
-      <Card title={`${data?.items.length || 0} 个项目`}>
-        <Table rowKey="relative_path" loading={loading} columns={columns} dataSource={data?.items || []} />
-      </Card>
-    </Space>
+          </Form.Item>
+          <Flex justify="end"><Button type="primary" htmlType="submit">打开</Button></Flex>
+        </Form>
+      </Modal>
+    </>
   )
 }

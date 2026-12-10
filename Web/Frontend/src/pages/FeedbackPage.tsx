@@ -6,7 +6,7 @@ import {
   ReloadOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
-import { ProTable, type ActionType, type ProColumns } from '@ant-design/pro-components'
+import type { ActionType, ProColumns } from '@ant-design/pro-components'
 import {
   Alert,
   App,
@@ -16,6 +16,7 @@ import {
   Descriptions,
   Drawer,
   List,
+  Popover,
   Row,
   Segmented,
   Space,
@@ -26,8 +27,11 @@ import {
 } from 'antd'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FeedbackHandlingCard } from '../components/FeedbackHandlingCard'
+import { CompactSearchProTable } from '../components/CompactSearchProTable'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import {
   downloadFeedbackAttachment,
+  getDeviceUpdateHistory,
   getFeedbackDetail,
   getFeedbackInbox,
   updateFeedbackStatus,
@@ -46,14 +50,19 @@ import {
   feedbackAgeInfo,
   feedbackBeijingTime,
   feedbackDateRangeUtc,
+  feedbackDownloadCutoff,
   feedbackStatusColors,
   feedbackStatusLabels,
   applyFeedbackStatusUpdate,
   feedbackFilterFromSearch,
   feedbackDetailPath,
+  feedbackUpdateFilterFromSearch,
+  feedbackUpdateHistoryPath,
 } from '../utils/feedback'
 import { humanSize, shortDate } from '../utils/format'
-import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
+import { canLinkFeedbackAndUpdates } from '../utils/permissions'
+import { normalizeUpdateDeviceId } from '../utils/updateDevices'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 
 const columnsBase: ProColumns<FeedbackItem>[] = [
   {
@@ -142,12 +151,37 @@ const columnsBase: ProColumns<FeedbackItem>[] = [
   },
 ]
 
+function FeedbackDownloadSnapshot({ deviceId, before }: { deviceId: string; before: string }) {
+  const load = useCallback((signal: AbortSignal) => getDeviceUpdateHistory({
+    machine: deviceId, componentType: 'app', page: 1, pageSize: 1, before,
+  }, signal, { redirectOnUnauthorized: false }), [before, deviceId])
+  const { data, error, loading, reload } = useAsyncResource(true, load, { requestKey: `${deviceId}:${before}` })
+  const download = data?.items[0]
+  if (loading) return <Typography.Text type="secondary" role="status">正在读取下载回执…</Typography.Text>
+  if (error) return (
+    <Space wrap>
+      <Typography.Text type="secondary">下载回执暂时无法读取</Typography.Text>
+      <Button type="link" size="small" onClick={reload}>重试</Button>
+    </Space>
+  )
+  if (!download) return <Typography.Text type="secondary">此前暂无主程序下载回执</Typography.Text>
+  return (
+    <Space direction="vertical" size={2}>
+      <Typography.Text>{download.fromVersion ? `${download.fromVersion} → ${download.toVersion}` : download.toVersion}</Typography.Text>
+      <Typography.Text type="secondary">{feedbackBeijingTime(download.updatedAt)}</Typography.Text>
+    </Space>
+  )
+}
+
 export function FeedbackPage({ session }: { session: AuthSession | null }) {
   const { message, modal } = App.useApp()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const selectedFeedbackId = searchParams.get('id') || ''
-  const statusFilter = feedbackFilterFromSearch(location.search)
+  const isAdminView = location.pathname.startsWith('/admin/')
+  const canLinkUpdates = isAdminView && canLinkFeedbackAndUpdates(session)
+  const linkedFilter = canLinkUpdates ? feedbackUpdateFilterFromSearch(searchParams) : undefined
+  const statusFilter = feedbackFilterFromSearch(location.search, !!linkedFilter)
   const handlingDirtyRef = useRef(false)
   const onHandlingDirtyChange = useCallback((dirty: boolean) => { handlingDirtyRef.current = dirty }, [])
   const actionRef = useRef<ActionType>(null)
@@ -175,6 +209,10 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
   const [canManage, setCanManage] = useState(false)
   const [downloading, setDownloading] = useState('')
   const [accessScope, setAccessScope] = useState<'own' | 'all'>('own')
+  const linkedDetail = canLinkUpdates && detail?.access.scope === 'all' ? detail : null
+  const linkedDeviceId = normalizeUpdateDeviceId(linkedDetail?.update_device_id)
+  const cutoff = linkedDetail && linkedDeviceId ? feedbackDownloadCutoff(linkedDetail) : undefined
+  const updateHistoryPath = linkedDetail ? feedbackUpdateHistoryPath(linkedDetail) : undefined
 
   const loadDetail = useCallback(async (feedbackId: string) => {
     detailRequestRef.current?.abort()
@@ -337,22 +375,25 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
         <Col xs={12} lg={6}><Card><Statistic title="处理中" value={summary.status_counts.in_progress} prefix={<ClockCircleOutlined />} /></Card></Col>
         <Col xs={12} lg={6}><Card><Statistic title="已解决" value={summary.status_counts.resolved} prefix={<CheckCircleOutlined />} /></Card></Col>
       </Row>
-      {openCount > 0 && oldestOpenAge && (
-        <Alert
-          type={oldestOpenAge.color === 'red' || oldestOpenAge.color === 'orange' ? 'warning' : 'info'}
-          showIcon
-          message={`当前有 ${openCount} 条未解决反馈，最久一条已${oldestOpenAge.label}。可直接标记已解决，也可勾选批量处理。`}
-        />
-      )}
-      {(summary.invalid_metadata > 0 || summary.invalid_state > 0) && (
-        <Alert
-          type="warning"
-          showIcon
-          message={`历史记录完整性：元数据异常 ${summary.invalid_metadata} 条，处理状态异常 ${summary.invalid_state} 条；附件仍保留，处理状态可正常更新。`}
-        />
-      )}
       {listError && <Alert type="error" showIcon message="刷新反馈失败" description={listError}
         action={<Button size="small" onClick={() => void refresh()}>重试</Button>} />}
+      {linkedFilter && (
+        <Space wrap>
+          <Typography.Text style={{ overflowWrap: 'anywhere' }}>
+            {linkedFilter.deviceId ? `按设备标识筛选 ${linkedFilter.deviceId}` : `同名历史反馈 ${linkedFilter.legacyMachine}`}
+          </Typography.Text>
+          <Button size="small" onClick={() => {
+            setSelectedIds([])
+            setSearchParams((current) => {
+              const next = new URLSearchParams(current)
+              next.delete('device_id')
+              next.delete('legacy_machine')
+              if (next.get('status') === 'all') next.delete('status')
+              return next
+            })
+          }}>清除关联筛选</Button>
+        </Space>
+      )}
       <Segmented<FeedbackInboxFilter>
         value={statusFilter}
         onChange={(value) => {
@@ -367,11 +408,11 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
           { label: `全部 (${summary.records})`, value: 'all' },
         ]}
       />
-      <ProTable<FeedbackItem>
+      <CompactSearchProTable<FeedbackItem>
         actionRef={actionRef}
         rowKey="feedback_id"
         columns={columns}
-        params={{ inboxStatus: statusFilter }}
+        params={{ inboxStatus: statusFilter, linkedDeviceId: linkedFilter?.deviceId, linkedLegacyMachine: linkedFilter?.legacyMachine }}
         request={async (params) => {
           listRequestRef.current?.abort()
           const controller = new AbortController()
@@ -382,6 +423,8 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
             status: params.inboxStatus as FeedbackInboxFilter,
             query: params.query as string | undefined,
             machine: params.machine as string | undefined,
+            deviceId: params.linkedDeviceId as string | undefined,
+            legacyMachine: params.linkedLegacyMachine as string | undefined,
             appVersion: params.app_version as string | undefined,
             ...feedbackDateRangeUtc(params.receivedRange),
           }
@@ -414,6 +457,19 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
         cardBordered
         headerTitle={accessScope === 'own' ? '我的反馈' : '反馈收件箱'}
         toolBarRender={() => [
+          openCount > 0 && oldestOpenAge && (
+            <Typography.Text key="oldest" type="secondary">最早未解决 · {oldestOpenAge.label}</Typography.Text>
+          ),
+          (summary.invalid_metadata > 0 || summary.invalid_state > 0) && (
+            <Popover key="integrity" trigger="click" title="历史记录异常" content={(
+              <Space direction="vertical" size={2}>
+                <span>元数据异常 {summary.invalid_metadata} 条</span>
+                <span>处理状态异常 {summary.invalid_state} 条</span>
+              </Space>
+            )}>
+              <Button type="text" size="small" icon={<WarningOutlined />}>历史记录异常</Button>
+            </Popover>
+          ),
           <Button key="refresh" icon={<ReloadOutlined />} disabled={Boolean(updating)}
             loading={listLoading} onClick={() => void refresh()}>刷新</Button>,
           canManage && selectedIds.length > 0 && <Button key="selected" disabled={selectedIds.length > 500 || Boolean(updating) || bulkPreparing}
@@ -465,8 +521,20 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
               <Descriptions.Item label="账号归属">
                 {detail.owner_username || (detail.ownership === 'legacy_unbound' ? '历史未绑定' : '未提供')}
               </Descriptions.Item>
-              <Descriptions.Item label="机器">{detail.machine_name || '未知机器'}</Descriptions.Item>
-              <Descriptions.Item label="应用版本">{detail.app_version || '未提供'}</Descriptions.Item>
+              <Descriptions.Item label="机器">
+                <Space wrap>
+                  {detail.machine_name || '未知机器'}
+                  {updateHistoryPath && <Link to={updateHistoryPath} target="_blank" rel="noopener noreferrer">
+                    {linkedDeviceId ? '查看设备更新记录' : '按机器名查找候选设备'}
+                  </Link>}
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label={linkedDeviceId ? '反馈上报版本' : '应用版本'}>{detail.app_version || '未提供'}</Descriptions.Item>
+              {linkedDeviceId && cutoff && (
+                <Descriptions.Item label="反馈前最近主程序下载">
+                  <FeedbackDownloadSnapshot deviceId={linkedDeviceId} before={cutoff} />
+                </Descriptions.Item>
+              )}
               <Descriptions.Item label="机器信息">{detail.machine_info || '未提供'}</Descriptions.Item>
               <Descriptions.Item label="客户端标识">{detail.client_ip || '未提供'}</Descriptions.Item>
             </Descriptions>
@@ -475,7 +543,7 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
                 {detail.message || '提交时未填写问题描述。'}
               </Typography.Paragraph>
             </Card>
-            {location.pathname.startsWith('/admin/') && (
+            {isAdminView && (
               <FeedbackHandlingCard key={detail.feedback_id} feedbackId={detail.feedback_id}
                 canManage={detail.access.can_manage} onDirtyChange={onHandlingDirtyChange} />
             )}

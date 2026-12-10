@@ -3096,7 +3096,10 @@
         "slow_requests",
         "stats/traffic",
         "perf/summary",
-        "api/v1/analytics/events"
+        "api/v1/analytics/events",
+        "设备更新记录",
+        "版本请求",
+        "下载回执"
       ],
       "code_paths": [
         "Web/Backend/services/access_analytics.py",
@@ -3110,7 +3113,16 @@
         "Web/Backend/db/repositories/jobs.py",
         "Web/Backend/services/scheduler.py",
         "Web/Frontend/src/pages/TrafficPage.tsx",
-        "Web/Frontend/src/services/admin.ts"
+        "Web/Frontend/src/services/admin.ts",
+        "Web/Backend/routes/update_requests.py",
+        "Web/Backend/routes/update_history.py",
+        "Web/Backend/services/update_history.py",
+        "Web/Backend/db/repositories/update_history.py",
+        "Web/Backend/db/repositories/update_requests.py",
+        "Web/Backend/db/repositories/update_devices.py",
+        "Web/Frontend/src/pages/DeviceUpdateHistoryPage.tsx",
+        "Web/Frontend/src/pages/DeviceListPage.tsx",
+        "Web/Frontend/src/pages/DeviceUpdateDetailPage.tsx"
       ],
       "related": [
         "delivery.backend",
@@ -3975,7 +3987,8 @@
         "离线更新文件夹",
         "断网更新",
         "OfflineUpdateFolder",
-        "export_offline_updates.py"
+        "export_offline_updates.py",
+        "下载回执"
       ],
       "code_paths": [
         "ColorVision/Update",
@@ -3987,14 +4000,16 @@
         "UI/ColorVision.UI.Desktop/Plugins/PluginUpdater.cs",
         "UI/ColorVision.UI.Desktop/Plugins/PluginRecoveryBackupService.cs",
         "UI/ColorVision.UI.Desktop/Marketplace/MarketplaceClient.cs",
-        "UI/ColorVision.UI.Desktop/Marketplace/MarketplaceManager.cs"
+        "UI/ColorVision.UI.Desktop/Marketplace/MarketplaceManager.cs",
+        "UI/ColorVision.UI.Desktop/Marketplace/MarketplacePackageDownloadService.cs"
       ],
       "related": [
         "delivery.deployment",
         "delivery.scripts",
         "platform.service-host",
         "delivery.update-scan-protection",
-        "platform.startup-integrity"
+        "platform.startup-integrity",
+        "delivery.backend-observability"
       ],
       "code_scopes": [
         "ColorVision/Recovery",
