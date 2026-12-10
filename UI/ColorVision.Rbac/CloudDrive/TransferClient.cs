@@ -20,12 +20,17 @@ public sealed record TransferProgress(long Sent, long Confirmed, long Total)
 
 public sealed class TransferClient(HttpClient http, Uri baseUri, string clientId)
 {
-    private const int MaxChunkSize = 1024 * 1024;
     private const int MinChunkSize = 64 * 1024;
+    private const int InitialChunkSize = 1024 * 1024;
+    private const int MaxChunkSize = 8 * 1024 * 1024;
+    private static readonly TimeSpan FastChunkTime = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan SlowChunkTime = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan UploadInactivityTimeout = TimeSpan.FromSeconds(60);
     private static readonly ILog Log = LogManager.GetLogger(typeof(TransferClient));
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
     public Task<TransferCapabilities> GetCapabilitiesAsync(CancellationToken token) => RequestAsync<TransferCapabilities>(HttpMethod.Get, "api/auth/session", null, null, token);
 
@@ -61,8 +66,9 @@ public sealed class TransferClient(HttpClient http, Uri baseUri, string clientId
         session ??= await RetryRequestAsync(() => RequestAsync<TransferSession>(HttpMethod.Post, "api/transfer/uploads",
             JsonContent.Create(new { filename = item.RemoteName, total_size = item.Size, fingerprint }, options: JsonOptions), null, token), ReportRetry, token);
         ApplySession(item, session, checkpoint, progress);
-        // Confirm smaller blocks more often so an interrupted connection has less data to resend.
-        int chunkSize = Math.Clamp(session.ChunkSize, MinChunkSize, MaxChunkSize);
+        int maxChunkSize = Math.Clamp(session.ChunkSize, MinChunkSize, MaxChunkSize);
+        int chunkSize = Math.Min(InitialChunkSize, maxChunkSize);
+        int fastChunks = 0;
         var buffer = new byte[chunkSize];
         while (!session.Complete && session.Offset < item.Size)
         {
@@ -85,11 +91,13 @@ public sealed class TransferClient(HttpClient http, Uri baseUri, string clientId
 
                 file.Position = start;
                 int length = (int)Math.Min(chunkSize, item.Size - start);
+                if (buffer.Length < length) buffer = new byte[length];
                 await file.ReadExactlyAsync(buffer.AsMemory(0, length), token);
                 progress?.Report(new(start, start, item.Size));
                 mustCheckOffset = true;
                 try
                 {
+                    long started = Clock.GetTimestamp();
                     var updated = await RequestAsync<TransferSession>(HttpMethod.Patch, "api/transfer/uploads/" + uploadId,
                         new ProgressContent(buffer, length, sent => progress?.Report(new(start + sent, start, item.Size)
                         {
@@ -97,19 +105,42 @@ public sealed class TransferClient(HttpClient http, Uri baseUri, string clientId
                         })), start, token);
                     ValidateSession(item, updated);
                     if (!updated.Complete && updated.Offset <= start) throw new HttpRequestException("服务器没有确认分块进度");
+                    if (!updated.Complete && length == chunkSize && updated.Offset == start + length)
+                    {
+                        // Count both sending and confirmation, with room for a doubled block before shrinking again.
+                        TimeSpan elapsed = Clock.GetElapsedTime(started);
+                        fastChunks = elapsed <= FastChunkTime ? fastChunks + 1 : 0;
+                        if (elapsed >= SlowChunkTime) chunkSize = Math.Max(MinChunkSize, chunkSize / 2);
+                        if (fastChunks == 2)
+                        {
+                            chunkSize = Math.Min(maxChunkSize, chunkSize * 2);
+                            fastChunks = 0;
+                        }
+                    }
                     return updated;
                 }
-                catch (TimeoutException)
+                catch (Exception ex) when (ex is TimeoutException || (length > InitialChunkSize && IsTransient(ex)))
                 {
-                    chunkSize = Math.Max(MinChunkSize, chunkSize / 2);
+                    // Some proxies close oversized requests before the client receives HTTP 413.
+                    chunkSize = Math.Max(MinChunkSize, length / 2);
                     throw;
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.RequestEntityTooLarge && length > InitialChunkSize)
+                {
+                    // A proxy can enforce a lower limit than the server advertises.
+                    maxChunkSize = chunkSize = Math.Max(InitialChunkSize, length / 2);
+                    throw new HttpRequestException("服务器拒绝较大的分块，已缩小分块", ex);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
                 {
                     conflict = ex;
                     throw new HttpRequestException(ex.Message, ex);
                 }
-            }, message => ReportRetry(message + " 将先查询服务器断点。"), token);
+            }, message =>
+            {
+                fastChunks = 0;
+                ReportRetry(message + " 将先查询服务器断点。");
+            }, token);
             ApplySession(item, session, checkpoint, progress);
         }
         if (!session.Complete)

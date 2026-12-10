@@ -331,6 +331,79 @@ public sealed class CloudDriveTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task FastConfirmationsGrowBlocksAndSlowConfirmationReducesThem()
+    {
+        const int mib = 1024 * 1024;
+        const int trailingBytes = 32768;
+        var item = CreateItem(38 * mib + trailingBytes);
+        var clock = new UploadClock();
+        var requestedLengths = new List<long>();
+        using var handler = new UploadServer
+        {
+            SuggestedChunkSize = 16 * mib,
+            BeforePatchBody = (length, _) =>
+            {
+                requestedLengths.Add(length);
+                return Task.CompletedTask;
+            },
+            BeforePatchResponse = (offset, _) =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(offset == 14 * mib ? 12 : 1));
+                return Task.CompletedTask;
+            }
+        };
+        using var http = new HttpClient(handler);
+        var client = new TransferClient(http, _server, Guid.NewGuid().ToString());
+        typeof(TransferClient).GetProperty("Clock", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(client, clock);
+
+        await client.UploadAsync(item, () => { }, null, CancellationToken.None);
+
+        Assert.True(item.CanShare);
+        Assert.Equal(new long[] { mib, mib, 2 * mib, 2 * mib, 4 * mib, 4 * mib, 8 * mib, 4 * mib, 4 * mib, 8 * mib, trailingBytes }, requestedLengths);
+        Assert.Equal(File.ReadAllBytes(item.UploadPath), handler.Data.ToArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedLargerBlockChecksOffsetAndRetriesWithSmallerBlock(bool connectionLost)
+    {
+        const int mib = 1024 * 1024;
+        const int trailingBytes = 32768;
+        var item = CreateItem(7 * mib + trailingBytes);
+        var requestedLengths = new List<long>();
+        using var handler = new UploadServer
+        {
+            SuggestedChunkSize = 8 * mib,
+            MaxPatchLength = connectionLost ? null : mib,
+            BeforePatchBody = (length, _) =>
+            {
+                requestedLengths.Add(length);
+                if (connectionLost && requestedLengths.Count == 3) throw new HttpRequestException("connection reset");
+                return Task.CompletedTask;
+            },
+            BeforeStatusResponse = (_, _) =>
+            {
+                Assert.Equal(new long[] { mib, mib, 2 * mib }, requestedLengths);
+                return Task.CompletedTask;
+            }
+        };
+        using var http = new HttpClient(handler);
+        var client = new TransferClient(http, _server, Guid.NewGuid().ToString());
+        typeof(TransferClient).GetProperty("Clock", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(client, new UploadClock());
+
+        await client.UploadAsync(item, () => { }, null, CancellationToken.None);
+
+        Assert.True(item.CanShare);
+        Assert.Equal(1, handler.StatusCount);
+        long[] expectedLengths = connectionLost
+            ? [mib, mib, 2 * mib, mib, mib, 2 * mib, mib + trailingBytes]
+            : [mib, mib, 2 * mib, mib, mib, mib, mib, mib, trailingBytes];
+        Assert.Equal(expectedLengths, requestedLengths);
+        Assert.Equal(File.ReadAllBytes(item.UploadPath), handler.Data.ToArray());
+    }
+
+    [Fact]
     public async Task PatchTimeoutKeepsTheConfirmedPrefixAndRetriesWithSmallerBlocks()
     {
         const int originalChunkSize = 1024 * 1024;
@@ -498,6 +571,14 @@ public sealed class CloudDriveTransferTests : IDisposable
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
+    private sealed class UploadClock : TimeProvider
+    {
+        private long _ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _ticks;
+        public void Advance(TimeSpan duration) => _ticks += duration.Ticks;
+    }
+
     private sealed class UploadServer : HttpMessageHandler
     {
         public const string ShareId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -508,6 +589,7 @@ public sealed class CloudDriveTransferTests : IDisposable
         public bool LoseFinalResponse { get; set; }
         public bool CommitThenConflict { get; set; }
         public int SuggestedChunkSize { get; init; } = 65536;
+        public long? MaxPatchLength { get; init; }
         public Func<long, CancellationToken, Task>? BeforePatchBody { get; init; }
         public Func<long, CancellationToken, Task>? BeforePatchResponse { get; init; }
         public Func<int, CancellationToken, Task>? BeforeStatusResponse { get; init; }
@@ -543,6 +625,8 @@ public sealed class CloudDriveTransferTests : IDisposable
                 Offsets.Add(offset);
                 var content = request.Content!;
                 if (BeforePatchBody != null) await BeforePatchBody(content.Headers.ContentLength!.Value, cancellationToken);
+                if (content.Headers.ContentLength > MaxPatchLength)
+                    return new(HttpStatusCode.RequestEntityTooLarge) { Content = new StringContent("") };
                 await content.CopyToAsync(Data, cancellationToken);
                 if (BeforePatchResponse != null) await BeforePatchResponse(offset, cancellationToken);
                 if (CommitThenConflict) { CommitThenConflict = false; return new(HttpStatusCode.Conflict) { Content = new StringContent("{}") }; }
