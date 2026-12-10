@@ -530,6 +530,17 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         bool previewBestPosition = false)
     {
         var settings = EnsureMotionAllowed();
+        if (!focus.FineOnly && focus.Method == FindFuncModel.FindMaxDiff
+            && (focus.Minimum < settings.Minimum || focus.Maximum > settings.Maximum))
+        {
+            // Use the connected motor's travel for this run only, including the coarse fallback.
+            int minimum = Math.Max(focus.Minimum, settings.Minimum);
+            int maximum = Math.Min(focus.Maximum, settings.Maximum);
+            if (minimum >= maximum)
+                throw new ArgumentException($"自动对焦模板范围 [{focus.Minimum},{focus.Maximum}] 与电机行程 [{settings.Minimum},{settings.Maximum}] 无可扫描的交集。");
+            log.Info($"[LocalAutoFocus] MotorRange=[{settings.Minimum},{settings.Maximum}] EffectiveRange=[{minimum},{maximum}]");
+            focus = focus with { Minimum = minimum, Maximum = maximum };
+        }
         focus.Validate();
         if (!float.IsFinite(exposure) || exposure <= 0 || !float.IsFinite(gain) || gain < 0)
             throw new ArgumentException("对焦曝光须为正有限值，增益须为非负有限值。");
@@ -573,6 +584,9 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
             progress?.Invoke(position, vid, value);
             return value;
         }, (position, _) => MoveForFocus(position, $"移动至最佳对焦位置 {position}"), token, () => watch.ElapsedMilliseconds, initialPosition);
+
+        if (result.Verification is { } fit)
+            log.Info(FormattableString.Invariant($"[LocalAutoFocus] Port={settings.Port} FitPosition={fit.Position} PredictedScore={fit.PredictedScore:R} MeasuredScore={fit.MeasuredScore:R} ScanBestPosition={fit.ScanBestPosition} ScanBestScore={fit.ScanBestScore:R} SelectedPosition={result.Position}"));
 
         if (vidMapping != null && focus.UseMotorReadbackForVid)
         {

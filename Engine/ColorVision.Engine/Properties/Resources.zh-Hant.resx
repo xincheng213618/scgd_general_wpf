@@ -7055,6 +7055,7 @@
   <data name="CameraFocusChart_Sample" xml:space="preserve"><value>位置 {0}　評價值 {1:G6}</value></data>
   <data name="CameraFocusChart_Best" xml:space="preserve"><value>最佳位置 {0}　評價值 {1:G6}</value></data>
   <data name="CameraFocusChart_BestWithVid" xml:space="preserve"><value>最佳位置 {0}　評價值 {1:G6}　VID {2:G8}</value></data>
+  <data name="CameraFocusChart_FitCheck" xml:space="preserve"><value>○ 擬合位置 {0}　預測 {1:G6}　實測 {2:G6}</value></data>
   <data name="CameraFocusChart_VideoReadout" xml:space="preserve"><value>FPS {0:F1} · 已顯示 {1:N0} 影格 · 清晰度 {2}</value></data>
   <data name="CameraFocusChart_CurrentVid" xml:space="preserve"><value>目前 VID {0:G8}</value></data>
   <data name="CameraFocusChart_CurrentPositionAndVid" xml:space="preserve"><value>電機位置 {0}　VID {1:G8}</value></data>
@@ -7096,6 +7097,8 @@
   <data name="CameraPanel_MotorEnablePowerHint" xml:space="preserve"><value>恢復馬達使能後，可在軟體中操作馬達。按一下「自動聚焦」開始自動對焦。</value></data>
   <data name="CameraPanel_MotorReadPosition" xml:space="preserve"><value>讀取</value></data>
   <data name="CameraPanel_MotorPosition" xml:space="preserve"><value>位置</value></data>
+  <data name="CameraPanel_SavePosition" xml:space="preserve"><value>儲存輸入的絕對位置</value></data>
+  <data name="CameraPanel_DeletePosition" xml:space="preserve"><value>刪除此位置</value></data>
   <data name="CameraPanel_VidTarget" xml:space="preserve"><value>目標 VID (mm)</value></data>
   <data name="CameraPanel_VidMove" xml:space="preserve"><value>按 VID 移動</value></data>
   <data name="CameraPanel_VidMoveHint" xml:space="preserve"><value>輸入帶正負號的 VID 毫米值，在設定的馬達移動區間內依映射換算並移動馬達。</value></data>

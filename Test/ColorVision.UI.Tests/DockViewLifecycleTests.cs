@@ -532,6 +532,82 @@ public sealed class DockViewLifecycleTests
     });
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HardwareFocusRoiFitsOnEntryAndReturnWithoutResettingManualZoom(bool completed)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new Scope();
+            using var camera = new DeviceCamera(Resource("focus-roi-viewport"));
+            DockViewManager.GetInstance().OpenView(camera.ViewRegistration);
+            var view = camera.View.ImageView;
+            var window = new Window { Content = camera.View, Width = 800, Height = 600, ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
+            using var full = LocalFlowFrame.Allocate(new LocalFrameMetadata { Width = 320, Height = 180, SourceBpp = 8, Channels = 1 }, 320 * 180, 0);
+            var manual = new Matrix(2, 0, 0, 2, 17, 23);
+            Guid session = Guid.NewGuid();
+            IntPtr pixels = Marshal.AllocHGlobal(96 * 96);
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                camera.PublishLocalPreview(full, null, forceDisplay: true);
+                Pump();
+                Matrix fullFit = view.Zoombox1.ContentMatrix;
+                view.Zoombox1.RestoreView(manual);
+
+                // Both callbacks arrive before the dispatcher displays the latest preview.
+                PublishRoi();
+                PublishRoi();
+                Pump();
+                Assert.Equal(96, Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource).PixelWidth);
+                Matrix roiFit = view.Zoombox1.ContentMatrix;
+                Assert.NotEqual(manual, roiFit);
+                Assert.NotEqual(fullFit, roiFit);
+                view.UpdateZoomAndScale();
+                Assert.Equal(roiFit, view.Zoombox1.ContentMatrix);
+
+                view.Zoombox1.RestoreView(manual);
+                PublishRoi();
+                Pump();
+                Assert.Equal(manual, view.Zoombox1.ContentMatrix);
+
+                // After cancellation the next ordinary capture supplies the restored image.
+                camera.PublishLocalPreview(full, null, forceDisplay: true, focusFrame: completed);
+                Pump();
+                Assert.Equal(320, Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource).PixelWidth);
+                Assert.Equal(fullFit, view.Zoombox1.ContentMatrix);
+                view.Zoombox1.RestoreView(manual);
+                camera.PublishLocalPreview(full, null, forceDisplay: true, focusFrame: true);
+                Pump();
+                Assert.Equal(manual, view.Zoombox1.ContentMatrix);
+
+                if (!completed)
+                {
+                    // Resumed video can display the full frame before the next still capture.
+                    session = Guid.NewGuid();
+                    PublishRoi();
+                    Pump();
+                    Assert.Equal(roiFit, view.Zoombox1.ContentMatrix);
+                    view.OpenImage(new WriteableBitmap(320, 180, 96, 96, PixelFormats.Gray8, null));
+                    Pump();
+                    view.Zoombox1.RestoreView(manual);
+                    camera.PublishLocalPreview(full, null, forceDisplay: true);
+                    Pump();
+                    Assert.Equal(manual, view.Zoombox1.ContentMatrix);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(pixels);
+                window.Close();
+            }
+
+            void PublishRoi() => camera.PublishLocalFocusPreview(new(pixels, 96, 96, 8, 1), 10, 1, session);
+        });
+    }
+
+    [Theory]
     [InlineData(8, 1, CVImageFlipMode.None)]
     [InlineData(8, 3, CVImageFlipMode.Y)]
     [InlineData(16, 1, CVImageFlipMode.X)]
@@ -675,6 +751,78 @@ public sealed class DockViewLifecycleTests
             var current = camera.View;
             Assert.NotSame(previous, current);
             Assert.Same(current.ImageView, pipeline.CaptureSession()?.View);
+        });
+    }
+
+    [Fact]
+    public void AbsoluteMotorPositionsAreExplicitPerCameraAndDoNotReplaceRelativeMoves()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new Scope();
+            string path = Assert.IsType<ConfigHandler>(ConfigService.Instance).ConfigFilePath;
+            using var camera = new DeviceCamera(Resource("motor-positions"));
+            camera.Config.MotorConfig.IsUseMotor = true;
+            var display = Assert.IsType<DisplayCamera>(camera.GetDisplayControl());
+            var capture = Assert.IsType<CameraCaptureControl>(display.FindName("Capture"));
+            var box = capture.AbsolutePositionBox;
+            void Save(string value)
+            {
+                box.Text = value;
+                capture.SavePositionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            try
+            {
+                camera.CameraBackend.SetLocalStatus(DeviceStatusType.Opened);
+                Pump();
+                Assert.Equal(Visibility.Collapsed, capture.AbsolutePositionPanel.Visibility);
+                capture.TextPos.Text = "-100";
+                capture.CheckBoxIsAbs.IsChecked = true;
+                Assert.Equal(Visibility.Visible, capture.AbsolutePositionPanel.Visibility);
+                Assert.Equal(Visibility.Collapsed, capture.TextPos.Visibility);
+                Assert.True(box.IsEditable);
+                box.ApplyTemplate();
+                var editor = Assert.IsAssignableFrom<TextBox>(box.Template.FindName("PART_EditableTextBox", box));
+                editor.Text = "250000";
+                Assert.True(capture.SavePositionButton.IsEnabled);
+                Assert.Empty(box.Items);
+                Save("invalid");
+                Save("2147483648");
+                Assert.Empty(box.Items);
+                Assert.False(capture.SavePositionButton.IsEnabled);
+                Save("250000");
+                Assert.False(capture.SavePositionButton.IsEnabled);
+                editor.Text = "25";
+                Assert.Equal("25", box.Text);
+                Assert.True(capture.SavePositionButton.IsEnabled);
+                box.SelectedItem = 250000;
+                Assert.Equal("250000", editor.Text);
+                Save("0");
+                Save("0250000");
+                Assert.Equal(new[] { 0, 250000 }, camera.DisplayConfig.SavedMotorPositions);
+                box.SelectedItem = 0;
+                Assert.Equal("0", box.Text);
+                box.SelectedItem = 250000;
+                Assert.Equal("250000", box.Text);
+
+                var row = (DockPanel)box.ItemTemplate.LoadContent();
+                row.DataContext = box.SelectedItem;
+                var remove = Assert.Single(row.Children.OfType<Button>());
+                remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal("250000", box.Text);
+                Assert.True(capture.SavePositionButton.IsEnabled);
+                Assert.Equal(0, Assert.Single(camera.DisplayConfig.SavedMotorPositions));
+                capture.CheckBoxIsAbs.IsChecked = false;
+                Assert.Equal("-100", capture.TextPos.Text);
+                Assert.Equal(Visibility.Visible, capture.TextPos.Visibility);
+
+                var reloaded = new ConfigHandler { ConfigFilePath = path };
+                reloaded.LoadConfigs();
+                var manager = reloaded.GetRequiredService<DisplayConfigManager>();
+                Assert.Equal(0, Assert.Single(manager.GetDisplayConfig<DisplayCameraConfig>(camera.Config.Code).SavedMotorPositions));
+                Assert.Empty(manager.GetDisplayConfig<DisplayCameraConfig>("other-camera").SavedMotorPositions);
+            }
+            finally { File.Delete(path); }
         });
     }
 

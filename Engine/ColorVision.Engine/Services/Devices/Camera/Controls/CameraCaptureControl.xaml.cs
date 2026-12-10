@@ -1,3 +1,5 @@
+using System;
+using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -7,6 +9,59 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
     public partial class CameraCaptureControl : UserControl
     {
         public CameraCaptureControl() => InitializeComponent();
+
+        internal event Action? SavedMotorPositionsChanged;
+
+        private void PositionModeChanged(object sender, RoutedEventArgs e)
+        {
+            bool absolute = CheckBoxIsAbs.IsChecked == true;
+            TextPos.Visibility = absolute ? Visibility.Collapsed : Visibility.Visible;
+            AbsolutePositionPanel.Visibility = absolute ? Visibility.Visible : Visibility.Collapsed;
+            if (absolute) UpdateSaveButton(AbsolutePositionBox.Text);
+        }
+
+        private void AbsolutePosition_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (e.OriginalSource is not TextBox editor) return;
+            string text = editor.Text;
+            // With autocomplete off, WPF keeps the old selection after typing and ignores a second click on it.
+            if (AbsolutePositionBox.SelectedItem is int selected && text != selected.ToString())
+            {
+                int caret = editor.CaretIndex;
+                AbsolutePositionBox.SelectedIndex = -1;
+                AbsolutePositionBox.Text = text;
+                editor.CaretIndex = caret;
+            }
+            UpdateSaveButton(text);
+        }
+
+        private void UpdateSaveButton(string text) =>
+            SavePositionButton.IsEnabled = int.TryParse(text, out int position) && !AbsolutePositionBox.Items.Contains(position);
+
+        private void SavePosition_Click(object sender, RoutedEventArgs e)
+        {
+            if (AbsolutePositionBox.ItemsSource is not ObservableCollection<int> positions ||
+                !int.TryParse(AbsolutePositionBox.Text, out int position) || positions.Contains(position)) return;
+
+            positions.Insert(0, position);
+            AbsolutePositionBox.SelectedItem = position;
+            UpdateSaveButton(AbsolutePositionBox.Text);
+            SavedMotorPositionsChanged?.Invoke();
+        }
+
+        private void DeletePosition_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (sender is not Button { DataContext: int position } ||
+                AbsolutePositionBox.ItemsSource is not ObservableCollection<int> positions) return;
+
+            // Removing the selected item must not clear or replace the pending move target.
+            string target = AbsolutePositionBox.Text;
+            if (!positions.Remove(position)) return;
+            AbsolutePositionBox.Text = target;
+            UpdateSaveButton(target);
+            SavedMotorPositionsChanged?.Invoke();
+        }
 
         internal bool IsHardwareFocusRoiTestSelected => HardwareFocusRoiTestCheckBox.IsEnabled && HardwareFocusRoiTestCheckBox.IsChecked == true;
 

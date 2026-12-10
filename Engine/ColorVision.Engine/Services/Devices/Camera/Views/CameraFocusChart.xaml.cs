@@ -41,7 +41,7 @@ public partial class CameraFocusChart : UserControl
 
     private const double VideoWindowSeconds = 30;
     private const double VideoSampleInterval = 0.2;
-    private readonly SortedDictionary<int, double> focusSamples = new();
+    private readonly List<Coordinates> focusSamples = new();
     private readonly Queue<Coordinates> videoSamples = new();
     private readonly Stopwatch videoClock = new();
     private readonly DispatcherTimer redrawTimer;
@@ -89,7 +89,7 @@ public partial class CameraFocusChart : UserControl
     internal void AddAutoFocusSample(int position, double score)
     {
         if (mode != ChartMode.AutoFocus || !focusRunning || !double.IsFinite(score)) return;
-        focusSamples[position] = score;
+        focusSamples.Add(new(position, score));
         ChartReadout.Text = FormatReadout("CameraFocusChart_Sample", position, score);
         ScheduleRedraw();
     }
@@ -99,7 +99,7 @@ public partial class CameraFocusChart : UserControl
         if (mode != ChartMode.AutoFocus || !focusRunning) return;
         focusRunning = false;
         bestFocus = result;
-        ChartReadout.Text = CameraFocusCurve.BestReadout(result);
+        ChartReadout.Text = CameraFocusCurve.CurveReadout(result);
         RefreshMotorVid(openWhenEntering: false);
         ScheduleRedraw();
     }
@@ -282,7 +282,8 @@ public partial class CameraFocusChart : UserControl
     {
         Height = ChartPanel.Visibility == Visibility.Visible ? mode switch
         {
-            ChartMode.AutoFocus => ChartDetailReadout.Visibility == Visibility.Visible ? 246 : 226,
+            ChartMode.AutoFocus => 226 + (ChartDetailReadout.Visibility == Visibility.Visible ? 20 : 0)
+                + (bestFocus?.Verification != null ? 20 : 0),
             ChartMode.Video when videoFocusEnabled => ChartDetailReadout.Visibility == Visibility.Visible ? 240 : 204,
             _ => double.NaN
         } : double.NaN;
@@ -314,7 +315,7 @@ public partial class CameraFocusChart : UserControl
         chart.Clear();
         Coordinates[] samples = mode == ChartMode.Video
             ? videoSamples.ToArray()
-            : focusSamples.Select(sample => new Coordinates(sample.Key, sample.Value)).ToArray();
+            : focusSamples.OrderBy(sample => sample.X).ToArray();
         CameraFocusCurve.AddSamples(chart, samples, showMarkers: mode == ChartMode.AutoFocus, bestFocus);
         if (mode == ChartMode.Video && samples.Length != 0)
         {

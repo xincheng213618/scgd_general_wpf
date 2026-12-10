@@ -50,7 +50,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
         internal CameraBackendState CameraBackend { get; }
         private readonly object previewSync = new();
         private readonly record struct PendingLocalPreview(ViewCamera View, MeasureResultImgModel? Model,
-            LocalCameraPreview Preview, bool Force, bool FocusFrame, MySqlConnectedEndpoint? Endpoint, Func<bool>? IsCurrent);
+            LocalCameraPreview Preview, bool Force, bool FocusFrame, MySqlConnectedEndpoint? Endpoint, Func<bool>? IsCurrent,
+            Guid? FocusRoiSession);
         private PendingLocalPreview? pendingPreview;
         private bool previewQueued;
         private long previewVersion;
@@ -60,7 +61,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
             => PublishLocalPreview(frame, LocalCameraPreview.Create, model, forceDisplay, focusFrame, databaseEndpoint, isCurrent);
 
         private void PublishLocalPreview<T>(T source, Func<T, LocalCameraPreview> createPreview, MeasureResultImgModel? model,
-            bool forceDisplay, bool focusFrame, MySqlConnectedEndpoint? databaseEndpoint = null, Func<bool>? isCurrent = null)
+            bool forceDisplay, bool focusFrame, MySqlConnectedEndpoint? databaseEndpoint = null, Func<bool>? isCurrent = null,
+            Guid? focusRoiSession = null)
         {
             ViewCamera? view = ExistingView;
             if (IsDisposed || !_view.IsVisible || Application.Current == null || view == null) return;
@@ -78,7 +80,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     if (IsDisposed || !_view.IsVisible || !ReferenceEquals(ExistingView, view) || version != Volatile.Read(ref previewVersion)) return;
                     if (databaseEndpoint != null && !OwnsResultDatabase(databaseEndpoint)) return;
                     if (isCurrent?.Invoke() == false) return;
-                    pendingPreview = new(view, model, preview, forceDisplay, focusFrame, databaseEndpoint, isCurrent);
+                    pendingPreview = new(view, model, preview, forceDisplay, focusFrame, databaseEndpoint, isCurrent, focusRoiSession);
                     if (previewQueued) return;
                     previewQueued = true;
                 }
@@ -94,7 +96,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     if (IsDisposed || !_view.IsVisible || pending is not { } update || !ReferenceEquals(ExistingView, update.View)) return;
                     if (update.IsCurrent?.Invoke() == false) return;
                     if (update.Endpoint != null && !OwnsResultDatabase(update.Endpoint)) return;
-                    try { update.View.ShowLocalResult(update.Model, update.Preview, update.Force, update.FocusFrame, update.Endpoint); }
+                    try { update.View.ShowLocalResult(update.Model, update.Preview, update.Force, update.FocusFrame, update.Endpoint, update.FocusRoiSession); }
                     catch (Exception ex) { MQTTServiceBase.log.Error("本地相机预览显示失败。", ex); }
                 });
             }

@@ -401,6 +401,44 @@ public class LocalCameraMotorTests
         new(EvaFunc.Tenengrad, method, 0, 1000, 100, 100, 0.5, 1, 0, 10000);
 
     [Theory]
+    [InlineData(0, 450, 450)]
+    [InlineData(500, 1000, 500)]
+    public void MaximumDifferenceUsesTheBestScanSampleWhenTheFitExceedsMotorTravel(int minimum, int maximum, int expected)
+    {
+        var config = Configuration();
+        config.MotorConfig.MinPosition = minimum;
+        config.MotorConfig.MaxPosition = maximum;
+        var motor = new FakeMotor
+        {
+            MoveResponse = position =>
+            {
+                Assert.InRange(position, minimum, maximum);
+                return cvErrorDefine.CV_ERR_SUCCESS;
+            }
+        };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: motor);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+
+        var result = session.AutoFocus(Settings(), 10, 1);
+
+        Assert.Null(result.Verification);
+        Assert.Equal(expected, result.Position);
+        Assert.Equal(expected, motor.Position);
+        Assert.Equal(1000000 - Math.Pow(expected - 463, 2), result.Score);
+    }
+
+    [Fact]
+    public void MaximumDifferenceRejectsADisjointTemplateBeforeMoving()
+    {
+        var motor = new FakeMotor();
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), Configuration(), motorNative: motor);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+
+        Assert.Throws<ArgumentException>(() => session.AutoFocus(Settings() with { Minimum = 1200, Maximum = 2000 }, 10, 1));
+        Assert.Equal(0, motor.Moves);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AutoFocusSwitchesTheNativeLiveSessionBeforeMovingTheMotor(bool previewRegistered)
@@ -605,6 +643,11 @@ public class LocalCameraMotorTests
         var updates = new List<(int Position, double? Score)>();
         var result = session.AutoFocus(Settings(), 10, 1, preview: frame => { Assert.Equal(16, frame.Bits); previews++; },
             progress: (position, _, score) => { Assert.Equal(native.Position, position); updates.Add((position, score)); });
+        var verification = Assert.IsType<LocalFocusVerification>(result.Verification);
+        Assert.Equal(463, verification.Position);
+        Assert.Equal((verification.Position, (double?)verification.MeasuredScore), updates[^2]);
+        Assert.Equal(verification.MeasuredScore, result.Score);
+        Assert.Equal(result.Samples, native.Moves);
         Assert.Equal(result.Samples, evaluations);
         Assert.Equal(evaluations, previews);
         Assert.Equal(result.Samples + 1, updates.Count(update => !update.Score.HasValue));
@@ -826,7 +869,9 @@ public class LocalCameraMotorTests
             }
             Assert.Equal(useReadback ? 2 : 1, operations.Count(operation => operation == "read"));
             Assert.Equal("read", operations[0]);
-            Assert.Equal($"move:{native.Position}", operations[useReadback ? ^2 : ^1]);
+            int lastAction = operations.Count - (useReadback ? 2 : 1);
+            if (!fineOnly) Assert.Equal("sample", operations[lastAction--]);
+            Assert.Equal($"move:{native.Position}", operations[lastAction]);
             if (useReadback) Assert.Equal("read", operations[^1]);
         }
         finally { File.Delete(path); }

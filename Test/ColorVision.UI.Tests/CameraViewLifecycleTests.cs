@@ -151,13 +151,45 @@ public sealed class CameraViewLifecycleTests
     });
 
     [Fact]
+    public void FocusCurveShowsTheVerifiedScoreAndKeepsRepeatedMeasurements() => StaTest.Run(() =>
+    {
+        var chart = new CameraFocusChart();
+        chart.BeginAutoFocus("Variance");
+        ((Button)chart.FindName("HideChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        chart.AddAutoFocusSample(80000, 28.5);
+        chart.AddAutoFocusSample(90000, 28.6);
+        chart.AddAutoFocusSample(80000, 28.4);
+        chart.CompleteAutoFocus(new LocalAutoFocusResult(90000, 28.6, 3, 100)
+        {
+            Verification = new(80000, 28.9, 28.4, 90000, 28.6)
+        });
+        ((Button)chart.FindName("ShowChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        string[] lines = ((TextBlock)chart.FindName("ChartReadout")).Text.Split('\n');
+        Assert.Contains("90000", lines[0]);
+        Assert.Contains(28.6.ToString("G6", CultureInfo.CurrentCulture), lines[0]);
+        Assert.Contains("80000", lines[1]);
+        Assert.Contains(28.9.ToString("G6", CultureInfo.CurrentCulture), lines[1]);
+        Assert.Contains(28.4.ToString("G6", CultureInfo.CurrentCulture), lines[1]);
+        var plot = Assert.IsType<WpfPlot>(((ContentControl)chart.FindName("PlotHost")).Content).Plot;
+        var curve = Assert.Single(plot.PlottableList.OfType<Scatter>());
+        Assert.Equal(new[] { 28.5, 28.4, 28.6 }, curve.Data.GetScatterPoints().Select(point => point.Y));
+        var markers = plot.PlottableList.OfType<Marker>().ToArray();
+        Assert.Equal((80000d, 28.4), (markers[0].Location.X, markers[0].Location.Y));
+        Assert.Equal((90000d, 28.6), (markers[1].Location.X, markers[1].Location.Y));
+    });
+
+    [Fact]
     public void CompletedFocusResultExportsAllFilesWhileHiddenAndKeepsExistingResults() => StaTest.Run(() =>
     {
         var chart = new CameraFocusChart();
         var panel = (Border)chart.FindName("ChartPanel");
         var hide = (Button)chart.FindName("HideChartButton");
         KeyValuePair<int, double>[] samples = [new(300, 4.25), new(200, 4.75), new(100, 3.5), new(200, 5.12345678912345)];
-        var best = new LocalAutoFocusResult(200, samples[^1].Value, samples.Length, 300) { VidPosition = 42 };
+        var best = new LocalAutoFocusResult(200, samples[^1].Value, samples.Length, 300)
+        {
+            VidPosition = 42, Verification = new(200, 5.5, samples[^1].Value, 200, 4.75)
+        };
         chart.BeginAutoFocus("Variance");
         hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         foreach (var sample in samples) chart.AddAutoFocusSample(sample.Key, sample.Value);

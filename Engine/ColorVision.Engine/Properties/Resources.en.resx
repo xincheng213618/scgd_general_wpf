@@ -6087,6 +6087,7 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraFocusChart_Sample" xml:space="preserve"><value>Position {0} · Score {1:G6}</value></data>
   <data name="CameraFocusChart_Best" xml:space="preserve"><value>Best position {0} · Score {1:G6}</value></data>
   <data name="CameraFocusChart_BestWithVid" xml:space="preserve"><value>Best position {0} · Score {1:G6} · VID {2:G8}</value></data>
+  <data name="CameraFocusChart_FitCheck" xml:space="preserve"><value>○ Fit {0} · Predicted {1:G6} · Measured {2:G6}</value></data>
   <data name="CameraFocusChart_VideoReadout" xml:space="preserve"><value>FPS {0:F1} · {1:N0} frames shown · Sharpness {2}</value></data>
   <data name="CameraFocusChart_CurrentVid" xml:space="preserve"><value>Current VID {0:G8}</value></data>
   <data name="CameraFocusChart_CurrentPositionAndVid" xml:space="preserve"><value>Motor position {0} · VID {1:G8}</value></data>
@@ -6128,6 +6129,8 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraPanel_MotorEnablePowerHint" xml:space="preserve"><value>Enable the motor to control it in software. Select Autofocus to start autofocus.</value></data>
   <data name="CameraPanel_MotorReadPosition" xml:space="preserve"><value>Read</value></data>
   <data name="CameraPanel_MotorPosition" xml:space="preserve"><value>Position</value></data>
+  <data name="CameraPanel_SavePosition" xml:space="preserve"><value>Save the entered absolute position</value></data>
+  <data name="CameraPanel_DeletePosition" xml:space="preserve"><value>Delete this position</value></data>
   <data name="CameraPanel_VidTarget" xml:space="preserve"><value>Target VID (mm)</value></data>
   <data name="CameraPanel_VidMove" xml:space="preserve"><value>Move to VID</value></data>
   <data name="CameraPanel_VidMoveHint" xml:space="preserve"><value>Enter a signed distance in millimeters. The mapping is solved within the configured motor range.</value></data>

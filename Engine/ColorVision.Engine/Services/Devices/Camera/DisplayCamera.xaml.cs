@@ -126,6 +126,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
         }
         private int _vidJogSpeed = 10000;
 
+        [Browsable(false)]
+        public ObservableCollection<int> SavedMotorPositions { get; } = [];
+
         [LocalizedDisplayName(nameof(Properties.Resources.Camera_RoiRegion))]
         public Rect LocalVideoRoi
         {
@@ -400,6 +403,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.AutoFocusButton.Click += AutoFocus_Click;
             Capture.FineFocusButton.Click += (sender, _) => StartAutoFocus(sender, fineOnly: true);
             Capture.EditFocusButton.Click += EditAutoFocus;
+            Capture.SavedMotorPositionsChanged += SaveDisplayConfig;
             Capture.MoveButton.Click += Move_Click;
             Capture.MoveToVidButton.Click += MoveToVid_Click;
             Capture.JogLeftButton.Click += JogMotor_Click;
@@ -1488,8 +1492,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void Move_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not Button button || !int.TryParse(Capture.TextPos.Text, out int pos)) return;
-            bool absolute = Capture.CheckBoxIsAbs.IsChecked ?? true;
+            bool absolute = Capture.CheckBoxIsAbs.IsChecked == true;
+            string target = absolute ? Capture.AbsolutePositionBox.Text : Capture.TextPos.Text;
+            if (sender is not Button button || !int.TryParse(target, out int pos)) return;
             MsgRecord record = Device.MoveMotorAndCaptureLocally(pos, absolute);
             TrackPanelOperation(record);
             ServicesHelper.SendCommand(button, record);
@@ -1944,7 +1949,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private static void SaveDisplayConfig()
         {
-            ConfigHandler.GetInstance().Save<DisplayConfigManager>();
+            ConfigService.Instance.Save<DisplayConfigManager>();
         }
 
         private static void SaveLocalPreferences()

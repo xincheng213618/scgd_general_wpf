@@ -2846,6 +2846,7 @@
   <data name="CameraFocusChart_Sample" xml:space="preserve"><value>位置 {0}　评价值 {1:G6}</value></data>
   <data name="CameraFocusChart_Best" xml:space="preserve"><value>最佳位置 {0}　评价值 {1:G6}</value></data>
   <data name="CameraFocusChart_BestWithVid" xml:space="preserve"><value>最佳位置 {0}　评价值 {1:G6}　VID {2:G8}</value></data>
+  <data name="CameraFocusChart_FitCheck" xml:space="preserve"><value>○ 拟合位置 {0}　预测 {1:G6}　实测 {2:G6}</value></data>
   <data name="CameraFocusChart_CurrentVid" xml:space="preserve"><value>当前 VID {0:G8}</value></data>
   <data name="CameraFocusChart_CurrentPositionAndVid" xml:space="preserve"><value>电机位置 {0}　VID {1:G8}</value></data>
   <data name="CameraFocusChart_VideoReadout" xml:space="preserve"><value>FPS {0:F1} · 已显示 {1:N0} 帧 · 清晰度 {2}</value></data>
@@ -2887,6 +2888,8 @@
   <data name="CameraPanel_MotorEnablePowerHint" xml:space="preserve"><value>恢复电机使能后，可在软件中操作电机。点击「自动聚焦」开始自动对焦。</value></data>
   <data name="CameraPanel_MotorReadPosition" xml:space="preserve"><value>读取</value></data>
   <data name="CameraPanel_MotorPosition" xml:space="preserve"><value>位置</value></data>
+  <data name="CameraPanel_SavePosition" xml:space="preserve"><value>保存输入的绝对位置</value></data>
+  <data name="CameraPanel_DeletePosition" xml:space="preserve"><value>删除此位置</value></data>
   <data name="CameraPanel_VidTarget" xml:space="preserve"><value>目标 VID (mm)</value></data>
   <data name="CameraPanel_VidMove" xml:space="preserve"><value>按 VID 移动</value></data>
   <data name="CameraPanel_VidMoveHint" xml:space="preserve"><value>输入带符号的 VID 毫米值，在配置的电机移动区间内按映射换算并移动电机。</value></data>

@@ -151,10 +151,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             return bitmap;
         }
 
-        public void Show(ImageView view, bool copyBitmap = true)
+        public bool Show(ImageView view, bool copyBitmap = true, bool fitToView = false)
         {
-            bool fit = view.ViewBitmapSource == null;
-            string? userSelectedLayerId = fit ? null : view.UserSelectedLayerId;
+            bool empty = view.ViewBitmapSource == null;
+            string? userSelectedLayerId = empty ? null : view.UserSelectedLayerId;
             view.ReleaseImageContent();
             view.IEditorToolFactory.ApplyImageOpenTools(null);
             view.SetLayerController(null);
@@ -165,14 +165,16 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             var fileOpen = view.ImageOpenCompletion;
             view.OpenImage(display);
             if (!view.IsCurrentImageRevision(revision + 1) || view.ContentVersion != contentVersion + 1
-                || !ReferenceEquals(view.ViewBitmapSource, display) || !ReferenceEquals(view.ImageOpenCompletion, fileOpen)) return;
+                || !ReferenceEquals(view.ViewBitmapSource, display) || !ReferenceEquals(view.ImageOpenCompletion, fileOpen)) return false;
             var openers = view.IEditorToolFactory.IImageOpens;
             CVRawOpen? rawOpener = openers.GetValueOrDefault(".cvraw") as CVRawOpen ?? openers.GetValueOrDefault(".cvcie") as CVRawOpen;
             if (Metadata.Width == Bitmap.PixelWidth && Metadata.Height == Bitmap.PixelHeight
                 && Metadata.SourceBpp is 8 or 16 && Metadata.Channels is 1 or 3 && rawOpener != null
-                && !rawOpener.TryAttachCapturedRaw(view, this, userSelectedLayerId)) return;
-            if (fit) view.UpdateZoomAndScale();
+                && !rawOpener.TryAttachCapturedRaw(view, this, userSelectedLayerId)) return false;
+            if (fitToView) view.UpdateLayout();
+            if (empty || fitToView) view.UpdateZoomAndScale();
             view.SetImageParameterRecord(Parameters);
+            return true;
         }
     }
 }

@@ -61,8 +61,12 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
     }
 }
 
+internal sealed record LocalFocusVerification(int Position, double PredictedScore, double MeasuredScore,
+    int ScanBestPosition, double ScanBestScore);
+
 internal sealed record LocalAutoFocusResult(int Position, double Score, int Samples, long TotalTime)
 {
+    internal LocalFocusVerification? Verification { get; init; }
     internal int? ActualPosition { get; init; }
     internal int MotorPosition => ActualPosition ?? Position;
     internal double? VidPosition { get; init; }
@@ -83,6 +87,7 @@ internal static class LocalAutoFocusSearch
         int bestPosition = settings.Minimum, samples = 0;
         int? motorPosition = initialPosition;
         double bestScore = double.NegativeInfinity;
+        LocalFocusVerification? verification = null;
         double AcquireSample(int position, int remaining)
         {
             double score = sample(position, remaining);
@@ -199,13 +204,22 @@ internal static class LocalAutoFocusSearch
         }
         else if (settings.Method == FindFuncModel.FindMaxDiff)
         {
-            // The native master scans both stages from the lower bound and fits only the fine samples.
+            // Keep the native scan grids. Only the fine samples contribute to the fitted peak.
             var coarse = ScanLegacy(settings.Minimum, settings.Maximum, settings.InitialStep);
             (bestPosition, bestScore) = coarse.MaxBy(point => point.Score);
             int minimum = (int)Math.Max(settings.Minimum, (long)bestPosition - settings.InitialStep);
             int maximum = (int)Math.Min(settings.Maximum, (long)bestPosition + settings.InitialStep);
             var fine = ScanLegacy(minimum, maximum, settings.FineStep * settings.Reduction);
-            if (FitLegacyPeak(fine, minimum, maximum) is { } fitted) (bestPosition, bestScore) = fitted;
+            var fineBest = fine.MaxBy(point => point.Score);
+            if (fineBest.Score > bestScore) (bestPosition, bestScore) = fineBest;
+
+            if (FitFinePeak(fine, minimum, maximum, settings) is { } fitted)
+            {
+                // Always capture a new frame, even when a scan already visited the fitted position.
+                double score = AcquireSample(fitted.Position, Remaining());
+                verification = new(fitted.Position, fitted.Score, score, bestPosition, bestScore);
+                if (score > bestScore) (bestPosition, bestScore) = (fitted.Position, score);
+            }
         }
         else if (settings.Method == FindFuncModel.FindDichotomy)
         {
@@ -236,18 +250,21 @@ internal static class LocalAutoFocusSearch
             }
         }
         if (bestScore <= settings.MinimumScore) throw new InvalidOperationException($"自动对焦未达到最低评价值 {settings.MinimumScore}，最高评价值为 {bestScore}。");
-        move(bestPosition, Remaining());
+        // A winning verification or the last fine sample has already positioned the motor.
+        if (settings.FineOnly || settings.Method != FindFuncModel.FindMaxDiff || motorPosition != bestPosition)
+            move(bestPosition, Remaining());
         Remaining();
-        return new(bestPosition, bestScore, samples, elapsed());
+        return new(bestPosition, bestScore, samples, elapsed()) { Verification = verification };
     }
 
-    private static (int Position, double Score)? FitLegacyPeak(List<(int Position, double Score)> points, int minimum, int maximum)
+    private static (int Position, double Score)? FitFinePeak(List<(int Position, double Score)> points,
+        int fineMinimum, int fineMaximum, LocalAutoFocusSettings settings)
     {
         if (points.Count < 3) return null;
 
         // Center and scale the coordinate before solving the same quadratic least-squares fit as the native code.
-        double scale = ((long)maximum - minimum) / 2d;
-        double center = minimum + scale;
+        double scale = ((long)fineMaximum - fineMinimum) / 2d;
+        double center = fineMinimum + scale;
         double scoreOrigin = points[0].Score;
         var matrix = new double[points.Count, 3];
         var values = new double[points.Count, 1];
@@ -267,8 +284,11 @@ internal static class LocalAutoFocusSearch
         if (!Cv2.Solve(design, input, coefficients, DecompTypes.QR)) return null;
         double linear = coefficients.At<double>(1, 0);
         double quadratic = coefficients.At<double>(2, 0);
+        if (!(quadratic < 0)) return null;
+
+        // A peak may lie outside the fine scan. Check the full allowed range before truncating.
         double peak = center - linear / (2 * quadratic) * scale;
-        if (!(peak > minimum && peak < maximum)) return null;
+        if (!(peak >= settings.Minimum && peak <= settings.Maximum)) return null;
 
         int target = (int)peak;
         double offset = (target - center) / scale;

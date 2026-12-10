@@ -20,6 +20,14 @@ internal static class CameraFocusCurve
         ? string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_BestWithVid"), result.MotorPosition, result.Score, vid)
         : string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_Best"), result.MotorPosition, result.Score);
 
+    internal static string CurveReadout(LocalAutoFocusResult result)
+    {
+        string best = BestReadout(result);
+        if (result.Verification is not { } fit) return best;
+        return best + "\n" + string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_FitCheck"),
+            fit.Position, fit.PredictedScore, fit.MeasuredScore);
+    }
+
     internal static void ConfigureAxes(Plot chart, bool video)
     {
         string xLabel = EngineLocalization.Get(video ? "CameraFocusChart_Seconds" : "CameraFocusChart_Position");
@@ -39,6 +47,8 @@ internal static class CameraFocusCurve
             curve.Color = Color.FromHex("#3196CE");
             curve.MarkerSize = showMarkers || samples.Length == 1 ? 4 : 0;
         }
+        if (bestFocus?.Verification is { } fit)
+            chart.Add.Marker(fit.Position, fit.MeasuredScore, MarkerShape.OpenCircle, 14, Color.FromHex("#008F83"));
         if (bestFocus != null)
             chart.Add.Marker(bestFocus.Position, bestFocus.Score, MarkerShape.FilledCircle, 9, Colors.Orange);
 
@@ -50,7 +60,7 @@ internal static class CameraFocusCurve
     {
         using var plot = new Plot();
         SpectrumPlotStyle.ApplyTheme(plot, dark: false);
-        string heading = $"{Title(evaluation)} · {deviceCode}\n{BestReadout(bestFocus)}";
+        string heading = $"{Title(evaluation)} · {deviceCode}\n{CurveReadout(bestFocus)}";
         plot.Title(heading, 18);
         plot.Axes.Title.Label.FontName = Fonts.Detect(heading);
         ConfigureAxes(plot, video: false);

@@ -322,9 +322,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
             bool previewBestPosition = false)
         {
             settings = settings with { UseMotorReadbackForVid = DisplayConfig.UseMotorReadbackForVid };
+            // Preview delivery coalesces frames. Tag the whole ROI run, not just its first callback.
+            Guid? focusRoiSession = settings.UseHardwareFocusRoiTest ? Guid.NewGuid() : null;
             Action<LocalAutoFocusFrame>? preview = showProgress ? source =>
             {
-                if (!stop.IsCancellationRequested) PublishLocalFocusPreview(source, exposure, gain);
+                if (!stop.IsCancellationRequested) PublishLocalFocusPreview(source, exposure, gain, focusRoiSession);
             } : null;
             string evaluation = settings.Evaluation.ToString();
             if (showProgress) DispatchFocusView(view => view.FocusChart.BeginAutoFocus(evaluation));
@@ -367,7 +369,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             });
         }
 
-        internal void PublishLocalFocusPreview(LocalAutoFocusFrame source, float exposure, float gain)
+        internal void PublishLocalFocusPreview(LocalAutoFocusFrame source, float exposure, float gain, Guid? focusRoiSession = null)
         {
             if (IsDisposed || ExistingView == null) return;
             if (source.Pixels == IntPtr.Zero || source.Width <= 0 || source.Height <= 0 || source.Bits is not (8 or 16) || source.Channels is not (1 or 3))
@@ -381,7 +383,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             };
             PublishLocalPreview((Pixels: source.Pixels, Length: length, Metadata: metadata),
                 static raw => LocalCameraPreview.CreateFromBorrowedRaw(raw.Pixels, raw.Length, raw.Metadata),
-                null, forceDisplay: true, focusFrame: true);
+                null, forceDisplay: true, focusFrame: true, focusRoiSession: focusRoiSession);
         }
 
         internal MsgRecord AutoExposeLocally(CalibrationParam? calibration)

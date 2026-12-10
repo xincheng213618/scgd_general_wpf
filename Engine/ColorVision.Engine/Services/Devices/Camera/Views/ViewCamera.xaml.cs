@@ -26,6 +26,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media.Imaging;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Views
 {
@@ -41,6 +42,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         private CameraPseudoColorRangePreference? _pseudoColorRangePreference;
         private bool _initializationStarted;
         private LocalCameraPreview? localPreview;
+        private Guid? displayedFocusRoiSession;
         private int localPreviewResultId = -1;
         private DeviceCamera? localPreviewOwner;
         private MySqlConnectedEndpoint? localPreviewEndpoint;
@@ -226,6 +228,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         private async void listView1_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (IsDisposed || updatingLocalSelection || !ReferenceEquals(e.Source, listView1)) return;
+            displayedFocusRoiSession = null;
             long version = BeginPreviewSelection();
             FocusChart.ClearCompletedAutoFocus();
 
@@ -365,7 +368,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         }
 
         internal void ShowLocalResult(MeasureResultImgModel? model, LocalCameraPreview preview, bool forceDisplay, bool focusFrame,
-            MySqlConnectedEndpoint? databaseEndpoint = null)
+            MySqlConnectedEndpoint? databaseEndpoint = null, Guid? focusRoiSession = null)
         {
             if (IsDisposed || !Device.ViewRegistration.IsVisible) return;
             bool keepVideo = Device.DisplayConfig.IsLocalVideoOpen;
@@ -396,7 +399,13 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             {
                 BeginPreviewSelection();
                 if (!focusFrame) FocusChart.ClearCompletedAutoFocus();
-                preview.Show(ImageView);
+                // A resumed video may already have displayed and fitted the restored full frame.
+                bool fitToView = focusRoiSession.HasValue
+                    ? focusRoiSession != displayedFocusRoiSession
+                    : displayedFocusRoiSession.HasValue && ImageView.ViewBitmapSource is BitmapSource previous
+                        && (previous.PixelWidth != preview.Bitmap.PixelWidth || previous.PixelHeight != preview.Bitmap.PixelHeight);
+                if (preview.Show(ImageView, fitToView: fitToView))
+                    displayedFocusRoiSession = focusRoiSession;
             }
         }
 
