@@ -156,8 +156,8 @@ public sealed class CameraViewLifecycleTests
         var chart = new CameraFocusChart();
         var panel = (Border)chart.FindName("ChartPanel");
         var hide = (Button)chart.FindName("HideChartButton");
-        var samples = new OrderedDictionary<int, double> { [300] = 4.25, [200] = 5.12345678912345, [100] = 3.5 };
-        var best = new LocalAutoFocusResult(200, samples[200], 3, 300) { VidPosition = 42 };
+        KeyValuePair<int, double>[] samples = [new(300, 4.25), new(200, 4.75), new(100, 3.5), new(200, 5.12345678912345)];
+        var best = new LocalAutoFocusResult(200, samples[^1].Value, samples.Length, 300) { VidPosition = 42 };
         chart.BeginAutoFocus("Variance");
         hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         foreach (var sample in samples) chart.AddAutoFocusSample(sample.Key, sample.Value);
@@ -184,7 +184,7 @@ public sealed class CameraViewLifecycleTests
             Assert.Equal("previous release", File.ReadAllText(legacy));
             Assert.Equal(2, Directory.GetDirectories(day).Length);
             Assert.Equal(3, Directory.GetFiles(path).Length);
-            Assert.Equal(new[] { "MotorPosition,Sharpness", "300,4.25", "200,5.12345678912345", "100,3.5" },
+            Assert.Equal(new[] { "MotorPosition,Sharpness", "300,4.25", "200,4.75", "100,3.5", "200,5.12345678912345" },
                 File.ReadAllLines(Path.Combine(path, "FocusSamples.csv")));
 
             BitmapFrame curve = LoadPng("FocusCurve.png");

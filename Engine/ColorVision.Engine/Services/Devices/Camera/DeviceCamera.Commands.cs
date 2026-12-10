@@ -268,7 +268,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             MQTTServiceBase.log.Info($"[LocalAutoFocus] Template Name={template.Name} Id={template.Id}");
             return RunLocalCommand("AutoFocus", () =>
             {
-                OrderedDictionary<int, double>? curve = captureEvidence || saveResult ? new() : null;
+                List<KeyValuePair<int, double>>? curve = captureEvidence || saveResult ? new() : null;
                 LocalAutoFocusResult result = ExecuteLocalAutoFocus(settings, exposure, gain, stop, showProgress: true, evidenceSamples: curve);
                 stop.ThrowIfCancellationRequested();
                 LocalCameraCaptureResult capture = LocalCameraCaptureService.Capture(new LocalCameraCaptureRequest
@@ -318,7 +318,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         internal bool HasVisibleCameraView => _view is { IsVisible: true, Current: ViewCamera };
 
         internal LocalAutoFocusResult ExecuteLocalAutoFocus(LocalAutoFocusSettings settings, float exposure, float gain,
-            CancellationToken stop = default, bool showProgress = false, IDictionary<int, double>? evidenceSamples = null,
+            CancellationToken stop = default, bool showProgress = false, List<KeyValuePair<int, double>>? evidenceSamples = null,
             bool previewBestPosition = false)
         {
             settings = settings with { UseMotorReadbackForVid = DisplayConfig.UseMotorReadbackForVid };
@@ -335,7 +335,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     if (!score.HasValue) PublishLocalMotorPosition(position, vid);
                     else
                     {
-                        if (evidenceSamples != null) evidenceSamples[position] = score.Value;
+                        evidenceSamples?.Add(new(position, score.Value));
                         if (showProgress) DispatchFocusView(view => view.FocusChart.AddAutoFocusSample(position, score.Value));
                     }
                 }, previewBestPosition: previewBestPosition);

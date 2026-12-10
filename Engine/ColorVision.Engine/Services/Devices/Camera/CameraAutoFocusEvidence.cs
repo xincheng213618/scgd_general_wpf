@@ -17,11 +17,11 @@ namespace ColorVision.Engine.Services.Devices.Camera;
 public sealed class CameraAutoFocusEvidence
 {
     private readonly LocalAutoFocusResult result;
-    private readonly IReadOnlyDictionary<int, double> samples;
+    private readonly IReadOnlyCollection<KeyValuePair<int, double>> samples;
     private readonly string deviceCode;
     private readonly string evaluation;
 
-    internal CameraAutoFocusEvidence(BitmapSource frame, LocalAutoFocusResult result, IReadOnlyDictionary<int, double> samples,
+    internal CameraAutoFocusEvidence(BitmapSource frame, LocalAutoFocusResult result, IReadOnlyCollection<KeyValuePair<int, double>> samples,
         string deviceCode, string evaluation)
     {
         Frame = frame;

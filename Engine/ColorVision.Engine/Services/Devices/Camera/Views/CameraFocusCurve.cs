@@ -46,7 +46,7 @@ internal static class CameraFocusCurve
     }
 
     internal static void RenderPng(string path, string deviceCode, string evaluation,
-        IReadOnlyDictionary<int, double> samples, LocalAutoFocusResult bestFocus)
+        IEnumerable<KeyValuePair<int, double>> samples, LocalAutoFocusResult bestFocus)
     {
         using var plot = new Plot();
         SpectrumPlotStyle.ApplyTheme(plot, dark: false);

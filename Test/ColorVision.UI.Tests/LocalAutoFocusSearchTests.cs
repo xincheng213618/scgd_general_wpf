@@ -6,7 +6,6 @@ namespace ColorVision.UI.Tests;
 public class LocalAutoFocusSearchTests
 {
     [Theory]
-    [InlineData(FindFuncModel.FindMaxDiff)]
     [InlineData(FindFuncModel.FindDichotomy)]
     [InlineData(FindFuncModel.FindMaxSearch)]
     public void SearchStaysWithinTravelAndFinishesAtTheBestSample(FindFuncModel method)
@@ -96,52 +95,56 @@ public class LocalAutoFocusSearchTests
             initialPosition: 1001));
     }
 
-    [Theory]
-    [InlineData("parabola")]
-    [InlineData("gaussian")]
-    [InlineData("asymmetric")]
-    [InlineData("multiple")]
-    public void InterpolationKeepsGlobalCoarseCoverageAndReturnsAVerifiedPeak(string curve)
+    [Fact]
+    public void MaximumDifferenceUsesTheMasterScanAndMovesToTheTruncatedFineFit()
     {
-        const int peak = 405321;
         var settings = LocalCameraMotorTests.Settings() with
         {
-            Minimum = 300000, Maximum = 450000, InitialStep = 5000, FineStep = 2000, Reduction = 0.3, StopStep = 200
+            Minimum = 0, Maximum = 650, InitialStep = 100, FineStep = 100, Reduction = 0.3, StopStep = 40,
+            EarlyStopRatio = 0.95, EarlyStopCount = 2
         };
-        var measured = new Dictionary<int, double>();
-        double Score(int position)
-        {
-            double delta = position - peak;
-            return curve switch
-            {
-                "parabola" => 1e12 - delta * delta,
-                "gaussian" => 1000 * Math.Exp(-Math.Pow(delta / 11000, 2)),
-                "asymmetric" => 1000 * Math.Exp(-Math.Pow(delta / (delta < 0 ? 8000 : 18000), 2)),
-                _ => Math.Max(1000 * Math.Exp(-Math.Pow(delta / 11000, 2)), 900 * Math.Exp(-Math.Pow((position - 335000) / 5000.0, 2)))
-            };
-        }
+        var sampled = new List<int>();
         int finalPosition = -1;
-        var result = LocalAutoFocusSearch.Run(settings, (position, _) =>
+        var result = LocalAutoFocusSearch.Run(settings, (position, remaining) =>
         {
-            Assert.True(measured.TryAdd(position, Score(position)), "A fixed position was acquired twice in one search.");
-            return measured[position];
-        }, (position, _) => finalPosition = position);
-        for (int position = settings.Minimum; position <= settings.Maximum; position += settings.InitialStep)
-            Assert.Contains(position, measured.Keys);
+            Assert.InRange(remaining, 1, settings.Timeout);
+            sampled.Add(position);
+            double score = 1000 - Math.Pow(position - 183.75, 2) / 100;
+            // The last fine sample shifts the fit away from the three points around the peak.
+            return position == 280 ? score + 40 : score;
+        }, (position, _) => finalPosition = position, initialPosition: 650);
+
+        Assert.Equal([0, 100, 200, 300, 400, 500, 600, 100, 130, 160, 190, 220, 250, 280], sampled);
+        Assert.Equal(sampled.Count, result.Samples);
+        Assert.Equal(191, result.Position);
+        Assert.DoesNotContain(result.Position, sampled);
         Assert.Equal(result.Position, finalPosition);
-        Assert.Equal(measured[result.Position], result.Score);
-        Assert.Equal(measured.Values.Max(), result.Score);
-        Assert.InRange(Math.Abs(result.Position - peak), 0, settings.StopStep);
+        Assert.Equal(995.810354, result.Score, precision: 6);
+    }
+
+    [Fact]
+    public void MaximumDifferenceKeepsTheCoarsePeakWhenTheFitIsOutsideTheFineRange()
+    {
+        var settings = LocalCameraMotorTests.Settings() with
+        {
+            Minimum = 0, Maximum = 650, InitialStep = 100, FineStep = 100, Reduction = 0.3
+        };
+        int finalPosition = -1;
+        var result = LocalAutoFocusSearch.Run(settings, (position, _) => 1000 - Math.Pow(position - 700, 2) / 1000,
+            (position, _) => finalPosition = position);
+
+        Assert.Equal(600, result.Position);
+        Assert.Equal(990, result.Score);
+        Assert.Equal(result.Position, finalPosition);
     }
 
     [Theory]
-    [InlineData(FindFuncModel.FindMaxDiff, 60000, 80000, 125000)]
-    [InlineData(FindFuncModel.FindMaxDiff, 175000, 95000, 180000)]
-    [InlineData(FindFuncModel.FindMaxSearch, 60000, 80000, 125000)]
-    public void BracketedCoarsePeakStopsTheScanFromTheNearerEnd(FindFuncModel method, int start, int lowest, int highest)
+    [InlineData(60000, 80000, 125000)]
+    [InlineData(175000, 95000, 180000)]
+    public void BracketedMaximumSearchPeakStopsTheCoarseScanFromTheNearerEnd(int start, int lowest, int highest)
     {
         const int peak = 110300;
-        var settings = LocalCameraMotorTests.Settings(method) with
+        var settings = LocalCameraMotorTests.Settings(FindFuncModel.FindMaxSearch) with
         {
             Minimum = 80000, Maximum = 180000, InitialStep = 5000, FineStep = 2000, Reduction = 0.3, StopStep = 200,
             EarlyStopRatio = 0.5, EarlyStopCount = 2
@@ -161,7 +164,7 @@ public class LocalAutoFocusSearchTests
     [Fact]
     public void EarlyStopKeepsFullCoverageWhenThePeakIsNotBracketed()
     {
-        var settings = LocalCameraMotorTests.Settings() with { EarlyStopRatio = 0.5, EarlyStopCount = 2 };
+        var settings = LocalCameraMotorTests.Settings(FindFuncModel.FindMaxSearch) with { EarlyStopRatio = 0.5, EarlyStopCount = 2 };
         var sampled = new List<int>();
         var result = LocalAutoFocusSearch.Run(settings, (position, _) =>
         {
@@ -177,7 +180,7 @@ public class LocalAutoFocusSearchTests
     [Fact]
     public void ReverseCoarseScanPreservesTheGridWhenTheLastIntervalIsShorter()
     {
-        var settings = LocalCameraMotorTests.Settings() with { Minimum = -100, Maximum = 175, InitialStep = 100 };
+        var settings = LocalCameraMotorTests.Settings(FindFuncModel.FindMaxSearch) with { Minimum = -100, Maximum = 175, InitialStep = 100 };
         var sampled = new List<int>();
         LocalAutoFocusSearch.Run(settings, (position, _) =>
         {

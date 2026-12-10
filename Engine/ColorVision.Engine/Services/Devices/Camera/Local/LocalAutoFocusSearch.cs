@@ -1,6 +1,7 @@
 using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using cvColorVision;
+using OpenCvSharp;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,7 +17,7 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
     internal bool UseMotorReadbackForVid { get; init; } = true;
     internal bool UseHardwareFocusRoiTest { get; init; }
 
-    // 0 disables early stopping. Otherwise a full-range coarse scan ends once the peak is bracketed:
+    // In FindMaxSearch, 0 disables early stopping. Otherwise the coarse scan ends once the peak is bracketed:
     // an earlier sample and EarlyStopCount consecutive later samples score below EarlyStopRatio × peak.
     internal double EarlyStopRatio { get; init; }
     internal int EarlyStopCount { get; init; } = 2;
@@ -82,17 +83,23 @@ internal static class LocalAutoFocusSearch
         int bestPosition = settings.Minimum, samples = 0;
         int? motorPosition = initialPosition;
         double bestScore = double.NegativeInfinity;
+        double AcquireSample(int position, int remaining)
+        {
+            double score = sample(position, remaining);
+            motorPosition = position;
+            Remaining();
+            if (!double.IsFinite(score)) throw new InvalidOperationException("自动对焦返回了无效清晰度评价值。");
+            samples++;
+            return score;
+        }
+
         var measured = new SortedDictionary<int, double>();
         double Sample(int position)
         {
             position = Math.Clamp(position, settings.Minimum, settings.Maximum);
             int remaining = Remaining();
             if (measured.TryGetValue(position, out double previous)) return previous;
-            double score = sample(position, remaining);
-            motorPosition = position;
-            Remaining();
-            if (!double.IsFinite(score)) throw new InvalidOperationException("自动对焦返回了无效清晰度评价值。");
-            samples++;
+            double score = AcquireSample(position, remaining);
             measured[position] = score;
             if (score > bestScore) { bestScore = score; bestPosition = position; }
             return score;
@@ -114,18 +121,16 @@ internal static class LocalAutoFocusSearch
         {
             int? candidate = InterpolatedPeak();
             if (!candidate.HasValue) return false;
-            double coarseScore = bestScore;
+            double previousBest = bestScore;
             double score = Sample(candidate.Value);
-            // A fitted position must be measured and bracketed at the requested
-            // stopping resolution. A poor fit keeps the complete fine scan.
-            if (score < coarseScore || bestPosition != candidate.Value) return false;
+            if (score < previousBest || bestPosition != candidate.Value) return false;
             int left = (int)Math.Max(minimum, (long)candidate.Value - settings.StopStep);
             int right = (int)Math.Min(maximum, (long)candidate.Value + settings.StopStep);
             double leftScore = Sample(left), rightScore = Sample(right);
             return score > leftScore && score > rightScore;
         }
         // The grid is fixed by minimum and step; only the visiting order starts from the end nearer the motor.
-        void Scan(int minimum, int maximum, int step, bool coarse = false)
+        void Scan(int minimum, int maximum, int step, bool coarse)
         {
             long span = (long)maximum - minimum;
             long lastIndex = (span + step - 1) / step;
@@ -151,22 +156,22 @@ internal static class LocalAutoFocusSearch
             }
         }
 
-        int FirstFineStep() => (int)Math.Clamp(Math.Floor(settings.FineStep * settings.Reduction), settings.StopStep, settings.InitialStep - 1d);
-
-        void RefinePeak(int center)
+        List<(int Position, double Score)> ScanLegacy(int minimum, int maximum, double step)
         {
-            int minimum = (int)Math.Max(settings.Minimum, (long)center - settings.InitialStep);
-            int maximum = (int)Math.Min(settings.Maximum, (long)center + settings.InitialStep);
-            Scan(minimum, maximum, FirstFineStep());
-            int? candidate = InterpolatedPeak();
-            if (candidate.HasValue) Sample(candidate.Value);
+            var points = new List<(int Position, double Score)>();
+            for (long position = minimum; position <= maximum; position = Math.Max(position + 1, (long)(position + step)))
+            {
+                points.Add(((int)position, AcquireSample((int)position, Remaining())));
+            }
+            return points;
         }
 
         void ClimbNearby(int start)
         {
             int minimum = (int)Math.Max(settings.Minimum, (long)start - settings.InitialStep);
             int maximum = (int)Math.Min(settings.Maximum, (long)start + settings.InitialStep);
-            int step = FirstFineStep(), direction = 1;
+            int step = (int)Math.Clamp(Math.Floor(settings.FineStep * settings.Reduction), settings.StopStep, settings.InitialStep - 1d);
+            int direction = 1;
             Sample(start);
             while (true)
             {
@@ -194,8 +199,13 @@ internal static class LocalAutoFocusSearch
         }
         else if (settings.Method == FindFuncModel.FindMaxDiff)
         {
-            Scan(settings.Minimum, settings.Maximum, settings.InitialStep, coarse: true);
-            if (!ConfirmInterpolatedPeak(settings.Minimum, settings.Maximum)) RefinePeak(bestPosition);
+            // The native master scans both stages from the lower bound and fits only the fine samples.
+            var coarse = ScanLegacy(settings.Minimum, settings.Maximum, settings.InitialStep);
+            (bestPosition, bestScore) = coarse.MaxBy(point => point.Score);
+            int minimum = (int)Math.Max(settings.Minimum, (long)bestPosition - settings.InitialStep);
+            int maximum = (int)Math.Min(settings.Maximum, (long)bestPosition + settings.InitialStep);
+            var fine = ScanLegacy(minimum, maximum, settings.FineStep * settings.Reduction);
+            if (FitLegacyPeak(fine, minimum, maximum) is { } fitted) (bestPosition, bestScore) = fitted;
         }
         else if (settings.Method == FindFuncModel.FindDichotomy)
         {
@@ -229,5 +239,40 @@ internal static class LocalAutoFocusSearch
         move(bestPosition, Remaining());
         Remaining();
         return new(bestPosition, bestScore, samples, elapsed());
+    }
+
+    private static (int Position, double Score)? FitLegacyPeak(List<(int Position, double Score)> points, int minimum, int maximum)
+    {
+        if (points.Count < 3) return null;
+
+        // Center and scale the coordinate before solving the same quadratic least-squares fit as the native code.
+        double scale = ((long)maximum - minimum) / 2d;
+        double center = minimum + scale;
+        double scoreOrigin = points[0].Score;
+        var matrix = new double[points.Count, 3];
+        var values = new double[points.Count, 1];
+        for (int index = 0; index < points.Count; index++)
+        {
+            var (position, score) = points[index];
+            double x = (position - center) / scale;
+            matrix[index, 0] = 1;
+            matrix[index, 1] = x;
+            matrix[index, 2] = x * x;
+            values[index, 0] = score - scoreOrigin;
+        }
+
+        using var design = Mat.FromArray(matrix);
+        using var input = Mat.FromArray(values);
+        using var coefficients = new Mat();
+        if (!Cv2.Solve(design, input, coefficients, DecompTypes.QR)) return null;
+        double linear = coefficients.At<double>(1, 0);
+        double quadratic = coefficients.At<double>(2, 0);
+        double peak = center - linear / (2 * quadratic) * scale;
+        if (!(peak > minimum && peak < maximum)) return null;
+
+        int target = (int)peak;
+        double offset = (target - center) / scale;
+        double fittedScore = scoreOrigin + coefficients.At<double>(0, 0) + offset * (linear + offset * quadratic);
+        return double.IsFinite(fittedScore) ? (target, fittedScore) : null;
     }
 }

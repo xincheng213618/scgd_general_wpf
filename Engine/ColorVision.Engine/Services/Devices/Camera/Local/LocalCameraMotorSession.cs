@@ -538,7 +538,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         var vidMapping = includeVid ? ReadVidMapping(settings) : null;
         focus.Remaining(watch.ElapsedMilliseconds, token, "准备自动对焦");
         native.PrepareFocus(cameraHandle, exposure, gain);
-        // Every search uses the start position: local searches begin there and scans start from the nearer end.
+        // Record the start position and let searches that depend on it plan their first move.
         const string readPositionOperation = "读取本地电机位置";
         int positionTimeout = focus.Remaining(watch.ElapsedMilliseconds, token, readPositionOperation);
         int positionCode = native.GetPosition(handle, out int initialPosition, Math.Min(settings.Timeout, positionTimeout));
