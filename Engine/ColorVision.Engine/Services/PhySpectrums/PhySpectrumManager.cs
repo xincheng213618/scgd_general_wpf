@@ -2,6 +2,8 @@ using ColorVision.Common.MVVM;
 using ColorVision.Database;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
+using ColorVision.Themes.Controls;
+using ColorVision.UI.Authorizations;
 using cvColorVision;
 using log4net;
 using Microsoft.Win32;
@@ -41,6 +43,7 @@ namespace ColorVision.Engine.Services.PhySpectrums
         public RelayCommand CopyLicenseCommand { get; }
         public RelayCommand ExportLicenseCommand { get; }
         public RelayCommand RemoveLicenseCommand { get; }
+        public RelayCommand DeleteCommand { get; }
         public RelayCommand OpenLogCommand { get; }
         public RelayCommand OpenCorrectionCommand { get; }
 
@@ -61,6 +64,8 @@ namespace ColorVision.Engine.Services.PhySpectrums
             CopyLicenseCommand = new RelayCommand(async _ => await RunAsync(() => { Clipboard.SetText(SelectedSpectrum!.License!.LicenseValue!); return Task.CompletedTask; }, silent: true), _ => CanExportLicense);
             ExportLicenseCommand = new RelayCommand(_ => ExportLicense(), _ => CanExportLicense);
             RemoveLicenseCommand = new RelayCommand(async _ => await RemoveLicenseAsync(), _ => !IsBusy && SelectedSpectrum?.License != null);
+            DeleteCommand = new RelayCommand(async item => await DeleteAsync(item as PhySpectrum ?? SelectedSpectrum),
+                item => !IsBusy && CanDelete(item as PhySpectrum ?? SelectedSpectrum));
             OpenLogCommand = new RelayCommand(_ => DeviceSpectrum.OpenSpectrumLog(), _ => !IsBusy);
             OpenCorrectionCommand = new RelayCommand(_ => OpenCorrection(), _ => !IsBusy && SelectedCorrectionDevice != null);
         }
@@ -99,7 +104,7 @@ namespace ColorVision.Engine.Services.PhySpectrums
 
         private void RefreshCommands()
         {
-            foreach (var command in new[] { ScanCommand, UpdateCommand, ImportCommand, ImportAllCommand, CopyLicenseCommand, ExportLicenseCommand, RemoveLicenseCommand, OpenLogCommand, OpenCorrectionCommand })
+            foreach (var command in new[] { ScanCommand, UpdateCommand, ImportCommand, ImportAllCommand, CopyLicenseCommand, ExportLicenseCommand, RemoveLicenseCommand, DeleteCommand, OpenLogCommand, OpenCorrectionCommand })
                 command?.RaiseCanExecuteChanged();
         }
 
@@ -147,12 +152,10 @@ namespace ColorVision.Engine.Services.PhySpectrums
         private async Task ReloadAsync(string? selectSerial = null)
         {
             selectSerial ??= SelectedSpectrum?.SN ?? initialSerial;
-            var stored = (await Task.Run(() => PhySpectrumStore.Load(useLocalStore, DatabaseEndpoint), cancellation.Token)).ToDictionary(s => s.SN, StringComparer.OrdinalIgnoreCase);
+            var stored = await Task.Run(() => PhySpectrumStore.Load(useLocalStore, DatabaseEndpoint, initialSerial, hideDeleted: true), cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
-            foreach (string sn in discoveries.Keys.Concat(string.IsNullOrWhiteSpace(initialSerial) ? Array.Empty<string>() : new[] { initialSerial.Trim() }))
-                stored.TryAdd(sn, new PhySpectrum { SN = sn });
             Spectrums.Clear();
-            foreach (var entry in stored.Values.OrderByDescending(s => discoveries.ContainsKey(s.SN)).ThenBy(s => s.SN, StringComparer.OrdinalIgnoreCase))
+            foreach (var entry in stored.OrderByDescending(s => discoveries.ContainsKey(s.SN)))
                 Spectrums.Add(new PhySpectrum { SN = entry.SN, ResourceId = entry.ResourceId, License = entry.License,
                     DiscoverySource = discoveries.GetValueOrDefault(entry.SN) ?? string.Empty });
             var visible = FilteredSpectrums.Cast<PhySpectrum>();
@@ -232,6 +235,25 @@ namespace ColorVision.Engine.Services.PhySpectrums
                 bool removed = await Task.Run(() => PhySpectrumStore.TryRemoveLicense(license, DatabaseEndpoint), cancellation.Token);
                 await ReloadAsync(item.SN);
                 StatusText = string.Format(removed ? Properties.Resources.SpectrumRemoveLicenseSuccess : Properties.Resources.SpectrumRemoveLicenseChanged, item.SN);
+            });
+        }
+
+        private static bool CanDelete(PhySpectrum? item) => item != null
+            && AccessControl.Evaluate("resource.delete", PermissionMode.Administrator, item.SN).Allowed;
+
+        private async Task DeleteAsync(PhySpectrum? item)
+        {
+            if (IsBusy || disposed || item == null || !CanDelete(item)) return;
+            if (MessageBox1.Show(Application.Current.GetActiveWindow(), $"{Properties.Resources.ConfirmDelete}\n{item.SN}",
+                Properties.Resources.Delete, MessageBoxButton.OKCancel) != MessageBoxResult.OK || !CanDelete(item)) return;
+
+            await RunAsync(async () =>
+            {
+                bool deleted = await Task.Run(() => PhySpectrumStore.TryDelete(item, DatabaseEndpoint), cancellation.Token);
+                if (deleted) discoveries.Remove(item.SN);
+                await ReloadAsync(item.SN);
+                StatusText = deleted ? $"{Properties.Resources.DeleteSucceeded} · {item.SN}"
+                    : EngineLocalization.Get("原资源或配置库已变更，请重新选择后再删除。");
             });
         }
 

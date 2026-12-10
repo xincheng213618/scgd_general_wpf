@@ -36,6 +36,15 @@
                 <Setter Property="Background" Value="{DynamicResource GlobalBackground}"/>
                 <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}"/>
+                <Setter Property="ContextMenu">
+                    <Setter.Value>
+                        <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                            <MenuItem Header="{x:Static properties:Resources.Delete}" Command="{Binding Tag.DeleteCommand}"
+                                      CommandParameter="{Binding DataContext}" InputGestureText="Delete"/>
+                        </ContextMenu>
+                    </Setter.Value>
+                </Setter>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ListBoxItem">
@@ -92,6 +101,9 @@
                     <ListBox Grid.Row="2" ItemsSource="{Binding FilteredSpectrums}" SelectedItem="{Binding SelectedSpectrum}"
                              Foreground="{DynamicResource GlobalTextBrush}" Background="Transparent" BorderThickness="0" Padding="0"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource SpectrumListItem}">
+                        <ListBox.InputBindings>
+                            <KeyBinding Key="Delete" Command="{Binding DeleteCommand}"/>
+                        </ListBox.InputBindings>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel>

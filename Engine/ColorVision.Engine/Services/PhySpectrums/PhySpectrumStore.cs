@@ -21,17 +21,18 @@ namespace ColorVision.Engine.Services.PhySpectrums
             return endpoint.CreateDbClient();
         }
 
-        internal static IReadOnlyList<PhySpectrum> Load(bool? useLocal = null, MySqlConnectedEndpoint? endpoint = null)
+        internal static IReadOnlyList<PhySpectrum> Load(bool? useLocal = null, MySqlConnectedEndpoint? endpoint = null,
+            string? initialSerial = null, bool hideDeleted = false)
         {
             bool local = useLocal ?? SysResourceDao.Instance.UseLocal;
             using var db = local ? null : OpenDatabase(endpoint);
             var resources = local ? SysResourceDao.Instance.GetLocal()
                 : db!.Queryable<SysResourceModel>().Where(r => r.Type == (int)ServiceTypes.PhySpectrums || r.Type == (int)ServiceTypes.Spectrum).ToList();
-            resources = resources.Where(r => !r.IsDelete).ToList();
             var licenses = local ? PhyLicenseDao.Instance.GetLocal()
                 : db!.Queryable<LicenseModel>().Where(l => l.LiceType == 1).ToList();
             var configured = new List<string>();
-            foreach (var resource in resources.Where(r => r.Type == (int)ServiceTypes.Spectrum && !string.IsNullOrWhiteSpace(r.Value)))
+            if (!string.IsNullOrWhiteSpace(initialSerial)) configured.Add(initialSerial);
+            foreach (var resource in resources.Where(r => r.Type == (int)ServiceTypes.Spectrum && !r.IsDelete && !string.IsNullOrWhiteSpace(r.Value)))
             {
                 // Read only the existing SN field; loading the catalog must not instantiate devices.
                 try
@@ -41,7 +42,12 @@ namespace ColorVision.Engine.Services.PhySpectrums
                 }
                 catch (Newtonsoft.Json.JsonException) { /* An unrelated malformed device config does not hide other serials. */ }
             }
-            return Merge(resources, licenses, configured);
+            var entries = Merge(resources, licenses, configured);
+            if (!hideDeleted) return entries;
+
+            var deletedSerials = resources.Where(r => r.Type == (int)ServiceTypes.PhySpectrums && r.IsDelete && !string.IsNullOrWhiteSpace(r.Code))
+                .Select(r => r.Code!.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return entries.Where(entry => entry.IsRegistered || !deletedSerials.Contains(entry.SN)).ToArray();
         }
 
         internal static IReadOnlyList<PhySpectrum> Merge(IEnumerable<SysResourceModel> resources, IEnumerable<LicenseModel> licenses, IEnumerable<string> configured)
@@ -77,6 +83,69 @@ namespace ColorVision.Engine.Services.PhySpectrums
                 return;
             }
             db.Insertable(new SysResourceModel { Code = sn, Name = sn, Type = (int)ServiceTypes.PhySpectrums }).ExecuteCommand();
+        }
+
+        internal static bool TryDelete(PhySpectrum selection, MySqlConnectedEndpoint? endpoint)
+        {
+            string sn = selection.SN;
+            bool MatchesSerial(SysResourceModel row) => row.Type == (int)ServiceTypes.PhySpectrums
+                && string.Equals(row.Code?.Trim(), sn, StringComparison.OrdinalIgnoreCase);
+            SysResourceModel DeletedRegistration() => new() { Type = (int)ServiceTypes.PhySpectrums, Code = sn, Name = sn, IsDelete = true };
+
+            if (endpoint == null)
+            {
+                var resources = SysResourceDao.Instance;
+                if (selection.ResourceId == null)
+                    return resources.TryInsertLocalResources((rows, insert) =>
+                    {
+                        var existing = rows.Where(MatchesSerial).ToArray();
+                        if (existing.Any(row => !row.IsDelete)) return false;
+                        return existing.Length > 0 || insert(DeletedRegistration()) < 0;
+                    }, static () => true);
+
+                var active = resources.GetLocal().Where(row => MatchesSerial(row) && !row.IsDelete).ToArray();
+                if (!active.Any(row => row.Id == selection.ResourceId)) return false;
+                return resources.TryUpdateLocalBatch(active.Select(row => row.Id).ToArray(), row =>
+                {
+                    if (!MatchesSerial(row) || row.IsDelete) return (false, false);
+                    row.IsDelete = true;
+                    return (true, true);
+                }, static () => true);
+            }
+
+            using var db = OpenDatabase(endpoint);
+            bool mysql = db.CurrentConnectionConfig.DbType == DbType.MySql;
+            if (mysql) db.Ado.BeginTran(System.Data.IsolationLevel.RepeatableRead);
+            else db.Ado.BeginTran();
+            bool committed = false;
+            try
+            {
+                var query = db.Queryable<SysResourceModel>().Where(row => row.Type == (int)ServiceTypes.PhySpectrums);
+                if (mysql) query = query.TranLock(DbLockType.Wait);
+                var existing = query.ToList().Where(MatchesSerial).ToArray();
+                int[] activeIds = existing.Where(row => !row.IsDelete).Select(row => row.Id).ToArray();
+                if (!endpoint.IsCurrent) return false;
+                if (selection.ResourceId is int id)
+                {
+                    if (!activeIds.Contains(id)) return false;
+                    if (db.Updateable<SysResourceModel>().SetColumns(row => row.IsDelete == true)
+                        .Where(row => activeIds.Contains(row.Id)).ExecuteCommand() != activeIds.Length) return false;
+                }
+                else
+                {
+                    if (activeIds.Length > 0) return false;
+                    if (existing.Length == 0 && db.Insertable(DeletedRegistration()).ExecuteCommand() != 1) return false;
+                }
+
+                if (!endpoint.IsCurrent) return false;
+                db.Ado.CommitTran();
+                committed = true;
+                return true;
+            }
+            finally
+            {
+                if (!committed) db.Ado.RollbackTran();
+            }
         }
 
         internal static string NormalizeSerial(string sn)
