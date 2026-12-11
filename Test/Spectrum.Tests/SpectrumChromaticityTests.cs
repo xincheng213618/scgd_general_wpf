@@ -71,7 +71,7 @@ public sealed class SpectrumChromaticityTests
     [InlineData(0.3127, 0.3290)]
     [InlineData(0.54369557, 0.32107944)]
     [InlineData(0.8, 0.2)]
-    public void BothClientsAbiAndBothCsvModesAgree(double x, double y)
+    public async Task BothClientsAbiAndBothCsvModesAgree(double x, double y)
     {
         COLOR_PARA data = new() { fx = (float)x, fy = (float)y, fPL = [1, 1], fSpect1 = 500, fSpect2 = 501, fInterval = 1 };
         var plugin = new PluginResult(data);
@@ -96,7 +96,7 @@ public sealed class SpectrumChromaticityTests
             {
                 if (eqe) ColorVision.Engine.Services.Devices.Spectrum.Views.SpectrumCsvExportHelper.ExportLuminousFluxMode(path, [engine]);
                 else ColorVision.Engine.Services.Devices.Spectrum.Views.SpectrumCsvExportHelper.ExportLuminanceMode(path, [engine]);
-                foreach (string csv in new[] { Spectrum.SpectrumCsvExporter.CreateCsv([plugin], eqe), File.ReadAllText(path) })
+                foreach (string csv in new[] { (await SpectrumCsvExporterTests.ExportTextAsync([plugin], eqe)), File.ReadAllText(path) })
                 {
                     using var reader = new CsvReader(new StringReader(csv), CultureInfo.InvariantCulture);
                     reader.Read(); reader.ReadHeader(); reader.Read();

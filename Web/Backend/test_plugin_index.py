@@ -249,7 +249,7 @@ class PluginIndexTests(unittest.TestCase):
 
         # Now the index is populated. API should read from it.
         with (
-            patch("plugin_marketplace.scan_plugin_summaries", side_effect=AssertionError("should not scan disk")),
+            patch("services.plugin_index.scan_plugin_catalog", side_effect=AssertionError("should not scan disk")),
             patch("marketplace_services.get_plugin_catalog_from_index", wraps=get_plugin_catalog_from_index) as catalog_read,
         ):
             response = self.client.get("/api/plugins")
@@ -266,10 +266,10 @@ class PluginIndexTests(unittest.TestCase):
 
         plugin = self._create_plugin("UninitializedPlugin", "1.0.0")
         paths = ("/api/plugins", "/api/plugins/categories", f"/api/plugins/{plugin.name}")
-        with patch("plugin_marketplace.scan_plugin_summaries", side_effect=AssertionError("GET scanned storage")):
+        with patch("services.plugin_index.scan_plugin_catalog", side_effect=AssertionError("GET scanned storage")):
             initial = [self.client.get(path) for path in paths]
         refresh_plugin_index(self.cache, self.storage, plugin.name)
-        with patch("plugin_marketplace.get_plugin_detail", side_effect=AssertionError("GET opened storage")):
+        with patch("services.plugin_index.build_plugin_summary_from_disk", side_effect=AssertionError("GET opened storage")):
             partial = [self.client.get(path) for path in paths]
         for response in initial + partial:
             self.assertEqual(response.status_code, 503)
@@ -281,7 +281,7 @@ class PluginIndexTests(unittest.TestCase):
 
         self.assertEqual(refresh_all_plugin_index(self.cache, self.storage)["status"], "ready")
         plugin = self._create_plugin("ManuallyCopiedPlugin", "1.0.0")
-        with patch("plugin_marketplace.plugin_catalog_signature", side_effect=AssertionError("GET accessed storage")):
+        with patch("services.plugin_index.scan_plugin_catalog", side_effect=AssertionError("GET accessed storage")):
             empty = self.client.get("/api/plugins")
             missing = self.client.get(f"/api/plugins/{plugin.name}")
         self.assertEqual(empty.status_code, 200)
@@ -415,8 +415,8 @@ class PluginIndexTests(unittest.TestCase):
 
         url = f"/api/plugins/{plugin_id}"
         with (
-            patch("plugin_marketplace.get_plugin_detail", side_effect=AssertionError("Indexed detail used discovery")),
-            patch("plugin_marketplace.get_plugin_package_requirements", side_effect=AssertionError("Indexed detail opened a package")),
+            patch("services.plugin_index.build_plugin_summary_from_disk", side_effect=AssertionError("Indexed detail used discovery")),
+            patch("services.plugin_package_requirements._capture_package_requirement", side_effect=AssertionError("Indexed detail opened a package")),
         ):
             response = self.client.get(f"{url}?view=update")
             self.assertEqual(response.status_code, 200)
@@ -438,7 +438,7 @@ class PluginIndexTests(unittest.TestCase):
 
         with closing(self.cache.get_db()) as db, db:
             db.execute("DELETE FROM plugin_package_requirements")
-        with patch("plugin_marketplace.get_plugin_package_requirements", side_effect=AssertionError("Pending requirements used disk")):
+        with patch("services.plugin_package_requirements._capture_package_requirement", side_effect=AssertionError("Pending requirements used disk")):
             pending = self.client.get(f"{url}?view=update")
         self.assertEqual(pending.status_code, 503)
         self.assertEqual(pending.headers["Retry-After"], "5")
@@ -625,7 +625,7 @@ class PluginIndexTests(unittest.TestCase):
     # -------------------------------------------------------------------
 
     def test_index_state_signature_written_after_refresh(self):
-        """refresh_all_plugin_index should write plugin_catalog_signature."""
+        """A full refresh records the observed catalog signature."""
         self._create_plugin("SigPlugin", "1.0.0")
 
         from services.plugin_index import refresh_all_plugin_index, get_plugin_index_state
@@ -879,10 +879,10 @@ class PluginIndexTests(unittest.TestCase):
         readme_path.write_text("before scan", encoding="utf-8")
 
         import services.plugin_index as plugin_index_service
-        from plugin_marketplace import plugin_catalog_signature
+        from plugin_marketplace import scan_plugin_catalog
         from services.scheduler import _run_plugin_index_check
 
-        pre_scan_signature = plugin_catalog_signature(self.storage)
+        pre_scan_signature = scan_plugin_catalog(self.storage).signature
         original_refresh = plugin_index_service.refresh_plugin_index
 
         def refresh_then_mutate(*args, **kwargs):
@@ -898,7 +898,7 @@ class PluginIndexTests(unittest.TestCase):
                 self.cache, self.storage
             )
 
-        post_scan_signature = plugin_catalog_signature(self.storage)
+        post_scan_signature = scan_plugin_catalog(self.storage).signature
         state = plugin_index_service.get_plugin_index_state(self.cache)
         self.assertNotEqual(pre_scan_signature, post_scan_signature)
         self.assertEqual(state["signature"], pre_scan_signature)

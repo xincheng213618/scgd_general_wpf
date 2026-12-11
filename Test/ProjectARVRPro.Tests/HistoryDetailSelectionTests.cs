@@ -19,7 +19,7 @@ public sealed class HistoryDetailSelectionTests
         var query = new ResultStatisticsQuery { From = source.LatestDate, ToExclusive = source.LatestDate.AddDays(1) };
         IEnumerable<object> rows = combined
             ? source.Statistics.QueryCombinedRecords(query).Rows.Reverse()
-            : source.Statistics.QueryRecords(query).Where(row => row.SN.Contains("_L_", StringComparison.Ordinal)).Reverse();
+            : source.Statistics.QueryRecordPage(query).Rows.Where(row => row.SN.Contains("_L_", StringComparison.Ordinal)).Reverse();
         var records = Assert.IsType<DataGrid>(window.FindName(combined ? "CombinedRecordDataGrid" : "RecordDataGrid"));
         var details = Assert.IsType<DataGrid>(window.FindName(combined ? "CombinedDetailList" : "DetailList"));
         var header = Assert.IsType<TextBlock>(window.FindName(combined ? "CombinedDetailHeader" : "DetailHeader"));
@@ -66,8 +66,8 @@ public sealed class HistoryDetailSelectionTests
         DateTime toExclusive = from.AddDays(1);
         var records = Assert.IsType<DataGrid>(window.FindName(flow ? "FlowDataGrid" : "RecordDataGrid"));
         object row = flow
-            ? source.Statistics.QueryFlowExecutions(new() { From = from, ToExclusive = toExclusive })[0]
-            : source.Statistics.QueryRecords(new() { From = from, ToExclusive = toExclusive })[0];
+            ? source.Statistics.QueryFlowPage(new() { From = from, ToExclusive = toExclusive }).Rows[0]
+            : source.Statistics.QueryRecordPage(new() { From = from, ToExclusive = toExclusive }).Rows[0];
         ((IList)records.ItemsSource).Add(row);
         records.SelectedIndex = 0;
         if (!flow)

@@ -25,7 +25,6 @@ from config_loader import (
     validate_runtime_config as validate_runtime_config_impl,
 )
 from db_cache import (
-    APP_RELEASES_CACHE_KEY, APP_RELEASES_CACHE_TTL_SECONDS,
     MARKDOWN_RENDER_CACHE_TTL_SECONDS,
     CacheManager,
 )
@@ -98,7 +97,7 @@ def create_app_and_context(runtime_overrides: RuntimeOverrides | None = None):
     Returns (app, ctx, SERVICES) where ctx is a MarketplaceContext.
     """
     from db.schema_version import ensure_schema_version
-    from marketplace_services import MarketplaceCacheSettings, MarketplaceDataService
+    from marketplace_services import MarketplaceDataService
     from routes.auth_adapters import check_web_session_auth, make_authorize_upload, make_require_upload_auth
     from routes.request_context import current_request_context
     from services.auth_policy import AuthPolicy
@@ -208,14 +207,8 @@ def create_app_and_context(runtime_overrides: RuntimeOverrides | None = None):
     services = MarketplaceDataService(
         storage_getter=active_storage,
         config_getter=active_config,
-        get_cache_entry=cache.get_cache_entry,
-        set_cache_entry=cache.set_cache_entry,
         refresh_related_caches=cache.refresh_related_caches,
         get_db=get_db,
-        cache_settings=MarketplaceCacheSettings(
-            app_releases_cache_key=APP_RELEASES_CACHE_KEY,
-            app_releases_cache_ttl_seconds=APP_RELEASES_CACHE_TTL_SECONDS,
-        ),
         cache_manager=cache,
     )
 

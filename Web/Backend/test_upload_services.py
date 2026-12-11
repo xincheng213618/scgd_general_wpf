@@ -14,7 +14,6 @@ from package_publish import (
     load_manifest,
     persist_plugin_metadata,
     update_latest_release_file,
-    validate_html_upload_request,
 )
 from plugin_marketplace import reconcile_plugin_package_history
 from services.plugin_publication_recovery import (
@@ -67,21 +66,6 @@ class UploadServiceTests(unittest.TestCase):
     @staticmethod
     def _version_tuple(version: str) -> tuple[int, ...]:
         return tuple(int(part) for part in version.split(".") if part.isdigit())
-
-    def test_validate_html_upload_request_infers_plugin_id(self):
-        upload = _FakeUpload("DemoPlugin-1.2.3.cvxp")
-
-        request = validate_html_upload_request(
-            upload,
-            "",
-            sanitize_filename=self._sanitize_filename,
-            validate_plugin_id=self._validate_plugin_id,
-            validate_version=self._validate_version,
-        )
-
-        self.assertEqual(request.plugin_id, "DemoPlugin")
-        self.assertEqual(request.version, "1.2.3")
-        self.assertEqual(request.safe_filename, "DemoPlugin-1.2.3.cvxp")
 
     def test_update_latest_release_file_promotes_new_version(self):
         plugin_dir = self.storage / "Plugins" / "DemoPlugin"
@@ -843,6 +827,3 @@ class UploadServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-

@@ -316,13 +316,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 throw new InvalidOperationException(EngineLocalization.Get("Camera_PhysicalBindingInUse"));
         }
 
-        internal void UpdatePhyCameraBinding(PhyCamera? phyCamera)
-        {
-            EnsurePhyCameraBindingCanChange(phyCamera?.Code);
-            PhyCamera = phyCamera;
-            phyCamera?.Config.ApplyTo(Config, includeCameraId: true);
-        }
-
         public override void Save()
         {
             if (IsDisposed) return;

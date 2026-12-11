@@ -68,10 +68,6 @@ export function userRoleLabel(role: UserRole): string {
   return '普通用户'
 }
 
-export function oppositeUserRole(role: UserRole): UserRole {
-  return role === 'admin' ? 'user' : 'admin'
-}
-
 export function passwordResetSuccessMessage(
   currentSessionPreserved: boolean,
   recoveryRequestsResolved = 0,

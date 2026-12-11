@@ -369,25 +369,6 @@ namespace ColorVision.Copilot
             return changed;
         }
 
-        internal static bool RestoreToDrafts(CopilotChatState state)
-        {
-            ArgumentNullException.ThrowIfNull(state);
-            state.RecoveredQueuedFollowUpCount = 0;
-            if (state.QueuedFollowUpRecoveries == null)
-            {
-                state.QueuedFollowUpRecoveries = new ObservableCollection<CopilotQueuedFollowUpRecoveryRecord>();
-                return true;
-            }
-            if (state.QueuedFollowUpRecoveries.Count == 0)
-                return false;
-
-            state.RecoveredQueuedFollowUpCount = RestoreRecordsToDrafts(
-                state,
-                state.QueuedFollowUpRecoveries.Take(CopilotAgentTaskHost.MaximumQueuedRuns));
-            state.QueuedFollowUpRecoveries.Clear();
-            return true;
-        }
-
         internal static bool RestoreRecordToDraft(CopilotChatState state, string runId)
         {
             ArgumentNullException.ThrowIfNull(state);

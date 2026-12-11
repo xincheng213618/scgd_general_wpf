@@ -20,7 +20,7 @@ public sealed class CvcieSrgbRendererTests
             using CVCIEFile file = CreateFile(bpp, (0.95047, 1, 1.08883), (0, 0, 0),
                 (0.4124564, 0.2126729, 0.0193339), (0.3575761, 0.7151522, 0.1191920), (0.1804375, 0.0721750, 0.9503041));
 
-            WriteableBitmap bitmap = CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.ReferenceWhite, 1);
+            WriteableBitmap bitmap = RenderMemoryForDisplay(file, CvcieBrightnessMode.ReferenceWhite, 1);
 
             Assert.Equal(PixelFormats.Bgr24, bitmap.Format);
             Assert.Equal(5, bitmap.PixelWidth);
@@ -42,7 +42,7 @@ public sealed class CvcieSrgbRendererTests
 
             StaTest.Run(() =>
             {
-                WriteableBitmap bitmap = CvRawLayerController.LoadSrgb(path, CvcieBrightnessMode.Auto, 1);
+                WriteableBitmap bitmap = RenderFileForDisplay(path, CvcieBrightnessMode.Auto, 1);
                 Assert.Equal(new byte[] { 255, 255, 255, 0, 0, 0 }, ReadPixels(bitmap));
             });
         }
@@ -66,7 +66,7 @@ public sealed class CvcieSrgbRendererTests
             Assert.True(CVFileUtil.WriteCIEFile(path, file));
             byte[] expected = RenderSerialReference(file, mode, 0.7);
 
-            StaTest.Run(() => Assert.Equal(expected, ReadPixels(CvRawLayerController.LoadSrgb(path, mode, 0.7))));
+            StaTest.Run(() => Assert.Equal(expected, ReadPixels(RenderFileForDisplay(path, mode, 0.7))));
         }
         finally { File.Delete(path); }
     }
@@ -118,7 +118,7 @@ public sealed class CvcieSrgbRendererTests
                 stream.SetLength(stream.Length - 1);
             }
 
-            Assert.Throws<InvalidDataException>(() => CvRawLayerController.LoadSrgb(path, CvcieBrightnessMode.Auto, 1));
+            Assert.Throws<InvalidDataException>(() => RenderFileForDisplay(path, CvcieBrightnessMode.Auto, 1));
         }
         finally { File.Delete(path); }
     }
@@ -134,7 +134,7 @@ public sealed class CvcieSrgbRendererTests
         {
             using CVCIEFile file = CreateFile(32, White(linear));
 
-            byte[] pixels = ReadPixels(CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.ReferenceWhite, 1));
+            byte[] pixels = ReadPixels(RenderMemoryForDisplay(file, CvcieBrightnessMode.ReferenceWhite, 1));
 
             Assert.Equal(new[] { encoded, encoded, encoded }, pixels);
         });
@@ -161,7 +161,7 @@ public sealed class CvcieSrgbRendererTests
             const CvcieBrightnessMode mode = CvcieBrightnessMode.ReferenceWhite;
             byte[] expected = RenderSerialReference(file, mode, 1);
 
-            Assert.Equal(expected, ReadPixels(CvcieSrgbRenderer.Render(file, mode, 1)));
+            Assert.Equal(expected, ReadPixels(RenderMemoryForDisplay(file, mode, 1)));
 
             void AddNeighborhood(double center)
             {
@@ -188,7 +188,7 @@ public sealed class CvcieSrgbRendererTests
         {
             using CVCIEFile file = CreateFile(32, FromLinearRgb(4, 1, 0.25), FromLinearRgb(1, 0.25, 0.0625));
 
-            byte[] pixels = ReadPixels(CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.Auto, double.NaN));
+            byte[] pixels = ReadPixels(RenderMemoryForDisplay(file, CvcieBrightnessMode.Auto, double.NaN));
 
             Assert.Equal(new byte[] { 71, 137, 255, 34, 71, 137 }, pixels);
         });
@@ -201,7 +201,7 @@ public sealed class CvcieSrgbRendererTests
         {
             using CVCIEFile file = CreateFile(32, (0, 0, 0), (0, 0, 0));
 
-            Assert.Equal(new byte[6], ReadPixels(CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.Auto, 1)));
+            Assert.Equal(new byte[6], ReadPixels(RenderMemoryForDisplay(file, CvcieBrightnessMode.Auto, 1)));
         });
     }
 
@@ -213,8 +213,8 @@ public sealed class CvcieSrgbRendererTests
             using CVCIEFile dim = CreateFile(32, White(25));
             using CVCIEFile bright = CreateFile(32, White(100), White(200));
 
-            Assert.Equal(new byte[] { 137, 137, 137 }, ReadPixels(CvcieSrgbRenderer.Render(dim, CvcieBrightnessMode.ReferenceWhite, 100)));
-            Assert.Equal(new byte[] { 255, 255, 255, 255, 255, 255 }, ReadPixels(CvcieSrgbRenderer.Render(bright, CvcieBrightnessMode.ReferenceWhite, 100)));
+            Assert.Equal(new byte[] { 137, 137, 137 }, ReadPixels(RenderMemoryForDisplay(dim, CvcieBrightnessMode.ReferenceWhite, 100)));
+            Assert.Equal(new byte[] { 255, 255, 255, 255, 255, 255 }, ReadPixels(RenderMemoryForDisplay(bright, CvcieBrightnessMode.ReferenceWhite, 100)));
         });
     }
 
@@ -225,11 +225,11 @@ public sealed class CvcieSrgbRendererTests
         {
             using CVCIEFile file = CreateFile(32, FromLinearRgb(0.5, 0.25, 0.1));
             byte[] originalData = (byte[])file.Data.Clone();
-            byte[] baseline = ReadPixels(CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.ReferenceWhite, 1));
+            byte[] baseline = ReadPixels(RenderMemoryForDisplay(file, CvcieBrightnessMode.ReferenceWhite, 1));
             file.Gain = float.NaN;
             file.Exp = [float.PositiveInfinity, -1, 0];
 
-            Assert.Equal(baseline, ReadPixels(CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.ReferenceWhite, 1)));
+            Assert.Equal(baseline, ReadPixels(RenderMemoryForDisplay(file, CvcieBrightnessMode.ReferenceWhite, 1)));
             Assert.Equal(originalData, file.Data);
             Assert.Equal(new float[] { float.PositiveInfinity, -1, 0 }, file.Exp);
         });
@@ -242,7 +242,7 @@ public sealed class CvcieSrgbRendererTests
         {
             using CVCIEFile file = CreateFile(32, (-1, 0, 0));
 
-            byte[] pixels = ReadPixels(CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.ReferenceWhite, 1));
+            byte[] pixels = ReadPixels(RenderMemoryForDisplay(file, CvcieBrightnessMode.ReferenceWhite, 1));
 
             Assert.Equal(0, pixels[0]);
             Assert.InRange(pixels[1], (byte)250, (byte)254);
@@ -265,7 +265,7 @@ public sealed class CvcieSrgbRendererTests
             using CVCIEFile file = CreateFile(32, White(1));
             file.Channels = channels;
             file.Bpp = bpp;
-            Assert.Throws<InvalidOperationException>(() => CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.Auto, 1));
+            Assert.Throws<InvalidOperationException>(() => RenderMemoryForDisplay(file, CvcieBrightnessMode.Auto, 1));
         }
     }
 
@@ -281,7 +281,7 @@ public sealed class CvcieSrgbRendererTests
         file.Cols = cols;
         file.Rows = rows;
 
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.Auto, 1));
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => RenderMemoryForDisplay(file, CvcieBrightnessMode.Auto, 1));
 
         Assert.Contains("尺寸", error.Message);
     }
@@ -297,7 +297,7 @@ public sealed class CvcieSrgbRendererTests
         using CVCIEFile file = CreateFile(32, White(1));
         file.Data = length < 0 ? null! : new byte[length];
 
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.Auto, 1));
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => RenderMemoryForDisplay(file, CvcieBrightnessMode.Auto, 1));
 
         Assert.Contains("数据长度不匹配", error.Message);
     }
@@ -315,7 +315,7 @@ public sealed class CvcieSrgbRendererTests
         {
             using CVCIEFile file = CreateFile(bpp, White(1), xyz);
 
-            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => CvcieSrgbRenderer.Render(file, mode, 1));
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => RenderMemoryForDisplay(file, mode, 1));
 
             Assert.Contains("第 2 个像素", error.Message);
             Assert.Contains("NaN 或无穷值", error.Message);
@@ -332,7 +332,7 @@ public sealed class CvcieSrgbRendererTests
         values[invalidPixel] = (double.MaxValue, 0, 0);
         using CVCIEFile file = CreateFile(64, values);
 
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => CvcieSrgbRenderer.Render(file, mode, 1));
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => RenderMemoryForDisplay(file, mode, 1));
 
         Assert.Contains($"第 {invalidPixel + 1} 个像素", error.Message);
         Assert.Contains("超出真彩转换范围", error.Message);
@@ -347,7 +347,7 @@ public sealed class CvcieSrgbRendererTests
     {
         using CVCIEFile file = CreateFile(32, White(1));
 
-        Assert.Throws<InvalidOperationException>(() => CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.ReferenceWhite, referenceWhite));
+        Assert.Throws<InvalidOperationException>(() => RenderMemoryForDisplay(file, CvcieBrightnessMode.ReferenceWhite, referenceWhite));
     }
 
     [Fact]
@@ -355,7 +355,7 @@ public sealed class CvcieSrgbRendererTests
     {
         using CVCIEFile file = CreateFile(32, White(1));
 
-        Assert.Throws<InvalidOperationException>(() => CvcieSrgbRenderer.Render(file, (CvcieBrightnessMode)99, 1));
+        Assert.Throws<InvalidOperationException>(() => RenderMemoryForDisplay(file, (CvcieBrightnessMode)99, 1));
     }
 
     [Theory]
@@ -370,7 +370,7 @@ public sealed class CvcieSrgbRendererTests
             using CVCIEFile file = CreateLargeRandomFile(bpp);
             byte[] expected = RenderSerialReference(file, mode, 0.7);
 
-            byte[] actual = ReadPixels(CvcieSrgbRenderer.Render(file, mode, 0.7));
+            byte[] actual = ReadPixels(RenderMemoryForDisplay(file, mode, 0.7));
 
             Assert.Equal(expected, actual);
         });
@@ -385,7 +385,7 @@ public sealed class CvcieSrgbRendererTests
         int invalidPixel = 65536 * 8 + 17;
         MemoryMarshal.Cast<byte, float>(file.Data.AsSpan())[invalidPixel] = float.NaN;
 
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => CvcieSrgbRenderer.Render(file, mode, 1));
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => RenderMemoryForDisplay(file, mode, 1));
 
         Assert.Contains($"第 {invalidPixel + 1} 个像素", error.Message);
         Assert.Contains("NaN 或无穷值", error.Message);
@@ -398,10 +398,19 @@ public sealed class CvcieSrgbRendererTests
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        OperationCanceledException error = Assert.Throws<OperationCanceledException>(() => CvcieSrgbRenderer.Render(file, CvcieBrightnessMode.Auto, 1, cancellation.Token));
+        OperationCanceledException error = Assert.Throws<OperationCanceledException>(() => RenderMemoryForDisplay(file, CvcieBrightnessMode.Auto, 1, cancellation.Token));
 
         Assert.Equal(cancellation.Token, error.CancellationToken);
     }
+
+    private static WriteableBitmap RenderMemoryForDisplay(CVCIEFile file, CvcieBrightnessMode mode, double referenceWhite,
+        CancellationToken cancellationToken = default)
+        => CvcieSrgbRenderer.RenderForDisplayAsync(file, mode, referenceWhite, Dispatcher.CurrentDispatcher,
+            cacheBudgetBytes: long.MaxValue, cancellationToken).GetAwaiter().GetResult();
+
+    private static WriteableBitmap RenderFileForDisplay(string path, CvcieBrightnessMode mode, double referenceWhite)
+        => CvcieSrgbRenderer.RenderFileForDisplayAsync(path, mode, referenceWhite, Dispatcher.CurrentDispatcher,
+            cacheBudgetBytes: long.MaxValue, CancellationToken.None).GetAwaiter().GetResult();
 
     private static CVCIEFile CreateLargeRandomFile(int bpp)
     {

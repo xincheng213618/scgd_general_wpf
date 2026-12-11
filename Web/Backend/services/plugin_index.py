@@ -799,7 +799,7 @@ def get_plugin_detail_from_index(
 ) -> dict[str, Any] | None:
     """Read plugin detail from plugin_index + package_index tables.
 
-    Returns a dict compatible with the old get_plugin_detail API including:
+    Returns plugin detail metadata including:
     id, version, latest_version, requires, requires_version, readme, changelog,
     current_packages, historical_packages, all_packages, has_icon, total_downloads,
     name, description, author, url, category, modified, etc.

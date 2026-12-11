@@ -113,14 +113,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             return bitmap;
         }
 
-        internal static unsafe WriteableBitmap CreateRawBitmap(byte[] raw, int bpp, int channels, int width, int height)
-        {
-            fixed (byte* pointer = raw)
-                return CreateRawBitmap((IntPtr)pointer, raw.Length, bpp, channels, width, height);
-        }
-
         private static WriteableBitmap CreateRawBitmap(IntPtr raw, int length, int bpp, int channels, int width, int height,
-            CVImageFlipMode displayFlip = CVImageFlipMode.None)
+            CVImageFlipMode displayFlip)
         {
             MatType matType = (bpp, channels) switch
             {

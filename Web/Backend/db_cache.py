@@ -980,7 +980,5 @@ class CacheManager:
 # Cache key constants and TTL values
 # ---------------------------------------------------------------------------
 
-APP_RELEASES_CACHE_KEY = "app_releases:v1"
-APP_RELEASES_CACHE_TTL_SECONDS = 300      # 5 min
 PLUGIN_INFO_CACHE_TTL_SECONDS = 86400     # 24 h
 MARKDOWN_RENDER_CACHE_TTL_SECONDS = 3600     # 1 h

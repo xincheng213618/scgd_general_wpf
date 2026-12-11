@@ -35,8 +35,7 @@ namespace ColorVision.ImageEditor.Algorithms
             Guid documentId,
             long sourceRevision,
             Guid ownerId,
-            Guid invocationId,
-            Action<AlgorithmInvocationClaim>? beforeStateAccept = null)
+            Guid invocationId)
         {
             State state = States.GetOrCreateValue(image);
             CancellationTokenSource cancellation = new();
@@ -56,7 +55,6 @@ namespace ColorVision.ImageEditor.Algorithms
                         cancellation,
                         claim =>
                         {
-                            beforeStateAccept?.Invoke(claim);
                             if (!image.IsCurrentAlgorithmInvocation(claim))
                                 throw new InvalidOperationException("The analysis claim was superseded during acceptance.");
                             lock (state.Sync)
@@ -136,12 +134,6 @@ namespace ColorVision.ImageEditor.Algorithms
                 && !image.IsDisposed
                 && image.DocumentInstanceId == documentId
                 && image.IsCurrentImageRevision(revision);
-        }
-
-        internal static Guid TrackedInvocationId(ImageProcessingContext image)
-        {
-            State state = States.GetOrCreateValue(image);
-            lock (state.Sync) return state.InvocationId;
         }
 
         public static bool CanPresent(ImageProcessingContext image, Guid documentId, long revision, Guid invocationId, out Window? previous)

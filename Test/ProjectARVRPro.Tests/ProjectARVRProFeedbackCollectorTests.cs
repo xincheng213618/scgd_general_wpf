@@ -87,14 +87,14 @@ public sealed class ProjectARVRProFeedbackCollectorTests
                     PictureSwitchStartedAt = recent.AddSeconds(-2), PictureSwitchCompletedAt = recent.AddSeconds(-1),
                 };
                 recentId = db.Insertable(result).ExecuteReturnIdentity();
-                ResultJsonPayloadStorage.SaveViewResultJson(db, recentId, resultJson);
+                ResultJsonPayloadStorage.SaveViewResultPayload(db, recentId, ResultJsonPayloadStorage.Compress(resultJson));
                 linkedId = db.Insertable(new ProjectARVRReuslt { SN = "linked", CreateTime = old }).ExecuteReturnIdentity();
                 db.Insertable(new ProjectARVRReuslt { SN = "unrelated old", CreateTime = old }).ExecuteCommand();
                 groupId = db.Insertable(new ObjectiveTestResultRecord
                 {
                     ResultId = recentId, SN = "feedback", CreateTime = old, UpdateTime = old
                 }).ExecuteReturnIdentity();
-                ResultJsonPayloadStorage.SaveObjectiveTestResultJson(db, groupId, groupJson);
+                ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, groupId, ResultJsonPayloadStorage.Compress(groupJson));
                 db.Insertable(new ObjectiveTestResultRecord { ResultId = linkedId, CreateTime = old, UpdateTime = recent }).ExecuteCommand();
                 db.Insertable(new ObjectiveTestResultRecord { CreateTime = old, UpdateTime = old }).ExecuteCommand();
                 if (withArchivedBoundaries)
@@ -129,7 +129,7 @@ public sealed class ProjectARVRProFeedbackCollectorTests
                 {
                     Assert.Equal(new[] { archivedGroupId, 11 }, result.Ado.SqlQuery<int>("SELECT Id FROM ObjectiveResultFlowBoundary ORDER BY Id"));
                     var exported = new ResultStatisticsDataStore(target, readOnly: true);
-                    var rows = exported.QueryRecords(new ResultStatisticsQuery { From = old.Date, ToExclusive = recent.Date.AddDays(1), PageSize = 10 });
+                    var rows = exported.QueryRecordPage(new ResultStatisticsQuery { From = old.Date, ToExclusive = recent.Date.AddDays(1), PageSize = 10 }).Rows;
                     var group = Assert.Single(rows, row => row.Id == groupId);
                     Assert.Equal(archivedStepId, group.PreviousResultId);
                     Assert.Equal(recentId, Assert.Single(exported.QueryFlowDetailsForExport(group)).Id);
@@ -181,7 +181,7 @@ public sealed class ProjectARVRProFeedbackCollectorTests
                 InsertStep(sn, cutoff.AddHours(-4));
                 InsertStep("other serial", cutoff.AddHours(-2));
                 earlyId = InsertStep(sn, cutoff.AddHours(-2));
-                ResultJsonPayloadStorage.SaveViewResultJson(db, earlyId, earlyJson);
+                ResultJsonPayloadStorage.SaveViewResultPayload(db, earlyId, ResultJsonPayloadStorage.Compress(earlyJson));
                 InsertStep(sn, DateTime.Now.AddDays(1));
                 lateId = InsertStep(sn, cutoff.AddHours(1));
                 groupId = InsertBatch(sn, lateId, cutoff.AddHours(-3), cutoff.AddHours(2));
@@ -214,7 +214,7 @@ public sealed class ProjectARVRProFeedbackCollectorTests
             }
 
             var offline = new ResultStatisticsDataStore(target, readOnly: true);
-            var rows = offline.QueryRecords(new ResultStatisticsQuery { From = cutoff, ToExclusive = cutoff.AddDays(1), PageSize = 10 });
+            var rows = offline.QueryRecordPage(new ResultStatisticsQuery { From = cutoff, ToExclusive = cutoff.AddDays(1), PageSize = 10 }).Rows;
             var batch = Assert.Single(rows, row => row.Id == groupId);
             Assert.Equal([earlyId, lateId], offline.QueryFlowDetailsForExport(batch).Select(row => row.Id));
             Assert.Equal(legacyRecentId, Assert.Single(offline.QueryFlowDetails(Assert.Single(rows, row => row.SN == "legacy"))).Id);

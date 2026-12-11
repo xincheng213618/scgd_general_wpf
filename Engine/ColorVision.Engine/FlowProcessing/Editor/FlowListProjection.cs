@@ -105,18 +105,12 @@ internal sealed record FlowListProjection(IReadOnlyList<FlowListRow> Rows, BaseS
             .All(port => port.ConnectedOption.All(other => ReferenceEquals(other.Owner?.Owner, editor)));
     }
 
-    internal static bool HasSupportedFanOut(ILookup<STNode, ConnectionInfo> outgoing,
-        STNode? previousSource = null, STNode? nextSource = null)
+    private static bool HasSupportedFanOut(ILookup<STNode, ConnectionInfo> outgoing)
     {
         bool hasSplit = false;
         foreach (var group in outgoing)
         {
             int count = group.Count();
-            if (ReferenceEquals(group.Key, previousSource))
-                count--;
-            if (ReferenceEquals(group.Key, nextSource))
-                count++;
-            // A newly connected source absent from the lookup only gains its first edge.
             if (count < 2)
                 continue;
             if (count > 2 || hasSplit)

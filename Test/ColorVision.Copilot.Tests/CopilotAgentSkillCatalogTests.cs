@@ -689,7 +689,7 @@ public sealed class CopilotAgentSkillCatalogTests
                 });
             }
 
-            Assert.True(CopilotQueuedFollowUpRecovery.RestoreToDrafts(state));
+            Assert.True(CopilotQueuedFollowUpRecovery.PrepareForRestartDispatch(state));
 
             if (recoveryCase == "single")
             {

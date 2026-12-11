@@ -49,12 +49,6 @@ namespace ProjectARVRPro
             EnsureBlobColumn(db, ObjectiveResultTableName, ObjectiveResultColumnName);
         }
 
-        public static void SaveViewResultJson(SqlSugarClient db, int id, string? json)
-            => SaveViewResultPayload(db, id, Compress(json));
-
-        public static void SaveObjectiveTestResultJson(SqlSugarClient db, int id, string? json)
-            => SaveObjectiveTestResultPayload(db, id, Compress(json));
-
         internal static void SaveViewResultPayload(SqlSugarClient db, int id, byte[]? payload)
             => SavePayload(db, ViewResultTableName, ViewResultColumnName, id, payload);
 

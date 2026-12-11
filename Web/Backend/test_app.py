@@ -1070,7 +1070,7 @@ class MarketplaceAppTests(unittest.TestCase):
         first_response = self.client.get("/api/plugins")
         self.assertEqual(first_response.status_code, 200)
 
-        with patch("plugin_marketplace._get_archive_metadata_for_plugin", side_effect=AssertionError("catalog should come from cache")):
+        with patch("services.plugin_index.build_plugin_summary_from_disk", side_effect=AssertionError("catalog should come from cache")):
             second_response = self.client.get("/api/plugins")
 
         self.assertEqual(second_response.status_code, 200)
@@ -1088,8 +1088,8 @@ class MarketplaceAppTests(unittest.TestCase):
         first_response = self.client.get("/api/plugins")
         self.assertEqual(first_response.status_code, 200)
 
-        with patch("plugin_marketplace.plugin_catalog_signature", side_effect=AssertionError("catalog hit should not scan")), \
-             patch("plugin_marketplace.get_plugin_summary", side_effect=AssertionError("catalog hit should not rebuild summaries")):
+        with patch("services.plugin_index.scan_plugin_catalog", side_effect=AssertionError("catalog hit should not scan")), \
+             patch("services.plugin_index.build_plugin_summary_from_disk", side_effect=AssertionError("catalog hit should not rebuild summaries")):
             second_response = self.client.get("/api/plugins")
 
         self.assertEqual(second_response.status_code, 200)
@@ -1116,8 +1116,8 @@ class MarketplaceAppTests(unittest.TestCase):
         )
         self.assertEqual(publish_response.status_code, 201)
 
-        with patch("plugin_marketplace.plugin_catalog_signature", side_effect=AssertionError("publish should update catalog cache")), \
-             patch("plugin_marketplace.get_plugin_summary", side_effect=AssertionError("publish should not force catalog rebuild")):
+        with patch("services.plugin_index.scan_plugin_catalog", side_effect=AssertionError("publish should update catalog cache")), \
+             patch("services.plugin_index.build_plugin_summary_from_disk", side_effect=AssertionError("publish should not force catalog rebuild")):
             catalog_response = self.client.get("/api/plugins?pageSize=20")
 
         self.assertEqual(catalog_response.status_code, 200)
@@ -1615,7 +1615,7 @@ class MarketplaceAppTests(unittest.TestCase):
         first_response = self.client.get("/api/plugins/CachedArchivePlugin")
         self.assertEqual(first_response.status_code, 200)
 
-        with patch("plugin_marketplace._read_archive_metadata", side_effect=AssertionError("archive should be served from cache")):
+        with patch("services.plugin_index.build_plugin_summary_from_disk", side_effect=AssertionError("archive should be served from cache")):
             second_response = self.client.get("/api/plugins/CachedArchivePlugin")
 
         self.assertEqual(second_response.status_code, 200)
@@ -1627,7 +1627,6 @@ class MarketplaceAppTests(unittest.TestCase):
         refresh_all_plugin_index(marketplace_app._cache, self.storage)
         with (
             patch("services.plugin_index.build_plugin_summary_from_disk", wraps=build_plugin_summary_from_disk) as build_summary,
-            patch("plugin_marketplace.get_plugin_detail", side_effect=AssertionError("publish should not warm legacy detail")),
         ):
             response = self.client.post(
                 "/api/packages/publish",

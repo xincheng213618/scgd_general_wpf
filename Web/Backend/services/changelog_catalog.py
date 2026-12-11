@@ -79,17 +79,6 @@ def read_changelog_preview(cache: CacheManager | None, storage: Path) -> tuple[b
     return bool(snapshot["has_text"]), snapshot["preview_html"]
 
 
-def read_changelog_content(cache: CacheManager | None, storage: Path) -> dict[str, Any]:
-    with _read_snapshot(cache) as db:
-        snapshot = _select_snapshot(db, storage, "markdown, full_html, preview_html, analysis_json")
-    return {
-        "changelog": snapshot["markdown"],
-        "changelog_html": snapshot["full_html"],
-        "changelog_preview_html": snapshot["preview_html"],
-        "changelog_analysis": _decode_analysis(snapshot),
-    }
-
-
 def _read_committed_releases(db: sqlite3.Connection, storage: Path) -> list[dict[str, Any]]:
     from services.release_catalog import CATALOG_SIGNATURE_PREFIX, release_catalog_state
 

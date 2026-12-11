@@ -138,9 +138,6 @@ namespace ColorVision.Engine.Media
             return new CvRawLayerController(imageView, capture.RawFilePath, false, layers, displayedLayerId, xyz, capture.Bitmap, rawColor);
         }
 
-        public static WriteableBitmap LoadSrgb(string filePath, CvcieBrightnessMode brightnessMode, double referenceWhiteLuminance, CancellationToken cancellationToken = default)
-            => CvcieSrgbRenderer.RenderFile(filePath, brightnessMode, referenceWhiteLuminance, cancellationToken);
-
         internal static long GetDisplayBitmapBytes(int width, int height, int bitsPerPixel)
             => (((long)width * bitsPerPixel + 31) / 32) * 4 * height;
 

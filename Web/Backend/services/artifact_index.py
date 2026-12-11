@@ -218,22 +218,6 @@ def _refresh_release_index_unlocked(
     }
 
 
-def get_releases_from_index(cache: CacheManager) -> list[dict[str, Any]] | None:
-    """Read releases from release_index. Returns None if empty."""
-    db = cache.get_db()
-    try:
-        rows = db.execute(
-            "SELECT * FROM release_index WHERE is_deleted = 0 ORDER BY version DESC, modified DESC"
-        ).fetchall()
-        if not rows:
-            return None
-        return [dict(r) for r in rows]
-    except Exception:
-        return None
-    finally:
-        db.close()
-
-
 _RELEASE_SELECT_COLUMNS = """
     relative_path, version, filename, size, kind, kind_label, era, era_label,
     source, major_minor, branch, modified, modified_display, display_title
@@ -846,24 +830,6 @@ def _refresh_update_index_unlocked(cache: CacheManager, storage: Path) -> dict[s
     }
 
 
-def get_updates_from_index(cache: CacheManager) -> list[dict[str, Any]] | None:
-    """Read updates from update_index. Returns None if empty."""
-    db = cache.get_db()
-    try:
-        rows = db.execute(
-            "SELECT * FROM update_index WHERE is_deleted = 0"
-        ).fetchall()
-        if not rows:
-            return None
-        items = [dict(r) for r in rows]
-        items.sort(key=_update_sort_key, reverse=True)
-        return items
-    except Exception:
-        return None
-    finally:
-        db.close()
-
-
 # ---------------------------------------------------------------------------
 # Tool index
 # ---------------------------------------------------------------------------
@@ -1165,15 +1131,6 @@ def get_tool_index_snapshot(
             items = _select_tool_rows(db, limit)
             # Former fingerprints did not distinguish empty and missing directories.
             return items, bool(items)
-    except sqlite3.Error:
-        return None
-
-
-def get_tools_from_index(cache: CacheManager) -> list[dict[str, Any]] | None:
-    """Read tools for legacy consumers that treat an empty result as absent."""
-    try:
-        with closing(cache.get_read_db()) as db:
-            return _select_tool_rows(db) or None
     except sqlite3.Error:
         return None
 

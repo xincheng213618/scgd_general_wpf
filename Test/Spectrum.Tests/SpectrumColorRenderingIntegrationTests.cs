@@ -16,7 +16,7 @@ public sealed class SpectrumColorRenderingIntegrationTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void StandardMetricsReachBothApplicationsAndBothCsvModes(bool eqe, bool includeNormal)
+    public async Task StandardMetricsReachBothApplicationsAndBothCsvModes(bool eqe, bool includeNormal)
     {
         var previousConfig = ColorVision.UI.ConfigService.Instance;
         var previousCulture = CultureInfo.CurrentCulture;
@@ -45,7 +45,7 @@ public sealed class SpectrumColorRenderingIntegrationTests
             {
                 if (eqe) SpectrumCsvExportHelper.ExportLuminousFluxMode(path, engineResults);
                 else SpectrumCsvExportHelper.ExportLuminanceMode(path, engineResults);
-                foreach (string csv in new[] { SpectrumCsvExporter.CreateCsv(pluginResults, eqe), File.ReadAllText(path) })
+                foreach (string csv in new[] { (await SpectrumCsvExporterTests.ExportTextAsync(pluginResults, eqe)), File.ReadAllText(path) })
                 {
                     using CsvReader reader = new(new StringReader(csv), CultureInfo.InvariantCulture);
                     reader.Read();
@@ -88,7 +88,7 @@ public sealed class SpectrumColorRenderingIntegrationTests
     }
 
     [Fact]
-    public void UnavailableRenderingIsBlankInCsvAndDoesNotReuseOldValues()
+    public async Task UnavailableRenderingIsBlankInCsvAndDoesNotReuseOldValues()
     {
         PluginResult result = new(new COLOR_PARA
         {
@@ -97,7 +97,7 @@ public sealed class SpectrumColorRenderingIntegrationTests
         });
         Assert.Null(result.ColorRendering.Ra);
         Assert.All(result.RenderingIndices, value => Assert.Null(value));
-        string[] lines = SpectrumCsvExporter.CreateCsv([result], false).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        string[] lines = (await SpectrumCsvExporterTests.ExportTextAsync([result], false)).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         string[] headers = lines[0].Split(',');
         string[] values = lines[1].Split(',');
         Assert.Empty(values[Array.IndexOf(headers, "Color Rendering(Ra)")]);

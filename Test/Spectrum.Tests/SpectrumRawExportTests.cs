@@ -159,8 +159,8 @@ public sealed class SpectrumRawExportTests
         manager.LoadAll(-1);
         var historical = Assert.Single(manager.ViewResluts);
 
-        Assert.Equal(4_001, result.SpectrumPointCount);
-        Assert.Equal(result.SpectrumPointCount, historical.SpectrumPointCount);
+        Assert.Equal(4_001, result.fPL.Length);
+        Assert.Equal(result.fPL.Length, historical.fPL.Length);
         Assert.Equal(0.1f, result.fInterval);
         Assert.Equal(result.fInterval, historical.fInterval);
         Assert.Equal(result.Id, historical.Id);

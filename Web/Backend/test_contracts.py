@@ -26,8 +26,9 @@ from unittest import mock
 
 import app as marketplace_app
 from routes.admin_api import ENDPOINT_SCOPES
-from services.artifact_index import refresh_release_index
+from services.artifact_index import get_full_releases_from_index, get_tool_index_snapshot, refresh_release_index
 from services.permission_service import ALL_PERMISSION_CODES
+from services.update_catalog import read_update_catalog
 
 
 class ContractTestBase(unittest.TestCase):
@@ -87,6 +88,13 @@ class ContractTestBase(unittest.TestCase):
             encoding="utf-8",
         )
         return d
+
+    def _indexed_release_items(self):
+        snapshot = get_full_releases_from_index(marketplace_app._cache, self.storage)
+        if snapshot is None:
+            return []
+        app_info, _ = snapshot
+        return [*app_info["current_releases"], *app_info["archived_releases"], *app_info["android_releases"]]
 
     def create_release(self, version, suffix=".exe", in_history=False):
         if in_history:
@@ -648,9 +656,7 @@ class UploadContracts(ContractTestBase):
             content_type="application/octet-stream",
         )
         self.assertEqual(resp.status_code, 201)
-        from services.artifact_index import get_releases_from_index
-        releases = get_releases_from_index(marketplace_app._cache)
-        self.assertIsNotNone(releases)
+        releases = self._indexed_release_items()
         self.assertTrue(any(r["version"] == "1.2.0.1" for r in releases))
 
     def test_installer_upload_reports_retryable_failure_until_exact_version_is_indexed(self):
@@ -683,7 +689,6 @@ class UploadContracts(ContractTestBase):
         self.assertEqual((self.storage / archive).read_bytes(), b"older")
 
     def test_legacy_put_registers_release_formats_without_rescanning(self):
-        from services.artifact_index import get_releases_from_index
         from services.release_catalog import publish_release_catalog_file
 
         installer = "ColorVision-2.1.2.3.exe"
@@ -707,7 +712,7 @@ class UploadContracts(ContractTestBase):
 
         self.assertEqual([call.args[2] for call in publish.call_args_list], [zip_path, apk_path, history])
         archive = f"History/2.1/2.1.2/{installer}"
-        releases = {row["relative_path"]: row for row in get_releases_from_index(marketplace_app._cache)}
+        releases = {row["relative_path"]: row for row in self._indexed_release_items()}
         self.assertEqual(set(releases), {archive, zip_path, apk_path, history})
         self.assertEqual(releases[archive]["source"], "archive")
         self.assertEqual(accidental.read_bytes(), b"unregistered")
@@ -716,7 +721,6 @@ class UploadContracts(ContractTestBase):
             self.assertEqual(download.get_data(), b"i")
 
     def test_release_catalog_preserves_history_scope_and_blocks_hardlink_destinations(self):
-        from services.artifact_index import get_releases_from_index
 
         release_key = self.create_admin_key(scopes="release:publish")
         archive = "History/2.1/2.1.2/ColorVision-2.1.2.2.exe"
@@ -741,10 +745,9 @@ class UploadContracts(ContractTestBase):
             unrelated = self.client.put(f"/upload/{plugin_history}", data=b"artifact", headers=self.basic_auth())
         self.assertEqual(unrelated.status_code, 201)
         publish.assert_not_called()
-        self.assertFalse(get_releases_from_index(marketplace_app._cache))
+        self.assertFalse(self._indexed_release_items())
 
     def test_release_retention_preserves_same_size_archives_with_different_contents(self):
-        from services.artifact_index import get_releases_from_index
 
         original = "ColorVision-2.1.2.2.exe"
         existing = f"History/2.1/2.1.2/{original}"
@@ -757,7 +760,7 @@ class UploadContracts(ContractTestBase):
 
         self.assertFalse((self.storage / original).exists())
         self.assertEqual((self.storage / existing).read_bytes(), b"archive B")
-        releases = get_releases_from_index(marketplace_app._cache)
+        releases = self._indexed_release_items()
         archives = [row for row in releases if row["source"] == "archive"]
         self.assertEqual(len(archives), 2)
         self.assertEqual({(self.storage / row["relative_path"]).read_bytes() for row in archives}, {b"archive A", b"archive B"})
@@ -843,9 +846,7 @@ class UploadContracts(ContractTestBase):
             content_type="application/octet-stream",
         )
         self.assertEqual(resp.status_code, 201)
-        from services.artifact_index import get_updates_from_index
-        updates = get_updates_from_index(marketplace_app._cache)
-        self.assertIsNotNone(updates)
+        updates, _, _ = read_update_catalog(marketplace_app._cache, self.storage)
         self.assertTrue(any(u["version"] == "1.0.0.5" for u in updates))
 
     def test_legacy_put_registers_only_direct_update_files_without_rescanning(self):
@@ -943,9 +944,8 @@ class UploadContracts(ContractTestBase):
             content_type="application/octet-stream",
         )
         self.assertEqual(resp.status_code, 201)
-        from services.artifact_index import get_tools_from_index
-        tools = get_tools_from_index(marketplace_app._cache)
-        self.assertIsNotNone(tools)
+        tools, directory_exists = get_tool_index_snapshot(marketplace_app._cache, self.storage)
+        self.assertTrue(directory_exists)
         self.assertTrue(any(t["name"] == "NewTool.zip" for t in tools))
 
     def test_legacy_put_publishes_the_exact_download_assistant_before_acknowledging(self):
@@ -4229,8 +4229,7 @@ class IndexIntegrationContracts(ContractTestBase):
             headers=self.basic_auth(),
             content_type="application/octet-stream",
         )
-        from services.artifact_index import get_releases_from_index
-        releases = get_releases_from_index(marketplace_app._cache)
+        releases = self._indexed_release_items()
         self.assertTrue(any(r["version"] == "2.0.0.1" for r in releases))
 
     def test_put_update_then_updates_page_shows_it(self):
@@ -4240,8 +4239,7 @@ class IndexIntegrationContracts(ContractTestBase):
             headers=self.basic_auth(),
             content_type="application/octet-stream",
         )
-        from services.artifact_index import get_updates_from_index
-        updates = get_updates_from_index(marketplace_app._cache)
+        updates, _, _ = read_update_catalog(marketplace_app._cache, self.storage)
         self.assertTrue(any(u["version"] == "3.0.0.1" for u in updates))
 
     def test_put_tool_then_tools_page_shows_it(self):
@@ -4251,8 +4249,8 @@ class IndexIntegrationContracts(ContractTestBase):
             headers=self.basic_auth(),
             content_type="application/octet-stream",
         )
-        from services.artifact_index import get_tools_from_index
-        tools = get_tools_from_index(marketplace_app._cache)
+        tools, directory_exists = get_tool_index_snapshot(marketplace_app._cache, self.storage)
+        self.assertTrue(directory_exists)
         self.assertTrue(any(t["name"] == "NewTool.zip" for t in tools))
 
 

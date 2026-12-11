@@ -516,19 +516,6 @@ namespace ColorVision.Copilot.Mcp
                 RaiseActionsChanged();
         }
 
-        public void ClearForTests()
-        {
-            lock (_syncRoot)
-            {
-                foreach (var action in _actions)
-                    action.ClearReviewDetails();
-                _actions.Clear();
-                _actionLifetime = DefaultLifetime;
-            }
-
-            RaiseActionsChanged();
-        }
-
         internal bool TryGetExecutionTargetFingerprint(CopilotToolInvocation invocation, out string fingerprint)
         {
             fingerprint = string.Empty;

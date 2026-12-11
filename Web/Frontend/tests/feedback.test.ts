@@ -4,9 +4,7 @@ import {
   feedbackAgeInfo,
   feedbackBeijingTime,
   feedbackDateRangeUtc,
-  feedbackStatusAction,
   feedbackStatusLabels,
-  nextFeedbackStatus,
   applyFeedbackStatusUpdate,
   feedbackFilterFromSearch,
   feedbackDetailPath,
@@ -76,17 +74,8 @@ test('status updates preserve drawer permissions and attachments without accepti
   assert.equal(applyFeedbackStatusUpdate(null, { feedback_id: 'first', status: 'resolved', updated_at: null }), null)
 })
 
-test('feedback lifecycle follows the operator workflow', () => {
-  assert.equal(nextFeedbackStatus('new'), 'in_progress')
-  assert.equal(nextFeedbackStatus('in_progress'), 'resolved')
-  assert.equal(nextFeedbackStatus('resolved'), null)
-})
-
-test('feedback actions use explicit localized labels', () => {
-  assert.equal(feedbackStatusLabels.new, '待处理')
-  assert.equal(feedbackStatusAction('new'), '标记为处理中')
-  assert.equal(feedbackStatusAction('in_progress'), '标记为已解决')
-  assert.equal(feedbackStatusAction('resolved'), null)
+test('feedback statuses use explicit localized labels', () => {
+  assert.deepEqual(feedbackStatusLabels, { new: '待处理', in_progress: '处理中', resolved: '已解决' })
 })
 
 test('feedback age highlights unresolved backlog without mislabeling resolved items', () => {

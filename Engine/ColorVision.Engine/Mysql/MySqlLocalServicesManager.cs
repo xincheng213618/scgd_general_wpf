@@ -190,25 +190,6 @@ namespace ColorVision.Database
             }
         }
 
-        internal static async Task<T> RunDatabaseMaintenanceAsync<T>(Func<T> maintenanceAction)
-        {
-            ArgumentNullException.ThrowIfNull(maintenanceAction);
-            if (DatabaseMaintenanceDepth.Value > 0)
-                return RunNestedDatabaseMaintenance(maintenanceAction);
-
-            await DatabaseMaintenanceGate.WaitAsync().ConfigureAwait(false);
-            DatabaseMaintenanceDepth.Value = 1;
-            try
-            {
-                return maintenanceAction();
-            }
-            finally
-            {
-                DatabaseMaintenanceDepth.Value = 0;
-                ReleaseDatabaseMaintenanceGate();
-            }
-        }
-
         internal static bool CanReuseBatchFrom(long batchInsertStartedAt) =>
             batchInsertStartedAt > 0 && DatabaseMaintenanceGate.CurrentCount != 0
             && batchInsertStartedAt > Volatile.Read(ref lastMaintenanceCompletedAt);

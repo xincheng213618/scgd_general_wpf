@@ -93,7 +93,7 @@ internal static class FlowListEditing
         });
     }
 
-    internal static bool IsEditableInput(STNodeEditor editor, STNodeOption input)
+    private static bool IsEditableInput(STNodeEditor editor, STNodeOption input)
     {
         if (!CanEdit(editor) || !IsEditableFlowOption(input) || !input.IsInput || !input.IsSingle
             || input.Owner is not { } target || !IsEditableOwner(editor, target)
@@ -102,38 +102,6 @@ internal static class FlowListEditing
 
         STNodeOption? source = input.ConnectedOption.SingleOrDefault();
         return source == null || IsEditableOutput(editor, source) && source.ConnectedOption.Contains(input);
-    }
-
-    internal static IReadOnlyList<STNodeOption> GetAvailableSources(STNodeEditor editor, STNodeOption input)
-    {
-        if (!IsEditableInput(editor, input))
-            return [];
-
-        STNode? previousSource = input.ConnectedOption.SingleOrDefault()?.Owner;
-        var outgoing = editor.GetConnections().ToLookup(link => link.Output.Owner);
-        return editor.Nodes.Cast<STNode>()
-            .Where(node => IsEditableOwner(editor, node))
-            .SelectMany(node => node.GetAllOutputOptions())
-            .Where(output => IsFlowOption(output) && CanUseSource(output, input)
-                && FlowListProjection.HasSupportedFanOut(outgoing, previousSource, output.Owner))
-            .ToArray();
-    }
-
-    internal static bool TrySetInputSource(STNodeEditor editor, STNodeOption input, STNodeOption output)
-    {
-        if (!IsEditableInput(editor, input) || !IsEditableOutput(editor, output) || !CanUseSource(output, input))
-            return false;
-
-        STNodeOption? previous = input.ConnectedOption.SingleOrDefault();
-        if (ReferenceEquals(previous, output))
-            return true;
-        var outgoing = editor.GetConnections().ToLookup(link => link.Output.Owner);
-        if (!FlowListProjection.HasSupportedFanOut(outgoing, previous?.Owner, output.Owner))
-            return false;
-
-        return ApplyEdit(editor, Properties.Resources.Flow_NodeInspector_Input, () =>
-            (previous == null || SetConnection(previous, input, connected: false))
-            && SetConnection(output, input, connected: true));
     }
 
     private static bool CanEdit(STNodeEditor editor) => editor.EnableEdit && editor.EnableHistory && !editor.IsReplayingHistory;
@@ -221,11 +189,6 @@ internal static class FlowListEditing
 
         return new ConnectionInfo { Output = source, Input = target };
     }
-
-    private static bool CanUseSource(STNodeOption output, STNodeOption input)
-        => input.ConnectedOption.Contains(output)
-            || output.CanConnect(input) == ConnectionStatus.Connected
-            && input.CanConnect(output) is ConnectionStatus.Connected or ConnectionStatus.SingleOption;
 
     private static bool CanConnect(STNodeOption output, STNodeOption input)
         => output.CanConnect(input) == ConnectionStatus.Connected && input.CanConnect(output) == ConnectionStatus.Connected;

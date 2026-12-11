@@ -388,7 +388,6 @@ public class LocalCameraResultTests
             using var file = new CVCIEFile { Cols = width, Rows = height, Channels = channels, Bpp = bpp, FileExtType = CVType.Raw, Data = raw };
             using var mat = file.ToMat(showErrors: false);
             var decoded = mat.ToWriteableBitmap();
-            var preview = LocalCameraPreview.CreateRawBitmap(raw, bpp, channels, width, height);
             using var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
             {
                 Width = width, Height = height, SourceBpp = bpp, Channels = channels
@@ -398,9 +397,6 @@ public class LocalCameraResultTests
             var framePreview = LocalCameraPreview.Create(frame).Bitmap;
             byte[] expected = new byte[raw.Length], actual = new byte[raw.Length];
             decoded.CopyPixels(expected, stride, 0);
-            preview.CopyPixels(actual, stride, 0);
-            Assert.Equal(decoded.Format, preview.Format);
-            Assert.Equal(expected, actual);
             framePreview.CopyPixels(actual, stride, 0);
             Assert.Equal(decoded.Format, framePreview.Format);
             Assert.Equal(expected, actual);

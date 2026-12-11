@@ -8,12 +8,12 @@ namespace Spectrum.Tests;
 public sealed class SpectrumCsvExporterTests
 {
     [Fact]
-    public void NormalExportUsesNormalColumnsAndActualSpectrumPairs()
+    public async Task NormalExportUsesNormalColumnsAndActualSpectrumPairs()
     {
         ViewResultSpectrum result = CreateResult(500, 2, [0.25f, 0.5f, 1f]);
         result.Id = 42;
 
-        string csv = SpectrumCsvExporter.CreateCsv([result], isEqeMode: false);
+        string csv = await ExportTextAsync([result], isEqeMode: false);
         string[] lines = csv.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
 
         Assert.StartsWith("No,IP,Luminance(Lv)(cd/m2),Blue Light Intensity", lines[0]);
@@ -25,7 +25,7 @@ public sealed class SpectrumCsvExporterTests
     }
 
     [Fact]
-    public void EqeExportUsesEqeColumns()
+    public async Task EqeExportUsesEqeColumns()
     {
         ViewResultSpectrum result = CreateResult(500, 2, [1f, 0.5f]);
         result.Eqe = 0.1234;
@@ -35,7 +35,7 @@ public sealed class SpectrumCsvExporterTests
         result.V = 4.2f;
         result.I = 20f;
 
-        string csv = SpectrumCsvExporter.CreateCsv([result], isEqeMode: true);
+        string csv = await ExportTextAsync([result], isEqeMode: true);
         string header = csv.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)[0];
 
         Assert.StartsWith("No,IP,EQE(%),LuminousFlux(lm),RadiantFlux(W),LuminousEfficacy(lm/W)", header);
@@ -57,11 +57,11 @@ public sealed class SpectrumCsvExporterTests
     }
 
     [Fact]
-    public void ExportUsesNonOneNanometerSamplingWithoutInventingColumns()
+    public async Task ExportUsesNonOneNanometerSamplingWithoutInventingColumns()
     {
         ViewResultSpectrum result = CreateResult(400, 2.5f, [1f, 0.8f, 0.6f]);
 
-        string header = SpectrumCsvExporter.CreateCsv([result], isEqeMode: false)
+        string header = (await ExportTextAsync([result], isEqeMode: false))
             .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)[0];
 
         Assert.EndsWith(",400,402.5,405,sp400,sp402.5,sp405", header);
@@ -69,7 +69,7 @@ public sealed class SpectrumCsvExporterTests
     }
 
     [Fact]
-    public void ExportUsesInvariantNumbersAndEscapesCsvText()
+    public async Task ExportUsesInvariantNumbersAndEscapesCsvText()
     {
         CultureInfo originalCulture = CultureInfo.CurrentCulture;
         try
@@ -80,7 +80,7 @@ public sealed class SpectrumCsvExporterTests
             result.Lv = "1,25";
             result.fx = 1.25f;
 
-            string csv = SpectrumCsvExporter.CreateCsv([result], isEqeMode: false);
+            string csv = await ExportTextAsync([result], isEqeMode: false);
 
             Assert.Contains("\"sample,\"\"quoted\"\"\nnext\"", csv);
             Assert.Contains(",\"1,25\",", csv);
@@ -94,7 +94,7 @@ public sealed class SpectrumCsvExporterTests
     }
 
     [Fact]
-    public void ExportAlignsSparseRowsAndKeepsTheFirstRoundedWavelength()
+    public async Task ExportAlignsSparseRowsAndKeepsTheFirstRoundedWavelength()
     {
         ViewResultSpectrum first = CreateResult(500, 2, [1f, 0.5f, 0.25f, 0.125f, 0.0625f]);
         first.SpectralDatas[1].Wavelength = 500.00000025;
@@ -108,7 +108,7 @@ public sealed class SpectrumCsvExporterTests
         ViewResultSpectrum third = CreateResult(500, 2, [0.25f]);
         third.SpectralDatas[0].Wavelength = 0;
 
-        string[] rows = SpectrumCsvExporter.CreateCsv([first, second, third], isEqeMode: false)
+        string[] rows = (await ExportTextAsync([first, second, third], isEqeMode: false))
             .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
 
         Assert.EndsWith(",0,500,501,503.5,sp0,sp500,sp501,sp503.5", rows[0]);
@@ -161,6 +161,20 @@ public sealed class SpectrumCsvExporterTests
         result.fPL = [];
         result.CalculateEqeParams(5, 10);
         Assert.Equal(0, result.RadiantFlux);
+    }
+
+    internal static async Task<string> ExportTextAsync(IReadOnlyList<ViewResultSpectrum> results, bool isEqeMode)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"spectrum-export-{Guid.NewGuid():N}.csv");
+        try
+        {
+            await SpectrumCsvExporter.WriteAsync(path, results, isEqeMode);
+            return await File.ReadAllTextAsync(path);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     private static ViewResultSpectrum CreateResult(float start, float interval, float[] values)

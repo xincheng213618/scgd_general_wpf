@@ -572,8 +572,8 @@ public sealed class CopilotSecretRedactionTests
             ["language"] = JsonSerializer.SerializeToElement(argumentValue),
         };
 
-        CopilotMcpAuditLogger.ClearForTests();
-        CopilotMcpConfirmationStore.Instance.ClearForTests();
+        CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotMcpAuditLogger));
+        CopilotSharedStateFixture.ResetConfirmations(CopilotMcpConfirmationStore.Instance);
         try
         {
             var result = await dispatcher.CallExternalAsync(
@@ -605,8 +605,8 @@ public sealed class CopilotSecretRedactionTests
         }
         finally
         {
-            CopilotMcpConfirmationStore.Instance.ClearForTests();
-            CopilotMcpAuditLogger.ClearForTests();
+            CopilotSharedStateFixture.ResetConfirmations(CopilotMcpConfirmationStore.Instance);
+            CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotMcpAuditLogger));
         }
     }
 
@@ -635,7 +635,7 @@ public sealed class CopilotSecretRedactionTests
             },
         };
 
-        CopilotMcpAuditLogger.ClearForTests();
+        CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotMcpAuditLogger));
         try
         {
             CopilotMcpAuditLogger.ActionApproved(action);
@@ -650,7 +650,7 @@ public sealed class CopilotSecretRedactionTests
         }
         finally
         {
-            CopilotMcpAuditLogger.ClearForTests();
+            CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotMcpAuditLogger));
         }
     }
 

@@ -12,10 +12,10 @@ from unittest.mock import patch
 from flask import Flask
 
 from db_cache import CacheManager
-from marketplace_services import MarketplaceCacheSettings, MarketplaceDataService
+from marketplace_services import MarketplaceDataService
 from routes import pages
 from services.app_publication import initialize_app_publication, set_published_app_version
-from services.artifact_index import get_compact_releases_from_index, get_releases_from_index, refresh_release_index
+from services.artifact_index import get_compact_releases_from_index, refresh_release_index
 from services.release_catalog import (
     backfill_android_release_integrity,
     publish_release_catalog_file,
@@ -65,13 +65,16 @@ class ReleaseCatalogTests(unittest.TestCase):
         return MarketplaceDataService(
             storage_getter=lambda: self.storage,
             config_getter=dict,
-            get_cache_entry=forbid_cache_use,
-            set_cache_entry=forbid_cache_use,
             refresh_related_caches=forbid_cache_use,
             get_db=forbid_cache_use,
-            cache_settings=MarketplaceCacheSettings(app_releases_cache_key="", app_releases_cache_ttl_seconds=0),
             cache_manager=self.cache,
         )
+
+    def _active_release_rows(self):
+        with closing(self.cache.get_read_db()) as db:
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM release_index WHERE is_deleted = 0 ORDER BY relative_path"
+            )]
 
     def _android_integrity_rows(self):
         with closing(self.cache.get_read_db()) as db:
@@ -143,7 +146,7 @@ class ReleaseCatalogTests(unittest.TestCase):
                 publish_release_catalog_file(self.cache, self.storage, apk.name, len(b"proposed bytes"), keep_latest=5)
 
         self.assertEqual(self._android_integrity_rows()[apk.name], prior)
-        self.assertEqual(get_releases_from_index(self.cache)[0]["file_signature"], prior["file_signature"])
+        self.assertEqual(self._active_release_rows()[0]["file_signature"], prior["file_signature"])
 
     def test_existing_catalog_backfills_only_selected_apk_then_allows_offline_fast_path(self):
         from services import release_catalog
@@ -287,7 +290,7 @@ class ReleaseCatalogTests(unittest.TestCase):
         published.write_bytes(b"unregistered replacement")
         with patch.object(os, "scandir", side_effect=AssertionError("directory scan")):
             self.assertEqual(verify_release_catalog(self.cache, self.storage), 1)
-        self.assertIsNone(get_releases_from_index(self.cache))
+        self.assertEqual(self._active_release_rows(), [])
 
     def test_scheduled_verification_skips_recently_checked_releases(self):
         from services.changelog_publication import refresh_changelog_catalog
@@ -314,7 +317,7 @@ class ReleaseCatalogTests(unittest.TestCase):
         with patch.object(os, "scandir", side_effect=AssertionError("directory scan")):
             self.assertEqual(verify_release_catalog(self.cache, self.storage), 2)
         self.assertEqual(
-            [item["relative_path"] for item in get_releases_from_index(self.cache)],
+            [item["relative_path"] for item in self._active_release_rows()],
             [remaining.relative_to(self.storage).as_posix()],
         )
 
@@ -322,7 +325,7 @@ class ReleaseCatalogTests(unittest.TestCase):
         current = self.create("ColorVision-1.2.3.4.exe")
         blocked = self.create("History/1.2/1.2.2/ColorVision-1.2.2.1.exe")
         self.import_catalog()
-        prior = get_releases_from_index(self.cache)
+        prior = self._active_release_rows()
         current.unlink()
         lstat = Path.lstat
 
@@ -334,12 +337,12 @@ class ReleaseCatalogTests(unittest.TestCase):
         with patch.object(Path, "lstat", deny_history_directory):
             with self.assertRaises(PermissionError):
                 verify_release_catalog(self.cache, self.storage)
-        self.assertEqual(get_releases_from_index(self.cache), prior)
+        self.assertEqual(self._active_release_rows(), prior)
 
         self.storage.rename(self.root / "offline")
         with self.assertRaises(FileNotFoundError):
             verify_release_catalog(self.cache, self.storage)
-        self.assertEqual(get_releases_from_index(self.cache), prior)
+        self.assertEqual(self._active_release_rows(), prior)
 
     def test_interrupted_archive_write_recovers_only_the_recorded_destination(self):
         previous = self.create("ColorVision-1.2.3.4.exe")
@@ -354,10 +357,10 @@ class ReleaseCatalogTests(unittest.TestCase):
         missing_dir = archive_dir.rename(self.root / "archive-offline")
         with patch.object(os, "scandir", side_effect=AssertionError("directory scan")):
             self.assertEqual(verify_release_catalog(self.cache, self.storage), 0)
-            self.assertIn(previous.name, {record["relative_path"] for record in get_releases_from_index(self.cache)})
+            self.assertIn(previous.name, {record["relative_path"] for record in self._active_release_rows()})
             missing_dir.rename(archive_dir)
             recover_recorded_release_archives(self.cache, self.storage)
-        releases = {record["version"]: record for record in get_releases_from_index(self.cache)}
+        releases = {record["version"]: record for record in self._active_release_rows()}
         self.assertEqual(releases["1.2.3.4"]["relative_path"], recovered)
         self.assertEqual((self.storage / recovered).read_bytes(), b"fixture")
 

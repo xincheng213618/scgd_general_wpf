@@ -396,15 +396,13 @@ public sealed class ResultStatisticsTests
             new() { Id = 7, PreviousObjectiveId = 6, SN = "REVERSED_L_100225", StartTime = start.AddMinutes(3).AddSeconds(25), EndTime = start.AddMinutes(3).AddSeconds(45) },
         ];
 
-        ResultStatisticsCombinedRecordRow pair = Assert.Single(ResultStatisticsLrPairMatcher.MatchAdjacent(records.Reverse()));
-        ResultStatisticsCombinedRecordRow ordered = Assert.Single(ResultStatisticsLrPairMatcher.MatchInIdOrder(records));
+        ResultStatisticsCombinedRecordRow pair = Assert.Single(ResultStatisticsLrPairMatcher.MatchInIdOrder(records));
 
         Assert.Equal("NZQD03BP1LJ05EX", pair.SN);
         Assert.Equal(45_000, pair.CycleTimeMilliseconds);
         Assert.Equal(5_000, pair.TransitionMilliseconds);
-        Assert.Equal(pair.SN, ordered.SN);
-        Assert.Same(pair.Left, ordered.Left);
-        Assert.Same(pair.Right, ordered.Right);
+        Assert.Same(records[0], pair.Left);
+        Assert.Same(records[1], pair.Right);
         Assert.True(ResultStatisticsLrPairMatcher.TryParse("BODY_L_235959", out string baseSn, out ResultStatisticsSide side));
         Assert.Equal("BODY", baseSn);
         Assert.Equal(ResultStatisticsSide.Left, side);
@@ -724,34 +722,6 @@ public sealed class ResultStatisticsTests
     }
 
     [Fact]
-    public void SnSummariesGroupRepeatedSerialNumbersAndIgnoreEmptyValues()
-    {
-        DateTime start = new(2026, 8, 9, 8, 0, 0);
-        ResultStatisticsSample[] samples =
-        [
-            CreateSample(1, "SN-A", true, start, 1_000),
-            CreateSample(2, " SN-A ", false, start.AddHours(1), 2_000),
-            CreateSample(3, "SN-B", true, start.AddHours(2), 3_000),
-            CreateSample(4, "  ", false, start.AddHours(3), 4_000),
-        ];
-
-        IReadOnlyList<ResultStatisticsSnSummary> summaries = ResultStatisticsCalculator.CalculateSnSummaries(samples);
-
-        Assert.Equal(2, summaries.Count);
-        ResultStatisticsSnSummary snB = summaries[0];
-        Assert.Equal("SN-B", snB.SN);
-        Assert.Equal(1, snB.TotalCount);
-        ResultStatisticsSnSummary snA = summaries[1];
-        Assert.Equal("SN-A", snA.SN);
-        Assert.Equal(2, snA.TotalCount);
-        Assert.Equal(1, snA.PassCount);
-        Assert.Equal(1, snA.FailCount);
-        Assert.Equal("50.00%", snA.PassRateText);
-        Assert.Equal(start, snA.FirstTime);
-        Assert.Equal(start.AddHours(1).AddMilliseconds(2_000), snA.LastTime);
-    }
-
-    [Fact]
     public void SnSuggestionFilterPrioritizesPrefixMatchesAndCapsTheDropdown()
     {
         var suggestions = new ResultStatisticsSuggestions(["ZZ-AB", " AB-20 ", "ab-10", "AB-30", "ab-20", "unrelated", "  "]);
@@ -811,13 +781,13 @@ public sealed class ResultStatisticsTests
             PageSize = 1,
         };
 
-        ResultStatistics statistics = store.QueryStatistics(query, new DateTime(2026, 8, 9, 9, 30, 0));
-        IReadOnlyList<ResultStatisticsRecordRow> records = store.QueryRecords(query);
+        ResultStatistics statistics = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, new DateTime(2026, 8, 9, 9, 30, 0), includeTrend: true).Summary;
+        IReadOnlyList<ResultStatisticsRecordRow> records = store.QueryRecordPage(query).Rows;
 
         Assert.Equal(2, statistics.TotalCount);
         Assert.Equal(1, statistics.PassCount);
         Assert.Equal(1, statistics.FailCount);
-        Assert.Equal(2, store.QueryRecordCount(query));
+        Assert.Equal(2, store.QueryRecordPage(query).TotalCount);
         ResultStatisticsRecordRow record = Assert.Single(records);
         Assert.Equal("second", record.LastModel);
         Assert.Equal(2, record.ExecutionIndex);
@@ -828,37 +798,37 @@ public sealed class ResultStatisticsTests
         ObjectiveTestResultRecord selectedRecord = Assert.Single(store.GetRecords([record.Id, record.Id, -1]));
         Assert.Equal(record.Id, selectedRecord.Id);
 
-        ResultStatistics passOnly = store.QueryStatistics(new ResultStatisticsQuery
+        ResultStatistics passOnly = store.QueryDashboard(new ResultStatisticsQuery
         {
             From = query.From,
             ToExclusive = query.ToExclusive,
             SN = query.SN,
             Result = true,
             PageSize = 1,
-        }, new DateTime(2026, 8, 9, 9, 30, 0));
+        }, ResultStatisticsPeriodMode.Day, new DateTime(2026, 8, 9, 9, 30, 0), includeTrend: true).Summary;
         Assert.Equal(1, passOnly.TotalCount);
         Assert.Equal(1, passOnly.PassCount);
 
-        IReadOnlyList<ResultStatisticsRecordRow> passRecords = store.QueryRecords(new ResultStatisticsQuery
+        IReadOnlyList<ResultStatisticsRecordRow> passRecords = store.QueryRecordPage(new ResultStatisticsQuery
         {
             From = query.From,
             ToExclusive = query.ToExclusive,
             SN = query.SN,
             Result = true,
             PageSize = 10,
-        });
+        }).Rows;
         ResultStatisticsRecordRow passRecord = Assert.Single(passRecords);
         Assert.Equal("first", passRecord.LastModel);
         Assert.Equal("第 1 次", passRecord.ExecutionText);
 
-        IReadOnlyList<ResultStatisticsRecordRow> secondPage = store.QueryRecords(new ResultStatisticsQuery
+        IReadOnlyList<ResultStatisticsRecordRow> secondPage = store.QueryRecordPage(new ResultStatisticsQuery
         {
             From = query.From,
             ToExclusive = query.ToExclusive,
             SN = query.SN,
             PageNumber = 2,
             PageSize = 1,
-        });
+        }).Rows;
         ResultStatisticsRecordRow firstRecord = Assert.Single(secondPage);
         Assert.Equal("first", firstRecord.LastModel);
         Assert.Equal("第 1 次", firstRecord.ExecutionText);
@@ -1023,12 +993,12 @@ public sealed class ResultStatisticsTests
         {
             From = day, ToExclusive = day.AddDays(1), SN = "SN-A", Result = true, PageSize = 1,
         };
-        ResultStatisticsRecordRow row = Assert.Single(store.QueryRecords(query));
+        ResultStatisticsRecordRow row = Assert.Single(store.QueryRecordPage(query).Rows);
 
         Assert.Equal("selected", row.LastModel);
         Assert.Equal(3, row.ExecutionIndex);
         Assert.Equal(interrupted.ResultId, row.PreviousResultId);
-        var summary = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day).Summary;
+        var summary = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day, includeTrend: true).Summary;
         Assert.Equal(1, summary.FlowRunTimeSampleCount);
         Assert.Equal(4_000, summary.AverageFlowRunTimeMilliseconds);
 
@@ -1057,17 +1027,17 @@ public sealed class ResultStatisticsTests
         var records = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1), SN = " body_l_120000 " };
         var flows = new FlowExecutionQuery { From = day, ToExclusive = day.AddDays(1), Model = @" mtf\_fast% " };
 
-        ResultStatisticsDashboard dashboard = store.QueryDashboard(records, ResultStatisticsPeriodMode.Day, day);
-        ResultStatisticsDashboard monthlyDashboard = store.QueryDashboard(records, ResultStatisticsPeriodMode.All, day);
-        Assert.Equal(1, store.QueryRecordCount(records));
-        Assert.Equal(matchingSerial, Assert.Single(store.QueryRecords(records)).SN);
-        Assert.Equal(1, store.QueryStatistics(records, day).TotalCount);
+        ResultStatisticsDashboard dashboard = store.QueryDashboard(records, ResultStatisticsPeriodMode.Day, day, includeTrend: true);
+        ResultStatisticsDashboard monthlyDashboard = store.QueryDashboard(records, ResultStatisticsPeriodMode.All, day, includeTrend: true);
+        Assert.Equal(1, store.QueryRecordPage(records).TotalCount);
+        Assert.Equal(matchingSerial, Assert.Single(store.QueryRecordPage(records).Rows).SN);
+        Assert.Equal(1, store.QueryDashboard(records, ResultStatisticsPeriodMode.Day, day, includeTrend: true).Summary.TotalCount);
         Assert.Equal(1, dashboard.Summary.TotalCount);
         Assert.Single(dashboard.Trend);
         Assert.Equal(1, monthlyDashboard.Summary.TotalCount);
         Assert.Equal(1, Assert.Single(monthlyDashboard.Trend).TotalCount);
-        Assert.Equal(1, store.QueryFlowExecutionCount(flows));
-        Assert.Equal(matchingModel, Assert.Single(store.QueryFlowExecutions(flows)).Model);
+        Assert.Equal(1, store.QueryFlowPage(flows).TotalCount);
+        Assert.Equal(matchingModel, Assert.Single(store.QueryFlowPage(flows).Rows).Model);
         var search = store.QueryFlowPage(flows);
         Assert.Equal(1, search.TotalCount);
         Assert.Equal(matchingModel, Assert.Single(search.Rows).Model);
@@ -1091,12 +1061,12 @@ public sealed class ResultStatisticsTests
         command.CommandText = "UPDATE ObjectiveTestResultRecord SET TotalResult = 0;";
         Assert.Equal(1, command.ExecuteNonQuery());
 
-        ResultStatisticsDashboard duringWrite = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day.AddHours(10));
+        ResultStatisticsDashboard duringWrite = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day.AddHours(10), includeTrend: true);
         Assert.Equal(1, duringWrite.Summary.PassCount);
         Assert.Single(duringWrite.Trend);
 
         pending.Commit();
-        ResultStatisticsDashboard afterCommit = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day.AddHours(10));
+        ResultStatisticsDashboard afterCommit = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day.AddHours(10), includeTrend: true);
         Assert.Equal(0, afterCommit.Summary.TotalCount);
         Assert.Empty(afterCommit.Trend);
     }
@@ -1136,7 +1106,7 @@ public sealed class ResultStatisticsTests
 
         foreach (ResultStatisticsPeriodMode mode in Enum.GetValues<ResultStatisticsPeriodMode>())
         {
-            ResultStatisticsDashboard full = store.QueryDashboard(query, mode, day.AddDays(1));
+            ResultStatisticsDashboard full = store.QueryDashboard(query, mode, day.AddDays(1), includeTrend: true);
             ResultStatisticsDashboard withoutTrend = store.QueryDashboard(query, mode, day.AddDays(1), includeTrend: false);
             Assert.NotEmpty(full.Trend);
             Assert.Empty(withoutTrend.Trend);
@@ -1153,13 +1123,13 @@ public sealed class ResultStatisticsTests
         ResultStatistics filtered = store.QueryDashboard(new()
         {
             From = day, ToExclusive = day.AddDays(1), SN = "SN-A", Result = true,
-        }, ResultStatisticsPeriodMode.Day, day).Summary;
+        }, ResultStatisticsPeriodMode.Day, day, includeTrend: true).Summary;
         Assert.Equal(1, filtered.FlowRunTimeSampleCount);
         Assert.Equal(3_000, filtered.AverageFlowRunTimeMilliseconds);
         ResultStatistics missing = store.QueryDashboard(new()
         {
             From = day, ToExclusive = day.AddDays(1), SN = "MISSING",
-        }, ResultStatisticsPeriodMode.Day, day).Summary;
+        }, ResultStatisticsPeriodMode.Day, day, includeTrend: true).Summary;
         Assert.Equal(1, missing.TotalCount);
         Assert.Equal(0, missing.FlowRunTimeSampleCount);
         Assert.Equal("-", missing.AverageFlowRunTimeText);
@@ -1184,10 +1154,10 @@ public sealed class ResultStatisticsTests
         Assert.Equal(2, command.ExecuteNonQuery());
 
         var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1) };
-        var summary = manager.StatisticsStore.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day).Summary;
+        var summary = manager.StatisticsStore.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day, includeTrend: true).Summary;
         Assert.Equal(2, summary.TotalCount);
         Assert.Equal(2, summary.PassCount);
-        Assert.All(manager.StatisticsStore.QueryRecords(query), row => Assert.True(row.Result));
+        Assert.All(manager.StatisticsStore.QueryRecordPage(query).Rows, row => Assert.True(row.Result));
         var combined = Assert.Single(manager.StatisticsStore.QueryCombinedRecords(new()
         {
             From = day.AddDays(-6), ToExclusive = day.AddDays(1),
@@ -1223,7 +1193,7 @@ public sealed class ResultStatisticsTests
         var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1), PageSize = 2 };
         foreach (ResultStatisticsPeriodMode mode in new[] { ResultStatisticsPeriodMode.Day, ResultStatisticsPeriodMode.All })
         {
-            var dashboard = store.QueryDashboard(query, mode, day);
+            var dashboard = store.QueryDashboard(query, mode, day, includeTrend: true);
             Assert.Equal(2, dashboard.Summary.TotalCount);
             Assert.Equal(2, dashboard.Summary.FlowRunTimeSampleCount);
             Assert.Equal(6_000, dashboard.Summary.AverageFlowRunTimeMilliseconds);
@@ -1232,7 +1202,7 @@ public sealed class ResultStatisticsTests
             Assert.Equal(8_000, combined.Summary.AverageFlowRunTimeMilliseconds);
         }
 
-        var page = store.QueryRecords(query);
+        var page = store.QueryRecordPage(query).Rows;
         Assert.Equal([7_000L, 5_000L], page.Select(row => row.FlowRunTimeMilliseconds));
         Assert.Equal([firstRight, earlierRight], page.Select(row => row.PreviousResultId));
         var pair = Assert.Single(store.QueryCombinedRecords(query).Rows);
@@ -1290,7 +1260,7 @@ public sealed class ResultStatisticsTests
         var store = new ResultStatisticsDataStore(database.Path, readOnly);
         var bothDays = new ResultStatisticsQuery { From = day.AddDays(-1), ToExclusive = day.AddDays(1) };
         var midnight = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1) };
-        var rows = store.QueryRecords(bothDays).ToDictionary(row => row.SN);
+        var rows = store.QueryRecordPage(bothDays).Rows.ToDictionary(row => row.SN);
         Assert.Equal(0, rows[left].ResultId);
         Assert.Equal(predecessorId, rows[right].PreviousResultId);
         Assert.Equal([leftFirst, leftLast], store.QueryFlowDetails(rows[left]).Select(step => step.Id));
@@ -1300,7 +1270,7 @@ public sealed class ResultStatisticsTests
         Assert.Equal(2, rows[right].FlowCount);
         Assert.Equal(6_000, rows[right].FlowRunTimeMilliseconds);
 
-        var dashboard = store.QueryDashboard(bothDays, ResultStatisticsPeriodMode.Week, day);
+        var dashboard = store.QueryDashboard(bothDays, ResultStatisticsPeriodMode.Week, day, includeTrend: true);
         Assert.Equal(2, dashboard.Summary.FlowRunTimeSampleCount);
         Assert.Equal(4_250, dashboard.Summary.AverageFlowRunTimeMilliseconds);
 
@@ -1606,14 +1576,14 @@ public sealed class ResultStatisticsTests
 
         var archive = new ResultStatisticsDataStore(database.Path, readOnly: true);
         var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(7) };
-        var single = local.QueryDashboard(query, ResultStatisticsPeriodMode.Week, day);
+        var single = local.QueryDashboard(query, ResultStatisticsPeriodMode.Week, day, includeTrend: true);
         var combined = local.QueryCombinedDashboard(query, ResultStatisticsPeriodMode.Week, day);
         Assert.Equal(1, single.Summary.TotalCount);
         Assert.Equal(700, single.Summary.AverageFlowRunTimeMilliseconds);
         Assert.Equal(1, combined.Summary.TotalCount);
         Assert.Equal(1_000, combined.Summary.AverageFlowRunTimeMilliseconds);
         Assert.Equal(right.UpdateTime, Assert.Single(combined.Trend).Time);
-        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(archive.QueryDashboard(query, ResultStatisticsPeriodMode.Week, day)),
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(archive.QueryDashboard(query, ResultStatisticsPeriodMode.Week, day, includeTrend: true)),
             System.Text.Json.JsonSerializer.Serialize(single));
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(archive.QueryCombinedDashboard(query, ResultStatisticsPeriodMode.Week, day)),
             System.Text.Json.JsonSerializer.Serialize(combined));
@@ -1668,7 +1638,7 @@ public sealed class ResultStatisticsTests
         int rightId = InsertBatch(rightSn, day.AddHours(12).AddSeconds(30), 3_000, true);
         var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1), PageSize = 10 };
 
-        var rows = store.QueryRecords(query);
+        var rows = store.QueryRecordPage(query).Rows;
         Assert.Equal(2, rows.Count);
         ResultStatisticsRecordRow left = Assert.Single(rows, row => row.SN == leftSn);
         Assert.Equal(interruptedId, left.PreviousResultId);
@@ -1677,7 +1647,7 @@ public sealed class ResultStatisticsTests
         Assert.Equal(2_000, left.FlowRunTimeMilliseconds);
         Assert.Equal(leftId, Assert.Single(store.QueryFlowDetailsForExport(left)).Id);
 
-        ResultStatisticsDashboard dashboard = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day.AddHours(13));
+        ResultStatisticsDashboard dashboard = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day.AddHours(13), includeTrend: true);
         Assert.Equal(2, dashboard.Summary.TotalCount);
         Assert.Equal(2_500, dashboard.Summary.AverageFlowRunTimeMilliseconds);
 
@@ -1734,18 +1704,18 @@ public sealed class ResultStatisticsTests
         var recordQuery = new ResultStatisticsQuery { From = range.From, ToExclusive = range.ToExclusive };
         var flowQuery = new FlowExecutionQuery { From = range.From, ToExclusive = range.ToExclusive };
 
-        ResultStatisticsDashboard home = store.QueryDashboard(recordQuery, ResultStatisticsPeriodMode.Day, today.AddHours(12));
-        IReadOnlyList<ResultStatisticsRecordRow> records = store.QueryRecords(recordQuery);
-        IReadOnlyList<FlowExecutionRecordRow> flows = store.QueryFlowExecutions(flowQuery);
+        ResultStatisticsDashboard home = store.QueryDashboard(recordQuery, ResultStatisticsPeriodMode.Day, today.AddHours(12), includeTrend: true);
+        IReadOnlyList<ResultStatisticsRecordRow> records = store.QueryRecordPage(recordQuery).Rows;
+        IReadOnlyList<FlowExecutionRecordRow> flows = store.QueryFlowPage(flowQuery).Rows;
 
         Assert.Equal(today, range.From);
         Assert.Equal(tomorrow, range.ToExclusive);
         Assert.Equal(2, home.Summary.TotalCount);
         Assert.Equal([today, tomorrow.AddSeconds(-1)], home.Trend.Select(point => point.Time));
-        Assert.Equal(2, store.QueryRecordCount(recordQuery));
+        Assert.Equal(2, store.QueryRecordPage(recordQuery).TotalCount);
         Assert.Equal(["last-second", "at-midnight"], records.Select(record => record.SN));
         Assert.Equal(today, records.Single(record => record.SN == "at-midnight").EndTime);
-        Assert.Equal(2, store.QueryFlowExecutionCount(flowQuery));
+        Assert.Equal(2, store.QueryFlowPage(flowQuery).TotalCount);
         Assert.Equal(["last-second", "at-midnight"], flows.Select(flow => flow.SN));
         Assert.Equal(today, flows.Single(flow => flow.SN == "at-midnight").CreateTime);
     }
@@ -1780,7 +1750,7 @@ public sealed class ResultStatisticsTests
 
         ResultStatisticsPeriodRange range = ResultStatisticsPeriod.GetRange(ResultStatisticsPeriodMode.All, DateTime.Today);
         var query = new ResultStatisticsQuery { From = range.From, ToExclusive = range.ToExclusive };
-        ResultStatisticsDashboard dashboard = store.QueryDashboard(query, ResultStatisticsPeriodMode.All, new DateTime(2026, 3, 1, 8, 30, 0));
+        ResultStatisticsDashboard dashboard = store.QueryDashboard(query, ResultStatisticsPeriodMode.All, new DateTime(2026, 3, 1, 8, 30, 0), includeTrend: true);
 
         Assert.Equal(3, dashboard.Summary.TotalCount);
         Assert.Equal(2, dashboard.Summary.PassCount);
@@ -1794,7 +1764,7 @@ public sealed class ResultStatisticsTests
         {
             From = new DateTime(2026, 1, 1),
             ToExclusive = new DateTime(2026, 2, 1),
-        }, ResultStatisticsPeriodMode.Month, new DateTime(2026, 1, 5));
+        }, ResultStatisticsPeriodMode.Month, new DateTime(2026, 1, 5), includeTrend: true);
         Assert.Equal(2, januaryDashboard.Summary.TotalCount);
         Assert.Equal(2, januaryDashboard.Trend.Count);
         Assert.All(januaryDashboard.Trend, item => Assert.Equal(1, item.TotalCount));
@@ -1802,39 +1772,39 @@ public sealed class ResultStatisticsTests
         Assert.Equal(
             [new DateTime(2026, 1, 3, 8, 0, 1), new DateTime(2026, 1, 4, 8, 0, 3)],
             januaryDashboard.Trend.Select(item => item.Time));
-        Assert.Equal(3, store.QueryRecordCount(query));
-        Assert.Equal(["SN-B", "SN-A", "SN-C"], store.QueryRecords(query).Select(row => row.SN));
-        Assert.Equal("SN-C", Assert.Single(store.QueryRecords(new ResultStatisticsQuery
+        Assert.Equal(3, store.QueryRecordPage(query).TotalCount);
+        Assert.Equal(["SN-B", "SN-A", "SN-C"], store.QueryRecordPage(query).Rows.Select(row => row.SN));
+        Assert.Equal("SN-C", Assert.Single(store.QueryRecordPage(new ResultStatisticsQuery
         {
             From = range.From,
             ToExclusive = range.ToExclusive,
             PageNumber = 2,
             PageSize = 2,
-        })).SN);
+        }).Rows).SN);
         ResultStatisticsDashboard filteredDashboard = store.QueryDashboard(new ResultStatisticsQuery
         {
             From = range.From,
             ToExclusive = range.ToExclusive,
             SN = "SN-A",
             Result = true,
-        }, ResultStatisticsPeriodMode.All, new DateTime(2026, 3, 1, 8, 30, 0));
+        }, ResultStatisticsPeriodMode.All, new DateTime(2026, 3, 1, 8, 30, 0), includeTrend: true);
         Assert.Equal(1, filteredDashboard.Summary.TotalCount);
         var flowQuery = new FlowExecutionQuery { From = range.From, ToExclusive = range.ToExclusive };
-        Assert.Equal(["SN-C", "SN-A"], store.QueryFlowExecutions(flowQuery).Select(row => row.SN));
+        Assert.Equal(["SN-C", "SN-A"], store.QueryFlowPage(flowQuery).Rows.Select(row => row.SN));
 
         database.InsertFlow(new ProjectARVRReuslt { SN = "END-BOUNDARY", CreateTime = DateTime.MaxValue });
-        Assert.Equal(2, store.QueryFlowExecutionCount(flowQuery));
-        Assert.Equal("SN-A", Assert.Single(store.QueryFlowExecutions(new FlowExecutionQuery
+        Assert.Equal(2, store.QueryFlowPage(flowQuery).TotalCount);
+        Assert.Equal("SN-A", Assert.Single(store.QueryFlowPage(new FlowExecutionQuery
         {
             From = range.From,
             ToExclusive = range.ToExclusive,
             PageNumber = 2,
             PageSize = 1,
-        })).SN);
+        }).Rows).SN);
 
         database.Insert(CreateRecord("END-BOUNDARY", true, DateTime.MaxValue.AddSeconds(-1), 1_000, "excluded", true));
-        Assert.Equal(3, store.QueryRecordCount(query));
-        Assert.Equal(["SN-B", "SN-A", "SN-C"], store.QueryRecords(query).Select(row => row.SN));
+        Assert.Equal(3, store.QueryRecordPage(query).TotalCount);
+        Assert.Equal(["SN-B", "SN-A", "SN-C"], store.QueryRecordPage(query).Rows.Select(row => row.SN));
     }
 
     [Fact]
@@ -1920,12 +1890,12 @@ public sealed class ResultStatisticsTests
         objectiveRecord.ResultId = last.Id;
         database.Insert(objectiveRecord);
 
-        ResultStatisticsRecordRow row = Assert.Single(store.QueryRecords(new ResultStatisticsQuery
+        ResultStatisticsRecordRow row = Assert.Single(store.QueryRecordPage(new ResultStatisticsQuery
         {
             From = firstFlowTime.Date,
             ToExclusive = firstFlowTime.Date.AddDays(1),
             PageSize = 10,
-        }));
+        }).Rows);
         IReadOnlyList<ProjectARVRReuslt> details = store.QueryFlowDetails(row);
 
         Assert.Equal(3, row.FlowCount);
@@ -1984,7 +1954,7 @@ public sealed class ResultStatisticsTests
             Model = "White255",
             PageSize = 1,
         };
-        FlowExecutionRecordRow firstPage = Assert.Single(store.QueryFlowExecutions(firstPageQuery));
+        FlowExecutionRecordRow firstPage = Assert.Single(store.QueryFlowPage(firstPageQuery).Rows);
         var secondPageQuery = new FlowExecutionQuery
         {
             From = firstPageQuery.From,
@@ -1993,7 +1963,7 @@ public sealed class ResultStatisticsTests
             PageNumber = 2,
             PageSize = 1,
         };
-        FlowExecutionRecordRow secondPage = Assert.Single(store.QueryFlowExecutions(secondPageQuery));
+        FlowExecutionRecordRow secondPage = Assert.Single(store.QueryFlowPage(secondPageQuery).Rows);
         var failedQuery = new FlowExecutionQuery
         {
             From = firstPageQuery.From,
@@ -2002,9 +1972,9 @@ public sealed class ResultStatisticsTests
             Result = false,
             PageSize = 10,
         };
-        IReadOnlyList<FlowExecutionRecordRow> failed = store.QueryFlowExecutions(failedQuery);
+        IReadOnlyList<FlowExecutionRecordRow> failed = store.QueryFlowPage(failedQuery).Rows;
 
-        Assert.Equal(2, store.QueryFlowExecutionCount(firstPageQuery));
+        Assert.Equal(2, store.QueryFlowPage(firstPageQuery).TotalCount);
         Assert.Equal(second.Id, firstPage.Id);
         Assert.Equal("2.500 s", firstPage.RunTimeText);
         Assert.Equal("FAIL", firstPage.ResultText);
@@ -2039,14 +2009,6 @@ public sealed class ResultStatisticsTests
             CreateRecord("SN-C", false, start.AddHours(3), 4_000, "in-progress", false),
             CreateRecord("   ", true, start.AddHours(4), 5_000, "blank"));
 
-        IReadOnlyList<ResultStatisticsSnSummary> summaries = store.QuerySnSummaries();
-
-        Assert.Equal(2, summaries.Count);
-        Assert.Equal("SN-B", summaries[0].SN);
-        Assert.Equal("SN-A", summaries[1].SN);
-        Assert.Equal(2, summaries[1].TotalCount);
-        Assert.Equal(1, summaries[1].PassCount);
-        Assert.Equal(1, summaries[1].FailCount);
         Assert.Equal(["SN-B", "SN-A"], store.QuerySnSuggestions());
         Assert.Equal(["SN-B", "SN-A"], new ResultStatisticsDataStore(database.Path, readOnly: true).QuerySnSuggestions());
 

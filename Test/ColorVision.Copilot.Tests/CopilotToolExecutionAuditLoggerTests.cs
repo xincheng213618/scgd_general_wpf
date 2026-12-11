@@ -5,7 +5,7 @@ public sealed class CopilotToolExecutionAuditLoggerTests
     [Fact]
     public void RecordProjectsAgentExecutionScopeIntoAuditEntry()
     {
-        CopilotToolExecutionAuditLogger.ClearForTests();
+        CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotToolExecutionAuditLogger));
         try
         {
             var request = new CopilotAgentRequest
@@ -52,14 +52,14 @@ public sealed class CopilotToolExecutionAuditLoggerTests
         }
         finally
         {
-            CopilotToolExecutionAuditLogger.ClearForTests();
+            CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotToolExecutionAuditLogger));
         }
     }
 
     [Fact]
     public void RecordKeepsRawSessionTokenArgumentsAndWorkspacePathOutOfScopeProjection()
     {
-        CopilotToolExecutionAuditLogger.ClearForTests();
+        CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotToolExecutionAuditLogger));
         try
         {
             const string rawSessionToken = "raw-session-token-that-must-not-be-audited";
@@ -101,7 +101,7 @@ public sealed class CopilotToolExecutionAuditLoggerTests
         }
         finally
         {
-            CopilotToolExecutionAuditLogger.ClearForTests();
+            CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotToolExecutionAuditLogger));
         }
     }
 

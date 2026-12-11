@@ -554,31 +554,33 @@ public sealed class ImageAlgorithmSessionArbitrationTests
         Guid analysisInvocation = Guid.NewGuid();
         Task<AlgorithmResult>? preview = null;
         AlgorithmResult? result = null;
-        int publicationAttempts = 0;
+        int continuationChecks = 0;
         try
         {
             ImageSource canonical = WpfTestHost.Invoke(() => context.ViewBitmapSource);
             long revision = WpfTestHost.Invoke(() => context.ImageRevision);
             session = WpfTestHost.Invoke(() => ImageAlgorithmPreviewSession.Start(context));
             WriteableBitmap initialPreview = session.PreviewBitmap;
-            WpfTestHost.Invoke(() => view.AlgorithmPreviewPublicationHook = _ =>
-            {
-                // The real publication boundary follows the completed worker fill and precedes
-                // TakeBitmap. Cancellation must remain linked through this boundary.
-                publicationAttempts++;
-                if (analysisTakeover)
-                    analysis = ImageAlgorithmAnalysisSession.Begin(context, context.DocumentInstanceId,
-                        context.ImageRevision, Guid.NewGuid(), analysisInvocation);
-                else
-                    callerCancellation.Cancel();
-            });
             preview = session.PreviewAsync(AlgorithmInvocation.Create(descriptor.Id, new NoAlgorithmParameters()),
-                cancellationToken: callerCancellation.Token);
+                cancellationToken: callerCancellation.Token,
+                canContinue: () =>
+                {
+                    // The first check admits the run. The second follows the worker fill.
+                    if (++continuationChecks == 2)
+                    {
+                        if (analysisTakeover)
+                            analysis = ImageAlgorithmAnalysisSession.Begin(context, context.DocumentInstanceId,
+                                context.ImageRevision, Guid.NewGuid(), analysisInvocation);
+                        else
+                            callerCancellation.Cancel();
+                    }
+                    return true;
+                });
             await providerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             releaseProvider.TrySetResult(true);
             result = await preview.WaitAsync(TimeSpan.FromSeconds(5));
 
-            Assert.Equal(1, publicationAttempts);
+            Assert.Equal(2, continuationChecks);
             Assert.Equal(analysisTakeover ? AlgorithmResultStatus.Superseded : AlgorithmResultStatus.Cancelled, result.Status);
             Assert.NotNull(provider.ProducedImage);
             Assert.True(provider.ProducedImage.IsDisposed);
@@ -610,7 +612,6 @@ public sealed class ImageAlgorithmSessionArbitrationTests
             result?.Dispose();
             WpfTestHost.Invoke(() =>
             {
-                view.AlgorithmPreviewPublicationHook = null;
                 if (analysis != null) ImageAlgorithmAnalysisSession.Release(context, analysisInvocation);
                 session?.Dispose();
                 view.Dispose();
@@ -623,6 +624,8 @@ public sealed class ImageAlgorithmSessionArbitrationTests
     public async Task OlderPreviewCannotWriteHostStateAfterNewerClaimCompletes()
     {
         ImageView view = CreateImageView();
+        using ManualResetEventSlim olderReachedStateWrite = new();
+        using ManualResetEventSlim releaseOlder = new();
         try
         {
             ImageProcessingContext context = WpfTestHost.Invoke(() => view.EditorContext.ProcessingContext);
@@ -630,14 +633,14 @@ public sealed class ImageAlgorithmSessionArbitrationTests
             long revision = WpfTestHost.Invoke(() => context.ImageRevision);
             Guid olderInvocation = Guid.NewGuid();
             Guid newerInvocation = Guid.NewGuid();
-            using ManualResetEventSlim olderReachedStateWrite = new();
-            using ManualResetEventSlim releaseOlder = new();
-            WpfTestHost.Invoke(() => view.AlgorithmClaimStateUpdateHook = claim =>
-            {
-                if (claim.InvocationId != olderInvocation) return;
-                olderReachedStateWrite.Set();
-                releaseOlder.Wait();
-            });
+            WpfTestHost.Invoke(() => Assert.True(context.TryBeginAlgorithmPreviewSession(
+                Guid.NewGuid(), documentId, revision,
+                previewRestore: () =>
+                {
+                    olderReachedStateWrite.Set();
+                    Assert.True(releaseOlder.Wait(TimeSpan.FromSeconds(5)));
+                },
+                previewPublication: () => { }, out _)));
             using CancellationTokenSource olderCancellation = new();
             using CancellationTokenSource newerCancellation = new();
 
@@ -648,13 +651,13 @@ public sealed class ImageAlgorithmSessionArbitrationTests
                 return (accepted, claim);
             });
             Assert.True(olderReachedStateWrite.Wait(TimeSpan.FromSeconds(5)));
-            Task<(bool Accepted, AlgorithmInvocationClaim Claim)> newer = Task.Run(() =>
+            Task<(bool Accepted, AlgorithmInvocationClaim Claim)> newer = context.Dispatcher.InvokeAsync(() =>
             {
                 bool accepted = context.TryBeginAlgorithmPreviewInvocation(
                     Guid.NewGuid(), documentId, revision, newerInvocation, newerCancellation, out AlgorithmInvocationClaim claim);
                 return (accepted, claim);
-            });
-            Assert.False(newer.Wait(TimeSpan.FromMilliseconds(100)));
+            }).Task;
+            Assert.False(newer.IsCompleted);
             releaseOlder.Set();
             (bool olderAccepted, AlgorithmInvocationClaim olderClaim) = await older;
             (bool newerAccepted, AlgorithmInvocationClaim newerClaim) = await newer;
@@ -670,11 +673,8 @@ public sealed class ImageAlgorithmSessionArbitrationTests
         }
         finally
         {
-            WpfTestHost.Invoke(() =>
-            {
-                view.AlgorithmClaimStateUpdateHook = null;
-                view.Dispose();
-            });
+            releaseOlder.Set();
+            WpfTestHost.Invoke(view.Dispose);
         }
     }
 
@@ -744,7 +744,7 @@ public sealed class ImageAlgorithmSessionArbitrationTests
         AlgorithmRuntime runtime = new(catalog, [provider], scheduler);
         ImageView view = CreateImageView(runtime);
         ImageAlgorithmPreviewSession? session = null;
-        CancellationTokenSource? analysis = null;
+        using CancellationTokenSource analysis = new();
         using ManualResetEventSlim analysisInsideClaim = new();
         using ManualResetEventSlim releaseAnalysis = new();
         try
@@ -760,37 +760,35 @@ public sealed class ImageAlgorithmSessionArbitrationTests
             Assert.Same(session.PreviewBitmap, WpfTestHost.Invoke(() => context.ImageShow.Source));
 
             Guid analysisInvocation = Guid.NewGuid();
-            WpfTestHost.Invoke(() => view.AlgorithmClaimStateUpdateHook = claim =>
+            Task<AlgorithmInvocationClaim> takeover = Task.Run(() =>
             {
-                if (claim.InvocationId != analysisInvocation) return;
-                analysisInsideClaim.Set();
-                releaseAnalysis.Wait();
+                Assert.True(context.TryBeginAlgorithmAnalysisInvocation(Guid.NewGuid(), document, revision,
+                    analysisInvocation, analysis,
+                    _ =>
+                    {
+                        analysisInsideClaim.Set();
+                        Assert.True(releaseAnalysis.Wait(TimeSpan.FromSeconds(5)));
+                    },
+                    out var claim));
+                return claim;
             });
-            Task<CancellationTokenSource> takeover = Task.Run(() => ImageAlgorithmAnalysisSession.Begin(
-                context,
-                document,
-                revision,
-                Guid.NewGuid(),
-                analysisInvocation));
             Assert.True(analysisInsideClaim.Wait(TimeSpan.FromSeconds(5)));
-            Task<bool> commit = Task.Run(session.Commit);
-            Assert.False(commit.Wait(TimeSpan.FromMilliseconds(100)));
+            Task<bool> commit = context.Dispatcher.InvokeAsync(session.Commit).Task;
+            Assert.False(commit.IsCompleted);
             releaseAnalysis.Set();
-            analysis = await takeover.WaitAsync(TimeSpan.FromSeconds(5));
+            AlgorithmInvocationClaim analysisClaim = await takeover.WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.False(await commit.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.False(analysis.IsCancellationRequested);
             Assert.Equal(revision, WpfTestHost.Invoke(() => context.ImageRevision));
             Assert.Null(WpfTestHost.Invoke(() => context.FunctionImage));
             Assert.Same(canonical, WpfTestHost.Invoke(() => context.ImageShow.Source));
-            Assert.True(ImageAlgorithmAnalysisSession.IsCurrent(context, document, revision, analysisInvocation));
-            ImageAlgorithmAnalysisSession.Release(context, analysisInvocation);
+            Assert.True(context.IsCurrentAlgorithmInvocation(analysisClaim));
+            Assert.True(context.TryReleaseAlgorithmInvocation(analysisClaim));
         }
         finally
         {
             releaseAnalysis.Set();
-            WpfTestHost.Invoke(() => view.AlgorithmClaimStateUpdateHook = null);
-            analysis?.Dispose();
             if (session != null) WpfTestHost.Invoke(session.Dispose);
             WpfTestHost.Invoke(view.Dispose);
         }
@@ -950,7 +948,7 @@ public sealed class ImageAlgorithmSessionArbitrationTests
     }
 
     [Fact]
-    public async Task StaleCommitCannotCancelOrRestoreTheNewerInvocation()
+    public async Task StaleCommitClaimCannotPublishOrRestoreOverTheNewerInvocation()
     {
         AlgorithmDescriptor descriptor = Descriptor("test.stale-commit");
         AlgorithmCatalog catalog = new();
@@ -959,8 +957,6 @@ public sealed class ImageAlgorithmSessionArbitrationTests
         AlgorithmRuntime runtime = new(catalog, [new ImmediateProvider(descriptor.Id, 73)], scheduler);
         ImageView view = CreateImageView(runtime);
         ImageAlgorithmPreviewSession? session = null;
-        using ManualResetEventSlim commitSnapshotTaken = new();
-        using ManualResetEventSlim releaseCommit = new();
         try
         {
             ImageProcessingContext context = WpfTestHost.Invoke(() => view.EditorContext.ProcessingContext);
@@ -968,22 +964,18 @@ public sealed class ImageAlgorithmSessionArbitrationTests
             using AlgorithmResult first = await session.PreviewAsync(
                 AlgorithmInvocation.Create(descriptor.Id, new NoAlgorithmParameters()));
             Assert.Equal(AlgorithmResultStatus.Succeeded, first.Status);
-            Guid firstInvocation = session.LatestInvocationId;
-            WpfTestHost.Invoke(() => view.AlgorithmPreviewCommitHook = claim =>
+            AlgorithmInvocationClaim claim = WpfTestHost.Invoke(() =>
             {
-                if (claim.InvocationId != firstInvocation) return;
-                commitSnapshotTaken.Set();
-                Assert.True(releaseCommit.Wait(TimeSpan.FromSeconds(5)));
+                var scope = new AlgorithmInvocationScope(context.DocumentInstanceId, context.ImageRevision);
+                Assert.True(runtime.InvocationCoordinator.TryGetCurrent(scope, out var current));
+                Assert.Equal(session.LatestInvocationId, current.InvocationId);
+                return current;
             });
-
-            Task<bool> staleCommit = Task.Run(session.Commit);
-            Assert.True(commitSnapshotTaken.Wait(TimeSpan.FromSeconds(5)));
             AlgorithmInvocation newerInvocation = AlgorithmInvocation.Create(descriptor.Id, new NoAlgorithmParameters());
             using AlgorithmResult newer = await session.PreviewAsync(newerInvocation);
             Assert.Equal(AlgorithmResultStatus.Succeeded, newer.Status);
-            releaseCommit.Set();
-
-            Assert.False(await staleCommit.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(context.TryCompleteAlgorithmPreview(claim,
+                () => throw new InvalidOperationException("The superseded preview must never publish.")));
             Assert.Equal(newerInvocation.InvocationId, session.LatestInvocationId);
             Assert.True(session.OwnsHostPreview);
             Assert.Same(session.PreviewBitmap, WpfTestHost.Invoke(() => context.FunctionImage));
@@ -992,8 +984,6 @@ public sealed class ImageAlgorithmSessionArbitrationTests
         }
         finally
         {
-            releaseCommit.Set();
-            WpfTestHost.Invoke(() => view.AlgorithmPreviewCommitHook = null);
             if (session != null) WpfTestHost.Invoke(session.Dispose);
             WpfTestHost.Invoke(view.Dispose);
         }
@@ -1068,7 +1058,7 @@ public sealed class ImageAlgorithmSessionArbitrationTests
             Assert.True(context.HasActiveAlgorithmPreview);
             Assert.Same(newPreview, WpfTestHost.Invoke(() => context.FunctionImage));
             Assert.Same(newPreview, WpfTestHost.Invoke(() => context.ImageShow.Source));
-            Assert.Equal(Guid.Empty, ImageAlgorithmAnalysisSession.TrackedInvocationId(context));
+            Assert.False(ImageAlgorithmAnalysisSession.IsCurrent(context, document, newClaim.Scope.SourceRevision, newClaim.InvocationId));
             Assert.True(WpfTestHost.Invoke(() => context.TryCancelAlgorithmPreview(newClaim)));
         }
         finally

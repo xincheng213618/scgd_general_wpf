@@ -74,7 +74,7 @@ public sealed class CopilotQueuedFollowUpReviewTargetTests
             });
         }
 
-        Assert.True(CopilotQueuedFollowUpRecovery.RestoreToDrafts(state));
+        Assert.True(CopilotQueuedFollowUpRecovery.PrepareForRestartDispatch(state));
         Assert.Equal(CopilotAgentMode.Review, conversation.DraftRequestMode);
         if (recoveryCase == "single")
         {

@@ -26,7 +26,7 @@ public sealed class ResultJsonPayloadStorageTests
         ProjectARVRReuslt timedOut = OwnedStep(objective, "inspection");
         timedOut.MarkTimedOutAttempt("synthetic timeout");
         manager.Save(timedOut);
-        int objectiveId = manager.SaveObjectiveTestResult(0, timedOut, objective);
+        int objectiveId = manager.SaveObjectiveTestResult(0, timedOut, objective, timing: null);
 
         ProjectARVRReuslt saved = db.Queryable<ProjectARVRReuslt>().InSingle(timedOut.Id);
         Assert.Equal(FlowStatus.OverTime, saved.FlowStatus);
@@ -41,7 +41,7 @@ public sealed class ResultJsonPayloadStorageTests
         retry.FlowStatus = FlowStatus.Completed;
         manager.Save(retry);
         objective.TotalResult &= retry.Result;
-        Assert.Equal(objectiveId, manager.SaveObjectiveTestResult(objectiveId, retry, objective));
+        Assert.Equal(objectiveId, manager.SaveObjectiveTestResult(objectiveId, retry, objective, timing: null));
         ObjectiveTestResultRecord terminal = ObjectiveTestResultRecord.Create(retry, objective);
         terminal.Id = objectiveId;
         Assert.Equal(1, manager.FinalizeObjectiveTestResult(terminal, DateTime.Now));
@@ -69,7 +69,7 @@ public sealed class ResultJsonPayloadStorageTests
         manager.Save(item);
         Assert.Equal(json, ResultJsonPayloadStorage.LoadViewResultJson(db, item.Id));
 
-        int summaryId = manager.SaveObjectiveTestResult(0, item, new ObjectiveTestResult { Msg = "original" });
+        int summaryId = manager.SaveObjectiveTestResult(0, item, new ObjectiveTestResult { Msg = "original" }, timing: null);
         string? summary = ResultJsonPayloadStorage.LoadObjectiveTestResultJson(db, summaryId);
         db.Ado.ExecuteCommand("""
             CREATE TRIGGER reject_view BEFORE UPDATE OF "ViewResultJsonGzip" ON "ARVRReuslt"
@@ -90,7 +90,7 @@ public sealed class ResultJsonPayloadStorageTests
 
         rejected.Id = item.Id;
         Assert.Contains("summary payload rejected", Assert.ThrowsAny<Exception>(
-            () => manager.SaveObjectiveTestResult(summaryId, rejected, new ObjectiveTestResult { Msg = "rejected" })).Message);
+            () => manager.SaveObjectiveTestResult(summaryId, rejected, new ObjectiveTestResult { Msg = "rejected" }, timing: null)).Message);
         Assert.Equal("updated", Assert.Single(db.Queryable<ObjectiveTestResultRecord>().ToList()).LastModel);
         Assert.Equal(summary, ResultJsonPayloadStorage.LoadObjectiveTestResultJson(db, summaryId));
 
@@ -136,7 +136,7 @@ public sealed class ResultJsonPayloadStorageTests
         var first = new ProjectARVRReuslt { SN = "same serial", Model = "first", CreateTime = startedAt.AddSeconds(20) };
         var last = new ProjectARVRReuslt { SN = first.SN, Model = "last", Result = false, CreateTime = startedAt.AddMinutes(1) };
         manager.Save(first);
-        int objectiveId = manager.SaveObjectiveTestResult(0, first, new ObjectiveTestResult { SessionStartTime = startedAt });
+        int objectiveId = manager.SaveObjectiveTestResult(0, first, new ObjectiveTestResult { SessionStartTime = startedAt }, timing: null);
         manager.Save(last);
 
         var snapshot = ObjectiveTestResultRecord.Create(last, new ObjectiveTestResult
@@ -168,7 +168,7 @@ public sealed class ResultJsonPayloadStorageTests
         var first = new ProjectARVRReuslt { SN = "same serial", Model = "first" };
         var last = new ProjectARVRReuslt { SN = first.SN, Model = "last", Result = false };
         manager.Save(first);
-        int objectiveId = manager.SaveObjectiveTestResult(0, first, new ObjectiveTestResult { Msg = "previous passing snapshot" });
+        int objectiveId = manager.SaveObjectiveTestResult(0, first, new ObjectiveTestResult { Msg = "previous passing snapshot" }, timing: null);
         ObjectiveTestResultRecord previous = Assert.IsType<ObjectiveTestResultRecord>(manager.StatisticsStore.GetRecord(objectiveId));
         manager.Save(last);
         string reject = ignoreUpdate ? "RAISE(IGNORE)" : "RAISE(ABORT, 'terminal payload rejected')";
@@ -180,7 +180,7 @@ public sealed class ResultJsonPayloadStorageTests
         string errorMessage = ignoreUpdate ? ResultJsonPayloadStorage.ObjectiveResultColumnName : "terminal payload rejected";
         var objective = new ObjectiveTestResult { TotalResult = false, Msg = "current failure" };
         Assert.Contains(errorMessage, Assert.ThrowsAny<Exception>(
-            () => manager.SaveObjectiveTestResult(objectiveId, last, objective)).Message);
+            () => manager.SaveObjectiveTestResult(objectiveId, last, objective, timing: null)).Message);
 
         ObjectiveTestResultRecord snapshot = ObjectiveTestResultRecord.Create(last, objective);
         snapshot.Id = objectiveId;
@@ -213,7 +213,7 @@ public sealed class ResultJsonPayloadStorageTests
         ObjectiveTestResult sibling = ObjectiveTestResult.StartSession(startedAt);
         ProjectARVRReuslt siblingStep = OwnedStep(sibling, "sibling");
         manager.Save(siblingStep);
-        int siblingId = manager.SaveObjectiveTestResult(0, siblingStep, sibling);
+        int siblingId = manager.SaveObjectiveTestResult(0, siblingStep, sibling, timing: null);
         ObjectiveTestResult session = ObjectiveTestResult.StartSession(startedAt);
         ProjectARVRReuslt last = OwnedStep(session, "recover summary");
         last.Result = false;
@@ -227,7 +227,7 @@ public sealed class ResultJsonPayloadStorageTests
             BEGIN SELECT RAISE(ABORT, 'synthetic terminal payload rejected'); END;
             """);
         Assert.Contains("synthetic terminal payload rejected", Assert.ThrowsAny<Exception>(
-            () => manager.SaveObjectiveTestResult(0, last, session)).Message);
+            () => manager.SaveObjectiveTestResult(0, last, session, timing: null)).Message);
 
         ObjectiveTestResultRecord snapshot = ObjectiveTestResultRecord.Create(last, session);
         DateTime completedAt = startedAt.AddMinutes(2);
@@ -270,7 +270,7 @@ public sealed class ResultJsonPayloadStorageTests
         ObjectiveTestResult session = ObjectiveTestResult.StartSession(startedAt);
         ProjectARVRReuslt first = OwnedStep(session, "first");
         manager.Save(first);
-        int existingId = manager.SaveObjectiveTestResult(0, first, session);
+        int existingId = manager.SaveObjectiveTestResult(0, first, session, timing: null);
         ProjectARVRReuslt last = OwnedStep(session, "late");
         manager.Save(last);
         var unbound = new ProjectARVRReuslt { SN = last.SN, Model = "legacy" };
@@ -319,28 +319,28 @@ public sealed class ResultJsonPayloadStorageTests
         firstManager.Save(a1);
         Assert.Equal(first.ObjectiveSessionKey, db.Queryable<ProjectARVRReuslt>().InSingle(a1.Id).ObjectiveSessionKey);
         Assert.False(db.Queryable<ObjectiveTestResultRecord>().Any());
-        int firstId = firstManager.SaveObjectiveTestResult(0, a1, first);
+        int firstId = firstManager.SaveObjectiveTestResult(0, a1, first, timing: null);
 
         ProjectARVRReuslt b1 = OwnedStep(second, "B1");
         secondManager.Save(b1);
-        int secondId = secondManager.SaveObjectiveTestResult(0, b1, second);
+        int secondId = secondManager.SaveObjectiveTestResult(0, b1, second, timing: null);
         ProjectARVRReuslt a2 = OwnedStep(first, "A2");
         a2.Result = false;
         firstManager.Save(a2);
-        Assert.Equal(firstId, firstManager.SaveObjectiveTestResult(firstId, a2, first));
-        Assert.Equal(firstId, firstManager.SaveObjectiveTestResult(0, a2, first));
+        Assert.Equal(firstId, firstManager.SaveObjectiveTestResult(firstId, a2, first, timing: null));
+        Assert.Equal(firstId, firstManager.SaveObjectiveTestResult(0, a2, first, timing: null));
 
         ProjectARVRReuslt conflictingStep = OwnedStep(first, "other owner update");
         conflictingStep.Id = b1.Id;
         firstManager.Save(conflictingStep);
         Assert.Equal("B1", db.Queryable<ProjectARVRReuslt>().InSingle(b1.Id).Model);
-        Assert.Throws<InvalidOperationException>(() => firstManager.SaveObjectiveTestResult(firstId, conflictingStep, first));
-        Assert.Throws<InvalidOperationException>(() => firstManager.SaveObjectiveTestResult(firstId, b1, second));
-        Assert.Throws<InvalidOperationException>(() => firstManager.SaveObjectiveTestResult(firstId, b1, first));
+        Assert.Throws<InvalidOperationException>(() => firstManager.SaveObjectiveTestResult(firstId, conflictingStep, first, timing: null));
+        Assert.Throws<InvalidOperationException>(() => firstManager.SaveObjectiveTestResult(firstId, b1, second, timing: null));
+        Assert.Throws<InvalidOperationException>(() => firstManager.SaveObjectiveTestResult(firstId, b1, first, timing: null));
 
         var legacy = new ProjectARVRReuslt { SN = a1.SN, Model = "legacy" };
         firstManager.Save(legacy);
-        int legacyId = firstManager.SaveObjectiveTestResult(0, legacy, new ObjectiveTestResult());
+        int legacyId = firstManager.SaveObjectiveTestResult(0, legacy, new ObjectiveTestResult(), timing: null);
         Assert.Null(db.Queryable<ProjectARVRReuslt>().InSingle(legacy.Id).ObjectiveSessionKey);
         Assert.Null(db.Queryable<ObjectiveTestResultRecord>().InSingle(legacyId).ObjectiveSessionKey);
         Assert.Equal([first.ObjectiveSessionKey, second.ObjectiveSessionKey, first.ObjectiveSessionKey, null],
@@ -370,10 +370,10 @@ public sealed class ResultJsonPayloadStorageTests
         ObjectiveTestResult second = ObjectiveTestResult.StartSession(DateTime.Now);
         ProjectARVRReuslt earlyStep = OwnedStep(first, "A1");
         firstManager.Save(earlyStep);
-        int firstId = firstManager.SaveObjectiveTestResult(0, earlyStep, first);
+        int firstId = firstManager.SaveObjectiveTestResult(0, earlyStep, first, timing: null);
         ProjectARVRReuslt secondStep = OwnedStep(second, "B1");
         secondManager.Save(secondStep);
-        int secondId = secondManager.SaveObjectiveTestResult(0, secondStep, second);
+        int secondId = secondManager.SaveObjectiveTestResult(0, secondStep, second, timing: null);
         ProjectARVRReuslt lateStep = OwnedStep(first, "A2");
         lateStep.Result = false;
         firstManager.Save(lateStep);
@@ -429,7 +429,7 @@ public sealed class ResultJsonPayloadStorageTests
         var neighbor = new ProjectARVRReuslt { SN = selected.SN, Code = selected.Code, Model = "neighbor", BatchId = 88, ViewResultJson = json };
         manager.Save(selected);
         manager.Save(neighbor);
-        int objectiveId = manager.SaveObjectiveTestResult(0, neighbor, new ObjectiveTestResult());
+        int objectiveId = manager.SaveObjectiveTestResult(0, neighbor, new ObjectiveTestResult(), timing: null);
         using (var db = database.CreateClient())
         {
             db.CodeFirst.InitTables<MeasureBatchModel>();
@@ -466,7 +466,7 @@ public sealed class ResultJsonPayloadStorageTests
         {
             validId = db.Insertable(new ProjectARVRReuslt { SN = "history" }).ExecuteReturnIdentity();
             corruptId = db.Insertable(new ProjectARVRReuslt { SN = "corrupt" }).ExecuteReturnIdentity();
-            ResultJsonPayloadStorage.SaveViewResultJson(db, validId, json);
+            ResultJsonPayloadStorage.SaveViewResultPayload(db, validId, ResultJsonPayloadStorage.Compress(json));
             db.Ado.ExecuteCommand(
                 $"UPDATE \"ARVRReuslt\" SET \"{ResultJsonPayloadStorage.ViewResultColumnName}\" = X'00010203' WHERE \"Id\" = @id;",
                 new SugarParameter("@id", corruptId));
@@ -492,13 +492,13 @@ public sealed class ResultJsonPayloadStorageTests
         const string updatedJson = """{"status":"updated"}""";
         var previous = new ProjectARVRReuslt { SN = serial };
         manager.Save(previous);
-        manager.SaveObjectiveTestResult(0, previous, new ObjectiveTestResult());
+        manager.SaveObjectiveTestResult(0, previous, new ObjectiveTestResult(), timing: null);
         var first = new ProjectARVRReuslt { SN = serial, Model = "original", ViewResultJson = originalJson };
         manager.Save(first);
         manager.Save(new ProjectARVRReuslt { SN = "other-serial" });
         var last = new ProjectARVRReuslt { SN = serial, Model = "last", ViewResultJson = originalJson };
         manager.Save(last);
-        int objectiveId = manager.SaveObjectiveTestResult(0, last, new ObjectiveTestResult());
+        int objectiveId = manager.SaveObjectiveTestResult(0, last, new ObjectiveTestResult(), timing: null);
 
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var releaseWriter = new ManualResetEventSlim();
@@ -508,7 +508,7 @@ public sealed class ResultJsonPayloadStorageTests
             db.Ado.BeginTran();
             db.Ado.ExecuteCommand("""UPDATE "ARVRReuslt" SET "Model" = 'updated' WHERE "Id" = @id;""",
                 new SugarParameter("@id", first.Id));
-            ResultJsonPayloadStorage.SaveViewResultJson(db, first.Id, updatedJson);
+            ResultJsonPayloadStorage.SaveViewResultPayload(db, first.Id, ResultJsonPayloadStorage.Compress(updatedJson));
             pending.SetResult();
             if (!releaseWriter.Wait(TimeSpan.FromSeconds(10)))
                 throw new TimeoutException("The reader did not release the fixture writer.");
@@ -557,7 +557,7 @@ public sealed class ResultJsonPayloadStorageTests
         var other = SaveStep("other-process", "{}");
         var failed = SaveStep(typeof(MTFHV058Process).FullName!, mtfJson, FlowStatus.Failed);
         var result = new ObjectiveTestResult { MTFHV048TestResults = [new()], MTFHV058TestResults = [new()] };
-        int objectiveId = manager.SaveObjectiveTestResult(0, failed, result);
+        int objectiveId = manager.SaveObjectiveTestResult(0, failed, result, timing: null);
 
         var full = manager.GetObjectiveTestFlowResults(objectiveId);
         Assert.All(full, row => Assert.NotNull(row.ViewResultJson));
@@ -587,7 +587,7 @@ public sealed class ResultJsonPayloadStorageTests
         using (SqlSugarClient db = database.CreateClient())
         {
             exporting.Id = db.Insertable(exporting).ExecuteReturnIdentity();
-            ResultJsonPayloadStorage.SaveViewResultJson(db, exporting.Id, json);
+            ResultJsonPayloadStorage.SaveViewResultPayload(db, exporting.Id, ResultJsonPayloadStorage.Compress(json));
         }
 
         var live = new System.Collections.ObjectModel.ObservableCollection<ProjectARVRReuslt>();
@@ -678,7 +678,7 @@ public sealed class ResultJsonPayloadStorageTests
         {
             var result = new ProjectARVRReuslt { SN = "bulk" };
             result.Id = db.Insertable(result).ExecuteReturnIdentity();
-            ResultJsonPayloadStorage.SaveViewResultJson(db, result.Id, input);
+            ResultJsonPayloadStorage.SaveViewResultPayload(db, result.Id, ResultJsonPayloadStorage.Compress(input));
             results.Add(result);
         }
 
@@ -700,7 +700,7 @@ public sealed class ResultJsonPayloadStorageTests
         var shared = new ProjectARVRReuslt { SN = "shared" };
         shared.Id = db.Insertable(shared).ExecuteReturnIdentity();
         const string json = """{"result":"报告🧪"}""";
-        ResultJsonPayloadStorage.SaveViewResultJson(db, shared.Id, json);
+        ResultJsonPayloadStorage.SaveViewResultPayload(db, shared.Id, ResultJsonPayloadStorage.Compress(json));
         var payloads = ResultJsonPayloadStorage.ReadBatchViewPayloads(db, [shared, shared], offline: null);
 
         Assert.Null(shared.ViewResultJson);
@@ -749,7 +749,7 @@ public sealed class ResultJsonPayloadStorageTests
                 ViewResultJson = viewJson,
             };
             viewId = db.Insertable(view).ExecuteReturnIdentity();
-            ResultJsonPayloadStorage.SaveViewResultJson(db, viewId, viewJson);
+            ResultJsonPayloadStorage.SaveViewResultPayload(db, viewId, ResultJsonPayloadStorage.Compress(viewJson));
 
             var objective = new ObjectiveTestResultRecord
             {
@@ -760,7 +760,7 @@ public sealed class ResultJsonPayloadStorageTests
                 ObjectiveTestResultJson = objectiveJson,
             };
             objectiveId = db.Insertable(objective).ExecuteReturnIdentity();
-            ResultJsonPayloadStorage.SaveObjectiveTestResultJson(db, objectiveId, objectiveJson);
+            ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, objectiveId, ResultJsonPayloadStorage.Compress(objectiveJson));
 
             ProjectARVRReuslt metadataView = db.Queryable<ProjectARVRReuslt>().InSingle(viewId);
             ObjectiveTestResultRecord metadataObjective = db.Queryable<ObjectiveTestResultRecord>().InSingle(objectiveId);
@@ -808,7 +808,7 @@ public sealed class ResultJsonPayloadStorageTests
 
         string expectedText = JsonConvert.SerializeObject(objective);
         Assert.Equal(expectedText, ObjectiveTestResultRecord.Create(flow, objective).ObjectiveTestResultJson);
-        int id = manager.SaveObjectiveTestResult(0, flow, objective);
+        int id = manager.SaveObjectiveTestResult(0, flow, objective, timing: null);
         using var db = database.CreateClient();
         byte[] payload = Assert.IsType<byte[]>(db.Ado.GetScalar(
             "SELECT ObjectiveTestResultJsonGzip FROM ObjectiveTestResultRecord WHERE Id = @id;", new SugarParameter("@id", id)));
@@ -907,7 +907,7 @@ public sealed class ResultJsonPayloadStorageTests
         using (var db = database.CreateClient())
         {
             id = db.Insertable(new ObjectiveTestResultRecord { SN = "A" }).ExecuteReturnIdentity();
-            ResultJsonPayloadStorage.SaveObjectiveTestResultJson(db, id, "\"A\"");
+            ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, id, ResultJsonPayloadStorage.Compress("\"A\""));
         }
 
         var store = new ResultStatisticsDataStore(database.Path, readOnly: true);

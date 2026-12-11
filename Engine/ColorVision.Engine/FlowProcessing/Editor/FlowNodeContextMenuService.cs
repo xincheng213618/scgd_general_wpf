@@ -135,23 +135,6 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             return string.Join("/", displaySegments);
         }
 
-        internal static IReadOnlyDictionary<Type, string> GetNodeCreationMenuPaths()
-        {
-            return GetNodeMenuCatalogEntries().ToDictionary(
-                entry => entry.NodeType,
-                entry => LocalizeNodeMenuPath(string.Join("/", entry.PathSegments)));
-        }
-
-        internal static IReadOnlyList<string> GetNodeCreationMenuRootHeaders()
-        {
-            var (root, other) = BuildNodeMenuCatalog();
-            var headers = root.Categories
-                .OrderBy(item => item.Order)
-                .ThenBy(item => item.SortText, LogicalStringComparer.Instance)
-                .Select(item => item.Header);
-            return (other.Nodes.Count > 0 ? headers.Append(other.Header) : headers).ToArray();
-        }
-
         private static string LocalizeNodeMenuText(string text)
         {
             if (string.IsNullOrWhiteSpace(text))

@@ -221,7 +221,6 @@ namespace ColorVision.ImageEditor.Operations
                     AlgorithmHostState host = CaptureHostState();
                     try
                     {
-                        _binding.BeforeAlgorithmPreviewPublication?.Invoke(claim);
                         if (!CanRollbackHostState(claim, expectedClaimSequence, expectedGeneration, claim, expectedRestore))
                             return;
                         publication();
@@ -243,9 +242,6 @@ namespace ColorVision.ImageEditor.Operations
             Action? publication = null,
             Action? afterConsumption = null)
             => TryConsumeAlgorithmPreview(claim, publication, restoreCanonical: false, afterConsumption);
-
-        internal void BeforeAlgorithmPreviewCommit(AlgorithmInvocationClaim claim)
-            => _binding.BeforeAlgorithmPreviewCommit?.Invoke(claim);
 
         internal bool TryCancelAlgorithmPreview(AlgorithmInvocationClaim claim, Action? cancellationPublication = null)
             => TryConsumeAlgorithmPreview(claim, cancellationPublication, restoreCanonical: true, afterConsumption: null);
@@ -434,8 +430,6 @@ namespace ColorVision.ImageEditor.Operations
                 candidate =>
                 {
                     if (!IsCurrentScope(scope)) return false;
-                    _binding.BeforeAlgorithmClaimStateUpdate?.Invoke(candidate);
-                    if (!IsCurrentScope(scope)) return false;
 
                     AlgorithmInvocationClaim? previousPreviewClaim;
                     Action? previousPreviewRestore;
@@ -509,7 +503,6 @@ namespace ColorVision.ImageEditor.Operations
                 try
                 {
                     ImageAlgorithmAnalysisSession.ObserveClaim(_host, claim);
-                    if (isPreview) _binding.AfterAlgorithmPreviewClaimAccepted?.Invoke(claim);
                 }
                 catch
                 {

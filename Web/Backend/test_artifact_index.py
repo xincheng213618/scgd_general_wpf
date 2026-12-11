@@ -12,6 +12,8 @@ from unittest.mock import Mock, patch
 
 import app as marketplace_app
 from db_cache import CacheManager
+from services.artifact_index import get_full_releases_from_index, get_tool_index_snapshot
+from services.update_catalog import read_update_catalog
 
 
 class ArtifactIndexTests(unittest.TestCase):
@@ -140,21 +142,20 @@ class ArtifactIndexTests(unittest.TestCase):
 
         self.assertEqual(_release_signature(self.storage), before)
 
-    def test_get_releases_from_index_returns_none_when_empty(self):
-        from services.artifact_index import get_releases_from_index
-        result = get_releases_from_index(self.cache)
+    def test_full_release_snapshot_returns_none_before_refresh(self):
+        result = get_full_releases_from_index(self.cache, self.storage)
         self.assertIsNone(result)
 
-    def test_get_releases_from_index_returns_data_after_refresh(self):
+    def test_full_release_snapshot_returns_data_after_refresh(self):
         self._create_release("2.0.0.1")
 
-        from services.artifact_index import refresh_release_index, get_releases_from_index
+        from services.artifact_index import refresh_release_index
         refresh_release_index(self.cache, self.storage)
 
-        result = get_releases_from_index(self.cache)
+        result = get_full_releases_from_index(self.cache, self.storage)
         self.assertIsNotNone(result)
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["version"], "2.0.0.1")
+        releases = result[0]["current_releases"]
+        self.assertEqual([item["version"] for item in releases], ["2.0.0.1"])
 
     def test_release_index_marks_deleted_on_refresh(self):
         self._create_release("1.0.0.1")
@@ -433,10 +434,9 @@ class ArtifactIndexTests(unittest.TestCase):
         refresh_release_index(self.cache, self.storage)
         refresh_changelog_catalog(self.cache, self.storage)
 
-        with patch.object(
-            marketplace_app.SERVICES,
-            "get_request_release_app_info",
-            side_effect=AssertionError("legacy releases builder must not run"),
+        with patch(
+            "services.artifact_index.get_full_releases_from_index",
+            side_effect=AssertionError("full release reader must not run"),
         ):
             releases = self.client.get("/api/site/releases?view=compact&page_size=20")
         with patch.object(
@@ -561,33 +561,28 @@ class ArtifactIndexTests(unittest.TestCase):
         self.assertEqual(result["indexed_count"], 2)
         self.assertEqual(len(result["errors"]), 0)
 
-    def test_get_updates_from_index_returns_none_when_empty(self):
-        from services.artifact_index import get_updates_from_index
-        result = get_updates_from_index(self.cache)
-        self.assertIsNone(result)
+    def test_update_catalog_returns_none_before_refresh(self):
+        self.assertIsNone(read_update_catalog(self.cache, self.storage))
 
-    def test_get_updates_from_index_returns_data_after_refresh(self):
+    def test_update_catalog_returns_data_after_refresh(self):
         self._create_update("2.0.0.1")
 
-        from services.artifact_index import refresh_update_index, get_updates_from_index
+        from services.artifact_index import refresh_update_index
         refresh_update_index(self.cache, self.storage)
 
-        result = get_updates_from_index(self.cache)
-        self.assertIsNotNone(result)
+        result, _, _ = read_update_catalog(self.cache, self.storage)
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["version"], "2.0.0.1")
 
-    def test_get_updates_from_index_sorts_versions_numerically(self):
+    def test_update_catalog_sorts_versions_numerically(self):
         self._create_update("1.4.9.1")
         self._create_update("1.4.10.7")
         self._create_update("1.4.10.1")
 
-        from services.artifact_index import refresh_update_index, get_updates_from_index
+        from services.artifact_index import refresh_update_index
         refresh_update_index(self.cache, self.storage)
 
-        result = get_updates_from_index(self.cache)
-
-        self.assertIsNotNone(result)
+        result, _, _ = read_update_catalog(self.cache, self.storage)
         self.assertEqual([item["version"] for item in result[:3]], ["1.4.10.7", "1.4.10.1", "1.4.9.1"])
 
     def test_update_index_state_updated(self):
@@ -613,19 +608,17 @@ class ArtifactIndexTests(unittest.TestCase):
         self.assertEqual(result["indexed_count"], 2)
         self.assertEqual(len(result["errors"]), 0)
 
-    def test_get_tools_from_index_returns_none_when_empty(self):
-        from services.artifact_index import get_tools_from_index
-        result = get_tools_from_index(self.cache)
-        self.assertIsNone(result)
+    def test_tool_snapshot_returns_none_before_refresh(self):
+        self.assertIsNone(get_tool_index_snapshot(self.cache, self.storage))
 
-    def test_get_tools_from_index_returns_data_after_refresh(self):
+    def test_tool_snapshot_returns_data_after_refresh(self):
         self._create_tool("SomeTool.zip")
 
-        from services.artifact_index import refresh_tool_index, get_tools_from_index
+        from services.artifact_index import refresh_tool_index
         refresh_tool_index(self.cache, self.storage)
 
-        result = get_tools_from_index(self.cache)
-        self.assertIsNotNone(result)
+        result, directory_exists = get_tool_index_snapshot(self.cache, self.storage)
+        self.assertTrue(directory_exists)
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["name"], "SomeTool.zip")
         self.assertFalse(result[0]["is_dir"])
@@ -633,11 +626,11 @@ class ArtifactIndexTests(unittest.TestCase):
     def test_tool_index_handles_directories(self):
         self._create_tool("MyTool", is_dir=True)
 
-        from services.artifact_index import refresh_tool_index, get_tools_from_index
+        from services.artifact_index import refresh_tool_index
         refresh_tool_index(self.cache, self.storage)
 
-        result = get_tools_from_index(self.cache)
-        self.assertIsNotNone(result)
+        result, directory_exists = get_tool_index_snapshot(self.cache, self.storage)
+        self.assertTrue(directory_exists)
         dir_item = next(i for i in result if i["name"] == "MyTool")
         self.assertTrue(dir_item["is_dir"])
         self.assertGreater(dir_item["file_count"], 0)
@@ -782,8 +775,7 @@ class ArtifactIndexTests(unittest.TestCase):
 
         result = _run_artifact_index_check(self.cache, self.storage, "releases")
         self.assertIn("Verified 1 availability changes", result.summary)
-        from services.artifact_index import get_releases_from_index
-        self.assertIsNone(get_releases_from_index(self.cache))
+        self.assertEqual(get_full_releases_from_index(self.cache, self.storage)[0]["current_releases"], [])
 
     # -------------------------------------------------------------------
     # Pages read from index (not disk)
@@ -1444,9 +1436,8 @@ class UploadIndexRefreshTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201)
 
-        from services.artifact_index import get_releases_from_index
-        releases = get_releases_from_index(self.cache)
-        self.assertIsNotNone(releases)
+        app_info, _ = get_full_releases_from_index(self.cache, self.storage)
+        releases = app_info["current_releases"]
         self.assertTrue(any(r["version"] == "1.2.0.1" for r in releases))
 
     def test_put_update_file_refreshes_update_index(self):
@@ -1458,9 +1449,7 @@ class UploadIndexRefreshTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201)
 
-        from services.artifact_index import get_updates_from_index
-        updates = get_updates_from_index(self.cache)
-        self.assertIsNotNone(updates)
+        updates, _, _ = read_update_catalog(self.cache, self.storage)
         self.assertTrue(any(u["version"] == "1.0.0.1" for u in updates))
 
     def test_put_tool_file_refreshes_tool_index(self):
@@ -1472,9 +1461,8 @@ class UploadIndexRefreshTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201)
 
-        from services.artifact_index import get_tools_from_index
-        tools = get_tools_from_index(self.cache)
-        self.assertIsNotNone(tools)
+        tools, directory_exists = get_tool_index_snapshot(self.cache, self.storage)
+        self.assertTrue(directory_exists)
         self.assertTrue(any(t["name"] == "SomeTool.zip" for t in tools))
 
     def test_put_tool_retries_the_same_bytes_after_busy_or_failed_index(self):
@@ -1539,9 +1527,8 @@ class UploadIndexRefreshTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201)
 
-        from services.artifact_index import get_releases_from_index
-        releases = get_releases_from_index(self.cache)
-        self.assertIsNotNone(releases)
+        app_info, _ = get_full_releases_from_index(self.cache, self.storage)
+        releases = app_info["current_releases"]
         self.assertTrue(any(r["version"] == "1.0.0.1" for r in releases))
 
     def test_put_android_apk_refreshes_release_index(self):
@@ -1553,9 +1540,8 @@ class UploadIndexRefreshTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201)
 
-        from services.artifact_index import get_releases_from_index
-        releases = get_releases_from_index(self.cache)
-        self.assertIsNotNone(releases)
+        app_info, _ = get_full_releases_from_index(self.cache, self.storage)
+        releases = app_info["current_android_releases"]
         self.assertTrue(any(r["filename"] == "ColorVision-Android-1.0.apk" for r in releases))
 
 

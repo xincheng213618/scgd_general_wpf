@@ -230,12 +230,6 @@ namespace ColorVision.Copilot
                 return RecentEntries.Skip(Math.Max(0, RecentEntries.Count - count)).ToArray();
         }
 
-        public static void ClearForTests()
-        {
-            lock (SyncRoot)
-                RecentEntries.Clear();
-        }
-
         public static string CreateArgumentSummary(CopilotAgentToolInput input)
             => CreateRedactedArgumentSummary(input);
 

@@ -14,7 +14,6 @@ import {
   canDeleteUserAccount,
   canManageUserAccount,
   forceLogoutSuccessMessage,
-  oppositeUserRole,
   passwordChangeRequiredSuccessMessage,
   passwordResetSuccessMessage,
   resolveUserListEntryFilters,
@@ -31,8 +30,6 @@ test('account role controls expose only supported backend roles', () => {
   assert.equal(userRoleLabel('admin'), '管理员')
   assert.equal(userRoleLabel('developer'), '研发只读')
   assert.equal(userRoleLabel('user'), '普通用户')
-  assert.equal(oppositeUserRole('admin'), 'user')
-  assert.equal(oppositeUserRole('user'), 'admin')
 })
 
 test('password guidance matches the backend contract and session outcome', () => {

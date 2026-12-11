@@ -73,7 +73,16 @@ public class RecipeConfigTests
     public void FiniteQuartilesKeepTheirMidpointUnderExtremeScaling(double q1, double q3, double steepness)
     {
         double midpoint = q1 / 2 + q3 / 2;
-        Assert.Equal(midpoint, BacklightAutotuneService.CorrectIfNeeded(midpoint, q1, q3, steepness));
+        var result = new KBItemMaster { AvgLv = midpoint };
+        BacklightAutotuneService.Apply(result, new KBRecipeConfig
+        {
+            EnableBacklightAutotune = true,
+            BacklightAutotuneAvgLvQ1 = q1,
+            BacklightAutotuneAvgLvQ3 = q3,
+            BacklightAutotuneSteepness = steepness
+        });
+        Assert.True(result.BacklightAutotuneApplied);
+        Assert.Equal(midpoint, result.AvgLvAdjusted);
     }
 
     [Fact]

@@ -15,7 +15,7 @@ public sealed class CopilotChatViewModelApprovalCoordinatorTests
     public void StoreEventsUpdatePendingProjectionAndTraceUntilViewModelIsDisposed()
     {
         var confirmationStore = CopilotMcpConfirmationStore.Instance;
-        confirmationStore.ClearForTests();
+        CopilotSharedStateFixture.ResetConfirmations(confirmationStore);
         var profile = new CopilotProfileConfig
         {
             Id = "approval-profile",
@@ -124,7 +124,7 @@ public sealed class CopilotChatViewModelApprovalCoordinatorTests
                 confirmationStore.Cancel(firstAction.ActionId, out _);
             if (afterDisposeAction != null)
                 confirmationStore.Cancel(afterDisposeAction.ActionId, out _);
-            confirmationStore.ClearForTests();
+            CopilotSharedStateFixture.ResetConfirmations(confirmationStore);
         }
     }
 
@@ -132,7 +132,7 @@ public sealed class CopilotChatViewModelApprovalCoordinatorTests
     public async Task PendingApprovalPromotesBackgroundRunStatusToNeedsInput()
     {
         var confirmationStore = CopilotMcpConfirmationStore.Instance;
-        confirmationStore.ClearForTests();
+        CopilotSharedStateFixture.ResetConfirmations(confirmationStore);
         var profile = new CopilotProfileConfig
         {
             Id = "attention-profile",
@@ -221,7 +221,7 @@ public sealed class CopilotChatViewModelApprovalCoordinatorTests
             if (run != null)
                 await run.Completion.WaitAsync(TestTimeout);
             viewModel.Dispose();
-            confirmationStore.ClearForTests();
+            CopilotSharedStateFixture.ResetConfirmations(confirmationStore);
         }
     }
 

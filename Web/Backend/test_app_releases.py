@@ -5,6 +5,8 @@ from pathlib import Path
 from unittest import mock
 
 import app_releases
+from db_cache import CacheManager
+from services.artifact_index import get_full_releases_from_index, refresh_release_index
 
 
 class AppReleasesTests(unittest.TestCase):
@@ -12,16 +14,16 @@ class AppReleasesTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.storage = Path(self.temp_dir.name) / "storage"
         self.storage.mkdir(parents=True, exist_ok=True)
-        self.cache: dict[str, dict] = {}
+        self.cache = CacheManager(Path(self.temp_dir.name) / "marketplace.db")
+        self.cache.init_db()
 
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    def _get_cache_entry(self, key: str, **_kwargs):
-        return self.cache.get(key)
-
-    def _set_cache_entry(self, key: str, value, **_kwargs):
-        self.cache[key] = {"value": value}
+    def _indexed_app_info(self):
+        self.assertFalse(refresh_release_index(self.cache, self.storage)["errors"])
+        app_info, _ = get_full_releases_from_index(self.cache, self.storage)
+        return app_info
 
     def _create_release(
         self,
@@ -43,17 +45,12 @@ class AppReleasesTests(unittest.TestCase):
             os.utime(path, (mtime, mtime))
         return path
 
-    def test_scan_app_release_artifacts_collects_current_and_history(self):
+    def test_release_index_collects_current_and_history(self):
         self._create_release("1.0.0.1")
         self._create_release("0.9.0.1", in_history=True)
 
-        releases = app_releases.scan_app_release_artifacts(
-            self.storage,
-            get_cache_entry=self._get_cache_entry,
-            set_cache_entry=self._set_cache_entry,
-            cache_key="releases",
-            ttl_seconds=300,
-        )
+        app_info = self._indexed_app_info()
+        releases = [*app_info["current_releases"], *app_info["archived_releases"], *app_info["android_releases"]]
 
         self.assertEqual(len(releases), 2)
         self.assertEqual(releases[0]["version"], "1.0.0.1")
@@ -65,33 +62,23 @@ class AppReleasesTests(unittest.TestCase):
         self.assertEqual(releases[0]["era_label"], "压缩归档时代")
         self.assertRegex(releases[0]["modified_display"], r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
 
-    def test_scan_app_release_artifacts_ignores_plugin_history(self):
+    def test_release_index_ignores_plugin_history(self):
         app_release = self._create_release("1.0.0.1", in_history=True)
         plugin_dir = self.storage / "History" / "Plugins" / "Spectrum"
         plugin_dir.mkdir(parents=True)
         (plugin_dir / "Spectrum-2.3.3.6.cvxp").write_bytes(b"plugin")
         (plugin_dir / "ColorVisionPlugin-9.9.9.9.zip").write_bytes(b"plugin")
 
-        releases = app_releases.scan_app_release_artifacts(
-            self.storage,
-            get_cache_entry=self._get_cache_entry,
-            set_cache_entry=self._set_cache_entry,
-            cache_key="releases",
-            ttl_seconds=300,
-        )
+        app_info = self._indexed_app_info()
+        releases = [*app_info["current_releases"], *app_info["archived_releases"], *app_info["android_releases"]]
 
         self.assertEqual([item["relative_path"] for item in releases], [app_release.relative_to(self.storage).as_posix()])
 
-    def test_scan_app_release_artifacts_collects_android_apk(self):
+    def test_release_index_collects_android_apk(self):
         (self.storage / "ColorVision-Android-1.0.apk").write_bytes(b"apk")
 
-        releases = app_releases.scan_app_release_artifacts(
-            self.storage,
-            get_cache_entry=self._get_cache_entry,
-            set_cache_entry=self._set_cache_entry,
-            cache_key="releases",
-            ttl_seconds=300,
-        )
+        app_info = self._indexed_app_info()
+        releases = [*app_info["current_releases"], *app_info["archived_releases"], *app_info["android_releases"]]
 
         self.assertEqual(len(releases), 1)
         self.assertEqual(releases[0]["version"], "1.0")
@@ -99,21 +86,6 @@ class AppReleasesTests(unittest.TestCase):
         self.assertEqual(releases[0]["kind_label"], "Android 安装包")
         self.assertEqual(releases[0]["platform"], "android")
         self.assertEqual(releases[0]["display_title"], "ColorVision Android 1.0")
-
-    def test_scan_app_release_artifacts_reuses_cache(self):
-        cached_items = [{"version": "9.9.9.9", "source": "current"}]
-        self.cache["releases"] = {"value": cached_items}
-        self._create_release("1.0.0.1")
-
-        releases = app_releases.scan_app_release_artifacts(
-            self.storage,
-            get_cache_entry=self._get_cache_entry,
-            set_cache_entry=self._set_cache_entry,
-            cache_key="releases",
-            ttl_seconds=300,
-        )
-
-        self.assertIs(releases, cached_items)
 
     def test_build_app_release_context_summarizes_counts(self):
         releases = [

@@ -55,10 +55,6 @@ namespace Spectrum.Models
         [JsonIgnore]
         public IReadOnlyList<SpectralData> SpectralDatas => _spectralDatas ??= CreateSpectralDatas();
 
-        [JsonIgnore]
-        [Browsable(false)]
-        public int SpectrumPointCount => fPL.Length;
-
         private SpectrumRawExportRecord rawSpectrum = new();
         private float[]? generatedSpectrum;
         [Browsable(false), JsonIgnore]

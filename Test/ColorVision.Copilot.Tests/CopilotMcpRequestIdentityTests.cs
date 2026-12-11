@@ -255,8 +255,8 @@ public sealed class CopilotMcpRequestIdentityTests
     [Fact]
     public async Task AuditAndPendingActionViewsAreIsolatedPerMcpSession()
     {
-        CopilotMcpAuditLogger.ClearForTests();
-        CopilotMcpConfirmationStore.Instance.ClearForTests();
+        CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotMcpAuditLogger));
+        CopilotSharedStateFixture.ResetConfirmations(CopilotMcpConfirmationStore.Instance);
         var sessionStore = new CopilotMcpClientSessionStore();
         var dispatcher = new CopilotMcpToolDispatcher(new CopilotMcpToolEnvironment
         {
@@ -325,8 +325,8 @@ public sealed class CopilotMcpRequestIdentityTests
         }
         finally
         {
-            CopilotMcpConfirmationStore.Instance.ClearForTests();
-            CopilotMcpAuditLogger.ClearForTests();
+            CopilotSharedStateFixture.ResetConfirmations(CopilotMcpConfirmationStore.Instance);
+            CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotMcpAuditLogger));
         }
     }
 
@@ -351,7 +351,7 @@ public sealed class CopilotMcpRequestIdentityTests
     [Fact]
     public async Task ExpiredSessionAndReplacementCannotConsumeItsApprovedAction()
     {
-        CopilotMcpConfirmationStore.Instance.ClearForTests();
+        CopilotSharedStateFixture.ResetConfirmations(CopilotMcpConfirmationStore.Instance);
         var now = new DateTimeOffset(2026, 7, 27, 8, 0, 0, TimeSpan.Zero);
         var executionCount = 0;
         var sessionStore = new CopilotMcpClientSessionStore(() => now);
@@ -410,7 +410,7 @@ public sealed class CopilotMcpRequestIdentityTests
         }
         finally
         {
-            CopilotMcpConfirmationStore.Instance.ClearForTests();
+            CopilotSharedStateFixture.ResetConfirmations(CopilotMcpConfirmationStore.Instance);
         }
     }
 

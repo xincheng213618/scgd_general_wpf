@@ -290,10 +290,10 @@ public sealed class ArvrBatchHistoryTests
         Assert.Equal(result.Id, saved.ResultId);
         Assert.Equal(result.ObjectiveSessionKey, saved.ObjectiveSessionKey);
         Assert.Equal(Newtonsoft.Json.JsonConvert.SerializeObject(objective), ResultJsonPayloadStorage.LoadObjectiveTestResultJson(db, saved.Id));
-        Assert.Equal(0, manager.StatisticsStore.QueryRecordCount(new ResultStatisticsQuery
+        Assert.Equal(0, manager.StatisticsStore.QueryRecordPage(new ResultStatisticsQuery
         {
             From = DateTime.MinValue, ToExclusive = DateTime.MaxValue,
-        }));
+        }).TotalCount);
     }
 
     [Fact]
@@ -338,7 +338,7 @@ public sealed class ArvrBatchHistoryTests
         if (finalized)
         {
             var snapshot = ObjectiveTestResultRecord.Create(oldStep, oldObjective);
-            snapshot.Id = manager.SaveObjectiveTestResult(0, oldStep, oldObjective);
+            snapshot.Id = manager.SaveObjectiveTestResult(0, oldStep, oldObjective, timing: null);
             Assert.Equal(1, manager.FinalizeObjectiveTestResult(snapshot, DateTime.Now));
         }
         var (_, incoming, objective) = CreateReplay("replayed");
@@ -454,7 +454,7 @@ public sealed class ArvrBatchHistoryTests
             }
 
             int SaveGroup(int stepId, int groupId = 0) => manager.SaveObjectiveTestResult(groupId,
-                new ProjectARVRReuslt { Id = stepId, SN = serial, Model = "measurement" }, new ObjectiveTestResult());
+                new ProjectARVRReuslt { Id = stepId, SN = serial, Model = "measurement" }, new ObjectiveTestResult(), timing: null);
         }
         finally
         {

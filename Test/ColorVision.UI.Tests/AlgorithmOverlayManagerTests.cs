@@ -1,5 +1,6 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics;
 using System.Data;
@@ -358,11 +359,11 @@ public sealed class AlgorithmOverlayManagerTests
                 ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
                 using AlgorithmResult oldResult = Result("old-revision", AlgorithmOverlayLifetime.Transient, 1);
                 oldSession = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, oldResult);
-                host.View.ImageDocumentRevisionAdvancedHook = (_, _) =>
+                host.View.Document.ReplaceCapability(new RetiringCapability(() =>
                 {
                     revisionAdvanced.Set();
                     Assert.True(releaseCleanup.Wait(TimeSpan.FromSeconds(5)));
-                };
+                }), out _);
             });
 
             Task mutation = Task.Run(host.View.NotifySourcePixelsChanged);
@@ -396,11 +397,19 @@ public sealed class AlgorithmOverlayManagerTests
             releaseCleanup.Set();
             WpfTestHost.Invoke(() =>
             {
-                host.View.ImageDocumentRevisionAdvancedHook = null;
                 oldSession?.Dispose();
                 newSession?.Dispose();
             });
         }
+    }
+
+    private sealed class RetiringCapability(Action release) : IImageContentCapability
+    {
+        public void Activate() { }
+        public void Dispose() => release();
+        public IEnumerable<IEditorTool> GetEditorTools() => [];
+        public void OnEditorToolsActivated(EditorContext context) { }
+        public void OnEditorToolsDeactivated(EditorContext context) { }
     }
 
     private static AlgorithmResult Result(

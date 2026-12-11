@@ -171,24 +171,37 @@ public sealed class MySqlBackupRestoreSafetyTests
     {
         using ManualResetEventSlim firstEntered = new(false);
         using ManualResetEventSlim releaseFirst = new(false);
+        TaskCompletionSource secondStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool firstFinishedWork = false;
         Task<int> first = Task.Run(() => MySqlLocalServicesManager.RunDatabaseMaintenance(() =>
         {
             firstEntered.Set();
             Assert.True(releaseFirst.Wait(TimeSpan.FromSeconds(5)));
-            return MySqlLocalServicesManager.RunDatabaseMaintenance(() => 1);
+            int result = MySqlLocalServicesManager.RunDatabaseMaintenance(() => 1);
+            Volatile.Write(ref firstFinishedWork, true);
+            return result;
         }));
 
         try
         {
             Assert.True(firstEntered.Wait(TimeSpan.FromSeconds(5)));
-            Task<int> second = MySqlLocalServicesManager.RunDatabaseMaintenanceAsync(() => 2);
-            await Task.Delay(100);
+            Assert.False(MySqlLocalServicesManager.CanReuseBatchFrom(long.MaxValue));
+            Task<int> second = Task.Run(() =>
+            {
+                secondStarted.SetResult();
+                return MySqlLocalServicesManager.RunDatabaseMaintenance(() =>
+                {
+                    Assert.True(Volatile.Read(ref firstFinishedWork));
+                    return 2;
+                });
+            });
+            await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.False(second.IsCompleted);
 
             releaseFirst.Set();
             Assert.Equal(1, await first.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.Equal(2, await second.WaitAsync(TimeSpan.FromSeconds(5)));
-            Assert.Equal(3, await MySqlLocalServicesManager.RunDatabaseMaintenanceAsync(
+            Assert.Equal(3, MySqlLocalServicesManager.RunDatabaseMaintenance(
                 () => MySqlLocalServicesManager.RunDatabaseMaintenance(() => 3)));
         }
         finally

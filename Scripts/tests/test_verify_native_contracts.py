@@ -10,8 +10,8 @@ from Scripts.verify_native_contracts import (
     CUDA_PACKAGE_MEMBER,
     CUDA_TRACKED_DLL,
     NativeContractError,
-    read_header_exports,
-    read_managed_dllimports,
+    read_header_functions,
+    read_managed_import_contract,
     read_pe_exports,
     validate_cuda_export_sets,
     validate_cuda_native_export_build,
@@ -68,8 +68,8 @@ class SourceContractTests(unittest.TestCase):
                     validate_cuda_package_binding(project)
 
     def test_header_and_managed_parsers_report_declared_entry_points(self) -> None:
-        header = read_header_exports((REPO_ROOT / "Native/include/cuda_export.h").read_text(encoding="utf-8-sig"))
-        managed = read_managed_dllimports((REPO_ROOT / "UI/ColorVision.Core/OpenCVCuda.cs").read_text(encoding="utf-8-sig"))
+        header = read_header_functions((REPO_ROOT / "Native/include/cuda_export.h").read_text(encoding="utf-8-sig"))
+        _, managed = read_managed_import_contract((REPO_ROOT / "UI/ColorVision.Core/OpenCVCuda.cs").read_text(encoding="utf-8-sig"))
 
         self.assertEqual(
             {"M_FreeHImageData", "M_Fusion", "CM_Fusion", "CM_Fusion_Async", "CM_Fusion_Batch"},
@@ -85,15 +85,16 @@ class SourceContractTests(unittest.TestCase):
         '''
 
         with self.assertRaisesRegex(NativeContractError, "not declared Cdecl"):
-            read_managed_dllimports(source)
+            read_managed_import_contract(source)
 
     def test_accepts_known_compiler_export_with_or_without_legacy_symbol(self) -> None:
-        header = frozenset(read_header_exports(
+        header = frozenset(read_header_functions(
             (REPO_ROOT / "Native/include/cuda_export.h").read_text(encoding="utf-8-sig")
         ))
-        managed = frozenset(read_managed_dllimports(
+        _, managed_functions = read_managed_import_contract(
             (REPO_ROOT / "UI/ColorVision.Core/OpenCVCuda.cs").read_text(encoding="utf-8-sig")
-        ))
+        )
+        managed = frozenset(managed_functions)
 
         for compiler_exports in (frozenset(), frozenset({"NvOptimusEnablementCuda"})):
             with self.subTest(compiler_exports=compiler_exports):
@@ -968,8 +969,8 @@ class RepositoryNativeContractTests(unittest.TestCase):
         report = validate_native_contracts(REPO_ROOT, require_evaluated_native_build=False)
 
         self.assertEqual(AMD64_MACHINE, read_pe_exports(report.tracked_dll.read_bytes())[0])
-        declared_exports = read_header_exports((REPO_ROOT / "Native/include/cuda_export.h").read_text(encoding="utf-8-sig"))
-        self.assertEqual(declared_exports, set(report.exports) - {"NvOptimusEnablementCuda"})
+        declared_exports = read_header_functions((REPO_ROOT / "Native/include/cuda_export.h").read_text(encoding="utf-8-sig"))
+        self.assertEqual(set(declared_exports), set(report.exports) - {"NvOptimusEnablementCuda"})
 
     def test_rejects_cross_file_colorvision_core_module_attribute(self) -> None:
         fixture_root = self.root / "repository"

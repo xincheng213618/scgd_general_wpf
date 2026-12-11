@@ -60,9 +60,6 @@ namespace ProjectKB
             result.BacklightAutotuneApplied = avgLv.Applied || minLv.Applied || uniformity.Applied;
         }
 
-        public static double CorrectIfNeeded(double value, double q1, double q3, double steepness)
-            => CorrectMetric(value, q1, q3, steepness).AdjustedValue;
-
         public static double GetOriginalAvgLv(KBItemMaster result)
         {
             return result.BacklightAutotuneEnabled ? result.AvgLvRaw : result.AvgLv;

@@ -75,15 +75,6 @@ public static class SpectrumCsvExporter
         new("CIE2015v", result => result.fv2015)
     ];
 
-    public static string CreateCsv(IReadOnlyList<ViewResultSpectrum> results, bool isEqeMode)
-    {
-        ArgumentNullException.ThrowIfNull(results);
-        CsvExportSnapshot snapshot = Capture(results, isEqeMode, CancellationToken.None);
-        using StringWriter writer = new(CsvCulture);
-        WriteRows(writer, snapshot, CancellationToken.None);
-        return writer.ToString();
-    }
-
     public static async Task WriteAsync(
         string filePath,
         IReadOnlyList<ViewResultSpectrum> results,

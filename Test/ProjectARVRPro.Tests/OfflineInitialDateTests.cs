@@ -21,11 +21,11 @@ public sealed class OfflineInitialDateTests
         ArvrOfflineDataSource source = fixture.Open();
 
         Assert.Equal(CompletedDay, source.LatestDate);
-        Assert.Equal("completed", Assert.Single(source.Statistics.QueryRecords(new()
+        Assert.Equal("completed", Assert.Single(source.Statistics.QueryRecordPage(new()
         {
             From = source.LatestDate,
             ToExclusive = source.LatestDate.AddDays(1),
-        })).SN);
+        }).Rows).SN);
         AssertInitialWindow(source, "RecordTab", CompletedDay);
     }
 
@@ -36,11 +36,11 @@ public sealed class OfflineInitialDateTests
         ArvrOfflineDataSource source = fixture.Open();
 
         Assert.Equal(InterruptedDay, source.LatestDate);
-        Assert.Equal("interrupted", Assert.Single(source.Statistics.QueryFlowExecutions(new()
+        Assert.Equal("interrupted", Assert.Single(source.Statistics.QueryFlowPage(new()
         {
             From = source.LatestDate,
             ToExclusive = source.LatestDate.AddDays(1),
-        })).SN);
+        }).Rows).SN);
         AssertInitialWindow(source, "FlowQueryTab", InterruptedDay);
     }
 

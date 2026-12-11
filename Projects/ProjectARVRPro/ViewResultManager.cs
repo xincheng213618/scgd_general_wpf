@@ -886,9 +886,6 @@ namespace ProjectARVRPro
                 results.RemoveAt(results.Count - 1);
         }
 
-        public int SaveObjectiveTestResult(int currentRecordId, ProjectARVRReuslt result, ObjectiveTestResult objectiveTestResult)
-            => SaveObjectiveTestResult(currentRecordId, result, objectiveTestResult, null);
-
         internal int SaveObjectiveTestResult(int currentRecordId, ProjectARVRReuslt result,
             ObjectiveTestResult objectiveTestResult, ResultSqliteWriteTiming? timing)
         {

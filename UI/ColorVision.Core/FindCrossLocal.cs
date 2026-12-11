@@ -1126,7 +1126,7 @@ namespace ColorVision.Core
                 return FindCrossLocalResult.CreateFailure("InvalidConfigurationJson", interopDiagnostic: error);
             }
 
-            return Invoke(
+            return InvokeNative(
                 (out IntPtr result) => OpenCVMediaHelper.M_FindCrossLocal(image, roi, configJson, out result),
                 result => Marshal.PtrToStringUTF8(result) ?? string.Empty,
                 OpenCVMediaHelper.FreeResult,
@@ -1162,22 +1162,11 @@ namespace ColorVision.Core
                 -Math.Atan2(yOnSensor, optics.FocusLengthMillimeters) * radiansToDegrees);
         }
 
-        internal static FindCrossLocalResult InvokeForTest(
-            NativeJsonCall call,
-            NativeStringReader reader,
-            NativeResultReleaser releaser) => Invoke(call, reader, releaser);
-
-        internal static FindCrossLocalResult InvokeForTest(
+        internal static FindCrossLocalResult InvokeNative(
             NativeJsonCall call,
             NativeStringReader reader,
             NativeResultReleaser releaser,
-            NativeLastErrorReader lastErrorReader) => Invoke(call, reader, releaser, lastErrorReader);
-
-        private static FindCrossLocalResult Invoke(
-            NativeJsonCall call,
-            NativeStringReader reader,
-            NativeResultReleaser releaser,
-            NativeLastErrorReader? lastErrorReader = null)
+            NativeLastErrorReader? lastErrorReader)
         {
             IntPtr resultPointer = IntPtr.Zero;
             FindCrossLocalResult result;

@@ -14,16 +14,15 @@ namespace ColorVision.UI.Tests;
 public sealed class DeviceCameraAssociationTests
 {
     [Fact]
-    public void SwitchingPhysicalCameraReplacesThePreviousLocalIdBeforeConnecting()
+    public void AttachingAnotherPhysicalCameraReplacesThePreviousLocalIdBeforeConnecting()
     {
         DeviceCamera device = CreateDevice(new ConfigCamera { CameraCode = "physical-1", CameraID = "camera-1" });
         PhyCamera first = CreatePhysicalCamera("physical-1", "camera-1");
         PhyCamera second = CreatePhysicalCamera("physical-2", "camera-2");
         device.PhyCamera = first;
 
-        // Saving an edited/imported binding must synchronize its hardware identity too.
         device.Config.CameraCode = second.Code;
-        device.UpdatePhyCameraBinding(second);
+        device.PhyCamera = second;
 
         Assert.Equal("camera-2", device.Config.CameraID);
         Assert.Same(second, device.PhyCamera);
@@ -32,14 +31,14 @@ public sealed class DeviceCameraAssociationTests
     }
 
     [Fact]
-    public void SavingTheSamePhysicalBindingRepairsItsLogicalCameraId()
+    public void ReloadingTheSamePhysicalBindingUsesItsCurrentCameraId()
     {
         string code = ColorVision.Common.Utilities.Tool.GetMD5("physical-id");
         DeviceCamera device = CreateDevice(new ConfigCamera { CameraCode = code, CameraID = "local-runtime-id" });
         device.PhyCamera = CreatePhysicalCamera(code, "old-invalid-id");
 
         // A reloaded physical object with the same code is still the same binding.
-        device.UpdatePhyCameraBinding(CreatePhysicalCamera(code, "old-invalid-id"));
+        device.PhyCamera = CreatePhysicalCamera(code, "old-invalid-id");
 
         Assert.Equal("old-invalid-id", device.Config.CameraID);
         Assert.Empty(device.ResolveCameraId("stale-explicit-id"));
@@ -76,7 +75,7 @@ public sealed class DeviceCameraAssociationTests
         else if (owner == "video") backend.BeginLocalOpen(video: true);
         else backend.ObserveService(DeviceStatusType.Opened);
 
-        var error = Assert.Throws<InvalidOperationException>(() => device.UpdatePhyCameraBinding(CreatePhysicalCamera("physical-2", "camera-2")));
+        var error = Assert.Throws<InvalidOperationException>(() => device.EnsurePhyCameraBindingCanChange("physical-2"));
 
         Assert.Equal(EngineLocalization.Get("Camera_PhysicalBindingInUse"), error.Message);
         Assert.Same(first, device.PhyCamera);

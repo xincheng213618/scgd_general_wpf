@@ -17,7 +17,7 @@ public class ViewResultSpectrumTests
     {
         ViewResultSpectrum result = new(CreateColorParam(interval));
 
-        Assert.Equal(expectedPointCount, result.SpectrumPointCount);
+        Assert.Equal(expectedPointCount, result.fPL.Length);
         Assert.Equal(380f, result.fSpect1);
         Assert.Equal(780f, result.fSpect2, 3);
     }
@@ -43,7 +43,7 @@ public class ViewResultSpectrumTests
 
         ViewResultSpectrum result = new(colorParam);
 
-        Assert.Equal(4001, result.SpectrumPointCount);
+        Assert.Equal(4001, result.fPL.Length);
         Assert.Equal(380f, result.fSpect1);
         Assert.Equal(780f, result.fSpect2, 3);
     }
@@ -51,7 +51,7 @@ public class ViewResultSpectrumTests
     [Theory]
     [InlineData(350f)]
     [InlineData(0f)]
-    public void EqeRecalculation_PreservesPersistedFluxInResultAndExport(float flux)
+    public async Task EqeRecalculation_PreservesPersistedFluxInResultAndExport(float flux)
     {
         COLOR_PARA colorParam = CreateColorParam(1f);
         colorParam.fPh = 35f;
@@ -66,7 +66,7 @@ public class ViewResultSpectrumTests
         Assert.Equal(flux, result.LuminousFlux);
         Assert.Equal(flux / 0.05d, result.LuminousEfficacy!.Value, 8);
 
-        string[] lines = SpectrumCsvExporter.CreateCsv([result], isEqeMode: true)
+        string[] lines = (await SpectrumCsvExporterTests.ExportTextAsync([result], isEqeMode: true))
             .Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         string[] headers = lines[0].Split(',');
         string[] values = lines[1].Split(',');

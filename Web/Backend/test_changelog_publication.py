@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from db_cache import CacheManager
+from services.changelog_catalog import build_changelog_page
 from services.changelog_publication import ChangelogInvalid, refresh_changelog_catalog
 from services.marketplace_api import MarketplacePackageService
 from storage_uploads import UploadWorkflowError
@@ -60,6 +61,34 @@ class ChangelogPublicationTests(unittest.TestCase):
         self.assertIn("<h1>更新日志</h1>", snapshot["full_html"])
         self.assertIn("<h1>更新日志</h1>", snapshot["preview_html"])
         self.assertEqual([entry["version"] for entry in json.loads(snapshot["analysis_json"])["entries"]], ["2.1", "2.0"])
+
+    def test_indexed_page_keeps_preamble_and_bounds_sections(self):
+        text = "# CHANGELOG\n\n" + "\n".join(
+            f"## [{index}.0.0] 2026.01.{index:02d}\n\n- change {index}\n"
+            for index in range(1, 6)
+        )
+        self._publish(text.encode())
+
+        first = build_changelog_page(self.cache, self.storage, page=1, page_size=2)
+        middle = build_changelog_page(self.cache, self.storage, page=2, page_size=2)
+        last = build_changelog_page(self.cache, self.storage, page=99, page_size=2)
+
+        first_html = first["app_info"]["changelog_html"]
+        self.assertIn("<h1>CHANGELOG</h1>", first_html)
+        self.assertIn("[1.0.0]", first_html)
+        self.assertIn("[2.0.0]", first_html)
+        self.assertNotIn("[3.0.0]", first_html)
+        middle_html = middle["app_info"]["changelog_html"]
+        self.assertNotIn("CHANGELOG", middle_html)
+        self.assertIn("[3.0.0]", middle_html)
+        self.assertIn("[4.0.0]", middle_html)
+        self.assertEqual(last["changelog_page"], 3)
+        self.assertIn("[5.0.0]", last["app_info"]["changelog_html"])
+        self.assertEqual(last["changelog_total_entries"], 5)
+        self.assertEqual(last["changelog_total_pages"], 3)
+        self.assertEqual(last["changelog_page_entry_count"], 1)
+        self.assertTrue(last["changelog_has_previous"])
+        self.assertFalse(last["changelog_has_next"])
 
     def test_invalid_input_and_failed_sql_transaction_preserve_file_and_generation(self):
         original = b"## [2.0] 2026-10-01\n- Original\n"

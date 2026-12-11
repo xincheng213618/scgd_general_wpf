@@ -109,15 +109,6 @@ namespace ColorVision.Copilot.Mcp
             }
         }
 
-        public void ClearForTests()
-        {
-            lock (_syncRoot)
-            {
-                _previews.Clear();
-                PreviewLifetime = DefaultLifetime;
-            }
-        }
-
         private void PruneExpired()
         {
             lock (_syncRoot)

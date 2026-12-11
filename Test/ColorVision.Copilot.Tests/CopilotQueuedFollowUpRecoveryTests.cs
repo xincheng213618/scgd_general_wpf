@@ -289,7 +289,7 @@ public sealed class CopilotQueuedFollowUpRecoveryTests
             ],
         };
 
-        Assert.True(CopilotQueuedFollowUpRecovery.RestoreToDrafts(state));
+        Assert.True(CopilotQueuedFollowUpRecovery.PrepareForRestartDispatch(state));
 
         Assert.Empty(conversation.DraftText);
         Assert.Equal(0, state.RecoveredQueuedFollowUpCount);

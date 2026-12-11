@@ -33,7 +33,7 @@ public sealed class CopilotApprovalCoordinatorTests
     public void StoreEligibilityUsesFinalConversationTaskAndWorkspaceValidation()
     {
         var store = CopilotMcpConfirmationStore.Instance;
-        store.ClearForTests();
+        CopilotSharedStateFixture.ResetConfirmations(store);
         var action = store.Create(
             "Protected action",
             "Validate the final approval scope.",
@@ -89,7 +89,7 @@ public sealed class CopilotApprovalCoordinatorTests
         finally
         {
             store.Cancel(action.ActionId, out _);
-            store.ClearForTests();
+            CopilotSharedStateFixture.ResetConfirmations(store);
         }
     }
 
@@ -127,7 +127,7 @@ public sealed class CopilotApprovalCoordinatorTests
     public void ApprovalFactPublicationIsolatesFailingSubscribers()
     {
         var store = CopilotMcpConfirmationStore.Instance;
-        store.ClearForTests();
+        CopilotSharedStateFixture.ResetConfirmations(store);
         using var coordinator = new CopilotApprovalCoordinator(store, new CopilotChatState());
         var storeActionsObserved = 0;
         var storeTransitionsObserved = 0;
@@ -177,7 +177,7 @@ public sealed class CopilotApprovalCoordinatorTests
             coordinator.PendingActionsInvalidated -= observingProjectionInvalidation;
             coordinator.ActionTransitioned -= throwingCoordinatorTransition;
             coordinator.ActionTransitioned -= observingCoordinatorTransition;
-            store.ClearForTests();
+            CopilotSharedStateFixture.ResetConfirmations(store);
         }
     }
 
@@ -185,7 +185,7 @@ public sealed class CopilotApprovalCoordinatorTests
     public void ApprovalPropertyPublicationCannotInterruptCommittedDecision()
     {
         var store = CopilotMcpConfirmationStore.Instance;
-        store.ClearForTests();
+        CopilotSharedStateFixture.ResetConfirmations(store);
         var action = store.Create(
             "Protected action",
             "Publish one committed approval decision.",
@@ -212,7 +212,7 @@ public sealed class CopilotApprovalCoordinatorTests
             action.PropertyChanged -= throwingSubscriber;
             action.PropertyChanged -= observingSubscriber;
             store.Cancel(action.ActionId, out _);
-            store.ClearForTests();
+            CopilotSharedStateFixture.ResetConfirmations(store);
         }
     }
 

@@ -18,11 +18,6 @@ class PackageValidationError(ValueError):
     pass
 
 
-def infer_plugin_id_from_filename(filename: str) -> str | None:
-    match = re.match(r"^(.+?)-[\d.]+\.cvxp$", filename)
-    return match.group(1) if match else None
-
-
 def extract_package_version(
     filename: str,
     plugin_id: str,
@@ -71,44 +66,6 @@ def update_latest_release_file(
         pass
     latest_path.write_text(version, encoding="utf-8")
     return version
-
-
-def validate_html_upload_request(
-    package_file: Any,
-    plugin_id: str,
-    *,
-    sanitize_filename: Callable[[str], str],
-    validate_plugin_id: Callable[[str], bool],
-    validate_version: Callable[[str], bool],
-) -> PackageUploadRequest:
-    if not package_file or not getattr(package_file, "filename", ""):
-        raise PackageValidationError("请选择要上传的文件")
-
-    resolved_plugin_id = plugin_id.strip()
-    if not resolved_plugin_id:
-        inferred_plugin_id = infer_plugin_id_from_filename(package_file.filename)
-        if not inferred_plugin_id:
-            raise PackageValidationError("请填写插件 ID 或使用标准文件名格式")
-        resolved_plugin_id = inferred_plugin_id
-
-    if not validate_plugin_id(resolved_plugin_id):
-        raise PackageValidationError("插件 ID 只能包含字母、数字、下划线和连字符")
-
-    safe_filename = sanitize_filename(package_file.filename)
-    version = extract_package_version(
-        safe_filename,
-        resolved_plugin_id,
-        sanitize_filename=sanitize_filename,
-        validate_version=validate_version,
-    )
-    if not safe_filename or not version:
-        raise PackageValidationError("文件名必须为 {PluginId}-{version}.cvxp，且版本只能包含数字和点")
-
-    return PackageUploadRequest(
-        plugin_id=resolved_plugin_id,
-        version=version,
-        safe_filename=safe_filename,
-    )
 
 
 def validate_api_publish_request(

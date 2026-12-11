@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
 from app_releases import (
-    build_app_release_context,
     reconcile_app_release_history as reconcile_app_release_history_impl,
-    scan_app_release_artifacts as scan_app_release_artifacts_impl,
 )
 from download_stats import get_download_counts, hash_ip, record_download
 from plugin_marketplace import (
@@ -16,15 +13,8 @@ from plugin_marketplace import (
 )
 from storage_paths import resolve_storage_file as resolve_storage_file_impl
 from services import changelog_catalog
-from services.app_publication import get_published_app_version
 from services.plugin_index import PluginCatalogUnavailable, get_plugin_catalog_from_index, get_plugin_detail_from_index
 from services.request_context import RequestContext
-
-
-@dataclass(frozen=True)
-class MarketplaceCacheSettings:
-    app_releases_cache_key: str
-    app_releases_cache_ttl_seconds: int
 
 
 class MarketplaceDataService:
@@ -33,29 +23,18 @@ class MarketplaceDataService:
         *,
         storage_getter: Callable[[], Path],
         config_getter: Callable[[], dict[str, Any]],
-        get_cache_entry: Callable[..., dict[str, Any] | None],
-        set_cache_entry: Callable[..., None],
         refresh_related_caches: Callable[..., None],
         get_db: Callable[[], Any],
-        cache_settings: MarketplaceCacheSettings,
         cache_manager: Any = None,
     ):
         self._storage_getter = storage_getter
         self._config_getter = config_getter
-        self._get_cache_entry = get_cache_entry
-        self._set_cache_entry = set_cache_entry
         self._refresh_related_caches = refresh_related_caches
         self._get_db = get_db
-        self._cache = cache_settings
         self._cache_manager = cache_manager
 
     def _storage(self) -> Path:
         return self._storage_getter()
-
-    def _latest_version(self) -> str:
-        if self._cache_manager is None:
-            return ""
-        return get_published_app_version(self._cache_manager, self._storage()) or ""
 
     def _config(self) -> dict[str, Any]:
         return self._config_getter()
@@ -69,28 +48,6 @@ class MarketplaceDataService:
         if request_context is None:
             return loader()
         return request_context.values.get_or_load(cache_key, loader)
-
-    def scan_app_release_artifacts(self) -> list[dict[str, Any]]:
-        # Try release_index first (fast, no disk scan)
-        if self._cache_manager is not None:
-            try:
-                from services.artifact_index import get_releases_from_index
-                indexed = get_releases_from_index(self._cache_manager)
-                if indexed is not None:
-                    return indexed
-            except Exception as exc:
-                print(f"[release_index] scan fallback: {exc}")
-
-        return scan_app_release_artifacts_impl(
-            self._storage(),
-            get_cache_entry=self._get_cache_entry,
-            set_cache_entry=self._set_cache_entry,
-            cache_key=self._cache.app_releases_cache_key,
-            ttl_seconds=self._cache.app_releases_cache_ttl_seconds,
-        )
-
-    def get_app_release_context(self) -> dict[str, Any]:
-        return build_app_release_context(self.scan_app_release_artifacts())
 
     def reconcile_app_release_history(self, keep_latest: int | None = None) -> list[dict[str, str]]:
         keep_count = int(keep_latest or self._config().get("app_release_keep_count", 5) or 5)
@@ -209,13 +166,6 @@ class MarketplaceDataService:
             "archive_preview_note": "",
         }
 
-    def build_release_app_info(self) -> dict[str, Any]:
-        releases = self.scan_app_release_artifacts()
-        return {
-            "latest_version": self._latest_version(),
-            **build_app_release_context(releases),
-        }
-
     def build_compact_home_app_info(self) -> dict[str, Any] | None:
         """Read the compact home release model directly from a ready index."""
         if self._cache_manager is None:
@@ -273,14 +223,6 @@ class MarketplaceDataService:
             "compact_home_app_info",
             self.build_compact_home_app_info,
             request_context,
-        )
-
-    def get_request_release_app_info(
-        self,
-        request_context: RequestContext | None = None,
-    ) -> dict[str, Any]:
-        return self.request_cached_value(
-            "release_app_info", self.build_release_app_info, request_context
         )
 
     def get_request_compact_release_page(self, **kwargs: Any) -> dict[str, Any] | None:
@@ -343,12 +285,3 @@ class MarketplaceDataService:
         return self.request_cached_value(
             "home_tool_preview", self.build_home_tool_preview, request_context
         )
-
-    def get_app_info(self) -> dict[str, Any]:
-        release_context = self.get_app_release_context()
-        return {
-            "latest_version": self._latest_version(),
-            **changelog_catalog.read_changelog_content(self._cache_manager, self._storage()),
-            **release_context,
-        }
-

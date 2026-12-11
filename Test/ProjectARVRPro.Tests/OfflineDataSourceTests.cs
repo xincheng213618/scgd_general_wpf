@@ -91,7 +91,7 @@ public sealed class OfflineDataSourceTests
                 ResultStatistics homeSummary = source.Statistics.QueryDashboard(new()
                 {
                     From = source.LatestDate, ToExclusive = source.LatestDate.AddDays(1),
-                }, ResultStatisticsPeriodMode.Day, source.LatestDate).Summary;
+                }, ResultStatisticsPeriodMode.Day, source.LatestDate, includeTrend: true).Summary;
                 Assert.Equal(homeSummary.AverageFlowRunTimeText, ((TextBlock)window.FindName("AverageFlowRunTimeText")).Text);
                 ((CheckBox)window.FindName("EnableCombinedStatisticsCheckBox")).IsChecked = true;
                 RunUiTask(window, "RefreshHomeAsync");
@@ -271,18 +271,17 @@ public sealed class OfflineDataSourceTests
         string hash = Hash(path);
         var store = new ResultStatisticsDataStore(path, readOnly: true);
         store.InitializeSchema();
-        Assert.Equal(2, store.QueryRecordCount(All));
-        var rows = store.QueryRecords(All);
+        Assert.Equal(2, store.QueryRecordPage(All).TotalCount);
+        var rows = store.QueryRecordPage(All).Rows;
         Assert.Equal(2, rows.Count);
         Assert.Equal(new[] { 2, 1 }, rows.Select(x => x.ExecutionIndex));
         Assert.Equal(new[] { 2, 1 }, rows.Select(x => Assert.Single(store.QueryFlowDetails(x)).Id));
-        Assert.Equal(2, store.QueryDashboard(All, ResultStatisticsPeriodMode.Day, Day.AddHours(12)).Summary.TotalCount);
-        Assert.Equal(2, store.QueryDashboard(All, ResultStatisticsPeriodMode.All, Day.AddHours(12)).Summary.TotalCount);
-        Assert.Equal(2, store.QueryStatistics(All, Day).TotalCount);
-        Assert.Equal(2, store.QueryFlowExecutionCount(new() { From = Day, ToExclusive = Day.AddDays(1) }));
-        Assert.Equal(2, store.QueryFlowExecutions(new() { From = Day, ToExclusive = Day.AddDays(1) }).Count);
+        Assert.Equal(2, store.QueryDashboard(All, ResultStatisticsPeriodMode.Day, Day.AddHours(12), includeTrend: true).Summary.TotalCount);
+        Assert.Equal(2, store.QueryDashboard(All, ResultStatisticsPeriodMode.All, Day.AddHours(12), includeTrend: true).Summary.TotalCount);
+        Assert.Equal(2, store.QueryFlowPage(new() { From = Day, ToExclusive = Day.AddDays(1) }).TotalCount);
+        Assert.Equal(2, store.QueryFlowPage(new() { From = Day, ToExclusive = Day.AddDays(1) }).Rows.Count);
         Assert.Equal("PG", Assert.Single(store.QueryFlowNames()));
-        Assert.Equal(2, Assert.Single(store.QuerySnSummaries()).TotalCount);
+        Assert.Equal(rows[0].SN, Assert.Single(store.QuerySnSuggestions()));
         Assert.Equal("site-a", store.GetRecord(1)!.ObjectiveTestResultJson);
         Assert.All(store.GetRecords([1, 2]), x => Assert.Equal("site-a", x.ObjectiveTestResultJson));
         Assert.Equal("site-a", Assert.Single(store.QueryFlowDetailsForExport(rows[0])).ViewResultJson);
@@ -348,22 +347,6 @@ public sealed class OfflineDataSourceTests
         Assert.Equal(0, legacyFlow.Id);
         Assert.Equal("旧库零 ID 载荷", legacyFlow.ViewResultJson);
 
-        var requests = Enumerable.Range(1, 501)
-            .Select(id => new ResultStatisticsRecordRow { Id = id, SN = "sameSN", PreviousResultId = id - 1, ResultId = id })
-            .Concat([legacyRow, new() { Id = 503, SN = "anotherSN", ResultId = 1 }, new() { Id = 504, SN = "sameSN", ResultId = 2 }])
-            .ToArray();
-        var batch = store.QueryFlowDetailsForBatchExport(requests);
-        Assert.Equal(requests.Length, batch.Count);
-        foreach (var flow in flows)
-        {
-            var item = Assert.Single(batch[flow.Id]);
-            Assert.Equal(flow.Id, item.Id);
-            Assert.Equal(flow.ViewResultJson, item.ViewResultJson);
-        }
-        Assert.Equal(legacyFlow.ViewResultJson, Assert.Single(batch[502]).ViewResultJson);
-        Assert.Empty(batch[503]);
-        Assert.Equal(new[] { 1, 2 }, batch[504].Select(item => item.Id));
-        Assert.Equal(new[] { "首条", "legacy" }, batch[504].Select(item => item.ViewResultJson));
         Assert.Equal(hash, Hash(path));
     }
 
@@ -434,7 +417,7 @@ public sealed class OfflineDataSourceTests
 
         string hash = Hash(databasePath);
         string csvPath = Path.Combine(fixture.Root, "batch.csv");
-        var rows = store.QueryRecords(All).OrderBy(row => row.Id).ToArray();
+        var rows = store.QueryRecordPage(All).Rows.OrderBy(row => row.Id).ToArray();
         Assert.Equal(2, store.ExportBatchCsv(rows, csvPath));
         string[] lines = File.ReadAllLines(csvPath);
         Assert.Equal(3, lines.Length);
@@ -509,7 +492,7 @@ public sealed class OfflineDataSourceTests
 
         string hash = Hash(databasePath);
         var store = new ResultStatisticsDataStore(databasePath, readOnly: true);
-        var records = store.QueryRecords(All).OrderBy(row => row.Id).ToArray();
+        var records = store.QueryRecordPage(All).Rows.OrderBy(row => row.Id).ToArray();
         string batchPath = Path.Combine(fixture.Root, "batch.csv");
         Assert.Equal(2, store.ExportBatchCsv(records, batchPath));
         string[] lines = File.ReadAllLines(batchPath);
@@ -573,7 +556,7 @@ public sealed class OfflineDataSourceTests
 
         string hash = Hash(databasePath);
         var store = new ResultStatisticsDataStore(databasePath, readOnly: true);
-        var records = store.QueryRecords(All).OrderBy(row => row.Id).ToArray();
+        var records = store.QueryRecordPage(All).Rows.OrderBy(row => row.Id).ToArray();
         string path = Path.Combine(fixture.Root, "batch.csv");
         Assert.Equal(2, store.ExportBatchCsv(records, path));
         string[] lines = File.ReadAllLines(path);
@@ -639,7 +622,7 @@ public sealed class OfflineDataSourceTests
         byte[] original = Encoding.UTF8.GetBytes("previous export");
         File.WriteAllBytes(csvPath, original);
         var store = new ResultStatisticsDataStore(databasePath, readOnly: true);
-        var rows = store.QueryRecords(All).OrderBy(row => row.Id).ToArray();
+        var rows = store.QueryRecordPage(All).Rows.OrderBy(row => row.Id).ToArray();
         Assert.Throws<InvalidDataException>(() => store.ExportBatchCsv(rows, csvPath));
         Assert.Equal(original, File.ReadAllBytes(csvPath));
         Assert.Empty(Directory.EnumerateFiles(fixture.Root, "*.arvr.tmp"));
@@ -673,7 +656,7 @@ public sealed class OfflineDataSourceTests
 
         var store = new ResultStatisticsDataStore(path, readOnly: true);
         var query = new ResultStatisticsQuery { From = Day, ToExclusive = Day.AddDays(1), PageSize = 150 };
-        var rows = store.QueryRecords(query);
+        var rows = store.QueryRecordPage(query).Rows;
         Assert.Equal(130, rows.Count);
         string csvPath = Path.Combine(fixture.Root, "batch.csv");
         string referencePath = Path.Combine(fixture.Root, "reference.csv");
@@ -681,7 +664,7 @@ public sealed class OfflineDataSourceTests
 
         var records = store.GetRecords(rows.Select(row => row.Id)).ToDictionary(record => record.Id);
         ObjectiveTestResultBatchCsvExporter.ExportToCsv(rows.Select(row => records[row.Id]),
-            store.QueryFlowDetailsForBatchExport(rows), referencePath);
+            rows.ToDictionary(row => row.Id, store.QueryFlowDetailsForExport), referencePath);
         Assert.Equal(130, store.ExportBatchCsv(rows, csvPath));
         Assert.Equal(File.ReadAllBytes(referencePath), File.ReadAllBytes(csvPath));
         string[] lines = File.ReadAllLines(csvPath);
@@ -918,9 +901,9 @@ public sealed class OfflineDataSourceTests
         var hashes = paths.ToDictionary(x => x, Hash);
         var source = ArvrOfflineDataSource.Open(root, fixture.Cache);
         var query = new ResultStatisticsQuery { From = DateTime.MinValue, ToExclusive = DateTime.MaxValue };
-        Assert.True(source.Statistics.QueryRecordCount(query) > 0);
-        var record = source.Statistics.QueryRecords(query)[0];
-        Assert.True(source.Statistics.QueryDashboard(query, ResultStatisticsPeriodMode.All, source.LatestDate).Summary.TotalCount > 0);
+        Assert.True(source.Statistics.QueryRecordPage(query).TotalCount > 0);
+        var record = source.Statistics.QueryRecordPage(query).Rows[0];
+        Assert.True(source.Statistics.QueryDashboard(query, ResultStatisticsPeriodMode.All, source.LatestDate, includeTrend: true).Summary.TotalCount > 0);
         var details = source.Statistics.QueryFlowDetails(record);
         Assert.NotEmpty(details);
         Assert.False(string.IsNullOrWhiteSpace(source.Statistics.GetRecord(record.Id)!.ObjectiveTestResultJson));

@@ -472,8 +472,6 @@ namespace ColorVision.ImageEditor.Algorithms
                 return false;
             }
 
-            _image.BeforeAlgorithmPreviewCommit(claim.Value);
-
             bool committed = _image.TryCompleteAlgorithmPreview(claim.Value, () =>
             {
                 _image.ViewBitmapSource = preview;

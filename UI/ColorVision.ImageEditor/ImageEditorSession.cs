@@ -10,15 +10,13 @@ namespace ColorVision.ImageEditor
     internal sealed class ImageEditorSession : IDisposable
     {
         private readonly ImageDocument _document;
-        private readonly Action<long, long> _revisionAdvanced;
         private ImageProcessingContext? _context;
         private bool _suppressConfigurationMutation;
         private bool _disposed;
 
-        internal ImageEditorSession(ImageDocument document, Action<long, long> revisionAdvanced)
+        internal ImageEditorSession(ImageDocument document)
         {
             _document = document;
-            _revisionAdvanced = revisionAdvanced;
             _document.Changed += OnDocumentChanged;
         }
 
@@ -90,7 +88,6 @@ namespace ColorVision.ImageEditor
         private void OnDocumentChanged(ImageDocumentMutationKind mutationKind, long previousRevision, long currentRevision)
         {
             _context?.Presentation.Invalidate();
-            _revisionAdvanced(previousRevision, currentRevision);
             _context?.InvalidateForDocumentMutation(mutationKind, previousRevision, currentRevision);
             _context?.DisplayEffects.Invalidate();
         }

@@ -360,12 +360,6 @@ namespace ProjectARVRPro
 
     public static class ResultStatisticsLrPairMatcher
     {
-        public static IReadOnlyList<ResultStatisticsCombinedRecordRow> MatchAdjacent(IEnumerable<ResultStatisticsRecordRow> source)
-        {
-            ArgumentNullException.ThrowIfNull(source);
-            return MatchInIdOrder(source.OrderBy(item => item.Id).ToList());
-        }
-
         internal static List<ResultStatisticsCombinedRecordRow> MatchInIdOrder(IReadOnlyList<ResultStatisticsRecordRow> rows)
         {
             var result = new List<ResultStatisticsCombinedRecordRow>();
@@ -426,19 +420,6 @@ namespace ProjectARVRPro
 
             return false;
         }
-    }
-
-    public sealed class ResultStatisticsSnSummary
-    {
-        public string SN { get; init; } = string.Empty;
-        public int TotalCount { get; init; }
-        public int PassCount { get; init; }
-        public int FailCount { get; init; }
-        public double PassRate { get; init; }
-        public DateTime FirstTime { get; init; }
-        public DateTime LastTime { get; init; }
-
-        public string PassRateText => ResultStatisticsCalculator.FormatRate(PassRate);
     }
 
     public static class ResultStatisticsCalculator
@@ -552,32 +533,6 @@ namespace ProjectARVRPro
                     AverageCtMilliseconds = daily.AverageCtMilliseconds,
                 });
             }
-        }
-
-        public static IReadOnlyList<ResultStatisticsSnSummary> CalculateSnSummaries(IEnumerable<ResultStatisticsSample> source)
-        {
-            ArgumentNullException.ThrowIfNull(source);
-
-            return source
-                .Where(item => !string.IsNullOrWhiteSpace(item.SN))
-                .GroupBy(item => item.SN.Trim(), StringComparer.Ordinal)
-                .Select(group =>
-                {
-                    ResultStatisticsMetrics metrics = CalculateMetrics(group);
-                    return new ResultStatisticsSnSummary
-                    {
-                        SN = group.Key,
-                        TotalCount = metrics.TotalCount,
-                        PassCount = metrics.PassCount,
-                        FailCount = metrics.FailCount,
-                        PassRate = metrics.PassRate,
-                        FirstTime = group.Min(item => item.StartTime),
-                        LastTime = group.Max(item => item.EndTime),
-                    };
-                })
-                .OrderByDescending(item => item.LastTime)
-                .ThenBy(item => item.SN, StringComparer.Ordinal)
-                .ToList();
         }
 
         public static string FormatMilliseconds(double milliseconds) => $"{Math.Max(0, milliseconds) / 1000d:F3} s";
@@ -835,32 +790,6 @@ namespace ProjectARVRPro
             }
         }
 
-        public ResultStatistics QueryStatistics(ResultStatisticsQuery query, DateTime now)
-        {
-            ArgumentNullException.ThrowIfNull(query);
-            ResultStatisticsCalculator.ValidateRange(query.From, query.ToExclusive);
-            InitializeSchema();
-
-            using SqlSugarClient db = CreateClient();
-            List<ResultStatisticsSample> samples = ApplyFilters(Query<ObjectiveTestResultRecord>(db), query)
-                .Select(item => new ResultStatisticsSample
-                {
-                    Id = item.Id,
-                    SN = item.SN,
-                    Result = item.TotalResult,
-                    StartTime = item.CreateTime,
-                    EndTime = item.UpdateTime,
-                })
-                .ToList();
-
-            return ResultStatisticsCalculator.Calculate(samples, query.From, query.ToExclusive, now);
-        }
-
-        public ResultStatisticsDashboard QueryDashboard(
-            ResultStatisticsQuery query,
-            ResultStatisticsPeriodMode mode,
-            DateTime now) => QueryDashboard(query, mode, now, includeTrend: true);
-
         internal ResultStatisticsDashboard QueryDashboard(
             ResultStatisticsQuery query,
             ResultStatisticsPeriodMode mode,
@@ -999,14 +928,6 @@ namespace ProjectARVRPro
             }
         }
 
-        public IReadOnlyList<ResultStatisticsRecordRow> QueryRecords(ResultStatisticsQuery query)
-        {
-            ValidateRecordPageQuery(query);
-            InitializeSchema();
-            using SqlSugarClient db = CreateClient();
-            return ReadRecordPageRows(db, query, checked((query.PageNumber - 1) * query.PageSize));
-        }
-
         internal (int PageNumber, int TotalCount, IReadOnlyList<ResultStatisticsRecordRow> Rows) QueryRecordPage(ResultStatisticsQuery query)
         {
             ValidateRecordPageQuery(query);
@@ -1105,16 +1026,6 @@ namespace ProjectARVRPro
                 new SugarParameter("@Result", query.Result.HasValue ? query.Result.Value : DBNull.Value),
                 new SugarParameter("@PageSize", query.PageSize),
                 new SugarParameter("@Skip", skip));
-        }
-
-        public int QueryRecordCount(ResultStatisticsQuery query)
-        {
-            ArgumentNullException.ThrowIfNull(query);
-            ResultStatisticsCalculator.ValidateRange(query.From, query.ToExclusive);
-            InitializeSchema();
-
-            using SqlSugarClient db = CreateClient();
-            return ReadRecordCount(db, query);
         }
 
         private int ReadRecordCount(SqlSugarClient db, ResultStatisticsQuery query)
@@ -1578,16 +1489,6 @@ namespace ProjectARVRPro
             return results;
         }
 
-        internal IReadOnlyDictionary<int, IReadOnlyList<ProjectARVRReuslt>> QueryFlowDetailsForBatchExport(
-            IReadOnlyList<ResultStatisticsRecordRow> records)
-        {
-            InitializeSchema();
-            using SqlSugarClient db = CreateClient();
-            var results = QueryFlowDetailsForBatchExport(db, records);
-            ResultJsonPayloadStorage.LoadViewResultJsons(db, results.Values.SelectMany(group => group), _readOnlyDatabase);
-            return results;
-        }
-
         // Both ownership queries use five parameters per request. Stay below SQLite's legacy 999-variable limit.
         private const int FlowOwnershipRequestChunkSize = 190;
 
@@ -1797,15 +1698,6 @@ namespace ProjectARVRPro
             return exportedCount;
         }
 
-        public IReadOnlyList<FlowExecutionRecordRow> QueryFlowExecutions(FlowExecutionQuery query)
-        {
-            ValidateFlowExecutionQuery(query);
-            InitializeSchema();
-
-            using SqlSugarClient db = CreateClient();
-            return ReadFlowExecutionRows(db, query, query.PageNumber);
-        }
-
         private IReadOnlyList<FlowExecutionRecordRow> ReadFlowExecutionRows(SqlSugarClient db, FlowExecutionQuery query, int pageNumber)
         {
             if (IsUnfilteredLocalHistory(query.From, query.ToExclusive, query.Model, query.Result))
@@ -1907,15 +1799,6 @@ namespace ProjectARVRPro
                     Result = item.Result,
                 });
 
-        public int QueryFlowExecutionCount(FlowExecutionQuery query)
-        {
-            ValidateFlowExecutionQuery(query);
-            InitializeSchema();
-
-            using SqlSugarClient db = CreateClient();
-            return ReadFlowExecutionCount(db, query);
-        }
-
         private int ReadFlowExecutionCount(SqlSugarClient db, FlowExecutionQuery query)
         {
             if (IsUnfilteredLocalHistory(query.From, query.ToExclusive, query.Model, query.Result))
@@ -1962,36 +1845,6 @@ namespace ProjectARVRPro
                 ORDER BY MAX("UpdateTime") DESC;
                 """;
             return db.Ado.SqlQuery<string>(ReadSql(sql));
-        }
-
-        public IReadOnlyList<ResultStatisticsSnSummary> QuerySnSummaries()
-        {
-            InitializeSchema();
-            using SqlSugarClient db = CreateClient();
-            List<ResultStatisticsSnAggregate> aggregates = Query<ObjectiveTestResultRecord>(db)
-                .Where(item => item.SN.Trim() != string.Empty && (item.IsFinalized == true || item.IsFinalized == null))
-                .GroupBy(item => item.SN.Trim())
-                .Select(item => new ResultStatisticsSnAggregate
-                {
-                    SN = item.SN.Trim(),
-                    TotalCount = SqlFunc.AggregateCount(item.Id),
-                    PassCount = SqlFunc.AggregateSum(item.TotalResult ? 1 : 0),
-                    FirstTime = SqlFunc.AggregateMin(item.CreateTime),
-                    LastTime = SqlFunc.AggregateMax(item.UpdateTime),
-                })
-                .OrderBy(item => item.LastTime, OrderByType.Desc)
-                .ToList();
-
-            return aggregates.Select(item => new ResultStatisticsSnSummary
-            {
-                SN = item.SN,
-                TotalCount = item.TotalCount,
-                PassCount = item.PassCount,
-                FailCount = item.TotalCount - item.PassCount,
-                PassRate = item.TotalCount > 0 ? item.PassCount / (double)item.TotalCount : 0,
-                FirstTime = item.FirstTime,
-                LastTime = item.LastTime,
-            }).ToList();
         }
 
         public ObjectiveTestResultRecord? GetRecord(int id)
@@ -2248,15 +2101,6 @@ namespace ProjectARVRPro
             public int TotalCount { get; set; }
             public int PageNumber { get; set; }
             public string PageIds { get; set; } = "[]";
-        }
-
-        private sealed class ResultStatisticsSnAggregate
-        {
-            public string SN { get; set; } = string.Empty;
-            public int TotalCount { get; set; }
-            public int PassCount { get; set; }
-            public DateTime FirstTime { get; set; }
-            public DateTime LastTime { get; set; }
         }
 
         private sealed class FlowExecutionNameRow

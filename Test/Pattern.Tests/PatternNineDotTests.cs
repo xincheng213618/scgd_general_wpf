@@ -68,19 +68,36 @@ public sealed class PatternNineDotTests
         }
     }
 
-    [Fact]
-    public void BilinearHelperKeepsRowMajorOrderAndMidpointRounding()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void RenderedGridUsesMidpointRoundingAndSkipsZeroRows(int rows)
     {
-        List<Point> quad = [new(0, 0), new(5, 0), new(7, 5), new(0, 5)];
-        Point[] expected = [
-            new(0, 0), new(2, 0), new(5, 0),
-            new(0, 2), new(3, 2), new(6, 2),
-            new(0, 5), new(4, 5), new(7, 5)
-        ];
+        var pattern = new PatternNineDot
+        {
+            Config = new PatternNineDotConfig
+            {
+                MainBrush = Brushes.Blue,
+                AltBrush = Brushes.Red,
+                SizeMode = PatternSizeMode.ByPixelSize,
+                PixelWidth = 5,
+                PixelHeight = 5,
+                MarginRatioX = 0,
+                MarginRatioY = 0,
+                Radius = 0,
+                Rows = rows,
+                Cols = 3
+            }
+        };
+        using Mat image = pattern.Gen(5, 5);
 
-        List<Point> points = PatternNineDot.GetBilinearGridPoints(quad, 3, 3);
-
-        Assert.Equal(expected, points);
-        Assert.Empty(PatternNineDot.GetBilinearGridPoints(quad, 0, 3));
+        for (int y = 0; y < image.Rows; y++)
+        {
+            for (int x = 0; x < image.Cols; x++)
+            {
+                Vec3b expected = rows > 0 && (x is 0 or 2) && (y is 0 or 2) ? new(0, 0, 255) : new(255, 0, 0);
+                Assert.Equal(expected, image.At<Vec3b>(y, x));
+            }
+        }
     }
 }

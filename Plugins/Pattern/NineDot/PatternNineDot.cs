@@ -128,13 +128,6 @@ namespace Pattern.NineDot
             
             return baseName;
         }
-        public static List<Point> GetBilinearGridPoints(List<Point> quad, int rows, int cols)
-        {
-            var result = new List<Point>();
-            VisitGridPoints(quad, rows, cols, result.Add);
-            return result;
-        }
-
         private static void VisitGridPoints(List<Point> quad, int rows, int cols, Action<Point> visit)
         {
             if (rows <= 0 || cols <= 0)

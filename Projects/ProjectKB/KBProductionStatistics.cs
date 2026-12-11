@@ -660,15 +660,6 @@ namespace ProjectKB
             return serialNumbers;
         }
 
-        public KBProductionStatistics QueryStatistics(KBProductionQuery query, DateTime now)
-        {
-            ValidateQuery(query);
-            InitializeSchema();
-            using SqlSugarClient db = CreateClient();
-            var (results, sessions) = ReadStatisticsRows(db, query);
-            return KBProductionStatisticsCalculator.CalculateRows(results, sessions, query.From, query.ToExclusive, now, query.PeriodMode);
-        }
-
         internal KBProductionStatisticsPage QueryStatisticsPage(KBProductionQuery query, DateTime now)
         {
             ValidateQuery(query);
@@ -731,14 +722,6 @@ namespace ProjectKB
             return (results, sessions);
         }
 
-        public IReadOnlyList<KBProductionRecordRow> QueryRecords(KBProductionQuery query)
-        {
-            ValidateQuery(query);
-            InitializeSchema();
-            using SqlSugarClient db = CreateClient();
-            return ReadRecords(db, query, query.PageNumber);
-        }
-
         private static IReadOnlyList<KBProductionRecordRow> ReadRecords(SqlSugarClient db, KBProductionQuery query, int pageNumber) =>
             ApplyResultFilters(db.Queryable<KBItemMaster>(), query)
                 .OrderBy(item => item.Id, OrderByType.Desc)
@@ -755,14 +738,6 @@ namespace ProjectKB
                     Msg = item.Msg
                 })
                 .ToPageList(pageNumber, query.PageSize);
-
-        public int QueryRecordCount(KBProductionQuery query)
-        {
-            ValidateQuery(query);
-            InitializeSchema();
-            using SqlSugarClient db = CreateClient();
-            return ApplyResultFilters(db.Queryable<KBItemMaster>(), query).Count();
-        }
 
         private SqlSugarClient CreateClient()
         {

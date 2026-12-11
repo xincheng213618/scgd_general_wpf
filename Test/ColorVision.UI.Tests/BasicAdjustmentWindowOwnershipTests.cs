@@ -448,23 +448,20 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
 
         public void WaitForSourcePublication(Action start)
         {
-            bool publishing = false, published = false;
+            bool published = false;
             DispatcherFrame frame = new();
-            Action<AlgorithmInvocationClaim>? previous = View.AlgorithmPreviewPublicationHook;
             DependencyPropertyDescriptor sourceProperty = DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(DrawCanvas))!;
             EventHandler sourceChanged = (_, _) =>
             {
-                if (!publishing) return;
+                if (View.ImageShow.Source is not BitmapSource bitmap || bitmap.Format != PixelFormats.Gray8) return;
+                byte[] pixel = new byte[1];
+                bitmap.CopyPixels(new Int32Rect(0, 0, 1, 1), pixel, 1, 0);
+                if (pixel[0] != 77) return;
                 published = true;
                 frame.Continue = false;
             };
             DispatcherTimer watchdog = new(DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(5) };
             EventHandler watchdogElapsed = (_, _) => frame.Continue = false;
-            View.AlgorithmPreviewPublicationHook = claim =>
-            {
-                previous?.Invoke(claim);
-                publishing = true;
-            };
             sourceProperty.AddValueChanged(View.ImageShow, sourceChanged);
             watchdog.Tick += watchdogElapsed;
             try
@@ -482,7 +479,6 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
                 watchdog.Stop();
                 watchdog.Tick -= watchdogElapsed;
                 sourceProperty.RemoveValueChanged(View.ImageShow, sourceChanged);
-                View.AlgorithmPreviewPublicationHook = previous;
             }
         }
 

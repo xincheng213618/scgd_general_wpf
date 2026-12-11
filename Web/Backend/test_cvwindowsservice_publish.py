@@ -1,17 +1,12 @@
 import tempfile
-import types
 import unittest
-import zipfile
 from pathlib import Path
 
 from cvwindowsservice_publish import (
     CVWS_PACKAGE_RE,
-    build_cvws_page_context,
     choose_target_filename,
     infer_version_from_filename,
     is_official_filename,
-    save_cvws_package,
-    update_cvws_latest_release,
     validate_version,
 )
 
@@ -141,92 +136,6 @@ class ChooseTargetFilenameTests(unittest.TestCase):
             (target / "CVWindowsService[1.0.0.0].zip").write_bytes(b"a")
             result = choose_target_filename("2.0.0.0", target)
             self.assertEqual(result, "CVWindowsService[2.0.0.0].zip")
-
-
-class SaveCvwsPackageTests(unittest.TestCase):
-    def _make_file_storage(self, filename: str, content: bytes = b"PKzip"):
-        return types.SimpleNamespace(
-            filename=filename,
-            save=lambda path: Path(path).write_bytes(content),
-        )
-
-    def test_save_creates_file(self):
-        with tempfile.TemporaryDirectory() as td:
-            target = Path(td)
-            fs = self._make_file_storage("test.zip")
-            result = save_cvws_package(fs, target, "1.0.0.0")
-            self.assertEqual(result.saved_filename, "CVWindowsService[1.0.0.0].zip")
-            self.assertTrue((target / result.saved_filename).exists())
-            self.assertEqual(result.version, "1.0.0.0")
-
-    def test_save_preserves_official_name(self):
-        with tempfile.TemporaryDirectory() as td:
-            target = Path(td)
-            fs = self._make_file_storage("CVWindowsService[4.0.6.522]-0522.zip")
-            result = save_cvws_package(
-                fs, target, "4.0.6.522",
-                original_filename="CVWindowsService[4.0.6.522]-0522.zip",
-            )
-            self.assertEqual(result.saved_filename, "CVWindowsService[4.0.6.522]-0522.zip")
-
-    def test_save_reads_existing_latest(self):
-        with tempfile.TemporaryDirectory() as td:
-            target = Path(td)
-            (target / "LATEST_RELEASE").write_text("2.0.0.0", encoding="utf-8")
-            fs = self._make_file_storage("test.zip")
-            result = save_cvws_package(fs, target, "1.0.0.0")
-            self.assertEqual(result.latest_version, "2.0.0.0")
-
-    def test_save_no_latest(self):
-        with tempfile.TemporaryDirectory() as td:
-            target = Path(td)
-            fs = self._make_file_storage("test.zip")
-            result = save_cvws_package(fs, target, "1.0.0.0")
-            self.assertEqual(result.latest_version, "")
-
-
-class UpdateLatestReleaseTests(unittest.TestCase):
-    def test_writes_version(self):
-        with tempfile.TemporaryDirectory() as td:
-            target = Path(td)
-            update_cvws_latest_release(target, "1.2.3.4")
-            self.assertEqual((target / "LATEST_RELEASE").read_text(encoding="utf-8"), "1.2.3.4")
-
-    def test_overwrites_existing(self):
-        with tempfile.TemporaryDirectory() as td:
-            target = Path(td)
-            (target / "LATEST_RELEASE").write_text("0.0.0.0", encoding="utf-8")
-            update_cvws_latest_release(target, "5.0.0.0")
-            self.assertEqual((target / "LATEST_RELEASE").read_text(encoding="utf-8"), "5.0.0.0")
-
-
-class BuildCvwsPageContextTests(unittest.TestCase):
-    def test_empty_directory(self):
-        with tempfile.TemporaryDirectory() as td:
-            storage = Path(td)
-            ctx = build_cvws_page_context(
-                storage,
-                scan_packages=lambda: [],
-                read_text_file=lambda p: None,
-                human_size=lambda s: f"{s}B",
-            )
-            self.assertEqual(ctx["latest_version"], "")
-            self.assertEqual(ctx["package_count"], 0)
-
-    def test_with_packages(self):
-        pkgs = [{"fileName": "test.zip", "version": "1.0.0.0"}]
-        with tempfile.TemporaryDirectory() as td:
-            storage = Path(td)
-            (storage / "Tool" / "CVWindowsService").mkdir(parents=True)
-            (storage / "Tool" / "CVWindowsService" / "LATEST_RELEASE").write_text("1.0.0.0")
-            ctx = build_cvws_page_context(
-                storage,
-                scan_packages=lambda: pkgs,
-                read_text_file=lambda p: "1.0.0.0" if p.name == "LATEST_RELEASE" else None,
-                human_size=lambda s: f"{s}B",
-            )
-            self.assertEqual(ctx["latest_version"], "1.0.0.0")
-            self.assertEqual(ctx["package_count"], 1)
 
 
 if __name__ == "__main__":

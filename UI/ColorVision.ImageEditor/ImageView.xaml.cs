@@ -188,16 +188,6 @@ namespace ColorVision.ImageEditor
 
         private readonly AlgorithmRuntime _algorithmRuntime;
 
-        internal Action<AlgorithmInvocationClaim>? AlgorithmClaimStateUpdateHook { get; set; }
-
-        internal Action<AlgorithmInvocationClaim>? AlgorithmPreviewPublicationHook { get; set; }
-
-        internal Action<AlgorithmInvocationClaim>? AlgorithmPreviewCommitHook { get; set; }
-
-        internal Action<AlgorithmInvocationClaim>? AlgorithmPreviewClaimAcceptedHook { get; set; }
-
-        internal Action<long, long>? ImageDocumentRevisionAdvancedHook { get; set; }
-
         public ImageView()
             : this(ImageAlgorithmPlatform.Runtime)
         {
@@ -218,7 +208,7 @@ namespace ColorVision.ImageEditor
                 if (Dispatcher.CheckAccess()) RefreshRetiredTools();
                 else Dispatcher.BeginInvoke(RefreshRetiredTools);
             };
-            _session = new ImageEditorSession(_document, (previous, current) => ImageDocumentRevisionAdvancedHook?.Invoke(previous, current));
+            _session = new ImageEditorSession(_document);
             _imageGroup = new ImageGroupNavigation(path =>
             {
                 if (FindImageOpener(path) is { } opener) OpenImageCore(path, opener);
@@ -260,10 +250,6 @@ namespace ColorVision.ImageEditor
                     SetEditedImageSource = source => SetImageSourceCore(source, EnableEditorImageServices, true,
                         ImageDocumentMutationKind.ImageSourceReplaced, hasPixelEdits: true),
                     UpdateZoomAndScale = UpdateZoomAndScale,
-                    BeforeAlgorithmClaimStateUpdate = claim => AlgorithmClaimStateUpdateHook?.Invoke(claim),
-                    BeforeAlgorithmPreviewPublication = claim => AlgorithmPreviewPublicationHook?.Invoke(claim),
-                    BeforeAlgorithmPreviewCommit = claim => AlgorithmPreviewCommitHook?.Invoke(claim),
-                    AfterAlgorithmPreviewClaimAccepted = claim => AlgorithmPreviewClaimAcceptedHook?.Invoke(claim),
                 },
                 _algorithmRuntime,
                 _presentation);

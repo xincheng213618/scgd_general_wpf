@@ -212,9 +212,6 @@ namespace ColorVision.ImageEditor
             AlgorithmInvocationClaim claim, Action? publication = null, Action? afterConsumption = null)
             => _operations.TryCompleteAlgorithmPreview(claim, publication, afterConsumption);
 
-        internal void BeforeAlgorithmPreviewCommit(AlgorithmInvocationClaim claim)
-            => _operations.BeforeAlgorithmPreviewCommit(claim);
-
         internal bool TryCancelAlgorithmPreview(AlgorithmInvocationClaim claim, Action? cancellationPublication = null)
             => _operations.TryCancelAlgorithmPreview(claim, cancellationPublication);
 
@@ -285,12 +282,5 @@ namespace ColorVision.ImageEditor
 
         public required Action UpdateZoomAndScale { get; init; }
 
-        internal Action<AlgorithmInvocationClaim>? BeforeAlgorithmClaimStateUpdate { get; init; }
-
-        internal Action<AlgorithmInvocationClaim>? BeforeAlgorithmPreviewPublication { get; init; }
-
-        internal Action<AlgorithmInvocationClaim>? BeforeAlgorithmPreviewCommit { get; init; }
-
-        internal Action<AlgorithmInvocationClaim>? AfterAlgorithmPreviewClaimAccepted { get; init; }
     }
 }

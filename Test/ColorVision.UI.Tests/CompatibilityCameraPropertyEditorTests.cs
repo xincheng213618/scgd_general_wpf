@@ -232,31 +232,6 @@ public sealed class CompatibilityCameraPropertyEditorTests
     });
 
     [Fact]
-    public void MultiTemplateEditorDisplaysMissingReferenceAndPersistsOnlyTheName() => WpfTestHost.Invoke(() =>
-    {
-        using var resources = new EditorResources();
-        var node = new POINode();
-        node.Create();
-        node.TempName = "unavailable-template";
-        PropertyInfo property = typeof(POINode).GetProperty(nameof(node.TempName))!;
-        DockPanel panel = FlowNodePropertyEditorRegistration.CreateMultiTemplateEditor(property, node, new TemplatePoi(), new TemplatePoiFilterParam());
-        try
-        {
-            var grid = Assert.IsType<Grid>(Assert.Single(panel.Children));
-            var combo = Assert.Single(grid.Children.OfType<HandyControl.Controls.ComboBox>());
-            var missing = Assert.IsType<TemplateSelectionDisplay.MissingTemplate>(combo.SelectedItem);
-            Assert.Equal(missing.Key, combo.Text);
-            Assert.Equal("unavailable-template", node.TempName);
-            Assert.DoesNotContain(TemplatePoi.Params, item => item.Key.Contains("找不到模板", StringComparison.Ordinal));
-            combo.SelectedItem = null;
-            Assert.Equal(string.Empty, node.TempName);
-            combo.SelectedItem = missing;
-            Assert.Equal("unavailable-template", node.TempName);
-        }
-        finally { panel.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); }
-    });
-
-    [Fact]
     public void LocalCameraStoresInlineAutoExposureJsonAndIgnoresLegacyTemplateNames() => WpfTestHost.Invoke(() =>
     {
         using var resources = new EditorResources();

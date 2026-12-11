@@ -247,14 +247,13 @@ public sealed class FlowListEditingTests
     }
 
     [Fact]
-    public void EditingOneJoinInputKeepsTheOtherInputAndRejectsCycleAndAmbiguousInsertion()
+    public void InsertionAtAJoinPreservesItsInputsAndRejectsAmbiguousPredecessors()
     {
         StaTest.Run(() =>
         {
             using var editor = new STNodeEditor { EnableHistory = true };
             var camera = Add(editor, new FlowRerouteNode());
             var poi = Add(editor, new FlowRerouteNode());
-            var alternatePoi = Add(editor, new FlowRerouteNode());
             var algorithm = Add(editor, new Algorithm2InNode());
             var end = Add(editor, new CVEndNode());
             STNodeOption imageInput = algorithm.GetAllInputOptions().Single(input => input.Text == "IN_IMG");
@@ -270,51 +269,9 @@ public sealed class FlowListEditingTests
             Assert.True(FlowListEditing.CanInsertAfter(editor, algorithm));
             Assert.False(FlowListEditing.TryInsertAfter(editor, camera, Create(new FlowRerouteNode())));
             Assert.False(FlowListEditing.TryInsertAfter(editor, poi, Create(new FlowRerouteNode())));
-            Assert.DoesNotContain(Output(algorithm), FlowListEditing.GetAvailableSources(editor, roiInput));
-            Assert.Contains(Output(alternatePoi), FlowListEditing.GetAvailableSources(editor, roiInput));
-            Assert.False(FlowListEditing.TrySetInputSource(editor, roiInput, Output(algorithm)));
-            Assert.True(FlowListEditing.TrySetInputSource(editor, roiInput, Output(alternatePoi)));
-            Assert.Same(Output(camera), Assert.Single(imageInput.ConnectedOption));
-            Assert.Same(Output(alternatePoi), Assert.Single(roiInput.ConnectedOption));
-            Assert.Single(editor.UndoHistory);
-
-            editor.Undo();
             Assert.Same(Output(camera), Assert.Single(imageInput.ConnectedOption));
             Assert.Same(Output(poi), Assert.Single(roiInput.ConnectedOption));
-            editor.EnableEdit = false;
-            Assert.Empty(FlowListEditing.GetAvailableSources(editor, roiInput));
-            Assert.False(FlowListEditing.TrySetInputSource(editor, roiInput, Output(alternatePoi)));
-        });
-    }
-
-    [Fact]
-    public void ReplacingAnInputMayMoveTheSplitButCannotCreateAThirdPath()
-    {
-        StaTest.Run(() =>
-        {
-            using var editor = new STNodeEditor { EnableHistory = true };
-            var camera = Add(editor, new FlowRerouteNode());
-            var poi = Add(editor, new FlowRerouteNode());
-            var alternate = Add(editor, new FlowRerouteNode());
-            var alternateSuccessor = Add(editor, new FlowRerouteNode());
-            var algorithm = Add(editor, new Algorithm2InNode());
-            STNodeOption image = algorithm.GetAllInputOptions().Single(input => input.Text == "IN_IMG");
-            STNodeOption roi = algorithm.GetAllInputOptions().Single(input => input.Text == "IN_ROI");
-            Assert.Equal(ConnectionStatus.Connected, Output(camera).ConnectOption(Input(poi)));
-            Assert.Equal(ConnectionStatus.Connected, Output(camera).ConnectOption(image));
-            Assert.Equal(ConnectionStatus.Connected, Output(poi).ConnectOption(roi));
-            Assert.Equal(ConnectionStatus.Connected, Output(alternate).ConnectOption(Input(alternateSuccessor)));
-
-            var roiSources = FlowListEditing.GetAvailableSources(editor, roi);
-            Assert.DoesNotContain(Output(camera), roiSources);
-            Assert.DoesNotContain(Output(alternate), roiSources);
-            Assert.False(FlowListEditing.TrySetInputSource(editor, roi, Output(camera)));
-            Assert.False(FlowListEditing.TrySetInputSource(editor, roi, Output(alternate)));
-            Assert.Same(Output(poi), Assert.Single(roi.ConnectedOption));
-
-            Assert.Contains(Output(alternate), FlowListEditing.GetAvailableSources(editor, image));
-            Assert.True(FlowListEditing.TrySetInputSource(editor, image, Output(alternate)));
-            Assert.Same(Output(alternate), Assert.Single(image.ConnectedOption));
+            Assert.Empty(editor.UndoHistory);
         });
     }
 

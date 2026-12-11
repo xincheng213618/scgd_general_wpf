@@ -271,16 +271,6 @@ namespace ColorVision.Copilot.Mcp
                 || error.Contains("action_expired", StringComparison.OrdinalIgnoreCase);
         }
 
-        public static void ClearForTests()
-        {
-            lock (SyncRoot)
-            {
-                RecentEntries.Clear();
-            }
-
-            CurrentScope.Value = null;
-        }
-
         public static string RedactArgument(string key, string? value)
         {
             if (IsSensitiveArgumentName(key))

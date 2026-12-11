@@ -58,7 +58,7 @@ public sealed class ResultStatisticsSessionOwnershipTests
                     {
                         OptCenterRotation = new() { Name = "OptCenterRotation", Value = metric.Value },
                     };
-                    ResultJsonPayloadStorage.SaveViewResultJson(db, id, JsonConvert.SerializeObject(payload));
+                    ResultJsonPayloadStorage.SaveViewResultPayload(db, id, ResultJsonPayloadStorage.Compress(JsonConvert.SerializeObject(payload)));
                 }
                 return id;
             }
@@ -84,7 +84,7 @@ public sealed class ResultStatisticsSessionOwnershipTests
         Assert.Equal(1, rows[rightRecord].FlowCount);
         Assert.Equal(new[] { leftEarly, leftLate }, store.QueryFlowDetailsForExport(rows[leftRecord]).Select(step => step.Id));
 
-        ResultStatistics dashboard = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, noon).Summary;
+        ResultStatistics dashboard = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, noon, includeTrend: true).Summary;
         Assert.Equal(3, dashboard.FlowRunTimeSampleCount);
         Assert.Equal(10_000d / 3, dashboard.AverageFlowRunTimeMilliseconds, 5);
 
@@ -101,12 +101,6 @@ public sealed class ResultStatisticsSessionOwnershipTests
             Id = 999, SN = leftSn, StartTime = noon.AddSeconds(-1), EndTime = noon.AddSeconds(1),
         };
         Assert.Equal(currentLegacy, Assert.Single(store.QueryFlowDetails(legacyTimeRequest)).Id);
-        var flowGroups = store.QueryFlowDetailsForBatchExport([rows[legacyRecord], rows[leftRecord], rows[rightRecord], legacyTimeRequest]);
-        Assert.Equal(currentLegacy, Assert.Single(flowGroups[legacyRecord]).Id);
-        Assert.Equal(new[] { leftEarly, leftLate }, flowGroups[leftRecord].Select(step => step.Id));
-        Assert.Equal(rightStep, Assert.Single(flowGroups[rightRecord]).Id);
-        Assert.Equal(currentLegacy, Assert.Single(flowGroups[legacyTimeRequest.Id]).Id);
-
         string csv = Path.ChangeExtension(database.Path, ".csv");
         try
         {
@@ -154,11 +148,10 @@ public sealed class ResultStatisticsSessionOwnershipTests
         byte[] original = ReadDatabaseHash(database.Path);
         var store = new ResultStatisticsDataStore(database.Path, readOnly: true);
         var query = new ResultStatisticsQuery { From = Day, ToExclusive = Day.AddDays(1) };
-        ResultStatisticsRecordRow row = Assert.Single(store.QueryRecords(query));
+        ResultStatisticsRecordRow row = Assert.Single(store.QueryRecordPage(query).Rows);
         Assert.Equal(ownedCount, row.FlowCount);
         Assert.Equal(ownedCount, store.QueryFlowDetails(row).Count);
-        Assert.Equal(ownedCount, store.QueryFlowDetailsForBatchExport([row])[row.Id].Count);
-        Assert.Equal(ownedCount, store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, Day).Summary.FlowRunTimeSampleCount);
+        Assert.Equal(ownedCount, store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, Day, includeTrend: true).Summary.FlowRunTimeSampleCount);
         Assert.Equal(original, ReadDatabaseHash(database.Path));
     }
 
@@ -174,7 +167,7 @@ public sealed class ResultStatisticsSessionOwnershipTests
         DateTime start = Day.AddTicks(1_234_567);
         DateTime end = start.AddTicks(21);
         int first, cappedLast, last;
-        ObjectiveTestResultRecord uncapped, capped;
+        ObjectiveTestResultRecord uncapped, capped, clampedRecord;
         using (var db = database.CreateClient())
         {
             Step(start.AddTicks(-1), 91);
@@ -184,8 +177,9 @@ public sealed class ResultStatisticsSessionOwnershipTests
             last = Step(end, 33);
             Step(end.AddTicks(1), 93);
             Step(end, 94, serial: "other serial");
-            uncapped = Batch(0);
-            capped = Batch(cappedLast);
+            uncapped = Batch(0, end);
+            capped = Batch(cappedLast, end);
+            clampedRecord = Batch(0, start.AddTicks(-1));
             if (readOnlyWithoutIndexes)
                 db.Ado.ExecuteCommand("""
                     DROP INDEX IX_ARVRReuslt_CreateTime;
@@ -199,13 +193,13 @@ public sealed class ResultStatisticsSessionOwnershipTests
                 ResultProcessResolver.Capture(step, new OpticCenterProcess());
                 int id = db.Insertable(step).ExecuteReturnIdentity();
                 var payload = new OpticCenterTestResult { OptCenterRotation = new() { Name = "OptCenterRotation", Value = metric } };
-                ResultJsonPayloadStorage.SaveViewResultJson(db, id, JsonConvert.SerializeObject(payload));
+                ResultJsonPayloadStorage.SaveViewResultPayload(db, id, ResultJsonPayloadStorage.Compress(JsonConvert.SerializeObject(payload)));
                 return id;
             }
 
-            ObjectiveTestResultRecord Batch(int endId)
+            ObjectiveTestResultRecord Batch(int endId, DateTime updateTime)
             {
-                var record = new ObjectiveTestResultRecord { SN = sn, ResultId = endId, CreateTime = start, UpdateTime = end };
+                var record = new ObjectiveTestResultRecord { SN = sn, ResultId = endId, CreateTime = start, UpdateTime = updateTime };
                 record.Id = db.Insertable(record).ExecuteReturnIdentity();
                 return record;
             }
@@ -214,20 +208,19 @@ public sealed class ResultStatisticsSessionOwnershipTests
         var store = readOnlyWithoutIndexes ? new ResultStatisticsDataStore(database.Path, readOnly: true) : local;
         var cap = new ResultStatisticsRecordRow { Id = capped.Id, SN = sn, StartTime = start, EndTime = end, PreviousResultId = cappedLast, ResultId = cappedLast };
         var noCap = new ResultStatisticsRecordRow { Id = uncapped.Id, SN = sn, StartTime = start, EndTime = end };
-        var clamped = new ResultStatisticsRecordRow { Id = capped.Id + 1, SN = sn, StartTime = start, EndTime = start.AddTicks(-1) };
-        var batch = store.QueryFlowDetailsForBatchExport([noCap, cap, clamped]);
-        Assert.Equal([first, cappedLast, last], batch[noCap.Id].Select(step => step.Id));
-        Assert.Equal([first, cappedLast], batch[cap.Id].Select(step => step.Id));
-        Assert.Equal([first], batch[clamped.Id].Select(step => step.Id));
+        var clamped = new ResultStatisticsRecordRow { Id = clampedRecord.Id, SN = sn, StartTime = start, EndTime = clampedRecord.UpdateTime };
+        Assert.Equal([first, cappedLast, last], store.QueryFlowDetails(noCap).Select(step => step.Id));
+        Assert.Equal([first, cappedLast], store.QueryFlowDetails(cap).Select(step => step.Id));
+        Assert.Equal([first], store.QueryFlowDetails(clamped).Select(step => step.Id));
 
-        ResultStatisticsRecordRow[] selected = [noCap, cap];
+        ResultStatisticsRecordRow[] selected = [noCap, cap, clamped];
         string reference = Path.ChangeExtension(database.Path, ".reference.csv");
         string exported = Path.ChangeExtension(database.Path, ".export.csv");
         try
         {
             var singleQueries = selected.ToDictionary(row => row.Id, store.QueryFlowDetailsForExport);
-            ObjectiveTestResultBatchCsvExporter.ExportToCsv([uncapped, capped], singleQueries, reference);
-            Assert.Equal(2, store.ExportBatchCsv(selected, exported));
+            ObjectiveTestResultBatchCsvExporter.ExportToCsv([uncapped, capped, clampedRecord], singleQueries, reference);
+            Assert.Equal(3, store.ExportBatchCsv(selected, exported));
             Assert.Equal(File.ReadAllBytes(reference), File.ReadAllBytes(exported));
         }
         finally

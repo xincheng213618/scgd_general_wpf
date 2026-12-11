@@ -511,7 +511,7 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
     }
 
     private sealed record DisplaySnapshot(string? SelectedLayer, string? ComboLayer, string Format, int[] Pixels,
-        long Revision, bool SourceIsOriginal, bool HasActivePreview, int Publications, ProviderRun[] Runs);
+        long Revision, bool SourceIsOriginal, bool HasActivePreview, ProviderRun[] Runs);
 
     private sealed record RangeSnapshot(bool AutomaticRange, uint DataMinimum, uint DataMaximum,
         double SliderMinimum, double SliderMaximum, double ValueStart, double ValueEnd, DisplaySnapshot Display);
@@ -530,7 +530,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
         private readonly byte[] _sourcePixels;
         private readonly long _revision;
         private readonly Guid _document;
-        private int _publications;
 
         public Fixture(bool rgb48 = false, bool defaultSourceEntry = false, bool pbgra32 = false, bool rgb24 = false)
         {
@@ -573,7 +572,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
             _frameStoreSync = _frameStore.GetType().GetField("_sync", Instance)!.GetValue(_frameStore)!;
             _sourceProperty = DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(DrawCanvas))!;
             _sourceProperty.AddValueChanged(View.ImageShow, OnSourceChanged);
-            View.AlgorithmPreviewPublicationHook = _ => _publications++;
             State.IsAutoSetRange = false;
         }
 
@@ -609,7 +607,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
             WpfTestHost.Invoke(() =>
             {
                 Assert.True(State.IsEnabled);
-                Assert.True(_publications > 0);
                 Assert.True(Context.HasActiveAlgorithmPreview);
                 Assert.Equal(PixelFormats.Bgr24, Assert.IsAssignableFrom<BitmapSource>(View.ImageShow.Source).Format);
                 Assert.NotSame(Source, View.ImageShow.Source);
@@ -645,7 +642,7 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
             BitmapSource display = Assert.IsAssignableFrom<BitmapSource>(View.ImageShow.Source);
             return new(View.SelectedLayer?.Id, (View.ComboBoxLayers.SelectedItem as ImageLayerDescriptor)?.Id,
                 display.Format.ToString(), ReadPixels(display).Select(value => (int)value).ToArray(), Context.ImageRevision,
-                ReferenceEquals(Source, Context.ViewBitmapSource), Context.HasActiveAlgorithmPreview, _publications, Provider.Runs);
+                ReferenceEquals(Source, Context.ViewBitmapSource), Context.HasActiveAlgorithmPreview, Provider.Runs);
         }
 
         public RangeSnapshot CaptureRange()
@@ -687,7 +684,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
             WpfTestHost.Invoke(() =>
             {
                 SourceChanged = null;
-                View.AlgorithmPreviewPublicationHook = null;
                 _sourceProperty.RemoveValueChanged(View.ImageShow, OnSourceChanged);
                 View.Dispose();
             });

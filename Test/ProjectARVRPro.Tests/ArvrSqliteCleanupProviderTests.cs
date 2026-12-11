@@ -85,7 +85,7 @@ public sealed class ArvrSqliteCleanupProviderTests
         int[] retainedIds = verification.Queryable<ProjectARVRReuslt>().Select(step => step.Id).ToList().OrderBy(id => id).ToArray();
         Assert.Equal([early, late, clockAdjusted, legacyLate], retainedIds);
 
-        var records = store.QueryRecords(new() { From = cutoff, ToExclusive = cutoff.AddDays(8) });
+        var records = store.QueryRecordPage(new() { From = cutoff, ToExclusive = cutoff.AddDays(8) }).Rows;
         Assert.Equal(2, records.Count);
         Assert.Equal([early, late], store.QueryFlowDetails(Assert.Single(records, row => row.SN == "repeat")).Select(step => step.Id));
         Assert.Equal([legacyLate], store.QueryFlowDetails(Assert.Single(records, row => row.SN == "legacy")).Select(step => step.Id));
@@ -131,9 +131,9 @@ public sealed class ArvrSqliteCleanupProviderTests
         foreach (ResultStatisticsDataStore store in new[] { local, offline })
         {
             var query = new ResultStatisticsQuery { From = retainedDay, ToExclusive = retainedDay.AddDays(1), PageSize = 10 };
-            var rows = store.QueryRecords(query);
+            var rows = store.QueryRecordPage(query).Rows;
             Assert.Equal(2, rows.Count);
-            Assert.Equal(2, store.QueryRecordCount(query));
+            Assert.Equal(2, store.QueryRecordPage(query).TotalCount);
             var left = Assert.Single(rows, row => row.SN == leftSn);
             Assert.Equal(1, left.ExecutionIndex);
             Assert.Equal(oldStepId, left.PreviousResultId);
@@ -145,7 +145,7 @@ public sealed class ArvrSqliteCleanupProviderTests
             Assert.Equal(2, pair.FlowCount);
             Assert.Equal(3_000, pair.FlowRunTimeMilliseconds);
             Assert.Equal([leftStepId, rightStepId], store.QueryFlowDetails(pair).Select(step => step.Id));
-            var single = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, retainedDay.AddHours(13)).Summary;
+            var single = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, retainedDay.AddHours(13), includeTrend: true).Summary;
             Assert.Equal(2, single.TotalCount);
             Assert.Equal(1_500, single.AverageFlowRunTimeMilliseconds);
             var combined = store.QueryCombinedDashboard(query, ResultStatisticsPeriodMode.Day, retainedDay.AddHours(13)).Summary;
@@ -208,13 +208,13 @@ public sealed class ArvrSqliteCleanupProviderTests
 
         var offline = new ResultStatisticsDataStore(database.Path, readOnly: true);
         var query = new ResultStatisticsQuery { From = day, ToExclusive = day.AddDays(1), PageSize = 10 };
-        var row = Assert.Single(offline.QueryRecords(query));
+        var row = Assert.Single(offline.QueryRecordPage(query).Rows);
         Assert.Equal(firstStepId, offline.GetRecord(earlierSnapshotId)?.ResultId);
         Assert.Equal(1, row.ExecutionIndex);
         Assert.Equal(finalArchivedStepId, row.PreviousResultId);
         Assert.Equal(1, row.FlowCount);
         Assert.Equal(currentStepId, Assert.Single(offline.QueryFlowDetails(row)).Id);
-        Assert.Equal(3_000, offline.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day).Summary.AverageFlowRunTimeMilliseconds);
+        Assert.Equal(3_000, offline.QueryDashboard(query, ResultStatisticsPeriodMode.Day, day, includeTrend: true).Summary.AverageFlowRunTimeMilliseconds);
     }
 
     [Theory]
@@ -272,11 +272,11 @@ public sealed class ArvrSqliteCleanupProviderTests
         var query = new ResultStatisticsQuery { From = cutoff.AddDays(8), ToExclusive = cutoff.AddDays(10) };
         foreach (var store in new[] { local, new ResultStatisticsDataStore(database.Path, readOnly: true) })
         {
-            var row = Assert.Single(store.QueryRecords(query));
+            var row = Assert.Single(store.QueryRecordPage(query).Rows);
             Assert.Equal(recentOldStep, row.PreviousResultId);
             Assert.Equal(2, row.FlowCount);
             Assert.Equal([currentEarlyStep, currentStep], store.QueryFlowDetails(row).Select(step => step.Id));
-            Assert.Equal(3_000, store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, cutoff.AddDays(10)).Summary.AverageFlowRunTimeMilliseconds);
+            Assert.Equal(3_000, store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, cutoff.AddDays(10), includeTrend: true).Summary.AverageFlowRunTimeMilliseconds);
         }
     }
 
@@ -301,7 +301,7 @@ public sealed class ArvrSqliteCleanupProviderTests
 
         var store = new ResultStatisticsDataStore(database.Path, readOnly: true);
         var query = new ResultStatisticsQuery { From = new DateTime(2026, 9, 10), ToExclusive = new DateTime(2026, 9, 12) };
-        var records = store.QueryRecords(query);
+        var records = store.QueryRecordPage(query).Rows;
         var latest = Assert.Single(records, row => row.Id == 3);
         var legacy = Assert.Single(records, row => row.Id == 4);
         Assert.Equal(1, latest.PreviousResultId);
@@ -366,8 +366,8 @@ public sealed class ArvrSqliteCleanupProviderTests
             selectedResult.Id = db.Insertable(selectedResult).ExecuteReturnIdentity();
             selectedObjectiveId = db.Insertable(new ObjectiveTestResultRecord { ResultId = selectedResult.Id }).ExecuteReturnIdentity();
             db.Ado.ExecuteCommand($"INSERT INTO \"{ResultFlowBoundaries.TableName}\" (\"Id\", \"SN\", \"ResultId\") VALUES (1, 'retired', 1);");
-            ResultJsonPayloadStorage.SaveViewResultJson(db, selectedResult.Id, oldJson);
-            ResultJsonPayloadStorage.SaveObjectiveTestResultJson(db, selectedObjectiveId, oldJson);
+            ResultJsonPayloadStorage.SaveViewResultPayload(db, selectedResult.Id, ResultJsonPayloadStorage.Compress(oldJson));
+            ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, selectedObjectiveId, ResultJsonPayloadStorage.Compress(oldJson));
         }
 
         new ArvrSqliteCleanupProvider(database.Path).CleanupAll();
@@ -381,8 +381,8 @@ public sealed class ArvrSqliteCleanupProviderTests
             Assert.Equal(0, db.Ado.GetInt($"SELECT COUNT(*) FROM \"{ResultFlowBoundaries.TableName}\";"));
             nextResult.Id = db.Insertable(nextResult).ExecuteReturnIdentity();
             nextObjectiveId = db.Insertable(new ObjectiveTestResultRecord { ResultId = nextResult.Id }).ExecuteReturnIdentity();
-            ResultJsonPayloadStorage.SaveViewResultJson(db, nextResult.Id, newJson);
-            ResultJsonPayloadStorage.SaveObjectiveTestResultJson(db, nextObjectiveId, newJson);
+            ResultJsonPayloadStorage.SaveViewResultPayload(db, nextResult.Id, ResultJsonPayloadStorage.Compress(newJson));
+            ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, nextObjectiveId, ResultJsonPayloadStorage.Compress(newJson));
         }
 
         Assert.True(nextResult.Id > selectedResult.Id);

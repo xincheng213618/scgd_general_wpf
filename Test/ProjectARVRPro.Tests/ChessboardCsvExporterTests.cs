@@ -2,10 +2,8 @@ using ColorVision.Engine.Templates.POI;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using CsvHelper;
 using ProjectARVRPro.Process.Chessboard;
-using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
-using System.Text;
 
 namespace ProjectARVRPro.Tests;
 
@@ -14,7 +12,7 @@ public sealed class ChessboardCsvExporterTests
     [Theory]
     [InlineData("\r\n")]
     [InlineData("\n")]
-    public void BuildEnhancedCsvContent_KeepsColorWithItsPointWhenNameSpansLines(string lineBreak)
+    public void WriteCsvFile_KeepsColorWithItsPointWhenNameSpansLines(string lineBreak)
     {
         string firstPointName = $"Black, \"upper{lineBreak}left\"";
         PoiResultCIExyuvData[] points =
@@ -29,18 +27,12 @@ public sealed class ChessboardCsvExporterTests
         Assert.True(calculation.Success, calculation.ErrorMessage);
 
         string path = Path.Combine(Path.GetTempPath(), $"ProjectARVRPro_ChessboardCsv_{Guid.NewGuid():N}.csv");
-        string directPath = Path.ChangeExtension(path, ".direct.csv");
         try
         {
-            new ObservableCollection<PoiResultCIExyuvData>(points).SaveCsv(path);
-            string enhanced = ChessboardCsvExporter.BuildEnhancedCsvContent(
-                File.ReadAllText(path), calculation, calculation.CorrectedContrast, "contrast", "local");
-            File.WriteAllText(path, enhanced, Encoding.UTF8);
             ChessboardCsvExporter.WriteCsvFile(
-                directPath, points, calculation, calculation.CorrectedContrast, "contrast", "local");
-            Assert.Equal(File.ReadAllBytes(path), File.ReadAllBytes(directPath));
+                path, points, calculation, calculation.CorrectedContrast, "contrast", "local");
 
-            using var csv = new CsvParser(new StringReader(enhanced), CultureInfo.InvariantCulture);
+            using var csv = new CsvParser(File.OpenText(path), CultureInfo.InvariantCulture);
             Assert.True(csv.Read());
             Assert.Equal("cell_color", csv[15]);
             Assert.True(csv.Read());
@@ -64,7 +56,6 @@ public sealed class ChessboardCsvExporterTests
         finally
         {
             File.Delete(path);
-            File.Delete(directPath);
         }
     }
 

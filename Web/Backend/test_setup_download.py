@@ -16,7 +16,7 @@ from services.artifact_delivery import ArtifactDeliveryService
 from services.artifact_index import refresh_release_index, startup_check_all_indexes
 from services.scheduler import ensure_default_jobs, run_job_now
 from services.setup_download import (
-    SETUP_RELATIVE_PATH, get_download_assistant, get_indexed_download_assistant,
+    DownloadAssistantInvalid, SETUP_RELATIVE_PATH, get_indexed_download_assistant,
     record_download_assistant, verify_download_assistant,
 )
 from storage_paths import normalize_relative_path, resolve_storage_file, storage_target
@@ -185,10 +185,12 @@ class SetupDownloadTests(unittest.TestCase):
 
     def test_empty_files_and_directories_are_not_downloads(self):
         self.target.touch()
-        self.assertIsNone(get_download_assistant(self.storage))
+        with self.assertRaises(DownloadAssistantInvalid):
+            record_download_assistant(self.cache, self.storage, expected_size=0)
         self.target.unlink()
         self.target.mkdir()
-        self.assertIsNone(get_download_assistant(self.storage))
+        with self.assertRaises(DownloadAssistantInvalid):
+            record_download_assistant(self.cache, self.storage, expected_size=self.target.stat().st_size)
 
     def test_both_download_choices_deliver_their_own_file_anonymously(self):
         self.target.write_bytes(b"assistant fixture")
@@ -207,7 +209,8 @@ class SetupDownloadTests(unittest.TestCase):
             self.target.symlink_to(private_file)
         except OSError as exc:
             self.skipTest(f"Symbolic links unavailable: {exc}")
-        self.assertIsNone(get_download_assistant(self.storage))
+        with self.assertRaises(DownloadAssistantInvalid):
+            record_download_assistant(self.cache, self.storage, expected_size=private_file.stat().st_size)
 
 
 if __name__ == "__main__":

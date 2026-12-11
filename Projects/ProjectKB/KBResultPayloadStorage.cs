@@ -123,24 +123,6 @@ namespace ProjectKB
             item.IsResultPayloadLoaded = true;
         }
 
-        public static KBRecipeSnapshot? LoadRecipeSnapshot(SqlSugarClient db, int id)
-        {
-            ArgumentNullException.ThrowIfNull(db);
-            if (id <= 0)
-                return null;
-
-            DataTable table = db.Ado.GetDataTable(
-                $"SELECT \"{RecipeSnapshotColumnName}\" FROM \"{TableName}\" WHERE \"Id\" = @id LIMIT 1;",
-                new SugarParameter("@id", id));
-            if (table.Rows.Count == 0)
-                return null;
-
-            string? json = Decompress(ReadBytes(table.Rows[0][RecipeSnapshotColumnName]));
-            return string.IsNullOrWhiteSpace(json)
-                ? null
-                : JsonConvert.DeserializeObject<KBRecipeSnapshot>(json);
-        }
-
         internal static byte[]? Compress(string? json)
         {
             if (string.IsNullOrEmpty(json))

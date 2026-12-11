@@ -92,18 +92,3 @@ def record_download_assistant(cache: CacheManager, storage: Path, expected_size:
         if fingerprint is None or fingerprint[0] != expected_size:
             raise DownloadAssistantInvalid("Download assistant is missing, empty, or invalid")
         _write_snapshot(cache, storage, *fingerprint, available=True)
-
-
-def get_download_assistant(storage: Path) -> dict | None:
-    root = storage.resolve()
-    target = root / SETUP_RELATIVE_PATH
-    try:
-        # Never advertise an alias to private storage or a file outside storage.
-        if target.resolve() != target or not target.is_file():
-            return None
-        size = target.stat().st_size
-        if size == 0:
-            return None
-    except OSError:
-        return None
-    return {"relative_path": SETUP_RELATIVE_PATH, "size": size}

@@ -33,9 +33,6 @@ namespace ColorVision.Engine.Media
 
         public static bool Supports(int channels, int bpp) => channels == 3 && (bpp == 32 || bpp == 64);
 
-        public static WriteableBitmap Render(CVCIEFile file, CvcieBrightnessMode brightnessMode, double referenceWhiteLuminance, CancellationToken cancellationToken = default)
-            => PrepareMemoryRender(file, brightnessMode, referenceWhiteLuminance, cancellationToken).CreateFrozen(cancellationToken);
-
         private static RenderPlan PrepareMemoryRender(CVCIEFile file, CvcieBrightnessMode brightnessMode, double referenceWhiteLuminance,
             CancellationToken cancellationToken)
         {
@@ -49,14 +46,6 @@ namespace ColorVision.Engine.Media
 
             return PrepareRender(new XyzInput(data, null), file.Cols, file.Rows, file.Bpp, pixelCount,
                 brightnessMode, referenceWhiteLuminance, cancellationToken);
-        }
-
-        public static WriteableBitmap RenderFile(string filePath, CvcieBrightnessMode brightnessMode, double referenceWhiteLuminance, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using FileRenderPlan prepared = PrepareFileRender(stream, filePath, brightnessMode, referenceWhiteLuminance, cancellationToken);
-            return prepared.Plan.CreateFrozen(cancellationToken);
         }
 
         internal static async Task<WriteableBitmap> RenderFileForDisplayAsync(string filePath, CvcieBrightnessMode brightnessMode,

@@ -66,27 +66,6 @@ namespace ProjectARVRPro.Process.Chessboard
                 output.Write(chunk.Span);
         }
 
-        public static string BuildEnhancedCsvContent(
-            string baseCsv,
-            ChessboardContrastCalculationResult? calculation,
-            double? reportedContrast,
-            string contrastResultName,
-            string contrastSource)
-        {
-            List<string> records = ReadRecords(baseCsv);
-            bool includeCellColor = calculation?.Success == true &&
-                calculation.ClassifiedPoints.Count > 0 &&
-                records.Count > calculation.ClassifiedPoints.Count;
-
-            IReadOnlyList<ChessboardPoiClassification>? classifiedPoints = includeCellColor ? calculation!.ClassifiedPoints : null;
-            using var csv = new StringWriter(CultureInfo.InvariantCulture);
-            for (int index = 0; index < records.Count; index++)
-                WriteRecord(csv, records[index], classifiedPoints, index);
-
-            WriteSummary(csv, includeCellColor ? 16 : 15, calculation, reportedContrast, contrastResultName, contrastSource);
-            return csv.ToString();
-        }
-
         private static void WriteRecord(TextWriter csv, ReadOnlySpan<char> record,
             IReadOnlyList<ChessboardPoiClassification>? classifiedPoints, int index)
         {
@@ -138,18 +117,6 @@ namespace ProjectARVRPro.Process.Chessboard
 
             if (reportedContrast.HasValue)
                 AppendSummaryRow(csv, columnCount, "Reported Chessboard Contrast", FormatNumber(reportedContrast.Value));
-        }
-
-        private static List<string> ReadRecords(string value)
-        {
-            var records = new List<string>();
-            using var parser = CreateParser(new StringReader(value ?? string.Empty));
-            while (parser.Read())
-            {
-                // Preserve the original quoting and line breaks inside each field.
-                records.Add(parser.RawRecord.TrimEnd('\r', '\n'));
-            }
-            return records;
         }
 
         private static CsvParser CreateParser(TextReader reader)

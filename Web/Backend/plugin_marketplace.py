@@ -15,8 +15,6 @@ from typing import Any, Callable
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
 _PACKAGE_HASH_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
 _MAX_PACKAGE_MANIFEST_BYTES = 1024 * 1024
-_PLUGIN_CATALOG_CACHE_KEY = "plugin_catalog:v1"
-_PLUGIN_CATALOG_CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
 _PLUGIN_CATALOG_SIGNATURE_PREFIX = "plugin-catalog:v2:"
 
 
@@ -188,47 +186,6 @@ def scan_plugin_package_sets(
     return current_packages, historical_packages
 
 
-def plugin_signature(storage: Path, plugin_id: str) -> str:
-    plugin_dir = storage / "Plugins" / plugin_id
-    history_dir = plugin_history_dir(storage, plugin_id)
-    parts: list[str] = []
-    try:
-        dir_stat = plugin_dir.stat()
-        parts.append(f"dir:{dir_stat.st_mtime_ns}")
-    except OSError:
-        return "missing"
-
-    try:
-        entries = sorted(plugin_dir.iterdir(), key=lambda item: item.name.lower())
-    except OSError:
-        return "unreadable"
-
-    for entry in entries:
-        if entry.name.startswith("."):
-            continue
-        try:
-            stat = entry.stat()
-        except OSError:
-            continue
-        parts.append(f"{entry.name}:{'d' if entry.is_dir() else 'f'}:{stat.st_mtime_ns}:{stat.st_size}")
-
-    if history_dir.is_dir():
-        try:
-            history_entries = sorted(history_dir.iterdir(), key=lambda item: item.name.lower())
-        except OSError:
-            history_entries = []
-        for entry in history_entries:
-            if entry.name.startswith("."):
-                continue
-            try:
-                stat = entry.stat()
-            except OSError:
-                continue
-            parts.append(f"history:{entry.name}:{stat.st_mtime_ns}:{stat.st_size}")
-
-    return "|".join(parts)
-
-
 def _signature_directory_entries(directory: Path, *, strict: bool, required: bool = False) -> list[os.DirEntry] | None:
     try:
         with os.scandir(directory) as entries:
@@ -323,47 +280,6 @@ def read_plugin_catalog_signature(signature: str | None) -> dict[str, str] | Non
     return value
 
 
-def plugin_catalog_signature(storage: Path) -> str:
-    try:
-        return scan_plugin_catalog(storage).signature
-    except FileNotFoundError:
-        return "missing"
-
-
-def _apply_download_counts(
-    items: list[dict[str, Any]],
-    download_counts: dict[str, int],
-) -> list[dict[str, Any]]:
-    counted_items: list[dict[str, Any]] = []
-    for item in items:
-        counted_item = dict(item)
-        plugin_id = str(counted_item.get("id") or "")
-        counted_item["total_downloads"] = download_counts.get(plugin_id, 0)
-        counted_items.append(counted_item)
-    return counted_items
-
-
-def _cached_catalog_items(cached: dict[str, Any] | None) -> list[dict[str, Any]] | None:
-    if not cached:
-        return None
-    raw_items = cached.get("value")
-    if not isinstance(raw_items, list):
-        return None
-    return [dict(item) for item in raw_items if isinstance(item, dict)]
-
-
-def _set_plugin_catalog_cache(
-    items: list[dict[str, Any]],
-    *,
-    set_cache_entry: Callable[..., None],
-) -> None:
-    set_cache_entry(
-        _PLUGIN_CATALOG_CACHE_KEY,
-        items,
-        ttl_seconds=_PLUGIN_CATALOG_CACHE_TTL_SECONDS,
-    )
-
-
 def _iter_package_files(directory: Path) -> list[Path]:
     if not directory.is_dir():
         return []
@@ -435,10 +351,6 @@ def _normalize_manifest_keys(manifest: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-def _archive_cache_key(relative_path: str) -> str:
-    return f"plugin_archive_meta:v1:{relative_path}"
-
-
 def _read_zip_text_file(archive: zipfile.ZipFile, member_name: str) -> str | None:
     try:
         raw = archive.read(member_name)
@@ -472,63 +384,6 @@ def read_package_manifest_requirement(archive: zipfile.ZipFile) -> str | None:
         return None
     requirement = _normalize_manifest_keys(manifest).get("requires")
     return requirement.strip() if isinstance(requirement, str) else None
-
-
-def _read_package_requirement(package_path: Path) -> str | None:
-    try:
-        with zipfile.ZipFile(package_path) as archive:
-            return read_package_manifest_requirement(archive)
-    except (OSError, RuntimeError, zipfile.BadZipFile, json.JSONDecodeError):
-        return None
-
-
-def get_plugin_package_requirements(
-    storage: Path,
-    plugin_id: str,
-    detail: dict[str, Any],
-    *,
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-) -> dict[str, str]:
-    # The current release's sidecar may supply the publisher's requirement.
-    # Historical packages have to carry their own requirement.
-    packages = [
-        package for package in detail["all_packages"]
-        if package["version"] != detail["version"] or not detail["requires"]
-    ]
-    if not packages:
-        return {}
-
-    signature_fields = [
-        (package["relative_path"], package["modified"], package["size"], package.get("fileHash"))
-        for package in packages
-    ]
-    signature = hashlib.sha256(json.dumps(signature_fields).encode("utf-8")).hexdigest()
-    cache_key = f"plugin_package_requires:v1:{plugin_id}"
-    cached = get_cache_entry(cache_key, signature=signature)
-    if cached is not None:
-        return dict(cached["value"])
-
-    root = storage.resolve()
-    parents = {Path("Plugins") / plugin_id, Path("History") / "Plugins" / plugin_id}
-    requirements: dict[str, str] = {}
-    for package in packages:
-        relative_path = package["relative_path"]
-        path = Path(relative_path)
-        if path.parent not in parents or path.suffix.lower() != ".cvxp":
-            continue
-        package_path = root / path
-        try:
-            if package_path.resolve() != package_path:
-                continue
-        except (OSError, RuntimeError):
-            continue
-        requirement = _read_package_requirement(package_path)
-        if requirement is not None:
-            requirements[relative_path] = requirement
-
-    set_cache_entry(cache_key, requirements, ttl_seconds=86400, signature=signature)
-    return requirements
 
 
 def _select_preferred_package_path(storage: Path, plugin_id: str, latest_version: str) -> Path | None:
@@ -596,240 +451,6 @@ def load_plugin_icon_payload(storage: Path, plugin_id: str) -> tuple[bytes | Non
     except (OSError, KeyError, zipfile.BadZipFile):
         pass
     return None, None
-
-
-def _read_archive_metadata(
-    storage: Path,
-    package_path: Path,
-    *,
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-) -> dict[str, Any]:
-    try:
-        stat = package_path.stat()
-        relative_path = package_path.relative_to(storage).as_posix()
-    except (OSError, ValueError):
-        return {}
-
-    cache_key = _archive_cache_key(relative_path)
-    signature = f"{stat.st_mtime_ns}:{stat.st_size}"
-    cached = get_cache_entry(cache_key, signature=signature)
-    if cached:
-        return dict(cached["value"])
-
-    try:
-        with zipfile.ZipFile(package_path) as archive:
-            members = _archive_member_map(archive)
-            manifest_name = members.get("manifest.json")
-            readme_name = members.get("readme.md")
-            changelog_name = members.get("changelog.md")
-            icon_name = members.get("packageicon.png")
-
-            manifest_payload = {}
-            if manifest_name:
-                manifest_text = _read_zip_text_file(archive, manifest_name)
-                if manifest_text:
-                    try:
-                        manifest_payload = _normalize_manifest_keys(json.loads(manifest_text))
-                    except json.JSONDecodeError:
-                        manifest_payload = {}
-
-            metadata = {
-                "manifest": manifest_payload,
-                "readme": _read_zip_text_file(archive, readme_name) if readme_name else "",
-                "changelog": _read_zip_text_file(archive, changelog_name) if changelog_name else "",
-                "has_icon": bool(icon_name),
-                "sourceArchive": relative_path,
-            }
-    except (OSError, zipfile.BadZipFile):
-        return {}
-
-    set_cache_entry(cache_key, metadata, ttl_seconds=86400, signature=signature)
-    return metadata
-
-
-def _get_archive_metadata_for_plugin(
-    storage: Path,
-    plugin_id: str,
-    latest_version: str,
-    *,
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-) -> dict[str, Any]:
-    package_path = _select_preferred_package_path(storage, plugin_id, latest_version)
-    if not package_path:
-        return {}
-    return _read_archive_metadata(
-        storage,
-        package_path,
-        get_cache_entry=get_cache_entry,
-        set_cache_entry=set_cache_entry,
-    )
-
-
-def get_plugin_summary(
-    storage: Path,
-    plugin_id: str,
-    *,
-    download_counts: dict[str, int],
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-    ttl_seconds: int,
-) -> dict[str, Any] | None:
-    if not is_safe_plugin_id(plugin_id):
-        return None
-
-    plugin_dir = storage / "Plugins" / plugin_id
-    if not plugin_dir.is_dir():
-        return None
-
-    signature = plugin_summary_signature(storage, plugin_id)
-    cache_key = f"plugin_summary:v1:{plugin_id}"
-    cached = get_cache_entry(cache_key, signature=signature)
-    if cached:
-        summary = dict(cached["value"])
-        summary["total_downloads"] = download_counts.get(plugin_id, 0)
-        return summary
-
-    manifest = _load_manifest(plugin_dir / "manifest.json")
-    latest_version = read_text_file(plugin_dir / "LATEST_RELEASE") or ""
-    archive_metadata = {}
-    if not manifest:
-        archive_metadata = _get_archive_metadata_for_plugin(
-            storage,
-            plugin_id,
-            latest_version,
-            get_cache_entry=get_cache_entry,
-            set_cache_entry=set_cache_entry,
-        )
-        manifest = dict(archive_metadata.get("manifest") or {})
-    current_packages, historical_packages = scan_plugin_package_sets(
-        storage,
-        plugin_id,
-        include_hash=False,
-    )
-    latest_package = current_packages[0] if current_packages else None
-    current_package_count = len(current_packages)
-    historical_package_count = len(historical_packages)
-    modified = (
-        latest_package["modified"]
-        if latest_package
-        else datetime.fromtimestamp(plugin_dir.stat().st_mtime, tz=timezone.utc).isoformat()
-    )
-
-    summary = {
-        "id": manifest.get("id", plugin_id),
-        "name": manifest.get("name", plugin_id),
-        "description": manifest.get("description", ""),
-        "author": manifest.get("author", ""),
-        "url": manifest.get("url", ""),
-        "version": latest_version or (latest_package["version"] if latest_package else ""),
-        "requires": manifest.get("requires", ""),
-        "category": manifest.get("category", ""),
-        "has_icon": (plugin_dir / "PackageIcon.png").exists() or bool(archive_metadata.get("has_icon")),
-        "total_downloads": download_counts.get(plugin_id, 0),
-        "modified": modified,
-        "current_package_count": current_package_count,
-        "historical_package_count": historical_package_count,
-    }
-    set_cache_entry(cache_key, summary, ttl_seconds=ttl_seconds, signature=signature)
-    return summary
-
-
-def scan_plugin_summaries(
-    storage: Path,
-    *,
-    download_counts: dict[str, int],
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-    ttl_seconds: int,
-) -> list[dict[str, Any]]:
-    cached_items = _cached_catalog_items(get_cache_entry(_PLUGIN_CATALOG_CACHE_KEY))
-    if cached_items is not None:
-        return _apply_download_counts(cached_items, download_counts)
-
-    plugins_dir = storage / "Plugins"
-    if not plugins_dir.is_dir():
-        return []
-
-    items: list[dict[str, Any]] = []
-    for entry in sorted(plugins_dir.iterdir(), key=lambda item: item.name.lower()):
-        if not entry.is_dir():
-            continue
-        summary = get_plugin_summary(
-            storage,
-            entry.name,
-            download_counts=download_counts,
-            get_cache_entry=get_cache_entry,
-            set_cache_entry=set_cache_entry,
-            ttl_seconds=ttl_seconds,
-        )
-        if summary:
-            items.append(summary)
-    _set_plugin_catalog_cache(items, set_cache_entry=set_cache_entry)
-    return items
-
-
-def get_plugin_detail(
-    storage: Path,
-    plugin_id: str,
-    *,
-    download_counts: dict[str, int],
-    get_cache_entry: Callable[..., dict[str, Any] | None],
-    set_cache_entry: Callable[..., None],
-    ttl_seconds: int,
-) -> dict[str, Any] | None:
-    if not is_safe_plugin_id(plugin_id):
-        return None
-
-    plugin_dir = storage / "Plugins" / plugin_id
-    if not plugin_dir.is_dir():
-        return None
-
-    signature = plugin_signature(storage, plugin_id)
-    cache_key = f"plugin_detail:v1:{plugin_id}"
-    cached = get_cache_entry(cache_key, signature=signature)
-    if cached:
-        detail = dict(cached["value"])
-        detail["total_downloads"] = download_counts.get(plugin_id, 0)
-        return detail
-
-    summary = get_plugin_summary(
-        storage,
-        plugin_id,
-        download_counts=download_counts,
-        get_cache_entry=get_cache_entry,
-        set_cache_entry=set_cache_entry,
-        ttl_seconds=ttl_seconds,
-    )
-    if not summary:
-        return None
-
-    current_packages, historical_packages = scan_plugin_package_sets(
-        storage,
-        plugin_id,
-        include_hash=True,
-        get_cache_entry=get_cache_entry,
-        set_cache_entry=set_cache_entry,
-    )
-    archive_metadata = _get_archive_metadata_for_plugin(
-        storage,
-        plugin_id,
-        str(summary.get("version") or ""),
-        get_cache_entry=get_cache_entry,
-        set_cache_entry=set_cache_entry,
-    )
-    detail = {
-        **summary,
-        "readme": read_text_file(plugin_dir / "README.md") or str(archive_metadata.get("readme") or ""),
-        "changelog": read_text_file(plugin_dir / "CHANGELOG.md") or str(archive_metadata.get("changelog") or ""),
-        "packages": list(current_packages),
-        "current_packages": current_packages,
-        "historical_packages": historical_packages,
-        "all_packages": current_packages + historical_packages,
-    }
-    set_cache_entry(cache_key, detail, ttl_seconds=ttl_seconds, signature=signature)
-    return detail
 
 
 def reconcile_plugin_package_history(
@@ -924,8 +545,3 @@ def reconcile_all_plugin_package_histories(
         if moved:
             results[entry.name] = moved
     return results
-
-
-
-
-

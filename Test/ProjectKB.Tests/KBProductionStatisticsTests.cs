@@ -275,11 +275,11 @@ public class KBProductionStatisticsTests
             Assert.NotEqual(firstId, secondId);
             Assert.Equal(secondId, secondReusedId);
 
-            KBProductionStatistics statistics = store.QueryStatistics(new KBProductionQuery
+            KBProductionStatistics statistics = store.QueryStatisticsPage(new KBProductionQuery
             {
                 From = start.Date,
                 ToExclusive = start.Date.AddDays(1)
-            }, start.AddHours(1));
+            }, start.AddHours(1)).Statistics;
             Assert.Collection(
                 statistics.SessionRows,
                 current =>
@@ -296,12 +296,12 @@ public class KBProductionStatisticsTests
                     Assert.Equal("W1", previous.WorkerNo);
                 });
 
-            KBProductionStatistics otherModel = store.QueryStatistics(new KBProductionQuery
+            KBProductionStatistics otherModel = store.QueryStatisticsPage(new KBProductionQuery
             {
                 From = start.Date,
                 ToExclusive = start.Date.AddDays(1),
                 Model = "OTHER"
-            }, start.AddHours(1));
+            }, start.AddHours(1)).Statistics;
             Assert.Empty(otherModel.SessionRows);
             Assert.Equal(0, otherModel.TargetProduction);
         }
@@ -411,13 +411,14 @@ public class KBProductionStatisticsTests
             };
 
             KBProductionQuery query = Query(1);
-            Assert.Equal(2, store.QueryRecordCount(query));
-            KBProductionRecordRow firstPage = Assert.Single(store.QueryRecords(query));
+            KBProductionStatisticsPage page = store.QueryStatisticsPage(query, day.AddHours(11));
+            Assert.Equal(2, page.TotalRecordCount);
+            KBProductionRecordRow firstPage = Assert.Single(page.Records);
             Assert.Equal("SN-A2", firstPage.SN);
-            KBProductionRecordRow secondPage = Assert.Single(store.QueryRecords(Query(2)));
+            KBProductionRecordRow secondPage = Assert.Single(store.QueryStatisticsPage(Query(2), day.AddHours(11)).Records);
             Assert.Equal("SN-A1", secondPage.SN);
 
-            KBProductionStatistics statistics = store.QueryStatistics(query, day.AddHours(11));
+            KBProductionStatistics statistics = page.Statistics;
             Assert.Equal(2, statistics.TotalRuns);
             Assert.Equal(2, statistics.ProductionCount);
             Assert.Equal(2, statistics.TrendRows.Count);
@@ -473,23 +474,23 @@ public class KBProductionStatisticsTests
 
             KBProductionQuery Query(bool? result) => new() { From = day, ToExclusive = day.AddDays(1), Result = result };
 
-            var all = Query(null);
-            Assert.Equal(6, store.QueryRecordCount(all));
-            Assert.Equal(3, store.QueryRecords(all).Count(row => row.ResultText == string.Empty));
-            Assert.Equal(3, store.QueryStatistics(all, day).ExecutionFailureCount);
+            KBProductionStatisticsPage all = store.QueryStatisticsPage(Query(null), day);
+            Assert.Equal(6, all.TotalRecordCount);
+            Assert.Equal(3, all.Records.Count(row => row.ResultText == string.Empty));
+            Assert.Equal(3, all.Statistics.ExecutionFailureCount);
 
-            var failed = Query(false);
-            Assert.Equal(2, store.QueryRecordCount(failed));
-            var failedRows = store.QueryRecords(failed);
+            KBProductionStatisticsPage failed = store.QueryStatisticsPage(Query(false), day);
+            Assert.Equal(2, failed.TotalRecordCount);
+            var failedRows = failed.Records;
             Assert.Contains(failedRows, row => row.SN == "measured fail" && row.ResultText == "FAIL");
             Assert.Contains(failedRows, row => row.SN == "legacy fail" && row.ResultText == "FAIL");
-            var failedStatistics = store.QueryStatistics(failed, day);
+            var failedStatistics = failed.Statistics;
             Assert.Equal(1, failedStatistics.DefectiveCount);
             Assert.Equal(0, failedStatistics.ExecutionFailureCount);
 
-            var passed = Query(true);
-            Assert.Equal(1, store.QueryRecordCount(passed));
-            var passedRow = Assert.Single(store.QueryRecords(passed));
+            KBProductionStatisticsPage passed = store.QueryStatisticsPage(Query(true), day);
+            Assert.Equal(1, passed.TotalRecordCount);
+            var passedRow = Assert.Single(passed.Records);
             Assert.Equal("measured pass", passedRow.SN);
             Assert.Equal("PASS", passedRow.ResultText);
         }
@@ -564,10 +565,11 @@ public class KBProductionStatisticsTests
 
             Assert.Equal(new[] { matchingSn }, new KBProductionSuggestions(store.QuerySerialNumbers()).Filter(snFilter, 10));
             Assert.Equal(new[] { matchingModel }, new KBProductionSuggestions(store.QueryModels()).Filter(modelFilter, 10));
-            Assert.Equal(2, store.QueryRecordCount(Query(modelFilter, null)));
-            Assert.Equal(2, store.QueryRecordCount(Query(null, snFilter)));
-            Assert.Equal(matchingSn, Assert.Single(store.QueryRecords(Query(modelFilter, snFilter))).SN);
-            Assert.Equal(120, store.QueryStatistics(Query(modelFilter, snFilter), now).TargetProduction);
+            Assert.Equal(2, store.QueryStatisticsPage(Query(modelFilter, null), now).TotalRecordCount);
+            Assert.Equal(2, store.QueryStatisticsPage(Query(null, snFilter), now).TotalRecordCount);
+            KBProductionStatisticsPage filtered = store.QueryStatisticsPage(Query(modelFilter, snFilter), now);
+            Assert.Equal(matchingSn, Assert.Single(filtered.Records).SN);
+            Assert.Equal(120, filtered.Statistics.TargetProduction);
 
             KBProductionStatisticsPage page = store.QueryStatisticsPage(Query(modelFilter, snFilter, pageNumber: 20), now);
             Assert.Equal(2, page.TotalRecordCount);
@@ -698,14 +700,15 @@ public class KBProductionStatisticsTests
                 PeriodMode = KBProductionPeriodMode.Day
             };
 
-            Assert.Equal(2, store.QueryRecordCount(query));
-            IReadOnlyList<KBProductionRecordRow> records = store.QueryRecords(query);
+            KBProductionStatisticsPage page = store.QueryStatisticsPage(query, day.AddHours(12));
+            Assert.Equal(2, page.TotalRecordCount);
+            IReadOnlyList<KBProductionRecordRow> records = page.Records;
             Assert.Equal(2, records.Count);
             Assert.Contains(records, record => record.CreateTime == day);
             Assert.Contains(records, record => record.CreateTime == day.AddDays(1).AddSeconds(-1));
             Assert.All(records, record => Assert.Equal("SAME-SN", record.SN));
 
-            KBProductionStatistics statistics = store.QueryStatistics(query, day.AddHours(12));
+            KBProductionStatistics statistics = page.Statistics;
             Assert.Equal(2, statistics.TotalRuns);
             Assert.Equal(2, statistics.ProductionCount);
             Assert.Equal(2, statistics.TodayProduction);

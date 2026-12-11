@@ -23,8 +23,6 @@ _ANDROID_RELEASE_CANONICAL_RE = re.compile(
 _APP_RELEASE_VERSION_RE = re.compile(r"(\d+\.\d+\.\d+\.\d+)")
 _APP_RELEASE_HISTORY_BUCKET_RE = re.compile(r"^\d+\.\d+$")
 
-GetCacheEntry = Callable[..., dict[str, Any] | None]
-SetCacheEntry = Callable[..., None]
 OnChanged = Callable[[str], None] | None
 
 _KIND_LABELS = {
@@ -330,51 +328,6 @@ def release_sort_key(item: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
-def scan_app_release_artifacts(
-    storage: Path,
-    *,
-    get_cache_entry: GetCacheEntry,
-    set_cache_entry: SetCacheEntry,
-    cache_key: str,
-    ttl_seconds: int,
-) -> list[dict[str, Any]]:
-    cached = get_cache_entry(cache_key)
-    if cached:
-        return cached["value"]
-
-    artifacts: list[dict[str, Any]] = []
-    if not storage.is_dir():
-        return artifacts
-
-    for entry in storage.iterdir():
-        if not entry.is_file():
-            continue
-        artifact = build_release_artifact(storage, entry, "current")
-        if artifact:
-            artifacts.append(artifact)
-
-    history_dir = storage / "History"
-    if history_dir.is_dir():
-        for bucket_dir in history_dir.iterdir():
-            if not bucket_dir.is_dir() or not is_app_release_history_bucket(bucket_dir.name):
-                continue
-            for entry in bucket_dir.rglob("*"):
-                if not entry.is_file():
-                    continue
-                artifact = build_release_artifact(storage, entry, "archive")
-                if artifact:
-                    artifacts.append(artifact)
-
-    artifacts.sort(key=release_sort_key, reverse=True)
-    set_cache_entry(
-        cache_key,
-        artifacts,
-        ttl_seconds=ttl_seconds,
-        signature="releases",
-    )
-    return artifacts
-
-
 def build_app_release_context(releases: list[dict[str, Any]]) -> dict[str, Any]:
     enriched_releases = sorted(
         (enrich_release_artifact(item) for item in releases),
@@ -650,4 +603,3 @@ def reconcile_app_release_history(
     if moved and on_changed:
         on_changed("History")
     return moved
-

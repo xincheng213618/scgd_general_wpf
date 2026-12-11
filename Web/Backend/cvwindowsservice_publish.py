@@ -13,7 +13,7 @@ import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Iterator
 
 # Official CVWindowsService filename pattern.
 # Matches: CVWindowsService[4.0.6.522]-0522.zip, CVWindowsService[1.8.0.1107].zip
@@ -112,48 +112,6 @@ def choose_target_filename(
     return f"CVWindowsService[{version}]-{max_suffix + 1}.zip"
 
 
-def save_cvws_package(
-    file_storage: Any,
-    target_dir: Path,
-    version: str,
-    *,
-    original_filename: str | None = None,
-) -> CVWSUploadResult:
-    """Save an uploaded file to the CVWindowsService directory.
-
-    Does NOT automatically update LATEST_RELEASE — caller decides.
-    """
-    target_dir.mkdir(parents=True, exist_ok=True)
-    filename = choose_target_filename(version, target_dir, original_filename=original_filename)
-    saved_path = target_dir / filename
-    file_storage.save(str(saved_path))
-
-    # Read current latest
-    latest_path = target_dir / "LATEST_RELEASE"
-    latest_version = ""
-    try:
-        if latest_path.exists():
-            latest_version = latest_path.read_text(encoding="utf-8").strip()
-    except OSError:
-        pass
-
-    return CVWSUploadResult(
-        saved_filename=filename,
-        saved_path=saved_path,
-        version=version,
-        latest_version=latest_version,
-    )
-
-
-def update_cvws_latest_release(
-    target_dir: Path,
-    version: str,
-) -> None:
-    """Write version to Tool/CVWindowsService/LATEST_RELEASE."""
-    latest_path = target_dir / "LATEST_RELEASE"
-    latest_path.write_text(version, encoding="utf-8")
-
-
 def _replace_latest(path: Path, content: bytes) -> os.stat_result:
     staged = None
     try:
@@ -227,33 +185,3 @@ def publish_cvws_package(
         except OSError as exc:
             raise CVWSRollbackError("Could not restore previous service package publication") from exc
         raise
-
-
-def build_cvws_page_context(
-    storage: Path,
-    *,
-    scan_packages: Callable[[], list[dict[str, Any]]],
-    read_text_file: Callable[[Path], str | None],
-    human_size: Callable[[int], str],
-    message: str | None = None,
-    error: str | None = None,
-    result: CVWSUploadResult | None = None,
-) -> dict[str, Any]:
-    """Build template context for the CVWindowsService upload page."""
-    tool_dir = storage / "Tool" / "CVWindowsService"
-    latest_version = ""
-    if tool_dir.is_dir():
-        latest_version = (read_text_file(tool_dir / "LATEST_RELEASE") or "").strip()
-
-    packages = scan_packages()
-
-    return {
-        "latest_version": latest_version,
-        "packages": packages,
-        "package_count": len(packages),
-        "tool_dir_display": "Tool/CVWindowsService",
-        "message": message,
-        "error": error,
-        "result": result,
-        "human_size": human_size,
-    }

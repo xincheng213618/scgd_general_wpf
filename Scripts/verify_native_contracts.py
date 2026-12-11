@@ -748,10 +748,6 @@ def read_header_callback(source: str) -> AbiFunction:
     return _parse_cpp_function(name, f"{return_type} {convention}", parameters)
 
 
-def read_header_exports(source: str) -> frozenset[str]:
-    return frozenset(read_header_functions(source))
-
-
 def _normalize_cs_attribute(attribute: str) -> str:
     return re.sub(r"\s+", "", attribute.strip())
 
@@ -896,11 +892,6 @@ def read_managed_import_contract(source: str) -> tuple[str, dict[str, AbiFunctio
             _parse_cs_parameters(parameters, export_name),
         )
     return library_name, functions
-
-
-def read_managed_dllimports(source: str) -> frozenset[str]:
-    _, functions = read_managed_import_contract(source)
-    return frozenset(functions)
 
 
 def read_native_log_bridge_contract(

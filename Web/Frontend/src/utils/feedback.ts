@@ -83,17 +83,6 @@ export const feedbackStatusColors: Record<FeedbackStatus, string> = {
   resolved: 'green',
 }
 
-export function nextFeedbackStatus(status: FeedbackStatus): FeedbackStatus | null {
-  if (status === 'new') return 'in_progress'
-  if (status === 'in_progress') return 'resolved'
-  return null
-}
-
-export function feedbackStatusAction(status: FeedbackStatus): string | null {
-  const next = nextFeedbackStatus(status)
-  return next ? `标记为${feedbackStatusLabels[next]}` : null
-}
-
 export function feedbackAgeInfo(
   status: FeedbackStatus,
   createdAt: string,

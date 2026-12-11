@@ -428,7 +428,7 @@ public sealed class FindCrossLocalTests
     public void NativeFailureStillReleasesANonNullResultPointer()
     {
         int releases = 0;
-        FindCrossLocalResult result = FindCrossLocal.InvokeForTest(
+        FindCrossLocalResult result = FindCrossLocal.InvokeNative(
             (out IntPtr pointer) =>
             {
                 pointer = new IntPtr(123);
@@ -439,7 +439,8 @@ public sealed class FindCrossLocalTests
             {
                 releases++;
                 return 0;
-            });
+            },
+            lastErrorReader: null);
 
         Assert.False(result.Success);
         Assert.Equal("NativeConfigurationInvalid", result.FailureReason);
@@ -450,7 +451,7 @@ public sealed class FindCrossLocalTests
     [Fact]
     public void NativeConfigurationFailureIncludesTheFieldLevelLastError()
     {
-        FindCrossLocalResult result = FindCrossLocal.InvokeForTest(
+        FindCrossLocalResult result = FindCrossLocal.InvokeNative(
             (out IntPtr pointer) =>
             {
                 pointer = IntPtr.Zero;
@@ -469,7 +470,7 @@ public sealed class FindCrossLocalTests
     public void ParseFailureStillReleasesTheNativeResultPointer()
     {
         int releases = 0;
-        FindCrossLocalResult result = FindCrossLocal.InvokeForTest(
+        FindCrossLocalResult result = FindCrossLocal.InvokeNative(
             (out IntPtr pointer) =>
             {
                 pointer = new IntPtr(456);
@@ -480,7 +481,8 @@ public sealed class FindCrossLocalTests
             {
                 releases++;
                 return 0;
-            });
+            },
+            lastErrorReader: null);
 
         Assert.False(result.Success);
         Assert.Equal("ResultParseFailed", result.FailureReason);
@@ -492,7 +494,7 @@ public sealed class FindCrossLocalTests
     public void ReaderExceptionStillReleasesTheNativeResultPointer()
     {
         int releases = 0;
-        FindCrossLocalResult result = FindCrossLocal.InvokeForTest(
+        FindCrossLocalResult result = FindCrossLocal.InvokeNative(
             (out IntPtr pointer) =>
             {
                 pointer = new IntPtr(789);
@@ -503,7 +505,8 @@ public sealed class FindCrossLocalTests
             {
                 releases++;
                 return 0;
-            });
+            },
+            lastErrorReader: null);
 
         Assert.False(result.Success);
         Assert.Equal("ManagedInteropFailed", result.FailureReason);
@@ -513,14 +516,15 @@ public sealed class FindCrossLocalTests
     [Fact]
     public void FreeResultFailureClearsItemsAndMakesDiagnosticsConsistentlyFailed()
     {
-        FindCrossLocalResult result = FindCrossLocal.InvokeForTest(
+        FindCrossLocalResult result = FindCrossLocal.InvokeNative(
             (out IntPtr pointer) =>
             {
                 pointer = new IntPtr(901);
                 return 12;
             },
             _ => SiteResultJson,
-            _ => -1);
+            _ => -1,
+            lastErrorReader: null);
 
         Assert.False(result.Success);
         Assert.False(result.Diagnostics.Success);
@@ -538,7 +542,7 @@ public sealed class FindCrossLocalTests
     [InlineData("abi", "NativeAbiMismatch")]
     public void NativeLoadAndAbiExceptionsBecomeStructuredFailures(string kind, string expectedReason)
     {
-        FindCrossLocalResult result = FindCrossLocal.InvokeForTest(
+        FindCrossLocalResult result = FindCrossLocal.InvokeNative(
             (out IntPtr pointer) =>
             {
                 pointer = IntPtr.Zero;
@@ -551,7 +555,8 @@ public sealed class FindCrossLocalTests
                 };
             },
             _ => string.Empty,
-            _ => 0);
+            _ => 0,
+            lastErrorReader: null);
 
         Assert.False(result.Success);
         Assert.Equal(expectedReason, result.FailureReason);

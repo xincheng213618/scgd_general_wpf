@@ -352,8 +352,8 @@ public sealed class KBFlowBatchReceiptTests
         Assert.Equal(FlowStatus.Failed, row.FlowStatus);
         Assert.Equal(reason, row.Msg);
         Assert.Empty(row.ResultText);
-        Assert.Empty(store.QueryRecords(Query(true)));
-        Assert.Empty(store.QueryRecords(Query(false)));
+        Assert.Empty(store.QueryStatisticsPage(Query(true), now).Records);
+        Assert.Empty(store.QueryStatisticsPage(Query(false), now).Records);
     }
 
     [Theory]

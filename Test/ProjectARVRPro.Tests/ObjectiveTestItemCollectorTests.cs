@@ -24,7 +24,7 @@ public sealed class ObjectiveTestItemCollectorTests
         using (var db = database.CreateClient())
         {
             recordId = db.Insertable(new ObjectiveTestResultRecord { SN = "offline fixture" }).ExecuteReturnIdentity();
-            ResultJsonPayloadStorage.SaveObjectiveTestResultJson(db, recordId, json);
+            ResultJsonPayloadStorage.SaveObjectiveTestResultPayload(db, recordId, ResultJsonPayloadStorage.Compress(json));
         }
 
         var readOnly = new ResultStatisticsDataStore(database.Path, readOnly: true);

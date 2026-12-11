@@ -378,6 +378,13 @@ public class KBResultPayloadStorageTests
     [Fact]
     public void LegacyRecipeRebuildUsesExactModelNamesAndLeavesAmbiguousFallbacksEmpty()
     {
+        static KBRecipeSnapshot? LoadSnapshot(SqlSugarClient db, int id)
+        {
+            var result = new KBItemMaster { Id = id };
+            KBResultPayloadStorage.LoadResult(db, result);
+            return result.RecipeSnapshot;
+        }
+
         string databasePath = CreateDatabasePath();
         try
         {
@@ -386,7 +393,7 @@ public class KBResultPayloadStorageTests
                 connection.Open();
                 using SqliteCommand seed = connection.CreateCommand();
                 seed.CommandText = """
-                    CREATE TABLE KBItemMaster (Id INTEGER PRIMARY KEY, Model TEXT COLLATE NOCASE);
+                    CREATE TABLE KBItemMaster (Id INTEGER PRIMARY KEY, Model TEXT COLLATE NOCASE, ItemsJson TEXT);
                     INSERT INTO KBItemMaster (Id, Model) VALUES
                         (1, 'MODEL-A'), (2, 'model-a'), (3, ' Model-a '), (4, ' MODEL-B ');
                     """;
@@ -405,10 +412,10 @@ public class KBResultPayloadStorageTests
 
             using (SqlSugarClient db = CreateDbClient(databasePath))
             {
-                Assert.Equal(2, KBResultPayloadStorage.LoadRecipeSnapshot(db, 1)!.Recipe.MinKeyLv);
-                Assert.Equal(8, KBResultPayloadStorage.LoadRecipeSnapshot(db, 2)!.Recipe.MinKeyLv);
-                Assert.Null(KBResultPayloadStorage.LoadRecipeSnapshot(db, 3));
-                Assert.Equal(11, KBResultPayloadStorage.LoadRecipeSnapshot(db, 4)!.Recipe.MinKeyLv);
+                Assert.Equal(2, LoadSnapshot(db, 1)!.Recipe.MinKeyLv);
+                Assert.Equal(8, LoadSnapshot(db, 2)!.Recipe.MinKeyLv);
+                Assert.Null(LoadSnapshot(db, 3));
+                Assert.Equal(11, LoadSnapshot(db, 4)!.Recipe.MinKeyLv);
             }
 
             recipes["MODEL-A"].MinKeyLv = 20;
@@ -418,8 +425,8 @@ public class KBResultPayloadStorageTests
             Assert.Equal(0, second.RecipeSnapshotsUnavailable);
 
             using SqlSugarClient verified = CreateDbClient(databasePath);
-            Assert.Equal(2, KBResultPayloadStorage.LoadRecipeSnapshot(verified, 1)!.Recipe.MinKeyLv);
-            var rebuilt = Assert.IsType<KBRecipeSnapshot>(KBResultPayloadStorage.LoadRecipeSnapshot(verified, 3));
+            Assert.Equal(2, LoadSnapshot(verified, 1)!.Recipe.MinKeyLv);
+            var rebuilt = Assert.IsType<KBRecipeSnapshot>(LoadSnapshot(verified, 3));
             Assert.Equal(15, rebuilt.Recipe.MinKeyLv);
             Assert.Equal(KBRecipeSnapshotOrigin.RebuiltFromCurrentRecipe, rebuilt.Origin);
         }
@@ -634,10 +641,10 @@ public class KBResultPayloadStorageTests
             Assert.Equal(retainedSessionId, Assert.Single(db.Queryable<KBProductionSession>().ToList()).Id);
             Assert.Equal(2, db.Queryable<KBItemMaster>().Count());
             var store = new KBProductionDataStore(databasePath);
-            KBProductionStatistics report = store.QueryStatistics(new KBProductionQuery
+            KBProductionStatistics report = store.QueryStatisticsPage(new KBProductionQuery
             {
                 From = retained.Date, ToExclusive = retained.Date.AddDays(1), Model = "MODEL-A",
-            }, retained);
+            }, retained).Statistics;
             KBProductionSessionRow row = Assert.Single(report.SessionRows);
             Assert.Equal(retainedSessionId, row.SessionId);
             Assert.Equal("FOCUS", row.Stage);
