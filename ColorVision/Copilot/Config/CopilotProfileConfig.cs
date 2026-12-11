@@ -2,7 +2,6 @@ using LocalizedText = global::ColorVision.DisplayText;
 using ColorVision.Common.MVVM;
 using Newtonsoft.Json;
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 
 namespace ColorVision.Copilot
@@ -309,25 +308,6 @@ namespace ColorVision.Copilot
         }
 
         [JsonIgnore]
-        public string ConfigurationStatusToolTip
-        {
-            get
-            {
-                if (IsLocalCodex) return LocalizedText.Get("使用本机 Codex；发送前检查运行时与登录状态。");
-                var missing = BuildMissingConfigurationParts();
-                if (missing.Length > 0)
-                    return "Missing " + string.Join(", ", missing) + ".";
-
-                var validation = CopilotProviderEndpoint.Validate(this);
-                if (!validation.IsValid)
-                    return validation.ErrorMessage;
-                return validation.IsInsecureHttp
-                    ? "This profile is explicitly allowed to send its API key over unencrypted remote HTTP."
-                    : "This profile has API key, approved endpoint, and model.";
-            }
-        }
-
-        [JsonIgnore]
         public string VendorLabel => CopilotVendorCatalog.GetLabel(VendorType);
 
         [JsonIgnore]
@@ -495,23 +475,7 @@ namespace ColorVision.Copilot
             OnPropertyChanged(nameof(IsApiProfile));
             OnPropertyChanged(nameof(IsConfigured));
             OnPropertyChanged(nameof(ConfigurationStatusText));
-            OnPropertyChanged(nameof(ConfigurationStatusToolTip));
             OnPropertyChanged(nameof(EndpointStatusText));
-        }
-
-        private string[] BuildMissingConfigurationParts()
-        {
-            var missing = new List<string>(3);
-            if (string.IsNullOrWhiteSpace(ApiKey))
-                missing.Add(CredentialNeedsReentry ? "API key (re-entry required)" : "API key");
-
-            if (string.IsNullOrWhiteSpace(BaseUrl))
-                missing.Add("endpoint");
-
-            if (string.IsNullOrWhiteSpace(Model))
-                missing.Add("model");
-
-            return missing.ToArray();
         }
     }
 }

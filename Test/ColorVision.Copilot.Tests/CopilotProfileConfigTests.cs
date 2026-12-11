@@ -38,7 +38,7 @@ public sealed class CopilotProfileConfigTests
 
         Assert.True(clone.CredentialNeedsReentry);
         Assert.True(clone.SupportsImageInput);
-        Assert.Contains("re-entry required", clone.ConfigurationStatusToolTip, StringComparison.Ordinal);
+        Assert.False(clone.IsConfigured);
     }
 
     [Fact]

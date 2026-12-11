@@ -50,7 +50,6 @@ namespace ColorVision.Copilot
                 {
                     OnPropertyChanged(nameof(HasUserQuestion));
                     OnPropertyChanged(nameof(HasPendingUserQuestion));
-                    OnPropertyChanged(nameof(HasResolvedUserQuestion));
                     OnPropertyChanged(nameof(UserQuestionStatusText));
                 }
             }
@@ -62,9 +61,6 @@ namespace ColorVision.Copilot
 
         [JsonIgnore]
         public bool HasPendingUserQuestion => HasUserQuestion && UserQuestion!.IsPending;
-
-        [JsonIgnore]
-        public bool HasResolvedUserQuestion => HasUserQuestion && !UserQuestion!.IsPending;
 
         [JsonIgnore]
         public string UserQuestionStatusText => UserQuestion?.Resolution switch

@@ -43,8 +43,7 @@ public sealed class LvCameraNodeMigrationTests
         Assert.Equal(2, decoded.Nodes.Count);
         Assert.Single(decoded.Connections);
         Assert.All(decoded.Nodes, node => Assert.Equal(typeof(LVCameraNode), node.Schema.NodeType));
-        byte[] compiled = StnV1NeutralCodec.Encode(decoded, new());
-        container.LoadCanvas(compiled);
+        container.LoadCanvas(editor.GetCanvasData());
         AssertGraph(container.Nodes.Cast<STNode>().ToArray());
 
         byte[] saved = container.GetCanvasData();

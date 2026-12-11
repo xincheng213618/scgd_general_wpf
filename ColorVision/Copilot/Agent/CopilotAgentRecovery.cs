@@ -77,8 +77,6 @@ namespace ColorVision.Copilot
 
         public CopilotAgentRecoveryRequest? Request { get; init; }
 
-        public string ActionLabel { get; init; } = string.Empty;
-
         public string UserMessage { get; init; } = string.Empty;
 
         public bool IsAvailable => Request?.IsStructurallyValid() == true;
@@ -138,7 +136,6 @@ namespace ColorVision.Copilot
                 return CreateDecision(
                     CopilotAgentRecoveryMode.Finalize,
                     message.AgentStopReason,
-                    "重试最终回答",
                     FinalizeUserMessage,
                     previousResponseWasInterrupted: message.WasResponseInterrupted);
             }
@@ -148,7 +145,6 @@ namespace ColorVision.Copilot
                 return CreateDecision(
                     CopilotAgentRecoveryMode.Replan,
                     message.AgentStopReason,
-                    "重新规划",
                     ReplanUserMessage);
             }
 
@@ -165,7 +161,6 @@ namespace ColorVision.Copilot
                 return CreateDecision(
                     CopilotAgentRecoveryMode.RetryRead,
                     message.AgentStopReason,
-                    "重试只读检查",
                     RetryReadUserMessage,
                     retryableRead.ToolName,
                     CopilotAgentTaskEventIds.ForCall(retryableRead.CallId));
@@ -174,14 +169,12 @@ namespace ColorVision.Copilot
             return CreateDecision(
                 CopilotAgentRecoveryMode.Resume,
                 message.AgentStopReason,
-                "继续任务",
                 ResumeUserMessage);
         }
 
         private static CopilotAgentRecoveryDecision CreateDecision(
             CopilotAgentRecoveryMode mode,
             CopilotAgentStopReason stopReason,
-            string actionLabel,
             string userMessage,
             string toolName = "",
             string sourceCallKey = "",
@@ -197,7 +190,6 @@ namespace ColorVision.Copilot
                     ToolName = toolName,
                     SourceCallKey = sourceCallKey,
                 },
-                ActionLabel = actionLabel,
                 UserMessage = userMessage,
             };
         }

@@ -179,10 +179,7 @@ namespace ColorVision.Database
 
         public Task<MySqlConnectionAttempt> ConnectWithOutcomeAsync() => ConnectCoreAsync(Config, ValidateConnection);
 
-        internal Task<MySqlConnectionAttempt> ConnectAsync(MySqlConfig config, Action<MySqlConnectedEndpoint> validate) =>
-            ConnectCoreAsync(config, (endpoint, _) => validate(endpoint));
-
-        private async Task<MySqlConnectionAttempt> ConnectCoreAsync(MySqlConfig config, Action<MySqlConnectedEndpoint, Func<bool>> validate)
+        internal async Task<MySqlConnectionAttempt> ConnectCoreAsync(MySqlConfig config, Action<MySqlConnectedEndpoint, Func<bool>> validate)
         {
             var plan = await InConnectionContextAsync(() => BeginConnectionAttempt(config)).ConfigureAwait(false);
 

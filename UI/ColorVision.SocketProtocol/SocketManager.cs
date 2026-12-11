@@ -528,8 +528,6 @@ namespace ColorVision.SocketProtocol
             _serverLifecycle.BeginShutdown();
         }
 
-        internal bool Shutdown(TimeSpan timeout) => Shutdown(SocketShutdownDeadline.Start(timeout));
-
         internal bool Shutdown(SocketShutdownDeadline deadline)
         {
             BeginShutdown();

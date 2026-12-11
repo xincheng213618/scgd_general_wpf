@@ -44,7 +44,7 @@ public sealed class SocketShutdownTests
                 await stream.ReadExactlyAsync(replies, deadline.Token);
                 Assert.Equal(expected, Encoding.UTF8.GetString(replies));
             }
-            finally { Assert.True(manager.Shutdown(TestTimeout)); }
+            finally { Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout))); }
         }
         finally
         {
@@ -337,13 +337,13 @@ public sealed class SocketShutdownTests
         SocketManager manager = CreateManager(tracker, factory);
 
         Stopwatch stopwatch = Stopwatch.StartNew();
-        Assert.False(manager.Shutdown(TimeSpan.FromMilliseconds(30)));
+        Assert.False(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.FromMilliseconds(30))));
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(1));
-        Assert.False(manager.Shutdown(TimeSpan.Zero));
+        Assert.False(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.Zero)));
         Assert.Equal(1, tracker.ActiveWorkers);
 
         heldWorker.Dispose();
-        Assert.True(manager.Shutdown(TestTimeout));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout)));
         Assert.Equal(0, tracker.ActiveWorkers);
         manager.StartServer();
         manager.StopServer();
@@ -366,12 +366,12 @@ public sealed class SocketShutdownTests
                 _ = Task.Run(action);
             });
 
-        Assert.False(manager.Shutdown(TimeSpan.FromMilliseconds(30)));
+        Assert.False(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.FromMilliseconds(30))));
         Assert.Equal(1, tracker.ActiveWorkers);
-        Assert.True(manager.Shutdown(TestTimeout));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout)));
         Assert.Equal(0, tracker.ActiveWorkers);
         Assert.Equal(2, scheduleCalls);
-        Assert.True(manager.Shutdown(TimeSpan.Zero));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.Zero)));
     }
 
     [Fact]
@@ -477,13 +477,13 @@ public sealed class SocketShutdownTests
         Thread backgroundProbe = SocketManager.CreateClientThread(() => { });
         Assert.True(backgroundProbe.IsBackground);
         Stopwatch stopwatch = Stopwatch.StartNew();
-        Assert.True(manager.Shutdown(TimeSpan.FromSeconds(2)));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.FromSeconds(2))));
 
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2));
         Assert.Equal(0, tracker.ActiveWorkers);
         Assert.Equal(1, listener.StopCalls);
         Assert.Equal(1, factory.CreateCalls);
-        Assert.True(manager.Shutdown(TimeSpan.Zero));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.Zero)));
         manager.StartServer();
         manager.StopServer();
         Assert.Equal(1, factory.CreateCalls);
@@ -531,7 +531,7 @@ public sealed class SocketShutdownTests
         await stop.WaitAsync(TestTimeout);
         Assert.True(successor.Started.Wait(TestTimeout));
         Assert.Equal(2, factory.CreateCalls);
-        Assert.True(manager.Shutdown(TestTimeout));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout)));
         Assert.Equal(1, oldListener.StopCalls);
         Assert.Equal(1, successor.StopCalls);
     }
@@ -568,7 +568,7 @@ public sealed class SocketShutdownTests
         Assert.Equal(SocketServerState.Running, lifecycle.State);
         Assert.Equal(factory.First.Port, factory.Replacement!.Port);
         Assert.Equal(2, factory.CreateCalls);
-        Assert.True(manager.Shutdown(TestTimeout));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout)));
         Assert.Equal(0, tracker.ActiveWorkers);
     }
 
@@ -610,7 +610,7 @@ public sealed class SocketShutdownTests
         Assert.Equal(8192, latest.SocketBufferSize);
         Assert.Equal(SocketPhraseType.Json, latest.SocketPhraseType);
         Assert.True(latest.IsServerEnabled);
-        Assert.True(manager.Shutdown(TestTimeout));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout)));
         Assert.Equal(0, tracker.ActiveWorkers);
     }
 
@@ -641,7 +641,7 @@ public sealed class SocketShutdownTests
 
         manager.BeginShutdown();
         factory.First.ReleaseRetryStop.Set();
-        Assert.True(manager.Shutdown(TestTimeout));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout)));
         Assert.Equal(1, factory.CreateCalls);
         Assert.Null(factory.Replacement);
         Assert.Equal(0, tracker.ActiveWorkers);
@@ -677,7 +677,7 @@ public sealed class SocketShutdownTests
         Assert.True(SpinWait.SpinUntil(() => tracker.ActiveWorkers == 0, TestTimeout));
         Assert.Equal(1, factory.CreateCalls);
         Assert.Null(factory.Replacement);
-        Assert.True(manager.Shutdown(TestTimeout));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout)));
     }
 
     [Fact]
@@ -699,7 +699,7 @@ public sealed class SocketShutdownTests
         manager.StartServer();
         Assert.Equal(1, factory.CreateCalls);
 
-        Assert.True(manager.Shutdown(TestTimeout));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout)));
         await listener.AcceptExited.Task.WaitAsync(TestTimeout);
         Assert.Equal(3, listener.StopCalls);
         Assert.Equal(0, tracker.ActiveWorkers);
@@ -722,14 +722,14 @@ public sealed class SocketShutdownTests
         Assert.True(listener.Started.Wait(TestTimeout));
         Assert.True(listener.AcceptEntered.Wait(TestTimeout));
 
-        Assert.False(manager.Shutdown(TimeSpan.FromMilliseconds(30)));
+        Assert.False(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.FromMilliseconds(30))));
         Assert.True(SpinWait.SpinUntil(
             () => listener.StopCalls == 1 && lifecycle.ShutdownException != null,
             TestTimeout));
         Assert.False(listener.AcceptExited.Task.IsCompleted);
         Assert.True(tracker.ActiveWorkers > 0);
 
-        Task<bool> retry = Task.Run(() => manager.Shutdown(TestTimeout));
+        Task<bool> retry = Task.Run(() => manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout)));
         try
         {
             Assert.True(listener.RetryStopEntered.Wait(TestTimeout));
@@ -757,7 +757,7 @@ public sealed class SocketShutdownTests
             portProbe.Stop();
         }
 
-        Assert.True(manager.Shutdown(TimeSpan.Zero));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.Zero)));
         Assert.Equal(2, listener.StopCalls);
     }
 
@@ -775,10 +775,10 @@ public sealed class SocketShutdownTests
         manager.StartServer();
         Assert.True(listener.Started.Wait(TestTimeout));
         Assert.True(listener.AcceptEntered.Wait(TestTimeout));
-        Task<bool> firstShutdown = Task.Run(() => manager.Shutdown(TestTimeout));
+        Task<bool> firstShutdown = Task.Run(() => manager.Shutdown(SocketShutdownDeadline.Start(TestTimeout)));
         Assert.True(listener.FirstFailureStopEntered.Wait(TestTimeout));
 
-        Assert.False(manager.Shutdown(TimeSpan.Zero));
+        Assert.False(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.Zero)));
         listener.ReleaseFirstFailure.Set();
 
         Assert.True(await firstShutdown.WaitAsync(TestTimeout));
@@ -786,7 +786,7 @@ public sealed class SocketShutdownTests
         Assert.Equal(2, listener.StopCalls);
         Assert.Equal(0, tracker.ActiveWorkers);
         Assert.Null(lifecycle.ShutdownException);
-        Assert.True(manager.Shutdown(TimeSpan.Zero));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.Zero)));
     }
 
     [Fact]

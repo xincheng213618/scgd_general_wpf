@@ -73,7 +73,7 @@ public sealed class SocketManagerProjectionTests
         Assert.True(work.TryDequeue(out Action? worker));
         Assert.Empty(work);
         worker();
-        Assert.True(manager.Shutdown(TimeSpan.FromSeconds(5)));
+        Assert.True(manager.Shutdown(SocketShutdownDeadline.Start(TimeSpan.FromSeconds(5))));
         Assert.Equal(0, tracker.ActiveWorkers);
     }
 

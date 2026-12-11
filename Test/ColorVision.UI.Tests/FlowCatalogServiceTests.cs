@@ -35,8 +35,8 @@ public sealed class FlowCatalogServiceTests
     [Fact]
     public void RecordEditorSaveIsIdempotentAndIndexesOnlyLatestRevision()
     {
-        var revisions = new InMemoryFlowRevisionStore();
-        var search = new InMemoryFlowNodeSearchIndex();
+        using var revisions = new SqliteFlowRevisionStore("Data Source=:memory:");
+        using var search = new SqliteFlowNodeSearchIndex("Data Source=:memory:");
         var catalog = new FlowCatalogService(revisions, search);
 
         FlowRevision first = catalog.RecordEditorSave(
@@ -67,9 +67,9 @@ public sealed class FlowCatalogServiceTests
     [Fact]
     public void SavingHistoricalBytesCreatesAppendOnlyRollbackRevision()
     {
-        var catalog = new FlowCatalogService(
-            new InMemoryFlowRevisionStore(),
-            new InMemoryFlowNodeSearchIndex());
+        using var revisions = new SqliteFlowRevisionStore("Data Source=:memory:");
+        using var search = new SqliteFlowNodeSearchIndex("Data Source=:memory:");
+        var catalog = new FlowCatalogService(revisions, search);
         FlowSemanticDocument firstDocument =
             CreateDocument("node-1", "Camera");
         catalog.RecordEditorSave(
@@ -97,9 +97,9 @@ public sealed class FlowCatalogServiceTests
     [Fact]
     public void SameBinaryWithChangedSemanticAndLayoutAppendsNewRevision()
     {
-        var catalog = new FlowCatalogService(
-            new InMemoryFlowRevisionStore(),
-            new InMemoryFlowNodeSearchIndex());
+        using var revisions = new SqliteFlowRevisionStore("Data Source=:memory:");
+        using var search = new SqliteFlowNodeSearchIndex("Data Source=:memory:");
+        var catalog = new FlowCatalogService(revisions, search);
         byte[] snapshot = [7, 8, 9];
 
         FlowRevision first = catalog.RecordEditorSave(
@@ -151,9 +151,9 @@ public sealed class FlowCatalogServiceTests
     [Fact]
     public void HistoricalRollbackSelectsExactCompositeRevision()
     {
-        var catalog = new FlowCatalogService(
-            new InMemoryFlowRevisionStore(),
-            new InMemoryFlowNodeSearchIndex());
+        using var revisions = new SqliteFlowRevisionStore("Data Source=:memory:");
+        using var search = new SqliteFlowNodeSearchIndex("Data Source=:memory:");
+        var catalog = new FlowCatalogService(revisions, search);
         FlowSemanticDocument firstDocument = CreateDocument(
             "node-1",
             "Camera",
@@ -195,10 +195,9 @@ public sealed class FlowCatalogServiceTests
     [Fact]
     public void FindRevisionReturnsHeadWithoutFallingBackToBinaryLookup()
     {
-        var store = new HeadOnlyBinaryLookupStore();
-        var catalog = new FlowCatalogService(
-            store,
-            new InMemoryFlowNodeSearchIndex());
+        using var store = new SqliteFlowRevisionStore("Data Source=:memory:");
+        using var search = new SqliteFlowNodeSearchIndex("Data Source=:memory:");
+        var catalog = new FlowCatalogService(new HeadOnlyBinaryLookupStore(store), search);
         FlowRevision head = catalog.RecordEditorSave(
             "flow:head-preferred",
             [1],
@@ -216,9 +215,8 @@ public sealed class FlowCatalogServiceTests
     {
         using var store = new SqliteFlowRevisionStore(
             "Data Source=:memory:");
-        var catalog = new FlowCatalogService(
-            store,
-            new InMemoryFlowNodeSearchIndex());
+        using var search = new SqliteFlowNodeSearchIndex("Data Source=:memory:");
+        var catalog = new FlowCatalogService(store, search);
         FlowSemanticDocument firstDocument = CreateDocument(
             "node-1",
             "Camera",
@@ -299,11 +297,8 @@ public sealed class FlowCatalogServiceTests
         };
     }
 
-    private sealed class HeadOnlyBinaryLookupStore :
-        IFlowRevisionStore
+    private sealed class HeadOnlyBinaryLookupStore(IFlowRevisionStore inner) : IFlowRevisionStore
     {
-        private readonly InMemoryFlowRevisionStore inner = new();
-
         public FlowRevision? GetHead(string flowKey)
         {
             return inner.GetHead(flowKey);
@@ -320,6 +315,11 @@ public sealed class FlowCatalogServiceTests
         {
             throw new InvalidOperationException(
                 "Head matches must not use historical binary lookup.");
+        }
+
+        public FlowRevision? FindByContentHashes(string flowKey, string binaryHash, string semanticHash, string layoutHash)
+        {
+            return inner.FindByContentHashes(flowKey, binaryHash, semanticHash, layoutHash);
         }
 
         public IReadOnlyList<FlowRevision> List(string flowKey)

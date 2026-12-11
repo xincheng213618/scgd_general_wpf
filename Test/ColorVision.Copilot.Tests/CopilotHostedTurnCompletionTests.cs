@@ -50,7 +50,7 @@ public sealed class CopilotHostedTurnCompletionTests
             CopilotHostedTurnCompletion.CompleteCancellation(conversation, assistant, CopilotAgentControlIntent.Cancel);
 
             Assert.False(assistant.HasPendingUserQuestion);
-            Assert.True(assistant.HasResolvedUserQuestion);
+            Assert.True(assistant.HasUserQuestion);
             Assert.Equal(CopilotUserQuestionResolution.Cancelled, assistant.UserQuestion!.Resolution);
             Assert.Equal("问题已取消", assistant.UserQuestionStatusText);
             Assert.False(assistant.IsResponsePending);
@@ -105,7 +105,7 @@ public sealed class CopilotHostedTurnCompletionTests
         }
 
         Assert.False(assistant.HasPendingUserQuestion);
-        Assert.True(assistant.HasResolvedUserQuestion);
+        Assert.True(assistant.HasUserQuestion);
         Assert.Equal(answered ? CopilotUserQuestionResolution.Answered : CopilotUserQuestionResolution.Cancelled,
             assistant.UserQuestion!.Resolution);
         Assert.Equal(answered ? "已回答：Current" : "问题已取消", assistant.UserQuestionStatusText);

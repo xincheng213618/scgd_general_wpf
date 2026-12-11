@@ -51,7 +51,7 @@ public sealed class FlowSafeSearchSidecarTests
     }
 
     [Fact]
-    public void InMemoryAndSqliteIndexesUseSameSafeTypedQuery()
+    public void SqliteIndexReturnsMatchingNodeAndTreatsSearchTextLiterally()
     {
         FlowNodeSearchDocument[] nodes =
         [
@@ -75,11 +75,8 @@ public sealed class FlowSafeSearchSidecarTests
             },
         ];
 
-        var memory = new InMemoryFlowNodeSearchIndex();
-        using var sqlite =
-            new SqliteFlowNodeSearchIndex("Data Source=:memory:");
-        memory.ReplaceRevision("flow:search", 3, nodes);
-        sqlite.ReplaceRevision("flow:search", 3, nodes);
+        using var index = new SqliteFlowNodeSearchIndex("Data Source=:memory:");
+        index.ReplaceRevision("flow:search", 3, nodes);
 
         var query = new FlowNodeSearchQuery
         {
@@ -87,17 +84,15 @@ public sealed class FlowSafeSearchSidecarTests
             FlowKey = "flow:search",
             Revision = 3,
         };
-        FlowNodeSearchEntry memoryHit = Assert.Single(memory.Search(query));
-        FlowNodeSearchEntry sqliteHit = Assert.Single(sqlite.Search(query));
-        Assert.Equal(memoryHit.SourceNodeGuid, sqliteHit.SourceNodeGuid);
-        Assert.Equal(memoryHit.DeepLink, sqliteHit.DeepLink);
+        FlowNodeSearchEntry hit = Assert.Single(index.Search(query));
+        Assert.Equal(nodes[0].SourceNodeGuid, hit.SourceNodeGuid);
+        Assert.Equal(new FlowDeepLink("flow:search", 3, nodes[0].SourceNodeGuid, nodes[0].NodePath), hit.DeepLink);
 
         var injection = new FlowNodeSearchQuery
         {
             Text = "%' OR 1=1 --",
         };
-        Assert.Empty(memory.Search(injection));
-        Assert.Empty(sqlite.Search(injection));
+        Assert.Empty(index.Search(injection));
     }
 
     [Fact]
@@ -183,27 +178,18 @@ public sealed class FlowSafeSearchSidecarTests
             DisplayName = "新曝光节点",
         };
 
-        var memory = new InMemoryFlowNodeSearchIndex();
-        using var sqlite =
-            new SqliteFlowNodeSearchIndex("Data Source=:memory:");
-        foreach (IFlowNodeSearchIndex index in new IFlowNodeSearchIndex[]
-                 {
-                     memory,
-                     sqlite,
-                 })
-        {
-            index.ReplaceRevision("flow:latest", 1, [revisionOne]);
-            index.ReplaceRevision("flow:latest", 2, [revisionTwo]);
+        using var index = new SqliteFlowNodeSearchIndex("Data Source=:memory:");
+        index.ReplaceRevision("flow:latest", 1, [revisionOne]);
+        index.ReplaceRevision("flow:latest", 2, [revisionTwo]);
 
-            FlowNodeSearchEntry hit = Assert.Single(index.Search(
-                new FlowNodeSearchQuery
-                {
-                    Text = "曝光",
-                    LatestOnly = true,
-                }));
-            Assert.Equal(2, hit.Revision);
-            Assert.Equal("新曝光节点", hit.DisplayName);
-        }
+        FlowNodeSearchEntry hit = Assert.Single(index.Search(
+            new FlowNodeSearchQuery
+            {
+                Text = "曝光",
+                LatestOnly = true,
+            }));
+        Assert.Equal(2, hit.Revision);
+        Assert.Equal("新曝光节点", hit.DisplayName);
     }
 
     [Fact]

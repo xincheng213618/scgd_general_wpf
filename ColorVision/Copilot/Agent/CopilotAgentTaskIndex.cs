@@ -57,8 +57,6 @@ namespace ColorVision.Copilot
 
         public bool CanResume => Conversation.AgentSessionCheckpoint != null && Message.HasRecoverableAgentTasks;
 
-        public string RecoveryActionLabel => Message.AgentRecoveryActionLabel;
-
         public string RecoveryToolTip => Message.AgentRecoveryToolTip;
 
         public string DismissToolTip => Message.HasRecoverableFinalAnswer

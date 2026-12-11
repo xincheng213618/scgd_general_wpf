@@ -37,7 +37,8 @@ public sealed class FlowRevisionSidecarTests
         command.Parameters.AddWithValue("$flow_key", first.FlowKey);
         Assert.Equal(1, command.ExecuteNonQuery());
 
-        var catalog = new FlowCatalogService(store, new InMemoryFlowNodeSearchIndex());
+        using var search = new SqliteFlowNodeSearchIndex(connectionString);
+        var catalog = new FlowCatalogService(store, search);
         Assert.Equal(new[] { FlowRevisionSummary.FromRevision(second), FlowRevisionSummary.FromRevision(first) },
             catalog.ListHistory(first.FlowKey));
         Assert.Equal(second.FullSnapshot, catalog.GetRevision(first.FlowKey, second.Revision)!.FullSnapshot);
@@ -47,7 +48,7 @@ public sealed class FlowRevisionSidecarTests
     [Fact]
     public void RevisionIsImmutableAndRejectsStaleParentOrBaseHash()
     {
-        var store = new InMemoryFlowRevisionStore();
+        using var store = new SqliteFlowRevisionStore("Data Source=:memory:");
         var service = new FlowRevisionService(store);
         byte[] firstBytes = [1, 2, 3, 4];
         FlowRevision first = service.CreateRevision(new FlowRevisionCreateRequest
@@ -102,7 +103,7 @@ public sealed class FlowRevisionSidecarTests
     [Fact]
     public void RollbackCreatesNewRevisionWithoutMutatingHistory()
     {
-        var store = new InMemoryFlowRevisionStore();
+        using var store = new SqliteFlowRevisionStore("Data Source=:memory:");
         var service = new FlowRevisionService(store);
         FlowRevision first = CreateInitial(service, [1], "one");
         FlowRevision second = service.CreateRevision(
@@ -130,7 +131,7 @@ public sealed class FlowRevisionSidecarTests
     [Fact]
     public void PublishingDraftAppendsPublishedRevisionWithSameSnapshot()
     {
-        var store = new InMemoryFlowRevisionStore();
+        using var store = new SqliteFlowRevisionStore("Data Source=:memory:");
         var service = new FlowRevisionService(store);
         FlowRevision draft = CreateInitial(service, [4, 2], "draft");
 
@@ -150,7 +151,7 @@ public sealed class FlowRevisionSidecarTests
     [Fact]
     public void ExternalReconcileDistinguishesNoOpHistoryAndConflict()
     {
-        var store = new InMemoryFlowRevisionStore();
+        using var store = new SqliteFlowRevisionStore("Data Source=:memory:");
         var service = new FlowRevisionService(store);
         FlowExternalReconcileResult first =
             service.ReconcileExternalUpdate(new FlowExternalUpdateRequest
@@ -211,7 +212,7 @@ public sealed class FlowRevisionSidecarTests
     [Fact]
     public void ExternalReconcileTreatsSidecarsAsPartOfContentIdentity()
     {
-        var store = new InMemoryFlowRevisionStore();
+        using var store = new SqliteFlowRevisionStore("Data Source=:memory:");
         var service = new FlowRevisionService(store);
         FlowExternalReconcileResult first =
             service.ReconcileExternalUpdate(new FlowExternalUpdateRequest
@@ -320,7 +321,7 @@ public sealed class FlowRevisionSidecarTests
     [Fact]
     public void StoreRejectsSnapshotWhoseDeclaredHashesWereTampered()
     {
-        var store = new InMemoryFlowRevisionStore();
+        using var store = new SqliteFlowRevisionStore("Data Source=:memory:");
         FlowSemanticDocument document = CreateDocument("safe", x: 0);
 
         Assert.Throws<ArgumentException>(() =>

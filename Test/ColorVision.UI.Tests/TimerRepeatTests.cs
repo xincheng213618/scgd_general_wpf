@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Concurrent;
-using System.IO;
 using System.Reflection;
 using ColorVision.Engine.FlowProcessing.Compilation;
 using ColorVision.Engine.FlowProcessing.Nodes;
@@ -207,14 +206,13 @@ public sealed class TimerRepeatTests
             Assert.Empty(editor.GetNodeGroups());
             editor.Redo();
             Assert.Single(editor.GetNodeGroups());
-            using var saved = new MemoryStream();
-            editor.SaveCanvas(saved);
-            var decoded = StnV1NeutralCodec.Decode(saved.ToArray(), new());
+            byte[] saved = editor.GetCanvasData();
+            var decoded = StnV1NeutralCodec.Decode(saved, new());
             var timerSchema = decoded.Nodes.Single(node => node.Schema.NodeType == timer.GetType()).Schema;
             Assert.Equal(2, timerSchema.Inputs.Length);
             Assert.Equal(2, timerSchema.Outputs.Length);
             using var loaded = new CVNodeContainer();
-            loaded.LoadCanvas(StnV1NeutralCodec.Encode(decoded, new()));
+            loaded.LoadCanvas(saved);
             CVCommonNode restored = loaded.Nodes.Cast<STNode>().OfType<CVCommonNode>().Single(node => node.GetType() == timer.GetType());
             Assert.Equal(2, restored.InputOptionsCount);
             Assert.Equal(17, restored.GetType().GetProperty("Time")!.GetValue(restored));

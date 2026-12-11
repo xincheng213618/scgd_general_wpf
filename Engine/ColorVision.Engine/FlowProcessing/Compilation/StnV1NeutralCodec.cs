@@ -68,56 +68,6 @@ internal static class StnV1NeutralCodec
         }
     }
 
-    internal static byte[] Encode(
-        NeutralCanvas canvas,
-        StnV1CodecOptions options)
-    {
-        ValidateCounts(canvas, options);
-        var nodeIndices = canvas.Nodes
-            .Select((node, index) => (node, index))
-            .ToDictionary(item => item.node, item => item.index);
-        Dictionary<NeutralPort, long> optionIndices =
-            BuildOptionIndices(canvas.Nodes);
-
-        NeutralConnection[] connections = canvas.Connections
-            .Distinct(NeutralConnectionComparer.Instance)
-            .OrderBy(connection => nodeIndices[connection.Output.Node])
-            .ThenBy(connection => connection.Output.LocalIndex)
-            .ThenBy(connection => nodeIndices[connection.Input.Node])
-            .ThenBy(connection => connection.Input.LocalIndex)
-            .ToArray();
-        var packedConnections = new long[connections.Length];
-        for (int i = 0; i < connections.Length; i++)
-        {
-            NeutralConnection connection = connections[i];
-            ValidateConnection(connection, nodeIndices);
-            if (!optionIndices.TryGetValue(
-                    connection.Output,
-                    out long outputIndex)
-                || !optionIndices.TryGetValue(
-                    connection.Input,
-                    out long inputIndex))
-            {
-                throw new FlowCompilationException(
-                    FlowCompilationError.InvalidCanvas,
-                    "流程连接引用了不存在的端口。");
-            }
-
-            packedConnections[i] =
-                outputIndex << 32 | unchecked((uint)inputIndex);
-        }
-
-        using var output = new MemoryStream();
-        STNodeCanvasWriter.WriteRaw(
-            output,
-            canvas.Nodes.Select(node => node.Payload).ToArray(),
-            packedConnections,
-            canvas.CanvasOffsetX,
-            canvas.CanvasOffsetY,
-            canvas.CanvasScale);
-        return output.ToArray();
-    }
-
     internal static string ComputeHash(byte[] data)
     {
         return Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
@@ -136,26 +86,6 @@ internal static class StnV1NeutralCodec
         Span<byte> guidBytes = stackalloc byte[16];
         hash.AsSpan(0, guidBytes.Length).CopyTo(guidBytes);
         return new Guid(guidBytes);
-    }
-
-    internal static void ValidateCounts(
-        NeutralCanvas canvas,
-        StnV1CodecOptions options)
-    {
-        if (canvas.Nodes.Count > options.MaximumNodeCount)
-        {
-            throw new FlowCompilationException(
-                FlowCompilationError.NodeLimitExceeded,
-                $"编译后节点数 {canvas.Nodes.Count} 超过限制 " +
-                $"{options.MaximumNodeCount}。");
-        }
-        if (canvas.Connections.Count > options.MaximumConnectionCount)
-        {
-            throw new FlowCompilationException(
-                FlowCompilationError.ConnectionLimitExceeded,
-                $"编译后连接数 {canvas.Connections.Count} 超过限制 " +
-                $"{options.MaximumConnectionCount}。");
-        }
     }
 
     private static NeutralCanvas DecodeCore(
@@ -279,7 +209,7 @@ internal static class StnV1NeutralCodec
                     $"第 {i + 1} 条连接引用了不存在的端口。");
             }
             var connection = new NeutralConnection(optionsByIndex[(int)outputIndex], optionsByIndex[(int)inputIndex]);
-            ValidateConnection(connection, nodeIndices: null);
+            ValidateConnection(connection);
             if (!packedConnections.Add(packed))
             {
                 throw new InvalidDataException(
@@ -636,33 +566,7 @@ internal static class StnV1NeutralCodec
         }
     }
 
-    private static Dictionary<NeutralPort, long> BuildOptionIndices(
-        IReadOnlyList<NeutralNode> nodes)
-    {
-        var options = new Dictionary<NeutralPort, long>();
-        long nextIndex = 0;
-        long? sharedEmptyIndex = null;
-        foreach (NeutralNode node in nodes)
-        {
-            foreach (NeutralPort port in node.Inputs.Concat(node.Outputs))
-            {
-                if (port.Schema.IsEmpty)
-                {
-                    sharedEmptyIndex ??= nextIndex++;
-                    options.Add(port, sharedEmptyIndex.Value);
-                }
-                else
-                {
-                    options.Add(port, nextIndex++);
-                }
-            }
-        }
-        return options;
-    }
-
-    private static void ValidateConnection(
-        NeutralConnection connection,
-        Dictionary<NeutralNode, int>? nodeIndices)
+    private static void ValidateConnection(NeutralConnection connection)
     {
         if (connection.Output.IsInput
             || !connection.Input.IsInput
@@ -670,10 +574,7 @@ internal static class StnV1NeutralCodec
             || connection.Input.Schema.IsEmpty
             || ReferenceEquals(
                 connection.Output.Node,
-                connection.Input.Node)
-            || (nodeIndices != null
-                && (!nodeIndices.ContainsKey(connection.Output.Node)
-                    || !nodeIndices.ContainsKey(connection.Input.Node))))
+                connection.Input.Node))
         {
             throw new InvalidDataException("流程连接方向无效。");
         }
@@ -966,24 +867,3 @@ internal sealed class NeutralPort
 internal sealed record NeutralConnection(
     NeutralPort Output,
     NeutralPort Input);
-
-internal sealed class NeutralConnectionComparer :
-    IEqualityComparer<NeutralConnection>
-{
-    public static NeutralConnectionComparer Instance { get; } = new();
-
-    public bool Equals(
-        NeutralConnection? x,
-        NeutralConnection? y)
-    {
-        return x != null
-            && y != null
-            && ReferenceEquals(x.Output, y.Output)
-            && ReferenceEquals(x.Input, y.Input);
-    }
-
-    public int GetHashCode(NeutralConnection obj)
-    {
-        return HashCode.Combine(obj.Output, obj.Input);
-    }
-}

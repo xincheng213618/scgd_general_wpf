@@ -309,8 +309,9 @@ public sealed class CompatibilityNodeMigrationTests
         Assert.Equal(24, neutral.Nodes.Count);
         Assert.Equal(23, neutral.Connections.Count);
         Assert.All(neutral.Nodes, node => Assert.Equal("FlowEngineLib.dll|" + node.Schema.NodeType.FullName, node.ModelKey));
-        container.LoadCanvas(StnV1NeutralCodec.Encode(neutral, new()));
-        AssertPropertiesAndConnections(saved, container.GetCanvasData());
+        using var reloaded = new CVNodeContainer();
+        reloaded.LoadCanvas(saved);
+        AssertPropertiesAndConnections(saved, reloaded.GetCanvasData());
     });
 
     [Fact]

@@ -23,7 +23,9 @@ public sealed class FlowVersionRestoreServiceTests
             var node = new LocalSmuNode();
             node.Create();
             editor.Nodes.Add(node);
-            var catalog = new FlowCatalogService(new InMemoryFlowRevisionStore(), new InMemoryFlowNodeSearchIndex());
+            using var revisions = new SqliteFlowRevisionStore("Data Source=:memory:");
+            using var search = new SqliteFlowNodeSearchIndex("Data Source=:memory:");
+            var catalog = new FlowCatalogService(revisions, search);
             FlowRevision Record(byte[] canvas)
             {
                 var projection = new FlowCanvasCatalogBuilder().Build(canvas);

@@ -39,7 +39,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
         Assert.True(message.HasRecoverableAgentTasks);
         Assert.True(decision.IsAvailable);
         Assert.Equal(CopilotAgentRecoveryMode.Resume, decision.Request!.Mode);
-        Assert.Equal("继续任务", decision.ActionLabel);
+        Assert.Equal("继续任务", message.AgentRecoveryActionLabel);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
         Assert.Equal(CopilotAgentRecoveryMode.Finalize, decision.Request!.Mode);
         Assert.Equal(CopilotAgentStopReason.Completed, decision.Request.PreviousStopReason);
         Assert.True(decision.Request.PreviousResponseWasInterrupted);
-        Assert.Equal("重试最终回答", decision.ActionLabel);
+        Assert.Equal(CopilotAgentRecoveryPolicy.FinalizeUserMessage, decision.UserMessage);
 
         var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
         conversation.AgentSessionCheckpoint = checkpoint;
@@ -98,7 +98,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
         var task = Assert.Single(CopilotAgentTaskIndex.Build([conversation]));
         Assert.Equal(CopilotAgentTaskAttentionKind.IncompleteOutput, task.AttentionKind);
         Assert.True(task.CanResume);
-        Assert.Equal("重试最终回答", task.RecoveryActionLabel);
+        Assert.Equal("重试最终回答", task.Message.AgentRecoveryActionLabel);
         Assert.Equal(message.AgentRecoveryToolTip, task.RecoveryToolTip);
         Assert.Contains("最终回答恢复项", task.DismissConfirmationText, StringComparison.Ordinal);
         Assert.Contains("原任务终态和审计证据仍保留", task.DismissToolTip, StringComparison.Ordinal);
@@ -194,7 +194,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
         Assert.True(message.HasRecoverableAgentTasks);
         Assert.True(decision.IsAvailable);
         Assert.Equal(CopilotAgentRecoveryMode.Resume, decision.Request!.Mode);
-        Assert.Equal("继续任务", decision.ActionLabel);
+        Assert.Equal("继续任务", message.AgentRecoveryActionLabel);
         Assert.Equal(blockerLabel, message.AgentBlockerLabel);
         Assert.Equal("模型服务异常", message.AgentStopReasonLabel);
         var conversation = new CopilotConversationRecord { AgentSessionCheckpoint = checkpoint };
@@ -254,7 +254,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
 
         Assert.True(decision.IsAvailable);
         Assert.Equal(CopilotAgentRecoveryMode.Replan, decision.Request!.Mode);
-        Assert.Equal("重新规划", decision.ActionLabel);
+        Assert.Equal(CopilotAgentRecoveryPolicy.ReplanUserMessage, decision.UserMessage);
     }
 
     [Fact]
@@ -291,7 +291,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
 
         Assert.True(decision.IsAvailable);
         Assert.Equal(CopilotAgentRecoveryMode.Replan, decision.Request!.Mode);
-        Assert.Equal("重新规划", decision.ActionLabel);
+        Assert.Equal(CopilotAgentRecoveryPolicy.ReplanUserMessage, decision.UserMessage);
     }
 
     [Fact]

@@ -26,7 +26,7 @@ public sealed class MySqlConnectedEndpointTests
 
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
-        Task<MySqlConnectionAttempt> older = control.ConnectAsync(Config("synthetic_first"), endpoint =>
+        Task<MySqlConnectionAttempt> older = control.ConnectCoreAsync(Config("synthetic_first"), (endpoint, _) =>
         {
             Assert.Equal("synthetic_first", DatabaseName(endpoint));
             started.SetResult();
@@ -37,7 +37,7 @@ public sealed class MySqlConnectedEndpointTests
         try
         {
             await started.Task.WaitAsync(TestTimeout);
-            MySqlConnectionAttempt newer = await control.ConnectAsync(Config("synthetic_next"), endpoint =>
+            MySqlConnectionAttempt newer = await control.ConnectCoreAsync(Config("synthetic_next"), (endpoint, _) =>
                 Assert.Equal("synthetic_next", DatabaseName(endpoint))).WaitAsync(TestTimeout);
             MySqlConnectedEndpoint current = Assert.IsType<MySqlConnectedEndpoint>(control.ConnectedEndpoint);
             release.Set();
@@ -64,20 +64,20 @@ public sealed class MySqlConnectedEndpointTests
         _ = WpfTestHost.Invoke(() => Application.Current.Dispatcher);
         using var control = new MySqlControl();
         MySqlConfig config = Config("synthetic_first");
-        await control.ConnectAsync(config, _ => { }).WaitAsync(TestTimeout);
+        await control.ConnectCoreAsync(config, (_, _) => { }).WaitAsync(TestTimeout);
         MySqlConnectedEndpoint original = Assert.IsType<MySqlConnectedEndpoint>(control.ConnectedEndpoint);
 
         config.Database = "synthetic_second";
         Assert.Equal("synthetic_first", DatabaseName(original));
         Assert.True(original.IsCurrent);
-        await control.ConnectAsync(config, _ => { }).WaitAsync(TestTimeout);
+        await control.ConnectCoreAsync(config, (_, _) => { }).WaitAsync(TestTimeout);
         MySqlConnectedEndpoint second = Assert.IsType<MySqlConnectedEndpoint>(control.ConnectedEndpoint);
         Assert.Equal("synthetic_second", DatabaseName(second));
         Assert.False(original.IsCurrent);
         Assert.Equal("synthetic_first", DatabaseName(original));
 
         config.Database = "synthetic_first";
-        await control.ConnectAsync(config, _ => { }).WaitAsync(TestTimeout);
+        await control.ConnectCoreAsync(config, (_, _) => { }).WaitAsync(TestTimeout);
         MySqlConnectedEndpoint reconnected = Assert.IsType<MySqlConnectedEndpoint>(control.ConnectedEndpoint);
         Assert.Equal("synthetic_first", DatabaseName(reconnected));
         Assert.NotSame(original, reconnected);
@@ -90,13 +90,13 @@ public sealed class MySqlConnectedEndpointTests
     {
         _ = WpfTestHost.Invoke(() => Application.Current.Dispatcher);
         using var control = new MySqlControl();
-        MySqlConnectionAttempt failed = await control.ConnectAsync(Config("synthetic_local"), _ =>
+        MySqlConnectionAttempt failed = await control.ConnectCoreAsync(Config("synthetic_local"), (_, _) =>
             throw new IOException("Synthetic local failure.")).WaitAsync(TestTimeout);
 
         Assert.Equal(MySqlConnectOutcome.Failed, failed.Outcome);
         Assert.Null(control.ConnectedEndpoint);
         Assert.True(MySqlInitializer.ShouldRepairLocalConnection(failed));
-        await control.ConnectAsync(Config("synthetic_replacement"), _ => { }).WaitAsync(TestTimeout);
+        await control.ConnectCoreAsync(Config("synthetic_replacement"), (_, _) => { }).WaitAsync(TestTimeout);
         Assert.False(MySqlInitializer.ShouldRepairLocalConnection(failed));
     }
 
