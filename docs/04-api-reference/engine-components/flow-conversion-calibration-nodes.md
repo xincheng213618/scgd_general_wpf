@@ -49,7 +49,6 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | 图像转换 | `AlgorithmImageConvertNode` | `AlgorithmImageConvertNode.cs` | 发送 `Image.Convert` |
 | 图像转换参数 | `AlgorithmImageConvertParam` | `AlgorithmImageConvertParam.cs` | `ResultImageFormat`、`ResultDataFileName`、`Channel` |
 | 单输入校准 | `CalibrationNode` | `ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Calibration/CalibrationNode.cs` | 输入图像和校正模板 |
-| 校准 ROI | `CalibrationROINode` | `Node/Camera/CalibrationROINode.cs` | 发送 `SetROI`，不执行完整校准 |
 
 ## 节点矩阵
 
@@ -58,7 +57,6 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | `AlgDataConvertNode` | `Math.DataConvert` | Algorithm 默认服务 | `DataConvertData` |
 | `AlgorithmImageConvertNode` | `Image.Convert` | Algorithm 默认服务 | `AlgorithmImageConvertParam` |
 | `CalibrationNode` | `Calibration` | 所选 Calibration 服务的本地偏好决定内部调用或 MQTT | `CalibrationData` |
-| `CalibrationROINode` | `SetROI` | Calibration 默认服务 | `CalibrationSetROIParam` |
 
 ## 关键边界
 
@@ -67,7 +65,6 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | 数据转换 | `CVDataConvertMethodType` 当前很窄，不是任意文件格式互转 |
 | 图像转换 | 当前目标格式主要是 `CSV`、`TIF`；默认通道为 `GREEN` |
 | 单输入校准 | 只执行图像校正，使用输入图像携带的曝光信息；服务端请求固定 `IsSaveCIE=true`；内部调用复用本地校正实现，保留完整 CIE 内存及本地结果交接策略 |
-| 校准 ROI | 只设置 ROI，不保存校准结果文件 |
 
 旧画布中单输入校准节点的 POI、曝光、文件输出模板及 `IsSaveCIE` 字段在加载时忽略，重存时不再写入；类型标识和端口连接保持兼容。请求不携带 `POIParam`、`POI_MasterId` 或 `ExpTemplateParam`，不会触发附带 POI 或曝光模板查找。输入图像须保留实际曝光信息；缺失时应在图像输入端补齐。本地校正节点不读取服务端 `IsSaveCIE`，CIE 生成和文件输出遵循本地执行策略。
 
@@ -92,7 +89,6 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | 图像转换 | `Image.Convert` 对已知图像结果输出 `CSV` / `TIF`，通道正确 |
 | 单输入校准 | 开关两侧均保留参数和结果类型；内部调用交接当前帧，服务请求固定 `IsSaveCIE=true`，不携带曝光或 POI 参数 |
 | 实时关注点 | 随图像分支的校正开关切换；双输入任意到达顺序均使用 `IN_CIE` 的帧；内部忽略高级设置，服务请求保留原字段 |
-| 校准 ROI | `SetROI` 后设备端 ROI 更新 |
 
 ## 维护要求
 

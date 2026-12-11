@@ -7,6 +7,4 @@ public class AlgorithmObjType
 	public AlgorithmType algorithmType { get; set; }
 
 	public AlgorithmARVRType algorithmARVRType { get; set; }
-
-	public TPAlgorithmType TPAlgorithmType { get; set; }
 }

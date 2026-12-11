@@ -330,34 +330,6 @@
     "menu": "03_3 校正"
   },
   {
-    "type": "FlowEngineLib.Node.Algorithm.AlgorithmBlackMuraNode",
-    "request": {
-      "OIndex": [
-        0,
-        1,
-        2,
-        3
-      ],
-      "SavePOITemplate": {
-        "ID": -1,
-        "Name": "fixture-SavePOITempName"
-      },
-      "SMUData": null,
-      "Color": 1,
-      "Channel": 1,
-      "ImgFileName": null,
-      "FileType": -1,
-      "TemplateParam": {
-        "ID": -1,
-        "Name": "fixture-TempName"
-      },
-      "MasterId": -1,
-      "MasterValue": null,
-      "MasterResultType": -1
-    },
-    "menu": "03_2 Algorithm"
-  },
-  {
     "type": "FlowEngineLib.Node.Algorithm.AlgorithmFindLightAreaNode",
     "request": {
       "SavePOITemplate": {

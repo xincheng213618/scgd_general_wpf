@@ -3,7 +3,6 @@ using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Templates.Jsons.AAFindPoints;
-using ColorVision.Engine.Templates.Jsons.BlackMura;
 using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.Templates.Jsons.LedCheck2;
 using ColorVision.Engine.Templates.Jsons.PoiAnalysis;
@@ -87,11 +86,6 @@ public sealed class SensorTemplatePropertiesEditor : IPropertyEditor
 {
     public DockPanel GenProperties(PropertyInfo property, object obj) => FlowNodePropertyEditorRegistration.CreateTemplateEditor(property, obj,
         () => FlowNodePropertyEditorRegistration.CreateSensorTemplate(obj), nameof(IFlowDeviceNode.DeviceCode), false);
-}
-
-public sealed class BlackMuraTemplatePropertiesEditor : IPropertyEditor
-{
-    public DockPanel GenProperties(PropertyInfo property, object obj) => FlowNodePropertyEditorRegistration.CreateTemplateEditor(property, obj, new TemplateBlackMura());
 }
 
 public sealed class PoiAnalysisTemplatePropertiesEditor : IPropertyEditor

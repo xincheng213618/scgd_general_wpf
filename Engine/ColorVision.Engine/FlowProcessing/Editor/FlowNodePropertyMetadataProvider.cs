@@ -118,8 +118,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 return typeof(SmuTemplatePropertiesEditor);
 
             if (propertyInfo.Name == nameof(AlgorithmNode.TempName)
-                && (owner == typeof(AlgorithmNode) || owner == typeof(Algorithm2InNode)
-                    || owner == typeof(AlgorithmARVRNode) || owner == typeof(AlgorithmGhostV2Node)))
+                && (owner == typeof(AlgorithmNode) || owner == typeof(Algorithm2InNode) || owner == typeof(AlgorithmARVRNode)))
                 return typeof(AlgorithmTemplatePropertiesEditor);
 
             if (owner == typeof(AlgorithmFindLEDNode) && propertyInfo.Name == nameof(AlgorithmFindLEDNode.TempName))

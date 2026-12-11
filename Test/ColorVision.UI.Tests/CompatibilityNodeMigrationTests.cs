@@ -112,7 +112,7 @@ public sealed class CompatibilityNodeMigrationTests
     }
 
     // These fixtures were saved by the compiled FlowEngineLib nodes before migration.
-    // Retired nodes are excluded; the remaining 25 node records retain their original bytes.
+    // Retired nodes are excluded; the remaining 24 node records retain their original bytes.
     // The synthetic chain connections are reindexed and linked across excluded nodes.
     // They contain synthetic template names/ranges, never user data.
     private static byte[] ReadCanvas() => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "Flow", "EditorNodes.before.stn"));
@@ -157,7 +157,6 @@ public sealed class CompatibilityNodeMigrationTests
     [InlineData(typeof(FlowEngineLib.Algorithm.AlgorithmNode), "ImageCompound")]
     [InlineData(typeof(FlowEngineLib.Node.OLED.Algorithm2InNode), "十字计算")]
     [InlineData(typeof(FlowEngineLib.Algorithm.AlgorithmARVRNode), "FOV")]
-    [InlineData(typeof(FlowEngineLib.Node.Algorithm.AlgorithmGhostV2Node), null)]
     public void AlgorithmNodesIgnoreRetiredSettingsAndSendDefaultValues(Type type, string? algorithm) => StaTest.Run(() =>
     {
         var node = (STNode)Activator.CreateInstance(type)!;
@@ -267,7 +266,7 @@ public sealed class CompatibilityNodeMigrationTests
         JArray contracts = ReadContracts();
         using var container = new CVNodeContainer();
         container.LoadCanvas(before);
-        Assert.Equal(25, container.Nodes.Count);
+        Assert.Equal(24, container.Nodes.Count);
         var nodes = container.Nodes.Cast<STNode>().ToArray();
         for (int i = 0; i < nodes.Length; i++)
         {
@@ -307,8 +306,8 @@ public sealed class CompatibilityNodeMigrationTests
         editor.LoadCanvas(saved);
         AssertPropertiesAndConnections(saved, editor.GetCanvasData(), editorLayout: true);
         NeutralCanvas neutral = StnV1NeutralCodec.Decode(saved, new());
-        Assert.Equal(25, neutral.Nodes.Count);
-        Assert.Equal(24, neutral.Connections.Count);
+        Assert.Equal(24, neutral.Nodes.Count);
+        Assert.Equal(23, neutral.Connections.Count);
         Assert.All(neutral.Nodes, node => Assert.Equal("FlowEngineLib.dll|" + node.Schema.NodeType.FullName, node.ModelKey));
         container.LoadCanvas(StnV1NeutralCodec.Encode(neutral, new()));
         AssertPropertiesAndConnections(saved, container.GetCanvasData());

@@ -95,7 +95,7 @@ STND v1 的结点属性新增 `__STNode.PortLayout`，保存标题、输入/输�
 
 节点类型注册表保留仍在代码中声明的 `Obsolete` 类型，供旧画布反序列化。已移除的类型按缺失节点加载。可新建的兼容节点及已移除节点见[节点目录与右键菜单](../extensions/flow-node.md#节点目录与右键菜单)。
 
-关注点分析、EQE 计算、BlackMura 算法和旧通用传感器可从右键菜单的“其他”添加。内置的亮度均匀性、色度均匀性与棋盘格对比度流程预设仍包含关注点分析。
+关注点分析、EQE 计算和旧通用传感器可从右键菜单的“其他”添加。内置的亮度均匀性、色度均匀性与棋盘格对比度流程预设仍包含关注点分析。
 
 旧合规算法（`AlgComplianceMathNode`，`Compliance_Math`）已移除。仍保留的合规节点如下。
 
@@ -104,7 +104,7 @@ STND v1 的结点属性新增 `__STNode.PortLayout`，保存标题、输入/输�
 | `AlgComplianceContrastNode` | `Compliance_Contrast` | `Operation`、`TempName`；`ComplianceContrastParam` 带运算整数值及两路输入的 `PreFlowRecorderId` |
 | `AlgComplianceJudgmentNode` | `Compliance.Judgment` | `IsBreak` 默认 `true`，与前步参数一起构造 `ComplianceJudgmentParam` |
 
-`ComplianceMathType` 的历史协议值为 `CIE = 1`、`JND = 2`、`CIE_BUZ = 3`。
+旧合规请求的 `ComplianceType` 值为 `CIE = 1`、`JND = 2`、`CIE_BUZ = 3`。
 
 算法历史通过 `Compliance_Math` 主记录的计算结果图显示输出。结果图缺失或格式无法打开时，清空上一条记录的画面并显示当前结果编号。
 

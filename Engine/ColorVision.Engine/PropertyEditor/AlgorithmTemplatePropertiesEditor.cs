@@ -9,7 +9,6 @@ using ColorVision.Engine.Templates.Jsons.Ghost2;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.Engine.Templates.Jsons.SFR2;
 using FlowEngineLib.Algorithm;
-using FlowEngineLib.Node.Algorithm;
 using FlowEngineLib.Node.OLED;
 using System;
 using System.Collections.Generic;
@@ -30,7 +29,6 @@ public sealed class AlgorithmTemplatePropertiesEditor : IPropertyEditor
             () => GetTemplate(node.Algorithm), nameof(node.Algorithm), hasDirectTemplateEditor: false),
         AlgorithmARVRNode node => FlowNodePropertyEditorRegistration.CreateTemplateEditor(property, node,
             () => GetTemplate(node.Algorithm), nameof(node.Algorithm), hasDirectTemplateEditor: false),
-        AlgorithmGhostV2Node => FlowNodePropertyEditorRegistration.CreateTemplateEditor(property, obj, new TemplateGhostQK()),
         _ => throw new ArgumentException("Unsupported algorithm node.", nameof(obj))
     };
 
