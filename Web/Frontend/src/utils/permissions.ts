@@ -171,6 +171,12 @@ export function sessionAuthorizationKey(session: AuthSession | null): string {
   ])
 }
 
+export function sessionSnapshotKey(session: AuthSession | null): string {
+  if (!session?.authenticated) return ''
+  // The server rotates the CSRF token on login, including re-login as the same account.
+  return JSON.stringify([sessionAuthorizationKey(session), session.csrf_token ?? ''])
+}
+
 export const adminRoutePermissions: Record<string, string[]> = {
   '/admin': ['admin:access'],
   '/admin/publish': ['plugin:publish', 'release:publish', 'file:transfer', 'stats:read'],

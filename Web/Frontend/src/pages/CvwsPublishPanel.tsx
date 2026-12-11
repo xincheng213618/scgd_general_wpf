@@ -3,11 +3,11 @@ import type { ColumnsType } from 'antd/es/table'
 import { useState } from 'react'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { UploadProgress } from '../components/UploadProgress'
-import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePublishUpload } from '../hooks/usePublishUpload'
-import { getCvwsContext, publishCvwsPackage } from '../services/site'
+import { publishCvwsPackage } from '../services/site'
 import type { CvwsContext } from '../types/site'
 import { humanSize, shortDate } from '../utils/format'
+import type { PublishResource } from './publishPageResources'
 
 const columns: ColumnsType<CvwsContext['packages'][number]> = [
   { title: '文件名', dataIndex: 'fileName' },
@@ -17,14 +17,17 @@ const columns: ColumnsType<CvwsContext['packages'][number]> = [
   { title: '操作', width: 100, render: (_, record) => <Button href={record.downloadUrl}>下载</Button> },
 ]
 
-export function CvwsPublishPanel() {
+export function CvwsPublishPanel({ resource }: { resource: PublishResource<CvwsContext> }) {
   const { message } = App.useApp()
-  const resource = useAsyncResource(true, getCvwsContext)
   const { data: context } = resource
   const [file, setFile] = useState<File | null>(null)
   const [version, setVersion] = useState('')
   const [setLatest, setSetLatest] = useState(true)
-  const upload = usePublishUpload(publishCvwsPackage)
+  const upload = usePublishUpload(async (body, onProgress) => {
+    const result = await publishCvwsPackage(body, onProgress)
+    resource.invalidateAfterWrite()
+    return result
+  })
 
   const publish = async () => {
     if (upload.active) return
@@ -40,7 +43,6 @@ export function CvwsPublishPanel() {
     message.success('服务包已发布')
     setFile(null)
     setVersion('')
-    resource.reload()
   }
 
   return (

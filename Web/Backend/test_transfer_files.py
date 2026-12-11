@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import app as marketplace_app
+import transfer_files
 from werkzeug.serving import make_server
 from transfer_files import (
     ANONYMOUS_TRANSFER_OWNER_TYPE,
@@ -57,6 +58,23 @@ class TransferFileServiceTests(unittest.TestCase):
         files = list_transfer_files(self.root)
 
         self.assertEqual([item.name for item in files], ["ready.bin"])
+
+    def test_listing_reads_shares_once_and_reuses_tokens_for_existing_and_new_files(self):
+        for filename in ("first.bin", "second.bin", "third.bin"):
+            (self.root / filename).write_bytes(b"data")
+        first = transfer_files.get_or_create_transfer_share(self.root, "first.bin")
+        second = transfer_files.get_or_create_transfer_share(self.root, "second.bin")
+        metadata = self.root / transfer_files.TRANSFER_SHARE_DIR
+        (metadata / "malformed.json").write_bytes(b"\xff")
+
+        with patch.object(transfer_files, "_load_transfer_share", wraps=transfer_files._load_transfer_share) as load:
+            records = list_transfer_files(self.root)
+        self.assertEqual(load.call_count, 3)
+        shares = {record.name: record.share_url for record in records}
+        self.assertEqual(shares["first.bin"], first.share_url)
+        self.assertEqual(shares["second.bin"], second.share_url)
+        self.assertEqual(shares["third.bin"], transfer_files.get_or_create_transfer_share(self.root, "third.bin").share_url)
+        self.assertEqual(records, list_transfer_files(self.root))
 
     def test_resumable_upload_continues_from_persisted_offset(self):
         fingerprint = "a" * 64

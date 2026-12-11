@@ -44,6 +44,7 @@ import type {
   FeedbackDetail,
   FeedbackDrawerHandling,
   FeedbackInboxFilter,
+  FeedbackInboxResponse,
   FeedbackItem,
   FeedbackStatus,
 } from '../types/admin'
@@ -62,12 +63,14 @@ import {
   feedbackUpdateHistoryPath,
 } from '../utils/feedback'
 import { humanSize, shortDate } from '../utils/format'
-import { canLinkFeedbackAndUpdates, sessionAuthorizationKey } from '../utils/permissions'
+import { canLinkFeedbackAndUpdates } from '../utils/permissions'
+import { createSessionSnapshotCache } from '../utils/sessionSnapshots'
 import { normalizeUpdateDeviceId } from '../utils/updateDevices'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 
 const emptyFeedbackItems: FeedbackItem[] = []
 const maxBulkFeedback = 500
+const inboxSnapshots = createSessionSnapshotCache<FeedbackInboxResponse>()
 type FeedbackDrawerSnapshot = FeedbackDetail & { handling?: FeedbackDrawerHandling }
 
 function labelWithCount(label: string, count?: number) {
@@ -186,14 +189,14 @@ function FeedbackDownloadSnapshot({ deviceId, before }: { deviceId: string; befo
   )
 }
 
-export function FeedbackPage({ session }: { session: AuthSession | null }) {
+export function FeedbackPage({ session, sessionScope }: { session: AuthSession | null; sessionScope: object | null }) {
   const location = useLocation()
   if (session === null) return <Spin tip="正在验证登录状态…" />
   if (!session.authenticated) return <Navigate to={`/login?${new URLSearchParams({ next: location.pathname + location.search })}`} replace />
-  return <FeedbackInbox key={sessionAuthorizationKey(session)} session={session} />
+  return <FeedbackInbox session={session} sessionScope={sessionScope} />
 }
 
-function FeedbackInbox({ session }: { session: AuthSession }) {
+function FeedbackInbox({ session, sessionScope }: { session: AuthSession; sessionScope: object | null }) {
   const { message, modal } = App.useApp()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -215,7 +218,7 @@ function FeedbackInbox({ session }: { session: AuthSession }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [bulkPreparing, setBulkPreparing] = useState(false)
   const [downloading, setDownloading] = useState('')
-  const inbox = useTableResource(getFeedbackInbox, actionRef)
+  const inbox = useTableResource(getFeedbackInbox, actionRef, { owner: sessionScope, snapshots: inboxSnapshots })
   // Reopening the same record starts a new drawer and must not reuse its previous detail snapshot.
   const drawerKey = useMemo(() => Symbol(selectedFeedbackId), [selectedFeedbackId])
   const loadedDrawerKey = useRef<symbol | null>(null)
@@ -263,7 +266,7 @@ function FeedbackInbox({ session }: { session: AuthSession }) {
       }
       message.success(`反馈已标记为${feedbackStatusLabels[status]}`)
       setSelectedIds((current) => current.filter((id) => id !== feedbackId))
-      await inbox.reload()
+      inbox.reloadAfterMutation()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '更新反馈状态失败')
     } finally {
@@ -289,7 +292,7 @@ function FeedbackInbox({ session }: { session: AuthSession }) {
       } else {
         message.success(`已将 ${result.changed + result.unchanged} 条反馈标记为已解决`)
       }
-      await inbox.reload()
+      inbox.reloadAfterMutation()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '批量更新失败，请刷新核对后重试')
     } finally {

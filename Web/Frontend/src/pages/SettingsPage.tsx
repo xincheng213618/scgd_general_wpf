@@ -8,6 +8,7 @@ import {
   updateAccountSettings,
   updateRetentionSettings,
 } from '../services/admin'
+import { uploadContextSnapshots } from '../services/site'
 import type { AccountSettingsValues, RetentionSettingsValues, UiDensity } from '../types/admin'
 import {
   getRetentionSettingChanges,
@@ -156,7 +157,7 @@ function AccountSettingsCard() {
   )
 }
 
-function RetentionSettingsCard() {
+function RetentionSettingsCard({ sessionScope }: { sessionScope: object | null }) {
   const { message } = App.useApp()
   const resource = useAsyncResource(true, getRetentionSettings)
   const settings = resource.data
@@ -191,6 +192,9 @@ function RetentionSettingsCard() {
     setSaving(true)
     try {
       const response = await updateRetentionSettings(pending.values)
+      if (response.values.plugin_package_keep_count !== settings?.values.plugin_package_keep_count) {
+        uploadContextSnapshots.clear(sessionScope)
+      }
       draft.clearDraft()
       resource.updateData(() => response)
       message.success('运维保留策略已保存，无需重启服务')
@@ -292,9 +296,11 @@ function RetentionSettingsCard() {
 export function SettingsPage({
   density,
   setDensity,
+  sessionScope,
 }: {
   density: UiDensity
   setDensity: (density: UiDensity) => void
+  sessionScope: object | null
 }) {
   const { message } = App.useApp()
   return (
@@ -319,7 +325,7 @@ export function SettingsPage({
         </Form>
       </Card>
       <AccountSettingsCard />
-      <RetentionSettingsCard />
+      <RetentionSettingsCard sessionScope={sessionScope} />
       <Card title="生效范围" extra={<Tag color="green">保存后无需重启</Tag>}>
         <Typography.Paragraph type="secondary">
           信息密度保存在当前浏览器中。账号访问策略和运维保留策略保存在服务端配置中。

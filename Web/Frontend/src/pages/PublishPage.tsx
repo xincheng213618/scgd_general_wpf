@@ -19,21 +19,20 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { UploadProgress } from '../components/UploadProgress'
-import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePublishUpload } from '../hooks/usePublishUpload'
-import { getPublishIntegrity } from '../services/admin'
-import { getUploadContext, publishPluginPackage } from '../services/site'
+import { publishPluginPackage } from '../services/site'
 import type { PublishIntegrityPluginIssue, PublishIntegrityReport } from '../types/admin'
-import type { AuthSession } from '../types/site'
+import type { AuthSession, UploadContext } from '../types/site'
 import { humanSize } from '../utils/format'
 import {
   pluginIntegrityIssueHref,
   pluginIntegrityIssueLabel,
   publishIntegrityPluginIssues,
 } from '../utils/publishIntegrity'
-import { canOpenAdminRoute, getAdminPublishCapabilities, sessionAuthorizationKey } from '../utils/permissions'
+import { canOpenAdminRoute, getAdminPublishCapabilities } from '../utils/permissions'
+import { CvwsPublishTab } from './CvwsPublishTab'
+import { usePublishPageResources, type PublishResource } from './publishPageResources'
 
-const CvwsPublishPanel = lazy(() => import('./CvwsPublishPanel').then((module) => ({ default: module.CvwsPublishPanel })))
 const TransferPanel = lazy(() => import('../components/TransferPanel').then((module) => ({ default: module.TransferPanel })))
 const panelFallback = <div className="route-loading"><Spin aria-label="正在加载发布功能" /></div>
 
@@ -51,7 +50,7 @@ const integrityStatusColor = {
 
 interface PublishIntegrityPanelProps {
   canPublishPlugins: boolean
-  resource: ReturnType<typeof useAsyncResource<PublishIntegrityReport>>
+  resource: PublishResource<PublishIntegrityReport>
   onPreparePluginPublish: (issue: PublishIntegrityPluginIssue) => void
   session: AuthSession | null
 }
@@ -152,20 +151,25 @@ function PublishIntegrityPanel({
 }
 
 interface PluginPublishPanelProps {
+  resource: PublishResource<UploadContext>
+  integrity: PublishResource<PublishIntegrityReport>
   draft: PublishIntegrityPluginIssue | null
   onClearDraft: () => void
-  onPublished: () => void
 }
 
-function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishPanelProps) {
+function PluginPublishPanel({ resource, integrity, draft, onClearDraft }: PluginPublishPanelProps) {
   const { message } = App.useApp()
   const [form] = Form.useForm()
   const pluginIdInput = useRef<InputRef>(null)
-  const resource = useAsyncResource(true, getUploadContext)
   const { data: context } = resource
   const [file, setFile] = useState<File | null>(null)
   const [icon, setIcon] = useState<File | null>(null)
-  const upload = usePublishUpload(publishPluginPackage)
+  const upload = usePublishUpload(async (body, onProgress) => {
+    const result = await publishPluginPackage(body, onProgress)
+    // The upload can finish after the user leaves the page.
+    integrity.invalidateAfterWrite()
+    return result
+  })
 
   useEffect(() => {
     if (!draft) return
@@ -229,7 +233,6 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
             setFile(null)
             setIcon(null)
             onClearDraft()
-            onPublished()
           }}
         >
           <Form.Item label="插件包" required>
@@ -284,22 +287,24 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
 
 interface PublishPageProps {
   session: AuthSession | null
+  sessionScope: object | null
 }
 
-export function PublishPage({ session }: PublishPageProps) {
-  return <PublishPageContent key={sessionAuthorizationKey(session)} session={session} />
-}
-
-function PublishPageContent({ session }: PublishPageProps) {
-  const [activeTab, setActiveTab] = useState('plugin')
-  const [pluginDraft, setPluginDraft] = useState<PublishIntegrityPluginIssue | null>(null)
+export function PublishPage({ session, sessionScope }: PublishPageProps) {
   const {
     publishPlugins,
     publishReleases,
     readIntegrity,
     transferFiles,
   } = getAdminPublishCapabilities(session)
-  const integrity = useAsyncResource(readIntegrity, getPublishIntegrity)
+  const [activeTab, setActiveTab] = useState(publishPlugins ? 'plugin' : publishReleases ? 'cvws' : 'transfer')
+  const [cvwsOpened, setCvwsOpened] = useState(activeTab === 'cvws')
+  const [pluginDraft, setPluginDraft] = useState<PublishIntegrityPluginIssue | null>(null)
+  const { integrity, plugin, cvws } = usePublishPageResources(sessionScope, {
+    integrity: readIntegrity,
+    plugin: publishPlugins,
+    cvws: publishReleases && cvwsOpened,
+  })
 
   const preparePluginPublish = (issue: PublishIntegrityPluginIssue) => {
     setPluginDraft({ ...issue })
@@ -313,9 +318,10 @@ function PublishPageContent({ session }: PublishPageProps) {
       label: '插件包发布',
       children: (
         <PluginPublishPanel
+          resource={plugin}
+          integrity={integrity}
           draft={pluginDraft}
           onClearDraft={() => setPluginDraft(null)}
-          onPublished={integrity.reload}
         />
       ),
     })
@@ -324,7 +330,7 @@ function PublishPageContent({ session }: PublishPageProps) {
     tabItems.push({
       key: 'cvws',
       label: '服务包发布',
-      children: <Suspense fallback={panelFallback}><CvwsPublishPanel /></Suspense>,
+      children: <CvwsPublishTab resource={cvws} />,
     })
   }
   if (transferFiles) {
@@ -351,7 +357,10 @@ function PublishPageContent({ session }: PublishPageProps) {
       {tabItems.length > 0 && (
         <Tabs
           activeKey={visibleActiveTab}
-          onChange={setActiveTab}
+          onChange={(key) => {
+            setActiveTab(key)
+            if (key === 'cvws') setCvwsOpened(true)
+          }}
           items={tabItems}
         />
       )}

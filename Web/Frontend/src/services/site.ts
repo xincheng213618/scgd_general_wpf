@@ -24,6 +24,7 @@ import {
   WEB_CLIENT_HEADER_VALUE,
 } from './request.ts'
 import { encodeStoragePath } from '../utils/format.ts'
+import { createSessionSnapshotCache } from '../utils/sessionSnapshots.ts'
 
 function queryString(params: Record<string, string | number | undefined>) {
   const search = new URLSearchParams()
@@ -110,6 +111,8 @@ export function getBrowse(
   const path = subpath ? `/${encodeStoragePath(subpath)}` : ''
   return getJson<BrowsePayload>(`/api/site/browse${path}${queryString(params)}`, signal)
 }
+
+export const uploadContextSnapshots = createSessionSnapshotCache<UploadContext>()
 
 export function getUploadContext(signal?: AbortSignal) {
   return getJson<UploadContext>('/api/site/upload/context', signal)

@@ -29,12 +29,14 @@ import type {
   CreateUserPayload,
   UserAccount,
   UserAccountOrigin,
+  UserAccountPage,
   UserAccountStatus,
   UserBulkSecurityAction,
   UserPasswordState,
   UserRecoveryState,
   UserRole,
 } from '../types/admin'
+import { createSessionSnapshotCache } from '../utils/sessionSnapshots'
 import {
   ACCOUNT_PASSWORD_HELP,
   MAX_ACCOUNT_PASSWORD_LENGTH,
@@ -93,17 +95,27 @@ function confirmationRules(passwordField: string) {
   ]
 }
 
-export function UsersPage() {
-  const { message, modal } = App.useApp()
+const accountSnapshots = createSessionSnapshotCache<UserAccountPage>()
+
+export function UsersPage({ sessionScope }: { sessionScope: object | null }) {
   const [searchParams] = useSearchParams()
   const entryFilters = resolveUserListEntryFilters(searchParams)
+  // ProTable applies form initial values only when the table mounts.
+  return <UsersPageContent key={JSON.stringify(entryFilters)} entryFilters={entryFilters} sessionScope={sessionScope} />
+}
+
+function UsersPageContent({ entryFilters, sessionScope }: {
+  entryFilters: ReturnType<typeof resolveUserListEntryFilters>
+  sessionScope: object | null
+}) {
+  const { message, modal } = App.useApp()
   const actionRef = useRef<ActionType>(null)
   const [passwordTarget, setPasswordTarget] = useState<UserAccount | null>(null)
   const [profileTarget, setProfileTarget] = useState<UserAccount | null>(null)
   const [detailsTarget, setDetailsTarget] = useState<UserAccount | null>(null)
-  const resource = useTableResource(listUsers, actionRef)
+  const resource = useTableResource(listUsers, actionRef, { owner: sessionScope, snapshots: accountSnapshots })
   const summary = resource.data?.summary
-  const refreshAccounts = resource.reload
+  const refreshAccounts = resource.reloadAfterMutation
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([])
   const [bulkAction, setBulkAction] = useState<UserBulkSecurityAction | null>(null)
 

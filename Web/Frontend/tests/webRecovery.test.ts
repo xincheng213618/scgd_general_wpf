@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ApiRequestError, getJson } from '../src/services/request.ts'
-import { installChunkRecovery } from '../src/utils/chunkRecovery.ts'
+import { handleChunkFailureLocally, installChunkRecovery } from '../src/utils/chunkRecovery.ts'
 
 const devicesUrl = '/api/admin/stats/update-devices?page=1&pageSize=50'
 
@@ -28,6 +28,31 @@ test('chunk recovery leaves the import rejected and limits automatic reloads', (
   now += 60_000
   assert.equal(reportFailure(), true)
   assert.equal(reload.mock.callCount(), 2)
+})
+
+test('chunk recovery skips the rejection handled by a panel but reloads for an unrelated failure', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const browser = new EventTarget()
+  const reload = t.mock.fn()
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: Object.assign(browser, {
+      location: { reload },
+      sessionStorage: { getItem: () => null, setItem: () => {} },
+    }),
+  })
+  t.after(() => { Reflect.deleteProperty(globalThis, 'window') })
+  installChunkRecovery()
+
+  const handled = new TypeError('Panel chunk failed')
+  browser.dispatchEvent(Object.assign(new Event('vite:preloadError'), { payload: handled }))
+  await Promise.reject(handled).catch(handleChunkFailureLocally)
+  t.mock.timers.tick(0)
+  assert.equal(reload.mock.callCount(), 0)
+
+  browser.dispatchEvent(Object.assign(new Event('vite:preloadError'), { payload: new TypeError('Other chunk failed') }))
+  t.mock.timers.tick(0)
+  assert.equal(reload.mock.callCount(), 1)
 })
 
 test('an opted-in device query retries a gateway error with the same URL and signal', async (t) => {

@@ -1,13 +1,13 @@
 import { App as AntApp, ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
-import { Component, lazy, Suspense, useEffect, useState } from 'react'
+import { Component, lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { useAuthSession } from './hooks/useAuthSession'
 import { PublicLayout } from './layouts/PublicLayout'
 import { startWebVitals, trackPageView } from './services/webExperience'
 import type { UiDensity } from './types/admin'
-import { sessionAuthorizationKey } from './utils/permissions'
+import { sessionAuthorizationKey, sessionSnapshotKey } from './utils/permissions'
 import { devicesOverviewPath, isUpdateDeviceDetailPath, updateDeviceDetailPath } from './utils/updateDevices'
 
 const densityStorageKey = 'colorvision-web-density'
@@ -189,6 +189,8 @@ function useUiDensity() {
 function App() {
   const [density, setDensity] = useUiDensity()
   const { session, refreshSession } = useAuthSession()
+  const snapshotKey = sessionSnapshotKey(session)
+  const sessionScope = useMemo(() => snapshotKey ? {} : null, [snapshotKey])
 
   useEffect(() => {
     document.documentElement.dataset.density = density
@@ -230,7 +232,7 @@ function App() {
               <Route path="browse/*" element={<BrowsePage />} />
               <Route path="transfer" element={<TransferPage session={session} />} />
               <Route path="account" element={<AccountPage session={session} onSessionChanged={refreshSession} />} />
-              <Route path="feedback" element={<FeedbackPage session={session} />} />
+              <Route path="feedback" element={<FeedbackPage key={snapshotKey} session={session} sessionScope={sessionScope} />} />
               <Route path="transfer/share/:token" element={<TransferSharePage />} />
             </Route>
             <Route
@@ -243,7 +245,7 @@ function App() {
             />
             <Route path="/admin" element={adminLayout}>
               <Route index element={<Dashboard session={session} />} />
-              <Route path="publish" element={<PublishPage session={session} />} />
+              <Route path="publish" element={<PublishPage key={snapshotKey} session={session} sessionScope={sessionScope} />} />
               <Route path="files" element={<FilesPage />} />
               <Route path="cache" element={<CachePage session={session} />} />
               <Route path="jobs" element={<JobsPage session={session} />} />
@@ -254,15 +256,15 @@ function App() {
               <Route path="devices/:deviceId" element={<DeviceUpdateDetailPage session={session} />} />
               <Route path="operations/hosts" element={<OperationsPage />} />
               <Route path="benchmarks" element={<BenchmarksPage />} />
-              <Route path="feedback" element={<FeedbackPage session={session} />} />
+              <Route path="feedback" element={<FeedbackPage key={snapshotKey} session={session} sessionScope={sessionScope} />} />
               <Route path="activation" element={<ActivationPage />} />
-              <Route path="users" element={<UsersPage key={sessionAuthorizationKey(session)} />} />
+              <Route path="users" element={<UsersPage key={snapshotKey} sessionScope={sessionScope} />} />
               <Route path="login-security" element={<LoginSecurityPage key={sessionAuthorizationKey(session)} />} />
               <Route path="permissions" element={<PermissionsPage key={sessionAuthorizationKey(session)} onPermissionsChanged={refreshSession} />} />
               <Route path="api-keys" element={<ApiKeysPage key={sessionAuthorizationKey(session)} />} />
               <Route path="audit" element={<AuditPage key={sessionAuthorizationKey(session)} />} />
               <Route path="traffic" element={<TrafficPage />} />
-              <Route path="settings" element={<SettingsPage key={sessionAuthorizationKey(session)} density={density} setDensity={setDensity} />} />
+              <Route path="settings" element={<SettingsPage key={sessionAuthorizationKey(session)} density={density} setDensity={setDensity} sessionScope={sessionScope} />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

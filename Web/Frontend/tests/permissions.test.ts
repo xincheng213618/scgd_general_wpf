@@ -13,8 +13,10 @@ import {
   permissionUpdateSuccessMessage,
   reviewPermissionSelection,
   sessionAuthorizationKey,
+  sessionSnapshotKey,
   summarizePermissionChanges,
 } from '../src/utils/permissions.ts'
+import { createSessionSnapshotCache } from '../src/utils/sessionSnapshots.ts'
 import { devicesOverviewPath, isUpdateDeviceDetailPath, updateDeviceDetailPath } from '../src/utils/updateDevices.ts'
 
 test('registered users can enter the admin area with default role permissions', () => {
@@ -253,6 +255,35 @@ test('authorization keys change only when account capabilities change', () => {
   assert.equal(first, equivalent)
   assert.notEqual(first, reduced)
   assert.equal(sessionAuthorizationKey({ authenticated: false }), '')
+})
+
+test('snapshot keys isolate a new login for the same account', () => {
+  const session = { authenticated: true, username: 'operator', permissions: ['admin:access'], csrf_token: 'first-token' }
+  assert.equal(sessionSnapshotKey(session), sessionSnapshotKey({ ...session }))
+  assert.notEqual(sessionSnapshotKey(session), sessionSnapshotKey({ ...session, csrf_token: 'new-token' }))
+  assert.notEqual(sessionSnapshotKey(session), sessionSnapshotKey({ ...session, permissions: [] }))
+  assert.equal(sessionSnapshotKey({ authenticated: false, csrf_token: 'guest-token' }), '')
+})
+
+test('snapshot invalidation notifies the current reader and rejects stale responses', () => {
+  const snapshots = createSessionSnapshotCache<string>()
+  const owner = {}
+  const other = {}
+  const obsoleteRead = snapshots.getRevision(owner)
+  snapshots.set(owner, 'before', 'selected')
+  snapshots.set(other, 'other session', 'selected')
+  let notified = 0
+  const unsubscribe = snapshots.subscribe(owner, () => { notified += 1 })
+
+  snapshots.clear(owner)
+  assert.equal(notified, 1)
+  assert.equal(snapshots.get(owner, 'selected'), undefined)
+  assert.equal(snapshots.set(owner, 'late', 'selected', obsoleteRead), undefined)
+  assert.equal(snapshots.get(other, 'selected')?.data, 'other session')
+  assert.equal(snapshots.set(owner, 'after', 'selected', snapshots.getRevision(owner))?.data, 'after')
+  unsubscribe()
+  snapshots.clear(owner)
+  assert.equal(notified, 1)
 })
 
 test('permission changes identify removals that can lock users out of administration', () => {

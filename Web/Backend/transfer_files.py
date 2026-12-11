@@ -6,6 +6,7 @@ import re
 import shutil
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -257,19 +258,35 @@ def _load_transfer_share(metadata_path: Path) -> TransferShare:
     return _share_from_payload(payload)
 
 
-def _find_transfer_share(root: Path, filename: str) -> TransferShare | None:
+def _iter_transfer_shares(root: Path) -> Iterator[TransferShare]:
     share_root = _share_root(root)
     if not share_root.is_dir():
-        return None
-    name_key = filename.casefold()
+        return
     for metadata_path in share_root.glob("*.json"):
         try:
             share = _load_transfer_share(metadata_path)
-        except TransferFileError:
+        except (TransferFileError, UnicodeError):
             continue
-        if share.filename.casefold() == name_key:
-            return share
-    return None
+        yield share
+
+
+def _find_transfer_share(root: Path, filename: str) -> TransferShare | None:
+    name_key = filename.casefold()
+    return next((share for share in _iter_transfer_shares(root) if share.filename.casefold() == name_key), None)
+
+
+def _require_transfer_share_target(root: Path, filename: str) -> Path:
+    target = resolve_transfer_file(root, filename)
+    if not target.is_file():
+        raise TransferFileError("File not found", 404)
+    return target
+
+
+def _create_transfer_share(root: Path, filename: str, *, expires_at: float = 0.0) -> TransferShare:
+    token = uuid4().hex
+    share = TransferShare(token=token, filename=filename, created_at=time.time(), expires_at=expires_at)
+    _write_transfer_share(_share_path(root, token), share)
+    return share
 
 
 def get_or_create_transfer_share(
@@ -278,10 +295,7 @@ def get_or_create_transfer_share(
     *,
     expires_at: float | None = None,
 ) -> TransferShare:
-    name = validate_transfer_filename(filename)
-    target = resolve_transfer_file(root, name)
-    if not target.is_file():
-        raise TransferFileError("File not found", 404)
+    name = _require_transfer_share_target(root, filename).name
     effective_expiry = None if expires_at is None else max(0.0, float(expires_at or 0.0))
 
     with _share_lock:
@@ -292,15 +306,7 @@ def get_or_create_transfer_share(
                 _write_transfer_share(_share_path(root, existing.token), existing)
             return existing
 
-        token = uuid4().hex
-        share = TransferShare(
-            token=token,
-            filename=name,
-            created_at=time.time(),
-            expires_at=effective_expiry or 0.0,
-        )
-        _write_transfer_share(_share_path(root, token), share)
-        return share
+        return _create_transfer_share(root, name, expires_at=effective_expiry or 0.0)
 
 
 def _share_record(root: Path, share: TransferShare) -> TransferShareRecord:
@@ -359,7 +365,7 @@ def list_transfer_files(root: Path) -> list[TransferFileRecord]:
         raise TransferFileError("Transfer path is not a directory", 500)
 
     current_time = time.time()
-    records: list[TransferFileRecord] = []
+    entries = []
     for entry in sorted(root.iterdir(), key=lambda item: item.name.lower()):
         if not entry.is_file() or entry.name.startswith(".") or entry.name.endswith(".uploading"):
             continue
@@ -367,24 +373,42 @@ def list_transfer_files(root: Path) -> list[TransferFileRecord]:
             stat = entry.stat()
         except OSError:
             continue
-        modified, modified_display = _format_timestamp(stat.st_mtime)
-        share = get_or_create_transfer_share(root, entry.name)
-        # Keep expiry metadata so a later listing cannot recreate a permanent share.
-        if share.expires_at > 0 and current_time >= share.expires_at:
-            continue
-        expires_at = _format_timestamp(share.expires_at)[0] if share.expires_at > 0 else None
-        records.append(
-            TransferFileRecord(
-                name=entry.name,
-                size=stat.st_size,
-                modified=modified,
-                modified_display=modified_display,
-                download_url=f"/api/transfer/files/{quote(entry.name)}",
-                share_url=share.share_url,
-                expires_at=expires_at,
-                temporary=share.expires_at > 0,
+        entries.append((entry.name, stat))
+    if not entries:
+        return []
+
+    records: list[TransferFileRecord] = []
+    with _share_lock:
+        shares_by_name: dict[str, TransferShare] | None = None
+        for filename, stat in entries:
+            name = _require_transfer_share_target(root, filename).name
+            if shares_by_name is None:
+                shares_by_name = {}
+                for share in _iter_transfer_shares(root):
+                    shares_by_name.setdefault(share.filename.casefold(), share)
+            key = name.casefold()
+            share = shares_by_name.get(key)
+            if share is None:
+                share = _create_transfer_share(root, name)
+                shares_by_name[key] = share
+
+            # Keep expiry metadata so a later listing cannot recreate a permanent share.
+            if share.expires_at > 0 and current_time >= share.expires_at:
+                continue
+            modified, modified_display = _format_timestamp(stat.st_mtime)
+            expires_at = _format_timestamp(share.expires_at)[0] if share.expires_at > 0 else None
+            records.append(
+                TransferFileRecord(
+                    name=filename,
+                    size=stat.st_size,
+                    modified=modified,
+                    modified_display=modified_display,
+                    download_url=f"/api/transfer/files/{quote(filename)}",
+                    share_url=share.share_url,
+                    expires_at=expires_at,
+                    temporary=share.expires_at > 0,
+                )
             )
-        )
     return records
 
 
