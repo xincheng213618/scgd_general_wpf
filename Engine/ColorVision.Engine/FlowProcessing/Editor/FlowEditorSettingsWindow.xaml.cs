@@ -25,12 +25,12 @@ public partial class FlowEditorSettingsWindow : Window
 
     private readonly PropertyEditSession session;
     private readonly FlowEditorSettings settings;
-    private readonly FlowViewPreferenceStore viewPreferences;
+    private readonly FlowDisplayPreferenceStore viewPreferences;
 
-    internal FlowEditorSettingsWindow(FlowEditorSettings settings, FlowViewPreferenceStore? viewPreferences = null)
+    internal FlowEditorSettingsWindow(FlowEditorSettings settings, FlowDisplayPreferenceStore? viewPreferences = null)
     {
         this.settings = settings;
-        this.viewPreferences = viewPreferences ?? FlowViewPreferenceStore.Default;
+        this.viewPreferences = viewPreferences ?? FlowDisplayPreferenceStore.Default;
         session = PropertyEditSession.Create(settings, PropertyEditorEditMode.Immediate);
         InitializeComponent();
         this.ApplyCaption();

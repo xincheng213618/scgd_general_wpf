@@ -489,7 +489,7 @@ namespace ColorVision.Engine.FlowProcessing
             _runtimeSelectionInitialized = true;
             _executionSession.AdoptSavedCanvas(created);
             SetDocumentBaseline(created.Value);
-            EditorCanvas.SetFlowDocumentViewKey(FlowViewPreferenceStore.TemplateKey(created.Value), carryExplicitChoice: true);
+            EditorCanvas.SetFlowDocumentViewKey(FlowDisplayPreferenceStore.TemplateKey(created.Value), carryExplicitChoice: true);
             STNodeEditorMain.MarkSaved();
             return true;
         }
@@ -733,7 +733,7 @@ namespace ColorVision.Engine.FlowProcessing
             RefreshStandaloneStartNodeSelection();
             STNodeEditorMain.ClearHistory();
             UpdateStandaloneWindowTitle(Path.GetFileName(filePath));
-            FitLoadedFlowToViewport(FlowViewPreferenceStore.FileKey(filePath));
+            FitLoadedFlowToViewport(FlowDisplayPreferenceStore.FileKey(filePath));
         }
 
         public void OpenStandaloneFlowParam(FlowParam flowParam, bool saveToTemplate)
@@ -783,7 +783,7 @@ namespace ColorVision.Engine.FlowProcessing
             RefreshStandaloneStartNodeSelection();
             STNodeEditorMain.ClearHistory();
             UpdateStandaloneWindowTitle(flowParam.Name);
-            FitLoadedFlowToViewport(FlowViewPreferenceStore.TemplateKey(flowParam));
+            FitLoadedFlowToViewport(FlowDisplayPreferenceStore.TemplateKey(flowParam));
         }
 
         public bool HasStandaloneChanges()
@@ -937,7 +937,7 @@ namespace ColorVision.Engine.FlowProcessing
             _standaloneFileContentHash = savedHash;
             _standaloneFlowParam = null;
             _standaloneDocumentName = Path.GetFileName(destination);
-            EditorCanvas.SetFlowDocumentViewKey(FlowViewPreferenceStore.FileKey(destination), carryExplicitChoice: true);
+            EditorCanvas.SetFlowDocumentViewKey(FlowDisplayPreferenceStore.FileKey(destination), carryExplicitChoice: true);
             UpdateStandaloneWindowTitle(_standaloneDocumentName);
             return true;
         }

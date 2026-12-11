@@ -1,5 +1,4 @@
 ﻿using ColorVision.Engine.Services.PhyCameras;
-using ColorVision.Engine.Services.PhySpectrums;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Terminal;
 using ColorVision.Themes;
@@ -38,6 +37,7 @@ namespace ColorVision.Engine.Services
         public WindowService()
         {
             InitializeComponent();
+            PropertyEditorHelper.ConfigureCommandPanel(StackPanelShow, nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand), dense: true);
             this.ApplyCaption();
         }
 
@@ -193,13 +193,6 @@ namespace ColorVision.Engine.Services
 
             DevicesList.SelectedItem = device;
             DevicesList.ScrollIntoView(device);
-        }
-
-        private void ButtonPhySpectrumManager_Click(object sender, RoutedEventArgs e)
-        {
-            var device = DevicesList.SelectedItem as DeviceSpectrum;
-            int port = device != null && int.TryParse(device.Config.ComPort, out int parsed) ? parsed : 0;
-            new PhySpectrumManagerWindow(device?.Config.SN, port) { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
         }
 
     }

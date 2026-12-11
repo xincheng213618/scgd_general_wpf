@@ -66,6 +66,12 @@
   <data name="Engine_Msg_ConfirmDeleteTitle" xml:space="preserve">
     <value>确认删除</value>
   </data>
+  <data name="DeviceDelete_ConfirmationTitle" xml:space="preserve">
+    <value>确认删除设备</value>
+  </data>
+  <data name="DeviceDelete_ConfirmationMessage" xml:space="preserve">
+    <value>确定删除以下设备吗？&#10;{0}&#10;&#10;删除后，该设备的配置将从当前配置库中移除。</value>
+  </data>
   <data name="Engine_Msg_ConfirmResetDatabase" xml:space="preserve">
     <value>确定要重置数据库吗？将删除数据库文件并重新创建。此操作不可恢复。</value>
   </data>
@@ -5113,10 +5119,10 @@
   <data name="Flow_ViewSelector_ShowList" xml:space="preserve"><value>切换到列表视图</value></data>
   <data name="Flow_ViewSelector_ShowGraph" xml:space="preserve"><value>切换到图形视图</value></data>
   <data name="Flow_ViewReset_Heading" xml:space="preserve"><value>流程显示</value></data>
-  <data name="Flow_ViewReset_Description" xml:space="preserve"><value>按复杂度设置时，简单流程默认显示列表。两项操作都会清除本机记住的流程视图，之后仍可逐个切换。</value></data>
-  <data name="Flow_ViewReset_Adaptive" xml:space="preserve"><value>按复杂度恢复默认</value></data>
-  <data name="Flow_ViewReset_Graph" xml:space="preserve"><value>统一使用节点图</value></data>
-  <data name="Flow_ViewReset_AdaptiveSuccess" xml:space="preserve"><value>已按复杂度重置所有流程视图。</value></data>
+  <data name="Flow_ViewReset_Description" xml:space="preserve"><value>流程默认显示节点图。启用按复杂度自动选择后，简单流程会显示为列表。两项操作都会清除已保存的单个流程视图选择，之后仍可逐个切换。</value></data>
+  <data name="Flow_ViewReset_Adaptive" xml:space="preserve"><value>按复杂度自动选择</value></data>
+  <data name="Flow_ViewReset_Graph" xml:space="preserve"><value>恢复为默认节点图</value></data>
+  <data name="Flow_ViewReset_AdaptiveSuccess" xml:space="preserve"><value>已启用按复杂度自动选择流程视图。</value></data>
   <data name="Flow_ViewReset_GraphSuccess" xml:space="preserve"><value>已将节点图设为所有流程的默认视图。</value></data>
   <data name="Flow_ViewReset_Failed" xml:space="preserve"><value>无法重置流程视图，请重试。</value></data>
   <data name="CameraMotor_ConfirmVidSpeedWrite" xml:space="preserve"><value>是否将以下速度配置写入 {0} 上的驱动器？&#10;选择“否”将继续使用驱动器当前值。&#10;&#10;驱动器当前值 → ColorVision 配置值</value></data>

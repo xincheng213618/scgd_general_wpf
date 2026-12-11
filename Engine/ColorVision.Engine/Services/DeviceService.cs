@@ -16,6 +16,7 @@ using SqlSugar;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -522,6 +523,15 @@ namespace ColorVision.Engine.Services
 
         public override void Delete() => DeleteOwnedResource(DeleteWithConfirmation);
 
+        private protected override bool ShowDeleteConfirmation(Window? owner)
+        {
+            string identity = string.Join(" · ", new[] { Name, Code }
+                .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.Ordinal));
+            string message = string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("DeviceDelete_ConfirmationMessage"), identity);
+            return MessageBox1.Show(owner, message, EngineLocalization.Get("DeviceDelete_ConfirmationTitle"),
+                MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
+        }
+
         internal bool DeleteWithConfirmation(Func<bool> confirm)
         {
             DemandDeleteAccess();
@@ -635,12 +645,13 @@ namespace ColorVision.Engine.Services
                     MessageBox.Show(Properties.Resources.ImportException, "ColorVision");
             });
 
-            PropertyCommand = new RelayCommand((e) =>
+            PropertyCommand = new RelayCommand(parameter =>
             {
-                new DevicePropertyWindow(Name, Code, GetDeviceInfo())
+                Window? owner = parameter as Window ?? Application.Current.GetActiveWindow();
+                new DevicePropertyWindow(Name, Code, GetDeviceInfo(), DeleteCommand)
                 {
-                    Owner = Application.Current.GetActiveWindow(),
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner
+                    Owner = owner,
+                    WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner
                 }.ShowDialog();
             });
             AskCopilotCommand = new RelayCommand(_ => AskCopilotAboutDevice());

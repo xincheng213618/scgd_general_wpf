@@ -1658,6 +1658,12 @@
   <data name="Engine_Msg_ConfirmDeleteTitle" xml:space="preserve">
     <value>確認刪除</value>
   </data>
+  <data name="DeviceDelete_ConfirmationTitle" xml:space="preserve">
+    <value>確認刪除裝置</value>
+  </data>
+  <data name="DeviceDelete_ConfirmationMessage" xml:space="preserve">
+    <value>確定刪除以下裝置嗎？&#10;{0}&#10;&#10;刪除後，該裝置的設定將從目前的設定庫中移除。</value>
+  </data>
   <data name="Engine_Msg_ConfirmResetDatabase" xml:space="preserve">
     <value>確定要重置資料庫嗎？將刪除資料庫檔案並重新建立。此操作不可恢復。</value>
   </data>
@@ -8672,10 +8678,10 @@
   <data name="Flow_ViewSelector_ShowList" xml:space="preserve"><value>切換至清單檢視</value></data>
   <data name="Flow_ViewSelector_ShowGraph" xml:space="preserve"><value>切換至圖形檢視</value></data>
   <data name="Flow_ViewReset_Heading" xml:space="preserve"><value>流程顯示</value></data>
-  <data name="Flow_ViewReset_Description" xml:space="preserve"><value>依複雜度設定時，簡單流程預設顯示清單。兩項操作都會清除本機記住的流程檢視，之後仍可逐一切換。</value></data>
-  <data name="Flow_ViewReset_Adaptive" xml:space="preserve"><value>依複雜度恢復預設</value></data>
-  <data name="Flow_ViewReset_Graph" xml:space="preserve"><value>統一使用節點圖</value></data>
-  <data name="Flow_ViewReset_AdaptiveSuccess" xml:space="preserve"><value>已依複雜度重設所有流程檢視。</value></data>
+  <data name="Flow_ViewReset_Description" xml:space="preserve"><value>流程預設顯示節點圖。啟用依複雜度自動選擇後，簡單流程會顯示為清單。兩項操作都會清除已儲存的個別流程檢視選擇，之後仍可逐一切換。</value></data>
+  <data name="Flow_ViewReset_Adaptive" xml:space="preserve"><value>依複雜度自動選擇</value></data>
+  <data name="Flow_ViewReset_Graph" xml:space="preserve"><value>恢復為預設節點圖</value></data>
+  <data name="Flow_ViewReset_AdaptiveSuccess" xml:space="preserve"><value>已啟用依複雜度自動選擇流程檢視。</value></data>
   <data name="Flow_ViewReset_GraphSuccess" xml:space="preserve"><value>已將節點圖設為所有流程的預設檢視。</value></data>
   <data name="Flow_ViewReset_Failed" xml:space="preserve"><value>無法重設流程檢視，請重試。</value></data>
   <data name="CameraMotor_ConfirmVidSpeedWrite" xml:space="preserve"><value>是否將以下速度設定寫入 {0} 上的驅動器？&#10;選擇「否」將繼續使用驅動器目前的設定。&#10;&#10;驅動器目前值 → ColorVision 設定值</value></data>

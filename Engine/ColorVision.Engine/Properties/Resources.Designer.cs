@@ -7112,7 +7112,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 按复杂度恢复默认 的本地化字符串。
+        ///   查找类似 按复杂度自动选择 的本地化字符串。
         /// </summary>
         public static string Flow_ViewReset_Adaptive {
             get {
@@ -7121,7 +7121,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 已按复杂度重置所有流程视图。 的本地化字符串。
+        ///   查找类似 已启用按复杂度自动选择流程视图。 的本地化字符串。
         /// </summary>
         public static string Flow_ViewReset_AdaptiveSuccess {
             get {
@@ -7130,7 +7130,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 按复杂度设置时，简单流程默认显示列表。两项操作都会清除本机记住的流程视图，之后仍可逐个切换。 的本地化字符串。
+        ///   查找类似 流程默认显示节点图。启用按复杂度自动选择后，简单流程会显示为列表。两项操作都会清除已保存的单个流程视图选择，之后仍可逐个切换。 的本地化字符串。
         /// </summary>
         public static string Flow_ViewReset_Description {
             get {
@@ -7148,7 +7148,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 统一使用节点图 的本地化字符串。
+        ///   查找类似 恢复为默认节点图 的本地化字符串。
         /// </summary>
         public static string Flow_ViewReset_Graph {
             get {

@@ -47,12 +47,15 @@ namespace ColorVision.Engine.Services
 
             bool ConfirmDeletion()
             {
-                bool accepted = MessageBox1.Show(owner, Properties.Resources.AvoidDeletionUnlessNecessary, "ColorVision", MessageBoxButton.OKCancel)
-                    == MessageBoxResult.OK;
+                bool accepted = ShowDeleteConfirmation(owner);
                 confirmed = accepted;
                 return accepted;
             }
         }
+
+        private protected virtual bool ShowDeleteConfirmation(Window? owner) =>
+            MessageBox1.Show(owner, Properties.Resources.AvoidDeletionUnlessNecessary, "ColorVision", MessageBoxButton.OKCancel)
+                == MessageBoxResult.OK;
 
         [CommandDisplay("Delete", CommandType = CommandType.Highlighted, Order = 99999, CategoryOrder = 4)]
         [Category("MaintenanceDiagnostics")]

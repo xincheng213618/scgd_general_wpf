@@ -105,13 +105,18 @@ namespace ColorVision.Engine.Services.PhyCameras
         private Task _pendingStatusScan = Task.CompletedTask;
 
         public static PhyCameraManagerWindowConfig Config  => ConfigService.Instance.GetRequiredService<PhyCameraManagerWindowConfig>();
-        public PhyCameraManagerWindow()
+        public PhyCameraManagerWindow() : this(restoreWindowPlacement: true)
+        {
+        }
+
+        internal PhyCameraManagerWindow(bool restoreWindowPlacement)
         {
             _deviceChangeTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
             _deviceChangeTimer.Tick += DeviceChangeTimer_Tick;
             InitializeComponent();
             this.ApplyCaption();
-            Config.SetWindow(this);
+            if (restoreWindowPlacement)
+                Config.SetWindow(this);
         }
 
 

@@ -211,6 +211,7 @@
         <Setter Property="Content" Value="&#xE946;"/>
         <Setter Property="ToolTip" Value="{display:DisplayText Key='操作'}"/>
         <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+        <Setter Property="CommandParameter" Value="{Binding RelativeSource={RelativeSource AncestorType={x:Type Window}}}"/>
     </Style>
 
     <Style x:Key="ToggleButtonDefault" TargetType="{x:Type ToggleButton}">

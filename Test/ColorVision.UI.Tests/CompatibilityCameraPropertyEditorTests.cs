@@ -5,6 +5,7 @@ using ColorVision.Engine.PropertyEditor;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Templates.AutoExpTimeParam;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
+using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates;
@@ -21,15 +22,53 @@ using ST.Library.UI.NodeEditor;
 using System.Collections;
 using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class CompatibilityCameraPropertyEditorTests
 {
+    [Fact]
+    public void DeviceCommandPanelExcludesPhysicalSpectrumManagerOnlyInTheConfiguredHost() => WpfTestHost.Invoke(() =>
+    {
+        using var resources = new EditorResources();
+        var spectrum = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
+        spectrum.EditCommand = new ColorVision.Common.MVVM.RelayCommand(_ => { });
+        spectrum.OpenPhysicalSpectrumManagerCommand = new ColorVision.Common.MVVM.RelayCommand(_ => { });
+        spectrum.OpenSpectrumDriverToolCommand = new ColorVision.Common.MVVM.RelayCommand(_ => { });
+        using var info = new InfoSpectrum(spectrum);
+        var commands = Assert.IsType<UniformGrid>(info.FindName("CommandGrid"));
+
+        var host = new Grid();
+        PropertyEditorHelper.ConfigureCommandPanel(host, nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand), dense: true);
+        host.Children.Add(info);
+        var commandRows = GetCommandRows();
+        Assert.Equal([nameof(DeviceSpectrum.EditCommand), nameof(DeviceSpectrum.OpenSpectrumDriverToolCommand)], CommandNames(commandRows));
+        var size = new Size(410, 240);
+        host.Measure(size);
+        host.Arrange(new Rect(size));
+        host.UpdateLayout();
+        Assert.Equal(2, commandRows.ColumnDefinitions.Count);
+
+        host.Children.Remove(info);
+        Assert.Equal([nameof(DeviceSpectrum.EditCommand), nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand),
+            nameof(DeviceSpectrum.OpenSpectrumDriverToolCommand)], CommandNames(GetCommandRows()));
+
+        Grid GetCommandRows()
+        {
+            var groups = Assert.IsType<StackPanel>(Assert.Single(commands.Children));
+            var section = Assert.IsType<Border>(Assert.Single(groups.Children));
+            return Assert.IsType<StackPanel>(section.Child).Children.OfType<Grid>().Single();
+        }
+
+        static string[] CommandNames(Grid rows) => rows.Children.OfType<Button>().Select(button => ((PropertyInfo)button.Tag).Name).ToArray();
+    });
+
     [Fact]
     public void PoiCctWaveDisplaysFixedReadOnlyText() => WpfTestHost.Invoke(() =>
     {

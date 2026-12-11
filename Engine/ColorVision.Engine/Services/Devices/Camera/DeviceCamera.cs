@@ -113,7 +113,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             OpenPhyCameraMangerCommand = new RelayCommand(a =>
             {
-                if (AccessControl.Evaluate("physical-camera.manage", PermissionMode.Administrator, Code).Allowed) OpenPhyCameraManger();
+                if (AccessControl.Evaluate("physical-camera.manage", PermissionMode.Administrator, Code).Allowed) ShowPhyCameraManager(a as Window);
             }, _ => AccessControl.Evaluate("physical-camera.manage", PermissionMode.Administrator, Code).Allowed);
             EditPhyCameraConfigCommand = new RelayCommand(_ => PhyCamera?.EditCommand.Execute(null),
                 _ => PhyCamera?.CanConfigure == true);
@@ -281,7 +281,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public RelayCommand EditPhyCameraConfigCommand { get; set; }
 
         [RequiresPermission(PermissionMode.Administrator, ActionId = "physical-camera.manage")]
-        public void OpenPhyCameraManger()
+        public void OpenPhyCameraManger() => ShowPhyCameraManager(null);
+
+        private void ShowPhyCameraManager(Window? host)
         {
             AccessControl.Demand("physical-camera.manage", PermissionMode.Administrator, Code);
             if (PhyCamera != null)
@@ -292,11 +294,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 }
                 PhyCamera.IsSelected = true;
             }
-            else
+            var manager = new PhyCameraManagerWindow(restoreWindowPlacement: host == null)
             {
-            }
-            PhyCameraManagerWindow phyCameraManager = new PhyCameraManagerWindow() { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            phyCameraManager.ShowDialog();
+                Owner = host ?? Application.Current.GetActiveWindow(),
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            manager.ShowDialog();
         }
 
         [Browsable(false)]

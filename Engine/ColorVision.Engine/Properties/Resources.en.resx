@@ -2692,6 +2692,12 @@ Please close camera or other programs using this serial port, or check device co
   <data name="Engine_Msg_ConfirmDeleteTitle" xml:space="preserve">
     <value>Confirm Delete</value>
   </data>
+  <data name="DeviceDelete_ConfirmationTitle" xml:space="preserve">
+    <value>Confirm Device Deletion</value>
+  </data>
+  <data name="DeviceDelete_ConfirmationMessage" xml:space="preserve">
+    <value>Delete this device?&#10;{0}&#10;&#10;Its configuration will be removed from the current configuration store.</value>
+  </data>
   <data name="Engine_Msg_ConfirmResetDatabase" xml:space="preserve">
     <value>Are you sure you want to reset the database? The database file will be deleted and recreated. This action cannot be undone.</value>
   </data>
@@ -7704,10 +7710,10 @@ Continue investigating with the original error below.</value></data>
   <data name="Flow_ViewSelector_ShowList" xml:space="preserve"><value>Switch to list view</value></data>
   <data name="Flow_ViewSelector_ShowGraph" xml:space="preserve"><value>Switch to graph view</value></data>
   <data name="Flow_ViewReset_Heading" xml:space="preserve"><value>Flow view</value></data>
-  <data name="Flow_ViewReset_Description" xml:space="preserve"><value>With defaults based on complexity, simple flows open as lists. Both actions clear saved view choices on this computer. You can still switch views for individual flows.</value></data>
-  <data name="Flow_ViewReset_Adaptive" xml:space="preserve"><value>Reset by complexity</value></data>
-  <data name="Flow_ViewReset_Graph" xml:space="preserve"><value>Use node graphs for all</value></data>
-  <data name="Flow_ViewReset_AdaptiveSuccess" xml:space="preserve"><value>All flow views were reset based on complexity.</value></data>
+  <data name="Flow_ViewReset_Description" xml:space="preserve"><value>Flows open in the node graph by default. If you enable automatic selection by complexity, simple flows open as lists. Both actions clear saved choices for individual flows. You can still switch views for each flow.</value></data>
+  <data name="Flow_ViewReset_Adaptive" xml:space="preserve"><value>Automatically choose by complexity</value></data>
+  <data name="Flow_ViewReset_Graph" xml:space="preserve"><value>Restore default node graph</value></data>
+  <data name="Flow_ViewReset_AdaptiveSuccess" xml:space="preserve"><value>Flow views are now selected automatically by complexity.</value></data>
   <data name="Flow_ViewReset_GraphSuccess" xml:space="preserve"><value>The node graph is now the default view for all flows.</value></data>
   <data name="Flow_ViewReset_Failed" xml:space="preserve"><value>Could not reset flow views. Try again.</value></data>
   <data name="CameraMotor_ConfirmVidSpeedWrite" xml:space="preserve"><value>Write these speed settings to the drive on {0}?&#10;Select No to continue using the current drive settings.&#10;&#10;Current drive value → ColorVision setting</value></data>

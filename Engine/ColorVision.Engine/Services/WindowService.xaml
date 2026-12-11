@@ -5,17 +5,17 @@
         xmlns:engine="clr-namespace:ColorVision.Engine"
         xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
         Title="{x:Static properties:Resources.WindowServiceTitle}"
-        Height="680" Width="1040" MinHeight="520" MinWidth="820"
+        Height="510" Width="800" MinHeight="400" MinWidth="640"
         FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
         UseLayoutRounding="True" Background="{DynamicResource GlobalBackground}"
         Initialized="Window_Initialized" Loaded="Window_Loaded">
     <Window.Resources>
         <Style x:Key="NavButton" TargetType="Button">
             <Setter Property="Margin" Value="0,0,6,0"/>
-            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="Padding" Value="10,5"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="MinHeight" Value="30"/>
             <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
             <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
@@ -142,40 +142,29 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <Grid Margin="20,16,20,20">
+    <Grid Margin="12,10,12,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Grid Margin="0,0,0,16">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button x:Name="CreateDeviceButton" Style="{StaticResource CreateButton}" Click="ButtonCreateDevice_Click"
-                        Content="{x:Static properties:Resources.CreateDevice}"/>
-                <Button x:Name="ConfigureDataPathButton" Style="{StaticResource NavButton}" Click="ConfigureDataPath_Click"
-                        Content="{engine:EngineLang DeviceDataPathConfigure}"/>
-                <Button Style="{StaticResource NavButton}" Click="ButtonPhyCameraManager_Click">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" Text="&#xE722;"/>
-                        <TextBlock Text="{x:Static properties:Resources.PhysicalCameraManager}"/>
-                    </StackPanel>
-                </Button>
-                <Button Style="{StaticResource NavButton}" Click="ButtonPhySpectrumManager_Click">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" Text="&#xE9D9;"/>
-                        <TextBlock Text="{x:Static properties:Resources.PhysicalSpectrumManager}"/>
-                    </StackPanel>
-                </Button>
-            </WrapPanel>
-            <TextBlock Text="{x:Static properties:Resources.WindowServiceTitle}" FontSize="22" FontWeight="SemiBold"
-                       Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center" Margin="0,0,16,0"/>
-        </Grid>
+        <WrapPanel Margin="0,0,0,10" VerticalAlignment="Center">
+            <Button x:Name="CreateDeviceButton" Style="{StaticResource CreateButton}" Click="ButtonCreateDevice_Click"
+                    Content="{x:Static properties:Resources.CreateDevice}"/>
+            <Button x:Name="ConfigureDataPathButton" Style="{StaticResource NavButton}" Click="ConfigureDataPath_Click"
+                    Content="{engine:EngineLang DeviceDataPathConfigure}"/>
+            <Button Style="{StaticResource NavButton}" Click="ButtonPhyCameraManager_Click">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource IconText}" Text="&#xE722;"/>
+                    <TextBlock Text="{x:Static properties:Resources.PhysicalCameraManager}"/>
+                </StackPanel>
+            </Button>
+        </WrapPanel>
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="300" MinWidth="240"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="*" MinWidth="420"/>
+                <ColumnDefinition Width="200" MinWidth="150"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="*" MinWidth="360"/>
             </Grid.ColumnDefinitions>
             <Border Style="{StaticResource PaneBorder}">
                 <Grid>
@@ -184,9 +173,9 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <TextBlock Text="{x:Static properties:Resources.Device}" Style="{StaticResource PaneHeaderText}"
-                               Margin="14,12,12,10"/>
+                               Margin="10,8,10,6"/>
                     <ListBox x:Name="DevicesList" Grid.Row="1" SelectionChanged="DevicesList_SelectionChanged"
-                             Margin="8,0,8,8" Padding="0" Background="Transparent" BorderThickness="0"
+                             Margin="6,0,6,6" Padding="0" Background="Transparent" BorderThickness="0"
                              Foreground="{DynamicResource GlobalTextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              ItemContainerStyle="{StaticResource DeviceListItem}" AutomationProperties.Name="{x:Static properties:Resources.Device}">
                         <ListBox.ContextMenu>
@@ -202,24 +191,29 @@
                     </ListBox>
                 </Grid>
             </Border>
-            <GridSplitter Grid.Column="1" Width="12" HorizontalAlignment="Stretch" Background="Transparent"/>
-            <Border Grid.Column="2" Style="{StaticResource PaneBorder}" Padding="16">
+            <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent"/>
+            <Border Grid.Column="2" Style="{StaticResource PaneBorder}" Padding="10">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <StackPanel x:Name="DetailHeader" Margin="3,0,3,14">
-                        <TextBlock x:Name="DetailTitle" Text="{Binding Name}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="DetailSubtitle" FontSize="12" Margin="0,4,0,0" Opacity="0.65"
-                                   Foreground="{DynamicResource GlobalTextBrush}" TextWrapping="Wrap"/>
-                    </StackPanel>
+                    <Grid x:Name="DetailHeader" Margin="2,0,2,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontSize="16" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="DetailSubtitle" Grid.Column="1" FontSize="12" Margin="10,0,0,0" MaxWidth="170"
+                                   Opacity="0.65" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                    </Grid>
                     <Grid x:Name="StackPanelShow" Grid.Row="1"/>
                 </Grid>
             </Border>
         </Grid>
-        <WrapPanel Grid.Row="2" Margin="0,12,0,0" VerticalAlignment="Center">
+        <WrapPanel Grid.Row="2" Margin="0,8,0,0" VerticalAlignment="Center">
             <Label Target="{Binding ElementName=ConfigurationSourceSelector}" VerticalAlignment="Center"
                    Content="{engine:EngineLang WorkstationSourceNext}"/>
             <ComboBox x:Name="ConfigurationSourceSelector" MinWidth="145" VerticalAlignment="Center" SelectedValuePath="Tag">

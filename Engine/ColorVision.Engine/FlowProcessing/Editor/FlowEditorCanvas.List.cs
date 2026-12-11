@@ -34,11 +34,11 @@ public partial class FlowEditorCanvas
     private Popup? _flowStepPicker;
     private string? _flowDocumentViewKey;
     private bool? _flowDocumentViewChoice;
-    private FlowViewPreferenceStore _flowViewPreferences = FlowViewPreferenceStore.Default;
+    private FlowDisplayPreferenceStore _flowViewPreferences = FlowDisplayPreferenceStore.Default;
 
     internal bool IsListView { get; private set; }
     internal FlowNodeContextMenuService? NodeContextMenus { get; set; }
-    internal FlowViewPreferenceStore FlowViewPreferences
+    internal FlowDisplayPreferenceStore FlowViewPreferences
     {
         get => _flowViewPreferences;
         set

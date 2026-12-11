@@ -55,4 +55,15 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style x:Key="PropertyEditorCommandSection.Dense" TargetType="Border" BasedOn="{StaticResource PropertyEditorCommandSection}">
+        <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+    <Style x:Key="PropertyEditorCommandHeading.Dense" TargetType="TextBlock" BasedOn="{StaticResource PropertyEditorCommandHeading}">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Margin" Value="3,0,3,4" />
+    </Style>
+    <Style x:Key="PropertyEditorCommandButton.Dense" TargetType="Button" BasedOn="{StaticResource PropertyEditorCommandButton}">
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="Padding" Value="8,4" />
+    </Style>
 </ResourceDictionary>

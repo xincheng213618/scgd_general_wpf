@@ -13,17 +13,46 @@ namespace ColorVision.UI
 {
     public static partial class PropertyEditorHelper
     {
+        private sealed record CommandPanelOptions(string ExcludedCommand, bool Dense);
+
+        private static readonly DependencyProperty CommandPanelOptionsProperty = DependencyProperty.RegisterAttached(
+            "CommandPanelOptions", typeof(CommandPanelOptions), typeof(PropertyEditorHelper),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.Inherits, OnCommandPanelOptionsChanged));
+
+        private static readonly DependencyProperty GroupedCommandSourceProperty = DependencyProperty.RegisterAttached(
+            "GroupedCommandSource", typeof(object), typeof(PropertyEditorHelper));
+
+        public static void ConfigureCommandPanel(DependencyObject host, string excludedCommand, bool dense = false)
+            => host.SetValue(CommandPanelOptionsProperty, new CommandPanelOptions(excludedCommand, dense));
+
+        private static void OnCommandPanelOptionsChanged(DependencyObject element, DependencyPropertyChangedEventArgs _)
+        {
+            // Device info controls generate their commands before being attached to the host.
+            if (element is UniformGrid grid && grid.GetValue(GroupedCommandSourceProperty) is { } source)
+                BuildCommandPanel(source, grid, compact: false);
+        }
+
         // Keep the existing public signature: device pages and compiled extensions share this entry point.
         public static void GenCommand(object obj, UniformGrid uniformGrid, bool compact = false)
         {
             if (uniformGrid == null) return;
             ArgumentNullException.ThrowIfNull(obj);
 
+            if (compact) uniformGrid.ClearValue(GroupedCommandSourceProperty);
+            else uniformGrid.SetValue(GroupedCommandSourceProperty, obj);
+            BuildCommandPanel(obj, uniformGrid, compact);
+        }
+
+        private static void BuildCommandPanel(object obj, UniformGrid uniformGrid, bool compact)
+        {
             uniformGrid.SizeChanged -= CompactCommands_SizeChanged;
             uniformGrid.Children.Clear();
+            var options = compact ? null : (CommandPanelOptions?)uniformGrid.GetValue(CommandPanelOptionsProperty);
+            bool dense = options?.Dense == true;
             ResourceManager? resources = GetResourceManager(obj);
             var commands = obj.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Where(property => property.CanRead && property.GetIndexParameters().Length == 0)
+                .Where(property => property.Name != options?.ExcludedCommand)
                 .Select(property => (Property: property, Display: property.GetCustomAttribute<CommandDisplayAttribute>(),
                     Category: property.GetCustomAttribute<CategoryAttribute>()?.Category ?? string.Empty))
                 .Where(item => item.Display != null && (item.Property.GetCustomAttribute<BrowsableAttribute>()?.Browsable ?? true))
@@ -65,26 +94,27 @@ namespace ColorVision.UI
                     {
                         Text = string.IsNullOrWhiteSpace(group.Key) ? Properties.Resources.CommandOtherActions : GetLocalizedString(resources, group.Key)
                     };
-                    heading.SetResourceReference(FrameworkElement.StyleProperty, "PropertyEditorCommandHeading");
+                    heading.SetResourceReference(FrameworkElement.StyleProperty, dense ? "PropertyEditorCommandHeading.Dense" : "PropertyEditorCommandHeading");
                     content.Children.Add(heading);
                 }
 
                 var buttons = new Grid();
-                buttons.SizeChanged += CommandCategory_SizeChanged;
+                double twoColumnWidth = dense ? 340 : 460;
+                buttons.SizeChanged += (_, e) => ArrangeCategory(buttons, e.NewSize.Width < twoColumnWidth ? 1 : 2);
                 foreach (var item in group)
-                    buttons.Children.Add(CreateCommandButton(obj, item.Property, item.Display!, resources, false));
+                    buttons.Children.Add(CreateCommandButton(obj, item.Property, item.Display!, resources, false, dense));
                 ArrangeCategory(buttons, 2);
                 foreach (Button button in buttons.Children)
-                    button.IsVisibleChanged += (_, _) => ArrangeCategory(buttons, buttons.ActualWidth < 460 ? 1 : 2);
+                    button.IsVisibleChanged += (_, _) => ArrangeCategory(buttons, buttons.ActualWidth < twoColumnWidth ? 1 : 2);
                 content.Children.Add(buttons);
 
                 var section = new Border { Child = content };
-                section.SetResourceReference(FrameworkElement.StyleProperty, "PropertyEditorCommandSection");
+                section.SetResourceReference(FrameworkElement.StyleProperty, dense ? "PropertyEditorCommandSection.Dense" : "PropertyEditorCommandSection");
                 root.Children.Add(section);
             }
         }
 
-        private static Button CreateCommandButton(object source, PropertyInfo property, CommandDisplayAttribute display, ResourceManager? resources, bool compact)
+        private static Button CreateCommandButton(object source, PropertyInfo property, CommandDisplayAttribute display, ResourceManager? resources, bool compact, bool dense = false)
         {
             string name = GetDisplayName(resources, property, display.DisplayName);
             string description = GetDescription(resources, property);
@@ -107,7 +137,7 @@ namespace ColorVision.UI
             }
             else
             {
-                button.SetResourceReference(FrameworkElement.StyleProperty, "PropertyEditorCommandButton");
+                button.SetResourceReference(FrameworkElement.StyleProperty, dense ? "PropertyEditorCommandButton.Dense" : "PropertyEditorCommandButton");
                 var text = new StackPanel();
                 var title = new TextBlock { Text = name, FontSize = 12, FontWeight = FontWeights.Normal, TextWrapping = TextWrapping.Wrap };
                 title.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(Button.Foreground))
@@ -124,9 +154,6 @@ namespace ColorVision.UI
         }
 
         private static void CompactCommands_SizeChanged(object sender, SizeChangedEventArgs e) => ((UniformGrid)sender).AutoUpdateLayout(100);
-        private static void CommandCategory_SizeChanged(object sender, SizeChangedEventArgs e)
-            => ArrangeCategory((Grid)sender, e.NewSize.Width < 460 ? 1 : 2);
-
         private static void ArrangeCategory(Grid grid, int columns)
         {
             var buttons = grid.Children.OfType<Button>().Where(button => button.Visibility != Visibility.Collapsed).ToList();

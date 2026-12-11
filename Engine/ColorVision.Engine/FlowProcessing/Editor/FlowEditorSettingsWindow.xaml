@@ -88,12 +88,12 @@
                         <TextBlock Text="{engine:EngineLang Flow_ViewReset_Description}"
                                    Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,10"/>
                         <WrapPanel>
-                            <Button x:Name="ResetViewsToAdaptiveButton" Style="{DynamicResource CV.Button.Secondary}"
-                                    Content="{engine:EngineLang Flow_ViewReset_Adaptive}" MinWidth="0" Margin="0,0,8,0"
-                                    Click="ResetViewsToAdaptive_Click"/>
                             <Button x:Name="ResetViewsToGraphButton" Style="{DynamicResource CV.Button.Secondary}"
-                                    Content="{engine:EngineLang Flow_ViewReset_Graph}" MinWidth="0"
+                                    Content="{engine:EngineLang Flow_ViewReset_Graph}" MinWidth="0" Margin="0,0,8,0"
                                     Click="ResetViewsToGraph_Click"/>
+                            <Button x:Name="ResetViewsToAdaptiveButton" Style="{DynamicResource CV.Button.Secondary}"
+                                    Content="{engine:EngineLang Flow_ViewReset_Adaptive}" MinWidth="0"
+                                    Click="ResetViewsToAdaptive_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="ViewResetStatus" Visibility="Collapsed" Margin="0,8,0,0"
                                    TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>

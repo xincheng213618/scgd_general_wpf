@@ -8,19 +8,22 @@ using System.IO;
 namespace ColorVision.Engine.FlowProcessing.Editor;
 
 /// <summary>Stores a Windows user's default view and per-workflow choices outside the workflow documents.</summary>
-internal sealed class FlowViewPreferenceStore(string databasePath)
+internal sealed class FlowDisplayPreferenceStore(string databasePath)
 {
-    private const string DefaultViewKey = ""; // Real keys describe a file or a template.
-    private const string EnsureTableSql = """
-        CREATE TABLE IF NOT EXISTS flow_view_preferences (
+    private const string DefaultViewKey = ""; // A true value for this reserved row selects the complexity rule.
+    // Keep view choices from the previous list-by-default rollout separate.
+    private const string TableName = "flow_display_preferences";
+    private const string EnsureTableSql = $"""
+        CREATE TABLE IF NOT EXISTS {TableName} (
             document_key TEXT PRIMARY KEY NOT NULL,
             list_view INTEGER NOT NULL CHECK(list_view IN (0, 1))
         );
         """;
-    private static readonly ILog Log = LogManager.GetLogger(typeof(FlowViewPreferenceStore));
+    private static readonly ILog Log = LogManager.GetLogger(typeof(FlowDisplayPreferenceStore));
+    private static readonly (bool? ExplicitChoice, bool UseGraphByDefault) DefaultPreference = (null, true);
     private readonly string _databasePath = Path.GetFullPath(databasePath);
 
-    internal static FlowViewPreferenceStore Default { get; } = new(LocalTemplateStore.DefaultDatabasePath);
+    internal static FlowDisplayPreferenceStore Default { get; } = new(LocalTemplateStore.DefaultDatabasePath);
     internal event EventHandler<EventArgs>? PreferencesReset;
 
     internal static string FileKey(string path) => $"file:{Path.GetFullPath(path).ToUpperInvariant()}";
@@ -38,26 +41,25 @@ internal sealed class FlowViewPreferenceStore(string databasePath)
     internal (bool? ExplicitChoice, bool UseGraphByDefault) Read(string? documentKey)
     {
         if (!File.Exists(_databasePath))
-            return default;
+            return DefaultPreference;
 
         try
         {
             using var connection = Open(SqliteOpenMode.ReadOnly);
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='flow_view_preferences'";
+            command.CommandText = $"SELECT 1 FROM sqlite_schema WHERE type='table' AND name='{TableName}'";
             if (command.ExecuteScalar() == null)
-                return default;
+                return DefaultPreference;
 
-            command.CommandText = "SELECT document_key, list_view FROM flow_view_preferences WHERE document_key IN ($document, $default)";
+            command.CommandText = $"SELECT document_key, list_view FROM {TableName} WHERE document_key IN ($document, $default)";
             command.Parameters.AddWithValue("$document", documentKey is null ? DBNull.Value : documentKey);
             command.Parameters.AddWithValue("$default", DefaultViewKey);
             using var reader = command.ExecuteReader();
-            bool? explicitChoice = null;
-            bool useGraphByDefault = false;
+            var (explicitChoice, useGraphByDefault) = DefaultPreference;
             while (reader.Read())
             {
                 if (reader.GetString(0) == DefaultViewKey)
-                    useGraphByDefault = true;
+                    useGraphByDefault = !reader.GetBoolean(1);
                 else
                     explicitChoice = reader.GetBoolean(1);
             }
@@ -66,7 +68,7 @@ internal sealed class FlowViewPreferenceStore(string databasePath)
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
             Log.Warn("Could not read the local workflow view preference.", ex);
-            return default;
+            return DefaultPreference;
         }
     }
 
@@ -80,7 +82,7 @@ internal sealed class FlowViewPreferenceStore(string databasePath)
             using var command = connection.CreateCommand();
             command.CommandText = $"""
                 {EnsureTableSql}
-                INSERT INTO flow_view_preferences(document_key, list_view) VALUES($key, $listView)
+                INSERT INTO {TableName}(document_key, list_view) VALUES($key, $listView)
                 ON CONFLICT(document_key) DO UPDATE SET list_view=excluded.list_view;
                 """;
             command.Parameters.AddWithValue("$key", documentKey);
@@ -104,12 +106,11 @@ internal sealed class FlowViewPreferenceStore(string databasePath)
             command.Transaction = transaction;
             command.CommandText = $"""
                 {EnsureTableSql}
-                DELETE FROM flow_view_preferences;
-                INSERT INTO flow_view_preferences(document_key, list_view)
-                SELECT $default, 0 WHERE $useGraph = 1;
+                DELETE FROM {TableName};
+                INSERT INTO {TableName}(document_key, list_view) VALUES($default, $preferListWhenSimple);
                 """;
             command.Parameters.AddWithValue("$default", DefaultViewKey);
-            command.Parameters.AddWithValue("$useGraph", useGraphByDefault ? 1 : 0);
+            command.Parameters.AddWithValue("$preferListWhenSimple", useGraphByDefault ? 0 : 1);
             command.ExecuteNonQuery();
             transaction.Commit();
         }

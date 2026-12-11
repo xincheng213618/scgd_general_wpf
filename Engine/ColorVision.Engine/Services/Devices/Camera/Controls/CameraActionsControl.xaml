@@ -34,6 +34,7 @@
             <Button Margin="0,0,5,0" HorizontalAlignment="Left" Background="Red" Foreground="White" Content="{engine:EngineLang CameraPanel_Disconnect}" x:Name="CloseButton"/>
             <Button Grid.Column="1" x:Name="LocalVideoButton" Content="{engine:EngineLang CameraPanel_StartPreview}" HorizontalAlignment="Left" Margin="0,0,5,0"/>
             <Button Grid.Column="3" Style="{DynamicResource CV.Button.SettingsIcon}" Command="{Binding OpenPhyCameraMangerCommand}"
+                    CommandParameter="{Binding RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
                     ToolTip="{x:Static properties:Resources.MenuPhyCameraManager}" AutomationProperties.Name="{x:Static properties:Resources.MenuPhyCameraManager}" />
         </Grid>
     </StackPanel>

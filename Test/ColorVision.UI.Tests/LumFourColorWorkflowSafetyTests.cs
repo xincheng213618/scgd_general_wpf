@@ -983,17 +983,26 @@ public sealed class LumFourColorWorkflowSafetyTests
             var camera = TestCamera("VAM");
             camera.ReleaseLocalCalibrationCacheCommand = new ColorVision.Common.MVVM.RelayCommand(_ => { });
             camera.UserCalibrationCommand = new ColorVision.Common.MVVM.RelayCommand(_ => { });
+            camera.DeleteCommand = new ColorVision.Common.MVVM.RelayCommand(_ => { }, _ => false);
             var commands = new System.Windows.Controls.Primitives.UniformGrid();
             PropertyEditorHelper.GenCommand(camera, commands);
-            var groups = Assert.IsType<StackPanel>(Assert.Single(commands.Children));
-            var group = Assert.IsType<StackPanel>(Assert.IsType<Border>(Assert.Single(groups.Children)).Child);
-            var buttons = Assert.IsType<Grid>(group.Children[1]).Children.OfType<Button>().ToArray();
-            var button = Assert.Single(buttons.Where(item => ((PropertyInfo)item.Tag).Name == nameof(DeviceCamera.UserCalibrationCommand)));
-            Assert.Equal("用户校正", System.Windows.Automation.AutomationProperties.GetName(button));
-            Assert.Same(camera.UserCalibrationCommand, button.Command);
             var content = new UserControl { Content = new ScrollViewer { Content = commands, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } };
-            var window = new ColorVision.Engine.Services.DevicePropertyWindow("VAM", "DEV.Camera.Default", content);
-            try { Render(window, 760, 440, "user-calibration-camera-entry"); }
+            var window = new ColorVision.Engine.Services.DevicePropertyWindow("VAM", "DEV.Camera.Default", content, camera.DeleteCommand);
+            try
+            {
+                Render(window, 496, 266, "user-calibration-camera-entry");
+                var deleteButton = Control<Button>(window, "DeleteButton");
+                Assert.Equal(1, Grid.GetColumn(deleteButton));
+                Assert.Same(camera.DeleteCommand, deleteButton.Command);
+                Assert.False(deleteButton.IsEnabled);
+
+                var groups = Assert.IsType<StackPanel>(Assert.Single(commands.Children));
+                var group = Assert.IsType<StackPanel>(Assert.IsType<Border>(Assert.Single(groups.Children)).Child);
+                var buttons = Assert.IsType<Grid>(group.Children[1]).Children.OfType<Button>().ToArray();
+                var button = Assert.Single(buttons, item => ((PropertyInfo)item.Tag).Name == nameof(DeviceCamera.UserCalibrationCommand));
+                Assert.Equal("用户校正", System.Windows.Automation.AutomationProperties.GetName(button));
+                Assert.Same(camera.UserCalibrationCommand, button.Command);
+            }
             finally { window.Close(); }
         });
     }
