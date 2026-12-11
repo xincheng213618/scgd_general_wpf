@@ -19,6 +19,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 {
     internal sealed partial class FlowNodeContextMenuService : IDisposable
     {
+        private const string OtherCategory = "其他";
+
         private sealed class NodeMenuCatalogEntry
         {
             public Type NodeType { get; }
@@ -27,8 +29,9 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             public int CategoryOrder { get; }
             public int NodeOrder { get; }
             public bool SeparatorBefore { get; }
+            public bool IsDeprecated { get; }
 
-            public NodeMenuCatalogEntry(Type nodeType, string[] pathSegments, int orderedSegmentIndex, int categoryOrder, int nodeOrder, bool separatorBefore)
+            public NodeMenuCatalogEntry(Type nodeType, string[] pathSegments, int orderedSegmentIndex, int categoryOrder, int nodeOrder, bool separatorBefore, bool isDeprecated = false)
             {
                 NodeType = nodeType;
                 PathSegments = pathSegments;
@@ -36,6 +39,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 CategoryOrder = categoryOrder;
                 NodeOrder = nodeOrder;
                 SeparatorBefore = separatorBefore;
+                IsDeprecated = isDeprecated;
             }
         }
 
@@ -140,12 +144,12 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         internal static IReadOnlyList<string> GetNodeCreationMenuRootHeaders()
         {
-            NodeMenuCategory root = BuildNodeMenuCatalog();
-            return root.Categories
+            var (root, other) = BuildNodeMenuCatalog();
+            var headers = root.Categories
                 .OrderBy(item => item.Order)
                 .ThenBy(item => item.SortText, LogicalStringComparer.Instance)
-                .Select(item => item.Header)
-                .ToArray();
+                .Select(item => item.Header);
+            return (other.Nodes.Count > 0 ? headers.Append(other.Header) : headers).ToArray();
         }
 
         private static string LocalizeNodeMenuText(string text)
@@ -295,7 +299,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private void AddNodeCreationMenuItems(ItemCollection items)
         {
-            AddNodeMenuCategories(items, BuildNodeMenuCatalog(), type =>
+            AddCreationMenuCategories(items, type =>
             {
                 STNode node = CreateInitializedNode(type, _contextCanvasPoint);
                 _nodeEditor.Nodes.Add(node);
@@ -303,13 +307,21 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             });
         }
 
-        internal ContextMenu CreateStepMenu(Action<Type> selectStep, string? placementLabel)
+        internal ContextMenu CreateStepMenu(Action<Type> selectStep, string? placementLabel, Action<ContextMenu>? addStepActions)
         {
             var menu = new ContextMenu();
             if (placementLabel != null)
                 menu.Items.Add(new MenuItem { Header = placementLabel, IsEnabled = false });
-            AddNodeMenuCategories(menu.Items, BuildNodeMenuCatalog(), selectStep, FlowListEditing.IsStepType);
+            AddCreationMenuCategories(menu.Items, selectStep, FlowListEditing.IsStepType, () => addStepActions?.Invoke(menu));
             return menu;
+        }
+
+        private void AddCreationMenuCategories(ItemCollection items, Action<Type> select, Predicate<Type>? include = null, Action? addStepActions = null)
+        {
+            var (root, other) = BuildNodeMenuCatalog();
+            AddNodeMenuCategories(items, root, select, include);
+            addStepActions?.Invoke();
+            AddNodeMenuCategory(items, other, select, include);
         }
 
         internal Popup CreateStepPicker(Action<Type> onChoose, string placementLabel)
@@ -317,7 +329,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             var steps = new List<(NodeMenuCatalogEntry Entry, FlowStepPickerItem Item)>();
             foreach (NodeMenuCatalogEntry entry in GetNodeMenuCatalogEntries())
             {
-                if (!FlowListEditing.IsStepType(entry.NodeType) || !TryGetNodeTitle(entry.NodeType, out string title))
+                if (entry.IsDeprecated || !FlowListEditing.IsStepType(entry.NodeType) || !TryGetNodeTitle(entry.NodeType, out string title))
                     continue;
 
                 string category = LocalizeNodeMenuPath(string.Join("/", entry.PathSegments));
@@ -367,14 +379,19 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private static NodeMenuCatalogEntry? CreateNodeMenuCatalogEntry(Type type)
         {
-            if (!type.IsSubclassOf(typeof(STNode))
-                || type.IsAbstract
-                || type.IsDefined(typeof(ObsoleteAttribute), inherit: false))
+            if (!type.IsSubclassOf(typeof(STNode)) || type.IsAbstract)
                 return null;
 
             STNodeAttribute? attribute = type.GetCustomAttribute<STNodeAttribute>(inherit: true);
             if (attribute == null)
                 return null;
+
+            ObsoleteAttribute? obsolete = type.GetCustomAttribute<ObsoleteAttribute>(inherit: false);
+            if (obsolete != null)
+            {
+                return obsolete.IsError ? null : new NodeMenuCatalogEntry(
+                    type, [OtherCategory], -1, int.MaxValue, attribute.NodeOrder, separatorBefore: false, isDeprecated: true);
+            }
 
             string assemblyName = type.Assembly.GetName().Name ?? "Unknown";
             string[] declaredSegments = attribute.Path?
@@ -394,13 +411,20 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             return new NodeMenuCatalogEntry(type, pathSegments, orderedSegmentIndex, categoryOrder, attribute.NodeOrder, attribute.SeparatorBefore);
         }
 
-        private static NodeMenuCategory BuildNodeMenuCatalog()
+        private static (NodeMenuCategory Root, NodeMenuCategory Other) BuildNodeMenuCatalog()
         {
             var root = new NodeMenuCategory();
+            var other = new NodeMenuCategory(header: LocalizeNodeMenuText(OtherCategory));
             foreach (NodeMenuCatalogEntry entry in GetNodeMenuCatalogEntries())
             {
                 if (entry.PathSegments.Length == 0 || !TryGetNodeTitle(entry.NodeType, out string title))
                     continue;
+
+                if (entry.IsDeprecated)
+                {
+                    other.Nodes.Add(new NodeMenuItemEntry(entry.NodeType, title, entry.NodeOrder, entry.SeparatorBefore));
+                    continue;
+                }
 
                 NodeMenuCategory category = root;
                 for (int index = 0; index < entry.PathSegments.Length; index++)
@@ -412,7 +436,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 if (entry.NodeType == typeof(LocalCameraNode))
                     root.GetOrAddCategory("相机", 200).Nodes.Add(new NodeMenuItemEntry(entry.NodeType, title, 31, false));
             }
-            return root;
+            return (root, other);
         }
 
         private static bool TryGetNodeTitle(Type type, out string title)
@@ -448,12 +472,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             foreach (NodeMenuCategory category in parent.Categories
                 .OrderBy(item => item.Order)
                 .ThenBy(item => item.SortText, LogicalStringComparer.Instance))
-            {
-                var categoryItem = new MenuItem { Header = category.Header };
-                AddNodeMenuCategories(categoryItem.Items, category, select, include);
-                if (categoryItem.Items.Count > 0)
-                    items.Add(categoryItem);
-            }
+                AddNodeMenuCategory(items, category, select, include);
 
             foreach (NodeMenuItemEntry node in parent.Nodes
                 .OrderBy(item => item.Order)
@@ -467,6 +486,14 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                     items.Add(new Separator());
                 items.Add(CreateEditMenuItem(node.Header, () => select(nodeType)));
             }
+        }
+
+        private void AddNodeMenuCategory(ItemCollection items, NodeMenuCategory category, Action<Type> select, Predicate<Type>? include)
+        {
+            var categoryItem = new MenuItem { Header = category.Header };
+            AddNodeMenuCategories(categoryItem.Items, category, select, include);
+            if (categoryItem.Items.Count > 0)
+                items.Add(categoryItem);
         }
 
         private sealed class LogicalStringComparer : IComparer<string>

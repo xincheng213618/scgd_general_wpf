@@ -41,8 +41,51 @@ public sealed class FlowNodeContextMenuTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OtherIsLastAndCanAddTheCombinedAoiNode(bool listView)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            CultureInfo previousCulture = CultureInfo.CurrentUICulture;
+            try
+            {
+                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
+                using var editor = new STNodeEditor();
+                using var menus = new FlowNodeContextMenuService(editor, new FlowExecutionNavigator(editor));
+                Type? selectedStep = null;
+                var removeStep = new MenuItem { Header = "删除步骤" };
+                ContextMenu creationMenu;
+                if (listView)
+                    creationMenu = menus.CreateStepMenu(type => selectedStep = type, null, menu => menu.Items.Add(removeStep));
+                else
+                {
+                    creationMenu = new ContextMenu();
+                    Invoke(menus, "AddNodeCreationMenuItems", creationMenu.Items);
+                }
+
+                MenuItem other = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "其他"));
+                Assert.Same(other, creationMenu.Items[creationMenu.Items.Count - 1]);
+                MenuItem combined = Assert.Single(Descendants(creationMenu.Items), item => Equals(item.Header, "AOI 定位+提取相机"));
+                Assert.Contains(combined, other.Items.OfType<MenuItem>());
+
+                combined.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                if (listView)
+                {
+                    Assert.Same(removeStep, creationMenu.Items[creationMenu.Items.Count - 2]);
+                    Assert.Equal(typeof(FlowEngineLib.AOILocAndRegPixelsCameraNode), selectedStep);
+                    Assert.DoesNotContain(other.Items.OfType<MenuItem>(), item => Equals(item.Header, "AOI 提取相机（参数）"));
+                }
+                else
+                    Assert.IsType<FlowEngineLib.AOILocAndRegPixelsCameraNode>(Assert.Single(editor.Nodes.Cast<STNode>()));
+            }
+            finally { CultureInfo.CurrentUICulture = previousCulture; }
+        });
+    }
+
     [Fact]
-    public void LuminousAreaCreationMenuCreatesTheLocalNodeUnderAlgorithms()
+    public void LuminousAreaCreationMenusAddLocalAndLegacyNodesFromTheirOwnCategories()
     {
         WpfTestHost.Invoke(() =>
         {
@@ -56,11 +99,15 @@ public sealed class FlowNodeContextMenuTests
                 Invoke(menus, "AddNodeCreationMenuItems", creationMenu.Items);
 
                 MenuItem algorithm = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "算法"));
-                MenuItem locate = Assert.Single(Descendants(creationMenu.Items), item => Equals(item.Header, "发光区定位"));
-                Assert.Contains(locate, algorithm.Items.OfType<MenuItem>());
+                MenuItem other = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "其他"));
+                MenuItem local = Assert.Single(algorithm.Items.OfType<MenuItem>(), item => Equals(item.Header, "发光区定位"));
+                MenuItem legacy = Assert.Single(other.Items.OfType<MenuItem>(), item => Equals(item.Header, "发光区定位"));
 
-                locate.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Assert.IsType<LocalFindLuminousAreaNode>(Assert.Single(editor.Nodes.Cast<STNode>()));
+                local.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                legacy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.Collection(editor.Nodes.Cast<STNode>(),
+                    node => Assert.IsType<LocalFindLuminousAreaNode>(node),
+                    node => Assert.IsType<FlowEngineLib.Node.Algorithm.AlgorithmFindLightAreaNode>(node));
             }
             finally { CultureInfo.CurrentUICulture = previousCulture; }
         });
@@ -80,9 +127,9 @@ public sealed class FlowNodeContextMenuTests
     [InlineData(typeof(FlowEngineLib.AOILocatePixelsCameraNode))]
     [InlineData(typeof(FlowEngineLib.AOIRegisterPixelsCameraNode))]
     [InlineData(typeof(FlowEngineLib.AOILocAndRegPixelsCameraNode))]
-    public void HiddenCreationNodesStillLoadAndPreserveExistingFlowData(Type type) => WpfTestHost.Invoke(() =>
+    public void DeprecatedNodesAreListedUnderOtherAndPreserveExistingFlowData(Type type) => WpfTestHost.Invoke(() =>
     {
-        Assert.DoesNotContain(type, FlowNodeContextMenuService.GetNodeCreationMenuPaths().Keys);
+        Assert.Equal(FlowNodeContextMenuService.LocalizeNodeMenuPath("其他"), FlowNodeContextMenuService.GetNodeCreationMenuPaths()[type]);
         using var original = new STNodeEditor();
         var node = (STNode)Activator.CreateInstance(type)!;
         node.Create();

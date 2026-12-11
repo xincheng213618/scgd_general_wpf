@@ -499,10 +499,13 @@ public partial class FlowEditorCanvas
         if (step != null)
             FlowStepsList.SelectedItem = step;
 
-        var menu = CreateAddStepMenu(step) ?? new ContextMenu();
-        if (step != null)
+        ContextMenu? menu = CreateAddStepMenu(step);
+        if (menu == null && step != null)
+        {
+            menu = new ContextMenu();
             AddStepActions(menu, step);
-        if (menu.Items.Count == 0)
+        }
+        if (menu == null || !menu.HasItems)
             return;
 
         OpenFlowListMenu(FlowListSurface, menu, PlacementMode.MousePoint);
@@ -538,7 +541,8 @@ public partial class FlowEditorCanvas
             return null;
 
         string? placementLabel = step != null && append ? EngineLocalization.Get("添加到流程末尾") : null;
-        return NodeContextMenus!.CreateStepMenu(type => InsertFlowStep(predecessor, type), placementLabel);
+        return NodeContextMenus!.CreateStepMenu(type => InsertFlowStep(predecessor, type), placementLabel,
+            step != null ? menu => AddStepActions(menu, step) : null);
     }
 
     private bool TryGetAddStepPlacement(StepItem? step, out STNode? predecessor, out bool append)
