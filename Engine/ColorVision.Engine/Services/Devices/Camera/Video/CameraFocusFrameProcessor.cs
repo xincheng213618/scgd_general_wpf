@@ -84,7 +84,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
             RoiRect crop = default;
             RoiRect localRoi = default;
             bool cropped = channels is 1 or 3 && depth is 8 or 16
-                && request.FocusAlgorithm is >= FocusAlgorithm.Variance and <= FocusAlgorithm.SpatialFrequency
+                && request.FocusAlgorithm is >= FocusAlgorithm.Variance and <= FocusAlgorithm.CalResol
                 && TryGetFocusCrop(request.Roi, width, height, out crop, out localRoi);
             int outputStride = cropped ? checked((int)(crop.Width * pixelBytes)) : stride;
             int outputLength = cropped ? checked(outputStride * crop.Height) : length;
@@ -180,24 +180,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
             }
         }
 
-        private static unsafe CameraFocusFrameResult ProcessFrame(HImage frame, CameraFocusFrameRequest request)
-        {
-            if (request.SourceIsRgb && frame.channels == 3 && frame.depth is 8 or 16)
-            {
-                // The worker owns this snapshot. Normalize only its copied pixels for the BGR native metric.
-                int sampleBytes = frame.depth / 8;
-                int pixelBytes = 3 * sampleBytes;
-                int stride = frame.stride == 0 ? frame.cols * pixelBytes : frame.stride;
-                for (int y = 0; y < frame.rows; y++)
-                {
-                    byte* pixel = (byte*)frame.pData + (long)y * stride;
-                    for (int x = 0; x < frame.cols; x++, pixel += pixelBytes)
-                        for (int i = 0; i < sampleBytes; i++)
-                            (pixel[i], pixel[2 * sampleBytes + i]) = (pixel[2 * sampleBytes + i], pixel[i]);
-                }
-            }
-            return new(OpenCVMediaHelper.M_CalArtculation(frame, request.FocusAlgorithm, request.Roi));
-        }
+        private static CameraFocusFrameResult ProcessFrame(HImage frame, CameraFocusFrameRequest request) =>
+            new(OpenCVMediaHelper.M_FocusScoreV1(frame, request.FocusAlgorithm, request.Roi, request.SourceIsRgb ? 1 : 0));
 
         private static void EnsureBuffer(ref HImage? buffer, ref int capacity, int width, int height, int channels, int depth, int stride, int requiredLength)
         {

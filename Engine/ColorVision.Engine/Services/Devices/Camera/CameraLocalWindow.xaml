@@ -110,6 +110,7 @@
                     <Separator Margin="0,8" />
 
                     <Button x:Name="HikCaptureTestButton" Margin="0,0,0,8" Click="HikCaptureTest_Click" Content="{engine:EngineLang HikTest_Title}" ToolTip="{engine:EngineLang HikTest_EntryHint}" />
+                    <Button x:Name="FocusAnalysisButton" Margin="0,0,0,8" Click="FocusAnalysis_Click" Content="{engine:EngineLang FocusAnalysis_Title}" ToolTip="{engine:EngineLang FocusAnalysis_Connect}" />
 
                     <TextBlock Margin="0,0,0,6" FontWeight="Bold" Text="{x:Static properties:Resources.CaptureSettings}" />
                     <DockPanel Margin="0,0,0,6">

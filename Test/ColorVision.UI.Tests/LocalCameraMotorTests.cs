@@ -1144,6 +1144,12 @@ public class LocalCameraMotorTests
         }
         public int Aperture(IntPtr handle, float aperture, int timeout) { ApertureChanges++; return 1; }
         public void PrepareFocus(IntPtr cameraHandle, float exposure, float gain) { }
+        public int CaptureFocusFrame(IntPtr cameraHandle, Action<LocalAutoFocusFrame> consume)
+        {
+            OnSample?.Invoke();
+            OnPreview?.Invoke(consume);
+            return cvErrorDefine.CV_ERR_SUCCESS;
+        }
         public int EvaluateFocus(IntPtr cameraHandle, EvaFunc evaluation, out double value, Action<LocalAutoFocusFrame>? preview) { OnSample?.Invoke(); value = 1000000 - Math.Pow(Position - 463, 2); OnPreview?.Invoke(preview); return 1; }
     }
 }

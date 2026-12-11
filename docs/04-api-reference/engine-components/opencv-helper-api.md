@@ -389,10 +389,10 @@ SFR is implemented behind C exports. New diagnostic callers use `M_AnalyzeSfrV2`
 
 ### M_CalArtculation
 
-Calculate image sharpness/focus measure using various algorithms.
+`M_CalArtculation` delegates to `M_FocusScoreV1(HImage, FocusAlgorithm, RoiRect, int sourceIsRgb)` with BGR input. The local camera preview, autofocus and comparison tool call the versioned export directly. For RGB camera frames use `sourceIsRgb=1`. Both functions borrow the source only during the call.
 
 An overlapping ROI is clipped to the image. A zero-sized or disjoint ROI uses the full image.
-**Returns:** Raw pixel-unit focus measure value (higher = sharper). The value is not normalized to `0..1`.
+The score uses the source pixel scale. Variance is the population variance. Tenengrad uses mean squared gradient magnitude from signed X and Y 3×3 Sobel derivatives with no threshold. Laplacian is the mean absolute 3×3 Laplacian. CalResol (ID 7) gives Michelson contrast of the brightest and darkest 1% means, taking at least one pixel per tail and returning zero for black. Existing enum IDs are unchanged.
 
 Input-preparation failure, a non-finite result, or an exception caught by
 `GuardDoubleExportImpl` returns `-1.0`. Exclude this failure sentinel before

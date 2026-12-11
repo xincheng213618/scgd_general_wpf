@@ -1,5 +1,6 @@
 using cvColorVision;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
+using ColorVision.Engine.Services.Devices.Camera.Diagnostics;
 using ColorVision.Engine.Services.Devices.Camera.Video;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using log4net;
@@ -88,7 +89,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 else device.LocalCalibrationCacheManager.OnMeasurementClosed();
             };
             getMotorConfig = () => device.PhyCamera?.Config.MotorConfig ?? device.Config.MotorConfig;
-            motor = new LocalCameraMotorSession(new LocalCameraMotorNative());
+            motor = new LocalCameraMotorSession(new LocalCameraMotorNative(() => OpenedPreviewColorOrder == CameraPreviewColorOrder.Rgb));
         }
 
         internal LocalCameraSession(ILocalCameraNative native, CameraBackendState backend, ConfigCamera? config = null, Action? saveConfig = null, Action<string?>? ensureAvailable = null, Func<bool>? getUseHikMvs = null, Func<int>? getHikBayerQuality = null, Func<bool>? getHikOutputBgr = null, Action? ensureLicenseAvailable = null, Func<string, string>? resolveCameraId = null, ILocalCameraMotorNative? motorNative = null, Action<bool>? measurementAvailabilityChanged = null)
@@ -106,7 +107,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             this.getHikOutputBgr = getHikOutputBgr ?? (() => true);
             this.measurementAvailabilityChanged = measurementAvailabilityChanged;
             getMotorConfig = () => cameraConfig.MotorConfig;
-            motor = new LocalCameraMotorSession(motorNative ?? new LocalCameraMotorNative());
+            motor = new LocalCameraMotorSession(motorNative ?? new LocalCameraMotorNative(() => OpenedPreviewColorOrder == CameraPreviewColorOrder.Rgb));
         }
 
         internal object SyncRoot { get; } = new();
@@ -667,6 +668,18 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             }
         }
 
+        internal FocusAnalysis AnalyzeFocus(FocusScan scan, CancellationToken stop, Action<int, FocusSample> progress) => UseMotor(session =>
+        {
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            lock (focusSync)
+            {
+                if (closingRequested) throw new OperationCanceledException();
+                focusCancellation = cancellation;
+            }
+            try { return session.AnalyzeFocus(handle, scan, cancellation.Token, progress); }
+            finally { lock (focusSync) focusCancellation = null; }
+        });
+
         internal LocalAutoFocusResult AutoFocus(LocalAutoFocusSettings settings, float exposure, float gain, CancellationToken stop = default,
             Action<LocalAutoFocusFrame>? preview = null, Action<int, double?, double?>? progress = null, bool includeVid = true,
             bool previewBestPosition = false) => UseOpened(manager =>
@@ -692,7 +705,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 }
                 cancellation.Token.ThrowIfCancellationRequested();
                 string roiDetails = settings.UseHardwareFocusRoiTest ? $" HardwareRoi={HardwareFocusTestRegion}" : string.Empty;
-                log.Info(FormattableString.Invariant($"[LocalAutoFocus] Begin Camera={OpenedCameraId} Method={settings.Method} FineOnly={settings.FineOnly} Evaluation={settings.Evaluation} Range=[{settings.Minimum},{settings.Maximum}] InitialStep={settings.InitialStep} FineStep={settings.FineStep} Reduction={settings.Reduction} StopStep={settings.StopStep} MinimumScore={settings.MinimumScore} TimeoutMs={settings.Timeout} ExposureMs={exposure} Gain={gain} Preview={preview != null}{roiDetails}"));
+                log.Info(FormattableString.Invariant($"[LocalAutoFocus] Begin Camera={OpenedCameraId} Method={settings.Method} FineOnly={settings.FineOnly} Evaluation={settings.Evaluation} Range=[{settings.Minimum},{settings.Maximum}] InitialStep={settings.InitialStep} FineStep={settings.FineStep} Reduction={settings.Reduction} StopStep={settings.StopStep} MinimumScore={settings.MinimumScore} TimeoutMs={settings.Timeout} ExposureMs={exposure} Gain={gain} Preview={preview != null}{roiDetails} ScoreModel=FocusV1"));
                 var result = settings.UseHardwareFocusRoiTest ? RunHardwareFocusRoiTest(manager, RunFocus, cancellation.Token) : RunFocus();
                 string vidDetails = result.ActualPosition is int actualPosition
                     ? FormattableString.Invariant($" ActualPosition={actualPosition} VidMm={result.VidPosition:R} VidSource=ActualPosition")

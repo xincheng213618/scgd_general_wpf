@@ -6868,6 +6868,44 @@
       "searchable": true
     },
     {
+      "knowledge_id": "operations.focus-analysis",
+      "knowledge_type": "topic",
+      "status": "current",
+      "summary": "用同一批电机扫焦帧比较四种清晰度评价方法，解释峰位、推荐条件与旧模板阈值的兼容性。",
+      "aliases": [
+        "对焦评价分析",
+        "FocusAnalysisWindow",
+        "FocusAnalysis",
+        "M_FocusScoreV1",
+        "Tenengrad",
+        "CalResol",
+        "峰位极差",
+        "清晰度评价函数"
+      ],
+      "code_paths": [
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysis.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysisWindow.xaml",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysisWindow.xaml.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraMotorSession.FocusAnalysis.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraMotorSession.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Video/CameraFocusFrameProcessor.cs",
+        "Native/opencv_helper/opencv_media_export.cpp"
+      ],
+      "related": [
+        "operations.camera",
+        "engine.opencv-helper-api"
+      ],
+      "code_scopes": [
+        "Engine/ColorVision.Engine",
+        "Native/opencv_helper"
+      ],
+      "domain": "operations",
+      "title": "对焦评价分析",
+      "source": "docs/01-user-guide/devices/focus-analysis.md",
+      "url": "/01-user-guide/devices/focus-analysis",
+      "searchable": true
+    },
+    {
       "knowledge_id": "operations.index",
       "knowledge_type": "topic",
       "status": "current",

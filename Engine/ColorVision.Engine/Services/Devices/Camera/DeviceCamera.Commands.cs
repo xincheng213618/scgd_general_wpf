@@ -69,13 +69,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
                         if (closing) CameraBackend.EndLocalClose();
                         else CameraBackend.EndLocalCommand();
                     }
-                    bool canceled = eventName == "AutoFocus" && failure is OperationCanceledException;
+                    bool canceled = eventName is ("AutoFocus" or "FocusAnalysis") && failure is OperationCanceledException;
                     record.ReciveTime = DateTime.Now;
                     record.MsgReturn = new MsgReturn
                     {
                         MsgID = record.MsgID, EventName = eventName, DeviceCode = Code,
                         Code = failure == null ? 0 : canceled ? LocalAutoFocusCanceledCode : -1,
-                        Message = canceled ? EngineLocalization.Get("CameraPanel_AutoFocusStopped") : failure?.Message ?? "ok", Data = data!
+                        Message = canceled ? EngineLocalization.Get(eventName == "FocusAnalysis" ? "FocusAnalysis_Stopped" : "CameraPanel_AutoFocusStopped") : failure?.Message ?? "ok", Data = data!
                     };
                     record.MsgRecordState = failure == null ? MsgRecordState.Success : MsgRecordState.Fail;
                 }

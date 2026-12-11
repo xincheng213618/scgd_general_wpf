@@ -14,7 +14,7 @@ next: false
 
 归属不清时运行 `node docs/.vitepress/scripts/knowledge.mjs search "问题或代码符号" --limit 5`。已知文件时用 `node docs/.vitepress/scripts/knowledge.mjs impact "仓库相对文件路径"` 反查。
 
-共 208 个主题；默认 CLI 搜索只返回 current，使用 `--all` 明确包含规划与历史。
+共 209 个主题；默认 CLI 搜索只返回 current，使用 `--all` 明确包含规划与历史。
 
 ## 按源码根与模块定位
 
@@ -24,8 +24,8 @@ next: false
 | --- | ---: | ---: |
 | [ColorVision](./code/source-ColorVision.md) | 15 | 60 |
 | [UI](./code/source-UI.md) | 14 | 122 |
-| [Engine](./code/source-Engine.md) | 6 | 101 |
-| [Native](./code/source-Native.md) | 5 | 15 |
+| [Engine](./code/source-Engine.md) | 6 | 102 |
+| [Native](./code/source-Native.md) | 5 | 16 |
 | [Plugins](./code/source-Plugins.md) | 6 | 16 |
 | [Projects](./code/source-Projects.md) | 5 | 15 |
 | [Web](./code/source-Web.md) | 3 | 20 |
@@ -51,4 +51,4 @@ next: false
 - [客户项目](./domains/projects.md) — 11 个主题；客户包、业务流程、协议对接与结果留存。
 - [插件与扩展](./domains/plugins.md) — 12 个主题；插件发现、生命周期、已有插件和集成边界。
 - [构建与交付](./domains/delivery.md) — 30 个主题；构建环境、交付契约、发布脚本和更新。
-- [运行与现场排查](./domains/operations.md) — 17 个主题；安装使用、设备配置、现场故障、日志和数据管理。
+- [运行与现场排查](./domains/operations.md) — 18 个主题；安装使用、设备配置、现场故障、日志和数据管理。

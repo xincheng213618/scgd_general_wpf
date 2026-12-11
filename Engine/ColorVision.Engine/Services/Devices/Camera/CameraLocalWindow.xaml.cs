@@ -224,6 +224,17 @@ namespace ColorVision.Engine.Services.Devices.Camera
             btn_Meas.IsEnabled = canCapture && calibrationError == null;
             btn_CalAutoExp.IsEnabled = canCapture;
             HikCaptureTestButton.IsEnabled = canConfigure;
+            FocusAnalysisButton.IsEnabled = !busy && !_isRefreshingCameraIds && !awaitingClose;
+        }
+
+        private void FocusAnalysis_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_isConnected || m_etakeImageMode == TakeImageMode.Live)
+            {
+                MessageBox1.Show(this, EngineLocalization.Get("FocusAnalysis_Connect"), EngineLocalization.Get("FocusAnalysis_Title"));
+                return;
+            }
+            new Diagnostics.FocusAnalysisWindow(Device) { Owner = this }.ShowDialog();
         }
 
         private void HikCaptureTest_Click(object sender, RoutedEventArgs e)

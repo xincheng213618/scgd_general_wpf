@@ -1,3 +1,4 @@
+using ColorVision.Core;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using cvColorVision;
 using log4net;
@@ -47,7 +48,29 @@ internal readonly record struct VidMotorSpeedParameters(int RunSpeed, int RunAcc
 internal sealed record VidMotorSpeedSnapshot(Guid Id, string Port, VidMotorSpeedParameters Current);
 
 // Pixels are borrowed only for the duration of the synchronous evaluation callback.
-internal readonly record struct LocalAutoFocusFrame(IntPtr Pixels, int Width, int Height, int Bits, int Channels);
+internal readonly record struct LocalAutoFocusFrame(IntPtr Pixels, int Width, int Height, int Bits, int Channels, bool SourceIsRgb = false)
+{
+    internal double Score(EvaFunc method, RoiRect roi = default)
+    {
+        if (Pixels == IntPtr.Zero || Width < 2 || Height < 2 || Bits is not (8 or 16) || Channels is not (1 or 3))
+            throw new InvalidOperationException(EngineLocalization.Get("FocusAnalysis_InvalidFrame"));
+        // EvaFunc and FocusAlgorithm have different persisted numeric IDs.
+        var algorithm = method switch
+        {
+            EvaFunc.Variance => FocusAlgorithm.Variance,
+            EvaFunc.Tenengrad => FocusAlgorithm.Tenengrad,
+            EvaFunc.Laplace => FocusAlgorithm.Laplacian,
+            EvaFunc.CalResol => FocusAlgorithm.CalResol,
+            _ => throw new ArgumentOutOfRangeException(nameof(method))
+        };
+        var image = new HImage { pData = Pixels, rows = Height, cols = Width, depth = Bits, channels = Channels,
+            stride = checked(Width * Channels * (Bits / 8)), isDispose = true };
+        double score = OpenCVMediaHelper.M_FocusScoreV1(image, algorithm, roi, SourceIsRgb ? 1 : 0);
+        if (!double.IsFinite(score) || score < 0)
+            throw new InvalidOperationException($"{method} · {EngineLocalization.Get("FocusAnalysis_InvalidFrame")}");
+        return score;
+    }
+}
 
 internal interface ILocalCameraMotorNative
 {
@@ -65,10 +88,11 @@ internal interface ILocalCameraMotorNative
     int Home(IntPtr handle, LocalMotorSettings settings, out ushort statusWord, out int driveErrorCode);
     int Aperture(IntPtr handle, float aperture, int timeout);
     void PrepareFocus(IntPtr cameraHandle, float exposure, float gain);
+    int CaptureFocusFrame(IntPtr cameraHandle, Action<LocalAutoFocusFrame> consume);
     int EvaluateFocus(IntPtr cameraHandle, EvaFunc evaluation, out double value, Action<LocalAutoFocusFrame>? preview);
 }
 
-internal sealed class LocalCameraMotorNative : ILocalCameraMotorNative
+internal sealed class LocalCameraMotorNative(Func<bool> sourceIsRgb) : ILocalCameraMotorNative
 {
     // The native motor registry is process-wide and does not synchronize its map.
     private static readonly object nativeSync = new();
@@ -197,19 +221,39 @@ internal sealed class LocalCameraMotorNative : ILocalCameraMotorNative
     }
     public int EvaluateFocus(IntPtr cameraHandle, EvaFunc evaluation, out double value, Action<LocalAutoFocusFrame>? preview)
     {
-        if (preview == null) return cvCameraCSLib.CM_EvaluateFocus(cameraHandle, evaluation, out value);
-        Exception? previewError = null;
+        double score = 0;
+        int result = CaptureFocusFrame(cameraHandle, frame =>
+        {
+            score = frame.Score(evaluation);
+            try { preview?.Invoke(frame); }
+            catch (Exception error) { MQTTServiceBase.log.Error("自动对焦过程预览失败，清晰度评价结果仍有效。", error); }
+        });
+        value = score;
+        return result;
+    }
+
+    public int CaptureFocusFrame(IntPtr cameraHandle, Action<LocalAutoFocusFrame> consume)
+    {
+        Exception? failure = null;
+        bool captured = false;
         cvCameraCSLib.AutoFocusFrameCallBack callback = (_, width, height, bits, channels, pixels) =>
         {
-            try { preview(new(pixels, width, height, bits, channels)); }
-            catch (Exception error) { previewError = error; }
+            try
+            {
+                consume(new(pixels, width, height, bits, channels, sourceIsRgb()));
+                captured = true;
+            }
+            catch (Exception error) { failure = error; }
             return 1;
         };
         LocalCameraMotorSession.Check(cvCameraCSLib.CM_AutoFocusCallBackEx(cameraHandle, callback, cameraHandle), "注册自动对焦过程预览");
         try
         {
-            int result = cvCameraCSLib.CM_EvaluateFocus(cameraHandle, evaluation, out value);
-            if (previewError != null) MQTTServiceBase.log.Error("自动对焦过程预览失败，清晰度评价结果仍有效。", previewError);
+            // The camera SDK delivers one borrowed full-depth frame synchronously. Discard its legacy score.
+            int result = cvCameraCSLib.CM_EvaluateFocus(cameraHandle, EvaFunc.Variance, out _);
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            if (result == cvErrorDefine.CV_ERR_SUCCESS && !captured)
+                throw new InvalidOperationException(EngineLocalization.Get("FocusAnalysis_InvalidFrame"));
             return result;
         }
         finally
@@ -221,7 +265,7 @@ internal sealed class LocalCameraMotorNative : ILocalCameraMotorNative
 }
 
 // Commands run under the owning LocalCameraSession.SyncRoot. The UI reads PowerEnabled without that lock.
-internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
+internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative native)
 {
     private enum PowerState { Unavailable, Enabled, Released }
 
@@ -533,7 +577,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         if (!focus.FineOnly && focus.Method == FindFuncModel.FindMaxDiff
             && (focus.Minimum < settings.Minimum || focus.Maximum > settings.Maximum))
         {
-            // Use the connected motor's travel for this run only, including the coarse fallback.
+            // Limit both search stages to the connected motor's travel for this run.
             int minimum = Math.Max(focus.Minimum, settings.Minimum);
             int maximum = Math.Min(focus.Maximum, settings.Maximum);
             if (minimum >= maximum)
@@ -586,7 +630,7 @@ internal sealed class LocalCameraMotorSession(ILocalCameraMotorNative native)
         }, (position, _) => MoveForFocus(position, $"移动至最佳对焦位置 {position}"), token, () => watch.ElapsedMilliseconds, initialPosition);
 
         if (result.Verification is { } fit)
-            log.Info(FormattableString.Invariant($"[LocalAutoFocus] Port={settings.Port} FitPosition={fit.Position} PredictedScore={fit.PredictedScore:R} MeasuredScore={fit.MeasuredScore:R} ScanBestPosition={fit.ScanBestPosition} ScanBestScore={fit.ScanBestScore:R} SelectedPosition={result.Position}"));
+            log.Info(FormattableString.Invariant($"[LocalAutoFocus] Port={settings.Port} FitPosition={fit.Position} PredictedScore={fit.PredictedScore:R} MeasuredScore={fit.MeasuredScore:R} ScanBestPosition={fit.ScanBestPosition} ScanBestScore={fit.ScanBestScore:R} SelectedPosition={result.Position} ScanBestStage=Fine"));
 
         if (vidMapping != null && focus.UseMotorReadbackForVid)
         {

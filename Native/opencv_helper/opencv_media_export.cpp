@@ -1258,17 +1258,52 @@ __declspec(noinline) void FillSquaredFocusGradient(
 }
 #endif
 
+// Michelson contrast using the mean of each 1% tail, not single extreme pixels.
+double FocusModulation(const cv::Mat& gray)
+{
+    const size_t n = (std::max)(size_t{1}, gray.total() / 100);
+    double low = 0, high = 0;
+    if (gray.depth() == CV_8U || gray.depth() == CV_16U) {
+        std::vector<size_t> histogram(gray.depth() == CV_8U ? 256 : 65536);
+        for (int y = 0; y < gray.rows; ++y) {
+            if (gray.depth() == CV_8U) {
+                const auto row = gray.ptr<unsigned char>(y);
+                for (int x = 0; x < gray.cols; ++x) ++histogram[row[x]];
+            } else {
+                const auto row = gray.ptr<std::uint16_t>(y);
+                for (int x = 0; x < gray.cols; ++x) ++histogram[row[x]];
+            }
+        }
+        size_t left = n, right = n;
+        for (size_t i = 0; i < histogram.size() && (left || right); ++i) {
+            const size_t j = histogram.size() - 1 - i;
+            const auto a = (std::min)(left, histogram[i]), b = (std::min)(right, histogram[j]);
+            low += static_cast<double>(i) * a;
+            high += static_cast<double>(j) * b;
+            left -= a;
+            right -= b;
+        }
+    } else {
+        if (gray.depth() != CV_32F || !cv::checkRange(gray, true, nullptr, 0)) return -1;
+        auto copy = gray.clone();
+        auto first = copy.ptr<float>(), end = first + gray.total();
+        std::nth_element(first, first + n - 1, end);
+        for (size_t i = 0; i < n; ++i) low += first[i];
+        std::nth_element(first, end - n, end);
+        for (size_t i = 0; i < n; ++i) high += *(end - n + i);
+    }
+    return high + low > 0 ? (high - low) / (high + low) : 0;
+}
+
 #if defined(_M_X64) && !defined(_M_ARM64EC)
 constexpr int kTenengradBandRows = 64;
 
 double MeanTenengradInBands(const cv::Mat& input)
 {
-    // Retain the full magnitude plane for the original cv::mean reduction.
-    // Row views let Sobel read the same halo and original image border.
-    // Full bands also keep the x64 magnitude kernel's vector tails aligned.
+    // Per-band energy avoids a full-size float plane. Reduce in a fixed order.
     const bool convertToGray = input.channels() != 1;
-    cv::Mat magnitude(input.size(), CV_32F);
     const int bandCount = (input.rows - 1) / kTenengradBandRows + 1;
+    std::vector<double> energy(bandCount);
     cv::parallel_for_(cv::Range(0, bandCount), [&](const cv::Range& bands) {
         cv::Mat grayBand;
         cv::Mat horizontal;
@@ -1290,11 +1325,12 @@ double MeanTenengradInBands(const cv::Mat& input)
             }
             cv::Sobel(inputs, horizontal, CV_32F, 1, 0, 3);
             cv::Sobel(inputs, vertical, CV_32F, 0, 1, 3);
-            auto outputs = magnitude.rowRange(top, bottom);
-            cv::magnitude(horizontal, vertical, outputs);
+            energy[band] = cv::norm(horizontal, cv::NORM_L2SQR) + cv::norm(vertical, cv::NORM_L2SQR);
         }
     }, (std::min)(8, cv::getNumThreads()));
-    return cv::mean(magnitude)[0];
+    double total = 0;
+    for (const double sum : energy) total += sum;
+    return total / input.total();
 }
 #endif
 
@@ -1531,8 +1567,19 @@ COLORVISIONCORE_API void M_FreeHImageData(unsigned char* data)
 
 COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, RoiRect roi)
 {
+    return M_FocusScoreV1(img, type, roi, 0);
+}
+
+COLORVISIONCORE_API double M_FocusScoreV1(HImage img, FocusAlgorithm type, RoiRect roi, int sourceIsRgb)
+{
 	return GuardDoubleExport([&]() -> double {
-		const cv::Mat input = ClipToRoi(CreateMatView(img), roi);
+		cv::Mat input = ClipToRoi(CreateMatView(img), roi);
+		if (input.empty()) return -1.0;
+		if (sourceIsRgb && input.channels() == 3) {
+			cv::Mat gray;
+			cv::cvtColor(input, gray, cv::COLOR_RGB2GRAY);
+			input = gray;
+		}
 		double value = -1.0;
 #if defined(_M_X64) && !defined(_M_ARM64EC)
 		const auto reduceIntegerLaplacian = [&](const cv::Mat& view) {
@@ -1566,7 +1613,6 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 		cv::Mat stddev;
 		cv::Mat grad_x;
 		cv::Mat grad_y;
-		cv::Mat gradient_mat;
 
 		switch (type)
 		{
@@ -1593,8 +1639,11 @@ COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, Roi
 #endif
 			cv::Sobel(gray_mat, grad_x, CV_32F, 1, 0, 3);
 			cv::Sobel(gray_mat, grad_y, CV_32F, 0, 1, 3);
-			cv::magnitude(grad_x, grad_y, gradient_mat);
-			value = cv::mean(gradient_mat)[0];
+			value = (cv::norm(grad_x, cv::NORM_L2SQR) + cv::norm(grad_y, cv::NORM_L2SQR)) / gray_mat.total();
+			break;
+
+		case CalResol:
+			value = FocusModulation(gray_mat);
 			break;
 
 		case Laplacian:

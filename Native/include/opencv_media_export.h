@@ -20,8 +20,8 @@ enum FocusAlgorithm {
     Laplacian = 3,
     VarianceOfLaplacian = 4,
     EnergyOfGradient = 5,
-    SpatialFrequency = 6
-    // CalResol 比较复杂，通常需要特定图卡，这里不作为通用对焦算法
+    SpatialFrequency = 6,
+    CalResol = 7
 };
 
 // 定义错误代码枚举
@@ -70,6 +70,7 @@ extern "C" COLORVISIONCORE_API void M_FreeHImageData(unsigned char* data);
 // exposure, ROI, and preprocessing. Use SFR/MTF exports for calibrated optical
 // resolution measurements.
 extern "C" COLORVISIONCORE_API double M_CalArtculation(HImage img, FocusAlgorithm type, RoiRect roi);
+extern "C" COLORVISIONCORE_API double M_FocusScoreV1(HImage img, FocusAlgorithm type, RoiRect roi, int sourceIsRgb);
 
 extern "C" COLORVISIONCORE_API int M_GetWhiteBalance(HImage img, HImage* outImage, double redBalance, double greenBalance, double blueBalance);
 

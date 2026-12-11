@@ -20,8 +20,8 @@ namespace ColorVision.Core
         Laplacian = 3,
         VarianceOfLaplacian = 4,
         EnergyOfGradient = 5,
-        SpatialFrequency = 6
-        // CalResol 比较复杂，通常需要特定图卡，这里不作为通用对焦算法
+        SpatialFrequency = 6,
+        CalResol = 7
     };
 
     public static class OpenCVMediaHelper
@@ -313,6 +313,10 @@ namespace ColorVision.Core
         // Use SFR/MTF APIs for calibrated optical resolution measurements.
         [DllImport(LibPath, EntryPoint = "M_CalArtculation", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.Cdecl)]
         public unsafe static extern double M_CalArtculation(HImage image, FocusAlgorithm  evaFunc, RoiRect roi);
+
+        // Versioned so an obsolete DLL cannot silently return a different focus metric.
+        [DllImport(LibPath, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        public static extern double M_FocusScoreV1(HImage image, FocusAlgorithm algorithm, RoiRect roi, int sourceIsRgb);
 
 
         [DllImport(LibPath, CallingConvention = CallingConvention.Cdecl)]

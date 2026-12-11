@@ -8699,4 +8699,51 @@
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>光譜儀檢視設定</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>源表檢視設定</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>請檢查標示的輸入欄位。</value></data>
+  <data name="FocusAnalysis_Title" xml:space="preserve"><value>對焦評價分析</value></data>
+  <data name="FocusAnalysis_Connect" xml:space="preserve"><value>請啟用馬達，並以拍照模式連接本機相機。</value></data>
+  <data name="FocusAnalysis_Run" xml:space="preserve"><value>開始掃描</value></data>
+  <data name="FocusAnalysis_Stop" xml:space="preserve"><value>停止掃描</value></data>
+  <data name="FocusAnalysis_Start" xml:space="preserve"><value>起始位置</value></data>
+  <data name="FocusAnalysis_End" xml:space="preserve"><value>終止上限</value></data>
+  <data name="FocusAnalysis_Step" xml:space="preserve"><value>掃描步長</value></data>
+  <data name="FocusAnalysis_Rounds" xml:space="preserve"><value>掃描輪數</value></data>
+  <data name="FocusAnalysis_Roi" xml:space="preserve"><value>ROI  X,Y,寬,高（留空為全圖）</value></data>
+  <data name="FocusAnalysis_Empty" xml:space="preserve"><value>掃描完成後，四種評價方法的曲線將在這裡疊加顯示。</value></data>
+  <data name="FocusAnalysis_Ready" xml:space="preserve"><value>每個位置每輪取一幀，同一幀計算四項分數。</value></data>
+  <data name="FocusAnalysis_SavePlot" xml:space="preserve"><value>儲存曲線</value></data>
+  <data name="FocusAnalysis_Method" xml:space="preserve"><value>評價方法</value></data>
+  <data name="FocusAnalysis_Peak" xml:space="preserve"><value>峰值目標</value></data>
+  <data name="FocusAnalysis_Readback" xml:space="preserve"><value>該點平均回讀</value></data>
+  <data name="FocusAnalysis_Raw" xml:space="preserve"><value>峰值均分</value></data>
+  <data name="FocusAnalysis_Spread" xml:space="preserve"><value>峰位極差</value></data>
+  <data name="FocusAnalysis_Contrast" xml:space="preserve"><value>分差 / 波動</value></data>
+  <data name="FocusAnalysis_Result" xml:space="preserve"><value>判斷依據</value></data>
+  <data name="FocusAnalysis_Principle" xml:space="preserve"><value>優先比較各輪峰位極差，再比較峰頂與相鄰點的分差相對波動有多大。</value></data>
+  <data name="FocusAnalysis_Limit" xml:space="preserve"><value>曲線依各方法的多輪均值分別正規化。推薦僅適用於目前圖案、區域與步長，不能證明絕對焦點準確度。不會修改對焦範本。</value></data>
+  <data name="FocusAnalysis_Device" xml:space="preserve"><value>{0}    曝光 {1:G6} ms    增益 {2:G5}</value></data>
+  <data name="FocusAnalysis_Range" xml:space="preserve"><value>馬達行程 {0} ~ {1}。依固定步長遞增，完成後返回開始前的位置。停止或異常時不追加移動。</value></data>
+  <data name="FocusAnalysis_Target" xml:space="preserve"><value>馬達目標位置</value></data>
+  <data name="FocusAnalysis_Normalized" xml:space="preserve"><value>正規化評價值</value></data>
+  <data name="FocusAnalysis_InvalidRange" xml:space="preserve"><value>請在行程 {0} ~ {1} 內遞增掃描，步長為正整數，每輪至少 5 點，掃描 2 ~ 20 輪，總幀數不超過 10000。</value></data>
+  <data name="FocusAnalysis_InvalidRoi" xml:space="preserve"><value>ROI 請填寫原圖像素座標 X,Y,寬,高，區域至少 3×3 且須在圖內。留空使用全圖。</value></data>
+  <data name="FocusAnalysis_InvalidExposure" xml:space="preserve"><value>曝光必須大於 0，增益不能為負。</value></data>
+  <data name="FocusAnalysis_InvalidFrame" xml:space="preserve"><value>未收到有效的原始對焦幀，或清晰度計算失敗。</value></data>
+  <data name="FocusAnalysis_Outside" xml:space="preserve"><value>目前讀數超出馬達設定行程，請核對馬達位置。</value></data>
+  <data name="FocusAnalysis_Starting" xml:space="preserve"><value>準備掃描，每輪 {0} 點，共 {1} 幀。</value></data>
+  <data name="FocusAnalysis_Progress" xml:space="preserve"><value>第 {0}/{1} 輪    已擷取 {2}/{3} 幀    目標 {4}    回讀 {5}</value></data>
+  <data name="FocusAnalysis_Completed" xml:space="preserve"><value>已完成 {0} 輪 × {1} 點，共 {2} 幀。取樣範圍 {3} ~ {4}。</value></data>
+  <data name="FocusAnalysis_Stopping" xml:space="preserve"><value>正在停止，等待本次移動或取圖結束…</value></data>
+  <data name="FocusAnalysis_Stopped" xml:space="preserve"><value>掃描已停止，請核對目前馬達位置。</value></data>
+  <data name="FocusAnalysis_Incomplete" xml:space="preserve"><value>取樣不完整，本次不推薦。</value></data>
+  <data name="FocusAnalysis_Flat" xml:space="preserve"><value>評分不變，無法區分焦點</value></data>
+  <data name="FocusAnalysis_Boundary" xml:space="preserve"><value>有峰在邊界，請擴大範圍</value></data>
+  <data name="FocusAnalysis_Multiple" xml:space="preserve"><value>存在相近的多個峰</value></data>
+  <data name="FocusAnalysis_Unstable" xml:space="preserve"><value>各輪峰位相差超過一步</value></data>
+  <data name="FocusAnalysis_Weak" xml:space="preserve"><value>平頂或分差小於兩倍波動</value></data>
+  <data name="FocusAnalysis_Best" xml:space="preserve"><value>推薦 · 峰位穩定且易區分</value></data>
+  <data name="FocusAnalysis_Eligible" xml:space="preserve"><value>可用 · 峰值可區分</value></data>
+  <data name="FocusAnalysis_NoScatter" xml:space="preserve"><value>未見波動</value></data>
+  <data name="FocusAnalysis_Travel" xml:space="preserve"><value>峰頂附近回讀未遞增，請核對步長</value></data>
+  <data name="FocusAnalysis_Recommendation" xml:space="preserve"><value>推薦 {0}。各輪峰位極差 {1}，分差 / 波動（{2}）。優先選峰位穩定的方案，極差相同時選峰頂更易區分的方案。</value></data>
+  <data name="FocusAnalysis_None" xml:space="preserve"><value>暫無可靠推薦。請依表中原因調整範圍、步長或 ROI，檢查光照與圖案後重測。</value></data>
 </root>

@@ -1366,6 +1366,21 @@ bool smokeCalArtculationLaplacianMatchesFullFrameReduction()
 
 bool smokeCalArtculationTenengradMatchesFullFrameReduction()
 {
+    // This image has only X gradients. The old one-direction, unsigned score missed them.
+    cv::Mat split(10, 20, CV_16UC1, cv::Scalar(1000));
+    split.colRange(10, 20).setTo(3000);
+    const HImage frame = createHImageFromMat(split);
+    if (M_FocusScoreV1(frame, CalResol, {}, 0) != 0.5
+        || M_FocusScoreV1(frame, Variance, {}, 0) != 1000000
+        || M_FocusScoreV1(frame, Tenengrad, {}, 0) != 6400000) return false;
+    cv::Mat rgb(20, 20, CV_8UC3, cv::Scalar(255, 0, 0));
+    rgb.colRange(10, 20).setTo(cv::Scalar(0, 0, 0));
+    cv::Mat bgr;
+    cv::cvtColor(rgb, bgr, cv::COLOR_RGB2BGR);
+    for (const auto algorithm : {Variance, Tenengrad, Laplacian, CalResol}) {
+        if (M_FocusScoreV1(createHImageFromMat(rgb), algorithm, {}, 1)
+            != M_CalArtculation(createHImageFromMat(bgr), algorithm, {})) return false;
+    }
     cv::RNG random(184325);
     const auto checkRois = [&](int type, int width, int height) {
         const double upper = CV_MAT_DEPTH(type) == CV_8U ? 256.0 : 65536.0;
@@ -1385,11 +1400,11 @@ bool smokeCalArtculationTenengradMatchesFullFrameReduction()
                 cv::cvtColor(gray, converted, gray.channels() == 3 ? cv::COLOR_BGR2GRAY : cv::COLOR_BGRA2GRAY);
                 gray = std::move(converted);
             }
-            cv::Mat horizontal, vertical, magnitude;
+            cv::Mat horizontal, vertical;
             cv::Sobel(gray, horizontal, CV_32F, 1, 0, 3);
             cv::Sobel(gray, vertical, CV_32F, 0, 1, 3);
-            cv::magnitude(horizontal, vertical, magnitude);
-            if (M_CalArtculation(input, Tenengrad, roi) != cv::mean(magnitude)[0]) return false;
+            const double expected = (horizontal.dot(horizontal) + vertical.dot(vertical)) / gray.total();
+            if (std::abs(M_CalArtculation(input, Tenengrad, roi) - expected) > expected * 1e-6) return false;
         }
         return cv::norm(image, original, cv::NORM_INF) == 0.0;
     };
@@ -1483,14 +1498,14 @@ bool smokeCalArtculationGray32FloatKeepsRoiAndNaNs()
         cv::patchNaNs(gray, 0.0f);
         cv::Scalar mean, deviation;
         cv::meanStdDev(gray, mean, deviation);
-        cv::Mat laplacian, horizontal, vertical, magnitude;
+        cv::Mat laplacian, horizontal, vertical;
         cv::Laplacian(gray, laplacian, CV_32F, 3);
         cv::Sobel(gray, horizontal, CV_32F, 1, 0, 3);
         cv::Sobel(gray, vertical, CV_32F, 0, 1, 3);
-        cv::magnitude(horizontal, vertical, magnitude);
+        const double energy = (cv::norm(horizontal, cv::NORM_L2SQR) + cv::norm(vertical, cv::NORM_L2SQR)) / gray.total();
         return M_CalArtculation(input, Variance, roi) == deviation[0] * deviation[0]
             && M_CalArtculation(input, Laplacian, roi) == cv::mean(cv::abs(laplacian))[0]
-            && M_CalArtculation(input, Tenengrad, roi) == cv::mean(magnitude)[0];
+            && std::abs(M_CalArtculation(input, Tenengrad, roi) - energy) <= energy * 1e-12;
     };
 
     const RoiRect rows = {0, 9, image.cols, 713};

@@ -161,12 +161,17 @@ internal static class LocalAutoFocusSearch
             }
         }
 
-        List<(int Position, double Score)> ScanLegacy(int minimum, int maximum, double step)
+        List<(int Position, double Score)> ScanLegacy(int minimum, int maximum, double step, int? includePosition = null)
         {
             var points = new List<(int Position, double Score)>();
-            for (long position = minimum; position <= maximum; position = Math.Max(position + 1, (long)(position + step)))
+            for (long position = minimum; position <= maximum;)
             {
                 points.Add(((int)position, AcquireSample((int)position, Remaining())));
+                long next = Math.Max(position + 1, (long)(position + step));
+                // Insert an off-grid coarse peak in forward order without shifting later fine samples.
+                if (includePosition is int extra && position < extra && extra < next)
+                    points.Add((extra, AcquireSample(extra, Remaining())));
+                position = next;
             }
             return points;
         }
@@ -204,14 +209,13 @@ internal static class LocalAutoFocusSearch
         }
         else if (settings.Method == FindFuncModel.FindMaxDiff)
         {
-            // Keep the native scan grids. Only the fine samples contribute to the fitted peak.
+            // Coarse scores only locate the fine scan. Start a fresh comparison in the second stage.
             var coarse = ScanLegacy(settings.Minimum, settings.Maximum, settings.InitialStep);
-            (bestPosition, bestScore) = coarse.MaxBy(point => point.Score);
-            int minimum = (int)Math.Max(settings.Minimum, (long)bestPosition - settings.InitialStep);
-            int maximum = (int)Math.Min(settings.Maximum, (long)bestPosition + settings.InitialStep);
-            var fine = ScanLegacy(minimum, maximum, settings.FineStep * settings.Reduction);
-            var fineBest = fine.MaxBy(point => point.Score);
-            if (fineBest.Score > bestScore) (bestPosition, bestScore) = fineBest;
+            int center = coarse.MaxBy(point => point.Score).Position;
+            int minimum = (int)Math.Max(settings.Minimum, (long)center - settings.InitialStep);
+            int maximum = (int)Math.Min(settings.Maximum, (long)center + settings.InitialStep);
+            var fine = ScanLegacy(minimum, maximum, settings.FineStep * settings.Reduction, center);
+            (bestPosition, bestScore) = fine.MaxBy(point => point.Score);
 
             if (FitFinePeak(fine, minimum, maximum, settings) is { } fitted)
             {

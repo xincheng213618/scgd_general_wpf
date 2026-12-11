@@ -7731,4 +7731,51 @@ Continue investigating with the original error below.</value></data>
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>Spectrometer View Settings</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>SMU View Settings</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>Check the highlighted field.</value></data>
+  <data name="FocusAnalysis_Title" xml:space="preserve"><value>Focus metric comparison</value></data>
+  <data name="FocusAnalysis_Connect" xml:space="preserve"><value>Enable the motor and connect the local camera in single-frame mode.</value></data>
+  <data name="FocusAnalysis_Run" xml:space="preserve"><value>Start scan</value></data>
+  <data name="FocusAnalysis_Stop" xml:space="preserve"><value>Stop scan</value></data>
+  <data name="FocusAnalysis_Start" xml:space="preserve"><value>Start</value></data>
+  <data name="FocusAnalysis_End" xml:space="preserve"><value>End limit</value></data>
+  <data name="FocusAnalysis_Step" xml:space="preserve"><value>Step</value></data>
+  <data name="FocusAnalysis_Rounds" xml:space="preserve"><value>Passes</value></data>
+  <data name="FocusAnalysis_Roi" xml:space="preserve"><value>ROI  X,Y,W,H (blank = full frame)</value></data>
+  <data name="FocusAnalysis_Empty" xml:space="preserve"><value>Four curves will appear here after the scan.</value></data>
+  <data name="FocusAnalysis_Ready" xml:space="preserve"><value>Each pass captures one frame at each position for all four metrics.</value></data>
+  <data name="FocusAnalysis_SavePlot" xml:space="preserve"><value>Save plot</value></data>
+  <data name="FocusAnalysis_Method" xml:space="preserve"><value>Metric</value></data>
+  <data name="FocusAnalysis_Peak" xml:space="preserve"><value>Peak target</value></data>
+  <data name="FocusAnalysis_Readback" xml:space="preserve"><value>Mean readback</value></data>
+  <data name="FocusAnalysis_Raw" xml:space="preserve"><value>Mean score</value></data>
+  <data name="FocusAnalysis_Spread" xml:space="preserve"><value>Peak range</value></data>
+  <data name="FocusAnalysis_Contrast" xml:space="preserve"><value>Gap / noise</value></data>
+  <data name="FocusAnalysis_Result" xml:space="preserve"><value>Assessment</value></data>
+  <data name="FocusAnalysis_Principle" xml:space="preserve"><value>We prefer the smallest peak range, then the strongest separation from adjacent points relative to noise.</value></data>
+  <data name="FocusAnalysis_Limit" xml:space="preserve"><value>Each mean curve is scaled separately. Recommendations apply to this target, ROI and step only. Absolute accuracy is unverified. Templates are unchanged.</value></data>
+  <data name="FocusAnalysis_Device" xml:space="preserve"><value>{0}    Exposure {1:G6} ms    Gain {2:G5}</value></data>
+  <data name="FocusAnalysis_Range" xml:space="preserve"><value>Travel {0}–{1}. Fixed ascending steps. Returns to the original position only after a completed scan. No extra motion on stop or error.</value></data>
+  <data name="FocusAnalysis_Target" xml:space="preserve"><value>Motor target</value></data>
+  <data name="FocusAnalysis_Normalized" xml:space="preserve"><value>Normalized score</value></data>
+  <data name="FocusAnalysis_InvalidRange" xml:space="preserve"><value>Use ascending positions within {0}–{1}, a positive integer step, at least 5 points, 2–20 passes and at most 10,000 frames.</value></data>
+  <data name="FocusAnalysis_InvalidRoi" xml:space="preserve"><value>Enter ROI as X,Y,width,height in source pixels. Use at least 3×3 within the image, or leave blank for the full frame.</value></data>
+  <data name="FocusAnalysis_InvalidExposure" xml:space="preserve"><value>Exposure must be positive and gain nonnegative.</value></data>
+  <data name="FocusAnalysis_InvalidFrame" xml:space="preserve"><value>Missing or invalid focus frame, or focus calculation failed.</value></data>
+  <data name="FocusAnalysis_Outside" xml:space="preserve"><value>Motor readback is outside the configured travel. Check the position.</value></data>
+  <data name="FocusAnalysis_Starting" xml:space="preserve"><value>Preparing {0} points per pass, {1} frames total.</value></data>
+  <data name="FocusAnalysis_Progress" xml:space="preserve"><value>Pass {0}/{1}    Frame {2}/{3}    Target {4}    Readback {5}</value></data>
+  <data name="FocusAnalysis_Completed" xml:space="preserve"><value>Completed {0} passes × {1} points, {2} frames. Sampled {3}–{4}.</value></data>
+  <data name="FocusAnalysis_Stopping" xml:space="preserve"><value>Waiting for the current move or capture to finish…</value></data>
+  <data name="FocusAnalysis_Stopped" xml:space="preserve"><value>Stopped. Check the current motor position.</value></data>
+  <data name="FocusAnalysis_Incomplete" xml:space="preserve"><value>Incomplete scan. No recommendation.</value></data>
+  <data name="FocusAnalysis_Flat" xml:space="preserve"><value>Constant score</value></data>
+  <data name="FocusAnalysis_Boundary" xml:space="preserve"><value>Edge peak. Widen range.</value></data>
+  <data name="FocusAnalysis_Multiple" xml:space="preserve"><value>Competing peaks</value></data>
+  <data name="FocusAnalysis_Unstable" xml:space="preserve"><value>Peak range exceeds one step</value></data>
+  <data name="FocusAnalysis_Weak" xml:space="preserve"><value>Flat top or gap below 2× noise</value></data>
+  <data name="FocusAnalysis_Best" xml:space="preserve"><value>Recommended</value></data>
+  <data name="FocusAnalysis_Eligible" xml:space="preserve"><value>Usable peak</value></data>
+  <data name="FocusAnalysis_NoScatter" xml:space="preserve"><value>No scatter</value></data>
+  <data name="FocusAnalysis_Travel" xml:space="preserve"><value>Readback did not increase near peak</value></data>
+  <data name="FocusAnalysis_Recommendation" xml:space="preserve"><value>Recommended {0}. Peak range {1}, gap / noise ({2}). Smallest peak range wins, followed by better peak separation.</value></data>
+  <data name="FocusAnalysis_None" xml:space="preserve"><value>No reliable choice. Review the table, adjust the range, step or ROI and check illumination and target.</value></data>
 </root>
