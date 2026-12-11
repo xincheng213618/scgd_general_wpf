@@ -126,7 +126,7 @@
 
                                         <!--  ═══ 光谱仪连接 (Spectrometer Connection) ═══  -->
                                         <Expander x:Name="SpectrometerConnectionGroup" Header="{x:Static properties:Resources.SpectrometerConnection}" IsEnabled="False">
-                                            <StackPanel>
+                                            <StackPanel x:Name="SpectrometerConnectionControls">
                                                 <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
                                                     <Button Margin="0,0,0,4" Click="GetSpectrometerSerialNumbers_Click" Content="{x:Static properties:Resources.GetDeviceList}" />
                                                     <StackPanel Margin="0,0,0,4" Orientation="Horizontal">
@@ -154,7 +154,7 @@
 
                                         <!--  ═══ 标定文件 (Calibration Files) ═══  -->
                                         <Expander Header="{x:Static properties:Resources.CalibrationFiles}">
-                                            <StackPanel>
+                                            <StackPanel x:Name="CalibrationFileControls">
                                                 <DockPanel Margin="0,0,0,6">
                                                     <Button Margin="4,0,0,0" Padding="8,2" Click="OpenCalibrationGroupWindow_Click" Content="{x:Static properties:Resources.Manage}" DockPanel.Dock="Right" ToolTip="{x:Static properties:Resources.OpenCalibrationGroupTooltip}" />
                                                     <Button Margin="4,0,0,0" Padding="8,2" Command="{Binding ApplyActiveGroupCommand}" Content="{x:Static properties:Resources.LoadGroup}" DockPanel.Dock="Right" ToolTip="{x:Static properties:Resources.ApplyCalibrationGroupTooltip}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
@@ -188,10 +188,10 @@
 
                                         <!--  ═══ 测量参数 (Measurement Parameters) ═══  -->
                                         <Expander Header="{x:Static properties:Resources.MeasurementParameters}" IsEnabled="{Binding IsCalibrationReady}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
-                                            <StackPanel>
+                                            <StackPanel x:Name="MeasurementParameterControls">
                                                 <WrapPanel Margin="0,0,0,6">
                                                     <TextBlock Width="110" Text="{x:Static properties:Resources.IntegrationTimeMs}" />
-                                                    <TextBox Width="90" VerticalAlignment="Center" Style="{StaticResource TextBox.Small}" Text="{Binding IntTime}" TextWrapping="Wrap" />
+                                                    <TextBox x:Name="IntegrationTimeBox" Width="90" VerticalAlignment="Center" Style="{StaticResource TextBox.Small}" Text="{Binding IntTime}" TextWrapping="Wrap" />
                                                     <Button Width="28" Height="28" Margin="4,0,4,0" HorizontalAlignment="Left" Click="EditMeasurementDataConfig_Click"
                                                             Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
                                                             ToolTip="{x:Static properties:Resources.MeasurementParameters}">
@@ -201,14 +201,14 @@
                                                 </WrapPanel>
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Width="110" Text="{x:Static properties:Resources.平均次数}" />
-                                                    <TextBox Width="90" VerticalAlignment="Center" Style="{StaticResource TextBox.Small}" Text="{Binding Average}" TextWrapping="Wrap" />
+                                                    <TextBox x:Name="AverageCountBox" Width="90" VerticalAlignment="Center" Style="{StaticResource TextBox.Small}" Text="{Binding Average}" TextWrapping="Wrap" />
                                                 </StackPanel>
                                             </StackPanel>
                                         </Expander>
 
                                         <!--  ═══ 测试 (Test & Calibration) ═══  -->
                                         <Expander Header="{x:Static properties:Resources.TestSection}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
-                                            <StackPanel>
+                                            <StackPanel x:Name="MeasurementControls">
                                                 <TextBlock Margin="0,0,0,4" FontWeight="SemiBold" Text="{x:Static properties:Resources.ZeroCalibration}" />
                                                 <StackPanel Margin="0,0,0,6" Orientation="Horizontal">
                                                     <Button x:Name="button3" Margin="0,0,4,0" Padding="10,4" Background="{DynamicResource WarningBrush}" Click="Button3_Click" Content="{x:Static properties:Resources.单次校零}" Foreground="White" />
@@ -273,7 +273,7 @@
                                         <Expander Header="{x:Static properties:Resources.Shutter}">
                                             <StackPanel>
                                                 <!--  Not connected: show connect button + gear  -->
-                                                <StackPanel Visibility="{Binding ShutterController.IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
+                                                <StackPanel x:Name="ShutterConnectionControls" Visibility="{Binding ShutterController.IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
                                                     <StackPanel Margin="0,0,0,4" Orientation="Horizontal">
                                                         <Button Padding="10,4" Background="{DynamicResource PrimaryBrush}" Command="{Binding ShutterController.ConnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Connect}" Foreground="White" />
                                                         <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditShutterConfig_Click"
@@ -285,12 +285,42 @@
                                                 </StackPanel>
 
                                                 <!--  Connected: show status + disconnect + open/close  -->
-                                                <StackPanel Visibility="{Binding ShutterController.IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
+                                                <StackPanel x:Name="ShutterActionControls" Visibility="{Binding ShutterController.IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
                                                     <StackPanel Orientation="Horizontal">
                                                         <Button Margin="0,0,4,0" Padding="8,2" Background="{DynamicResource DangerBrush}" Command="{Binding ShutterController.DisconnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Disconnect}" Foreground="White" />
-                                                        <Button Margin="0,0,4,0" Padding="8,2" Command="{Binding ShutterController.OpenShutterCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{display:DisplayText Key='遮光'}" />
-                                                        <Button Margin="0,0,4,0" Padding="8,2" Command="{Binding ShutterController.CloseShutterCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{display:DisplayText Key='通光'}" />
+                                                        <Button Margin="0,0,4,0" Padding="8,2" Command="{Binding ShutterController.BlockLightCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{display:DisplayText Key='遮光'}" />
+                                                        <Button Margin="0,0,4,0" Padding="8,2" Command="{Binding ShutterController.TransmitLightCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{display:DisplayText Key='通光'}" />
                                                     </StackPanel>
+                                                </StackPanel>
+                                                <WrapPanel x:Name="ShutterDirectionControls" Margin="0,6,0,0">
+                                                    <CheckBox x:Name="ReverseShutterCheckBox" Margin="0,0,12,0" VerticalAlignment="Center"
+                                                              Content="{display:DisplayText Key='反接'}" Click="ReverseShutter_Click"
+                                                              IsChecked="{Binding ShutterController.Config.ReverseShutter, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
+                                                              ToolTip="{display:DisplayText Key='对调遮光和通光指令。更改后请复测并重新校零。'}" />
+                                                    <Button x:Name="CheckShutterButton" Padding="10,4" Click="CheckShutter_Click" IsEnabled="False"
+                                                            Content="{display:DisplayText Key='快门方向检测'}" />
+                                                </WrapPanel>
+                                                <StackPanel x:Name="ShutterCheckPanel" Margin="0,6,0,0">
+                                                    <TextBlock x:Name="ShutterCheckHeading" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed" />
+                                                    <StackPanel x:Name="ShutterReadings" Margin="0,4,0,4" Visibility="Collapsed">
+                                                        <TextBlock x:Name="ShutterCheckTiming" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{display:DisplayText Key='原始峰值（满量程占比）'}" TextWrapping="Wrap" />
+                                                        <Grid Margin="0,4,0,0">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition />
+                                                                <ColumnDefinition />
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel>
+                                                                <TextBlock x:Name="ShutterCommandA" TextWrapping="Wrap" />
+                                                                <TextBlock x:Name="ShutterPeakA" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="1">
+                                                                <TextBlock x:Name="ShutterCommandB" TextWrapping="Wrap" />
+                                                                <TextBlock x:Name="ShutterPeakB" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </StackPanel>
+                                                    <TextBlock x:Name="ShutterCheckAdvice" TextWrapping="Wrap" />
                                                 </StackPanel>
                                                 <TextBlock Style="{StaticResource DeviceErrorTextStyle}" Text="{Binding ShutterController.LastErrorMessage}" />
                                             </StackPanel>
@@ -298,7 +328,7 @@
 
                                         <!--  ═══ 滤色轮 (Filter Wheel) ═══  -->
                                         <Expander Header="{x:Static properties:Resources.FilterWheel}">
-                                            <StackPanel>
+                                            <StackPanel x:Name="FilterWheelControls">
                                                 <!--  Connection controls (visible when NOT connected)  -->
                                                 <StackPanel Visibility="{Binding FilterWheelController.IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
                                                     <StackPanel Margin="0,0,0,4" Orientation="Horizontal">

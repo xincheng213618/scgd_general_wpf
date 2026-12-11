@@ -87,10 +87,9 @@ internal sealed class LocalSpectrumShutter(Func<ShutterConfig, ILocalSpectrumShu
             return;
         }
         // Reversing the blade changes which byte we send. The reply still follows the byte.
-        bool sendB = transmitting != config.ReverseLocalShutter;
-        var (command, expected, opposite) = sendB
-            ? ("b", "turn off", "turn on")
-            : ("a", "turn on", "turn off");
+        string command = SpectrumShutterProtocol.Command(transmitting, config.ReverseLocalShutter);
+        string expected = SpectrumShutterProtocol.Acknowledgement(command);
+        string opposite = SpectrumShutterProtocol.Acknowledgement(command == "a" ? "b" : "a");
         Connect(config);
         try
         {

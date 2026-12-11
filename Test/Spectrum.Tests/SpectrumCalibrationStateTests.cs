@@ -204,7 +204,7 @@ public sealed class SpectrumCalibrationStateTests
             return 1;
         });
         manager.Average = 2;
-        controller.OnOpen = () =>
+        controller.OnBlock = () =>
         {
             manager.AutodarkParam.fTimeStart = 1;
             manager.AutodarkParam.nStepTime = 0;
@@ -371,7 +371,7 @@ public sealed class SpectrumCalibrationStateTests
         controller.RestoreConfirmed = failure != "restore";
         if (failure == "cancel")
         {
-            controller.OnClose = cancellation.Cancel;
+            controller.OnTransmit = cancellation.Cancel;
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.PerformAdaptiveDarkCalibrationAsync(cancellation.Token));
         }
         else
@@ -402,7 +402,7 @@ public sealed class SpectrumCalibrationStateTests
             Assert.Equal(new[] { 100f, 120f }, manager.DarkSamples.Values[..2]);
 
             activeFailure = null;
-            controller.OnClose = null;
+            controller.OnTransmit = null;
             controller.RestoreConfirmed = true;
             Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
             Assert.True((await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None)).ColorParam.HasValue);
@@ -490,14 +490,16 @@ public sealed class SpectrumCalibrationStateTests
     }
 
     [Theory]
-    [InlineData(true, false, 10f / 3f, 18)]
-    [InlineData(true, true, 10f / 3f, 18)]
-    [InlineData(false, false, 4f, 2)]
-    public async Task Measurement_ResolvesTimingBeforeDarkAndRecordsTheTimeAndAverageUsed(
-        bool synchronized, bool adaptive, float expectedTime, int expectedAverage)
+    [InlineData(true, false, false, 10f / 3f, 18)]
+    [InlineData(true, true, false, 10f / 3f, 18)]
+    [InlineData(false, false, false, 4f, 2)]
+    [InlineData(false, false, true, 4f, 2)]
+    public async Task Measurement_SerialShutterZerosOnceAtCurrentTimeBeforeSearchingAndUsesFinalTimeForLight(
+        bool synchronized, bool adaptive, bool reverse, float expectedTime, int expectedAverage)
     {
         using var files = CalibrationFiles.Create();
         using var controller = new FakeShutterController();
+        controller.Config.ReverseShutter = reverse;
         using var storage = new AdaptiveDarkTestDirectory();
         (float Time, int Average) darkTiming = default;
         (float Time, int Average, int Filter, float StartWavelength, float EndWavelength, float DarkSample) lightSettings = default;
@@ -549,7 +551,7 @@ public sealed class SpectrumCalibrationStateTests
         manager.GetDataConfig.FilterBW = 5;
         manager.GetDataConfig.SetWL1 = 380;
         manager.GetDataConfig.SetWL2 = 780;
-        controller.OnOpen = () =>
+        controller.OnBlock = () =>
         {
             manager.Average = 7;
             manager.GetDataConfig.Syncfreq = 200;
@@ -573,12 +575,14 @@ public sealed class SpectrumCalibrationStateTests
 
         Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
         Assert.Equal(12.5f, result.ColorParam.Value.fPh);
-        string[] expectedCalls = adaptive ? ["auto-time", "light"] : ["auto-time", "a", "dark", "b", "light"];
+        string[] expectedCalls = adaptive ? ["auto-time", "light"]
+            : reverse ? ["b", "dark", "a", "auto-time", "light"]
+            : ["a", "dark", "b", "auto-time", "light"];
         Assert.Equal(expectedCalls, controller.Commands);
         if (!adaptive)
-            Assert.Equal((expectedTime, expectedAverage), darkTiming);
+            Assert.Equal((100f, 2), darkTiming);
         Assert.Equal(2, manager.DarkSamples.SampleCount);
-        Assert.Equal((expectedTime, expectedAverage, 5, 380f, 780f, expectedTime), lightSettings);
+        Assert.Equal((expectedTime, expectedAverage, 5, 380f, 780f, adaptive ? expectedTime : 100f), lightSettings);
         Assert.Equal((expectedTime, expectedAverage), result.Timing);
         Assert.Equal(4f, manager.IntTime);
         var requested = JObject.Parse(Assert.IsType<string>(profile.InputParametersJson));
@@ -587,6 +591,130 @@ public sealed class SpectrumCalibrationStateTests
         var actual = JObject.Parse(Assert.IsType<string>(profile.StepDetailsJson));
         Assert.Equal(expectedTime, actual.Value<float>("ActualIntTime"));
         Assert.Equal(expectedAverage, actual.Value<int>("ActualAverage"));
+    }
+
+    [Theory]
+    [InlineData(true, true, AutoDarkControlMode.Shutter, "a dark b auto-time light", 100f)]
+    [InlineData(true, true, AutoDarkControlMode.FilterWheel, "auto-time dark light", 240f)]
+    [InlineData(true, false, AutoDarkControlMode.Shutter, "a dark b light", 100f)]
+    [InlineData(false, true, AutoDarkControlMode.Shutter, "auto-time light", 0f)]
+    public async Task Measurement_MatchesLocalOrderAndUpdatesTimeOnlyAfterCapture(
+        bool autoDark, bool autoTime, AutoDarkControlMode mode, string expectedOrder, float expectedDark)
+    {
+        using var files = CalibrationFiles.Create();
+        using var shutter = new FakeShutterController();
+        using var wheel = new FakeFilterWheelController(currentPosition: 2, setResults: [true, true]);
+        var manager = new SpectrometerManager
+        {
+            ShutterController = shutter,
+            FilterWheelController = wheel,
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            IntTime = 100,
+            EnableAutoIntegration = autoTime,
+            EnableAutodark = autoDark,
+            ConfigureMeasurementSmoothing = (_, _, _) => 1,
+            ReadAutoIntegrationTime = (_, _) =>
+            {
+                Assert.Equal(2, wheel.CurrentPosition);
+                shutter.Commands.Add("auto-time");
+                return (1, 240f);
+            },
+            CaptureRaw = (IntPtr _, float time, int _, float[] samples, out int count) =>
+            {
+                Assert.Equal(mode == AutoDarkControlMode.FilterWheel ? 4 : 2, wheel.CurrentPosition);
+                shutter.Commands.Add("dark");
+                samples[0] = time;
+                count = 1;
+                return 1;
+            },
+            CaptureLight = (_, time, _, _, dark, _, _) =>
+            {
+                Assert.Equal(2, wheel.CurrentPosition);
+                Assert.Equal(autoTime ? 240f : 100f, time);
+                Assert.Equal(expectedDark, dark[0]);
+                shutter.Commands.Add("light");
+                return (1, new COLOR_PARA());
+            }
+        };
+        manager.AutodarkParam.ControlMode = mode;
+        manager.AutodarkParam.FilterWheelDarkPosition = 4;
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        manager.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(manager.IntTime))
+                Assert.Equal("light", shutter.Commands[^1]);
+        };
+        var previousConfig = ConfigService.Instance;
+        ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+        try
+        {
+            var result = await manager.CaptureMeasurementCoreAsync(new SpectrumMeasurementProfile(), CancellationToken.None);
+            Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
+            Assert.Equal(expectedOrder, string.Join(" ", shutter.Commands));
+            Assert.Equal(autoTime ? 240f : 100f, manager.IntTime);
+        }
+        finally
+        {
+            ConfigService.SetInstance(previousConfig);
+        }
+    }
+
+    [Theory]
+    [InlineData("block-ack")]
+    [InlineData("dark")]
+    [InlineData("light-ack")]
+    [InlineData("switch-mode")]
+    [InlineData("auto-time")]
+    [InlineData("capture")]
+    public async Task CombinedAutoFailurePreservesPreviousDarkAndStopsAtFailedStep(string failure)
+    {
+        using var files = CalibrationFiles.Create();
+        using var controller = new FakeShutterController(blockConfirmed: failure != "block-ack", restoreConfirmed: failure != "light-ack");
+        var manager = new SpectrometerManager
+        {
+            ShutterController = controller,
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            EnableAutoIntegration = true,
+            EnableAutodark = true,
+            ConfigureMeasurementSmoothing = (_, _, _) => 1,
+            ReadAutoIntegrationTime = (_, _) =>
+            {
+                controller.Commands.Add("auto-time");
+                return (failure == "auto-time" ? -1 : 1, 4f);
+            },
+            CaptureRaw = (IntPtr _, float _, int _, float[] values, out int count) =>
+            {
+                controller.Commands.Add("dark");
+                values[0] = 123;
+                count = 1;
+                return failure == "dark" ? -1 : 1;
+            },
+            CaptureLight = (_, _, _, _, _, _, _) =>
+            {
+                controller.Commands.Add("light");
+                return (-1, default);
+            }
+        };
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        var dark = manager.DarkSamples;
+        if (failure == "switch-mode") controller.OnTransmit = () => manager.AutodarkParam.ControlMode = AutoDarkControlMode.FilterWheel;
+        var result = await manager.CaptureMeasurementCoreAsync(new SpectrumMeasurementProfile(), CancellationToken.None);
+        Assert.False(result.ColorParam.HasValue);
+        Assert.Equal(100f, manager.IntTime);
+        Assert.Same(dark.Values, manager.DarkSamples.Values);
+        Assert.Equal(0, manager.DarkSamples.Values[0]);
+        string[] expected = failure switch
+        {
+            "block-ack" => ["a", "b"],
+            "dark" or "light-ack" or "switch-mode" => ["a", "dark", "b"],
+            "auto-time" => ["a", "dark", "b", "auto-time"],
+            _ => ["a", "dark", "b", "auto-time", "light"]
+        };
+        Assert.Equal(expected, controller.Commands);
     }
 
     [Fact]
@@ -671,11 +799,12 @@ public sealed class SpectrumCalibrationStateTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ShutterAutoDark_UsesConfiguredDirection(bool openForDark)
+    public async Task ShutterAutoDark_UsesConfiguredDirection(bool reverse)
     {
-        using var controller = new FakeShutterController(openForDark: openForDark);
+        using var controller = new FakeShutterController();
+        controller.Config.ReverseShutter = reverse;
         var manager = new SpectrometerManager { ShutterController = controller };
-        string block = openForDark ? "a" : "b", light = openForDark ? "b" : "a";
+        string block = reverse ? "b" : "a", light = reverse ? "a" : "b";
 
         (int result, string error) = await manager.ExecuteDarkOperationWithShutterCoreAsync(true, CancellationToken.None, () =>
         {
@@ -897,31 +1026,25 @@ public sealed class SpectrumCalibrationStateTests
     {
         private readonly bool blockConfirmed;
         public List<string> Commands { get; } = [];
-        public Action? OnOpen { get; set; }
-        public Action? OnClose { get; set; }
+        public Action? OnBlock { get; set; }
+        public Action? OnTransmit { get; set; }
         public bool RestoreConfirmed { get; set; }
         public override global::Spectrum.Configs.ShutterConfig Config { get; } = new();
 
-        public FakeShutterController(bool blockConfirmed = true, bool restoreConfirmed = true, bool openForDark = true)
+        public FakeShutterController(bool blockConfirmed = true, bool restoreConfirmed = true)
         {
             IsConnected = true;
             this.blockConfirmed = blockConfirmed;
             RestoreConfirmed = restoreConfirmed;
-            Config.OpenForDark = openForDark;
         }
 
-        public override Task<bool> OpenShutter()
+        protected override Task<bool> SendCommand(string cmd, string expectedResponse)
         {
-            Commands.Add("a");
-            OnOpen?.Invoke();
-            return Task.FromResult(Config.OpenForDark ? blockConfirmed : RestoreConfirmed);
-        }
-
-        public override Task<bool> CloseShutter()
-        {
-            Commands.Add("b");
-            OnClose?.Invoke();
-            return Task.FromResult(Config.OpenForDark ? RestoreConfirmed : blockConfirmed);
+            Commands.Add(cmd);
+            bool block = cmd == (Config.ReverseShutter ? "b" : "a");
+            if (block) OnBlock?.Invoke();
+            else OnTransmit?.Invoke();
+            return Task.FromResult(block ? blockConfirmed : RestoreConfirmed);
         }
     }
 

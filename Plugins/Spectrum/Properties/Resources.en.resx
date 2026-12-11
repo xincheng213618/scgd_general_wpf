@@ -1198,4 +1198,47 @@ File: {0}</value>
   <data name="CalibrationGroup_DeviceChanged" xml:space="preserve"><value>The spectrometer has changed or disconnected. Reopen the calibration group manager.</value></data>
   <data name="CalibrationGroup_SelectGroup" xml:space="preserve"><value>Select a valid calibration group.</value></data>
   <data name="CalibrationGroup_UnmappedPosition" xml:space="preserve"><value>Unconfigured position {0}</value></data>
+  <data name="反接" xml:space="preserve"><value>Reverse</value></data>
+  <data name="对调遮光和通光指令。更改后请复测并重新校零。" xml:space="preserve"><value>Swap the block and unblock commands. Test again and recalibrate the dark signal after changing this setting.</value></data>
+  <data name="默认 a 遮光、b 通光。反接后交换两者，请复测并重新校零。" xml:space="preserve"><value>By default, a blocks light and b lets it through. Reverse swaps these commands. Test again and recalibrate the dark signal.</value></data>
+  <data name="快门方向检测" xml:space="preserve"><value>Check shutter direction</value></data>
+  <data name="原始峰值（满量程占比）" xml:space="preserve"><value>Raw peak (% of full scale)</value></data>
+  <data name="检测时请保持光源常亮，不要切换滤色轮。" xml:space="preserve"><value>Keep the light on and the filter wheel stationary during the check.</value></data>
+  <data name="请连接光谱仪和快门后再检测。" xml:space="preserve"><value>Connect the spectrometer and shutter to run the check.</value></data>
+  <data name="设备忙，请等待当前操作完成。" xml:space="preserve"><value>The device is busy. Wait for the current operation to finish.</value></data>
+  <data name="已切换反接设置，请复测并重新校零。" xml:space="preserve"><value>Shutter direction changed. Test again and recalibrate the dark signal.</value></data>
+  <data name="正在停止检测…" xml:space="preserve"><value>Stopping the check…</value></data>
+  <data name="请等待当前操作和快门复位完成。" xml:space="preserve"><value>Wait for the current operation to finish and the shutter to return to its measurement position.</value></data>
+  <data name="请填写有效的积分时间和平均次数。" xml:space="preserve"><value>Enter a valid integration time and averaging count.</value></data>
+  <data name="停止检测" xml:space="preserve"><value>Stop check</value></data>
+  <data name="准备检测快门方向…" xml:space="preserve"><value>Preparing to check shutter direction…</value></data>
+  <data name="快门检测  {0}/2  指令 {1}" xml:space="preserve"><value>Shutter check  {0}/2  Command {1}</value></data>
+  <data name="快门设置已更改，请重新检测。" xml:space="preserve"><value>The shutter settings changed. Run the check again.</value></data>
+  <data name="a · 通光" xml:space="preserve"><value>a · Unblocked</value></data>
+  <data name="a · 遮光" xml:space="preserve"><value>a · Blocked</value></data>
+  <data name="b · 通光" xml:space="preserve"><value>b · Unblocked</value></data>
+  <data name="b · 遮光" xml:space="preserve"><value>b · Blocked</value></data>
+  <data name="积分 {0:0.###} ms · 平均 {1} 次" xml:space="preserve"><value>Integration {0:0.###} ms · Averages {1}</value></data>
+  <data name="无法判断快门方向" xml:space="preserve"><value>Shutter direction inconclusive</value></data>
+  <data name="快门方向与设置一致" xml:space="preserve"><value>Shutter direction matches the setting</value></data>
+  <data name="快门方向与设置相反" xml:space="preserve"><value>Shutter direction is opposite to the setting</value></data>
+  <data name="两次信号均饱和，请缩短积分时间后重试。" xml:space="preserve"><value>Both signals saturated. Shorten the integration time and retry.</value></data>
+  <data name="明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。" xml:space="preserve"><value>The signals are too similar. Check that the light stays on and the shutter moves, then adjust the integration time and retry.</value></data>
+  <data name="保持「反接」开启。" xml:space="preserve"><value>Leave Reverse on.</value></data>
+  <data name="保持「反接」关闭。" xml:space="preserve"><value>Leave Reverse off.</value></data>
+  <data name="建议开启「反接」，复测后重新校零。" xml:space="preserve"><value>Turn Reverse on, run the check again, then recalibrate the dark signal.</value></data>
+  <data name="建议关闭「反接」，复测后重新校零。" xml:space="preserve"><value>Turn Reverse off, run the check again, then recalibrate the dark signal.</value></data>
+  <data name="检测已停止" xml:space="preserve"><value>Check stopped</value></data>
+  <data name="请确认光路后重新检测。" xml:space="preserve"><value>Verify the optical path before running the check again.</value></data>
+  <data name="检测未完成" xml:space="preserve"><value>Check incomplete</value></data>
+  <data name="请先连接光谱仪和串口快门。" xml:space="preserve"><value>Connect the spectrometer and serial shutter first.</value></data>
+  <data name="平均次数至少为 1。" xml:space="preserve"><value>Set the averaging count to at least 1.</value></data>
+  <data name="快门指令 {0} 未确认。{1}" xml:space="preserve"><value>The shutter did not acknowledge command {0}. {1}</value></data>
+  <data name="快门检测采样失败，错误码 {0}。" xml:space="preserve"><value>Sampling failed during the shutter check. Error code {0}.</value></data>
+  <data name="检测期间 ND 孔位发生变化，请保持孔位固定后重试。" xml:space="preserve"><value>The ND filter position changed. Keep it fixed and retry.</value></data>
+  <data name="无法读取滤色轮当前孔位，请检查连接。" xml:space="preserve"><value>Cannot read the filter wheel position. Check the connection.</value></data>
+  <data name="快门检测后恢复通光失败，请检查光路。{0}" xml:space="preserve"><value>Failed to reopen the shutter after the check. Verify the optical path. {0}</value></data>
+  <data name="原始光谱采样点数异常，无法判断快门方向。" xml:space="preserve"><value>The raw spectrum has an invalid sample count. Cannot determine shutter direction.</value></data>
+  <data name="原始光谱数据无效，无法判断快门方向。" xml:space="preserve"><value>The raw spectrum is invalid. Cannot determine shutter direction.</value></data>
+  <data name="自动校零设置已更改，请重新测量。" xml:space="preserve"><value>Auto-zero settings changed. Repeat the measurement.</value></data>
 </root>

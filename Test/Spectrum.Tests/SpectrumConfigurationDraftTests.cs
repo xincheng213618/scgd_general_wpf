@@ -1,5 +1,6 @@
 using ColorVision.Engine;
 using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Calibration;
@@ -7,6 +8,7 @@ using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
+using ColorVision.Engine.Services.Types;
 using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.UI.Tests;
@@ -708,6 +710,47 @@ public sealed class SpectrumConfigurationDraftTests
         Assert.True(draft.TryApply(config, out _));
     }
 
+    [Fact]
+    public void NewSpectrumServiceUsesBForLightAndAForDarkInWizardAndSavedConfig()
+    {
+        Assert.True(DeviceServiceFactoryRegistry.TryGetFactory(ServiceTypes.Spectrum, out var factory));
+        var draft = new DeviceCreationDraft(factory!);
+        var preview = Assert.IsType<ConfigSpectrum>(draft.Config);
+        Assert.Equal("b", preview.ShutterCfg.OpenCmd);
+        Assert.Equal("a", preview.ShutterCfg.CloseCmd);
+        preview.ComPort = "7";
+
+        var config = factory!.CreateConfig(new DeviceServiceCreateContext("DEV.Spectrum.1", "Spectrum", "send", "receive"));
+        DeviceCreationDraft.Apply(config, draft.CaptureChanges());
+        var saved = JObject.FromObject(config);
+        Assert.Equal("7", (string?)saved["ComPort"]);
+        Assert.Equal("b", (string?)saved["ShutterCfg"]!["OpenCmd"]);
+        Assert.Equal("a", (string?)saved["ShutterCfg"]!["CloseCmd"]);
+    }
+
+    [Theory]
+    [InlineData("{}", "a", "b")]
+    [InlineData("""{"ShutterCfg":null}""", "a", "b")]
+    [InlineData("""{"ShutterCfg":{}}""", "a", "b")]
+    [InlineData("""{"ShutterCfg":{"OpenCmd":"a","CloseCmd":"b"}}""", "a", "b")]
+    [InlineData("""{"ShutterCfg":{"OpenCmd":"b","CloseCmd":"a"}}""", "b", "a")]
+    [InlineData("""{"ShutterCfg":{"OpenCmd":"OPEN","CloseCmd":"CLOSE"}}""", "OPEN", "CLOSE")]
+    [InlineData("""{"ShutterCfg":{"OpenCmd":"OPEN"}}""", "OPEN", "b")]
+    [InlineData("""{"ShutterCfg":{"CloseCmd":"CLOSE"}}""", "a", "CLOSE")]
+    public void ExistingServiceKeepsExplicitCommandsAndLegacyFallbacksAfterEditing(string json, string open, string close)
+    {
+        var config = ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigSpectrum>(json);
+        Assert.Equal(open, config.ShutterCfg.OpenCmd);
+        Assert.Equal(close, config.ShutterCfg.CloseCmd);
+
+        var draft = new SpectrumConfigurationDraft(config);
+        draft.Config.ShutterCfg.BaudRate = 115200;
+        Assert.True(draft.TryApply(config, out string error), error);
+        Assert.Equal(115200, config.ShutterCfg.BaudRate);
+        Assert.Equal(open, config.ShutterCfg.OpenCmd);
+        Assert.Equal(close, config.ShutterCfg.CloseCmd);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -873,19 +916,13 @@ public sealed class SpectrumConfigurationDraftTests
         Assert.True(JToken.DeepEquals(originalConfig, JObject.FromObject(config)));
     }
 
-    [Theory]
-    [InlineData("a", "b", "turn on", "turn off")]
-    [InlineData("b", "a", "turn off", "turn on")]
-    [InlineData("OPEN", "CLOSE", "turn on", "turn off")]
-    public void PluginAcknowledgesTheConfiguredCommand(string openCommand, string closeCommand, string openReply, string closeReply)
+    [Fact]
+    public void PluginExposesDirectionOnlyAndHasNoServiceCommandProperties()
     {
-        var pluginConfig = new global::Spectrum.Configs.ShutterConfig { OpenCmd = openCommand, CloseCmd = closeCommand, OpenForDark = false };
-        Assert.Equal(openReply, pluginConfig.GetExpectedResponse(true));
-        Assert.Equal(closeReply, pluginConfig.GetExpectedResponse(false));
-        var restored = JObject.FromObject(pluginConfig).ToObject<global::Spectrum.Configs.ShutterConfig>()!;
-        Assert.False(restored.OpenForDark);
-        Assert.Equal(openCommand, restored.OpenCmd);
-        Assert.Equal(closeCommand, restored.CloseCmd);
-        Assert.True(new JObject().ToObject<global::Spectrum.Configs.ShutterConfig>()!.OpenForDark);
+        var properties = typeof(global::Spectrum.Configs.ShutterConfig).GetProperties().Select(p => p.Name).ToArray();
+        Assert.Contains("ReverseShutter", properties);
+        Assert.DoesNotContain("OpenCmd", properties);
+        Assert.DoesNotContain("CloseCmd", properties);
+        Assert.DoesNotContain("OpenForDark", properties);
     }
 }

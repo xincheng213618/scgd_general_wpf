@@ -164,7 +164,13 @@ namespace ColorVision.Engine.Services.Devices
 
             Register(new DeviceServiceFactory<ConfigSpectrum>(
                 ServiceTypes.Spectrum,
-                sysResourceModel => new DeviceSpectrum(sysResourceModel)));
+                sysResourceModel => new DeviceSpectrum(sysResourceModel),
+                configureConfig: static (config, _) =>
+                {
+                    // Only new resources use this pair. Missing fields in saved resources retain the ShutterConfig defaults.
+                    config.ShutterCfg.OpenCmd = "b";
+                    config.ShutterCfg.CloseCmd = "a";
+                }));
 
             Register(new DeviceServiceFactory<ConfigSMU>(
                 ServiceTypes.SMU,

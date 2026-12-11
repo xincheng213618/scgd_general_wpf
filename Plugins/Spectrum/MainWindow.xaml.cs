@@ -382,6 +382,7 @@ namespace Spectrum
             }
 
             DataContext = manager;
+            InitializeShutterCheck();
             ViewResultList.CommandBindings.Add(new CommandBinding(ApplicationCommands.Delete, (s, e) => Delete(), (s, e) => e.CanExecute = ViewResultList.SelectedIndex > -1));
             ViewResultList.CommandBindings.Add(new CommandBinding(ApplicationCommands.SelectAll, (s, e) => ViewResultList.SelectAll(), (s, e) => e.CanExecute = true));
             ViewResultList.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, CopyVisibleColumns, (s, e) => e.CanExecute = ViewResultList.SelectedIndex > -1));
@@ -739,6 +740,9 @@ namespace Spectrum
                 {
                     log.Warn("停止连续测量失败", ex);
                 }
+
+                if (shutterCheckTask is { } check)
+                    await check;
 
                 if (continuousMeasurementTask is { } measurementTask)
                 {
@@ -1400,6 +1404,7 @@ namespace Spectrum
 
         private void SetContinuousMeasurementUi(bool running)
         {
+            ShutterDirectionControls.IsEnabled = !running;
             button6.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
             button7.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
             button7.IsEnabled = running;

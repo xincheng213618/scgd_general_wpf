@@ -38,10 +38,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
         public int BaudRate { get => _BaudRate; set { _BaudRate = value; OnPropertyChanged(); } }
         private int _BaudRate = 9600;
 
-        [DisplayName("打开指令"), Description("服务通光时发送此指令，不受本地反接开关影响。"), PropertyVisibility(nameof(UseFilterWheel), true)]
+        [DisplayName("通光指令（打开）"), Description("服务通光时发送此指令，不受本地反接开关影响。"), PropertyVisibility(nameof(UseFilterWheel), true)]
         public string OpenCmd { get => _OpenCmd; set { _OpenCmd = value; OnPropertyChanged(); } }
         private string _OpenCmd = "a";
-        [DisplayName("关闭指令"), Description("服务遮光时发送此指令，不受本地反接开关影响。"), PropertyVisibility(nameof(UseFilterWheel), true)]
+        [DisplayName("遮光指令（关闭）"), Description("服务遮光时发送此指令，不受本地反接开关影响。"), PropertyVisibility(nameof(UseFilterWheel), true)]
         public string CloseCmd { get => _CloseCmd; set { _CloseCmd = value; OnPropertyChanged(); } }
         private string _CloseCmd = "b";
 

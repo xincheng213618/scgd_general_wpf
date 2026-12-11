@@ -626,7 +626,7 @@ internal sealed class LocalSpectrumSession : IDisposable
         }
     }
 
-    internal LocalShutterCheckResult CheckShutterDirection(LocalSpectrumParameters parameters, ConfigSpectrum config,
+    internal SpectrumShutterCheckResult CheckShutterDirection(LocalSpectrumParameters parameters, ConfigSpectrum config,
         LocalSpectrumOpticalScope? opticalScope = null, CancellationToken cancellationToken = default, IProgress<int>? progress = null)
     {
         lock (gate)
@@ -656,16 +656,7 @@ internal sealed class LocalSpectrumSession : IDisposable
                 Check(native.CaptureRaw(handle, timing.IntegralTime, timing.NumberOfAverage, buffer, out int count), "快门检测采样");
                 EnsureCurrent();
                 if (wheel?.GetPort() != port) throw new InvalidOperationException("检测期间 ND 孔位发生变化，请保持孔位固定后重试。");
-                if (count <= 0 || count > buffer.Length || (expectedCount.HasValue && count != expectedCount))
-                    throw new InvalidOperationException("原始光谱采样点数异常，无法判断快门方向。");
-                expectedCount = count;
-                float peak = 0;
-                foreach (float value in buffer.AsSpan(0, count))
-                {
-                    if (!float.IsFinite(value)) throw new InvalidOperationException("原始光谱数据无效，无法判断快门方向。");
-                    peak = Math.Max(peak, value);
-                }
-                return peak;
+                return SpectrumShutterProtocol.ReadPeak(buffer, count, ref expectedCount);
             }
 
             EnsureCurrent();
@@ -690,8 +681,8 @@ internal sealed class LocalSpectrumSession : IDisposable
                 b = ReadPeak();
             }
             EnsureCurrent();
-            var result = new LocalShutterCheckResult(a, b, timing.IntegralTime, timing.NumberOfAverage, settings.ReverseLocalShutter);
-            Log.Info($"本地光谱仪 {config.Code} 快门方向检测，串口={settings.Addr}，反接={settings.ReverseLocalShutter}，ND={port}，积分={timing.IntegralTime} ms，平均={timing.NumberOfAverage}，原始峰值 a={a}，b={b}，结果={result.Direction}");
+            var result = new SpectrumShutterCheckResult(a, b, timing.IntegralTime, timing.NumberOfAverage, settings.ReverseLocalShutter);
+            Log.Info($"本地光谱仪 {config.Code} 快门方向检测，串口={settings.Addr}，反接={settings.ReverseLocalShutter}，ND={port}，积分={timing.IntegralTime} ms，平均={timing.NumberOfAverage}，原始峰值 a={a}，b={b}，建议反接={result.RecommendedReverse?.ToString() ?? "无法判断"}");
             return result;
         }
     }

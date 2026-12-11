@@ -1,8 +1,10 @@
 ﻿using LocalizedText = global::Spectrum.DisplayText;
 #pragma warning disable CA1822
 using ColorVision.Common.MVVM;
+using ColorVision.Engine.Services.Devices.Spectrum;
 using log4net;
 using Spectrum.TimedButtons;
+using System.Diagnostics;
 using System.IO.Ports;
 using System.Text;
 using System.Windows.Input;
@@ -42,8 +44,12 @@ namespace Spectrum.Configs
         // 命令
         public ICommand ConnectCommand { get; }
         public ICommand DisconnectCommand { get; }
-        public ICommand OpenShutterCommand { get; }
-        public ICommand CloseShutterCommand { get; }
+        public ICommand BlockLightCommand { get; }
+        public ICommand TransmitLightCommand { get; }
+
+        // Keep the old command bindings available to existing consumers.
+        public ICommand OpenShutterCommand => BlockLightCommand;
+        public ICommand CloseShutterCommand => TransmitLightCommand;
 
         public ShutterController()
         {
@@ -61,14 +67,14 @@ namespace Spectrum.Configs
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "shutter-disconnect");
 
-            OpenShutterCommand = new TimedButtonCommand(
+            BlockLightCommand = new TimedButtonCommand(
                 _ => SetTransmitting(false),
                 _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "shutter-open");
 
-            CloseShutterCommand = new TimedButtonCommand(
+            TransmitLightCommand = new TimedButtonCommand(
                 _ => SetTransmitting(true),
                 _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
                 SpectrumTimedButtonHost.GetOwner,
@@ -85,6 +91,7 @@ namespace Spectrum.Configs
 
                 _serialPort = new SerialPort(Config.SzComName, Config.BaudRate)
                 {
+                    DtrEnable = true,
                     ReadTimeout = 1000,
                     WriteTimeout = 1000
                 };
@@ -154,18 +161,12 @@ namespace Spectrum.Configs
 
         private Task<bool> DisconnectAsync() => RunSerializedAsync(() => Task.Run(DisconnectCore));
 
-        public Task<bool> SetTransmitting(bool transmitting) => transmitting != Config.OpenForDark ? OpenShutter() : CloseShutter();
+        public Task<bool> SetTransmitting(bool transmitting) =>
+            SendLetterAsync(SpectrumShutterProtocol.Command(transmitting, Config.ReverseShutter));
 
-        public virtual async Task<bool> OpenShutter()
-        {
-            return await SendCommand(Config.OpenCmd, Config.GetExpectedResponse(true));
-        }
-        public virtual async Task<bool> CloseShutter()
-        {
-            return await SendCommand(Config.CloseCmd, Config.GetExpectedResponse(false));
-        }
+        internal Task<bool> SendLetterAsync(string command) => SendCommand(command, SpectrumShutterProtocol.Acknowledgement(command));
 
-        private async Task<bool> SendCommand(string cmd, string expectedResponse)
+        protected virtual async Task<bool> SendCommand(string cmd, string expectedResponse)
         {
             return await RunSerializedAsync(async () =>
             {
@@ -175,22 +176,22 @@ namespace Spectrum.Configs
                     {
                         // Drop delayed responses from the previous operation before sending a
                         // new command. Otherwise a stale acknowledgement can invert dark/light.
+                        int delay = Config.DelayTime > 0 ? Config.DelayTime : 1000;
+                        // Older settings below 160 ms allowed roughly one second for the serial reply.
+                        int timeout = delay < 160 ? 1000 : delay;
                         _serialPort.DiscardInBuffer();
                         _serialPort.Write(cmd);
+                        log.Info($"快门 {_serialPort.PortName} 发送={cmd}");
 
                         string receiveBuffer = "";
                         string unexpectedResponse = expectedResponse.Equals("turn on", StringComparison.OrdinalIgnoreCase)
                             ? "turn off"
                             : "turn on";
 
-                        // 3. 循环等待接收
-                        // 根据 Configs.DelayTime 计算循环次数，例如 1000ms / 16ms ≈ 62次
-                        int maxLoops = (Config.DelayTime > 0 ? Config.DelayTime : 1000) / 16;
-                        if (maxLoops < 10) maxLoops = 60; // 保底循环次数
-
-                        for (int i = 0; i < maxLoops; i++)
+                        var elapsed = Stopwatch.StartNew();
+                        do
                         {
-                            await Task.Delay(16); // 非阻塞延时，UI 不会卡顿
+                            await Task.Delay(10).ConfigureAwait(false);
 
                             if (_serialPort == null || !_serialPort.IsOpen) break;
 
@@ -198,10 +199,10 @@ namespace Spectrum.Configs
                             if (bytesread > 0)
                             {
                                 byte[] buff = new byte[bytesread];
-                                _serialPort.Read(buff, 0, bytesread);
+                                int received = _serialPort.Read(buff, 0, bytesread);
 
                                 // 将新读到的数据拼接到缓存中，防止数据包被从中间截断
-                                string msg = Encoding.UTF8.GetString(buff);
+                                string msg = Encoding.UTF8.GetString(buff, 0, received);
                                 receiveBuffer += msg;
 
                                 if (receiveBuffer.Contains(unexpectedResponse, StringComparison.OrdinalIgnoreCase))
@@ -213,11 +214,14 @@ namespace Spectrum.Configs
 
                                 if (receiveBuffer.Contains(expectedResponse, StringComparison.OrdinalIgnoreCase))
                                 {
+                                    // The controller acknowledges before the blade finishes moving.
+                                    log.Info($"快门 {_serialPort.PortName} 指令={cmd} 回执={expectedResponse} 等待到位={delay} ms");
+                                    await Task.Delay(delay).ConfigureAwait(false);
                                     LastErrorMessage = string.Empty;
                                     return true;
                                 }
                             }
-                        }
+                        } while (elapsed.ElapsedMilliseconds < timeout);
                         LastErrorMessage = "快门未在规定时间内返回确认";
                         return false;
                     }

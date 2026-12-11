@@ -1213,4 +1213,47 @@
   <data name="CalibrationGroup_DeviceChanged" xml:space="preserve"><value>光譜儀已更換或中斷連線，請重新開啟分組管理視窗。</value></data>
   <data name="CalibrationGroup_SelectGroup" xml:space="preserve"><value>請選擇有效的標定分組。</value></data>
   <data name="CalibrationGroup_UnmappedPosition" xml:space="preserve"><value>未設定的孔位 {0}</value></data>
+  <data name="反接" xml:space="preserve"><value>反接</value></data>
+  <data name="对调遮光和通光指令。更改后请复测并重新校零。" xml:space="preserve"><value>對調遮光和通光指令。變更後請複測並重新校零。</value></data>
+  <data name="默认 a 遮光、b 通光。反接后交换两者，请复测并重新校零。" xml:space="preserve"><value>預設 a 遮光、b 通光。反接後交換兩者，請複測並重新校零。</value></data>
+  <data name="快门方向检测" xml:space="preserve"><value>快門方向檢測</value></data>
+  <data name="原始峰值（满量程占比）" xml:space="preserve"><value>原始峰值（滿量程占比）</value></data>
+  <data name="检测时请保持光源常亮，不要切换滤色轮。" xml:space="preserve"><value>檢測時請保持光源常亮，不要切換濾色輪。</value></data>
+  <data name="请连接光谱仪和快门后再检测。" xml:space="preserve"><value>請連接光譜儀和快門後再檢測。</value></data>
+  <data name="设备忙，请等待当前操作完成。" xml:space="preserve"><value>裝置忙碌中，請等待目前操作完成。</value></data>
+  <data name="已切换反接设置，请复测并重新校零。" xml:space="preserve"><value>已切換反接設定，請複測並重新校零。</value></data>
+  <data name="正在停止检测…" xml:space="preserve"><value>正在停止檢測…</value></data>
+  <data name="请等待当前操作和快门复位完成。" xml:space="preserve"><value>請等待目前操作和快門復位完成。</value></data>
+  <data name="请填写有效的积分时间和平均次数。" xml:space="preserve"><value>請填寫有效的積分時間和平均次數。</value></data>
+  <data name="停止检测" xml:space="preserve"><value>停止檢測</value></data>
+  <data name="准备检测快门方向…" xml:space="preserve"><value>準備檢測快門方向…</value></data>
+  <data name="快门检测  {0}/2  指令 {1}" xml:space="preserve"><value>快門檢測  {0}/2  指令 {1}</value></data>
+  <data name="快门设置已更改，请重新检测。" xml:space="preserve"><value>快門設定已變更，請重新檢測。</value></data>
+  <data name="a · 通光" xml:space="preserve"><value>a · 通光</value></data>
+  <data name="a · 遮光" xml:space="preserve"><value>a · 遮光</value></data>
+  <data name="b · 通光" xml:space="preserve"><value>b · 通光</value></data>
+  <data name="b · 遮光" xml:space="preserve"><value>b · 遮光</value></data>
+  <data name="积分 {0:0.###} ms · 平均 {1} 次" xml:space="preserve"><value>積分 {0:0.###} ms · 平均 {1} 次</value></data>
+  <data name="无法判断快门方向" xml:space="preserve"><value>無法判斷快門方向</value></data>
+  <data name="快门方向与设置一致" xml:space="preserve"><value>快門方向與設定一致</value></data>
+  <data name="快门方向与设置相反" xml:space="preserve"><value>快門方向與設定相反</value></data>
+  <data name="两次信号均饱和，请缩短积分时间后重试。" xml:space="preserve"><value>兩次訊號均飽和，請縮短積分時間後重試。</value></data>
+  <data name="明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。" xml:space="preserve"><value>明暗差異不足，請確認光源常亮、快門動作正常，調整積分時間後重試。</value></data>
+  <data name="保持「反接」开启。" xml:space="preserve"><value>保持「反接」開啟。</value></data>
+  <data name="保持「反接」关闭。" xml:space="preserve"><value>保持「反接」關閉。</value></data>
+  <data name="建议开启「反接」，复测后重新校零。" xml:space="preserve"><value>建議開啟「反接」，複測後重新校零。</value></data>
+  <data name="建议关闭「反接」，复测后重新校零。" xml:space="preserve"><value>建議關閉「反接」，複測後重新校零。</value></data>
+  <data name="检测已停止" xml:space="preserve"><value>檢測已停止</value></data>
+  <data name="请确认光路后重新检测。" xml:space="preserve"><value>請確認光路後重新檢測。</value></data>
+  <data name="检测未完成" xml:space="preserve"><value>檢測未完成</value></data>
+  <data name="请先连接光谱仪和串口快门。" xml:space="preserve"><value>請先連接光譜儀和串口快門。</value></data>
+  <data name="平均次数至少为 1。" xml:space="preserve"><value>平均次數至少為 1。</value></data>
+  <data name="快门指令 {0} 未确认。{1}" xml:space="preserve"><value>快門指令 {0} 未確認。{1}</value></data>
+  <data name="快门检测采样失败，错误码 {0}。" xml:space="preserve"><value>快門檢測取樣失敗，錯誤碼 {0}。</value></data>
+  <data name="检测期间 ND 孔位发生变化，请保持孔位固定后重试。" xml:space="preserve"><value>檢測期間 ND 孔位發生變化，請保持孔位固定後重試。</value></data>
+  <data name="无法读取滤色轮当前孔位，请检查连接。" xml:space="preserve"><value>無法讀取濾色輪目前孔位，請檢查連接。</value></data>
+  <data name="快门检测后恢复通光失败，请检查光路。{0}" xml:space="preserve"><value>快門檢測後恢復通光失敗，請檢查光路。{0}</value></data>
+  <data name="原始光谱采样点数异常，无法判断快门方向。" xml:space="preserve"><value>原始光譜取樣點數異常，無法判斷快門方向。</value></data>
+  <data name="原始光谱数据无效，无法判断快门方向。" xml:space="preserve"><value>原始光譜資料無效，無法判斷快門方向。</value></data>
+  <data name="自动校零设置已更改，请重新测量。" xml:space="preserve"><value>自動校零設定已變更，請重新測量。</value></data>
 </root>

@@ -56,6 +56,7 @@ public sealed class LocalSpectrumRepeatParameterTests
             node.nodeRunEvent += (_, args) => { payload = JObject.Parse(args.SendPayload); resources.Dispose(); };
             node.GetAllInputOptions().Single().ReceiveData(action);
             Assert.NotNull(payload);
+            Assert.Null(payload.Value<string>("Error"));
             Assert.Equal(usesUpstream ? 4.5f : 5, payload["Voltage"]!.Value<float>());
             Assert.Equal(usesUpstream ? .025f : .1f, payload["Current"]!.Value<float>());
             if (usesUpstream) Assert.Equal(123, payload["SMUData"]!["MasterId"]!.Value<int>());
@@ -162,6 +163,7 @@ public sealed class LocalSpectrumRepeatParameterTests
             };
             node.GetAllInputOptions().Single().ReceiveData(action);
             Assert.NotNull(payload);
+            Assert.Null(payload.Value<string>("Error"));
             Assert.Equal(repeated ? 125 : 350, payload[nameof(LocalSpectrumNode.IntegralTime)]!.Value<float>());
             Assert.Equal(repeated ? 2 : 7, payload[nameof(LocalSpectrumNode.NumberOfAverage)]!.Value<int>());
             Assert.Equal(350, node.IntegralTime);
@@ -179,9 +181,10 @@ public sealed class LocalSpectrumRepeatParameterTests
         internal SpectrumScope(bool synchronous = false)
         {
             var device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
-            device.Config = new ConfigSpectrum();
-            device.Config.GetDataConfig.IsSyncFrequencyEnabled = synchronous;
             device.SysResourceModel = new SysResourceModel { Code = "LOCAL.SPECTRUM.REPEAT.TEST" };
+            // SnapshotLocalOptics looks up the local shutter direction by configuration code.
+            device.Config = new ConfigSpectrum { Code = device.Code };
+            device.Config.GetDataConfig.IsSyncFrequencyEnabled = synchronous;
             var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
             manager.DeviceServices = [device];
             ManagerField.SetValue(null, manager);

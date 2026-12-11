@@ -144,9 +144,9 @@ public partial class LocalSpectrumWindow : Window
             // A stop request must wait for the worker's attempt to restore transmission.
             var state = await ScheduledDeviceJobHelper.WaitForTerminalStateAsync(record, Timeout.InfiniteTimeSpan, lifetime.Token);
             if (!CanUseWindow) return;
-            if (state != MsgRecordState.Success || record.MsgReturn?.Data is not LocalShutterCheckResult result)
+            if (state != MsgRecordState.Success || record.MsgReturn?.Data is not SpectrumShutterCheckResult result)
                 throw new InvalidOperationException(record.MsgReturn?.Message ?? LocalizedText.Get("快门检测失败。"));
-            if (!device.IsConfigurationTargetCurrent(configurationTarget) || device.DisplayConfig.ReverseLocalShutter != result.ReverseLocalShutter)
+            if (!device.IsConfigurationTargetCurrent(configurationTarget) || device.DisplayConfig.ReverseLocalShutter != result.ReverseShutter)
                 throw new InvalidOperationException(LocalizedText.Get("快门设置已更改，请重新检测。"));
             ShowShutterCheck(result);
         }
@@ -168,25 +168,24 @@ public partial class LocalSpectrumWindow : Window
         }
     }
 
-    private void ShowShutterCheck(LocalShutterCheckResult result)
+    private void ShowShutterCheck(SpectrumShutterCheckResult result)
     {
-        static string Ip(float peak) => $"{peak / LocalShutterCheckResult.FullScale * 100:0.00}%";
-        bool known = result.Direction != LocalShutterDirection.Inconclusive;
+        bool known = result.RecommendedReverse.HasValue;
         CommandALabel.Text = known ? LocalizedText.Get(result.APeak < result.BPeak ? "a · 遮光" : "a · 通光") : "a";
         CommandBLabel.Text = known ? LocalizedText.Get(result.BPeak < result.APeak ? "b · 遮光" : "b · 通光") : "b";
-        CommandAIp.Text = Ip(result.APeak);
-        CommandBIp.Text = Ip(result.BPeak);
+        CommandAIp.Text = $"{result.APercentage:0.00}%";
+        CommandBIp.Text = $"{result.BPercentage:0.00}%";
         CheckReadings.Visibility = Visibility.Visible;
-        CheckHeading.Text = LocalizedText.Get(result.Direction switch
+        CheckHeading.Text = LocalizedText.Get(result.MatchesSetting switch
         {
-            LocalShutterDirection.Normal => "快门方向正常",
-            LocalShutterDirection.Reversed => "快门方向与设置相反",
+            true => "快门方向正常",
+            false => "快门方向与设置相反",
             _ => "无法判断快门方向"
         });
-        CheckAdvice.Text = LocalizedText.Get(result.Direction switch
+        CheckAdvice.Text = LocalizedText.Get(result.MatchesSetting switch
         {
-            LocalShutterDirection.Normal => result.ReverseLocalShutter ? "保持「反接（本地）」开启。" : "保持「反接（本地）」关闭。",
-            LocalShutterDirection.Reversed => result.ReverseLocalShutter
+            true => result.ReverseShutter ? "保持「反接（本地）」开启。" : "保持「反接（本地）」关闭。",
+            false => result.ReverseShutter
                 ? "建议关闭「反接（本地）」，复测后重新校零。" : "建议开启「反接（本地）」，复测后重新校零。",
             _ when result.BothSaturated => "两次信号均饱和，请缩短积分时间后重试。",
             _ => "明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。"

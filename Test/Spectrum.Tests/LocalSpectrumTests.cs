@@ -715,15 +715,15 @@ public sealed class LocalSpectrumTests
     }
 
     [Theory]
-    [InlineData(false, 2000f, 40000f, nameof(LocalShutterDirection.Normal))]
-    [InlineData(true, 2000f, 40000f, nameof(LocalShutterDirection.Reversed))]
-    [InlineData(false, 40000f, 2000f, nameof(LocalShutterDirection.Reversed))]
-    [InlineData(true, 40000f, 2000f, nameof(LocalShutterDirection.Normal))]
-    [InlineData(false, 2000f, 65535f, nameof(LocalShutterDirection.Normal))]
-    [InlineData(false, 65535f, 67000f, nameof(LocalShutterDirection.Inconclusive))]
-    [InlineData(false, 2000f, 2500f, nameof(LocalShutterDirection.Inconclusive))]
+    [InlineData(false, 2000f, 40000f, true)]
+    [InlineData(true, 2000f, 40000f, false)]
+    [InlineData(false, 40000f, 2000f, false)]
+    [InlineData(true, 40000f, 2000f, true)]
+    [InlineData(false, 2000f, 65535f, true)]
+    [InlineData(false, 65535f, 67000f, null)]
+    [InlineData(false, 2000f, 2500f, null)]
     public void ShutterDirectionCheckUsesFixedRawSamplesAndPreservesDarkCalibration(bool reverseLocalShutter,
-        float aPeak, float bPeak, string direction)
+        float aPeak, float bPeak, bool? matchesSetting)
     {
         using var files = new CalibrationFiles();
         var config = files.Config;
@@ -743,7 +743,7 @@ public sealed class LocalSpectrumTests
         var result = session.CheckShutterDirection(new() { IntegralTime = 123.5f, NumberOfAverage = 3,
             AutoIntegration = true, AutoInitDark = true }, config);
 
-        Assert.Equal(direction, result.Direction.ToString());
+        Assert.Equal(matchesSetting, result.MatchesSetting);
         Assert.Equal((aPeak, bPeak), (result.APeak, result.BPeak));
         Assert.Equal((123.5f, 3), (result.IntegralTime, result.NumberOfAverage));
         Assert.Equal(new[] { (123.5f, 3), (123.5f, 3) }, native.DarkCaptureSettings);
@@ -754,7 +754,7 @@ public sealed class LocalSpectrumTests
             : ["shutter-dark", "dark", "shutter-light", "dark"];
         Assert.Equal(expectedCalls, native.Calls);
         Assert.Equal(0, native.CaptureCalls);
-        Assert.Equal(reverseLocalShutter, result.ReverseLocalShutter);
+        Assert.Equal(reverseLocalShutter, result.ReverseShutter);
         Assert.Equal(reverseLocalShutter, config.ShutterCfg.ReverseLocalShutter);
 
         session.Capture(new(), config);

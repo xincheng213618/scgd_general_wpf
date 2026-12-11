@@ -7,12 +7,13 @@
     <UseWPF>true</UseWPF>
     <Company>Spectromer</Company>
 	<ApplicationIcon>pic.ico</ApplicationIcon>
-	<VersionPrefix>2.3.3.38</VersionPrefix>
+	<VersionPrefix>2.3.3.39</VersionPrefix>
   </PropertyGroup>
 
   <ItemGroup>
     <Content Include="pic.ico" />
     <Compile Include="..\..\Engine\ColorVision.Engine\Services\Devices\Spectrum\SpectrumSyncTiming.cs" Link="SpectrumSyncTiming.cs" />
+    <Compile Include="..\..\Engine\ColorVision.Engine\Services\Devices\Spectrum\SpectrumShutterProtocol.cs" Link="SpectrumShutterProtocol.cs" />
   </ItemGroup>
 
   <!-- Keep the tested native-caption implementation in sync with the main shell,

@@ -219,15 +219,25 @@ namespace Spectrum.Configs
         /// </summary>
         public virtual async Task<int> QueryPositionAsync()
         {
-            string? response = await SendCommandAsync("NOW");
-            if (response != null && int.TryParse(response.Trim(), out int pos) && pos >= 0 && pos <= 4)
+            int pos = await ReadPositionAsync();
+            if (pos >= 0)
             {
                 bool positionChanged = CurrentPosition != pos;
                 CurrentPosition = pos;
-                LastErrorMessage = string.Empty;
                 log.Info($"FilterWheel: 当前位置 = {pos} ({CurrentPositionName})");
                 if (positionChanged)
                     PositionChanged?.Invoke(pos);
+            }
+            return pos;
+        }
+
+        // A diagnostic read must not change the selected calibration or consume a position change.
+        internal virtual async Task<int> ReadPositionAsync()
+        {
+            string? response = await SendCommandAsync("NOW");
+            if (response != null && int.TryParse(response.Trim(), out int pos) && pos >= 0 && pos <= 4)
+            {
+                LastErrorMessage = string.Empty;
                 return pos;
             }
             LastErrorMessage = "滤色轮位置查询失败";
