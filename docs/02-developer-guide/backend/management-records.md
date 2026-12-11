@@ -26,7 +26,7 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-retenti
 - action是精确匹配。actor在actor_id或actor_type中LIKE包含匹配，target同样匹配target_id或target_type；`%`、`_` 没有转义成字面字符，不能当成严格子串查找。
 - since/until分别生成 `created_at >= ?` / `<= ?`，两端包含。路由只去空白，没有解析、归一化时区或校验先后关系；数据库比较保存的文本，不是自动转换任意日期格式的时间查询。
 - 排序按id，不按created_at。字段由各调用方传入，事件时间采用 `now_iso()`；不能把id顺序解释成所有外部动作完成的精确时间顺序。
-- 查询异常被捕获为 `entries=[], total=0`，路由仍可HTTP200。先排除数据库查询故障、过滤条件和保留清理，再把空结果解释为没有匹配事件。
+- 数据库读取失败时，分页接口返回 `503`。同条件刷新失败时，页面保留上次取得的记录并提供重试。
 
 `write_audit` 单独INSERT并commit，异常只打印，不向业务调用方抛出。各路由通常在业务步骤之后尝试写审计，不能宣称业务与审计全链原子、所有失败均有记录、或审计存在就代表客户端已收到响应。具体动作的先后顺序仍查对应主题；[任务执行记录](./jobs.md)也不是audit_log的同义表。
 
@@ -38,9 +38,9 @@ API用 `SELECT *` 返回事件字段，包含ip、user_agent和detail。`AuditPa
 
 访问统计的每日HMAC不能推广到审计：审计可保存原来源地址及调用方写入的其它细节。[审计保留与快照清理](./backup-retention.md)说明cutoff、部分失败和识别范围；审计GET不会顺便执行到期删除。
 
-## 部署历史：全文读取后分页，summary不随筛选收缩
+## 部署历史：按文件变化更新，summary 汇总整份记录
 
-`query_deployment_history` 逐行读取完整文件，再筛选和分页，不是只读limit行或读取数据库索引。首行接受UTF-8 BOM；空行、无法解码/解析的行、JSON非对象各计入malformed_records并跳过。合法JSON对象即可进入记录集，没有要求每个发布字段都存在。路径缺失或 `is_file()` 为false时返回空记录；reader未实施writer的拒绝reparse point检查，一般打开/读取OSError也没有统一转换为空结果。
+`query_deployment_history` 按文件标识、大小和时间检查已解析的快照。每个应用进程最多复用一份源文件不超过 4 MiB 的快照，确认追加、改写或原子替换后重新逐行读取。首行接受 UTF-8 BOM，空行、无法解码或解析的行、JSON 非对象分别计入 `malformed_records`。缺失或非普通文件返回空结果，打开或读取失败返回 `503`。
 
 status/source按去空白、小写后的精确值过滤；缺status按unknown，缺source按legacy。commit按 `deployed_commit → commit → target_commit` 的首个非空值做不区分大小写包含匹配。未知status/source不是400，只可能无匹配。倒序依据文件行序，不重新按timestamp排序。
 
@@ -73,4 +73,4 @@ ZIP 发布记录以 `zip_package` 为来源，管理页展示 `release_id` 和 `
 ## 对照测试与验证缺口
 
 
-并发历史写入、非标准记录任意字段净化、数据库异常后的空200及真实服务恢复仍需分别验证，不能由检索命中或文档构建通过替代。
+并发历史写入、非标准记录的字段净化及真实服务恢复仍需分别验证。

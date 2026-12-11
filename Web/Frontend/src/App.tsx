@@ -306,7 +306,7 @@ function App() {
               <Route path="files" element={<FilesPage />} />
               <Route path="cache" element={<CachePage session={session} />} />
               <Route path="jobs" element={<JobsPage session={session} />} />
-              <Route path="deployments" element={<DeploymentHistoryPage />} />
+              <Route path="deployments" element={<DeploymentHistoryPage key={sessionAuthorizationKey(session)} />} />
               <Route path="update-history" element={<DeviceUpdateHistoryPage />} />
               <Route path="update-history/devices/:deviceId" element={<LegacyDeviceUpdateDetailRoute />} />
               <Route path="devices" element={<DeviceListPage session={session} />} />
@@ -319,7 +319,7 @@ function App() {
               <Route path="login-security" element={<LoginSecurityPage />} />
               <Route path="permissions" element={<PermissionsPage onPermissionsChanged={refreshSession} />} />
               <Route path="api-keys" element={<ApiKeysPage />} />
-              <Route path="audit" element={<AuditPage />} />
+              <Route path="audit" element={<AuditPage key={sessionAuthorizationKey(session)} />} />
               <Route path="traffic" element={<TrafficPage />} />
               <Route path="settings" element={<SettingsPage density={density} setDensity={setDensity} />} />
             </Route>

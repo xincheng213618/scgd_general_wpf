@@ -1,10 +1,12 @@
 import { EyeOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
-import type { ProColumns } from '@ant-design/pro-components'
+import type { ActionType, ProColumns } from '@ant-design/pro-components'
 import { Alert, Button, Card, Col, Descriptions, Drawer, Empty, List, Row, Space, Statistic, Tag, Typography } from 'antd'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { CompactSearchProTable } from '../components/CompactSearchProTable'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { useTableResource } from '../hooks/useTableResource'
 import { getDeploymentHistory } from '../services/admin'
-import type { DeploymentHistoryEntry, DeploymentHistoryResponse, DeploymentRetentionSummary } from '../types/admin'
+import type { DeploymentHistoryEntry, DeploymentRetentionSummary } from '../types/admin'
 import {
   deploymentCheckDisplay,
   deploymentFailureDisplay,
@@ -15,6 +17,11 @@ import {
   deploymentStatusLabels,
 } from '../utils/deploymentHistory'
 import { humanSize, shortDate } from '../utils/format'
+
+async function loadDeploymentsPage(query: Parameters<typeof getDeploymentHistory>[0], signal: AbortSignal) {
+  const { entries, total, summary } = await getDeploymentHistory(query, signal)
+  return { items: entries, total, summary }
+}
 
 function resultTag(label: string, value: string | boolean | null | undefined, successValues: ReadonlyArray<string | boolean>) {
   const display = deploymentCheckDisplay(value, successValues)
@@ -32,14 +39,10 @@ function retentionText(summary?: DeploymentRetentionSummary | null) {
 }
 
 export function DeploymentHistoryPage() {
-  const [summary, setSummary] = useState<DeploymentHistoryResponse['summary']>({
-    records: 0,
-    malformed_records: 0,
-    retention_limit: 500,
-    statuses: {},
-    sources: {},
-  })
+  const actionRef = useRef<ActionType>(null)
+  const resource = useTableResource(loadDeploymentsPage, actionRef)
   const [selected, setSelected] = useState<DeploymentHistoryEntry | null>(null)
+  const summary = resource.data?.summary
 
   const columns: ProColumns<DeploymentHistoryEntry>[] = [
     {
@@ -140,30 +143,31 @@ export function DeploymentHistoryPage() {
 
   return (
     <Space direction="vertical" size="middle" className="page-stack">
+      <ResourceError {...resource} />
       <Row gutter={[16, 16]}>
-        <Col xs={12} lg={6}><Card><Statistic title="保留记录" value={summary.records} suffix={`/ ${summary.retention_limit}`} /></Card></Col>
-        <Col xs={12} lg={6}><Card><Statistic title="成功部署" value={summary.statuses.success ?? 0} /></Card></Col>
-        <Col xs={12} lg={6}><Card><Statistic title="失败" value={summary.statuses.failed ?? 0} valueStyle={{ color: summary.statuses.failed ? '#cf1322' : undefined }} /></Card></Col>
-        <Col xs={12} lg={6}><Card><Statistic title="异常记录" value={summary.malformed_records} valueStyle={{ color: summary.malformed_records ? '#d46b08' : undefined }} /></Card></Col>
+        <Col xs={12} lg={6}><Card><Statistic title="保留记录" value={summary?.records ?? '—'} suffix={summary && `/ ${summary.retention_limit}`} /></Card></Col>
+        <Col xs={12} lg={6}><Card><Statistic title="成功部署" value={summary ? summary.statuses.success ?? 0 : '—'} /></Card></Col>
+        <Col xs={12} lg={6}><Card><Statistic title="失败" value={summary ? summary.statuses.failed ?? 0 : '—'} valueStyle={{ color: summary?.statuses.failed ? '#cf1322' : undefined }} /></Card></Col>
+        <Col xs={12} lg={6}><Card><Statistic title="异常记录" value={summary?.malformed_records ?? '—'} valueStyle={{ color: summary?.malformed_records ? '#d46b08' : undefined }} /></Card></Col>
       </Row>
       <CompactSearchProTable<DeploymentHistoryEntry>
+        actionRef={actionRef}
         rowKey="sequence"
         columns={columns}
-        request={async (params) => {
-          const result = await getDeploymentHistory({
-            current: params.current,
-            pageSize: params.pageSize,
-            status: params.status as string | undefined,
-            source: params.source as string | undefined,
-            commit: params.commit as string | undefined,
-          })
-          setSummary(result.summary)
-          return { data: result.entries, success: true, total: result.total }
-        }}
-        pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (total) => `共 ${total} 条` }}
-        options={{ density: true, fullScreen: true, reload: true, setting: true }}
+        dataSource={resource.data?.items ?? []}
+        loading={resource.initialLoading}
+        request={(params) => resource.run({
+          current: params.current,
+          pageSize: params.pageSize,
+          status: params.status as string | undefined,
+          source: params.source as string | undefined,
+          commit: params.commit as string | undefined,
+        })}
+        pagination={{ defaultPageSize: 20, showSizeChanger: true, showTotal: (total) => `共 ${total} 条` }}
+        options={{ density: true, fullScreen: true, reload: false, setting: true }}
         cardBordered
         headerTitle="部署历史"
+        toolBarRender={() => [<ResourceRefresh key="refresh-deployments" {...resource} label="刷新部署历史" />]}
         scroll={{ x: 1580 }}
       />
 

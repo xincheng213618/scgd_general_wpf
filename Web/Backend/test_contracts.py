@@ -4024,6 +4024,18 @@ class AdminApiContracts(ContractTestBase):
         self.assertIn("entries", data)
         self.assertGreaterEqual(data["total"], len(data["entries"]))
 
+    def test_audit_and_deploy_read_failures_do_not_look_like_empty_results(self):
+        with mock.patch.object(marketplace_app._cache, "get_audit_log_page",
+                               side_effect=sqlite3.OperationalError("fixture database unavailable")):
+            audit = self.client.get("/api/admin/audit-log", headers=self.basic_auth())
+        with mock.patch("routes.admin_api.query_deployment_history",
+                        side_effect=OSError("fixture storage unavailable")):
+            deployment = self.client.get("/api/admin/deployments", headers=self.basic_auth())
+        for response in (audit, deployment):
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(set(response.get_json()), {"error"})
+            self.assertNotIn("fixture", response.get_json()["error"])
+
     def test_audit_log_returns_exact_total_and_validates_pagination(self):
         db = marketplace_app._cache.get_db()
         try:

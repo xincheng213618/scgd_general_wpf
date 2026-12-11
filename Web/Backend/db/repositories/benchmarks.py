@@ -165,42 +165,51 @@ class SqliteBenchmarkRepository:
 
     def leaderboard(self) -> dict:
         with closing(self._connection_factory()) as db:
+            # Rank run metadata within each device, then load JSON only for the selected runs.
             rows = db.execute(
-                """WITH ranked AS (
-                       SELECT r.device_id, d.device_name, r.run_json,
-                              COUNT(*) OVER (PARTITION BY r.device_id) AS run_count,
-                              ROW_NUMBER() OVER (
-                                  PARTITION BY r.device_id
-                                  ORDER BY r.overall_score DESC, r.measured_at_utc DESC, r.received_at_utc DESC, r.run_id DESC
-                              ) AS best_rank,
-                              ROW_NUMBER() OVER (
-                                  PARTITION BY r.device_id
-                                  ORDER BY r.measured_at_utc DESC, r.received_at_utc DESC, r.run_id DESC
-                              ) AS latest_rank
-                         FROM benchmark_runs r
-                         JOIN benchmark_devices d ON r.device_id = d.device_id
-                        WHERE r.workload_version = ? AND r.scoring_version = ?
+                """WITH counts AS (
+                       SELECT device_id, COUNT(*) AS run_count FROM benchmark_runs
+                       WHERE workload_version = :workload AND scoring_version = :scoring
+                       GROUP BY device_id
                    )
-                   SELECT * FROM ranked WHERE best_rank = 1 OR latest_rank = 1""",
-                (WORKLOAD_VERSION, SCORING_VERSION),
+                   SELECT counts.device_id, d.device_name, counts.run_count,
+                          best.run_id AS best_id, best.run_json AS best_json,
+                          latest.run_id AS latest_id, latest.run_json AS latest_json
+                   FROM counts
+                   JOIN benchmark_devices d ON d.device_id = counts.device_id
+                   JOIN benchmark_runs best ON best.run_id = (
+                       SELECT run_id FROM benchmark_runs
+                       WHERE device_id = counts.device_id
+                         AND workload_version = :workload AND scoring_version = :scoring
+                       ORDER BY overall_score DESC, measured_at_utc DESC, received_at_utc DESC, run_id DESC
+                       LIMIT 1
+                   )
+                   JOIN benchmark_runs latest ON latest.run_id = (
+                       SELECT run_id FROM benchmark_runs
+                       WHERE device_id = counts.device_id
+                         AND workload_version = :workload AND scoring_version = :scoring
+                       ORDER BY measured_at_utc DESC, received_at_utc DESC, run_id DESC
+                       LIMIT 1
+                   )""",
+                {"workload": WORKLOAD_VERSION, "scoring": SCORING_VERSION},
             ).fetchall()
-        devices = {}
+        devices = []
         for row in rows:
-            entry = devices.setdefault(row["device_id"], {
+            best = json.loads(row["best_json"])
+            latest = best if row["latest_id"] == row["best_id"] else json.loads(row["latest_json"])
+            devices.append({
                 "deviceId": row["device_id"],
                 "deviceName": row["device_name"],
                 "runCount": row["run_count"],
+                "score": best["overallScore"],
+                "best": best,
+                "latest": latest,
             })
-            run = json.loads(row["run_json"])
-            if row["best_rank"] == 1:
-                entry.update(best=run, score=run["overallScore"])
-            if row["latest_rank"] == 1:
-                entry["latest"] = run
         return {
             "workloadVersion": WORKLOAD_VERSION,
             "scoringVersion": SCORING_VERSION,
             "referenceName": REFERENCE_NAME,
-            "devices": sorted(devices.values(), key=lambda entry: (-entry["score"], entry["deviceName"].casefold(), entry["deviceId"])),
+            "devices": sorted(devices, key=lambda entry: (-entry["score"], entry["deviceName"].casefold(), entry["deviceId"])),
         }
 
     def device_history(self, device_id: str) -> dict | None:

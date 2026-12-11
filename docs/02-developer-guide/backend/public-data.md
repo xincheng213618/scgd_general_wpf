@@ -94,11 +94,13 @@ ZIP 准备和后台启动会导入缺失的 `home_overview_snapshot`。发行巡
 
 非公开普通路径需要共用策略的 `files:manage`，允许有该权限的普通Session，不限于角色名admin；无权限时通常隐藏为404。Transfer先走独立file:transfer认证和浏览器challenge，不因普通存储权限自动放行。规范化、实际目标resolve及storage边界检查另行执行，公开路径规则不是放弃路径限制。
 
-目录请求只枚举一层、不递归：先列完整当前目录并排除点开头名字，再按公开可见性、q名称不区分大小写包含匹配、type过滤，目录优先/名称排序，最后offset/limit切片并为选中项构造详细记录。q最多100字符；type为all/directory/file；limit默认200、夹到1–1000，offset默认0、夹到0–100000。这是分页输出，不是只枚举limit个目录项。
+目录请求只枚举一层。完整当前目录先排除点开头名字，再按公开可见性、q名称不区分大小写包含匹配和 type 过滤；混合列表按目录优先和名称排序，单类型列表按名称排序。offset/limit 切片后用扫描的目录项构造当页记录，并为 Windows 重解析点查询目标元数据。q 最多100字符，type 为 all/directory/file，limit 默认200且夹到1–1000，offset 默认0且夹到0–100000。
 
 `available_count` 是可见性过滤后、q/type前的条数，`total_count` 是q/type后分页前数量；summary只统计实际返回items及其中直接文件大小，不含目录递归大小。文件stat失败可能跳过条目，所以total_count不保证等于可成功读取的条目数。offset超过末尾返回空页而不夹回末页。
 
 若目标本身是文件，接口直接返回is_file/name/subpath/download_url，不走目录参数校验，也不在这一步下载内容。隐藏名字的列表过滤不等于下载授权；列表或URL存在也不证明随后下载成功，文件可能变化或被清理。
+
+文件管理 `/admin/files` 默认每页 50 项，通过 URL 保存 `path`、`q`、`type`、`offset` 和 `limit`。目录可按路径或面包屑打开，直接打开文件时显示下载按钮。前台与管理端刷新同一目录时保留上次成功结果，换目录时取消旧请求。
 
 `relative_path`、`subpath` 和 `parent_subpath` 是原始相对路径。生成浏览链接、面包屑和下载 URL 时逐段编码并保留路径分隔符，文件名中的 `#` 和 `%` 随路径传递。
 

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from services.deployment_history import query_deployment_history
+from services import deployment_history
+from services.deployment_history import DeploymentHistoryReader, query_deployment_history
 
 
 class DeploymentHistoryTests(unittest.TestCase):
@@ -100,6 +103,33 @@ class DeploymentHistoryTests(unittest.TestCase):
             query_deployment_history(self.storage, limit=0)
         with self.assertRaises(ValueError):
             query_deployment_history(self.storage, offset=-1)
+
+    def test_reader_reuses_snapshot_and_detects_replace_append_and_remove(self):
+        history = self.storage / "web-deploy-history.jsonl"
+        reader = DeploymentHistoryReader()
+        with patch.object(deployment_history, "_read_history", wraps=deployment_history._read_history) as read:
+            initial = query_deployment_history(self.storage, reader=reader)
+            self.assertEqual(initial["summary"]["statuses"]["success"], 1)
+            initial["summary"]["statuses"].clear()
+            self.assertEqual(query_deployment_history(self.storage, reader=reader, status="success")["total"], 1)
+            read.assert_called_once()
+
+            old_info = history.stat()
+            replacement = history.with_suffix(".next")
+            replacement.write_bytes(history.read_bytes().replace(b'"success"', b'"warning"'))
+            os.utime(replacement, ns=(old_info.st_atime_ns, old_info.st_mtime_ns))
+            os.replace(replacement, history)
+            self.assertEqual(history.stat().st_size, old_info.st_size)
+            self.assertEqual(query_deployment_history(self.storage, reader=reader)["entries"][0]["status"], "warning")
+            self.assertEqual(read.call_count, 2)
+
+            with history.open("ab") as stream:
+                stream.write(b'{"status":"success"}\n')
+            refreshed = query_deployment_history(self.storage, reader=reader, limit=1)
+            self.assertEqual((refreshed["total"], refreshed["entries"][0]["status"]), (4, "success"))
+            self.assertEqual(read.call_count, 3)
+            history.unlink()
+            self.assertEqual(query_deployment_history(self.storage, reader=reader)["total"], 0)
 
     def test_package_release_ids_are_projected_without_a_git_commit(self):
         release_id = "snapshot-0123456789abcdef-fedcba9876543210"

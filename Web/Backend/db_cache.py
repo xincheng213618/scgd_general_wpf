@@ -841,30 +841,23 @@ class CacheManager:
         limit: int = 100,
         offset: int = 0,
     ) -> dict[str, Any]:
-        db = None
-        try:
-            db = self.get_db()
-            where, params = self._audit_log_filter(
-                action=action, actor=actor, target=target, since=since, until=until,
-            )
+        where, params = self._audit_log_filter(
+            action=action, actor=actor, target=target, since=since, until=until,
+        )
+        where_sql = f" WHERE {where}" if params else ""
+        with closing(self.get_read_db()) as db:
             db.execute("BEGIN")
-            total_row = db.execute(
-                f"SELECT COUNT(*) AS total FROM audit_log WHERE {where}",
+            total = db.execute(
+                f"SELECT COUNT(*) FROM audit_log{where_sql}",
                 params,
-            ).fetchone()
+            ).fetchone()[0]
+            if offset >= total:
+                return {"entries": [], "total": total}
             rows = db.execute(
-                f"SELECT * FROM audit_log WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+                f"SELECT * FROM audit_log{where_sql} ORDER BY id DESC LIMIT ? OFFSET ?",
                 [*params, limit, offset],
             ).fetchall()
-            return {
-                "entries": [dict(row) for row in rows],
-                "total": int(total_row["total"]) if total_row else 0,
-            }
-        except Exception:
-            return {"entries": [], "total": 0}
-        finally:
-            if db is not None:
-                db.close()
+            return {"entries": [dict(row) for row in rows], "total": total}
 
     # -------------------------------------------------------------------
     # Index state helpers

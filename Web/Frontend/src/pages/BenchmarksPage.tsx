@@ -1,19 +1,17 @@
-import { ReloadOutlined } from '@ant-design/icons'
-import { Alert, Button, Card, Col, Descriptions, Drawer, Empty, Flex, List, Row, Select, Spin, Table, Tag, Typography } from 'antd'
+import { Alert, Card, Col, Descriptions, Drawer, Empty, Flex, List, Row, Select, Spin, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { useEffect, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { getHostBenchmarkDeviceHistory, getHostBenchmarkLeaderboard } from '../services/admin'
 import type {
-  HostBenchmarkDeviceHistory,
   HostBenchmarkDeviceRank,
-  HostBenchmarkLeaderboard,
   HostBenchmarkMetric,
   HostBenchmarkRun,
 } from '../types/admin'
 
-type RequestState<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T }
 type RankedDevice = HostBenchmarkDeviceRank & { rank: number }
 
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
@@ -186,8 +184,9 @@ function RunSnapshot({ label, run }: { label: string; run: HostBenchmarkRun }) {
 function HistoryComparison({ runs }: { runs: HostBenchmarkRun[] }) {
   const [beforeId, setBeforeId] = useState(runs[1]?.id)
   const [afterId, setAfterId] = useState(runs[0]?.id)
-  const before = runs.find((run) => run.id === beforeId)
-  const after = runs.find((run) => run.id === afterId)
+  const previousBefore = runs.find((run) => run.id === beforeId)
+  const after = runs.find((run) => run.id === afterId) ?? runs.find((run) => run.id !== previousBefore?.id) ?? runs[0]
+  const before = runs.find((run) => run.id === beforeId && run.id !== after?.id) ?? runs.find((run) => run.id !== after?.id)
   const sameVersions = !!before && !!after && before.workloadVersion === after.workloadVersion && before.scoringVersion === after.scoringVersion
   const metricIds = [...new Set([...(before?.metrics ?? []), ...(after?.metrics ?? [])].map((metric) => metric.id))]
   const metrics = metricIds.map((id) => ({ id, before: before?.metrics.find((metric) => metric.id === id), after: after?.metrics.find((metric) => metric.id === id) }))
@@ -202,15 +201,15 @@ function HistoryComparison({ runs }: { runs: HostBenchmarkRun[] }) {
           <Col xs={24} sm={12}>
             <Flex vertical gap={4}>
               <label htmlFor="benchmark-run-a">记录 A</label>
-              <Select id="benchmark-run-a" value={beforeId} onChange={setBeforeId}
-                      options={options.map((option) => ({ ...option, disabled: option.value === afterId }))} />
+              <Select id="benchmark-run-a" value={before?.id} onChange={setBeforeId}
+                      options={options.map((option) => ({ ...option, disabled: option.value === after?.id }))} />
             </Flex>
           </Col>
           <Col xs={24} sm={12}>
             <Flex vertical gap={4}>
               <label htmlFor="benchmark-run-b">记录 B</label>
-              <Select id="benchmark-run-b" value={afterId} onChange={setAfterId}
-                      options={options.map((option) => ({ ...option, disabled: option.value === beforeId }))} />
+              <Select id="benchmark-run-b" value={after?.id} onChange={setAfterId}
+                      options={options.map((option) => ({ ...option, disabled: option.value === before?.id }))} />
             </Flex>
           </Col>
         </Row>
@@ -237,71 +236,46 @@ function HistoryComparison({ runs }: { runs: HostBenchmarkRun[] }) {
 }
 
 function DeviceHistory({ deviceId }: { deviceId: string }) {
-  const [state, setState] = useState<RequestState<HostBenchmarkDeviceHistory>>({ status: 'loading' })
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void getHostBenchmarkDeviceHistory(deviceId, controller.signal).then((data) => {
-      if (!controller.signal.aborted) setState({ status: 'ready', data })
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setState({ status: 'error', message: error instanceof Error ? error.message : '无法读取设备历史' })
-    })
-    return () => controller.abort()
-  }, [deviceId, attempt])
-
-  if (state.status === 'loading') return <Spin tip="正在读取设备历史…"><div style={{ minHeight: 120 }} /></Spin>
-  if (state.status === 'error') return (
-    <Alert type="error" showIcon message={state.message} action={<Button onClick={() => {
-      setState({ status: 'loading' })
-      setAttempt((value) => value + 1)
-    }}>重试</Button>} />
-  )
-
-  const { deviceName, runCount, runs } = state.data
+  const load = useCallback((signal: AbortSignal) => getHostBenchmarkDeviceHistory(deviceId, signal), [deviceId])
+  const resource = useAsyncResource(true, load, { requestKey: deviceId })
+  const data = resource.data
   return (
     <Flex vertical gap={16}>
-      <Flex align="center" gap={8} wrap="wrap">
-        <Typography.Title level={5} style={{ margin: 0, overflowWrap: 'anywhere' }}>{deviceName || deviceId}</Typography.Title>
-        <Tag>{runCount} 条共享记录</Tag>
+      <Flex align="center" justify="space-between" gap={8} wrap="wrap">
+        <Flex align="center" gap={8} wrap="wrap" style={{ minWidth: 0 }}>
+          <Typography.Title level={5} style={{ margin: 0, overflowWrap: 'anywhere' }}>{data?.deviceName || deviceId}</Typography.Title>
+          {data && <Tag>{data.runCount} 条共享记录</Tag>}
+        </Flex>
+        <ResourceRefresh {...resource} label="刷新设备跑分历史" />
       </Flex>
-      <Typography.Text type="secondary">
-        时间按浏览器本地时区显示。应用和 Windows 启动时间可用于比对重启前后的记录。
-      </Typography.Text>
-      <Table size="small" rowKey="id" columns={historyColumns} dataSource={runs}
-             pagination={runs.length > 6 ? { pageSize: 6, showSizeChanger: false } : false} scroll={{ x: 716 }}
-             locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无共享跑分记录" /> }} />
-      <HistoryComparison runs={runs} />
+      <ResourceError {...resource} />
+      {resource.initialLoading && <Spin tip="正在读取设备历史…"><div style={{ minHeight: 120 }} /></Spin>}
+      {data && (
+        <>
+          <Typography.Text type="secondary">
+            时间按浏览器本地时区显示。应用和 Windows 启动时间可用于比对重启前后的记录。
+          </Typography.Text>
+          <Table size="small" rowKey="id" columns={historyColumns} dataSource={data.runs}
+                 pagination={data.runs.length > 6 ? { pageSize: 6, showSizeChanger: false } : false} scroll={{ x: 716 }}
+                 locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无共享跑分记录" /> }} />
+          <HistoryComparison runs={data.runs} />
+        </>
+      )}
     </Flex>
   )
 }
 
 export function BenchmarksPage() {
-  const [state, setState] = useState<RequestState<HostBenchmarkLeaderboard>>({ status: 'loading' })
-  const [attempt, setAttempt] = useState(0)
+  const resource = useAsyncResource(true, getHostBenchmarkLeaderboard)
   const [searchParams, setSearchParams] = useSearchParams()
   const deviceId = searchParams.get('device')
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void getHostBenchmarkLeaderboard(controller.signal).then((data) => {
-      if (!controller.signal.aborted) setState({ status: 'ready', data })
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setState({ status: 'error', message: error instanceof Error ? error.message : '无法读取性能排行' })
-    })
-    return () => controller.abort()
-  }, [attempt])
-
-  const data = state.status === 'ready' ? state.data : null
-  const devices = (data?.devices ?? []).slice().sort((a, b) => b.score - a.score)
-    .map((device, index) => ({ ...device, rank: index + 1 }))
+  const data = resource.data
+  const devices = useMemo(() => (data?.devices ?? []).slice().sort((a, b) => b.score - a.score)
+    .map((device, index) => ({ ...device, rank: index + 1 })), [data])
 
   return (
     <Flex vertical gap={16}>
-      <Card title="设备排行" extra={<Button icon={<ReloadOutlined />} loading={state.status === 'loading'} onClick={() => {
-        setState({ status: 'loading' })
-        setAttempt((value) => value + 1)
-      }}>刷新</Button>}>
+      <Card title="设备排行" extra={<ResourceRefresh {...resource} label="刷新设备排行" />}>
         <Flex vertical gap={12}>
           <Typography.Text type="secondary">按设备共享记录的最高分排序。测试覆盖 CPU 和内存，GPU 栏显示上报的型号。</Typography.Text>
           {data && (
@@ -311,9 +285,8 @@ export function BenchmarksPage() {
               <Tag>计分 {data.scoringVersion}</Tag>
             </Flex>
           )}
-          {state.status === 'error' ? <Alert type="error" showIcon message={state.message} /> : (
-            <DeviceRanking devices={devices} loading={state.status === 'loading'} />
-          )}
+          <ResourceError {...resource} />
+          {(data || resource.initialLoading) && <DeviceRanking devices={devices} loading={resource.initialLoading} />}
         </Flex>
       </Card>
 

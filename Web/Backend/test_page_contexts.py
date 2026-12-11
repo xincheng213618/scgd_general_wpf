@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import storage_browser
 from page_contexts import (
     build_browse_page_context,
     build_compact_index_page_context,
@@ -254,26 +255,12 @@ class PageContextsTests(unittest.TestCase):
         for index in range(5):
             (self.storage / f"item-{index}.txt").write_text(str(index), encoding="utf-8")
 
-        original_stat = Path.stat
-        original_is_file = Path.is_file
-        inspected_items: set[str] = set()
-
-        def track_stat(entry: Path, *args, **kwargs):
-            if entry.parent == self.storage:
-                inspected_items.add(entry.name)
-            return original_stat(entry, *args, **kwargs)
-
-        def track_is_file(entry: Path, *args, **kwargs):
-            if entry.parent == self.storage:
-                inspected_items.add(entry.name)
-            return original_is_file(entry, *args, **kwargs)
-
-        with patch.object(Path, "stat", track_stat), patch.object(Path, "is_file", track_is_file):
+        with patch.object(storage_browser, "_build_listing_item", wraps=storage_browser._build_listing_item) as build_item:
             context = build_browse_page_context(self.storage, "", limit=2, offset=1)
 
         self.assertEqual(context["total_count"], 5)
         self.assertEqual([item["name"] for item in context["items"]], ["item-1.txt", "item-2.txt"])
-        self.assertEqual(inspected_items, {"item-1.txt", "item-2.txt"})
+        self.assertEqual([call.args[1] for call in build_item.call_args_list], ["item-1.txt", "item-2.txt"])
 
 
 if __name__ == "__main__":

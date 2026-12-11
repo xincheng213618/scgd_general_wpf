@@ -1,8 +1,10 @@
 import { EyeOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
-import type { ProColumns } from '@ant-design/pro-components'
+import type { ActionType, ProColumns } from '@ant-design/pro-components'
 import { Alert, Button, Descriptions, Drawer, Space, Tag, Typography } from 'antd'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { CompactSearchProTable } from '../components/CompactSearchProTable'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { useTableResource } from '../hooks/useTableResource'
 import { getAuditLog } from '../services/admin'
 import type { AuditLogEntry } from '../types/admin'
 import {
@@ -14,6 +16,11 @@ import {
   parseAuditDetail,
 } from '../utils/auditLog'
 import { shortDate } from '../utils/format'
+
+async function loadAuditPage(query: Parameters<typeof getAuditLog>[0], signal: AbortSignal) {
+  const { entries, total } = await getAuditLog(query, signal)
+  return { items: entries, total }
+}
 
 function actorDisplay(record: AuditLogEntry) {
   return (
@@ -40,6 +47,8 @@ function targetDisplay(record: AuditLogEntry) {
 }
 
 export function AuditPage() {
+  const actionRef = useRef<ActionType>(null)
+  const resource = useTableResource(loadAuditPage, actionRef)
   const [selected, setSelected] = useState<AuditLogEntry | null>(null)
 
   const columns: ProColumns<AuditLogEntry>[] = [
@@ -120,39 +129,37 @@ export function AuditPage() {
   const detailFields = parseAuditDetail(selected?.detail)
 
   return (
-    <>
+    <Space direction="vertical" size="middle" className="page-stack">
+      <ResourceError {...resource} />
       <CompactSearchProTable<AuditLogEntry>
+        actionRef={actionRef}
         rowKey={(record, index) => String(record.id ?? index)}
         columns={columns}
-        request={async (params) => {
-          const result = await getAuditLog({
-            current: params.current,
-            pageSize: params.pageSize,
-            action: params.action as string | undefined,
-            actor: params.actor_id as string | undefined,
-            target: params.target_id as string | undefined,
-            since: params.since as string | undefined,
-            until: params.until as string | undefined,
-          })
-          return {
-            data: result.entries,
-            success: true,
-            total: result.total,
-          }
-        }}
+        dataSource={resource.data?.items ?? []}
+        loading={resource.initialLoading}
+        request={(params) => resource.run({
+          current: params.current,
+          pageSize: params.pageSize,
+          action: params.action as string | undefined,
+          actor: params.actor_id as string | undefined,
+          target: params.target_id as string | undefined,
+          since: params.since as string | undefined,
+          until: params.until as string | undefined,
+        })}
         search={{ labelWidth: 'auto' }}
         pagination={{
-          pageSize: 20,
+          defaultPageSize: 20,
           showSizeChanger: true,
           showTotal: (total) => `共 ${total} 条`,
         }}
-        options={{ density: true, fullScreen: true, reload: true, setting: true }}
+        options={{ density: true, fullScreen: true, reload: false, setting: true }}
         cardBordered
         headerTitle="审计日志"
         toolBarRender={() => [
           <Typography.Text type="secondary" key="hint">
             红色事件需要结合来源地址与客户端信息排查
           </Typography.Text>,
+          <ResourceRefresh key="refresh-audit" {...resource} label="刷新审计日志" />,
         ]}
         scroll={{ x: 1180 }}
       />
@@ -206,6 +213,6 @@ export function AuditPage() {
           </Space>
         )}
       </Drawer>
-    </>
+    </Space>
   )
 }

@@ -40,8 +40,9 @@ Transfer file endpoints use file:transfer.
 from __future__ import annotations
 
 import hmac
+import sqlite3
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -62,7 +63,7 @@ from services.api_key_service import (
     list_api_key_scope_definitions,
     validate_api_key_scopes,
 )
-from services.deployment_history import query_deployment_history
+from services.deployment_history import DeploymentHistoryReader, query_deployment_history
 from services.performance_observability import (
     DEFAULT_SLOW_REQUEST_THRESHOLD_MS,
     SLOW_REQUEST_BUFFER_CAPACITY,
@@ -167,6 +168,7 @@ class AdminApiContext:
     slow_request_threshold_ms: int = DEFAULT_SLOW_REQUEST_THRESHOLD_MS
     slow_request_buffer_capacity: int = SLOW_REQUEST_BUFFER_CAPACITY
     process_started_at: datetime | None = None
+    deployment_history_reader: DeploymentHistoryReader = field(default_factory=DeploymentHistoryReader)
 
 
 admin_api = Blueprint("admin_api", __name__, url_prefix="/api/admin")
@@ -885,11 +887,15 @@ def audit_log():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
-    page = ctx.cache.get_audit_log_page(
-        action=action, actor=actor, target=target,
-        since=since, until=until,
-        limit=limit, offset=offset,
-    )
+    try:
+        page = ctx.cache.get_audit_log_page(
+            action=action, actor=actor, target=target,
+            since=since, until=until,
+            limit=limit, offset=offset,
+        )
+    except (OSError, sqlite3.Error):
+        current_app.logger.warning("Unable to read audit history", exc_info=True)
+        return jsonify({"error": "暂时无法读取审计日志，请重试"}), 503
     return jsonify({**page, "limit": limit, "offset": offset})
 
 
@@ -910,9 +916,13 @@ def deployment_history():
             commit=request.args.get("commit"),
             limit=limit,
             offset=offset,
+            reader=ctx.deployment_history_reader,
         )
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    except OSError:
+        current_app.logger.warning("Unable to read deployment history", exc_info=True)
+        return jsonify({"error": "暂时无法读取部署历史，请重试"}), 503
     return jsonify(result)
 
 

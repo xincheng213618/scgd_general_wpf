@@ -108,17 +108,17 @@ export function getDeviceUpdateOverview(query: DeviceUpdateHistoryQuery, include
   return getJson<DeviceUpdatePage<DeviceUpdateOverviewItem>>(`/api/admin/stats/update-devices?${search}`, signal, { retryOnBadGateway: true })
 }
 
-export function getActivationLicenses(params: { current?: number; pageSize?: number; q?: string; status?: string }) {
+export function getActivationLicenses(params: { current?: number; pageSize?: number; q?: string; status?: string }, signal?: AbortSignal) {
   const limit = params.pageSize ?? 20
   const search = new URLSearchParams({ limit: String(limit), offset: String(((params.current ?? 1) - 1) * limit) })
   if (params.q?.trim()) search.set('q', params.q.trim())
   if (params.status) search.set('status', params.status)
-  return getJson<{ licenses: ActivationLicense[]; total: number }>(`/api/admin/activation/licenses?${search}`)
+  return getJson<{ licenses: ActivationLicense[]; total: number }>(`/api/admin/activation/licenses?${search}`, signal)
 }
 
-export function getActivationDevices(licenseId: string, current = 1, limit = 20) {
+export function getActivationDevices(licenseId: string, current = 1, limit = 20, signal?: AbortSignal) {
   const search = new URLSearchParams({ limit: String(limit), offset: String((current - 1) * limit) })
-  return getJson<{ devices: ActivationDevice[]; total: number }>(`/api/admin/activation/licenses/${encodeURIComponent(licenseId)}/devices?${search}`)
+  return getJson<{ devices: ActivationDevice[]; total: number }>(`/api/admin/activation/licenses/${encodeURIComponent(licenseId)}/devices?${search}`, signal)
 }
 
 export function getTrafficStats(days: number, limit = 10, signal?: AbortSignal) {
@@ -290,7 +290,7 @@ export function getAuditLog(params: {
   target?: string
   since?: string
   until?: string
-}) {
+}, signal?: AbortSignal) {
   const pageSize = params.pageSize ?? 20
   const current = params.current ?? 1
   const search = new URLSearchParams()
@@ -301,7 +301,7 @@ export function getAuditLog(params: {
   if (params.target) search.set('target', params.target)
   if (params.since) search.set('since', params.since)
   if (params.until) search.set('until', params.until)
-  return getJson<AuditLogResponse>(`/api/admin/audit-log?${search.toString()}`)
+  return getJson<AuditLogResponse>(`/api/admin/audit-log?${search.toString()}`, signal)
 }
 
 export function getDeploymentHistory(params: {

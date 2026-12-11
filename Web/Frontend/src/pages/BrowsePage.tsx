@@ -6,82 +6,19 @@ import {
   HomeOutlined,
   SearchOutlined,
 } from '@ant-design/icons'
-import { Alert, Breadcrumb, Button, Card, Empty, Input, Segmented, Skeleton, Space, Table, Tag, Typography } from 'antd'
+import { Breadcrumb, Button, Card, Empty, Input, Segmented, Skeleton, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useDeferredValue, useEffect, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { getBrowse } from '../services/site'
-import type { BrowsePayload, StorageItem } from '../types/site'
+import { Link, useLocation } from 'react-router-dom'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { maxStorageOffset, useStorageBrowse, type StorageItemFilter } from '../hooks/useStorageBrowse'
+import type { StorageItem } from '../types/site'
 import { browsePath, downloadPath, humanSize, shortDate, storagePathFromBrowseLocation } from '../utils/format'
-
-type ItemFilter = 'all' | 'directory' | 'file'
-
-function integerParam(value: string | null, fallback: number, minimum: number, maximum: number) {
-  const parsed = Number(value || fallback)
-  return Number.isInteger(parsed) ? Math.max(minimum, Math.min(maximum, parsed)) : fallback
-}
-
-function itemFilterParam(value: string | null): ItemFilter {
-  return value === 'directory' || value === 'file' ? value : 'all'
-}
 
 export function BrowsePage() {
   const { pathname } = useLocation()
-  const [searchParams, setSearchParams] = useSearchParams()
   const subpath = storagePathFromBrowseLocation(pathname)
-  const offset = integerParam(searchParams.get('offset'), 0, 0, 100000)
-  const limit = integerParam(searchParams.get('limit'), 200, 1, 1000)
-  const query = searchParams.get('q') || ''
-  const itemFilter = itemFilterParam(searchParams.get('type'))
-  const deferredQuery = useDeferredValue(query)
-  const [data, setData] = useState<BrowsePayload | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let mounted = true
-    const controller = new AbortController()
-    queueMicrotask(() => {
-      if (!mounted) return
-      setLoading(true)
-      setError('')
-    })
-    getBrowse(subpath, { limit, offset, q: deferredQuery, type: itemFilter }, controller.signal)
-      .then((payload) => {
-        if (mounted) {
-          setData(payload)
-          setError('')
-        }
-      })
-      .catch((err) => {
-        if (mounted) setError(err instanceof Error ? err.message : '目录加载失败')
-      })
-      .finally(() => {
-        if (mounted) setLoading(false)
-      })
-    return () => {
-      mounted = false
-      controller.abort()
-    }
-  }, [subpath, limit, offset, deferredQuery, itemFilter])
-
-  const updateFilters = (nextQuery: string, nextType: ItemFilter) => {
-    const next = new URLSearchParams(searchParams)
-    if (nextQuery) next.set('q', nextQuery)
-    else next.delete('q')
-    if (nextType !== 'all') next.set('type', nextType)
-    else next.delete('type')
-    next.delete('offset')
-    setSearchParams(next, { replace: true })
-  }
-
-  const updateOffset = (nextOffset: number) => {
-    const next = new URLSearchParams(searchParams)
-    next.set('limit', String(limit))
-    if (nextOffset > 0) next.set('offset', String(nextOffset))
-    else next.delete('offset')
-    setSearchParams(next)
-  }
+  const { resource, query, itemFilter, limit, offset, previousQuery, updateFilters, updatePage } = useStorageBrowse(subpath, 200)
+  const { data, loading } = resource
 
   const columns: ColumnsType<StorageItem> = [
     {
@@ -127,13 +64,13 @@ export function BrowsePage() {
   ]
 
   if (loading && !data) return <Skeleton active paragraph={{ rows: 8 }} />
-  if (error && !data) return <Alert type="error" message={error} />
-  if (!data) return null
+  if (!data) return <ResourceError {...resource} />
 
   if (data.is_file) {
     const parentSubpath = data.subpath.split('/').slice(0, -1).join('/')
     return (
       <Space direction="vertical" size={16} className="page-stack">
+        <ResourceError {...resource} />
         <Card>
           <Tag icon={<FileOutlined />} color="blue">File</Tag>
           <Typography.Title level={2}>{data.name || data.subpath}</Typography.Title>
@@ -143,18 +80,20 @@ export function BrowsePage() {
               下载文件
             </Button>
             <Link to={browsePath(parentSubpath)}>返回所在目录</Link>
+            <ResourceRefresh {...resource} label="刷新文件信息" />
           </Space>
         </Card>
       </Space>
     )
   }
 
-  const rangeStart = data.items.length > 0 ? offset + 1 : 0
-  const rangeEnd = Math.min(offset + data.items.length, data.total_count)
+  const pageOffset = data.offset ?? offset
+  const rangeStart = data.items.length > 0 ? pageOffset + 1 : 0
+  const rangeEnd = data.items.length > 0 ? Math.min(pageOffset + data.items.length, data.total_count) : 0
 
   return (
     <Space direction="vertical" size={16} className="page-stack">
-      {error && <Alert type="error" message={error} showIcon />}
+      <ResourceError {...resource} />
       <Breadcrumb
         items={(data.breadcrumbs || []).map(([label, href], index) => ({
           title: (
@@ -214,17 +153,19 @@ export function BrowsePage() {
               value={query}
               onChange={(event) => updateFilters(event.target.value, itemFilter)}
             />
-            <Segmented
+            <Segmented<StorageItemFilter>
               value={itemFilter}
-              onChange={(value) => updateFilters(query, value as ItemFilter)}
+              onChange={(value) => updateFilters(query, value)}
               options={[
                 { label: '全部', value: 'all' },
                 { label: '目录', value: 'directory' },
                 { label: '文件', value: 'file' },
               ]}
             />
+            <ResourceRefresh {...resource} label="刷新目录" />
           </div>
         </div>
+        {previousQuery && <Typography.Text type="secondary" role="status">当前显示上一组筛选或分页的结果</Typography.Text>}
         <Table
           rowKey="relative_path"
           columns={columns}
@@ -238,15 +179,15 @@ export function BrowsePage() {
         {(data.total_count > limit || offset > 0) && (
           <div className="table-pager">
             <Space>
-              <Button disabled={offset <= 0} onClick={() => updateOffset(Math.max(0, offset - limit))}>
+              <Button disabled={loading || previousQuery || offset <= 0} onClick={() => updatePage(Math.max(0, offset - limit))}>
                 上一页
               </Button>
               <Typography.Text type="secondary">
                 {rangeStart}-{rangeEnd} / {data.total_count}
               </Typography.Text>
               <Button
-                disabled={offset + limit >= data.total_count}
-                onClick={() => updateOffset(offset + limit)}
+                disabled={loading || previousQuery || offset + limit >= data.total_count || offset + limit > maxStorageOffset}
+                onClick={() => updatePage(offset + limit)}
               >
                 下一页
               </Button>

@@ -20,9 +20,12 @@ def _format_modified_timestamps(timestamp: float) -> tuple[str, str]:
     return dt.isoformat(), dt.strftime("%Y-%m-%d %H:%M")
 
 
-def _build_listing_item(entry: Path, relative_path: str) -> dict[str, Any] | None:
+def _build_listing_item(entry: Path | os.DirEntry[str], relative_path: str) -> dict[str, Any] | None:
     try:
-        metadata = entry.stat()
+        if isinstance(entry, os.DirEntry) and _is_windows_reparse_point(entry):
+            metadata = Path(entry.path).stat()
+        else:
+            metadata = entry.stat()
     except OSError:
         return None
 
@@ -62,6 +65,10 @@ def build_entry_record(storage: Path, entry: Path, relative_path: str) -> dict[s
     return item
 
 
+def _is_windows_reparse_point(entry: os.DirEntry[str]) -> bool:
+    return os.name == "nt" and bool(entry.stat(follow_symlinks=False).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def _entry_matches_type(entry: os.DirEntry[str], *, directory: bool) -> bool:
     try:
         # Windows directory entries can report a dangling junction as a directory.
@@ -86,23 +93,21 @@ def list_directory_contents(
 ) -> tuple[list[dict[str, Any]], int, int]:
     # Use the directory scan's type information for filtering and sorting.
     # Fetch detailed metadata only for the entries on the requested page.
+    prefix = f"{subpath}/" if subpath else ""
     with os.scandir(target) as scan:
         entries = [entry for entry in scan if not entry.name.startswith(".")]
     if include_entry is not None:
-        entries = [
-            entry
-            for entry in entries
-            if include_entry(f"{subpath}/{entry.name}" if subpath else entry.name)
-        ]
+        entries = [entry for entry in entries if include_entry(prefix + entry.name)]
     available_count = len(entries)
     normalized_query = query.strip().casefold()
     if normalized_query:
         entries = [entry for entry in entries if normalized_query in entry.name.casefold()]
-    if item_type == "directory":
-        entries = [entry for entry in entries if _entry_matches_type(entry, directory=True)]
-    elif item_type == "file":
-        entries = [entry for entry in entries if _entry_matches_type(entry, directory=False)]
-    entries.sort(key=lambda entry: (_entry_matches_type(entry, directory=False), entry.name.casefold()))
+    if item_type in {"directory", "file"}:
+        directory_only = item_type == "directory"
+        entries = [entry for entry in entries if _entry_matches_type(entry, directory=directory_only)]
+        entries.sort(key=lambda entry: entry.name.casefold())
+    else:
+        entries.sort(key=lambda entry: (_entry_matches_type(entry, directory=False), entry.name.casefold()))
     total_count = len(entries)
     if limit is not None:
         entries = entries[offset:offset + limit]
@@ -111,8 +116,7 @@ def list_directory_contents(
 
     items: list[dict[str, Any]] = []
     for entry in entries:
-        relative_path = f"{subpath}/{entry.name}" if subpath else entry.name
-        info = _build_listing_item(Path(entry.path), relative_path)
+        info = _build_listing_item(entry, prefix + entry.name)
         if info:
             items.append(info)
     return items, total_count, available_count

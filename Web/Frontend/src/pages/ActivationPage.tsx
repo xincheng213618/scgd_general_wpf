@@ -1,8 +1,10 @@
 import { EyeOutlined } from '@ant-design/icons'
-import { ProTable, type ProColumns } from '@ant-design/pro-components'
+import { ProTable, type ActionType, type ProColumns } from '@ant-design/pro-components'
+import { Button, Drawer, Flex, Space, Tag, Typography } from 'antd'
+import { useCallback, useRef, useState } from 'react'
 import { CompactSearchProTable } from '../components/CompactSearchProTable'
-import { App, Button, Drawer, Space, Tag, Typography } from 'antd'
-import { useState } from 'react'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { useTableResource } from '../hooks/useTableResource'
 import { getActivationDevices, getActivationLicenses } from '../services/admin'
 import type { ActivationDevice, ActivationLicense } from '../types/admin'
 
@@ -40,9 +42,44 @@ const deviceColumns: ProColumns<ActivationDevice>[] = [
   { title: '释放时间', width: 170, render: (_, record) => formatTime(record.released_at) },
 ]
 
+async function loadLicenses(query: Parameters<typeof getActivationLicenses>[0], signal: AbortSignal) {
+  const result = await getActivationLicenses(query, signal)
+  return { items: result.licenses, total: result.total }
+}
+
+function ActivationDevices({ licenseId }: { licenseId: string }) {
+  const actionRef = useRef<ActionType>(null)
+  const load = useCallback(async ({ current, pageSize }: { current?: number; pageSize?: number }, signal: AbortSignal) => {
+    const result = await getActivationDevices(licenseId, current, pageSize, signal)
+    return { items: result.devices, total: result.total }
+  }, [licenseId])
+  const resource = useTableResource(load, actionRef)
+
+  return (
+    <Flex vertical gap={12}>
+      <ResourceError {...resource} />
+      <ProTable<ActivationDevice>
+        actionRef={actionRef}
+        headerTitle={<Typography.Text code copyable style={{ overflowWrap: 'anywhere' }}>{licenseId}</Typography.Text>}
+        rowKey="device_id"
+        columns={deviceColumns}
+        search={false}
+        dataSource={resource.data?.items ?? []}
+        loading={resource.initialLoading}
+        request={({ current, pageSize }) => resource.run({ current, pageSize })}
+        pagination={{ defaultPageSize: 20, showSizeChanger: true, showTotal: (total) => `共 ${total} 台` }}
+        options={{ reload: false }}
+        toolBarRender={() => [<ResourceRefresh key="device-refresh" {...resource} label="刷新许可证设备" />]}
+        scroll={{ x: 1100 }}
+      />
+    </Flex>
+  )
+}
+
 export function ActivationPage() {
-  const { message } = App.useApp()
-  const [selected, setSelected] = useState<ActivationLicense | null>(null)
+  const actionRef = useRef<ActionType>(null)
+  const resource = useTableResource(loadLicenses, actionRef)
+  const [selected, setSelected] = useState<string | null>(null)
   const columns: ProColumns<ActivationLicense>[] = [
     { title: '许可证 ID 或设备名称', dataIndex: 'q', hideInTable: true, fieldProps: { maxLength: 100 } },
     {
@@ -59,22 +96,24 @@ export function ActivationPage() {
     { title: '许可证到期', width: 170, search: false, render: (_, record) => formatTime(record.expires_at) },
     {
       title: '操作', width: 100, search: false,
-      render: (_, record) => <Button type="link" icon={<EyeOutlined />} onClick={() => setSelected(record)}>查看设备</Button>,
+      render: (_, record) => <Button type="link" icon={<EyeOutlined />} onClick={() => setSelected(record.id)}>查看设备</Button>,
     },
   ]
 
   return (
-    <>
+    <Flex vertical gap={12}>
+      <ResourceError {...resource} />
       <CompactSearchProTable<ActivationLicense>
+        actionRef={actionRef}
         rowKey="id"
         headerTitle="已签发许可证"
         columns={columns}
-        request={async (params) => {
-          const result = await getActivationLicenses(params)
-          return { data: result.licenses, total: result.total, success: true }
-        }}
-        onRequestError={(error) => void message.error(`加载许可证失败 · ${error.message}`)}
-        pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (total) => `共 ${total} 条` }}
+        dataSource={resource.data?.items ?? []}
+        loading={resource.initialLoading}
+        request={({ current, pageSize, q, status }) => resource.run({ current, pageSize, q: q?.trim() || undefined, status })}
+        pagination={{ defaultPageSize: 20, showSizeChanger: true, showTotal: (total) => `共 ${total} 条` }}
+        options={{ reload: false }}
+        toolBarRender={() => [<ResourceRefresh key="licenses-refresh" {...resource} label="刷新许可证列表" />]}
         scroll={{ x: 840 }}
       />
       <Drawer
@@ -84,23 +123,8 @@ export function ActivationPage() {
         width="min(1160px, 100vw)"
         destroyOnHidden
       >
-        {selected && (
-          <ProTable<ActivationDevice>
-            key={selected.id}
-            headerTitle={<Typography.Text code copyable>{selected.id}</Typography.Text>}
-            rowKey="device_id"
-            columns={deviceColumns}
-            search={false}
-            request={async ({ current, pageSize }) => {
-              const result = await getActivationDevices(selected.id, current, pageSize)
-              return { data: result.devices, total: result.total, success: true }
-            }}
-            onRequestError={(error) => void message.error(`加载设备失败 · ${error.message}`)}
-            pagination={{ pageSize: 20, showSizeChanger: true, showTotal: (total) => `共 ${total} 台` }}
-            scroll={{ x: 1100 }}
-          />
-        )}
+        {selected !== null && <ActivationDevices key={selected} licenseId={selected} />}
       </Drawer>
-    </>
+    </Flex>
   )
 }
