@@ -13,7 +13,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
         [LocalizedDisplayName(nameof(Resources.AutoConnect))]
         public bool IsAutoOpen { get => _IsAutoOpen; set { _IsAutoOpen = value; OnPropertyChanged(); } }
-        private bool _IsAutoOpen = true;
+        private bool _IsAutoOpen;
 
         [LocalizedDisplayName(nameof(Resources.SzComName)), PropertyEditorType(typeof(TextSerialPortPropertiesEditor))]
         public string SzComName { get => _szComName; set { _szComName = value; OnPropertyChanged(); } }

@@ -160,8 +160,7 @@ namespace ColorVision.Engine.Services.Devices
 
             Register(new DeviceServiceFactory<ConfigPG>(
                 ServiceTypes.PG,
-                sysResourceModel => new DevicePG(sysResourceModel),
-                configureConfig: static (config, _) => config.IsAutoOpen = false));
+                sysResourceModel => new DevicePG(sysResourceModel)));
 
             Register(new DeviceServiceFactory<ConfigSpectrum>(
                 ServiceTypes.Spectrum,
@@ -173,8 +172,7 @@ namespace ColorVision.Engine.Services.Devices
 
             Register(new DeviceServiceFactory<ConfigSensor>(
                 ServiceTypes.Sensor,
-                sysResourceModel => new DeviceSensor(sysResourceModel),
-                configureConfig: static (config, _) => config.IsAutoOpen = false));
+                sysResourceModel => new DeviceSensor(sysResourceModel)));
 
             Register(new DeviceServiceFactory<ConfigAlgorithm>(
                 ServiceTypes.Algorithm,
@@ -182,8 +180,7 @@ namespace ColorVision.Engine.Services.Devices
 
             Register(new DeviceServiceFactory<ConfigCfwPort>(
                 ServiceTypes.FilterWheel,
-                sysResourceModel => new DeviceCfwPort(sysResourceModel),
-                configureConfig: static (config, _) => config.IsAutoOpen = false));
+                sysResourceModel => new DeviceCfwPort(sysResourceModel)));
 
             Register(new DeviceServiceFactory<ConfigCalibration>(
                 ServiceTypes.Calibration,

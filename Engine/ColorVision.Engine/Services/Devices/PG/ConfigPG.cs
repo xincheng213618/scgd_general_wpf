@@ -16,7 +16,7 @@ namespace ColorVision.Engine.Services.Devices.PG
     {
         [Display(Name = "AutoConnect", ResourceType = typeof(Properties.Resources))]
         public bool IsAutoOpen { get => _IsAutoOpen; set { _IsAutoOpen = value; OnPropertyChanged(); } }
-        private bool _IsAutoOpen = true;
+        private bool _IsAutoOpen;
 
         public string Category { get => _Category; set { _Category = value; OnPropertyChanged(); } }
         private string _Category = "SkyCode";

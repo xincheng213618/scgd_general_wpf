@@ -19,6 +19,6 @@ namespace ColorVision.Engine.Services.Devices.Sensor
 
         [System.ComponentModel.DisplayName("自动连接")]
         public bool IsAutoOpen { get => _IsAutoOpen; set { _IsAutoOpen = value; OnPropertyChanged(); } }
-        private bool _IsAutoOpen = true;
+        private bool _IsAutoOpen;
     }
 }

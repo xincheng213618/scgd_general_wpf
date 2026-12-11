@@ -180,7 +180,7 @@ public sealed class DeviceConfigurationOwnershipTests
     {
         DeviceConfigurationAudit.Mode = DeviceConfigurationAuditMode.Redacted;
         using var fixture = new Fixture(ServiceTypes.FilterWheel);
-        fixture.WriteConfiguration(JsonConvert.SerializeObject(new ConfigCfwPort()));
+        fixture.WriteConfiguration(JsonConvert.SerializeObject(new ConfigCfwPort { IsAutoOpen = true }));
         using var device = new DeviceCfwPort(fixture.ReadRow("original"))
         {
             ResultDatabaseEndpoint = fixture.Original, RestartRequest = fixture.RecordRestart

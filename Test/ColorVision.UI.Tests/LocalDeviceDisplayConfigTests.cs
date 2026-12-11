@@ -41,11 +41,12 @@ public class LocalDeviceDisplayConfigTests
     [InlineData("{}", false)]
     [InlineData("{\"IsAutoOpen\":false}", false)]
     [InlineData("{\"IsAutoOpen\":true}", true)]
-    public void CameraAutoConnectDefaultsOffAndHonorsSavedValue(string json, bool expected)
+    public void DeviceAutoConnectDefaultsOffAndHonorsSavedValue(string json, bool expected)
     {
-        var config = ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigCamera>(json);
-
-        Assert.Equal(expected, config.IsAutoOpen);
+        Assert.Equal(expected, ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigCamera>(json).IsAutoOpen);
+        Assert.Equal(expected, ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigPG>(json).IsAutoOpen);
+        Assert.Equal(expected, ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigSensor>(json).IsAutoOpen);
+        Assert.Equal(expected, ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigCfwPort>(json).IsAutoOpen);
     }
 
     [Fact]
