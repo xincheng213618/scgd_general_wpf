@@ -1102,9 +1102,7 @@ public sealed class FlowExecutionEditingTests
         {
             var editor = fixture.Manager.View.STNodeEditorMain;
             editor.LoadAssembly(typeof(HeadlessNeverEndNode).Assembly);
-#pragma warning disable CS0618 // The manual start keeps this workflow fixture independent of MQTT.
-            var start = new ManualFlowStartNode();
-#pragma warning restore CS0618
+            var start = new HeadlessTestStartNode { DeviceCode = string.Empty };
             var sink = new HeadlessNeverEndNode();
             start.Create();
             sink.Create();
@@ -1254,9 +1252,7 @@ public sealed class FlowExecutionEditingTests
         {
             var editor = fixture.Manager.View.STNodeEditorMain;
             editor.LoadAssembly(typeof(CVEndNode).Assembly);
-#pragma warning disable CS0618 // The manual start keeps this workflow fixture independent of MQTT.
-            var start = new ManualFlowStartNode();
-#pragma warning restore CS0618
+            var start = new HeadlessTestStartNode { DeviceCode = string.Empty };
             start.Create();
             start.NodeName = "DisconnectedStart";
             editor.Nodes.Add(start);
@@ -1319,9 +1315,7 @@ public sealed class FlowExecutionEditingTests
         {
             var editor = fixture.Manager.View.STNodeEditorMain;
             editor.LoadAssembly(typeof(CVEndNode).Assembly);
-#pragma warning disable CS0618 // The manual start keeps this workflow fixture independent of MQTT.
-            var start = new ManualFlowStartNode();
-#pragma warning restore CS0618
+            var start = new HeadlessTestStartNode { DeviceCode = string.Empty };
             var end = new CVEndNode();
             start.Create();
             end.Create();

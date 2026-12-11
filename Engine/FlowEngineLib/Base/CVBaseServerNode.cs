@@ -374,22 +374,6 @@ public class CVBaseServerNode : CVDeviceNode
 
 	protected virtual void m_in_op_Connected(object sender, STNodeOptionEventArgs e)
 	{
-		STNode owner = e.TargetOption.Owner;
-		string eventName = "";
-		if (sender == m_in_start)
-		{
-			eventName = "Start";
-		}
-		else if (sender == m_in_act_status)
-		{
-			eventName = operatorCode;
-		}
-		#pragma warning disable CS0618
-		if (e.TargetOption.Owner.GetType() == typeof(MQTTSubscribeHub))
-		{
-			((MQTTSubscribeHub)owner).SetEventInfo(e.TargetOption, eventName, GetRecvTopic(), m_nodeName, m_deviceCode);
-		}
-		#pragma warning restore CS0618
 	}
 
 	protected void DoTransferToServer(CVStartCFC action, STNodeOptionEventArgs e)

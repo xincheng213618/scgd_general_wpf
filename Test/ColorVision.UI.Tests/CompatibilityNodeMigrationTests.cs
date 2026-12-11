@@ -19,7 +19,6 @@ public sealed class CompatibilityNodeMigrationTests
 {
     [Theory]
     [InlineData(typeof(FlowEngineLib.Start.MQTTStartNode))]
-    [InlineData(typeof(FlowEngineLib.Start.ManualFlowStartNode))]
     [InlineData(typeof(FlowEngineLib.End.CVEndNode))]
     public void TerminalNodesOnlyExposeTitleAndPreserveStoredConnectionIdentity(Type type) => StaTest.Run(() =>
     {

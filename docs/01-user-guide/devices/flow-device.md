@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "旧 Flow 与第三方算法资源的协议值、装配过滤和流程节点读取兼容；资源记录与远端服务状态分别核对。"
 aliases: ["流程设备", "ServiceTypes.Flow", "流程设备为什么不显示", "远端流程服务", "ThirdPartyAlgorithms", "第三方算法设备", "旧流程第三方算法", "TPAlgorithmNode", "TPAlgorithm2Node"]
-code_paths: ["Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs", "Engine/ColorVision.Engine/Services/ServiceManager.cs", "Engine/ColorVision.Engine/Services/Type/TypeService.cs", "Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs", "Engine/ColorVision.Engine/PropertyEditor/DeviceNameEditor.cs", "Engine/FlowEngineLib/Node/Algorithm/TPAlgorithmNode.cs", "Engine/FlowEngineLib/Node/Algorithm/TPAlgorithm2Node.cs", "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs"]
+code_paths: ["Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs", "Engine/ColorVision.Engine/Services/ServiceManager.cs", "Engine/ColorVision.Engine/Services/Type/TypeService.cs", "Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs", "Engine/ColorVision.Engine/PropertyEditor/DeviceNameEditor.cs", "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs"]
 related: ["engine.devices", "operations.device-configuration", "engine.mqtt", "flow.session", "flow.runtime"]
 ---
 
@@ -20,7 +20,7 @@ related: ["engine.devices", "operations.device-configuration", "engine.mqtt", "f
 
 ## 旧流程读取
 
-`TPAlgorithmNode` 和 `TPAlgorithm2Node` 保留类型身份，用于读取旧流程；`Obsolete` 使它们不出现在新建节点目录。`DeviceNameEditor` 对 `TPALGORITHMS` 提供空候选列表，允许手工编辑设备编码，不回退列出其它设备类型。保留协议和节点不等于确认某条现场旧流程能够成功运行，仍需核对远端服务、设备编码、算子及参数模板。
+`TPAlgorithmNode` 和 `TPAlgorithm2Node` 已移除。旧流程打开后显示缺失节点，保存的设备编码、算子和模板可在缺失节点属性中查看。`DeviceNameEditor` 对 `TPALGORITHMS` 提供空候选列表，仍允许手工编辑设备编码。
 
 本地执行与最终化边界见 [Flow 执行会话](../workflow/execution.md)，设备装配规则见[设备服务链](../../04-api-reference/engine-components/device-service-chain.md)。
 

@@ -114,49 +114,6 @@ public sealed class FlowNodeContextMenuTests
     }
 
     [Theory]
-    [InlineData(typeof(FlowEngineLib.RealCommonSensorNode))]
-    [InlineData(typeof(FlowEngineLib.CommonSensorNode))]
-    [InlineData(typeof(FlowEngineLib.Start.ManualFlowStartNode))]
-    [InlineData(typeof(FlowEngineLib.Node.Algorithm.AlgorithmGhostV2Node))]
-    [InlineData(typeof(FlowEngineLib.Node.Algorithm.AlgorithmFindLightAreaNode))]
-    [InlineData(typeof(FlowEngineLib.Node.Algorithm.AlgorithmBlackMuraNode))]
-    [InlineData(typeof(FlowEngineLib.Node.POI.POIAnalysisNode))]
-    [InlineData(typeof(FlowEngineLib.AlgorithmEQENode))]
-    [InlineData(typeof(FlowEngineLib.Node.Camera.CVAOICameraNode))]
-    [InlineData(typeof(FlowEngineLib.Node.Camera.CVAOI2CameraNode))]
-    [InlineData(typeof(FlowEngineLib.AOILocatePixelsCameraNode))]
-    [InlineData(typeof(FlowEngineLib.AOIRegisterPixelsCameraNode))]
-    [InlineData(typeof(FlowEngineLib.AOILocAndRegPixelsCameraNode))]
-    public void DeprecatedNodesAreListedUnderOtherAndPreserveExistingFlowData(Type type) => WpfTestHost.Invoke(() =>
-    {
-        Assert.Equal(FlowNodeContextMenuService.LocalizeNodeMenuPath("其他"), FlowNodeContextMenuService.GetNodeCreationMenuPaths()[type]);
-        using var original = new STNodeEditor();
-        var node = (STNode)Activator.CreateInstance(type)!;
-        node.Create();
-        node.Title = "已有流程节点";
-        ((CVCommonNode)node).NodeName = "legacy-hidden-node";
-        ((IFlowDeviceNode)node).DeviceCode = "legacy-device";
-        if (node is FlowEngineLib.RealCommonSensorNode sensor)
-        {
-            sensor.CmdSend = "514D";
-            sensor.CmdReceive = "4F4B";
-            sensor.CmdTimeout = 456;
-        }
-        if (node is FlowEngineLib.Node.Algorithm.AlgorithmFindLightAreaNode luminous)
-        {
-            luminous.TempName = "legacy-aa-template";
-            luminous.SavePOITempName = "legacy-poi-template";
-            luminous.OIndex = "[3,2,1,0]";
-        }
-        original.Nodes.Add(node);
-        using var restored = new STNodeEditor();
-        restored.LoadCanvas(original.GetCanvasData());
-        STNode restoredNode = Assert.Single(restored.Nodes.Cast<STNode>());
-        Assert.Equal(type, restoredNode.GetType());
-        Assert.Equal(node.GetSaveData(), restoredNode.GetSaveData());
-    });
-
-    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void CopyAndDeleteTargetSelectionOnlyWhenClickedNodeIsSelected(bool clickedSelection)

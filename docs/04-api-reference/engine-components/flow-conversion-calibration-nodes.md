@@ -38,7 +38,7 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | 图像转换输出不对 | `ImageFormat`、`Channel`、上游图像参数、输出文件名 |
 | 校准模板面板不出现 | 选中的 `DeviceCalibration` / `DeviceCamera` 是否有 `PhyCamera` |
 | MQTT 校准节点完成，视图无图像 | 核对原请求的回执、数据库来源及图像文件。 [校准结果回显](../../01-user-guide/devices/calibration.md#结果显示与历史落库不是同一件事) |
-| 旧色差校正节点找不到 | 在流程画布右键菜单的“其他”查找，见[兼容节点入口](../extensions/flow-node.md#节点目录与右键菜单) |
+| 旧色差校正显示缺失 | `AlgorithmCaliNode` 已移除，编辑器保留旧流程中的节点参数 |
 
 ## 真实入口
 
@@ -50,7 +50,6 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | 图像转换参数 | `AlgorithmImageConvertParam` | `AlgorithmImageConvertParam.cs` | `ResultImageFormat`、`ResultDataFileName`、`Channel` |
 | 单输入校准 | `CalibrationNode` | `ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Calibration/CalibrationNode.cs` | 输入图像和校正模板 |
 | 校准 ROI | `CalibrationROINode` | `Node/Camera/CalibrationROINode.cs` | 发送 `SetROI`，不执行完整校准 |
-| 旧色差校正 | `AlgorithmCaliNode` | `Node/Algorithm/AlgorithmCaliNode.cs` | 保留节点类型以兼容旧画布 |
 
 ## 节点矩阵
 
@@ -60,7 +59,6 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | `AlgorithmImageConvertNode` | `Image.Convert` | Algorithm 默认服务 | `AlgorithmImageConvertParam` |
 | `CalibrationNode` | `Calibration` | 所选 Calibration 服务的本地偏好决定内部调用或 MQTT | `CalibrationData` |
 | `CalibrationROINode` | `SetROI` | Calibration 默认服务 | `CalibrationSetROIParam` |
-| `AlgorithmCaliNode` | `CaliAngleShift` | Algorithm 默认服务 | `AlgorithmCaliParam` |
 
 ## 关键边界
 
@@ -95,7 +93,6 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | 单输入校准 | 开关两侧均保留参数和结果类型；内部调用交接当前帧，服务请求固定 `IsSaveCIE=true`，不携带曝光或 POI 参数 |
 | 实时关注点 | 随图像分支的校正开关切换；双输入任意到达顺序均使用 `IN_CIE` 的帧；内部忽略高级设置，服务请求保留原字段 |
 | 校准 ROI | `SetROI` 后设备端 ROI 更新 |
-| 旧色差校正 | 从“其他”插入后检查节点类型及参数，包含该类型的旧流程仍可加载 |
 
 ## 维护要求
 

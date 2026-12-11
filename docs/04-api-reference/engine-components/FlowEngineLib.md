@@ -93,19 +93,18 @@ STND v1 的结点属性新增 `__STNode.PortLayout`，保存标题、输入/输�
 
 ## 弃用节点兼容
 
-节点类型注册表保留标记 `Obsolete` 的类型，供旧画布继续反序列化。例如旧 MQTT、合规验证、ROI、第三方算法、校正和图像拼接节点都走这条兼容路径。可新建的兼容节点入口见[节点目录与右键菜单](../extensions/flow-node.md#节点目录与右键菜单)。
+节点类型注册表保留仍在代码中声明的 `Obsolete` 类型，供旧画布反序列化。已移除的类型按缺失节点加载。可新建的兼容节点及已移除节点见[节点目录与右键菜单](../extensions/flow-node.md#节点目录与右键菜单)。
 
-关注点分析、EQE 计算、BlackMura 算法和旧通用传感器均从右键新建目录移除，已有节点可继续编辑和保存。内置的亮度均匀性、色度均匀性与棋盘格对比度流程预设仍包含关注点分析。
+关注点分析、EQE 计算、BlackMura 算法和旧通用传感器可从右键菜单的“其他”添加。内置的亮度均匀性、色度均匀性与棋盘格对比度流程预设仍包含关注点分析。
 
-旧合规流程依赖以下类型和请求标识；排查画布加载或服务请求时按表定位：
+旧合规算法（`AlgComplianceMathNode`，`Compliance_Math`）已移除。仍保留的合规节点如下。
 
 | 节点类型 | 请求 operatorCode | 保留的参数契约 |
 | --- | --- | --- |
-| `AlgComplianceMathNode` | `Compliance_Math` | `TempName`、`ComplianceMath`、`IsBreak`；新实例默认 `CIE`、`IsBreak = false`，请求使用 `ComplianceMathParam.ComplianceType` 和模板/前步参数 |
 | `AlgComplianceContrastNode` | `Compliance_Contrast` | `Operation`、`TempName`；`ComplianceContrastParam` 带运算整数值及两路输入的 `PreFlowRecorderId` |
 | `AlgComplianceJudgmentNode` | `Compliance.Judgment` | `IsBreak` 默认 `true`，与前步参数一起构造 `ComplianceJudgmentParam` |
 
-`ComplianceMathType` 的序列化值为 `CIE = 1`、`JND = 2`、`CIE_BUZ = 3`。这些名字、类型和数值属于存量画布/请求兼容边界，迁移前须核对实际保存的节点、模板和算法服务。保留类型支持旧图加载，不表示当前客户端提供对应模板编辑器，也不保证所连接服务仍实现旧算法。
+`ComplianceMathType` 的历史协议值为 `CIE = 1`、`JND = 2`、`CIE_BUZ = 3`。
 
 算法历史通过 `Compliance_Math` 主记录的计算结果图显示输出。结果图缺失或格式无法打开时，清空上一条记录的画面并显示当前结果编号。
 

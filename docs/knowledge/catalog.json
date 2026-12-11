@@ -6846,8 +6846,6 @@
         "Engine/ColorVision.Engine/Services/Type/TypeService.cs",
         "Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs",
         "Engine/ColorVision.Engine/PropertyEditor/DeviceNameEditor.cs",
-        "Engine/FlowEngineLib/Node/Algorithm/TPAlgorithmNode.cs",
-        "Engine/FlowEngineLib/Node/Algorithm/TPAlgorithm2Node.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs"
       ],
       "related": [
@@ -6858,8 +6856,7 @@
         "flow.runtime"
       ],
       "code_scopes": [
-        "Engine/ColorVision.Engine",
-        "Engine/FlowEngineLib"
+        "Engine/ColorVision.Engine"
       ],
       "domain": "operations",
       "title": "旧 Flow 与第三方算法资源兼容",
