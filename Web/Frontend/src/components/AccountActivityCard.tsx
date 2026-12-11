@@ -1,12 +1,14 @@
-import { HistoryOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
-import { Alert, Button, Card, List, Pagination, Space, Spin, Tag, Typography } from 'antd'
-import { useEffect, useState } from 'react'
+import { HistoryOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
+import { Alert, Card, List, Pagination, Space, Spin, Tag, Typography } from 'antd'
+import { useCallback, useState } from 'react'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getAccountActivity } from '../services/auth'
-import type { AccountActivityEntry, AccountActivityResponse } from '../types/site'
+import type { AccountActivityEntry } from '../types/site'
 import { accountActivitySourceLabel } from '../utils/accountActivity'
 import { sessionAddressLabel, sessionClientLabel } from '../utils/accountSessions'
 import { auditActionMeta, auditDetailSummary } from '../utils/auditLog'
 import { shortDate } from '../utils/format'
+import { ResourceError, ResourceRefresh } from './ResourceRefresh'
 
 const PAGE_SIZE = 8
 
@@ -39,112 +41,56 @@ function ActivityItem({ item }: { item: AccountActivityEntry }) {
 }
 
 export function AccountActivityCard() {
-  const [page, setPage] = useState(1)
-  const [reloadToken, setReloadToken] = useState(0)
-  const [result, setResult] = useState<AccountActivityResponse | null>(null)
-  const [loadError, setLoadError] = useState('')
-  const [refreshing, setRefreshing] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    getAccountActivity({ current: page, pageSize: PAGE_SIZE })
-      .then((value) => {
-        if (active) {
-          setResult(value)
-          setLoadError('')
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setLoadError(error instanceof Error ? error.message : '账号活动加载失败')
-        }
-      })
-      .finally(() => {
-        if (active) setRefreshing(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [page, reloadToken])
+  const [pagination, setPagination] = useState({ page: 1, total: 0 })
+  const { page } = pagination
+  const load = useCallback((signal: AbortSignal) => getAccountActivity({ current: page, pageSize: PAGE_SIZE }, signal), [page])
+  const resource = useAsyncResource(true, load, { requestKey: String(page) })
+  const result = resource.data
+  const total = result?.total ?? pagination.total
 
   return (
     <Card
       title={<Space><HistoryOutlined />账号活动</Space>}
       extra={(
-        <Space>
+        <Space wrap>
           {result && result.summary.security_events > 0 && (
             <Tag color="red">安全事件 {result.summary.security_events}</Tag>
           )}
-          <Button
-            size="small"
-            icon={<ReloadOutlined aria-hidden="true" />}
-            loading={refreshing}
-            disabled={refreshing || result === null || Boolean(loadError)}
-            onClick={() => {
-              setLoadError('')
-              setRefreshing(true)
-              setReloadToken((value) => value + 1)
-            }}
-          >
-            刷新
-          </Button>
+          <ResourceRefresh {...resource} label="刷新账号活动" />
         </Space>
       )}
     >
-      {loadError ? (
-        <Alert
-          type="error"
-          showIcon
-          message="账号活动加载失败"
-          description={loadError}
-          action={(
-            <Button
-              size="small"
-              onClick={() => {
-                setLoadError('')
-                setResult(null)
-                setReloadToken((value) => value + 1)
-              }}
-            >
-              重试
-            </Button>
-          )}
-        />
-      ) : result === null ? (
-        <Spin tip="加载账号活动…" />
-      ) : (
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          {(result.summary.failed_logins > 0 || result.summary.throttled_logins > 0) && (
-            <Alert
-              type="warning"
-              showIcon
-              message={result.summary.throttled_logins > 0
-                ? `活动记录中有 ${result.summary.failed_logins} 次失败登录，触发 ${result.summary.throttled_logins} 次临时锁定`
-                : `活动记录中有 ${result.summary.failed_logins} 次失败登录`}
-              description="如非本人操作，建议立即修改密码，并在登录设备中退出其他会话。"
-            />
-          )}
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <ResourceError {...resource} />
+        {resource.initialLoading && <Spin tip="加载账号活动…" />}
+        {result && (result.summary.failed_logins > 0 || result.summary.throttled_logins > 0) && (
+          <Alert
+            type="warning"
+            showIcon
+            message={result.summary.throttled_logins > 0
+              ? `活动记录中有 ${result.summary.failed_logins} 次失败登录，触发 ${result.summary.throttled_logins} 次临时锁定`
+              : `活动记录中有 ${result.summary.failed_logins} 次失败登录`}
+            description="如非本人操作，建议立即修改密码，并在登录设备中退出其他会话。"
+          />
+        )}
+        {result && (
           <List<AccountActivityEntry>
             dataSource={result.entries}
             locale={{ emptyText: '暂无账号活动' }}
             renderItem={(item) => <ActivityItem item={item} />}
           />
-          {result.total > PAGE_SIZE && (
-            <Pagination
-              current={page}
-              pageSize={PAGE_SIZE}
-              total={result.total}
-              showSizeChanger={false}
-              showTotal={(total) => `共 ${total} 条活动`}
-              onChange={(nextPage) => {
-                setResult(null)
-                setLoadError('')
-                setPage(nextPage)
-              }}
-            />
-          )}
-        </Space>
-      )}
+        )}
+        {total > PAGE_SIZE && (
+          <Pagination
+            current={page}
+            pageSize={PAGE_SIZE}
+            total={total}
+            showSizeChanger={false}
+            showTotal={(total) => `共 ${total} 条活动`}
+            onChange={(page) => setPagination({ page, total })}
+          />
+        )}
+      </Space>
     </Card>
   )
 }

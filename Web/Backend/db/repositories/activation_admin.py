@@ -27,14 +27,19 @@ def list_activation_licenses(get_db, *, query: str, status: str, limit: int, off
         db.execute("BEGIN")
         total = db.execute(f"SELECT COUNT(*) FROM activation_licenses l{where}", values).fetchone()[0]
         rows = db.execute(
-            f"""SELECT l.id, l.device_limit, l.issued_at, l.expires_at,
-                       CASE WHEN l.expires_at > ? THEN 'active' ELSE 'expired' END AS status,
+            f"""WITH page AS (
+                    SELECT l.id, l.device_limit, l.issued_at, l.expires_at
+                    FROM activation_licenses l{where}
+                    ORDER BY l.issued_at DESC, l.id DESC LIMIT ? OFFSET ?
+                )
+                SELECT page.id, page.device_limit, page.issued_at, page.expires_at,
+                       CASE WHEN page.expires_at > ? THEN 'active' ELSE 'expired' END AS status,
                        (SELECT COUNT(*) FROM activation_devices d
-                        WHERE d.license_id = l.id AND d.released_at IS NULL
-                          AND d.expires_at > ? AND l.expires_at > ?) AS active_devices
-                FROM activation_licenses l{where}
-                ORDER BY l.issued_at DESC, l.id DESC LIMIT ? OFFSET ?""",
-            (now, now, now, *values, limit, offset),
+                        WHERE d.license_id = page.id AND d.released_at IS NULL
+                          AND d.expires_at > ? AND page.expires_at > ?) AS active_devices
+                FROM page
+                ORDER BY page.issued_at DESC, page.id DESC""",
+            (*values, limit, offset, now, now, now),
         ).fetchall()
     return {"licenses": [dict(row) for row in rows], "total": total}
 

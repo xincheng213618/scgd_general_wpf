@@ -42,6 +42,7 @@ const webClientHeader = { [WEB_CLIENT_HEADER_NAME]: WEB_CLIENT_HEADER_VALUE }
 
 interface ResponseOptions {
   redirectOnUnauthorized?: boolean
+  discardIfAborted?: AbortSignal
 }
 
 export function redirectToLogin() {
@@ -93,6 +94,7 @@ export async function parseResponse<T>(response: Response, options: ResponseOpti
   const payload = contentType.includes('application/json')
     ? await response.json()
     : await response.text()
+  options.discardIfAborted?.throwIfAborted()
   captureCsrfToken(payload)
 
   if (!response.ok) {

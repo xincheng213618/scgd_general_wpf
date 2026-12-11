@@ -3,12 +3,10 @@ import zhCN from 'antd/locale/zh_CN'
 import { Component, lazy, Suspense, useEffect, useState } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { useAuthSession } from './hooks/useAuthSession'
 import { PublicLayout } from './layouts/PublicLayout'
-import { getSession } from './services/auth'
-import { AUTHORIZATION_STATE_STALE_EVENT } from './services/request'
 import { startWebVitals, trackPageView } from './services/webExperience'
 import type { UiDensity } from './types/admin'
-import type { AuthSession, AuthSessionUpdater } from './types/site'
 import { sessionAuthorizationKey } from './utils/permissions'
 import { devicesOverviewPath, isUpdateDeviceDetailPath, updateDeviceDetailPath } from './utils/updateDevices'
 
@@ -190,68 +188,11 @@ function useUiDensity() {
 
 function App() {
   const [density, setDensity] = useUiDensity()
-  const [session, setSession] = useState<AuthSession | null>(null)
+  const { session, refreshSession } = useAuthSession()
 
   useEffect(() => {
     document.documentElement.dataset.density = density
   }, [density])
-
-  const refreshSession: AuthSessionUpdater = async (nextSession) => {
-    if (nextSession) {
-      setSession(nextSession)
-      return true
-    }
-    try {
-      setSession(await getSession())
-      return true
-    } catch {
-      // A refresh failure is not proof that the authenticated server session ended.
-      return false
-    }
-  }
-
-  useEffect(() => {
-    let mounted = true
-    let requestInFlight = false
-    let refreshQueued = false
-
-    const synchronizeSession = async (fallbackToAnonymous: boolean): Promise<void> => {
-      if (requestInFlight) {
-        refreshQueued = true
-        return
-      }
-      requestInFlight = true
-      try {
-        const nextSession = await getSession()
-        if (mounted) setSession(nextSession)
-      } catch {
-        if (mounted && fallbackToAnonymous) setSession({ authenticated: false })
-      } finally {
-        requestInFlight = false
-        if (mounted && refreshQueued) {
-          refreshQueued = false
-          void synchronizeSession(false)
-        }
-      }
-    }
-    const handleAuthorizationStateStale = () => {
-      void synchronizeSession(false)
-    }
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        void synchronizeSession(false)
-      }
-    }
-
-    window.addEventListener(AUTHORIZATION_STATE_STALE_EVENT, handleAuthorizationStateStale)
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    void synchronizeSession(true)
-    return () => {
-      mounted = false
-      window.removeEventListener(AUTHORIZATION_STATE_STALE_EVENT, handleAuthorizationStateStale)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
-  }, [])
 
   const publicLayout = (
     <PublicLayout session={session} onSessionChanged={refreshSession}>

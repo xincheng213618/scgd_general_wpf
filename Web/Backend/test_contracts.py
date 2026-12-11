@@ -2300,6 +2300,29 @@ class AdminApiContracts(ContractTestBase):
             "username": "profile-user", "password": "correct-horse-2",
         }).status_code, 200)
 
+    def test_account_reads_reuse_validated_identity_and_one_permission_snapshot(self):
+        from services import auth_service, permission_service
+
+        user, error = auth_service.create_user(marketplace_app._cache, "developer-reader", "correct-horse-1", role="developer")
+        self.assertIsNone(error)
+        login = self.client.post("/api/auth/login", json={"username": user["username"], "password": "correct-horse-1"})
+        self.assertEqual(login.status_code, 200)
+
+        for endpoint in ("/api/auth/session", "/api/account", "/api/account/sessions", "/api/account/activity"):
+            with self.subTest(endpoint=endpoint), mock.patch.object(
+                auth_service, "get_user_by_id", wraps=auth_service.get_user_by_id
+            ) as get_account, mock.patch.object(
+                permission_service, "get_role_permission_codes", wraps=permission_service.get_role_permission_codes
+            ) as get_grants:
+                response = self.client.get(endpoint)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(get_account.call_count, 1)
+                if endpoint in ("/api/auth/session", "/api/account"):
+                    self.assertEqual(get_grants.call_count, 1)
+                    payload = response.get_json()
+                    self.assertIn("admin:access", payload["permissions"])
+                    self.assertTrue(payload["can_access_admin"])
+
     def test_user_can_inspect_and_revoke_individual_login_sessions(self):
         from services.auth_service import create_user
 

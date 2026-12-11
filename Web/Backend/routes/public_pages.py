@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import unquote, urlencode
 
-from flask import Blueprint, current_app, jsonify, redirect, request, send_from_directory, session
+from flask import Blueprint, current_app, g, jsonify, redirect, request, send_from_directory, session
 
 from db_cache import CacheManager
 from routes.auth_adapters import is_configured_admin_session
@@ -112,7 +112,6 @@ def _session_payload() -> dict[str, Any]:
     from services.permission_service import (
         ALL_PERMISSION_CODES,
         get_role_permission_codes,
-        role_can_access_admin,
     )
 
     is_admin = bool(session.get("authenticated"))
@@ -130,8 +129,9 @@ def _session_payload() -> dict[str, Any]:
         permissions = sorted(ALL_PERMISSION_CODES)
         can_access_admin = True
     else:
-        permissions = sorted(get_role_permission_codes(_get_ctx().cache, role))
-        can_access_admin = role_can_access_admin(_get_ctx().cache, role)
+        granted = get_role_permission_codes(_get_ctx().cache, role)
+        permissions = sorted(granted)
+        can_access_admin = "admin:*" in granted or "admin:access" in granted
     config = _get_ctx().config_getter()
     return {
         "authenticated": is_user,
@@ -193,6 +193,7 @@ def _session_account_requires_validation(path: str) -> bool:
 
 def _synchronize_session_account() -> None:
     """Clear disabled database-backed sessions and refresh their role metadata."""
+    g.pop("validated_session_account", None)
     if not session.get("user_authenticated") or not _session_account_requires_validation(request.path):
         return
 
@@ -275,6 +276,8 @@ def _synchronize_session_account() -> None:
             session[key] = value
     if role != "admin" and "authenticated" in session:
         session.pop("authenticated", None)
+    if request.method == "GET" and request.path in {"/api/account", "/api/account/sessions", "/api/account/activity"}:
+        g.validated_session_account = user
 
 
 def _redirect_for_role(next_url: str, payload: dict[str, Any]) -> str:
@@ -659,6 +662,9 @@ def _current_account():
         normalized_user_id = int(user_id)
     except (TypeError, ValueError):
         return None
+    validated_account = g.get("validated_session_account")
+    if request.method == "GET" and validated_account and validated_account["id"] == normalized_user_id:
+        return validated_account
     from services.auth_service import get_user_by_id
 
     return get_user_by_id(_get_ctx().cache, normalized_user_id)

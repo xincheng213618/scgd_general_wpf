@@ -1,8 +1,10 @@
 import { EditOutlined, KeyOutlined, LaptopOutlined, LogoutOutlined, SafetyCertificateOutlined, UserOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Card, Descriptions, Form, Input, List, Popconfirm, Space, Spin, Tag, Typography } from 'antd'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { AccountActivityCard } from '../components/AccountActivityCard'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import {
   changeAccountPassword,
   getAccountProfile,
@@ -11,7 +13,7 @@ import {
   revokeOtherAccountSessions,
   updateAccountProfile,
 } from '../services/auth'
-import type { AccountProfile, AuthSession, AuthSessionUpdater, LoginSession } from '../types/site'
+import type { AuthSession, AuthSessionUpdater, LoginSession } from '../types/site'
 import { sessionAfterPasswordChange } from '../utils/authSecurity'
 import { sessionAddressLabel, sessionClientLabel } from '../utils/accountSessions'
 import { shortDate } from '../utils/format'
@@ -35,13 +37,18 @@ interface ProfileFormValues {
   email?: string
 }
 
-export function AccountPage({
-  session,
-  onSessionChanged,
-}: {
+interface AccountPageProps {
   session: AuthSession | null
   onSessionChanged: AuthSessionUpdater
-}) {
+}
+
+export function AccountPage({ session, onSessionChanged }: AccountPageProps) {
+  if (session === null) return <Spin tip="加载个人中心…" />
+  if (!session.authenticated) return <Navigate to="/login?next=/account" replace />
+  return <AccountContent key={sessionAuthorizationKey(session)} session={session} onSessionChanged={onSessionChanged} />
+}
+
+function AccountContent({ session, onSessionChanged }: { session: AuthSession; onSessionChanged: AuthSessionUpdater }) {
   const { message } = App.useApp()
   const [searchParams, setSearchParams] = useSearchParams()
   const authorizationChanged = searchParams.get('access') === 'updated'
@@ -49,66 +56,55 @@ export function AccountPage({
     shouldShowRegistrationWelcome(searchParams.get('welcome'))
   ))
   const [passwordForm] = Form.useForm<PasswordFormValues>()
-  const [profile, setProfile] = useState<AccountProfile | null>(null)
-  const [profileFailureKey, setProfileFailureKey] = useState('')
-  const [profileReloadToken, setProfileReloadToken] = useState(0)
+  const loadProfile = useCallback(async (signal: AbortSignal) => {
+    const result = await getAccountProfile(signal)
+    if (result.username !== session.username) throw new Error('资料与当前登录账号不一致，请重试')
+    return result
+  }, [session.username])
+  const profileResource = useAsyncResource(true, loadProfile)
+  const profile = profileResource.data
+  const canManageSessions = profile?.can_manage_sessions ?? (session.is_config_admin === false)
+  const sessionResource = useAsyncResource(canManageSessions, getAccountSessions)
+  const sessions = sessionResource.data?.items
   const [submitting, setSubmitting] = useState(false)
   const [profileSubmitting, setProfileSubmitting] = useState(false)
-  const [sessions, setSessions] = useState<LoginSession[] | null>(null)
-  const [sessionsFailed, setSessionsFailed] = useState(false)
   const [sessionAction, setSessionAction] = useState('')
   const [activityRefresh, setActivityRefresh] = useState(0)
-  const profileRequestKey = `${sessionAuthorizationKey(session)}:${profileReloadToken}`
+  const mounted = useRef(false)
+  const sessionMutation = useRef(false)
 
-  async function refreshSessions(notifyError = true) {
-    setSessionsFailed(false)
-    try {
-      const result = await getAccountSessions()
-      setSessions(result.items)
-      return true
-    } catch (error) {
-      setSessionsFailed(true)
-      if (notifyError) message.error(error instanceof Error ? error.message : '登录会话加载失败')
-      return false
-    }
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  function retainSessions(include: (item: LoginSession) => boolean) {
+    sessionResource.updateData((previous) => {
+      if (!previous) return null
+      const items = previous.items.filter(include)
+      return { items, total: items.length }
+    })
   }
 
-  useEffect(() => {
-    if (!session?.authenticated) return
-    let active = true
-    getAccountProfile()
-      .then((result) => {
-        if (!active) return
-        setProfile(result)
-        setProfileFailureKey('')
-        setSessions(null)
-        setSessionsFailed(false)
-        if (result.can_manage_sessions) {
-          void getAccountSessions()
-            .then((sessionResult) => {
-              if (active) {
-                setSessions(sessionResult.items)
-                setSessionsFailed(false)
-              }
-            })
-            .catch((error) => {
-              if (active) {
-                setSessionsFailed(true)
-                message.error(error instanceof Error ? error.message : '登录会话加载失败')
-              }
-            })
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setProfileFailureKey(profileRequestKey)
-          message.error(error instanceof Error ? error.message : '个人资料加载失败')
-        }
-      })
-    return () => {
-      active = false
+  async function exitSessions(action: 'others' | LoginSession) {
+    if (sessionMutation.current) return
+    const id = action === 'others' ? 'others' : action.id
+    sessionMutation.current = true
+    setSessionAction(id)
+    try {
+      const result = action === 'others' ? await revokeOtherAccountSessions() : await revokeAccountSession(id)
+      if (!mounted.current) return
+      retainSessions((item) => action === 'others' ? item.is_current : item.id !== id)
+      sessionResource.reload()
+      setActivityRefresh((value) => value + 1)
+      message.success('revoked' in result ? `已退出 ${result.revoked} 个其他登录` : '该登录会话已退出')
+    } catch (error) {
+      if (mounted.current) message.error(error instanceof Error ? error.message : '登录会话退出失败')
+    } finally {
+      sessionMutation.current = false
+      if (mounted.current) setSessionAction('')
     }
-  }, [message, profileRequestKey, session?.authenticated])
+  }
 
   useEffect(() => {
     if (!showRegistrationWelcome || !searchParams.has('welcome')) return
@@ -117,36 +113,12 @@ export function AccountPage({
     setSearchParams(next, { replace: true })
   }, [searchParams, setSearchParams, showRegistrationWelcome])
 
-  if (session === null) return <Spin tip="加载个人中心…" />
-  if (!session.authenticated) return <Navigate to="/login?next=/account" replace />
-  if ((!profile || profile.username !== session.username) && profileFailureKey !== profileRequestKey) {
-    return <Spin tip="加载个人中心…" />
-  }
-  if (!profile || profile.username !== session.username) {
-    return (
-      <Alert
-        type="error"
-        showIcon
-        message="个人资料不可用"
-        description="个人资料暂时无法加载，请检查网络后重试。"
-        action={(
-          <Button
-            size="small"
-            onClick={() => {
-              setProfileReloadToken((value) => value + 1)
-            }}
-          >
-            重试
-          </Button>
-        )}
-      />
-    )
-  }
   const passwordChangeRequired = session.must_change_password === true
-  const permissionGroups = groupAccountPermissions(profile.permission_details)
+  const permissionGroups = groupAccountPermissions(profile?.permission_details ?? [])
 
   return (
     <div className="page-stack account-page">
+      <ResourceError {...profileResource} />
       {showRegistrationWelcome && (
         <Alert
           type="success"
@@ -181,7 +153,8 @@ export function AccountPage({
           action={<Button type="primary" href="#change-password">立即修改</Button>}
         />
       )}
-      <Card>
+      {profileResource.initialLoading && <Spin tip="加载个人中心…" />}
+      {profile && <Card extra={<ResourceRefresh {...profileResource} label="刷新个人资料" />}>
         <Space align="start" size={16}>
           <span className="account-page-avatar"><UserOutlined /></span>
           <div>
@@ -213,125 +186,93 @@ export function AccountPage({
               : profile.can_change_password ? '暂无记录' : '服务配置维护'}
           </Descriptions.Item>
         </Descriptions>
-      </Card>
+      </Card>}
 
-      <Card
+      {(canManageSessions || profile || session.is_config_admin === true) && <Card
         title={<Space><LaptopOutlined />登录设备</Space>}
-        extra={!passwordChangeRequired && profile.can_manage_sessions && sessions?.some((item) => !item.is_current) ? (
-          <Popconfirm
-            title="退出其他所有登录？"
-            description="其他浏览器和设备将需要重新登录，当前浏览器不受影响。"
-            okText="退出其他登录"
-            onConfirm={async () => {
-              setSessionAction('others')
-              try {
-                const result = await revokeOtherAccountSessions()
-                await refreshSessions(false)
-                setActivityRefresh((value) => value + 1)
-                message.success(`已退出 ${result.revoked} 个其他登录`)
-              } catch (error) {
-                message.error(error instanceof Error ? error.message : '其他登录退出失败')
-              } finally {
-                setSessionAction('')
-              }
-            }}
-          >
-            <Button danger icon={<LogoutOutlined />} loading={sessionAction === 'others'}>
-              退出其他登录
-            </Button>
-          </Popconfirm>
-        ) : undefined}
+        extra={canManageSessions && (
+          <Space wrap>
+            <ResourceRefresh {...sessionResource} label="刷新登录设备" />
+            {!passwordChangeRequired && sessions?.some((item) => !item.is_current) && (
+              <Popconfirm
+                title="退出其他所有登录？"
+                description="其他浏览器和设备将需要重新登录，当前浏览器不受影响。"
+                okText="退出其他登录"
+                onConfirm={() => exitSessions('others')}
+              >
+                <Button danger icon={<LogoutOutlined />} disabled={sessionAction !== ''} loading={sessionAction === 'others'}>
+                  退出其他登录
+                </Button>
+              </Popconfirm>
+            )}
+          </Space>
+        )}
       >
-        {!profile.can_manage_sessions ? (
+        {!canManageSessions ? (
           <Alert
             type="info"
             showIcon
             message="该管理员账号仍由服务配置管理"
             description="数据库账号登录后可在此查看并管理每个浏览器会话。"
           />
-        ) : sessionsFailed ? (
-          <Alert
-            type="error"
-            showIcon
-            message="登录会话加载失败"
-            action={(
-              <Button
-                size="small"
-                onClick={() => {
-                  setSessions(null)
-                  void refreshSessions()
-                }}
-              >
-                重试
-              </Button>
-            )}
-          />
-        ) : sessions === null ? (
-          <Spin tip="加载登录设备…" />
         ) : (
-          <List<LoginSession>
-            itemLayout="horizontal"
-            dataSource={sessions}
-            locale={{ emptyText: '暂无有效登录会话' }}
-            renderItem={(item) => (
-              <List.Item
-                actions={item.is_current || passwordChangeRequired ? [] : [
-                  <Popconfirm
-                    key="revoke"
-                    title="退出这个登录？"
-                    description="该浏览器或设备将在下次访问时退出登录。"
-                    okText="确认退出"
-                    onConfirm={async () => {
-                      setSessionAction(item.id)
-                      try {
-                        await revokeAccountSession(item.id)
-                        await refreshSessions(false)
-                        setActivityRefresh((value) => value + 1)
-                        message.success('该登录会话已退出')
-                      } catch (error) {
-                        message.error(error instanceof Error ? error.message : '登录会话退出失败')
-                      } finally {
-                        setSessionAction('')
-                      }
-                    }}
+          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <ResourceError {...sessionResource} />
+            {sessionResource.initialLoading && <Spin tip="加载登录设备…" />}
+            {sessions && (
+              <List<LoginSession>
+                itemLayout="horizontal"
+                dataSource={sessions}
+                locale={{ emptyText: '暂无有效登录会话' }}
+                renderItem={(item) => (
+                  <List.Item
+                    actions={item.is_current || passwordChangeRequired ? [] : [
+                      <Popconfirm
+                        key="revoke"
+                        title="退出这个登录？"
+                        description="该浏览器或设备将在下次访问时退出登录。"
+                        okText="确认退出"
+                        onConfirm={() => exitSessions(item)}
+                      >
+                        <Button danger size="small" disabled={sessionAction !== ''} loading={sessionAction === item.id}>退出</Button>
+                      </Popconfirm>,
+                    ]}
                   >
-                    <Button danger size="small" loading={sessionAction === item.id}>退出</Button>
-                  </Popconfirm>,
-                ]}
-              >
-                <List.Item.Meta
-                  avatar={<LaptopOutlined style={{ fontSize: 24, marginTop: 4 }} />}
-                  title={(
-                    <Space wrap>
-                      <Typography.Text strong>{sessionClientLabel(item.user_agent)}</Typography.Text>
-                      {item.is_current && <Tag color="processing">当前登录</Tag>}
-                    </Space>
-                  )}
-                  description={(
-                    <Space direction="vertical" size={0}>
-                      <Typography.Text type="secondary">
-                        {sessionAddressLabel(item.ip_address)} · 最近活动 {shortDate(item.last_seen_at)} · 登录于 {shortDate(item.created_at)}
-                      </Typography.Text>
-                      <Typography.Text type="secondary" ellipsis={{ tooltip: item.user_agent || '未记录客户端信息' }}>
-                        {item.user_agent || '未记录客户端信息'}
-                      </Typography.Text>
-                    </Space>
-                  )}
-                />
-              </List.Item>
+                    <List.Item.Meta
+                      avatar={<LaptopOutlined style={{ fontSize: 24, marginTop: 4 }} />}
+                      title={(
+                        <Space wrap>
+                          <Typography.Text strong>{sessionClientLabel(item.user_agent)}</Typography.Text>
+                          {item.is_current && <Tag color="processing">当前登录</Tag>}
+                        </Space>
+                      )}
+                      description={(
+                        <Space direction="vertical" size={0}>
+                          <Typography.Text type="secondary">
+                            {sessionAddressLabel(item.ip_address)} · 最近活动 {shortDate(item.last_seen_at)} · 登录于 {shortDate(item.created_at)}
+                          </Typography.Text>
+                          <Typography.Text type="secondary" ellipsis={{ tooltip: item.user_agent || '未记录客户端信息' }}>
+                            {item.user_agent || '未记录客户端信息'}
+                          </Typography.Text>
+                        </Space>
+                      )}
+                    />
+                  </List.Item>
+                )}
+              />
             )}
-          />
+          </Space>
         )}
-      </Card>
+      </Card>}
 
       <AccountActivityCard key={activityRefresh} />
 
-      <Card id="edit-profile" title={<Space><EditOutlined />编辑个人资料</Space>}>
+      {profile && <Card id="edit-profile" title={<Space><EditOutlined />编辑个人资料</Space>}>
         {passwordChangeRequired ? (
           <Alert type="warning" showIcon message="修改临时密码后即可编辑个人资料" />
         ) : profile.can_edit_profile ? (
           <Form<ProfileFormValues>
-            key={`${profile.updated_at || ''}:${profile.display_name}:${profile.email}`}
+            key={JSON.stringify([profile.display_name, profile.email])}
             layout="vertical"
             style={{ maxWidth: 520 }}
             initialValues={{ displayName: profile.display_name, email: profile.email }}
@@ -342,13 +283,15 @@ export function AccountPage({
                   display_name: values.displayName?.trim() || '',
                   email: values.email?.trim() || '',
                 })
-                setProfile(updated)
-                setActivityRefresh((value) => value + 1)
-                message.success('个人资料已保存')
+                if (mounted.current) {
+                  profileResource.updateData(() => updated)
+                  setActivityRefresh((value) => value + 1)
+                  message.success('个人资料已保存')
+                }
               } catch (error) {
-                message.error(error instanceof Error ? error.message : '个人资料保存失败')
+                if (mounted.current) message.error(error instanceof Error ? error.message : '个人资料保存失败')
               } finally {
-                setProfileSubmitting(false)
+                if (mounted.current) setProfileSubmitting(false)
               }
             }}
           >
@@ -363,9 +306,9 @@ export function AccountPage({
         ) : (
           <Alert type="info" showIcon message="该管理员账号仍由服务配置管理" />
         )}
-      </Card>
+      </Card>}
 
-      <Card
+      {profile && <Card
         title={<Space><SafetyCertificateOutlined />我的权限</Space>}
         extra={!passwordChangeRequired ? <Tag color="blue">共 {profile.permission_details.length} 项</Tag> : undefined}
       >
@@ -400,9 +343,9 @@ export function AccountPage({
         ) : (
           <Typography.Text type="secondary">当前没有分配功能权限</Typography.Text>
         )}
-      </Card>
+      </Card>}
 
-      <Card id="change-password" title={<Space><KeyOutlined />{passwordChangeRequired ? '设置新密码' : '修改密码'}</Space>}>
+      {profile && <Card id="change-password" title={<Space><KeyOutlined />{passwordChangeRequired ? '设置新密码' : '修改密码'}</Space>}>
         {profile.can_change_password ? (
           <Form
             form={passwordForm}
@@ -415,26 +358,26 @@ export function AccountPage({
                   current_password: values.currentPassword,
                   new_password: values.newPassword,
                 })
-                await onSessionChanged(sessionAfterPasswordChange(session, result))
-                setActivityRefresh((value) => value + 1)
+                if (!mounted.current) return
                 passwordForm.resetFields()
                 message.success(passwordChangeRequired
                   ? '新密码已生效，账号功能已恢复'
                   : '密码已修改，其他登录会话已失效')
-
-                try {
-                  const updatedProfile = await getAccountProfile()
-                  setProfile(updatedProfile)
-                  if (updatedProfile.can_manage_sessions) await refreshSessions(false)
-                } catch (refreshError) {
-                  message.warning(refreshError instanceof Error
-                    ? `密码已修改，但账号信息刷新失败：${refreshError.message}`
-                    : '密码已修改，但账号信息刷新失败；请稍后刷新页面')
+                if (passwordChangeRequired !== result.must_change_password) {
+                  const synchronized = await onSessionChanged()
+                  if (!synchronized && mounted.current) {
+                    await onSessionChanged(sessionAfterPasswordChange(session, result))
+                  }
+                } else {
+                  retainSessions((item) => item.is_current)
+                  profileResource.reload()
+                  sessionResource.reload()
+                  setActivityRefresh((value) => value + 1)
                 }
               } catch (error) {
-                message.error(error instanceof Error ? error.message : '密码修改失败')
+                if (mounted.current) message.error(error instanceof Error ? error.message : '密码修改失败')
               } finally {
-                setSubmitting(false)
+                if (mounted.current) setSubmitting(false)
               }
             }}
           >
@@ -495,7 +438,7 @@ export function AccountPage({
             description="请继续使用现有配置方式维护管理员密码。"
           />
         )}
-      </Card>
+      </Card>}
     </div>
   )
 }

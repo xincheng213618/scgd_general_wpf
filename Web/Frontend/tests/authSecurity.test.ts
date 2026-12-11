@@ -6,7 +6,7 @@ import {
   normalizeRetryAfter,
   sessionAfterPasswordChange,
 } from '../src/utils/authSecurity.ts'
-import { ApiRequestError, authorizationStateNeedsRefresh } from '../src/services/request.ts'
+import { ApiRequestError, authorizationStateNeedsRefresh, parseResponse } from '../src/services/request.ts'
 
 test('login retry values are normalized to safe whole seconds', () => {
   assert.equal(normalizeRetryAfter('59.2'), 60)
@@ -37,6 +37,16 @@ test('only authorization-state failures request a live session refresh', () => {
   assert.equal(authorizationStateNeedsRefresh(403, { code: 'permission_revision_conflict' }), false)
   assert.equal(authorizationStateNeedsRefresh(401, { code: 'insufficient_scope' }), false)
   assert.equal(authorizationStateNeedsRefresh(403, 'Insufficient scope'), false)
+})
+
+test('a canceled session read cannot apply its response after an auth change', async () => {
+  const controller = new AbortController()
+  const response = new Response(JSON.stringify({ authenticated: true, csrf_token: 'previous-session' }), {
+    headers: { 'Content-Type': 'application/json' },
+  })
+  const pending = parseResponse(response, { discardIfAborted: controller.signal })
+  controller.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
 })
 
 test('admin lock countdown is derived from the absolute unlock time', () => {

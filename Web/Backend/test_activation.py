@@ -21,6 +21,7 @@ from flask import Flask
 
 from app_setup import ColorVisionRequest, RuntimeOverrides, create_app_and_context, register_all_blueprints
 from config_loader import DEFAULT_CONFIG
+from db.repositories.activation_admin import list_activation_licenses
 from db.schema_version import ensure_schema_version
 from db_cache import CacheManager
 from routes.activation_api import register_activation_api
@@ -92,6 +93,49 @@ class ActivationTests(unittest.TestCase):
         self.assertEqual(response.status_code, status, response.json)
         self.assertEqual(response.json["error"], error)
         self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_admin_license_pages_keep_filtered_totals_tie_order_and_seat_counts(self):
+        older, tied_lower, tied_higher, unmatched = [letter * 32 for letter in "abcd"]
+        now = self.now
+        with closing(self.cache.get_db()) as db, db:
+            db.executemany(
+                """INSERT INTO activation_licenses
+                   (id, code_hash, owner_device_id, device_limit, issued_at, expires_at)
+                   VALUES (?, ?, ?, 5, ?, ?)""",
+                [
+                    (older, "hash-a", "owner-a", now - 200, now),
+                    (tied_lower, "hash-b", "owner-b", now - 100, now + 100),
+                    (tied_higher, "hash-c", "owner-c", now - 100, now + 100),
+                    (unmatched, "hash-d", "owner-d", now - 50, now + 100),
+                ],
+            )
+            db.executemany(
+                """INSERT INTO activation_devices
+                   (device_id, license_id, device_name, mode, activated_at, last_seen_at, expires_at, released_at)
+                   VALUES (?, ?, ?, 'online', ?, ?, ?, ?)""",
+                [
+                    (device_id, license_id, name, now - 50, now - 20, expires_at, released_at)
+                    for device_id, license_id, name, expires_at, released_at in (
+                        ("owner-a", older, "Inspection_1", now + 10, None),
+                        ("owner-b", tied_lower, "Inspection_1", now + 10, now - 5),
+                        ("owner-c", tied_higher, "Inspection_1", now + 10, None),
+                        ("expired-lease", tied_higher, "Inspection_1", now, None),
+                        ("released-lease", tied_higher, "Inspection_1", now + 10, now - 5),
+                        ("owner-d", unmatched, "InspectionX1", now + 10, None),
+                    )
+                ],
+            )
+
+        with patch("db.repositories.activation_admin.time.time", return_value=now):
+            for offset, expected in enumerate([
+                [(tied_higher, "active", 1)], [(tied_lower, "active", 0)], [(older, "expired", 0)], [],
+            ]):
+                with self.subTest(offset=offset):
+                    result = list_activation_licenses(self.cache.get_db, query="inspection_1", status="", limit=1, offset=offset)
+                    self.assertEqual(result["total"], 3)
+                    self.assertEqual([(row["id"], row["status"], row["active_devices"]) for row in result["licenses"]], expected)
+            result = list_activation_licenses(self.cache.get_db, query="inspection_1", status="active", limit=1, offset=2)
+            self.assertEqual(result, {"licenses": [], "total": 2})
 
     def test_proofs_are_key_action_time_and_replay_bound(self):
         device = _key()

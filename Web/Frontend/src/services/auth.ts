@@ -6,8 +6,8 @@ import type {
 } from '../types/site'
 import { deleteJson, getJson, postJson, putJson } from './request'
 
-export function getSession() {
-  return getJson<AuthSession>('/api/auth/session')
+export function getSession(signal?: AbortSignal) {
+  return getJson<AuthSession>('/api/auth/session', signal, { discardIfAborted: signal })
 }
 
 export function login(payload: { username: string; password: string; next?: string }) {
@@ -40,16 +40,16 @@ export function logout() {
   return postJson<AuthSession>('/api/auth/logout')
 }
 
-export function getAccountProfile() {
-  return getJson<AccountProfile>('/api/account')
+export function getAccountProfile(signal?: AbortSignal) {
+  return getJson<AccountProfile>('/api/account', signal)
 }
 
 export function updateAccountProfile(payload: { display_name: string; email: string }) {
   return putJson<AccountProfile>('/api/account', payload)
 }
 
-export function getAccountSessions() {
-  return getJson<LoginSessionsResponse>('/api/account/sessions')
+export function getAccountSessions(signal?: AbortSignal) {
+  return getJson<LoginSessionsResponse>('/api/account/sessions', signal)
 }
 
 export function revokeAccountSession(id: string) {
@@ -62,14 +62,14 @@ export function revokeOtherAccountSessions() {
   return deleteJson<{ status: 'revoked'; revoked: number }>('/api/account/sessions/others')
 }
 
-export function getAccountActivity(params: { current?: number; pageSize?: number } = {}) {
+export function getAccountActivity(params: { current?: number; pageSize?: number } = {}, signal?: AbortSignal) {
   const pageSize = params.pageSize ?? 8
   const current = params.current ?? 1
   const search = new URLSearchParams({
     limit: String(pageSize),
     offset: String(Math.max(0, current - 1) * pageSize),
   })
-  return getJson<AccountActivityResponse>(`/api/account/activity?${search.toString()}`)
+  return getJson<AccountActivityResponse>(`/api/account/activity?${search.toString()}`, signal)
 }
 
 export function changeAccountPassword(payload: { current_password: string; new_password: string }) {

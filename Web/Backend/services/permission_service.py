@@ -200,11 +200,6 @@ def role_has_permissions(cache, role: str, required: Iterable[str] | None) -> bo
     return "admin:*" in granted or required_codes <= granted
 
 
-def role_can_access_admin(cache, role: str) -> bool:
-    granted = get_role_permission_codes(cache, role)
-    return "admin:*" in granted or "admin:access" in granted
-
-
 def _read_permission_matrix(db) -> dict[str, Any]:
     permissions = [dict(row) for row in db.execute(
         """SELECT code, name, description, category, sort_order

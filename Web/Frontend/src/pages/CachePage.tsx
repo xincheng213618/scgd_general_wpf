@@ -1,5 +1,4 @@
 import { DatabaseOutlined, ReloadOutlined } from '@ant-design/icons'
-import { ProTable, type ProColumns } from '@ant-design/pro-components'
 import {
   Alert,
   App,
@@ -40,6 +39,7 @@ import type { AuthSession } from '../types/site'
 import { humanSize, shortDate } from '../utils/format'
 import { buildIndexStatusRows, indexPanelHealth } from '../utils/indexMaintenance'
 import { getAdminOperationsCapabilities, sessionAuthorizationKey } from '../utils/permissions'
+import { ConfigurableTable, type ConfigurableColumn } from './ConfigurableTable'
 
 const indexStatusMeta: Record<string, { label: string; color: string }> = {
   ready: { label: '就绪', color: 'green' },
@@ -168,14 +168,16 @@ function CachePageContent({ session }: CachePageProps) {
     }
   }
 
-  const columns: ProColumns<IndexStatusRow>[] = [
+  const columns: ConfigurableColumn<IndexStatusRow>[] = [
     {
       title: '索引',
+      key: 'name',
       dataIndex: 'name',
       width: 140,
     },
     {
       title: '状态',
+      key: 'status',
       dataIndex: 'status',
       width: 110,
       render: (_, record) => {
@@ -185,6 +187,7 @@ function CachePageContent({ session }: CachePageProps) {
     },
     {
       title: '有效条目',
+      key: 'indexed_count',
       dataIndex: 'indexed_count',
       width: 110,
       align: 'right',
@@ -192,12 +195,14 @@ function CachePageContent({ session }: CachePageProps) {
     },
     {
       title: '最近完成',
+      key: 'last_finished_at',
       dataIndex: 'last_finished_at',
       width: 175,
       render: (_, record) => record.last_finished_at ? shortDate(record.last_finished_at) : '从未完成',
     },
     {
       title: '耗时',
+      key: 'duration_ms',
       dataIndex: 'duration_ms',
       width: 100,
       align: 'right',
@@ -205,6 +210,7 @@ function CachePageContent({ session }: CachePageProps) {
     },
     {
       title: '最近错误',
+      key: 'last_error',
       dataIndex: 'last_error',
       ellipsis: true,
       render: (_, record) => record.last_error
@@ -213,7 +219,7 @@ function CachePageContent({ session }: CachePageProps) {
     },
     ...(refreshCache ? [{
       title: '操作',
-      valueType: 'option' as const,
+      key: 'actions',
       width: 100,
       render: (_: unknown, record: IndexStatusRow) => (
         <Button
@@ -302,21 +308,18 @@ function CachePageContent({ session }: CachePageProps) {
               description={problemRows.map((row) => `${row.name} · ${row.last_error || indexStatusMeta[row.status]?.label || row.status}`).join('、')}
             />
           )}
-          <ProTable<IndexStatusRow>
-            className="cache-index-table"
+          <ConfigurableTable<IndexStatusRow>
+            title="索引运行状态"
             rowKey="scope"
             columns={columns}
-            search={false}
-            pagination={false}
             dataSource={rows}
             loading={indexResource.initialLoading}
-            toolBarRender={() => [
-              <ResourceRefresh key="read" {...indexResource} label="刷新索引状态" />,
-              ...(refreshCache ? [refreshAll] : []),
-            ]}
-            options={{ density: true, fullScreen: true, reload: false, setting: true }}
-            cardBordered
-            headerTitle="索引运行状态"
+            actions={
+              <>
+                <ResourceRefresh {...indexResource} label="刷新索引状态" />
+                {refreshCache && refreshAll}
+              </>
+            }
             scroll={{ x: 1050 }}
           />
         </>
