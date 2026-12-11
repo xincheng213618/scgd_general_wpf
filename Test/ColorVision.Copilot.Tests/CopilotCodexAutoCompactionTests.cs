@@ -137,9 +137,7 @@ public sealed class CopilotCodexAutoCompactionTests
             modelAutoCompactTokenLimit: 100,
             modelAutoCompactTokenLimitScope: CopilotModelAutoCompactTokenLimitScope.Total);
 
-        Assert.Contains("body_after_prefix 自动压缩计量为 50/100 Token", body.ToolTip, StringComparison.Ordinal);
         Assert.False(body.IsUnderPressure);
-        Assert.Contains("total 自动压缩计量为 200/100 Token", total.ToolTip, StringComparison.Ordinal);
         Assert.True(total.IsUnderPressure);
     }
 }

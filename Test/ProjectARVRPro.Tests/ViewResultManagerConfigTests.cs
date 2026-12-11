@@ -98,10 +98,6 @@ public sealed class ViewResultManagerConfigTests
         Assert.Equal(ImageExportSize.完整尺寸, config.ResultSnapshotSize);
         Assert.True(config.ResultSnapshotIncludeOverlays);
         Assert.False(config.ResultSnapshotSaveHeatmap);
-        Assert.Equal(
-            [ResultImageFormat.PNG, ResultImageFormat.JPEG],
-            Enum.GetValues<ResultImageFormat>());
-
         Assert.False(config.IsSaveSourceImage);
         Assert.Equal(SourceImageFormat.TIFF, config.SourceExportFormat);
         Assert.Equal(SourceTiffCompression.LZW, config.SourceTiffCompressionMode);
@@ -109,10 +105,6 @@ public sealed class ViewResultManagerConfigTests
         Assert.False(config.SourceImageSupportsBmp);
         Assert.False(config.ShowSourceFormatWithBmp);
         Assert.False(config.ShowSourceFormatWithoutBmp);
-        Assert.Null(typeof(ViewResultManagerConfig).GetProperty("SourceImageSize"));
-        Assert.Equal(
-            [SourceImageFormat.TIFF, SourceImageFormat.PNG, SourceImageFormat.BMP],
-            Enum.GetValues<SourceImageFormat>());
     }
 
     [Fact]

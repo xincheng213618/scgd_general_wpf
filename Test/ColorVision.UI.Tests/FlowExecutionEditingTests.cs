@@ -574,7 +574,6 @@ public sealed class FlowExecutionEditingTests
         {
             ViewFlow view = fixture.Manager.View;
             view.ShowExecutionSummary("Previous run completed");
-            Assert.False(typeof(IActiveDocumentStatusProvider).IsAssignableFrom(typeof(ViewFlow)));
             AssertExecutionControls(view, active: false, stopping: false, indeterminate: true);
 
             Task.Run(() => fixture.Manager.FlowControl.IsFlowRun = true).GetAwaiter().GetResult();

@@ -57,12 +57,12 @@ public sealed class CameraOpticalCenterTests
     }
 
     [Fact]
-    public void OldDisplayCenterOverridesAreNoLongerSettings()
+    public void OldDisplayCenterOverridesAreNotResaved()
     {
         var display = JsonConvert.DeserializeObject<DisplayCameraConfig>("""{"CrossGuideStandardCenterX":123,"CrossGuideStandardCenterY":456}""")!;
-        Assert.Null(typeof(DisplayCameraConfig).GetProperty("CrossGuideStandardCenterX"));
-        Assert.Null(typeof(DisplayCameraConfig).GetProperty("CrossGuideStandardCenterY"));
-        Assert.DoesNotContain("CrossGuideStandardCenterX", JsonConvert.SerializeObject(display));
+        string saved = JsonConvert.SerializeObject(display);
+        Assert.DoesNotContain("CrossGuideStandardCenterX", saved);
+        Assert.DoesNotContain("CrossGuideStandardCenterY", saved);
     }
 
     [Theory]

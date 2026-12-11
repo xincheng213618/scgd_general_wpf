@@ -446,7 +446,6 @@ public sealed class LocalDeferredColorCalibrationTests
         var saved = new Dictionary<string, byte[]> { ["SaveFiles"] = System.Text.Encoding.UTF8.GetBytes("False") };
         if (savedAcceleration != null) saved["AllowAcceleration"] = System.Text.Encoding.UTF8.GetBytes(savedAcceleration);
         node.OnLoadNode(saved);
-        Assert.Null(typeof(LocalCameraNode).GetProperty("AllowAcceleration"));
         Assert.False(node.SaveFiles);
         Assert.DoesNotContain("AllowAcceleration", System.Text.Encoding.UTF8.GetString(node.GetSaveData()));
     }

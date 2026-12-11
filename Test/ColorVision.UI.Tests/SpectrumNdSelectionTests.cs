@@ -537,7 +537,8 @@ public sealed class SpectrumNdSelectionTests
                 var connectionFields = Assert.IsType<StackPanel>(editor.FindName("DeviceFields"));
                 var autoConnectField = Assert.IsType<StackPanel>(editor.FindName("AutoConnectField"));
                 var licenseFields = Assert.IsType<StackPanel>(editor.FindName("LicenseFields"));
-                Assert.Same(nameRow, fields.Children[1]);
+                Assert.Contains(nameRow, fields.Children.Cast<UIElement>());
+                Assert.True(fields.Children.IndexOf(nameRow) < fields.Children.IndexOf(connectionFields));
                 Assert.Same(fields, connectionFields.Parent);
                 Assert.Same(fields, licenseFields.Parent);
 

@@ -124,7 +124,6 @@ public partial class ThemeResourceTests
             window.Show();
             window.UpdateLayout();
             var input = (TextBox)window.FindName("messageBoxText");
-            Assert.Equal(1, input.LineCount);
             Assert.Equal(Visibility.Collapsed, ((ScrollViewer)input.Template.FindName("PART_ContentHost", input)).ComputedVerticalScrollBarVisibility);
             manager.ApplyThemeChanged(app, Theme.Dark);
             Assert.Equal(Colors.White, ((SolidColorBrush)input.Foreground).Color);

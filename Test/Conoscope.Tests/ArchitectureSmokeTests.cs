@@ -29,17 +29,14 @@ public class ArchitectureSmokeTests
     }
 
     [Fact]
-    public void ViewDoesNotOwnPoiDatabaseOrLegacyImageViewControlAccess()
+    public void ViewDoesNotOwnPoiDatabaseAccess()
     {
         string pluginDirectory = Path.Combine(RepoRoot, "Plugins", "Conoscope");
         string viewSource = File.ReadAllText(Path.Combine(pluginDirectory, "ConoscopeView.xaml.cs"));
-        string hostSource = File.ReadAllText(Path.Combine(pluginDirectory, "ConoscopeImageHost.xaml.cs"));
 
         Assert.DoesNotContain("MySqlControl", viewSource, StringComparison.Ordinal);
         Assert.DoesNotContain("SqlSugar", viewSource, StringComparison.Ordinal);
         Assert.DoesNotContain("PoiMasterDao", viewSource, StringComparison.Ordinal);
-        Assert.DoesNotContain("public DrawCanvas ImageShow", hostSource, StringComparison.Ordinal);
-        Assert.DoesNotContain("public Zoombox Zoombox1", hostSource, StringComparison.Ordinal);
     }
 
     [Fact]

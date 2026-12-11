@@ -992,13 +992,12 @@ public sealed class CopilotAgentSkillCatalogTests
             acknowledgedPromptKeys);
         Assert.True(issueOnlyPrompt.RequiresPrompt);
         Assert.False(issueOnlyPrompt.HasServers);
-        Assert.Single(issueOnlyPrompt.Issues);
+        var issue = Assert.Single(issueOnlyPrompt.Issues);
         string prompt = CopilotChatViewModel.FormatUnresolvedSkillMcpDependencyPrompt(
             [new CopilotAgentSkillCatalogItem("docs-skill", "Docs skill")],
             issueOnlyPrompt.Issues);
-        Assert.Contains("MCP 依赖无法自动配置", prompt, StringComparison.Ordinal);
-        Assert.Contains("仍要在不配置这些依赖的情况下发送", prompt, StringComparison.Ordinal);
-        Assert.Contains("保留草稿", prompt, StringComparison.Ordinal);
+        Assert.Contains("docs-skill", prompt, StringComparison.Ordinal);
+        Assert.Contains(issue, prompt, StringComparison.Ordinal);
 
         CopilotAgentSkillMcpDependencyInstaller.AcknowledgePromptPlan(
             issueOnlyPrompt,

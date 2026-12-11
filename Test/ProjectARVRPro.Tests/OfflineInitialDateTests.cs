@@ -7,6 +7,7 @@ using System.Windows.Controls;
 
 namespace ProjectARVRPro.Tests;
 
+[Collection(nameof(ArvrStatisticsWindowTestGroup))]
 public sealed class OfflineInitialDateTests
 {
     private static readonly DateTime CompletedDay = new(2026, 9, 16);

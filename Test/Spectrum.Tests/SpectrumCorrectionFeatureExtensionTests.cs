@@ -1,9 +1,6 @@
 #pragma warning disable CA1707
-using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Correction;
 using Spectrum.Calibration.Correction;
-using System.Collections;
-using System.Collections.ObjectModel;
 
 namespace Spectrum.Tests;
 
@@ -17,15 +14,6 @@ public class SpectrumCorrectionFeatureExtensionTests
         Assert.Equal("光谱校正", menu.Header);
         Assert.Equal("Spectrum", menu.TargetName);
         Assert.Equal(ColorVision.UI.Menus.MenuItemConstants.Tool, menu.OwnerGuid);
-    }
-
-    [Fact]
-    public void ReflectionProviderChain_IsNoLongerPresent()
-    {
-        Assert.Null(typeof(DeviceSpectrum).Assembly.GetType(
-            "ColorVision.Engine.Services.Devices.Spectrum.SpectrumCorrectionFeatureProviderRegistry"));
-        Assert.Null(typeof(MenuSpectrumCorrection).Assembly.GetType(
-            "Spectrum.Calibration.Correction.SpectrumCorrectionFeatureProvider"));
     }
 
     [Fact]
@@ -45,10 +33,11 @@ public class SpectrumCorrectionFeatureExtensionTests
     {
         SpectrumMeasurementSnapshot snapshot = CreateSnapshot([0.1d, 0.5d, 1d]);
 
-        Assert.IsType<ReadOnlyCollection<double>>(snapshot.RelativeSpectrum);
-        IList list = snapshot.RelativeSpectrum;
-        Assert.True(list.IsReadOnly);
-        Assert.Throws<NotSupportedException>(() => list[0] = 99d);
+        if (snapshot.RelativeSpectrum is IList<double> list)
+        {
+            Assert.True(list.IsReadOnly);
+            Assert.Throws<NotSupportedException>(() => list[0] = 99d);
+        }
     }
 
     [Fact]

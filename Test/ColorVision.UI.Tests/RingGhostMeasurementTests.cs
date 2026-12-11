@@ -6,8 +6,8 @@ using OpenCvSharp;
 using System.Buffers.Binary;
 using System.Reflection;
 using System.Text.Json;
+using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 
 namespace ColorVision.UI.Tests;
 
@@ -587,13 +587,19 @@ public sealed class RingGhostMeasurementTests
             Assert.InRange(data.GetProperty("initialInnerSamplingCoverage").GetDouble(), 1.0 / 3, .45);
             StaTest.Run(() =>
             {
-                var scroll = Assert.IsType<ScrollViewer>(RingGhostResultView.Create(result));
-                var root = Assert.IsType<StackPanel>(scroll.Content);
-                var cards = Assert.Single(root.Children.OfType<UniformGrid>());
-                Assert.Equal(2, cards.Children.Count);
-                var initialCard = Assert.IsType<Border>(cards.Children[1]);
-                var lines = Assert.IsType<StackPanel>(initialCard.Child).Children.OfType<TextBlock>().Select(line => line.Text);
-                Assert.Equal(new[] { global::ColorVision.ImageEditor.DisplayText.Get("二阶初测"), $"{initial:0.##}%" }, lines);
+                string[] text = ReadText(RingGhostResultView.Create(result)).ToArray();
+                int initialLabel = Array.IndexOf(text, global::ColorVision.ImageEditor.DisplayText.Get("二阶初测"));
+                Assert.True(initialLabel >= 0, "The result view must label the initial second-order estimate.");
+                Assert.Contains($"{initial:0.##}%", text.Skip(initialLabel + 1));
+
+                static IEnumerable<string> ReadText(DependencyObject element)
+                {
+                    if (element is TextBlock textBlock)
+                        yield return textBlock.Text;
+                    foreach (var child in LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>())
+                        foreach (string value in ReadText(child))
+                            yield return value;
+                }
             });
         }
         if (output.UnresolvedInnerRing is { } contour)

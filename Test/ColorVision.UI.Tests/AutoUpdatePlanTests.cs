@@ -4,6 +4,7 @@ using ColorVision.UI;
 using ColorVision.UI.Marketplace;
 using ColorVision.Update;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -22,7 +23,7 @@ namespace ColorVision.UI.Tests
 
             Assert.NotNull(config);
             Assert.False(config.IsAutoUpdate);
-            Assert.Null(typeof(AutoUpdateConfig).GetProperty("SkippedVersion"));
+            Assert.Null(JObject.FromObject(config).GetValue("SkippedVersion", StringComparison.OrdinalIgnoreCase));
         }
 
         [Fact]

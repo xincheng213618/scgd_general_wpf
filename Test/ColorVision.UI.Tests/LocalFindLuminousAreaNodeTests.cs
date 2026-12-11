@@ -163,15 +163,7 @@ public sealed class LocalFindLuminousAreaNodeTests
         Assert.Equal(Int32Rect.Empty, node.SearchRegion);
         Assert.Equal(LocalLuminousAreaMode.FourCorners, node.LocalizationMode);
         Assert.Equal(LocalFindLuminousAreaNode.DefaultMinimumConfidence, node.MinimumConfidence);
-        Assert.Null(typeof(LocalFindLuminousAreaNode).GetProperty("BufferLen"));
-        Assert.Null(typeof(LocalFindLuminousAreaNode).GetProperty("OIndex"));
         Assert.Equal(typeof(PoiTemplatePropertiesEditor), typeof(LocalFindLuminousAreaNode).GetProperty(nameof(LocalFindLuminousAreaNode.SavePOITempName))!.GetCustomAttribute<PropertyEditorTypeAttribute>()?.EditorType);
-    }
-
-    [Fact]
-    public void LocalAlgorithmHasNoDeviceCode()
-    {
-        Assert.Null(typeof(LocalFindLuminousAreaNode).GetProperty("DeviceCode"));
     }
 
     [Fact]

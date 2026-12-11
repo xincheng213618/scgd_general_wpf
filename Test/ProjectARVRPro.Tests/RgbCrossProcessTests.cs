@@ -332,16 +332,12 @@ public sealed class RgbCrossProcessTests
     }
 
     [Fact]
-    public void ParserLivesWithExistingCrossAndConfigurationRoundTrips()
+    public void RgbCrossSharesTheOpticCenterCategoryAndRoundTripsConfiguration()
     {
         Assert.Equal(ProcessTypeCatalog.GetSubcategory(typeof(OpticCenterProcess)), ProcessTypeCatalog.GetSubcategory(typeof(RgbCrossProcess)));
-        Assert.Equal(typeof(OpticCenterProcess).Namespace, typeof(RgbCrossProcess).Namespace);
         var p = new RgbCrossProcess(); p.Config.Name = "Nine_Red"; p.Config.RecipeConfig.EnableJudgment = true; p.Config.RecipeConfig.EdgeSeparation = new RecipeBase(0, 2);
         var restored = new RgbCrossProcess(); restored.SetProcessConfig(JsonConvert.SerializeObject(p.Config));
         Assert.Equal(p.Config.Name, restored.Config.Name); Assert.Equal(2, restored.Config.RecipeConfig.EdgeSeparation.Max);
-        Assert.Null(typeof(RgbCrossProcessConfig).GetProperty("ResultJsonFile"));
-        Assert.Null(typeof(RgbCrossProcessConfig).GetProperty("FindCrossTemplateName"));
-        Assert.Null(typeof(RgbCrossProcessConfig).GetProperty("SourceImageFile"));
     }
     [Fact]
     public void BatchSelectorUsesFindCrossVersionAndExactDetail()

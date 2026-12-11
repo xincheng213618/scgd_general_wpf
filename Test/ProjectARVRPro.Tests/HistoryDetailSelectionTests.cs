@@ -9,6 +9,11 @@ using System.Windows.Controls;
 
 namespace ProjectARVRPro.Tests;
 
+// These fixtures change Application.Resources while other tests create controls on their own STA threads.
+[CollectionDefinition(nameof(ArvrStatisticsWindowTestGroup), DisableParallelization = true)]
+public sealed class ArvrStatisticsWindowTestGroup;
+
+[Collection(nameof(ArvrStatisticsWindowTestGroup))]
 public sealed class HistoryDetailSelectionTests
 {
     [Theory]

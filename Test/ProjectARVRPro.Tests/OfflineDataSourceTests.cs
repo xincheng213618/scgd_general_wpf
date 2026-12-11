@@ -23,6 +23,7 @@ using System.Windows.Threading;
 
 namespace ProjectARVRPro.Tests;
 
+[Collection(nameof(ArvrStatisticsWindowTestGroup))]
 public sealed class OfflineDataSourceTests
 {
     private static readonly DateTime Day = new(2026, 9, 16);

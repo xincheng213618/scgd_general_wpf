@@ -40,7 +40,12 @@ public sealed class CopilotWorkspaceReviewRequestTests
 
         Assert.Equal(CopilotWorkspaceReviewTarget.WorkingTree, request.Target);
         Assert.Equal("prioritize cancellation races", request.Focus);
-        Assert.Contains("target working_tree and scope both", request.BuildPrompt(), StringComparison.Ordinal);
+        Assert.Empty(request.Revision);
+        string prompt = request.BuildPrompt();
+        Assert.Contains("InspectGitDiff", prompt, StringComparison.Ordinal);
+        Assert.Contains("working_tree", prompt, StringComparison.Ordinal);
+        Assert.Contains("both", prompt, StringComparison.Ordinal);
+        Assert.Contains(request.Focus, prompt, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -54,7 +59,11 @@ public sealed class CopilotWorkspaceReviewRequestTests
         Assert.Equal(CopilotWorkspaceReviewTarget.BaseBranch, request.Target);
         Assert.Equal("origin/develop", request.Revision);
         Assert.Equal("focus on regressions", request.Focus);
-        Assert.Contains("target base_branch and revision 'origin/develop'", request.BuildPrompt(), StringComparison.Ordinal);
+        string prompt = request.BuildPrompt();
+        Assert.Contains("InspectGitDiff", prompt, StringComparison.Ordinal);
+        Assert.Contains("base_branch", prompt, StringComparison.Ordinal);
+        Assert.Contains(request.Revision, prompt, StringComparison.Ordinal);
+        Assert.Contains(request.Focus, prompt, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -68,7 +77,11 @@ public sealed class CopilotWorkspaceReviewRequestTests
         Assert.Equal(CopilotWorkspaceReviewTarget.Commit, request.Target);
         Assert.Equal("abcdef1", request.Revision);
         Assert.Equal("security", request.Focus);
-        Assert.Contains("target commit and revision 'abcdef1'", request.BuildPrompt(), StringComparison.Ordinal);
+        string prompt = request.BuildPrompt();
+        Assert.Contains("InspectGitDiff", prompt, StringComparison.Ordinal);
+        Assert.Contains("commit", prompt, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(request.Revision, prompt, StringComparison.Ordinal);
+        Assert.Contains(request.Focus, prompt, StringComparison.Ordinal);
     }
 
     [Theory]

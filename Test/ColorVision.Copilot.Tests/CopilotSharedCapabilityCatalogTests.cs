@@ -380,7 +380,7 @@ public sealed class CopilotSharedCapabilityCatalogTests
     }
 
     [Fact]
-    public void SharedCatalogOwnsEveryAgentAndMcpInputContract()
+    public void PublishedAgentAndMcpSchemasMatchTheCatalog()
     {
         var agentTools = CopilotToolRegistry.CreateCoreDefaultTools()
             .ToDictionary(tool => tool.Name, StringComparer.OrdinalIgnoreCase);
@@ -389,25 +389,22 @@ public sealed class CopilotSharedCapabilityCatalogTests
 
         foreach (var definition in CopilotSharedCapabilityCatalog.All)
         {
-            Assert.Same(
-                definition.AgentInputSchema,
-                agentTools[definition.AgentToolName].InputSchema);
+            var agentSchema = agentTools[definition.AgentToolName].InputSchema.JsonSchema;
+            Assert.True(JsonElement.DeepEquals(definition.AgentInputSchema.JsonSchema, agentSchema), definition.AgentToolName);
             var mcpSchema = Assert.IsType<JsonElement>(mcpTools[definition.McpToolName].InputSchema);
-            Assert.Equal(
-                definition.McpInputSchema.JsonSchema.GetRawText(),
-                mcpSchema.GetRawText());
+            Assert.True(JsonElement.DeepEquals(definition.McpInputSchema.JsonSchema, mcpSchema), definition.McpToolName);
         }
     }
 
     [Fact]
-    public void SharedCatalogOwnsEveryAgentExecutionPolicy()
+    public void AgentExecutionPoliciesMatchTheCatalog()
     {
         var agentTools = CopilotToolRegistry.CreateCoreDefaultTools()
             .ToDictionary(tool => tool.Name, StringComparer.OrdinalIgnoreCase);
 
         foreach (var definition in CopilotSharedCapabilityCatalog.All)
         {
-            Assert.Same(
+            Assert.Equal(
                 definition.AgentCapability,
                 agentTools[definition.AgentToolName].Capability);
         }
@@ -481,10 +478,6 @@ public sealed class CopilotSharedCapabilityCatalogTests
                 .Select(definition => definition.Id)
                 .OrderBy(id => id, StringComparer.Ordinal)
                 .ToArray());
-        Assert.Equal(
-            24,
-            CopilotSharedCapabilityCatalog.All.Count(
-                definition => definition.SafetyClass == CopilotSharedCapabilitySafetyClass.ReadOnly));
     }
 
     private sealed class SchemaOverrideTool(

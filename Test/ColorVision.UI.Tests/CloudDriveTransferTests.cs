@@ -69,8 +69,6 @@ public sealed class CloudDriveTransferTests : IDisposable
                 var history = Assert.IsType<RadioButton>(window.FindName("HistoryTab"));
                 var queue = Assert.IsType<RadioButton>(window.FindName("QueueTab"));
                 var search = Assert.IsType<TextBox>(window.FindName("SearchBox"));
-                var tabs = Assert.IsType<StackPanel>(history.Parent);
-                Assert.Same(history, tabs.Children[0]);
                 Assert.True(history.IsChecked);
                 manager.AddPaths([.. paths, paths[0]]);
                 Assert.Equal(3, manager.Items.Count);

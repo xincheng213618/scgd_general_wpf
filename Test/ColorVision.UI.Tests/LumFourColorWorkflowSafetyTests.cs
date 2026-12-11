@@ -992,19 +992,28 @@ public sealed class LumFourColorWorkflowSafetyTests
             {
                 Render(window, 496, 266, "user-calibration-camera-entry");
                 var deleteButton = Control<Button>(window, "DeleteButton");
-                Assert.Equal(1, Grid.GetColumn(deleteButton));
                 Assert.Same(camera.DeleteCommand, deleteButton.Command);
                 Assert.False(deleteButton.IsEnabled);
 
-                var groups = Assert.IsType<StackPanel>(Assert.Single(commands.Children));
-                var group = Assert.IsType<StackPanel>(Assert.IsType<Border>(Assert.Single(groups.Children)).Child);
-                var buttons = Assert.IsType<Grid>(group.Children[1]).Children.OfType<Button>().ToArray();
-                var button = Assert.Single(buttons, item => ((PropertyInfo)item.Tag).Name == nameof(DeviceCamera.UserCalibrationCommand));
+                var contents = Descendants(commands).ToArray();
+                int heading = Array.FindIndex(contents, item =>
+                    item is TextBlock label && label.Text == ColorVision.Engine.Properties.Resources.CalibrationCorrection);
+                Assert.True(heading >= 0, "The camera command panel must show the calibration group.");
+                var button = Assert.Single(contents.Skip(heading + 1).OfType<Button>(),
+                    item => ReferenceEquals(item.Command, camera.UserCalibrationCommand));
                 Assert.Equal("用户校正", System.Windows.Automation.AutomationProperties.GetName(button));
-                Assert.Same(camera.UserCalibrationCommand, button.Command);
             }
             finally { window.Close(); }
         });
+
+        static IEnumerable<DependencyObject> Descendants(DependencyObject element)
+        {
+            foreach (var child in LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>())
+            {
+                yield return child;
+                foreach (var descendant in Descendants(child)) yield return descendant;
+            }
+        }
     }
 
     private static void CompleteOnDispatcher(Task task)

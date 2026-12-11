@@ -370,14 +370,14 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
         {
             var frame = Assert.IsType<Frame>(window.FindName("AnalysisFrame"));
             window.Show();
-            PumpUntil(() => frame.Content is Page { Content: Border });
-
-            var page = Assert.IsType<Page>(frame.Content);
-            var panel = Assert.IsType<StackPanel>(Assert.IsType<Border>(page.Content).Child);
             string expected = EngineLocalization.Get(descriptionKey);
             if (reason != null)
                 expected += $" · {reason}";
-            Assert.Equal(expected, Assert.IsType<TextBlock>(panel.Children[1]).Text);
+            PumpUntil(() => frame.Content is DependencyObject content && ContainsStatus(content, expected));
+
+            static bool ContainsStatus(DependencyObject content, string expected)
+                => content is TextBlock text && text.Text == expected
+                    || LogicalTreeHelper.GetChildren(content).OfType<DependencyObject>().Any(child => ContainsStatus(child, expected));
         }, () => new FlowExecutionAnalysisWindow(path, "Read-only test", batchId, serial));
     }
 

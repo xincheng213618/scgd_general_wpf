@@ -87,14 +87,6 @@ public sealed class CopilotAnthropicThinkingBindingTests
         Assert.Single(provider.Payloads);
     }
 
-    [Fact]
-    public void OtherProvidersKeepTheirOwnReasoningRules()
-    {
-        using var inner = new FakeChatClient();
-
-        Assert.Same(inner, CopilotAnthropicThinkingBindingChatClient.WrapIfSupported(inner, new CopilotProfileConfig { ProviderType = CopilotProviderType.OpenAICompatible }));
-    }
-
     // The defect this guards: context recovery truncates, the provider rejects the kept thinking,
     // and the run used to stop even though the recovery itself had succeeded.
     [Fact]
@@ -324,14 +316,6 @@ public sealed class CopilotAnthropicThinkingBindingTests
             }
             return response;
         }
-    }
-
-    private sealed class FakeChatClient : IChatClient
-    {
-        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
-        public void Dispose() { }
     }
 
     private sealed class ProbeTool : ICopilotAgentDrivenTool

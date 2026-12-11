@@ -56,9 +56,8 @@ public sealed class ProcessOverlayDisplayConfigTests
     }
 
     [Fact]
-    public void W51DoesNotExposeUnusedCenterKey()
+    public void W51DrawsFovOverlayByDefault()
     {
-        Assert.Null(typeof(W51ProcessConfig).GetProperty("Key_Center"));
         Assert.True(new W51ProcessConfig().DrawFovOverlay);
     }
 

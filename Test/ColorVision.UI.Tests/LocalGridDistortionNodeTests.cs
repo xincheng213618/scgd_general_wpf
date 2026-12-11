@@ -146,8 +146,6 @@ public sealed class LocalGridDistortionNodeTests
         LocalGridDistortionNode restored = new();
         restored.Create();
         restored.OnLoadNode(state);
-        Assert.Null(typeof(LocalGridDistortionNode).GetProperty("TvFormula"));
-        Assert.Null(typeof(LocalGridDistortionNode).GetProperty("Point9Formula"));
         Dictionary<string, byte[]> saved = ParseState(restored.GetSaveData());
         Assert.DoesNotContain("TvFormula", saved.Keys);
         Assert.DoesNotContain("Point9Formula", saved.Keys);

@@ -55,7 +55,7 @@ namespace ColorVisionSetup
             model.Stage = DownloadStage.Downloading;
             Check(!model.CanAct && !model.CanRefresh, "in-flight download blocks competing work");
             model.IsIndeterminate = true;
-            Check(model.ProgressText == "下载中", "unknown download length does not show a fake percentage");
+            Check(!string.IsNullOrWhiteSpace(model.ProgressText) && !model.ProgressText.Contains("%"), "unknown download length does not show a fake percentage");
             model.Stage = DownloadStage.Ready;
             Check(model.CanAct && model.CanOpenFolder && model.PrimaryText.Contains("打开"), "verified download offers open action");
             model.Stage = DownloadStage.Opened;
