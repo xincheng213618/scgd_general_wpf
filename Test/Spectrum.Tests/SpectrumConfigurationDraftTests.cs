@@ -212,10 +212,25 @@ public sealed class SpectrumConfigurationDraftTests
                     Assert.Null(editor.FindName("NdTab"));
                     Assert.Null(editor.FindName("AdvancedButton"));
                     Assert.IsType<Button>(editor.FindName("ManageCalibrationGroupsButton"));
-                    var connectionFields = Assert.IsType<StackPanel>(editor.FindName("ConnectionFields")).Children.OfType<DockPanel>()
-                        .Select(panel => panel.Tag).OfType<PropertyInfo>().Select(property => property.Name);
+                    var connectionFields = Assert.IsType<StackPanel>(editor.FindName("ConnectionFields")).Children.OfType<DockPanel>().ToArray();
                     Assert.Equal(new[] { nameof(ConfigSpectrum.SpectrometerType), nameof(ConfigSpectrum.IsAutoOpen),
-                        nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode) }, connectionFields);
+                        nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode),
+                        nameof(DisplaySpectrumConfig.Divisor) },
+                        connectionFields.Select(panel => Assert.IsAssignableFrom<PropertyInfo>(panel.Tag).Name));
+                    var fluxFactorField = connectionFields[^1];
+                    var fluxFactorEditor = Assert.Single(fluxFactorField.Children.OfType<TextBox>());
+                    var factorBinding = fluxFactorEditor.GetBindingExpression(TextBox.TextProperty)?.ParentBinding;
+                    Assert.NotNull(factorBinding);
+                    Assert.Same(editor.Draft.DisplayConfig, factorBinding.Source);
+                    Assert.Equal(nameof(DisplaySpectrumConfig.Divisor), factorBinding.Path.Path);
+                    editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(Visibility.Collapsed, fluxFactorField.Visibility);
+                    editor.Draft.DisplayConfig.IsLuminousFluxMode = true;
+                    editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(Visibility.Visible, fluxFactorField.Visibility);
+                    editor.Draft.DisplayConfig.IsLuminousFluxMode = false;
+                    editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(Visibility.Collapsed, fluxFactorField.Visibility);
                     var acquisitionFields = Assert.IsType<StackPanel>(editor.FindName("AcquisitionFields")).Children.OfType<DockPanel>();
                     Assert.DoesNotContain(acquisitionFields, panel => panel.Tag is PropertyInfo property && property.DeclaringType == typeof(DisplaySpectrumConfig));
                     editor.Draft.DisplayConfig.UseLocalSpectrum = true;
@@ -514,12 +529,15 @@ public sealed class SpectrumConfigurationDraftTests
         var originalConfig = JObject.FromObject(config);
         Assert.False(draft.DisplayConfig.UseLocalSpectrum);
         Assert.False(draft.DisplayConfig.IsLuminousFluxMode);
+        Assert.Equal(3, draft.DisplayConfig.Divisor);
 
         draft.DisplayConfig.UseLocalSpectrum = true;
         draft.DisplayConfig.IsLuminousFluxMode = true;
+        draft.DisplayConfig.Divisor = 2.5;
         draft.Config.SN = savedSerial?.Trim() ?? string.Empty;
         Assert.False(display.UseLocalSpectrum);
         Assert.False(display.IsLuminousFluxMode);
+        Assert.Equal(3, display.Divisor);
         Assert.Null(notifiedFluxMode);
 
         Assert.True(draft.TryApply(config, out _, display));
@@ -529,10 +547,62 @@ public sealed class SpectrumConfigurationDraftTests
         Assert.True(display.UseLocalSpectrum);
         Assert.True(display.IsLuminousFluxMode);
         Assert.True(notifiedFluxMode);
-        Assert.Equal(3, display.Divisor);
+        Assert.Equal(2.5, display.Divisor);
         var restored = JObject.FromObject(display).ToObject<DisplaySpectrumConfig>()!;
         Assert.True(restored.UseLocalSpectrum);
         Assert.True(restored.IsLuminousFluxMode);
+        Assert.Equal(2.5, restored.Divisor);
+    }
+
+    [Fact]
+    public void ExistingDisplayConfigWithoutFluxFactorUsesOne()
+    {
+        var display = JObject.Parse("{\"IsLuminousFluxMode\":true}").ToObject<DisplaySpectrumConfig>()!;
+        var draft = new SpectrumConfigurationDraft(new ConfigSpectrum(), display);
+
+        Assert.Equal(1, draft.DisplayConfig.Divisor);
+    }
+
+    [Theory]
+    [InlineData(0d)]
+    [InlineData(-0.5d)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void InvalidFluxFactorPreventsApplyingDisplayAndServiceEdits(double divisor)
+    {
+        var config = new ConfigSpectrum { SN = "SN-1" };
+        var display = new DisplaySpectrumConfig();
+        var draft = new SpectrumConfigurationDraft(config, display);
+        draft.DisplayConfig.IsLuminousFluxMode = true;
+        draft.DisplayConfig.Divisor = divisor;
+        draft.Config.SN = "SN-2";
+
+        Assert.False(draft.TryApply(config, out string error, display));
+        Assert.NotEmpty(error);
+        Assert.False(draft.DisplaySettingsChanged);
+        Assert.False(draft.ServiceSettingsChanged);
+        Assert.False(display.IsLuminousFluxMode);
+        Assert.Equal(1, display.Divisor);
+        Assert.Equal("SN-1", config.SN);
+    }
+
+    [Fact]
+    public void LegacyInvalidFluxFactorCanBeKeptUntilFluxModeIsEnabled()
+    {
+        var config = new ConfigSpectrum();
+        var display = new DisplaySpectrumConfig { Divisor = 0 };
+        var draft = new SpectrumConfigurationDraft(config, display);
+        draft.DisplayConfig.UseLocalSpectrum = false;
+
+        Assert.True(draft.TryApply(config, out string error, display), error);
+        Assert.False(display.UseLocalSpectrum);
+        Assert.Equal(0, display.Divisor);
+
+        draft.DisplayConfig.IsLuminousFluxMode = true;
+
+        Assert.False(draft.TryApply(config, out error, display));
+        Assert.NotEmpty(error);
+        Assert.False(display.IsLuminousFluxMode);
     }
 
     [Fact]
@@ -572,11 +642,13 @@ public sealed class SpectrumConfigurationDraftTests
         var draft = new SpectrumConfigurationDraft(config, display);
         draft.DisplayConfig.IsLuminousFluxMode = true;
         display.UseLocalSpectrum = false;
+        display.Divisor = 3.5;
 
         Assert.True(draft.TryApply(config, out _, display));
         Assert.True(draft.DisplaySettingsChanged);
         Assert.False(display.UseLocalSpectrum);
         Assert.True(display.IsLuminousFluxMode);
+        Assert.Equal(3.5, display.Divisor);
     }
 
     [Theory]

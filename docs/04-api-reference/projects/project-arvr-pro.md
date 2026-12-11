@@ -40,9 +40,7 @@ related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol"
 
 客户项目判定逻辑应留在 `Projects/ProjectARVRPro/Process/` 和 Recipe 体系里，不要回写到 Engine 通用模板或 UI 基础库。手工维护项目 `ProjectARVRPro.csproj` 的 `VersionPrefix`；打包器从主 DLL 的文件版本生成 manifest 版本，不手工同步 `manifest.json`。最低宿主要求读取 manifest 的 `requires`。
 
-原 LUX 客户端可直接对接 ARVRPro。将“通信 → 服务设置”的解析模式设为 `Text`，再在“流程处理配置 → 其他配置”填写设备号和 VID 参数，在流程组填写 `SocketCode`。设备号是回包前缀，旧配置由现场重新填写。Pro 客户端继续使用 `Json`。 [LUX TCP 协议](./project-lux-protocol.md)
-
-原独立项目通过仓库 `Projects/ARCHIVED.md` 的 Git 标签回溯，后续迭代在 Pro。
+使用 LUX 文本协议时，将“通信 → 服务设置”的解析模式设为 `Text`，再在“流程处理配置 → 其他配置”填写设备号和 VID 参数，在流程组填写 `SocketCode`。设备号用于生成回包前缀。使用 ARVRPro JSON 协议时选择 `Json`。 [LUX TCP 协议](./project-lux-protocol.md)
 
 `T0000` 可在窗口创建前回握手。`T0001` 和 `T0031` 通过后台实例测量，窗口已打开时显示状态与耗时，并在测量期间锁定测试和配置。 [单次 VID 测量](./project-arvr-pro-protocol.md#单次-vid-测量)
 
@@ -84,7 +82,7 @@ related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol"
 
 `Ctrl+F` 搜索设置，`Esc` 清空。可用原图格式取决于源图的 BMP 支持。
 
-“图像保存”按通道配置命名，旧配置沿用原命名。标记图默认 `{FlowName}`，原图默认 `{FlowName}_source`。兼容 ProjectLUX 可选 PNG，例如 `White51_Test.png`。模板支持固定文字、`{FlowName}`（流程模板名）和 `{SN}`（序列号）。路径与本次输入图冲突时（含目录联接或符号链接）追加通道后缀。标记图和原图重名时给原图追加 `_source`。重测可覆盖上次导出。
+“图像保存”按通道配置命名，旧配置沿用原命名。标记图默认 `{FlowName}`，原图默认 `{FlowName}_source`。可选 PNG 格式，例如 `White51_Test.png`。模板支持固定文字、`{FlowName}`（流程模板名）和 `{SN}`（序列号）。路径与本次输入图冲突时（含目录联接或符号链接）追加通道后缀。标记图和原图重名时给原图追加 `_source`。重测可覆盖上次导出。
 
 启用“标记图使用热力图底图”后，按输出灰度范围生成 Jet 底图并叠加标记。仍保存一张同名、同格式、同尺寸标记图，`HeatmapMs` 记录额外处理耗时。
 

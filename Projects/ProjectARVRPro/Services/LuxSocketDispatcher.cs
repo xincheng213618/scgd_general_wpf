@@ -10,7 +10,7 @@ using System.Windows;
 
 namespace ProjectARVRPro.Services;
 
-/// <summary>The original LUX wire format, independent of Pro's JSON events and batch Code.</summary>
+/// <summary>A request in the ARVRPro LUX text protocol. Its socket code is independent of JSON events and batch codes.</summary>
 internal sealed record LuxRequest(string MachineNo, string SocketCode, string SerialNumber)
 {
     internal static LuxRequest? Parse(string? text, string machineNo, out string? error)

@@ -24,6 +24,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         private static readonly ILog Log = LogManager.GetLogger(typeof(EditSpectrum));
         private readonly ConfigSpectrum target;
         private readonly DisplaySpectrumConfig displayTarget;
+        private readonly TextBox fluxDivisorInput;
         private readonly string authorizationResourceId;
         private readonly (DeviceSpectrum Device, DeviceConfigurationTarget Target)? openingDevice;
         internal DeviceConfigurationTarget? OpeningConfigurationTarget => openingDevice?.Target;
@@ -53,6 +54,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             this.ApplyCaption();
             DataContext = this;
             InitializeFields();
+            var divisorField = AddField(ConnectionFields, Draft.DisplayConfig, nameof(DisplaySpectrumConfig.Divisor));
+            fluxDivisorInput = divisorField.Children.OfType<TextBox>().Single();
             EditConfig.PropertyChanged += Config_PropertyChanged;
             RefreshChoices();
             Loaded += async (_, _) => await RunAsync(LoadChoicesAsync);
@@ -90,12 +93,16 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         private static void AddFields(Panel panel, object config, params string[] names)
         {
             foreach (string name in names)
-            {
-                var field = PropertyEditorHelper.GenProperties(config, name, Properties.Resources.ResourceManager);
-                field.Margin = new Thickness(0, 3, 0, 5);
-                field.MinHeight = 28;
-                panel.Children.Add(field);
-            }
+                AddField(panel, config, name);
+        }
+
+        private static DockPanel AddField(Panel panel, object config, string name)
+        {
+            var field = PropertyEditorHelper.GenProperties(config, name, Properties.Resources.ResourceManager);
+            field.Margin = new Thickness(0, 3, 0, 5);
+            field.MinHeight = 28;
+            panel.Children.Add(field);
+            return field;
         }
 
         private void AddGroup(Panel panel, string title, object config)
@@ -270,6 +277,16 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             {
                 error = string.Empty;
                 return false;
+            }
+            if (Draft.DisplayConfig.IsLuminousFluxMode)
+            {
+                var binding = fluxDivisorInput.GetBindingExpression(TextBox.TextProperty);
+                if (binding?.IsDirty == true) binding.UpdateSource();
+                if (Validation.GetHasError(fluxDivisorInput))
+                {
+                    error = EngineLocalization.Get(SpectrumConfigurationDraft.InvalidFluxDivisorKey);
+                    return false;
+                }
             }
             using IDisposable? applyScope = openingDevice?.Device.CalibrationGroupChangeGuard.EnterApply();
             return Draft.TryApply(target, out error, displayTarget);

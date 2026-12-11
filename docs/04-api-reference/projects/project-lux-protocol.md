@@ -10,14 +10,14 @@ related: ["projects.arvr-pro","projects.arvr-pro-processes","projects.arvr-pro-p
 
 # LUX TCP 通讯协议
 
-外部产线控制程序通过 ARVRPro 的 `LuxSocketDispatcher` 接收原 LUX 文本响应，并可在同一 Text 端口发送 JSON 配置命令。现场安装 `ProjectARVRPro`，项目版本及宿主要求读取其 `.csproj` 与 manifest。旧独立 ProjectLUX 的源码、专属测试和协议说明通过仓库 `Projects/ARCHIVED.md` 的归档标签查阅。
+ARVRPro 通过 `LuxSocketDispatcher` 处理外部产线控制程序的 LUX 文本命令。同一 Text 端口也接受 JSON 配置命令。项目版本及宿主要求见 `ProjectARVRPro` 的 `.csproj` 与 manifest。
 
 ## 部署与配置
 
 1. 在“通信 → 服务设置”启用 Socket Server，解析模式选择 **Text**。默认监听 `0.0.0.0:6666`，UTF-8；服务默认关闭。Pro JSON 客户端使用 Json 模式，两种模式按现场用途选择。
 2. 在“流程处理配置 → 其他配置”设置 **LUX 协议设备号**（默认 `H03`）；使用 VID 时按[单次 VID 测量](./project-arvr-pro-protocol.md#单次-vid-测量)选择相机和方式。LUX 设备号只组成回包前缀。
-3. 普通流程在活动组的 **SocketCode** 列填写命令末两位，绑定实际 Flow 模板与 Pro 实例 Recipe。旧 LUX 配置不自动迁移，现场需重新配置；流程和配置存储见 [Pro 流程组](./project-arvr-pro-processes.md)。
-4. 准备相机、光谱仪、Flow 服务和输出目录。LUX TCP 的 `C_<SN>.csv`、`B_<SN>.csv`、`D_<SN>.csv` 都写入 **结果输出目录**。需要旧 LUX 格式时，在结果保存中开启 **保存客户报表**，选择 `LUX_Current_CSV` / `LUX_Legacy_CSV`。 [LUX 客户 CSV](./project-arvr-pro-lux-export.md)
+3. 普通流程在活动组的 **SocketCode** 列填写命令末两位，绑定 Flow 模板与实例 Recipe。 [Pro 流程组](./project-arvr-pro-processes.md)
+4. 准备相机、光谱仪、Flow 服务和输出目录。LUX TCP 的 `C_<SN>.csv`、`B_<SN>.csv`、`D_<SN>.csv` 都写入 **结果输出目录**。需要 LUX 客户报表时，在结果保存中开启 **保存客户报表**，选择 `LUX_Current_CSV` 或 `LUX_Legacy_CSV`。 [LUX 客户 CSV](./project-arvr-pro-lux-export.md)
 
 共享文本分派器只调用首个发现的 handler，不按命令遍历项目。部署时核对实际接收者，避免同时加载其它文本项目；默认缓冲和协议模式见[通用 Socket 服务](../ui-components/ColorVision.SocketProtocol.md)。协议不提供 TLS 或应用层身份认证，需在受控产线网络中使用。
 
@@ -61,7 +61,7 @@ T00XX,<SN>;
 | `T0002,SN001;` | 按活动组 `SocketCode=02` 运行流程；回包内容由所选处理类型决定 |
 | `T00XX,SN001;` | 运行活动组首个 `SocketCode=XX` 匹配项绑定的模板，完成后输出 `C_` CSV；如 `H0321,SN001,00;` |
 
-`00`、`01`、`31` 有固定用途，不分配给普通流程；其余命令通过步骤的 SocketCode 路由，光学中心回包不限定命令编号。普通命令不检查步骤 `IsEnabled`，不会自动发送下一项 `SwitchPG` 或最终 JSON。模板按该步骤的实际绑定查找，不使用旧 LUX 的名称子串匹配。
+`00`、`01`、`31` 有固定用途，不分配给普通流程；其余命令通过步骤的 SocketCode 路由，光学中心回包不限定命令编号。普通命令不检查步骤 `IsEnabled`，不会自动发送下一项 `SwitchPG` 或最终 JSON。流程使用该步骤绑定的模板。
 
 普通回包为 `<MachineNO><XX>,<SN>,00;`。固定 `00` 不代表 Recipe PASS 或整机合格；步骤或模板缺失时也可能只返回此前缀。客户端结合结果界面、SQLite 和 CSV 判定业务结果，不能把回包当成完成全部测试的证据。
 

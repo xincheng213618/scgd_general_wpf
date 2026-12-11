@@ -1,6 +1,6 @@
 namespace ProjectARVRPro.Exports.Lux;
 
-// Field order, names and units from archived ProjectLUX Current/Legacy CSV contracts.
+// Field order, names and units are part of the LUX Current and Legacy CSV formats.
 internal sealed record LuxCsvField(string PropertyName, string CurrentName, string CurrentUnit, bool CurrentVisible, string LegacyName, string LegacyUnit);
 
 internal static class LuxCsvSchema

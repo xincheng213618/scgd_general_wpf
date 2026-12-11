@@ -435,7 +435,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 window.Owner = Application.Current.GetActiveWindow();
                 window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
                 var audit = new DeviceConfigurationAudit(DisplayConfig,
-                    [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode), nameof(DisplaySpectrumConfig.ReverseLocalShutter)]);
+                    [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode),
+                        nameof(DisplaySpectrumConfig.Divisor), nameof(DisplaySpectrumConfig.ReverseLocalShutter)]);
                 if (window.ShowDialog() == true && window.OpeningConfigurationTarget is { } target
                     && TryAdmitConfigurationEdit(target, window.Owner))
                 {

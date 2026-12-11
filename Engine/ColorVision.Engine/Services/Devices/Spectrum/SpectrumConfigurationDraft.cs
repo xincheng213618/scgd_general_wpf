@@ -11,9 +11,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 {
     public sealed class SpectrumConfigurationDraft : ViewModelBase
     {
+        internal const string InvalidFluxDivisorKey = "SpectrumEditorInvalidFluxDivisor";
         private static readonly JsonSerializerSettings CopySettings = new() { ObjectCreationHandling = ObjectCreationHandling.Replace };
         private JObject appliedServiceSettings;
-        private (bool UseLocal, bool FluxMode, bool ReverseLocalShutter) appliedDisplaySettings;
+        private (bool UseLocal, bool FluxMode, double Divisor, bool ReverseLocalShutter) appliedDisplaySettings;
         public ConfigSpectrum Config { get; }
         public DisplaySpectrumConfig DisplayConfig { get; }
         internal bool ServiceSettingsChanged { get; private set; }
@@ -29,12 +30,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             {
                 DisplayConfig.UseLocalSpectrum = displaySource.UseLocalSpectrum;
                 DisplayConfig.IsLuminousFluxMode = displaySource.IsLuminousFluxMode;
+                DisplayConfig.Divisor = displaySource.Divisor;
                 DisplayConfig.ReverseLocalShutter = displaySource.ReverseLocalShutter;
             }
             IsSerialConnection = !string.IsNullOrWhiteSpace(Config.ComPort) && Config.ComPort.Trim() != "0";
             SerialPortName = IsSerialConnection ? Config.ComPortView : string.Empty;
             appliedServiceSettings = GetServiceSettings();
-            appliedDisplaySettings = (DisplayConfig.UseLocalSpectrum, DisplayConfig.IsLuminousFluxMode, DisplayConfig.ReverseLocalShutter);
+            appliedDisplaySettings = (DisplayConfig.UseLocalSpectrum, DisplayConfig.IsLuminousFluxMode, DisplayConfig.Divisor, DisplayConfig.ReverseLocalShutter);
         }
 
         public bool IsSerialConnection { get => isSerialConnection; set { isSerialConnection = value; OnPropertyChanged(); } }
@@ -90,6 +92,17 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             ServiceSettingsChanged = false;
             DisplaySettingsChanged = false;
             error = string.Empty;
+            bool divisorChanged = !appliedDisplaySettings.Divisor.Equals(DisplayConfig.Divisor);
+            bool enablingFlux = !appliedDisplaySettings.FluxMode && DisplayConfig.IsLuminousFluxMode;
+            if (displayTarget != null && (divisorChanged || enablingFlux))
+            {
+                double divisor = divisorChanged ? DisplayConfig.Divisor : displayTarget.Divisor;
+                if (!double.IsFinite(divisor) || divisor <= 0)
+                {
+                    error = EngineLocalization.Get(InvalidFluxDivisorKey);
+                    return false;
+                }
+            }
             if (displayTarget == null || !JToken.DeepEquals(appliedServiceSettings, GetServiceSettings()))
             {
                 if (!Prepare(out error)) return false;
@@ -110,6 +123,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
             if (displayTarget != null)
             {
+                if (divisorChanged && !displayTarget.Divisor.Equals(DisplayConfig.Divisor))
+                {
+                    displayTarget.Divisor = DisplayConfig.Divisor;
+                    DisplaySettingsChanged = true;
+                }
                 if (appliedDisplaySettings.FluxMode != DisplayConfig.IsLuminousFluxMode
                     && displayTarget.IsLuminousFluxMode != DisplayConfig.IsLuminousFluxMode)
                 {
@@ -128,7 +146,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     displayTarget.ReverseLocalShutter = DisplayConfig.ReverseLocalShutter;
                     DisplaySettingsChanged = true;
                 }
-                appliedDisplaySettings = (DisplayConfig.UseLocalSpectrum, DisplayConfig.IsLuminousFluxMode, DisplayConfig.ReverseLocalShutter);
+                appliedDisplaySettings = (DisplayConfig.UseLocalSpectrum, DisplayConfig.IsLuminousFluxMode, DisplayConfig.Divisor, DisplayConfig.ReverseLocalShutter);
             }
             return true;
         }

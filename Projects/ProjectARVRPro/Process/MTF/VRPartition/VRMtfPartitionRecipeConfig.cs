@@ -2,7 +2,7 @@ using ColorVision.Common.MVVM;
 using ProjectARVRPro.Recipe;
 using System.ComponentModel;
 
-#pragma warning disable CA1707 // Region names retain the retired LUX metric contract.
+#pragma warning disable CA1707 // Preserve underscores in the published VR MTF metric names.
 
 namespace ProjectARVRPro.Process.MTF.VRPartition;
 

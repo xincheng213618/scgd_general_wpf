@@ -100,7 +100,7 @@ internal static class LuxMtfCsvProjection
             string fieldOfView = match.Groups[1].Value;
             string position = match.Groups[2].Value;
             string component = match.Groups[3].Value;
-            // Archived LUX raw child order is V1, H1, V2, H2.
+            // The MTF snapshot stores childRects in V1, H1, V2, H2 order.
             int index = component switch { "V1" => 0, "H1" => 1, "V2" => 2, "H2" => 3, _ => -1 };
             string property = index >= 0
                 ? $"Key_{position}_{fieldOfView}"

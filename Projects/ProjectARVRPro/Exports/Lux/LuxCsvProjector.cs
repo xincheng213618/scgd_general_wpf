@@ -174,7 +174,7 @@ internal static class LuxCsvProjector
                 item = new ObjectiveTestItem { Value = points.Average(point => point.Y) };
             if (field.PropertyName.EndsWith("FieldOfViewAngle", StringComparison.Ordinal))
                 item = ReadItem(fov, field.PropertyName) ?? item;
-            // LUX clients identify this item by its archived name in both numeric formats.
+            // LUX clients use the same item name for both numeric formats.
             double factor = field.PropertyName == "LuminanceUniformity" && luminanceUniformityFormat != UniformityDisplayFormat.Decimal ? 100 : 1;
             rows.Add(ItemRow(item, "W255", name, unit, factor));
         }
@@ -296,7 +296,7 @@ internal static class LuxCsvProjector
             Number(item.LowLimit * factor), Number(item.UpLimit * factor), item.TestResult ? "pass" : "fail");
     }
 
-    // Archived LUX models initialize unpopulated items and their unconstrained limits to zero.
+    // Missing fixed fields use zero for the value and both limits.
     private static ObjectiveTestCsvRow DefaultRow(string screen, string name, string unit) =>
         new(screen, name, "0", "0", unit, "0", "0", "pass");
 

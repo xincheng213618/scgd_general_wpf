@@ -356,7 +356,7 @@ internal static class SzCsvProjector
             Number(item.LowLimit * factor), Number(item.UpLimit * factor), item.TestResult ? "pass" : "fail");
     }
 
-    // Archived LUX models initialize unpopulated items and their unconstrained limits to zero.
+    // Missing fixed SZ fields use zero for the value and both limits.
     private static ObjectiveTestCsvRow DefaultRow(string screen, string name, string unit) =>
         new(screen, name, "0", "0", unit, "0", "0", "pass");
 

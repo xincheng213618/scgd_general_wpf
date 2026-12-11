@@ -2,7 +2,7 @@ using Newtonsoft.Json;
 
 namespace ProjectARVRPro.Process.OpticCenter;
 
-/// <summary>Uses the normal optical-center calculation and adds the legacy LUX station reply.</summary>
+/// <summary>Uses the normal optical-center calculation and adds the LUX three-axis reply.</summary>
 public class OpticCenterLuxProcess : OpticCenterProcess, ILuxFlowResponseProvider
 {
     public string GetResponsePrefix(LuxFlowResponseContext context) => $"{context.MachineNo}{context.SocketCode},{context.SerialNumber}";

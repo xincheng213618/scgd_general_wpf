@@ -24,7 +24,7 @@ namespace ColorVision.Database
     {
         public static void Register(IDatabaseBrowserProvider provider)
         {
-            // Preserve startup of previously published ARVR, LUX and Spectrum plugins without exposing a tool.
+            // Previously published plugins call this registration method during startup.
         }
     }
 }

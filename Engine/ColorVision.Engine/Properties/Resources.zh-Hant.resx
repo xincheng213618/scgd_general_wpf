@@ -2805,6 +2805,7 @@
   <data name="SpectrumEditorConnectionHint" xml:space="preserve"><value>預設使用 USB / 預設連線。僅使用序列埠裝置時開啟「序列埠連線」，並選擇連接埠及鮑率。</value></data>
   <data name="SpectrumEditorInvalidPort" xml:space="preserve"><value>請選擇有效序列埠 COM1–COM256；使用預設連線時請關閉「序列埠連線」。</value></data>
   <data name="SpectrumEditorInvalidBaud" xml:space="preserve"><value>鮑率必須大於 0。</value></data>
+  <data name="SpectrumEditorInvalidFluxDivisor" xml:space="preserve"><value>光通量換算係數必須是大於 0 的有限數值。</value></data>
   <data name="SpectrumEditorSearchDetails" xml:space="preserve"><value>檢視搜尋詳情</value></data>
   <data name="LicenseSummaryFormat" xml:space="preserve">
     <value>正常 {0}  ·  即將過期 {1}  ·  已過期 {2}  ·  日期未知 {3}</value>
@@ -8693,12 +8694,6 @@
   <data name="CameraMotor_RetrySaveSpeed" xml:space="preserve"><value>重試儲存</value></data>
   <data name="CameraMotor_SpeedPermissionDenied" xml:space="preserve"><value>目前權限不足，無法設定電機速度。</value></data>
   <data name="CameraMotor_SpeedReconnect" xml:space="preserve"><value>請關閉並重新連接相機，再讀取驅動器速度。</value></data>
-  <data name="ResultView_AutoRefresh" xml:space="preserve"><value>自動重新整理</value></data>
-  <data name="ResultView_AutoRefreshHelp" xml:space="preserve"><value>收到新結果時自動切換至該結果。</value></data>
-  <data name="ResultView_QueryCountHelp" xml:space="preserve"><value>一般歷史查詢載入的筆數。填寫 0 時查詢全部。</value></data>
-  <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>光譜儀檢視設定</value></data>
-  <data name="ResultView_SmuTitle" xml:space="preserve"><value>源表檢視設定</value></data>
-  <data name="ResultView_InvalidField" xml:space="preserve"><value>請檢查標示的輸入欄位。</value></data>
   <data name="FocusAnalysis_Title" xml:space="preserve"><value>對焦評價分析</value></data>
   <data name="FocusAnalysis_Connect" xml:space="preserve"><value>請啟用馬達，並以拍照模式連接本機相機。</value></data>
   <data name="FocusAnalysis_Run" xml:space="preserve"><value>開始掃描</value></data>
@@ -8746,4 +8741,10 @@
   <data name="FocusAnalysis_Travel" xml:space="preserve"><value>峰頂附近回讀未遞增，請核對步長</value></data>
   <data name="FocusAnalysis_Recommendation" xml:space="preserve"><value>推薦 {0}。各輪峰位極差 {1}，分差 / 波動（{2}）。優先選峰位穩定的方案，極差相同時選峰頂更易區分的方案。</value></data>
   <data name="FocusAnalysis_None" xml:space="preserve"><value>暫無可靠推薦。請依表中原因調整範圍、步長或 ROI，檢查光照與圖案後重測。</value></data>
+  <data name="ResultView_AutoRefresh" xml:space="preserve"><value>自動重新整理</value></data>
+  <data name="ResultView_AutoRefreshHelp" xml:space="preserve"><value>收到新結果時自動切換至該結果。</value></data>
+  <data name="ResultView_QueryCountHelp" xml:space="preserve"><value>一般歷史查詢載入的筆數。填寫 0 時查詢全部。</value></data>
+  <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>光譜儀檢視設定</value></data>
+  <data name="ResultView_SmuTitle" xml:space="preserve"><value>源表檢視設定</value></data>
+  <data name="ResultView_InvalidField" xml:space="preserve"><value>請檢查標示的輸入欄位。</value></data>
 </root>

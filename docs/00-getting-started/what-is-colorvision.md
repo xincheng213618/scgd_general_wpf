@@ -24,7 +24,7 @@ ColorVision 是用于光电视觉检测的 Windows WPF 桌面平台，将设备�
 | 查询历史结果、追踪图像与算法输出 | [Engine 结果链](../04-api-reference/engine-components/result-handoff-chain.md) |
 | 导入导出设置、流程或项目结果 | [导入导出](../01-user-guide/data-management/export-import.md) |
 | 安装插件、接入光谱或其他扩展模块 | [插件入口](../04-api-reference/plugins/README.md) |
-| 配置 ARVR、LUX、KB 等客户功能 | [客户项目](../04-api-reference/projects/README.md) |
+| 配置 ARVRPro、KB 等客户项目 | [客户项目](../04-api-reference/projects/README.md) |
 | 使用 Copilot 的模型、会话和工具能力 | [Copilot](../02-developer-guide/core-concepts/copilot-agent-runtime.md) |
 | 更新版本、重新安装或管理程序备份 | [检查更新与程序备份](../02-developer-guide/deployment/auto-update.md) |
 
