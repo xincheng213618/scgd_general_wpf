@@ -213,7 +213,7 @@ def list_users(cache: CacheManager) -> list[dict[str, Any]]:
     from services.password_recovery_service import expire_password_recovery_requests
 
     expire_password_recovery_requests(cache)
-    db = cache.get_db()
+    db = cache.get_read_db()
     try:
         rows = db.execute(
             """SELECT users.*,
@@ -538,12 +538,9 @@ def query_users(
         if sort_column
         else "users.id DESC"
     )
-    db = cache.get_db()
+    db = cache.get_read_db()
     try:
-        total_row = db.execute(
-            f"SELECT COUNT(users.id) AS count{from_sql}{where_sql}",
-            parameters,
-        ).fetchone()
+        db.execute("BEGIN")
         rows = db.execute(
             f"""SELECT users.*,
                        (SELECT COUNT(*) FROM user_sessions
@@ -576,15 +573,21 @@ def query_users(
                        AS legacy,
                    SUM(CASE WHEN must_change_password = 1 THEN 1 ELSE 0 END)
                        AS pending_password_changes,
-                   SUM(CASE WHEN EXISTS (
-                       SELECT 1 FROM password_recovery_requests recovery
-                       WHERE recovery.user_id = users.id AND recovery.status = 'pending'
-                   ) THEN 1 ELSE 0 END) AS pending_password_recovery
+                   (SELECT COUNT(*) FROM password_recovery_requests recovery
+                    JOIN users AS pending_user ON pending_user.id = recovery.user_id
+                    WHERE recovery.status = 'pending') AS pending_password_recovery
                FROM users"""
         ).fetchone()
+        total = int(summary["total"])
+        if where:
+            count_source = from_sql if password_recovery_pending is not None else " FROM users"
+            total = db.execute(
+                f"SELECT COUNT(*){count_source}{where_sql}",
+                parameters,
+            ).fetchone()[0]
         return {
             "items": [_user_payload(row) for row in rows],
-            "total": int(total_row["count"] if total_row else 0),
+            "total": total,
             "limit": limit,
             "offset": offset,
             "summary": {

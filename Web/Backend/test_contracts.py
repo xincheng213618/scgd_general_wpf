@@ -1539,6 +1539,8 @@ class AuthContracts(ContractTestBase):
         headers = {"Authorization": f"Bearer {key['key']}"}
 
         self.assertEqual(self.client.get("/api/admin/jobs", headers=headers).status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/jobs?view=overview", headers=headers).status_code, 200)
+        self.assertEqual(self.client.get("/api/admin/jobs?view=overview").status_code, 401)
         self.assertEqual(
             self.client.get(
                 "/api/admin/jobs/cache_cleanup/runs", headers=headers
@@ -3790,6 +3792,12 @@ class AdminApiContracts(ContractTestBase):
             sorted(data[0]["run_counts"]),
             ["error", "interrupted", "running", "success", "total"],
         )
+        overview = self.client.get("/api/admin/jobs?view=overview", headers=self.basic_auth())
+        self.assertEqual(overview.status_code, 200)
+        self.assertEqual(overview.get_json(), [
+            {name: job[name] for name in ("id", "name", "job_type", "enabled", "latest_run")}
+            for job in data
+        ])
 
     def test_job_runs_history_is_paginated_and_filterable(self):
         from services.scheduler import ensure_default_jobs, run_job_now

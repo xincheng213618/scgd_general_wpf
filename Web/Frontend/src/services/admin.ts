@@ -46,6 +46,7 @@ import type {
   OperationsOverview,
   PermissionMatrix,
   ScheduledJob,
+  ScheduledJobOverview,
   RetentionSettingsResponse,
   RetentionSettingsUpdateResponse,
   RetentionSettingsValues,
@@ -227,6 +228,10 @@ export function listJobs(signal?: AbortSignal) {
   return getJson<ScheduledJob[]>('/api/admin/jobs', signal)
 }
 
+export function listJobOverview(signal?: AbortSignal) {
+  return getJson<ScheduledJobOverview[]>('/api/admin/jobs?view=overview', signal)
+}
+
 export function runJob(jobId: string) {
   return postJson<JobRunResult>(`/api/admin/jobs/${encodeURIComponent(jobId)}/run`)
 }
@@ -235,7 +240,7 @@ export function getJobRuns(jobId: string, params: {
   current?: number
   pageSize?: number
   status?: string
-}) {
+}, signal?: AbortSignal) {
   const pageSize = params.pageSize ?? 20
   const current = params.current ?? 1
   const search = new URLSearchParams({
@@ -245,6 +250,7 @@ export function getJobRuns(jobId: string, params: {
   if (params.status && params.status !== 'all') search.set('status', params.status)
   return getJson<JobRunPage>(
     `/api/admin/jobs/${encodeURIComponent(jobId)}/runs?${search.toString()}`,
+    signal,
   )
 }
 

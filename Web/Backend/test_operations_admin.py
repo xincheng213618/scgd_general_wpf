@@ -228,6 +228,49 @@ class OperationsAdminTests(unittest.TestCase):
         self.assertEqual(too_many.status_code, 400)
         self.assertEqual(invalid.status_code, 400)
 
+    def test_support_summary_covers_sessions_outside_visible_rows(self):
+        latest = (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()
+        db = marketplace_app._cache.get_db()
+        try:
+            db.execute("INSERT INTO operations_support_events VALUES (?, ?, ?, ?, ?, ?)",
+                       ("newest", "host-stale", "session-closed", "message", "{}", latest))
+            db.commit()
+        finally:
+            db.close()
+
+        result = self.client.get("/api/admin/operations/overview?activityLimit=1", headers=self._auth()).get_json()
+        self.assertEqual(result["summary"]["activeSupportSessions"], 1)
+        (session,) = result["supportSessions"]
+        self.assertEqual(session["sessionId"], "session-closed")
+        self.assertEqual(session["state"], "session.closed")
+        self.assertEqual(session["messageCount"], 1)
+
+    def test_latest_receipt_is_chosen_by_row_when_timestamps_match(self):
+        received_at = datetime.now(timezone.utc).isoformat()
+        db = marketplace_app._cache.get_db()
+        try:
+            db.executemany(
+                """INSERT INTO operations_task_receipts
+                   (receipt_id, task_id, host_id, status, created_at) VALUES (?, ?, ?, ?, ?)""",
+                [
+                    ("receipt-first", "task-pending", "host-online", "accepted", received_at),
+                    ("receipt-second", "task-pending", "host-online", "completed", received_at),
+                ],
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        result = self.client.get(
+            "/api/admin/operations/overview?hostId=host-online&activityLimit=1",
+            headers=self._auth(),
+        ).get_json()
+        (task,) = result["recentTasks"]
+        self.assertEqual(task["taskId"], "task-pending")
+        self.assertEqual(task["receiptCount"], 2)
+        self.assertEqual(task["lastReceiptStatus"], "completed")
+        self.assertEqual(task["lastReceiptAt"], received_at)
+
     def test_host_summary_keeps_overview_permissions_filters_and_counts(self):
         path = "/api/admin/operations/overview?view=hosts-summary"
         self.assertEqual(self.client.get(path).status_code, 401)

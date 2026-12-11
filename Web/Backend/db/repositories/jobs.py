@@ -129,6 +129,33 @@ class SqliteJobRepository:
         finally:
             db.close()
 
+    def list_overview(self) -> list[dict[str, Any]]:
+        # The dashboard uses the latest outcome and enabled state, so avoid
+        # aggregating all retained run history for that view.
+        with closing(self._connection_factory()) as db:
+            rows = db.execute(
+                """SELECT job.id, job.name, job.job_type, job.enabled,
+                          run.id AS run_id, run.status, run.summary, run.error
+                   FROM scheduled_jobs AS job
+                   LEFT JOIN job_runs AS run ON run.id = (
+                       SELECT id FROM job_runs WHERE job_id = job.id ORDER BY id DESC LIMIT 1
+                   )
+                   ORDER BY job.id"""
+            ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "job_type": row["job_type"],
+                "enabled": row["enabled"],
+                "latest_run": (
+                    {"status": row["status"], "summary": row["summary"], "error": row["error"]}
+                    if row["run_id"] is not None else None
+                ),
+            }
+            for row in rows
+        ]
+
     def get(self, job_id: str) -> dict[str, Any] | None:
         db = self._connection_factory()
         try:

@@ -513,11 +513,15 @@ export interface OperationsOverview {
   supportSessions: OperationsSupportSession[]
 }
 
-export interface ScheduledJob {
+export interface ScheduledJobOverview {
   id: string
   name: string
   job_type: string
   enabled: number | boolean
+  latest_run?: Pick<JobRun, 'status' | 'summary' | 'error'> | null
+}
+
+export interface ScheduledJob extends ScheduledJobOverview {
   interval_seconds: number
   next_run_at?: string
   updated_at?: string

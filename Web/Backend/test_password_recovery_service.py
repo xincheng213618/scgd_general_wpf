@@ -4,9 +4,10 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from db_cache import CacheManager
-from services.auth_service import create_user, query_users, set_user_active
+from services.auth_service import create_user, list_users, query_users, set_user_active
 from services.password_recovery_service import (
     EXPIRATION_RESOLUTION,
     RECOVERY_SOURCE_ATTEMPT_LIMIT,
@@ -27,6 +28,28 @@ class PasswordRecoveryServiceTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp_dir.cleanup()
+
+    def test_account_reads_need_no_write_connection_when_recovery_is_current(self):
+        user, error = create_user(self.cache, "pending-user", "correct-horse-1")
+        self.assertIsNone(error)
+        self.assertTrue(submit_password_recovery_request(
+            self.cache, "pending-user", ip_address="192.0.2.22",
+        ).recorded)
+
+        with patch.object(self.cache, "get_db", side_effect=AssertionError("unexpected write connection")):
+            self.assertTrue(list_users(self.cache)[0]["password_recovery_pending"])
+            recovery = get_pending_password_recovery(self.cache, user["id"])
+            self.assertEqual(recovery["request_count"], 1)
+            filtered = query_users(self.cache, password_recovery_pending=True)
+            self.assertEqual(filtered["total"], 1)
+            self.assertEqual(filtered["summary"]["pending_password_recovery"], 1)
+            self.assertEqual(query_users(self.cache, password_recovery_pending=False)["total"], 0)
+            self.assertEqual(query_users(self.cache, query="nomatch")["total"], 0)
+
+        deadline = datetime.fromisoformat(recovery["last_requested_at"]) + REQUEST_EXPIRY
+        with patch("services.password_recovery_service._now", return_value=deadline):
+            self.assertIsNone(get_pending_password_recovery(self.cache, user["id"]))
+        self.assertFalse(list_users(self.cache)[0]["password_recovery_pending"])
 
     def test_source_velocity_limit_is_persistent_and_resets_after_window(self):
         current = datetime(2026, 8, 29, 10, 0, tzinfo=timezone.utc)

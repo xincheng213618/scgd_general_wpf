@@ -198,6 +198,15 @@ class JobRepositoryTests(unittest.TestCase):
         self.assertEqual(job["run_counts"]["success"], 1)
         self.assertEqual(job["run_counts"]["running"], 1)
 
+        overview = self.jobs.list_overview()
+        self.assertEqual(overview, [
+            {
+                "id": "a-first", "name": "First", "job_type": "test", "enabled": 1,
+                "latest_run": {"status": "running", "summary": None, "error": None},
+            },
+            {"id": "z-last", "name": "Last", "job_type": "test", "enabled": 1, "latest_run": None},
+        ])
+
     def test_start_run_is_single_flight_per_job(self):
         first = self.jobs.start_run("a-first", "2026-08-10T01:00:00+00:00")
         duplicate = self.jobs.start_run("a-first", "2026-08-10T01:00:01+00:00")

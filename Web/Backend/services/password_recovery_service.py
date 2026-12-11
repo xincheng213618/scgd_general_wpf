@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -171,11 +172,18 @@ def expire_password_recovery_requests(
     now: datetime | None = None,
 ) -> int:
     """Resolve requests whose seven-day administrator-assistance window elapsed."""
-    current = now or _now()
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    else:
-        current = current.astimezone(timezone.utc)
+    current = _utc_now(now or _now())
+    cutoff = (current - REQUEST_EXPIRY).isoformat()
+    with closing(cache.get_read_db()) as db:
+        if not db.execute(
+            """SELECT 1 FROM password_recovery_requests
+               WHERE status = 'pending' AND last_requested_at <= ? LIMIT 1""",
+            (cutoff,),
+        ).fetchone():
+            return 0
+
+    # Recheck the expiry predicate in the UPDATE because another request may
+    # have renewed or resolved the row after the read-only probe.
     db = cache.get_db()
     try:
         expired = _expire_pending_requests(db, now=current)
@@ -269,16 +277,28 @@ def get_pending_password_recovery(
     cache: CacheManager,
     user_id: int,
 ) -> dict[str, Any] | None:
+    current = _now()
+    with closing(cache.get_read_db()) as db:
+        row = db.execute(
+            """SELECT request_count, first_requested_at, last_requested_at, last_ip,
+                      last_requested_at <= ? AS expired
+               FROM password_recovery_requests
+               WHERE user_id = ? AND status = 'pending'""",
+            ((current - REQUEST_EXPIRY).isoformat(), user_id),
+        ).fetchone()
+        if row is None or not row["expired"]:
+            return _pending_payload(row)
+
     db = cache.get_db()
     try:
-        _expire_pending_requests(db, now=_now(), user_id=user_id)
-        db.commit()
+        _expire_pending_requests(db, now=current, user_id=user_id)
         row = db.execute(
             """SELECT request_count, first_requested_at, last_requested_at, last_ip
                FROM password_recovery_requests
                WHERE user_id = ? AND status = 'pending'""",
             (user_id,),
         ).fetchone()
+        db.commit()
         return _pending_payload(row)
     finally:
         db.close()

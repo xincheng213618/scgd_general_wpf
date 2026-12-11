@@ -1,8 +1,8 @@
-import type { ScheduledJob } from '../types/admin'
+import type { ScheduledJob, ScheduledJobOverview } from '../types/admin'
 
 export type JobView = 'all' | 'attention' | 'running' | 'disabled'
 
-export function jobNeedsAttention(job: ScheduledJob): boolean {
+export function jobNeedsAttention(job: Pick<ScheduledJobOverview, 'latest_run'>): boolean {
   return ['error', 'interrupted'].includes(job.latest_run?.status || '')
 }
 

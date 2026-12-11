@@ -776,6 +776,8 @@ def backup_db():
 def list_jobs():
     ctx = _get_ctx()
     try:
+        if request.args.get("view") == "overview":
+            return jsonify(ctx.jobs.list_overview())
         return jsonify(ctx.jobs.list_with_latest_runs())
     except Exception as exc:
         return jsonify({"error": str(exc)}), 500

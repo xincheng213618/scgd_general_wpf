@@ -1,5 +1,5 @@
 import { DatabaseOutlined, ReloadOutlined } from '@ant-design/icons'
-import { ProTable, type ActionType, type ProColumns } from '@ant-design/pro-components'
+import { ProTable, type ProColumns } from '@ant-design/pro-components'
 import {
   Alert,
   App,
@@ -7,16 +7,21 @@ import {
   Card,
   Col,
   Empty,
+  Flex,
   List,
   Popconfirm,
   Row,
   Space,
+  Skeleton,
   Statistic,
   Tag,
   Typography,
 } from 'antd'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
+import { AdminLinkButton } from '../components/AdminLinkButton'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import {
   backupDatabase,
   cleanupCache,
@@ -27,8 +32,6 @@ import {
   refreshIndex,
 } from '../services/admin'
 import type {
-  CacheStatus,
-  DatabaseBackupInventory,
   IndexRefreshResult,
   IndexScope,
   IndexStatusRow,
@@ -36,7 +39,7 @@ import type {
 import type { AuthSession } from '../types/site'
 import { humanSize, shortDate } from '../utils/format'
 import { buildIndexStatusRows, indexPanelHealth } from '../utils/indexMaintenance'
-import { getAdminOperationsCapabilities } from '../utils/permissions'
+import { getAdminOperationsCapabilities, sessionAuthorizationKey } from '../utils/permissions'
 
 const indexStatusMeta: Record<string, { label: string; color: string }> = {
   ready: { label: '就绪', color: 'green' },
@@ -49,57 +52,51 @@ function refreshErrorCount(result: Record<string, IndexRefreshResult>) {
   return Object.values(result).reduce((total, item) => total + (item.errors?.length || 0), 0)
 }
 
+async function readCacheStatus(signal: AbortSignal) {
+  const status = await getCacheStatus(signal)
+  if ('error' in status && typeof status.error === 'string' && status.error) throw new Error(status.error)
+  return status
+}
+
+async function readIndexRows(signal: AbortSignal) {
+  const status = await getIndexStatus(signal)
+  if (status.error) throw new Error(status.error)
+  return buildIndexStatusRows(status)
+}
+
 interface CachePageProps {
   session: AuthSession | null
 }
 
 export function CachePage({ session }: CachePageProps) {
+  return <CachePageContent key={sessionAuthorizationKey(session)} session={session} />
+}
+
+function CachePageContent({ session }: CachePageProps) {
   const { message, modal } = App.useApp()
-  const actionRef = useRef<ActionType>(null)
   const { hash } = useLocation()
-  const [cache, setCache] = useState<CacheStatus | null>(null)
-  const [backups, setBackups] = useState<DatabaseBackupInventory>({ backups: [], count: 0, keep_count: 10 })
-  const [rows, setRows] = useState<IndexStatusRow[]>([])
-  const [loadError, setLoadError] = useState('')
   const [refreshing, setRefreshing] = useState<IndexScope | 'all' | null>(null)
   const [cleaning, setCleaning] = useState(false)
   const [backingUp, setBackingUp] = useState(false)
-  const [loadingBackups, setLoadingBackups] = useState(true)
-  const [backupLoadError, setBackupLoadError] = useState('')
-  const { manageBackups, readCache, refreshCache } = getAdminOperationsCapabilities(session)
-
-  const reloadIndexes = () => actionRef.current?.reload()
-  const loadBackups = useCallback(async () => {
-    if (!manageBackups) {
-      setBackups({ backups: [], count: 0, keep_count: 10 })
-      return
-    }
-    setLoadingBackups(true)
-    try {
-      setBackups(await listDatabaseBackups(AbortSignal.timeout(15000)))
-      setBackupLoadError('')
-    } catch (error) {
-      setBackupLoadError(error instanceof Error ? error.message : '数据库备份列表加载失败')
-    } finally {
-      setLoadingBackups(false)
-    }
-  }, [manageBackups])
+  const { manageBackups, readCache, readJobs, refreshCache } = getAdminOperationsCapabilities(session)
+  const cacheResource = useAsyncResource(readCache, readCacheStatus)
+  const indexResource = useAsyncResource(readCache, readIndexRows)
+  const backupsResource = useAsyncResource(manageBackups, listDatabaseBackups)
+  const cache = cacheResource.data
+  const rows = indexResource.data ?? []
+  const backups = backupsResource.data
+  const backupAnchor = useRef<HTMLDivElement>(null)
+  const jumpedToBackups = useRef(false)
+  const waitingForLayout = cacheResource.initialLoading || indexResource.initialLoading || backupsResource.initialLoading
 
   useEffect(() => {
-    let mounted = true
-    queueMicrotask(() => {
-      if (mounted) void loadBackups()
-    })
-    return () => {
-      mounted = false
+    if (hash !== '#database-backups') {
+      jumpedToBackups.current = false
+    } else if (!waitingForLayout && !jumpedToBackups.current && backupAnchor.current) {
+      backupAnchor.current.scrollIntoView({ block: 'start' })
+      jumpedToBackups.current = true
     }
-  }, [loadBackups])
-
-  useEffect(() => {
-    if (manageBackups && hash === '#database-backups' && !loadingBackups) {
-      document.getElementById('database-backups')?.scrollIntoView({ block: 'start' })
-    }
-  }, [hash, manageBackups, loadingBackups, rows.length])
+  }, [hash, waitingForLayout])
 
   const runRefresh = async (scope?: IndexScope) => {
     const target = scope || 'all'
@@ -117,7 +114,8 @@ export function CachePage({ session }: CachePageProps) {
         if (errors) message.warning(`全部索引刷新完成，但有 ${errors} 个错误`)
         else message.success('全部索引刷新已完成')
       }
-      if (readCache) void reloadIndexes()
+      indexResource.reload()
+      if (scope !== 'updates') cacheResource.reload()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '索引刷新失败')
     } finally {
@@ -130,7 +128,7 @@ export function CachePage({ session }: CachePageProps) {
     try {
       const result = await cleanupCache()
       message.success(`已清理 ${result.deleted_count} 条过期缓存`)
-      if (readCache) void reloadIndexes()
+      cacheResource.reload()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '缓存清理失败')
     } finally {
@@ -162,7 +160,7 @@ export function CachePage({ session }: CachePageProps) {
           </Space>
         ),
       })
-      await loadBackups()
+      backupsResource.reload()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '数据库备份失败')
     } finally {
@@ -221,6 +219,7 @@ export function CachePage({ session }: CachePageProps) {
         <Button
           size="small"
           icon={<ReloadOutlined />}
+          aria-label={`重建${record.name}索引`}
           loading={refreshing === record.scope}
           disabled={refreshing !== null && refreshing !== record.scope}
           onClick={() => runRefresh(record.scope)}
@@ -233,6 +232,23 @@ export function CachePage({ session }: CachePageProps) {
 
   const health = indexPanelHealth(rows)
   const problemRows = rows.filter((row) => row.status !== 'ready' || row.last_error)
+  const refreshAll = (
+    <Button
+      key="refresh-all"
+      type="primary"
+      icon={<ReloadOutlined />}
+      loading={refreshing === 'all'}
+      disabled={refreshing !== null && refreshing !== 'all'}
+      onClick={() => runRefresh()}
+    >
+      刷新全部索引
+    </Button>
+  )
+  const cleanup = (
+    <Popconfirm title="确认清理过期缓存？" onConfirm={cleanExpiredCache}>
+      <Button danger loading={cleaning}>清理过期缓存</Button>
+    </Popconfirm>
+  )
 
   return (
     <Space direction="vertical" size={16} className="page-stack">
@@ -252,144 +268,102 @@ export function CachePage({ session }: CachePageProps) {
           description="页面仅显示当前角色获准执行的缓存操作或数据库备份功能。"
         />
       )}
-      {readCache && loadError && (
-        <Alert
-          type="error"
-          showIcon
-          message="运维状态加载失败"
-          description={loadError}
-          action={<Button size="small" onClick={reloadIndexes}>重试</Button>}
-        />
-      )}
-      {readCache && !loadError && health !== 'ok' && rows.length > 0 && (
-        <Alert
-          type={health === 'error' ? 'error' : 'warning'}
-          showIcon
-          message={health === 'error' ? '存在索引异常' : '存在未就绪索引'}
-          description={problemRows.map((row) => `${row.name}: ${row.last_error || indexStatusMeta[row.status]?.label || row.status}`).join('；')}
-        />
-      )}
-
-      <Row gutter={[16, 16]}>
-        {readCache && (
-          <>
-            <Col xs={12} lg={manageBackups ? 6 : 8}>
-              <Card><Statistic title="缓存条目" value={cache?.cache_entry_count ?? 0} /></Card>
-            </Col>
-            <Col xs={12} lg={manageBackups ? 6 : 8}>
-              <Card><Statistic title="过期缓存" value={cache?.expired_cache_entry_count ?? 0} valueStyle={{ color: cache?.expired_cache_entry_count ? '#d46b08' : undefined }} /></Card>
-            </Col>
-            <Col xs={12} lg={manageBackups ? 6 : 8}>
-              <Card><Statistic title="插件包索引" value={cache?.package_index_count ?? 0} /></Card>
-            </Col>
-          </>
-        )}
-        {manageBackups && (
-          <Col xs={12} lg={readCache ? 6 : 24}>
-            <Card><Statistic title="数据库备份" value={backups.count} suffix={`/ ${backups.keep_count}`} prefix={<DatabaseOutlined />} /></Card>
-          </Col>
-        )}
-      </Row>
-
       {!readCache && refreshCache && (
         <Card title="索引与缓存操作">
           <Space wrap>
-            <Button
-              type="primary"
-              icon={<ReloadOutlined />}
-              loading={refreshing === 'all'}
-              disabled={refreshing !== null && refreshing !== 'all'}
-              onClick={() => runRefresh()}
-            >
-              刷新全部索引
-            </Button>
-            <Popconfirm title="确认清理过期缓存？" onConfirm={cleanExpiredCache}>
-              <Button danger loading={cleaning}>清理过期缓存</Button>
-            </Popconfirm>
+            {refreshAll}
+            {cleanup}
           </Space>
         </Card>
       )}
 
-      {readCache && <ProTable<IndexStatusRow>
-        className="cache-index-table"
-        actionRef={actionRef}
-        rowKey="scope"
-        columns={columns}
-        search={false}
-        pagination={false}
-        request={async () => {
-          try {
-            const [status, cacheStatus] = await Promise.all([
-              getIndexStatus(),
-              getCacheStatus(),
-            ])
-            const nextRows = buildIndexStatusRows(status)
-            setRows(nextRows)
-            setCache(cacheStatus)
-            setLoadError(status.error || '')
-            return { data: nextRows, success: !status.error, total: nextRows.length }
-          } catch (error) {
-            setLoadError(error instanceof Error ? error.message : '无法读取运维状态')
-            return { data: [], success: false, total: 0 }
-          }
-        }}
-        toolBarRender={() => [
-          ...(refreshCache ? [<Button
-            key="refresh"
-            type="primary"
-            icon={<ReloadOutlined />}
-            loading={refreshing === 'all'}
-            disabled={refreshing !== null && refreshing !== 'all'}
-            onClick={() => runRefresh()}
-          >
-            刷新全部索引
-          </Button>,
-          <Popconfirm key="cleanup" title="确认清理过期缓存？" onConfirm={cleanExpiredCache}>
-            <Button danger loading={cleaning}>清理过期缓存</Button>
-          </Popconfirm>] : []),
-        ]}
-        options={{ density: true, fullScreen: true, reload: true, setting: true }}
-        cardBordered
-        headerTitle="索引运行状态"
-        scroll={{ x: 1050 }}
-      />}
+      {readCache && (
+        <>
+          <Card title="缓存统计" extra={<ResourceRefresh {...cacheResource} label="刷新缓存统计" />}>
+            <Space direction="vertical" size={12} className="page-stack">
+              <ResourceError {...cacheResource} />
+              <Row gutter={[24, 12]}>
+                <Col xs={12} md={8}><Statistic title="缓存条目" value={cache?.cache_entry_count ?? '—'} /></Col>
+                <Col xs={12} md={8}>
+                  <Statistic title="过期缓存" value={cache?.expired_cache_entry_count ?? '—'}
+                    valueStyle={{ color: cache?.expired_cache_entry_count ? '#d46b08' : undefined }} />
+                </Col>
+                <Col xs={12} md={8}><Statistic title="插件包索引" value={cache?.package_index_count ?? '—'} /></Col>
+              </Row>
+              {refreshCache && cleanup}
+            </Space>
+          </Card>
+          <ResourceError {...indexResource} />
+          {health !== 'ok' && rows.length > 0 && (
+            <Alert
+              type={health === 'error' ? 'error' : 'warning'}
+              showIcon
+              message={health === 'error' ? '存在索引异常' : '存在未就绪索引'}
+              description={problemRows.map((row) => `${row.name} · ${row.last_error || indexStatusMeta[row.status]?.label || row.status}`).join('、')}
+            />
+          )}
+          <ProTable<IndexStatusRow>
+            className="cache-index-table"
+            rowKey="scope"
+            columns={columns}
+            search={false}
+            pagination={false}
+            dataSource={rows}
+            loading={indexResource.initialLoading}
+            toolBarRender={() => [
+              <ResourceRefresh key="read" {...indexResource} label="刷新索引状态" />,
+              ...(refreshCache ? [refreshAll] : []),
+            ]}
+            options={{ density: true, fullScreen: true, reload: false, setting: true }}
+            cardBordered
+            headerTitle="索引运行状态"
+            scroll={{ x: 1050 }}
+          />
+        </>
+      )}
 
       {manageBackups && (
         <Card
+          ref={backupAnchor}
           id="database-backups"
           style={{ scrollMarginTop: 80 }}
           title="数据库备份"
-          loading={loadingBackups}
-          extra={(
-            <Space wrap>
-              <Typography.Text type="secondary">备份文件清单 · 自动执行状态请查看任务调度</Typography.Text>
+          extra={<ResourceRefresh {...backupsResource} label="刷新备份清单" />}
+        >
+          <Space direction="vertical" size={12} className="page-stack">
+            <Flex justify="space-between" align="center" gap={8} wrap>
+              <Space wrap>
+                {backups && <Typography.Text type="secondary">现有 {backups.count} 个 · 配置保留 {backups.keep_count} 个</Typography.Text>}
+                {readJobs && <AdminLinkButton size="small" type="link" to="/admin/jobs">查看自动备份任务</AdminLinkButton>}
+              </Space>
               <Popconfirm
                 title="确认创建数据库备份？"
-                description={`系统会立即创建一致性快照、执行隐私保留清理，并自动保留最新 ${backups.keep_count} 个备份。`}
+                description={backups
+                  ? `系统会创建一致性快照、执行隐私清理并按当前策略保留最新 ${backups.keep_count} 个备份。`
+                  : '系统会创建一致性快照、执行隐私清理，并按当前保留策略轮换旧备份。'}
                 onConfirm={createBackup}
               >
                 <Button icon={<DatabaseOutlined />} loading={backingUp}>立即备份数据库</Button>
               </Popconfirm>
-            </Space>
-          )}
-        >
-          {backupLoadError ? (
-            <Alert type="error" showIcon message="备份清单读取失败" description={backupLoadError} action={<Button onClick={() => void loadBackups()}>重试</Button>} />
-          ) : backups.backups.length ? (
-            <List
-              dataSource={backups.backups}
-              renderItem={(backup) => (
-                <List.Item extra={<Typography.Text type="secondary">{humanSize(backup.size_bytes)}</Typography.Text>}>
-                  <List.Item.Meta
-                    title={<Typography.Text code>{backup.name}</Typography.Text>}
-                    description={shortDate(backup.created_at)}
-                  />
-                </List.Item>
-              )}
-            />
-          ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无数据库备份；可检查自动备份任务或立即备份" />
-          )}
+            </Flex>
+            <ResourceError {...backupsResource} />
+            {backupsResource.initialLoading && <Skeleton active paragraph={{ rows: 2 }} />}
+            {backups && (backups.backups.length ? (
+              <List
+                dataSource={backups.backups}
+                renderItem={(backup) => (
+                  <List.Item extra={<Typography.Text type="secondary">{humanSize(backup.size_bytes)}</Typography.Text>}>
+                    <List.Item.Meta
+                      title={<Typography.Text code>{backup.name}</Typography.Text>}
+                      description={shortDate(backup.created_at)}
+                    />
+                  </List.Item>
+                )}
+              />
+            ) : (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无数据库备份。可检查自动备份任务或立即备份。" />
+            ))}
+          </Space>
         </Card>
       )}
     </Space>

@@ -3,13 +3,13 @@ import type {
   IndexStatusResponse,
   TrafficHealth,
   UserAccountSummary,
-  ScheduledJob,
+  ScheduledJobOverview,
   DatabaseBackupInventory,
 } from '../types/admin'
 import { indexDefinitions } from './indexMaintenance.ts'
 import { jobNeedsAttention } from './jobOperations.ts'
 
-export function summarizeDashboardJobs(jobs: ScheduledJob[] | null): DashboardHealthSummary {
+export function summarizeDashboardJobs(jobs: ScheduledJobOverview[] | null): DashboardHealthSummary {
   if (!jobs) return { level: 'unknown', label: '读取未完成', detail: '尚未取得任务状态' }
   if (!jobs.length) return { level: 'warning', label: '尚无任务定义', detail: '请检查任务调度是否完成初始化' }
   const abnormal = jobs.filter(jobNeedsAttention)
@@ -22,7 +22,7 @@ export function summarizeDashboardJobs(jobs: ScheduledJob[] | null): DashboardHe
   return { level: 'ok', label: '最近执行无失败', detail: '' }
 }
 
-export function summarizeDashboardBackup(inventory: DatabaseBackupInventory | null, jobs: ScheduledJob[] | null): DashboardHealthSummary {
+export function summarizeDashboardBackup(inventory: DatabaseBackupInventory | null, jobs: ScheduledJobOverview[] | null): DashboardHealthSummary {
   if (!inventory) return { level: 'unknown', label: '读取未完成', detail: '尚未取得备份清单' }
   const backupJob = jobs?.find((job) => job.job_type === 'database_backup')
   if (backupJob && jobNeedsAttention(backupJob)) return { level: 'error', label: '最近自动备份异常', detail: backupJob.latest_run?.error || backupJob.latest_run?.summary || '请查看备份任务运行历史' }

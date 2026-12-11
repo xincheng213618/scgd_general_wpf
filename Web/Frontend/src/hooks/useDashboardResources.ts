@@ -7,7 +7,7 @@ import {
   getOperationsHostSummary,
   getTrafficHealth,
   listDatabaseBackups,
-  listJobs,
+  listJobOverview,
   listUsers,
 } from '../services/admin'
 import type { AuthSession } from '../types/site'
@@ -27,7 +27,7 @@ export function useDashboardResources(session: AuthSession | null) {
   const deployments = useAsyncResource(readDeployments, loadDeployment)
   const users = useAsyncResource(readUsers, loadUsers)
   const feedback = useAsyncResource(readFeedback, getFeedbackSummary)
-  const jobs = useAsyncResource(readJobs, listJobs)
+  const jobs = useAsyncResource(readJobs, listJobOverview)
   const backups = useAsyncResource(readBackups, listDatabaseBackups)
   const hosts = useAsyncResource(readOperations, getOperationsHostSummary)
   const resources = [

@@ -61,6 +61,7 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-retenti
 | 方法与路径 | 行为 |
 | --- | --- |
 | `GET /api/admin/jobs` | 按ID排序的定义、latest_run和run_counts；要求 `jobs:read` |
+| `GET /api/admin/jobs?view=overview` | 总览使用的按ID排序任务状态，含 id、name、job_type、enabled 和最近运行的状态、摘要及错误；要求 `jobs:read` |
 | `GET /api/admin/jobs/<id>/runs` | 执行历史分页；要求 `jobs:read` |
 | `POST /api/admin/jobs/<id>/run` | 本次HTTP处理内调用 `run_job_now`；要求 `jobs:write`，不存在为404 |
 | `POST .../<id>/enable` / `disable` | 要求 `jobs:write`；提交enabled和updated_at，不存在为404，不修改间隔/next_run_at |
@@ -69,7 +70,7 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-retenti
 
 历史status只接受 `success`、`error`、`running`、`interrupted`，其它值400；limit默认20、范围1–100，offset默认0且非负。按执行ID降序分页，latest_run也是最大ID，不是最后完成时间。run_counts是**当前保留的记录**汇总，清理后会减少，不是从安装起永久累计的成功率。
 
-管理控制台的“任务待办”和任务页“最近异常”仅统计 latest_run 为 error/interrupted 的任务；后续 success 会移出当前异常，旧记录仍可在历史中查看。无运行记录或数据读取失败显示未知，不以历史累计失败数判断当前故障。任务页支持 `?view=attention|running|disabled|all` 筛选及 `?job=<任务ID>` 直达运行历史，刷新可恢复。手动运行按响应中的业务 status 提示成功或失败，不把 HTTP 200 一律显示为成功。
+管理控制台的“任务待办”和任务页“最近异常”均按各任务的 latest_run 判断，error 或 interrupted 计为异常。后续 success 会移出当前异常，仍可在历史中查看旧记录。首次读取前显示未知；刷新失败时保留上一次成功结果和读取时间，并提供重试。任务页按已读取的列表应用 `?view=attention|running|disabled|all`，筛选无需再次请求。通过 `?job=<任务ID>` 可直接打开历史，历史分页和刷新独立于列表。手动运行按业务 status 提示结果，并刷新列表和当前打开的同一任务历史。启停任务只刷新列表。
 
 凭据方式、普通Session permission与API key scope差异、CSRF先行拒绝规则见[HTTP认证](./authentication.md)。`jobs:write` 本身可以触发所有这些内置任务，包括备份和删除型清理；不能用只读历史接口的权限替代它。
 

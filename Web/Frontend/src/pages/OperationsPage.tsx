@@ -8,7 +8,6 @@ import {
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import {
-  Alert,
   Button,
   Card,
   Col,
@@ -23,12 +22,14 @@ import {
   Tooltip,
   Typography,
 } from 'antd'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { AdminLinkButton } from '../components/AdminLinkButton'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getOperationsOverview } from '../services/admin'
 import type {
   OperationsHost,
-  OperationsOverview,
   OperationsRelayDevice,
   OperationsSupportSession,
   OperationsTask,
@@ -43,6 +44,8 @@ import {
   operationsTaskSource,
   operationsTaskStatus,
 } from '../utils/operations'
+
+const POLL_INTERVAL_MS = 20_000
 
 function hostDetails(host: OperationsHost) {
   const snapshot = host.snapshot
@@ -131,7 +134,7 @@ const hostColumns: ColumnsType<OperationsHost> = [
   },
   { title: '能力', key: 'capabilities', width: 90, align: 'right', render: (_, host) => host.capabilities.length },
   { title: '最后心跳', dataIndex: 'lastSeenAt', width: 170, render: (value) => shortDate(value) },
-  { title: '详情', key: 'detail', width: 100, render: (_, host) => <Button type="link" href={`/admin/operations/hosts?host=${encodeURIComponent(host.hostId)}`}>查看终端</Button> },
+  { title: '详情', key: 'detail', width: 100, render: (_, host) => <AdminLinkButton type="link" to={`/admin/operations/hosts?host=${encodeURIComponent(host.hostId)}`}>查看终端</AdminLinkButton> },
 ]
 
 const taskColumns: ColumnsType<OperationsTask> = [
@@ -243,71 +246,55 @@ const supportColumns: ColumnsType<OperationsSupportSession> = [
 export function OperationsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const hostId = searchParams.get('host') || ''
-  const [overview, setData] = useState<OperationsOverview | null>(null)
-  const data = overview?.hostId === (hostId || null) ? overview : null
-  const [loadError, setLoadError] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
-  const controllerRef = useRef<AbortController | null>(null)
-
-  const load = useCallback(async (initial = false) => {
-    controllerRef.current?.abort()
-    const controller = new AbortController()
-    controllerRef.current = controller
-    if (initial) {
-      setLoading(true)
-      setLoadError('')
-    }
-    else setRefreshing(true)
-    try {
-      const result = await getOperationsOverview(AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]), { hostId })
-      if (controller.signal.aborted) return
-      setData(result)
-      setLoadError('')
-    } catch (error) {
-      if (controller.signal.aborted) return
-      setLoadError(error instanceof Error ? error.message : '加载终端运维状态失败')
-    } finally {
-      if (controllerRef.current === controller) {
-        controllerRef.current = null
-        setLoading(false)
-        setRefreshing(false)
-      }
-    }
+  const load = useCallback(async (signal: AbortSignal) => {
+    const overview = await getOperationsOverview(signal, { hostId })
+    if (overview.hostId !== (hostId || null)) throw new Error('终端状态与当前筛选不一致，请重试')
+    return overview
   }, [hostId])
+  const resource = useAsyncResource(true, load, { requestKey: hostId })
+  const { data, error, initialLoading, loading, reload } = resource
 
   useEffect(() => {
-    const initialTimer = window.setTimeout(() => void load(true), 0)
-    const timer = window.setInterval(() => void load(false), 20_000)
-    return () => {
-      window.clearTimeout(initialTimer)
-      window.clearInterval(timer)
-      controllerRef.current?.abort()
+    if (loading) return
+    function refreshIfVisible() {
+      if (document.visibilityState === 'visible') reload()
     }
-  }, [load])
+    const timer = document.visibilityState === 'visible' ? window.setTimeout(refreshIfVisible, POLL_INTERVAL_MS) : undefined
+    function onVisibilityChange() {
+      window.clearTimeout(timer)
+      refreshIfVisible()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [loading, reload])
 
   const summary = data?.summary
-  const chooseHost = (value: string) => setSearchParams((previous) => {
-    const next = new URLSearchParams(previous)
-    if (value.trim()) next.set('host', value.trim())
+  const chooseHost = (value: string) => {
+    const nextHost = value.trim()
+    if (nextHost === hostId) return
+    const next = new URLSearchParams(searchParams)
+    if (nextHost) next.set('host', nextHost)
     else next.delete('host')
-    return next
-  })
+    setSearchParams(next)
+  }
   return (
     <Space direction="vertical" size={12} className="page-stack">
-      {loadError && <Alert type="error" showIcon message="终端状态更新失败" description={`${loadError}${data ? `；以下为 ${shortDate(data.generatedAt)} 的旧快照，当前连接状态尚未确认。` : '；当前状态未知。'}`} action={<Button onClick={() => void load(false)}>重试</Button>} />}
+      <ResourceError {...resource} error={error && `${error}${data ? `。快照生成于 ${shortDate(data.generatedAt)}，当前连接状态尚未确认。` : ''}`} />
       <Row gutter={[12, 12]}>
         <Col xs={12} xl={6}>
-          <Card size="small"><Statistic loading={loading} title="已登记终端" value={summary?.totalHosts ?? '—'} prefix={<DesktopOutlined />} /></Card>
+          <Card size="small"><Statistic loading={initialLoading} title="已登记终端" value={summary?.totalHosts ?? '—'} prefix={<DesktopOutlined />} /></Card>
         </Col>
         <Col xs={12} xl={6}>
-          <Card size="small"><Statistic loading={loading} title="在线终端" value={summary?.onlineHosts ?? '—'} valueStyle={{ color: summary?.onlineHosts && !loadError ? '#389e0d' : undefined }} /></Card>
+          <Card size="small"><Statistic loading={initialLoading} title="在线终端" value={summary?.onlineHosts ?? '—'} valueStyle={{ color: summary?.onlineHosts && !error ? '#389e0d' : undefined }} /></Card>
         </Col>
         <Col xs={12} xl={6}>
-          <Card size="small"><Statistic loading={loading} title="待处理任务" value={summary?.pendingTasks ?? '—'} prefix={<ReloadOutlined />} /></Card>
+          <Card size="small"><Statistic loading={initialLoading} title="待处理任务" value={summary?.pendingTasks ?? '—'} prefix={<ReloadOutlined />} /></Card>
         </Col>
         <Col xs={12} xl={6}>
-          <Card size="small"><Statistic loading={loading} title="活动支持会话" value={summary?.activeSupportSessions ?? '—'} prefix={<MessageOutlined />} /></Card>
+          <Card size="small"><Statistic loading={initialLoading} title="活动支持会话" value={summary?.activeSupportSessions ?? '—'} prefix={<MessageOutlined />} /></Card>
         </Col>
       </Row>
 
@@ -324,7 +311,7 @@ export function OperationsPage() {
                 <Button type="text" size="small" icon={<InfoCircleOutlined />} aria-label="终端连接与查询说明" />
               </Tooltip>
             </Flex>
-            <Flex align="center" gap={8} style={{ flex: '1 1 280px', justifyContent: 'flex-end', minWidth: 0 }}>
+            <Flex align="center" gap={8} wrap style={{ flex: '1 1 280px', justifyContent: 'flex-end', minWidth: 0 }}>
               <Input.Search
                 key={hostId}
                 defaultValue={hostId}
@@ -335,7 +322,7 @@ export function OperationsPage() {
                 onSearch={chooseHost}
                 style={{ width: '100%', maxWidth: 320, minWidth: 0 }}
               />
-              <Button icon={<ReloadOutlined />} loading={refreshing} onClick={() => void load(false)}>刷新</Button>
+              <ResourceRefresh {...resource} label="刷新运维概览" />
             </Flex>
           </Flex>
         )}
@@ -349,7 +336,7 @@ export function OperationsPage() {
                 <Typography.Text copyable={{ text: window.location.href }}>复制终端详情链接</Typography.Text>
               </>
             )}
-            {data && <Typography.Text type="secondary">更新于 {shortDate(data.generatedAt)}</Typography.Text>}
+            {data && <Typography.Text type="secondary">快照生成于 {shortDate(data.generatedAt)}</Typography.Text>}
             {(summary?.staleHosts ?? 0) > 0 && <Tag color="gold">{summary?.staleHosts} 台心跳未更新</Tag>}
           </Flex>
         )}
@@ -357,7 +344,7 @@ export function OperationsPage() {
           rowKey="hostId"
           size="small"
           columns={hostColumns}
-          loading={loading}
+          loading={initialLoading}
           dataSource={data?.hosts ?? []}
           pagination={false}
           locale={{ emptyText: hostId ? '未找到该终端' : '尚无终端连接 Web Relay' }}
@@ -368,7 +355,7 @@ export function OperationsPage() {
 
       <Card
         size="small"
-        loading={loading}
+        loading={initialLoading}
         title={(
           <Flex align="center" justify="space-between" gap={6} wrap style={{ paddingBlock: 4 }}>
             <span>签名设备 Relay</span>
@@ -393,7 +380,7 @@ export function OperationsPage() {
 
       <Card
         size="small"
-        loading={loading}
+        loading={initialLoading}
         title={(
           <Flex align="center" justify="space-between" gap={6} wrap style={{ paddingBlock: 4 }}>
             <span>最近任务</span>
@@ -415,7 +402,7 @@ export function OperationsPage() {
         />
       </Card>
 
-      <Card size="small" title="支持会话" loading={loading}>
+      <Card size="small" title="支持会话" loading={initialLoading}>
         <Table
           rowKey={(session) => `${session.hostId}:${session.sessionId}`}
           size="small"
