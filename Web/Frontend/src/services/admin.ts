@@ -23,6 +23,7 @@ import type {
   DeviceUpdateOverviewItem,
   DeviceUpdatePage,
   DeviceUpdateRequestItem,
+  DeviceUpdateTimelineItem,
   FeedbackDetail,
   FeedbackDrawerDetail,
   FeedbackHandling,
@@ -100,6 +101,12 @@ export function getDeviceUpdateHistory(query: DeviceUpdateHistoryQuery, signal?:
 export function getDeviceUpdateRequests(query: DeviceUpdateHistoryQuery, signal?: AbortSignal) {
   const search = updateHistorySearch(query)
   return getJson<DeviceUpdatePage<DeviceUpdateRequestItem>>(`/api/admin/stats/update-requests?${search}`, signal)
+}
+
+export function getDeviceUpdateTimeline(query: DeviceUpdateHistoryQuery, signal?: AbortSignal) {
+  const search = updateHistorySearch(query)
+  search.set('view', 'timeline')
+  return getJson<DeviceUpdatePage<DeviceUpdateTimelineItem>>(`/api/admin/stats/update-history?${search}`, signal)
 }
 
 export function getDeviceUpdateOverview(query: DeviceUpdateHistoryQuery, includeFeedback: boolean, signal?: AbortSignal) {

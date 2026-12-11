@@ -228,6 +228,31 @@ class FrontendSpaTests(unittest.TestCase):
                 self.assertEqual(response.status_code, status)
                 self.assertNotIn("Link", response.headers)
 
+    def test_device_detail_preloads_only_the_update_timeline(self):
+        device_id = "af" * 32
+        path = f"/admin/devices/{device_id}"
+        frontend_spa_module._ctx = FrontendSpaContext(
+            check_auth=lambda: True, dist_dir=self.dist, check_update_history_access=lambda: True,
+        )
+        expected = f"</api/admin/stats/update-history?page=1&pageSize=20&machine={device_id}"
+        expected += "&view=timeline>; rel=preload; as=fetch; crossorigin=anonymous"
+        for suffix in ("", "?view=updates&componentType=plugin"):
+            history = self.client.get(path + suffix)
+            self.responses.append(history)
+            self.assertEqual(history.headers.getlist("Link"), [expected])
+            self.assertEqual(history.headers["Cache-Control"], "private, no-store")
+        for view in ("requests", "history", "feedback"):
+            response = self.client.get(path + f"?view={view}")
+            self.responses.append(response)
+            self.assertNotIn("Link", response.headers)
+
+        frontend_spa_module._ctx = FrontendSpaContext(
+            check_auth=lambda: True, dist_dir=self.dist, check_update_history_access=lambda: False,
+        )
+        denied = self.client.get(path)
+        self.responses.append(denied)
+        self.assertNotIn("Link", denied.headers)
+
     def test_device_detail_preserves_login_destination_and_serves_refreshes(self):
         for root in ("/admin/devices", "/admin/update-history/devices"):
             with self.subTest(root=root):

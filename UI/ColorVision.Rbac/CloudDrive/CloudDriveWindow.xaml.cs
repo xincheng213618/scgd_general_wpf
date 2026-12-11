@@ -25,6 +25,7 @@ public partial class CloudDriveWindow : Window
         _window ??= new CloudDriveWindow();
         if (Application.Current?.GetActiveWindow() is { IsVisible: true } owner && owner != _window && owner is not RbacManagerWindow)
             _window.Owner = owner;
+        if (_window.IsVisible) _window.SelectOpeningView();
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
@@ -53,8 +54,12 @@ public partial class CloudDriveWindow : Window
 
         _expiryTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(30) };
         _expiryTimer.Tick += (_, _) => RefreshShareAvailability();
-        IsVisibleChanged += (_, _) => UpdateExpiryTimer();
-        UpdateView();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) SelectOpeningView();
+            UpdateExpiryTimer();
+        };
+        SelectOpeningView();
         Loaded += async (_, _) => await _manager.RefreshCapabilitiesAsync();
         Closed += (_, _) =>
         {
@@ -67,6 +72,8 @@ public partial class CloudDriveWindow : Window
         };
         Closing += (_, _) => { if (_manager.IsBusy) _manager.Pause(); };
     }
+
+    private void SelectOpeningView() => (_manager.IsBusy ? QueueTab : HistoryTab).IsChecked = true;
 
     private void AddFiles_Click(object sender, RoutedEventArgs e)
     {

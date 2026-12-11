@@ -595,7 +595,8 @@ namespace ColorVision.Update
                 pluginPackagePaths,
                 restartApplication: false,
                 allowElevationFallback: false,
-                showErrors: false);
+                showErrors: false,
+                historySource: applicationPackagePaths.Count > 0 ? applicationPlan?.SourceUrl : exitPluginPlan?.SourceUrl);
         }
 
         internal static ExitUpdateContent DetermineExitUpdateContent(
@@ -1038,11 +1039,11 @@ namespace ColorVision.Update
             if (action == CombinedIncrementalCompletionAction.ApplyApplicationOnly)
             {
                 log.Warn("Plugin packages are incomplete; applying the application update now and leaving plugins for the next update check.");
-                AutoUpdater.RestartIsIncrementApplication(applicationPackagePaths, null);
-                return;
+                pluginPackagePaths = Array.Empty<string>();
             }
 
-            AutoUpdater.RestartIsIncrementApplication(applicationPackagePaths, pluginPackagePaths);
+            AutoUpdater.TryStartIncrementalApplicationUpdate(applicationPackagePaths, pluginPackagePaths,
+                restartApplication: true, allowElevationFallback: true, showErrors: true, historySource: applicationPlan.SourceUrl);
         }
 
         internal static CombinedIncrementalCompletionAction DetermineCombinedIncrementalCompletionAction(

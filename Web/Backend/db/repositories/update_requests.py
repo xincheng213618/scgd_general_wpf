@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from dataclasses import astuple, dataclass
+from itertools import chain, groupby, pairwise
 
 from services.update_history import is_update_device_id
 
@@ -56,3 +57,29 @@ def list_update_requests(get_db, *, machine: str, component_type: str, page: int
         """ + where + " ORDER BY requested_at DESC, id DESC LIMIT ? OFFSET ?",
             [*args, page_size, (page - 1) * page_size]).fetchall()
     return {"items": [dict(row) for row in rows], "page": page, "pageSize": page_size, "total": total}
+
+
+def _app_version_spans(db, device_id: str):
+    rows = db.execute("""
+        SELECT id, requested_at, client_version
+        FROM update_request_log
+        WHERE device_id = ? AND component_type = 'app' AND request_kind = 'check'
+            AND client_version IS NOT NULL AND client_version != ''
+            AND (status BETWEEN 200 AND 299 OR status = 304)
+        ORDER BY requested_at DESC, id DESC
+    """, (device_id,))
+    for version, observations in groupby(rows, key=lambda row: row["client_version"]):
+        latest = earliest = next(observations)
+        for observation in observations:
+            earliest = observation
+        yield {
+            "id": latest["id"],
+            "version": version,
+            "firstReportedAt": earliest["requested_at"],
+            "lastReportedAt": latest["requested_at"],
+        }
+
+
+def app_version_transitions(db, device_id: str):
+    """Yield each observed span with its preceding span, if retained."""
+    return pairwise(chain(_app_version_spans(db, device_id), (None,)))

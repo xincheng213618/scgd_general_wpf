@@ -8,13 +8,15 @@ namespace ColorVision.UI.Tests;
 
 public sealed class RgbCrossPoolingTests
 {
-    // Pooling can connect unrelated source pixels into a small T-shaped candidate.
+    // Pooling can connect unrelated source pixels, and bright rim segments can mimic a candidate.
     // A real extra cross must still make the configured array ambiguous, even if it is dim and single-color.
     [Theory]
     [InlineData("pooled-noise", true)]
+    [InlineData("boundary-arc", true)]
     [InlineData("extra-cross", false)]
     [InlineData("extra-dim-red-cross", false)]
-    public async Task SourceConnectivityRejectsPoolingArtifactsWithoutDiscardingExtraCrosses(string extra, bool expectedValid)
+    [InlineData("boundary-cross", false)]
+    public async Task LocatorRejectsNoiseWithoutDiscardingExtraCrosses(string extra, bool expectedValid)
     {
         const int width = 3204, height = 600, step = 3;
         var data = new byte[width * height * 6];
@@ -40,6 +42,22 @@ public sealed class RgbCrossPoolingTests
             // ..# / ### / ..# / ..# in the locator, but six isolated pixels in the source.
             foreach (var (x, y) in new[] { (2, 0), (0, 1), (1, 1), (2, 1), (2, 2), (2, 3) })
                 Write(60 + x * step + 1, 60 + y * step + 1, 2, 6554);
+        }
+        else if (extra is "boundary-arc" or "boundary-cross")
+        {
+            bool arc = extra == "boundary-arc";
+            for (int y = 0; y < height; y++)
+            {
+                int distance = y - height / 2;
+                int centerX = arc ? 30 + distance * distance / 225 : 145;
+                // Bright middle and dim ends keep the peak envelope away from the image edges.
+                ushort value = Math.Abs(distance) <= 70 ? (ushort)26214 : (ushort)3932;
+                for (int x = centerX - 3; x <= centerX + 3; x++) Write(x, y, 2, value);
+            }
+            if (!arc)
+                for (int y = height / 2 - 3; y <= height / 2 + 3; y++)
+                    for (int x = 55; x <= 235; x++)
+                        Write(x, y, 2, 26214);
         }
         else Cross(120, 80, extra == "extra-dim-red-cross");
         using var image = new AlgorithmImageBuffer(width, height, width * 6, AlgorithmImageFormat.Bgr48, data);

@@ -447,7 +447,7 @@ namespace ColorVision.Update
                     }
 
                     await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(receiptPackagePaths).ConfigureAwait(false);
-                    if (!UpdateIncrementalApplications(packagePaths))
+                    if (!UpdateIncrementalApplications(packagePaths, prepared.SourceUrl))
                         PostToUiThread(() => downloadFailedAction?.Invoke());
                     return;
                 }
@@ -749,7 +749,7 @@ namespace ColorVision.Update
             return availablePackageCount != expectedPackageCount;
         }
 
-        private static bool UpdateIncrementalApplications(IReadOnlyList<string> downloadPaths)
+        private static bool UpdateIncrementalApplications(IReadOnlyList<string> downloadPaths, string sourceUrl)
         {
             ConfigHandler.GetInstance().SaveConfigs();
             return TryStartIncrementalApplicationUpdate(
@@ -757,7 +757,8 @@ namespace ColorVision.Update
                 pluginDownloadPaths: null,
                 restartApplication: true,
                 allowElevationFallback: true,
-                showErrors: true);
+                showErrors: true,
+                historySource: sourceUrl);
         }
 
         private static List<Version> BuildIncrementalUpdateChain(Version currentVersion, Version latestVersion)
@@ -977,7 +978,8 @@ namespace ColorVision.Update
             IEnumerable<string>? pluginDownloadPaths,
             bool restartApplication,
             bool allowElevationFallback,
-            bool showErrors)
+            bool showErrors,
+            string? historySource = null)
         {
             string? tempRoot = null;
             ExitUpdateHandoffState? handoffState = null;
@@ -1080,6 +1082,11 @@ namespace ColorVision.Update
                 ApplicationSnapshotService.Instance.CreateUpdateSnapshotIfEnabled();
                 downloadManagerStopTask.GetAwaiter().GetResult();
 
+                InstalledUpdateHistory? installed = InstalledUpdateHistory.Prepare(handoffState,
+                    UpdateHistoryDeviceIdentity.TryGetConfiguredHistoryEndpoint(historySource), installedPluginsDirectory,
+                    manifestPluginStageDirectory, manifestPluginIds,
+                    applicationPackagePaths.Count == 0 ? null : Path.Combine(stageDirectory, Path.GetFileName(typeof(AutoUpdater).Assembly.Location)),
+                    CurrentVersion);
                 string batchContent = CreateIncrementalUpdateBatch(
                     stageDirectory,
                     tempRoot,
@@ -1089,7 +1096,8 @@ namespace ColorVision.Update
                     handoffState,
                     repairServiceHost: !canUpdateWithoutElevation,
                     restartApplication: restartApplication,
-                    scanProtectionId: scanProtectionId);
+                    scanProtectionId: scanProtectionId,
+                    installed: installed);
                 File.WriteAllText(batchFilePath, batchContent);
 
                 // 设置批处理文件的启动信息
@@ -1202,7 +1210,8 @@ namespace ColorVision.Update
             ExitUpdateHandoffState handoffState,
             bool repairServiceHost,
             bool restartApplication,
-            string? scanProtectionId)
+            string? scanProtectionId,
+            InstalledUpdateHistory? installed = null)
         {
             string executablePath = Path.Combine(programDirectory, executableName);
             StringBuilder sb = new();
@@ -1273,6 +1282,7 @@ namespace ColorVision.Update
             sb.AppendLine();
             sb.AppendLine(":success");
             ExternalUpdateBatchScript.AppendLog(sb, "Application update completed.");
+            installed?.AppendSuccess(sb);
             sb.AppendLine("call :complete_handoff");
             sb.AppendLine("call :schedule_cleanup");
             sb.AppendLine("exit /b 0");

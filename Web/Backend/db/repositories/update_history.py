@@ -1,13 +1,16 @@
-"""Transactional storage and paged lookup of desktop download receipts."""
+"""Transactional storage and paged lookup of desktop updates."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
+from heapq import merge
 from time import time
 
-from services.update_history import UpdateSubmission, is_update_device_id
+from db.repositories.update_requests import app_version_transitions
+from services.update_history import InstalledUpdateSubmission, UpdateSubmission, is_update_device_id, normalize_update_timestamp
 
 
 SUBMIT_WINDOW_SECONDS = 60
@@ -18,6 +21,34 @@ SUBMIT_GLOBAL_LIMIT = 800
 
 class UpdateHistoryConflict(Exception):
     pass
+
+
+def _install_item(row: sqlite3.Row) -> dict:
+    components = json.loads(row["components_json"])
+    for component in components:
+        del component["eventId"]
+    return {"operationId": row["operationId"], "completedAt": row["completedAt"], "components": components}
+
+
+def _timeline_observations(db: sqlite3.Connection, device_id: str, before: str | None):
+    for observed, previous in app_version_transitions(db, device_id):
+        observed_at = normalize_update_timestamp(observed["firstReportedAt"], field="firstReportedAt")
+        if before is not None and observed_at > before:
+            continue
+        if previous:
+            previous_at = normalize_update_timestamp(previous["lastReportedAt"], field="lastReportedAt")
+            candidates = db.execute(
+                """SELECT components_json FROM update_install_history
+                   WHERE device_id = ? AND completed_at > ? AND completed_at <= ?""",
+                (device_id, previous_at, observed_at),
+            )
+            if any(
+                component["componentType"] == "app" and component["fromVersion"] == previous["version"]
+                and component["toVersion"] == observed["version"]
+                for row in candidates for component in json.loads(row["components_json"])
+            ):
+                continue
+        yield observed_at, {"kind": "observed", **observed, "previousVersion": previous["version"] if previous else None}
 
 
 class SqliteUpdateHistoryRepository:
@@ -72,6 +103,54 @@ class SqliteUpdateHistoryRepository:
                 # The batch's current machine label can change between retries.
                 if tuple(previous) != event:
                     raise UpdateHistoryConflict()
+
+    def submit_install(self, device_id: str, submission: InstalledUpdateSubmission) -> None:
+        components = [
+            {"eventId": part.event_id, "componentType": part.component_type, "componentId": part.component_id,
+             "fromVersion": part.from_version, "toVersion": part.to_version}
+            for part in sorted(submission.components, key=lambda part: (part.component_type, part.component_id))
+        ]
+        payload = json.dumps(components, ensure_ascii=False, separators=(",", ":"))
+        with closing(self._connection_factory()) as db, db:
+            inserted = db.execute(
+                """INSERT INTO update_install_history (device_id, operation_id, machine_name, completed_at, components_json)
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(device_id, operation_id) DO NOTHING""",
+                (device_id, submission.operation_id, submission.machine_name, submission.completed_at, payload),
+            )
+            if inserted.rowcount:
+                return
+            previous = db.execute(
+                """SELECT completed_at, components_json FROM update_install_history
+                   WHERE device_id = ? AND operation_id = ?""",
+                (device_id, submission.operation_id),
+            ).fetchone()
+            if tuple(previous) != (submission.completed_at, payload):
+                raise UpdateHistoryConflict()
+
+    def query_timeline(self, device_id: str, page: int, page_size: int, *, before: str | None = None) -> dict:
+        where = "WHERE device_id = ?"
+        parameters = [device_id]
+        if before is not None:
+            where += " AND completed_at <= ?"
+            parameters.append(before)
+        offset = (page - 1) * page_size
+        total = 0
+        items = []
+        with closing(self._connection_factory()) as db:
+            db.execute("BEGIN")
+            rows = db.execute(
+                f"""SELECT operation_id AS operationId, completed_at AS completedAt, components_json
+                    FROM update_install_history {where}
+                    ORDER BY completed_at DESC, operation_id DESC""",
+                parameters,
+            )
+            installs = ((row["completedAt"], {"kind": "installed", **_install_item(row)}) for row in rows)
+            timeline = merge(installs, _timeline_observations(db, device_id, before), key=lambda entry: entry[0], reverse=True)
+            for total, (_, item) in enumerate(timeline, start=1):
+                if offset < total <= offset + page_size:
+                    items.append(item)
+        return {"items": items, "total": total, "page": page, "pageSize": page_size}
 
     def query(self, machine: str, component_type: str, page: int, page_size: int, *, before: str | None = None) -> dict:
         filters = []

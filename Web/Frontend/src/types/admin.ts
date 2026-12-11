@@ -56,6 +56,23 @@ export interface DeviceUpdateHistoryQuery {
   before?: string
 }
 
+export interface DeviceReportedAppVersion {
+  id: number
+  version: string
+  previousVersion: string | null
+  firstReportedAt: string
+  lastReportedAt: string
+}
+
+export interface DeviceInstalledUpdate {
+  kind: 'installed'
+  operationId: string
+  completedAt: string
+  components: Pick<DeviceUpdateHistoryItem, 'componentType' | 'componentId' | 'fromVersion' | 'toVersion'>[]
+}
+
+export type DeviceUpdateTimelineItem = DeviceInstalledUpdate | (DeviceReportedAppVersion & { kind: 'observed' })
+
 export interface DeviceUpdateRequestItem {
   id: number
   requestedAt: string

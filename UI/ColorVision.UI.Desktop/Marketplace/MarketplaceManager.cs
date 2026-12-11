@@ -465,7 +465,9 @@ namespace ColorVision.UI.Desktop.Marketplace
 
             await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(packagePaths, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            await Application.Current!.Dispatcher.InvokeAsync(() => PluginUpdater.UpdatePlugin(packagePaths.ToArray()));
+            Uri? endpoint = UpdateHistoryDeviceIdentity.TryGetConfiguredHistoryEndpoint(plan.SourceUrl);
+            await Application.Current!.Dispatcher.InvokeAsync(() =>
+                PluginUpdater.UpdatePluginFromSource("-c MenuPluginManager", endpoint, packagePaths.ToArray()));
         }
 
         public void Restart()

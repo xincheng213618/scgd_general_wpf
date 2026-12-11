@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 namespace ColorVision.UI.Tests
 {
@@ -72,6 +73,63 @@ namespace ColorVision.UI.Tests
 
             Assert.NotEqual(0, result.ExitCode);
             Assert.Equal("not a directory", File.ReadAllText(invalidTarget));
+            Assert.True(await WaitForDirectoryDeletionAsync(tempRoot));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task CombinedBatchPublishesOneDurableReceiptOnlyAfterSuccessfulReplacement(bool success)
+        {
+            string tempRoot = Path.Combine(_rootDirectory, "receipt stage %CACHE%! &");
+            string stage = Path.Combine(tempRoot, "ColorVision");
+            string target = Path.Combine(_rootDirectory, "receipt target");
+            string state = Path.Combine(_rootDirectory, "receipt state %CACHE%! &");
+            Directory.CreateDirectory(stage);
+            string stagedPlugins = Path.Combine(tempRoot, "ManifestPlugins");
+            string stagedPlugin = Path.Combine(stagedPlugins, "ProjectKB");
+            Directory.CreateDirectory(stagedPlugin);
+            File.WriteAllText(Path.Combine(stagedPlugin, "manifest.json"), """{"id":"ProjectKB","version":"1.4.6.32"}""");
+            string installedPlugins = Path.Combine(target, "Plugins");
+            if (success)
+            {
+                string installedPlugin = Path.Combine(installedPlugins, "ProjectKB");
+                Directory.CreateDirectory(installedPlugin);
+                File.WriteAllText(Path.Combine(installedPlugin, "manifest.json"), """{"id":"ProjectKB","version":"1.4.6.31"}""");
+            }
+            else
+                File.WriteAllText(target, "cannot replace a file with a directory");
+
+            string assembly = Path.Combine(stage, "ColorVision.dll");
+            File.Copy(typeof(AutoUpdater).Assembly.Location, assembly);
+            var handoff = new ExitUpdateHandoffState(Path.Combine(state, "update.pending"), Path.Combine(state, "reopen.requested"),
+                Guid.NewGuid().ToString("N"), tempRoot);
+            Uri? endpoint = UpdateHistoryDeviceIdentity.TryGetConfiguredHistoryEndpoint(ColorVision.UI.Marketplace.MarketplaceConfig.DefaultServiceBaseUrl);
+            InstalledUpdateHistory? installed = InstalledUpdateHistory.Prepare(handoff, endpoint,
+                installedPlugins, stagedPlugins, ["ProjectKB"], assembly, new Version(1, 4, 18, 100));
+            Assert.NotNull(installed);
+            string pending = Path.Combine(state, "PendingInstalls", handoff.LaunchToken + ".json");
+            Assert.False(File.Exists(pending));
+            File.SetLastWriteTimeUtc(Path.Combine(tempRoot, "installed-update.json"), DateTime.UtcNow.AddMinutes(-1));
+
+            string batchPath = Path.Combine(tempRoot, "update.bat");
+            File.WriteAllText(batchPath, BuildApplicationBatch(stage, tempRoot, target, "unused.exe", restartApplication: false, installed: installed),
+                new UTF8Encoding(false));
+            DateTime started = DateTime.UtcNow;
+            BatchResult result = await RunBatchAsync(batchPath, workingDirectory: tempRoot);
+
+            Assert.Equal(success, result.ExitCode == 0);
+            Assert.Equal(success, File.Exists(pending));
+            if (success)
+            {
+                var receipt = JsonSerializer.Deserialize<PendingInstalledUpdate>(File.ReadAllText(pending));
+                Assert.NotNull(receipt);
+                Assert.Equal(Guid.ParseExact(handoff.LaunchToken, "N"), receipt.OperationId);
+                Assert.Collection(receipt.Components,
+                    app => Assert.Equal(("ColorVision", "1.4.18.100"), (app.ComponentId, app.FromVersion)),
+                    plugin => Assert.Equal(("ProjectKB", "1.4.6.31", "1.4.6.32"), (plugin.ComponentId, plugin.FromVersion, plugin.ToVersion)));
+                Assert.True(File.GetLastWriteTimeUtc(pending) >= started);
+            }
             Assert.True(await WaitForDirectoryDeletionAsync(tempRoot));
         }
 
@@ -497,7 +555,8 @@ namespace ColorVision.UI.Tests
             bool repairServiceHost = false,
             bool restartApplication = true,
             int originalProcessId = 999999,
-            string? scanProtectionId = null)
+            string? scanProtectionId = null,
+            InstalledUpdateHistory? installed = null)
         {
             MethodInfo method = typeof(AutoUpdater).GetMethod(
                 "CreateIncrementalUpdateBatch",
@@ -520,7 +579,8 @@ namespace ColorVision.UI.Tests
                 handoffState,
                 repairServiceHost,
                 restartApplication,
-                scanProtectionId])!);
+                scanProtectionId,
+                installed])!);
         }
 
         // Keep the production cleanup delay: its detached process must outlive the parent batch.

@@ -148,7 +148,10 @@ namespace ColorVision.UI.Plugins
         /// <param name="downloadPaths">Full paths to the downloaded plugin ZIP files.</param>
         public static void UpdatePlugin(params string[] downloadPaths) => UpdatePluginWithRestartArguments("-c MenuPluginManager", downloadPaths);
 
-        public static void UpdatePluginWithRestartArguments(string? restartArguments, params string[] downloadPaths)
+        public static void UpdatePluginWithRestartArguments(string? restartArguments, params string[] downloadPaths) =>
+            UpdatePluginFromSource(restartArguments, null, downloadPaths);
+
+        internal static void UpdatePluginFromSource(string? restartArguments, Uri? historyEndpoint, params string[] downloadPaths)
         {
             if (downloadPaths == null || downloadPaths.Length == 0) return;
 
@@ -201,6 +204,8 @@ namespace ColorVision.UI.Plugins
                     PluginRecoveryBackupService.Instance.EnsureCurrentVersionBackup(pluginId, targetPluginDirectory);
                 }
 
+                InstalledUpdateHistory? installed = InstalledUpdateHistory.Prepare(handoffState, historyEndpoint,
+                    programPluginsDirectory, stagingRoot, stagingPlan.ManifestPluginIds);
                 GenerateBatchFile(
                     batchFilePath: batchFilePath,
                     baseDir: baseDir,
@@ -209,7 +214,8 @@ namespace ColorVision.UI.Plugins
                     handoffState: handoffState,
                     restartArguments: restartArguments,
                     manifestPluginIds: stagingPlan.ManifestPluginIds,
-                    legacyStageDirectory: stagingPlan.HasLegacyPackages ? legacyStagingRoot : null
+                    legacyStageDirectory: stagingPlan.HasLegacyPackages ? legacyStagingRoot : null,
+                    installed: installed
                 );
 
                 // 6. 启动批处理（管理员权限：如果安装在 Program Files 下）
@@ -805,7 +811,8 @@ namespace ColorVision.UI.Plugins
             ExitUpdateHandoffState handoffState,
             string? restartArguments = "-c MenuPluginManager",
             IReadOnlyList<string>? manifestPluginIds = null,
-            string? legacyStageDirectory = null
+            string? legacyStageDirectory = null,
+            InstalledUpdateHistory? installed = null
         )
         {
             if (string.IsNullOrWhiteSpace(batchFilePath))
@@ -921,6 +928,7 @@ namespace ColorVision.UI.Plugins
             }
 
             ExternalUpdateBatchScript.AppendLog(sb, "Plugin update completed.");
+            installed?.AppendSuccess(sb);
             sb.AppendLine();
 
             sb.AppendLine(Properties.Resources.EchoUpdateComplete);

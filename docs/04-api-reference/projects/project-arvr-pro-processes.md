@@ -115,7 +115,7 @@ W255 和按 Key 亮色度的 **显示配置** 提供独立的 **亮度均匀性�
 
 **输出Key** 默认 `RgbCross`，用于 CSV 分组和 `ObjectiveTestResult.DynamicRgbCrossResults`。不同画面用不同 Key，相同 Key 以本次结果替换，解析失败也会写入 `DATA_ERROR`。历史导出沿用快照中的 Key。
 
-通用 artifact JSON 的算法 ID 为 `colorvision.display.rgb-cross-registration`。算法版本 `1.1.0` / `1.2.0` / `1.3.0` 读取 `RGB-cross-separation` 与 `rgb-cross-regions`，`1.4.0` / `1.5.0` / `1.6.0` / `1.6.2` 读取结构化测量并核对算法版本与执行标识。其他算法版本及现场验证脚本的 `measurements.json` 不接受。
+通用 artifact JSON 的算法 ID 为 `colorvision.display.rgb-cross-registration`。存在 `rgb-cross-measurement` 时按其 `schemaVersion` 读取结构化测量并核对执行标识。旧导出使用 `RGB-cross-separation` 与 `rgb-cross-regions`。算法版本用于记录测量来源。现场验证脚本的 `measurements.json` 不支持导入。
 
 当前对接 schema `1.2.0` 见十字 RGB 的导出契约。项目继续接受 3×3 `1.0.0` 和可变布局 `1.1.0`，旧结果从通道几何推导 R-G、B-G。结果快照固定布局，判定按配置点数核对完整性。`capabilityProfile` 仅标识测量能力。 [十字 RGB 导出契约](../algorithms/detectors/rgb-cross.md)
 

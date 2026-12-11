@@ -23,7 +23,7 @@ namespace ColorVision.UI.Desktop.Marketplace
         public string? SourceUrl { get; init; }
     }
 
-    internal sealed record MarketplacePreparedPackage(string Path, OfflinePackageReceipt? OfflineReceipt = null);
+    internal sealed record MarketplacePreparedPackage(string Path, OfflinePackageReceipt? OfflineReceipt = null, Uri? HistoryEndpoint = null);
 
     public interface IMarketplacePackageClient
     {
@@ -45,6 +45,9 @@ namespace ColorVision.UI.Desktop.Marketplace
     public interface IMarketplacePackageInstaller
     {
         void Install(string? restartArguments, params string[] packagePaths);
+
+        void InstallFromSource(string? restartArguments, Uri? historyEndpoint, params string[] packagePaths) =>
+            Install(restartArguments, packagePaths);
     }
 
     public interface IMarketplacePackageUi
@@ -110,6 +113,11 @@ namespace ColorVision.UI.Desktop.Marketplace
         public void Install(string? restartArguments, params string[] packagePaths)
         {
             PluginUpdater.UpdatePluginWithRestartArguments(restartArguments, packagePaths);
+        }
+
+        public void InstallFromSource(string? restartArguments, Uri? historyEndpoint, params string[] packagePaths)
+        {
+            PluginUpdater.UpdatePluginFromSource(restartArguments, historyEndpoint, packagePaths);
         }
     }
 
@@ -298,18 +306,22 @@ namespace ColorVision.UI.Desktop.Marketplace
         }
 
         public async Task<string?> EnsurePackageAvailableAsync(MarketplacePackageRequest request, bool showFailureDialog = true, CancellationToken cancellationToken = default)
+            => (await PrepareSinglePackageAsync(request, showFailureDialog, cancellationToken).ConfigureAwait(false))?.Path;
+
+        private async Task<MarketplacePreparedPackage?> PrepareSinglePackageAsync(MarketplacePackageRequest request,
+            bool showFailureDialog, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
             cancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(_ui.DownloadDirectory);
 
             var (cached, download) = await PreparePackageAsync(request, showFailureDialog, cancellationToken).ConfigureAwait(false);
-            if (cached != null) return cached.Path;
+            if (cached != null) return cached;
             if (download == null) return null;
 
             cancellationToken.ThrowIfCancellationRequested();
             _ui.ShowDownloadWindow();
-            return (await StartDownloadAsync(download, showFailureDialog, cancellationToken).ConfigureAwait(false))?.Path;
+            return await StartDownloadAsync(download, showFailureDialog, cancellationToken).ConfigureAwait(false);
         }
 
         public async Task<IReadOnlyList<string>> EnsurePackagesAvailableAsync(IEnumerable<MarketplacePackageRequest> requests, bool showFailureDialog = false, bool showDownloadWindow = true, CancellationToken cancellationToken = default)
@@ -380,7 +392,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             if (existingFile != null)
             {
                 log.Info($"Marketplace package cache hit: {request.PluginId} v{request.Version} -> {existingFile}");
-                return (new MarketplacePreparedPackage(existingFile), null);
+                return (new MarketplacePreparedPackage(existingFile, HistoryEndpoint: download.HistoryEndpoint), null);
             }
 
             MoveInvalidPreferredPackageToRecovery(request);
@@ -483,9 +495,11 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public async Task<bool> InstallPackageAsync(MarketplacePackageRequest request, string? restartArguments = null, CancellationToken cancellationToken = default)
         {
-            string? packagePath = await EnsurePackageAvailableAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(packagePath))
+            MarketplacePreparedPackage? package = await PrepareSinglePackageAsync(request, showFailureDialog: true,
+                cancellationToken).ConfigureAwait(false);
+            if (package == null || string.IsNullOrWhiteSpace(package.Path))
                 return false;
+            string packagePath = package.Path;
 
             cancellationToken.ThrowIfCancellationRequested();
             MarketplacePackagePreflight preflight = MarketplacePackagePreflightReader.Read(packagePath, request);
@@ -497,7 +511,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
             await UpdateDownloadHistory.WaitForPackageDeliveriesAsync([packagePath], cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            _installer.Install(restartArguments, packagePath);
+            _installer.InstallFromSource(restartArguments, package.HistoryEndpoint, packagePath);
             return true;
         }
 
@@ -528,20 +542,22 @@ namespace ColorVision.UI.Desktop.Marketplace
             try
             {
                 List<MarketplacePackageRequest> distinctRequests = GetDistinctRequests(requests);
-                IReadOnlyList<string> packagePaths = await EnsurePackagesAvailableAsync(distinctRequests, cancellationToken: cancellationToken).ConfigureAwait(false);
-                if (packagePaths.Count == 0)
+                IReadOnlyList<MarketplacePreparedPackage> packages = await PreparePackagesAsync(distinctRequests,
+                    showFailureDialog: false, showDownloadWindow: true, cancellationToken).ConfigureAwait(false);
+                if (packages.Count == 0)
                 {
                     RunOnUIThread(() => onEmpty?.Invoke());
                     return;
                 }
 
-                if (packagePaths.Count != distinctRequests.Count)
+                if (packages.Count != distinctRequests.Count)
                 {
-                    log.Warn($"Marketplace background batch install aborted: expected {distinctRequests.Count} packages, got {packagePaths.Count}.");
+                    log.Warn($"Marketplace background batch install aborted: expected {distinctRequests.Count} packages, got {packages.Count}.");
                     RunOnUIThread(() => onEmpty?.Invoke());
                     return;
                 }
 
+                string[] packagePaths = packages.Select(package => package.Path).ToArray();
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!TryValidateBatchInstall(packagePaths, distinctRequests))
                 {
@@ -551,7 +567,9 @@ namespace ColorVision.UI.Desktop.Marketplace
 
                 await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(packagePaths, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                _installer.Install(restartArguments, packagePaths.ToArray());
+                Uri? endpoint = packages[0].HistoryEndpoint;
+                _installer.InstallFromSource(restartArguments, packages.All(package => Equals(package.HistoryEndpoint, endpoint)) ? endpoint : null,
+                    packagePaths);
             }
             catch (OperationCanceledException)
             {
@@ -711,7 +729,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                 {
                     if (networkTransfer)
                         await RecordVerifiedPluginDownloadAsync(download, completedPath).ConfigureAwait(false);
-                    return new MarketplacePreparedPackage(completedPath);
+                    return new MarketplacePreparedPackage(completedPath, HistoryEndpoint: download.HistoryEndpoint);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

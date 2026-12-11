@@ -341,6 +341,14 @@ public sealed partial class DisplayMetrologyProvider
                     if (signal[y * width + x] >= level)
                     { left = Math.Min(left, x); top = Math.Min(top, y); right = Math.Max(right, x + 1); bottom = Math.Max(bottom, y + 1); }
             if (right - left < 3 || bottom - top < 3) continue;
+            bool spansSearch = (footprint.X == 0 && footprint.Right == width)
+                || (footprint.Y == 0 && footprint.Bottom == height);
+            bool peakIsInterior = left > 0 && top > 0 && right < width && bottom < height;
+            // A curved rim can cross the whole search area at the noise floor while
+            // only its interior highlights enter the peak envelope. Keep candidates
+            // with straight-arm support and leave clipped peak envelopes diagnosable.
+            if (spansSearch && peakIsInterior && !HasCrossArmSupport(signal, width, footprint, locatorFloor, token))
+                continue;
             Rect sourceFootprint = new(footprint.X * step, footprint.Y * step,
                 Math.Min(footprint.Width * step, sourceWidth - footprint.X * step),
                 Math.Min(footprint.Height * step, sourceHeight - footprint.Y * step));
@@ -399,6 +407,28 @@ public sealed partial class DisplayMetrologyProvider
                 slots[r * p.Columns + c] = slot;
             }
         return slots;
+    }
+
+    private static bool HasCrossArmSupport(float[] signal, int width, Rect footprint, double floor, CancellationToken token)
+    {
+        // Require at least one scanline to cover a quarter of its span at the locator floor.
+        // A true arm can be dim or interrupted, so count support without requiring continuity.
+        int minimumRowSupport = (footprint.Width + 3) / 4;
+        int minimumColumnSupport = (footprint.Height + 3) / 4;
+        var columnSupport = new int[footprint.Width];
+        for (int y = footprint.Y; y < footprint.Bottom; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            int rowSupport = 0;
+            int offset = y * width + footprint.X;
+            for (int x = 0; x < footprint.Width; x++)
+            {
+                if (signal[offset + x] < floor) continue;
+                if (++rowSupport >= minimumRowSupport || ++columnSupport[x] >= minimumColumnSupport)
+                    return true;
+            }
+        }
+        return false;
     }
 
     private static bool HasSourceCrossComponent(AlgorithmImageBuffer input, Rect footprint, double floor, double exponent, CancellationToken token)

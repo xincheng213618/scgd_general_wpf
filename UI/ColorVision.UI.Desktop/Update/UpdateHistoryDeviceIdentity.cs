@@ -87,9 +87,9 @@ public static class UpdateHistoryDeviceIdentity
     internal static bool IsConfiguredHistoryEndpoint(Uri endpoint) => MarketplaceConfig.ServiceBaseUrls.Any(source =>
         TryGetHistoryEndpoint(source) is Uri configured && configured.Equals(endpoint));
 
-    internal static Uri? TryGetConfiguredHistoryEndpoint(string source)
+    public static Uri? TryGetConfiguredHistoryEndpoint(string? source)
     {
-        Uri? endpoint = TryGetHistoryEndpoint(source);
+        Uri? endpoint = source == null ? null : TryGetHistoryEndpoint(source);
         return endpoint != null && IsConfiguredHistoryEndpoint(endpoint) ? endpoint : null;
     }
 

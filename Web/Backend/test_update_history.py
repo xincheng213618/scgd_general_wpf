@@ -80,6 +80,14 @@ class UpdateHistoryTests(unittest.TestCase):
             headers={"X-Update-Device-Key": key, **(headers or {})},
         )
 
+    def submit_install(self, operation_id, *components, key=DEVICE_KEY, machine="UNIT-PC", **extra):
+        return self.client.post(
+            UPDATE_HISTORY_PATH,
+            json={"machineName": machine, "kind": "installed", "operationId": operation_id,
+                  "components": list(components), **extra},
+            headers={"X-Update-Device-Key": key},
+        )
+
     def query(self, path=ADMIN_PATH, **query_string):
         response = self.client.get(path, headers=self.history_headers, query_string=query_string)
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
@@ -88,10 +96,11 @@ class UpdateHistoryTests(unittest.TestCase):
 
     def record_request(
         self, device_id, requested_at, *, machine=None, component="app", client_version=None, source_hint=None,
+        kind="check", status=200,
     ):
         event = UpdateRequestEvent(
             requested_at, requested_at[:10], source_hint, device_id, machine, component,
-            "ColorVision" if component == "app" else "Fixture.Plugin", "check", client_version, "9.8.7", 200,
+            "ColorVision" if component == "app" else "Fixture.Plugin", kind, client_version, "9.8.7", status,
         )
         with closing(self.ctx.get_db()) as db, db:
             write_update_request(db, event)
@@ -155,6 +164,144 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual({row["toVersion"] for row in items}, {"1.4.18.80", "1.4.18.81"})
         self.assertEqual({row["machineName"] for row in items}, {"OLD-PC"})
         self.assertEqual(len({row["deviceId"] for row in items}), 2)
+
+    def test_installed_operations_are_atomic_retryable_and_independent_of_downloads(self):
+        operation = str(uuid4())
+        older_operation = str(uuid4())
+        app = self.event()
+        plugin = self.event(componentType="plugin", componentId="Fixture.Plugin", fromVersion=None, toVersion="3.1")
+        old_plugin = self.event(componentType="plugin", componentId="Fixture.Plugin", fromVersion="2.0",
+                                toVersion="3.0", updatedAt="2026-12-10T04:00:00Z")
+        sent = self.submit_install(operation, app, plugin, machine="INSTALL-PC")
+        self.assertEqual(sent.status_code, 200)
+        self.assertEqual(sent.json, {"accepted": 2})
+        retry = self.submit_install(operation.upper(), plugin, app, machine="RETRY-PC")
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(retry.json, sent.json)
+        self.assertEqual(self.submit_install(operation, app).status_code, 409)
+        self.assertEqual(self.submit_install(operation, app, {**plugin, "toVersion": "3.2"}).status_code, 409)
+        self.assertEqual(self.submit_install(older_operation, old_plugin, machine="INSTALL-PC").status_code, 200)
+        self.assertEqual(self.submit_install(operation, app, key=SECOND_DEVICE_KEY, machine="INSTALL-PC").status_code, 200)
+        device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+        page = {"view": "timeline", "machine": device_id.upper(), "pageSize": 1}
+        first = self.query(**page, page=1)
+        self.assertEqual(first["total"], 2)
+        self.assertEqual(first["items"], [{
+            "kind": "installed", "operationId": operation, "completedAt": "2026-12-10T04:00:01.1234567Z",
+            "components": [
+                {"componentType": "app", "componentId": "ColorVision", "fromVersion": "1.4.18.79",
+                 "toVersion": "1.4.18.80"},
+                {"componentType": "plugin", "componentId": "Fixture.Plugin", "fromVersion": None, "toVersion": "3.1"},
+            ],
+        }])
+        self.assertEqual(self.query(**page, page=2)["items"][0]["operationId"], older_operation)
+        self.assertEqual(self.query(**page, page=3)["items"], [])
+        self.assertEqual(self.query(machine=device_id)["total"], 0)
+        summary = self.query(DEVICES_PATH, machine=device_id)["items"][0]
+        self.assertEqual(summary["machineName"], "INSTALL-PC")
+        self.assertEqual((summary["downloadCount"], summary["requestCount"]), (0, 0))
+        self.assertEqual(self.query(DEVICES_PATH, machine="INSTALL-PC", machineMatch="exact")["total"], 2)
+
+    def test_installed_report_validation_and_history_permissions(self):
+        operation = str(uuid4())
+        event = self.event()
+        plugin = self.event(componentType="plugin", componentId="Fixture.Plugin")
+        self.assertEqual(self.submit_install(operation, event, key="").status_code, 401)
+        for operation_id, components, extra in (
+            ("not-a-uuid", [event], {}),
+            (operation, [], {}),
+            (operation, [event], {"events": [event]}),
+            (operation, [event, {**plugin, "updatedAt": "2026-12-10T04:05:00Z"}], {}),
+            (operation, [event, {**plugin, "eventId": event["eventId"]}], {}),
+            (operation, [event, {**event, "eventId": str(uuid4())}], {}),
+            (operation, [{**event, "fromVersion": DEVICE_KEY}], {}),
+        ):
+            with self.subTest(operation_id=operation_id, component_count=len(components), extra=extra):
+                self.assertEqual(self.submit_install(operation_id, *components, **extra).status_code, 400)
+        device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+        params = {"view": "timeline", "machine": device_id}
+        self.assertEqual(self.client.get(ADMIN_PATH, query_string=params).status_code, 401)
+        for invalid in ({"machine": "UNIT-PC"}, {"view": "unknown"}, {"componentType": "plugin"}):
+            result = self.client.get(
+                ADMIN_PATH, headers=self.history_headers, query_string={**params, **invalid},
+            )
+            self.assertEqual(result.status_code, 400)
+        self.assertEqual(self.query(**params)["total"], 0)
+        components = [
+            self.event(componentType="plugin", componentId=f"Fixture.Plugin{index}")
+            for index in range(51)
+        ]
+        installed = self.submit_install(operation, *components)
+        self.assertEqual(installed.status_code, 200)
+        self.assertEqual(installed.json["accepted"], 51)
+        [row] = self.query(**params)["items"]
+        self.assertEqual(len(row["components"]), 51)
+
+    def test_timeline_observed_runs_ignore_nonobservations_and_preserve_same_time_rollback(self):
+        device_id = "a" * 64
+        for at, version, details in (
+            ("01:08:00", "1.4.18.108", {}),
+            ("01:39:00", "1.4.18.108", {"status": 304}),
+            ("02:01:00", "1.4.18.109", {"component": "plugin"}),
+            ("02:02:00", "1.4.18.109", {"kind": "full"}),
+            ("02:03:00", "1.4.18.109", {"status": 500}),
+            ("02:04:00", None, {}),
+            ("10:23:00", "1.4.18.110", {}),
+            ("10:25:00", "1.4.18.110", {"status": 304}),
+            ("10:25:00", "1.4.18.108", {}),
+        ):
+            self.record_request(device_id, f"2026-12-11T{at}+00:00", client_version=version, **details)
+        self.record_request("b" * 64, "2026-12-11T02:00:00+00:00", client_version="1.4.18.109")
+        params = {"machine": device_id.upper(), "view": "timeline", "pageSize": 1}
+        expected = (
+            ("1.4.18.108", "1.4.18.110", "10:25:00", "10:25:00"),
+            ("1.4.18.110", "1.4.18.108", "10:23:00", "10:25:00"),
+            ("1.4.18.108", None, "01:08:00", "01:39:00"),
+        )
+        for page, (version, previous, first, last) in enumerate(expected, start=1):
+            with self.subTest(page=page):
+                result = self.query(**params, page=page)
+                self.assertEqual(result["total"], 3)
+                [item] = result["items"]
+                self.assertEqual((item["kind"], item["version"], item["previousVersion"]), ("observed", version, previous))
+                self.assertEqual(item["firstReportedAt"], f"2026-12-11T{first}+00:00")
+                self.assertEqual(item["lastReportedAt"], f"2026-12-11T{last}+00:00")
+
+    def test_timeline_collapses_only_matching_installs_before_runtime_observation(self):
+        device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+        for reported_at, version in (
+            ("09:00", "1.4.18.108"),
+            ("09:30", "1.4.18.108"),
+            ("10:03", "1.4.18.110"),
+            ("10:08", "1.4.18.110"),
+            ("10:10", "1.4.18.107"),
+        ):
+            self.record_request(device_id, f"2026-12-11T{reported_at}:00+00:00", client_version=version)
+        match = str(uuid4())
+        plugin = str(uuid4())
+        too_late = str(uuid4())
+        for operation, event in (
+            (match, self.event(fromVersion="1.4.18.108", toVersion="1.4.18.110",
+                               updatedAt="2026-12-11T18:03:00+08:00")),
+            (plugin, self.event(componentType="plugin", componentId="Fixture.Plugin",
+                                fromVersion="1.4.18.110", toVersion="1.4.18.107", updatedAt="2026-12-11T10:09:00Z")),
+            (too_late, self.event(fromVersion="1.4.18.110", toVersion="1.4.18.107",
+                                  updatedAt="2026-12-11T10:10:00.0000001Z")),
+        ):
+            self.assertEqual(self.submit_install(operation, event).status_code, 200)
+        query = {"view": "timeline", "machine": device_id, "pageSize": 2}
+        newest, second, third = (self.query(**query, page=page) for page in range(1, 4))
+        self.assertEqual([page["total"] for page in (newest, second, third)], [5, 5, 5])
+        self.assertEqual(newest["items"][0]["operationId"], too_late)
+        observed_change = newest["items"][1]
+        self.assertEqual((observed_change["kind"], observed_change["previousVersion"], observed_change["version"]),
+                         ("observed", "1.4.18.110", "1.4.18.107"))
+        self.assertEqual([item["operationId"] for item in second["items"]], [plugin, match])
+        baseline = third["items"][0]
+        self.assertEqual((baseline["kind"], baseline["previousVersion"], baseline["version"]),
+                         ("observed", None, "1.4.18.108"))
+        self.assertEqual(baseline["firstReportedAt"], "2026-12-11T09:00:00+00:00")
+        self.assertEqual(baseline["lastReportedAt"], "2026-12-11T09:30:00+00:00")
 
     def test_machine_aliases_literal_search_and_stable_pagination(self):
         version = "1.4.18.80"

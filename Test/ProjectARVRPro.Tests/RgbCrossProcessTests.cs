@@ -26,13 +26,10 @@ public sealed class RgbCrossProcessTests
     }
     private static JObject Box(double x, double y, double w, double h) => new() { ["x"] = x, ["y"] = y, ["width"] = w, ["height"] = h };
 
-    [Theory]
-    [InlineData("1.4.0")]
-    [InlineData("1.5.0")]
-    [InlineData("1.6.0")]
-    [InlineData("1.6.2")]
-    public void StructuredExportKeepsMultiPeakMeasurementAndWarning(string version)
+    [Fact]
+    public void StructuredExportKeepsMultiPeakMeasurementAndWarning()
     {
+        const string version = "1.6.3";
         var json = Measurement();
         json["algorithm"]!["version"] = version;
         json["points"]![0]!["warnings"] = new JArray("B:multiple_arm_bands");
@@ -304,7 +301,13 @@ public sealed class RgbCrossProcessTests
             Assert.Equal(9, parsed.Points.Count); Assert.All(parsed.Points, p => Assert.True(p.Valid));
             var unknownVersion = JObject.Parse(exportedJson);
             unknownVersion["algorithmVersion"] = "99.0.0";
-            Assert.Equal("不支持的十字算法版本。", Assert.Throws<InvalidDataException>(() => RgbCrossResultParser.Parse(unknownVersion.ToString())).Message);
+            Assert.Equal(result.AlgorithmVersion.ToString(), RgbCrossResultParser.Parse(unknownVersion.ToString()).AlgorithmVersion);
+            var measurement = unknownVersion["artifacts"]!.Single(a => a.Value<string>("name") == "rgb-cross-measurement")["data"]!;
+            measurement["algorithm"]!["version"] = "99.0.0";
+            var parsedNewVersion = RgbCrossResultParser.Parse(unknownVersion.ToString());
+            Assert.Equal("99.0.0", parsedNewVersion.AlgorithmVersion);
+            Assert.Equal(9, parsedNewVersion.Points.Count);
+            Assert.All(parsedNewVersion.Points, p => Assert.True(p.Valid));
             File.Delete(path);
             ColorVision.ImageEditor.Algorithms.RgbCrossMeasurementExporter.Export(result, path);
             parsed = RgbCrossResultParser.Parse(File.ReadAllText(path));

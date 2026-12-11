@@ -82,10 +82,55 @@ public sealed class UpdateDownloadHistoryTests : IDisposable
         }));
 
         var batch = UpdateDownloadHistory.ReadPending(_directory).ToArray();
-        Assert.False(await UpdateDownloadHistory.SendBatchAsync(client, endpoint, key, "TEST-CV", batch));
+        Assert.Equal(UpdateHistorySubmissionResult.Deferred, await UpdateDownloadHistory.SendBatchAsync(client, endpoint, key, "TEST-CV", batch));
         Assert.Equal(receipt, Assert.Single(UpdateDownloadHistory.ReadPending(_directory)).Receipt);
-        Assert.True(await UpdateDownloadHistory.SendBatchAsync(client, endpoint, key, "TEST-CV", batch));
+        Assert.Equal(UpdateHistorySubmissionResult.Accepted, await UpdateDownloadHistory.SendBatchAsync(client, endpoint, key, "TEST-CV", batch));
         Assert.Empty(UpdateDownloadHistory.ReadPending(_directory));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "{\"code\":\"invalid_update_history\",\"error\":\"events must contain between 1 and 50 entries\"}", false)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, "", true)]
+    [InlineData(HttpStatusCode.TooManyRequests, "", false)]
+    public async Task InstalledOperationCanRetryWithTheSameComponentsAndCompletionTime(HttpStatusCode rejection, string responseBody, bool permanent)
+    {
+        Uri endpoint = new("https://updates.example.test/api/app/update-history");
+        var receipt = new PendingInstalledUpdate(endpoint, Guid.NewGuid(),
+        [
+            new(Guid.NewGuid(), "app", "ColorVision", "1.4.18.108", "1.4.18.110"),
+            new(Guid.NewGuid(), "plugin", "ProjectKB", "1.4.6.31", "1.4.6.32"),
+        ]);
+        string path = Path.Combine(_directory, receipt.OperationId.ToString("N") + ".json");
+        File.WriteAllText(path, JsonSerializer.Serialize(receipt));
+        DateTime completedAt = new(2026, 12, 11, 10, 22, 51, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(path, completedAt);
+        byte[]? firstBody = null;
+        using HttpClient client = new(new StubHandler(async request =>
+        {
+            byte[] body = await request.Content!.ReadAsByteArrayAsync();
+            using JsonDocument document = JsonDocument.Parse(body);
+            JsonElement payload = document.RootElement;
+            Assert.Equal("installed", payload.GetProperty("kind").GetString());
+            Assert.Equal(receipt.OperationId, payload.GetProperty("operationId").GetGuid());
+            Assert.False(payload.TryGetProperty("events", out _));
+            var components = payload.GetProperty("components").EnumerateArray().ToArray();
+            Assert.Equal(receipt.Components.Select(item => item.EventId), components.Select(item => item.GetProperty("eventId").GetGuid()));
+            Assert.All(components, item => Assert.Equal(completedAt, item.GetProperty("updatedAt").GetDateTime()));
+            if (firstBody == null)
+            {
+                firstBody = body;
+                return new HttpResponseMessage(rejection) { Content = new StringContent(responseBody) };
+            }
+            Assert.Equal(firstBody, body);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"accepted\":2}") };
+        }));
+
+        Assert.Equal(permanent ? UpdateHistorySubmissionResult.Rejected : UpdateHistorySubmissionResult.Deferred,
+            await UpdateDownloadHistory.SendInstalledAsync(client, endpoint, "device-write-key", "TEST-CV", path, receipt));
+        Assert.True(File.Exists(path));
+        Assert.Equal(UpdateHistorySubmissionResult.Accepted,
+            await UpdateDownloadHistory.SendInstalledAsync(client, endpoint, "device-write-key", "TEST-CV", path, receipt));
+        Assert.False(File.Exists(path));
     }
 
     [Fact]
@@ -205,7 +250,8 @@ public sealed class UpdateDownloadHistoryTests : IDisposable
         var coordinator = new UpdateDownloadDeliveryCoordinator(async (source, _, acknowledge) =>
         {
             var batch = UpdateDownloadHistory.ReadPending(_directory).ToArray();
-            if (await UpdateDownloadHistory.SendBatchAsync(client, source, secret, "CV-LOOPBACK-TEST", batch))
+            if (await UpdateDownloadHistory.SendBatchAsync(client, source, secret, "CV-LOOPBACK-TEST", batch)
+                == UpdateHistorySubmissionResult.Accepted)
                 acknowledge(receipt.Event.EventId);
         }, new ManualTimerProvider());
 

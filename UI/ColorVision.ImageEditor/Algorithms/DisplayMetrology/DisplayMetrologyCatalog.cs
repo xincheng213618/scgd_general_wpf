@@ -54,7 +54,7 @@ internal static class DisplayMetrologyCatalog
         var formats = Enum.GetValues<AlgorithmImageFormat>().Where(f => (!requiresColor || f.Channels() >= 3)
             && (!whiteFrame || !f.IsFloatingPoint())
             && (id != DisplayMetrologyIds.Dust || f.Channels() <= 3)).ToHashSet();
-        catalog.Register(new AlgorithmDescriptor(id, id == DisplayMetrologyIds.RgbCrossRegistration ? new AlgorithmVersion(1, 6, 2)
+        catalog.Register(new AlgorithmDescriptor(id, id == DisplayMetrologyIds.RgbCrossRegistration ? new AlgorithmVersion(1, 6, 3)
             : id == DisplayMetrologyIds.RingGhost ? new AlgorithmVersion(1, 4, 0)
             : whiteFrame ? new AlgorithmVersion(1, 2, 0) : new AlgorithmVersion(1, 0, 0), name, "显示计量",
             whiteFrame ? "定位黑底白框（含曲边/非完整四边形）的三通道线条，支持矩形 ROI，输出原图像素位置和水平色差角。"

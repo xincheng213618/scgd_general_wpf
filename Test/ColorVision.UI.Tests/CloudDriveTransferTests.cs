@@ -34,6 +34,7 @@ public sealed class CloudDriveTransferTests : IDisposable
             var manager = new CloudDriveManager(store, _server, http);
             var window = new CloudDriveWindow(manager);
             var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
+            Assert.IsType<RadioButton>(window.FindName("QueueTab")).IsChecked = true;
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
             Assert.Equal(["a-second.bin", "z-first.bin"], list.Items.Cast<CloudDriveItem>().Select(item => item.DisplayName));
 
@@ -68,10 +69,11 @@ public sealed class CloudDriveTransferTests : IDisposable
                 var history = Assert.IsType<RadioButton>(window.FindName("HistoryTab"));
                 var queue = Assert.IsType<RadioButton>(window.FindName("QueueTab"));
                 var search = Assert.IsType<TextBox>(window.FindName("SearchBox"));
+                var tabs = Assert.IsType<StackPanel>(history.Parent);
+                Assert.Same(history, tabs.Children[0]);
+                Assert.True(history.IsChecked);
                 manager.AddPaths([.. paths, paths[0]]);
-                Assert.Equal(3, list.Items.Count);
-
-                history.IsChecked = true;
+                Assert.Equal(3, manager.Items.Count);
                 Assert.Empty(list.Items);
                 var uploaded = manager.Items.Single(item => item.SourcePath == paths[0]);
                 uploaded.ShareUrl = "https://fixture.invalid/transfer/share/measurement";
@@ -144,6 +146,13 @@ public sealed class CloudDriveTransferTests : IDisposable
             WpfTestHost.Invoke(() =>
             {
                 Assert.True(manager.IsBusy);
+                window.Hide();
+                window.Show();
+                var queue = Assert.IsType<RadioButton>(window.FindName("QueueTab"));
+                var history = Assert.IsType<RadioButton>(window.FindName("HistoryTab"));
+                Assert.True(queue.IsChecked);
+
+                history.IsChecked = true;
                 var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
                 var data = new DataObject(DataFormats.FileDrop, new[] { activePath, nextPath, nextFolder });
                 var constructor = Assert.Single(typeof(DragEventArgs).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic));
@@ -157,6 +166,7 @@ public sealed class CloudDriveTransferTests : IDisposable
                     Assert.Equal(DragDropEffects.Copy, args.Effects);
                 }
 
+                Assert.True(queue.IsChecked);
                 Assert.Equal(3, list.Items.Count);
                 var records = store.Load(_server.AbsoluteUri).Items;
                 Assert.Equal(new[] { activePath, nextPath, nextFolder }, records.Select(item => item.SourcePath));
@@ -169,6 +179,15 @@ public sealed class CloudDriveTransferTests : IDisposable
             var saved = store.Load(_server.AbsoluteUri).Items;
             Assert.True(saved[0].IsComplete);
             Assert.All(saved.Skip(1), item => Assert.Empty(item.UploadId));
+            WpfTestHost.Invoke(() =>
+            {
+                Assert.False(manager.IsBusy);
+                window.Hide();
+                window.Show();
+                Assert.True(Assert.IsType<RadioButton>(window.FindName("HistoryTab")).IsChecked);
+                var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
+                Assert.Equal(activePath, Assert.IsType<CloudDriveItem>(Assert.Single(list.Items)).SourcePath);
+            });
             Assert.True(File.Exists(nextPath));
             Assert.True(Directory.Exists(nextFolder));
         }
@@ -228,6 +247,7 @@ public sealed class CloudDriveTransferTests : IDisposable
         var row = WpfTestHost.Invoke(() =>
         {
             var window = new CloudDriveWindow(manager);
+            Assert.IsType<RadioButton>(window.FindName("QueueTab")).IsChecked = true;
             var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
             var template = Assert.IsType<Grid>(list.ItemTemplate.LoadContent());
             template.DataContext = item;

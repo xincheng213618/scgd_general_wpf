@@ -1,4 +1,4 @@
-"""Fields accepted from desktop update download receipts."""
+"""Fields accepted from desktop update downloads and completed installations."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from typing import NamedTuple
 COMPONENT_TYPES = ("app", "plugin")
 MAX_MACHINE_LENGTH = 255
 MAX_BATCH_EVENTS = 50
+MAX_INSTALL_COMPONENTS = 200
 _DEVICE_KEY = re.compile(r"[0-9a-f]{64}")
 _EVENT_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 _TIMESTAMP = re.compile(
@@ -33,6 +34,13 @@ class UpdateEvent(NamedTuple):
 class UpdateSubmission(NamedTuple):
     machine_name: str
     events: list[UpdateEvent]
+
+
+class InstalledUpdateSubmission(NamedTuple):
+    machine_name: str
+    operation_id: str
+    completed_at: str
+    components: list[UpdateEvent]
 
 
 def update_device_id(key: str) -> str | None:
@@ -109,3 +117,24 @@ def parse_update_submission(value: object) -> UpdateSubmission:
     if not isinstance(events, list) or not 1 <= len(events) <= MAX_BATCH_EVENTS:
         raise ValueError(f"events must contain between 1 and {MAX_BATCH_EVENTS} entries")
     return UpdateSubmission(machine_name, [_parse_event(event) for event in events])
+
+
+def parse_installed_update_submission(value: dict) -> InstalledUpdateSubmission:
+    machine_name = _checked_text(value.get("machineName"), "machineName", MAX_MACHINE_LENGTH)
+    operation_id = value.get("operationId")
+    if not isinstance(operation_id, str) or _EVENT_ID.fullmatch(operation_id) is None:
+        raise ValueError("operationId must be a UUID")
+    if "events" in value:
+        raise ValueError("An installation must send components without download events")
+    entries = value.get("components")
+    if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_INSTALL_COMPONENTS:
+        raise ValueError(f"components must contain between 1 and {MAX_INSTALL_COMPONENTS} entries")
+    components = [_parse_event(entry) for entry in entries]
+    completed_at = components[0].updated_at
+    if any(component.updated_at != completed_at for component in components):
+        raise ValueError("All installation components must have the same completion time")
+    if len({(part.component_type, part.component_id.casefold()) for part in components}) != len(components):
+        raise ValueError("Installation component IDs must be unique")
+    if len({part.event_id for part in components}) != len(components):
+        raise ValueError("Installation component event IDs must be unique")
+    return InstalledUpdateSubmission(machine_name, operation_id.lower(), completed_at, components)

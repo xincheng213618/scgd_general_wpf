@@ -56,8 +56,13 @@ def _current_internal_path() -> str:
     return request.full_path.rstrip("?")
 
 
-def _update_history_preload() -> str | None:
+def _update_history_preload(device_id: str | None = None) -> str | None:
     view = request.args.get("view")
+    if device_id:
+        if view not in (None, "updates"):
+            return None
+        query = urlencode({"page": "1", "pageSize": "20", "machine": device_id, "view": "timeline"})
+        return f"/api/admin/stats/update-history?{query}"
     if view == "devices":
         return None
 
@@ -215,14 +220,18 @@ def admin_spa(spa_path: str = ""):
     device_path = spa_path.removeprefix("update-history/")
     device_prefix = f"{_ADMIN_DEVICE_PATH}/"
     is_device_list = spa_path in (_ADMIN_DEVICE_PATH, device_prefix)
+    detail_id = None
     if not is_device_list and (device_path == _ADMIN_DEVICE_PATH or device_path.startswith(device_prefix)):
-        if not is_update_device_id(device_path.removeprefix(device_prefix)):
+        detail_id = device_path.removeprefix(device_prefix)
+        if not is_update_device_id(detail_id):
             abort(404)
     ctx = _get_ctx()
     if not ctx.check_auth():
         return redirect(f"/login?{urlencode({'next': _current_internal_path()})}")
-    if spa_path in ("update-history", "update-history/") and request.method == "GET":
-        preload = _update_history_preload()
+    if request.method == "GET" and (spa_path in ("update-history", "update-history/") or (
+        detail_id and spa_path.startswith(device_prefix)
+    )):
+        preload = _update_history_preload(detail_id)
         if preload and ctx.check_update_history_access and ctx.check_update_history_access():
             return _serve_spa("index.html", data_preload=preload, private=True)
     return _serve_spa()

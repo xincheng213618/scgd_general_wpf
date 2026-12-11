@@ -2,6 +2,7 @@ import { Button, Descriptions, Flex, List, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import type { ReactNode } from 'react'
 import type { DeviceUpdateHistoryItem, DeviceUpdateOverviewItem, DeviceUpdateRequestItem, UpdateHistoryComponentType } from '../types/admin'
+import { formatDeviceUpdateTime as dateTime } from '../utils/updateDevices'
 
 type DeviceFilter = (value: string) => void
 
@@ -12,18 +13,8 @@ const requestLabels: Record<DeviceUpdateRequestItem['requestKind'], string> = {
   incremental: '增量包下载',
   package: '插件包下载',
 }
-const beijingDateTime = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-})
 const wrapText = { overflowWrap: 'anywhere' } as const
 const emptyValue = '—'
-
-function dateTime(value: string | null) {
-  if (!value) return emptyValue
-  const instant = Date.parse(value)
-  return Number.isFinite(instant) ? beijingDateTime.format(instant) : emptyValue
-}
 
 function DeviceIdentity({ item, onFilter }: { item: DeviceUpdateHistoryItem | DeviceUpdateRequestItem; onFilter: DeviceFilter }) {
   const { machineName, deviceId } = item

@@ -93,25 +93,23 @@ internal static class RgbCrossResultParser
         else
         {
             Require(Text(root, "algorithmId") == AlgorithmId, "不是十字 RGB 导出结果。");
-            result.AlgorithmVersion = Text(root, "algorithmVersion");
-            bool usesStructuredMeasurement = result.AlgorithmVersion is "1.4.0" or "1.5.0" or "1.6.0" or "1.6.2";
-            Require(usesStructuredMeasurement || result.AlgorithmVersion is "1.1.0" or "1.2.0" or "1.3.0", "不支持的十字算法版本。");
             Require(Text(root, "status") == "Succeeded", "算法未成功完成。");
             result.MeasurementId = Text(root, "invocationId");
             JArray artifacts = Array(root, "artifacts");
-            if (usesStructuredMeasurement)
+            var measurement = artifacts.SingleOrDefault(a => a["kind"]?.Value<string>() == "structuredData" && a["name"]?.Value<string>() == "rgb-cross-measurement");
+            if (measurement != null)
             {
-                var payload = artifacts.SingleOrDefault(a => a["kind"]?.Value<string>() == "structuredData" && a["name"]?.Value<string>() == "rgb-cross-measurement")?["data"] as JObject
-                    ?? throw new InvalidDataException("缺少十字结构化测量结果。");
+                var payload = measurement["data"] as JObject ?? throw new InvalidDataException("缺少十字结构化测量结果。");
                 Require(payload["schemaId"]?.Value<string>() == "colorvision.rgb-cross-measurement", "缺少十字测量协议。");
                 // The outer reader already validates duplicate members and depth for the payload.
                 // Keep the previous JSON round trip when it would normalize a non-finite number to a string.
                 var parsed = ContainsNonFiniteNumber(payload)
                     ? Parse(payload.ToString(Formatting.None))
                     : ParseDocument(payload);
-                Require(parsed.AlgorithmVersion == result.AlgorithmVersion && parsed.MeasurementId == result.MeasurementId, "结构化结果与执行标识不一致。");
+                Require(parsed.MeasurementId == result.MeasurementId, "结构化结果与执行标识不一致。");
                 return parsed;
             }
+            result.AlgorithmVersion = Text(root, "algorithmVersion");
             var table = artifacts.SingleOrDefault(a => a["kind"]?.Value<string>() == "table" && a["name"]?.Value<string>() == "RGB-cross-separation") ?? throw new InvalidDataException("缺少十字测量表。");
             rows = Array(table, "rows");
             var shapes = artifacts.SingleOrDefault(a => a["kind"]?.Value<string>() == "geometry" && a["name"]?.Value<string>() == "rgb-cross-regions") ?? throw new InvalidDataException("缺少 RGB 边缘几何。");

@@ -1253,18 +1253,29 @@ def _parse_update_detail_filters() -> tuple[str, str, int, int]:
 
 @admin_api.get("/stats/update-history")
 def stats_update_history():
-    """Return confirmed client-side downloads for the admin dashboard."""
+    """Return raw downloads or the device timeline of installations and observed versions."""
     from db.repositories.update_history import SqliteUpdateHistoryRepository
-    from services.update_history import normalize_update_timestamp
+    from services.update_history import is_update_device_id, normalize_update_timestamp
 
     try:
         machine, component_type, page, page_size = _parse_update_detail_filters()
         supplied_before = request.args.get("before")
         before = normalize_update_timestamp(supplied_before, field="before") if supplied_before is not None else None
+        view = request.args.get("view")
+        if view not in (None, "timeline"):
+            raise ValueError("view must be timeline when provided")
+        if view and not is_update_device_id(machine.lower()):
+            raise ValueError("update timeline requires an exact update device ID")
+        if view and component_type:
+            raise ValueError("update timeline lists complete operations without a component filter")
     except ValueError as exc:
         return jsonify({"error": str(exc), "status": 400}), 400
     history = SqliteUpdateHistoryRepository(_get_ctx().get_db)
-    return jsonify(history.query(machine, component_type, page, page_size, before=before)), 200, {"Cache-Control": "no-store"}
+    if view:
+        result = history.query_timeline(machine.lower(), page, page_size, before=before)
+    else:
+        result = history.query(machine, component_type, page, page_size, before=before)
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 
 @admin_api.get("/stats/update-requests")

@@ -1,4 +1,4 @@
-"""Read a device summary from version requests and download receipts."""
+"""Read a device summary from update activity."""
 
 from contextlib import closing
 
@@ -28,6 +28,7 @@ def list_update_devices(
             filter_sql += " AND device_id = :machine"
         else:
             filter_sql += " AND device_id IN (SELECT device_id FROM named_devices)"
+    device_filter_sql = filter_sql
     if component_type:
         filter_sql += " AND component_type = :component_type"
 
@@ -52,23 +53,31 @@ def list_update_devices(
                 UNION
                 SELECT device_id FROM update_history
                 WHERE device_id > '' AND {name_matches}
+                UNION
+                SELECT device_id FROM update_install_history
+                WHERE device_id > '' AND {name_matches}
             ),
             activity AS (
                 SELECT device_id, {_request_time_as_utc("MAX(requested_at)")} AS last_request_at,
-                       NULL AS last_download_at, COUNT(*) AS request_count, 0 AS download_count
+                       NULL AS last_download_at, NULL AS last_install_at, COUNT(*) AS request_count, 0 AS download_count
                 FROM update_request_log
                 WHERE {filter_sql}
                 GROUP BY device_id
                 UNION ALL
-                SELECT device_id, NULL, MAX(updated_at), 0, COUNT(*)
+                SELECT device_id, NULL, MAX(updated_at), NULL, 0, COUNT(*)
                 FROM update_history
                 WHERE {filter_sql}
+                GROUP BY device_id
+                UNION ALL
+                SELECT device_id, NULL, NULL, MAX(completed_at), 0, 0
+                FROM update_install_history
+                WHERE :component_type = '' AND {device_filter_sql}
                 GROUP BY device_id
             ),
             devices AS (
                 SELECT device_id, MAX(last_request_at) AS last_request_at, MAX(last_download_at) AS last_download_at,
                        SUM(request_count) AS request_count, SUM(download_count) AS download_count,
-                       MAX(COALESCE(last_request_at, last_download_at)) AS last_activity_at
+                       MAX(COALESCE(last_request_at, last_download_at, last_install_at)) AS last_activity_at
                 FROM activity
                 GROUP BY device_id
             ),
@@ -82,7 +91,7 @@ def list_update_devices(
                    (
                        SELECT machine_name FROM (
                            SELECT machine_name, {_request_time_as_utc("requested_at")} AS observed_at,
-                                  1 AS from_request
+                                  2 AS source_order
                            FROM (
                                SELECT machine_name, requested_at
                                FROM update_request_log
@@ -97,8 +106,16 @@ def list_update_devices(
                                WHERE device_id = page.device_id AND TRIM(machine_name) <> ''
                                ORDER BY updated_at DESC, event_id DESC LIMIT 1
                            )
+                           UNION ALL
+                           SELECT machine_name, completed_at, 1
+                           FROM (
+                               SELECT machine_name, completed_at
+                               FROM update_install_history
+                               WHERE device_id = page.device_id AND TRIM(machine_name) <> ''
+                               ORDER BY completed_at DESC, operation_id DESC LIMIT 1
+                           )
                        )
-                       ORDER BY observed_at DESC, from_request DESC LIMIT 1
+                       ORDER BY observed_at DESC, source_order DESC LIMIT 1
                    ) AS machineName,
                    page.last_request_at AS lastRequestAt, page.last_download_at AS lastDownloadAt,
                    page.request_count AS requestCount, page.download_count AS downloadCount,
