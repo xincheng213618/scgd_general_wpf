@@ -24,6 +24,7 @@ import type {
   DeviceUpdatePage,
   DeviceUpdateRequestItem,
   FeedbackDetail,
+  FeedbackDrawerDetail,
   FeedbackHandling,
   FeedbackHandlingValues,
   FeedbackBulkStatusResponse,
@@ -423,6 +424,10 @@ export function getFeedbackDetail(feedbackId: string, signal?: AbortSignal) {
     `/api/feedback/${encodeURIComponent(feedbackId)}?include_hashes=false`,
     signal,
   )
+}
+
+export function getFeedbackDrawer(feedbackId: string, signal?: AbortSignal) {
+  return getJson<FeedbackDrawerDetail>(`/api/admin/feedback/${encodeURIComponent(feedbackId)}/drawer`, signal)
 }
 
 export function updateFeedbackStatus(feedbackId: string, status: FeedbackStatus) {

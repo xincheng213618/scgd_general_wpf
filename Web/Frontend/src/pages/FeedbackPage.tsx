@@ -34,12 +34,15 @@ import {
   downloadFeedbackAttachment,
   getDeviceUpdateHistory,
   getFeedbackDetail,
+  getFeedbackDrawer,
   getFeedbackInbox,
   getFeedbackSelection,
   updateFeedbackStatus,
   updateFeedbackStatuses,
 } from '../services/admin'
 import type {
+  FeedbackDetail,
+  FeedbackDrawerHandling,
   FeedbackInboxFilter,
   FeedbackItem,
   FeedbackStatus,
@@ -65,6 +68,7 @@ import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 
 const emptyFeedbackItems: FeedbackItem[] = []
 const maxBulkFeedback = 500
+type FeedbackDrawerSnapshot = FeedbackDetail & { handling?: FeedbackDrawerHandling }
 
 function labelWithCount(label: string, count?: number) {
   return count === undefined ? label : `${label} (${count})`
@@ -195,6 +199,10 @@ function FeedbackInbox({ session }: { session: AuthSession }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const selectedFeedbackId = searchParams.get('id') || ''
   const isAdminView = location.pathname.startsWith('/admin/')
+  const canReadCombinedDrawer = isAdminView && session.feedback_drawer_supported === true
+    && (session.is_admin === true || (session.role === 'developer' && session.permissions?.some((permission) => (
+      permission === 'feedback:read' || permission === 'feedback:manage'
+    ))))
   const canLinkUpdates = isAdminView && canLinkFeedbackAndUpdates(session)
   const linkedFilter = canLinkUpdates ? feedbackUpdateFilterFromSearch(searchParams) : undefined
   const statusFilter = feedbackFilterFromSearch(location.search, !!linkedFilter)
@@ -208,7 +216,16 @@ function FeedbackInbox({ session }: { session: AuthSession }) {
   const [bulkPreparing, setBulkPreparing] = useState(false)
   const [downloading, setDownloading] = useState('')
   const inbox = useTableResource(getFeedbackInbox, actionRef)
-  const loadDetail = useCallback((signal: AbortSignal) => getFeedbackDetail(selectedFeedbackId, signal), [selectedFeedbackId])
+  const drawerReadCompleted = useRef(false)
+  useEffect(() => { drawerReadCompleted.current = false }, [selectedFeedbackId])
+  const loadDetail = useCallback(async (signal: AbortSignal): Promise<FeedbackDrawerSnapshot> => {
+    const detail = !drawerReadCompleted.current && canReadCombinedDrawer
+      ? await getFeedbackDrawer(selectedFeedbackId, signal)
+      : await getFeedbackDetail(selectedFeedbackId, signal)
+    signal.throwIfAborted()
+    drawerReadCompleted.current = true
+    return detail
+  }, [canReadCombinedDrawer, selectedFeedbackId])
   const detailResource = useAsyncResource(Boolean(selectedFeedbackId), loadDetail, { requestKey: selectedFeedbackId })
   const detail = detailResource.data
   const summary = inbox.data?.summary
@@ -510,7 +527,7 @@ function FeedbackInbox({ session }: { session: AuthSession }) {
             </Card>
             {isAdminView && (
               <FeedbackHandlingCard key={detail.feedback_id} feedbackId={detail.feedback_id}
-                canManage={detail.access.can_manage} onDirtyChange={onHandlingDirtyChange} />
+                canManage={detail.access.can_manage} initialHandling={detail.handling} onDirtyChange={onHandlingDirtyChange} />
             )}
             <Card size="small" title={`诊断附件（${detail.attachments.length}）`}>
               <List

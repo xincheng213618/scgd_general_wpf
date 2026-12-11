@@ -59,6 +59,13 @@ def has_full_feedback_access(actor: Actor, session_user_id: Any = None) -> bool:
         return False
 
 
+def can_manage_feedback(actor: Actor) -> bool:
+    return (
+        actor.is_admin or actor.auth_method == "basic" or "feedback:manage" in actor.scopes
+        or (actor.auth_method == "bearer" and "admin:*" in actor.scopes)
+    )
+
+
 @dataclass(frozen=True)
 class _FeedbackInventorySnapshot:
     records: tuple[Mapping[str, Any], ...]
@@ -308,10 +315,11 @@ def _attachments(directory: Path, *, include_hashes: bool = False) -> list[dict[
 def _record_from_directory(
     directory: Path, *, include_details: bool, include_hashes: bool = True,
     loaded_metadata: tuple[dict[str, Any] | None, bool] | None = None,
+    loaded_state: tuple[dict[str, Any] | None, bool] | None = None,
 ) -> dict[str, Any]:
     state_path = directory / _STATE_NAME
     metadata, metadata_valid = loaded_metadata if loaded_metadata is not None else _read_json_object(directory / _METADATA_NAME)
-    state, state_valid = _read_json_object(state_path)
+    state, state_valid = loaded_state if loaded_state is not None else _read_json_object(state_path)
     metadata = metadata or {}
     state = state or {}
     status = state.get("status")
@@ -341,7 +349,7 @@ def _record_from_directory(
         "attachment_count": len(attachments),
         "attachment_bytes": sum(item["size_bytes"] for item in attachments),
         "metadata_valid": metadata_valid,
-        "state_valid": state_valid if state_path.exists() else True,
+        "state_valid": state_valid if loaded_state is not None or state_path.exists() else True,
     }
     update_device_id = metadata.get("updateDeviceId")
     if is_update_device_id(update_device_id):
@@ -709,10 +717,8 @@ def validate_feedback_handling_payload(payload: Any) -> dict[str, Any]:
     return result
 
 
-def _handling_state(directory: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-    path = directory / _STATE_NAME
-    state, valid = _read_json_object(path)
-    if path.exists() and not valid:
+def _parse_handling_state(state: dict[str, Any] | None, valid: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    if not valid:
         raise OSError("Unable to read feedback management state")
     state = state or {}
     handling = state.get("handling")
@@ -724,10 +730,39 @@ def _handling_state(directory: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     return state, handling
 
 
+def _handling_state(directory: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    path = directory / _STATE_NAME
+    state, valid = _read_json_object(path)
+    return _parse_handling_state(state, valid if path.exists() else True)
+
+
 def get_feedback_handling(storage: Path, feedback_id: str) -> dict[str, Any]:
     directory, _ = _locate_feedback(storage, feedback_id)
     _, handling = _handling_state(directory)
     return {"feedback_id": feedback_id, **handling}
+
+
+def get_feedback_drawer(storage: Path, feedback_id: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Read both drawer sections from the same live feedback record."""
+    directory, metadata = _locate_feedback(storage, feedback_id)
+    state_path = directory / _STATE_NAME
+    state, valid = _read_json_object(state_path)
+    if not valid:
+        try:
+            state_path.stat()
+        except FileNotFoundError:
+            valid = True
+        except OSError:
+            pass
+    detail = _record_from_directory(
+        directory, include_details=True, include_hashes=False,
+        loaded_metadata=metadata, loaded_state=(state, valid),
+    )
+    try:
+        _, handling = _parse_handling_state(state, valid)
+    except OSError:
+        return detail, None
+    return detail, {"feedback_id": feedback_id, **handling}
 
 
 def update_feedback_handling(

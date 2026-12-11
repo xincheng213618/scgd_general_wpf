@@ -741,6 +741,12 @@ export interface FeedbackHandling extends FeedbackHandlingEntry {
   changed?: boolean
 }
 
+export type FeedbackDrawerHandling = { record: FeedbackHandling } | { error: string }
+
+export interface FeedbackDrawerDetail extends FeedbackDetail {
+  handling: FeedbackDrawerHandling
+}
+
 export interface FeedbackStatusUpdate {
   feedback_id: string
   status: FeedbackStatus

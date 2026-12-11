@@ -56,7 +56,7 @@ from ports.jobs import JobRepository
 from ports.operations_admin import OperationsAdminQuery
 from routes.auth_adapters import is_configured_admin_session
 from routes.request_context import current_request_context, set_authenticated_request_context
-from services.auth_policy import AuthPolicy
+from services.auth_policy import AuthorizationDecision, AuthPolicy
 from services.api_key_service import (
     ALLOWED_SCOPES,
     DEFAULT_API_KEY_SCOPES,
@@ -102,6 +102,7 @@ ENDPOINT_SCOPES: dict[str, list[str]] = {
     "update_feedback_status": ["feedback:manage"],
     "bulk_feedback_status": ["feedback:manage"],
     "feedback_handling": ["feedback:read"],
+    "feedback_drawer": ["feedback:read"],
     "save_feedback_handling": ["feedback:manage"],
     "benchmark_leaderboard": ["benchmark:read"],
     "benchmark_device_history": ["benchmark:read"],
@@ -210,8 +211,15 @@ def _require_admin_auth(required_scopes: list[str] | None = None):
         scopes_to_check,
         allow_user_session=True,
     )
-    if not decision.allowed and decision.reason == "insufficient_scope" and request.endpoint == "admin_api.feedback_handling":
+    if not decision.allowed and decision.reason == "insufficient_scope" and request.endpoint in {
+        "admin_api.feedback_handling", "admin_api.feedback_drawer",
+    }:
         decision = ctx.auth_policy.authorize(request_context, ["feedback:manage"], allow_user_session=True)
+    if decision.allowed and request.endpoint == "admin_api.feedback_drawer":
+        from services.feedback_admin import has_full_feedback_access
+
+        if not has_full_feedback_access(decision.principal, session.get("user_id")):
+            decision = AuthorizationDecision(False, "insufficient_scope", decision.principal)
     if decision.allowed:
         if request.endpoint in {"admin_api.activation_licenses", "admin_api.activation_devices"} and (
             decision.principal.auth_method != "basic"
@@ -957,6 +965,9 @@ def operations_overview():
 # Feedback inbox
 # ---------------------------------------------------------------------------
 
+_FEEDBACK_HANDLING_READ_ERROR = "无法读取处理记录，请检查反馈管理文件"
+
+
 @admin_api.route("/feedback", methods=["GET"])
 def feedback_inbox():
     from services.feedback_admin import query_feedback
@@ -988,6 +999,19 @@ def feedback_detail(feedback_id: str):
         return jsonify(get_feedback_detail(_get_ctx().storage_getter(), feedback_id))
     except FileNotFoundError:
         return jsonify({"error": "Feedback not found"}), 404
+
+
+@admin_api.get("/feedback/<feedback_id>/drawer")
+def feedback_drawer(feedback_id: str):
+    from services.feedback_admin import can_manage_feedback, get_feedback_drawer
+
+    try:
+        detail, handling = get_feedback_drawer(_get_ctx().storage_getter(), feedback_id)
+    except FileNotFoundError:
+        return jsonify({"error": "Feedback not found"}), 404
+    detail["access"] = {"scope": "all", "can_manage": can_manage_feedback(current_request_context().actor)}
+    detail["handling"] = {"error": _FEEDBACK_HANDLING_READ_ERROR} if handling is None else {"record": handling}
+    return jsonify(detail), 200, {"Cache-Control": "no-store"}
 
 
 @admin_api.route("/feedback/<feedback_id>/attachments/<path:filename>", methods=["GET"])
@@ -1083,7 +1107,7 @@ def feedback_handling(feedback_id: str):
     except FileNotFoundError:
         return jsonify({"error": "Feedback not found"}), 404
     except OSError:
-        return jsonify({"error": "无法读取处理记录，请检查反馈管理文件"}), 500
+        return jsonify({"error": _FEEDBACK_HANDLING_READ_ERROR}), 500
 
 
 @admin_api.route("/feedback/<feedback_id>/handling", methods=["PUT"])

@@ -5,6 +5,7 @@ import copy
 import importlib
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -21,6 +22,8 @@ from services.api_key_service import create_api_key, revoke_api_key
 from services.artifact_delivery import ArtifactDeliveryService
 from services.auth_service import create_user
 from services.csrf_protection import register_csrf_protection
+from services import feedback_admin
+from services.permission_service import replace_role_permissions
 from services.session_service import revoke_all_user_sessions
 
 
@@ -360,6 +363,9 @@ class FeedbackRouteTests(unittest.TestCase):
         self._login(client, "forced-change-user", "temporary password phrase 123")
 
         self.assertEqual(client.get("/api/feedback").status_code, 403)
+        drawer = client.get("/api/admin/feedback/unknown/drawer")
+        self.assertEqual(drawer.status_code, 403)
+        self.assertEqual(drawer.json["code"], "password_change_required")
         self.assertEqual(
             self._submit(client, machine="FORCED-PC", message="blocked issue").status_code,
             403,
@@ -430,6 +436,97 @@ class FeedbackRouteTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'feedback_handling_update'").fetchone()[0], 1)
         finally:
             db.close()
+
+    def test_admin_drawer_reads_current_detail_and_handling_with_one_lookup(self):
+        admin = self.app.test_client()
+        login = self._login(admin, "config-admin", "test-secret")
+        identifier = self._submit(admin, machine="PC-DRAWER", message="issue").json["feedbackId"]
+        admin_detail = f"/api/admin/feedback/{identifier}"
+        public_detail = f"/api/feedback/{identifier}?include_hashes=false"
+        headers = {"Origin": "http://localhost", "X-ColorVision-Web": "1", "X-CSRF-Token": login["csrf_token"]}
+        saved = admin.put(f"{admin_detail}/handling", headers=headers, json={
+            "conclusion": "internal result", "fixed_version": "1.2.3", "verification": "passed", "revision": 0,
+        })
+        self.assertEqual(saved.status_code, 200)
+        published = admin.get(public_detail).json
+        handling = admin.get(f"{admin_detail}/handling").json
+        self.assertNotIn("handling", published)
+        self.assertNotIn("handling", admin.get(admin_detail).json)
+        self.assertEqual(len(admin.get(admin_detail).json["attachments"][0]["sha256"]), 64)
+
+        with mock.patch.object(feedback_admin, "_locate_feedback", wraps=feedback_admin._locate_feedback) as locate, \
+             mock.patch.object(feedback_admin, "_read_json_object", wraps=feedback_admin._read_json_object) as read_json, \
+             mock.patch.object(feedback_admin, "_sha256", side_effect=AssertionError("must not hash")):
+            response = admin.get(f"{admin_detail}/drawer")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertEqual(response.json, {**published, "handling": {"record": handling}})
+        self.assertEqual(locate.call_count, 1)
+        self.assertEqual(sum(call.args[0].name == ".admin.json" for call in read_json.call_args_list), 1)
+
+        directory = next((self.storage / "Feedback").glob(f"*/{identifier}"))
+        shutil.copytree(directory, directory.parent / "duplicate-record")
+        duplicate = admin.get(f"{admin_detail}/drawer")
+        self.assertEqual(duplicate.status_code, 404)
+        self.assertEqual(duplicate.json, admin.get(public_detail).json)
+        missing = admin.get("/api/admin/feedback/missing/drawer")
+        self.assertEqual((missing.status_code, missing.json), (404, {"error": "Feedback not found"}))
+
+    def test_admin_drawer_requires_handling_scope_and_full_inbox_access(self):
+        owner = self.app.test_client()
+        self._login(owner, "alice-user", "alice password phrase 123")
+        identifier = self._submit(owner, machine="PC-OWNER", message="issue").json["feedbackId"]
+        url = f"/api/admin/feedback/{identifier}/drawer"
+        anonymous = self.app.test_client()
+        self.assertEqual(anonymous.get(url).status_code, 401)
+        self.assertEqual(owner.get(url).status_code, 403)
+        _, error = replace_role_permissions(self.cache, "user", ["feedback:read"])
+        self.assertIsNone(error)
+        with mock.patch.object(feedback_admin, "_locate_feedback", side_effect=AssertionError("forbidden reads disk")):
+            self.assertEqual(owner.get(url).status_code, 403)
+        response = owner.get(f"/api/feedback/{identifier}?include_hashes=false&include_handling=true")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["access"], {"scope": "own", "can_manage": False})
+        self.assertNotIn("handling", response.json)
+
+        reader = self.app.test_client()
+        self._login(reader, "sdk-developer", "developer password 789")
+        self.assertEqual(reader.get(url).json["access"], {"scope": "all", "can_manage": False})
+        for scope, can_manage in (("feedback:read", False), ("feedback:manage", True), ("admin:*", True)):
+            with self.subTest(scope=scope):
+                key = create_api_key(self.cache, name="drawer-test", scopes=scope, created_by="test")
+                response = anonymous.get(url, headers={"Authorization": f"Bearer {key['key']}"})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json["access"], {"scope": "all", "can_manage": can_manage})
+
+    def test_admin_drawer_keeps_detail_when_handling_is_unreadable(self):
+        admin = self.app.test_client()
+        self._login(admin, "config-admin", "test-secret")
+        identifier = self._submit(admin, machine="PC-DRAWER", message="issue").json["feedbackId"]
+        directory = next((self.storage / "Feedback").glob(f"*/{identifier}"))
+        state = directory / ".admin.json"
+        state.write_text('{"status":"in_progress","handling":', encoding="utf-8")
+        base = f"/api/admin/feedback/{identifier}"
+        handling = admin.get(f"{base}/handling")
+        self.assertEqual(handling.status_code, 500)
+        response = admin.get(f"{base}/drawer")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json["state_valid"])
+        self.assertEqual(response.json["message"], "issue")
+        self.assertEqual(response.json["attachments"][0]["name"], "diagnostics.zip")
+        self.assertEqual(response.json["handling"], handling.json)
+
+        stat = Path.stat
+
+        def stat_without_access(path, *args, **kwargs):
+            if path == state:
+                raise PermissionError("fixture sidecar is unavailable")
+            return stat(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "stat", autospec=True, side_effect=stat_without_access):
+            response = admin.get(f"{base}/drawer")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["handling"], handling.json)
 
     def test_bulk_requires_manage_csrf_and_audits_only_actual_changes(self):
         admin = self.app.test_client()

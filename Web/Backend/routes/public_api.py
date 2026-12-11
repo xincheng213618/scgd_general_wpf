@@ -55,7 +55,7 @@ def _verified_feedback_owner() -> tuple[int | None, str]:
 
 def _feedback_reader_access():
     """Authenticate a feedback reader and calculate its filesystem view."""
-    from services.feedback_admin import has_full_feedback_access
+    from services.feedback_admin import can_manage_feedback, has_full_feedback_access
 
     ctx = _get_ctx()
     request_context = ctx.request_context_factory()
@@ -78,11 +78,7 @@ def _feedback_reader_access():
     from routes.request_context import set_authenticated_request_context
     set_authenticated_request_context(request_context.with_actor(principal))
     if has_full_feedback_access(principal, session.get("user_id")):
-        can_manage = (
-            principal.is_admin or principal.auth_method == "basic" or "feedback:manage" in principal.scopes
-            or (principal.auth_method == "bearer" and "admin:*" in principal.scopes)
-        )
-        return {"owner_user_id": None, "scope": "all", "can_manage": can_manage}, None, None
+        return {"owner_user_id": None, "scope": "all", "can_manage": can_manage_feedback(principal)}, None, None
     if principal.auth_method == "session":
         try:
             user_id = int(session.get("user_id"))

@@ -314,6 +314,7 @@ export interface AuthSession {
   can_access_admin?: boolean
   is_admin?: boolean
   is_config_admin?: boolean
+  feedback_drawer_supported?: boolean
   must_change_password?: boolean
   permissions?: string[]
   public_registration_enabled?: boolean

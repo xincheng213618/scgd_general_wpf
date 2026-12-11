@@ -3,22 +3,27 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { ResourceError, ResourceRefresh } from './ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getFeedbackHandling, saveFeedbackHandling } from '../services/admin'
-import type { FeedbackHandlingValues } from '../types/admin'
+import type { FeedbackDrawerHandling, FeedbackHandlingValues } from '../types/admin'
 import { feedbackBeijingTime } from '../utils/feedback'
 
-export function FeedbackHandlingCard({ feedbackId, canManage, onDirtyChange }: {
+export function FeedbackHandlingCard({ feedbackId, canManage, initialHandling, onDirtyChange }: {
   feedbackId: string
   canManage: boolean
+  initialHandling?: FeedbackDrawerHandling
   onDirtyChange: (dirty: boolean) => void
 }) {
   const { message, modal } = App.useApp()
   const [form] = Form.useForm<FeedbackHandlingValues>()
   const [saveError, setSaveError] = useState('')
   const saveInFlight = useRef(false)
+  const handlingSeed = useRef(initialHandling)
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
   const load = useCallback(async (signal: AbortSignal) => {
-    const result = await getFeedbackHandling(feedbackId, signal)
+    const initial = handlingSeed.current
+    handlingSeed.current = undefined
+    if (initial && 'error' in initial) throw new Error(initial.error)
+    const result = initial ? initial.record : await getFeedbackHandling(feedbackId, signal)
     signal.throwIfAborted()
     setDirty(false)
     setSaveError('')

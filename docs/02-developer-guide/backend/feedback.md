@@ -130,7 +130,7 @@ HTTPS 始终优先。现有 HTTP 部署只能在用户明确选择 `-AllowInsecu
 
 管理控制台 `/admin` 按当前反馈读取或管理权限展示未解决、待处理和处理中数量，以及最早未解决反馈的接收时间；点击进入 `/admin/feedback?status=open|new|in_progress` 对应筛选。摘要加载失败显示不可用，不能当作零条待办。客户公共主页不展示这些管理数据。
 
-反馈详情支持 `id` 查询参数，复制链接、直接访问或刷新后可重新打开同一稳定编号；未登录时登录返回地址保留编号和状态筛选。管理入口的详情额外显示内部处理记录，公共 `/feedback` 不加载或展示该记录。`GET /api/admin/feedback/<id>/handling` 要求 `feedback:read` 或 `feedback:manage`，`PUT` 要求 `feedback:manage` 并沿用浏览器 CSRF 检查。原有公共详情、列表和附件接口不交付内部记录。
+反馈详情支持 `id` 查询参数，复制链接、直接访问或刷新后可重新打开同一稳定编号；未登录时登录返回地址保留编号和状态筛选。后台有全量读取权限且会话声明 `feedback_drawer_supported` 时，打开抽屉用 `GET /api/admin/feedback/<id>/drawer` 一次读取详情和内部处理记录。接口即时定位原目录，处理记录无效时详情仍可打开。之后两个区块可独立刷新，`GET /api/admin/feedback/<id>/handling` 要求 `feedback:read` 或 `feedback:manage`，`PUT` 要求 `feedback:manage` 并沿用浏览器 CSRF 检查。公共 `/feedback` 及其详情、列表和附件接口不交付内部记录。
 
 处理记录 PUT 严格接受 `conclusion`（最多 4000 字符）、`fixed_version`（100 字符）、`verification`（4000 字符）及非负整数 `revision`；三个文本字段允许空值，状态仍可独立更新。操作人从已验证请求身份取得，客户端不能指定。记录保存在 `.admin.json.handling`，包含最新内容、操作人、UTC 修改时间、递增修订号和最近 20 次实际内容修改的快照；界面明确显示此历史上限。相同内容不新增历史或审计，状态切换和批量解决保留处理记录。写入与状态更新共用进程内锁并原子替换 sidecar；修订号不匹配返回 409，表单保留草稿供核对。当前锁不提供多进程并发写入保护。SQLite 审计仅记录反馈编号和修订号，不复制处理正文，也不与 sidecar 构成同一事务。
 
