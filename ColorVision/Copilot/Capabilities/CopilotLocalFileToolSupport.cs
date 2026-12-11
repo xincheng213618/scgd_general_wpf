@@ -52,36 +52,6 @@ namespace ColorVision.Copilot
             return results;
         }
 
-        public static Task<CopilotLocalFileReadResult> ReadTextFileAsync(string path, CancellationToken cancellationToken)
-        {
-            return ReadTextFileAsync(path, null, null, null, cancellationToken);
-        }
-
-        public static Task<CopilotLocalFileReadResult> ReadTextFileAsync(
-            string path,
-            int? startLine,
-            int? endLine,
-            CancellationToken cancellationToken)
-        {
-            return ReadTextFileAsync(path, startLine, startColumn: null, endLine, cancellationToken);
-        }
-
-        public static Task<CopilotLocalFileReadResult> ReadTextFileAsync(
-            string path,
-            int? startLine,
-            int? startColumn,
-            int? endLine,
-            CancellationToken cancellationToken)
-        {
-            return ReadTextFileAsync(
-                path,
-                startLine,
-                startColumn,
-                endLine,
-                MaxReadCharacters,
-                cancellationToken);
-        }
-
         internal static async Task<CopilotLocalFileReadResult> ReadTextFileAsync(
             string path,
             int? startLine,

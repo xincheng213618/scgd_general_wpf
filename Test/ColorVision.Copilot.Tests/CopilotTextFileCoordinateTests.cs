@@ -31,7 +31,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         Assert.Contains("L2: SUMMARY serial=CV-721 result=NG", result.Content);
         Assert.DoesNotContain("INFO", result.Content);
         Assert.Equal(original, File.ReadAllBytes(path));
-        var beyond = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 4, 4, CancellationToken.None);
+        var beyond = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 4, null, 4, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
         Assert.False(beyond.Success);
         Assert.Contains("beyond", beyond.ErrorMessage);
     }
@@ -168,7 +168,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         var path = Path.Combine(_directory.FullName, "manual.dat");
         File.WriteAllText(path, header);
 
-        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, CancellationToken.None);
+        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, null, null, null, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
 
         Assert.False(result.Success);
         Assert.Contains(expected, result.ErrorMessage);
@@ -201,7 +201,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     }
 
     [Fact]
-    public void SearchesSkipGitIgnoredPathsUnlessScopedInsideThem()
+    public async Task SearchesSkipGitIgnoredPathsUnlessScopedInsideThem()
     {
         var git = CopilotGitProcessSupport.FindTrustedGitExecutable();
         Assert.False(string.IsNullOrWhiteSpace(git));
@@ -216,7 +216,9 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         var scoped = CopilotGrepTextCapability.Search([Path.Combine(_directory.FullName, "dist")], "needle", null, CancellationToken.None);
         var files = CopilotSearchFilesCapability.Search([_directory.FullName], "*.txt", null, allowPlainSearchTerms: false, CancellationToken.None);
         File.WriteAllText(Path.Combine(_directory.FullName, "Strings.resx"), "x");
-        var mentions = CopilotComposerReferenceCatalog.SearchWorkspaceFiles(_directory.FullName, ".");
+        var references = await CopilotComposerReferenceCatalog.SearchWorkspaceReferencesAsync(
+            _directory.FullName, ".", refreshIndex: true, CancellationToken.None);
+        var mentions = references.Select(item => item.Value).ToArray();
 
         Assert.Contains(mentions, path => path.EndsWith("kept.txt", StringComparison.Ordinal));
         Assert.Contains(mentions, path => path.EndsWith("Strings.resx", StringComparison.Ordinal));
@@ -235,7 +237,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
 
         var whole = await ReadToolAsync(path, 1, 100);
         var scope = Assert.Single(whole.LocalFileReadScopes);
-        var later = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 4, 100, CancellationToken.None);
+        var later = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 4, null, 100, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
 
         Assert.True(whole.Success, whole.ErrorMessage);
         Assert.Contains("[Page 1 of 2]", whole.Content);
@@ -253,7 +255,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         var path = Path.Combine(_directory.FullName, "scan.pdf");
         File.WriteAllBytes(path, BuildPdf());
 
-        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, CancellationToken.None);
+        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, null, null, null, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
 
         Assert.False(result.Success);
         Assert.Contains("no extractable text", result.ErrorMessage);
@@ -292,7 +294,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         File.WriteAllText(path, string.Empty);
 
         var result = await ReadToolAsync(path, 1, 1);
-        var beyond = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 2, 2, CancellationToken.None);
+        var beyond = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 2, null, 2, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
 
         Assert.True(result.Success, result.ErrorMessage);
         Assert.Contains("observed_total_lines: 0", result.Content);
@@ -360,7 +362,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     {
         var path = Path.Combine(_directory.FullName, "buffer.log");
         File.WriteAllText(path, new string('x', 4095) + separator + "SUMMARY result=OK" + separator);
-        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 2, 2, CancellationToken.None);
+        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 2, null, 2, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
         Assert.True(result.Success, result.ErrorMessage);
         Assert.Equal("SUMMARY result=OK", result.Content);
         Assert.Equal(2, result.StartLine);
@@ -445,7 +447,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
 
         for (var index = 0; index < lines.Length; index++)
         {
-            var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, index + 1, index + 1, CancellationToken.None);
+            var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, index + 1, null, index + 1, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
             Assert.True(result.Success, result.ErrorMessage);
             Assert.Equal(lines[index], result.Content);
             Assert.Equal(index + 1, result.StartLine);
@@ -461,7 +463,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     {
         var path = Path.Combine(_directory.FullName, "column.log");
         File.WriteAllText(path, "first" + separator + "SUMMARY result=NG");
-        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 1, 99, null, CancellationToken.None);
+        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 1, 99, null, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
         Assert.False(result.Success);
         Assert.Empty(result.Content);
         Assert.Contains("Requested start column 99", result.ErrorMessage);
@@ -480,7 +482,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         var path = Path.Combine(_directory.FullName, "boundary.log");
         File.WriteAllText(path, source);
         var original = File.ReadAllBytes(path);
-        var full = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, CancellationToken.None);
+        var full = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, null, null, null, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
         Assert.Equal(expectedLines, full.ObservedTotalLineCount);
         var beyond = await ReadToolAsync(path, expectedLines + 10, expectedLines + 20);
         Assert.False(beyond.Success);
@@ -516,13 +518,13 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     {
         var path = Path.Combine(_directory.FullName, "bounded.log");
         File.WriteAllText(path, new string('x', 21_000) + "\nlast\n");
-        var bounded = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, CancellationToken.None);
+        var bounded = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, null, null, null, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
         Assert.True(bounded.WasTruncated);
         Assert.Null(bounded.ObservedTotalLineCount);
-        var invalidColumn = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 1, 30_000, null, CancellationToken.None);
+        var invalidColumn = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 1, 30_000, null, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
         Assert.False(invalidColumn.Success);
         Assert.Null(invalidColumn.ObservedTotalLineCount);
-        var exactRange = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 2, 2, CancellationToken.None);
+        var exactRange = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 2, null, 2, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
         Assert.True(exactRange.Success);
         Assert.Null(exactRange.ObservedTotalLineCount);
     }

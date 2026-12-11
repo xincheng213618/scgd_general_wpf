@@ -92,9 +92,10 @@ public sealed class CopilotConversationCompactionIntegrityTests
             message => message.Content.Contains(
                 CopilotConversationCompactionTerminalEvidence.ResponseInterruptedMarker,
                 StringComparison.Ordinal));
-        Assert.False(plan.TerminalEvidence.IsPreservedBy(
+        var exception = Assert.Throws<InvalidOperationException>(() => plan.TerminalEvidence.EnsurePreserved(
             CopilotConversationCompactionTerminalEvidence.FormatAgentMarker(
                 CopilotAgentStopReason.Blocked)));
+        Assert.Contains(CopilotConversationCompactionTerminalEvidence.ResponseInterruptedMarker, exception.Message);
     }
 
     [Fact]

@@ -655,7 +655,9 @@ public sealed class ProcessManagerPersistenceTests
                 Assert.Equal("Default", original.Name);
             }
             Assert.Equal(originalJson, File.ReadAllText(filePath));
+            Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(filePath)!, "*.tmp"));
             Assert.True(manager.TryAddGroup("Product A", out string error), error);
+            Assert.Equal(originalJson, File.ReadAllText(filePath + ".bak"));
             Assert.True(manager.TryRenameGroup(original, "Product B", out error), error);
             Assert.Equal("Product B", new ProcessManager().ProcessGroups[0].Name);
         });

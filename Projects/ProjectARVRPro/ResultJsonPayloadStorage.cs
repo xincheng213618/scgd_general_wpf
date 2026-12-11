@@ -65,10 +65,6 @@ namespace ProjectARVRPro
             return LoadPayload(db, ObjectiveResultTableName, ObjectiveResultColumnName, id);
         }
 
-        public static void LoadObjectiveTestResultJsons(SqlSugarClient db, IEnumerable<ObjectiveTestResultRecord> records, ReadOnlySqliteDatabase? offline = null) =>
-            LoadPayloads(db, records, record => record.Id, (record, json) => record.ObjectiveTestResultJson = json,
-                ObjectiveResultTableName, ObjectiveResultColumnName, nameof(ObjectiveTestResultRecord.ObjectiveTestResultJson), offline);
-
         public static void LoadViewResultJsons(SqlSugarClient db, IEnumerable<ProjectARVRReuslt> results, ReadOnlySqliteDatabase? offline = null) =>
             LoadPayloads(db, results, result => result.Id, (result, json) => result.ViewResultJson = json,
                 ViewResultTableName, ViewResultColumnName, nameof(ProjectARVRReuslt.ViewResultJson), offline);

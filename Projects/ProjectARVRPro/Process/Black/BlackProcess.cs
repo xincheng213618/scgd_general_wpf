@@ -12,9 +12,6 @@ namespace ProjectARVRPro.Process.Black
 {
     public class BlackProcess : ProcessWithRecipeBase<BlackProcessConfig, BlackRecipeConfig>
     {
-        internal Func<int, List<AlgResultMasterModel>>? ReadMasters { get; init; }
-        internal Func<int, List<PoiPointResultModel>?>? ReadPoints { get; init; }
-
         public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
@@ -32,7 +29,7 @@ namespace ProjectARVRPro.Process.Black
                 if (images.Count > 0)
                     ctx.Result.FileName = images[0].FileUrl;
 
-                var masters = (ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults())
+                var masters = ctx.ReadMasterResults()
                     .Where(master => master.ImgFileType == ViewResultAlgType.POI_XYZ).ToList();
                 if (masters.Count == 0)
                     throw new InvalidDataException("黑场缺少 POI 实测结果。");
@@ -45,7 +42,7 @@ namespace ProjectARVRPro.Process.Black
 
                 foreach (var master in masters)
                 {
-                    var poiPoints = (ReadPoints != null ? ReadPoints(master.Id) : ctx.TryReadDetails(PoiPointResultDao.Instance, master.Id))
+                    var poiPoints = ctx.TryReadDetails(PoiPointResultDao.Instance, master.Id)
                         ?? throw new InvalidDataException($"无法读取黑场 POI 记录 {master.Id} 的明细。");
                     if (poiPoints.Count == 0)
                         throw new InvalidDataException($"黑场 POI 记录 {master.Id} 缺少实测点位。");

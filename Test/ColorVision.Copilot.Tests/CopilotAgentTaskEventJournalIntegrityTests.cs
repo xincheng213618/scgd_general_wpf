@@ -30,7 +30,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
                 "checkpoint"));
 
         Assert.Empty(journal.Snapshot().Events);
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         Assert.Equal(1, Assert.Single(journal.Snapshot().Events).Sequence);
     }
 
@@ -192,7 +192,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
 
         Assert.Contains("no matching request", exception.Message, StringComparison.Ordinal);
         Assert.Empty(journal.Snapshot().Events);
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         Assert.Equal(1, Assert.Single(journal.Snapshot().Events).Sequence);
     }
 
@@ -284,7 +284,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         const string callId = "bounded-call";
         const string actionId = "bounded-action";
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.FromToolResult(
             new CopilotToolResult
             {
@@ -429,7 +429,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void SessionResetRecoveryRetainsTheLatestStateOfEveryAttemptedToolCall()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution(
             "completed-call",
             toolName: "ApplyWorkspacePatch")));
@@ -602,7 +602,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void FinalAnswerRecoveryPreservesTheSourceRunOfHistoricalOutcomes()
     {
         var firstRun = new CopilotAgentTaskEventJournalBuilder();
-        firstRun.RecordRunStarted();
+        firstRun.RecordRunStarted([]);
         firstRun.Observe(CopilotAgentEvent.FromToolResult(
             new CopilotToolResult
             {
@@ -618,7 +618,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         firstRun.RecordStop(CopilotAgentStopReason.Completed);
 
         var currentRun = new CopilotAgentTaskEventJournalBuilder(firstRun.Snapshot());
-        currentRun.RecordRunStarted();
+        currentRun.RecordRunStarted([]);
         currentRun.RecordBlocker(new CopilotAgentBlockerSnapshot
         {
             Kind = CopilotAgentBlockerKind.ProviderOutput,
@@ -655,7 +655,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void InterruptedStopClosesEveryDanglingToolBeforeRunStop()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("call-1")));
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("call-2")));
 
@@ -684,7 +684,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("crashed-write")));
         journal.RecordStop(CopilotAgentStopReason.Interrupted);
         var checkpoint = CopilotAgentSessionCheckpoint.Create(
@@ -707,7 +707,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordProviderToolHistory(CreateProviderCallDelta("not-started-call"));
 
         journal.RecordStop(CopilotAgentStopReason.Interrupted);
@@ -740,7 +740,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordProviderToolHistory(CreateProviderCallDelta("completed-call"));
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("completed-call")));
         journal.Observe(CopilotAgentEvent.FromToolResult(
@@ -775,7 +775,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordProviderToolHistory(CreateProviderCallDelta("settled-call"));
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("settled-call")));
         journal.Observe(CopilotAgentEvent.FromToolResult(
@@ -810,7 +810,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordProviderToolHistory(CopilotProviderToolHistoryDelta.Capture(
             requestMessages: null,
             responseMessages:
@@ -850,7 +850,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("unsettled-write")));
         var checkpoint = CopilotAgentSessionCheckpoint.Create(
             profile,
@@ -877,7 +877,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         if (toolState == "provider_call")
         {
             journal.RecordProviderToolHistory(CreateProviderCallDelta(callId));
@@ -937,7 +937,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         }
 
         var settledRun = new CopilotAgentTaskEventJournalBuilder(restored);
-        settledRun.RecordRunStarted();
+        settledRun.RecordRunStarted([]);
         settledRun.RecordStop(CopilotAgentStopReason.Completed);
         var settledCheckpoint = Assert.IsType<CopilotAgentSessionCheckpoint>(
             CopilotAgentSessionCheckpoint.Create(
@@ -964,7 +964,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         if (providerCall)
             journal.RecordProviderToolHistory(CreateProviderCallDelta(earlierCallId));
         else
@@ -1026,7 +1026,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var strongOpen = new CopilotAgentTaskEventJournalSnapshot
         {
             Events = journal.Snapshot().Events,
@@ -1098,11 +1098,11 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var interruptedRun = new CopilotAgentTaskEventJournalBuilder();
-        interruptedRun.RecordRunStarted();
+        interruptedRun.RecordRunStarted([]);
         interruptedRun.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("historical-write")));
         interruptedRun.RecordStop(CopilotAgentStopReason.Interrupted);
         var settledRun = new CopilotAgentTaskEventJournalBuilder(interruptedRun.Snapshot());
-        settledRun.RecordRunStarted();
+        settledRun.RecordRunStarted([]);
         settledRun.RecordStop(CopilotAgentStopReason.Completed);
         var checkpoint = CopilotAgentSessionCheckpoint.Create(
             profile,
@@ -1121,7 +1121,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void CancelledStopClosesDanglingToolAsOutcomeUnknown()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("cancelled-call")));
 
         journal.RecordStop(CopilotAgentStopReason.Cancelled);
@@ -1140,7 +1140,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void AuthoritativeToolResultIsNotDuplicatedAtStop()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("completed-call")));
         journal.Observe(CopilotAgentEvent.FromToolResult(
             new CopilotToolResult
@@ -1168,7 +1168,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void RepeatedToolLifecycleObservationsAreIdempotentButCannotConflict()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var started = CopilotAgentEvent.ToolStarted(
             CreateExecution("repeated-call"));
         journal.Observe(started);
@@ -1243,7 +1243,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     {
         var completedAtUtc = new DateTimeOffset(2026, 8, 10, 10, 0, 0, TimeSpan.Zero);
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordBackgroundShellCommandCompletion(new CopilotBackgroundShellCommandSnapshot(
             "background-command",
             "conversation",
@@ -1317,7 +1317,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     {
         const string backgroundId = "bg:private-background-command-id";
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution(
             "start-background-call",
             toolName: "StartBackgroundShellCommand")));
@@ -1465,7 +1465,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void ApprovalDenialIsTerminalWithoutSyntheticToolCompletion()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("denied-call")));
         journal.Observe(CopilotAgentEvent.FromToolResult(
             new CopilotToolResult
@@ -1496,7 +1496,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void ApprovalCancellationClosesTheRequestedApprovalDecision()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("cancelled-approval-call")));
         journal.Observe(CopilotAgentEvent.FromToolResult(
             new CopilotToolResult
@@ -1575,7 +1575,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void ApprovalRequestClosesTheInitialAttemptWithoutUnknownOutcome()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("approval-call")));
         journal.Observe(CopilotAgentEvent.FromToolResult(
             new CopilotToolResult
@@ -1614,7 +1614,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void RunStopClosesOnlyDanglingStructuredUserQuestions()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var answered = CreatePendingQuestion(journal.RunId, "question:11111111111111111111111111111111");
         var interrupted = CreatePendingQuestion(journal.RunId, "question:22222222222222222222222222222222");
         journal.Observe(CopilotAgentEvent.UserQuestionRequested(answered));
@@ -1714,7 +1714,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void RunStopIsIdempotentButCannotBeRewritten()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
 
         journal.RecordStop(CopilotAgentStopReason.Completed);
         journal.RecordStop(CopilotAgentStopReason.Completed);
@@ -1756,8 +1756,8 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void RunStartIsIdempotentAndStopIsTerminal()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
+        journal.RecordRunStarted([]);
         var startedSnapshot = journal.Snapshot();
         var started = Assert.Single(
             startedSnapshot.Events,
@@ -1820,7 +1820,7 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     public void RunControlIsSingularAndMustMatchTheStopReason()
     {
         var paused = new CopilotAgentTaskEventJournalBuilder();
-        paused.RecordRunStarted();
+        paused.RecordRunStarted([]);
         paused.RecordControl(CopilotAgentControlIntent.Pause);
         paused.RecordControl(CopilotAgentControlIntent.Pause);
         Assert.Throws<InvalidOperationException>(() =>

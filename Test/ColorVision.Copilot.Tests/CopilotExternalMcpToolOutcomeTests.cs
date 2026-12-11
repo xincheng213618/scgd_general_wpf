@@ -205,7 +205,7 @@ public sealed class CopilotExternalMcpToolOutcomeTests
     private static void AssertCheckpointRequiresReplan(IEnumerable<CopilotAgentEvent> events, ICopilotTool tool)
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         foreach (var agentEvent in events)
             journal.Observe(agentEvent);
         journal.RecordStop(CopilotAgentStopReason.Interrupted);

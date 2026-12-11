@@ -312,7 +312,7 @@ public sealed class CopilotRetrySourceLifetimeTests
             Items = [new CopilotAgentTaskItem { Id = 1, Title = "Continue the admitted task", Description = "Preserve pending work." }],
         };
         var journal = new CopilotAgentTaskEventJournalBuilder(previous);
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordTaskLedger(ledger, "paused-admission-test");
         journal.RecordStop(CopilotAgentStopReason.Paused);
         var checkpoint = CopilotAgentSessionCheckpoint.Create(profile, "{}",

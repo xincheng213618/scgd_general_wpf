@@ -116,9 +116,9 @@ public class SpectrumPluginCorrectionCalculatorTests
         double[] wavelengths = Enumerable.Range(0, 4001).Select(index => 380d + 0.1d * index).ToArray();
         double[] coefficients = Enumerable.Repeat(coefficient, wavelengths.Length).ToArray();
         string path = Path.Combine(Path.GetTempPath(), $"spectrum-plugin-correction-{Guid.NewGuid():N}.dat");
-        MagnitudeCalibrationFile.Create(4f, 683, wavelengths, coefficients).SaveNew(path);
         try
         {
+            MagnitudeCalibrationFile.SaveGenerated(path, 4f, wavelengths, coefficients, CancellationToken.None);
             return MagnitudeCalibrationFile.Load(path);
         }
         finally

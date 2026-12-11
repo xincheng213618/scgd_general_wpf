@@ -962,14 +962,15 @@ public sealed class ImageAlgorithmSessionArbitrationTests
         {
             ImageProcessingContext context = WpfTestHost.Invoke(() => view.EditorContext.ProcessingContext);
             session = WpfTestHost.Invoke(() => ImageAlgorithmPreviewSession.Start(context));
-            using AlgorithmResult first = await session.PreviewAsync(
-                AlgorithmInvocation.Create(descriptor.Id, new NoAlgorithmParameters()));
+            AlgorithmInvocation originalInvocation = AlgorithmInvocation.Create(descriptor.Id, new NoAlgorithmParameters());
+            using AlgorithmResult first = await session.PreviewAsync(originalInvocation);
             Assert.Equal(AlgorithmResultStatus.Succeeded, first.Status);
             AlgorithmInvocationClaim claim = WpfTestHost.Invoke(() =>
             {
                 var scope = new AlgorithmInvocationScope(context.DocumentInstanceId, context.ImageRevision);
                 Assert.True(runtime.InvocationCoordinator.TryGetCurrent(scope, out var current));
-                Assert.Equal(session.LatestInvocationId, current.InvocationId);
+                Assert.Equal(originalInvocation.InvocationId, current.InvocationId);
+                Assert.True(session.IsCurrent(current.InvocationId));
                 return current;
             });
             AlgorithmInvocation newerInvocation = AlgorithmInvocation.Create(descriptor.Id, new NoAlgorithmParameters());
@@ -977,7 +978,8 @@ public sealed class ImageAlgorithmSessionArbitrationTests
             Assert.Equal(AlgorithmResultStatus.Succeeded, newer.Status);
             Assert.False(context.TryCompleteAlgorithmPreview(claim,
                 () => throw new InvalidOperationException("The superseded preview must never publish.")));
-            Assert.Equal(newerInvocation.InvocationId, session.LatestInvocationId);
+            Assert.False(session.IsCurrent(originalInvocation.InvocationId));
+            Assert.True(session.IsCurrent(newerInvocation.InvocationId));
             Assert.True(session.OwnsHostPreview);
             Assert.Same(session.PreviewBitmap, WpfTestHost.Invoke(() => context.FunctionImage));
             Assert.Same(session.PreviewBitmap, WpfTestHost.Invoke(() => context.ImageShow.Source));

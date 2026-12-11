@@ -46,7 +46,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         public int OpenedHikBayerQuality { get; private set; }
         public bool OpenedHikOutputBgr { get; private set; }
         internal CameraPreviewColorOrder OpenedPreviewColorOrder { get; private set; }
-        internal int OpenedBpp => openedBpp;
         internal bool SupportsHardwareFocusRoiTest => backend.LocalOwned && (backend.Status is DeviceStatusType.Opened or DeviceStatusType.LiveOpened)
             && OpenedUseHikMvs && openedCameraType is (CameraModel.HK_USB or CameraModel.HK_CARD, not CameraMode.CV_MODE)
             && !requiresCloseAfterFailedOpen && !requiresCloseAfterFocusRoiRestoreFailure;

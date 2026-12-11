@@ -25,12 +25,6 @@ namespace ColorVision.Copilot
 
         public string RunId { get; }
 
-        public void RecordRunStarted()
-        {
-            RecordRunStarted(
-                Array.Empty<CopilotBackgroundShellCommandSnapshot>());
-        }
-
         internal void RecordRunStarted(
             IReadOnlyList<CopilotBackgroundShellCommandSnapshot>?
                 activeBackgroundCommands)

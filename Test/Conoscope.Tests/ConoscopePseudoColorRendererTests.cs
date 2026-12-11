@@ -245,7 +245,10 @@ public class ConoscopePseudoColorRendererTests
             ColorVision.Core.ColormapTypes.COLORMAP_JET,
             () => y,
             () => y,
-            usePseudoColor: false);
+            usePseudoColor: false,
+            rangeMask: null,
+            rangeOutsideMask: null,
+            horizontalVerticalProjection: null);
 
         Assert.Equal(2, y.At<float>(0, 0));
     }

@@ -590,7 +590,7 @@ public sealed class CopilotGoalQueueRecoveryTests
             _entered.TrySetResult();
             await _release.Task.WaitAsync(cancellationToken);
             var journal = new CopilotAgentTaskEventJournalBuilder(request.TaskEventJournalBaseline);
-            journal.RecordRunStarted();
+            journal.RecordRunStarted([]);
             journal.RecordStop(CopilotAgentStopReason.Paused);
             yield return new CopilotTurnStartedEvent(request.TaskId, request.Mode);
             yield return new CopilotTurnAgentEvent(CopilotAgentEvent.AnswerDelta("Fixture work paused without a model call."));

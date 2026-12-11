@@ -60,7 +60,7 @@ public sealed class CopilotRecentLogCoverageTests
         {
             await File.WriteAllTextAsync(path, "INFO camera connected\nERROR flow timeout\n");
 
-            var snapshot = await CopilotRecentLogSupport.CaptureFileAsync(path, maxChars: 1_000, query: "spectrometer");
+            var snapshot = await CaptureRecentLogAsync(path, maxChars: 1_000, query: "spectrometer");
 
             Assert.True(snapshot.Success, snapshot.ErrorMessage);
             Assert.Contains("matched no lines", snapshot.Summary, StringComparison.Ordinal);
@@ -87,7 +87,7 @@ public sealed class CopilotRecentLogCoverageTests
             bytes.AddRange(Encoding.UTF8.GetBytes("INFO 流程完成\n"));
             await File.WriteAllBytesAsync(path, bytes.ToArray());
 
-            var snapshot = await CopilotRecentLogSupport.CaptureFileAsync(path, maxChars: 1_000);
+            var snapshot = await CaptureRecentLogAsync(path, maxChars: 1_000);
 
             Assert.True(snapshot.Success, snapshot.ErrorMessage);
             Assert.Contains("INFO 相机已连接", snapshot.Content, StringComparison.Ordinal);
@@ -113,14 +113,14 @@ public sealed class CopilotRecentLogCoverageTests
             var text = new string('a', lineLimit ? 8191 : 1000) + "\U00020BB7" + new string('b', lineLimit ? 12 : 999);
             await File.WriteAllTextAsync(path, text);
 
-            var snapshot = await CopilotRecentLogSupport.CaptureFileAsync(path, maxChars: lineLimit ? 20_000 : 1_000);
+            var snapshot = await CaptureRecentLogAsync(path, maxChars: lineLimit ? 20_000 : 1_000);
 
             Assert.True(snapshot.Success, snapshot.ErrorMessage);
             Assert.True(snapshot.ContentWasTruncated);
             Assert.Equal(snapshot.Content, string.Concat(snapshot.Content.EnumerateRunes().Select(rune => rune.ToString())));
 
             await File.WriteAllTextAsync(path, "RECOVERED \U00020BB7 suffix");
-            var complete = await CopilotRecentLogSupport.CaptureFileAsync(path, maxChars: 1_000);
+            var complete = await CaptureRecentLogAsync(path, maxChars: 1_000);
             Assert.True(complete.Success, complete.ErrorMessage);
             Assert.False(complete.ContentWasTruncated);
             Assert.Contains("RECOVERED \U00020BB7 suffix", complete.Content, StringComparison.Ordinal);
@@ -141,7 +141,7 @@ public sealed class CopilotRecentLogCoverageTests
         {
             await File.WriteAllTextAsync(path, new string('x', 9000) + " CAM_FAIL primary failure\nCAM_FAIL visible match\n");
 
-            var snapshot = await CopilotRecentLogSupport.CaptureFileAsync(path, "CAM_FAIL", mode, maxLines: 2);
+            var snapshot = await CaptureRecentLogAsync(path, "CAM_FAIL", mode, maxLines: 2);
 
             Assert.True(snapshot.Success, snapshot.ErrorMessage);
             Assert.Equal(1, snapshot.FilteredLineCount);
@@ -166,7 +166,7 @@ public sealed class CopilotRecentLogCoverageTests
         {
             await File.WriteAllTextAsync(path, new string('x', 5 * 1024 * 1024) + "\nCAM_FAIL visible match\n");
 
-            var snapshot = await CopilotRecentLogSupport.CaptureFileAsync(path, "CAM_FAIL", maxLines: requestedLines);
+            var snapshot = await CaptureRecentLogAsync(path, "CAM_FAIL", maxLines: requestedLines);
 
             Assert.True(snapshot.Success, snapshot.ErrorMessage);
             Assert.False(snapshot.TotalLineCountIsExact);
@@ -180,4 +180,12 @@ public sealed class CopilotRecentLogCoverageTests
             File.Delete(path);
         }
     }
+
+    private static Task<CopilotRecentLogSnapshot> CaptureRecentLogAsync(
+        string path,
+        string? query = null,
+        CopilotRecentLogMode mode = CopilotRecentLogMode.RecentLines,
+        int maxLines = CopilotRecentLogSupport.DefaultMaxLogLines,
+        int maxChars = CopilotRecentLogSupport.DefaultMaxLogChars) =>
+        CopilotRecentLogSupport.CaptureFileCoreAsync(path, query, mode, maxLines, maxChars, CancellationToken.None);
 }

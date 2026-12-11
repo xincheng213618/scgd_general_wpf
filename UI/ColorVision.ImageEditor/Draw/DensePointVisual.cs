@@ -15,7 +15,6 @@ public sealed class DensePointVisual : DrawingVisual
     public int PointCount { get; }
     public int RenderedPointCount => PointCount;
     internal DrawingGroup FrozenDrawing { get; }
-    internal int TileCount => Children.Count;
 
     // scale remains in this released constructor for binary compatibility. Static
     // geometry and line widths are now image pixels, independent of the initial zoom.

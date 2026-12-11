@@ -10,31 +10,6 @@ namespace ColorVision.Copilot.Mcp
 {
     internal sealed partial class CopilotMcpToolDispatcher
     {
-        internal Task<CopilotMcpToolCallResult> CallAsync(
-            string toolName,
-            IReadOnlyDictionary<string, JsonElement>? arguments,
-            CancellationToken cancellationToken)
-        {
-            return CallCoreAsync(
-                toolName,
-                arguments,
-                CopilotExecutionScope.ForInProcess("in-process-external"),
-                cancellationToken);
-        }
-
-        internal Task<CopilotMcpToolCallResult> CallExternalAsync(
-            string toolName,
-            IReadOnlyDictionary<string, JsonElement>? arguments,
-            string callerSource,
-            CancellationToken cancellationToken)
-        {
-            return CallCoreAsync(
-                toolName,
-                arguments,
-                CopilotExecutionScope.ForExternalMcpSession(callerSource, callerSource),
-                cancellationToken);
-        }
-
         internal Task<CopilotMcpToolCallResult> CallExternalAsync(
             string toolName,
             IReadOnlyDictionary<string, JsonElement>? arguments,

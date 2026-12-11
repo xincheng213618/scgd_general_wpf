@@ -102,7 +102,8 @@ public sealed class CopilotQueuedCommandSuccessorCancellationTests
                 Interlocked.Increment(ref independentCalls);
                 return Task.CompletedTask;
             },
-            out var independent));
+            out var independent,
+            out _));
         await fixture.StartCommandAsync();
         Assert.True(fixture.Host.RequestCancel(fixture.Command.Id));
 

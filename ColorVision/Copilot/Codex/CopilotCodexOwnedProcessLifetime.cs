@@ -39,8 +39,6 @@ namespace ColorVision.Copilot
                 return _stopTask ??= StopCoreAsync();
         }
 
-        internal bool Stop() => StopAsync().GetAwaiter().GetResult();
-
         private async Task<bool> StopCoreAsync()
         {
             try

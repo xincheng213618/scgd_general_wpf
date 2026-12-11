@@ -20,7 +20,7 @@ public sealed partial class CopilotCodexTests
         Assert.True(await stopping.WaitAsync(TestTimeout));
         Assert.Equal("EOF", await receivedEof.WaitAsync(TestTimeout));
         Assert.Equal(42, owned.Process.ExitCode);
-        Assert.True(owned.Lifetime.Stop());
+        Assert.True(await owned.Lifetime.StopAsync().WaitAsync(TestTimeout));
         Assert.Equal(42, owned.Process.ExitCode);
     }
 
@@ -31,7 +31,7 @@ public sealed partial class CopilotCodexTests
         await owned.Process.WaitForExitAsync().WaitAsync(TestTimeout);
 
         Assert.True(await owned.Lifetime.StopAsync().WaitAsync(TestTimeout));
-        Assert.True(owned.Lifetime.Stop());
+        Assert.True(await owned.Lifetime.StopAsync().WaitAsync(TestTimeout));
         Assert.Equal(0, owned.Process.ExitCode);
     }
 
@@ -52,7 +52,7 @@ public sealed partial class CopilotCodexTests
             {
                 var previousContext = SynchronizationContext.Current;
                 SynchronizationContext.SetSynchronizationContext(new NonDispatchingShutdownContext());
-                try { return owned.Lifetime.Stop(); }
+                try { return owned.Lifetime.StopAsync().GetAwaiter().GetResult(); }
                 finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
             })
             : owned.Lifetime.StopAsync();

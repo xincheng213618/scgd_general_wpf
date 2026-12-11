@@ -59,8 +59,6 @@ namespace ColorVision.UI.LogImp
             }
         }
 
-        internal Task ReadCompletion => _readCompletion;
-
         /// <summary>
         /// Create a new LogLocalOutput instance for the specified log file.
         /// </summary>

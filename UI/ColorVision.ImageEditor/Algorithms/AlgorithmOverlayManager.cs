@@ -8,13 +8,6 @@ using System.Windows.Threading;
 
 namespace ColorVision.ImageEditor.Algorithms
 {
-    internal sealed record AlgorithmOverlayRegistrationSnapshot(
-        string Name,
-        AlgorithmOverlayLifetime Lifetime,
-        Guid DocumentInstanceId,
-        long SourceRevision,
-        Visual Visual);
-
     internal interface IAlgorithmOverlayRegistration : IDisposable
     {
         void Remove();
@@ -123,18 +116,6 @@ namespace ColorVision.ImageEditor.Algorithms
                 }
                 ClearArtifacts(lifetime: null);
             });
-        }
-
-        internal IReadOnlyList<AlgorithmOverlayRegistrationSnapshot> SnapshotRegistrations()
-        {
-            return Invoke(() => _entries.Values
-                .Select(entry => new AlgorithmOverlayRegistrationSnapshot(
-                    entry.Artifact.Name,
-                    entry.Artifact.Lifetime,
-                    entry.DocumentInstanceId,
-                    entry.SourceRevision,
-                    entry.Visual))
-                .ToArray());
         }
 
         public void Dispose()

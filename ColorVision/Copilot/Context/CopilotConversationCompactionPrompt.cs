@@ -101,19 +101,6 @@ namespace ColorVision.Copilot
                 stopReasons.OrderBy(reason => reason).ToArray());
         }
 
-        public bool IsPreservedBy(string? summary)
-        {
-            var normalized = summary ?? string.Empty;
-            if (HasResponseInterruption
-                && !normalized.Contains(ResponseInterruptedMarker, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            return IncompleteAgentStopReasons.All(reason =>
-                normalized.Contains(FormatAgentMarker(reason), StringComparison.Ordinal));
-        }
-
         public void EnsurePreserved(string? summary)
         {
             var missing = FindMissingMarkers(summary);

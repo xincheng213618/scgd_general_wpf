@@ -216,9 +216,6 @@ namespace ColorVision.ImageEditor
             [NotNullWhen(true)] out IAlgorithmOverlayRegistration? registration)
             => _operations.TryRegisterAlgorithmOverlay(artifact, visual, documentInstanceId, sourceRevision, out registration);
 
-        internal IReadOnlyList<AlgorithmOverlayRegistrationSnapshot> SnapshotAlgorithmOverlayRegistrations()
-            => _operations.SnapshotAlgorithmOverlayRegistrations();
-
         internal void DisposeAlgorithmOverlays() => _operations.DisposeAlgorithmOverlays();
 
         public void UpdateZoomAndScale()

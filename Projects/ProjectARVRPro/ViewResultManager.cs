@@ -646,8 +646,6 @@ namespace ProjectARVRPro
             return true;
         }
 
-        public void Save(ProjectARVRReuslt item) => Save(item, null);
-
         internal void Save(ProjectARVRReuslt item, ResultSqliteWriteTiming? timing = null,
             Func<int, IReadOnlyList<MeasureResultImgModel>>? readMeasureResults = null)
         {

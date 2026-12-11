@@ -31,7 +31,7 @@ public sealed class DownloadAria2IntegrationTests
         {
             int callbacks = 0;
             var task = manager.AddVerifiedDownload(server.Url, root, onCompleted: _ => Interlocked.Increment(ref callbacks), expectedSha256: hash);
-            await manager.WaitForTaskIdleAsync(task).WaitAsync(TimeSpan.FromSeconds(15));
+            await task.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(15));
             if (pauseAndResume)
             {
                 await server.FirstChunkSent.Task.WaitAsync(TimeSpan.FromSeconds(15));
@@ -39,7 +39,7 @@ public sealed class DownloadAria2IntegrationTests
                 Assert.False(File.Exists(task.SavePath));
                 string? gid = task.Gid;
                 manager.PauseDownload(task);
-                await manager.WaitForTaskIdleAsync(task).WaitAsync(TimeSpan.FromSeconds(10));
+                await task.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(10));
                 Assert.Equal(DownloadStatus.Paused, task.Status);
                 Assert.True(File.Exists(task.WorkingPath));
                 Assert.True(File.Exists(task.WorkingPath + ".aria2"));
@@ -48,10 +48,10 @@ public sealed class DownloadAria2IntegrationTests
                 Assert.Equal(gid, task.Gid);
                 server.ReleaseFirstRequest.TrySetResult();
                 manager.ResumeDownload(task);
-                await manager.WaitForTaskIdleAsync(task).WaitAsync(TimeSpan.FromSeconds(10));
+                await task.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(10));
             }
             await UntilAsync(manager, () => task.Status is DownloadStatus.Completed or DownloadStatus.Failed, () => $"{task.Status}: {task.ErrorMessage}; received {task.DownloadedBytes} bytes");
-            await manager.WaitForTaskIdleAsync(task).WaitAsync(TimeSpan.FromSeconds(10));
+            await task.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.True(task.Status == DownloadStatus.Completed, task.ErrorMessage);
             Assert.Equal(1, callbacks);
             Assert.Equal(hash, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(task.SavePath))));

@@ -369,9 +369,6 @@ namespace ColorVision.ImageEditor.Operations
             return true;
         }
 
-        internal IReadOnlyList<AlgorithmOverlayRegistrationSnapshot> SnapshotAlgorithmOverlayRegistrations()
-            => _algorithmOverlayManager.SnapshotRegistrations();
-
         internal void DisposeAlgorithmOverlays() => _algorithmOverlayManager.Dispose();
 
         private bool TryClaimAlgorithmInvocation(

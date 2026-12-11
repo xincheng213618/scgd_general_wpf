@@ -1889,24 +1889,6 @@ namespace ProjectARVRPro
             }
         }
 
-        public IReadOnlyList<ObjectiveTestResultRecord> GetRecords(IEnumerable<int> ids)
-        {
-            ArgumentNullException.ThrowIfNull(ids);
-            int[] recordIds = ids.Where(id => id > 0).Distinct().ToArray();
-            if (recordIds.Length == 0)
-                return [];
-
-            InitializeSchema();
-            using SqlSugarClient db = CreateClient();
-            List<ObjectiveTestResultRecord> records = Query<ObjectiveTestResultRecord>(db)
-                .Where(item => recordIds.Contains(item.Id))
-                .ToList();
-            ResultJsonPayloadStorage.LoadObjectiveTestResultJsons(db, records, _readOnlyDatabase);
-            foreach (ObjectiveTestResultRecord record in records.Where(item => item.ObjectiveTestResultJson == null))
-                record.ObjectiveTestResultJson = string.Empty;
-            return records;
-        }
-
         public string? LoadViewResultJson(ProjectARVRReuslt result)
         {
             ArgumentNullException.ThrowIfNull(result);

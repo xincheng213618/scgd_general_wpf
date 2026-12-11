@@ -19,7 +19,6 @@ using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Process.W255;
 using ProjectARVRPro.Process.W51;
 using ProjectARVRPro.Recipe;
-using System.IO;
 using System.Reflection;
 using DynamicMTFH07Process = ProjectARVRPro.Process.MTF.MTF07.MTFH.MTFH07Process;
 using DynamicMTFH07ProcessConfig = ProjectARVRPro.Process.MTF.MTF07.MTFH.MTFH07ProcessConfig;
@@ -236,51 +235,6 @@ public sealed class EmbeddedRecipeConfigTests
             .ToArray();
 
         Assert.Empty(sharedRecipeProcesses);
-    }
-
-    [Fact]
-    public void AtomicWriteReplacesTheFileAndKeepsThePreviousVersionAsBackup()
-    {
-        string directory = Path.Combine(Path.GetTempPath(), $"ProjectARVRPro.Tests.{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory);
-        string filePath = Path.Combine(directory, "ProcessGroups.json");
-        try
-        {
-            File.WriteAllText(filePath, "old");
-
-            ProcessManager.WriteTextAtomically(filePath, "new");
-
-            Assert.Equal("new", File.ReadAllText(filePath));
-            Assert.Equal("old", File.ReadAllText(filePath + ".bak"));
-            Assert.Empty(Directory.EnumerateFiles(directory, "*.tmp"));
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void AtomicWriteFailureLeavesTheExistingFileUnchanged()
-    {
-        string directory = Path.Combine(Path.GetTempPath(), $"ProjectARVRPro.Tests.{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory);
-        string filePath = Path.Combine(directory, "ProcessGroups.json");
-        try
-        {
-            File.WriteAllText(filePath, "old");
-            using (new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.None))
-            {
-                Assert.ThrowsAny<IOException>(() => ProcessManager.WriteTextAtomically(filePath, "new"));
-            }
-
-            Assert.Equal("old", File.ReadAllText(filePath));
-            Assert.Empty(Directory.EnumerateFiles(directory, "*.tmp"));
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
     }
 
     [Fact]

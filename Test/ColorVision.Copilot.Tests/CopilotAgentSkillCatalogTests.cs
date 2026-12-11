@@ -78,7 +78,8 @@ public sealed class CopilotAgentSkillCatalogTests
                 [],
                 overrides: null,
                 applicationBaseDirectory,
-                userProfileDirectory: applicationBaseDirectory));
+                userProfileDirectory: applicationBaseDirectory,
+                activeDocumentPath: null));
 
             var skillDirectory = Path.Combine(applicationBaseDirectory, "Copilot", "Skills", "live-skill");
             Directory.CreateDirectory(skillDirectory);
@@ -90,7 +91,8 @@ public sealed class CopilotAgentSkillCatalogTests
                 [],
                 overrides: null,
                 applicationBaseDirectory,
-                userProfileDirectory: applicationBaseDirectory));
+                userProfileDirectory: applicationBaseDirectory,
+                activeDocumentPath: null));
             Assert.Equal("version one", added.Description);
             Assert.True(added.IsBuiltIn);
             Assert.Equal(skillFilePath, added.SkillFilePath);
@@ -104,7 +106,8 @@ public sealed class CopilotAgentSkillCatalogTests
                 [],
                 overrides: null,
                 applicationBaseDirectory,
-                userProfileDirectory: applicationBaseDirectory));
+                userProfileDirectory: applicationBaseDirectory,
+                activeDocumentPath: null));
             Assert.Equal("version two", updated.Description);
             Drain(changed);
 
@@ -115,7 +118,8 @@ public sealed class CopilotAgentSkillCatalogTests
                 [],
                 overrides: null,
                 applicationBaseDirectory,
-                userProfileDirectory: applicationBaseDirectory));
+                userProfileDirectory: applicationBaseDirectory,
+                activeDocumentPath: null));
         }
         finally
         {

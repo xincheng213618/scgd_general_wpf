@@ -18,9 +18,11 @@ public sealed class BlackProcessTests
     {
         var corner = CreatePoint("corner", 1d / 2048);
         var center = CreatePoint("black-center", 1d / 512);
-        var process = centerFirst ? CreateProcess(center, corner) : CreateProcess(corner, center);
+        using var batch = new BlackBatch();
+        batch.AddMaster(null, centerFirst ? [center, corner] : [corner, center]);
+        var process = new BlackProcess();
         process.Config.Key_Center = "Black-Center";
-        var ctx = CreateContext();
+        var ctx = CreateContext(batch.Open);
 
         Assert.True(await process.Execute(ctx));
         Assert.False(ctx.Result.Result);
@@ -40,8 +42,10 @@ public sealed class BlackProcessTests
     public async Task MissingConfiguredCenterLuminanceFailsAndClearsOnlyBlackResult(bool hasCenter, string? payload, string reason)
     {
         var corner = CreatePoint("corner", 1d / 2048);
-        var process = hasCenter ? CreateProcess(corner, new PoiPointResultModel { PoiName = "P_5", Value = payload }) : CreateProcess(corner);
-        var ctx = CreateContext();
+        using var batch = new BlackBatch();
+        batch.AddMaster(null, hasCenter ? [corner, new PoiPointResultModel { PoiName = "P_5", Value = payload }] : [corner]);
+        var process = new BlackProcess();
+        var ctx = CreateContext(batch.Open);
         var white = ctx.ObjectiveTestResult.W255TestResult;
         ctx.ObjectiveTestResult.BlackTestResult = new();
         ctx.Result.ViewResultJson = "old contrast";
@@ -61,10 +65,12 @@ public sealed class BlackProcessTests
     public async Task ExplicitZeroPreservesExistingCieTreatmentAndRecipe()
     {
         var center = CreatePoint("P_5", 0);
-        var process = CreateProcess(CreatePoint("corner", 1d / 512), center);
+        using var batch = new BlackBatch();
+        batch.AddMaster(null, CreatePoint("corner", 1d / 512), center);
+        var process = new BlackProcess();
         double displayedLuminance = new PoiResultCIExyuvData(center).Y;
         process.Config.RecipeConfig.FOFOContrast.Fix = 2;
-        var ctx = CreateContext();
+        var ctx = CreateContext(batch.Open);
 
         Assert.True(await process.Execute(ctx));
         Assert.Equal(2 * (100 / displayedLuminance), ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast!.Value);
@@ -73,18 +79,19 @@ public sealed class BlackProcessTests
     [Fact]
     public async Task SummedModeUsesAllPointsAndStandaloneBlackStillPreservesTheMeasurement()
     {
-        var points = new[] { CreatePoint("corner-a", 1d / 2048), CreatePoint("corner-b", 1d / 512) };
-        var summed = CreateProcess(points);
+        using var batch = new BlackBatch();
+        batch.AddMaster(null, CreatePoint("corner-a", 1d / 2048), CreatePoint("corner-b", 1d / 512));
+        var summed = new BlackProcess();
         summed.Config.IsUsingNing = true;
         summed.Config.RecipeConfig.FOFOContrast.Min = 75000;
-        var ctx = CreateContext();
+        var ctx = CreateContext(batch.Open);
 
         Assert.True(await summed.Execute(ctx));
         Assert.True(ctx.Result.Result);
         Assert.Equal(81920, ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast!.Value);
 
-        var standalone = CreateProcess(points);
-        ctx = CreateContext();
+        var standalone = new BlackProcess();
+        ctx = CreateContext(batch.Open);
         ctx.ObjectiveTestResult.W255TestResult = null!;
         Assert.True(await standalone.Execute(ctx));
         Assert.Equal(2, ctx.ObjectiveTestResult.BlackTestResult.PoixyuvDatas.Count);
@@ -126,10 +133,12 @@ public sealed class BlackProcessTests
     [InlineData("""{"Y":"NaN"}""")]
     public async Task SummedModeRejectsAnyPointMissingFiniteMeasuredY(string? unmeasured)
     {
-        var process = CreateProcess(CreatePoint("first", 1d / 512), new PoiPointResultModel { PoiName = "second", Value = unmeasured });
+        using var batch = new BlackBatch();
+        batch.AddMaster(null, CreatePoint("first", 1d / 512), new PoiPointResultModel { PoiName = "second", Value = unmeasured });
+        var process = new BlackProcess();
         process.Config.IsUsingNing = true;
 
-        await AssertRejected(process, CreateContext(), "黑场点位 [second] 缺少有限的实测亮度 Y");
+        await AssertRejected(process, CreateContext(batch.Open), "黑场点位 [second] 缺少有限的实测亮度 Y");
     }
 
     [Fact]
@@ -158,9 +167,11 @@ public sealed class BlackProcessTests
     [Fact]
     public async Task SummedModeDoesNotUseAnEmptyWhitePointList()
     {
-        var process = CreateProcess(CreatePoint("black", 1d / 512));
+        using var batch = new BlackBatch();
+        batch.AddMaster(null, CreatePoint("black", 1d / 512));
+        var process = new BlackProcess();
         process.Config.IsUsingNing = true;
-        var ctx = CreateContext();
+        var ctx = CreateContext(batch.Open);
         ctx.ObjectiveTestResult.W255TestResult.PoixyuvDatas.Clear();
 
         await AssertRejected(process, ctx, "缺少白场实测点位");
@@ -186,15 +197,9 @@ public sealed class BlackProcessTests
         Assert.Same(unrelated, objective.DynamicTestResults["Unrelated"]);
     }
 
-    private static BlackProcess CreateProcess(params PoiPointResultModel[] points) => new()
+    private static IProcessExecutionContext CreateContext(Func<SqlSugarClient> database)
     {
-        ReadMasters = _ => [new AlgResultMasterModel { Id = 2, ImgFileType = ViewResultAlgType.POI_XYZ }],
-        ReadPoints = _ => [.. points],
-    };
-
-    private static IProcessExecutionContext CreateContext(Func<SqlSugarClient>? database = null)
-    {
-        var context = database == null ? new IProcessExecutionContext(_ => []) : new IProcessExecutionContext(database);
+        var context = new IProcessExecutionContext(database);
         context.Batch = new MeasureBatchModel { Id = 1 };
         context.Result = new ProjectARVRReuslt { Result = true };
         context.ObjectiveTestResult = new ObjectiveTestResult
@@ -230,6 +235,15 @@ public sealed class BlackProcessTests
             DbType = DbType.Sqlite,
             IsAutoCloseConnection = true,
             InitKeyType = InitKeyType.Attribute,
+            ConfigureExternalServices = new ConfigureExternalServices
+            {
+                EntityService = (property, column) =>
+                {
+                    // Exercise SQL NULL in the missing-payload cases.
+                    if (property.DeclaringType == typeof(PoiPointResultModel) && property.Name == nameof(PoiPointResultModel.Value))
+                        column.IsNullable = true;
+                },
+            },
         });
 
         internal int AddMaster(int? status, params PoiPointResultModel[] points)

@@ -524,7 +524,7 @@ namespace ColorVision.UI.Tests
                     session.SessionId, "web-relay", "Check the cable", "web-task-message-1");
 
                 Assert.Equal(first.MessageId, repeated.MessageId);
-                Assert.Single(restartedStore.GetSupportMessages());
+                Assert.Single(restartedStore.GetSupportMessagesForSession(session.SessionId));
             }
             finally
             {

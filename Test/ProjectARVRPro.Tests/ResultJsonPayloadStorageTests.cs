@@ -779,7 +779,6 @@ public sealed class ResultJsonPayloadStorageTests
         var lazyView = new ProjectARVRReuslt { Id = viewId };
         Assert.Equal(viewJson, restartedStore.LoadViewResultJson(lazyView));
         Assert.Equal(objectiveJson, restartedStore.GetRecord(objectiveId)?.ObjectiveTestResultJson);
-        Assert.Equal(objectiveJson, Assert.Single(restartedStore.GetRecords([objectiveId])).ObjectiveTestResultJson);
     }
 
     [Theory]
@@ -989,7 +988,7 @@ public sealed class ResultJsonPayloadStorageTests
         var restartedStore = new ResultStatisticsDataStore(database.Path);
         restartedStore.InitializeSchema();
         Assert.Equal(viewJson, restartedStore.LoadViewResultJson(new ProjectARVRReuslt { Id = 1 }));
-        Assert.Equal(objectiveJson, Assert.Single(restartedStore.GetRecords([1])).ObjectiveTestResultJson);
+        Assert.Equal(objectiveJson, restartedStore.GetRecord(1)?.ObjectiveTestResultJson);
         Assert.Equal(0L, database.ExecuteScalarInt64("SELECT COUNT(*) FROM \"ARVRReuslt\" WHERE \"ViewResultJson\" IS NOT NULL;"));
         Assert.Equal(0L, database.ExecuteScalarInt64("SELECT COUNT(*) FROM \"ObjectiveTestResultRecord\" WHERE \"ObjectiveTestResultJson\" IS NOT NULL;"));
 

@@ -70,14 +70,6 @@ namespace ColorVision.ImageEditor.Algorithms
         public WriteableBitmap PreviewBitmap => _previewBitmap
             ?? throw new InvalidOperationException("This session has not produced a bitmap preview.");
 
-        public Guid LatestInvocationId
-        {
-            get
-            {
-                lock (_sync) return _latestInvocationId;
-            }
-        }
-
         public long SourceRevision => _sourceRevision;
 
         internal bool UsesSource(ImageSource? source) => ReferenceEquals(_originalSource, source);

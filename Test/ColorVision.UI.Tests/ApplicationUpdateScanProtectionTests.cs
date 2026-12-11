@@ -47,48 +47,68 @@ public sealed class ApplicationUpdateScanProtectionTests
     }
 
     [Fact]
-    public void ExpiredSessionIsRemovedByCleanup()
+    public async Task ExpiredSessionIsRemovedByTimerCleanup()
     {
         using TestDirectories directories = new();
         FakeDefenderExclusionManager defender = new();
+        ControllableTimeProvider timeProvider = new();
         DateTimeOffset utcNow = new(2026, 7, 23, 4, 0, 0, TimeSpan.Zero);
         ApplicationUpdateScanProtectionService service = new(
             defender,
             directories.StateDirectory,
-            () => utcNow);
+            () => utcNow,
+            timeProvider);
 
-        ServiceHostResponse beginResponse = service.Begin(
-            CreateRequest("begin-application-update-scan-protection", new
-            {
-                updateRoot = directories.UpdateRoot,
-                lifetimeSeconds = 30,
-            }),
-            directories.Context);
-        Assert.True(beginResponse.Success, beginResponse.Message);
+        try
+        {
+            await service.Start().WaitAsync(TimeSpan.FromSeconds(5));
+            ServiceHostResponse beginResponse = service.Begin(
+                CreateRequest("begin-application-update-scan-protection", new
+                {
+                    updateRoot = directories.UpdateRoot,
+                    lifetimeSeconds = 30,
+                }),
+                directories.Context);
+            Assert.True(beginResponse.Success, beginResponse.Message);
 
-        utcNow = utcNow.AddSeconds(31);
-        service.CleanupExpiredStatesNow();
+            utcNow = utcNow.AddSeconds(31);
+            timeProvider.Timer.Fire();
+            await defender.FirstRemovalStarted.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            await service.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            service.Dispose();
+        }
 
         Assert.Equal(defender.AddedPaths, defender.RemovedPaths, StringComparer.OrdinalIgnoreCase);
         Assert.Empty(Directory.EnumerateFiles(directories.StateDirectory, "*.json"));
     }
 
     [Fact]
-    public void RecoveryJournalRemovesPathsLeftBeforeStatePersistence()
+    public async Task StartupRecoversPathsLeftBeforeStatePersistence()
     {
         using TestDirectories directories = new();
         FakeDefenderExclusionManager defender = new();
-        ApplicationUpdateScanProtectionService service = new(defender, directories.StateDirectory);
+        ApplicationUpdateScanProtectionService service = new(
+            defender, directories.StateDirectory, timeProvider: new ControllableTimeProvider());
         string[] paths = [directories.UpdateRoot, directories.ApplicationDirectory];
         string recoveryJournalPath = Path.Combine(directories.StateDirectory, $"{Guid.NewGuid():N}.pending");
         File.WriteAllLines(
             recoveryJournalPath,
             paths.Select(path => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(path))));
 
-        service.CleanupExpiredStatesNow();
-
-        Assert.Equal(paths, defender.RemovedPaths, StringComparer.OrdinalIgnoreCase);
-        Assert.False(File.Exists(recoveryJournalPath));
+        try
+        {
+            await service.Start().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(paths, defender.RemovedPaths, StringComparer.OrdinalIgnoreCase);
+            Assert.False(File.Exists(recoveryJournalPath));
+        }
+        finally
+        {
+            await service.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            service.Dispose();
+        }
     }
 
     [Fact]
@@ -361,6 +381,9 @@ public sealed class ApplicationUpdateScanProtectionTests
 
     private sealed class FakeDefenderExclusionManager : IDefenderExclusionManager
     {
+        private readonly TaskCompletionSource _firstRemovalStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task FirstRemovalStarted => _firstRemovalStarted.Task;
+
         public List<string> AddedPaths { get; } = [];
 
         public List<string> RemovedPaths { get; } = [];
@@ -374,6 +397,7 @@ public sealed class ApplicationUpdateScanProtectionTests
         public DefenderExclusionChangeResult RemovePaths(IReadOnlyCollection<string> paths)
         {
             RemovedPaths.AddRange(paths);
+            _firstRemovalStarted.TrySetResult();
             return DefenderExclusionChangeResult.Succeeded(paths.ToArray(), []);
         }
     }

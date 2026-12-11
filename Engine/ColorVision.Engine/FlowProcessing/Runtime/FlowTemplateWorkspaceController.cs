@@ -1102,9 +1102,6 @@ internal sealed class FlowTemplateRefreshGate
 {
     private readonly SemaphoreSlim _serialGate = new(1, 1);
     private long _generation;
-    private int _isRefreshing;
-
-    public bool IsRefreshing => Volatile.Read(ref _isRefreshing) != 0;
 
     public long Generation => Volatile.Read(ref _generation);
 
@@ -1129,12 +1126,10 @@ internal sealed class FlowTemplateRefreshGate
             if (!IsCurrent(generation))
                 return;
 
-            Interlocked.Exchange(ref _isRefreshing, 1);
             await action(() => IsCurrent(generation));
         }
         finally
         {
-            Interlocked.Exchange(ref _isRefreshing, 0);
             _serialGate.Release();
         }
     }

@@ -283,7 +283,7 @@ public sealed class OfflineDataSourceTests
         Assert.Equal("PG", Assert.Single(store.QueryFlowNames()));
         Assert.Equal(rows[0].SN, Assert.Single(store.QuerySnSuggestions()));
         Assert.Equal("site-a", store.GetRecord(1)!.ObjectiveTestResultJson);
-        Assert.All(store.GetRecords([1, 2]), x => Assert.Equal("site-a", x.ObjectiveTestResultJson));
+        Assert.Equal("site-a", store.GetRecord(2)!.ObjectiveTestResultJson);
         Assert.Equal("site-a", Assert.Single(store.QueryFlowDetailsForExport(rows[0])).ViewResultJson);
         Assert.Null(Assert.Single(store.QueryFlowDetails(rows[0])).FlowStartedAt);
         Assert.Equal(hash, Hash(path));
@@ -322,12 +322,10 @@ public sealed class OfflineDataSourceTests
 
         var store = new ResultStatisticsDataStore(path, readOnly: true);
         string hash = Hash(path);
-        var objectives = store.GetRecords(Enumerable.Range(1, 501)).ToDictionary(item => item.Id);
-        Assert.Equal(501, objectives.Count);
-        Assert.Equal("首条", objectives[1].ObjectiveTestResultJson);
-        Assert.Equal("legacy", objectives[2].ObjectiveTestResultJson);
-        Assert.Equal(string.Empty, objectives[3].ObjectiveTestResultJson);
-        Assert.Equal("末条🧪", objectives[501].ObjectiveTestResultJson);
+        Assert.Equal("首条", store.GetRecord(1)!.ObjectiveTestResultJson);
+        Assert.Equal("legacy", store.GetRecord(2)!.ObjectiveTestResultJson);
+        Assert.Equal(string.Empty, store.GetRecord(3)!.ObjectiveTestResultJson);
+        Assert.Equal("末条🧪", store.GetRecord(501)!.ObjectiveTestResultJson);
 
         var flows = store.QueryFlowDetailsForExport(new ResultStatisticsRecordRow { SN = "sameSN", ResultId = 501 });
         Assert.Equal(501, flows.Count);
@@ -662,8 +660,7 @@ public sealed class OfflineDataSourceTests
         string referencePath = Path.Combine(fixture.Root, "reference.csv");
         string sourceHash = Hash(path);
 
-        var records = store.GetRecords(rows.Select(row => row.Id)).ToDictionary(record => record.Id);
-        ObjectiveTestResultBatchCsvExporter.ExportToCsv(rows.Select(row => records[row.Id]),
+        ObjectiveTestResultBatchCsvExporter.ExportToCsv(rows.Select(row => Assert.IsType<ObjectiveTestResultRecord>(store.GetRecord(row.Id))),
             rows.ToDictionary(row => row.Id, store.QueryFlowDetailsForExport), referencePath);
         Assert.Equal(130, store.ExportBatchCsv(rows, csvPath));
         Assert.Equal(File.ReadAllBytes(referencePath), File.ReadAllBytes(csvPath));

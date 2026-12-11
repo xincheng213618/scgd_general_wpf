@@ -102,23 +102,6 @@ namespace ColorVision.Copilot
                 cancellationToken).ConfigureAwait(false);
         }
 
-        public static Task<CopilotRecentLogSnapshot> CaptureFileAsync(
-            string filePath,
-            string? query = null,
-            CopilotRecentLogMode mode = CopilotRecentLogMode.RecentLines,
-            int maxLines = DefaultMaxLogLines,
-            int maxChars = DefaultMaxLogChars,
-            CancellationToken cancellationToken = default)
-        {
-            return CaptureFileCoreAsync(
-                filePath,
-                query,
-                mode,
-                NormalizeMaxLines(maxLines),
-                NormalizeMaxChars(maxChars),
-                cancellationToken);
-        }
-
         public static bool HasAvailableLogFile()
         {
             try
@@ -141,7 +124,7 @@ namespace ColorVision.Copilot
             return Math.Clamp(maxLines ?? DefaultMaxLogLines, 1, MaximumToolLogLines);
         }
 
-        private static async Task<CopilotRecentLogSnapshot> CaptureFileCoreAsync(
+        internal static async Task<CopilotRecentLogSnapshot> CaptureFileCoreAsync(
             string filePath,
             string? query,
             CopilotRecentLogMode mode,

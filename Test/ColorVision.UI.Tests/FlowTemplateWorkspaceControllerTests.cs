@@ -29,7 +29,8 @@ public sealed class FlowTemplateWorkspaceControllerTests
                     applied.Add("first");
             });
         await firstEntered.Task;
-        Assert.True(gate.IsRefreshing);
+        Task untilIdle = gate.WaitUntilIdleAsync();
+        Assert.False(untilIdle.IsCompleted);
 
         long secondGeneration = gate.Advance();
         Task second = gate.ExecuteLatestAsync(
@@ -42,9 +43,8 @@ public sealed class FlowTemplateWorkspaceControllerTests
             });
 
         releaseFirst.SetResult();
-        await Task.WhenAll(first, second);
+        await Task.WhenAll(first, second, untilIdle);
 
-        Assert.False(gate.IsRefreshing);
         Assert.Equal(["second"], applied);
         Assert.True(gate.WaitUntilIdleAsync().IsCompletedSuccessfully);
     }

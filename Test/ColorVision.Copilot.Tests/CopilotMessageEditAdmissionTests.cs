@@ -819,7 +819,7 @@ public sealed class CopilotMessageEditAdmissionTests
                 Items = [new CopilotAgentTaskItem { Id = 1, Title = "Continue edited work", Description = "Preserve the new recovery point." }],
             };
             var journal = new CopilotAgentTaskEventJournalBuilder(request.TaskEventJournalBaseline);
-            journal.RecordRunStarted();
+            journal.RecordRunStarted([]);
             journal.RecordTaskLedger(ledger, "edit-admission-test");
             journal.RecordStop(CopilotAgentStopReason.Paused);
             var checkpoint = Assert.IsType<CopilotAgentSessionCheckpoint>(CopilotAgentSessionCheckpoint.Create(request.Profile, "{}",

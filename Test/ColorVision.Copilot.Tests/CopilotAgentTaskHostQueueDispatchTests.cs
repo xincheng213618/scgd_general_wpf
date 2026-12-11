@@ -171,7 +171,8 @@ public sealed class CopilotAgentTaskHostQueueDispatchTests
                 independentStarted.TrySetResult();
                 return Task.CompletedTask;
             },
-            out var independentRun));
+            out var independentRun,
+            out _));
 
         releaseActive.TrySetResult();
         await activeRun.Completion.WaitAsync(TestTimeout);

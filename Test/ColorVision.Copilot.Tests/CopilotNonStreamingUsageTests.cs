@@ -88,7 +88,7 @@ public sealed class CopilotNonStreamingUsageTests
             if (finalAnswerOnly)
             {
                 var journal = new CopilotAgentTaskEventJournalBuilder();
-                journal.RecordRunStarted();
+                journal.RecordRunStarted([]);
                 journal.RecordStop(CopilotAgentStopReason.IncompleteOutput);
                 checkpoint = CopilotAgentSessionCheckpoint.Create(profile, "{}", catalog.GetSnapshot(), taskEventJournal: journal.Snapshot());
                 Assert.NotNull(checkpoint);

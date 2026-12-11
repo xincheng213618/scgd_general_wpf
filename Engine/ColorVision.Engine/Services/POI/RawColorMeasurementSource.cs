@@ -26,7 +26,6 @@ namespace ColorVision.Engine.Services.POI
         internal int Bpp { get; }
         internal int Channels => transform.Channels;
         internal bool IsPlanarRgb => Channels == 3 && transform.InterleavedBgr == 0;
-        internal long CachedXyzBytes { get { lock (sync) return xyz?.LongLength ?? 0; } }
 
         internal T BorrowRaw<T>(Func<CVCIEFile, T> action)
         {

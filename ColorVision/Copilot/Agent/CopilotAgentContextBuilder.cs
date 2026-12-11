@@ -90,16 +90,6 @@ namespace ColorVision.Copilot
                 new CopilotContextProvenanceSnapshot(provenance));
         }
 
-        public CopilotAgentPreparedPrompt BuildMessages(CopilotAgentRequest request, IReadOnlyList<CopilotToolResult> toolResults)
-        {
-            return BuildAnswerMessages(request, ConvertToolResultsToStepRecords(toolResults));
-        }
-
-        public string BuildPreparedUserMessageContent(CopilotAgentRequest request, IReadOnlyList<CopilotToolResult> toolResults)
-        {
-            return BuildAnswerUserMessageContent(request, ConvertToolResultsToStepRecords(toolResults)).Content;
-        }
-
         public string BuildObservationSummary(
             IReadOnlyList<CopilotAgentStepRecord> stepRecords,
             int maxSteps,
@@ -594,25 +584,6 @@ namespace ColorVision.Copilot
                 CopilotAgentMode.Explain => "Make the conclusion clear and keep any context-limit caveat brief.",
                 _ => "Prioritize the context supplied by the application and do not ignore tool results.",
             };
-        }
-
-        private static IReadOnlyList<CopilotAgentStepRecord> ConvertToolResultsToStepRecords(IReadOnlyList<CopilotToolResult> toolResults)
-        {
-            if (toolResults == null || toolResults.Count == 0)
-                return Array.Empty<CopilotAgentStepRecord>();
-
-            return toolResults
-                .Select((result, index) => new CopilotAgentStepRecord
-                {
-                    Round = index + 1,
-                    ToolCall = new CopilotToolCall
-                    {
-                        ToolName = result?.ToolName ?? string.Empty,
-                    },
-                    Observation = CopilotToolObservation.FromResult(result),
-                    SuppressModelOutput = result?.SuppressModelOutput == true,
-                })
-                .ToArray();
         }
 
         private static string BuildToolInputDetail(CopilotToolCall toolCall)

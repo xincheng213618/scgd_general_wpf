@@ -196,12 +196,6 @@ namespace ColorVision.Copilot
             return Rank(searchIndex.Entries, query ?? string.Empty, normalizedQuery, terms, _cachedSearchIndexIsStale);
         }
 
-        internal static CopilotDocsSearchQueryResult SearchIndexJson(string indexJson, string query)
-        {
-            var index = JsonSerializer.Deserialize<CopilotDocsSearchIndex>(indexJson, JsonOptions)!;
-            return Rank(index.Entries, query, NormalizeSearchText(query), ExtractSearchTerms(query), indexIsStale: false);
-        }
-
         private static CopilotDocsSearchQueryResult Rank(
             IReadOnlyList<CopilotDocsSearchEntry> entries,
             string query,
@@ -322,7 +316,7 @@ namespace ColorVision.Copilot
 
         // The index is several megabytes and sites are often offline, so a saved copy serves
         // restarts directly and still answers, marked as possibly stale, when a refresh fails.
-        private static async Task<(CopilotDocsSearchIndex Index, bool IsStale)> LoadThroughDiskCacheAsync(
+        internal static async Task<(CopilotDocsSearchIndex Index, bool IsStale)> LoadThroughDiskCacheAsync(
             string cachePath,
             Func<CancellationToken, Task<string>> download,
             CancellationToken cancellationToken)
@@ -342,15 +336,6 @@ namespace ColorVision.Copilot
             {
                 return (saved, true);
             }
-        }
-
-        internal static async Task<CopilotDocsSearchQueryResult> SearchThroughDiskCacheAsync(
-            string cachePath,
-            Func<CancellationToken, Task<string>> download,
-            string query)
-        {
-            var (index, isStale) = await LoadThroughDiskCacheAsync(cachePath, download, CancellationToken.None);
-            return Rank(index.Entries, query, NormalizeSearchText(query), ExtractSearchTerms(query), isStale);
         }
 
         private static CopilotDocsSearchIndex? TryReadSavedIndex(string cachePath, out bool isFresh)
@@ -387,7 +372,7 @@ namespace ColorVision.Copilot
             }
         }
 
-        private static CopilotDocsSearchIndex ParseSearchIndex(string json)
+        internal static CopilotDocsSearchIndex ParseSearchIndex(string json)
         {
             CopilotDocsSearchIndex? searchIndex;
             try
@@ -648,14 +633,14 @@ namespace ColorVision.Copilot
             };
         }
 
-        private sealed class CopilotDocsSearchIndex
+        internal sealed class CopilotDocsSearchIndex
         {
             public string BasePath { get; set; } = string.Empty;
 
             public List<CopilotDocsSearchEntry> Entries { get; set; } = new();
         }
 
-        private sealed class CopilotDocsSearchEntry
+        internal sealed class CopilotDocsSearchEntry
         {
             public string Id { get; set; } = string.Empty;
 

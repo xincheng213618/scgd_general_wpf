@@ -150,7 +150,7 @@ public sealed class CopilotLocalReadFollowUpAdmissionTests
             CopilotAgentTaskEventJournalSnapshot? previous = null)
         {
             var journal = new CopilotAgentTaskEventJournalBuilder(previous);
-            journal.RecordRunStarted();
+            journal.RecordRunStarted([]);
             foreach (var toolName in toolNames)
             {
                 var callId = $"read-follow-up-{toolName}";

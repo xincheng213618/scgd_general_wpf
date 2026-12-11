@@ -56,8 +56,8 @@ public sealed class FlowIncidentServiceTests
             Assert.Equal(2, firstPage.TotalPages);
             FlowIncidentListItem first = Assert.Single(firstPage.Items);
             Assert.Equal(firstRun.Id, first.RunRecordId);
-            Assert.Equal("flow-1", first.FlowIdentifier);
-            Assert.Equal("run-1", first.RunIdentifier);
+            Assert.Equal("flow-1", first.Run!.FlowKey);
+            Assert.Equal("run-1", first.Run!.RunKey);
             Assert.Equal("First flow", first.FlowName);
 
             FlowIncidentPage warningPage = service.Query(

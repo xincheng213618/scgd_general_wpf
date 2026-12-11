@@ -221,7 +221,7 @@ public sealed class CopilotSteeringCancellationRecoveryTests
                 _sink = sink;
                 _request = request;
                 _journal = new CopilotAgentTaskEventJournalBuilder(request.TaskEventJournalBaseline);
-                _journal.RecordRunStarted();
+                _journal.RecordRunStarted([]);
                 _journal.RecordTaskLedger(_ledger, "steering-cancellation-fixture");
                 PublishCheckpoint(includeSteering: false);
                 sink.OnAgentEvent(CopilotAgentEvent.CheckpointReady());

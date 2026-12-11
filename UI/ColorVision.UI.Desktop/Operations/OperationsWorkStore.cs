@@ -467,13 +467,6 @@ namespace ColorVision.UI.Desktop.Operations
                 return _state.SupportSessions.OrderByDescending(item => item.CreatedAt).Select(Clone).ToList();
         }
 
-        public IReadOnlyList<OperationsSupportMessage> GetSupportMessages(int count = 100)
-        {
-            lock (_syncRoot)
-                return _state.SupportMessages.OrderByDescending(item => item.CreatedAt).Take(Math.Clamp(count, 1, 200))
-                    .Select(Clone).ToList();
-        }
-
         public IReadOnlyList<OperationsSupportSession> GetSupportSessionsForDevice(string deviceId)
         {
             lock (_syncRoot)

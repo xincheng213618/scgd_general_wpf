@@ -257,14 +257,6 @@ internal sealed class ApplicationUpdateScanProtectionService : IApplicationUpdat
         _cleanupCancellation.Dispose();
     }
 
-    internal void CleanupExpiredStatesNow()
-    {
-        lock (_operationLock)
-        {
-            CleanupExpiredStatesCore(CancellationToken.None);
-        }
-    }
-
     internal static ApplicationUpdateScanProtectionPaths ResolvePaths(
         ServiceHostRequestContext context,
         string updateRoot)

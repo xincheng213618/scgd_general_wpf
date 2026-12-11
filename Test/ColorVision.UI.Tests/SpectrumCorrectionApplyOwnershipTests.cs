@@ -12,6 +12,7 @@ using SqlSugar;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 
 namespace ColorVision.UI.Tests;
 
@@ -170,9 +171,24 @@ public sealed class SpectrumCorrectionApplyOwnershipTests
 
     private static string NewMagnitudeFile(DirectoryInfo directory, string name, double coefficient, out string sha256)
     {
-        double[] wavelengths = Enumerable.Range(0, 4001).Select(index => 380 + 0.1 * index).ToArray();
-        return MagnitudeCalibrationFile.Create(4, 683, wavelengths, Enumerable.Repeat(coefficient, wavelengths.Length).ToArray())
-            .SaveNew(Path.Combine(directory.FullName, name), out sha256);
+        const int sampleCount = 4001;
+        string path = Path.Combine(directory.FullName, name);
+        using (var writer = new BinaryWriter(File.Open(path, FileMode.CreateNew)))
+        {
+            ulong dataLength = sizeof(ulong) + sizeof(float) + sizeof(int) + sizeof(ulong) + 2UL * sampleCount * sizeof(double);
+            writer.Write(dataLength);
+            writer.Write(4f);
+            writer.Write(683);
+            writer.Write((ulong)sampleCount);
+            for (int index = 0; index < sampleCount; index++)
+                writer.Write(380 + 0.1 * index);
+            for (int index = 0; index < sampleCount; index++)
+                writer.Write(coefficient);
+        }
+
+        using var file = File.OpenRead(path);
+        sha256 = Convert.ToHexString(SHA256.HashData(file));
+        return path;
     }
 
     private static SysResourceModel Seed(SqlSugarClient db, string code, string json)

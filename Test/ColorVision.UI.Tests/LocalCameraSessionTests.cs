@@ -471,7 +471,8 @@ public class LocalCameraSessionTests
         Assert.Equal(0, native.Closes);
         Assert.Equal(TakeImageMode.Live, session.OpenedMode);
         Assert.Equal(TakeImageMode.Live, config.TakeImageMode);
-        Assert.Equal(8, session.OpenedBpp);
+        Assert.Equal(cvErrorDefine.CV_ERR_SUCCESS, session.Open("camera-1", TakeImageMode.Live, 8));
+        Assert.Equal(1, native.Opens);
         Assert.Same(pool, session.RawBufferPool);
         Assert.True(backend.LocalOwned);
         Assert.Throws<InvalidOperationException>(backend.EnsureServiceAvailable);
@@ -501,7 +502,9 @@ public class LocalCameraSessionTests
         Assert.Equal(rollbackKeepsCameraOpen, session.IsOpen);
         Assert.Equal(TakeImageMode.Live, session.OpenedMode);
         Assert.Equal(TakeImageMode.Live, config.TakeImageMode);
-        Assert.Equal(8, session.OpenedBpp);
+        Assert.Equal(8, native.LastBpp);
+        if (rollbackKeepsCameraOpen)
+            Assert.Equal(cvErrorDefine.CV_ERR_SUCCESS, session.Open("camera-1", TakeImageMode.Live, 8));
         Assert.Equal(1, native.Opens);
         Assert.Equal(previewCanResume, session.TryRestartPreview(owner, _ => cvErrorDefine.CV_ERR_SUCCESS));
         if (previewCanResume)
@@ -695,7 +698,8 @@ public class LocalCameraSessionTests
         {
             session.EnsureMeasurement(true);
             Assert.Equal(TakeImageMode.Measure_Normal, session.OpenedMode);
-            Assert.Equal(16, session.OpenedBpp);
+            Assert.Equal(16, native.LastBpp);
+            Assert.Equal(cvErrorDefine.CV_ERR_SUCCESS, session.Open("camera-1", TakeImageMode.Measure_Normal, 16));
             Assert.Equal(1, native.Opens);
         }
         else

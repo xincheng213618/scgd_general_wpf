@@ -346,7 +346,7 @@ public sealed class CopilotPendingRecoveryConversationTests
             };
             Conversation.Messages.Add(Assistant);
             var journal = new CopilotAgentTaskEventJournalBuilder();
-            journal.RecordRunStarted();
+            journal.RecordRunStarted([]);
             journal.RecordStop(CopilotAgentStopReason.Completed);
             Conversation.SetAgentSessionCheckpoint(CopilotAgentSessionCheckpoint.Create(
                 Profile, "{}", CopilotCapabilityCatalog.Shared.GetSnapshot(), taskEventJournal: journal.Snapshot()));

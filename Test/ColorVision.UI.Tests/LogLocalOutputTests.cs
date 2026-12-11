@@ -91,12 +91,15 @@ public sealed class LogLocalOutputTests
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var allowRead = new ManualResetEventSlim();
             int opens = 0;
-            var control = WpfTestHost.Invoke(() => new LogLocalOutput(path, Encoding.UTF8, file =>
+            var (control, completion) = WpfTestHost.Invoke(() =>
             {
-                if (Interlocked.Increment(ref opens) == 1) return new PausingLogFile(file, entered, allowRead);
-                return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            }));
-            Task completion = WpfTestHost.Invoke(() => control.ReadCompletion);
+                var output = new LogLocalOutput(path, Encoding.UTF8, file =>
+                {
+                    if (Interlocked.Increment(ref opens) == 1) return new PausingLogFile(file, entered, allowRead);
+                    return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                });
+                return (output, output.ReadNewLogContent());
+            });
             try
             {
                 await entered.Task.WaitAsync(TestTimeout);
@@ -142,10 +145,14 @@ public sealed class LogLocalOutputTests
 
     private static async Task WithControl(string path, Func<LogLocalOutput, Task> check, Encoding? encoding = null)
     {
-        var control = WpfTestHost.Invoke(() => new LogLocalOutput(path, encoding));
+        var (control, completion) = WpfTestHost.Invoke(() =>
+        {
+            var output = new LogLocalOutput(path, encoding);
+            return (output, output.ReadNewLogContent());
+        });
         try
         {
-            await WpfTestHost.Invoke(() => control.ReadCompletion).WaitAsync(TestTimeout);
+            await completion.WaitAsync(TestTimeout);
             await check(control);
         }
         finally { WpfTestHost.Invoke(control.Dispose); }

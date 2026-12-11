@@ -321,19 +321,6 @@ namespace ColorVision.Copilot
             }
         }
 
-        internal static string BuildCommandLine(
-            string executablePath,
-            IReadOnlyList<string> arguments)
-        {
-            if (!TryBuildCommandLine(executablePath, arguments, out var commandLine))
-            {
-                throw new ArgumentException(
-                    $"The Windows process command line cannot exceed {MaximumCommandLineCharacters} characters.",
-                    nameof(arguments));
-            }
-            return commandLine;
-        }
-
         internal static bool TryBuildCommandLine(
             string executablePath,
             IReadOnlyList<string> arguments,

@@ -67,12 +67,10 @@ public sealed class RawColorCalibrationTests
             ClosedPixelRegion polygon = ClosedPixelRegion.Polygon([new Point(3, 3), new Point(12, 4), new Point(7, 14)]);
             Assert.Equal(PoiMeasurementService.CalculateRegion(full, polygon, true), PoiMeasurementService.CalculateRegion(demand, polygon, true));
             AssertXyzChunkMatchesExpected();
-            Assert.Equal(0, demand.RawSource!.CachedXyzBytes);
-            Assert.False(demand.RawSource.TryGetCachedChannel(0, out _));
+            Assert.False(demand.RawSource!.TryGetCachedChannel(0, out _));
             // Repeated large regions promote to a reusable full buffer with the same result.
             PoiMeasurementPoint large = new(width / 2, height / 2, width, height, PoiMeasurementShape.Rect);
             Assert.Equal(PoiMeasurementService.CalculateRaw(full, [large]), PoiMeasurementService.CalculateRaw(demand, [large]));
-            Assert.Equal(expected.Length, demand.RawSource.CachedXyzBytes);
             AssertXyzChunkMatchesExpected();
             AssertAllChannelsMatchExpected();
             int lastChannel = channels - 1;

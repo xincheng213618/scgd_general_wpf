@@ -317,7 +317,7 @@ namespace ColorVision.UI.Desktop.Download
         };
 
         private DownloadTask Resolve(DownloadTask task) => _knownTasks.GetOrAdd(task.Id, task);
-        internal Task WaitForTaskIdleAsync(DownloadTask task) => task.Runtime.Idle;
+
         private void QueueStart(DownloadTask task, bool tryReuse, bool resume)
         {
             if (IsStopping || task.Runtime.IsDeleted) return;

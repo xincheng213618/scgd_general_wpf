@@ -47,7 +47,7 @@ public sealed class CopilotTurnCheckpointLifecycleTests
     public void ReducerRejectsLaterCheckpointWhoseJournalRegresses()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var regressingJournal = journal.Snapshot();
         journal.RecordStop(CopilotAgentStopReason.Paused);
         var state = Observe(

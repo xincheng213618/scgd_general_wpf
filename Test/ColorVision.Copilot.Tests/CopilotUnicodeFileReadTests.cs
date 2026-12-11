@@ -125,7 +125,7 @@ public sealed class CopilotUnicodeFileReadTests : IDisposable
         var path = Path.Combine(_directory.FullName, "binary.log");
         await File.WriteAllTextAsync(path, new string('x', 6000) + "\0not-text", GetEncoding(encodingName));
 
-        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, CancellationToken.None);
+        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, null, null, null, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
 
         Assert.False(result.Success);
         Assert.Empty(result.Content);
@@ -142,7 +142,7 @@ public sealed class CopilotUnicodeFileReadTests : IDisposable
         var encoding = GetEncoding(encodingName);
         await File.WriteAllBytesAsync(path, [.. encoding.GetPreamble(), .. encoding.GetBytes("result=NG"), 0xff]);
 
-        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, CancellationToken.None);
+        var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, null, null, null, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
 
         Assert.False(result.Success);
         Assert.Empty(result.Content);

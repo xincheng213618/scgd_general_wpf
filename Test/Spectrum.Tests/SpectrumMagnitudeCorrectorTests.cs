@@ -78,11 +78,10 @@ public class SpectrumMagnitudeCorrectorTests
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
     [InlineData(double.NegativeInfinity)]
-    public void MagnitudeFile_CreateRejectsNonfiniteCoefficient(double coefficient)
+    public void MagnitudeFile_LoadRejectsNonfiniteCoefficient(double coefficient)
     {
-        Assert.Throws<InvalidDataException>(() => MagnitudeCalibrationFile.Create(
+        Assert.Throws<InvalidDataException>(() => LoadGeneratedMagnitude(
             4.5f,
-            683,
             [380d, 381d],
             [1d, coefficient]));
     }
@@ -132,7 +131,7 @@ public class SpectrumMagnitudeCorrectorTests
         double[] wavelengths = Enumerable.Range(0, 4001).Select(index => 380d + index * 0.1d).ToArray();
         double[] coefficients = Enumerable.Repeat(2d, 4001).ToArray();
         double[] relative = Enumerable.Repeat(0.5d, 4001).ToArray();
-        MagnitudeCalibrationFile current = MagnitudeCalibrationFile.Create(4, 683, wavelengths, coefficients);
+        MagnitudeCalibrationFile current = LoadGeneratedMagnitude(4, wavelengths, coefficients);
         ServiceSpectrumMeasurement measured = new(380, 780, 0.1, relative, absoluteScale: 4);
         SpectrumSeries standard = new([380d, 780d], [6d, 6d]);
 
@@ -188,9 +187,8 @@ public class SpectrumMagnitudeCorrectorTests
     [Fact]
     public void FullSpectrumCorrection_FillsMeasuredValuesAtOrBelowEpsilonFromNeighbors()
     {
-        MagnitudeCalibrationFile current = MagnitudeCalibrationFile.Create(
+        MagnitudeCalibrationFile current = LoadGeneratedMagnitude(
             4.5f,
-            683,
             [380d, 381d, 382d, 383d, 384d],
             [1d, 1d, 1d, 1d, 1d]);
         ServiceSpectrumMeasurement measured = new(380, 384, 1, new[] { 0d, 1d, 0d, 0.5d, 0d }, 1);
@@ -252,9 +250,8 @@ public class SpectrumMagnitudeCorrectorTests
     [Fact]
     public void FullSpectrumCorrection_TreatsValuesBelowRelativePeakThresholdAsLowSignal()
     {
-        MagnitudeCalibrationFile current = MagnitudeCalibrationFile.Create(
+        MagnitudeCalibrationFile current = LoadGeneratedMagnitude(
             4.5f,
-            683,
             [380d, 381d, 382d, 383d, 384d],
             [1d, 1d, 1d, 1d, 1d]);
         ServiceSpectrumMeasurement measured = new(380, 384, 1, new[] { 1d, 1e-5, 1e-5, 1e-5, 1d }, 1);
@@ -269,9 +266,8 @@ public class SpectrumMagnitudeCorrectorTests
     [Fact]
     public void FullSpectrumCorrection_AcceptsUsableSignalConfinedToNarrowWavelengthSpan()
     {
-        MagnitudeCalibrationFile current = MagnitudeCalibrationFile.Create(
+        MagnitudeCalibrationFile current = LoadGeneratedMagnitude(
             4.5f,
-            683,
             [380d, 381d, 382d, 383d, 384d],
             [1d, 1d, 1d, 1d, 1d]);
         ServiceSpectrumMeasurement measured = new(380, 384, 1, new[] { 1d, 1d, 0d, 0d, 0d }, 1);
@@ -290,9 +286,8 @@ public class SpectrumMagnitudeCorrectorTests
         double[] measuredValues = new double[100];
         measuredValues[0] = 1;
         measuredValues[^1] = 1;
-        MagnitudeCalibrationFile current = MagnitudeCalibrationFile.Create(
+        MagnitudeCalibrationFile current = LoadGeneratedMagnitude(
             4.5f,
-            683,
             wavelengths,
             Enumerable.Repeat(1d, wavelengths.Length).ToArray());
         ServiceSpectrumMeasurement measured = new(380, 479, 1, measuredValues, 1);
@@ -315,10 +310,24 @@ public class SpectrumMagnitudeCorrectorTests
             SpectrumMagnitudeCorrector.CorrectBrightness(CreateMagnitudeFile(), target, measured));
     }
 
+    private static MagnitudeCalibrationFile LoadGeneratedMagnitude(float exposureTime, double[] wavelengths, double[] coefficients)
+    {
+        string path = CreateTemporaryPath();
+        try
+        {
+            global::Spectrum.Calibration.Correction.MagnitudeCalibrationFile.SaveGenerated(
+                path, exposureTime, wavelengths, coefficients, CancellationToken.None);
+            return MagnitudeCalibrationFile.Load(path);
+        }
+        finally
+        {
+            DeleteTemporaryFile(path);
+        }
+    }
+
     private static MagnitudeCalibrationFile CreateMagnitudeFile() =>
-        MagnitudeCalibrationFile.Create(
+        LoadGeneratedMagnitude(
             exposureTime: 4.5f,
-            luminanceCoefficient: 683,
             wavelengths: new[] { 380d, 381d, 382d },
             coefficients: new[] { 10d, 20d, 30d });
 

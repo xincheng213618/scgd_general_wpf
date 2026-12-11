@@ -8,7 +8,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordTaskLedger(new CopilotAgentTaskLedgerSnapshot
         {
             Mode = "execute",
@@ -60,7 +60,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
         var profile = CreateProfile();
         var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordStop(CopilotAgentStopReason.Completed);
         var checkpoint = CopilotAgentSessionCheckpoint.Create(
             profile,
@@ -163,7 +163,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
             ],
         };
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordTaskLedger(ledger, "provider-failure");
         journal.RecordStop(CopilotAgentStopReason.ProviderFailure);
         var checkpoint = CopilotAgentSessionCheckpoint.Create(
@@ -223,7 +223,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
             ],
         };
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordTaskLedger(ledger, "interrupted");
         journal.Observe(CopilotAgentEvent.ToolStarted(new CopilotToolExecutionInfo
         {
@@ -265,7 +265,7 @@ public sealed class CopilotAgentRecoveryPolicyTests
         var registry = new CopilotToolExecutionHookRegistry();
         var executor = new CopilotToolExecutor(registry);
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordStop(CopilotAgentStopReason.Paused);
         var checkpoint = CopilotAgentSessionCheckpoint.Create(
             profile,

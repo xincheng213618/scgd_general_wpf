@@ -484,7 +484,7 @@ public sealed class CopilotConversationGoalTests
     {
         const string validationCallId = "validation-with-unclosed-journal";
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         RecordGoalToolLifecycle(
             journal,
             validationCallId,
@@ -510,7 +510,7 @@ public sealed class CopilotConversationGoalTests
     {
         const string validationCallId = "validation-with-invalid-journal";
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         RecordGoalToolLifecycle(
             journal,
             validationCallId,
@@ -573,7 +573,7 @@ public sealed class CopilotConversationGoalTests
                 "validation-after-correlated-background"));
 
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         RecordGoalToolLifecycle(
             journal,
             "start-correlated-background",
@@ -740,7 +740,7 @@ public sealed class CopilotConversationGoalTests
     {
         const string validationCallId = "validation-with-detached-snapshot";
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordValidationBackgroundCommandSnapshot(
             validationCallId,
             Array.Empty<CopilotBackgroundShellCommandSnapshot>());
@@ -778,7 +778,7 @@ public sealed class CopilotConversationGoalTests
             "start-late-background",
             "validation-before-background-terminal");
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         RecordGoalToolLifecycle(
             journal,
             "start-late-background",
@@ -826,7 +826,7 @@ public sealed class CopilotConversationGoalTests
     {
         const string backgroundId = "bg:private-reused-background-id";
         var previousRun = new CopilotAgentTaskEventJournalBuilder();
-        previousRun.RecordRunStarted();
+        previousRun.RecordRunStarted([]);
         RecordGoalToolLifecycle(
             previousRun,
             "previous-start-background",
@@ -846,7 +846,7 @@ public sealed class CopilotConversationGoalTests
 
         var currentRun = new CopilotAgentTaskEventJournalBuilder(
             previousRun.Snapshot());
-        currentRun.RecordRunStarted();
+        currentRun.RecordRunStarted([]);
         RecordGoalToolLifecycle(
             currentRun,
             "current-start-background",
@@ -886,7 +886,7 @@ public sealed class CopilotConversationGoalTests
     {
         var completedAtUtc = new DateTimeOffset(2026, 8, 10, 10, 0, 0, TimeSpan.Zero);
         var previousRun = new CopilotAgentTaskEventJournalBuilder();
-        previousRun.RecordRunStarted();
+        previousRun.RecordRunStarted([]);
         previousRun.RecordBackgroundShellCommandCompletion(CreateBackgroundCommandSnapshot(
             "private-previous-background-id",
             CopilotBackgroundShellCommandState.Failed,
@@ -894,7 +894,7 @@ public sealed class CopilotConversationGoalTests
             completedAtUtc));
         previousRun.RecordStop(CopilotAgentStopReason.Completed);
         var currentRun = new CopilotAgentTaskEventJournalBuilder(previousRun.Snapshot());
-        currentRun.RecordRunStarted();
+        currentRun.RecordRunStarted([]);
         for (var index = 0;
             index < CopilotGoalTurnEvidence.MaximumBackgroundCommandEntries + 2;
             index++)
@@ -939,7 +939,7 @@ public sealed class CopilotConversationGoalTests
         Assert.DoesNotContain("private stderr", prompt, StringComparison.Ordinal);
 
         var incompleteRun = new CopilotAgentTaskEventJournalBuilder(currentRun.Snapshot());
-        incompleteRun.RecordRunStarted();
+        incompleteRun.RecordRunStarted([]);
         incompleteRun.RecordBackgroundShellCommandCompletion(CreateBackgroundCommandSnapshot(
             "private-incomplete-background-id",
             CopilotBackgroundShellCommandState.Failed,

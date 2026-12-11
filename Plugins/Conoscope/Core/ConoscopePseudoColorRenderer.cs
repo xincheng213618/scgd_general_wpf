@@ -36,32 +36,6 @@ namespace Conoscope.Core
         private const double ContrastDisplayUpperPercentile = 0.995;
         private const int MaximumPercentileSamples = 1_000_000;
 
-        public static ConoscopePseudoColorRenderResult Render(
-            OpenCvSharp.Mat xMat,
-            OpenCvSharp.Mat yMat,
-            OpenCvSharp.Mat zMat,
-            ExportChannel channel,
-            ColormapTypes colormap,
-            Func<OpenCvSharp.Mat> createColorDifferenceMat,
-            Func<OpenCvSharp.Mat> createContrastMat,
-            bool usePseudoColor,
-            OpenCvSharp.Mat? rangeMask = null,
-            OpenCvSharp.Mat? rangeOutsideMask = null)
-        {
-            return Render(
-                xMat,
-                yMat,
-                zMat,
-                channel,
-                colormap,
-                createColorDifferenceMat,
-                createContrastMat,
-                usePseudoColor,
-                rangeMask,
-                rangeOutsideMask,
-                null);
-        }
-
         internal static ConoscopePseudoColorRenderResult Render(
             OpenCvSharp.Mat xMat,
             OpenCvSharp.Mat yMat,

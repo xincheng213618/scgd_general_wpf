@@ -53,36 +53,6 @@ namespace ColorVision.Copilot
 
         internal static event EventHandler? CatalogChanged;
 
-        public static IReadOnlyList<CopilotAgentSkillCatalogItem> DiscoverCached(
-            IEnumerable<string>? trustedProjectRootPaths,
-            IReadOnlyDictionary<string, CopilotAgentSkillOverrideState>? overrides,
-            string? applicationBaseDirectory = null,
-            IReadOnlyDictionary<string, CopilotAgentSkillOverrideState>? pathOverrides = null)
-        {
-            return DiscoverCached(
-                trustedProjectRootPaths,
-                overrides,
-                applicationBaseDirectory,
-                userProfileDirectory: null,
-                pathOverrides: pathOverrides);
-        }
-
-        internal static IReadOnlyList<CopilotAgentSkillCatalogItem> DiscoverCached(
-            IEnumerable<string>? trustedProjectRootPaths,
-            IReadOnlyDictionary<string, CopilotAgentSkillOverrideState>? overrides,
-            string? applicationBaseDirectory,
-            string? userProfileDirectory,
-            IReadOnlyDictionary<string, CopilotAgentSkillOverrideState>? pathOverrides = null)
-        {
-            return DiscoverCached(
-                trustedProjectRootPaths,
-                overrides,
-                applicationBaseDirectory,
-                userProfileDirectory,
-                activeDocumentPath: null,
-                pathOverrides: pathOverrides);
-        }
-
         internal static IReadOnlyList<CopilotAgentSkillCatalogItem> DiscoverCached(
             IEnumerable<string>? trustedProjectRootPaths,
             IReadOnlyDictionary<string, CopilotAgentSkillOverrideState>? overrides,

@@ -163,8 +163,6 @@ namespace ColorVision.SocketProtocol
             }
         }
 
-        internal long OperationVersion => Volatile.Read(ref _sessionVersion);
-
         public Exception? ShutdownException => Volatile.Read(ref _shutdownException);
 
         public bool Start(SocketServerSettings settings) => Start(settings, runInline: false);

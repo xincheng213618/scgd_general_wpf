@@ -292,7 +292,7 @@ public sealed class CopilotFinalAnswerRecoverySafetyTests
     private static CopilotAgentTaskEventJournalSnapshot CreateSettledJournal(CopilotAgentTaskEventJournalSnapshot? previous = null)
     {
         var journal = new CopilotAgentTaskEventJournalBuilder(previous);
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordStop(CopilotAgentStopReason.Completed);
         return journal.Snapshot();
     }
@@ -330,7 +330,7 @@ public sealed class CopilotFinalAnswerRecoverySafetyTests
             catalog.PublishSource(CopilotCapabilitySourceKind.BuiltIn, "finalize-safety", "Finalize safety", [_tool]);
             Capabilities = catalog.GetSnapshot();
             var journal = new CopilotAgentTaskEventJournalBuilder();
-            journal.RecordRunStarted();
+            journal.RecordRunStarted([]);
             if (unresolvedProviderCall)
             {
                 journal.RecordProviderToolHistory(CopilotProviderToolHistoryDelta.Capture(

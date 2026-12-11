@@ -97,9 +97,13 @@ public sealed partial class CopilotCodexTests
         profile.Model = model;
         profile.ReasoningMode = mode;
         // Unspecified inherits the profile; only the profile's Default delegates to the runtime.
-        var effort = CopilotCodexReasoningEffort.Unspecified;
-        if (configuredEffort != null)
-            Assert.True(CopilotCodexReasoningEffortSelection.TryParsePlanMode(configuredEffort, out effort));
+        var effort = configuredEffort switch
+        {
+            null => CopilotCodexReasoningEffort.Unspecified,
+            "low" => CopilotCodexReasoningEffort.Low,
+            "none" => CopilotCodexReasoningEffort.None,
+            _ => throw new ArgumentOutOfRangeException(nameof(configuredEffort)),
+        };
         var request = new CopilotAgentRequest { Profile = profile, CodexReasoningEffort = effort };
         var options = stage switch
         {

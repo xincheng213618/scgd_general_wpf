@@ -37,9 +37,7 @@ public sealed class CopilotCodexShellToolTests
             },
             _ => { },
             CancellationToken.None);
-        string prompt = new CopilotAgentContextBuilder().BuildPreparedUserMessageContent(
-            request,
-            Array.Empty<CopilotToolResult>());
+        string prompt = new CopilotAgentContextBuilder().BuildAnswerMessages(request, []).PreparedUserMessageContent;
 
         Assert.DoesNotContain(availableTools, tool => tool is CopilotShellCommandTool);
         Assert.False(CopilotToolRegistry.IsAllowedForCodexShellToolPolicy(shellTool, request));

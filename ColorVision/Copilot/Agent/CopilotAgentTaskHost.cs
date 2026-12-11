@@ -206,13 +206,6 @@ namespace ColorVision.Copilot
             return workItem.Run;
         }
 
-        public bool TrySchedule(
-            string conversationId,
-            CopilotAgentMode mode,
-            Func<CopilotHostedAgentRun, Task> operation,
-            out CopilotHostedAgentRun? run) =>
-            TrySchedule(conversationId, mode, operation, out run, out _);
-
         internal bool TrySchedule(
             string conversationId,
             CopilotAgentMode mode,

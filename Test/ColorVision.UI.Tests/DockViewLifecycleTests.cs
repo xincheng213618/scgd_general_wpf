@@ -29,7 +29,6 @@ using ColorVision.Core;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
-using ColorVision.ImageEditor.Documents;
 using ColorVision.ImageEditor.Draw.Special;
 using ColorVision.Solution.Workspace;
 using ColorVision.Themes;
@@ -935,20 +934,6 @@ public sealed class DockViewLifecycleTests
         {
             WpfTestHost.Invoke(() => { device?.Dispose(); scope?.Dispose(); });
         }
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (WeakReference[], Task) RetireLargeImage(DeviceService device, bool closeView)
-    {
-        ImageView image = Image(device);
-        var opener = Assert.IsType<CVRawOpen>(image.EditorContext.IImageOpen);
-        object raw = typeof(CalibratedImageCapability).GetField("_rawPixels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(opener)!;
-        object pixels = raw.GetType().GetField("pixels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(raw)!;
-        var references = new[] { new WeakReference(image.ViewBitmapSource), new WeakReference(pixels) };
-        if (closeView) Assert.Single(WorkspaceManager.LayoutDocumentPane.Children).Close();
-        else image.Clear();
-        Assert.Null(image.ViewBitmapSource);
-        return (references, ImageMemoryReclaimer.PendingCollection);
     }
 
     [Theory]

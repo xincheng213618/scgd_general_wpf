@@ -22,8 +22,6 @@ public static class ImageMemoryReclaimer
     private const long StreamCollectionBudgetBytes = 1024L * 1024 * 1024;
     private static long _streamBytesSinceCollection;
 
-    internal static Task PendingCollection { get { lock (Sync) return _pending ?? Task.CompletedTask; } }
-
     internal static long GetPixelBytes(ImageSource? source) => source is BitmapSource bitmap
         ? ((long)bitmap.PixelWidth * bitmap.Format.BitsPerPixel + 7) / 8 * bitmap.PixelHeight
         : 0;

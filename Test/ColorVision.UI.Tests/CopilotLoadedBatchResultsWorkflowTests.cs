@@ -49,7 +49,7 @@ public sealed class CopilotLoadedBatchResultsWorkflowTests
             Assert.NotEqual(otherReference["source_ref"].GetString(), targetReference["source_ref"].GetString());
             Assert.Equal(otherReference["expected_source_instance_id"].GetString(), targetReference["expected_source_instance_id"].GetString());
 
-            var target = await dispatcher.CallAsync("inspect_loaded_batch_results", targetReference, CancellationToken.None);
+            var target = await InspectAsync(dispatcher, targetReference, CancellationToken.None);
 
             Assert.True(target.Success, target.Text);
             using var targetJson = JsonDocument.Parse(target.Text);
@@ -61,7 +61,7 @@ public sealed class CopilotLoadedBatchResultsWorkflowTests
             WpfTestHost.Invoke(fixture.AssertUnselected);
 
             WpfTestHost.Invoke(fixture.UnloadTarget);
-            var staleAttachment = await dispatcher.CallAsync("inspect_loaded_batch_results", targetReference, CancellationToken.None);
+            var staleAttachment = await InspectAsync(dispatcher, targetReference, CancellationToken.None);
             Assert.False(staleAttachment.Success);
             Assert.Equal(CopilotToolFailureKind.NotFound, staleAttachment.FailureKind);
             var currentContext = Assert.IsType<CopilotContextItem>(await provider.CaptureAsync(contextRequest, CancellationToken.None));
@@ -116,7 +116,7 @@ public sealed class CopilotLoadedBatchResultsWorkflowTests
             var rows = firstJson.RootElement.GetProperty("results").EnumerateArray().Select(row => row.Clone()).ToList();
             while (cursor != null)
             {
-                var page = await dispatcher.CallAsync("inspect_loaded_batch_results", Arguments(new
+                var page = await InspectAsync(dispatcher, Arguments(new
                 {
                     source_ref = source.SourceRef, expected_source_instance_id = owner, max_items = 3, cursor,
                 }), CancellationToken.None);
@@ -151,17 +151,17 @@ public sealed class CopilotLoadedBatchResultsWorkflowTests
                     .GetProperty("result_ref").GetString());
 
             WpfTestHost.Invoke(fixture.ReplaceTargetWithAnEqualDatabaseId);
-            var oldFocus = await dispatcher.CallAsync("inspect_loaded_batch_results", Arguments(focusInput), CancellationToken.None);
+            var oldFocus = await InspectAsync(dispatcher, Arguments(focusInput), CancellationToken.None);
             Assert.False(oldFocus.Success);
             Assert.Equal(CopilotToolFailureKind.NotFound, oldFocus.FailureKind);
-            var oldPage = await dispatcher.CallAsync("inspect_loaded_batch_results", Arguments(new
+            var oldPage = await InspectAsync(dispatcher, Arguments(new
             {
                 source_ref = source.SourceRef, expected_source_instance_id = owner, cursor = firstCursor,
             }), CancellationToken.None);
             Assert.False(oldPage.Success);
             Assert.Equal(CopilotToolFailureKind.Validation, oldPage.FailureKind);
 
-            var refreshed = await dispatcher.CallAsync("inspect_loaded_batch_results", Arguments(new
+            var refreshed = await InspectAsync(dispatcher, Arguments(new
             {
                 source_ref = source.SourceRef, expected_source_instance_id = owner, max_items = 100,
             }), CancellationToken.None);
@@ -172,7 +172,7 @@ public sealed class CopilotLoadedBatchResultsWorkflowTests
             Assert.NotEqual(resultRef, replacement.GetProperty("result_ref").GetString());
             Assert.Equal(17, replacement.GetProperty("internal_id").GetInt32());
             WpfTestHost.Invoke(fixture.UnloadTarget);
-            var unloaded = await dispatcher.CallAsync("inspect_loaded_batch_results", Arguments(new
+            var unloaded = await InspectAsync(dispatcher, Arguments(new
             {
                 source_ref = source.SourceRef, expected_source_instance_id = owner,
                 result_ref = replacement.GetProperty("result_ref").GetString(),
@@ -182,6 +182,11 @@ public sealed class CopilotLoadedBatchResultsWorkflowTests
         }
         finally { WpfTestHost.Invoke(fixture.Dispose); }
     }
+
+    private static Task<CopilotMcpToolCallResult> InspectAsync(
+        CopilotMcpToolDispatcher dispatcher, IReadOnlyDictionary<string, JsonElement> arguments, CancellationToken cancellationToken) =>
+        dispatcher.CallExternalAsync("inspect_loaded_batch_results", arguments,
+            CopilotExecutionScope.ForInProcess("in-process-external"), cancellationToken);
 
     private static void AssertWithheld(string text)
     {

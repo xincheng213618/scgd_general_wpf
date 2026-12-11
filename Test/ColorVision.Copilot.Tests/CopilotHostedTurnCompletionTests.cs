@@ -308,7 +308,7 @@ public sealed class CopilotHostedTurnCompletionTests
     public void LateCancellationDoesNotRewriteTerminalJournalAheadOfCheckpoint()
     {
         var builder = new CopilotAgentTaskEventJournalBuilder();
-        builder.RecordRunStarted();
+        builder.RecordRunStarted([]);
         var laggingCheckpoint = new CopilotAgentSessionCheckpoint
         {
             ProfileKey = "test-profile",
@@ -539,7 +539,7 @@ public sealed class CopilotHostedTurnCompletionTests
     private static CopilotAgentSessionCheckpoint CreateOpenCheckpoint()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var candidate = new CopilotAgentSessionCheckpoint
         {
             ProfileKey = "test-profile",

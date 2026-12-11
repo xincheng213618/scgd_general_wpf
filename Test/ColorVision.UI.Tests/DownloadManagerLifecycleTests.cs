@@ -33,7 +33,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         return manager;
     }
     private DownloadEntry Entry(int id) => Assert.Single(new DownloadTaskStore(_dbPath).GetEntries(new[] { id }));
-    private static Task Idle(Aria2cDownloadManager manager, DownloadTask task) => manager.WaitForTaskIdleAsync(task).WaitAsync(TimeSpan.FromSeconds(15));
+    private static Task Idle(DownloadTask task) => task.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(15));
 
     [Fact]
     public async Task CancelPendingAddRemovesAcceptedGidAndPreservesPartialFile()
@@ -47,7 +47,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         File.WriteAllText(task.WorkingPath + ".aria2", "resume");
         manager.CancelDownload(task);
         rpc.AddRelease.TrySetResult();
-        await Idle(manager, task);
+        await Idle(task);
         Assert.Equal(DownloadStatus.Paused, task.Status);
         Assert.Equal((int)DownloadStatus.Paused, Entry(task.Id).Status);
         Assert.Contains(rpc.Calls, call => call.Method == "aria2.remove");
@@ -80,13 +80,13 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var manager = Manager(rpc);
         var statuses = new ConcurrentQueue<DownloadStatus>();
         var waiting = manager.AddDownload("http://example.invalid/waiting.bin", _root, onCompleted: task => statuses.Enqueue(task.Status));
-        await Idle(manager, waiting);
+        await Idle(waiting);
         await manager.DeleteRecordsAsync(new[] { waiting.Id });
         Assert.Equal(new[] { DownloadStatus.Deleted }, statuses);
 
         var reported = new ConcurrentQueue<DownloadStatus>();
         var failed = manager.AddDownload("http://example.invalid/failed.bin", _root, onCompleted: task => reported.Enqueue(task.Status));
-        await Idle(manager, failed);
+        await Idle(failed);
         rpc.Statuses[failed.Gid!] = new JObject { ["status"] = "error", ["errorMessage"] = "server error" };
         await manager.PollAsync();
         await manager.DeleteRecordsAsync(new[] { failed.Id });
@@ -99,7 +99,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var rpc = new FakeRpc();
         var manager = Manager(rpc);
         var task = manager.AddDownload("http://example.invalid/occupied.bin", _root);
-        await Idle(manager, task);
+        await Idle(task);
         string occupied = task.SavePath;
         File.WriteAllText(occupied, "foreign contents");
         rpc.Complete(task, "downloaded contents");
@@ -107,7 +107,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         Assert.Equal(DownloadStatus.Failed, task.Status);
 
         manager.RetryDownload(task);
-        await Idle(manager, task);
+        await Idle(task);
         rpc.Complete(task, "downloaded contents");
         await manager.PollAsync();
         Assert.Equal(DownloadStatus.Completed, task.Status);
@@ -123,11 +123,11 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var rpc = new FakeRpc();
         var manager = Manager(rpc);
         var done = manager.AddDownload("http://example.invalid/done.bin", _root);
-        await Idle(manager, done);
+        await Idle(done);
         rpc.Complete(done, "done");
         await manager.PollAsync();
         var running = manager.AddDownload("http://example.invalid/running.bin", _root);
-        await Idle(manager, running);
+        await Idle(running);
         await manager.ClearCompletedRecordsAsync();
         Assert.Equal(running.Id, Assert.Single(new DownloadTaskStore(_dbPath).GetRecordIds(completedOnly: false)));
         Assert.True(File.Exists(done.SavePath));
@@ -148,7 +148,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var added = manager.AddDownload("http://example.invalid/new.bin", _root);
         rpc.AddRelease.TrySetResult();
         await clearing.WaitAsync(timeout.Token);
-        await Idle(manager, added);
+        await Idle(added);
         Assert.Equal(added.Id, Assert.Single(new DownloadTaskStore(_dbPath).GetRecordIds(completedOnly: false)));
         Assert.Equal("partial", File.ReadAllText(old.WorkingPath!));
         Assert.Contains(rpc.Calls, call => call.Method == "aria2.remove");
@@ -167,7 +167,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         manager.CancelDownload(task);
         manager.ResumeDownload(task);
         rpc.AddRelease.TrySetResult();
-        await Idle(manager, task);
+        await Idle(task);
         Assert.NotEqual(oldGid, task.Gid);
         Assert.Equal("removed", rpc.Statuses[oldGid]["status"]?.ToString());
         Assert.Equal("waiting", rpc.Statuses[task.Gid!]["status"]?.ToString());
@@ -209,18 +209,18 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var rpc = new FakeRpc();
         var manager = Manager(rpc);
         var task = manager.AddDownload("http://example.invalid/resume.bin", _root);
-        await Idle(manager, task);
+        await Idle(task);
         string gid = task.Gid!;
         File.WriteAllText(task.WorkingPath!, "partial");
         File.WriteAllText(task.WorkingPath + ".aria2", "resume");
         manager.PauseDownload(task);
-        await Idle(manager, task);
+        await Idle(task);
         await manager.LoadRecordsAsync();
         var loaded = WpfTestHost.Invoke(() => Assert.Single(manager.Tasks));
         Assert.Same(task, loaded);
         Assert.Equal(gid, loaded.Gid);
         manager.ResumeDownload(loaded);
-        await Idle(manager, loaded);
+        await Idle(loaded);
         Assert.Single(rpc.Calls.Where(call => call.Method == "aria2.addUri"));
         Assert.Contains(rpc.Calls, call => call.Method == "aria2.unpause");
         Assert.Equal("partial", File.ReadAllText(task.WorkingPath!));
@@ -233,13 +233,13 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var rpc = new FakeRpc { RejectUnpause = true };
         var manager = Manager(rpc);
         var task = manager.AddDownload("http://example.invalid/removed.bin", _root);
-        await Idle(manager, task);
+        await Idle(task);
         File.WriteAllText(task.WorkingPath!, "partial");
         File.WriteAllText(task.WorkingPath + ".aria2", "resume");
         manager.PauseDownload(task);
-        await Idle(manager, task);
+        await Idle(task);
         manager.ResumeDownload(task);
-        await Idle(manager, task);
+        await Idle(task);
         Assert.Equal(2, rpc.Calls.Count(call => call.Method == "aria2.addUri"));
         Assert.Equal("partial", File.ReadAllText(task.WorkingPath!));
         Assert.True(File.Exists(task.WorkingPath + ".aria2"));
@@ -252,7 +252,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var manager = Manager(rpc);
         int callbacks = 0;
         var task = manager.AddDownload("http://example.invalid/error.bin", _root, onCompleted: _ => callbacks++);
-        await Idle(manager, task);
+        await Idle(task);
         File.WriteAllText(task.WorkingPath!, "partial");
         File.WriteAllText(task.WorkingPath + ".aria2", "resume");
         rpc.Statuses[task.Gid!] = new JObject { ["status"] = "error", ["errorCode"] = "15", ["errorMessage"] = "Could not open existing file." };
@@ -269,7 +269,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var rpc = new FakeRpc();
         var manager = Manager(rpc);
         var task = manager.AddDownload("http://example.invalid/missing.bin", _root);
-        await Idle(manager, task);
+        await Idle(task);
         rpc.Statuses.TryRemove(task.Gid!, out _);
         await manager.PollAsync();
         Assert.Equal(DownloadStatus.Failed, task.Status);
@@ -282,7 +282,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var rpc = new FakeRpc();
         var manager = Manager(rpc);
         DownloadTask[] tasks = await Task.WhenAll(Enumerable.Range(0, 8).Select(index => Task.Run(() => manager.AddDownload($"http://example.invalid/{index}/same.bin", _root))));
-        await Task.WhenAll(tasks.Select(task => Idle(manager, task)));
+        await Task.WhenAll(tasks.Select(task => Idle(task)));
         Assert.Equal(tasks.Length, tasks.Select(task => task.SavePath).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.Equal(tasks.Length, tasks.Select(task => task.WorkingPath).Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
@@ -297,7 +297,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         int callbacks = 0;
         var task = manager.AddVerifiedDownload("http://example.invalid/package.bin", _root,
             onCompleted: _ => { callbacks++; throw new InvalidOperationException("Consumer failure"); }, expectedSha256: Hash(contents));
-        await Idle(manager, task);
+        await Idle(task);
         Assert.Equal(DownloadStatus.Completed, task.Status);
         Assert.False(task.CompletedNetworkTransfer);
         Assert.Equal(contents, File.ReadAllText(task.SavePath));
@@ -314,7 +314,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var manager = Manager(rpc);
         int callbacks = 0;
         var task = manager.AddVerifiedDownload("http://example.invalid/package.bin", _root, onCompleted: _ => callbacks++, expectedSha256: Hash(contents));
-        await Idle(manager, task);
+        await Idle(task);
         rpc.Complete(task, contents);
         await manager.PollAsync();
         Assert.Equal(DownloadStatus.Completed, task.Status);
@@ -331,7 +331,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var rpc = new FakeRpc();
         var manager = Manager(rpc);
         var task = manager.AddDownload("http://example.invalid/collision.bin", _root);
-        await Idle(manager, task);
+        await Idle(task);
         File.WriteAllText(task.SavePath, "foreign contents");
         rpc.Complete(task, "downloaded contents");
         await manager.PollAsync();
@@ -346,7 +346,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var rpc = new FakeRpc();
         var manager = Manager(rpc);
         var task = manager.AddVerifiedDownload("http://example.invalid/bad.bin", _root, expectedSha256: Hash("expected"));
-        await Idle(manager, task);
+        await Idle(task);
         rpc.Complete(task, "different");
         await manager.PollAsync();
         Assert.Equal(DownloadStatus.Failed, task.Status);
@@ -377,7 +377,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
             var rpc = new FakeRpc();
             var manager = Manager(rpc);
             var task = manager.AddVerifiedDownload(url, _root, fileName: "Demo-2.0.cvxp", expectedSha256: Hash(contents));
-            await Idle(manager, task);
+            await Idle(task);
             Assert.Equal(DownloadStatus.Failed, task.Status);
             Assert.Contains("does not agree", task.ErrorMessage);
             Assert.False(File.Exists(task.SavePath));
@@ -428,7 +428,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         manager.AutoRestartIncompleteDownloads();
         await manager.LoadRecordsAsync();
         var task = WpfTestHost.Invoke(() => manager.Tasks.Single(item => item.Id == incomplete.Id));
-        await Idle(manager, task);
+        await Idle(task);
         Assert.Equal((int)DownloadStatus.Paused, Entry(paused.Id).Status);
         Assert.Single(rpc.Calls.Where(call => call.Method == "aria2.addUri"));
         Assert.Equal("legacy partial", File.ReadAllText(incomplete.SavePath));
@@ -442,7 +442,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var rpc = new FakeRpc();
         var manager = Manager(rpc);
         var tasks = Enumerable.Range(0, 65).Select(index => manager.AddDownload($"http://example.invalid/item-{index}.bin", _root)).ToArray();
-        await Task.WhenAll(tasks.Select(task => Idle(manager, task)));
+        await Task.WhenAll(tasks.Select(task => Idle(task)));
         await manager.PollAsync();
         Assert.Equal(2, rpc.BatchCalls);
         Assert.All(tasks, task => Assert.Equal(DownloadStatus.Waiting, task.Status));
@@ -454,7 +454,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var rpc = new FakeRpc();
         var manager = Manager(rpc);
         var task = manager.AddDownload("magnet:?xt=urn:btih:123&dn=..%5Cpayload", _root);
-        await Idle(manager, task);
+        await Idle(task);
         string parent = task.Gid!;
         rpc.Statuses[parent] = new JObject { ["status"] = "complete", ["followedBy"] = new JArray("child-gid") };
         await manager.PollAsync();

@@ -46,7 +46,7 @@ public sealed class AlgorithmOverlayManagerTests
             Assert.Equal(3, Assert.IsType<DataGrid>(summaryTab.Content).Items.Count);
             Assert.Equal(deferDetails, histogram.ItemsSource == null);
             Assert.Equal(deferDetails, candidates.ItemsSource == null);
-            var overlay = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations());
+            Visual overlay = Assert.Single(OverlayVisuals(host));
 
             tabs.SelectedIndex = 1;
             Assert.Equal(histogramBins * 3, histogram.Items.Count);
@@ -62,11 +62,11 @@ public sealed class AlgorithmOverlayManagerTests
             Assert.Empty(candidates.Items);
             tabs.SelectedIndex = 1;
             Assert.Same(histogramRows, histogram.ItemsSource);
-            Assert.Same(overlay.Visual, Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual);
+            Assert.Same(overlay, Assert.Single(OverlayVisuals(host)));
 
             window.Dispose();
             Assert.True(result.IsDisposed);
-            Assert.Empty(context.SnapshotAlgorithmOverlayRegistrations());
+            Assert.Empty(OverlayVisuals(host));
         });
     }
 
@@ -83,11 +83,10 @@ public sealed class AlgorithmOverlayManagerTests
             using var newSession = AlgorithmOverlayRenderer.RegisterVisual(context, Overlay("application", AlgorithmOverlayLifetime.Transient), second);
             oldSession.Dispose();
             Assert.False(context.ImageShow.ContainsVisual(first));
-            Assert.Same(second, Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual);
-            Assert.True(context.ImageShow.ContainsVisual(second));
+            Assert.Same(second, Assert.Single(OverlayVisuals(host)));
             context.NotifySourcePixelsChanged();
             Assert.False(context.ImageShow.ContainsVisual(second));
-            Assert.Empty(context.SnapshotAlgorithmOverlayRegistrations());
+            Assert.Empty(OverlayVisuals(host));
             Assert.Empty(context.AlgorithmOverlays.Snapshot());
         });
     }
@@ -128,18 +127,19 @@ public sealed class AlgorithmOverlayManagerTests
             using AlgorithmResult result = Result("transient", AlgorithmOverlayLifetime.Transient);
             IDisposable session = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, result);
 
-            AlgorithmOverlayRegistrationSnapshot registration = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations());
-            Assert.Equal(context.DocumentInstanceId, registration.DocumentInstanceId);
-            Assert.Equal(sourceRevision, registration.SourceRevision);
-            Assert.True(context.ImageShow.ContainsVisual(registration.Visual));
+            Visual visual = Assert.Single(OverlayVisuals(host));
             Assert.Equal(baselineVisuals + 1, context.ImageShow.Visuals.Count);
-            Assert.Single(context.AlgorithmOverlays.Snapshot());
+            AlgorithmOverlayArtifact artifact = Assert.Single(context.AlgorithmOverlays.Snapshot());
+
+            Assert.False(context.TryRegisterAlgorithmOverlay(artifact, new DrawingVisual(), Guid.NewGuid(), sourceRevision, out _));
+            Assert.Same(visual, Assert.Single(OverlayVisuals(host)));
 
             context.NotifySourcePixelsChanged();
 
             Assert.Equal(sourceRevision + 1, context.ImageRevision);
+            Assert.False(context.TryRegisterAlgorithmOverlay(artifact, new DrawingVisual(), context.DocumentInstanceId, sourceRevision, out _));
             Assert.Equal(baselineVisuals, context.ImageShow.Visuals.Count);
-            Assert.Empty(context.SnapshotAlgorithmOverlayRegistrations());
+            Assert.Empty(OverlayVisuals(host));
             Assert.Empty(context.AlgorithmOverlays.Snapshot());
             session.Dispose();
         });
@@ -173,7 +173,7 @@ public sealed class AlgorithmOverlayManagerTests
 
             using IDisposable session = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, result);
 
-            var visual = Assert.IsType<DrawingVisual>(Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual);
+            var visual = Assert.IsType<DrawingVisual>(Assert.Single(OverlayVisuals(host)));
             var drawing = Assert.IsType<GeometryDrawing>(Assert.Single(visual.Drawing.Children));
             var ellipse = Assert.IsType<EllipseGeometry>(drawing.Geometry);
             Assert.Equal(new Point(48, 96), ellipse.Center);
@@ -193,21 +193,23 @@ public sealed class AlgorithmOverlayManagerTests
             int baselineVisuals = context.ImageShow.Visuals.Count;
             using AlgorithmResult result = Result("persistent", AlgorithmOverlayLifetime.Persistent);
             IDisposable windowSession = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, result);
-            Visual visual = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual;
+            Visual visual = Assert.Single(OverlayVisuals(host));
 
             windowSession.Dispose();
             Assert.True(context.ImageShow.ContainsVisual(visual));
             Assert.Single(context.AlgorithmOverlays.Snapshot());
 
             context.NotifySourcePixelsChanged();
-            AlgorithmOverlayRegistrationSnapshot rebased = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations());
-            Assert.Equal(documentInstanceId, rebased.DocumentInstanceId);
-            Assert.Equal(sourceRevision + 1, rebased.SourceRevision);
-            Assert.Same(visual, rebased.Visual);
+            Assert.Equal(documentInstanceId, context.DocumentInstanceId);
+            Assert.Equal(sourceRevision + 1, context.ImageRevision);
+            // Apply delayed cleanup at this revision. A persistent overlay must have been
+            // rebased to survive it, while the next actual document replacement clears it.
+            context.InvalidateForDocumentMutation(ImageDocumentMutationKind.ImageSourceReplaced, sourceRevision, context.ImageRevision);
+            Assert.Same(visual, Assert.Single(OverlayVisuals(host)));
 
             host.View.SetImageSource(Bitmap(9), enableEditorImageServices: false, configureDefaultLayerController: false);
             Assert.Equal(baselineVisuals, context.ImageShow.Visuals.Count);
-            Assert.Empty(context.SnapshotAlgorithmOverlayRegistrations());
+            Assert.Empty(OverlayVisuals(host));
             Assert.Empty(context.AlgorithmOverlays.Snapshot());
         });
     }
@@ -221,12 +223,12 @@ public sealed class AlgorithmOverlayManagerTests
             ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
             using AlgorithmResult result = Result("persistent", AlgorithmOverlayLifetime.Persistent);
             using IDisposable session = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, result);
-            Visual visual = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual;
+            Visual visual = Assert.Single(OverlayVisuals(host));
 
             host.View.Clear();
 
             Assert.False(context.ImageShow.ContainsVisual(visual));
-            Assert.Empty(context.SnapshotAlgorithmOverlayRegistrations());
+            Assert.Empty(OverlayVisuals(host));
             Assert.Empty(context.AlgorithmOverlays.Snapshot());
         });
     }
@@ -240,11 +242,11 @@ public sealed class AlgorithmOverlayManagerTests
             ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
             using AlgorithmResult firstResult = Result("same-name", AlgorithmOverlayLifetime.Transient, 1);
             IDisposable firstSession = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, firstResult);
-            Visual firstVisual = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual;
+            Visual firstVisual = Assert.Single(OverlayVisuals(host));
 
             using AlgorithmResult secondResult = Result("same-name", AlgorithmOverlayLifetime.Transient, 2);
             IDisposable secondSession = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, secondResult);
-            Visual secondVisual = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual;
+            Visual secondVisual = Assert.Single(OverlayVisuals(host));
             Assert.NotSame(firstVisual, secondVisual);
             Assert.False(context.ImageShow.ContainsVisual(firstVisual));
             Assert.True(context.ImageShow.ContainsVisual(secondVisual));
@@ -268,12 +270,12 @@ public sealed class AlgorithmOverlayManagerTests
             ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
             using AlgorithmResult result = Result("compatibility", AlgorithmOverlayLifetime.Persistent);
             using IDisposable session = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, result);
-            Visual visual = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual;
+            Visual visual = Assert.Single(OverlayVisuals(host));
 
             context.AlgorithmOverlays.ClearPersistent();
 
             Assert.False(context.ImageShow.ContainsVisual(visual));
-            Assert.Empty(context.SnapshotAlgorithmOverlayRegistrations());
+            Assert.Empty(OverlayVisuals(host));
             Assert.Empty(context.AlgorithmOverlays.Snapshot());
         });
     }
@@ -303,15 +305,13 @@ public sealed class AlgorithmOverlayManagerTests
                 Task.Run(context.AlgorithmOverlays.ClearTransient).GetAwaiter().GetResult();
                 using AlgorithmResult replacement = Result(sharedArtifact, 2);
                 replacementSession = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, replacement);
-                replacementVisual = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations()).Visual;
+                replacementVisual = Assert.Single(OverlayVisuals(host));
             });
 
             WpfTestHost.Invoke(() =>
             {
                 ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
-                AlgorithmOverlayRegistrationSnapshot registration = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations());
-                Assert.Same(replacementVisual, registration.Visual);
-                Assert.True(context.ImageShow.ContainsVisual(registration.Visual));
+                Assert.Same(replacementVisual, Assert.Single(OverlayVisuals(host)));
                 Assert.Same(sharedArtifact, Assert.Single(context.AlgorithmOverlays.Snapshot()));
             });
         }
@@ -368,14 +368,13 @@ public sealed class AlgorithmOverlayManagerTests
 
             Task mutation = Task.Run(host.View.NotifySourcePixelsChanged);
             Assert.True(revisionAdvanced.Wait(TimeSpan.FromSeconds(5)));
-            Visual newVisual = WpfTestHost.Invoke(() =>
+            var replacement = WpfTestHost.Invoke(() =>
             {
                 ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
+                Visual[] existing = OverlayVisuals(host).ToArray();
                 using AlgorithmResult newResult = Result("new-revision", AlgorithmOverlayLifetime.Transient, 2);
                 newSession = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, newResult);
-                return context.SnapshotAlgorithmOverlayRegistrations()
-                    .Single(registration => registration.Name == "new-revision")
-                    .Visual;
+                return (Visual: Assert.Single(OverlayVisuals(host).Except(existing)), Revision: context.ImageRevision);
             });
 
             releaseCleanup.Set();
@@ -384,11 +383,8 @@ public sealed class AlgorithmOverlayManagerTests
             WpfTestHost.Invoke(() =>
             {
                 ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
-                AlgorithmOverlayRegistrationSnapshot registration = Assert.Single(context.SnapshotAlgorithmOverlayRegistrations());
-                Assert.Equal("new-revision", registration.Name);
-                Assert.Equal(context.ImageRevision, registration.SourceRevision);
-                Assert.Same(newVisual, registration.Visual);
-                Assert.True(context.ImageShow.ContainsVisual(newVisual));
+                Assert.Equal(replacement.Revision, context.ImageRevision);
+                Assert.Same(replacement.Visual, Assert.Single(OverlayVisuals(host)));
                 Assert.Equal("new-revision", Assert.Single(context.AlgorithmOverlays.Snapshot()).Name);
             });
         }
@@ -451,20 +447,24 @@ public sealed class AlgorithmOverlayManagerTests
         return bitmap;
     }
 
+    private static IEnumerable<Visual> OverlayVisuals(TestImageView host)
+        => host.View.ImageShow.Visuals.Except(host.InitialVisuals);
+
     private sealed class TestImageView : IDisposable
     {
         public TestImageView()
         {
-            View = WpfTestHost.Invoke(() =>
+            (View, InitialVisuals) = WpfTestHost.Invoke(() =>
             {
                 EnsureImageViewTestResources();
                 ImageView view = new();
                 view.SetImageSource(Bitmap(), enableEditorImageServices: false, configureDefaultLayerController: false);
-                return view;
+                return (view, view.ImageShow.Visuals.ToArray());
             });
         }
 
         public ImageView View { get; }
+        public IReadOnlyList<Visual> InitialVisuals { get; }
 
         public void Dispose() => WpfTestHost.Invoke(View.Dispose);
     }

@@ -1574,9 +1574,6 @@ namespace ProjectARVRPro.Process
             return SavePersistedGroups();
         }
 
-        internal static void WriteTextAtomically(string filePath, string contents) =>
-            WriteAtomically(filePath, writer => writer.Write(contents));
-
         private static void WriteAtomically(string filePath, Action<TextWriter> write)
         {
             string? directory = Path.GetDirectoryName(filePath);

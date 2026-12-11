@@ -89,7 +89,7 @@ public sealed class CopilotTurnTranscriptReplayTests
     public void TurnRequestReusesDetachedJournalBaselineWithoutARecoveryCheckpoint()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordStop(CopilotAgentStopReason.Cancelled);
         var baseline = journal.Snapshot();
 

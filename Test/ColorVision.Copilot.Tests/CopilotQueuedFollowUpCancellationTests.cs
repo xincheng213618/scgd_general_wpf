@@ -30,7 +30,7 @@ public sealed class CopilotQueuedFollowUpCancellationTests
                     {
                         independentStarted.TrySetResult();
                         return releaseIndependent.Task;
-                    }, out independent));
+                    }, out independent, out _));
                 Assert.True(fixture.Host.RequestCancel(active.Id));
                 fixture.ReleaseActive.TrySetResult();
                 await independentStarted.Task.WaitAsync(TestTimeout);

@@ -297,19 +297,6 @@ namespace ColorVision.Copilot
                 .ToArray();
         }
 
-        internal static IReadOnlyList<string> SearchWorkspaceFiles(string workspaceRoot, string query, int maximumResults = 8)
-        {
-            if (!TryNormalizeWorkspaceRoot(workspaceRoot, out var normalizedRoot))
-                return Array.Empty<string>();
-
-            return SearchWorkspaceFileReferences(
-                    BuildWorkspaceFileIndex(normalizedRoot),
-                    query,
-                    maximumResults)
-                .Select(file => file.FullPath)
-                .ToArray();
-        }
-
         private static WorkspaceFileReference[] SearchWorkspaceFileReferences(
             IReadOnlyList<WorkspaceFileReference> workspaceFiles,
             string query,

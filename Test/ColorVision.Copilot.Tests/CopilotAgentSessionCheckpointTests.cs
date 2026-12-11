@@ -636,7 +636,7 @@ public sealed class CopilotAgentSessionCheckpointTests
     public void TrySetCheckpointDistinguishesEquivalentAcceptanceFromRegressionRejection()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var regressingCheckpoint = CreateCheckpoint(journal.Snapshot());
         journal.RecordStop(CopilotAgentStopReason.Paused);
         var currentCheckpoint = CreateCheckpoint(journal.Snapshot());
@@ -654,7 +654,7 @@ public sealed class CopilotAgentSessionCheckpointTests
     public void ClearingCheckpointRetainsAndPersistsLatestJournalEvidence()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
         conversation.SetAgentSessionCheckpoint(CreateCheckpoint(journal.Snapshot()));
 
@@ -706,7 +706,7 @@ public sealed class CopilotAgentSessionCheckpointTests
     public void CommitAgentRunStateRebasesLaggingCheckpointOntoSingleJournalOwner()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var checkpointJournal = journal.Snapshot();
         journal.RecordStop(CopilotAgentStopReason.Completed);
         var finalJournal = journal.Snapshot();
@@ -726,7 +726,7 @@ public sealed class CopilotAgentSessionCheckpointTests
     public void ContinuationCheckpointUsesPersistedSingleJournalOwner()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var checkpointJournal = journal.Snapshot();
         journal.RecordStop(CopilotAgentStopReason.Completed);
         var terminalJournal = journal.Snapshot();
@@ -878,7 +878,7 @@ public sealed class CopilotAgentSessionCheckpointTests
     public void SettingOlderCheckpointDoesNotRegressResumeState()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var olderCheckpoint = CreateCheckpoint(journal.Snapshot());
         journal.RecordStop(CopilotAgentStopReason.Paused);
         var newerCheckpoint = CreateCheckpoint(journal.Snapshot());
@@ -895,7 +895,7 @@ public sealed class CopilotAgentSessionCheckpointTests
     public void CancelledConversationDoesNotResurrectLaggingCheckpoint()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var laggingCheckpoint = CreateCheckpoint(journal.Snapshot());
         var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
         conversation.SetAgentSessionCheckpoint(laggingCheckpoint);
@@ -944,7 +944,7 @@ public sealed class CopilotAgentSessionCheckpointTests
     public void TryCommitRunStateDistinguishesEquivalentAcceptanceFromStaleRejection()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         var staleJournal = journal.Snapshot();
         journal.RecordStop(CopilotAgentStopReason.Paused);
         var currentJournal = journal.Snapshot();
@@ -969,12 +969,12 @@ public sealed class CopilotAgentSessionCheckpointTests
     public void SettingForwardCheckpointRetiresOlderIndependentEvidence()
     {
         var firstRun = new CopilotAgentTaskEventJournalBuilder();
-        firstRun.RecordRunStarted();
+        firstRun.RecordRunStarted([]);
         var oldCheckpointJournal = firstRun.Snapshot();
         firstRun.RecordStop(CopilotAgentStopReason.Completed);
         var independentJournal = firstRun.Snapshot();
         var nextRun = new CopilotAgentTaskEventJournalBuilder(independentJournal);
-        nextRun.RecordRunStarted();
+        nextRun.RecordRunStarted([]);
         var newerCheckpointJournal = nextRun.Snapshot();
         var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
         conversation.CommitAgentRunState(

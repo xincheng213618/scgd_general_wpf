@@ -51,16 +51,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         public DateTime DetectedTimeUtc => Incident.DetectedTimeUtc;
 
-        public string FlowIdentifier =>
-            Run?.FlowKey
-            ?? (Run?.TemplateId > 0 ? $"template:{Run.TemplateId}" : string.Empty);
-
         public string FlowName => Run?.FlowName ?? string.Empty;
-
-        public string RunIdentifier =>
-            !string.IsNullOrWhiteSpace(Run?.RunKey)
-                ? Run!.RunKey!
-                : $"run:{Incident.RunRecordId}";
     }
 
     internal sealed record FlowIncidentPage(

@@ -82,29 +82,6 @@ public sealed class MagnitudeCalibrationFile
         return new MagnitudeCalibrationFile(dataLength, exposureTime, luminanceCoefficient, wavelengths, coefficients, fullPath);
     }
 
-    public static MagnitudeCalibrationFile Create(
-        float exposureTime,
-        int luminanceCoefficient,
-        IReadOnlyList<double> wavelengths,
-        IReadOnlyList<double> coefficients)
-    {
-        ArgumentNullException.ThrowIfNull(wavelengths);
-        ArgumentNullException.ThrowIfNull(coefficients);
-        if (wavelengths.Count != coefficients.Count)
-            throw new ArgumentException("Wavelength and coefficient counts must match.");
-        if (wavelengths.Count < 2)
-            throw new ArgumentException("At least two magnitude calibration points are required.", nameof(wavelengths));
-
-        ValidateHeader(exposureTime);
-        double[] wavelengthValues = wavelengths.ToArray();
-        double[] coefficientValues = coefficients.ToArray();
-        ValidateWavelengths(wavelengthValues);
-        ValidateCoefficients(coefficientValues);
-
-        ulong dataLength = checked((ulong)HeaderSize + (ulong)wavelengthValues.Length * 2UL * sizeof(double));
-        return new MagnitudeCalibrationFile(dataLength, exposureTime, luminanceCoefficient, wavelengthValues, coefficientValues, null);
-    }
-
     public MagnitudeCalibrationFile WithCoefficients(IReadOnlyList<double> coefficients)
     {
         ArgumentNullException.ThrowIfNull(coefficients);

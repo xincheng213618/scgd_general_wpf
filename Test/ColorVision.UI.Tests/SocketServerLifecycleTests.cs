@@ -142,9 +142,8 @@ public sealed class SocketServerLifecycleTests
         Task oldWorker = Task.Run(work.Dequeue());
         Assert.True(oldListener.StartEntered.Wait(TestTimeout));
 
-        long startVersion = lifecycle.OperationVersion;
         Task<bool> stopCall = Task.Run(() => lifecycle.Stop(isServerEnabled: true));
-        Assert.True(SpinWait.SpinUntil(() => lifecycle.OperationVersion > startVersion, TestTimeout));
+        Assert.True(SpinWait.SpinUntil(() => lifecycle.State == SocketServerState.Stopping, TestTimeout));
         Assert.False(stopCall.IsCompleted);
         oldListener.ReleaseStart.Set();
         Assert.True(await stopCall.WaitAsync(TestTimeout));

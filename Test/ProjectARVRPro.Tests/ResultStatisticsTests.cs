@@ -794,9 +794,7 @@ public sealed class ResultStatisticsTests
         Assert.Equal("第 2 次", record.ExecutionText);
         Assert.Equal("FAIL", record.ResultText);
         Assert.Equal("2.000 s", record.CycleTimeText);
-        Assert.NotNull(store.GetRecord(record.Id));
-        ObjectiveTestResultRecord selectedRecord = Assert.Single(store.GetRecords([record.Id, record.Id, -1]));
-        Assert.Equal(record.Id, selectedRecord.Id);
+        Assert.Equal(record.Id, store.GetRecord(record.Id)?.Id);
 
         ResultStatistics passOnly = store.QueryDashboard(new ResultStatisticsQuery
         {

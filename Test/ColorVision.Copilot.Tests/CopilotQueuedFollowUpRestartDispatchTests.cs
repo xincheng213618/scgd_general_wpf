@@ -318,7 +318,7 @@ public sealed class CopilotQueuedFollowUpRestartDispatchTests
             gate.Entered.TrySetResult();
             await gate.Release.Task.WaitAsync(cancellationToken);
             var journal = new CopilotAgentTaskEventJournalBuilder(request.TaskEventJournalBaseline);
-            journal.RecordRunStarted();
+            journal.RecordRunStarted([]);
             journal.RecordStop(CopilotAgentStopReason.Completed);
             var result = new CopilotAgentRunResult
             {

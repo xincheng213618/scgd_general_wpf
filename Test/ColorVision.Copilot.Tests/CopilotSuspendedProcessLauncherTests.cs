@@ -5,9 +5,10 @@ public sealed class CopilotSuspendedProcessLauncherTests
     [Fact]
     public void BuildCommandLineEscapesWindowsArguments()
     {
-        var commandLine = CopilotSuspendedProcessLauncher.BuildCommandLine(
+        Assert.True(CopilotSuspendedProcessLauncher.TryBuildCommandLine(
             @"C:\Program Files\tool.exe",
-            ["", "plain", "two words", "quote\"inside", "space trailing\\"]);
+            ["", "plain", "two words", "quote\"inside", "space trailing\\"],
+            out var commandLine));
 
         Assert.Equal(
             """
@@ -20,8 +21,8 @@ public sealed class CopilotSuspendedProcessLauncherTests
     public void BuildCommandLineRejectsEmbeddedNullCharacters()
     {
         Assert.Throws<ArgumentException>(() =>
-            CopilotSuspendedProcessLauncher.BuildCommandLine(
+            CopilotSuspendedProcessLauncher.TryBuildCommandLine(
                 @"C:\Windows\System32\cmd.exe",
-                ["safe", "unsafe\0suffix"]));
+                ["safe", "unsafe\0suffix"], out _));
     }
 }

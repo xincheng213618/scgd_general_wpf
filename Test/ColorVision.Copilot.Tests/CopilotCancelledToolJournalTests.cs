@@ -121,7 +121,7 @@ public sealed class CopilotCancelledToolJournalTests
     public void CancellationBeforeBridgeDispatchRetainsNotStartedEvidence()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.RecordProviderToolHistory(CopilotProviderToolHistoryDelta.Capture(
             requestMessages: null,
             responseMessages:
@@ -163,7 +163,7 @@ public sealed class CopilotCancelledToolJournalTests
     private static CopilotAgentTaskEventJournalBuilder CreateStartedToolJournal()
     {
         var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted();
+        journal.RecordRunStarted([]);
         journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("running-call")));
         return journal;
     }

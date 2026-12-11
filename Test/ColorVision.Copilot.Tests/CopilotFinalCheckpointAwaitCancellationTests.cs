@@ -95,7 +95,7 @@ public sealed class CopilotFinalCheckpointAwaitCancellationTests
         // The latest visible journal may later be normalized, but that cannot
         // resolve the uncertain outcome belonging to this opaque Framework session.
         var settledJournal = new CopilotAgentTaskEventJournalBuilder();
-        settledJournal.RecordRunStarted();
+        settledJournal.RecordRunStarted([]);
         settledJournal.RecordStop(CopilotAgentStopReason.Completed);
         var normalized = Assert.IsType<CopilotAgentSessionCheckpoint>(
             retained.CopyWithTaskEventJournal(settledJournal.Snapshot()));

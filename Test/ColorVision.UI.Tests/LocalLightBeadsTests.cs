@@ -164,8 +164,8 @@ public sealed class LocalLightBeadsTests
         Assert.Single(canvas.Visuals);
         Assert.Single(canvas.UndoStack);
         Assert.Equal(points.Length, visual.PointCount);
-        Assert.True(visual.TileCount > 1);
-        Assert.True(visual.TileCount < visual.PointCount);
+        int tileCount = VisualTreeHelper.GetChildrenCount(visual);
+        Assert.InRange(tileCount, 2, visual.PointCount - 1);
         Assert.True(drawing.IsFrozen);
         Assert.False((object)visual is ILayoutScaleDrawingVisual);
         Assert.Equal(points.Length, visual.RenderedPointCount);

@@ -218,18 +218,18 @@ public sealed class OfflineUpdateFolderTests : IDisposable
         {
             string cache = Path.Combine(_root, "cache");
             DownloadTask good = manager.AddDownload(AutoUpdater.GetIncrementalPackageDownloadUrl(new Version(9, 9, 9, 9)), cache, fileName: "app.cvx");
-            await manager.WaitForTaskIdleAsync(good).WaitAsync(TimeSpan.FromSeconds(15));
+            await good.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(DownloadStatus.Completed, good.Status);
             Assert.Equal("incremental-package", File.ReadAllText(good.SavePath));
 
             DownloadTask plugin = manager.AddVerifiedDownload(client.GetDownloadUrl("DemoPlugin", "2.0.0.0"), cache, fileName: "DemoPlugin-2.0.0.0.cvxp");
-            await manager.WaitForTaskIdleAsync(plugin).WaitAsync(TimeSpan.FromSeconds(15));
+            await plugin.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(DownloadStatus.Completed, plugin.Status);
 
             // A file changed after export no longer matches the index and is never placed in the cache.
             File.WriteAllText(Path.Combine(_folder, "plugins", "DemoPlugin", "DemoPlugin-2.0.0.0.cvxp"), "tampered");
             DownloadTask tampered = manager.AddVerifiedDownload(client.GetDownloadUrl("DemoPlugin", "2.0.0.0"), cache, fileName: "tampered.cvxp");
-            await manager.WaitForTaskIdleAsync(tampered).WaitAsync(TimeSpan.FromSeconds(15));
+            await tampered.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(DownloadStatus.Failed, tampered.Status);
             Assert.False(File.Exists(tampered.SavePath));
         }
