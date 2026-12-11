@@ -39,6 +39,7 @@ interface ConfigurableTableProps<T extends object> extends Pick<TableProps<T>, '
   title: string
   columns: ConfigurableColumn<T>[]
   actions?: ReactNode
+  children?: ReactNode
 }
 
 const densities = [
@@ -54,7 +55,7 @@ const pinOptions = [
 ]
 const pinOrder: Record<Pin, number> = { left: 0, none: 1, right: 2 }
 
-export function ConfigurableTable<T extends object>({ title, columns, actions, ...tableProps }: ConfigurableTableProps<T>) {
+export function ConfigurableTable<T extends object>({ title, columns, actions, children, ...tableProps }: ConfigurableTableProps<T>) {
   const { token } = theme.useToken()
   const region = useRef<HTMLElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
@@ -214,6 +215,7 @@ export function ConfigurableTable<T extends object>({ title, columns, actions, .
             ))}
           </Flex>
         </Drawer>
+        {children}
       </ConfigProvider>
     </section>
   )

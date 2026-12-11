@@ -12,7 +12,9 @@ import threading
 import time
 import uuid
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, Mapping, Sequence
@@ -57,6 +59,22 @@ def has_full_feedback_access(actor: Actor, session_user_id: Any = None) -> bool:
         return False
 
 
+@dataclass(frozen=True)
+class _FeedbackInventorySnapshot:
+    records: tuple[Mapping[str, Any], ...]
+
+    @cached_property
+    def _summary(self) -> dict[str, Any]:
+        return _summarize_feedback(self.records)
+
+    def copy_summary(self) -> dict[str, Any]:
+        return {**self._summary, "status_counts": dict(self._summary["status_counts"])}
+
+    @cached_property
+    def device_counts(self) -> tuple[Counter[str], Counter[str]]:
+        return _count_feedback_by_device(self.records)
+
+
 class FeedbackInventoryIndex:
     """Rebuildable, per-application read model; files remain authoritative."""
     def __init__(self, *, clock=time.monotonic, ttl_seconds=15):
@@ -65,15 +83,15 @@ class FeedbackInventoryIndex:
         self._lock = threading.Lock()
         self._storage = None
         self._expires = 0
-        self._records: tuple[Mapping[str, Any], ...] = ()
+        self._snapshot = _FeedbackInventorySnapshot(())
 
     def invalidate(self):
         with self._lock:
             self._expires = 0
             self._storage = None
-            self._records = ()
+            self._snapshot = _FeedbackInventorySnapshot(())
 
-    def records(self, storage: Path, *, require_available: bool = False) -> tuple[Mapping[str, Any], ...]:
+    def snapshot(self, storage: Path, *, require_available: bool = False) -> _FeedbackInventorySnapshot:
         key = Path(storage).resolve()
         with self._lock:
             if key != self._storage or self._clock() >= self._expires:
@@ -82,19 +100,19 @@ class FeedbackInventoryIndex:
                 except FeedbackInventoryUnavailable:
                     if require_available:
                         raise
-                    return ()
-                self._records = tuple(MappingProxyType(record) for record in records)
+                    return _FeedbackInventorySnapshot(())
+                self._snapshot = _FeedbackInventorySnapshot(tuple(MappingProxyType(record) for record in records))
                 self._storage = key
                 self._expires = self._clock() + self._ttl
             elif require_available:
                 root = _available_feedback_directory(storage)
                 if root is None:
-                    return ()
+                    return _FeedbackInventorySnapshot(())
                 # Open the directory to validate a warm cache without reading
                 # every feedback record again.
                 with os.scandir(root):
                     pass
-            return self._records
+            return self._snapshot
 
 
 def _is_internal_name(filename: str) -> bool:
@@ -476,7 +494,8 @@ def query_feedback(
     if from_timestamp and to_timestamp and from_timestamp >= to_timestamp:
         raise ValueError("created_from must be earlier than created_to")
 
-    records = inventory_index.records(storage) if inventory_index is not None else _all_feedback(storage)
+    snapshot = inventory_index.snapshot(storage) if inventory_index is not None else None
+    records = snapshot.records if snapshot is not None else _all_feedback(storage)
     if owner_user_id is not None:
         records = [item for item in records if item["owner_user_id"] == owner_user_id]
     if device_id is not None:
@@ -505,8 +524,14 @@ def query_feedback(
                 continue
             filtered_by_time.append(item)
         records = filtered_by_time
+    summary = None
+    if view != "selection":
+        summary = (
+            snapshot.copy_summary() if snapshot is not None and records is snapshot.records
+            else _summarize_feedback(records)
+        )
     if view == "summary":
-        return {"summary": _summarize_feedback(records)}
+        return {"summary": summary}
 
     filtered = records
     if status == "open":
@@ -536,8 +561,20 @@ def query_feedback(
         "total": len(filtered),
         "limit": limit,
         "offset": offset,
-        "summary": _summarize_feedback(records),
+        "summary": summary,
     }
+
+
+def _count_feedback_by_device(records: Sequence[Mapping[str, Any]]) -> tuple[Counter[str], Counter[str]]:
+    exact_counts: Counter[str] = Counter()
+    legacy_counts: Counter[str] = Counter()
+    for item in records:
+        device_id = item.get("update_device_id")
+        if device_id is not None:
+            exact_counts[device_id] += 1
+        elif name := item["machine_name"].casefold():
+            legacy_counts[name] += 1
+    return exact_counts, legacy_counts
 
 
 def summarize_feedback_by_device(
@@ -546,20 +583,10 @@ def summarize_feedback_by_device(
     if not device_names:
         return {}
     normalized_names = {device_id: (name or "").strip().casefold() for device_id, name in device_names.items()}
-    page_names = set(normalized_names.values()) - {""}
-    records = (
-        inventory_index.records(storage, require_available=True)
-        if inventory_index is not None else _all_feedback(storage, require_available=True)
-    )
-    exact_counts: Counter[str] = Counter()
-    legacy_counts: Counter[str] = Counter()
-    for item in records:
-        device_id = item.get("update_device_id")
-        if device_id is not None:
-            if device_id in device_names:
-                exact_counts[device_id] += 1
-        elif (name := item["machine_name"].casefold()) in page_names:
-            legacy_counts[name] += 1
+    if inventory_index is not None:
+        exact_counts, legacy_counts = inventory_index.snapshot(storage, require_available=True).device_counts
+    else:
+        exact_counts, legacy_counts = _count_feedback_by_device(_all_feedback(storage, require_available=True))
     return {
         device_id: {"count": exact_counts[device_id], "legacyCount": legacy_counts[name]}
         for device_id, name in normalized_names.items()

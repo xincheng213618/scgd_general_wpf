@@ -8,6 +8,7 @@ from services.feedback_admin import (
     get_feedback_detail,
     query_feedback,
     resolve_feedback_attachment,
+    summarize_feedback_by_device,
     update_feedback_status,
     update_feedback_statuses,
     validate_feedback_bulk_status_payload,
@@ -23,6 +24,36 @@ from services.feedback_admin import (
 
 
 class FeedbackAdminTests(unittest.TestCase):
+    def test_inventory_reuses_unfiltered_aggregates_and_keeps_owner_summary_separate(self):
+        import services.feedback_admin as feedback
+
+        directory = self._create_feedback()
+        (directory / "feedback.json").write_text(json.dumps({
+            "feedbackId": directory.name, "ownerUserId": 7, "machineName": "LINE-A",
+        }), encoding="utf-8")
+        index = FeedbackInventoryIndex()
+        devices = {"first-device": "line-a", "second-device": "line-b"}
+        with mock.patch.object(feedback, "_summarize_feedback", wraps=feedback._summarize_feedback) as summary, \
+             mock.patch.object(feedback, "_count_feedback_by_device", wraps=feedback._count_feedback_by_device) as count:
+            result = query_feedback(self.storage, view="summary", inventory_index=index)
+            result["summary"]["status_counts"]["new"] = 10
+            self.assertEqual(query_feedback(self.storage, status="open", inventory_index=index)["summary"]["status_counts"]["new"], 1)
+            summary.assert_called_once()
+            self.assertEqual(query_feedback(self.storage, owner_user_id=8, inventory_index=index)["summary"]["records"], 0)
+            self.assertEqual(summary.call_count, 2)
+
+            self.assertEqual(summarize_feedback_by_device(self.storage, devices, index), {
+                "first-device": {"count": 0, "legacyCount": 1},
+                "second-device": {"count": 0, "legacyCount": 0},
+            })
+            self.assertEqual(summarize_feedback_by_device(self.storage, {"other-device": "LINE-A"}, index), {
+                "other-device": {"count": 0, "legacyCount": 1},
+            })
+            count.assert_called_once()
+            index.invalidate()
+            summarize_feedback_by_device(self.storage, devices, index)
+            self.assertEqual(count.call_count, 2)
+
     def test_inventory_reuses_scan_but_never_reuses_owner_filtered_results(self):
         import services.feedback_admin as feedback
         now = [100.0]

@@ -125,15 +125,14 @@ def _latest_mtime(paths: list[Path]) -> float | None:
 def _source_markdown_files(source: Path) -> list[Path]:
     if not source.is_dir():
         return []
+    excluded_directories = {".vitepress", "node_modules"}
     files: list[Path] = []
-    for path in source.rglob("*.md"):
-        try:
-            relative = path.relative_to(source)
-        except ValueError:
-            continue
-        if ".vitepress" in relative.parts or "node_modules" in relative.parts:
-            continue
-        files.append(path)
+    for directory, subdirectories, filenames in os.walk(source):
+        subdirectories[:] = [name for name in subdirectories if name not in excluded_directories]
+        parent = Path(directory)
+        files.extend(
+            parent / name for name in (*subdirectories, *filenames) if os.path.normcase(name).endswith(".md")
+        )
     return files
 
 

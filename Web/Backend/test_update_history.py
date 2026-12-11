@@ -390,7 +390,7 @@ class UpdateHistoryTests(unittest.TestCase):
             self.assertEqual(self.client.post("/api/feedback", data=data, content_type="multipart/form-data").status_code, 201)
         auth = self.bearer(HISTORY_SCOPE + ",feedback:read")
         query = {"includeFeedback": "true"}
-        with patch.object(self.ctx.feedback_inventory, "records", wraps=self.ctx.feedback_inventory.records) as scan:
+        with patch.object(self.ctx.feedback_inventory, "snapshot", wraps=self.ctx.feedback_inventory.snapshot) as scan:
             both = self.client.get(DEVICES_PATH, query_string=query, headers=auth)
             self.assertEqual(both.status_code, 200)
             counts = {row["deviceId"]: row["feedbackSummary"] for row in both.json["items"]}
@@ -440,7 +440,7 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(empty.json["items"][0]["feedbackSummary"], {"count": 0, "legacyCount": 0})
         with patch.object(self.ctx, "storage_getter", return_value=self.root / "missing-storage"):
             unavailable_storage = self.client.get(DEVICES_PATH, query_string=query, headers=auth)
-        with patch.object(self.ctx.feedback_inventory, "records", side_effect=PermissionError("fixture I/O failure")):
+        with patch.object(self.ctx.feedback_inventory, "snapshot", side_effect=PermissionError("fixture I/O failure")):
             unavailable_inventory = self.client.get(DEVICES_PATH, query_string=query, headers=auth)
         for response in (unavailable_storage, unavailable_inventory):
             self.assertEqual(response.status_code, 200)

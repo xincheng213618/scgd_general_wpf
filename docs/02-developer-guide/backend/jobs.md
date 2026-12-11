@@ -70,7 +70,7 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-retenti
 
 历史status只接受 `success`、`error`、`running`、`interrupted`，其它值400；limit默认20、范围1–100，offset默认0且非负。按执行ID降序分页，latest_run也是最大ID，不是最后完成时间。run_counts是**当前保留的记录**汇总，清理后会减少，不是从安装起永久累计的成功率。
 
-管理控制台的“任务待办”和任务页“最近异常”均按各任务的 latest_run 判断，error 或 interrupted 计为异常。后续 success 会移出当前异常，仍可在历史中查看旧记录。首次读取前显示未知；刷新失败时保留上一次成功结果和读取时间，并提供重试。任务页按已读取的列表应用 `?view=attention|running|disabled|all`，筛选无需再次请求。通过 `?job=<任务ID>` 可直接打开历史，历史分页和刷新独立于列表。手动运行按业务 status 提示结果，并刷新列表和当前打开的同一任务历史。启停任务只刷新列表。
+管理控制台的“任务待办”和任务页“最近异常”均按各任务的 latest_run 判断，error 或 interrupted 计为异常。后续 success 会移出当前异常，仍可在历史中查看旧记录。首次读取前显示未知；刷新失败时保留上一次成功结果和读取时间，并提供重试。任务页按已读取的列表应用 `?view=attention|running|disabled|all`，筛选无需再次请求。打开历史时加载其界面和数据，`?job=<任务ID>` 可直接打开，历史分页和刷新独立于列表。手动运行按业务 status 提示结果，并刷新列表和当前打开的同一任务历史。启停任务只刷新列表。
 
 凭据方式、普通Session permission与API key scope差异、CSRF先行拒绝规则见[HTTP认证](./authentication.md)。`jobs:write` 本身可以触发所有这些内置任务，包括备份和删除型清理；不能用只读历史接口的权限替代它。
 
