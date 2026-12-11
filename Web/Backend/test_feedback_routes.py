@@ -437,9 +437,13 @@ class FeedbackRouteTests(unittest.TestCase):
         identifiers = [self._submit(admin, machine="PC-ADMIN", message=f"issue {i}").get_json()["feedbackId"] for i in range(3)]
         payload = {"feedback_ids": identifiers[:2] + ["missing"], "status": "resolved"}
         anonymous = self.app.test_client()
+        selection = "/api/feedback?view=selection&status=open&machine=pc-admin"
+        self.assertEqual(anonymous.get(selection).status_code, 401)
+        self.assertEqual(set(admin.get(selection).json["feedback_ids"]), set(identifiers))
         self.assertEqual(anonymous.put("/api/admin/feedback/status", json=payload).status_code, 401)
         reader = self.app.test_client()
         self._login(reader, "sdk-developer", "developer password 789")
+        self.assertEqual(reader.get(selection).status_code, 403)
         self.assertEqual(reader.put("/api/admin/feedback/status", json=payload).status_code, 403)
         key = create_api_key(self.cache, name="read-only", scopes="feedback:read", created_by="test")
         self.assertEqual(anonymous.put("/api/admin/feedback/status", json=payload,
@@ -453,6 +457,7 @@ class FeedbackRouteTests(unittest.TestCase):
         again = admin.put("/api/admin/feedback/status", json=payload, headers=headers).get_json()
         self.assertEqual((again["changed"], again["unchanged"]), (0, 2))
         self.assertEqual(admin.get(f"/api/feedback/{identifiers[2]}").get_json()["status"], "new")
+        self.assertEqual(admin.get(selection).json, {"feedback_ids": [identifiers[2]], "total": 1})
         db = self.cache.get_db()
         try:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'feedback_status_update'").fetchone()[0], 2)

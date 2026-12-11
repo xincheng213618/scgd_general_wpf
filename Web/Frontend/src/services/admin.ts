@@ -104,7 +104,7 @@ export function getDeviceUpdateOverview(query: DeviceUpdateHistoryQuery, include
   const search = updateHistorySearch(query)
   if (query.machineMatch) search.set('machineMatch', query.machineMatch)
   if (includeFeedback) search.set('includeFeedback', 'true')
-  return getJson<DeviceUpdatePage<DeviceUpdateOverviewItem>>(`/api/admin/stats/update-devices?${search}`, signal)
+  return getJson<DeviceUpdatePage<DeviceUpdateOverviewItem>>(`/api/admin/stats/update-devices?${search}`, signal, { retryOnBadGateway: true })
 }
 
 export function getActivationLicenses(params: { current?: number; pageSize?: number; q?: string; status?: string }) {
@@ -153,6 +153,10 @@ export function getOperationsOverview(signal?: AbortSignal, params: { hostLimit?
     `/api/admin/operations/overview?${search}`,
     signal,
   )
+}
+
+export function getOperationsHostSummary(signal?: AbortSignal) {
+  return getJson<{ onlineHosts: number; totalHosts: number }>('/api/admin/operations/overview?view=hosts-summary', signal)
 }
 
 export function getCacheStatus(signal?: AbortSignal) {
@@ -317,14 +321,30 @@ export function listUsers(params: UserListParams = {}, signal?: AbortSignal) {
   return getJson<UserAccountPage>(`/api/admin/users?${search.toString()}`, signal)
 }
 
+interface UserDetailsQuery {
+  current?: number
+  pageSize?: number
+}
+
 export function getUserDetails(
   userId: number,
-  params: { current?: number, pageSize?: number } = {},
+  params: UserDetailsQuery = {},
+  signal?: AbortSignal,
 ) {
   const search = buildUserDetailsSearchParams(params)
   return getJson<UserAccountDetails>(
     `/api/admin/users/${userId}/details?${search.toString()}`,
+    signal,
   )
+}
+
+export function getUserDetailsActivity(userId: number, params: UserDetailsQuery, signal?: AbortSignal) {
+  const search = buildUserDetailsSearchParams(params)
+  search.set('view', 'activity')
+  return getJson<Pick<UserAccountDetails, 'activity'>>(
+    `/api/admin/users/${userId}/details?${search.toString()}`,
+    signal,
+  ).then(({ activity }) => activity)
 }
 
 export function listLoginSecurity(params: LoginSecurityListParams = {}) {
@@ -362,13 +382,8 @@ export interface FeedbackInboxParams {
   createdTo?: string
 }
 
-export function getFeedbackInbox(params: FeedbackInboxParams, signal?: AbortSignal) {
-  const pageSize = params.pageSize ?? 20
-  const current = params.current ?? 1
-  const search = new URLSearchParams({
-    limit: String(pageSize),
-    offset: String((current - 1) * pageSize),
-  })
+function feedbackInboxFilters(params: FeedbackInboxParams): URLSearchParams {
+  const search = new URLSearchParams()
   if (params.status && params.status !== 'all') search.set('status', params.status)
   if (params.query) search.set('query', params.query)
   if (params.machine) search.set('machine', params.machine)
@@ -377,7 +392,22 @@ export function getFeedbackInbox(params: FeedbackInboxParams, signal?: AbortSign
   if (params.appVersion) search.set('app_version', params.appVersion)
   if (params.createdFrom) search.set('created_from', params.createdFrom)
   if (params.createdTo) search.set('created_to', params.createdTo)
+  return search
+}
+
+export function getFeedbackInbox(params: FeedbackInboxParams, signal?: AbortSignal) {
+  const pageSize = params.pageSize ?? 20
+  const current = params.current ?? 1
+  const search = feedbackInboxFilters(params)
+  search.set('limit', String(pageSize))
+  search.set('offset', String((current - 1) * pageSize))
   return getJson<FeedbackInboxResponse>(`/api/feedback?${search.toString()}`, signal)
+}
+
+export function getFeedbackSelection(params: FeedbackInboxParams, signal?: AbortSignal) {
+  const search = feedbackInboxFilters(params)
+  search.set('view', 'selection')
+  return getJson<{ feedback_ids: string[]; total: number }>(`/api/feedback?${search.toString()}`, signal)
 }
 
 export function getFeedbackDetail(feedbackId: string, signal?: AbortSignal) {

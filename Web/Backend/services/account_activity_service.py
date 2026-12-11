@@ -99,10 +99,6 @@ def get_account_activity_page(
     security_placeholders = ",".join("?" for _ in SECURITY_ACTIVITY_ACTIONS)
     db = cache.get_db()
     try:
-        total_row = db.execute(
-            f"SELECT COUNT(*) AS total FROM audit_log WHERE {where}",
-            parameters,
-        ).fetchone()
         rows = db.execute(
             f"""SELECT * FROM audit_log
                 WHERE {where}
@@ -110,16 +106,16 @@ def get_account_activity_page(
             [*parameters, limit, offset],
         ).fetchall()
         summary = db.execute(
-                f"""SELECT
-                    SUM(CASE WHEN action = 'login_failed' THEN 1 ELSE 0 END) AS failed_logins,
-                    SUM(CASE WHEN action = 'login_throttled' THEN 1 ELSE 0 END) AS throttled_logins,
-                    SUM(CASE WHEN action IN ({security_placeholders}) THEN 1 ELSE 0 END) AS security_events
+            f"""SELECT COUNT(*) AS total,
+                       SUM(CASE WHEN action = 'login_failed' THEN 1 ELSE 0 END) AS failed_logins,
+                       SUM(CASE WHEN action = 'login_throttled' THEN 1 ELSE 0 END) AS throttled_logins,
+                       SUM(CASE WHEN action IN ({security_placeholders}) THEN 1 ELSE 0 END) AS security_events
                 FROM audit_log WHERE {where}""",
             [*SECURITY_ACTIVITY_ACTIONS, *parameters],
         ).fetchone()
         return {
             "entries": [_entry_payload(row, username) for row in rows],
-            "total": int(total_row["total"] if total_row else 0),
+            "total": int(summary["total"]),
             "limit": limit,
             "offset": offset,
             "summary": {

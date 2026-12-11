@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from db_cache import CacheManager
+from db.repositories.publish_integrity import get_current_releases, get_plugin_completeness, get_update_counts
 from services.app_latest_version_cache import get_latest_version_cached
 from services.docs_site import build_docs_status
 
@@ -28,32 +30,38 @@ def _version_tuple(version: str) -> tuple[int, ...]:
         return ()
 
 
-def _load_releases(cache: CacheManager, storage: Path) -> list[dict[str, Any]]:
-    from services.artifact_index import get_releases_from_index, _scan_release_artifacts
+def _load_current_releases(cache: CacheManager, storage: Path) -> list[dict[str, Any]]:
+    from services.artifact_index import _scan_release_artifacts
 
-    indexed = get_releases_from_index(cache)
+    try:
+        indexed = get_current_releases(cache)
+    except (OSError, sqlite3.Error):
+        indexed = None
     if indexed is not None:
         return indexed
-    return _scan_release_artifacts(storage)
+    return [item for item in _scan_release_artifacts(storage) if item.get("source") == "current"]
 
 
-def _load_updates(cache: CacheManager, storage: Path) -> list[dict[str, Any]]:
-    from services.artifact_index import get_updates_from_index
+def _load_update_counts(cache: CacheManager, storage: Path, latest_version: str) -> tuple[int, int]:
     from services.update_catalog import scan_update_catalog
 
-    indexed = get_updates_from_index(cache)
+    try:
+        indexed = get_update_counts(cache, latest_version)
+    except (OSError, sqlite3.Error):
+        indexed = None
     if indexed is not None:
         return indexed
     packages, _ = scan_update_catalog(storage)
-    return packages
+    return len(packages), sum(item.get("version") == latest_version for item in packages)
 
 
 def _load_plugins(cache: CacheManager, storage: Path) -> list[dict[str, Any]]:
-    from services.plugin_index import get_plugin_catalog_from_index
-
-    indexed = get_plugin_catalog_from_index(cache, {})
-    if indexed is not None:
-        return indexed
+    try:
+        indexed = get_plugin_completeness(cache)
+    except (OSError, sqlite3.Error):
+        indexed = []
+    if indexed:
+        return [dict(row) for row in indexed]
 
     plugins_dir = storage / "Plugins"
     if not plugins_dir.is_dir():
@@ -65,13 +73,11 @@ def _load_plugins(cache: CacheManager, storage: Path) -> list[dict[str, Any]]:
             continue
         latest = _read_text(entry / "LATEST_RELEASE")
         items.append({
-            "id": entry.name,
             "plugin_id": entry.name,
             "name": entry.name,
             "latest_version": latest,
-            "version": latest,
-            "readme": _read_text(entry / "README.md"),
-            "changelog": _read_text(entry / "CHANGELOG.md"),
+            "has_readme": bool(_read_text(entry / "README.md")),
+            "has_changelog": bool(_read_text(entry / "CHANGELOG.md")),
             "current_package_count": len([p for p in entry.iterdir() if p.is_file() and p.suffix.lower() in (".cvxp", ".zip")]),
         })
     return items
@@ -84,15 +90,15 @@ def _read_text(path: Path) -> str:
         return ""
 
 
-def _app_release_section(storage: Path, releases: list[dict[str, Any]], updates: list[dict[str, Any]]) -> dict[str, Any]:
+def _app_release_section(storage: Path, cache: CacheManager) -> dict[str, Any]:
     latest_version = get_latest_version_cached(storage)
-    current_releases = [item for item in releases if item.get("source") == "current"]
+    current_releases = _load_current_releases(cache, storage)
+    update_count, matched_update_count = _load_update_counts(cache, storage, latest_version)
     latest_release = next((item for item in current_releases if item.get("version") == latest_version), None)
     if latest_release is None and current_releases:
         current_releases.sort(key=lambda item: (_version_tuple(str(item.get("version", ""))), str(item.get("modified", ""))), reverse=True)
         latest_release = current_releases[0]
 
-    latest_update_matches = [item for item in updates if item.get("version") == latest_version]
     changelog_path = storage / "CHANGELOG.md"
     changelog = _read_text(changelog_path)
     changelog_mentions_latest = bool(latest_version and latest_version in changelog)
@@ -108,9 +114,9 @@ def _app_release_section(storage: Path, releases: list[dict[str, Any]], updates:
         _check(
             "incremental_update",
             "增量包",
-            _status(bool(latest_update_matches), warning=bool(updates)),
-            f"检测到 {len(latest_update_matches)} 个与最新版本 {latest_version or '-'} 匹配的增量包。"
-            if latest_update_matches else f"未检测到与最新版本 {latest_version or '-'} 匹配的增量包。",
+            _status(bool(matched_update_count), warning=bool(update_count)),
+            f"检测到 {matched_update_count} 个与最新版本 {latest_version or '-'} 匹配的增量包。"
+            if matched_update_count else f"未检测到与最新版本 {latest_version or '-'} 匹配的增量包。",
             "/updates",
         ),
         _check(
@@ -126,8 +132,8 @@ def _app_release_section(storage: Path, releases: list[dict[str, Any]], updates:
     return {
         "latestVersion": latest_version,
         "currentReleaseCount": len(current_releases),
-        "updatePackageCount": len(updates),
-        "matchedUpdateCount": len(latest_update_matches),
+        "updatePackageCount": update_count,
+        "matchedUpdateCount": matched_update_count,
         "changelogExists": bool(changelog),
         "changelogMentionsLatest": changelog_mentions_latest,
         "latestRelease": latest_release,
@@ -140,16 +146,16 @@ def _plugin_docs_section(plugins: list[dict[str, Any]]) -> dict[str, Any]:
     missing_changelog = []
     missing_package = []
     for plugin in plugins:
-        plugin_id = str(plugin.get("plugin_id") or plugin.get("id") or plugin.get("name") or "")
+        plugin_id = str(plugin.get("plugin_id") or plugin.get("name") or "")
         display_name = str(plugin.get("name") or plugin_id)
         item = {
             "pluginId": plugin_id,
             "name": display_name,
-            "latestVersion": str(plugin.get("latest_version") or plugin.get("version") or ""),
+            "latestVersion": str(plugin.get("latest_version") or ""),
         }
-        if not str(plugin.get("readme") or "").strip():
+        if not plugin["has_readme"]:
             missing_readme.append(item)
-        if not str(plugin.get("changelog") or "").strip():
+        if not plugin["has_changelog"]:
             missing_changelog.append(item)
         if int(plugin.get("current_package_count") or 0) <= 0:
             missing_package.append(item)
@@ -186,12 +192,9 @@ def _plugin_docs_section(plugins: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def build_publish_integrity_report(storage: Path, cache: CacheManager) -> dict[str, Any]:
-    releases = _load_releases(cache, storage)
-    updates = _load_updates(cache, storage)
-    plugins = _load_plugins(cache, storage)
-    app = _app_release_section(storage, releases, updates)
-    plugin_docs = _plugin_docs_section(plugins)
-    docs = build_docs_status(cache)
+    app = _app_release_section(storage, cache)
+    plugin_docs = _plugin_docs_section(_load_plugins(cache, storage))
+    docs = build_docs_status(cache, summary_only=True)
 
     docs_check = _check(
         "docs_site",

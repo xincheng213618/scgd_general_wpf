@@ -147,6 +147,10 @@ def api_feedback_inbox():
     access, error_response, status_code = _feedback_reader_access()
     if error_response is not None:
         return error_response, status_code
+    view = request.args.get("view")
+    if view == "selection" and not access["can_manage"]:
+        return jsonify({"error": "Feedback management required", "code": "insufficient_scope",
+                        "required": ["feedback:manage"], "status": 403}), 403
     try:
         limit = int(request.args.get("limit", 20))
         offset = int(request.args.get("offset", 0))
@@ -164,14 +168,14 @@ def api_feedback_inbox():
             app_version=request.args.get("app_version", "").strip() or None,
             created_from=request.args.get("created_from", "").strip() or None,
             created_to=request.args.get("created_to", "").strip() or None,
+            view=view if view in ("summary", "selection") else "page",
         )
     except FeedbackDeviceFilterForbidden as exc:
         return jsonify({"error": str(exc), "code": "insufficient_scope", "required": ["feedback:read"], "status": 403}), 403
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    result["access"] = {"scope": access["scope"], "can_manage": access["can_manage"]}
-    if request.args.get("view") == "summary":
-        return jsonify({"summary": result["summary"], "access": result["access"]}), 200, {"Cache-Control": "no-store"}
+    if view != "selection":
+        result["access"] = {"scope": access["scope"], "can_manage": access["can_manage"]}
     return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 

@@ -1,4 +1,4 @@
-import { CloudUploadOutlined, ReloadOutlined } from '@ant-design/icons'
+import { CloudUploadOutlined } from '@ant-design/icons'
 import {
   Alert,
   App,
@@ -17,10 +17,13 @@ import {
 } from 'antd'
 import type { TabsProps } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { TransferPanel } from '../components/TransferPanel'
+import { UploadProgress } from '../components/UploadProgress'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { usePublishUpload } from '../hooks/usePublishUpload'
 import { getPublishIntegrity } from '../services/admin'
 import {
   getCvwsContext,
@@ -28,17 +31,15 @@ import {
   publishCvwsPackage,
   publishPluginPackage,
 } from '../services/site'
-import type { PublishIntegrityPluginIssue } from '../types/admin'
-import type { AuthSession, CvwsContext, UploadContext } from '../types/site'
+import type { PublishIntegrityPluginIssue, PublishIntegrityReport } from '../types/admin'
+import type { AuthSession, CvwsContext } from '../types/site'
 import { humanSize, shortDate } from '../utils/format'
 import {
   pluginIntegrityIssueHref,
   pluginIntegrityIssueLabel,
   publishIntegrityPluginIssues,
 } from '../utils/publishIntegrity'
-import { UploadProgress } from '../components/UploadProgress'
-import { canOpenAdminRoute, getAdminPublishCapabilities } from '../utils/permissions'
-import { publishRequestError } from '../utils/publishRequestError'
+import { canOpenAdminRoute, getAdminPublishCapabilities, sessionAuthorizationKey } from '../utils/permissions'
 
 const integrityStatusText = {
   ok: '发布资料齐全',
@@ -54,39 +55,35 @@ const integrityStatusColor = {
 
 interface PublishIntegrityPanelProps {
   canPublishPlugins: boolean
-  refreshToken: number
+  resource: ReturnType<typeof useAsyncResource<PublishIntegrityReport>>
   onPreparePluginPublish: (issue: PublishIntegrityPluginIssue) => void
   session: AuthSession | null
 }
 
 function PublishIntegrityPanel({
   canPublishPlugins,
-  refreshToken,
+  resource,
   onPreparePluginPublish,
   session,
 }: PublishIntegrityPanelProps) {
   const [expanded, setExpanded] = useState(false)
-  const { data: report, loading, error, reload } = useAsyncResource(true, getPublishIntegrity, { requestKey: String(refreshToken) })
+  const { data: report } = resource
 
   return (
     <Card size="small">
       <Flex gap={8} wrap align="center" justify="space-between">
         <Flex gap={8} wrap align="center">
           <Typography.Text strong>发布完整性</Typography.Text>
-          {error ? (
-            <Typography.Text type="danger" role="alert" style={{ overflowWrap: 'anywhere' }}>{error}</Typography.Text>
-          ) : report ? (
+          {report && (
             <Space wrap size={[0, 4]} role="status" aria-label={integrityStatusText[report.status]}>
               <Tag color="green">通过 {report.okCount}</Tag>
               <Tag color={report.warningCount ? 'gold' : undefined}>提醒 {report.warningCount}</Tag>
               <Tag color={report.errorCount ? 'red' : undefined}>缺失 {report.errorCount}</Tag>
             </Space>
-          ) : (
-            <Typography.Text type="secondary" role="status">检查中</Typography.Text>
           )}
         </Flex>
-        <Space size={4}>
-          <Button size="small" icon={<ReloadOutlined />} loading={loading} onClick={reload}>重新检查</Button>
+        <Space size={4} wrap>
+          <ResourceRefresh {...resource} label="刷新发布完整性" />
           <Button
             size="small"
             type="link"
@@ -97,11 +94,11 @@ function PublishIntegrityPanel({
           >{expanded ? '收起明细' : '查看明细'}</Button>
         </Space>
       </Flex>
+      {resource.error && <div style={{ marginTop: 12 }}><ResourceError {...resource} /></div>}
       <div id="publish-integrity-checks" hidden={!expanded}>
         {expanded && report && (
           <>
             <Space wrap size={[0, 4]} style={{ marginTop: 12 }}>
-              {error && <Tag color={integrityStatusColor[report.status]}>上次检查</Tag>}
               <Tag>最新版本 {report.app.latestVersion || '—'}</Tag>
               <Tag>插件 {report.plugins.total}</Tag>
               <Tag>文档 {report.docs.indexedDocumentCount}</Tag>
@@ -167,16 +164,11 @@ interface PluginPublishPanelProps {
 function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishPanelProps) {
   const { message } = App.useApp()
   const [form] = Form.useForm()
-  const [context, setContext] = useState<UploadContext | null>(null)
+  const resource = useAsyncResource(true, getUploadContext)
+  const { data: context } = resource
   const [file, setFile] = useState<File | null>(null)
   const [icon, setIcon] = useState<File | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [uploadProgress, setUploadProgress] = useState(0)
-  const [publishError, setPublishError] = useState('')
-
-  useEffect(() => {
-    getUploadContext().then(setContext).catch(() => undefined)
-  }, [])
+  const upload = usePublishUpload(publishPluginPackage)
 
   useEffect(() => {
     if (!draft) return
@@ -188,8 +180,9 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
   }, [draft, form])
 
   return (
-    <Card id="plugin-publish-panel">
+    <Card id="plugin-publish-panel" title="插件包" extra={<ResourceRefresh {...resource} label="刷新插件包发布设置" />}>
       <Space direction="vertical" size={16} className="wide-space">
+        <ResourceError {...resource} />
         {draft && (
           <Alert
             type="warning"
@@ -202,16 +195,18 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
             message={`正在补充 ${pluginIntegrityIssueLabel(draft)} 的发布资料`}
           />
         )}
-        <Space wrap>
-          <Tag icon={<CloudUploadOutlined />}>最大上传 {humanSize(context?.max_upload_size_bytes)}</Tag>
-          <Tag>保留包数 {context?.plugin_package_keep_count ?? '-'}</Tag>
-        </Space>
+        {context && (
+          <Space wrap>
+            <Tag icon={<CloudUploadOutlined />}>最大上传 {humanSize(context.max_upload_size_bytes)}</Tag>
+            <Tag>保留包数 {context.plugin_package_keep_count ?? '-'}</Tag>
+          </Space>
+        )}
         <Form
           form={form}
           layout="vertical"
-          disabled={submitting}
+          disabled={upload.active}
           onFinish={async (values) => {
-            if (submitting) return
+            if (upload.active) return
             if (!file) {
               message.error('请选择插件包')
               return
@@ -224,33 +219,26 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
                 data.append(key, String(value))
               }
             })
-            setSubmitting(true)
-            setUploadProgress(0)
-            setPublishError('')
-            try {
-              const result = await publishPluginPackage(data, setUploadProgress)
-              message.success(`已发布 ${result.pluginId} ${result.version}`)
-              form.resetFields()
-              setFile(null)
-              setIcon(null)
-              onClearDraft()
-              onPublished()
-            } catch (error) {
-              setUploadProgress(0)
-              setPublishError(publishRequestError(error))
-            } finally {
-              setSubmitting(false)
-            }
+            const published = await upload.submit(data)
+            if (!published) return
+            const { result } = published
+            message.success(`已发布 ${result.pluginId} ${result.version}`)
+            form.resetFields()
+            setFile(null)
+            setIcon(null)
+            onClearDraft()
+            onPublished()
           }}
         >
           <Form.Item label="插件包" required>
             <input
+              key={upload.completed}
               type="file"
               accept=".cvxp,.zip"
-              disabled={submitting}
+              disabled={upload.active}
               onChange={(event) => {
                 setFile(event.target.files?.[0] || null)
-                setUploadProgress(0)
+                upload.clearFeedback()
               }}
             />
           </Form.Item>
@@ -279,11 +267,11 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
             <Input.TextArea rows={4} />
           </Form.Item>
           <Form.Item label="图标">
-            <input type="file" accept="image/*" disabled={submitting} onChange={(event) => setIcon(event.target.files?.[0] || null)} />
+            <input key={upload.completed} type="file" accept="image/*" disabled={upload.active} onChange={(event) => setIcon(event.target.files?.[0] || null)} />
           </Form.Item>
-          {publishError && <Alert type="error" showIcon message={publishError} />}
-          <UploadProgress active={submitting} file={file} percent={uploadProgress} />
-          <Button type="primary" htmlType="submit" loading={submitting}>
+          {upload.error && <Alert type="error" showIcon message={upload.error} />}
+          <UploadProgress active={upload.active} file={file} percent={upload.percent} />
+          <Button type="primary" htmlType="submit" loading={upload.active}>
             发布插件包
           </Button>
         </Form>
@@ -294,19 +282,12 @@ function PluginPublishPanel({ draft, onClearDraft, onPublished }: PluginPublishP
 
 function CvwsPublishPanel() {
   const { message } = App.useApp()
-  const [context, setContext] = useState<CvwsContext | null>(null)
+  const resource = useAsyncResource(true, getCvwsContext)
+  const { data: context } = resource
   const [file, setFile] = useState<File | null>(null)
   const [version, setVersion] = useState('')
   const [setLatest, setSetLatest] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
-  const [uploadProgress, setUploadProgress] = useState(0)
-  const [publishError, setPublishError] = useState('')
-
-  const load = useCallback(() => getCvwsContext().then(setContext).catch(() => undefined), [])
-
-  useEffect(() => {
-    load()
-  }, [load])
+  const upload = usePublishUpload(publishCvwsPackage)
 
   const columns: ColumnsType<CvwsContext['packages'][number]> = [
     { title: '文件名', dataIndex: 'fileName' },
@@ -318,30 +299,26 @@ function CvwsPublishPanel() {
 
   return (
     <Space direction="vertical" size={16} className="wide-space">
-      <Card>
+      <Card title="服务包">
         <Space direction="vertical" className="wide-space">
-          <Space wrap>
-            <Tag>当前版本 {context?.latest_version || '未设置'}</Tag>
-            <Tag>服务包 {context?.package_count ?? 0}</Tag>
-            <Typography.Text type="secondary">{context?.tool_dir_display}</Typography.Text>
-          </Space>
           <input
+            key={upload.completed}
             type="file"
             accept=".zip"
-            disabled={submitting}
+            disabled={upload.active}
             onChange={(event) => {
               setFile(event.target.files?.[0] || null)
-              setUploadProgress(0)
+              upload.clearFeedback()
             }}
           />
-          <Input placeholder="版本号，可留空从文件名推断" value={version} disabled={submitting} onChange={(event) => setVersion(event.target.value)} />
-          <Checkbox checked={setLatest} disabled={submitting} onChange={(event) => setSetLatest(event.target.checked)}>设为最新版本</Checkbox>
-          {publishError && <Alert type="error" showIcon message={publishError} />}
+          <Input placeholder="版本号，可留空从文件名推断" value={version} disabled={upload.active} onChange={(event) => setVersion(event.target.value)} />
+          <Checkbox checked={setLatest} disabled={upload.active} onChange={(event) => setSetLatest(event.target.checked)}>设为最新版本</Checkbox>
+          {upload.error && <Alert type="error" showIcon message={upload.error} />}
           <Button
             type="primary"
-            loading={submitting}
+            loading={upload.active}
             onClick={async () => {
-              if (submitting) return
+              if (upload.active) return
               if (!file) {
                 message.error('请选择服务包')
                 return
@@ -350,30 +327,33 @@ function CvwsPublishPanel() {
               data.append('package', file)
               data.append('version', version)
               data.append('set_latest', String(setLatest))
-              setSubmitting(true)
-              setUploadProgress(0)
-              setPublishError('')
-              try {
-                await publishCvwsPackage(data, setUploadProgress)
-                message.success('服务包已发布')
-                setFile(null)
-                setVersion('')
-                await load()
-              } catch (error) {
-                setUploadProgress(0)
-                setPublishError(publishRequestError(error))
-              } finally {
-                setSubmitting(false)
-              }
+              if (!await upload.submit(data)) return
+              message.success('服务包已发布')
+              setFile(null)
+              setVersion('')
+              resource.reload()
             }}
           >
             发布服务包
           </Button>
-          <UploadProgress active={submitting} file={file} percent={uploadProgress} />
+          <UploadProgress active={upload.active} file={file} percent={upload.percent} />
         </Space>
       </Card>
-      <Card title="现有服务包">
-        <Table rowKey="fileName" columns={columns} dataSource={context?.packages || []} />
+      <Card title="现有服务包" extra={<ResourceRefresh {...resource} label="刷新现有服务包" />}>
+        <Space direction="vertical" className="wide-space">
+          <ResourceError {...resource} />
+          {context && (
+            <Space wrap>
+              <Tag>当前版本 {context.latest_version || '未设置'}</Tag>
+              <Tag>服务包 {context.package_count}</Tag>
+              <Typography.Text type="secondary">{context.tool_dir_display}</Typography.Text>
+            </Space>
+          )}
+          {!resource.error || context ? (
+            <Table rowKey="fileName" columns={columns} dataSource={context?.packages || []}
+              loading={resource.initialLoading} scroll={{ x: 650 }} />
+          ) : null}
+        </Space>
       </Card>
     </Space>
   )
@@ -384,15 +364,19 @@ interface PublishPageProps {
 }
 
 export function PublishPage({ session }: PublishPageProps) {
+  return <PublishPageContent key={sessionAuthorizationKey(session)} session={session} />
+}
+
+function PublishPageContent({ session }: PublishPageProps) {
   const [activeTab, setActiveTab] = useState('plugin')
   const [pluginDraft, setPluginDraft] = useState<PublishIntegrityPluginIssue | null>(null)
-  const [integrityRefreshToken, setIntegrityRefreshToken] = useState(0)
   const {
     publishPlugins,
     publishReleases,
     readIntegrity,
     transferFiles,
   } = getAdminPublishCapabilities(session)
+  const integrity = useAsyncResource(readIntegrity, getPublishIntegrity)
 
   const preparePluginPublish = (issue: PublishIntegrityPluginIssue) => {
     setPluginDraft({ ...issue })
@@ -411,7 +395,7 @@ export function PublishPage({ session }: PublishPageProps) {
         <PluginPublishPanel
           draft={pluginDraft}
           onClearDraft={() => setPluginDraft(null)}
-          onPublished={() => setIntegrityRefreshToken((value) => value + 1)}
+          onPublished={integrity.reload}
         />
       ),
     })
@@ -431,7 +415,7 @@ export function PublishPage({ session }: PublishPageProps) {
       {readIntegrity && (
         <PublishIntegrityPanel
           canPublishPlugins={publishPlugins}
-          refreshToken={integrityRefreshToken}
+          resource={integrity}
           onPreparePluginPublish={preparePluginPublish}
           session={session}
         />

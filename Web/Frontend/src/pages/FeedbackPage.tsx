@@ -3,7 +3,6 @@ import {
   ClockCircleOutlined,
   DownloadOutlined,
   InboxOutlined,
-  ReloadOutlined,
   WarningOutlined,
 } from '@ant-design/icons'
 import type { ActionType, ProColumns } from '@ant-design/pro-components'
@@ -28,20 +27,20 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FeedbackHandlingCard } from '../components/FeedbackHandlingCard'
 import { CompactSearchProTable } from '../components/CompactSearchProTable'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
+import { useTableResource } from '../hooks/useTableResource'
 import {
   downloadFeedbackAttachment,
   getDeviceUpdateHistory,
   getFeedbackDetail,
   getFeedbackInbox,
+  getFeedbackSelection,
   updateFeedbackStatus,
   updateFeedbackStatuses,
-  type FeedbackInboxParams,
 } from '../services/admin'
 import type {
-  FeedbackDetail,
   FeedbackInboxFilter,
-  FeedbackInboxResponse,
   FeedbackItem,
   FeedbackStatus,
 } from '../types/admin'
@@ -60,9 +59,16 @@ import {
   feedbackUpdateHistoryPath,
 } from '../utils/feedback'
 import { humanSize, shortDate } from '../utils/format'
-import { canLinkFeedbackAndUpdates } from '../utils/permissions'
+import { canLinkFeedbackAndUpdates, sessionAuthorizationKey } from '../utils/permissions'
 import { normalizeUpdateDeviceId } from '../utils/updateDevices'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
+
+const emptyFeedbackItems: FeedbackItem[] = []
+const maxBulkFeedback = 500
+
+function labelWithCount(label: string, count?: number) {
+  return count === undefined ? label : `${label} (${count})`
+}
 
 const columnsBase: ProColumns<FeedbackItem>[] = [
   {
@@ -155,25 +161,35 @@ function FeedbackDownloadSnapshot({ deviceId, before }: { deviceId: string; befo
   const load = useCallback((signal: AbortSignal) => getDeviceUpdateHistory({
     machine: deviceId, componentType: 'app', page: 1, pageSize: 1, before,
   }, signal, { redirectOnUnauthorized: false }), [before, deviceId])
-  const { data, error, loading, reload } = useAsyncResource(true, load, { requestKey: `${deviceId}:${before}` })
-  const download = data?.items[0]
-  if (loading) return <Typography.Text type="secondary" role="status">正在读取下载回执…</Typography.Text>
-  if (error) return (
-    <Space wrap>
-      <Typography.Text type="secondary">下载回执暂时无法读取</Typography.Text>
-      <Button type="link" size="small" onClick={reload}>重试</Button>
-    </Space>
-  )
-  if (!download) return <Typography.Text type="secondary">此前暂无主程序下载回执</Typography.Text>
+  const resource = useAsyncResource(true, load, { requestKey: `${deviceId}:${before}` })
+  const download = resource.data?.items[0]
   return (
     <Space direction="vertical" size={2}>
-      <Typography.Text>{download.fromVersion ? `${download.fromVersion} → ${download.toVersion}` : download.toVersion}</Typography.Text>
-      <Typography.Text type="secondary">{feedbackBeijingTime(download.updatedAt)}</Typography.Text>
+      {resource.error && (
+        <Space wrap>
+          <Typography.Text type="warning">{download ? '读取失败，显示上次回执' : '下载回执暂时无法读取'}</Typography.Text>
+          <Button type="link" size="small" onClick={resource.reload}>重试</Button>
+        </Space>
+      )}
+      {download ? (
+        <>
+          <Typography.Text>{download.fromVersion ? `${download.fromVersion} → ${download.toVersion}` : download.toVersion}</Typography.Text>
+          <Typography.Text type="secondary">{feedbackBeijingTime(download.updatedAt)}</Typography.Text>
+        </>
+      ) : resource.hasResult && <Typography.Text type="secondary">此前暂无主程序下载回执</Typography.Text>}
+      <ResourceRefresh {...resource} label="刷新下载回执" />
     </Space>
   )
 }
 
 export function FeedbackPage({ session }: { session: AuthSession | null }) {
+  const location = useLocation()
+  if (session === null) return <Spin tip="正在验证登录状态…" />
+  if (!session.authenticated) return <Navigate to={`/login?${new URLSearchParams({ next: location.pathname + location.search })}`} replace />
+  return <FeedbackInbox key={sessionAuthorizationKey(session)} session={session} />
+}
+
+function FeedbackInbox({ session }: { session: AuthSession }) {
   const { message, modal } = App.useApp()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -185,72 +201,23 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
   const handlingDirtyRef = useRef(false)
   const onHandlingDirtyChange = useCallback((dirty: boolean) => { handlingDirtyRef.current = dirty }, [])
   const actionRef = useRef<ActionType>(null)
-  const detailRequestRef = useRef<AbortController | null>(null)
-  const listRequestRef = useRef<AbortController | null>(null)
-  const activeQueryRef = useRef<FeedbackInboxParams>({})
   const mutationRef = useRef(false)
-  const [summary, setSummary] = useState<FeedbackInboxResponse['summary']>({
-    records: 0,
-    status_counts: { new: 0, in_progress: 0, resolved: 0 },
-    attachment_count: 0,
-    attachment_bytes: 0,
-    invalid_metadata: 0,
-    invalid_state: 0,
-    oldest_open_at: null,
-  })
-  const [detail, setDetail] = useState<FeedbackDetail | null>(null)
-  const [detailError, setDetailError] = useState('')
-  const [detailLoading, setDetailLoading] = useState(false)
+  const selectionRequest = useRef<AbortController | null>(null)
   const [updating, setUpdating] = useState('')
-  const [listLoading, setListLoading] = useState(false)
-  const [listError, setListError] = useState('')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [bulkPreparing, setBulkPreparing] = useState(false)
-  const [canManage, setCanManage] = useState(false)
   const [downloading, setDownloading] = useState('')
-  const [accessScope, setAccessScope] = useState<'own' | 'all'>('own')
+  const inbox = useTableResource(getFeedbackInbox, actionRef)
+  const loadDetail = useCallback((signal: AbortSignal) => getFeedbackDetail(selectedFeedbackId, signal), [selectedFeedbackId])
+  const detailResource = useAsyncResource(Boolean(selectedFeedbackId), loadDetail, { requestKey: selectedFeedbackId })
+  const detail = detailResource.data
+  const summary = inbox.data?.summary
+  const canManage = inbox.data?.access.can_manage === true
   const linkedDetail = canLinkUpdates && detail?.access.scope === 'all' ? detail : null
   const linkedDeviceId = normalizeUpdateDeviceId(linkedDetail?.update_device_id)
   const cutoff = linkedDetail && linkedDeviceId ? feedbackDownloadCutoff(linkedDetail) : undefined
   const updateHistoryPath = linkedDetail ? feedbackUpdateHistoryPath(linkedDetail) : undefined
-
-  const loadDetail = useCallback(async (feedbackId: string) => {
-    detailRequestRef.current?.abort()
-    const controller = new AbortController()
-    detailRequestRef.current = controller
-    setDetail(null)
-    setDetailError('')
-    setDetailLoading(true)
-    try {
-      const result = await getFeedbackDetail(feedbackId, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
-      if (!controller.signal.aborted) setDetail(result)
-    } catch (error) {
-      if (controller.signal.aborted) return
-      setDetailError(error instanceof Error ? error.message : '加载反馈详情失败')
-    } finally {
-      if (!controller.signal.aborted) setDetailLoading(false)
-    }
-  }, [])
-
-  useEffect(() => () => {
-    detailRequestRef.current?.abort()
-    listRequestRef.current?.abort()
-  }, [])
-
-  const refresh = async () => {
-    await actionRef.current?.reload()
-  }
-
-  useEffect(() => {
-    if (!session?.authenticated) return
-    let active = true
-    queueMicrotask(() => {
-      if (!active) return
-      if (selectedFeedbackId) void loadDetail(selectedFeedbackId)
-      else { setDetail(null); setDetailError(''); setDetailLoading(false) }
-    })
-    return () => { active = false; detailRequestRef.current?.abort() }
-  }, [selectedFeedbackId, session?.authenticated, loadDetail])
+  useEffect(() => () => selectionRequest.current?.abort(), [])
 
   const confirmDiscard = (action: () => void) => {
     if (handlingDirtyRef.current) {
@@ -258,10 +225,14 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
     } else action()
   }
 
-  const openDetail = (feedbackId: string) => confirmDiscard(() => {
-    if (selectedFeedbackId === feedbackId) void loadDetail(feedbackId)
-    else setSearchParams((current) => { const next = new URLSearchParams(current); next.set('id', feedbackId); return next })
-  })
+  const openDetail = (feedbackId: string) => {
+    if (selectedFeedbackId === feedbackId) return
+    confirmDiscard(() => setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.set('id', feedbackId)
+      return next
+    }))
+  }
 
   const changeStatus = async (feedbackId: string, status: FeedbackStatus) => {
     if (mutationRef.current) return
@@ -269,10 +240,12 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
     setUpdating(feedbackId)
     try {
       const result = await updateFeedbackStatus(feedbackId, status)
-      setDetail((current) => applyFeedbackStatusUpdate(current, result))
+      if (result.feedback_id === selectedFeedbackId) {
+        detailResource.updateData((current) => applyFeedbackStatusUpdate(current, result))
+      }
       message.success(`反馈已标记为${feedbackStatusLabels[status]}`)
       setSelectedIds((current) => current.filter((id) => id !== feedbackId))
-      await refresh()
+      await inbox.reload()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '更新反馈状态失败')
     } finally {
@@ -287,8 +260,9 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
     setUpdating('bulk')
     try {
       const result = await updateFeedbackStatuses(identifiers, 'resolved')
-      for (const item of result.results) {
-        if (!('error' in item)) setDetail((current) => applyFeedbackStatusUpdate(current, item))
+      const updatedDetail = result.results.find((item) => item.feedback_id === selectedFeedbackId)
+      if (updatedDetail && !('error' in updatedDetail)) {
+        detailResource.updateData((current) => applyFeedbackStatusUpdate(current, updatedDetail))
       }
       const failedIds = result.results.filter((item) => 'error' in item).map((item) => item.feedback_id)
       setSelectedIds(failedIds)
@@ -297,7 +271,7 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
       } else {
         message.success(`已将 ${result.changed + result.unchanged} 条反馈标记为已解决`)
       }
-      await refresh()
+      await inbox.reload()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '批量更新失败，请刷新核对后重试')
     } finally {
@@ -317,30 +291,33 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
   }
 
   const prepareResolveAll = async () => {
+    if (!inbox.query || inbox.loading || selectionRequest.current) return
+    const controller = new AbortController()
+    selectionRequest.current = controller
     setBulkPreparing(true)
     try {
-      const params = { ...activeQueryRef.current, status: 'open' as const, current: 1, pageSize: 100 }
-      const signal = AbortSignal.timeout(15000)
-      const first = await getFeedbackInbox(params, signal)
-      if (!first.total) { message.info('当前筛选下没有未解决反馈'); return }
-      if (first.total > 500) { message.info('请先按机器、版本或日期筛选到 500 条以内'); return }
-      const identifiers = first.items.map((item) => item.feedback_id)
-      for (let current = 2; identifiers.length < first.total; current++) {
-        const page = await getFeedbackInbox({ ...params, current }, signal)
-        if (page.total !== first.total || !page.items.length) throw new Error('反馈列表已变化，请刷新后重试')
-        identifiers.push(...page.items.map((item) => item.feedback_id))
+      const params = { ...inbox.query, status: 'open' as const }
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
+      const { feedback_ids: identifiers, total } = await getFeedbackSelection(params, signal)
+      if (controller.signal.aborted) return
+      if (!total) { message.info('当前筛选下没有未解决反馈'); return }
+      if (total > maxBulkFeedback) {
+        message.info(`请先按机器、版本或日期筛选到 ${maxBulkFeedback} 条以内`)
+        return
       }
-      if (new Set(identifiers).size !== first.total) throw new Error('反馈列表已变化，请刷新后重试')
+      if (identifiers.length !== total || new Set(identifiers).size !== total) {
+        throw new Error('反馈列表已变化或编号重复，请刷新核对后重试')
+      }
       confirmResolution(identifiers)
     } catch (error) {
-      message.error(error instanceof Error ? error.message : '获取待处理反馈失败')
+      if (!controller.signal.aborted) {
+        message.error(error instanceof Error && error.name !== 'TimeoutError' ? error.message : '获取待处理反馈失败，请重试')
+      }
     } finally {
+      selectionRequest.current = null
       setBulkPreparing(false)
     }
   }
-
-  if (session === null) return <Spin tip="正在验证登录状态…" />
-  if (!session.authenticated) return <Navigate to={`/login?${new URLSearchParams({ next: location.pathname + location.search })}`} replace />
 
   const columns: ProColumns<FeedbackItem>[] = [
     ...columnsBase,
@@ -362,21 +339,20 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
       ),
     },
   ]
-  const openCount = summary.status_counts.new + summary.status_counts.in_progress
-  const oldestOpenAge = summary.oldest_open_at
+  const openCount = summary ? summary.status_counts.new + summary.status_counts.in_progress : undefined
+  const oldestOpenAge = summary?.oldest_open_at
     ? feedbackAgeInfo('new', summary.oldest_open_at)
     : null
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+    <Space direction="vertical" size="middle" className="page-stack">
       <Row gutter={[16, 16]}>
-        <Col xs={12} lg={6}><Card><Statistic title="未解决" value={openCount} prefix={<InboxOutlined />} valueStyle={{ color: openCount ? '#cf1322' : undefined }} /></Card></Col>
-        <Col xs={12} lg={6}><Card><Statistic title="新反馈" value={summary.status_counts.new} valueStyle={{ color: summary.status_counts.new ? '#cf1322' : undefined }} /></Card></Col>
-        <Col xs={12} lg={6}><Card><Statistic title="处理中" value={summary.status_counts.in_progress} prefix={<ClockCircleOutlined />} /></Card></Col>
-        <Col xs={12} lg={6}><Card><Statistic title="已解决" value={summary.status_counts.resolved} prefix={<CheckCircleOutlined />} /></Card></Col>
+        <Col xs={12} lg={6}><Card><Statistic title="未解决" value={openCount ?? '—'} prefix={<InboxOutlined />} valueStyle={{ color: openCount ? '#cf1322' : undefined }} /></Card></Col>
+        <Col xs={12} lg={6}><Card><Statistic title="新反馈" value={summary?.status_counts.new ?? '—'} valueStyle={{ color: summary?.status_counts.new ? '#cf1322' : undefined }} /></Card></Col>
+        <Col xs={12} lg={6}><Card><Statistic title="处理中" value={summary?.status_counts.in_progress ?? '—'} prefix={<ClockCircleOutlined />} /></Card></Col>
+        <Col xs={12} lg={6}><Card><Statistic title="已解决" value={summary?.status_counts.resolved ?? '—'} prefix={<CheckCircleOutlined />} /></Card></Col>
       </Row>
-      {listError && <Alert type="error" showIcon message="刷新反馈失败" description={listError}
-        action={<Button size="small" onClick={() => void refresh()}>重试</Button>} />}
+      <ResourceError {...inbox} />
       {linkedFilter && (
         <Space wrap>
           <Typography.Text style={{ overflowWrap: 'anywhere' }}>
@@ -394,30 +370,33 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
           }}>清除关联筛选</Button>
         </Space>
       )}
-      <Segmented<FeedbackInboxFilter>
-        value={statusFilter}
-        onChange={(value) => {
-          setSelectedIds([])
-          setSearchParams((current) => { const next = new URLSearchParams(current); next.set('status', value); return next })
-        }}
-        options={[
-          { label: `未解决 (${openCount})`, value: 'open' },
-          { label: `新反馈 (${summary.status_counts.new})`, value: 'new' },
-          { label: `处理中 (${summary.status_counts.in_progress})`, value: 'in_progress' },
-          { label: `已解决 (${summary.status_counts.resolved})`, value: 'resolved' },
-          { label: `全部 (${summary.records})`, value: 'all' },
-        ]}
-      />
+      <div style={{ overflowX: 'auto' }}>
+        <Segmented<FeedbackInboxFilter>
+          aria-label="反馈状态"
+          value={statusFilter}
+          onChange={(value) => {
+            setSelectedIds([])
+            setSearchParams((current) => { const next = new URLSearchParams(current); next.set('status', value); return next })
+          }}
+          options={[
+            { label: labelWithCount('未解决', openCount), value: 'open' },
+            { label: labelWithCount('新反馈', summary?.status_counts.new), value: 'new' },
+            { label: labelWithCount('处理中', summary?.status_counts.in_progress), value: 'in_progress' },
+            { label: labelWithCount('已解决', summary?.status_counts.resolved), value: 'resolved' },
+            { label: labelWithCount('全部', summary?.records), value: 'all' },
+          ]}
+        />
+      </div>
       <CompactSearchProTable<FeedbackItem>
         actionRef={actionRef}
         rowKey="feedback_id"
         columns={columns}
         params={{ inboxStatus: statusFilter, linkedDeviceId: linkedFilter?.deviceId, linkedLegacyMachine: linkedFilter?.legacyMachine }}
-        request={async (params) => {
-          listRequestRef.current?.abort()
-          const controller = new AbortController()
-          listRequestRef.current = controller
-          const query: FeedbackInboxParams = {
+        dataSource={inbox.data?.items ?? emptyFeedbackItems}
+        loading={inbox.initialLoading}
+        request={(params) => {
+          selectionRequest.current?.abort()
+          return inbox.run({
             current: params.current,
             pageSize: params.pageSize,
             status: params.inboxStatus as FeedbackInboxFilter,
@@ -427,23 +406,10 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
             legacyMachine: params.linkedLegacyMachine as string | undefined,
             appVersion: params.app_version as string | undefined,
             ...feedbackDateRangeUtc(params.receivedRange),
-          }
-          const result = await getFeedbackInbox(query, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
-          if (!controller.signal.aborted) {
-            activeQueryRef.current = query
-            setSummary(result.summary)
-            setAccessScope(result.access.scope)
-            setCanManage(result.access.can_manage)
-            setListError('')
-          }
-          return { data: result.items, success: true, total: result.total }
+          })
         }}
-        onLoadingChange={(loading) => setListLoading(Boolean(loading))}
         onSubmit={() => setSelectedIds([])}
         onReset={() => setSelectedIds([])}
-        onRequestError={(error) => {
-          if (error.name !== 'AbortError') setListError(error.name === 'TimeoutError' ? '请求超时，请重试' : error.message)
-        }}
         rowSelection={canManage ? {
           selectedRowKeys: selectedIds,
           preserveSelectedRowKeys: true,
@@ -455,12 +421,12 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
         locale={{ emptyText: statusFilter === 'open' ? '暂无未解决反馈，可切换到“已解决”查看历史记录' : '没有符合条件的反馈' }}
         options={{ density: true, fullScreen: true, reload: false, setting: true }}
         cardBordered
-        headerTitle={accessScope === 'own' ? '我的反馈' : '反馈收件箱'}
+        headerTitle={(inbox.data?.access.scope ?? (isAdminView ? 'all' : 'own')) === 'own' ? '我的反馈' : '反馈收件箱'}
         toolBarRender={() => [
-          openCount > 0 && oldestOpenAge && (
+          Boolean(openCount) && oldestOpenAge && (
             <Typography.Text key="oldest" type="secondary">最早未解决 · {oldestOpenAge.label}</Typography.Text>
           ),
-          (summary.invalid_metadata > 0 || summary.invalid_state > 0) && (
+          summary && (summary.invalid_metadata > 0 || summary.invalid_state > 0) && (
             <Popover key="integrity" trigger="click" title="历史记录异常" content={(
               <Space direction="vertical" size={2}>
                 <span>元数据异常 {summary.invalid_metadata} 条</span>
@@ -470,12 +436,11 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
               <Button type="text" size="small" icon={<WarningOutlined />}>历史记录异常</Button>
             </Popover>
           ),
-          <Button key="refresh" icon={<ReloadOutlined />} disabled={Boolean(updating)}
-            loading={listLoading} onClick={() => void refresh()}>刷新</Button>,
-          canManage && selectedIds.length > 0 && <Button key="selected" disabled={selectedIds.length > 500 || Boolean(updating) || bulkPreparing}
+          <ResourceRefresh key="refresh" {...inbox} label="刷新反馈列表" disabled={Boolean(updating)} />,
+          canManage && selectedIds.length > 0 && <Button key="selected" disabled={selectedIds.length > maxBulkFeedback || Boolean(updating) || bulkPreparing}
             onClick={() => confirmResolution([...selectedIds])}>选中项标记已解决 ({selectedIds.length})</Button>,
           canManage && <Button key="resolve-all" type="primary" icon={<CheckCircleOutlined />}
-            loading={bulkPreparing || updating === 'bulk'} disabled={listLoading || Boolean(updating) || !openCount}
+            loading={bulkPreparing || updating === 'bulk'} disabled={inbox.loading || Boolean(updating) || !openCount}
             onClick={() => void prepareResolveAll()}>一键解决当前筛选</Button>,
         ]}
         scroll={{ x: 1150 }}
@@ -483,15 +448,15 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
       <Drawer
         title="反馈详情"
         width="min(640px, 100vw)"
-        open={detailLoading || Boolean(detail) || Boolean(detailError)}
+        open={Boolean(selectedFeedbackId)}
         onClose={() => confirmDiscard(() => {
           setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('id'); return next })
         })}
-        loading={detailLoading}
-        extra={detail && (
+        loading={detailResource.initialLoading}
+        extra={(
           <Space wrap>
-            <Button icon={<ReloadOutlined />} disabled={Boolean(updating)} onClick={() => void openDetail(detail.feedback_id)}>刷新</Button>
-            {detail.access.can_manage && <>
+            <ResourceRefresh {...detailResource} label="刷新反馈详情" disabled={Boolean(updating)} />
+            {detail?.access.can_manage && <>
               {detail.status !== 'in_progress' && <Button disabled={Boolean(updating)} onClick={() => void changeStatus(detail.feedback_id, 'in_progress')}>
                 {detail.status === 'resolved' ? '重新打开' : '开始处理'}
               </Button>}
@@ -502,7 +467,7 @@ export function FeedbackPage({ session }: { session: AuthSession | null }) {
           </Space>
         )}
       >
-        {detailError && <Alert type="error" showIcon message="反馈详情加载失败" description={detailError} />}
+        <ResourceError {...detailResource} />
         {detail && (
           <Space direction="vertical" size="large" style={{ width: '100%' }}>
             <Typography.Paragraph copyable={{

@@ -148,6 +148,8 @@ Backend 创建 signed 任务要求非空 JSON 对象正文，最多 16,384 字�
 
 `GET /api/admin/operations/overview?hostLimit=100&activityLimit=100` 为 `/admin/operations/hosts` 提供只读数据。两个 limit 默认 100、各限 1–200；非法整数或越界返回 400。`hostLimit` 限制 hosts；`activityLimit` 分别限制 recentTasks、supportSessions、relayDevices，不是所有列表合计上限。
 
+管理控制台使用 `GET /api/admin/operations/overview?view=hosts-summary`。该视图沿用原接口权限和在线判定，单次查询返回顶层 `totalHosts` 与 `onlineHosts`，并支持相同的可选 `hostId` 筛选。此视图只返回计数，忽略两个列表 limit 参数。
+
 可选 `hostId` 按稳定终端 ID 精确筛选，在所有摘要统计与列表截断之前应用；空值、控制字符或超过 128 字符返回 400，不存在的 ID 返回 404。响应 `hostId` 为当前筛选值，未筛选时为 null。页面 `?host=<终端ID>` 可直接进入单终端视图并刷新恢复；终端名称不作为跨记录关联键。读取失败会显示错误，保留旧快照时标明快照时间，不能把旧在线状态当作当前连接结论。
 
 `summary` 来自当前终端筛选范围内的 SQL 计数，不是截断列表长度；未指定 hostId 时覆盖全部终端。但多条 SELECT 没有显式统一读快照事务，不能保证并发写入时摘要与列表同一时刻一致。主要显示值的含义是：

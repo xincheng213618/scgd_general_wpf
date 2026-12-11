@@ -18,6 +18,7 @@ from services.feedback_admin import (
     validate_feedback_handling_payload,
     FeedbackHandlingConflict,
     FeedbackInventoryIndex,
+    MAX_FEEDBACK_SELECTION,
 )
 
 
@@ -154,6 +155,34 @@ class FeedbackAdminTests(unittest.TestCase):
         self.assertEqual(result["summary"]["attachment_count"], 2)
         self.assertEqual(result["summary"]["oldest_open_at"], "2026-08-12T12:00:00+00:00")
 
+    def test_selection_returns_bounded_identifiers_and_the_full_filtered_total(self):
+        records = [{"feedback_id": f"fixture-{i}", "status": "new", "machine_name": "LINE-A"}
+                   for i in range(MAX_FEEDBACK_SELECTION + 1)]
+        records.append({"feedback_id": "resolved", "status": "resolved", "machine_name": "LINE-A"})
+        records.append({"feedback_id": "other-line", "status": "new", "machine_name": "LINE-B"})
+        with mock.patch("services.feedback_admin._all_feedback", return_value=records):
+            result = query_feedback(self.storage, status="open", machine="line-a", view="selection", limit=1, offset=1)
+        self.assertEqual(result, {
+            "feedback_ids": [item["feedback_id"] for item in records[:MAX_FEEDBACK_SELECTION]],
+            "total": MAX_FEEDBACK_SELECTION + 1,
+        })
+
+    def test_owner_detail_reads_attachments_once_and_download_skips_inventory(self):
+        import services.feedback_admin as feedback
+        directory = self._create_feedback()
+        metadata = directory / "feedback.json"
+        metadata.write_text(json.dumps({
+            "feedbackId": directory.name, "ownerUserId": 7, "message": "owned feedback",
+        }), encoding="utf-8")
+        with mock.patch.object(feedback, "_attachments", wraps=feedback._attachments) as attachments:
+            self.assertEqual(get_feedback_detail(self.storage, directory.name, owner_user_id=7)["message"], "owned feedback")
+            attachments.assert_called_once()
+            self.assertEqual(resolve_feedback_attachment(self.storage, directory.name, "report.zip", owner_user_id=7),
+                             directory / "report.zip")
+            with self.assertRaises(FileNotFoundError):
+                get_feedback_detail(self.storage, directory.name, owner_user_id=8)
+            attachments.assert_called_once()
+
     def test_open_filter_keeps_new_and_in_progress_feedback(self):
         first = self._create_feedback("20260810_120000_new", "2026-08-10T12:00:00+00:00")
         second = self._create_feedback("20260811_120000_progress", "2026-08-11T12:00:00+00:00")
@@ -226,9 +255,14 @@ class FeedbackAdminTests(unittest.TestCase):
         import shutil
         machine = self.feedback_root / "PC-OTHER"
         machine.mkdir()
-        shutil.copytree(first, machine / "another-directory")
+        second = machine / "another-directory"
+        shutil.copytree(first, second)
+        (second / "report.zip").rename(second / "second-report.zip")
         with self.assertRaises(FileNotFoundError):
             resolve_feedback_attachment(self.storage, first.name, "report.zip")
+        document = write_feedback_index(self.storage).read_text("utf-8")
+        self.assertIn(f'{first.name}/report.zip', document)
+        self.assertIn('PC-OTHER/another-directory/second-report.zip', document)
 
     def test_detail_and_attachment_reject_traversal_and_internal_files(self):
         directory = self._create_feedback()

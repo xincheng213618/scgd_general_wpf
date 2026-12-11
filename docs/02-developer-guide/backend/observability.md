@@ -112,7 +112,7 @@ schema v6移除历史HEAD声明体积，v7给后续请求增加4xx/5xx字段且�
 
 `build_performance_summary` 返回缓冲最后20条，保留其时间顺序；任务则先由 `SqliteJobRepository.recent_runs(20)` 按ID倒序读取最近20条，再筛duration>=1000ms或status=error。不是从所有历史中寻找20条最慢/失败任务；较旧错误可能不在结果中，低耗时interrupted也不会只因中断而入选。任务行沿用job_runs的summary/error等字段，不是重新脱敏的HTTP聚合。
 
-性能GET没有本模块的TTL结果缓存，每次组合缓冲与任务查询，但不会等待访问队列或生成全局一致快照。`TrafficPage.tsx` 在进入页面、days变更或手动刷新时分别请求traffic和performance，没有定时轮询；失败会继续展示上次成功结果并提示错误。days只过滤traffic，不筛性能样本，两个面板的采样时刻可不同，应看 `generated_at` 与 `process_started_at`。
+性能 GET 每次组合进程内缓冲与任务查询。`TrafficPage.tsx` 进入页面时并行读取流量统计和近期性能。两个面板各自刷新与重试。切换统计周期只请求流量统计，并在新结果返回前清除旧周期数据。刷新同一周期失败时保留此前的成功结果及其时间。近期性能的采样时刻参见 `generated_at` 和 `process_started_at`。
 
 概览请求 `GET /api/admin/stats/traffic?view=health`，只查询当前报告日的一行聚合并附带recorder状态和近期计数，不读取路由、客户端或体验排名。权限仍要求 `stats:read`。健康提示优先报告recorder当前错误，其次按本进程最近五分钟的5xx/4xx判断；没有请求样本时显示未知。今日累计错误另行展示，不用历史错误宣称故障仍在持续。概览各模块独立加载，15秒超时；刷新保留上次成功值，失败显示该值的时间并可单独重试。账户或权限改变时丢弃旧值。后台内部按钮使用SPA导航，浏览器原生的新标签打开方式仍可用。
 

@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
+
+
+class OperationsHostCounts(TypedDict):
+    totalHosts: int
+    onlineHosts: int
 
 
 class OperationsAdminQuery(Protocol):
+    def get_host_counts(self, *, now: datetime, host_id: str | None = None) -> OperationsHostCounts: ...
+
     def get_overview(
         self,
         *,

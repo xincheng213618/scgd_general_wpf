@@ -7,13 +7,15 @@ import hashlib
 import html
 import os
 import re
+import stat
 import threading
 import time
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from types import MappingProxyType
+from typing import Any, Literal, Mapping, Sequence
 from urllib.parse import quote
 
 from services.request_context import Actor
@@ -22,6 +24,7 @@ from services.update_history import MAX_MACHINE_LENGTH, is_update_device_id
 
 FEEDBACK_STATUSES = ("new", "in_progress", "resolved")
 FEEDBACK_FILTERS = ("open", *FEEDBACK_STATUSES)
+MAX_FEEDBACK_SELECTION = 500
 _METADATA_NAME = "feedback.json"
 _STATE_NAME = ".admin.json"
 _MAX_JSON_BYTES = 1024 * 1024
@@ -62,15 +65,15 @@ class FeedbackInventoryIndex:
         self._lock = threading.Lock()
         self._storage = None
         self._expires = 0
-        self._records = []
+        self._records: tuple[Mapping[str, Any], ...] = ()
 
     def invalidate(self):
         with self._lock:
             self._expires = 0
             self._storage = None
-            self._records = []
+            self._records = ()
 
-    def records(self, storage: Path, *, require_available: bool = False):
+    def records(self, storage: Path, *, require_available: bool = False) -> tuple[Mapping[str, Any], ...]:
         key = Path(storage).resolve()
         with self._lock:
             if key != self._storage or self._clock() >= self._expires:
@@ -79,19 +82,19 @@ class FeedbackInventoryIndex:
                 except FeedbackInventoryUnavailable:
                     if require_available:
                         raise
-                    return []
-                self._records = records
+                    return ()
+                self._records = tuple(MappingProxyType(record) for record in records)
                 self._storage = key
                 self._expires = self._clock() + self._ttl
             elif require_available:
                 root = _available_feedback_directory(storage)
                 if root is None:
-                    return []
+                    return ()
                 # Open the directory to validate a warm cache without reading
                 # every feedback record again.
                 with os.scandir(root):
                     pass
-            return [dict(record) for record in self._records]
+            return self._records
 
 
 def _is_internal_name(filename: str) -> bool:
@@ -139,10 +142,9 @@ def _received_at(metadata: Mapping[str, Any], directory_name: str) -> str:
 
 
 def _read_json_object(path: Path) -> tuple[dict[str, Any] | None, bool]:
-    if not path.is_file() or path.is_symlink():
-        return None, False
     try:
-        if path.stat().st_size > _MAX_JSON_BYTES:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > _MAX_JSON_BYTES:
             return None, False
         with path.open(encoding="utf-8") as stream:
             value = json.load(stream)
@@ -159,15 +161,20 @@ def _valid_feedback_id(value: Any) -> bool:
     return isinstance(value, str) and value not in {".", ".."} and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", value) is not None
 
 
+def _is_reparse_point(info: os.stat_result) -> bool:
+    return bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def _is_link(path: Path) -> bool:
-    # Include Windows junctions, not just symbolic links.
-    return path.is_symlink() or bool(getattr(path.lstat(), "st_file_attributes", 0) & 0x400)
+    info = path.lstat()
+    return stat.S_ISLNK(info.st_mode) or _is_reparse_point(info)
 
 
 def _available_feedback_directory(storage: Path) -> Path | None:
     root = _feedback_root(storage)
     try:
-        if _is_link(root) or not root.is_dir():
+        info = root.lstat()
+        if not stat.S_ISDIR(info.st_mode) or _is_reparse_point(info):
             raise OSError("Feedback directory is unavailable")
     except FileNotFoundError:
         # A readable artifact root may have received no feedback yet.
@@ -177,6 +184,17 @@ def _available_feedback_directory(storage: Path) -> Path | None:
     return root
 
 
+def _child_directories(directory: Path) -> list[Path]:
+    with os.scandir(directory) as children:
+        return [
+            Path(child.path)
+            for child in children
+            if child.is_dir(follow_symlinks=False)
+            # Windows junctions can still report as directories.
+            and (os.name != "nt" or not _is_reparse_point(child.stat(follow_symlinks=False)))
+        ]
+
+
 def _feedback_directories(storage: Path, *, require_available: bool = False) -> list[Path]:
     """Read both historical flat records and machine/record directories, at most two levels."""
     try:
@@ -184,11 +202,8 @@ def _feedback_directories(storage: Path, *, require_available: bool = False) -> 
         if root is None:
             return []
         result = []
-        for parent in root.iterdir():
-            if _is_link(parent) or not parent.is_dir():
-                continue
-            children = list(parent.iterdir())
-            groups = [child for child in children if not _is_link(child) and child.is_dir()]
+        for parent in _child_directories(root):
+            groups = _child_directories(parent)
             if (parent / _METADATA_NAME).exists() or re.match(r"^\d{8}_\d{6}_", parent.name) or not groups:
                 result.append(parent)
             else:
@@ -205,17 +220,25 @@ def _feedback_identifier(metadata: Mapping[str, Any], directory_name: str) -> st
     return identifier if _valid_feedback_id(identifier) else directory_name
 
 
-def _safe_feedback_directory(storage: Path, feedback_id: str) -> Path:
+def _locate_feedback(storage: Path, feedback_id: str) -> tuple[Path, tuple[dict[str, Any] | None, bool]]:
     if not _valid_feedback_id(feedback_id):
         raise FileNotFoundError("Feedback not found")
-    matches = []
+    match = None
     for directory in _feedback_directories(storage):
-        metadata, _ = _read_json_object(directory / _METADATA_NAME)
-        if _feedback_identifier(metadata or {}, directory.name) == feedback_id:
-            matches.append(directory)
-    if len(matches) != 1:
+        metadata = _read_json_object(directory / _METADATA_NAME)
+        if _feedback_identifier(metadata[0] or {}, directory.name) != feedback_id:
+            continue
+        if match is not None:
+            raise FileNotFoundError("Feedback not found or identifier is ambiguous")
+        match = (directory, metadata)
+    if match is None:
         raise FileNotFoundError("Feedback not found or identifier is ambiguous")
-    return matches[0]
+    return match
+
+
+def _owner_id(metadata: Mapping[str, Any] | None) -> int | None:
+    owner_id = metadata.get("ownerUserId") if metadata is not None else None
+    return owner_id if type(owner_id) is int and owner_id > 0 else None
 
 
 def _sha256(path: Path) -> str:
@@ -229,36 +252,47 @@ def _sha256(path: Path) -> str:
 def _attachments(directory: Path, *, include_hashes: bool = False) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     try:
-        children = list(directory.iterdir())
+        with os.scandir(directory) as entries:
+            children = list(entries)
+        resolved_directory = directory.resolve(strict=True)
     except OSError:
         return items
     for child in children:
-        if _is_internal_name(child.name) or child.is_symlink():
+        if _is_internal_name(child.name):
             continue
         try:
-            if not child.is_file() or child.resolve(strict=True).parent != directory.resolve(strict=True):
+            if not child.is_file(follow_symlinks=False):
                 continue
-            stat = child.stat()
+            path = Path(child.path)
+            if path.resolve(strict=True).parent != resolved_directory:
+                continue
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            if _is_reparse_point(info):
+                info = path.stat()
         except OSError:
             continue
         item = {
             "name": child.name,
-            "size_bytes": stat.st_size,
-            "modified_at": _utc_iso(stat.st_mtime),
+            "size_bytes": info.st_size,
+            "modified_at": _utc_iso(info.st_mtime),
         }
         if include_hashes:
             try:
-                item["sha256"] = _sha256(child)
+                item["sha256"] = _sha256(path)
             except OSError:
                 continue
         items.append(item)
     return sorted(items, key=lambda item: item["name"].casefold())
 
 
-def _record_from_directory(directory: Path, *, include_details: bool, include_hashes: bool = True) -> dict[str, Any]:
-    metadata_path = directory / _METADATA_NAME
+def _record_from_directory(
+    directory: Path, *, include_details: bool, include_hashes: bool = True,
+    loaded_metadata: tuple[dict[str, Any] | None, bool] | None = None,
+) -> dict[str, Any]:
     state_path = directory / _STATE_NAME
-    metadata, metadata_valid = _read_json_object(metadata_path)
+    metadata, metadata_valid = loaded_metadata if loaded_metadata is not None else _read_json_object(directory / _METADATA_NAME)
     state, state_valid = _read_json_object(state_path)
     metadata = metadata or {}
     state = state or {}
@@ -269,9 +303,7 @@ def _record_from_directory(directory: Path, *, include_details: bool, include_ha
     created_at = _received_at(metadata, directory.name)
     message = _bounded_text(metadata.get("message"))
     attachments = _attachments(directory, include_hashes=include_details and include_hashes)
-    owner_user_id = metadata.get("ownerUserId")
-    if not isinstance(owner_user_id, int) or isinstance(owner_user_id, bool) or owner_user_id <= 0:
-        owner_user_id = None
+    owner_user_id = _owner_id(metadata)
     machine_name = _bounded_text(metadata.get("machineName"), 255)
     if not machine_name:
         legacy_machine_info = _bounded_text(metadata.get("machineInfo"))
@@ -308,16 +340,20 @@ def _record_from_directory(directory: Path, *, include_details: bool, include_ha
     return record
 
 
+def _record_sort_key(record: Mapping[str, Any]) -> tuple[datetime, str]:
+    return (
+        _parse_timestamp(record["created_at"]) or datetime.min.replace(tzinfo=timezone.utc),
+        record["feedback_id"],
+    )
+
+
 def _all_feedback(
     storage: Path, *, include_details: bool = False, require_available: bool = False,
 ) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for directory in _feedback_directories(storage, require_available=require_available):
         records.append(_record_from_directory(directory, include_details=include_details))
-    records.sort(key=lambda item: (
-        _parse_timestamp(item["created_at"]) or datetime.min.replace(tzinfo=timezone.utc),
-        item["feedback_id"],
-    ), reverse=True)
+    records.sort(key=_record_sort_key, reverse=True)
     return records
 
 
@@ -328,24 +364,21 @@ def write_feedback_index(storage: Path) -> Path:
         raise FileNotFoundError("Feedback directory not found")
     with _write_lock:
         rows = []
-        directories = {}
+        beijing = timezone(timedelta(hours=8))
         for directory in _feedback_directories(storage):
-            metadata, _ = _read_json_object(directory / _METADATA_NAME)
-            directories[_feedback_identifier(metadata or {}, directory.name)] = directory
-        for record in _all_feedback(storage):
-            timestamp = _parse_timestamp(record["created_at"])
-            received = timestamp.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S") if timestamp else "未知"
-            identifier = record["feedback_id"]
-            directory = directories[identifier]
+            record = _record_from_directory(directory, include_details=True, include_hashes=False)
+            sort_key = _record_sort_key(record)
+            received = sort_key[0].astimezone(beijing).strftime("%Y-%m-%d %H:%M:%S") if record["created_at"] else "未知"
             relative = quote(directory.relative_to(root).as_posix())
-            attachments = _attachments(directory, include_hashes=False)
             links = "<br>".join(
                 f'<a href="{relative}/{quote(item["name"])}">{html.escape(item["name"])}</a>'
-                for item in attachments
+                for item in record["attachments"]
             )
-            rows.append("<tr>" + "".join(f"<td>{html.escape(value)}</td>" for value in (
-                received, record["machine_name"] or "未知机器", record["app_version"], identifier,
-            )) + f"<td>{links}</td></tr>")
+            cells = "".join(f"<td>{html.escape(value)}</td>" for value in (
+                received, record["machine_name"] or "未知机器", record["app_version"], record["feedback_id"],
+            ))
+            rows.append((sort_key, f"<tr>{cells}<td>{links}</td></tr>"))
+        rows.sort(key=lambda row: row[0], reverse=True)
         document = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
                     '<meta name="viewport" content="width=device-width,initial-scale=1">'
                     '<title>ColorVision 反馈索引</title><style>'
@@ -358,7 +391,7 @@ def write_feedback_index(storage: Path) -> Path:
                     '可用 Ctrl+F 查找机器名；附件保持原目录。版本为客户端提交值。</p>'
                     '<table><thead><tr><th>接收时间（北京时间）</th><th>机器</th><th>提交版本</th>'
                     '<th>反馈编号</th><th>附件</th></tr></thead><tbody>'
-                    + "".join(rows) + '</tbody></table></html>')
+                    + "".join(row for _, row in rows) + '</tbody></table></html>')
         target = root / "index.html"
         temporary = root / f".index.{uuid.uuid4().hex}.tmp"
         try:
@@ -367,6 +400,29 @@ def write_feedback_index(storage: Path) -> Path:
         finally:
             temporary.unlink(missing_ok=True)
     return target
+
+
+def _summarize_feedback(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    status_counts = dict.fromkeys(FEEDBACK_STATUSES, 0)
+    attachment_count = attachment_bytes = invalid_metadata = invalid_state = 0
+    for item in records:
+        status_counts[item["status"]] += 1
+        attachment_count += item["attachment_count"]
+        attachment_bytes += item["attachment_bytes"]
+        invalid_metadata += not item["metadata_valid"]
+        invalid_state += not item["state_valid"]
+    # The snapshot is sorted newest first, with unknown times last.
+    oldest_open = next((item["created_at"] for item in reversed(records)
+                        if item["status"] != "resolved" and item["created_at"]), None)
+    return {
+        "records": len(records),
+        "status_counts": status_counts,
+        "attachment_count": attachment_count,
+        "attachment_bytes": attachment_bytes,
+        "invalid_metadata": invalid_metadata,
+        "invalid_state": invalid_state,
+        "oldest_open_at": oldest_open,
+    }
 
 
 def query_feedback(
@@ -384,6 +440,7 @@ def query_feedback(
     created_from: str | None = None,
     created_to: str | None = None,
     inventory_index: FeedbackInventoryIndex | None = None,
+    view: Literal["page", "summary", "selection"] = "page",
 ) -> dict[str, Any]:
     if owner_user_id is not None and (device_id is not None or legacy_machine is not None):
         raise FeedbackDeviceFilterForbidden("Full feedback access required for device filters")
@@ -422,8 +479,6 @@ def query_feedback(
     records = inventory_index.records(storage) if inventory_index is not None else _all_feedback(storage)
     if owner_user_id is not None:
         records = [item for item in records if item["owner_user_id"] == owner_user_id]
-        for item in records:
-            item.pop("update_device_id", None)
     if device_id is not None:
         records = [item for item in records if item.get("update_device_id") == device_id]
     if legacy_name:
@@ -450,24 +505,8 @@ def query_feedback(
                 continue
             filtered_by_time.append(item)
         records = filtered_by_time
-    open_timestamps = [
-        timestamp
-        for item in records
-        if item["status"] != "resolved"
-        if (timestamp := _parse_timestamp(item["created_at"])) is not None
-    ]
-    summary = {
-        "records": len(records),
-        "status_counts": {
-            candidate: sum(1 for item in records if item["status"] == candidate)
-            for candidate in FEEDBACK_STATUSES
-        },
-        "attachment_count": sum(item["attachment_count"] for item in records),
-        "attachment_bytes": sum(item["attachment_bytes"] for item in records),
-        "invalid_metadata": sum(1 for item in records if not item["metadata_valid"]),
-        "invalid_state": sum(1 for item in records if not item["state_valid"]),
-        "oldest_open_at": min(open_timestamps).isoformat() if open_timestamps else None,
-    }
+    if view == "summary":
+        return {"summary": _summarize_feedback(records)}
 
     filtered = records
     if status == "open":
@@ -485,12 +524,19 @@ def query_feedback(
                 item["message_preview"],
             )).casefold()
         ]
+    if view == "selection":
+        return {"feedback_ids": [item["feedback_id"] for item in filtered[:MAX_FEEDBACK_SELECTION]], "total": len(filtered)}
+
+    items = [dict(item) for item in filtered[offset:offset + limit]]
+    if owner_user_id is not None:
+        for item in items:
+            item.pop("update_device_id", None)
     return {
-        "items": filtered[offset:offset + limit],
+        "items": items,
         "total": len(filtered),
         "limit": limit,
         "offset": offset,
-        "summary": summary,
+        "summary": _summarize_feedback(records),
     }
 
 
@@ -527,12 +573,12 @@ def get_feedback_detail(
     owner_user_id: int | None = None,
     include_hashes: bool = True,
 ) -> dict[str, Any]:
-    directory = _safe_feedback_directory(storage, feedback_id)
-    if owner_user_id is not None:
-        record = _record_from_directory(directory, include_details=False)
-        if record["owner_user_id"] != owner_user_id:
-            raise FileNotFoundError("Feedback not found")
-    detail = _record_from_directory(directory, include_details=True, include_hashes=include_hashes)
+    directory, metadata = _locate_feedback(storage, feedback_id)
+    if owner_user_id is not None and _owner_id(metadata[0]) != owner_user_id:
+        raise FileNotFoundError("Feedback not found")
+    detail = _record_from_directory(
+        directory, include_details=True, include_hashes=include_hashes, loaded_metadata=metadata,
+    )
     if owner_user_id is not None:
         detail.pop("update_device_id", None)
     return detail
@@ -545,11 +591,9 @@ def resolve_feedback_attachment(
     *,
     owner_user_id: int | None = None,
 ) -> Path:
-    directory = _safe_feedback_directory(storage, feedback_id)
-    if owner_user_id is not None:
-        record = _record_from_directory(directory, include_details=False)
-        if record["owner_user_id"] != owner_user_id:
-            raise FileNotFoundError("Attachment not found")
+    directory, metadata = _locate_feedback(storage, feedback_id)
+    if owner_user_id is not None and _owner_id(metadata[0]) != owner_user_id:
+        raise FileNotFoundError("Attachment not found")
     if (
         not isinstance(filename, str)
         or not filename
@@ -580,10 +624,12 @@ def validate_feedback_status_payload(payload: Any) -> str:
 def update_feedback_status(storage: Path, feedback_id: str, status: str) -> dict[str, Any]:
     if status not in FEEDBACK_STATUSES:
         raise ValueError("status must be new, in_progress, or resolved")
-    directory = _safe_feedback_directory(storage, feedback_id)
+    directory, metadata = _locate_feedback(storage, feedback_id)
     result = _update_directory_status(directory, feedback_id, status)
     # Status changes must not read potentially hundreds of MiB of diagnostic attachments.
-    return {**_record_from_directory(directory, include_details=True, include_hashes=False), **result}
+    return {**_record_from_directory(
+        directory, include_details=True, include_hashes=False, loaded_metadata=metadata,
+    ), **result}
 
 
 def _update_directory_status(directory: Path, feedback_id: str, status: str) -> dict[str, Any]:
@@ -652,7 +698,8 @@ def _handling_state(directory: Path) -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def get_feedback_handling(storage: Path, feedback_id: str) -> dict[str, Any]:
-    _, handling = _handling_state(_safe_feedback_directory(storage, feedback_id))
+    directory, _ = _locate_feedback(storage, feedback_id)
+    _, handling = _handling_state(directory)
     return {"feedback_id": feedback_id, **handling}
 
 
@@ -660,7 +707,7 @@ def update_feedback_handling(
     storage: Path, feedback_id: str, payload: Any, *, actor_type: str, actor_id: str,
 ) -> dict[str, Any]:
     values = validate_feedback_handling_payload(payload)
-    directory = _safe_feedback_directory(storage, feedback_id)
+    directory, _ = _locate_feedback(storage, feedback_id)
     with _write_lock:
         state, previous = _handling_state(directory)
         if previous["revision"] != values["revision"]:
@@ -691,8 +738,8 @@ def validate_feedback_bulk_status_payload(payload: Any) -> tuple[list[str], str]
         raise ValueError("request body must contain only feedback_ids and status")
     status = validate_feedback_status_payload({"status": payload["status"]})
     identifiers = payload["feedback_ids"]
-    if not isinstance(identifiers, list) or not 1 <= len(identifiers) <= 500:
-        raise ValueError("feedback_ids must contain between 1 and 500 identifiers")
+    if not isinstance(identifiers, list) or not 1 <= len(identifiers) <= MAX_FEEDBACK_SELECTION:
+        raise ValueError(f"feedback_ids must contain between 1 and {MAX_FEEDBACK_SELECTION} identifiers")
     if any(not _valid_feedback_id(identifier) for identifier in identifiers):
         raise ValueError("feedback_ids contains an invalid identifier")
     if len(set(identifiers)) != len(identifiers):

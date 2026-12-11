@@ -9,6 +9,7 @@ import { AUTHORIZATION_STATE_STALE_EVENT } from './services/request'
 import { startWebVitals, trackPageView } from './services/webExperience'
 import type { UiDensity } from './types/admin'
 import type { AuthSession, AuthSessionUpdater } from './types/site'
+import { sessionAuthorizationKey } from './utils/permissions'
 import { devicesOverviewPath, isUpdateDeviceDetailPath, updateDeviceDetailPath } from './utils/updateDevices'
 
 const densityStorageKey = 'colorvision-web-density'
@@ -151,15 +152,26 @@ class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: bo
   render() {
     if (this.state.failed) {
       return (
-        <main className="route-error" role="alert">
+        <section className="route-error" role="alert">
           <h1>页面资源加载失败</h1>
-          <p>网站可能刚刚完成更新，请重新载入最新版本。</p>
+          <p>请重新载入页面。</p>
           <button type="button" onClick={() => window.location.reload()}>重新载入</button>
-        </main>
+        </section>
       )
     }
     return this.props.children
   }
+}
+
+function AdminRouteOutlet() {
+  const { pathname } = useLocation()
+  return (
+    <RouteErrorBoundary key={pathname}>
+      <Suspense fallback={<RouteFallback />}>
+        <Outlet />
+      </Suspense>
+    </RouteErrorBoundary>
+  )
 }
 
 function useUiDensity() {
@@ -252,9 +264,7 @@ function App() {
   const adminLayout = (
     <Suspense fallback={<RouteFallback />}>
       <AdminLayout session={session} onSessionChanged={refreshSession}>
-        <Suspense fallback={<RouteFallback />}>
-          <Outlet />
-        </Suspense>
+        <AdminRouteOutlet />
       </AdminLayout>
     </Suspense>
   )
@@ -305,7 +315,7 @@ function App() {
               <Route path="benchmarks" element={<BenchmarksPage />} />
               <Route path="feedback" element={<FeedbackPage session={session} />} />
               <Route path="activation" element={<ActivationPage />} />
-              <Route path="users" element={<UsersPage />} />
+              <Route path="users" element={<UsersPage key={sessionAuthorizationKey(session)} />} />
               <Route path="login-security" element={<LoginSecurityPage />} />
               <Route path="permissions" element={<PermissionsPage onPermissionsChanged={refreshSession} />} />
               <Route path="api-keys" element={<ApiKeysPage />} />

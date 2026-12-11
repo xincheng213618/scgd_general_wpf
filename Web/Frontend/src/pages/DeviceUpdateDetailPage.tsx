@@ -1,9 +1,10 @@
 import { ArrowLeftOutlined } from '@ant-design/icons'
-import { Alert, Button, Card, Descriptions, Empty, Flex, List, Pagination, Select, Spin, Tabs, Tag, Typography } from 'antd'
+import { Card, Descriptions, Empty, Flex, List, Pagination, Select, Spin, Tabs, Tag, Typography } from 'antd'
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { HistoryResults, LatestDeviceDownload, RequestResults } from '../components/DeviceUpdateResults'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { getDeviceUpdateHistory, getDeviceUpdateOverview, getDeviceUpdateRequests, getFeedbackInbox } from '../services/admin'
@@ -101,47 +102,47 @@ function DeviceDetails({ deviceId, canViewFeedback }: { deviceId: string; canVie
   const legacyPath = canViewFeedback && feedbackMachine ? deviceFeedbackPath({ legacyMachine: feedbackMachine }) : undefined
   const legacyCount = device?.feedbackSummary?.legacyCount
 
-  let content: ReactNode
-  if (records.error) {
-    content = <Alert type="error" showIcon message={records.error} action={<Button onClick={records.reload}>重试</Button>} />
-  } else if (records.loading) {
+  let content: ReactNode = null
+  if (records.initialLoading) {
     content = <div role="status"><Spin size="small" /> 正在读取记录…</div>
-  } else if (!records.data?.items.length) {
-    content = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={records.data?.total ? '当前页暂无记录' : tabs[view].empty} />
-  } else if (records.data.view === 'history') {
+  } else if (records.data && !records.data.items.length) {
+    content = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={records.data.total ? '当前页暂无记录' : tabs[view].empty} />
+  } else if (records.data?.view === 'history') {
     content = <HistoryResults items={records.data.items} isPhone={isPhone} />
-  } else if (records.data.view === 'requests') {
+  } else if (records.data?.view === 'requests') {
     content = <RequestResults items={records.data.items} isPhone={isPhone} />
-  } else {
+  } else if (records.data) {
     content = <DeviceFeedbackResults items={records.data.items} />
   }
 
   const panel = (
     <Flex vertical gap={16}>
-      {view === 'feedback' && legacyPath && (
-        <Flex justify="end">
+      <Flex align="center" gap={8} wrap>
+        {view === 'feedback' && legacyPath && (
           <Link to={legacyPath} title="按机器名查看未关联设备的历史反馈">
             {typeof legacyCount === 'number' ? `同名历史 ${legacyCount} 条` : '查看同名历史反馈'}
           </Link>
-        </Flex>
-      )}
-      {view !== 'feedback' && (
-        <Flex align="center" gap={8}>
-          <Typography.Text>组件</Typography.Text>
-          <Select aria-label="组件" options={[{ value: 'app', label: '主程序' }, { value: 'plugin', label: '插件' }]}
-            allowClear placeholder="全部" value={componentType} style={{ minWidth: 120 }} onChange={(value) => {
-              setSearchParams((previous) => {
-                const next = new URLSearchParams(previous)
-                if (value) next.set('componentType', value)
-                else next.delete('componentType')
-                return next
-              }, { state: returnState })
-              setPaging((previous) => ({ ...previous, page: 1 }))
-            }} />
-        </Flex>
-      )}
+        )}
+        {view !== 'feedback' && (
+          <Flex align="center" gap={8}>
+            <Typography.Text>组件</Typography.Text>
+            <Select aria-label="组件" options={[{ value: 'app', label: '主程序' }, { value: 'plugin', label: '插件' }]}
+              allowClear placeholder="全部" value={componentType} style={{ minWidth: 120 }} onChange={(value) => {
+                setSearchParams((previous) => {
+                  const next = new URLSearchParams(previous)
+                  if (value) next.set('componentType', value)
+                  else next.delete('componentType')
+                  return next
+                }, { state: returnState })
+                setPaging((previous) => ({ ...previous, page: 1 }))
+              }} />
+          </Flex>
+        )}
+        <div style={{ marginInlineStart: 'auto' }}><ResourceRefresh {...records} label="刷新设备记录" /></div>
+      </Flex>
+      <ResourceError {...records} />
       {content}
-      {records.data && !records.error && records.data.total > 0 && (
+      {records.data && records.data.total > 0 && (
         <Flex justify="space-between" align="center" gap={8} wrap>
           <Typography.Text type="secondary">共 {records.data.total} 条</Typography.Text>
           <Pagination current={records.data.page} pageSize={records.data.pageSize} total={records.data.total}
@@ -156,14 +157,17 @@ function DeviceDetails({ deviceId, canViewFeedback }: { deviceId: string; canVie
     <Flex vertical gap={16}>
       <Card>
         <Flex vertical gap={12}>
-          <Link to={{ pathname: devicesOverviewPath, search: returnSearch.toString() }}><ArrowLeftOutlined /> 返回设备列表</Link>
+          <Flex justify="space-between" align="center" gap={8} wrap>
+            <Link to={{ pathname: devicesOverviewPath, search: returnSearch.toString() }}><ArrowLeftOutlined /> 返回设备列表</Link>
+            <ResourceRefresh {...details} label="刷新设备概况" />
+          </Flex>
           <Flex vertical gap={2} style={wrapText}>
             <Typography.Title level={4} style={{ margin: 0 }}>{device?.machineName || '设备详情'}</Typography.Title>
             <Typography.Text type="secondary" copyable={{ text: deviceId }}>设备标识 {deviceId}</Typography.Text>
           </Flex>
-          {details.loading && <div role="status"><Spin size="small" /> 正在读取设备概况…</div>}
-          {details.error && <Alert type="error" showIcon message={details.error} action={<Button onClick={details.reload}>重试</Button>} />}
-          {!details.loading && !details.error && (
+          {details.initialLoading && <div role="status"><Spin size="small" /> 正在读取设备概况…</div>}
+          <ResourceError {...details} />
+          {details.hasResult && (
             <Descriptions size="small" column={isPhone ? 1 : 3}>
               <Descriptions.Item label="最近上报的主程序版本">{device?.lastReportedAppVersion || '—'}</Descriptions.Item>
               <Descriptions.Item label="最近主程序下载（北京时间）"><LatestDeviceDownload download={device?.latestDownload ?? null} /></Descriptions.Item>

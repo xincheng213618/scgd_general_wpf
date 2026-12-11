@@ -1,9 +1,10 @@
-import { Alert, Button, Card, Empty, Flex, Pagination, Spin, Tabs, Typography } from 'antd'
+import { Card, Empty, Flex, Pagination, Spin, Tabs, Typography } from 'antd'
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { DeviceUpdateFilters } from '../components/DeviceUpdateFilters'
 import { HistoryResults, RequestResults } from '../components/DeviceUpdateResults'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { getDeviceUpdateHistory, getDeviceUpdateRequests } from '../services/admin'
@@ -60,7 +61,8 @@ function UpdateHistoryRecords() {
   const scope = JSON.stringify([view, machine, componentType])
   const [paging, setPaging] = useState({ scope, page: 1, pageSize: 50 })
   const page = paging.scope === scope ? paging.page : 1
-  const { data, error, loading, reload } = useDeviceUpdateRecords(view, { machine, componentType, page, pageSize: paging.pageSize })
+  const resource = useDeviceUpdateRecords(view, { machine, componentType, page, pageSize: paging.pageSize })
+  const { data, initialLoading, reload } = resource
 
   const applyFilters = (nextView: HistoryView, filters: SearchValues) => {
     const next = new URLSearchParams()
@@ -73,24 +75,26 @@ function UpdateHistoryRecords() {
   }
   const filterDevice = (deviceId: string) => applyFilters(view, { machine: deviceId, componentType })
 
-  let records: ReactNode
-  if (error) {
-    records = <Alert type="error" showIcon message={error} action={<Button onClick={reload}>重试</Button>} />
-  } else if (loading) {
+  let records: ReactNode = null
+  if (initialLoading) {
     records = <div role="status"><Spin /> 正在查询记录…</div>
-  } else if (!data?.items.length) {
-    records = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data?.total ? '当前页暂无记录' : tabDetails[view].empty} />
-  } else if (data.view === 'history') {
+  } else if (data && !data.items.length) {
+    records = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data.total ? '当前页暂无记录' : tabDetails[view].empty} />
+  } else if (data?.view === 'history') {
     records = <HistoryResults items={data.items} onFilter={filterDevice} isPhone={isPhone} />
-  } else {
+  } else if (data) {
     records = <RequestResults items={data.items} onFilter={filterDevice} isPhone={isPhone} />
   }
 
   const results = (
     <Flex vertical gap={16}>
-      <Typography.Text type="secondary">{tabDetails[view].description}</Typography.Text>
+      <Flex align="start" justify="space-between" gap={12} wrap>
+        <Typography.Text type="secondary" style={{ flex: '1 1 320px' }}>{tabDetails[view].description}</Typography.Text>
+        <ResourceRefresh {...resource} />
+      </Flex>
+      <ResourceError {...resource} />
       {records}
-      {!error && data && data.total > 0 && (
+      {data && data.total > 0 && (
         <Flex gap={12} justify="space-between" align="center" wrap>
           <Typography.Text type="secondary">共 {data.total} 条</Typography.Text>
           <Pagination current={data.page} pageSize={data.pageSize} total={data.total}

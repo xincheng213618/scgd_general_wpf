@@ -1,19 +1,7 @@
-import { ReloadOutlined } from '@ant-design/icons'
 import { Button, Card, Descriptions, Space, Spin, Tag, Typography } from 'antd'
-import { useAsyncResource } from '../hooks/useAsyncResource'
 import { AdminLinkButton } from '../components/AdminLinkButton'
-import {
-  getAdminStats,
-  getDeploymentHistory,
-  getDocsStatus,
-  getIndexStatus,
-  getFeedbackSummary,
-  getTrafficHealth,
-  listUsers,
-  listJobs,
-  listDatabaseBackups,
-  getOperationsOverview,
-} from '../services/admin'
+import { ResourceRefresh } from '../components/ResourceRefresh'
+import { useDashboardResources } from '../hooks/useDashboardResources'
 import type { AuthSession } from '../types/site'
 import {
   summarizeDashboardDeployment,
@@ -27,7 +15,7 @@ import {
 import { shortDate } from '../utils/format'
 import { feedbackAgeInfo } from '../utils/feedback'
 import { jobHistoryPath, jobNeedsAttention } from '../utils/jobOperations'
-import { canOpenAdminRoute, getAdminDashboardCapabilities, sessionAuthorizationKey } from '../utils/permissions'
+import { canOpenAdminRoute, sessionAuthorizationKey } from '../utils/permissions'
 
 const { Text } = Typography
 
@@ -38,10 +26,6 @@ const healthColors: Record<DashboardHealthLevel, string> = {
   unknown: 'default',
 }
 
-const loadOperations = (signal: AbortSignal) => getOperationsOverview(signal, { hostLimit: 1, activityLimit: 1 })
-const loadDeployment = (signal: AbortSignal) => getDeploymentHistory({ current: 1, pageSize: 1 }, signal)
-const loadUsers = (signal: AbortSignal) => listUsers({ current: 1, pageSize: 1 }, signal).then((value) => value.summary)
-
 interface DashboardProps { session: AuthSession | null }
 
 export function Dashboard({ session }: DashboardProps) {
@@ -50,41 +34,12 @@ export function Dashboard({ session }: DashboardProps) {
 }
 
 function DashboardContent({ session }: DashboardProps) {
-  const { readCache, readDeployments, readStats, readUsers, readFeedback, readJobs, readBackups, readOperations } = getAdminDashboardCapabilities(session)
-  const statsResource = useAsyncResource(readStats, getAdminStats)
-  const trafficResource = useAsyncResource(readStats, getTrafficHealth)
-  const docsResource = useAsyncResource(readCache, getDocsStatus)
-  const indexesResource = useAsyncResource(readCache, getIndexStatus)
-  const deploymentsResource = useAsyncResource(readDeployments, loadDeployment)
-  const usersResource = useAsyncResource(readUsers, loadUsers)
-  const feedbackResource = useAsyncResource(readFeedback, getFeedbackSummary)
-  const jobsResource = useAsyncResource(readJobs, listJobs)
-  const backupsResource = useAsyncResource(readBackups, listDatabaseBackups)
-  const operationsResource = useAsyncResource(readOperations, loadOperations)
-  const stats = statsResource.data
-  const traffic = trafficResource.data
-  const docs = docsResource.data
-  const indexes = indexesResource.data
-  const deployments = deploymentsResource.data
-  const userSummary = usersResource.data
-  const feedbackSummary = feedbackResource.data
-  const jobs = jobsResource.data
-  const backups = backupsResource.data
-  const operations = operationsResource.data
-  const resources = [
-    { label: '发布统计', enabled: readStats, ...statsResource },
-    { label: '访问健康', enabled: readStats, ...trafficResource },
-    { label: '文档状态', enabled: readCache, ...docsResource },
-    { label: '索引状态', enabled: readCache, ...indexesResource },
-    { label: '部署历史', enabled: readDeployments, ...deploymentsResource },
-    { label: '账号安全', enabled: readUsers, ...usersResource },
-    { label: '反馈待办', enabled: readFeedback, ...feedbackResource },
-    { label: '任务状态', enabled: readJobs, ...jobsResource },
-    { label: '备份状态', enabled: readBackups, ...backupsResource },
-    { label: '终端状态', enabled: readOperations, ...operationsResource },
-  ].filter((item) => item.enabled)
+  const { permissions, resources, stats, traffic, docs, indexes, deployments, userSummary, feedbackSummary, jobs, backups, hosts } = useDashboardResources(session)
+  const { readCache, readDeployments, readStats, readUsers, readFeedback, readJobs, readBackups, readOperations } = permissions
   const loading = resources.some((item) => item.loading)
+  const initialLoading = resources.some((item) => item.initialLoading)
   const loadErrors = resources.filter((item) => item.error)
+  const updatedAt = Math.max(0, ...resources.map((item) => item.updatedAt ?? 0)) || null
   const indexSummary = summarizeDashboardIndexes(indexes)
   const trafficSummary = summarizeDashboardTraffic(traffic)
   const deployment = deployments?.entries[0]
@@ -166,7 +121,7 @@ function DashboardContent({ session }: DashboardProps) {
         <Card
           size="small"
           title={<>待处理{tasks.length > 0 && <Text type="secondary"> · {tasks.length} 项</Text>}</>}
-          extra={<Button size="small" icon={<ReloadOutlined />} loading={loading} onClick={() => resources.forEach((item) => item.reload())}>刷新</Button>}
+          extra={<ResourceRefresh loading={loading} updatedAt={updatedAt} reload={() => resources.forEach((item) => item.reload())} />}
         >
           {tasks.length > 0 ? (
             <ul className="dashboard-task-list">
@@ -181,16 +136,16 @@ function DashboardContent({ session }: DashboardProps) {
                 </li>
               ))}
             </ul>
-          ) : loading ? <Space><Spin size="small" />正在读取待处理事项</Space>
-            : <Text type="secondary">{loadErrors.length ? '已加载的模块暂无待处理事项' : '暂无待处理事项'}</Text>}
+          ) : initialLoading ? <Space role="status"><Spin size="small" />正在读取待处理事项</Space>
+            : <Text type="secondary">{loadErrors.length || !updatedAt ? '已读取的数据暂无待处理事项' : '暂无待处理事项'}</Text>}
           {loadErrors.length > 0 && (
             <details className="dashboard-resource-state">
               <summary><Text type="danger">{loadErrors.length} 个模块读取失败</Text></summary>
               <Space direction="vertical" size={4}>
                 {loadErrors.map((item) => (
                   <Space key={item.label} wrap>
-                    <Text>{item.label} · {item.error}</Text>
-                    <Button size="small" onClick={item.reload}>重试</Button>
+                    <Text>{item.label} · {item.error}{item.hasResult && ' · 显示上次结果'}</Text>
+                    <Button size="small" onClick={item.reload} aria-label={`重试${item.label}`}>重试</Button>
                   </Space>
                 ))}
               </Space>
@@ -234,7 +189,7 @@ function DashboardContent({ session }: DashboardProps) {
             {readOperations && (
               <Descriptions.Item label="终端">
                 <Space size={8} wrap>
-                  <Text>{operations ? `${operations.summary.onlineHosts} / ${operations.summary.totalHosts} 台在线` : '—'}</Text>
+                  <Text>{hosts ? `${hosts.onlineHosts} / ${hosts.totalHosts} 台在线` : '—'}</Text>
                   <AdminLinkButton type="link" size="small" to="/admin/operations/hosts">查看</AdminLinkButton>
                 </Space>
               </Descriptions.Item>
@@ -288,7 +243,7 @@ function DashboardContent({ session }: DashboardProps) {
             <summary>数据更新时间</summary>
             <Space direction="vertical" size={2}>{resources.map((item) => (
               <Text key={item.label} type="secondary">
-                {item.label} · {item.updatedAt ? shortDate(new Date(item.updatedAt).toISOString()) : '—'}{item.loading ? ' · 更新中' : item.error ? ' · 更新失败' : ''}
+                {item.label} · {item.updatedAt ? shortDate(new Date(item.updatedAt).toISOString()) : '尚未读取'}{item.refreshing ? ' · 刷新中' : item.initialLoading ? ' · 读取中' : item.error ? ' · 读取失败' : ''}
               </Text>
             ))}</Space>
           </details>

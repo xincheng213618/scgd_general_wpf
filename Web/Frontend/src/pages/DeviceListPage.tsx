@@ -1,11 +1,12 @@
 import { MoreOutlined } from '@ant-design/icons'
-import { Alert, Button, Card, Descriptions, Dropdown, Empty, Flex, Pagination, Spin, Tooltip, Typography } from 'antd'
+import { Button, Card, Descriptions, Dropdown, Empty, Flex, Pagination, Spin, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DeviceUpdateFilters } from '../components/DeviceUpdateFilters'
 import { LatestDeviceDownload, UpdateResults } from '../components/DeviceUpdateResults'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { getDeviceUpdateOverview } from '../services/admin'
@@ -122,9 +123,10 @@ export function DeviceListPage({ session }: { session: AuthSession | null }) {
   const scope = JSON.stringify([machine, exactMachine, componentType])
   const [paging, setPaging] = useState({ scope, page: 1, pageSize: 50 })
   const page = paging.scope === scope ? paging.page : 1
-  const { data, error, loading, reload } = useDeviceList({
+  const resource = useDeviceList({
     machine, componentType, page, pageSize: paging.pageSize, machineMatch: exactMachine ? 'exact' : undefined,
   }, canViewFeedback)
+  const { data, initialLoading, reload } = resource
 
   const applyFilters = (filters: SearchValues) => {
     const next = new URLSearchParams()
@@ -136,29 +138,29 @@ export function DeviceListPage({ session }: { session: AuthSession | null }) {
     else if (page === 1) reload()
   }
 
-  let records: ReactNode
-  if (error) {
-    records = <Alert type="error" showIcon message={error} action={<Button onClick={reload}>重试</Button>} />
-  } else if (loading) {
-    records = <div role="status"><Spin /> 正在查询设备…</div>
-  } else if (!data?.items.length) {
-    records = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data?.total ? '当前页暂无设备' : '未找到符合条件的设备'} />
-  } else {
-    records = <DeviceListResults items={data.items} isPhone={isPhone}
-      context={{ overviewSearch: searchParams.toString(), componentType }}
-      canViewFeedback={canViewFeedback && data.items.some((device) => device.feedbackSummary != null)} />
+  let records: ReactNode = null
+  if (initialLoading) {
+    records = <div role="status"><Spin size="small" /> 正在查询设备…</div>
+  } else if (data) {
+    records = data.items.length ? (
+      <DeviceListResults items={data.items} isPhone={isPhone}
+        context={{ overviewSearch: searchParams.toString(), componentType }}
+        canViewFeedback={canViewFeedback && data.items.some((device) => device.feedbackSummary != null)} />
+    ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={data.total ? '当前页暂无设备' : '未找到符合条件的设备'} />
   }
 
   return (
     <Card
-      title={!error && data ? `${machine || componentType ? '符合条件的设备' : '设备总数'} ${data.total} 台` : undefined}
-      extra={<DeviceUpdateFilters machine={machine} componentType={componentType} placeholder="Windows 机器名或完整设备标识"
-        onSearch={applyFilters} onClear={() => applyFilters({ machine: '' })} />}
+      title={data ? `${machine || componentType ? '符合条件的设备' : '设备总数'} ${data.total} 台` : '设备列表'}
+      extra={<ResourceRefresh {...resource} />}
     >
       <Flex vertical gap={16}>
+        <DeviceUpdateFilters machine={machine} componentType={componentType} placeholder="Windows 机器名或完整设备标识"
+          onSearch={applyFilters} onClear={() => applyFilters({ machine: '' })} />
         {exactMachine && <Typography.Text type="secondary">按完整机器名匹配的候选设备</Typography.Text>}
+        <ResourceError {...resource} />
         {records}
-        {!error && data && data.total > 0 && (
+        {data && data.total > 0 && (
           <Flex justify="end">
             <Pagination current={data.page} pageSize={data.pageSize} total={data.total}
               simple={isPhone} showSizeChanger={!isPhone} pageSizeOptions={[20, 50, 100]}

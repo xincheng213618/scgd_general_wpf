@@ -111,8 +111,8 @@ export function getBrowse(
   return getJson<BrowsePayload>(`/api/site/browse${path}${queryString(params)}`, signal)
 }
 
-export function getUploadContext() {
-  return getJson<UploadContext>('/api/site/upload/context')
+export function getUploadContext(signal?: AbortSignal) {
+  return getJson<UploadContext>('/api/site/upload/context', signal)
 }
 
 export function indexedPluginIconUrl(pluginId: string, iconUrl: string) {
@@ -229,8 +229,8 @@ export function deleteTransferFile(name: string) {
   return deleteJson<{ deleted: string }>(`/api/transfer/files/${encodeURIComponent(name)}`)
 }
 
-export function getCvwsContext() {
-  return getJson<CvwsContext>('/api/tool/cvwindowsservice/context')
+export function getCvwsContext(signal?: AbortSignal) {
+  return getJson<CvwsContext>('/api/tool/cvwindowsservice/context', signal)
 }
 
 export function publishCvwsPackage(formData: FormData, onProgress?: (percent: number) => void) {

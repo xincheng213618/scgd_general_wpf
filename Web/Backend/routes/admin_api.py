@@ -921,14 +921,18 @@ def deployment_history():
 @admin_api.route("/operations/overview", methods=["GET"])
 def operations_overview():
     ctx = _get_ctx()
+    host_id = request.args.get("hostId")
+    now = datetime.now(timezone.utc)
     try:
+        if request.args.get("view") == "hosts-summary":
+            return jsonify(ctx.operations_admin.get_host_counts(now=now, host_id=host_id))
         host_limit = _query_int_arg("hostLimit", 100, minimum=1, maximum=200)
         activity_limit = _query_int_arg("activityLimit", 100, minimum=1, maximum=200)
         result = ctx.operations_admin.get_overview(
-            now=datetime.now(timezone.utc),
+            now=now,
             host_limit=host_limit,
             activity_limit=activity_limit,
-            host_id=request.args.get("hostId"),
+            host_id=host_id,
         )
     except LookupError as exc:
         return jsonify({"error": str(exc)}), 404
@@ -1418,6 +1422,18 @@ def user_details(user_id: int):
     if not target:
         return jsonify({"error": "User not found"}), 404
 
+    def load_activity():
+        return get_account_activity_page(
+            ctx.cache,
+            username=str(target.get("username") or ""),
+            user_id=user_id,
+            limit=activity_limit,
+            offset=activity_offset,
+        )
+
+    if request.args.get("view") == "activity":
+        return jsonify({"activity": load_activity()})
+
     current_session_id = (
         str(session.get("login_session_id") or "")
         if _is_current_session_user(target)
@@ -1439,13 +1455,7 @@ def user_details(user_id: int):
         },
         "permissions": describe_permissions(permission_codes),
         "password_recovery": get_pending_password_recovery(ctx.cache, user_id),
-        "activity": get_account_activity_page(
-            ctx.cache,
-            username=str(target.get("username") or ""),
-            user_id=user_id,
-            limit=activity_limit,
-            offset=activity_offset,
-        ),
+        "activity": load_activity(),
     })
 
 

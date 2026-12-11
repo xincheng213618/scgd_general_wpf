@@ -1,12 +1,13 @@
-import { BarChartOutlined, ClockCircleOutlined, ReloadOutlined, TeamOutlined } from '@ant-design/icons'
-import { Alert, Button, Card, Col, Radio, Row, Select, Skeleton, Space, Statistic, Table, Tag, Typography } from 'antd'
+import { BarChartOutlined, ClockCircleOutlined, TeamOutlined } from '@ant-design/icons'
+import { Alert, Card, Col, Flex, Radio, Row, Select, Skeleton, Space, Statistic, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getPerformanceSummary, getTrafficStats } from '../services/admin'
 import type {
   JobRun,
-  PerformanceSummary,
   SlowRequestSample,
   TrafficClientStats,
   TrafficDayStats,
@@ -216,81 +217,18 @@ const slowJobColumns: ColumnsType<JobRun> = [
 
 export function TrafficPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const [data, setData] = useState<TrafficStatsResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [performance, setPerformance] = useState<PerformanceSummary | null>(null)
-  const [performanceLoading, setPerformanceLoading] = useState(true)
-  const [performanceError, setPerformanceError] = useState('')
-  const [reloadKey, setReloadKey] = useState(0)
-  const [requestCategory, setRequestCategory] = useState<'application' | 'transfer'>('application')
   const days = validDays(searchParams.get('days'))
-
-  useEffect(() => {
-    let mounted = true
-    const controller = new AbortController()
-    queueMicrotask(() => {
-      if (!mounted) return
-      setLoading(true)
-      setError('')
-      setPerformanceLoading(true)
-      setPerformanceError('')
-    })
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])
-    getTrafficStats(days, 10, signal)
-      .then((payload) => {
-        if (mounted) setData(payload)
-      })
-      .catch((requestError) => {
-        if (mounted) setError(requestError instanceof Error ? requestError.message : '请求统计加载失败')
-      })
-      .finally(() => {
-        if (mounted) setLoading(false)
-      })
-    getPerformanceSummary(signal)
-      .then((payload) => {
-        if (mounted) setPerformance(payload)
-      })
-      .catch((requestError) => {
-        if (mounted) setPerformanceError(requestError instanceof Error ? requestError.message : '性能诊断加载失败')
-      })
-      .finally(() => {
-        if (mounted) setPerformanceLoading(false)
-      })
-    return () => {
-      mounted = false
-      controller.abort()
-    }
-  }, [days, reloadKey])
-
-  if (loading && !data) return <Skeleton active paragraph={{ rows: 10 }} />
-  if (error && !data) return <Alert type="error" showIcon message={error} action={<Button onClick={() => setReloadKey((key) => key + 1)}>重试</Button>} />
-  if (!data) return null
-
-  const recorderProblem = data.recorder.lastError || data.recorder.dropped > 0
+  const load = useCallback((signal: AbortSignal) => getTrafficStats(days, 10, signal), [days])
+  const traffic = useAsyncResource(true, load, { requestKey: String(days) })
 
   return (
     <Space direction="vertical" size={16} className="page-stack">
       <Card>
-        <div className="section-heading compact">
-          <div>
-            <Space size={4} wrap>
-              <Tag icon={<BarChartOutlined />} color="blue">Traffic</Tag>
-              <Tag>日界线 {data.summary.timeZone}</Tag>
-            </Space>
-            <Typography.Title level={2}>访问统计</Typography.Title>
-            <Typography.Paragraph type="secondary">
-              {data.summary.periodStart} 至 {data.summary.periodEnd} 的页面与 API 请求概况。
-            </Typography.Paragraph>
-          </div>
+        <Flex justify="space-between" align="center" gap={12} wrap>
+          <Typography.Text type="secondary">
+            {traffic.data ? `${traffic.data.summary.periodStart} 至 ${traffic.data.summary.periodEnd} · ${traffic.data.summary.timeZone}` : '页面与 API 请求概况'}
+          </Typography.Text>
           <Space wrap>
-            <Tag>响应流量 {humanSize(data.summary.totalResponseBytes)}</Tag>
-            <Tag color={data.summary.clientErrorResponses > 0 ? 'gold' : 'default'}>
-              4xx {data.summary.clientErrorResponses} · {percent(data.summary.clientErrorRate)}
-            </Tag>
-            <Tag color={data.summary.serverErrorResponses > 0 ? 'red' : 'green'}>
-              5xx {data.summary.serverErrorResponses} · {percent(data.summary.serverErrorRate)}
-            </Tag>
             <Select
               aria-label="统计周期"
               value={days}
@@ -302,14 +240,33 @@ export function TrafficPage() {
                 setSearchParams(next)
               }}
             />
-            <Button icon={<ReloadOutlined />} loading={loading || performanceLoading} onClick={() => setReloadKey((key) => key + 1)}>
-              刷新
-            </Button>
+            <ResourceRefresh {...traffic} label="刷新访问统计" />
           </Space>
-        </div>
+        </Flex>
+        {traffic.data && (
+          <Space wrap size={[4, 4]} style={{ marginTop: 8 }}>
+            <Tag>响应流量 {humanSize(traffic.data.summary.totalResponseBytes)}</Tag>
+            <Tag color={traffic.data.summary.clientErrorResponses > 0 ? 'gold' : 'default'}>
+              4xx {traffic.data.summary.clientErrorResponses} · {percent(traffic.data.summary.clientErrorRate)}
+            </Tag>
+            <Tag color={traffic.data.summary.serverErrorResponses > 0 ? 'red' : 'green'}>
+              5xx {traffic.data.summary.serverErrorResponses} · {percent(traffic.data.summary.serverErrorRate)}
+            </Tag>
+          </Space>
+        )}
       </Card>
+      <ResourceError {...traffic} />
+      {traffic.initialLoading && <Skeleton active paragraph={{ rows: 6 }} />}
+      {traffic.data && <TrafficResults data={traffic.data} />}
+      <TrafficPerformance />
+    </Space>
+  )
+}
 
-      {error && <Alert type="warning" showIcon message="刷新失败，当前展示上一次成功结果" description={error} />}
+function TrafficResults({ data }: { data: TrafficStatsResponse }) {
+  const recorderProblem = data.recorder.lastError || data.recorder.dropped > 0
+  return (
+    <Space direction="vertical" size={16} className="page-stack">
       {data.summary.hasLegacyCalendarData && (
         <Alert
           type="info"
@@ -337,22 +294,21 @@ export function TrafficPage() {
 
       <Row gutter={[16, 16]}>
         <Col xs={24} md={12} xl={6}>
-          <Card loading={loading}><Statistic title={`${data.summary.days} 天请求`} value={data.summary.visits} prefix={<BarChartOutlined />} /></Card>
+          <Card><Statistic title={`${data.summary.days} 天请求`} value={data.summary.visits} prefix={<BarChartOutlined />} /></Card>
         </Col>
         <Col xs={24} md={12} xl={6}>
-          <Card loading={loading}><Statistic title="独立访客日累计" value={data.summary.uniqueVisitorDays} prefix={<TeamOutlined />} /></Card>
+          <Card><Statistic title="独立访客日累计" value={data.summary.uniqueVisitorDays} prefix={<TeamOutlined />} /></Card>
         </Col>
         <Col xs={24} md={12} xl={6}>
-          <Card loading={loading}><Statistic title="平均响应" value={Math.round(data.summary.avgResponseMs)} suffix="ms" prefix={<ClockCircleOutlined />} /></Card>
+          <Card><Statistic title="平均响应" value={Math.round(data.summary.avgResponseMs)} suffix="ms" prefix={<ClockCircleOutlined />} /></Card>
         </Col>
         <Col xs={24} md={12} xl={6}>
-          <Card loading={loading}><Statistic title="服务端故障（5xx）" value={data.summary.serverErrorResponses} suffix={`次 · ${percent(data.summary.serverErrorRate)}`} valueStyle={{ color: data.summary.serverErrorResponses > 0 ? '#cf1322' : undefined }} /></Card>
+          <Card><Statistic title="服务端故障（5xx）" value={data.summary.serverErrorResponses} suffix={`次 · ${percent(data.summary.serverErrorRate)}`} valueStyle={{ color: data.summary.serverErrorResponses > 0 ? '#cf1322' : undefined }} /></Card>
         </Col>
       </Row>
 
       <Card
         title="页面体验"
-        loading={loading}
         extra={(
           <Space wrap>
             <Tag>真实浏览器采样</Tag>
@@ -417,7 +373,7 @@ export function TrafficPage() {
         </Space>
       </Card>
 
-      <Card title="今日" loading={loading} extra={<Tag>{data.today.day}</Tag>}>
+      <Card title="今日" extra={<Tag>{data.today.day}</Tag>}>
         <Space wrap size={24}>
           <Statistic title="请求" value={data.today.visits} />
           <Statistic title="当日独立访客" value={data.today.uniqueVisitors} />
@@ -438,7 +394,6 @@ export function TrafficPage() {
 
       <Card
         title="错误路由诊断"
-        loading={loading}
         extra={(
           <Space wrap>
             <Tag color={data.errorDiagnostics.partial ? 'gold' : 'green'}>
@@ -474,86 +429,8 @@ export function TrafficPage() {
         </Space>
       </Card>
 
-      <Card
-        title="近期请求与慢事件"
-        loading={performanceLoading && !performance}
-        extra={performance && (
-          <Space wrap>
-            <Tag>慢请求阈值 {milliseconds(performance.threshold_ms)}</Tag>
-            {performance.recent ? <Tag>已观测 {performance.recent.observed_seconds}/{performance.recent.window_seconds} 秒</Tag> : <Tag color={performance.request_buffer_count > 0 ? 'gold' : 'green'}>
-              进程缓冲 {performance.request_buffer_count}/{performance.request_buffer_capacity}
-            </Tag>}
-            <Tag>采样于 {shortDate(performance.generated_at)}</Tag>
-            <Tag>进程启动 {shortDate(performance.process_started_at)}</Tag>
-          </Space>
-        )}
-      >
-        <Space direction="vertical" size={12} className="page-stack">
-          <Typography.Paragraph type="secondary">
-            最近五分钟的请求计数与耗时按页面/API、文件上传下载分别统计；两类各保留最近 100 条慢请求，下面最多展示各 20 条。进程重启后清空，各工作进程独立统计。
-            耗时记录到服务端生成响应为止，包含接收上传的处理时间，但不代表下载完成时间或实际传输速度。P95 是所有近期请求的耗时分桶上界估计。
-          </Typography.Paragraph>
-          {performance?.recent && <Row gutter={[16, 16]}>
-            {(['application', 'transfer'] as const).map((category) => {
-              const group = performance.recent!.groups[category]
-              return <Col xs={24} md={12} key={category}>
-                <Card size="small" title={category === 'application' ? '页面与 API · 最近五分钟' : '文件上传下载 · 最近五分钟'}>
-                  <Space wrap>
-                    <Tag>请求 {group.requests}</Tag><Tag>4xx {group.client_errors}</Tag><Tag color={group.server_errors ? 'red' : 'default'}>5xx {group.server_errors}</Tag>
-                    <Tag>平均 {group.avg_ms === null ? '无样本' : milliseconds(group.avg_ms)}</Tag>
-                    <Tag>P95 {group.p95_overflow ? '> 15000 ms' : group.p95_upper_ms === null ? '无样本' : `≤ ${group.p95_upper_ms} ms`}</Tag>
-                  </Space>
-                </Card>
-              </Col>
-            })}
-          </Row>}
-          {performanceError && (
-            <Alert
-              type="warning"
-              showIcon
-              message={performance ? '性能诊断刷新失败，当前展示上一次成功结果' : '性能诊断暂不可用'}
-              description={performanceError}
-            />
-          )}
-          <Row gutter={[16, 16]}>
-            <Col xs={24} xxl={14}>
-              <Typography.Title level={4}>慢请求</Typography.Title>
-              {performance?.recent && <Radio.Group
-                aria-label="慢请求类别" value={requestCategory}
-                onChange={(event) => setRequestCategory(event.target.value)}
-                options={[{ label: '页面与 API', value: 'application' }, { label: '文件上传下载', value: 'transfer' }]}
-                optionType="button" style={{ marginBottom: 12 }}
-              />}
-              <Table
-                rowKey={(record) => `${record.recorded_at}:${record.method}:${record.path}`}
-                size="small"
-                loading={performanceLoading}
-                columns={slowRequestColumns}
-                dataSource={performance ? [...(performance.recent ? performance.recent.groups[requestCategory].slow_requests || [] : performance.slow_requests)].reverse() : []}
-                pagination={false}
-                locale={{ emptyText: performance?.recent ? '当前分类尚无慢请求' : '当前服务进程尚未记录慢请求' }}
-                scroll={{ x: 760 }}
-              />
-            </Col>
-            <Col xs={24} xxl={10}>
-              <Typography.Title level={4}>慢任务或失败任务</Typography.Title>
-              <Table
-                rowKey="id"
-                size="small"
-                loading={performanceLoading}
-                columns={slowJobColumns}
-                dataSource={performance?.slow_jobs || []}
-                pagination={false}
-                locale={{ emptyText: '最近任务运行正常' }}
-                scroll={{ x: 720 }}
-              />
-            </Col>
-          </Row>
-        </Space>
-      </Card>
-
       <Card title="每日趋势">
-        <Table rowKey="day" loading={loading} columns={dailyColumns} dataSource={data.daily} pagination={false} scroll={{ x: 1240 }} />
+        <Table rowKey="day" columns={dailyColumns} dataSource={data.daily} pagination={false} scroll={{ x: 1240 }} />
       </Card>
 
       <Row gutter={[16, 16]}>
@@ -561,7 +438,6 @@ export function TrafficPage() {
           <Card title="热门路由">
             <Table
               rowKey={(record) => `${record.method}:${record.route}`}
-              loading={loading}
               columns={routeColumns}
               dataSource={data.topRoutes}
               pagination={false}
@@ -571,10 +447,89 @@ export function TrafficPage() {
         </Col>
         <Col xs={24} xl={9}>
           <Card title="客户端分布">
-            <Table rowKey="client" loading={loading} columns={clientColumns} dataSource={data.clients} pagination={false} scroll={{ x: 900 }} />
+            <Table rowKey="client" columns={clientColumns} dataSource={data.clients} pagination={false} scroll={{ x: 900 }} />
           </Card>
         </Col>
       </Row>
     </Space>
+  )
+}
+
+function TrafficPerformance() {
+  const resource = useAsyncResource(true, getPerformanceSummary)
+  const { data: performance, initialLoading } = resource
+  const [requestCategory, setRequestCategory] = useState<'application' | 'transfer'>('application')
+  const recent = performance?.recent
+  const slowRequests = recent ? recent.groups[requestCategory].slow_requests ?? [] : performance?.slow_requests ?? []
+
+  return (
+    <Card title="近期请求与慢事件" extra={<ResourceRefresh {...resource} label="刷新近期请求与慢事件" />}>
+      <Space direction="vertical" size={12} className="page-stack">
+        <ResourceError {...resource} />
+        {initialLoading && <Skeleton active paragraph={{ rows: 3 }} />}
+        {performance && (
+          <>
+            <Space wrap>
+              <Tag>慢请求阈值 {milliseconds(performance.threshold_ms)}</Tag>
+              {performance.recent ? <Tag>已观测 {performance.recent.observed_seconds}/{performance.recent.window_seconds} 秒</Tag> : <Tag color={performance.request_buffer_count > 0 ? 'gold' : 'green'}>
+                进程缓冲 {performance.request_buffer_count}/{performance.request_buffer_capacity}
+              </Tag>}
+              <Tag>采样于 {shortDate(performance.generated_at)}</Tag>
+              <Tag>进程启动 {shortDate(performance.process_started_at)}</Tag>
+            </Space>
+            <Typography.Paragraph type="secondary">
+              最近五分钟的请求计数与耗时按页面/API、文件上传下载分别统计；两类各保留最近 100 条慢请求，下面最多展示各 20 条。进程重启后清空，各工作进程独立统计。
+              耗时记录到服务端生成响应为止，包含接收上传的处理时间，但不代表下载完成时间或实际传输速度。P95 是所有近期请求的耗时分桶上界估计。
+            </Typography.Paragraph>
+            {recent && <Row gutter={[16, 16]}>
+              {(['application', 'transfer'] as const).map((category) => {
+                const group = recent.groups[category]
+                return <Col xs={24} md={12} key={category}>
+                  <Card size="small" title={category === 'application' ? '页面与 API · 最近五分钟' : '文件上传下载 · 最近五分钟'}>
+                    <Space wrap>
+                      <Tag>请求 {group.requests}</Tag><Tag>4xx {group.client_errors}</Tag><Tag color={group.server_errors ? 'red' : 'default'}>5xx {group.server_errors}</Tag>
+                      <Tag>平均 {group.avg_ms === null ? '无样本' : milliseconds(group.avg_ms)}</Tag>
+                      <Tag>P95 {group.p95_overflow ? '> 15000 ms' : group.p95_upper_ms === null ? '无样本' : `≤ ${group.p95_upper_ms} ms`}</Tag>
+                    </Space>
+                  </Card>
+                </Col>
+              })}
+            </Row>}
+            <Row gutter={[16, 16]}>
+              <Col xs={24} xxl={14}>
+                <Typography.Title level={4}>慢请求</Typography.Title>
+                {recent && <Radio.Group
+                  aria-label="慢请求类别" value={requestCategory}
+                  onChange={(event) => setRequestCategory(event.target.value)}
+                  options={[{ label: '页面与 API', value: 'application' }, { label: '文件上传下载', value: 'transfer' }]}
+                  optionType="button" style={{ marginBottom: 12 }}
+                />}
+                <Table
+                  rowKey={(record) => `${record.recorded_at}:${record.method}:${record.path}`}
+                  size="small"
+                  columns={slowRequestColumns}
+                  dataSource={[...slowRequests].reverse()}
+                  pagination={false}
+                  locale={{ emptyText: recent ? '当前分类尚无慢请求' : '当前服务进程尚未记录慢请求' }}
+                  scroll={{ x: 760 }}
+                />
+              </Col>
+              <Col xs={24} xxl={10}>
+                <Typography.Title level={4}>慢任务或失败任务</Typography.Title>
+                <Table
+                  rowKey="id"
+                  size="small"
+                  columns={slowJobColumns}
+                  dataSource={performance.slow_jobs}
+                  pagination={false}
+                  locale={{ emptyText: '最近任务运行正常' }}
+                  scroll={{ x: 720 }}
+                />
+              </Col>
+            </Row>
+          </>
+        )}
+      </Space>
+    </Card>
   )
 }

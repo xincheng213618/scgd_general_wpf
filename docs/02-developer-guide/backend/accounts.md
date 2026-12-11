@@ -62,6 +62,7 @@ PUT必须给字符串数组 `permissions`，可给由64个小写十六进制字�
 | --- | --- |
 | `GET /api/admin/users` | 无查询参数时保留原数组；有查询参数时返回分页对象。支持 `q`、`role`、`origin`、`status`、`password_state`、`recovery_state`、`sort_by` / `sort_order`、`limit` / `offset` |
 | `GET /api/admin/users/<id>/details` | 账号、待处理恢复申请、角色权限、有效Session和分页活动；`activity_limit` 默认8、范围1–50，offset非负 |
+| `GET /api/admin/users/<id>/details?view=activity` | 账号详情内翻页时仅取顶层 `activity`，沿用上面的账号范围、权限和分页参数 |
 | `PUT /api/admin/users/<id>/profile` | 后台更新显示名/邮箱；不等于改用户名、角色或密码 |
 | `GET/PUT /api/account` | 当前Session自己的资料及权限；数据库账号可编辑资料，配置管理员不可编辑 |
 | `GET /api/account/sessions` | 当前数据库账号的未撤销Session、IP、User-Agent、时间与 `is_current`；不提供其它账号的列表 |

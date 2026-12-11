@@ -2693,15 +2693,42 @@ class AdminApiContracts(ContractTestBase):
         self.assertEqual(len(details["activity"]["entries"]), 1)
         self.assertEqual(details["activity"]["entries"][0]["action"], "login_success")
 
-        self.assertEqual(self.client.get(
-            "/api/admin/users/999999/details",
-            headers=self.basic_auth(),
-        ).status_code, 404)
-        for query in ("activity_limit=0", "activity_limit=51", "activity_offset=-1"):
-            self.assertEqual(self.client.get(
-                f"/api/admin/users/{user['id']}/details?{query}",
+        with (
+            mock.patch("services.session_service.list_user_sessions") as list_sessions,
+            mock.patch("services.permission_service.describe_permissions") as describe_permissions,
+            mock.patch("services.password_recovery_service.get_pending_password_recovery") as get_recovery,
+        ):
+            activity = self.client.get(
+                f"/api/admin/users/{user['id']}/details?view=activity&activity_limit=1&activity_offset=0",
                 headers=self.basic_auth(),
-            ).status_code, 400)
+            )
+        self.assertEqual(activity.status_code, 200)
+        self.assertEqual(activity.get_json(), {"activity": details["activity"]})
+        list_sessions.assert_not_called()
+        describe_permissions.assert_not_called()
+        get_recovery.assert_not_called()
+
+        next_page = self.client.get(
+            f"/api/admin/users/{user['id']}/details?view=activity&activity_limit=1&activity_offset=1",
+            headers=self.basic_auth(),
+        )
+        self.assertEqual(next_page.status_code, 200)
+        self.assertEqual(next_page.get_json()["activity"]["offset"], 1)
+        self.assertNotEqual(next_page.get_json()["activity"]["entries"], details["activity"]["entries"])
+        self.assertEqual(self.client.get(
+            f"/api/admin/users/{user['id']}/details?view=activity",
+        ).status_code, 401)
+        for view in ("", "?view=activity"):
+            self.assertEqual(self.client.get(
+                f"/api/admin/users/999999/details{view}",
+                headers=self.basic_auth(),
+            ).status_code, 404)
+        for view in ("", "view=activity&"):
+            for query in ("activity_limit=0", "activity_limit=51", "activity_offset=-1"):
+                self.assertEqual(self.client.get(
+                    f"/api/admin/users/{user['id']}/details?{view}{query}",
+                    headers=self.basic_auth(),
+                ).status_code, 400)
 
     def test_password_recovery_is_private_visible_to_admin_and_resolved_by_reset(self):
         from services.auth_service import create_user

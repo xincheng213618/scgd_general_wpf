@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import app as marketplace_app
+from db.repositories.operations_admin import SqliteOperationsAdminQuery
 
 
 class OperationsAdminTests(unittest.TestCase):
@@ -226,6 +227,47 @@ class OperationsAdminTests(unittest.TestCase):
         )
         self.assertEqual(too_many.status_code, 400)
         self.assertEqual(invalid.status_code, 400)
+
+    def test_host_summary_keeps_overview_permissions_filters_and_counts(self):
+        path = "/api/admin/operations/overview?view=hosts-summary"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        response = self.client.get(path, headers=self._auth())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"totalHosts": 2, "onlineHosts": 1})
+
+        filtered = self.client.get(f"{path}&hostId=host-stale", headers=self._auth())
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(filtered.get_json(), {"totalHosts": 1, "onlineHosts": 0})
+        self.assertEqual(self.client.get(f"{path}&hostId=unknown", headers=self._auth()).status_code, 404)
+        self.assertEqual(self.client.get(f"{path}&hostId=", headers=self._auth()).status_code, 400)
+
+    def test_host_summary_queries_only_host_counts_at_the_same_online_cutoff(self):
+        now = datetime(2026, 12, 11, 2, 0, tzinfo=timezone.utc)
+        cutoff = now - timedelta(seconds=90)
+        db = marketplace_app._cache.get_db()
+        try:
+            db.executemany("UPDATE operations_hosts SET last_seen_at=? WHERE host_id=?", [
+                (cutoff.isoformat(), "host-online"),
+                ((cutoff - timedelta(seconds=1)).isoformat(), "host-stale"),
+            ])
+            db.commit()
+        finally:
+            db.close()
+
+        statements = []
+
+        def traced_connection():
+            connection = marketplace_app._cache.get_db()
+            connection.set_trace_callback(statements.append)
+            return connection
+
+        query = SqliteOperationsAdminQuery(traced_connection)
+        counts = query.get_host_counts(now=now)
+        self.assertEqual(counts, {"totalHosts": 2, "onlineHosts": 1})
+        self.assertEqual(len(statements), 1)
+        self.assertIn("FROM operations_hosts", statements[0])
+        full = query.get_overview(now=now, host_limit=1, activity_limit=1)
+        self.assertEqual(counts, {key: full["summary"][key] for key in counts})
 
     def test_host_filter_scopes_counts_and_all_lists_before_limits(self):
         now = datetime.now(timezone.utc)

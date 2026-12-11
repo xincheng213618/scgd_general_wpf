@@ -9,6 +9,8 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from ports.operations_admin import OperationsHostCounts
+
 
 ONLINE_THRESHOLD_SECONDS = 90
 PENDING_TASK_STATUSES = ("queued", "delivered", "accepted")
@@ -119,9 +121,33 @@ def _parse_timestamp(value: Any) -> datetime | None:
     return _utc(parsed)
 
 
+def _query_host_counts(db: sqlite3.Connection, online_cutoff: datetime, host_id: str | None) -> OperationsHostCounts:
+    sql = """SELECT COUNT(*) AS total,
+                    COUNT(CASE WHEN last_seen_at>=? THEN 1 END) AS online
+             FROM operations_hosts"""
+    params = (online_cutoff.isoformat(),)
+    if host_id is not None:
+        if not host_id or len(host_id) > 128 or any(ord(char) < 32 for char in host_id):
+            raise ValueError("hostId must contain between 1 and 128 printable characters")
+        sql += " WHERE host_id=?"
+        params += (host_id,)
+    row = db.execute(sql, params).fetchone()
+    if host_id is not None and not row["total"]:
+        raise LookupError("未找到指定终端")
+    return {"totalHosts": row["total"], "onlineHosts": row["online"]}
+
+
 class SqliteOperationsAdminQuery:
     def __init__(self, connection_factory: Callable[[], sqlite3.Connection]):
         self._connection_factory = connection_factory
+
+    def get_host_counts(self, *, now: datetime, host_id: str | None = None) -> OperationsHostCounts:
+        online_cutoff = _utc(now) - timedelta(seconds=ONLINE_THRESHOLD_SECONDS)
+        db = self._connection_factory()
+        try:
+            return _query_host_counts(db, online_cutoff, host_id)
+        finally:
+            db.close()
 
     def get_overview(
         self,
@@ -135,21 +161,11 @@ class SqliteOperationsAdminQuery:
             raise ValueError("host_limit must be between 1 and 200")
         if activity_limit < 1 or activity_limit > 200:
             raise ValueError("activity_limit must be between 1 and 200")
-        if host_id is not None and (not host_id or len(host_id) > 128 or any(ord(char) < 32 for char in host_id)):
-            raise ValueError("hostId must contain between 1 and 128 printable characters")
-
         generated_at = _utc(now)
         online_cutoff = generated_at - timedelta(seconds=ONLINE_THRESHOLD_SECONDS)
         db = self._connection_factory()
         try:
-            if host_id is not None and not db.execute("SELECT 1 FROM operations_hosts WHERE host_id=?", (host_id,)).fetchone():
-                raise LookupError("未找到指定终端")
-            host_summary = db.execute(
-                """SELECT COUNT(*) AS total,
-                          SUM(CASE WHEN last_seen_at>=? THEN 1 ELSE 0 END) AS online
-                   FROM operations_hosts WHERE (? IS NULL OR host_id=?)""",
-                (online_cutoff.isoformat(), host_id, host_id),
-            ).fetchone()
+            host_counts = _query_host_counts(db, online_cutoff, host_id)
             task_summary = db.execute(
                 """SELECT COUNT(*) AS total,
                           SUM(CASE WHEN status IN ('queued','delivered','accepted') AND julianday(expires_at)>=julianday(?) THEN 1 ELSE 0 END) AS pending,
@@ -309,8 +325,6 @@ class SqliteOperationsAdminQuery:
             "updatedAt": str(row["updated_at"]),
         } for row in device_rows]
 
-        total_hosts = int(host_summary["total"] or 0)
-        online_hosts = int(host_summary["online"] or 0)
         total_devices = int(device_summary["total"] or 0)
         active_devices = int(device_summary["active"] or 0)
         return {
@@ -318,9 +332,8 @@ class SqliteOperationsAdminQuery:
             "hostId": host_id,
             "onlineThresholdSeconds": ONLINE_THRESHOLD_SECONDS,
             "summary": {
-                "totalHosts": total_hosts,
-                "onlineHosts": online_hosts,
-                "staleHosts": max(0, total_hosts - online_hosts),
+                **host_counts,
+                "staleHosts": host_counts["totalHosts"] - host_counts["onlineHosts"],
                 "totalTasks": int(task_summary["total"] or 0),
                 "pendingTasks": int(task_summary["pending"] or 0),
                 "failedTasks": int(task_summary["failed"] or 0),

@@ -10,7 +10,9 @@ import { Alert, App, Button, Dropdown, Popconfirm, Space, Tag, Typography } from
 import { useRef, useState, type Key } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CompactSearchProTable } from '../components/CompactSearchProTable'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { UserDetailsDrawer } from '../components/UserDetailsDrawer'
+import { useTableResource } from '../hooks/useTableResource'
 import {
   bulkUserSecurityAction,
   createUserAccount,
@@ -28,7 +30,6 @@ import type {
   UserAccount,
   UserAccountOrigin,
   UserAccountStatus,
-  UserAccountSummary,
   UserBulkSecurityAction,
   UserPasswordState,
   UserRecoveryState,
@@ -100,7 +101,9 @@ export function UsersPage() {
   const [passwordTarget, setPasswordTarget] = useState<UserAccount | null>(null)
   const [profileTarget, setProfileTarget] = useState<UserAccount | null>(null)
   const [detailsTarget, setDetailsTarget] = useState<UserAccount | null>(null)
-  const [summary, setSummary] = useState<UserAccountSummary | null>(null)
+  const resource = useTableResource(listUsers, actionRef)
+  const summary = resource.data?.summary
+  const refreshAccounts = resource.reload
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([])
   const [bulkAction, setBulkAction] = useState<UserBulkSecurityAction | null>(null)
 
@@ -132,7 +135,7 @@ export function UsersPage() {
         message.success(resultMessage)
       }
       setSelectedRowKeys(retryableUserIds)
-      actionRef.current?.reload()
+      refreshAccounts()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '批量安全操作失败')
     } finally {
@@ -352,7 +355,7 @@ export function UsersPage() {
                       result.sessions_revoked,
                       result.login_failure_sources_cleared,
                     ))
-                    actionRef.current?.reload()
+                    refreshAccounts()
                   } catch (error) {
                     message.error(error instanceof Error ? error.message : '要求改密失败')
                   }
@@ -371,7 +374,7 @@ export function UsersPage() {
                   try {
                     const result = await revokeUserSessions(record.id)
                     message.success(forceLogoutSuccessMessage(result.revoked))
-                    actionRef.current?.reload()
+                    refreshAccounts()
                   } catch (error) {
                     message.error(error instanceof Error ? error.message : '强制下线失败')
                   }
@@ -398,7 +401,7 @@ export function UsersPage() {
                         try {
                           await updateUserRole(record.id, nextRole)
                           message.success(`账号已设为${userRoleLabel(nextRole)}；旧会话已失效`)
-                          actionRef.current?.reload()
+                          refreshAccounts()
                         } catch (error) {
                           message.error(error instanceof Error ? error.message : '账号角色更新失败')
                           throw error
@@ -421,7 +424,7 @@ export function UsersPage() {
                   try {
                     const result = await setUserEnabled(record.id, !enabled)
                     message.success(accountStatusSuccessMessage(result))
-                    actionRef.current?.reload()
+                    refreshAccounts()
                   } catch (error) {
                     message.error(error instanceof Error ? error.message : '账号状态更新失败')
                   }
@@ -445,7 +448,7 @@ export function UsersPage() {
                     message.success(userDeletionSuccessMessage(result))
                     setSelectedRowKeys((keys) => keys.filter((key) => Number(key) !== record.id))
                     setDetailsTarget((target) => target?.id === record.id ? null : target)
-                    actionRef.current?.reload()
+                    refreshAccounts()
                   } catch (error) {
                     message.error(error instanceof Error ? error.message : '账号删除失败')
                   }
@@ -464,38 +467,23 @@ export function UsersPage() {
 
   return (
     <Space direction="vertical" size={16} className="page-stack">
-      <Alert
-        type="info"
-        showIcon
-        message="反馈权限按普通用户、研发只读和管理员分离"
-        description="普通用户只查看本人反馈；研发只读账号可查看全部反馈和附件；只有反馈管理权限可更新处理状态。"
-      />
+      <ResourceError {...resource} />
       <CompactSearchProTable<UserAccount>
         actionRef={actionRef}
         rowKey="id"
         columns={columns}
-        request={async (params, sort) => {
-          try {
-            const listSort = resolveUserListSort(sort)
-            const result = await listUsers({
-              current: params.current,
-              pageSize: params.pageSize,
-              query: params.q as string | undefined,
-              role: params.role as UserRole | undefined,
-              origin: params.account_origin as UserAccountOrigin | undefined,
-              status: params.is_active as UserAccountStatus | undefined,
-              passwordState: params.password_state as UserPasswordState | undefined,
-              recoveryState: params.recovery_state as UserRecoveryState | undefined,
-              ...listSort,
-            })
-            setSummary(result.summary)
-            return { data: result.items, success: true, total: result.total }
-          } catch (error) {
-            setSummary(null)
-            message.error(error instanceof Error ? error.message : '加载账号失败')
-            return { data: [], success: false, total: 0 }
-          }
-        }}
+        dataSource={resource.data?.items ?? []}
+        request={(params, sort) => resource.run({
+          current: params.current,
+          pageSize: params.pageSize,
+          query: params.q as string | undefined,
+          role: params.role as UserRole | undefined,
+          origin: params.account_origin as UserAccountOrigin | undefined,
+          status: params.is_active as UserAccountStatus | undefined,
+          passwordState: params.password_state as UserPasswordState | undefined,
+          recoveryState: params.recovery_state as UserRecoveryState | undefined,
+          ...resolveUserListSort(sort),
+        })}
         search={{ labelWidth: 'auto' }}
         form={{ initialValues: entryFilters }}
         rowSelection={{
@@ -510,34 +498,29 @@ export function UsersPage() {
           showSizeChanger: true,
           showTotal: (total) => `筛选结果共 ${total} 个账号`,
         }}
-        options={{ density: true, fullScreen: true, reload: true, setting: true }}
+        options={{ density: true, fullScreen: true, reload: false, setting: true }}
         cardBordered
         scroll={{ x: 2300 }}
-        headerTitle={(
-          <Space size="middle" wrap>
-            <span>账号管理</span>
-            <Typography.Text type="secondary">创建账号、维护角色、处置会话并清理停用账号</Typography.Text>
-            {summary && (
-              <Space size={4} wrap>
-                <Tag>总计 {summary.total}</Tag>
-                <Tag color="green">启用 {summary.active}</Tag>
-                <Tag>停用 {summary.inactive}</Tag>
-                <Tag color="red">管理员 {summary.admins}</Tag>
-                <Tag color="purple">研发只读 {summary.developers}</Tag>
-                <Tag color="cyan">公开注册 {summary.self_registered}</Tag>
-                <Tag color="purple">管理员创建 {summary.administrator_created}</Tag>
-                {summary.legacy > 0 && <Tag>历史账号 {summary.legacy}</Tag>}
-                {summary.pending_password_changes > 0 && (
-                  <Tag color="gold">待改密 {summary.pending_password_changes}</Tag>
-                )}
-                {summary.pending_password_recovery > 0 && (
-                  <Tag color="red">找回申请 {summary.pending_password_recovery}</Tag>
-                )}
-              </Space>
+        headerTitle={summary && (
+          <Space size={[4, 4]} wrap>
+            <Tag>总计 {summary.total}</Tag>
+            <Tag color="green">启用 {summary.active}</Tag>
+            <Tag>停用 {summary.inactive}</Tag>
+            <Tag color="red">管理员 {summary.admins}</Tag>
+            <Tag color="purple">研发只读 {summary.developers}</Tag>
+            <Tag color="cyan">公开注册 {summary.self_registered}</Tag>
+            <Tag color="purple">管理员创建 {summary.administrator_created}</Tag>
+            {summary.legacy > 0 && <Tag>历史账号 {summary.legacy}</Tag>}
+            {summary.pending_password_changes > 0 && (
+              <Tag color="gold">待改密 {summary.pending_password_changes}</Tag>
+            )}
+            {summary.pending_password_recovery > 0 && (
+              <Tag color="red">找回申请 {summary.pending_password_recovery}</Tag>
             )}
           </Space>
         )}
         toolBarRender={() => [
+          <ResourceRefresh key="refresh-accounts" {...resource} label="刷新账号列表" />,
           ...(selectedRowKeys.length > 0 ? [
             <Space key="bulk-security-actions" wrap>
               <Popconfirm
@@ -589,7 +572,7 @@ export function UsersPage() {
                   email: values.email?.trim() || '',
                 })
                 message.success('账号已创建；用户首次登录须修改初始密码')
-                actionRef.current?.reload()
+                refreshAccounts()
                 return true
               } catch (error) {
                 message.error(error instanceof Error ? error.message : '账号创建失败')
@@ -668,7 +651,7 @@ export function UsersPage() {
             })
             message.success('账号资料已更新')
             setProfileTarget(null)
-            actionRef.current?.reload()
+            refreshAccounts()
             return true
           } catch (error) {
             message.error(error instanceof Error ? error.message : '账号资料更新失败')
@@ -707,7 +690,7 @@ export function UsersPage() {
               result.login_failure_sources_cleared,
             ))
             setPasswordTarget(null)
-            actionRef.current?.reload()
+            refreshAccounts()
             return true
           } catch (error) {
             message.error(error instanceof Error ? error.message : '密码重置失败')

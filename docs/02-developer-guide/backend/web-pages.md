@@ -113,6 +113,7 @@ Backend 文档索引从 Markdown 取得标题、首段摘要、路径、分类�
 | 接口 | 权限 | 当前行为 |
 | --- | --- | --- |
 | `GET /api/admin/docs/status` | `cache:read` | 读取源码/HTML 数量、构建与搜索文件状态；会调用可能刷新缓存的索引查询 |
+| `GET /api/admin/publish/integrity` | `stats:read` | 发布巡检的文档项只读取构建入口和索引摘要。沿用源码签名校验与缓存更新规则 |
 | `POST /api/admin/index/docs/refresh` | `cache:refresh` | 重建 Backend 索引和状态，尝试写审计；不运行 VitePress、不部署网页 |
 
 认证和 Session 写入的 CSRF 前提见 [HTTP 认证](./authentication.md)。刷新 helper 的常规异常可转换为 `status=error`，路由仍以 JSON 返回而未设置非 200 状态，须检查业务字段；索引状态写入本身的异常也可能直接传播。`POST /api/admin/index/refresh-all` 包含 docs，而 Backend CLI 的 `--refresh-all-indexes` 不包含 docs。

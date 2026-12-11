@@ -113,13 +113,18 @@ export async function parseResponse<T>(response: Response, options: ResponseOpti
   return payload as T
 }
 
-export async function getJson<T>(url: string, signal?: AbortSignal, options: ResponseOptions = {}): Promise<T> {
-  const response = await fetch(url, {
+export async function getJson<T>(url: string, signal?: AbortSignal, options: ResponseOptions & { retryOnBadGateway?: boolean } = {}): Promise<T> {
+  const request = () => fetch(url, {
     credentials: 'same-origin',
     headers: { ...webClientHeader, Accept: 'application/json' },
     signal,
   })
-  return parseResponse<T>(response, options)
+  try {
+    return await parseResponse<T>(await request(), options)
+  } catch (error) {
+    if (!options.retryOnBadGateway || signal?.aborted || !(error instanceof ApiRequestError) || error.status !== 502) throw error
+    return parseResponse<T>(await request(), options)
+  }
 }
 
 export async function postJson<T = unknown>(

@@ -1,7 +1,9 @@
 import { Alert, App, Button, Card, Collapse, Descriptions, Form, Input, Space, Typography } from 'antd'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ResourceError, ResourceRefresh } from './ResourceRefresh'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getFeedbackHandling, saveFeedbackHandling } from '../services/admin'
-import type { FeedbackHandling, FeedbackHandlingValues } from '../types/admin'
+import type { FeedbackHandlingValues } from '../types/admin'
 import { feedbackBeijingTime } from '../utils/feedback'
 
 export function FeedbackHandlingCard({ feedbackId, canManage, onDirtyChange }: {
@@ -11,70 +13,75 @@ export function FeedbackHandlingCard({ feedbackId, canManage, onDirtyChange }: {
 }) {
   const { message, modal } = App.useApp()
   const [form] = Form.useForm<FeedbackHandlingValues>()
-  const [record, setRecord] = useState<FeedbackHandling | null>(null)
-  const [error, setError] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const saveInFlight = useRef(false)
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [reload, setReload] = useState(0)
+  const load = useCallback(async (signal: AbortSignal) => {
+    const result = await getFeedbackHandling(feedbackId, signal)
+    signal.throwIfAborted()
+    setDirty(false)
+    setSaveError('')
+    return result
+  }, [feedbackId])
+  const resource = useAsyncResource(true, load, { requestKey: feedbackId })
+  const record = resource.data
 
   useEffect(() => {
     onDirtyChange(dirty)
+    if (!dirty) return
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (dirty) { event.preventDefault(); event.returnValue = '' }
+      event.preventDefault()
+      event.returnValue = ''
     }
     window.addEventListener('beforeunload', beforeUnload)
     return () => { onDirtyChange(false); window.removeEventListener('beforeunload', beforeUnload) }
   }, [dirty, onDirtyChange])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    getFeedbackHandling(feedbackId, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
-      .then((value) => {
-        if (controller.signal.aborted) return
-        setRecord(value)
-        form.setFieldsValue(value)
-        setDirty(false)
-        setError('')
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '加载处理记录失败')
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
-  }, [feedbackId, form, reload])
+  useLayoutEffect(() => {
+    if (record && canManage) form.setFieldsValue(record)
+  }, [canManage, form, record])
 
   const reloadRecord = () => {
-    const load = () => { setLoading(true); setReload((value) => value + 1) }
+    if (saving || resource.loading) return
     if (dirty) {
-      modal.confirm({ title: '放弃未保存的处理记录并重新加载？', okText: '重新加载', cancelText: '继续编辑', onOk: load })
-    } else load()
+      modal.confirm({
+        title: '放弃未保存的处理记录并刷新？',
+        okText: '刷新',
+        cancelText: '继续编辑',
+        onOk: resource.reload,
+      })
+    } else resource.reload()
   }
 
   const save = async (values: FeedbackHandlingValues) => {
-    if (!record || saving) return
+    if (!record || resource.loading || saveInFlight.current) return
+    saveInFlight.current = true
     setSaving(true)
-    setError('')
+    setSaveError('')
     try {
       const result = await saveFeedbackHandling(feedbackId, values, record.revision)
-      setRecord(result)
-      form.setFieldsValue(result)
+      resource.updateData(() => result)
       setDirty(false)
       message.success(result.changed ? '处理记录已保存' : '处理记录没有变化')
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '保存失败，请重新加载核对后重试')
-    } finally { setSaving(false) }
+      setSaveError(reason instanceof Error ? reason.message : '保存失败，请刷新核对后重试')
+    } finally {
+      saveInFlight.current = false
+      setSaving(false)
+    }
   }
 
   return (
-    <Card size="small" title="内部处理记录" loading={loading}
-      extra={<Button type="link" size="small" disabled={saving || loading} onClick={reloadRecord}>重新加载</Button>}>
+    <Card size="small" title="内部处理记录" loading={resource.initialLoading}
+      extra={<ResourceRefresh {...resource} reload={reloadRecord} label="刷新处理记录" disabled={saving} />}>
       <Space direction="vertical" size="middle" className="wide-space">
-        {error && <Alert type="error" showIcon message={error} description="未保存的内容仍保留在表单中。" />}
+        <ResourceError {...resource} reload={reloadRecord} />
+        {saveError && <Alert type="error" showIcon message={saveError} description="未保存的内容仍保留在表单中。" />}
         {record && <>
           {canManage ? (
             <Form form={form} layout="vertical" onFinish={(values) => void save(values)}
-              onValuesChange={() => setDirty(true)} disabled={saving}>
+              onValuesChange={() => setDirty(true)} disabled={saving || resource.refreshing}>
               <Form.Item name="conclusion" label="处理结论" rules={[{ max: 4000 }]}>
                 <Input.TextArea rows={3} maxLength={4000} showCount placeholder="原因、采取的措施和处理结果" />
               </Form.Item>

@@ -358,27 +358,32 @@ def get_docs_index_snapshot(cache, *, refresh_if_missing: bool = False) -> dict[
     }
 
 
-def build_docs_status(cache=None) -> dict[str, object]:
+def build_docs_status(cache=None, *, summary_only: bool = False) -> dict[str, object]:
     source = docs_source_dir()
     dist = docs_dist_dir()
+    index = get_docs_index(cache, refresh_if_missing=True) if cache is not None else build_docs_index(source)
+    summary = dict(index.get("summary") or {})
+    source_exists = source.is_dir()
+    index_html = dist / "index.html"
+    built = index_html.is_file()
+    indexed_count = int(summary.get("total") or 0)
+    status = {
+        "entryUrl": DOCS_BASE_PATH,
+        "sourceExists": source_exists,
+        "built": built,
+        "indexedDocumentCount": indexed_count,
+        "indexUpdatedAt": index.get("cacheUpdatedAt") or index.get("generatedAt"),
+    }
+    if summary_only:
+        return status
 
     markdown_files = _source_markdown_files(source)
     html_files = list(dist.rglob("*.html")) if dist.is_dir() else []
     manifest = dist / "docs-manifest.json"
     search_index = dist / "docs-search-index.json"
-    index_html = dist / "index.html"
-
     build_files: list[Path] = [index_html, manifest, search_index]
     if not any(path.exists() for path in build_files):
         build_files = html_files
-    if cache is not None:
-        index = get_docs_index(cache, refresh_if_missing=True)
-    else:
-        index = build_docs_index(source)
-    summary = dict(index.get("summary") or {})
-    source_exists = source.is_dir()
-    built = index_html.is_file()
-    indexed_count = int(summary.get("total") or 0)
     search_ready = search_index.is_file()
 
     if not source_exists:
@@ -403,13 +408,11 @@ def build_docs_status(cache=None) -> dict[str, object]:
         action_hint = ""
 
     return {
+        **status,
         "basePath": DOCS_BASE_PATH,
-        "entryUrl": DOCS_BASE_PATH,
         "redirectUrl": DOCS_REDIRECT_PATH,
         "sourcePath": str(source),
         "distPath": str(dist),
-        "sourceExists": source_exists,
-        "built": built,
         "healthStatus": health_status,
         "healthMessage": health_message,
         "actionHint": action_hint,
@@ -423,8 +426,6 @@ def build_docs_status(cache=None) -> dict[str, object]:
         "searchIndexExists": search_index.is_file(),
         "searchIndexSizeBytes": search_index.stat().st_size if search_index.is_file() else 0,
         "indexCached": bool(index.get("cacheHit")),
-        "indexedDocumentCount": indexed_count,
-        "indexUpdatedAt": index.get("cacheUpdatedAt") or index.get("generatedAt"),
         "categoryCounts": summary.get("categoryCounts") or {},
         "localeCounts": summary.get("localeCounts") or {},
         "recentDocuments": index.get("recent") or [],
