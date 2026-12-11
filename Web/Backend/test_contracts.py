@@ -2323,6 +2323,24 @@ class AdminApiContracts(ContractTestBase):
                     self.assertIn("admin:access", payload["permissions"])
                     self.assertTrue(payload["can_access_admin"])
 
+    def test_current_user_sessions_can_be_listed_while_another_writer_is_active(self):
+        from services.auth_service import create_user
+        from services.session_service import create_user_session, list_user_sessions
+
+        cache = marketplace_app._cache
+        user, error = create_user(cache, "session-list-fixture", "correct-horse-1")
+        self.assertIsNone(error)
+        active_id = create_user_session(cache, user["id"], auth_version=user["auth_version"], ip_address="127.0.0.1", user_agent="Fixture Browser")
+
+        writer = cache.get_db()
+        try:
+            writer.execute("BEGIN IMMEDIATE")
+            with mock.patch.object(cache, "get_db", side_effect=AssertionError("list acquired a write connection")):
+                sessions = list_user_sessions(cache, user["id"], current_session_id=active_id)
+            self.assertEqual([(item["id"], item["is_current"]) for item in sessions], [(active_id, True)])
+        finally:
+            writer.close()
+
     def test_user_can_inspect_and_revoke_individual_login_sessions(self):
         from services.auth_service import create_user
 

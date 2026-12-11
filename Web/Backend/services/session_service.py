@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import secrets
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -125,29 +126,30 @@ def list_user_sessions(
     current_session_id: str,
 ) -> list[dict[str, Any]]:
     """List active sessions, lazily revoking rows from an older auth version."""
-    db = cache.get_db()
-    try:
-        now = _now_iso()
-        db.execute(
-            """UPDATE user_sessions
-               SET revoked_at = ?, revoke_reason = 'authentication_changed'
-               WHERE user_id = ? AND revoked_at IS NULL
-                 AND auth_version != COALESCE(
-                     (SELECT auth_version FROM users WHERE id = ?), -1
-                 )""",
-            (now, user_id, user_id),
-        )
-        rows = db.execute(
-            """SELECT * FROM user_sessions
-               WHERE user_id = ? AND revoked_at IS NULL
-               ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END,
-                        last_seen_at DESC, created_at DESC""",
-            (user_id, current_session_id),
-        ).fetchall()
-        db.commit()
-        return [_session_payload(row, current_session_id) for row in rows]
-    finally:
-        db.close()
+    active_query = """SELECT id, ip_address, user_agent, created_at, last_seen_at,
+                             auth_version != COALESCE(
+                                 (SELECT auth_version FROM users WHERE id = ?), -1
+                             ) AS authentication_changed
+                      FROM user_sessions
+                      WHERE user_id = ? AND revoked_at IS NULL
+                      ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END,
+                               last_seen_at DESC, created_at DESC"""
+    arguments = (user_id, user_id, current_session_id)
+    with closing(cache.get_read_db()) as db:
+        rows = db.execute(active_query, arguments).fetchall()
+    if any(row["authentication_changed"] for row in rows):
+        with closing(cache.get_db()) as db, db:
+            db.execute(
+                """UPDATE user_sessions
+                   SET revoked_at = ?, revoke_reason = 'authentication_changed'
+                   WHERE user_id = ? AND revoked_at IS NULL
+                     AND auth_version != COALESCE(
+                         (SELECT auth_version FROM users WHERE id = ?), -1
+                     )""",
+                (_now_iso(), user_id, user_id),
+            )
+            rows = db.execute(active_query, arguments).fetchall()
+    return [_session_payload(row, current_session_id) for row in rows]
 
 
 def revoke_user_session(

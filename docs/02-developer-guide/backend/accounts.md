@@ -70,7 +70,7 @@ PUT必须给字符串数组 `permissions`，可给由64个小写十六进制字�
 
 用户分页查询的 `q` 最多100字符；role为admin/developer/user，status为active/inactive，origin为三种账号来源，password_state为pending/ready，recovery_state为pending/none。排序只允许username、display_name、email、role、account_origin、is_active、active_session_count、created_at、last_login_at、password_recovery_requested_at；方向asc/desc，默认desc，limit默认20且1–100，offset非负。不是接受任意SQL排序表达式。
 
-账号列表和待处理恢复读取先检查到期申请，有到期记录时才用写事务结案。用户分页的条目、总数和全局摘要来自同一次 SQLite 只读事务。当前会话的前置校验仍可能更新活动信息，Session 列表也会撤销旧 `auth_version` 的记录。“活跃 Session 数”统计未撤销且版本匹配的记录。
+账号列表和待处理恢复读取先检查到期申请，有到期记录时才用写事务结案。用户分页的条目、总数和全局摘要来自同一次 SQLite 只读事务。Session 列表先以只读连接取得会话，发现未撤销的旧 `auth_version` 记录时才用事务重查并撤销。当前会话的前置校验仍可能更新活动信息。“活跃 Session 数”统计未撤销且版本匹配的记录。
 
 ## 密码与Session状态转换
 

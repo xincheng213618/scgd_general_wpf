@@ -40,6 +40,7 @@ interface ConfigurableTableProps<T extends object> extends Pick<TableProps<T>, '
   columns: ConfigurableColumn<T>[]
   actions?: ReactNode
   children?: ReactNode
+  pagination?: TableProps<T>['pagination']
 }
 
 const densities = [
@@ -55,7 +56,9 @@ const pinOptions = [
 ]
 const pinOrder: Record<Pin, number> = { left: 0, none: 1, right: 2 }
 
-export function ConfigurableTable<T extends object>({ title, columns, actions, children, ...tableProps }: ConfigurableTableProps<T>) {
+export function ConfigurableTable<T extends object>({
+  title, columns, actions, children, pagination = false, ...tableProps
+}: ConfigurableTableProps<T>) {
   const { token } = theme.useToken()
   const region = useRef<HTMLElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
@@ -154,7 +157,7 @@ export function ConfigurableTable<T extends object>({ title, columns, actions, c
           </Flex>
           {fullscreenError && <Alert showIcon type="error" message={fullscreenError} style={{ margin: token.marginSM }} />}
           {shown.length > 0 ? (
-            <Table {...tableProps} columns={shown} size={density} pagination={false} />
+            <Table {...tableProps} columns={shown} size={density} pagination={pagination} />
           ) : (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请在列设置中选择要显示的列" />
           )}

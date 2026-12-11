@@ -2375,10 +2375,12 @@ def revoke_api_key(key_id: int):
 
 @admin_api.route("/api-keys/<int:key_id>/rotate", methods=["POST"])
 def rotate_api_key(key_id: int):
-    from services.api_key_service import rotate_api_key as _rotate_key
+    from services.api_key_service import ApiKeyAlreadyRevoked, rotate_api_key as _rotate_key
     ctx = _get_ctx()
     try:
         result = _rotate_key(ctx.cache, key_id, created_by=_actor_id())
+    except ApiKeyAlreadyRevoked:
+        return jsonify({"error": "Key already revoked", "code": "api_key_already_revoked"}), 409
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     if not result:

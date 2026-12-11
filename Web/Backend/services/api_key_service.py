@@ -15,6 +15,7 @@ import hmac
 import secrets
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from sqlite3 import Connection
 from typing import Any
 
 from db_cache import CacheManager
@@ -51,6 +52,10 @@ _PUBLIC_KEY_COLUMNS = (
     "id, name, description, key_prefix, scopes, created_by, created_at, expires_at, "
     "last_used_at, revoked_at, is_active"
 )
+
+
+class ApiKeyAlreadyRevoked(Exception):
+    """The original key has already been revoked or replaced."""
 
 
 def list_api_key_scope_definitions() -> list[dict[str, str]]:
@@ -153,11 +158,11 @@ def _refresh_last_used_at(db, row, now: datetime) -> str | None:
 
 
 def _generate_key() -> tuple[str, str, str]:
-    """Generate an API key. Returns (full_key, prefix, secret)."""
+    """Generate an API key and hash its secret before opening a write transaction."""
     prefix = secrets.token_hex(4)  # 8 chars
     secret = secrets.token_hex(16)  # 32 chars
     full_key = f"{KEY_PREFIX}_{prefix}_{secret}"
-    return full_key, prefix, secret
+    return full_key, prefix, _hash_secret(secret)
 
 
 def _hash_secret(secret: str) -> str:
@@ -179,6 +184,45 @@ def _verify_secret(secret: str, key_hash: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(secret.encode("utf-8")).hexdigest(), key_hash)
 
 
+def _validate_new_key_expiry(expires_at: str | None, current: datetime) -> str | None:
+    normalized_expiry = normalize_api_key_expiry(expires_at)
+    if normalized_expiry is not None and datetime.fromisoformat(normalized_expiry) <= current:
+        raise ValueError("expires_at must be in the future")
+    return normalized_expiry
+
+
+def _insert_api_key(
+    db: Connection,
+    *,
+    name: str,
+    description: str,
+    scopes: str,
+    created_by: str,
+    expires_at: str | None,
+    created_at: str,
+    key_material: tuple[str, str, str],
+) -> dict[str, Any]:
+    full_key, prefix, key_hash = key_material
+    cursor = db.execute(
+        """INSERT INTO api_keys (name, description, key_prefix, key_hash, scopes,
+                                 created_by, created_at, expires_at, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+        (name, description, prefix, key_hash, scopes, created_by, created_at, expires_at),
+    )
+    return {
+        "id": cursor.lastrowid,
+        "name": name,
+        "description": description,
+        "key": full_key,  # Only returned once!
+        "key_prefix": prefix,
+        "scopes": scopes,
+        "created_by": created_by,
+        "created_at": created_at,
+        "expires_at": expires_at,
+        "status": "active",
+    }
+
+
 def create_api_key(
     cache: CacheManager,
     *,
@@ -189,42 +233,14 @@ def create_api_key(
     expires_at: str | None = None,
 ) -> dict[str, Any]:
     """Create a new API key. Returns dict with full_key (shown only once)."""
-    normalized_expiry = normalize_api_key_expiry(expires_at)
     current = _utc_now()
-    if (
-        normalized_expiry is not None
-        and datetime.fromisoformat(normalized_expiry) <= current
-    ):
-        raise ValueError("expires_at must be in the future")
-    full_key, prefix, secret = _generate_key()
-    key_hash = _hash_secret(secret)
-    now = current.isoformat()
-
-    db = cache.get_db()
-    try:
-        cursor = db.execute(
-            """INSERT INTO api_keys (name, description, key_prefix, key_hash, scopes,
-                                     created_by, created_at, expires_at, is_active)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)""",
-            (name, description, prefix, key_hash, scopes, created_by, now, normalized_expiry),
+    normalized_expiry = _validate_new_key_expiry(expires_at, current)
+    key_material = _generate_key()
+    with closing(cache.get_db()) as db, db:
+        return _insert_api_key(
+            db, name=name, description=description, scopes=scopes, created_by=created_by,
+            expires_at=normalized_expiry, created_at=current.isoformat(), key_material=key_material,
         )
-        key_id = cursor.lastrowid
-        db.commit()
-    finally:
-        db.close()
-
-    return {
-        "id": key_id,
-        "name": name,
-        "description": description,
-        "key": full_key,  # Only returned once!
-        "key_prefix": prefix,
-        "scopes": scopes,
-        "created_by": created_by,
-        "created_at": now,
-        "expires_at": normalized_expiry,
-        "status": "active",
-    }
 
 
 def verify_api_key(
@@ -306,27 +322,38 @@ def rotate_api_key(
     *,
     created_by: str = "",
 ) -> dict[str, Any] | None:
-    """Rotate an API key: revoke old, create new with same name/scopes."""
-    db = cache.get_db()
-    try:
-        row = db.execute("SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone()
-        if not row:
+    """Replace the key once, preserving its metadata and expiry."""
+    select_key = f"SELECT {_PUBLIC_KEY_COLUMNS} FROM api_keys WHERE id = ?"
+    with closing(cache.get_read_db()) as db:
+        row = db.execute(select_key, (key_id,)).fetchone()
+    if row is None:
+        return None
+    if row["is_active"] != 1 or row["revoked_at"]:
+        raise ApiKeyAlreadyRevoked()
+    _validate_new_key_expiry(row["expires_at"], _utc_now())
+    key_material = _generate_key()
+
+    with closing(cache.get_db()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(select_key, (key_id,)).fetchone()
+        if row is None:
             return None
-    finally:
-        db.close()
-
-    # Revoke old key
-    revoke_api_key(cache, key_id)
-
-    # Create new key with same settings
-    return create_api_key(
-        cache,
-        name=row["name"],
-        description=row["description"] or "",
-        scopes=row["scopes"] or "",
-        created_by=created_by or row["created_by"] or "",
-        expires_at=row["expires_at"],
-    )
+        current = _utc_now()
+        now = current.isoformat()
+        revoked = db.execute(
+            """UPDATE api_keys SET is_active = 0, revoked_at = ?
+               WHERE id = ? AND is_active = 1 AND COALESCE(revoked_at, '') = ''""",
+            (now, key_id),
+        )
+        if revoked.rowcount != 1:
+            raise ApiKeyAlreadyRevoked()
+        return _insert_api_key(
+            db,
+            name=row["name"], description=row["description"] or "", scopes=row["scopes"] or "",
+            created_by=created_by or row["created_by"] or "",
+            expires_at=_validate_new_key_expiry(row["expires_at"], current),
+            created_at=now, key_material=key_material,
+        )
 
 
 def list_api_keys(cache: CacheManager) -> list[dict[str, Any]]:

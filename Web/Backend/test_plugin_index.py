@@ -10,9 +10,11 @@ import sqlite3
 import tempfile
 import unittest
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 import app as marketplace_app
@@ -1506,18 +1508,78 @@ class PluginIndexTests(unittest.TestCase):
         create_resp = self.client.post(
             "/api/admin/api-keys",
             headers=self._auth_headers(),
-            json={"name": "Rotate Key", "scopes": "cache:read"},
+            json={"name": "Rotate Key", "description": "Keep this", "scopes": "cache:read"},
         )
-        key_id = create_resp.get_json()["id"]
+        original = create_resp.get_json()
+        key_id = original["id"]
+        rotate_path = f"/api/admin/api-keys/{key_id}/rotate"
 
-        response = self.client.post(
-            f"/api/admin/api-keys/{key_id}/rotate",
-            headers=self._auth_headers(),
-        )
+        response = self.client.post(rotate_path, headers=self._auth_headers())
         self.assertEqual(response.status_code, 201)
         new_key = response.get_json()
         self.assertTrue(new_key["key"].startswith("cvmp_"))
         self.assertNotEqual(new_key["id"], key_id)
+        for field in ("name", "description", "scopes", "expires_at"):
+            self.assertEqual(new_key[field], original[field])
+        already_rotated = self.client.post(rotate_path, headers=self._auth_headers())
+        self.assertEqual(already_rotated.status_code, 409)
+        self.assertEqual(already_rotated.json["code"], "api_key_already_revoked")
+        self.assertEqual(self.client.post(f"/api/admin/api-keys/{key_id + 100}/rotate", headers=self._auth_headers()).status_code, 404)
+        keys = self.client.get("/api/admin/api-keys", headers=self._auth_headers()).json
+        self.assertEqual({row["id"]: row["status"] for row in keys}, {key_id: "revoked", new_key["id"]: "active"})
+        self.assertTrue(all("key" not in row and "key_hash" not in row for row in keys))
+        with closing(self.cache.get_read_db()) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'api_key_rotate'").fetchone()[0], 1)
+
+    def test_failed_rotation_keeps_original_key_and_expiry(self):
+        from services.api_key_service import create_api_key, rotate_api_key, verify_api_key
+
+        original = create_api_key(self.cache, name="Original Key", scopes="stats:read")
+        key_id = original["id"]
+        with patch("services.api_key_service._hash_secret", side_effect=OSError("fixture hash failure")):
+            with self.assertRaises(OSError):
+                rotate_api_key(self.cache, key_id)
+        self.assertIsNotNone(verify_api_key(self.cache, original["key"], required_scopes=["stats:read"]))
+
+        with patch("services.api_key_service._generate_key", return_value=("fixture", original["key_prefix"], "fixture")):
+            with self.assertRaises(sqlite3.IntegrityError):
+                rotate_api_key(self.cache, key_id)
+        self.assertIsNotNone(verify_api_key(self.cache, original["key"], required_scopes=["stats:read"]))
+
+        with closing(self.cache.get_db()) as db, db:
+            db.execute("UPDATE api_keys SET expires_at = '2000-01-01T00:00:00+00:00' WHERE id = ?", (key_id,))
+        expired = self.client.post(f"/api/admin/api-keys/{key_id}/rotate", headers=self._auth_headers())
+        self.assertEqual(expired.status_code, 400)
+        self.assertEqual(expired.json["error"], "expires_at must be in the future")
+        with closing(self.cache.get_read_db()) as db:
+            rows = db.execute("SELECT id, is_active, revoked_at FROM api_keys").fetchall()
+            self.assertEqual([tuple(row) for row in rows], [(key_id, 1, None)])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'api_key_rotate'").fetchone()[0], 0)
+
+    def test_concurrent_rotation_replaces_same_key_once(self):
+        from services import api_key_service
+
+        old_key = api_key_service.create_api_key(self.cache, name="Concurrent Key", scopes="stats:read")
+        arrive_before_write = Barrier(2)
+        hash_secret = api_key_service._hash_secret
+
+        def synchronized_hash(secret):
+            arrive_before_write.wait(timeout=5)
+            return hash_secret(secret)
+
+        def rotate():
+            try:
+                return api_key_service.rotate_api_key(self.cache, old_key["id"])
+            except api_key_service.ApiKeyAlreadyRevoked:
+                return None
+
+        with patch.object(api_key_service, "_hash_secret", side_effect=synchronized_hash), ThreadPoolExecutor(max_workers=2) as pool:
+            results = [pool.submit(rotate) for _ in range(2)]
+            replacements = [result for future in results if (result := future.result(timeout=10)) is not None]
+        self.assertEqual(len(replacements), 1)
+        self.assertIsNone(api_key_service.verify_api_key(self.cache, old_key["key"]))
+        self.assertIsNotNone(api_key_service.verify_api_key(self.cache, replacements[0]["key"]))
+        self.assertEqual([key["status"] for key in api_key_service.list_api_keys(self.cache)], ["active", "revoked"])
 
     def test_api_key_usage(self):
         create_resp = self.client.post(

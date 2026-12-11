@@ -57,7 +57,7 @@ API key权威目录由 `GET /api/admin/api-keys/scopes` 返回：包括 `admin:*
 | `GET /api/admin/api-keys` | 列出公开元数据和有效状态；数据库不可读时返回 503 |
 | `POST /api/admin/api-keys` | 创建key，成功201；完整明文只在创建响应给出 |
 | `POST /api/admin/api-keys/<id>/revoke` | 将active标记关闭并写revoked_at；不存在或已撤销为404 |
-| `POST /api/admin/api-keys/<id>/rotate` | 撤销旧key再创建新key，成功201；不是原ID原secret的就地更新 |
+| `POST /api/admin/api-keys/<id>/rotate` | 在同一事务中创建新 key 并撤销旧 key，成功 201；已撤销返回 409 |
 | `GET /api/admin/api-keys/<id>/usage` | 同一只读事务返回公开元数据和最近的审计操作；编号不存在返回 404，读取失败返回 503 |
 
 新生成key格式为 `cvmp_<8个十六进制字符的prefix>_<32个十六进制字符的secret>`；数据库保留prefix与secret hash，不保存可再次取回的完整明文。`created_by` 是元数据，不是随数据库用户Session/角色变更自动失效的账号绑定；key状态、scope与账号Session是独立控制面。
@@ -70,11 +70,11 @@ HTTP创建要求非空name，scopes可用逗号字符串或字符串数组，拒
 
 usage以key prefix身份（兼容旧数字ID身份）筛审计，返回action、target、detail和时间，不返回该接口活动行的IP/User-Agent；默认最近20项。list/usage不暴露key_hash，但也不能假设最近审计写活动就是完整读取流水。
 
-### rotate不是续期，也不是原子替换
+### 轮换的有效期与事务边界
 
-`rotate_api_key` 先读取旧记录，调用独立提交的 `revoke_api_key`，再用原name、description、scopes和 **原expires_at** 创建新记录。description被保留，但不会从轮换时重新获得90天；轮换一个即将到期的key，新key也很快到期。
+`rotate_api_key` 为新 key 分配 ID，继承原名称、说明、权限和到期时间。事务在确认旧 key 仍有效后写入新记录并提交撤销。新记录写入失败时回滚，同一旧 key 的并发轮换最多成功一次。
 
-到期记录可以被找到，但新建校验会拒绝已过去的expires_at：此时旧key可能已提交撤销，再返回400。无此key为404，其它创建/数据库失败也没有恢复旧key的补偿步骤；重复轮换也不是幂等地重取同一个新secret。HTTP错误不能证明旧key仍有效。应分别核对旧key状态与是否取得新key，不在结果不明时盲目轮换。
+已到期或到期时间无效返回 400，无此 key 返回 404，已撤销返回 409 `api_key_already_revoked`。收到失败响应后可读取列表核对旧 key 状态。
 
 创建/轮换成功持久化后还要写审计并发送只出现一次的明文响应；后续失败或响应丢失不能用列表恢复secret，也不代表数据库未产生新记录。本页记录代码顺序，不声称已经做过生产故障注入。
 
@@ -109,4 +109,4 @@ Origin比较来自 `request.host_url`，按解析出的scheme/hostname/port元�
 
 用目标部署的浏览器、代理和调用客户端核对凭据方式、同源写请求及权限结果。
 
-任意Authorization与Session优先级组合、来源header冲突、轮换已撤销后创建失败、响应丢失和旧cookie撤销失败等分支需要专门的回归、多进程和反向代理验证。修正这些契约时须补相应故障与身份组合测试，不能只复用正常登录成功作为证明。
+任意 Authorization 与 Session 优先级组合、来源 header 冲突、轮换写入失败与并发提交、响应丢失和旧 cookie 撤销失败等分支需要专门的回归、多进程和反向代理验证。
