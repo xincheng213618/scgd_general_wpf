@@ -133,7 +133,7 @@ public sealed class DownloadInfrastructureTests : IDisposable
             foreach (string column in new[] { "ExpectedSha256", "DownloadDirectory", "WorkingPath", "ContentSha256" })
                 legacyDb.Ado.ExecuteCommand($"ALTER TABLE DownloadEntry DROP COLUMN {column}");
         store.Initialize();
-        var migrated = Assert.Single(store.GetAllEntries());
+        var migrated = Assert.Single(store.GetEntries(store.GetRecordIds(completedOnly: false)));
         Assert.Equal(entry.Id, migrated.Id);
         Assert.Equal(entry.SavePath, migrated.SavePath);
         Assert.Equal((int)DownloadStatus.Paused, migrated.Status);

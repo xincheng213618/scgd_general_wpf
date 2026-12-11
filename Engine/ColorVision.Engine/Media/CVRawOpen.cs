@@ -281,23 +281,6 @@ namespace ColorVision.Engine.Media
             }
         }
 
-        internal (int Channels, PoiMeasurementResult[] Results) CalculatePoi(IReadOnlyList<PoiMeasurementPoint> points, bool preserveNonPositiveValues)
-        {
-            PoiMeasurementBuffer buffer = GetMeasurementBuffer();
-            return (buffer.Channels, preserveNonPositiveValues
-                ? PoiMeasurementService.CalculateRaw(buffer, points)
-                : PoiMeasurementService.Calculate(buffer, points));
-        }
-
-        private PoiMeasurementBuffer GetMeasurementBuffer()
-        {
-            lock (_bufferSync)
-            {
-                return _measurementBuffer
-                    ?? throw new InvalidOperationException("当前 CVCIE 视图没有可用的测量缓冲区。");
-            }
-        }
-
         public ValueTask<AlgorithmImageBuffer?> AcquireLuminanceAsync(double dpiX, double dpiY, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

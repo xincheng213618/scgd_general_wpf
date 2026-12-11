@@ -366,22 +366,6 @@ namespace ColorVision.Copilot
             CopilotAgentMode mode,
             DateTimeOffset? enqueuedAtUtc,
             Func<CopilotHostedAgentRun, Task> operation,
-            out CopilotHostedAgentRun? run) =>
-            TryRestoreQueuedFollowUp(
-                runId,
-                conversationId,
-                mode,
-                enqueuedAtUtc,
-                operation,
-                allowAutomaticDispatch: true,
-                out run);
-
-        internal bool TryRestoreQueuedFollowUp(
-            string runId,
-            string conversationId,
-            CopilotAgentMode mode,
-            DateTimeOffset? enqueuedAtUtc,
-            Func<CopilotHostedAgentRun, Task> operation,
             bool allowAutomaticDispatch,
             out CopilotHostedAgentRun? run) =>
             TryRestoreQueuedFollowUp(
@@ -392,22 +376,6 @@ namespace ColorVision.Copilot
                 operation,
                 isLocalCommand: false,
                 allowAutomaticDispatch,
-                out run);
-
-        internal bool TryRestoreQueuedLocalCommand(
-            string runId,
-            string conversationId,
-            CopilotAgentMode mode,
-            DateTimeOffset? enqueuedAtUtc,
-            Func<CopilotHostedAgentRun, Task> operation,
-            out CopilotHostedAgentRun? run) =>
-            TryRestoreQueuedLocalCommand(
-                runId,
-                conversationId,
-                mode,
-                enqueuedAtUtc,
-                operation,
-                allowAutomaticDispatch: true,
                 out run);
 
         internal bool TryRestoreQueuedLocalCommand(

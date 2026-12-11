@@ -185,7 +185,8 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             await Open().WaitAsync(TimeSpan.FromSeconds(10));
             PoiMeasurementBuffer buffer = await WpfTestHost.Invoke(() => opener.PrepareMeasurementAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Same(buffer, await WpfTestHost.Invoke(() => opener.PrepareMeasurementAsync().AsTask()));
-            PoiMeasurementResult point = WpfTestHost.Invoke(() => opener.CalculatePoi([new(1, 0, 1, 1, PoiMeasurementShape.Point)], true).Results[0]);
+            PoiMeasurementResult point = WpfTestHost.Invoke(() => PoiMeasurementService.CalculateRaw(
+                buffer, [new(1, 0, 1, 1, PoiMeasurementShape.Point)])[0]);
             Assert.Equal((2f, 6f, 10f), (point.X, point.Y, point.Z));
         }
         finally
@@ -234,8 +235,9 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 WpfTestHost.Invoke(() => Assert.NotSame(before, view!.ViewBitmapSource));
                 await WpfTestHost.Invoke(() => controller.SelectLayerAsync(initial)).WaitAsync(TimeSpan.FromSeconds(10));
             }
-            if (measurementWasLoaded)
-                await WpfTestHost.Invoke(() => opener.PrepareMeasurementAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(10));
+            PoiMeasurementBuffer? originalMeasurements = measurementWasLoaded
+                ? await WpfTestHost.Invoke(() => opener.PrepareMeasurementAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(10))
+                : null;
             var old = WpfTestHost.Invoke(() =>
             {
                 var profile = view!.EditorContext.ProcessingContext.ProfileMeasurementSources!.Single(option => option.Name == "CIE XYZ");
@@ -247,9 +249,11 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             Assert.Equal(originalRevision.Length, new FileInfo(path).Length);
 
             PoiMeasurementPoint[] points = [new(1, 0, 1, 1, PoiMeasurementShape.Point)];
-            if (measurementWasLoaded)
+            if (originalMeasurements != null)
             {
-                PoiMeasurementResult original = WpfTestHost.Invoke(() => opener.CalculatePoi(points, true).Results[0]);
+                PoiMeasurementBuffer retained = await WpfTestHost.Invoke(() => opener.PrepareMeasurementAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.Same(originalMeasurements, retained);
+                PoiMeasurementResult original = WpfTestHost.Invoke(() => PoiMeasurementService.CalculateRaw(retained, points)[0]);
                 Assert.Equal((2f, 6f, 10f), (original.X, original.Y, original.Z));
             }
             else
@@ -265,8 +269,8 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             });
 
             await Open().WaitAsync(TimeSpan.FromSeconds(10));
-            await WpfTestHost.Invoke(() => opener.PrepareMeasurementAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(10));
-            PoiMeasurementResult point = WpfTestHost.Invoke(() => opener.CalculatePoi(points, true).Results[0]);
+            PoiMeasurementBuffer reopened = await WpfTestHost.Invoke(() => opener.PrepareMeasurementAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(10));
+            PoiMeasurementResult point = WpfTestHost.Invoke(() => PoiMeasurementService.CalculateRaw(reopened, points)[0]);
             Assert.Equal((102f, 106f, 110f), (point.X, point.Y, point.Z));
         }
         finally

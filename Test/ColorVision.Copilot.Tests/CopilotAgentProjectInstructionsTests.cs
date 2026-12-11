@@ -878,7 +878,7 @@ public sealed class CopilotAgentProjectInstructionsTests
     [Fact]
     public void UnsupportedOrDisabledWebSearchFailsClosedWithoutBlockingExplicitUrlFetch()
     {
-        var registry = new CopilotToolRegistry(CopilotToolRegistry.CreateDefaultTools());
+        var registry = new CopilotToolRegistry(CopilotToolRegistry.CreateBuiltInCatalogTools());
         foreach (var configuredMode in new[]
         {
             CopilotCodexWebSearchMode.Disabled,
@@ -943,7 +943,7 @@ public sealed class CopilotAgentProjectInstructionsTests
     [Fact]
     public void LiveOrUnspecifiedWebSearchPreservesIntentGatedSearchTools()
     {
-        var registry = new CopilotToolRegistry(CopilotToolRegistry.CreateDefaultTools());
+        var registry = new CopilotToolRegistry(CopilotToolRegistry.CreateBuiltInCatalogTools());
         foreach (var configuredMode in new[]
         {
             CopilotCodexWebSearchMode.Unspecified,

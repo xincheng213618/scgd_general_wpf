@@ -1,8 +1,11 @@
 using ColorVision.Core;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Documents;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortion;
+using ColorVision.ImageEditor.Presentation;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -198,7 +201,7 @@ public sealed class AlgorithmResultOverlayTests
             ContentMatrix = Matrix.Identity
         };
         DrawEditorContext drawContext = new(canvas, zoombox);
-        Guid documentId = Guid.NewGuid();
+        ImageDocument document = new(canvas.Dispatcher);
         ImageProcessingContext imageContext = new(
             new ImageViewConfig(),
             canvas,
@@ -206,11 +209,11 @@ public sealed class AlgorithmResultOverlayTests
             new ImageProcessingContextBinding
             {
                 IsInitialized = () => false,
-                GetDocumentInstanceId = () => documentId,
-                IsDisposed = () => false,
-                GetImageRevision = () => 0,
+                GetDocumentInstanceId = () => document.Id,
+                IsDisposed = () => document.IsDisposed,
+                GetImageRevision = () => document.Revision,
                 AcquireImageFrame = () => null,
-                IsCurrentImageRevision = _ => true,
+                IsCurrentImageRevision = document.IsCurrent,
                 NotifySourcePixelsChanged = () => { },
                 CommitSourcePixels = _ => { },
                 GetViewBitmapSource = () => null,
@@ -218,7 +221,7 @@ public sealed class AlgorithmResultOverlayTests
                 GetSelectedLayerSourceChannelIndex = () => -1,
                 SetImageSource = _ => { },
                 UpdateZoomAndScale = () => { }
-            });
+            }, ImageAlgorithmPlatform.Runtime, new ImagePresentation(document, canvas));
         drawContext.ProcessingContext = imageContext;
         return (imageContext, drawContext, canvas);
     }

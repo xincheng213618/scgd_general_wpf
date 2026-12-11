@@ -69,21 +69,6 @@ internal sealed class FlowMeasurementBatch(string serialNumber, int batchId, str
         && string.Equals(batch.Code, currentSerialNumber, StringComparison.Ordinal)
         && MatchesIdentity(currentSerialNumber);
 
-    public static int? ResolveId(CVStartCFC action, Func<string, int?>? lookup = null)
-    {
-        if (action.RuntimeResources.TryGet<FlowMeasurementBatch>(ResourceKey, out var batch))
-        {
-            if (!string.Equals(batch.ConnectionString, MySqlControl.GetConnectionString(), StringComparison.Ordinal)) return null;
-            bool matches = batch.MatchesIdentity(action.SerialNumber);
-            if (batch.Endpoint is { } endpoint)
-                return endpoint.IsCurrent && matches ? batch.Id : null;
-            if (matches) return batch.Id;
-        }
-
-        lookup ??= static serialNumber => BatchResultMasterDao.Instance.GetByNameOrCode(serialNumber)?.Id;
-        return lookup(action.SerialNumber);
-    }
-
     internal static int? ResolveId(CVStartCFC action, MySqlConnectedEndpoint endpoint, Func<string, int?> lookup)
     {
         if (action.RuntimeResources.TryGet<FlowMeasurementBatch>(ResourceKey, out var batch))

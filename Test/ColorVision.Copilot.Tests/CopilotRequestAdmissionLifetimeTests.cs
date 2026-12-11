@@ -475,9 +475,10 @@ public sealed class CopilotRequestAdmissionLifetimeTests
             Assert.Equal(originalMessages, conversation.Messages.ToArray());
             Assert.Equal(1, conversation.CompactionUsage?.RequestCount);
             Assert.Equal(110, conversation.CompactionUsage?.Usage.TotalTokens);
-            var outbound = CopilotConversationRequestBuilder.BuildChatHistory(
+            var outbound = CopilotConversationRequestBuilder.BuildChatHistoryAsync(
                 CopilotConversationRequestBuilder.CaptureHistorySnapshot(conversation),
-                "Continue the task.", attachments: null, limits, includeAttachmentContext: false);
+                "Continue the task.", attachments: null, limits, includeAttachmentContext: false, CancellationToken.None)
+                .GetAwaiter().GetResult();
             if (applied)
             {
                 Assert.NotNull(conversation.Compaction);

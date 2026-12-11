@@ -41,7 +41,7 @@ public sealed class CopilotIntentEvaluationTests(ITestOutputHelper output)
         Assert.Empty(samples.Where(sample => sample.Needs.Intersect(sample.Forbids).Any()).Select(sample => sample.Id));
 
         // A renamed tool must fail here rather than quietly turn into a "missing tool" mismatch.
-        var registered = CopilotToolRegistry.CreateDefaultTools().Select(tool => tool.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var registered = CopilotToolRegistry.CreateBuiltInCatalogTools().Select(tool => tool.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var tool in Enum.GetValues<CopilotIntentTool>())
             Assert.All(ToolNames[tool], name => Assert.Contains(name, registered));
     }
@@ -50,7 +50,7 @@ public sealed class CopilotIntentEvaluationTests(ITestOutputHelper output)
     public void ReportsCurrentPolicyAgainstSamples()
     {
         var root = Path.GetTempPath();
-        var registry = new CopilotToolRegistry(CopilotToolRegistry.CreateDefaultTools());
+        var registry = new CopilotToolRegistry(CopilotToolRegistry.CreateBuiltInCatalogTools());
         var results = CopilotIntentSamples.All.Select(sample => Evaluate(sample, registry, root)).ToArray();
 
         var report = BuildReport(results);

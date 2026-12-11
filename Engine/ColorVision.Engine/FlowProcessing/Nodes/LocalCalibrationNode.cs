@@ -119,9 +119,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
         protected override string GetCompactSummaryValue() => CompactValueOrDash(CalibTempName);
 
-        private protected LocalCalibrationExecution ExecuteCalibration(CVStartCFC action, bool useInputColor)
-            => ExecuteCalibrationCore(action, useInputColor, LocalFlowResultPersistence.ResolveEndpoint(action));
-
         private protected LocalCalibrationExecution ExecuteCalibrationCore(CVStartCFC action, bool useInputColor,
             MySqlConnectedEndpoint? endpoint, bool requireColor = false)
         {

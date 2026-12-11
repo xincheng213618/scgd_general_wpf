@@ -55,7 +55,7 @@ public sealed class CopilotAgentExecutionContractRetryTests
         };
         var contract = CopilotAgentExecutionContract.Create(
             request,
-            new CopilotToolRegistry(CopilotToolRegistry.CreateDefaultTools()).FindTools(request));
+            new CopilotToolRegistry(CopilotToolRegistry.CreateBuiltInCatalogTools()).FindTools(request));
 
         Assert.Equal(enforced, contract.Requirement);
         Assert.Equal(enforced != CopilotAgentExecutionRequirement.None, contract.IsRequired);

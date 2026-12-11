@@ -142,12 +142,18 @@ public class FlowEngineControlLifecycleTests
             editor.Nodes.Add(sink);
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
             var flowControl = new FlowControl(MQTTControl.GetInstance(), engineControl, () => []);
-            string connectionString = MySqlControl.GetConnectionString();
+            var endpoint = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
+            {
+                ConnectionString = "Data Source=:memory:",
+                DbType = DbType.Sqlite,
+            }));
+            using var db = endpoint.CreateDbClient();
+            string connectionString = db.CurrentConnectionConfig.ConnectionString;
             List<int?> dispatchedBatchIds = [];
             sink.Input.DataTransfer += (_, args) =>
             {
                 if (args.TargetOption.Data is CVStartCFC { IsRunning: true } action)
-                    dispatchedBatchIds.Add(FlowMeasurementBatch.ResolveId(new CVStartCFC(action), _ => null));
+                    dispatchedBatchIds.Add(FlowMeasurementBatch.ResolveId(new CVStartCFC(action), endpoint, _ => null));
             };
 
             Assert.True(flowControl.TryStartWithBatchAsync("SN?1", 41, connectionString, Stopwatch.GetTimestamp()).GetAwaiter().GetResult());

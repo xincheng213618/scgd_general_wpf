@@ -6,6 +6,8 @@ using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using FlowEngineLib;
 using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
 
@@ -69,47 +71,45 @@ public sealed class CameraCalibrationGainTests
 
     [Theory]
     [MemberData(nameof(DirectGainCameraNodeTypes))]
-    public void DirectGainCameraNodesApplyCalibrationGroupGain(Type nodeType)
+    public void DirectGainEditorAppliesCalibrationGroupGainAndUnlocksOnClear(Type nodeType)
     {
-        StaTest.Run(() =>
+        WpfTestHost.Invoke(() =>
         {
-            object node = Activator.CreateInstance(nodeType)!;
-            PropertyInfo? gainProperty = nodeType.GetProperty("Gain");
-            Assert.NotNull(gainProperty);
-            gainProperty.SetValue(node, 17f);
-            CalibrationParam calibration = new() { Id = 42, CalibrationMode = "calibration1" };
+            using var camera = new CurrentCameraDefaultsScope();
+            ResourceDictionary resources = Application.Current.Resources;
+            var editorResources = new ResourceDictionary { ["TextBox.Small"] = new Style(typeof(TextBox)) };
+            resources.MergedDictionaries.Add(editorResources);
+            try
+            {
+                object node = Activator.CreateInstance(nodeType)!;
+                PropertyInfo gain = nodeType.GetProperty("Gain")!;
+                PropertyInfo calibration = nodeType.GetProperty("CalibTempName") ?? nodeType.GetProperty("CaliTempName")!;
+                nodeType.GetProperty("DeviceCode")!.SetValue(node, camera.Camera.Code);
+                gain.SetValue(node, 17f);
+                calibration.SetValue(node, "calibration-template");
 
-            bool isControlled = CameraCalibrationGainPropertiesEditor.Synchronize(
-                gainProperty,
-                node,
-                calibration,
-                [CreateGroup("calibration1", 53)],
-                out string hint);
+                DockPanel panel = new CameraCalibrationGainPropertiesEditor().GenProperties(gain, node);
+                try
+                {
+                    Assert.False(panel.IsEnabled);
+                    Assert.Equal(7f, gain.GetValue(node));
+                    Assert.Contains("group1", Assert.IsType<string>(panel.ToolTip));
 
-            Assert.True(isControlled);
-            Assert.Equal(53f, gainProperty.GetValue(node));
-            Assert.Contains("校正组“calibration1”", hint);
-        });
-    }
+                    calibration.SetValue(node, string.Empty);
 
-    [Fact]
-    public void ClearedNodeCalibrationPreservesGainAndUnlocksEditor()
-    {
-        StaTest.Run(() =>
-        {
-            LVCameraNode node = new() { Gain = 17 };
-            PropertyInfo gainProperty = typeof(LVCameraNode).GetProperty(nameof(LVCameraNode.Gain))!;
-
-            bool isControlled = CameraCalibrationGainPropertiesEditor.Synchronize(
-                gainProperty,
-                node,
-                null,
-                [CreateGroup("calibration1", 53)],
-                out string hint);
-
-            Assert.False(isControlled);
-            Assert.Equal(17f, node.Gain);
-            Assert.Empty(hint);
+                    Assert.True(panel.IsEnabled);
+                    Assert.Equal(7f, gain.GetValue(node));
+                    Assert.Null(panel.ToolTip);
+                }
+                finally
+                {
+                    panel.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+                }
+            }
+            finally
+            {
+                resources.MergedDictionaries.Remove(editorResources);
+            }
         });
     }
 

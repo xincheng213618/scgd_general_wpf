@@ -1389,7 +1389,7 @@ class PluginIndexTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201)
 
-        entries = self.cache.get_audit_log(action="index_refresh_plugin")
+        entries = self.cache.get_audit_log_page(action="index_refresh_plugin")["entries"]
         self.assertGreaterEqual(len(entries), 1)
         self.assertEqual(entries[0]["target_id"], "AuditPlugin")
 
@@ -1627,7 +1627,7 @@ class PluginIndexTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        audit = self.cache.get_audit_log(action="cache_cleanup")
+        audit = self.cache.get_audit_log_page(action="cache_cleanup")["entries"]
         self.assertEqual(audit[0]["actor_type"], "api_key")
         self.assertEqual(audit[0]["actor_id"], f"key:{key_data['key_prefix']}")
 

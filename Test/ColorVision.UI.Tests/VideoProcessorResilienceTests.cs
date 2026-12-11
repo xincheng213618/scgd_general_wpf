@@ -9,6 +9,17 @@ namespace ColorVision.UI.Tests;
 
 public sealed class VideoProcessorResilienceTests
 {
+    private static void SubmitFocusFrame(CameraFocusFrameProcessor processor, byte[] pixels, int length,
+        int width, int height, int channels, int depth, int stride, CameraFocusFrameRequest request)
+    {
+        GCHandle pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try
+        {
+            processor.SubmitFrame(pin.AddrOfPinnedObject(), length, width, height, channels, depth, stride, request);
+        }
+        finally { pin.Free(); }
+    }
+
     [Fact]
     public void FrameProcessorContinuesAfterProcessingException()
     {
@@ -36,9 +47,9 @@ public sealed class VideoProcessorResilienceTests
         byte[] frame = [0];
         var request = new CameraFocusFrameRequest(default, new RoiRect(0, 0, 1, 1));
 
-        processor.SubmitFrame(frame, frame.Length, 1, 1, 1, 8, 1, request);
+        SubmitFocusFrame(processor, frame, frame.Length, 1, 1, 1, 8, 1, request);
         Assert.True(firstAttempt.Wait(TimeSpan.FromSeconds(5)));
-        processor.SubmitFrame(frame, frame.Length, 1, 1, 1, 8, 1, request);
+        SubmitFocusFrame(processor, frame, frame.Length, 1, 1, 1, 8, 1, request);
 
         Assert.True(resultReceived.Wait(TimeSpan.FromSeconds(5)));
         Assert.Equal(2, Volatile.Read(ref attempts));
@@ -82,7 +93,7 @@ public sealed class VideoProcessorResilienceTests
         try
         {
             if (edge) processor.SubmitFrame(original.pData, samples.Length, width, height, channels, depth, stride, request);
-            else processor.SubmitFrame(samples, samples.Length, width, height, channels, depth, stride, request);
+            else SubmitFocusFrame(processor, samples, samples.Length, width, height, channels, depth, stride, request);
 
             double actual = await published.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(actual));
@@ -161,13 +172,13 @@ public sealed class VideoProcessorResilienceTests
         var request = new CameraFocusFrameRequest(FocusAlgorithm.Variance, new RoiRect(0, 0, 1, 1));
         try
         {
-            processor.SubmitFrame(frame, 12, 3, 2, 1, 16, 0, request);
+            SubmitFocusFrame(processor, frame, 12, 3, 2, 1, 16, 0, request);
             await processingStarted.Task.WaitAsync(testWait);
-            processor.SubmitFrame(frame, frame.Length, 3, 2, 1, 16, -8, request);
-            processor.SubmitFrame(frame, frame.Length, 3, 2, 1, 16, 4, request);
-            processor.SubmitFrame(frame, frame.Length, 3, 2, 1, 16, 7, request);
-            processor.SubmitFrame(frame, 13, 3, 2, 1, 16, 8, request);
-            processor.SubmitFrame(frame, frame.Length, int.MaxValue, 2, int.MaxValue, int.MaxValue - 7, 0, request);
+            SubmitFocusFrame(processor, frame, frame.Length, 3, 2, 1, 16, -8, request);
+            SubmitFocusFrame(processor, frame, frame.Length, 3, 2, 1, 16, 4, request);
+            SubmitFocusFrame(processor, frame, frame.Length, 3, 2, 1, 16, 7, request);
+            SubmitFocusFrame(processor, frame, 13, 3, 2, 1, 16, 8, request);
+            SubmitFocusFrame(processor, frame, frame.Length, int.MaxValue, 2, int.MaxValue, int.MaxValue - 7, 0, request);
 
             // The first callback holds the worker so an invalid frame could not have been consumed.
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;

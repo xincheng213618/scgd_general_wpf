@@ -73,14 +73,6 @@ public static class SpectrumRawExporter
         };
     }
 
-    public static string CreateCsv(IReadOnlyList<SpectrumRawExportRecord> records)
-    {
-        var snapshot = Capture(records);
-        using StringWriter writer = new(Culture);
-        Write(writer, snapshot, CancellationToken.None);
-        return writer.ToString();
-    }
-
     public static Task WriteAsync(string path, IReadOnlyList<SpectrumRawExportRecord> records, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

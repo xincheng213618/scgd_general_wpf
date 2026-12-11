@@ -128,9 +128,6 @@ namespace ProjectARVRPro
 
         private static string FormatNumber(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
-        public static void ExportToCsv(ObjectiveTestResult results, string filePath) =>
-            AtomicResultFile.Write(filePath, stagingPath => WriteCsv(results, stagingPath, useUniformityDisplayUnits: true));
-
         // The built-in LUX C_ writer uses the historic numeric scale.
         internal static void WriteCsv(ObjectiveTestResult results, string filePath, bool useUniformityDisplayUnits = false)
             => ProjectARVRResultCsvExporter.WriteRows(CollectRows(results, useUniformityDisplayUnits), filePath);

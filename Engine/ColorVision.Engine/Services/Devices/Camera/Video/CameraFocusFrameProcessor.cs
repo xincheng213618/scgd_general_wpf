@@ -50,20 +50,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
                 TaskScheduler.Default);
         }
 
-        public void SubmitFrame(byte[] sourceBuffer, int length, int width, int height, int channels, int depth, int stride, CameraFocusFrameRequest request)
-        {
-            ArgumentNullException.ThrowIfNull(sourceBuffer);
-            if (length <= 0 || length > sourceBuffer.Length || Volatile.Read(ref _stopRequested) != 0) return;
-
-            unsafe
-            {
-                fixed (byte* sourcePtr = sourceBuffer)
-                {
-                    SubmitFrameCore((IntPtr)sourcePtr, length, width, height, channels, depth, stride, request);
-                }
-            }
-        }
-
         public void SubmitFrame(IntPtr sourcePointer, int length, int width, int height, int channels, int depth, int stride, CameraFocusFrameRequest request)
         {
             if (sourcePointer == IntPtr.Zero || length <= 0 || Volatile.Read(ref _stopRequested) != 0) return;

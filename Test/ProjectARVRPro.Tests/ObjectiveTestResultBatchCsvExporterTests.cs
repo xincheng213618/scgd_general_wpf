@@ -34,7 +34,7 @@ public class ObjectiveTestResultBatchCsvExporterTests
         steps[^1].ProcessTypeFullName = "Legacy.RingGhostProcess";
         var reader = new ProjectARVRResultCsvExporter.FlowCsvReader([unrelated, ghost]);
 
-        var metrics = reader.CollectMetrics(steps);
+        var metrics = reader.CollectMetrics(steps, out _);
         Assert.Equal(new[] { "RingGhost_GMR1", "RingGhost_GMR2" }, metrics.Select(metric => metric.Header));
         Assert.Equal(new[] { "3", "0.4" }, metrics.Select(metric => metric.Value));
         var rows = reader.CollectRows(steps);

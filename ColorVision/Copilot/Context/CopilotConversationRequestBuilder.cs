@@ -66,23 +66,6 @@ namespace ColorVision.Copilot
         public static CopilotConversationHistoryLimits ResolveHistoryLimits(int contextWindowTokens, int maxOutputTokens) =>
             CopilotConversationHistoryWindow.ResolveLimits(contextWindowTokens, maxOutputTokens);
 
-        public static IReadOnlyList<CopilotRequestMessage> BuildChatHistory(
-            CopilotConversationHistorySnapshot historySnapshot,
-            string? currentUserModelContent,
-            IEnumerable<CopilotAttachmentItem>? attachments,
-            CopilotConversationHistoryLimits limits,
-            bool includeAttachmentContext)
-        {
-            ArgumentNullException.ThrowIfNull(historySnapshot);
-            var history = historySnapshot.ModelMessages
-                .Append(new CopilotRequestMessage("user", (currentUserModelContent ?? string.Empty).Trim()))
-                .ToArray();
-            var attachmentContext = includeAttachmentContext
-                ? BuildAttachmentContextBlock(attachments, limits.MaximumContentCharacters)
-                : string.Empty;
-            return SelectChatHistory(history, attachmentContext, limits);
-        }
-
         public static async Task<IReadOnlyList<CopilotRequestMessage>> BuildChatHistoryAsync(
             CopilotConversationHistorySnapshot historySnapshot,
             string? currentUserModelContent,
@@ -155,19 +138,6 @@ namespace ColorVision.Copilot
                 ? Array.Empty<CopilotRequestMessage>()
                 : CopilotConversationCompactionContext.Build(conversation, stopBeforeMessage: null, useModelContent: true);
             return CopilotConversationHistoryWindow.SelectWithDiagnostics(history, limits);
-        }
-
-        public static string BuildAttachmentContextBlock(
-            IEnumerable<CopilotAttachmentItem>? attachments,
-            int maximumWeight = AttachmentContentLimit * CopilotTokenEstimator.AsciiCharactersPerToken)
-        {
-            return BuildAttachmentContextBlockCoreAsync(
-                    attachments,
-                    maximumWeight,
-                    BuildAttachmentBlockAsync,
-                    CancellationToken.None)
-                .GetAwaiter()
-                .GetResult();
         }
 
         public static Task<string> BuildAttachmentContextBlockAsync(

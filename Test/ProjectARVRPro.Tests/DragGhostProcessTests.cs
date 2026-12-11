@@ -69,7 +69,7 @@ public sealed class DragGhostProcessTests
         Assert.All(rows, row => Assert.Equal("LeftGhost", row.TestScreen));
         Assert.Equal(new ObjectiveTestCsvRow("LeftGhost", "拖影亮度比", "2.5", "2.5", "%", "", "2", "FAIL"), rows[2]);
         Assert.All(rows.Skip(3), row => Assert.Equal("DATA_ERROR", row.TestResult));
-        var metrics = reader.CollectMetrics([measured, missing]);
+        var metrics = reader.CollectMetrics([measured, missing], out _);
         Assert.Equal(3, metrics.Count);
         Assert.All(metrics, metric => Assert.Empty(metric.Value));
     }

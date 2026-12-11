@@ -361,6 +361,7 @@ public sealed class CopilotAgentTaskHostQueueDispatchTests
                 firstStarted.TrySetResult();
                 await releaseFirst.Task;
             },
+            allowAutomaticDispatch: true,
             out var firstRun));
         Assert.True(host.TryRestoreQueuedFollowUp(
             "persisted-run-2",
@@ -373,6 +374,7 @@ public sealed class CopilotAgentTaskHostQueueDispatchTests
                 secondStarted.TrySetResult();
                 return Task.CompletedTask;
             },
+            allowAutomaticDispatch: true,
             out var secondRun));
 
         Assert.Null(host.ActiveRun);
@@ -400,6 +402,7 @@ public sealed class CopilotAgentTaskHostQueueDispatchTests
             CopilotAgentMode.Auto,
             null,
             _ => throw new InvalidOperationException("failed restored turn"),
+            allowAutomaticDispatch: true,
             out var firstRun));
         Assert.True(host.TryRestoreQueuedFollowUp(
             "persisted-run-2",
@@ -411,6 +414,7 @@ public sealed class CopilotAgentTaskHostQueueDispatchTests
                 secondStarted.TrySetResult();
                 return Task.CompletedTask;
             },
+            allowAutomaticDispatch: true,
             out var secondRun));
 
         Assert.True(host.TryStartQueuedRun(firstRun!.Id));
@@ -435,6 +439,7 @@ public sealed class CopilotAgentTaskHostQueueDispatchTests
             CopilotAgentMode.Auto,
             null,
             _ => throw new InvalidOperationException("failed restored turn"),
+            allowAutomaticDispatch: true,
             out var firstRun));
         Assert.True(host.TryRestoreQueuedFollowUp(
             "persisted-run-2",
@@ -446,6 +451,7 @@ public sealed class CopilotAgentTaskHostQueueDispatchTests
                 independentStarted.TrySetResult();
                 return Task.CompletedTask;
             },
+            allowAutomaticDispatch: true,
             out var independentRun));
 
         Assert.True(host.TryStartQueuedRun(firstRun!.Id));

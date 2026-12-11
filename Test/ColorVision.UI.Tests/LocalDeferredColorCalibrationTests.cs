@@ -8,6 +8,7 @@ using cvColorVision;
 using FlowEngineLib.Algorithm;
 using Newtonsoft.Json;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using FlowCalibrationExecution = ColorVision.Engine.FlowProcessing.Nodes.LocalCalibrationExecution;
 
@@ -118,8 +119,8 @@ public sealed class LocalDeferredColorCalibrationTests
                     using var input = LocalFrameFileService.Load(fullPath);
                     replay.SetCurrentFrame(input);
                     var replayNode = new LocalCalibrationNode { AllowAcceleration = true, CalibTempName = selected };
-                    var method = typeof(LocalCalibrationNodeBase).GetMethod("ExecuteCalibration", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-                    using var result = (FlowCalibrationExecution)method.Invoke(replayNode, [replay, false])!;
+
+                    using var result = ExecuteCalibration(replayNode, replay, false);
                     Assert.Same(input, result.Frame);
                     Assert.Equal(expected, Measure(result.Frame));
                 }
@@ -162,8 +163,8 @@ public sealed class LocalDeferredColorCalibrationTests
             action.SetCurrentFrame(full);
             using LocalFlowFrameLease upstream = full.Acquire();
             LocalCalibrationNode node = new() { AllowAcceleration = true, CalibTempName = "test" };
-            var execute = typeof(LocalCalibrationNodeBase).GetMethod("ExecuteCalibration", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-            using var execution = (FlowCalibrationExecution)execute.Invoke(node, [action, false])!;
+
+            using var execution = ExecuteCalibration(node, action, false);
             Assert.False(execution.Frame.HasCie);
             Assert.Empty(execution.Frame.CvCieFilePath);
             Assert.Equal(expected, Measure(execution.Frame));
@@ -174,7 +175,7 @@ public sealed class LocalDeferredColorCalibrationTests
             using LocalFlowFrameLease derived = execution.Frame.Acquire();
             Assert.Equal(flip == CVImageFlipMode.None, upstream.RawPointer == derived.RawPointer);
             execution.TransferFrameTo(action);
-            using var reused = (FlowCalibrationExecution)execute.Invoke(node, [action, false])!;
+            using var reused = ExecuteCalibration(node, action, false);
             Assert.Same(execution.Frame, reused.Frame);
         }
         finally
@@ -388,10 +389,10 @@ public sealed class LocalDeferredColorCalibrationTests
                 reopened.MasterId = 42;
                 action.SetCurrentFrame(reopened);
                 LocalCalibrationRealPoiNode node = new() { AllowAcceleration = false };
-                var execute = typeof(LocalCalibrationNodeBase).GetMethod("ExecuteCalibration", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
                 LocalFrameMetadata metadata = reopened.Metadata;
                 ColorCalibrationSnapshot? color = reopened.ColorCalibration;
-                using var execution = (FlowCalibrationExecution)execute.Invoke(node, [action, true])!;
+                using var execution = ExecuteCalibration(node, action, true);
                 Assert.Same(reopened, execution.Frame);
                 Assert.Same(metadata, reopened.Metadata);
                 Assert.Same(color, reopened.ColorCalibration);
@@ -462,8 +463,8 @@ public sealed class LocalDeferredColorCalibrationTests
         action.SetCurrentFrame(frame);
         var node = (LocalCalibrationNodeBase)Activator.CreateInstance(type)!;
         node.AllowAcceleration = true;
-        var execute = typeof(LocalCalibrationNodeBase).GetMethod("ExecuteCalibration", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        using var execution = (FlowCalibrationExecution)execute.Invoke(node, [action, useInputColor])!;
+
+        using var execution = ExecuteCalibration(node, action, useInputColor);
         Assert.Same(frame, execution.Frame);
         Assert.True(frame.HasCie);
         Assert.False(frame.HasRaw);
@@ -480,11 +481,11 @@ public sealed class LocalDeferredColorCalibrationTests
             var action = new FlowEngineLib.Base.CVStartCFC("file-cie");
             using var resources = action.RuntimeResources;
             action.SetCurrentFrame(frame);
-            var execute = typeof(LocalCalibrationNodeBase).GetMethod("ExecuteCalibration", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-            using var calibration = (FlowCalibrationExecution)execute.Invoke(new LocalCalibrationNode(), [action, false])!;
+
+            using var calibration = ExecuteCalibration(new LocalCalibrationNode(), action, false);
             Assert.Same(frame, calibration.Frame);
 
-            var error = Assert.Throws<System.Reflection.TargetInvocationException>(() => execute.Invoke(new LocalCalibrationRealPoiNode(), [action, true]));
+            var error = Assert.Throws<TargetInvocationException>(() => ExecuteCalibration(new LocalCalibrationRealPoiNode(), action, useInputColor: true));
             Assert.Contains("CVRAW", Assert.IsType<NotSupportedException>(error.InnerException).Message);
         }
         finally
@@ -492,6 +493,12 @@ public sealed class LocalDeferredColorCalibrationTests
             File.Delete(path);
         }
     }
+
+    private static readonly MethodInfo ExecuteCalibrationCore = typeof(LocalCalibrationNodeBase)
+        .GetMethod("ExecuteCalibrationCore", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    private static FlowCalibrationExecution ExecuteCalibration(LocalCalibrationNodeBase node, FlowEngineLib.Base.CVStartCFC action, bool useInputColor)
+        => (FlowCalibrationExecution)ExecuteCalibrationCore.Invoke(node, [action, useInputColor, null, node is LocalCalibrationRealPoiNode])!;
 
     private static LocalFlowFrame CreateFrame(CVCIEFile raw, CVImageFlipMode flip, LocalCameraRawBufferPool? capturePool = null)
     {

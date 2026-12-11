@@ -226,14 +226,6 @@ namespace ProjectKB
 
     public static class KBProductionStatisticsCalculator
     {
-        public static KBProductionStatistics Calculate(
-            IEnumerable<KBItemMaster> sourceResults,
-            IEnumerable<KBProductionSession> sourceSessions,
-            DateTime from,
-            DateTime toExclusive,
-            DateTime now,
-            KBProductionPeriodMode periodMode) => CalculateRows(sourceResults, sourceSessions, from, toExclusive, now, periodMode);
-
         internal static KBProductionStatistics CalculateRows(
             IEnumerable<IKBProductionStatisticsInput> sourceResults,
             IEnumerable<KBProductionSession> sourceSessions,

@@ -212,7 +212,7 @@ public sealed class CopilotConversationCompactionIntegrityTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void RequestBuilderHonorsExactTerminalEvidenceBudgetAndRejectsSmallerBudget(bool fitsExactly)
+    public async Task RequestBuilderHonorsExactTerminalEvidenceBudgetAndRejectsSmallerBudget(bool fitsExactly)
     {
         var limits = CopilotConversationRequestBuilder.ResolveHistoryLimits(
             CopilotAgentTokenBudget.MinimumContextWindowTokens, CopilotProfileConfig.DefaultMaxTokens) with
@@ -231,8 +231,8 @@ public sealed class CopilotConversationCompactionIntegrityTests
         var snapshot = CopilotConversationRequestBuilder.CaptureHistorySnapshot(conversation);
         if (fitsExactly)
         {
-            var history = CopilotConversationRequestBuilder.BuildChatHistory(snapshot,
-                "Next question.", attachments: null, limits, includeAttachmentContext: false);
+            var history = await CopilotConversationRequestBuilder.BuildChatHistoryAsync(snapshot,
+                "Next question.", attachments: null, limits, includeAttachmentContext: false, CancellationToken.None);
             var retained = Assert.Single(history, message => message.Role == "assistant");
             Assert.Equal(CopilotChatMessage.ResponseInterruptionModelMarker, retained.Content);
             Assert.Equal(limits.MaximumContentCharacters,
@@ -240,8 +240,8 @@ public sealed class CopilotConversationCompactionIntegrityTests
         }
         else
         {
-            Assert.Throws<InvalidOperationException>(() => CopilotConversationRequestBuilder.BuildChatHistory(snapshot,
-                "Next question.", attachments: null, limits, includeAttachmentContext: false));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => CopilotConversationRequestBuilder.BuildChatHistoryAsync(snapshot,
+                "Next question.", attachments: null, limits, includeAttachmentContext: false, CancellationToken.None));
         }
 
         Assert.True(assistant.WasResponseInterrupted);

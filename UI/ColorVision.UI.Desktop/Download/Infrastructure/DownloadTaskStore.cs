@@ -92,12 +92,6 @@ namespace ColorVision.UI.Desktop.Download
             return db.Queryable<DownloadEntry>().Where(x => ids.Contains(x.Id)).ToList();
         }
 
-        public List<DownloadEntry> GetAllEntries()
-        {
-            using var db = CreateDbClient(_dbPath);
-            return db.Queryable<DownloadEntry>().ToList();
-        }
-
         public int[] GetRecordIds(bool completedOnly)
         {
             using var db = CreateDbClient(_dbPath);

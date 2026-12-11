@@ -1163,7 +1163,7 @@ class SecurityTests(unittest.TestCase):
         )
 
         # Check audit log
-        entries = self.cache.get_audit_log(action="cache_cleanup")
+        entries = self.cache.get_audit_log_page(action="cache_cleanup")["entries"]
         self.assertGreaterEqual(len(entries), 1)
         entry = entries[0]
         self.assertEqual(entry["actor_type"], "api_key")
@@ -1175,7 +1175,7 @@ class SecurityTests(unittest.TestCase):
             headers=self._auth_headers(),
         )
 
-        entries = self.cache.get_audit_log(action="cache_cleanup")
+        entries = self.cache.get_audit_log_page(action="cache_cleanup")["entries"]
         self.assertGreaterEqual(len(entries), 1)
         entry = entries[0]
         self.assertEqual(entry["actor_type"], "user")
@@ -1189,14 +1189,14 @@ class SecurityTests(unittest.TestCase):
             headers={"Authorization": f"Bearer {key_data['key']}"},
         )
 
-        entries = self.cache.get_audit_log(action="auth_forbidden")
+        entries = self.cache.get_audit_log_page(action="auth_forbidden")["entries"]
         self.assertGreaterEqual(len(entries), 1)
         self.assertEqual(entries[0]["actor_type"], "api_key")
 
     def test_no_auth_records_audit(self):
         self.client.get("/api/admin/cache/status")
 
-        entries = self.cache.get_audit_log(action="auth_unauthorized")
+        entries = self.cache.get_audit_log_page(action="auth_unauthorized")["entries"]
         self.assertGreaterEqual(len(entries), 1)
         self.assertEqual(entries[0]["actor_type"], "anonymous")
 
@@ -1895,7 +1895,7 @@ class AuthIntegrationTests(unittest.TestCase):
             "username": "hacker",
             "password": "wrong",
         })
-        entries = marketplace_app._cache.get_audit_log(action="login_failed")
+        entries = marketplace_app._cache.get_audit_log_page(action="login_failed")["entries"]
         self.assertGreaterEqual(len(entries), 1)
         self.assertEqual(entries[0]["actor_id"], "hacker")
 

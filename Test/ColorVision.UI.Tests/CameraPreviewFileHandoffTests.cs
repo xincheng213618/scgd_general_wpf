@@ -24,6 +24,17 @@ namespace ColorVision.UI.Tests;
 
 public sealed class CameraPreviewFileHandoffTests : IDisposable
 {
+    private static void SubmitFrame(CameraRealtimeFramePipeline pipeline, byte[] pixels, int length,
+        int width, int height, int channels, int bitsPerPixel, int stride)
+    {
+        GCHandle pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try
+        {
+            pipeline.SubmitFrame(pipeline.CaptureSession(), pin.AddrOfPinnedObject(), length, width, height, channels, bitsPerPixel, stride);
+        }
+        finally { pin.Free(); }
+    }
+
     private readonly string root = Path.Combine(Path.GetTempPath(), $"cv-preview-handoff-{Guid.NewGuid():N}");
     private readonly IConfigService previousConfig = ConfigService.Instance;
     private readonly ImageView view;
@@ -405,7 +416,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             bitmap.WritePixels(new Int32Rect(0, 0, 3, 2), new byte[] { 41, 42, 43, 44, 45, 46 }, 3, 0);
             view.OpenImage(bitmap);
             pipeline.Start(view, showOverlayRoi: false, showOverlayMetrics: false);
-            pipeline.SubmitFrame(new byte[] { 11, 12, 13, 14, 15, 16 }, 6, 3, 2, 1, 8, 3);
+            SubmitFrame(pipeline, new byte[] { 11, 12, 13, 14, 15, 16 }, 6, 3, 2, 1, 8, 3);
             // The first session's Background presentation is queued, but has not run on this dispatcher yet.
             pipeline.Start(view, showOverlayRoi: false, showOverlayMetrics: false);
             return bitmap;
@@ -432,7 +443,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
 
             // The old stop has returned, but its UI cleanup cannot run until we leave this callback.
             pipeline.Start(view);
-            pipeline.SubmitFrame(samples, samples.Length, 3, 2, 1, 8, 3);
+            SubmitFrame(pipeline, samples, samples.Length, 3, 2, 1, 8, 3);
             return view.Realtime.Completion;
         });
 
@@ -489,7 +500,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
         {
             try
             {
-                focusPipeline.SubmitFrame([17], 1, 1, 1, 1, 8, 1);
+                SubmitFrame(focusPipeline, [17], 1, 1, 1, 1, 8, 1);
                 submitted.SetResult();
             }
             catch (Exception ex) { submitted.SetException(ex); }
@@ -501,7 +512,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             {
                 DefaultRealtimeCameraConfig.Current.IsCalArtculation = true;
                 focusPipeline.Start(view, showOverlayRoi: false, showOverlayMetrics: false);
-                focusPipeline.SubmitFrame([1], 1, 1, 1, 1, 8, 1);
+                SubmitFrame(focusPipeline, [1], 1, 1, 1, 1, 8, 1);
             });
             await view.Realtime.Completion.WaitAsync(watchdog);
             WpfTestHost.Invoke(() => Assert.Equal(new byte[] { 1 }, Pixels(Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource))));
@@ -518,7 +529,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
                     focusPipeline.Stop(resetRealtime: restart, clearImageSource: restart);
                     if (!restart) return;
                     focusPipeline.Start(view, showOverlayRoi: false, showOverlayMetrics: false);
-                    focusPipeline.SubmitFrame([42], 1, 1, 1, 1, 8, 1);
+                    SubmitFrame(focusPipeline, [42], 1, 1, 1, 1, 8, 1);
                 });
             }
 
@@ -571,7 +582,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             {
                 DefaultRealtimeCameraConfig.Current.IsCalArtculation = true;
                 StartPreview();
-                focusPipeline.SubmitFrame([17], 1, 1, 1, 1, 8, 1);
+                SubmitFrame(focusPipeline, [17], 1, 1, 1, 1, 8, 1);
             });
             await enteredNative.Task.WaitAsync(testWait);
 
@@ -582,7 +593,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             }).Task.WaitAsync(testWait);
 
             byte[] restartedPixels = [71, 72, 73, 74, 75, 76];
-            focusPipeline.SubmitFrame(restartedPixels, restartedPixels.Length, 3, 2, 1, 8, 3);
+            SubmitFrame(focusPipeline, restartedPixels, restartedPixels.Length, 3, 2, 1, 8, 3);
             await view.Realtime.Completion.WaitAsync(testWait);
             Assert.Equal(1, Volatile.Read(ref processorCount));
             var retiringProcessor = Assert.IsType<CameraFocusFrameProcessor>(first);
@@ -597,7 +608,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             finishNative.Set();
             await retiringProcessor.Retirement.WaitAsync(testWait);
             Assert.Equal(17, oldSampleAfterStop);
-            focusPipeline.SubmitFrame(restartedPixels, restartedPixels.Length, 3, 2, 1, 8, 3);
+            SubmitFrame(focusPipeline, restartedPixels, restartedPixels.Length, 3, 2, 1, 8, 3);
             Assert.Equal(42.0, await nextScore.Task.WaitAsync(testWait));
             Assert.Equal(2, Volatile.Read(ref processorCount));
             WpfTestHost.Invoke(() => Assert.Equal(new[] { 42.0 }, scores));
@@ -632,8 +643,8 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
                 secondPipeline.Start(secondView, onArticulation: score => secondScore.TrySetResult(score));
                 secondPipeline.SetPreviewGeometry(right, RealtimeFramePresenter.TransformNone);
 
-                pipeline.SubmitFrame(samples, samples.Length, 4, 2, 1, 8, 4);
-                secondPipeline.SubmitFrame(samples, samples.Length, 4, 2, 1, 8, 4);
+                SubmitFrame(pipeline, samples, samples.Length, 4, 2, 1, 8, 4);
+                SubmitFrame(secondPipeline, samples, samples.Length, 4, 2, 1, 8, 4);
             });
 
             Assert.Equal(0, await firstScore.Task.WaitAsync(TimeSpan.FromSeconds(10)), 6);
@@ -669,7 +680,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             DefaultRealtimeCameraConfig.Current.IsCalArtculation = true;
             pipeline.Start(view, transform, onArticulation: value => score.TrySetResult(value), displayRoi: new Rect(0, 0, 2, 2));
             GCHandle pinned = GCHandle.Alloc(samples, GCHandleType.Pinned);
-            try { pipeline.SubmitFrame(pinned.AddrOfPinnedObject(), samples.Length, 4, 4, 1, 8, 4); }
+            try { pipeline.SubmitFrame(pipeline.CaptureSession(), pinned.AddrOfPinnedObject(), samples.Length, 4, 4, 1, 8, 4); }
             finally { pinned.Free(); }
         });
 
@@ -721,11 +732,11 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             await Task.Run(() =>
             {
                 byte[] frame = [1, 2, 3, 4, 5, 6];
-                framePipeline.SubmitFrame(frame, frame.Length, 3, 2, 1, 8, 3);
+                SubmitFrame(framePipeline, frame, frame.Length, 3, 2, 1, 8, 3);
                 clock.Timestamp += TimeSpan.TicksPerSecond;
-                framePipeline.SubmitFrame(frame, frame.Length, 3, 2, 1, 8, 3);
+                SubmitFrame(framePipeline, frame, frame.Length, 3, 2, 1, 8, 3);
                 clock.Timestamp += TimeSpan.TicksPerSecond;
-                framePipeline.SubmitFrame(frame, frame.Length, 3, 2, 1, 8, 3);
+                SubmitFrame(framePipeline, frame, frame.Length, 3, 2, 1, 8, 3);
             });
             await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal(new[] { (2.0, 2.0, true), (1.0, 1.0, true) }, samples);
@@ -778,7 +789,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
 
         WpfTestHost.Invoke(() => pipeline.Start(view, transform,
             colorOrder: sourceBgr ? CameraPreviewColorOrder.Bgr : CameraPreviewColorOrder.Rgb));
-        pipeline.SubmitFrame(samples, samples.Length, width, height, 3, depth, stride);
+        SubmitFrame(pipeline, samples, samples.Length, width, height, 3, depth, stride);
         await view.Realtime.Completion.WaitAsync(TimeSpan.FromSeconds(10));
         WpfTestHost.Invoke(() =>
         {
@@ -902,12 +913,12 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             view.Dispatcher.Hooks.OperationPosted += OnPosted;
             try
             {
-                pipeline.SubmitFrame(new byte[] { 11 }, 1, 1, 1, 1, 8, 1);
+                SubmitFrame(pipeline, new byte[] { 11 }, 1, 1, 1, 1, 8, 1);
                 // Wait for background preparation while this UI invocation still owns the
                 // dispatcher. Its completed frozen bitmap is waiting to be published.
                 Assert.True(prepared.Wait(TimeSpan.FromSeconds(10)));
-                pipeline.SubmitFrame(new byte[] { 22 }, 1, 1, 1, 1, 8, 1);
-                pipeline.SubmitFrame(new byte[] { 33 }, 1, 1, 1, 1, 8, 1);
+                SubmitFrame(pipeline, new byte[] { 22 }, 1, 1, 1, 1, 8, 1);
+                SubmitFrame(pipeline, new byte[] { 33 }, 1, 1, 1, 1, 8, 1);
             }
             finally { view.Dispatcher.Hooks.OperationPosted -= OnPosted; }
         });
@@ -942,7 +953,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
         WpfTestHost.Invoke(() =>
         {
             view.EditorContext.ProcessingContext.StreamPresentation.FramePresented += OnFrame;
-            pipeline.SubmitFrame(samples, samples.Length, 3, 2, channels, bpp, 3 * channels * (bpp / 8));
+            SubmitFrame(pipeline, samples, samples.Length, 3, 2, channels, bpp, 3 * channels * (bpp / 8));
             if (clearProducer) Array.Clear(samples);
         });
         try { await completion.Task.WaitAsync(TimeSpan.FromSeconds(10)); }

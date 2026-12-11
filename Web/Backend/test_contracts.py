@@ -1104,12 +1104,12 @@ class AuthContracts(ContractTestBase):
             self.assertEqual(resp.status_code, 200)
 
     def test_login_head_is_read_only_and_matches_get_status(self):
-        before = len(marketplace_app._cache.get_audit_log(action="login_failed"))
+        before = marketplace_app._cache.get_audit_log_page(action="login_failed")["total"]
 
         with self.client.head("/login") as response:
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.get_data(), b"")
-        self.assertEqual(len(marketplace_app._cache.get_audit_log(action="login_failed")), before)
+        self.assertEqual(marketplace_app._cache.get_audit_log_page(action="login_failed")["total"], before)
 
     def test_global_security_headers_cover_spa_api_and_errors(self):
         for path in ("/", "/api/health", "/api/not-found"):
@@ -1159,7 +1159,7 @@ class AuthContracts(ContractTestBase):
         self.assertNotEqual(logged_out["csrf_token"], authenticated["csrf_token"])
 
     def test_cross_origin_auth_write_is_rejected_before_login(self):
-        before = len(marketplace_app._cache.get_audit_log(action="login_failed"))
+        before = marketplace_app._cache.get_audit_log_page(action="login_failed")["total"]
         response = self.client.post(
             "/api/auth/login",
             headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"},
@@ -1167,7 +1167,7 @@ class AuthContracts(ContractTestBase):
         )
 
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(len(marketplace_app._cache.get_audit_log(action="login_failed")), before)
+        self.assertEqual(marketplace_app._cache.get_audit_log_page(action="login_failed")["total"], before)
 
     def test_same_origin_session_admin_write_requires_csrf_token(self):
         login = self.client.post("/api/auth/login", json={
@@ -1249,7 +1249,7 @@ class AuthContracts(ContractTestBase):
             str(blocked.get_json()["retry_after"]),
         )
         self.assertEqual(
-            len(marketplace_app._cache.get_audit_log(action="registration_throttled")),
+            marketplace_app._cache.get_audit_log_page(action="registration_throttled")["total"],
             1,
         )
 
@@ -1295,9 +1295,9 @@ class AuthContracts(ContractTestBase):
             blocked.headers["Retry-After"],
             str(blocked.get_json()["retry_after"]),
         )
-        audit = marketplace_app._cache.get_audit_log(
+        audit = marketplace_app._cache.get_audit_log_page(
             action="password_recovery_throttled",
-        )
+        )["entries"]
         self.assertEqual(len(audit), 1)
         self.assertIn("attempt_velocity", audit[0]["detail"])
         self.assertNotIn("missing-recovery", audit[0]["detail"])
@@ -1337,7 +1337,7 @@ class AuthContracts(ContractTestBase):
         )
         self.assertEqual(blocked.status_code, 429)
         self.assertGreater(blocked.get_json()["retry_after"], 0)
-        audit = marketplace_app._cache.get_audit_log(action="registration_throttled")
+        audit = marketplace_app._cache.get_audit_log_page(action="registration_throttled")["entries"]
         self.assertEqual(len(audit), 1)
         self.assertIn("attempt_velocity", audit[0]["detail"])
 
@@ -1383,11 +1383,11 @@ class AuthContracts(ContractTestBase):
         )
         self.assertEqual(still_locked.status_code, 429)
         self.assertEqual(
-            len(marketplace_app._cache.get_audit_log(action="login_throttled")),
+            marketplace_app._cache.get_audit_log_page(action="login_throttled")["total"],
             1,
         )
         self.assertEqual(
-            len(marketplace_app._cache.get_audit_log(action="login_failed")),
+            marketplace_app._cache.get_audit_log_page(action="login_failed")["total"],
             5,
         )
 
@@ -1468,7 +1468,7 @@ class AuthContracts(ContractTestBase):
         })
         self.assertEqual(registration.status_code, 201)
         self.assertEqual(
-            len(marketplace_app._cache.get_audit_log(action="user_register")),
+            marketplace_app._cache.get_audit_log_page(action="user_register")["total"],
             1,
         )
 
@@ -1791,9 +1791,9 @@ class AdminApiContracts(ContractTestBase):
             {entry["action"] for entry in activity["entries"]},
         )
         self.assertGreaterEqual(activity["summary"]["security_events"], 1)
-        audit = marketplace_app._cache.get_audit_log(
+        audit = marketplace_app._cache.get_audit_log_page(
             action="user_password_change_required",
-        )
+        )["entries"]
         self.assertEqual(len(audit), 1)
         self.assertEqual(audit[0]["target_id"], str(user["id"]))
 
@@ -1864,7 +1864,7 @@ class AdminApiContracts(ContractTestBase):
             ).get_json()["total"],
             0,
         )
-        audits = marketplace_app._cache.get_audit_log()
+        audits = marketplace_app._cache.get_audit_log_page()["entries"]
         actions = {item["action"] for item in audits}
         self.assertIn("feedback_attachment_download", actions)
         self.assertIn("feedback_status_update", actions)
@@ -2066,7 +2066,7 @@ class AdminApiContracts(ContractTestBase):
         self.assertEqual(persisted["upload_auth"]["password"], "preserved-password")
         self.assertEqual(persisted["unrelated"], {"enabled": True})
         self.assertFalse(persisted["public_registration_enabled"])
-        audits = marketplace_app._cache.get_audit_log(action="account_settings_update")
+        audits = marketplace_app._cache.get_audit_log_page(action="account_settings_update")["entries"]
         self.assertEqual(len(audits), 2)
         self.assertNotIn("password", json.dumps(audits))
 
@@ -2133,10 +2133,10 @@ class AdminApiContracts(ContractTestBase):
             "affected_active_members": 1,
             "revision": updated_role["revision"],
         })
-        permission_audits = marketplace_app._cache.get_audit_log(
+        permission_audits = marketplace_app._cache.get_audit_log_page(
             action="role_permissions_update",
             target="user",
-        )
+        )["entries"]
         self.assertEqual(len(permission_audits), 1)
         self.assertIn("removed_permissions=cache:read", permission_audits[0]["detail"])
         self.assertIn("affected_active_members=1", permission_audits[0]["detail"])
@@ -2590,7 +2590,8 @@ class AdminApiContracts(ContractTestBase):
             200,
         )
 
-        actions = {entry["action"] for entry in marketplace_app._cache.get_audit_log(target=str(user["id"]))}
+        audits = marketplace_app._cache.get_audit_log_page(target=str(user["id"]))["entries"]
+        actions = {entry["action"] for entry in audits}
         self.assertIn("user_disable", actions)
         self.assertIn("user_enable", actions)
 
@@ -2877,7 +2878,7 @@ class AdminApiContracts(ContractTestBase):
         self.assertEqual(login.status_code, 200)
         self.assertTrue(login.get_json()["must_change_password"])
 
-        audit = marketplace_app._cache.get_audit_log(target=str(user["id"]))
+        audit = marketplace_app._cache.get_audit_log_page(target=str(user["id"]))["entries"]
         self.assertIn("user_password_recovery_request", {
             entry["action"] for entry in audit
         })
@@ -2965,10 +2966,10 @@ class AdminApiContracts(ContractTestBase):
         self.assertEqual(self_force.status_code, 409)
         self.assertTrue(first_client.get("/api/auth/session").get_json()["authenticated"])
 
-        audits = marketplace_app._cache.get_audit_log(
+        audits = marketplace_app._cache.get_audit_log_page(
             action="user_sessions_force_revoke",
             target=str(user["id"]),
-        )
+        )["entries"]
         self.assertEqual(len(audits), 1)
         self.assertIn("sessions_revoked=2", audits[0]["detail"])
 
@@ -3114,9 +3115,9 @@ class AdminApiContracts(ContractTestBase):
             second["id"],
         )["must_change_password"])
 
-        summary_audits = marketplace_app._cache.get_audit_log(
+        summary_audits = marketplace_app._cache.get_audit_log_page(
             action="user_bulk_security_action"
-        )
+        )["entries"]
         self.assertEqual(len(summary_audits), 3)
         forced_summary = next(
             audit for audit in summary_audits if "requested=4" in audit["detail"]
@@ -3197,7 +3198,7 @@ class AdminApiContracts(ContractTestBase):
             }).status_code,
             200,
         )
-        audit = marketplace_app._cache.get_audit_log(action="login_throttle_unlock")
+        audit = marketplace_app._cache.get_audit_log_page(action="login_throttle_unlock")["entries"]
         self.assertEqual(len(audit), 1)
         self.assertEqual(audit[0]["target_type"], "user")
         self.assertEqual(audit[0]["target_id"], str(user["id"]))
@@ -3303,7 +3304,7 @@ class AdminApiContracts(ContractTestBase):
             json={"username": "unblocked-source-user", "password": "correct-horse-1"},
             environ_base=blocked_source,
         ).status_code, 201)
-        audit = marketplace_app._cache.get_audit_log(action="registration_throttle_clear")
+        audit = marketplace_app._cache.get_audit_log_page(action="registration_throttle_clear")["entries"]
         self.assertEqual(len(audit), 1)
         self.assertEqual(audit[0]["target_id"], "198.51.100.90")
         self.assertIn("cleared=true", audit[0]["detail"])
@@ -3397,7 +3398,7 @@ class AdminApiContracts(ContractTestBase):
             "/account?password_change=required",
         )
 
-        audit = marketplace_app._cache.get_audit_log(target=str(created["id"]))
+        audit = marketplace_app._cache.get_audit_log_page(target=str(created["id"]))["entries"]
         actions = {entry["action"] for entry in audit}
         self.assertTrue({
             "user_create", "user_profile_update", "user_role_update", "user_password_reset",
@@ -3516,10 +3517,10 @@ class AdminApiContracts(ContractTestBase):
             "username": "retired-user",
             "password": "correct-horse-1",
         }).status_code, 401)
-        audit = marketplace_app._cache.get_audit_log(
+        audit = marketplace_app._cache.get_audit_log_page(
             action="user_delete",
             target=str(user["id"]),
-        )
+        )["entries"]
         self.assertEqual(len(audit), 1)
         self.assertIn("username=retired-user", audit[0]["detail"])
         self.assertIn("sessions_deleted=1", audit[0]["detail"])

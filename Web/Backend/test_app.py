@@ -1650,7 +1650,7 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(detail["versions"][0]["version"], "1.2.3")
         for key in ("plugin_catalog:v1", "plugin_summary:v1:IndexedPublishPlugin", "plugin_detail:v1:IndexedPublishPlugin"):
             self.assertIsNone(marketplace_app._get_cache_entry(key))
-        audit = marketplace_app._cache.get_audit_log(action="index_refresh_plugin")
+        audit = marketplace_app._cache.get_audit_log_page(action="index_refresh_plugin")["entries"]
         self.assertEqual([entry["target_id"] for entry in audit], ["IndexedPublishPlugin"])
 
         status = self.client.get("/api/admin/cache/status", headers=self._auth_headers()).get_json()
@@ -1777,13 +1777,13 @@ class MarketplaceAppTests(unittest.TestCase):
         with self.client.get(f"/api/packages/{plugin_id}/2.0.0") as staged_download:
             self.assertEqual(staged_download.data, artifact)
 
-        audit_count = len(marketplace_app._cache.get_audit_log(action="index_refresh_plugin"))
+        audit_count = marketplace_app._cache.get_audit_log_page(action="index_refresh_plugin")["total"]
         with patch("services.plugin_package_requirements.write_package_requirements", side_effect=sqlite3.OperationalError("write failed")):
             failed = self.client.put(f"{upload}/LATEST_RELEASE", data=b"2.0.0", headers=self._auth_headers())
         self.assertEqual(failed.status_code, 503)
         self.assertEqual((plugin_dir / "LATEST_RELEASE").read_text(encoding="utf-8"), "1.0.0")
         self.assertEqual(self.client.get(latest_url).data, b"1.0.0")
-        self.assertEqual(len(marketplace_app._cache.get_audit_log(action="index_refresh_plugin")), audit_count)
+        self.assertEqual(marketplace_app._cache.get_audit_log_page(action="index_refresh_plugin")["total"], audit_count)
 
         committed = self.client.put(f"{upload}/LATEST_RELEASE", data=b"2.0.0", headers=self._auth_headers())
         self.assertEqual(committed.status_code, 201, committed.data)
@@ -1795,7 +1795,7 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(summary["latestVersion"], "2.0.0")
         self.assertEqual(detail["latestVersion"], "2.0.0")
         self.assertEqual(detail["versions"][0]["fileHash"], hashlib.sha256(artifact).hexdigest())
-        self.assertEqual(len(marketplace_app._cache.get_audit_log(action="index_refresh_plugin")), audit_count + 1)
+        self.assertEqual(marketplace_app._cache.get_audit_log_page(action="index_refresh_plugin")["total"], audit_count + 1)
 
     def test_official_plugin_finalization_rechecks_the_replaced_package_with_the_same_signature(self):
         from plugin_marketplace import _compute_file_hash
@@ -2033,7 +2033,7 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertFalse((self.storage / "Plugins" / plugin_id).exists())
         self.assertEqual(self.client.get("/api/plugins").json["items"], [])
         self.assertEqual(self.client.get(f"/api/packages/{plugin_id}/1.0.0").status_code, 404)
-        self.assertEqual(marketplace_app._cache.get_audit_log(action="index_refresh_plugin"), [])
+        self.assertEqual(marketplace_app._cache.get_audit_log_page(action="index_refresh_plugin")["entries"], [])
 
         response = self._publish_plugin_form(plugin_id, "1.0.0", payload, title="first")
         self.assertEqual(response.status_code, 201, response.data)

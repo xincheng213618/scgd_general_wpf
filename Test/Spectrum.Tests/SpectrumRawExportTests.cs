@@ -13,7 +13,7 @@ namespace Spectrum.Tests;
 public sealed class SpectrumRawExportTests
 {
     [Fact]
-    public void BothClientsExportAllMeasuredSamplesWithNegativesAndExcludeAbiPadding()
+    public async Task BothClientsExportAllMeasuredSamplesWithNegativesAndExcludeAbiPadding()
     {
         var previous = ColorVision.UI.ConfigService.Instance;
         ColorVision.UI.ConfigService.SetInstance(new ColorVision.UI.ConfigHandler { IsAutoSave = false });
@@ -31,7 +31,7 @@ public sealed class SpectrumRawExportTests
             {
                 Assert.Equal(4001, record.Samples.Length);
                 Assert.Equal(10000, record.StoredArrayLength);
-                var rows = Read(SpectrumRawExporter.CreateCsv([record]));
+                var rows = await ReadExportAsync([record]);
                 Assert.Equal(4001, rows.Count);
                 Assert.Equal("380", rows[0]["Wavelength(nm)"]);
                 Assert.Equal("780", rows[^1]["Wavelength(nm)"]);
@@ -48,7 +48,7 @@ public sealed class SpectrumRawExportTests
     }
 
     [Fact]
-    public void DifferentGridsAndNonFiniteSamplesAreNotInterpolatedOrHidden()
+    public async Task DifferentGridsAndNonFiniteSamplesAreNotInterpolatedOrHidden()
     {
         var first = SpectrumRawExporter.CaptureStoredSpectrum([-0.5f, float.NaN, float.PositiveInfinity], 400, 405, 2.5f, 2) with
         {
@@ -56,7 +56,7 @@ public sealed class SpectrumRawExportTests
             Ra = double.NaN, RenderingIndices = [92.5, double.PositiveInfinity], RenderingStatus = "valid, \"stored\""
         };
         var second = SpectrumRawExporter.CaptureStoredSpectrum([1, 2], 500, 501, 1, 3) with { MeasurementId = 4, AbsoluteUnit = "W/nm", Mode = "LuminousFlux" };
-        var rows = Read(SpectrumRawExporter.CreateCsv([first, second]));
+        var rows = await ReadExportAsync([first, second]);
         Assert.Equal(5, rows.Count);
         Assert.Equal(new[] { "400", "402.5", "405", "500", "501" }, rows.Select(row => row["Wavelength(nm)"]));
         Assert.Equal("NaN", rows[1]["RelativeSpectrum"]);
@@ -74,7 +74,7 @@ public sealed class SpectrumRawExportTests
     }
 
     [Fact]
-    public void InvalidLegacyGridIsExplicitAndDoesNotReuseDisplayFallback()
+    public async Task InvalidLegacyGridIsExplicitAndDoesNotReuseDisplayFallback()
     {
         var previous = ColorVision.UI.ConfigService.Instance;
         ColorVision.UI.ConfigService.SetInstance(new ColorVision.UI.ConfigHandler { IsAutoSave = false });
@@ -86,7 +86,7 @@ public sealed class SpectrumRawExportTests
             plugin.Gen(); engine.Gen(); // Re-rendering must preserve original provenance.
             foreach (var record in new[] { plugin.CreateRawExportRecord(false), engine.CreateRawExportRecord(false) })
             {
-                var rows = Read(SpectrumRawExporter.CreateCsv([record]));
+                var rows = await ReadExportAsync([record]);
                 Assert.Equal(3, rows.Count);
                 Assert.All(rows, row => Assert.Empty(row["Wavelength(nm)"]));
                 Assert.Equal("InvalidStoredMetadata", rows[0]["GridSource"]);
@@ -171,7 +171,7 @@ public sealed class SpectrumRawExportTests
             Assert.Equal(end, record.StoredEndWavelength);
             Assert.Equal(interval, record.Interval);
             Assert.Equal(sampleCount, record.Samples.Length);
-            var rows = Read(SpectrumRawExporter.CreateCsv([record]));
+            var rows = await ReadExportAsync([record]);
             Assert.Equal(sampleCount, rows.Count);
             Assert.Equal(gridSource, rows[0]["GridSource"]);
             Assert.Equal(firstWavelength, rows[0]["Wavelength(nm)"]);
@@ -215,7 +215,7 @@ public sealed class SpectrumRawExportTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ElectricalParametersAreExportedOnlyForEqeRecords(bool eqe)
+    public async Task ElectricalParametersAreExportedOnlyForEqeRecords(bool eqe)
     {
         var previous = ColorVision.UI.ConfigService.Instance;
         ColorVision.UI.ConfigService.SetInstance(new ColorVision.UI.ConfigHandler { IsAutoSave = false });
@@ -227,7 +227,7 @@ public sealed class SpectrumRawExportTests
             var engine = new EngineResult(data) { AcquisitionFluxMode = eqe, AcquisitionParametersJson = original };
             foreach (var record in new[] { plugin.CreateRawExportRecord(!eqe), engine.CreateRawExportRecord(!eqe) })
             {
-                string parameters = Read(SpectrumRawExporter.CreateCsv([record]))[0]["AcquisitionParametersJson"];
+                string parameters = (await ReadExportAsync([record]))[0]["AcquisitionParametersJson"];
                 Assert.Equal(eqe, parameters.Contains("Voltage", StringComparison.Ordinal));
                 Assert.Equal(eqe, parameters.Contains("Current", StringComparison.Ordinal));
                 Assert.Equal(eqe, parameters.Contains("\\\"V\\\"", StringComparison.Ordinal));
@@ -241,6 +241,20 @@ public sealed class SpectrumRawExportTests
             Assert.Equal(original, engine.AcquisitionParametersJson);
         }
         finally { ColorVision.UI.ConfigService.SetInstance(previous); }
+    }
+
+    private static async Task<List<Dictionary<string, string>>> ReadExportAsync(IReadOnlyList<SpectrumRawExportRecord> records)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"spectrum-raw-{Guid.NewGuid():N}.csv");
+        try
+        {
+            await SpectrumRawExporter.WriteAsync(path, records);
+            return Read(await File.ReadAllTextAsync(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     private static List<Dictionary<string, string>> Read(string text)

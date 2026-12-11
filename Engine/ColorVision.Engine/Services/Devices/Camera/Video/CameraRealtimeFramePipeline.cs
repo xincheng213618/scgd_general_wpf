@@ -206,18 +206,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
 
         }
 
-        public unsafe void SubmitFrame(byte[] sourceBuffer, int length, int width, int height, int channels, int bitsPerPixel, int stride)
-        {
-            ArgumentNullException.ThrowIfNull(sourceBuffer);
-            if (length <= 0 || length > sourceBuffer.Length) return;
-            fixed (byte* pixels = sourceBuffer)
-                SubmitFrame(CaptureSession(), (IntPtr)pixels, length, width, height, channels, bitsPerPixel, stride);
-        }
-
-        public void SubmitFrame(IntPtr sourcePointer, int length, int width, int height, int channels, int bitsPerPixel, int stride,
-            CameraPreviewGeometry? geometry = null)
-            => SubmitFrame(CaptureSession(), sourcePointer, length, width, height, channels, bitsPerPixel, stride, geometry);
-
         internal void SubmitFrame(CameraPreviewSession? session, IntPtr sourcePointer, int length, int width, int height, int channels, int bitsPerPixel,
             int stride, CameraPreviewGeometry? geometry = null)
         {

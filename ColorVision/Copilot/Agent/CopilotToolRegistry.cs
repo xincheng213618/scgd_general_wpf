@@ -146,11 +146,6 @@ namespace ColorVision.Copilot
                 CopilotAgentExtensionBridge.Shared);
         }
 
-        internal static ICopilotTool[] CreateDefaultTools()
-        {
-            return CreateBuiltInCatalogTools();
-        }
-
         internal static ICopilotTool[] CreateBuiltInCatalogTools()
         {
             return CreateCoreDefaultTools()

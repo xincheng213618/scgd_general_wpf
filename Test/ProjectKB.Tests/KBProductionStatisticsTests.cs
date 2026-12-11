@@ -159,7 +159,7 @@ public class KBProductionStatisticsTests
             CreateResult(4, 11, day.AddHours(11), FlowStatus.Completed, true, 2_000)
         };
 
-        KBProductionStatistics statistics = KBProductionStatisticsCalculator.Calculate(
+        KBProductionStatistics statistics = KBProductionStatisticsCalculator.CalculateRows(
             results,
             sessions,
             day,
@@ -196,7 +196,7 @@ public class KBProductionStatisticsTests
         DateTime now = new(2026, 8, 5, 12, 0, 0);
         KBItemMaster legacy = CreateResult(1, null, now.AddMinutes(-1), FlowStatus.Completed, true, 1_500);
 
-        KBProductionStatistics statistics = KBProductionStatisticsCalculator.Calculate(
+        KBProductionStatistics statistics = KBProductionStatisticsCalculator.CalculateRows(
             [legacy],
             [],
             now.Date,
@@ -225,11 +225,11 @@ public class KBProductionStatisticsTests
             CreateResult(5, null, january, FlowStatus.Canceled, false, 800),
         ];
 
-        KBProductionStatistics trend = KBProductionStatisticsCalculator.Calculate(
+        KBProductionStatistics trend = KBProductionStatisticsCalculator.CalculateRows(
             results, [], start, start.AddMonths(2), february, KBProductionPeriodMode.Month);
         Assert.Equal([0d, 1101d, 1900d, 2700d], trend.TrendRows.Select(point => point.AverageCtMilliseconds));
 
-        KBProductionStatistics monthly = KBProductionStatisticsCalculator.Calculate(
+        KBProductionStatistics monthly = KBProductionStatisticsCalculator.CalculateRows(
             results, [], start, start.AddMonths(2), february, KBProductionPeriodMode.All);
         Assert.Collection(monthly.TrendRows,
             point =>

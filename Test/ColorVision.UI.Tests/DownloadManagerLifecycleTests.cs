@@ -66,7 +66,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         Task deletion = manager.DeleteRecordsAsync(new[] { task.Id });
         rpc.AddRelease.TrySetResult();
         await deletion.WaitAsync(TimeSpan.FromSeconds(15));
-        Assert.Empty(new DownloadTaskStore(_dbPath).GetAllEntries());
+        Assert.Empty(new DownloadTaskStore(_dbPath).GetRecordIds(completedOnly: false));
         Assert.True(task.Runtime.IsDeleted);
         Assert.Contains(rpc.Calls, call => call.Method == "aria2.remove");
         await manager.PollAsync();
@@ -129,7 +129,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         var running = manager.AddDownload("http://example.invalid/running.bin", _root);
         await Idle(manager, running);
         await manager.ClearCompletedRecordsAsync();
-        Assert.Equal(running.Id, Assert.Single(new DownloadTaskStore(_dbPath).GetAllEntries()).Id);
+        Assert.Equal(running.Id, Assert.Single(new DownloadTaskStore(_dbPath).GetRecordIds(completedOnly: false)));
         Assert.True(File.Exists(done.SavePath));
         Assert.True(running.Runtime.IsRunning(running.Runtime.Version));
     }
@@ -149,7 +149,7 @@ public sealed class DownloadManagerLifecycleTests : IDisposable
         rpc.AddRelease.TrySetResult();
         await clearing.WaitAsync(timeout.Token);
         await Idle(manager, added);
-        Assert.Equal(added.Id, Assert.Single(new DownloadTaskStore(_dbPath).GetAllEntries()).Id);
+        Assert.Equal(added.Id, Assert.Single(new DownloadTaskStore(_dbPath).GetRecordIds(completedOnly: false)));
         Assert.Equal("partial", File.ReadAllText(old.WorkingPath!));
         Assert.Contains(rpc.Calls, call => call.Method == "aria2.remove");
         Assert.False(added.Runtime.IsDeleted);

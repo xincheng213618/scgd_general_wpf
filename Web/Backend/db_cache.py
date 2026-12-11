@@ -773,35 +773,6 @@ class CacheManager:
         except Exception as exc:
             print(f"[audit_log] write failed: {exc}")
 
-    def get_audit_log(
-        self,
-        *,
-        action: str | None = None,
-        actor: str | None = None,
-        target: str | None = None,
-        since: str | None = None,
-        until: str | None = None,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> list[dict[str, Any]]:
-        db = None
-        try:
-            db = self.get_db()
-            where, params = self._audit_log_filter(
-                action=action, actor=actor, target=target, since=since, until=until,
-            )
-
-            rows = db.execute(
-                f"SELECT * FROM audit_log WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",
-                [*params, limit, offset],
-            ).fetchall()
-            return [dict(r) for r in rows]
-        except Exception:
-            return []
-        finally:
-            if db is not None:
-                db.close()
-
     @staticmethod
     def _audit_log_filter(
         *,

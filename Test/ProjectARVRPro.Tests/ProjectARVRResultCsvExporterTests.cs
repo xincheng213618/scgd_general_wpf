@@ -184,7 +184,7 @@ public sealed class ProjectARVRResultCsvExporterTests
         string path = Path.Combine(directory.FullName, "result.csv");
         try
         {
-            ObjectiveTestResultCsvExporter.ExportToCsv(result, path);
+            path = ARVRWindow.WriteAutomaticResultCsv(path, result, useLegacyOutput: false, () => []);
             var standard = File.ReadAllLines(path);
             ObjectiveTestResultCsvExporter.WriteCsv(result, path);
             var customer = File.ReadAllLines(path);
@@ -363,7 +363,7 @@ public sealed class ProjectARVRResultCsvExporterTests
             new() { Name = itemName, Value = 1.25, LowLimit = 0.5, UpLimit = 2.75, Unit = unit }
         ];
         PoixyuvData[] points = [new() { Name = poiName, Y = 0, x = 0.25, y = 0.5, u = 0.125, v = 0.75 }];
-        string path = Path.GetTempFileName();
+        string path = Path.Combine(Path.GetTempPath(), $"arvr-standard-{Guid.NewGuid():N}.csv");
         CultureInfo previousCulture = CultureInfo.CurrentCulture;
         try
         {
@@ -379,7 +379,7 @@ public sealed class ProjectARVRResultCsvExporterTests
                 var aggregate = new ObjectiveTestResult();
                 aggregate.DynamicTestResults[screen] = new(items);
                 aggregate.DynamicPoixyuvDatas[screen] = new(points);
-                ObjectiveTestResultCsvExporter.ExportToCsv(aggregate, path);
+                path = ARVRWindow.WriteAutomaticResultCsv(path, aggregate, useLegacyOutput: false, () => []);
             }
 
             using var csv = new CsvParser(File.OpenText(path), CultureInfo.InvariantCulture);
@@ -433,10 +433,10 @@ public sealed class ProjectARVRResultCsvExporterTests
         Assert.Equal(expectedKey + ObjectiveTestResultMetricCollector.KeySeparator + "OptCenterRotation", metric.Key);
         Assert.Equal(1, new ObjectiveTestResultValueResolver(aggregate).Find(expectedKey, "OptCenterRotation")!.Value);
 
-        string path = Path.GetTempFileName();
+        string path = Path.Combine(Path.GetTempPath(), $"arvr-standard-{Guid.NewGuid():N}.csv");
         try
         {
-            ObjectiveTestResultCsvExporter.ExportToCsv(aggregate, path);
+            path = ARVRWindow.WriteAutomaticResultCsv(path, aggregate, useLegacyOutput: false, () => []);
             string row = Assert.Single(File.ReadAllLines(path).Skip(1));
             Assert.StartsWith(expectedKey + ",OptCenterRotation,", row, StringComparison.Ordinal);
         }

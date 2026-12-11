@@ -123,6 +123,7 @@ public sealed class CopilotMessageEditAdmissionTests
                         [fixture.OriginalUser.Attachments.ToArray(), imageLease, fixture.Conversation, run, null],
                         [typeof(IReadOnlyList<CopilotAttachmentItem>), typeof(CopilotManagedImageAttachmentLease),
                             typeof(CopilotConversationRecord), typeof(CopilotHostedAgentRun), typeof(Func<bool>)])),
+                allowAutomaticDispatch: true,
                 out var owner));
             Assert.True(fixture.Host.TryRestoreQueuedFollowUp(
                 "later-image-preparation-follow-up", fixture.Conversation.Id, CopilotAgentMode.Auto, null,
@@ -131,6 +132,7 @@ public sealed class CopilotMessageEditAdmissionTests
                     Interlocked.Increment(ref followUpCalls);
                     return Task.CompletedTask;
                 },
+                allowAutomaticDispatch: true,
                 out var followUp));
             try
             {

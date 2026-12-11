@@ -647,14 +647,14 @@ public sealed class ImageAlgorithmSessionArbitrationTests
             Task<(bool Accepted, AlgorithmInvocationClaim Claim)> older = Task.Run(() =>
             {
                 bool accepted = context.TryBeginAlgorithmPreviewInvocation(
-                    Guid.NewGuid(), documentId, revision, olderInvocation, olderCancellation, out AlgorithmInvocationClaim claim);
+                    Guid.NewGuid(), documentId, revision, olderInvocation, olderCancellation, previewRestore: null, out AlgorithmInvocationClaim claim);
                 return (accepted, claim);
             });
             Assert.True(olderReachedStateWrite.Wait(TimeSpan.FromSeconds(5)));
             Task<(bool Accepted, AlgorithmInvocationClaim Claim)> newer = context.Dispatcher.InvokeAsync(() =>
             {
                 bool accepted = context.TryBeginAlgorithmPreviewInvocation(
-                    Guid.NewGuid(), documentId, revision, newerInvocation, newerCancellation, out AlgorithmInvocationClaim claim);
+                    Guid.NewGuid(), documentId, revision, newerInvocation, newerCancellation, previewRestore: null, out AlgorithmInvocationClaim claim);
                 return (accepted, claim);
             }).Task;
             Assert.False(newer.IsCompleted);
@@ -832,6 +832,7 @@ public sealed class ImageAlgorithmSessionArbitrationTests
                 firstRevision,
                 Guid.NewGuid(),
                 firstPreview,
+                previewRestore: null,
                 out _)));
 
             Assert.True(firstAnalysis.IsCancellationRequested);

@@ -232,7 +232,7 @@ public sealed class CopilotPatchToolAvailabilityTests
             WritableLocalRootPaths = [root],
             SearchRootPaths = [root],
         };
-        var names = new CopilotToolRegistry(CopilotToolRegistry.CreateDefaultTools()).FindTools(request)
+        var names = new CopilotToolRegistry(CopilotToolRegistry.CreateBuiltInCatalogTools()).FindTools(request)
             .Select(tool => tool.Name)
             .ToArray();
 
@@ -252,7 +252,7 @@ public sealed class CopilotPatchToolAvailabilityTests
     public void AWriteOptOutKeepsWorkspaceSearchButRemovesPatchTools()
     {
         var root = Path.GetTempPath();
-        var names = new CopilotToolRegistry(CopilotToolRegistry.CreateDefaultTools())
+        var names = new CopilotToolRegistry(CopilotToolRegistry.CreateBuiltInCatalogTools())
             .FindTools(new CopilotAgentRequest
             {
                 Mode = CopilotAgentMode.Auto,

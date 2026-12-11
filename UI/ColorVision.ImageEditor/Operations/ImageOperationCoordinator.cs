@@ -76,22 +76,6 @@ namespace ColorVision.ImageEditor.Operations
             long sourceRevision,
             Guid invocationId,
             CancellationTokenSource cancellation,
-            out AlgorithmInvocationClaim claim)
-            => TryBeginAlgorithmPreviewInvocation(
-                sessionId,
-                documentInstanceId,
-                sourceRevision,
-                invocationId,
-                cancellation,
-                previewRestore: null,
-                out claim);
-
-        internal bool TryBeginAlgorithmPreviewInvocation(
-            Guid sessionId,
-            Guid documentInstanceId,
-            long sourceRevision,
-            Guid invocationId,
-            CancellationTokenSource cancellation,
             Action? previewRestore,
             out AlgorithmInvocationClaim claim)
         {

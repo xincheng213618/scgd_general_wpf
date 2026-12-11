@@ -38,7 +38,7 @@ public sealed class SavedResultCsvIdentityTests
             var reader = new ProjectARVRResultCsvExporter.FlowCsvReader([template]);
 
             Assert.Empty(reader.CollectRows([step]));
-            Assert.Empty(reader.CollectMetrics([step]));
+            Assert.Empty(reader.CollectMetrics([step], out _));
             Assert.Equal("SN-ARCHIVE", step.SN);
             Assert.Equal("OptionalVendor.SavedOpticProcessor", step.ProcessTypeFullName);
         }
@@ -78,7 +78,7 @@ public sealed class SavedResultCsvIdentityTests
 
         var reader = new ProjectARVRResultCsvExporter.FlowCsvReader([template]);
         Assert.Empty(reader.CollectRows([step]));
-        Assert.Empty(reader.CollectMetrics([step]));
+        Assert.Empty(reader.CollectMetrics([step], out _));
         Assert.Equal(config, step.ProcessConfigJson);
         Assert.Equal(originalPayload, step.ViewResultJson);
     }

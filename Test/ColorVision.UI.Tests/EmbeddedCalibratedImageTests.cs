@@ -5,6 +5,7 @@ using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Layers;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.Algorithms;
@@ -64,8 +65,10 @@ public sealed class EmbeddedCalibratedImageTests
                 int x = pixel % 2, y = pixel / 2;
                 for (int c = 0; c < channels; c++)
                     Assert.Equal(Sample(pixel, channels == 1 ? 0 : 2 - c), profile.Read(x, y, c));
-                var poi = WpfTestHost.Invoke(() => Assert.IsAssignableFrom<CalibratedImageCapability>(view.ImageContentCapability)
-                    .CalculatePoi([new(x, y, 1, 1, PoiMeasurementShape.Point)], true).Results[0]);
+                CvcieProbeResult probe = Assert.IsType<CvcieProbeResult>(await WpfTestHost.Invoke(() =>
+                    Assert.IsAssignableFrom<CalibratedImageCapability>(view.ImageContentCapability)
+                        .CalculateProbeAsync(new(x, y, 1, 1, PoiMeasurementShape.Point), default).AsTask()));
+                PoiMeasurementResult poi = probe.Measurement;
                 Assert.Equal(Sample(pixel, channels == 1 ? 0 : 1) * (channels == 1 ? 2 : 3), poi.Y);
                 Assert.Equal(poi.Y, profile.Read(x, y, channels == 1 ? 1 : 4));
                 if (channels == 3)
@@ -514,23 +517,26 @@ public sealed class EmbeddedCalibratedImageTests
             ColorVisionTiffParameters parameters = Parameters(pixels, snapshot, channels);
             DecodedImageContent content = new(pixels, parameters, "fixture.png");
             await WpfTestHost.Invoke(() => Publish(view, content));
-            WpfTestHost.Invoke(() =>
+            await WpfTestHost.Invoke(async () =>
             {
                 CalibratedImageCapability capability = Assert.IsAssignableFrom<CalibratedImageCapability>(view.ImageContentCapability);
-                var result = capability.CalculatePoi([new(0, 0, 1, 1, PoiMeasurementShape.Point), new(0, 0, 2, 2, PoiMeasurementShape.Rect)], true);
-                Assert.Equal(channels, result.Channels);
-                Assert.Equal(channels == 1 ? 20 : 36, result.Results[0].Y);
-                if (channels == 3) { Assert.Equal(20, result.Results[0].X); Assert.Equal(56, result.Results[0].Z); }
-                Assert.Equal(channels == 1 ? 50 : 81, result.Results[1].Y);
+                PoiMeasurementBuffer buffer = await capability.PrepareMeasurementAsync();
+                var points = new PoiMeasurementPoint[] { new(0, 0, 1, 1, PoiMeasurementShape.Point), new(0, 0, 2, 2, PoiMeasurementShape.Rect) };
+                PoiMeasurementResult[] results = PoiMeasurementService.CalculateRaw(buffer, points);
+                Assert.Equal(channels, buffer.Channels);
+                Assert.Equal(channels == 1 ? 20 : 36, results[0].Y);
+                if (channels == 3) { Assert.Equal(20, results[0].X); Assert.Equal(56, results[0].Z); }
+                Assert.Equal(channels == 1 ? 50 : 81, results[1].Y);
                 Assert.True(view.Config.GetProperties<bool>("HasCieMeasurements"));
                 view.SetDisplayLayerSource(new WriteableBitmap(pixels));
                 Assert.Same(capability, view.ImageContentCapability);
-                Assert.Equal(result.Results[0], capability.CalculatePoi([new(0, 0, 1, 1, PoiMeasurementShape.Point)], true).Results[0]);
+                CvcieProbeResult probe = Assert.IsType<CvcieProbeResult>(await capability.CalculateProbeAsync(points[0], default));
+                Assert.Equal(results[0], probe.Measurement);
                 view.SetImageSource(new WriteableBitmap(pixels), false, true);
                 Assert.Null(view.ImageContentCapability);
                 Assert.False(view.Config.GetProperties<bool>("HasCieMeasurements"));
                 Assert.NotNull(view.Config.GetProperties<ColorCalibrationSnapshot>(RawCalibrationInformationProvider.MetadataKey));
-                Assert.Throws<InvalidOperationException>(() => capability.CalculatePoi([new(0, 0, 1, 1, PoiMeasurementShape.Point)], true));
+                Assert.Throws<InvalidOperationException>(() => capability.PrepareMeasurementAsync());
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); }
@@ -640,8 +646,7 @@ public sealed class EmbeddedCalibratedImageTests
                 Assert.Equal(parameters.PixelSha256, ColorVisionPixelBinding.ComputeSha256(restored));
 
                 CalibratedImageCapability capability = Assert.IsAssignableFrom<CalibratedImageCapability>(view.ImageContentCapability);
-                Assert.Equal(-2, capability.CalculatePoi([new(0, 0, 1, 1, PoiMeasurementShape.Point)], true).Results[0].Y);
-                Assert.Equal(2, capability.CalculatePoi([new(0, 0, 2, 2, PoiMeasurementShape.Rect)], true).Results[0].Y);
+                await AssertSignedPoiResults(view, capability);
                 var option = Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!);
                 using IImageProfileMeasurementSource profile = option.Open(default);
                 Assert.Equal(new[] { "CIE Y" }, profile.ChannelNames);
@@ -758,7 +763,7 @@ public sealed class EmbeddedCalibratedImageTests
                 Assert.False(view.Config.GetProperties<bool>("HasCieMeasurements"));
                 Assert.Null(view.EditorContext.ProcessingContext.ProfileMeasurementSources);
                 Assert.NotNull(view.Config.GetProperties<ColorCalibrationSnapshot>(RawCalibrationInformationProvider.MetadataKey));
-                Assert.Throws<InvalidOperationException>(() => capability.CalculatePoi([new(0, 0, 1, 1, PoiMeasurementShape.Point)], true));
+                Assert.Throws<InvalidOperationException>(() => capability.PrepareMeasurementAsync());
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); }
@@ -828,12 +833,14 @@ public sealed class EmbeddedCalibratedImageTests
             await Task.Run(state.Release);
             // Drain the queued UI retirement; no timing or scheduler-count assumption is involved.
             await WpfTestHost.Invoke(() => view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background).Task);
-            WpfTestHost.Invoke(() =>
+            await WpfTestHost.Invoke(async () =>
             {
                 Assert.Same(state.Opener, view.ImageContentCapability);
                 Assert.True(view.Config.GetProperties<bool>("IsCVCIE"));
                 Assert.True(state.Probe.IsChecked);
-                Assert.Equal(7, state.Opener.CalculatePoi([new(0, 0, 1, 1, PoiMeasurementShape.Point)], true).Results[0].Y);
+                CvcieProbeResult probe = Assert.IsType<CvcieProbeResult>(await state.Opener.CalculateProbeAsync(
+                    new(0, 0, 1, 1, PoiMeasurementShape.Point), default));
+                Assert.Equal(7, probe.Measurement.Y);
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); }
@@ -1057,6 +1064,35 @@ public sealed class EmbeddedCalibratedImageTests
         BitmapSource pixels = BitmapSource.Create(2, 2, 96, 96, format, null, data, stride);
         pixels.Freeze();
         return pixels;
+    }
+
+    private static async Task AssertSignedPoiResults(ImageView view, CalibratedImageCapability capability)
+    {
+        Application app = Application.Current;
+        var resources = new ResourceDictionary { ["InputElementBaseStyle"] = new Style(typeof(GridViewColumnHeader)) };
+        app.Resources.MergedDictionaries.Add(resources);
+        CVCIEShowConfig config = CVCIEShowConfig.Instance;
+        bool previousClamp = config.ClampNonPositiveValues;
+        var originalWindows = app.Windows.OfType<WindowCVCIE>().ToHashSet();
+        try
+        {
+            config.ClampNonPositiveValues = false;
+            view.ImageShow.AddVisual(new DVRectangle(new RectangleProperties { Rect = new Rect(0, 0, 1, 1) }));
+            view.ImageShow.AddVisual(new DVRectangle(new RectangleProperties { Rect = new Rect(0, 0, 2, 2) }));
+
+            await capability.ShowViewPoiAsync();
+
+            var results = Assert.Single(app.Windows.OfType<WindowCVCIE>().Where(window => !originalWindows.Contains(window)));
+            Assert.Equal(new[] { -2d, 2d }, results.PoiResultCIEYDatas.Select(result => result.Y));
+        }
+        finally
+        {
+            foreach (WindowCVCIE window in app.Windows.OfType<WindowCVCIE>().Where(window => !originalWindows.Contains(window)).ToArray())
+                window.Close();
+
+            config.ClampNonPositiveValues = previousClamp;
+            app.Resources.MergedDictionaries.Remove(resources);
+        }
     }
 
     private static ImageView CreateView()

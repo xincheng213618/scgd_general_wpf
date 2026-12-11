@@ -275,7 +275,7 @@ public class OpenCvImageAlgorithmsInPlaceTests
         IntPtr data = actual.Data;
         long step = actual.Step();
 
-        OpenCvImageAlgorithms.AdjustBasic(actual, 0, 0, 0, 1);
+        OpenCvImageAlgorithms.AdjustBasic(actual, actual, 0, 0, 0, 1);
 
         AssertMatsEqual(original, expected);
         AssertMatsEqual(expected, actual);
@@ -306,7 +306,7 @@ public class OpenCvImageAlgorithmsInPlaceTests
         long step = roi.Step();
         Assert.False(roi.IsContinuous());
 
-        OpenCvImageAlgorithms.AdjustBasic(roi, exposure: 1, brightness: -50, contrast: -50, gamma: 1);
+        OpenCvImageAlgorithms.AdjustBasic(roi, roi, exposure: 1, brightness: -50, contrast: -50, gamma: 1);
 
         using Mat actual = roi.Clone();
         AssertMatsEqual(expected, actual);
@@ -343,7 +343,7 @@ public class OpenCvImageAlgorithmsInPlaceTests
         long step = roi.Step();
         Assert.False(roi.IsContinuous());
 
-        OpenCvImageAlgorithms.AdjustBasic(roi, 0.65, -15, 28, 1.8);
+        OpenCvImageAlgorithms.AdjustBasic(roi, roi, 0.65, -15, 28, 1.8);
 
         using Mat actual = roi.Clone();
         AssertMatsEqual(expectedOwner, owner);
@@ -390,7 +390,7 @@ public class OpenCvImageAlgorithmsInPlaceTests
         IntPtr data = image.Data;
         long step = image.Step();
 
-        OpenCvImageAlgorithms.AdjustBasic(image, 0.65, -15, 28, 1.8);
+        OpenCvImageAlgorithms.AdjustBasic(image, image, 0.65, -15, 28, 1.8);
 
         AssertMatsEqual(expected, image);
         Assert.Equal(data, image.Data);
@@ -422,7 +422,7 @@ public class OpenCvImageAlgorithmsInPlaceTests
             ? Mat.FromArray(new double[,] { { -0.5, 0.25, 1.5 } })
             : Mat.FromArray(new float[,] { { -0.5f, 0.25f, 1.5f } });
 
-        OpenCvImageAlgorithms.AdjustBasic(image, 0, 0, 0, 1);
+        OpenCvImageAlgorithms.AdjustBasic(image, image, 0, 0, 0, 1);
 
         double[] expected = [0, 0.25, 1];
         for (int column = 0; column < expected.Length; column++)
@@ -445,7 +445,7 @@ public class OpenCvImageAlgorithmsInPlaceTests
         cancellation.Cancel();
 
         OperationCanceledException exception = Assert.Throws<OperationCanceledException>(() =>
-            OpenCvImageAlgorithms.AdjustBasic(image, 0, brightness, 0, 1, cancellation.Token));
+            OpenCvImageAlgorithms.AdjustBasic(image, image, 0, brightness, 0, 1, cancellation.Token));
 
         Assert.Equal(cancellation.Token, exception.CancellationToken);
         AssertMatsEqual(original, image);

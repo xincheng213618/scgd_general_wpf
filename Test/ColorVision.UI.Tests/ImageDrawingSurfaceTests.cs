@@ -1,6 +1,9 @@
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Documents;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Output;
+using ColorVision.ImageEditor.Presentation;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -52,23 +55,30 @@ public sealed class ImageDrawingSurfaceTests
             byte[] original = Enumerable.Range(0, 64).Select(value => (byte)value).ToArray();
             BitmapSource source = BitmapSource.Create(8, 8, dpiX, dpiY, PixelFormats.Gray8, null, original, 8);
             using DrawCanvas canvas = new() { Source = source };
+            using ImageDocument document = new(canvas.Dispatcher);
+            document.AssignSource(source);
+            void SetSource(ImageSource? pixels)
+            {
+                document.AssignSource(pixels);
+                canvas.Source = pixels;
+            }
             ImageProcessingContext context = new(new ImageViewConfig(), canvas, canvas.Dispatcher,
                 new ImageProcessingContextBinding
                 {
                     IsInitialized = () => true,
-                    GetDocumentInstanceId = () => Guid.Empty,
-                    IsDisposed = () => false,
-                    GetImageRevision = () => 0,
+                    GetDocumentInstanceId = () => document.Id,
+                    IsDisposed = () => document.IsDisposed,
+                    GetImageRevision = () => document.Revision,
                     AcquireImageFrame = () => null,
-                    IsCurrentImageRevision = _ => true,
+                    IsCurrentImageRevision = document.IsCurrent,
                     NotifySourcePixelsChanged = () => { },
-                    CommitSourcePixels = pixels => canvas.Source = pixels,
-                    GetViewBitmapSource = () => canvas.Source,
-                    SetViewBitmapSource = pixels => canvas.Source = pixels,
+                    CommitSourcePixels = SetSource,
+                    GetViewBitmapSource = () => document.Source,
+                    SetViewBitmapSource = SetSource,
                     GetSelectedLayerSourceChannelIndex = () => -1,
-                    SetImageSource = pixels => canvas.Source = pixels,
+                    SetImageSource = SetSource,
                     UpdateZoomAndScale = () => { },
-                });
+                }, ImageAlgorithmPlatform.Runtime, new ImagePresentation(document, canvas));
             if (stretch)
             {
                 canvas.Stretch = Stretch.Fill;

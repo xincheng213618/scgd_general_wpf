@@ -1,6 +1,8 @@
 using ColorVision.Core;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
+using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Documents;
 using ColorVision.ImageEditor.Presentation;
 using ColorVision.ImageEditor.Presentation.PseudoColor;
 using System.ComponentModel;
@@ -905,41 +907,49 @@ public sealed class ImageDisplayEffectsTests
 
     private sealed class EffectsFixture : IDisposable
     {
-        internal ImageSource? Source { get; set; }
+        private readonly ImageDocument _document = new(Dispatcher.CurrentDispatcher);
+        internal ImageSource? Source
+        {
+            get => _document.Source;
+            set => _document.AssignSource(value);
+        }
         internal int SelectedChannel { get; set; }
         internal bool OwnerDisposed { get; set; }
         internal bool Initialized { get; set; }
         internal int AcquireCount { get; private set; }
         internal Func<ImageFrameLease?>? AcquireFrame { get; set; }
-        private long _revision = 1;
         internal ImageProcessingContext Context { get; }
         internal DrawCanvas Canvas { get; } = new();
         internal PseudoColorState State => Context.DisplayEffects.PseudoColor;
 
         internal EffectsFixture()
         {
-            Guid documentId = Guid.NewGuid();
+            _document.Invalidate(ImageDocumentMutationKind.SourcePixelsChanged);
             Context = new ImageProcessingContext(new ImageViewConfig(), Canvas, Dispatcher.CurrentDispatcher,
                 new ImageProcessingContextBinding
                 {
                     IsInitialized = () => Initialized,
-                    GetDocumentInstanceId = () => documentId,
+                    GetDocumentInstanceId = () => _document.Id,
                     IsDisposed = () => OwnerDisposed,
-                    GetImageRevision = () => _revision,
+                    GetImageRevision = () => _document.Revision,
                     AcquireImageFrame = () =>
                     {
                         AcquireCount++;
                         return AcquireFrame?.Invoke();
                     },
-                    IsCurrentImageRevision = revision => !OwnerDisposed && revision == _revision,
+                    IsCurrentImageRevision = revision => !OwnerDisposed && _document.IsCurrent(revision),
                     NotifySourcePixelsChanged = () => { },
-                    CommitSourcePixels = value => { Source = value; _revision++; },
+                    CommitSourcePixels = value =>
+                    {
+                        Source = value;
+                        _document.Invalidate(ImageDocumentMutationKind.SourcePixelsChanged);
+                    },
                     GetViewBitmapSource = () => Source,
                     SetViewBitmapSource = value => Source = value,
                     GetSelectedLayerSourceChannelIndex = () => SelectedChannel,
                     SetImageSource = value => Source = value,
                     UpdateZoomAndScale = () => { },
-                });
+                }, ImageAlgorithmPlatform.Runtime, new ImagePresentation(_document, Canvas));
         }
 
         public void Dispose()
@@ -948,6 +958,7 @@ public sealed class ImageDisplayEffectsTests
             Context.StreamPresentation.Dispose();
             Context.DisplayEffects.Dispose();
             Context.DisposeAlgorithmOverlays();
+            _document.Dispose();
         }
     }
 }

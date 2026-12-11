@@ -26,9 +26,6 @@ namespace ColorVision.ImageEditor.Algorithms
 
     internal static class OpenCvImageAlgorithms
     {
-        public static void AdjustBasic(Mat mat, double exposure, double brightness, double contrast, double gamma, CancellationToken cancellationToken = default)
-            => AdjustBasic(mat, mat, exposure, brightness, contrast, gamma, cancellationToken);
-
         public static void AdjustBasic(Mat source, Mat destination, double exposure, double brightness, double contrast, double gamma,
             CancellationToken cancellationToken = default)
             => AdjustBasicTo(source, () => destination, exposure, brightness, contrast, gamma, cancellationToken);

@@ -85,7 +85,7 @@ public sealed class VRMtfPartitionTests
         string path = Path.Combine(Path.GetTempPath(), $"vr-mtf-{Guid.NewGuid():N}.csv");
         try
         {
-            ObjectiveTestResultCsvExporter.ExportToCsv(destination, path);
+            path = ARVRWindow.WriteAutomaticResultCsv(path, destination, useLegacyOutput: false, () => []);
             Assert.Contains("VRMTFV,Region_A_Min,1,,2,0,fail", File.ReadAllLines(path));
         }
         finally { File.Delete(path); }

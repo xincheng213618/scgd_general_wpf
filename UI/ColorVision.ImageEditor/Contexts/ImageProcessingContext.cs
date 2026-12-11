@@ -31,18 +31,9 @@ namespace ColorVision.ImageEditor
             ImageViewConfig config,
             DrawCanvas imageShow,
             Dispatcher dispatcher,
-            ImageProcessingContextBinding binding)
-            : this(config, imageShow, dispatcher, binding, ImageAlgorithmPlatform.Runtime)
-        {
-        }
-
-        internal ImageProcessingContext(
-            ImageViewConfig config,
-            DrawCanvas imageShow,
-            Dispatcher dispatcher,
             ImageProcessingContextBinding binding,
             AlgorithmRuntime algorithmRuntime,
-            ImagePresentation? presentation = null)
+            ImagePresentation presentation)
         {
             ArgumentNullException.ThrowIfNull(algorithmRuntime);
             Config = config;
@@ -50,7 +41,7 @@ namespace ColorVision.ImageEditor
             ImageShow = imageShow;
             Dispatcher = dispatcher;
             _binding = binding;
-            Presentation = presentation ?? new ImagePresentation(imageShow, binding);
+            Presentation = presentation;
             _operations = new ImageOperationCoordinator(this, algorithmRuntime, binding);
             DisplayEffects = new ImageDisplayEffects(this);
             StreamPresentation = new ImageStreamPresentation(this);
@@ -160,11 +151,6 @@ namespace ColorVision.ImageEditor
             Guid sessionId, Guid documentInstanceId, long sourceRevision,
             Action previewRestore, Action previewPublication, out AlgorithmInvocationClaim claim)
             => _operations.TryBeginAlgorithmPreviewSession(sessionId, documentInstanceId, sourceRevision, previewRestore, previewPublication, out claim);
-
-        internal bool TryBeginAlgorithmPreviewInvocation(
-            Guid sessionId, Guid documentInstanceId, long sourceRevision, Guid invocationId,
-            CancellationTokenSource cancellation, out AlgorithmInvocationClaim claim)
-            => _operations.TryBeginAlgorithmPreviewInvocation(sessionId, documentInstanceId, sourceRevision, invocationId, cancellation, out claim);
 
         internal bool TryBeginAlgorithmPreviewInvocation(
             Guid sessionId, Guid documentInstanceId, long sourceRevision, Guid invocationId,

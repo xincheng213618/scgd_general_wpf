@@ -81,15 +81,6 @@ public sealed class ImagePresentation
         _source = () => document.Source;
     }
 
-    internal ImagePresentation(DrawCanvas canvas, ImageProcessingContextBinding binding)
-    {
-        _canvas = canvas;
-        _documentId = binding.GetDocumentInstanceId;
-        _revision = binding.GetImageRevision;
-        _isDisposed = binding.IsDisposed;
-        _source = binding.GetViewBitmapSource;
-    }
-
     public ImageSource? DisplaySource => _canvas.Source;
     internal long SelectionVersion => _selectionVersion;
     public Effect? SceneEffect => _canvas.Effect;

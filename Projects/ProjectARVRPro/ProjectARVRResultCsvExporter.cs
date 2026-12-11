@@ -56,9 +56,6 @@ public static class ProjectARVRResultCsvExporter
     internal static void WriteRows(IEnumerable<ObjectiveTestCsvRow> rows, string filePath) =>
         File.WriteAllLines(filePath, new[] { Header }.Concat(rows.Select(row => row.ToCsvLine())));
 
-    public static IReadOnlyList<ObjectiveTestResultMetric> CollectMetrics(IEnumerable<ProjectARVRReuslt> results)
-        => new FlowCsvReader().CollectMetrics(results);
-
     internal static FlowCsvReader? CreateReaderForTransientPayloads(IEnumerable<ProjectARVRReuslt> results)
     {
         if (JsonConvert.DefaultSettings != null)
@@ -126,9 +123,6 @@ public static class ProjectARVRResultCsvExporter
                     yield return ([], false);
             }
         }
-
-        internal IReadOnlyList<ObjectiveTestResultMetric> CollectMetrics(IEnumerable<ProjectARVRReuslt> results) =>
-            CollectMetrics(results, out _);
 
         internal IReadOnlyList<ObjectiveTestResultMetric> CollectMetrics(IEnumerable<ProjectARVRReuslt> results, out bool hasUnreplayedSteps) =>
             CollectMetricRows(results, out hasUnreplayedSteps).Select(row => new ObjectiveTestResultMetric(row.MetricKey, row.MetricHeader, row.MetricValue)).ToArray();

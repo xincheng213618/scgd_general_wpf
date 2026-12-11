@@ -1,10 +1,8 @@
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
-using ColorVision.Engine.Services.PhyCameras.Group;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
@@ -93,19 +91,6 @@ namespace ColorVision.Engine.PropertyEditor
 
             Refresh();
             return panel;
-        }
-
-        internal static bool Synchronize(PropertyInfo gainProperty, object obj, CalibrationParam? calibration, IEnumerable<GroupResource> groups, out string hint)
-        {
-            if (!CalibrationGroupGainResolver.TryResolve(calibration, groups, out float gain, out string groupName))
-            {
-                hint = string.Empty;
-                return false;
-            }
-
-            hint = CalibrationGroupGainResolver.CreateHint(groupName, gain);
-            ApplyGain(gainProperty, obj, gain);
-            return true;
         }
 
         private static bool TrySynchronizeCurrentSelection(PropertyInfo gainProperty, object obj, PropertyInfo? calibrationProperty, out string hint)
