@@ -9,6 +9,44 @@ from zipfile import ZipFile
 import build_web_package as web_package
 
 
+class WheelhouseTests(unittest.TestCase):
+    def write_wheel(self, directory, name, version, *dependencies):
+        wheel_name = f"{name.replace('-', '_')}-{version}"
+        with ZipFile(directory / f'{wheel_name}-py3-none-any.whl', 'w') as wheel:
+            metadata = ['Metadata-Version: 2.1', f'Name: {name}', f'Version: {version}']
+            metadata.extend(f'Requires-Dist: {requirement}' for requirement in dependencies)
+            wheel.writestr(f'{wheel_name}.dist-info/METADATA', '\n'.join(metadata) + '\n\n')
+
+    def test_wheelhouse_requires_python_310_dependencies_without_inactive_markers(self):
+        for typing_extensions in (None, '4.13.1', '4.13.2'):
+            with self.subTest(typing_extensions=typing_extensions), TemporaryDirectory() as directory:
+                root = Path(directory)
+                wheels = root / 'wheels'
+                wheels.mkdir()
+                lock = root / 'requirements-package.txt'
+                pins = ['cryptography==50.0.2']
+                self.write_wheel(
+                    wheels, 'cryptography', '50.0.2',
+                    'typing-extensions>=4.13.2; python_full_version < "3.11"',
+                    'new-runtime; python_version >= "3.11"',
+                    'unix-only; sys_platform != "win32"',
+                    'optional; extra == "ssh"',
+                )
+                if typing_extensions:
+                    pins.append(f'typing-extensions=={typing_extensions}')
+                    self.write_wheel(wheels, 'typing-extensions', typing_extensions)
+                lock.write_text('\n'.join(pins), encoding='utf-8')
+
+                if typing_extensions is None:
+                    with self.assertRaisesRegex(ValueError, r'no matching package is locked'):
+                        web_package.verify_wheelhouse(wheels, lock)
+                elif typing_extensions == '4.13.1':
+                    with self.assertRaisesRegex(ValueError, r'lock pins typing-extensions==4\.13\.1'):
+                        web_package.verify_wheelhouse(wheels, lock)
+                else:
+                    self.assertEqual(web_package.verify_wheelhouse(wheels, lock)[0], 2)
+
+
 class DirectoryPackageTests(unittest.TestCase):
     def setUp(self):
         workspace = TemporaryDirectory()

@@ -291,9 +291,8 @@ function Prepare-Dependencies {
     $stage = Join-Path $dependencies ('.stage-' + [Guid]::NewGuid().ToString('N'))
     try {
         $null = [IO.Directory]::CreateDirectory($stage)
-        $pipArguments = @('-m', 'pip', '--isolated', 'install', '--disable-pip-version-check', '--no-input', '--target', $stage, '-r', $requirements)
+        $pipArguments = @('-m', 'pip', '--isolated', 'install', '--disable-pip-version-check', '--no-input', '--ignore-installed', '--target', $stage, '-r', $requirements)
         if ($hasWheels) { $pipArguments += @('--no-index', '--find-links', $wheelhouse, '--only-binary=:all:') }
-        if ($hasLock) { $pipArguments += '--no-deps' }
         $null = Invoke-PythonChecked $pipArguments -TimeoutSeconds 600
         [IO.File]::WriteAllText((Join-Path $stage $marker), $Manifest.RequirementsHash, $utf8)
         [IO.File]::WriteAllText((Join-Path $stage $runtimeMarker), $runtime, $utf8)

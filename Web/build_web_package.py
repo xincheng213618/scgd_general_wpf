@@ -7,6 +7,7 @@ from collections.abc import Mapping
 import hashlib
 import json
 from datetime import datetime, timezone
+from email.message import Message
 from email.parser import BytesParser
 from os import stat_result
 from pathlib import Path, PurePosixPath
@@ -34,6 +35,16 @@ BACKEND_SOURCE_REQUIREMENTS = {'requirements.txt', 'requirements-package.txt', '
 OBJECT_ID = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})\Z')
 WINDOWS_RESERVED = re.compile(r'(?i)(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?\Z')
 PINNED_REQUIREMENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9][A-Za-z0-9.!+_-]*\Z')
+BACKEND_PYTHON_VERSION = '3.10'
+
+# Pip's wheel target flags do not change the environment used for PEP 508
+# dependency markers. Validate the lock against the Windows runtime explicitly.
+BACKEND_MARKER_ENVIRONMENT = {
+    'implementation_name': 'cpython', 'implementation_version': f'{BACKEND_PYTHON_VERSION}.0',
+    'os_name': 'nt', 'platform_machine': 'AMD64', 'platform_release': '', 'platform_system': 'Windows',
+    'platform_version': '', 'platform_python_implementation': 'CPython',
+    'python_version': BACKEND_PYTHON_VERSION, 'python_full_version': f'{BACKEND_PYTHON_VERSION}.0', 'sys_platform': 'win32',
+}
 
 
 def arguments() -> argparse.Namespace:
@@ -236,13 +247,38 @@ def normalize_package_name(name: str) -> str:
     return re.sub(r'[-_.]+', '-', name).casefold()
 
 
+def verify_locked_dependencies(wheels: Mapping[str, Message]) -> None:
+    from pip._vendor.packaging.requirements import Requirement
+
+    pending = [(name, '') for name in wheels]
+    checked: set[tuple[str, str]] = set()
+    while pending:
+        name, extra = pending.pop()
+        if (name, extra) in checked:
+            continue
+        checked.add((name, extra))
+        for value in wheels[name].get_all('Requires-Dist', []):
+            requirement = Requirement(value)
+            if requirement.marker and not requirement.marker.evaluate({**BACKEND_MARKER_ENVIRONMENT, 'extra': extra}):
+                continue
+            if requirement.url:
+                raise ValueError(f'Backend wheel {name!r} has a direct dependency reference: {requirement.name!r}')
+            dependency = normalize_package_name(requirement.name)
+            if dependency not in wheels:
+                raise ValueError(f'Backend wheel {name!r} requires {requirement}; no matching package is locked.')
+            version = wheels[dependency]['Version']
+            if not requirement.specifier.contains(version, prereleases=True):
+                raise ValueError(f'Backend wheel {name!r} requires {requirement}; the lock pins {dependency}=={version}.')
+            pending.extend((dependency, requested_extra) for requested_extra in requirement.extras)
+
+
 def verify_wheelhouse(directory: Path, lock: Path) -> tuple[int, int]:
     expected = {}
     for line in lock.read_text(encoding='utf-8').splitlines():
         name, version = line.split('==', 1)
         expected[normalize_package_name(name)] = version
 
-    found: dict[str, str] = {}
+    found: dict[str, Message] = {}
     size = 0
     for wheel in sorted(directory.iterdir()):
         if wheel.suffix != '.whl' or not wheel.is_file() or wheel.is_symlink():
@@ -256,10 +292,11 @@ def verify_wheelhouse(directory: Path, lock: Path) -> tuple[int, int]:
         version = metadata.get('Version', '').strip()
         if name in found or name not in expected or expected[name] != version:
             raise ValueError(f'Wheel does not match a unique backend lock pin: {wheel.name!r}')
-        found[name] = version
+        found[name] = metadata
         size += wheel.stat().st_size
     if missing := expected.keys() - found.keys():
         raise ValueError(f'Backend wheelhouse is missing locked packages: {", ".join(sorted(missing))}')
+    verify_locked_dependencies(found)
     return len(found), size
 
 
@@ -269,7 +306,8 @@ def download_backend_wheels(backend: Path) -> tuple[int, int]:
     wheels.mkdir()
     subprocess.run([
         sys.executable, '-m', 'pip', 'download', '--quiet', '--no-input', '--disable-pip-version-check',
-        '--only-binary=:all:', '--platform', 'win_amd64', '--implementation', 'cp', '--python-version', '3.10', '--abi', 'cp310',
+        '--no-deps', '--only-binary=:all:', '--platform', 'win_amd64', '--implementation', 'cp',
+        '--python-version', BACKEND_PYTHON_VERSION, '--abi', 'cp310',
         '--dest', str(wheels), '-r', str(lock),
     ], cwd=backend, check=True, stdout=sys.stderr)
     return verify_wheelhouse(wheels, lock)

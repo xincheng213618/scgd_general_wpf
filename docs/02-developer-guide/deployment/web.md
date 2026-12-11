@@ -26,7 +26,7 @@ $package = .\Web\Build-WebPackage.ps1
 .\Web\Publish-Web.ps1 -Rollback
 ```
 
-`Build-WebPackage.ps1` 默认快照当前源码目录，支持 `-SourcePath` 选择另一个包含 `Web/` 的目录。本地未提交的源码会纳入构建，构建机和 NAS 均无需 Git。构建器只复制允许的后端源码、依赖锁、前端源码和构建输入，在临时目录运行前端测试和构建，并下载锁定的 Windows Python 3.10 x64 wheels。ZIP 和独立清单默认输出到 `.artifacts/WebPackages/`，包括发布 ID、源快照 SHA-256、逐文件 SHA-256 和依赖锁摘要。晋级时用 `-ExpectedSha256` 固定通过测试的 ZIP，摘要失配会在上传前停止。配置、数据库、制品和文档站点由 NAS 维护。
+`Build-WebPackage.ps1` 默认快照当前源码目录，支持 `-SourcePath` 选择另一个包含 `Web/` 的目录。本地未提交的源码会纳入构建，构建机和 NAS 均无需 Git。构建器只复制允许的后端源码、依赖锁、前端源码和构建输入，在临时目录运行前端测试和构建，并下载 Windows Python 3.10 x64 的锁定 wheels，按目标环境校验传递依赖。ZIP 和独立清单默认输出到 `.artifacts/WebPackages/`，包括发布 ID、源快照 SHA-256、逐文件 SHA-256 和依赖锁摘要。晋级时用 `-ExpectedSha256` 固定通过测试的 ZIP，摘要失配会在上传前停止。配置、数据库、制品和文档站点由 NAS 维护。
 
 需要复现历史 Git 版本时可显式传入 `-Revision`。指定 Git 源码树时同时传入 `-SourceCommit`。Git 版本继续输出受旧安装器支持的清单格式。
 
@@ -38,7 +38,7 @@ NAS 通过 `cv-publish` 接收 ZIP，校验外层 SHA-256 和包内清单，再�
 
 从仍直接写 `CHANGELOG.md` 的旧进程切换时，停旧进程后用候选包复核这一个文件，收录预检后完成的旧发布。复核最多等待 5 秒，异常时切换可继续使用已提交快照并记录延后原因。
 
-目标首次接收公开目录只读 SQLite 的 ZIP 前，先通过 `-UpdateInstaller` 更新该目标的安装器。新版预检按候选包能力在隔离数据目录中准备发行索引、助手记录、增量目录、工具索引和插件目录，再验证界面使用的 JSON 响应。脚本使用发布锁校验并替换安装器，保留按 SHA-256 命名的上一份。新安装器继续支持历史 Git 包和源码目录包。`-PackagePath ... -StageOnly` 执行上传、校验、依赖准备和隔离预检，供只预置制品时使用。
+目标首次接收公开目录只读 SQLite 的 ZIP 前，先通过 `-UpdateInstaller` 更新该目标的安装器。含锁的 ZIP 在准备新的依赖目录时仅从包内 wheels 解析和安装依赖，缺项在切换服务前失败。新版预检按候选包能力在隔离数据目录中准备发行索引、助手记录、增量目录、工具索引和插件目录，再验证界面使用的 JSON 响应。脚本使用发布锁校验并替换安装器，保留按 SHA-256 命名的上一份。新安装器继续支持历史 Git 包和源码目录包。`-PackagePath ... -StageOnly` 执行上传、校验、依赖准备和隔离预检，供只预置制品时使用。
 
 候选包支持纯 SQLite 插件目录或逐包兼容信息时，部署器先校验 SQLite 备份，再准备插件目录及已登记包的最低宿主版本。已有服务支持插件发布恢复时，插件数据准备移至停服之后，避免扫描正在发布的文件。已验证为空的新目标在启动前初始化公开目录，即使禁用后台任务也能通过验收。向前迁移由候选包启动流程处理，部署记录以 `plugin_requirements_deferred` 标明补齐留给后台。`timings_ms.plugin_requirements_prepare` 记录插件数据准备耗时。启用纯 SQLite 插件目录的候选包还需通过实际监听器的 `/api/plugins` 验收。`StageOnly` 仅在隔离数据目录预检。
 

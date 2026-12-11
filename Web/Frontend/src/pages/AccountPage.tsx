@@ -247,7 +247,7 @@ function AccountContent({ session, onSessionChanged }: { session: AuthSession; o
                         </Space>
                       )}
                       description={(
-                        <Space direction="vertical" size={0}>
+                        <Space direction="vertical" size={0} style={{ width: '100%', overflowWrap: 'anywhere' }}>
                           <Typography.Text type="secondary">
                             {sessionAddressLabel(item.ip_address)} · 最近活动 {shortDate(item.last_seen_at)} · 登录于 {shortDate(item.created_at)}
                           </Typography.Text>
