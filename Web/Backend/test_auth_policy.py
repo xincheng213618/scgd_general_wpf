@@ -5,10 +5,12 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from db_cache import CacheManager
 from services.api_key_service import create_api_key
 from services.auth_policy import AuthPolicy
+from services.permission_service import get_role_permission_codes, list_permission_matrix, replace_role_permissions
 from services.request_context import RequestContext
 
 
@@ -21,6 +23,26 @@ class AuthPolicyTests(unittest.TestCase):
 
     def tearDown(self):
         self._temp.cleanup()
+
+    def test_permission_reads_use_live_catalog_without_a_write_connection(self):
+        with patch.object(self.cache, "get_db", side_effect=AssertionError("write connection during read")):
+            matrix = list_permission_matrix(self.cache)
+            developer = next(role for role in matrix["roles"] if role["code"] == "developer")
+            self.assertEqual(set(developer["permissions"]), set(get_role_permission_codes(self.cache, "developer")))
+        updated, error = replace_role_permissions(
+            self.cache, "developer", ["admin:access"], expected_revision=developer["revision"],
+        )
+        self.assertIsNone(error)
+        self.assertEqual(updated["change"]["removed"], ["feedback:read"])
+        self.assertEqual(get_role_permission_codes(self.cache, "developer"), {"admin:access"})
+
+    def test_permission_response_failure_rolls_back_the_grant_change(self):
+        original = get_role_permission_codes(self.cache, "developer")
+        with patch("services.permission_service._read_permission_matrix", side_effect=RuntimeError("fixture")):
+            result, error = replace_role_permissions(self.cache, "developer", [])
+        self.assertIsNone(result)
+        self.assertEqual(error, "permission_update_failed")
+        self.assertEqual(get_role_permission_codes(self.cache, "developer"), original)
 
     def test_anonymous_is_unauthenticated(self):
         decision = self.policy.authorize(RequestContext(), ["cache:read"])

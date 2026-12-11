@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -46,6 +47,10 @@ API_KEY_SCOPE_DEFINITIONS: tuple[dict[str, str], ...] = (
 )
 ALLOWED_SCOPES = frozenset(item["value"] for item in API_KEY_SCOPE_DEFINITIONS)
 DEFAULT_API_KEY_SCOPES = ("stats:read",)
+_PUBLIC_KEY_COLUMNS = (
+    "id, name, description, key_prefix, scopes, created_by, created_at, expires_at, "
+    "last_used_at, revoked_at, is_active"
+)
 
 
 def list_api_key_scope_definitions() -> list[dict[str, str]]:
@@ -326,15 +331,10 @@ def rotate_api_key(
 
 def list_api_keys(cache: CacheManager) -> list[dict[str, Any]]:
     """List all API keys (without key_hash)."""
-    db = cache.get_db()
-    try:
-        rows = db.execute("SELECT * FROM api_keys ORDER BY id DESC").fetchall()
+    with closing(cache.get_read_db()) as db:
+        rows = db.execute(f"SELECT {_PUBLIC_KEY_COLUMNS} FROM api_keys ORDER BY id DESC").fetchall()
         now = _utc_now()
         return [_public_key_payload(row, now=now) for row in rows]
-    except Exception:
-        return []
-    finally:
-        db.close()
 
 
 def get_api_key_usage(
@@ -344,9 +344,9 @@ def get_api_key_usage(
     recent_limit: int = 20,
 ) -> dict[str, Any] | None:
     """Get public key metadata plus its recent audited operations."""
-    db = cache.get_db()
-    try:
-        row = db.execute("SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone()
+    with closing(cache.get_read_db()) as db:
+        db.execute("BEGIN")
+        row = db.execute(f"SELECT {_PUBLIC_KEY_COLUMNS} FROM api_keys WHERE id = ?", (key_id,)).fetchone()
         if not row:
             return None
         public = _public_key_payload(row)
@@ -368,7 +368,3 @@ def get_api_key_usage(
             "items": [dict(item) for item in rows],
         }
         return public
-    except Exception:
-        return None
-    finally:
-        db.close()

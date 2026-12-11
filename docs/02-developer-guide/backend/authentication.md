@@ -54,11 +54,11 @@ API key权威目录由 `GET /api/admin/api-keys/scopes` 返回：包括 `admin:*
 
 | 方法与路径 | 行为 |
 | --- | --- |
-| `GET /api/admin/api-keys` | 列出公开元数据和有效状态，不返回secret或hash |
+| `GET /api/admin/api-keys` | 列出公开元数据和有效状态；数据库不可读时返回 503 |
 | `POST /api/admin/api-keys` | 创建key，成功201；完整明文只在创建响应给出 |
 | `POST /api/admin/api-keys/<id>/revoke` | 将active标记关闭并写revoked_at；不存在或已撤销为404 |
 | `POST /api/admin/api-keys/<id>/rotate` | 撤销旧key再创建新key，成功201；不是原ID原secret的就地更新 |
-| `GET /api/admin/api-keys/<id>/usage` | 单个key公开元数据及最近审计写活动，不是所有HTTP请求计数 |
+| `GET /api/admin/api-keys/<id>/usage` | 同一只读事务返回公开元数据和最近的审计操作；编号不存在返回 404，读取失败返回 503 |
 
 新生成key格式为 `cvmp_<8个十六进制字符的prefix>_<32个十六进制字符的secret>`；数据库保留prefix与secret hash，不保存可再次取回的完整明文。`created_by` 是元数据，不是随数据库用户Session/角色变更自动失效的账号绑定；key状态、scope与账号Session是独立控制面。
 

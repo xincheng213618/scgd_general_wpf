@@ -3933,6 +3933,18 @@ class AdminApiContracts(ContractTestBase):
         )
         self.assertEqual(denied.status_code, 403)
 
+    def test_api_key_reads_distinguish_unavailable_storage_from_empty_or_missing_data(self):
+        headers = self.basic_auth()
+        with mock.patch.object(
+            marketplace_app._cache, "get_read_db",
+            side_effect=sqlite3.OperationalError("fixture database unavailable"),
+        ):
+            self.assertEqual(self.client.get("/api/admin/api-keys", headers=headers).status_code, 503)
+            self.assertEqual(self.client.get("/api/admin/api-keys/9999/usage", headers=headers).status_code, 503)
+
+        self.assertEqual(self.client.get("/api/admin/api-keys", headers=headers).get_json(), [])
+        self.assertEqual(self.client.get("/api/admin/api-keys/9999/usage", headers=headers).status_code, 404)
+
     def test_api_key_description_and_audited_usage_are_independent_and_safe(self):
         created = self.client.post(
             "/api/admin/api-keys",

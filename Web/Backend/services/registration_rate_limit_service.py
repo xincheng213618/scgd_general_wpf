@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -15,6 +16,7 @@ REGISTRATION_ATTEMPT_WINDOW = timedelta(minutes=10)
 REGISTRATION_SUCCESS_LIMIT = 5
 REGISTRATION_SUCCESS_WINDOW = timedelta(hours=1)
 STALE_REGISTRATION_RETENTION = timedelta(days=1)
+RegistrationCounters = tuple[int, datetime, int, int, datetime]
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,7 @@ def _source_address(value: str) -> str:
     return value.strip()[:64] or "unknown"
 
 
-def _normalized_counters(row, current: datetime) -> tuple[int, datetime, int, int, datetime]:
+def _normalized_counters(row, current: datetime) -> RegistrationCounters:
     if row is None:
         return 0, current, 0, 0, current
     attempt_started = _parse_timestamp(str(row["attempt_window_started_at"] or ""))
@@ -72,6 +74,10 @@ def _normalized_counters(row, current: datetime) -> tuple[int, datetime, int, in
     return attempt_count, attempt_started, success_count, pending_count, success_started
 
 
+def _registration_limits_reached(attempts: int, successes: int, pending: int) -> tuple[bool, bool]:
+    return attempts >= REGISTRATION_ATTEMPT_LIMIT, successes + pending >= REGISTRATION_SUCCESS_LIMIT
+
+
 def _blocked_status(
     *,
     current: datetime,
@@ -81,8 +87,7 @@ def _blocked_status(
     pending_count: int,
     success_started: datetime,
 ) -> RegistrationRateStatus:
-    attempt_blocked = attempt_count >= REGISTRATION_ATTEMPT_LIMIT
-    success_blocked = success_count + pending_count >= REGISTRATION_SUCCESS_LIMIT
+    attempt_blocked, success_blocked = _registration_limits_reached(attempt_count, success_count, pending_count)
     retry_candidates: list[float] = []
     reasons: list[str] = []
     if attempt_blocked:
@@ -262,16 +267,16 @@ def finalize_registration_attempt(
         db.close()
 
 
-def _registration_security_entry(row, current: datetime) -> dict[str, Any] | None:
+def _registration_security_entry(
+    row, counters: RegistrationCounters, current: datetime,
+) -> dict[str, Any]:
     (
         attempt_count,
         attempt_started,
         success_count,
         pending_count,
         success_started,
-    ) = _normalized_counters(row, current)
-    if attempt_count <= 0 and success_count <= 0 and pending_count <= 0:
-        return None
+    ) = counters
     status = _blocked_status(
         current=current,
         attempt_count=attempt_count,
@@ -319,52 +324,34 @@ def get_registration_security_page(
 ) -> dict[str, Any]:
     """List live public-registration counters for administrator diagnostics."""
     current = _utc_now(now)
-    db = cache.get_db()
-    try:
-        db.execute("BEGIN IMMEDIATE")
+    normalized_query = query.strip().casefold()
+    status_filter = status if status in {"blocked", "tracking"} else ""
+    matching: dict[bool, list[tuple[Any, RegistrationCounters]]] = {True: [], False: []}
+    summary = {"total": 0, "blocked": 0, "tracking": 0, "pending": 0}
+    with closing(cache.get_read_db()) as db:
         rows = db.execute(
             "SELECT * FROM registration_rate_limits ORDER BY last_attempt_at DESC, ip_address"
-        ).fetchall()
-        entries: list[dict[str, Any]] = []
-        expired_sources: list[str] = []
+        )
         for row in rows:
-            entry = _registration_security_entry(row, current)
-            if entry is None:
-                expired_sources.append(str(row["ip_address"]))
+            counters = _normalized_counters(row, current)
+            attempts, _, successes, pending, _ = counters
+            if attempts <= 0 and successes <= 0 and pending <= 0:
                 continue
-            entries.append(entry)
-        if expired_sources:
-            placeholders = ",".join("?" for _ in expired_sources)
-            db.execute(
-                f"DELETE FROM registration_rate_limits WHERE ip_address IN ({placeholders})",
-                expired_sources,
-            )
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    finally:
-        db.close()
+            blocked = any(_registration_limits_reached(attempts, successes, pending))
+            category = "blocked" if blocked else "tracking"
+            summary["total"] += 1
+            summary[category] += 1
+            summary["pending"] += pending
+            if (not status_filter or category == status_filter) and normalized_query in str(row["ip_address"] or "").casefold():
+                matching[blocked].append((row, counters))
 
-    entries.sort(key=lambda item: item["last_attempt_at"], reverse=True)
-    entries.sort(key=lambda item: item["blocked"], reverse=True)
-    summary = {
-        "total": len(entries),
-        "blocked": sum(1 for item in entries if item["blocked"]),
-        "tracking": sum(1 for item in entries if not item["blocked"]),
-        "pending": sum(int(item["pending_count"]) for item in entries),
-    }
-    normalized_query = query.strip().casefold()
-    filtered = [
-        item for item in entries
-        if not normalized_query or normalized_query in item["ip_address"].casefold()
-    ]
-    if status == "blocked":
-        filtered = [item for item in filtered if item["blocked"]]
-    elif status == "tracking":
-        filtered = [item for item in filtered if not item["blocked"]]
+    # Preserve blocked-first ordering; each bucket is already ordered by last attempt.
+    filtered = matching[True] + matching[False]
     return {
-        "items": filtered[offset:offset + limit],
+        "items": [
+            _registration_security_entry(row, counters, current)
+            for row, counters in filtered[offset:offset + limit]
+        ],
         "total": len(filtered),
         "limit": limit,
         "offset": offset,

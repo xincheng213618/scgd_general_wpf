@@ -4,19 +4,18 @@ import {
   type ProColumns,
 } from '@ant-design/pro-components'
 import { Alert, App, Button, Popconfirm, Space, Tabs, Tag, Tooltip, Typography } from 'antd'
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { CompactSearchProTable } from '../components/CompactSearchProTable'
 import { RegistrationSecurityCard } from '../components/RegistrationSecurityCard'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { SecurityCountdown, SecurityCountdownClock } from '../components/SecurityCountdown'
+import { earliestSecurityExpiry, useSecurityExpiryRefresh } from '../hooks/useSecurityExpiryRefresh'
+import { useTableResource } from '../hooks/useTableResource'
 import { listLoginSecurity, unlockLoginSecurity } from '../services/admin'
 import type {
   LoginSecurityEntry,
   LoginSecurityStatus,
-  LoginSecuritySummary,
 } from '../types/admin'
-import {
-  formatLoginRetryCountdown,
-  loginLockRemainingSeconds,
-} from '../utils/authSecurity'
 import { shortDate } from '../utils/format'
 import { loginSecurityAccountTypeLabel } from '../utils/loginSecurity'
 
@@ -26,24 +25,19 @@ const accountTypeColors = {
   unknown: 'default',
 } as const
 
-export function LoginSecurityPage() {
+function LoginSecurityCard({ active }: { active: boolean }) {
   const { message } = App.useApp()
   const actionRef = useRef<ActionType>(null)
-  const [summary, setSummary] = useState<LoginSecuritySummary | null>(null)
-  const [clock, setClock] = useState(() => Date.now())
-  const [nextUnlockAt, setNextUnlockAt] = useState<number | null>(null)
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setClock(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-
-  useEffect(() => {
-    if (nextUnlockAt === null) return undefined
-    const delay = Math.max(250, nextUnlockAt - Date.now() + 250)
-    const timer = window.setTimeout(() => actionRef.current?.reload(), delay)
-    return () => window.clearTimeout(timer)
-  }, [nextUnlockAt])
+  const mutationInProgress = useRef(false)
+  const [working, setWorking] = useState(false)
+  const resource = useTableResource(listLoginSecurity, actionRef)
+  const { data, updatedAt } = resource
+  const summary = data?.summary
+  const nextUnlockAt = useMemo(() => earliestSecurityExpiry(
+    data?.items.map((item) => item.locked ? item.locked_until : null) ?? [],
+    updatedAt,
+  ), [data, updatedAt])
+  const refresh = useSecurityExpiryRefresh(resource, nextUnlockAt, active && !working)
 
   const columns: ProColumns<LoginSecurityEntry>[] = [
     {
@@ -93,13 +87,10 @@ export function LoginSecurityPage() {
             </Space>
           )
         }
-        const remaining = loginLockRemainingSeconds(record.locked_until, clock)
         return (
           <Space direction="vertical" size={2}>
             <Tag color="red" icon={<LockOutlined aria-hidden="true" />}>已锁定</Tag>
-            <Typography.Text type="danger">
-              剩余 {formatLoginRetryCountdown(remaining)}
-            </Typography.Text>
+            <SecurityCountdown until={record.locked_until} />
           </Space>
         )
       },
@@ -151,17 +142,24 @@ export function LoginSecurityPage() {
         <Popconfirm
           title={record.locked ? `解除 ${record.username} 的登录锁定？` : `清除 ${record.username} 的失败计数？`}
           description={`将清除来自 ${record.source_count} 个地址的失败记录。`}
+          disabled={working}
           onConfirm={async () => {
+            if (mutationInProgress.current) return
+            mutationInProgress.current = true
+            setWorking(true)
             try {
               const result = await unlockLoginSecurity(record.username)
               message.success(`已清除 ${result.cleared_sources} 个来源的登录限制`)
-              actionRef.current?.reload()
+              refresh()
             } catch (error) {
               message.error(error instanceof Error ? error.message : '解除登录限制失败')
+            } finally {
+              mutationInProgress.current = false
+              setWorking(false)
             }
           }}
         >
-          <Button size="small" icon={<UnlockOutlined aria-hidden="true" />}>
+          <Button size="small" icon={<UnlockOutlined aria-hidden="true" />} disabled={working}>
             {record.locked ? '解除锁定' : '清除计数'}
           </Button>
         </Popconfirm>
@@ -170,78 +168,75 @@ export function LoginSecurityPage() {
   ]
 
   return (
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Alert
+        type="info"
+        showIcon
+        message="登录保护策略：15 分钟内失败 5 次，临时锁定 15 分钟"
+        description="失败次数按账号跨来源地址累计。成功登录、观察窗口到期或管理员手工清除后，记录会从这里消失；所有手工操作都会写入审计日志。"
+      />
+      <ResourceError {...resource} loading={resource.loading || working} reload={refresh} />
+      <SecurityCountdownClock active={active && nextUnlockAt !== null}>
+        <CompactSearchProTable<LoginSecurityEntry>
+          actionRef={actionRef}
+          rowKey="username"
+          columns={columns}
+          dataSource={data?.items ?? []}
+          loading={resource.initialLoading}
+          request={(params) => resource.run({
+            current: params.current,
+            pageSize: params.pageSize,
+            query: (params.q as string | undefined)?.trim() || undefined,
+            status: params.status as LoginSecurityStatus | undefined,
+          })}
+          search={{ labelWidth: 'auto' }}
+          pagination={{
+            defaultPageSize: 20,
+            showSizeChanger: true,
+            showTotal: (total) => `当前共 ${total} 个账号存在失败计数`,
+          }}
+          options={{ density: true, fullScreen: true, reload: false, setting: true }}
+          cardBordered
+          scroll={{ x: 1080 }}
+          locale={{ emptyText: '当前没有活跃的登录失败计数或锁定账号' }}
+          headerTitle={(
+            <Space size="middle" wrap>
+              <span>登录保护</span>
+              <Typography.Text type="secondary">查看失败来源并解除账号登录限制</Typography.Text>
+              {summary && (
+                <Space size={4} wrap>
+                  <Tag>涉及账号 {summary.total}</Tag>
+                  <Tag color="red">已锁定 {summary.locked}</Tag>
+                  <Tag color="gold">计数中 {summary.tracking}</Tag>
+                  <Tag>来源地址 {summary.sources}</Tag>
+                </Space>
+              )}
+            </Space>
+          )}
+          toolBarRender={() => [<ResourceRefresh key="refresh" {...resource} reload={refresh} label="刷新登录保护" disabled={working} />]}
+        />
+      </SecurityCountdownClock>
+    </Space>
+  )
+}
+
+export function LoginSecurityPage() {
+  const [activeTab, setActiveTab] = useState('login')
+  return (
     <Tabs
       className="page-stack"
+      activeKey={activeTab}
+      onChange={setActiveTab}
       items={[
         {
           key: 'login',
           label: '登录保护',
-          children: (
-            <Space direction="vertical" size={16} style={{ width: '100%' }}>
-              <Alert
-                type="info"
-                showIcon
-                message="登录保护策略：15 分钟内失败 5 次，临时锁定 15 分钟"
-                description="失败次数按账号跨来源地址累计。成功登录、观察窗口到期或管理员手工清除后，记录会从这里消失；所有手工操作都会写入审计日志。"
-              />
-              <CompactSearchProTable<LoginSecurityEntry>
-                actionRef={actionRef}
-                rowKey="username"
-                columns={columns}
-                request={async (params) => {
-                  try {
-                    const result = await listLoginSecurity({
-                      current: params.current,
-                      pageSize: params.pageSize,
-                      query: params.q as string | undefined,
-                      status: params.status as LoginSecurityStatus | undefined,
-                    })
-                    setSummary(result.summary)
-                    const unlockTimes = result.items
-                      .filter((item) => item.locked && item.locked_until)
-                      .map((item) => new Date(item.locked_until || '').getTime())
-                      .filter((value) => Number.isFinite(value) && value > Date.now())
-                    setNextUnlockAt(unlockTimes.length > 0 ? Math.min(...unlockTimes) : null)
-                    return { data: result.items, success: true, total: result.total }
-                  } catch (error) {
-                    setSummary(null)
-                    setNextUnlockAt(null)
-                    message.error(error instanceof Error ? error.message : '登录安全状态加载失败')
-                    return { data: [], success: false, total: 0 }
-                  }
-                }}
-                search={{ labelWidth: 'auto' }}
-                pagination={{
-                  pageSize: 20,
-                  showSizeChanger: true,
-                  showTotal: (total) => `当前共 ${total} 个账号存在失败计数`,
-                }}
-                options={{ density: true, fullScreen: true, reload: true, setting: true }}
-                cardBordered
-                scroll={{ x: 1080 }}
-                locale={{ emptyText: '当前没有活跃的登录失败计数或锁定账号' }}
-                headerTitle={(
-                  <Space size="middle" wrap>
-                    <span>登录保护</span>
-                    <Typography.Text type="secondary">查看失败来源并解除账号登录限制</Typography.Text>
-                    {summary && (
-                      <Space size={4} wrap>
-                        <Tag>涉及账号 {summary.total}</Tag>
-                        <Tag color="red">已锁定 {summary.locked}</Tag>
-                        <Tag color="gold">计数中 {summary.tracking}</Tag>
-                        <Tag>来源地址 {summary.sources}</Tag>
-                      </Space>
-                    )}
-                  </Space>
-                )}
-              />
-            </Space>
-          ),
+          children: <LoginSecurityCard active={activeTab === 'login'} />,
         },
         {
           key: 'registration',
           label: '注册保护',
-          children: <RegistrationSecurityCard />,
+          children: <RegistrationSecurityCard active={activeTab === 'registration'} />,
         },
       ]}
     />

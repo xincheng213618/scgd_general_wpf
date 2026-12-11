@@ -2250,7 +2250,11 @@ def update_role_permissions(role: str):
 def list_api_keys():
     from services.api_key_service import list_api_keys as _list_keys
     ctx = _get_ctx()
-    keys = _list_keys(ctx.cache)
+    try:
+        keys = _list_keys(ctx.cache)
+    except (OSError, sqlite3.Error):
+        current_app.logger.warning("Unable to read API keys", exc_info=True)
+        return jsonify({"error": "暂时无法读取 API Key 列表，请重试"}), 503
     return jsonify(keys)
 
 
@@ -2374,7 +2378,11 @@ def rotate_api_key(key_id: int):
 def api_key_usage(key_id: int):
     from services.api_key_service import get_api_key_usage as _get_usage
     ctx = _get_ctx()
-    usage = _get_usage(ctx.cache, key_id)
+    try:
+        usage = _get_usage(ctx.cache, key_id)
+    except (OSError, sqlite3.Error):
+        current_app.logger.warning("Unable to read API key usage", exc_info=True)
+        return jsonify({"error": "暂时无法读取 API Key 使用记录，请重试"}), 503
     if not usage:
         return jsonify({"error": "Key not found"}), 404
     return jsonify(usage)

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from db_cache import CacheManager
 from services.registration_rate_limit_service import (
@@ -214,6 +215,20 @@ class RegistrationRateLimitServiceTests(unittest.TestCase):
         )
         self.assertEqual(finalized_page["items"][0]["success_count"], 2)
         self.assertEqual(finalized_page["items"][0]["pending_count"], 0)
+
+    def test_security_page_hides_expired_rows_without_writing_or_releasing_live_reservations(self):
+        old_source, live_source = "192.0.2.31", "192.0.2.32"
+        reserve_registration_attempt(self.cache, old_source, now=self.now)
+        after_window = self.now + REGISTRATION_SUCCESS_WINDOW
+        reserve_registration_attempt(self.cache, live_source, now=after_window)
+        with patch.object(self.cache, "get_db", side_effect=AssertionError("write connection during read")):
+            page = get_registration_security_page(self.cache, now=after_window)
+        self.assertEqual(page["total"], 1)
+        self.assertEqual(page["items"][0]["ip_address"], live_source)
+        self.assertEqual(page["summary"]["pending"], 1)
+        used = finalize_registration_attempt(self.cache, live_source, succeeded=True, now=after_window)
+        self.assertEqual(used.successes_remaining, REGISTRATION_SUCCESS_LIMIT - 1)
+        self.assertTrue(reserve_registration_attempt(self.cache, old_source, now=after_window).allowed)
 
 
 if __name__ == "__main__":

@@ -5,12 +5,13 @@ import {
   ProFormSelect,
   ProFormText,
   ProFormTextArea,
-  type ActionType,
+  ProTable,
   type ProColumns,
 } from '@ant-design/pro-components'
-import { Alert, App, Button, Descriptions, Drawer, Empty, List, Popconfirm, Space, Spin, Tag, Typography } from 'antd'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { CompactSearchProTable } from '../components/CompactSearchProTable'
+import { Alert, App, Button, Descriptions, Drawer, Empty, Input, List, Modal, Popconfirm, Space, Spin, Tag, Typography } from 'antd'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import {
   createApiKey,
   getApiKeyScopeCatalog,
@@ -23,8 +24,8 @@ import type {
   ApiKeyAuditActivityItem,
   ApiKeyFormValues,
   ApiKeyItem,
-  ApiKeyScopeCatalog,
-  ApiKeyUsage,
+  ApiKeyScopeDefinition,
+  CreateApiKeyResult,
 } from '../types/admin'
 import { effectiveApiKeyStatus, toUtcExpiry } from '../utils/apiKeyStatus'
 import { apiKeyAuditTarget, groupApiKeyScopeOptions } from '../utils/apiKeyScopes'
@@ -60,16 +61,18 @@ function renderActivity(item: ApiKeyAuditActivityItem) {
 }
 
 export function ApiKeysPage() {
-  const { message, modal } = App.useApp()
-  const actionRef = useRef<ActionType>(null)
-  const usageRequestRef = useRef<AbortController | null>(null)
-  const [scopeCatalog, setScopeCatalog] = useState<ApiKeyScopeCatalog | null>(null)
-  const [scopeCatalogError, setScopeCatalogError] = useState('')
-  const [scopeCatalogLoading, setScopeCatalogLoading] = useState(true)
+  const { message } = App.useApp()
+  const keys = useAsyncResource(true, listApiKeys)
+  const scopes = useAsyncResource(true, getApiKeyScopeCatalog)
+  const [nameFilter, setNameFilter] = useState('')
+  const [prefixFilter, setPrefixFilter] = useState('')
+  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 })
   const [selectedKey, setSelectedKey] = useState<ApiKeyItem | null>(null)
-  const [usage, setUsage] = useState<ApiKeyUsage | null>(null)
-  const [usageError, setUsageError] = useState('')
-  const [usageLoading, setUsageLoading] = useState(false)
+  const [revealedKey, setRevealedKey] = useState<{ title: string; value: string } | null>(null)
+  const [mutating, setMutating] = useState(false)
+  const mounted = useRef(false)
+  const mutationInFlight = useRef(false)
+  const scopeCatalog = scopes.data
   const scopeOptions = useMemo(
     () => groupApiKeyScopeOptions(scopeCatalog?.items ?? []),
     [scopeCatalog],
@@ -80,55 +83,51 @@ export function ApiKeysPage() {
   )
 
   useEffect(() => {
-    const controller = new AbortController()
-    void getApiKeyScopeCatalog(controller.signal)
-      .then((catalog) => {
-        if (!controller.signal.aborted) setScopeCatalog(catalog)
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          setScopeCatalogError(error instanceof Error ? error.message : '权限目录加载失败')
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setScopeCatalogLoading(false)
-      })
-    return () => {
-      controller.abort()
-      usageRequestRef.current?.abort()
-    }
+    mounted.current = true
+    return () => { mounted.current = false }
   }, [])
 
-  const openKeyDetails = async (record: ApiKeyItem) => {
-    usageRequestRef.current?.abort()
-    const controller = new AbortController()
-    usageRequestRef.current = controller
-    setSelectedKey(record)
-    setUsage(null)
-    setUsageError('')
-    setUsageLoading(true)
+  const runMutation = async (operation: () => Promise<void>) => {
+    if (mutationInFlight.current) return false
+    mutationInFlight.current = true
+    setMutating(true)
     try {
-      const result = await getApiKeyUsage(record.id, controller.signal)
-      if (!controller.signal.aborted) setUsage(result)
+      await operation()
+      return true
     } catch (error) {
-      if (!controller.signal.aborted) {
-        setUsageError(error instanceof Error ? error.message : 'API Key 详情加载失败')
-      }
+      if (mounted.current) message.error(error instanceof Error ? error.message : 'API Key 操作失败')
+      return false
     } finally {
-      if (!controller.signal.aborted) setUsageLoading(false)
+      mutationInFlight.current = false
+      if (mounted.current) {
+        setMutating(false)
+        keys.reload()
+      }
     }
   }
 
-  const closeKeyDetails = () => {
-    usageRequestRef.current?.abort()
-    usageRequestRef.current = null
-    setSelectedKey(null)
-    setUsage(null)
-    setUsageError('')
-    setUsageLoading(false)
+  const markRevoked = (id: number) => {
+    keys.updateData((previous) => previous?.map((key) => (
+      key.id === id ? { ...key, is_active: false, status: 'revoked' } : key
+    )) ?? null)
   }
 
-  const detail = usage ?? selectedKey
+  const reveal = ({ key, ...metadata }: CreateApiKeyResult, title: string) => {
+    keys.updateData((previous) => [
+      { ...metadata, is_active: true },
+      ...(previous?.filter((item) => item.id !== metadata.id) ?? []),
+    ])
+    setRevealedKey({ title, value: key })
+  }
+
+  const visibleKeys = useMemo(() => {
+    const name = nameFilter.trim().toLowerCase()
+    const prefix = prefixFilter.trim().toLowerCase()
+    return (keys.data ?? []).filter((key) => (
+      key.name.toLowerCase().includes(name) && key.key_prefix.toLowerCase().includes(prefix)
+    ))
+  }, [keys.data, nameFilter, prefixFilter])
+  const drawerKey = keys.data?.find((key) => key.id === selectedKey?.id) ?? selectedKey
 
   const columns: ProColumns<ApiKeyItem>[] = [
     {
@@ -208,32 +207,33 @@ export function ApiKeysPage() {
           <Button
             size="small"
             icon={<EyeOutlined />}
-            onClick={() => void openKeyDetails(record)}
+            onClick={() => setSelectedKey(record)}
           >
             详情
           </Button>
           <Popconfirm
             title="确认轮换该 API Key？旧 Key 会被撤销。"
-            onConfirm={async () => {
+            onConfirm={() => runMutation(async () => {
               const result = await rotateApiKey(record.id)
-              modal.success({
-                title: '新 API Key',
-                content: <Typography.Text copyable code>{result.key}</Typography.Text>,
-              })
-              actionRef.current?.reload()
-            }}
+              if (mounted.current) {
+                markRevoked(record.id)
+                reveal(result, '新 API Key')
+              }
+            })}
           >
-            <Button size="small" disabled={effectiveApiKeyStatus(record) !== 'active'}>轮换</Button>
+            <Button size="small" disabled={mutating || effectiveApiKeyStatus(record) !== 'active'}>轮换</Button>
           </Popconfirm>
           <Popconfirm
             title="确认撤销该 API Key？"
-            onConfirm={async () => {
+            onConfirm={() => runMutation(async () => {
               await revokeApiKey(record.id)
-              message.success('API Key 已撤销')
-              actionRef.current?.reload()
-            }}
+              if (mounted.current) {
+                markRevoked(record.id)
+                message.success('API Key 已撤销')
+              }
+            })}
           >
-            <Button size="small" danger disabled={effectiveApiKeyStatus(record) === 'revoked'}>
+            <Button size="small" danger disabled={mutating || effectiveApiKeyStatus(record) === 'revoked'}>
               撤销
             </Button>
           </Popconfirm>
@@ -250,60 +250,80 @@ export function ApiKeysPage() {
         message="API Key 只在创建或轮换后显示一次"
         description="到期时间由服务端按 UTC 校验；已过期或时间异常的 Key 会立即拒绝认证。最后使用时间最多每分钟更新一次。"
       />
-      <CompactSearchProTable<ApiKeyItem>
-        actionRef={actionRef}
+      <ResourceError {...keys} />
+      <ResourceError {...scopes} error={scopes.error ? `权限目录 · ${scopes.error}` : ''} />
+      <ProTable<ApiKeyItem>
         rowKey="id"
         columns={columns}
-        request={async ({ name, key_prefix }) => {
-          const nameFilter = typeof name === 'string' ? name.trim().toLowerCase() : ''
-          const prefixFilter = typeof key_prefix === 'string' ? key_prefix.trim().toLowerCase() : ''
-          const keys = await listApiKeys()
-          const data = keys.filter((key) => key.name.toLowerCase().includes(nameFilter) && key.key_prefix.toLowerCase().includes(prefixFilter))
-          return { data, success: true, total: data.length }
+        search={false}
+        dataSource={visibleKeys}
+        loading={keys.initialLoading}
+        pagination={{
+          ...pagination,
+          showSizeChanger: true,
+          onChange: (current, pageSize) => setPagination((previous) => ({
+            current: previous.pageSize === pageSize ? current : 1,
+            pageSize,
+          })),
         }}
-        options={{ density: true, fullScreen: true, reload: true, setting: true }}
+        locale={{ emptyText: keys.hasResult ? '暂无符合条件的 API Key' : '—' }}
+        options={{ density: true, fullScreen: true, reload: false, setting: true }}
         cardBordered
         scroll={{ x: 1280 }}
         headerTitle="API Key"
+        tableExtraRender={() => (
+          <Space wrap>
+            <Input
+              aria-label="按名称筛选"
+              placeholder="按名称筛选"
+              allowClear
+              value={nameFilter}
+              onChange={(event) => {
+                setNameFilter(event.target.value)
+                setPagination((previous) => ({ ...previous, current: 1 }))
+              }}
+            />
+            <Input
+              aria-label="按前缀筛选"
+              placeholder="按前缀筛选"
+              allowClear
+              value={prefixFilter}
+              onChange={(event) => {
+                setPrefixFilter(event.target.value)
+                setPagination((previous) => ({ ...previous, current: 1 }))
+              }}
+            />
+          </Space>
+        )}
         toolBarRender={() => [
-          <ModalForm<ApiKeyFormValues>
-            key={`create-${scopeCatalog ? scopeCatalog.default_scopes.join('-') : 'loading'}`}
+          <ResourceRefresh key="keys-refresh" {...keys} label="刷新 API Key 列表" />,
+          scopeCatalog ? <ModalForm<ApiKeyFormValues>
+            key="create"
             title="创建 API Key"
-            trigger={<Button type="primary" icon={<PlusOutlined />}>新建</Button>}
+            trigger={<Button type="primary" icon={<PlusOutlined />} disabled={mutating}>新建</Button>}
             modalProps={{ destroyOnHidden: true }}
-            initialValues={{ scopes: scopeCatalog?.default_scopes ?? [] }}
-            onFinish={async (values) => {
+            initialValues={{ scopes: scopeCatalog.default_scopes }}
+            onFinish={(values) => runMutation(async () => {
               const result = await createApiKey({
                 name: values.name,
                 description: values.description,
                 scopes: values.scopes.join(','),
                 expires_at: toUtcExpiry(values.expires_at),
               })
-              modal.success({
-                title: '请立即保存 API Key',
-                content: <Typography.Text copyable code>{result.key}</Typography.Text>,
-              })
-              actionRef.current?.reload()
-              return true
-            }}
+              if (mounted.current) reveal(result, '请立即保存 API Key')
+            })}
           >
             <ProFormText name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]} />
             <ProFormTextArea name="description" label="说明" />
-            {scopeCatalogError && (
-              <Alert
-                type="error"
-                showIcon
-                message="权限目录加载失败"
-                description={scopeCatalogError}
-              />
-            )}
+            <ResourceError {...scopes} />
+            <ResourceRefresh {...scopes} label="刷新权限目录" />
             <ProFormSelect
               name="scopes"
               label="权限范围"
               mode="multiple"
               options={scopeOptions}
               extra="权限由服务端统一维护。优先授予完成任务所需的最小范围。"
-              fieldProps={{ loading: scopeCatalogLoading, disabled: !scopeCatalog }}
+              fieldProps={{ loading: scopes.loading }}
               rules={[{ required: true, message: '请选择权限范围' }]}
             />
             <ProFormDateTimePicker
@@ -315,76 +335,87 @@ export function ApiKeysPage() {
                 disabledDate: (current) => current.endOf('day').valueOf() < Date.now(),
               }}
             />
-          </ModalForm>,
+          </ModalForm> : <Button key="create" type="primary" icon={<PlusOutlined />} disabled>新建</Button>,
         ]}
       />
-      <Drawer
-        title={selectedKey ? `API Key 详情 · ${selectedKey.name}` : 'API Key 详情'}
-        open={Boolean(selectedKey)}
-        onClose={closeKeyDetails}
-        width="min(680px, 100vw)"
-        destroyOnHidden
-      >
-        <Spin spinning={usageLoading}>
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            {usageError && (
-              <Alert type="error" showIcon message="详情加载失败" description={usageError} />
-            )}
-            {detail && (
-              <Descriptions
-                bordered
-                size="small"
-                column={1}
-                items={[
-                  { key: 'status', label: '状态', children: statusTag(detail) },
-                  { key: 'name', label: '名称', children: detail.name },
-                  { key: 'description', label: '说明', children: detail.description || '-' },
-                  { key: 'prefix', label: '前缀', children: <Typography.Text code copyable>{detail.key_prefix}</Typography.Text> },
-                  {
-                    key: 'scopes',
-                    label: '权限范围',
-                    children: (
-                      <Space wrap size={[4, 4]}>
-                        {(detail.scopes || '').split(',').filter(Boolean).map((scope) => {
-                          const definition = scopeDefinitions.get(scope)
-                          return (
-                            <Tag color={scope === 'admin:*' ? 'red' : 'blue'} key={scope} title={definition?.description}>
-                              {scope}{definition ? ` · ${definition.label}` : ''}
-                            </Tag>
-                          )
-                        })}
-                      </Space>
-                    ),
-                  },
-                  { key: 'created', label: '创建时间', children: shortDate(detail.created_at) },
-                  { key: 'expires', label: '到期时间', children: detail.expires_at ? shortDate(detail.expires_at) : '永不过期' },
-                  { key: 'last-used', label: '最后使用', children: detail.last_used_at ? shortDate(detail.last_used_at) : '从未使用' },
-                ]}
-              />
-            )}
-            <Alert
-              type="info"
-              showIcon
-              message="使用时间与审计操作含义不同"
-              description="最后使用时间表示凭据最近一次通过认证，最多每分钟更新一次；下方只列出有审计记录的管理写操作，不代表完整请求次数。"
-            />
-            <Space align="baseline">
-              <Typography.Title level={5} style={{ margin: 0 }}>最近审计操作</Typography.Title>
-              <Typography.Text type="secondary">
-                共 {usage?.audit_activity.total ?? 0} 条
-              </Typography.Text>
-            </Space>
-            {usage && usage.audit_activity.items.length > 0 ? (
-              <List
-                dataSource={usage.audit_activity.items}
-                renderItem={renderActivity}
-              />
-            ) : !usageLoading && (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无审计操作" />
-            )}
-          </Space>
-        </Spin>
-      </Drawer>
+      {drawerKey && (
+        <ApiKeyDetails key={drawerKey.id} record={drawerKey} scopeDefinitions={scopeDefinitions}
+          close={() => setSelectedKey(null)} />
+      )}
+      <Modal title={revealedKey?.title} open={revealedKey !== null} destroyOnHidden cancelButtonProps={{ hidden: true }}
+        onCancel={() => setRevealedKey(null)} onOk={() => setRevealedKey(null)}>
+        {revealedKey && <Typography.Text copyable code style={{ overflowWrap: 'anywhere' }}>{revealedKey.value}</Typography.Text>}
+      </Modal>
     </Space>
+  )
+}
+
+function ApiKeyDetails({ record, scopeDefinitions, close }: {
+  record: ApiKeyItem
+  scopeDefinitions: ReadonlyMap<string, ApiKeyScopeDefinition>
+  close: () => void
+}) {
+  const loadUsage = useCallback((signal: AbortSignal) => getApiKeyUsage(record.id, signal), [record.id])
+  const usageResource = useAsyncResource(true, loadUsage)
+  const usage = usageResource.data
+  const detail = usage ?? record
+  const statusRecord = effectiveApiKeyStatus(record) === 'revoked' ? record : detail
+
+  return (
+    <Drawer title={`API Key 详情 · ${detail.name}`} open onClose={close} width="min(680px, 100vw)">
+      <Spin spinning={usageResource.initialLoading}>
+        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <ResourceError {...usageResource} />
+          <ResourceRefresh {...usageResource} label="刷新 API Key 使用记录" />
+          <Descriptions
+            bordered
+            size="small"
+            column={1}
+            items={[
+              { key: 'status', label: '状态', children: statusTag(statusRecord) },
+              { key: 'name', label: '名称', children: detail.name },
+              { key: 'description', label: '说明', children: detail.description || '-' },
+              { key: 'prefix', label: '前缀', children: <Typography.Text code copyable>{detail.key_prefix}</Typography.Text> },
+              {
+                key: 'scopes',
+                label: '权限范围',
+                children: (
+                  <Space wrap size={[4, 4]}>
+                    {(detail.scopes || '').split(',').filter(Boolean).map((scope) => {
+                      const definition = scopeDefinitions.get(scope)
+                      return (
+                        <Tag color={scope === 'admin:*' ? 'red' : 'blue'} key={scope} title={definition?.description}>
+                          {scope}{definition ? ` · ${definition.label}` : ''}
+                        </Tag>
+                      )
+                    })}
+                  </Space>
+                ),
+              },
+              { key: 'created', label: '创建时间', children: shortDate(detail.created_at) },
+              { key: 'expires', label: '到期时间', children: detail.expires_at ? shortDate(detail.expires_at) : '永不过期' },
+              { key: 'last-used', label: '最后使用', children: detail.last_used_at ? shortDate(detail.last_used_at) : '从未使用' },
+            ]}
+          />
+          <Alert
+            type="info"
+            showIcon
+            message="使用时间与审计操作含义不同"
+            description="最后使用时间表示凭据最近一次通过认证，最多每分钟更新一次；下方只列出有审计记录的管理写操作，不代表完整请求次数。"
+          />
+          <Space align="baseline">
+            <Typography.Title level={5} style={{ margin: 0 }}>最近审计操作</Typography.Title>
+            <Typography.Text type="secondary">
+              {usage ? `共 ${usage.audit_activity.total} 条` : '—'}
+            </Typography.Text>
+          </Space>
+          {usage && usage.audit_activity.items.length > 0 ? (
+            <List dataSource={usage.audit_activity.items} renderItem={renderActivity} />
+          ) : usage && (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无审计操作" />
+          )}
+        </Space>
+      </Spin>
+    </Drawer>
   )
 }

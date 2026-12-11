@@ -48,7 +48,7 @@ related: ["delivery.backend", "delivery.backend-auth"]
 
 ## 角色授权与权限修改
 
-`GET /api/admin/permissions` 和 `PUT /api/admin/roles/<role>/permissions` 要求 `permissions:manage`。矩阵含权限名称/分类、角色成员总数与活跃数据库账号数、权限列表和revision；配置管理员不是数据库成员计数的一部分。`admin` 权限固定不能编辑，`user` 与 `developer` 可整体替换权限集合，不支持任意新建角色。选择 `feedback:manage` 时服务端同时加入 `feedback:read`。
+`GET /api/admin/permissions` 和 `PUT /api/admin/roles/<role>/permissions` 要求 `permissions:manage`。应用装配时初始化目录，GET 用一个只读事务取权限、成员计数、授予项和 revision。PUT 在自己的事务内生成保存后的矩阵再提交。配置管理员不计入数据库成员。`admin` 权限固定，`user` 与 `developer` 可替换权限集合。选择 `feedback:manage` 会同时加入 `feedback:read`。
 
 PUT必须给字符串数组 `permissions`，可给由64个小写十六进制字符组成的SHA-256格式 `expected_revision`。传入旧revision会在事务内返回 `409 permission_revision_conflict`；不传则没有这一乐观并发前置条件。非法权限为 `400`，修改admin为 `409`，未知角色为 `404`。成功响应含增加/移除权限、受影响活跃账号数和新revision，并写审计。
 
@@ -109,7 +109,7 @@ Session活动最多按5分钟间隔更新，IP或User-Agent改变时也会更新
 | `GET /api/admin/registration-security` | 显示blocked/tracking、尝试/成功窗口、在途预约及到期信息；q最多64字符，limit默认20且1–100，offset非负 |
 | `POST /api/admin/registration-security/clear` | 按非空且最多64字符的ip_address清已完成计数；保留在途预约，完成后仍记入额度，不是把并发请求抹掉 |
 
-这些入口要求 `users:manage`。手工清理写审计。禁用/启用、后台密码重置和单个/批量强制改密也清登录失败来源；这与修改角色权限、撤销会话本身不同。
+这些入口要求 `users:manage`。两个 GET 使用只读快照。登录安全的名单、计数和来源取自同一事务。注册安全按读取时刻排除过期窗口，历史数据由注册流程和保留任务清理。登录和注册页签独立刷新，浏览器和页签均可见时，当前页首个窗口到期后会重新读取一次。同条件刷新失败时保留旧结果并提供重试。手工清理写审计。启停账号、后台重置密码和单个或批量强制改密也会清登录失败来源。
 
 ## 删除、批量与部分成功
 

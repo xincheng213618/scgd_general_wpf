@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -74,8 +75,7 @@ def get_login_throttle_status(
     """Return the account-wide status without mutating the attempt window."""
     current = _utc_now(now)
     window_cutoff = (current - FAILURE_WINDOW).isoformat()
-    db = cache.get_db()
-    try:
+    with closing(cache.get_read_db()) as db:
         row = db.execute(
             """SELECT
                    COALESCE(SUM(CASE WHEN window_started_at >= ? THEN failed_count ELSE 0 END), 0)
@@ -89,8 +89,6 @@ def get_login_throttle_status(
             row["locked_until"] if row else None,
             current,
         )
-    finally:
-        db.close()
 
 
 def record_login_failure(
@@ -186,8 +184,8 @@ def clear_login_failures(cache: CacheManager, username: str) -> int:
         db.close()
 
 
-def _login_security_cte() -> str:
-    return """
+# TEXT affinity allows SQLite to index the materialized normalized account keys.
+_LOGIN_SECURITY_CTE = """
         WITH active_rows AS (
             SELECT username_key, ip_address, failed_count, window_started_at,
                    last_failed_at, locked_until
@@ -201,12 +199,15 @@ def _login_security_cte() -> str:
                    MAX(locked_until) AS locked_until
             FROM active_rows
             GROUP BY username_key
+        ), accounts AS MATERIALIZED (
+            SELECT CAST(lower(username) AS TEXT) AS username_key, id AS user_id, username AS registered_username,
+                   display_name, email, role, is_active FROM users
+            WHERE lower(username) IN (SELECT username_key FROM grouped)
         ), enriched AS (
-            SELECT grouped.*, users.id AS user_id,
-                   users.username AS registered_username,
-                   users.display_name, users.email, users.role, users.is_active
+            SELECT grouped.*, accounts.user_id, accounts.registered_username,
+                   accounts.display_name, accounts.email, accounts.role, accounts.is_active
             FROM grouped
-            LEFT JOIN users ON lower(users.username) = grouped.username_key
+            LEFT JOIN accounts ON accounts.username_key = grouped.username_key
         )
     """
 
@@ -287,42 +288,35 @@ def get_login_security_page(
     elif status == "tracking":
         where.append("(locked_until IS NULL OR locked_until <= ?)")
         filter_parameters.append(current_iso)
-    where_sql = f" WHERE {' AND '.join(where)}" if where else ""
-    cte = _login_security_cte()
+    matches = " AND ".join(where) if where else "1"
 
-    db = cache.get_db()
-    try:
-        summary_row = db.execute(
-            cte
-            + """SELECT COUNT(*) AS total,
-                        SUM(CASE WHEN locked_until > ? THEN 1 ELSE 0 END) AS locked,
-                        SUM(CASE WHEN locked_until IS NULL OR locked_until <= ? THEN 1 ELSE 0 END)
-                            AS tracking,
-                        COALESCE(SUM(source_count), 0) AS sources
-                 FROM enriched""",
-            [*base_parameters, current_iso, current_iso],
-        ).fetchone()
-        total_row = db.execute(
-            cte + f"SELECT COUNT(*) AS total FROM enriched{where_sql}",
-            [*base_parameters, *filter_parameters],
-        ).fetchone()
-        rows = db.execute(
-            cte
-            + f"""SELECT * FROM enriched{where_sql}
-                   ORDER BY CASE WHEN locked_until > ? THEN 0 ELSE 1 END,
-                            last_failed_at DESC, username_key
-                   LIMIT ? OFFSET ?""",
-            [
-                *base_parameters,
-                *filter_parameters,
-                current_iso,
-                limit,
-                offset,
-            ],
+    with closing(cache.get_read_db()) as db:
+        db.execute("BEGIN")
+        result = db.execute(
+            _LOGIN_SECURITY_CTE
+            + f""", candidates AS MATERIALIZED (
+                       SELECT enriched.*, ({matches}) AS matches,
+                              CASE WHEN locked_until > ? THEN 0 ELSE 1 END AS lock_order
+                       FROM enriched
+                   ), totals AS (
+                       SELECT COUNT(*) AS all_count, COUNT(CASE WHEN matches THEN 1 END) AS matched,
+                              COUNT(CASE WHEN lock_order = 0 THEN 1 END) AS locked,
+                              COALESCE(SUM(source_count), 0) AS sources
+                       FROM candidates
+                   ), page AS (
+                       SELECT * FROM candidates WHERE matches
+                       ORDER BY lock_order, last_failed_at DESC, username_key
+                       LIMIT ? OFFSET ?
+                   )
+                   SELECT totals.*, page.* FROM totals LEFT JOIN page ON 1 = 1
+                   ORDER BY page.lock_order, page.last_failed_at DESC, page.username_key""",
+            [*base_parameters, *filter_parameters, current_iso, limit, min(offset, 2**63 - 1)],
         ).fetchall()
+        totals = result[0]
+        rows = [row for row in result if row["username_key"] is not None]
 
         sources_by_username: dict[str, list[dict[str, Any]]] = {}
-        username_keys = [str(row["username_key"]) for row in rows]
+        username_keys = list(dict.fromkeys(str(row["username_key"]) for row in rows))
         if username_keys:
             placeholders = ",".join("?" for _ in username_keys)
             source_rows = db.execute(
@@ -350,15 +344,13 @@ def get_login_security_page(
                 )
                 for row in rows
             ],
-            "total": int(total_row["total"] if total_row else 0),
+            "total": totals["matched"],
             "limit": limit,
             "offset": offset,
             "summary": {
-                "total": int(summary_row["total"] if summary_row else 0),
-                "locked": int(summary_row["locked"] or 0) if summary_row else 0,
-                "tracking": int(summary_row["tracking"] or 0) if summary_row else 0,
-                "sources": int(summary_row["sources"] or 0) if summary_row else 0,
+                "total": totals["all_count"],
+                "locked": totals["locked"],
+                "tracking": totals["all_count"] - totals["locked"],
+                "sources": totals["sources"],
             },
         }
-    finally:
-        db.close()

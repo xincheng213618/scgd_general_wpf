@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+from contextlib import closing
 from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any, Iterable
@@ -181,16 +183,13 @@ def ensure_permission_catalog(cache) -> None:
 
 
 def get_role_permission_codes(cache, role: str) -> frozenset[str]:
-    db = cache.get_db()
-    try:
+    with closing(cache.get_read_db()) as db:
         rows = db.execute(
             """SELECT permission_code FROM role_permissions
                WHERE role_code = ? ORDER BY permission_code""",
             (role,),
         ).fetchall()
         return frozenset(str(row["permission_code"]) for row in rows)
-    finally:
-        db.close()
 
 
 def role_has_permissions(cache, role: str, required: Iterable[str] | None) -> bool:
@@ -206,51 +205,46 @@ def role_can_access_admin(cache, role: str) -> bool:
     return "admin:*" in granted or "admin:access" in granted
 
 
-def list_permission_matrix(cache) -> dict[str, Any]:
-    ensure_permission_catalog(cache)
-    db = cache.get_db()
-    try:
-        permissions = [dict(row) for row in db.execute(
-            """SELECT code, name, description, category, sort_order
-               FROM permissions ORDER BY sort_order, code"""
-        ).fetchall()]
-        member_counts = {
-            str(row["role"]): {
-                "member_count": int(row["member_count"] or 0),
-                "active_member_count": int(row["active_member_count"] or 0),
-            }
-            for row in db.execute(
-                """SELECT role,
-                          COUNT(*) AS member_count,
-                          SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS active_member_count
-                   FROM users GROUP BY role"""
-            ).fetchall()
+def _read_permission_matrix(db) -> dict[str, Any]:
+    permissions = [dict(row) for row in db.execute(
+        """SELECT code, name, description, category, sort_order
+           FROM permissions ORDER BY sort_order, code"""
+    )]
+    member_counts = {
+        str(row["role"]): {
+            "member_count": int(row["member_count"]),
+            "active_member_count": int(row["active_member_count"]),
         }
-        roles = []
         for row in db.execute(
-            """SELECT code, name, description, is_system
-               FROM roles ORDER BY CASE code WHEN 'admin' THEN 0 WHEN 'developer' THEN 1 ELSE 2 END, code"""
-        ).fetchall():
-            role = dict(row)
-            role["is_system"] = bool(role["is_system"])
-            role.update(member_counts.get(role["code"], {
-                "member_count": 0,
-                "active_member_count": 0,
-            }))
-            role["permissions"] = sorted(
-                item["permission_code"]
-                for item in db.execute(
-                    """SELECT permission_code FROM role_permissions
-                       WHERE role_code = ? ORDER BY permission_code""",
-                    (role["code"],),
-                ).fetchall()
-            )
-            role["revision"] = _permission_revision(role["code"], role["permissions"])
-            role["editable"] = role["code"] != "admin"
-            roles.append(role)
-        return {"permissions": permissions, "roles": roles}
-    finally:
-        db.close()
+            """SELECT role, COUNT(*) AS member_count,
+                      COUNT(CASE WHEN is_active = 1 THEN 1 END) AS active_member_count
+               FROM users GROUP BY role"""
+        )
+    }
+    grants = defaultdict(list)
+    for row in db.execute("SELECT role_code, permission_code FROM role_permissions ORDER BY role_code, permission_code"):
+        grants[row["role_code"]].append(row["permission_code"])
+
+    roles = []
+    for row in db.execute(
+        """SELECT code, name, description, is_system
+           FROM roles ORDER BY CASE code WHEN 'admin' THEN 0 WHEN 'developer' THEN 1 ELSE 2 END, code"""
+    ):
+        role = dict(row)
+        role["is_system"] = bool(role["is_system"])
+        role.update(member_counts.get(role["code"], {"member_count": 0, "active_member_count": 0}))
+        role["permissions"] = grants[role["code"]]
+        role["revision"] = _permission_revision(role["code"], role["permissions"])
+        role["editable"] = role["code"] != "admin"
+        roles.append(role)
+    return {"permissions": permissions, "roles": roles}
+
+
+def list_permission_matrix(cache) -> dict[str, Any]:
+    # AuthPolicy initializes the catalog during application composition.
+    with closing(cache.get_read_db()) as db:
+        db.execute("BEGIN")
+        return _read_permission_matrix(db)
 
 
 def replace_role_permissions(
@@ -299,8 +293,7 @@ def replace_role_permissions(
                VALUES (?, ?, ?)""",
             [(role, code, now) for code in sorted(requested)],
         )
-        db.commit()
-        matrix = list_permission_matrix(cache)
+        matrix = _read_permission_matrix(db)
         updated_role = next(
             item for item in matrix["roles"] if item["code"] == role
         )
@@ -311,6 +304,7 @@ def replace_role_permissions(
             "affected_active_members": int(updated_role["active_member_count"] or 0),
             "revision": str(updated_role["revision"]),
         }
+        db.commit()
         return matrix, None
     except Exception:
         db.rollback()

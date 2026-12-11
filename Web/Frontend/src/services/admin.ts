@@ -258,8 +258,8 @@ export function setJobEnabled(jobId: string, enabled: boolean) {
   return postJson(`/api/admin/jobs/${encodeURIComponent(jobId)}/${enabled ? 'enable' : 'disable'}`)
 }
 
-export function listApiKeys() {
-  return getJson<ApiKeyItem[]>('/api/admin/api-keys')
+export function listApiKeys(signal?: AbortSignal) {
+  return getJson<ApiKeyItem[]>('/api/admin/api-keys', signal)
 }
 
 export function getApiKeyScopeCatalog(signal?: AbortSignal) {
@@ -353,19 +353,20 @@ export function getUserDetailsActivity(userId: number, params: UserDetailsQuery,
   ).then(({ activity }) => activity)
 }
 
-export function listLoginSecurity(params: LoginSecurityListParams = {}) {
+export function listLoginSecurity(params: LoginSecurityListParams = {}, signal?: AbortSignal) {
   const search = buildLoginSecuritySearchParams(params)
-  return getJson<LoginSecurityPage>(`/api/admin/login-security?${search.toString()}`)
+  return getJson<LoginSecurityPage>(`/api/admin/login-security?${search.toString()}`, signal)
 }
 
 export function unlockLoginSecurity(username: string) {
   return postJson<LoginSecurityUnlockResult>('/api/admin/login-security/unlock', { username })
 }
 
-export function listRegistrationSecurity(params: RegistrationSecurityListParams = {}) {
+export function listRegistrationSecurity(params: RegistrationSecurityListParams = {}, signal?: AbortSignal) {
   const search = buildRegistrationSecuritySearchParams(params)
   return getJson<RegistrationSecurityPage>(
     `/api/admin/registration-security?${search.toString()}`,
+    signal,
   )
 }
 
@@ -523,8 +524,8 @@ export function bulkUserSecurityAction(
   })
 }
 
-export function getPermissionMatrix() {
-  return getJson<PermissionMatrix>('/api/admin/permissions')
+export function getPermissionMatrix(signal?: AbortSignal) {
+  return getJson<PermissionMatrix>('/api/admin/permissions', signal)
 }
 
 export function updateRolePermissions(role: UserRole, permissions: string[], expectedRevision: string) {

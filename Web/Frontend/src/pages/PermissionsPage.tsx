@@ -1,6 +1,8 @@
-import { LockOutlined, ReloadOutlined, SaveOutlined, SafetyCertificateOutlined, UndoOutlined } from '@ant-design/icons'
+import { LockOutlined, SaveOutlined, SafetyCertificateOutlined, UndoOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Card, Checkbox, Col, Popconfirm, Row, Space, Spin, Tag, Typography } from 'antd'
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
+import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
+import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getPermissionMatrix, updateRolePermissions } from '../services/admin'
 import type { PermissionDefinition, PermissionMatrix, RolePermissionItem } from '../types/admin'
 import {
@@ -15,14 +17,31 @@ function RolePermissionCard({
   role,
   matrix,
   saving,
+  disabled,
   onSave,
 }: {
   role: RolePermissionItem
   matrix: PermissionMatrix
   saving: boolean
-  onSave: (permissions: string[]) => Promise<void>
+  disabled: boolean
+  onSave: (permissions: string[]) => Promise<boolean>
 }) {
-  const [selected, setSelected] = useState<string[]>(role.permissions)
+  const [draft, setDraft] = useState<{
+    revision: string
+    original: string[]
+    selected: string[]
+  } | null>(null)
+  const permissionNames = new Map(matrix.permissions.map((permission) => [permission.code, permission.name]))
+  if (draft && draft.revision !== role.revision) {
+    const changes = summarizePermissionChanges(draft.original, draft.selected)
+    const remaining = changePermissionSelection(role.permissions, changes.removed, false)
+    const selected = changePermissionSelection(remaining, changes.added.filter((code) => permissionNames.has(code)), true)
+    setDraft({ revision: role.revision, original: role.permissions, selected })
+  }
+  const selected = draft?.selected ?? role.permissions
+  const setSelected = (selection: string[]) => setDraft({
+    revision: role.revision, original: role.permissions, selected: selection,
+  })
   const grouped = new Map<string, PermissionDefinition[]>()
   matrix.permissions.forEach((permission) => {
     const items = grouped.get(permission.category) ?? []
@@ -32,7 +51,6 @@ function RolePermissionCard({
   const categories = [...grouped.entries()]
   const changes = summarizePermissionChanges(role.permissions, selected)
   const unchanged = changes.added.length === 0 && changes.removed.length === 0
-  const permissionNames = new Map(matrix.permissions.map((permission) => [permission.code, permission.name]))
   const allPermissionCodes = matrix.permissions.map((permission) => permission.code)
   const selectedSet = new Set(selected)
   const removedNames = changes.removed.map((code) => permissionNames.get(code) ?? code)
@@ -77,14 +95,16 @@ function RolePermissionCard({
               )}
               okText="确认保存"
               cancelText="取消"
-              okButtonProps={{ danger: removesHighRiskPermission }}
-              onConfirm={() => onSave(selected)}
+              okButtonProps={{ danger: removesHighRiskPermission, disabled }}
+              onConfirm={async () => {
+                if (await onSave(selected)) setDraft(null)
+              }}
             >
               <Button
                 type="primary"
                 icon={<SaveOutlined />}
                 loading={saving}
-                disabled={saving || unchanged}
+                disabled={disabled || unchanged}
               >
                 保存权限
               </Button>
@@ -102,14 +122,14 @@ function RolePermissionCard({
           <Space wrap size={[8, 8]}>
             <Button
               size="small"
-              disabled={saving || selected.length === matrix.permissions.length}
+              disabled={disabled || selected.length === matrix.permissions.length}
               onClick={() => setSelected(changePermissionSelection(selected, allPermissionCodes, true))}
             >
               全部选择
             </Button>
             <Button
               size="small"
-              disabled={saving || selected.length === 0}
+              disabled={disabled || selected.length === 0}
               onClick={() => setSelected(changePermissionSelection(selected, allPermissionCodes, false))}
             >
               全部清空
@@ -117,8 +137,8 @@ function RolePermissionCard({
             <Button
               size="small"
               icon={<UndoOutlined />}
-              disabled={saving || unchanged}
-              onClick={() => setSelected(role.permissions)}
+              disabled={disabled || unchanged}
+              onClick={() => setDraft(null)}
             >
               撤销未保存更改
             </Button>
@@ -155,7 +175,7 @@ function RolePermissionCard({
                 <Checkbox
                   checked={selectedCategoryCount === categoryCodes.length}
                   indeterminate={selectedCategoryCount > 0 && selectedCategoryCount < categoryCodes.length}
-                  disabled={!role.editable || saving}
+                  disabled={!role.editable || disabled}
                   onChange={(event) => setSelected(changePermissionSelection(
                     selected,
                     categoryCodes,
@@ -172,7 +192,7 @@ function RolePermissionCard({
                     <Card size="small">
                       <Checkbox
                         checked={selectedSet.has(permission.code)}
-                        disabled={!role.editable || saving}
+                        disabled={!role.editable || disabled}
                         onChange={(event) => setSelected(changePermissionSelection(
                           selected,
                           [permission.code],
@@ -199,93 +219,40 @@ function RolePermissionCard({
 
 export function PermissionsPage({ onPermissionsChanged }: { onPermissionsChanged?: () => Promise<boolean> }) {
   const { message } = App.useApp()
-  const [matrix, setMatrix] = useState<PermissionMatrix | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [reloadToken, setReloadToken] = useState(0)
+  const resource = useAsyncResource(true, getPermissionMatrix)
+  const matrix = resource.data
   const [savingRole, setSavingRole] = useState<string | null>(null)
+  const saveInFlight = useRef(false)
 
-  function reloadPermissions() {
-    setLoadError('')
-    setLoading(true)
-    setReloadToken((value) => value + 1)
+  function refreshMatrix() {
+    if (!saveInFlight.current) resource.reload()
   }
 
-  useEffect(() => {
-    let active = true
-    getPermissionMatrix()
-      .then((result) => {
-        if (active) {
-          setMatrix(result)
-          setLoadError('')
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setLoadError(error instanceof Error ? error.message : '权限数据加载失败')
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [reloadToken])
-
-  if (loading && !matrix) return <Spin tip="加载权限配置…" />
-  if (!matrix) {
-    return (
-      <Alert
-        type="error"
-        showIcon
-        message="权限数据不可用"
-        description={loadError || '权限配置暂时无法加载，请稍后重试。'}
-        action={<Button size="small" onClick={reloadPermissions}>重试</Button>}
-      />
-    )
-  }
+  const disabled = resource.loading || savingRole !== null || Boolean(resource.error)
 
   return (
     <Space direction="vertical" size={16} className="page-stack">
-      {loadError && (
-        <Alert
-          type="warning"
-          showIcon
-          message="当前显示的权限配置可能已过期"
-          description={loadError}
-          action={<Button size="small" onClick={reloadPermissions}>重新加载权限</Button>}
-        />
-      )}
-      <Alert
-        type="info"
-        showIcon
-        message="注册用户当前默认与管理员拥有相同功能权限"
-        description="管理员权限保持固定；可在这里调整“注册用户”角色，保存后服务端接口会立即按新权限校验。"
-        action={(
-          <Button
-            size="small"
-            icon={<ReloadOutlined aria-hidden="true" />}
-            loading={loading}
-            disabled={savingRole !== null}
-            onClick={reloadPermissions}
-          >
-            刷新权限
-          </Button>
-        )}
-      />
-      {matrix.roles.map((role) => (
+      <Card size="small" title="角色权限" extra={(
+        <ResourceRefresh {...resource} reload={refreshMatrix} label="刷新权限矩阵" disabled={savingRole !== null} />
+      )}>
+        <Typography.Text type="secondary">管理员角色拥有固定权限，其他角色的调整保存后立即生效。</Typography.Text>
+      </Card>
+      <ResourceError {...resource} reload={refreshMatrix} />
+      {resource.initialLoading && <Spin tip="加载权限配置…" />}
+      {matrix?.roles.map((role) => (
         <RolePermissionCard
-          key={`${role.code}:${role.revision}`}
+          key={role.code}
           role={role}
           matrix={matrix}
-          saving={loading || savingRole === role.code}
+          saving={savingRole === role.code}
+          disabled={disabled}
           onSave={async (permissions) => {
+            if (saveInFlight.current || disabled) return false
+            saveInFlight.current = true
             setSavingRole(role.code)
             try {
               const updated = await updateRolePermissions(role.code, permissions, role.revision)
-              setMatrix(updated)
-              setLoadError('')
+              resource.updateData(() => updated)
               let sessionRefreshed = true
               try {
                 sessionRefreshed = (await onPermissionsChanged?.()) !== false
@@ -299,21 +266,17 @@ export function PermissionsPage({ onPermissionsChanged }: { onPermissionsChanged
               )
               if (sessionRefreshed) message.success(feedback)
               else message.warning(feedback)
+              return true
             } catch (error) {
               if (isPermissionRevisionConflict(error)) {
-                try {
-                  setMatrix(await getPermissionMatrix())
-                  setLoadError('')
-                  message.warning('权限已被其他管理员修改，页面已刷新；请核对最新配置后重试')
-                } catch (refreshError) {
-                  const detail = refreshError instanceof Error ? refreshError.message : '权限数据刷新失败'
-                  setLoadError(detail)
-                  message.error(`${detail}；请重新加载权限后再操作`)
-                }
+                resource.reload()
+                message.warning('权限已被其他管理员修改，正在刷新配置。未保存的更改会保留，请核对后重试。')
               } else {
                 message.error(error instanceof Error ? error.message : '权限更新失败')
               }
+              return false
             } finally {
+              saveInFlight.current = false
               setSavingRole(null)
             }
           }}

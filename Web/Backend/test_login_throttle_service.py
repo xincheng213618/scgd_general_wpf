@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from db_cache import CacheManager
 from services.login_throttle_service import (
@@ -165,6 +166,16 @@ class LoginThrottleServiceTests(unittest.TestCase):
         )
         self.assertEqual(page["items"], [])
         self.assertEqual(page["summary"]["total"], 0)
+
+    def test_login_security_keeps_filtered_total_when_page_is_empty_and_does_not_write(self):
+        record_login_failure(self.cache, "first-user", "10.0.0.1", now=self.now)
+        record_login_failure(self.cache, "second-user", "10.0.0.2", now=self.now)
+        with patch.object(self.cache, "get_db", side_effect=AssertionError("write connection during read")):
+            result = get_login_security_page(self.cache, query="first", offset=10, now=self.now)
+            self.assertEqual(result["items"], [])
+            self.assertEqual(result["total"], 1)
+            self.assertEqual(result["summary"], {"total": 2, "locked": 0, "tracking": 2, "sources": 2})
+            self.assertEqual(get_login_throttle_status(self.cache, "first-user", now=self.now).failed_count, 1)
 
 
 if __name__ == "__main__":

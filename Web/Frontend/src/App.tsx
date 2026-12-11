@@ -316,12 +316,12 @@ function App() {
               <Route path="feedback" element={<FeedbackPage session={session} />} />
               <Route path="activation" element={<ActivationPage />} />
               <Route path="users" element={<UsersPage key={sessionAuthorizationKey(session)} />} />
-              <Route path="login-security" element={<LoginSecurityPage />} />
-              <Route path="permissions" element={<PermissionsPage onPermissionsChanged={refreshSession} />} />
-              <Route path="api-keys" element={<ApiKeysPage />} />
+              <Route path="login-security" element={<LoginSecurityPage key={sessionAuthorizationKey(session)} />} />
+              <Route path="permissions" element={<PermissionsPage key={sessionAuthorizationKey(session)} onPermissionsChanged={refreshSession} />} />
+              <Route path="api-keys" element={<ApiKeysPage key={sessionAuthorizationKey(session)} />} />
               <Route path="audit" element={<AuditPage key={sessionAuthorizationKey(session)} />} />
               <Route path="traffic" element={<TrafficPage />} />
-              <Route path="settings" element={<SettingsPage density={density} setDensity={setDensity} />} />
+              <Route path="settings" element={<SettingsPage key={sessionAuthorizationKey(session)} density={density} setDensity={setDensity} />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
