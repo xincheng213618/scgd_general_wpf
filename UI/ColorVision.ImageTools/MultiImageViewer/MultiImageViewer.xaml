@@ -120,22 +120,7 @@
                         
                         <!-- 设置按钮 -->
                         <Button Command="{Binding EditCommand}" Height="25" Width="25" ToolTip="{x:Static properties:Resources.Sol_Miv_Settings}" Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}">
-                            <Button.Triggers>
-                                <EventTrigger RoutedEvent="Button.Click">
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="rotateTransform" 
-                                                             Storyboard.TargetProperty="Angle" 
-                                                             From="0" To="360" Duration="0:0:0.5" FillBehavior="Stop"/>
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </EventTrigger>
-                            </Button.Triggers>
-                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
-                                <TextBlock.RenderTransform>
-                                    <RotateTransform x:Name="rotateTransform"/>
-                                </TextBlock.RenderTransform>
-                            </TextBlock>
+                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
                         </Button>
                     </StackPanel>
                     

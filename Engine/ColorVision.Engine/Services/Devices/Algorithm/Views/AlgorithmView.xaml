@@ -55,13 +55,6 @@
                                       Data="M4,4.5 H14 C14.55,4.5 15,4.95 15,5.5 V12.5 C15,13.05 14.55,13.5 14,13.5 H4 C3.45,13.5 3,13.05 3,12.5 V5.5 C3,4.95 3.45,4.5 4,4.5 Z M10.8,5.5 V12.5"/>
                             </ToggleButton>
                             <Button x:Name="Button222" Style="{StaticResource CV.Results.TextAction}" Click="SideSave_Click" Content="{x:Static properties:Resources.SaveDataColumn}"/>
-                        </WrapPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button x:Name="OpenSelectedImageButton" Style="{StaticResource CV.Results.OpenImageAction}" Command="{Binding SelectedItem.OpenInNewWindowCommand, ElementName=listView1}"
-                                    ToolTip="{x:Static media:ImageViewWindow.OpenInNewWindowText}" AutomationProperties.Name="{x:Static media:ImageViewWindow.OpenInNewWindowText}">
-                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
-                                      Data="{StaticResource CV.Results.OpenImageGlyphGeometry}"/>
-                            </Button>
                             <Button Style="{StaticResource CV.Results.Action}" ToolTip="{x:Static properties:Resources.Inquire}" Click="Inquire_Click">
                                 <Path Style="{StaticResource CV.Results.ActionGlyph}"
                                       Data="{StaticResource CV.Results.SearchGlyphGeometry}"/>
@@ -69,6 +62,13 @@
                             <Button Style="{StaticResource CV.Results.Action}" ToolTip="{x:Static properties:Resources.AdvanceSearch}" Click="SearchAdvanced_Click">
                                 <Path Style="{StaticResource CV.Results.ActionGlyph}"
                                       Data="{StaticResource CV.Results.FilterGlyphGeometry}"/>
+                            </Button>
+                        </WrapPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="OpenSelectedImageButton" Style="{StaticResource CV.Results.OpenImageAction}" Command="{Binding SelectedItem.OpenInNewWindowCommand, ElementName=listView1}"
+                                    ToolTip="{x:Static media:ImageViewWindow.OpenInNewWindowText}" AutomationProperties.Name="{x:Static media:ImageViewWindow.OpenInNewWindowText}">
+                                <Path Style="{StaticResource CV.Results.ActionGlyph}"
+                                      Data="{StaticResource CV.Results.OpenImageGlyphGeometry}"/>
                             </Button>
                             <Border Style="{StaticResource CV.Results.ToolbarSeparator}"/>
                             <Button Style="{StaticResource CV.Results.Action}" Click="Button_Click" ToolTip="{x:Static properties:Resources.ExportCSV}">
@@ -95,20 +95,7 @@
                                 </Path>
                             </Button>
                             <Button Style="{StaticResource CV.Results.Action}" Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.AlgorithmViewConfig}">
-                                <Button.Triggers>
-                                    <EventTrigger RoutedEvent="Button.Click">
-                                        <BeginStoryboard>
-                                            <Storyboard>
-                                                <DoubleAnimation Storyboard.TargetName="rotateTransform2" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" FillBehavior="Stop"/>
-                                            </Storyboard>
-                                        </BeginStoryboard>
-                                    </EventTrigger>
-                                </Button.Triggers>
-                                <TextBlock Text="&#xE713;" FontSize="14" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
-                                    <TextBlock.RenderTransform>
-                                        <RotateTransform x:Name="rotateTransform2"/>
-                                    </TextBlock.RenderTransform>
-                                </TextBlock>
+                                <TextBlock Text="&#xE713;" FontSize="14" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
                             </Button>
                         </StackPanel>
                     </Grid>

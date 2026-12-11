@@ -8,8 +8,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
 
 namespace ColorVision.UI
 {
@@ -140,31 +138,9 @@ namespace ColorVision.UI
             };
             btn.SetResourceReference(FrameworkElement.StyleProperty, "CV.Button.SettingsIcon");
 
-            var glyph = new TextBlock
-            {
-                Text = "\uE713",
-                RenderTransformOrigin = new Point(0.5, 0.5),
-            };
+            var glyph = new TextBlock { Text = "\uE713" };
             glyph.SetResourceReference(FrameworkElement.StyleProperty, "CV.Text.WorkspaceIcon");
-
-            var rotate = new RotateTransform();
-            glyph.RenderTransform = rotate;
             btn.Content = glyph;
-
-            var anim = new DoubleAnimation
-            {
-                From = 0,
-                To = 360,
-                Duration = new Duration(TimeSpan.FromSeconds(0.5)),
-                FillBehavior = FillBehavior.Stop
-            };
-
-            var storyboard = new Storyboard();
-            storyboard.Children.Add(anim);
-            Storyboard.SetTarget(anim, rotate);
-            Storyboard.SetTargetProperty(anim, new PropertyPath(RotateTransform.AngleProperty));
-
-            btn.Click += (_, __) => storyboard.Begin();
             return btn;
         }
 

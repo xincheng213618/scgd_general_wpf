@@ -100,20 +100,7 @@
             <Button Grid.Column="2" Width="32" Height="32" Margin="4,0" WindowChrome.IsHitTestVisibleInChrome="True"
                     Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
                     ToolTip="{x:Static uiProperties:Resources.GeneralSettings}" Click="EditEmissionSP100Config_Click">
-                <Button.Triggers>
-                    <EventTrigger RoutedEvent="Button.Click">
-                        <BeginStoryboard>
-                            <Storyboard>
-                                <DoubleAnimation FillBehavior="Stop" Storyboard.TargetName="rotateTransform2" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" />
-                            </Storyboard>
-                        </BeginStoryboard>
-                    </EventTrigger>
-                </Button.Triggers>
-                <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
-                    <TextBlock.RenderTransform>
-                        <RotateTransform x:Name="rotateTransform2" />
-                    </TextBlock.RenderTransform>
-                </TextBlock>
+                <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"/>
             </Button>
             <Border x:Name="NativeCaptionButtonsPlaceholder" Grid.Column="3" Width="0" />
         </Grid>
@@ -208,20 +195,7 @@
                                                     <Button Width="28" Height="28" Margin="4,0,4,0" HorizontalAlignment="Left" Click="EditMeasurementDataConfig_Click"
                                                             Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
                                                             ToolTip="{x:Static properties:Resources.MeasurementParameters}">
-                                                        <Button.Triggers>
-                                                            <EventTrigger RoutedEvent="Button.Click">
-                                                                <BeginStoryboard>
-                                                                    <Storyboard>
-                                                                        <DoubleAnimation FillBehavior="Stop" Storyboard.TargetName="rotateTransform21" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" />
-                                                                    </Storyboard>
-                                                                </BeginStoryboard>
-                                                            </EventTrigger>
-                                                        </Button.Triggers>
-                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
-                                                            <TextBlock.RenderTransform>
-                                                                <RotateTransform x:Name="rotateTransform21" />
-                                                            </TextBlock.RenderTransform>
-                                                        </TextBlock>
+                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"/>
                                                     </Button>
                                                     <Button x:Name="ButtonAutoInt" Padding="10,4" Background="{DynamicResource WarningBrush}" Click="AutoIntTime_Click" Content="{x:Static properties:Resources.自动积分}" Foreground="White" />
                                                 </WrapPanel>
@@ -241,20 +215,7 @@
                                                     <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditAutodarkParam_Click"
                                                             Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
                                                             ToolTip="{x:Static properties:Resources.AutoDarkControlMode}">
-                                                        <Button.Triggers>
-                                                            <EventTrigger RoutedEvent="Button.Click">
-                                                                <BeginStoryboard>
-                                                                    <Storyboard>
-                                                                        <DoubleAnimation FillBehavior="Stop" Storyboard.TargetName="rotateTransform24" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" />
-                                                                    </Storyboard>
-                                                                </BeginStoryboard>
-                                                            </EventTrigger>
-                                                        </Button.Triggers>
-                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
-                                                            <TextBlock.RenderTransform>
-                                                                <RotateTransform x:Name="rotateTransform24" />
-                                                            </TextBlock.RenderTransform>
-                                                        </TextBlock>
+                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"/>
                                                     </Button>
                                                 </StackPanel>
                                                 <DockPanel Margin="0,0,0,6">
@@ -318,20 +279,7 @@
                                                         <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditShutterConfig_Click"
                                                                 Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
                                                                 ToolTip="{x:Static properties:Resources.Shutter}">
-                                                            <Button.Triggers>
-                                                                <EventTrigger RoutedEvent="Button.Click">
-                                                                    <BeginStoryboard>
-                                                                        <Storyboard>
-                                                                            <DoubleAnimation FillBehavior="Stop" Storyboard.TargetName="rotateTransform26" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" />
-                                                                        </Storyboard>
-                                                                    </BeginStoryboard>
-                                                                </EventTrigger>
-                                                            </Button.Triggers>
-                                                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
-                                                                <TextBlock.RenderTransform>
-                                                                    <RotateTransform x:Name="rotateTransform26" />
-                                                                </TextBlock.RenderTransform>
-                                                            </TextBlock>
+                                                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"/>
                                                         </Button>
                                                     </StackPanel>
                                                 </StackPanel>
@@ -358,20 +306,7 @@
                                                         <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditFilterWheelConfig_Click"
                                                                 Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
                                                                 ToolTip="{x:Static properties:Resources.FilterWheel}">
-                                                            <Button.Triggers>
-                                                                <EventTrigger RoutedEvent="Button.Click">
-                                                                    <BeginStoryboard>
-                                                                        <Storyboard>
-                                                                            <DoubleAnimation FillBehavior="Stop" Storyboard.TargetName="rotateTransformFW" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" />
-                                                                        </Storyboard>
-                                                                    </BeginStoryboard>
-                                                                </EventTrigger>
-                                                            </Button.Triggers>
-                                                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
-                                                                <TextBlock.RenderTransform>
-                                                                    <RotateTransform x:Name="rotateTransformFW" />
-                                                                </TextBlock.RenderTransform>
-                                                            </TextBlock>
+                                                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"/>
                                                         </Button>
                                                     </StackPanel>
                                                 </StackPanel>
@@ -587,20 +522,7 @@
                                                     <Button Grid.Column="1" Width="30" Height="30" Margin="0,1,5,0" HorizontalAlignment="Left" Command="{Binding ViewResultManager.EditConfigCommand}"
                                                             Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
                                                             ToolTip="{x:Static uiProperties:Resources.GeneralSettings}">
-                                                        <Button.Triggers>
-                                                            <EventTrigger RoutedEvent="Button.Click">
-                                                                <BeginStoryboard>
-                                                                    <Storyboard>
-                                                                        <DoubleAnimation FillBehavior="Stop" Storyboard.TargetName="rotateTransform99" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" />
-                                                                    </Storyboard>
-                                                                </BeginStoryboard>
-                                                            </EventTrigger>
-                                                        </Button.Triggers>
-                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12">
-                                                            <TextBlock.RenderTransform>
-                                                                <RotateTransform x:Name="rotateTransform99" />
-                                                            </TextBlock.RenderTransform>
-                                                        </TextBlock>
+                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"/>
                                                     </Button>
                                             </StackPanel>
                                             </Grid>

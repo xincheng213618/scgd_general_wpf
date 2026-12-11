@@ -435,7 +435,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
 
         private void GridSplitter_DragCompleted(object sender, DragCompletedEventArgs e)
         {
-            listView1.Height = MainGridRow2.ActualHeight - 32;
+            listView1.Height = Math.Max(0, MainGridRow2.ActualHeight - ResultToolbar.ActualHeight);
             MainGridRow1.Height = new GridLength(1, GridUnitType.Star);
             MainGridRow2.Height = GridLength.Auto;
         }

@@ -728,25 +728,7 @@
                                         <Button Click="btnOpenConoscopeSettings_Click"
                                             Style="{StaticResource RibbonLargeButtonStyle}"
                                             ToolTip="{x:Static properties:Resources.TipOpenConoscopeSettings}">
-                                            <Button.Triggers>
-                                                <EventTrigger RoutedEvent="Button.Click">
-                                                    <BeginStoryboard>
-                                                        <Storyboard>
-                                                            <DoubleAnimation Storyboard.TargetName="rotateTransformWindowSettings"
-                                                                Storyboard.TargetProperty="Angle"
-                                                                From="0"
-                                                                To="360"
-                                                                Duration="0:0:0.5"
-                                                                FillBehavior="Stop"/>
-                                                        </Storyboard>
-                                                    </BeginStoryboard>
-                                                </EventTrigger>
-                                            </Button.Triggers>
-                                            <ContentControl ContentTemplate="{StaticResource ConoscopeIcon.Settings}" Style="{StaticResource RibbonVectorIconStyle}">
-                                                <ContentControl.RenderTransform>
-                                                    <RotateTransform x:Name="rotateTransformWindowSettings" CenterX="12" CenterY="12"/>
-                                                </ContentControl.RenderTransform>
-                                            </ContentControl>
+                                            <ContentControl ContentTemplate="{StaticResource ConoscopeIcon.Settings}" Style="{StaticResource RibbonVectorIconStyle}"/>
                                         </Button>
                                     </StackPanel>
                                     <TextBlock Grid.Row="1" Text="{x:Static properties:Resources.GroupConfig}" Style="{StaticResource RibbonGroupHeaderStyle}"/>

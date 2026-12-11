@@ -52,10 +52,10 @@
         </Grid>
         <Grid x:Name="Grid1" Grid.Row="1" Background="{DynamicResource CV.Surface.Window}">
             <Grid.RowDefinitions>
-                <RowDefinition Height="32"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <Border Style="{StaticResource CV.Results.Toolbar}">
+            <Border x:Name="ResultToolbar" Style="{StaticResource CV.Results.Toolbar}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -67,8 +67,6 @@
                             <Path Style="{StaticResource CV.Results.ToggleGlyph}"
                                   Data="{StaticResource CV.Results.ListGlyphGeometry}"/>
                         </ToggleButton>
-                    </WrapPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Style="{StaticResource CV.Results.Action}" ToolTip="{x:Static properties:Resources.Inquire}" Click="Search_Click">
                             <Path Style="{StaticResource CV.Results.ActionGlyph}"
                                   Data="{StaticResource CV.Results.SearchGlyphGeometry}"/>
@@ -77,7 +75,8 @@
                             <Path Style="{StaticResource CV.Results.ActionGlyph}"
                                   Data="{StaticResource CV.Results.FilterGlyphGeometry}"/>
                         </Button>
-                        <Border Style="{StaticResource CV.Results.ToolbarSeparator}"/>
+                    </WrapPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Style="{StaticResource CV.Results.Action}" Click="Button_Click_Export" ToolTip="{x:Static properties:Resources.ExportCSV}">
                             <Path Style="{StaticResource CV.Results.ActionGlyph}"
                                   Data="{StaticResource CV.Results.ExportGlyphGeometry}"/>
@@ -102,20 +101,7 @@
                             </Path>
                         </Button>
                         <Button Style="{StaticResource CV.Results.Action}" Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.CameraViewConfig}">
-                            <Button.Triggers>
-                                <EventTrigger RoutedEvent="Button.Click">
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="rotateTransform2" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" FillBehavior="Stop"/>
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </EventTrigger>
-                            </Button.Triggers>
-                            <TextBlock Text="&#xE713;" FontSize="14" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
-                                <TextBlock.RenderTransform>
-                                    <RotateTransform x:Name="rotateTransform2"/>
-                                </TextBlock.RenderTransform>
-                            </TextBlock>
+                            <TextBlock Text="&#xE713;" FontSize="14" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
                         </Button>
                     </StackPanel>
                 </Grid>

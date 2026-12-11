@@ -134,20 +134,7 @@
                                 <Button Margin="2" Command="{Binding SelfAdaptionInitDarkCommand}" Content="{x:Static properties:Resources.AdaptiveZeroCalibration}" />
                                 <Button Grid.Column="1" Margin="5,0,5,0" HorizontalAlignment="Left" Style="{DynamicResource CV.Button.SettingsIcon}"
                                         ContentTemplate="{x:Null}" Command="{Binding SelfAdaptionInitDarkSettingCommand}" ToolTip="{x:Static properties:Resources.AdaptiveZeroCalibration}">
-                                    <Button.Triggers>
-                                        <EventTrigger RoutedEvent="Button.Click">
-                                            <BeginStoryboard>
-                                                <Storyboard>
-                                                    <DoubleAnimation FillBehavior="Stop" Storyboard.TargetName="rotateTransform21" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:0.5" />
-                                                </Storyboard>
-                                            </BeginStoryboard>
-                                        </EventTrigger>
-                                    </Button.Triggers>
-                                    <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" RenderTransformOrigin="0.5,0.5">
-                                        <TextBlock.RenderTransform>
-                                            <RotateTransform x:Name="rotateTransform21" />
-                                        </TextBlock.RenderTransform>
-                                    </TextBlock>
+                                    <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
                                 </Button>
                                 <Button x:Name="btn_resetDark" Margin="2" HorizontalAlignment="Left" Click="Button_Click_Reset_Dark" Content="{display:EngineLang Key='重置'}"
                                         ToolTip="{display:EngineLang Key='清除当前连接的暗数据，并关闭自动校零和自适应暗校正。'}"

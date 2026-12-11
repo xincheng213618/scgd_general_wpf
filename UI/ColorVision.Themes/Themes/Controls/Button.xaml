@@ -101,11 +101,15 @@
     </Style>
 
     <Style x:Key="CV.Button.ToolbarToggle" TargetType="{x:Type ToggleButton}" BasedOn="{StaticResource CV.Button.ToolbarIcon}">
+        <Setter Property="Margin" Value="1,0" />
         <Style.Triggers>
-            <Trigger Property="IsChecked" Value="True">
-                <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspacePressed}" />
-                <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}" />
-            </Trigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsChecked" Value="True" />
+                    <Condition Property="IsPressed" Value="False" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspaceHover}" />
+            </MultiTrigger>
         </Style.Triggers>
     </Style>
 
