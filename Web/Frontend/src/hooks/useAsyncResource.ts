@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 interface ResourceOptions {
-  requestKey?: string
+  requestKey?: string | symbol
   timeoutMs?: number
   describeError?: (error: unknown, timedOut: boolean) => string
 }
@@ -14,7 +14,7 @@ function defaultError(error: unknown, timedOut: boolean) {
 export function useAsyncResource<T>(enabled: boolean, load: (signal: AbortSignal) => Promise<T>, options: ResourceOptions = {}) {
   const { requestKey, timeoutMs = 15000, describeError = defaultError } = options
   const [state, setState] = useState<{
-    requestKey?: string
+    requestKey?: ResourceOptions['requestKey']
     data: T | null
     loading: boolean
     error: string
@@ -22,7 +22,7 @@ export function useAsyncResource<T>(enabled: boolean, load: (signal: AbortSignal
   }>({
     requestKey, data: null, loading: enabled, error: '', updatedAt: null,
   })
-  const active = useRef<{ controller: AbortController; requestKey?: string } | null>(null)
+  const active = useRef<{ controller: AbortController; requestKey?: ResourceOptions['requestKey'] } | null>(null)
   const reload = useCallback(() => {
     if (!enabled) return
     active.current?.controller.abort()

@@ -24,7 +24,7 @@ import {
   Tag,
   Typography,
 } from 'antd'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FeedbackHandlingCard } from '../components/FeedbackHandlingCard'
 import { CompactSearchProTable } from '../components/CompactSearchProTable'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
@@ -216,17 +216,18 @@ function FeedbackInbox({ session }: { session: AuthSession }) {
   const [bulkPreparing, setBulkPreparing] = useState(false)
   const [downloading, setDownloading] = useState('')
   const inbox = useTableResource(getFeedbackInbox, actionRef)
-  const drawerReadCompleted = useRef(false)
-  useEffect(() => { drawerReadCompleted.current = false }, [selectedFeedbackId])
+  // Reopening the same record starts a new drawer and must not reuse its previous detail snapshot.
+  const drawerKey = useMemo(() => Symbol(selectedFeedbackId), [selectedFeedbackId])
+  const loadedDrawerKey = useRef<symbol | null>(null)
   const loadDetail = useCallback(async (signal: AbortSignal): Promise<FeedbackDrawerSnapshot> => {
-    const detail = !drawerReadCompleted.current && canReadCombinedDrawer
+    const detail = loadedDrawerKey.current !== drawerKey && canReadCombinedDrawer
       ? await getFeedbackDrawer(selectedFeedbackId, signal)
       : await getFeedbackDetail(selectedFeedbackId, signal)
     signal.throwIfAborted()
-    drawerReadCompleted.current = true
+    loadedDrawerKey.current = drawerKey
     return detail
-  }, [canReadCombinedDrawer, selectedFeedbackId])
-  const detailResource = useAsyncResource(Boolean(selectedFeedbackId), loadDetail, { requestKey: selectedFeedbackId })
+  }, [canReadCombinedDrawer, drawerKey, selectedFeedbackId])
+  const detailResource = useAsyncResource(Boolean(selectedFeedbackId), loadDetail, { requestKey: drawerKey })
   const detail = detailResource.data
   const summary = inbox.data?.summary
   const canManage = inbox.data?.access.can_manage === true
