@@ -694,32 +694,33 @@ public sealed class CopilotToolOutputArchiveTests
     [Fact]
     public void ArchiveStorageCannotBeModifiedOrRenamedWhileRetained()
     {
-        using var archive = CopilotTemporaryRedactedOutputArchive.TryCreate(
-            "ToolOutput",
-            "content");
-        Assert.NotNull(archive);
-
-        archive!.Append(new string('a', 64));
-        archive.Complete();
-
-        Assert.Throws<IOException>(() =>
+        var root = Directory.CreateTempSubdirectory("copilot-output-archive-");
+        try
         {
-            using var stream = new FileStream(
-                archive.StoragePath,
-                FileMode.Open,
-                FileAccess.Write,
-                FileShare.ReadWrite | FileShare.Delete);
-        });
-        Assert.Throws<IOException>(() => File.Move(
-            archive.StoragePath,
-            archive.StoragePath + ".moved"));
+            using var archive = CopilotTemporaryRedactedOutputArchive.TryCreateUnderRoot(
+                root.FullName, "ToolOutput", "content");
+            Assert.NotNull(archive);
 
-        var page = archive.Read(
-            offsetCharacters: 0,
-            maximumCharacters: 64,
-            CancellationToken.None);
-        Assert.True(page.Available);
-        Assert.Equal(new string('a', 64), page.Content);
+            string content = new('a', 64);
+            archive.Append(content);
+            archive.Complete();
+
+            string path = Assert.Single(Directory.EnumerateFiles(root.FullName, "*.log", SearchOption.AllDirectories));
+            Assert.Throws<IOException>(() =>
+            {
+                using var stream = new FileStream(
+                    path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            });
+            Assert.Throws<IOException>(() => File.Move(path, path + ".moved"));
+
+            var page = archive.Read(offsetCharacters: 0, maximumCharacters: content.Length, CancellationToken.None);
+            Assert.True(page.Available);
+            Assert.Equal(content, page.Content);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Fact]

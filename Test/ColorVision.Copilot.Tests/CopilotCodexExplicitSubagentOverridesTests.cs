@@ -49,8 +49,9 @@ public sealed class CopilotCodexExplicitSubagentOverridesTests
         Assert.Equal("ultra", delegated.ReasoningEffort);
         Assert.Contains("model: explicit-child-model", result.Content, StringComparison.Ordinal);
         Assert.Contains("reasoning_effort: ultra", result.Content, StringComparison.Ordinal);
-        Assert.Equal("explicit-child-model", progress.LatestSnapshot?.DelegatedRun?.Model);
-        Assert.Equal("ultra", progress.LatestSnapshot?.DelegatedRun?.ReasoningEffort);
+        var delegatedProgress = Assert.IsType<CopilotDelegatedRunProgress>(progress.GetLatestSnapshot().Update?.DelegatedRun);
+        Assert.Equal("explicit-child-model", delegatedProgress.Model);
+        Assert.Equal("ultra", delegatedProgress.ReasoningEffort);
 
         var outcome = CreateOutcome(tool, request, result);
         using var formatted = JsonDocument.Parse(CopilotToolResultTestFormatter.Format(outcome));

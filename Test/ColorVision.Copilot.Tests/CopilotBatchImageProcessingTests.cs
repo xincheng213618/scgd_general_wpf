@@ -510,9 +510,11 @@ public sealed class CopilotBatchImageProcessingTests
             Assert.Equal(1, evidence.RootElement.GetProperty("processed").GetInt32());
             Assert.True(evidence.RootElement.GetProperty("results")[0].GetProperty("source_read").GetBoolean());
             Assert.Equal(firstOutput, evidence.RootElement.GetProperty("results")[0].GetProperty("output").GetString());
-            Assert.Equal(1, progress.LatestSnapshot?.Completed);
-            Assert.Equal(1, progress.LatestSnapshot?.Total);
-            Assert.Equal("files", progress.LatestSnapshot?.Unit);
+            var update = progress.GetLatestSnapshot().Update;
+            Assert.NotNull(update);
+            Assert.Equal(1, update.Completed);
+            Assert.Equal(1, update.Total);
+            Assert.Equal("files", update.Unit);
         }
         finally
         {

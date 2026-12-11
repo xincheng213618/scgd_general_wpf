@@ -420,7 +420,7 @@ namespace ColorVision.Copilot
             try
             {
                 await entry.Completion.ConfigureAwait(false);
-                var terminalObservation = await entry
+                bool terminalResultWasReturned = await entry
                     .WaitForTerminalObservationOutcomeAsync()
                     .ConfigureAwait(false);
                 CopilotBackgroundShellCommandSnapshot? snapshot;
@@ -435,9 +435,7 @@ namespace ColorVision.Copilot
                 if (handlers == null)
                     return;
                 var eventArgs = new CopilotBackgroundShellCommandCompletedEventArgs(
-                    snapshot,
-                    terminalObservation.WasPendingAtCompletion,
-                    terminalObservation.TerminalResultWasReturned);
+                    snapshot, terminalResultWasReturned);
                 foreach (EventHandler<CopilotBackgroundShellCommandCompletedEventArgs> handler
                     in handlers.GetInvocationList())
                 {

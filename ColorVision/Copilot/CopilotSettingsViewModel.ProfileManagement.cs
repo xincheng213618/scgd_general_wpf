@@ -7,7 +7,6 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Input;
 
 namespace ColorVision.Copilot
 {
@@ -299,18 +298,13 @@ namespace ColorVision.Copilot
             MarkSettingsPending("模型配置已修改，点击应用或保存后生效。");
         }
 
-        private void RefreshSelectedProfileTestState(string? configuredMessage = null)
+        private void RefreshSelectedProfileTestState(string configuredMessage)
         {
-            OnPropertyChanged(nameof(CanTestSelectedProfile));
-            CommandManager.InvalidateRequerySuggested();
-
             if (IsTestingSelectedProfileConnection && _modelConnectionTestCancellation?.IsCancellationRequested != true)
                 return;
 
             SelectedProfileConnectionTestText = SelectedProfile?.IsConfigured == true
-                ? string.IsNullOrWhiteSpace(configuredMessage)
-                    ? "测试会发送一条简短请求，使用此模型的额度。"
-                    : configuredMessage
+                ? configuredMessage
                 : "Complete API key, endpoint, and model before testing.";
         }
 
@@ -327,7 +321,7 @@ namespace ColorVision.Copilot
             cancellation.Cancel();
         }
 
-        private void ToggleSelectedProfileConnectionTest()
+        private void CancelSelectedProfileConnectionTest()
         {
             var hadPendingRequest = _pendingModelConnectionTest != null;
             _modelConnectionRequestRevision++;
@@ -349,10 +343,7 @@ namespace ColorVision.Copilot
             {
                 SelectedProfileConnectionTestText = "Connection test cancelled.";
                 SetSettingsNotice(SelectedProfileConnectionTestText);
-                return;
             }
-
-            RunUiOperation(TestSelectedProfileConnectionAsync, "测试模型连接");
         }
 
         internal void RequestProfileConnectionTest(CopilotProfileConfig profile) =>
@@ -366,7 +357,7 @@ namespace ColorVision.Copilot
             SelectedProfile = profile;
             if (ReferenceEquals(_pendingModelConnectionTest, profile))
             {
-                ToggleSelectedProfileConnectionTest();
+                CancelSelectedProfileConnectionTest();
                 return;
             }
 
@@ -377,7 +368,7 @@ namespace ColorVision.Copilot
             {
                 if (ReferenceEquals(running.Profile, profile) && _modelConnectionTestCancellation?.IsCancellationRequested != true)
                 {
-                    ToggleSelectedProfileConnectionTest();
+                    CancelSelectedProfileConnectionTest();
                     return;
                 }
 
@@ -403,29 +394,13 @@ namespace ColorVision.Copilot
                 return;
             }
 
-            await TestSelectedProfileConnectionAsync();
+            await RunProfileConnectionDiagnosticAsync(profile);
         }
 
-        internal async Task TestSelectedProfileConnectionAsync()
+        private async Task RunProfileConnectionDiagnosticAsync(CopilotProfileConfig sourceProfile)
         {
             if (_disposed || IsTestingSelectedProfileConnection)
                 return;
-
-            var sourceProfile = SelectedProfile;
-            if (sourceProfile == null)
-            {
-                SelectedProfileConnectionTestText = "Select a profile before testing.";
-                SetSettingsNotice("Select a model profile before testing.");
-                return;
-            }
-
-            if (!sourceProfile.IsConfigured)
-            {
-                SelectedProfileConnectionTestText = "Complete API key, endpoint, and model before testing.";
-                SetSettingsNotice("Model test skipped: profile is incomplete.");
-                RefreshSelectedProfileTestState();
-                return;
-            }
 
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
                 _lifetimeCancellation.Token);

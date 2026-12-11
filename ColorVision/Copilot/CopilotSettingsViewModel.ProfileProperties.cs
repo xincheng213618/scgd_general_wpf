@@ -213,9 +213,7 @@ namespace ColorVision.Copilot
                     if (_selectedProfile != null)
                         _selectedProfile.PropertyChanged += SelectedProfile_PropertyChanged;
 
-                    OnPropertyChanged(nameof(CanEditSelectedProfile));
                     OnPropertyChanged(nameof(AvailableModelPresets));
-                    OnPropertyChanged(nameof(CanTestSelectedProfile));
                     OnSelectedProfileUsageChanged();
                     SelectedProfileConnectionTestText = _selectedProfile?.IsConfigured == true
                         ? "测试会发送一条简短请求，使用此模型的额度。"
@@ -228,8 +226,6 @@ namespace ColorVision.Copilot
             }
         }
         private CopilotProfileConfig? _selectedProfile;
-
-        public bool CanEditSelectedProfile => SelectedProfile != null;
 
         public bool IsSelectedProfileApiKeyVisible
         {

@@ -627,24 +627,6 @@ public sealed class ResultStatisticsTests
     }
 
     [Fact]
-    public void CycleTimeGroupsExposeTheWholeExecutionResult()
-    {
-        CycleTimeResultSample[] samples =
-        [
-            new() { Id = 1, SN = "SN-A", TestType = 0, Result = true, RunTime = 100 },
-            new() { Id = 2, SN = "SN-A", TestType = 1, Result = false, RunTime = 200 },
-            new() { Id = 3, SN = "SN-A", TestType = 0, Result = true, RunTime = 300 },
-        ];
-
-        IReadOnlyList<CycleTimeGroup> groups = CycleTimeCalculator.Calculate(samples);
-
-        Assert.Equal(2, groups.Count);
-        Assert.False(groups[1].Result);
-        Assert.Equal("FAIL", groups[1].ResultText);
-        Assert.True(groups[0].Result);
-    }
-
-    [Fact]
     public void CalculatorBuildsOverallHourlyAndDailyStatistics()
     {
         DateTime now = new(2026, 8, 9, 10, 30, 0);
@@ -764,9 +746,33 @@ public sealed class ResultStatisticsTests
         using var database = new TemporaryResultDatabase();
         ResultStatisticsDataStore store = new(database.Path);
         store.InitializeSchema();
+        DateTime firstStart = new(2026, 8, 9, 8, 0, 0);
+        DateTime secondStart = firstStart.AddHours(1);
+        const string sn = "SN-A";
+        string firstSession = Guid.NewGuid().ToString("N");
+        string secondSession = Guid.NewGuid().ToString("N");
+        ProjectARVRReuslt firstPass = database.InsertFlow(new()
+        {
+            SN = sn, ObjectiveSessionKey = firstSession, CreateTime = firstStart.AddMilliseconds(500), Result = true,
+        });
+        ProjectARVRReuslt failure = database.InsertFlow(new()
+        {
+            SN = sn, ObjectiveSessionKey = secondSession, CreateTime = secondStart.AddMilliseconds(500), Result = false,
+        });
+        ProjectARVRReuslt finalPass = database.InsertFlow(new()
+        {
+            SN = sn, ObjectiveSessionKey = secondSession, CreateTime = secondStart.AddMilliseconds(1_500), Result = true,
+        });
+        var first = CreateRecord(sn, true, firstStart, 1_000, "first", isFinalized: true);
+        first.ObjectiveSessionKey = firstSession;
+        first.ResultId = firstPass.Id;
+        var second = CreateRecord(sn, false, secondStart, 2_000, "second", isFinalized: true);
+        second.ObjectiveSessionKey = secondSession;
+        second.ResultId = finalPass.Id;
+        second.LastResult = finalPass.Result;
         database.Insert(
-            CreateRecord("SN-A", true, new DateTime(2026, 8, 9, 8, 0, 0), 1_000, "first"),
-            CreateRecord("SN-A", false, new DateTime(2026, 8, 9, 9, 0, 0), 2_000, "second"),
+            first,
+            second,
             CreateRecord("SN-B", true, new DateTime(2026, 8, 9, 10, 0, 0), 3_000, "third"),
             CreateRecord("SN-A", true, new DateTime(2026, 8, 10, 8, 0, 0), 4_000, "outside"),
             CreateRecord("SN-A", false, new DateTime(2026, 8, 9, 11, 0, 0), 5_000, "in-progress", false));
@@ -790,9 +796,13 @@ public sealed class ResultStatisticsTests
         Assert.Equal("second", record.LastModel);
         Assert.Equal(2, record.ExecutionIndex);
         Assert.Equal("第 2 次", record.ExecutionText);
+        Assert.False(record.Result);
         Assert.Equal("FAIL", record.ResultText);
         Assert.Equal("2.000 s", record.CycleTimeText);
         Assert.Equal(record.Id, store.GetRecord(record.Id)?.Id);
+        IReadOnlyList<ProjectARVRReuslt> details = store.QueryFlowDetails(record);
+        Assert.Equal([failure.Id, finalPass.Id], details.Select(step => step.Id));
+        Assert.Equal([false, true], details.Select(step => step.Result));
 
         ResultStatistics passOnly = store.QueryDashboard(new ResultStatisticsQuery
         {
@@ -816,6 +826,8 @@ public sealed class ResultStatisticsTests
         ResultStatisticsRecordRow passRecord = Assert.Single(passRecords);
         Assert.Equal("first", passRecord.LastModel);
         Assert.Equal("第 1 次", passRecord.ExecutionText);
+        Assert.Equal("PASS", passRecord.ResultText);
+        Assert.Equal(firstPass.Id, Assert.Single(store.QueryFlowDetails(passRecord)).Id);
 
         IReadOnlyList<ResultStatisticsRecordRow> secondPage = store.QueryRecordPage(new ResultStatisticsQuery
         {

@@ -148,15 +148,6 @@ namespace ColorVision.Copilot
                 _updateNotifications.Writer.TryWrite(true);
         }
 
-        internal CopilotToolProgressUpdate? LatestSnapshot
-        {
-            get
-            {
-                lock (_syncRoot)
-                    return _latest;
-            }
-        }
-
         internal CopilotToolProgressSnapshot GetLatestSnapshot()
         {
             lock (_syncRoot)

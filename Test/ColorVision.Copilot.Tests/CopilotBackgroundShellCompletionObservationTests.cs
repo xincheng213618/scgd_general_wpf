@@ -44,7 +44,7 @@ public sealed class CopilotBackgroundShellCompletionObservationTests
                 async () => await observation);
             var published = await completionPublished.Task.WaitAsync(
                 TimeSpan.FromSeconds(5));
-            Assert.True(published.TerminalObservationWasPendingAtCompletion);
+            Assert.Equal(started.Snapshot.Id, published.Snapshot.Id);
             Assert.False(published.TerminalResultWasReturned);
         }
         finally
@@ -91,7 +91,7 @@ public sealed class CopilotBackgroundShellCompletionObservationTests
             Assert.Equal(
                 CopilotBackgroundShellCommandObservation.Terminal,
                 observed.Observation);
-            Assert.True(published.TerminalObservationWasPendingAtCompletion);
+            Assert.Equal(started.Snapshot.Id, published.Snapshot.Id);
             Assert.True(published.TerminalResultWasReturned);
         }
         finally

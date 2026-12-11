@@ -383,7 +383,6 @@ public sealed class CopilotTurnEventStreamTests
                     CopilotAgentEvent.RuntimeDiagnostic("must not be dropped"))));
 
         Assert.Contains("2-event safety limit", exception.Message, StringComparison.Ordinal);
-        Assert.Equal(2, buffer.PendingCount);
         Assert.True(buffer.TryWriteTerminalAndComplete(new CopilotTurnCompletedEvent(CreateResult())));
         Assert.Collection(await DrainAsync(buffer),
             item => Assert.IsType<CopilotTurnRequestPreparedEvent>(item),
@@ -407,13 +406,10 @@ public sealed class CopilotTurnEventStreamTests
                 new CopilotTurnAgentEvent(CopilotAgentEvent.AnswerDelta("f"))));
 
         Assert.Contains("5-character safety limit", exception.Message, StringComparison.Ordinal);
-        Assert.Equal(1, buffer.PendingCount);
-        Assert.Equal(5, buffer.PendingStreamCharacters);
         Assert.True(buffer.TryWriteTerminalAndComplete(new CopilotTurnCompletedEvent(CreateResult())));
         var events = await DrainAsync(buffer);
         Assert.Equal(2, events.Count);
         Assert.IsType<CopilotTurnCompletedEvent>(events[1]);
-        Assert.Equal(0, buffer.PendingStreamCharacters);
         var agentEvent = Assert.IsType<CopilotTurnAgentEvent>(events[0]).Event;
         Assert.Equal("abcde", agentEvent.Text);
     }
@@ -428,15 +424,19 @@ public sealed class CopilotTurnEventStreamTests
             new CopilotTurnChatDeltaEvent(
                 new CopilotStreamDelta(" ", "x"))));
 
-        Assert.Equal(2, buffer.PendingStreamCharacters);
-        Assert.True(buffer.TryWriteTerminalAndComplete(new CopilotTurnCompletedEvent(CreateResult())));
-        var events = await DrainAsync(buffer);
-        Assert.Equal(2, events.Count);
-        Assert.IsType<CopilotTurnCompletedEvent>(events[1]);
-        Assert.Equal(0, buffer.PendingStreamCharacters);
-        var delta = Assert.IsType<CopilotTurnChatDeltaEvent>(events[0]).Delta;
+        await using var events = buffer.ReadAllAsync().GetAsyncEnumerator();
+        Assert.True(await events.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        var delta = Assert.IsType<CopilotTurnChatDeltaEvent>(events.Current).Delta;
         Assert.Equal(" ", delta.ReasoningContent);
         Assert.Equal("x", delta.Content);
+
+        Assert.True(buffer.TryWrite(new CopilotTurnChatDeltaEvent(new CopilotStreamDelta("", "yz"))));
+        Assert.True(buffer.TryWriteTerminalAndComplete(new CopilotTurnCompletedEvent(CreateResult())));
+        Assert.True(await events.MoveNextAsync());
+        Assert.Equal("yz", Assert.IsType<CopilotTurnChatDeltaEvent>(events.Current).Delta.Content);
+        Assert.True(await events.MoveNextAsync());
+        Assert.IsType<CopilotTurnCompletedEvent>(events.Current);
+        Assert.False(await events.MoveNextAsync());
     }
 
     private static async Task<List<CopilotTurnEvent>> DrainAsync(

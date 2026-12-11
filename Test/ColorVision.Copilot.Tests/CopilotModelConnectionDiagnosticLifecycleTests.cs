@@ -23,7 +23,7 @@ public sealed class CopilotModelConnectionDiagnosticLifecycleTests : IDisposable
         using var client = new HttpClient(handler);
         using var viewModel = CreateViewModel(client);
         var context = new PausedSynchronizationContext();
-        var diagnostic = StartDiagnostic(viewModel.TestSelectedProfileConnectionAsync, context);
+        var diagnostic = StartDiagnostic(() => viewModel.TestProfileConnectionAsync(viewModel.SelectedProfile!), context);
 
         handler.Release.TrySetResult();
         await context.CallbackPosted.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -69,13 +69,13 @@ public sealed class CopilotModelConnectionDiagnosticLifecycleTests : IDisposable
         using var viewModel = CreateViewModel(client);
         var originalProfile = viewModel.SelectedProfile!;
         var context = new PausedSynchronizationContext();
-        var diagnostic = StartDiagnostic(viewModel.TestSelectedProfileConnectionAsync, context);
+        var diagnostic = StartDiagnostic(() => viewModel.TestProfileConnectionAsync(originalProfile), context);
 
         handler.Release.TrySetResult();
         await context.CallbackPosted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.False(diagnostic.IsCompleted);
         Assert.True(viewModel.IsTestingSelectedProfileConnection);
-        Assert.True(viewModel.CanEditSelectedProfile);
+        Assert.Same(originalProfile, viewModel.SelectedProfile);
 
         switch (change)
         {
@@ -103,7 +103,7 @@ public sealed class CopilotModelConnectionDiagnosticLifecycleTests : IDisposable
                 break;
             case "cancel":
             case "cancel-with-notice":
-                viewModel.TestSelectedProfileCommand.Execute(null);
+                viewModel.RequestProfileConnectionTest(originalProfile);
                 if (change == "cancel-with-notice")
                     viewModel.AgentTimeoutSeconds++;
                 break;
@@ -153,19 +153,24 @@ public sealed class CopilotModelConnectionDiagnosticLifecycleTests : IDisposable
         using var handler = new DeferredModelHandler(succeeds: true);
         using var client = new HttpClient(handler);
         using var viewModel = CreateViewModel(client);
-        var diagnostic = viewModel.TestSelectedProfileConnectionAsync();
+        var originalProfile = Assert.IsType<CopilotProfileConfig>(viewModel.SelectedProfile);
+        var expectedProfile = switchProfile ? viewModel.Profiles[1] : originalProfile;
+        const string changedEndpoint = "https://changed.example.test/v1";
+        var diagnostic = viewModel.TestProfileConnectionAsync(originalProfile);
         await handler.RequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         if (switchProfile)
-            viewModel.SelectedProfile = viewModel.Profiles[1];
+            viewModel.SelectedProfile = expectedProfile;
         else
-            viewModel.SelectedProfile!.BaseUrl = "https://changed.example.test/v1";
+            originalProfile.BaseUrl = changedEndpoint;
 
         await diagnostic.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(handler.RequestWasCancelled);
         Assert.False(viewModel.IsTestingSelectedProfileConnection);
-        Assert.True(viewModel.CanEditSelectedProfile);
+        Assert.Same(expectedProfile, viewModel.SelectedProfile);
+        if (!switchProfile)
+            Assert.Equal(changedEndpoint, originalProfile.BaseUrl);
         Assert.Contains("current unsaved values", viewModel.SelectedProfileConnectionTestText, StringComparison.Ordinal);
         Assert.DoesNotContain("cancelled", viewModel.SelectedProfileConnectionTestText, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(1, handler.RequestCount);

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace ColorVision.Copilot
 {
@@ -16,12 +15,6 @@ namespace ColorVision.Copilot
 
         public static CopilotTurnSteeringLifecycleState Empty { get; } = new(
             new Dictionary<string, TerminalSteeringMessage>(StringComparer.Ordinal));
-
-        public int DeliveredCount => _messages.Values.Count(
-            message => message.Disposition == SteeringDisposition.Delivered);
-
-        public int RecoveredCount => _messages.Values.Count(
-            message => message.Disposition == SteeringDisposition.Recovered);
 
         public CopilotTurnSteeringLifecycleState Observe(CopilotAgentEvent agentEvent)
         {

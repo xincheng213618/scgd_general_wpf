@@ -210,24 +210,6 @@ namespace ColorVision.Copilot
             _streamCoalescingThreshold = Math.Max(1, maximumPendingEvents / 2);
         }
 
-        internal int PendingCount
-        {
-            get
-            {
-                lock (_gate)
-                    return _pendingEvents.Count;
-            }
-        }
-
-        internal int PendingStreamCharacters
-        {
-            get
-            {
-                lock (_gate)
-                    return _pendingStreamCharacters;
-            }
-        }
-
         public bool TryWrite(CopilotTurnEvent turnEvent)
         {
             ArgumentNullException.ThrowIfNull(turnEvent);

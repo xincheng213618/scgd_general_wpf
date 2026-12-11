@@ -35,7 +35,7 @@ public sealed class CopilotCodexInterruptMessageTests
             testCancellation.Token);
         await runner.Started.Task.WaitAsync(testCancellation.Token);
         string runId = Assert.IsType<CopilotDelegatedRunProgress>(
-            progress.LatestSnapshot?.DelegatedRun).RunId;
+            progress.GetLatestSnapshot().Update?.DelegatedRun).RunId;
 
         Assert.Equal(
             CopilotSubagentCancelResult.Requested,
@@ -158,7 +158,7 @@ public sealed class CopilotCodexInterruptMessageTests
             testCancellation.Token);
         await runner.Started.Task.WaitAsync(testCancellation.Token);
         string runId = Assert.IsType<CopilotDelegatedRunProgress>(
-            progress.LatestSnapshot?.DelegatedRun).RunId;
+            progress.GetLatestSnapshot().Update?.DelegatedRun).RunId;
 
         Assert.Equal(
             CopilotSubagentCancelResult.Requested,

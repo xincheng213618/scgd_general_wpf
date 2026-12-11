@@ -52,7 +52,6 @@ namespace ColorVision.Copilot
             private CopilotBackgroundShellProcessCompletion? _completion;
             private int _activeTerminalObservationCount;
             private bool _terminalObservationCompletionCaptured;
-            private bool _terminalObservationWasPendingAtCompletion;
             private bool _terminalResultWasReturnedAtCompletion;
             private TaskCompletionSource<bool>?
                 _terminalObservationSettlement;
@@ -129,7 +128,6 @@ namespace ColorVision.Copilot
                 _terminalObservationCompletionCaptured = true;
                 if (_activeTerminalObservationCount > 0)
                 {
-                    _terminalObservationWasPendingAtCompletion = true;
                     _terminalObservationSettlement ??=
                         new TaskCompletionSource<bool>(
                             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -151,8 +149,7 @@ namespace ColorVision.Copilot
                 }
             }
 
-            public async Task<TerminalObservationOutcome>
-                WaitForTerminalObservationOutcomeAsync()
+            public async Task<bool> WaitForTerminalObservationOutcomeAsync()
             {
                 Task? settlement;
                 lock (_terminalObservationSyncRoot)
@@ -167,9 +164,7 @@ namespace ColorVision.Copilot
 
                 lock (_terminalObservationSyncRoot)
                 {
-                    return new TerminalObservationOutcome(
-                        _terminalObservationWasPendingAtCompletion,
-                        _terminalResultWasReturnedAtCompletion);
+                    return _terminalResultWasReturnedAtCompletion;
                 }
             }
 
@@ -327,9 +322,6 @@ namespace ColorVision.Copilot
                 }
             }
 
-            public readonly record struct TerminalObservationOutcome(
-                bool WasPendingAtCompletion,
-                bool TerminalResultWasReturned);
         }
 
     }

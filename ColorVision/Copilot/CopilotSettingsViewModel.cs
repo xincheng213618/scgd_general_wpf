@@ -221,7 +221,6 @@ namespace ColorVision.Copilot
             RefreshExternalMcpClientsCommand = new RelayCommand(_ => RunUiOperation(RefreshExternalMcpClientsAsync, "刷新外部 MCP"), _ => !IsRefreshingExternalMcpClients);
             CopyExternalMcpClientsStatusCommand = new RelayCommand(_ => CopyExternalMcpClientsStatus());
             CopyMcpDiagnosticsCommand = new RelayCommand(_ => CopyMcpDiagnostics());
-            TestSelectedProfileCommand = new RelayCommand(_ => ToggleSelectedProfileConnectionTest(), _ => CanTestSelectedProfile);
             UseSelectedProfileInChatCommand = new RelayCommand(_ => UseSelectedProfileInChat(), _ => CanUseSelectedProfileInChat);
             ToggleNewProfileApiKeyVisibilityCommand = new RelayCommand(_ => IsNewProfileApiKeyVisible = !IsNewProfileApiKeyVisible);
             ToggleSelectedProfileApiKeyVisibilityCommand = new RelayCommand(_ => IsSelectedProfileApiKeyVisible = !IsSelectedProfileApiKeyVisible);
@@ -307,8 +306,6 @@ namespace ColorVision.Copilot
 
         public RelayCommand CopyMcpDiagnosticsCommand { get; }
 
-        public RelayCommand TestSelectedProfileCommand { get; }
-
         public RelayCommand UseSelectedProfileInChatCommand { get; }
 
         public RelayCommand ToggleNewProfileApiKeyVisibilityCommand { get; }
@@ -338,23 +335,9 @@ namespace ColorVision.Copilot
         public bool IsTestingSelectedProfileConnection
         {
             get => _isTestingSelectedProfileConnection;
-            private set
-            {
-                if (SetProperty(ref _isTestingSelectedProfileConnection, value))
-                {
-                    OnPropertyChanged(nameof(CanTestSelectedProfile));
-                    OnPropertyChanged(nameof(SelectedProfileConnectionTestActionText));
-                    CommandManager.InvalidateRequerySuggested();
-                }
-            }
+            private set => SetProperty(ref _isTestingSelectedProfileConnection, value);
         }
         private bool _isTestingSelectedProfileConnection;
-
-        public bool CanTestSelectedProfile => !_disposed
-            && (IsTestingSelectedProfileConnection || SelectedProfile?.IsConfigured == true);
-
-        public string SelectedProfileConnectionTestActionText =>
-            IsTestingSelectedProfileConnection ? "取消测试" : "测试连接";
 
         public bool IsSelectedProfileActiveInChat => SelectedProfile != null
             && string.Equals(SelectedProfile.Id, _activeProfileId, StringComparison.Ordinal);
@@ -458,7 +441,6 @@ namespace ColorVision.Copilot
             }
             _lifetimeCancellation.Dispose();
             OnPropertyChanged(nameof(CanTestMcpConnection));
-            OnPropertyChanged(nameof(CanTestSelectedProfile));
             CommandManager.InvalidateRequerySuggested();
         }
 

@@ -105,8 +105,6 @@ namespace ColorVision.Copilot
             }
         }
 
-        internal string StoragePath => _path;
-
         public static CopilotTemporaryRedactedOutputArchive? TryCreate(
             string archiveKind,
             string streamLabel,

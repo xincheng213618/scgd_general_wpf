@@ -1005,76 +1005,11 @@ namespace ProjectARVRPro
                 .Where("\"ObjectiveSessionKey\" IS @ownerKey", new { ownerKey = record.ObjectiveSessionKey })
                 .Any();
 
-        public IReadOnlyList<CycleTimeGroup> QueryCycleTimeGroups(
-            DateTime? from = null,
-            DateTime? toExclusive = null,
-            string? sn = null,
-            bool? result = null,
-            int count = -1)
-        {
-            using SqlSugarClient db = CreateSqliteClient();
-            ISugarQueryable<ProjectARVRReuslt> query = db.Queryable<ProjectARVRReuslt>()
-                .Where(item => item.SN != string.Empty);
-            if (from.HasValue)
-            {
-                // Include a lead-in window so an execution crossing midnight is grouped before
-                // applying the completion-time filter below. This legacy table has no stable
-                // execution id, so retain the prior one-day boundary rather than silently
-                // truncating a long prepared/session run.
-                DateTime scanFrom = from.Value.Date.AddDays(-1);
-                query = query.Where(item => item.CreateTime >= scanFrom);
-            }
-            if (toExclusive.HasValue)
-            {
-                DateTime scanTo = toExclusive.Value.Date.AddDays(1);
-                query = query.Where(item => item.CreateTime < scanTo);
-            }
-            if (!string.IsNullOrWhiteSpace(sn))
-                query = query.Where(item => item.SN.Contains(sn));
-
-            List<CycleTimeResultSample> samples = query
-                .Select(item => new CycleTimeResultSample
-                {
-                    Id = item.Id,
-                    SN = item.SN,
-                    TestType = item.TestType,
-                    Result = item.Result,
-                    RunTime = item.RunTime,
-                    CreateTime = item.CreateTime
-                })
-                .ToList();
-
-            IEnumerable<CycleTimeGroup> groups = CycleTimeCalculator.Calculate(samples);
-            if (from.HasValue)
-                groups = groups.Where(group => group.LastTime >= from.Value);
-            if (toExclusive.HasValue)
-                groups = groups.Where(group => group.LastTime < toExclusive.Value);
-            if (result.HasValue)
-                groups = groups.Where(group => group.Result == result.Value);
-            if (count > 0)
-                groups = groups.Take(count);
-            return groups.ToList();
-        }
-
-        public IReadOnlyList<ProjectARVRReuslt> QueryCycleTimeDetails(CycleTimeGroup group)
-        {
-            if (group == null || string.IsNullOrWhiteSpace(group.SN))
-            {
-                return [];
-            }
-
-            using SqlSugarClient db = CreateSqliteClient();
-            return db.Queryable<ProjectARVRReuslt>()
-                .Where(item => item.SN == group.SN && item.Id >= group.FirstId && item.Id <= group.LatestId)
-                .OrderBy(item => item.Id, OrderByType.Asc)
-                .ToList();
-        }
-
-        private static SqlSugarClient CreateSqliteClient(string? databasePath = null)
+        private static SqlSugarClient CreateSqliteClient(string databasePath)
         {
             return new SqlSugarClient(new ConnectionConfig
             {
-                ConnectionString = $"Data Source={databasePath ?? SqliteDbPath};Default Timeout=5",
+                ConnectionString = $"Data Source={databasePath};Default Timeout=5",
                 DbType = DbType.Sqlite,
                 IsAutoCloseConnection = true
             });
