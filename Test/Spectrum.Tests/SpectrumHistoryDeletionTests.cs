@@ -14,6 +14,26 @@ namespace Spectrum.Tests;
 [Collection("LocalSpectrumDriver")]
 public sealed class SpectrumHistoryDeletionTests
 {
+    [Fact]
+    public void RecentQueryAndLiveRetentionShowNewestFirstWithoutDeletingHistory() => WpfTestHost.Invoke(() =>
+    {
+        using var fixture = new HistoryFixture();
+        using SqlSugarClient db = fixture.OpenDatabase();
+        int[] ids = Enumerable.Range(0, 3).Select(_ => db.Insertable(NewMeasurement()).ExecuteReturnIdentity()).ToArray();
+        var manager = fixture.Manager;
+        manager.Config.Count = 2;
+
+        manager.Query();
+        Assert.Equal(new[] { ids[2], ids[1] }, manager.ViewResluts.Select(item => item.Id));
+        var latest = manager.SaveMeasurement(NewMeasurement(), null, null, new SpectrumMeasurementProfile());
+        Assert.Equal(new[] { latest.Id, ids[2] }, manager.ViewResluts.Select(item => item.Id));
+        Assert.Equal(0, manager.ViewReslutsSelectedIndex);
+
+        manager.Config.Count = 0;
+        manager.Query();
+        Assert.Equal(new[] { latest.Id, ids[2], ids[1], ids[0] }, manager.ViewResluts.Select(item => item.Id));
+    });
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

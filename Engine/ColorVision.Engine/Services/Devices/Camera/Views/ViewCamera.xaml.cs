@@ -62,7 +62,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         private readonly ResultHistoryCollection<ViewResultImage> _viewResults;
         private readonly MQTTCamera _service;
         private readonly Func<MySqlConnectedEndpoint, int, MeasureResultImgModel?> _readResult;
-        private readonly Func<MySqlConnectedEndpoint, OrderByType, int, List<MeasureResultImgModel>> _readHistory;
+        private readonly Func<MySqlConnectedEndpoint, int, List<MeasureResultImgModel>> _readHistory;
         private readonly object _resultQueueLock = new();
         private readonly Queue<ResultNotice> _resultQueue = new();
         private bool _resultDrainScheduled;
@@ -84,7 +84,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
 
         internal ViewCamera(DeviceCamera device, bool deferInitialization,
             Func<MySqlConnectedEndpoint, int, MeasureResultImgModel?>? readResult = null,
-            Func<MySqlConnectedEndpoint, OrderByType, int, List<MeasureResultImgModel>>? readHistory = null)
+            Func<MySqlConnectedEndpoint, int, List<MeasureResultImgModel>>? readHistory = null)
         {
             _historyConfig = Config;
             _viewResults = new ResultHistoryCollection<ViewResultImage>(result => result.Id, _historyConfig.MaxHistoryCount);
@@ -435,10 +435,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
                     ViewResults.Remove(previous);
                 }
                 ViewResultImage result = CreateResultRow(model, databaseEndpoint, fromRemoteCapture);
-                if (Config.InsertAtBeginning)
-                    ViewResults.Insert(0, result);
-                else
-                    ViewResults.Add(result);
+                ViewResults.Insert(0, result);
 
                 if (autoSelect && _viewResults.ContainsId(model.Id))
                 {
@@ -480,7 +477,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         public void SearchAll()
         {
             if (GetHistoryEndpoint() is not { } endpoint) return;
-            List<MeasureResultImgModel> rows = _readHistory(endpoint, Config.OrderByType, Config.Count);
+            List<MeasureResultImgModel> rows = _readHistory(endpoint, Config.Count);
             ViewResults.Clear();
             _viewResults.QueryResults.AddRange(rows.Select(row => CreateResultRow(row, endpoint)));
         }
@@ -491,15 +488,14 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             DeviceCamera owner = Device;
             long resultsRevision = _historyRevision;
             long selectionRevision = _previewSelectionVersion;
-            OrderByType order = Config.OrderByType;
             int count = Config.Count;
             bool OwnsHistory() => canApply() && CanApplyResult(owner, serviceOnly: true) && owner.OwnsResultDatabase(endpoint)
                 && resultsRevision == _historyRevision && selectionRevision == _previewSelectionVersion
-                && order == Config.OrderByType && count == Config.Count;
+                && count == Config.Count;
             return async () =>
             {
                 if (!OwnsHistory()) return;
-                List<MeasureResultImgModel> rows = await Task.Run<List<MeasureResultImgModel>>(() => endpoint.IsCurrent ? _readHistory(endpoint, order, count) : []);
+                List<MeasureResultImgModel> rows = await Task.Run<List<MeasureResultImgModel>>(() => endpoint.IsCurrent ? _readHistory(endpoint, count) : []);
                 if (!OwnsHistory()) return;
 
                 ViewResults.Clear();
@@ -507,14 +503,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             };
         }
 
-        private static List<MeasureResultImgModel> ReadConnectedHistory(MySqlConnectedEndpoint endpoint, OrderByType order, int count) =>
-            MeasureImgResultDao.ExecuteWithLegacyNdPortRepair(endpoint, db => ReadHistory(db, order, count));
-
-        private static List<MeasureResultImgModel> ReadHistory(ISqlSugarClient db, OrderByType order, int count)
-        {
-            var query = db.Queryable<MeasureResultImgModel>().OrderBy(x => x.Id, order);
-            return count > 0 ? query.Take(count).ToList() : query.ToList();
-        }
+        private static List<MeasureResultImgModel> ReadConnectedHistory(MySqlConnectedEndpoint endpoint, int count) =>
+            MeasureImgResultDao.ExecuteWithLegacyNdPortRepair(endpoint, db =>
+            {
+                var query = db.Queryable<MeasureResultImgModel>().OrderBy(row => row.Id, OrderByType.Desc);
+                return count > 0 ? query.Take(count).ToList() : query.ToList();
+            });
 
 
         private void Search1_Click(object sender, RoutedEventArgs e)

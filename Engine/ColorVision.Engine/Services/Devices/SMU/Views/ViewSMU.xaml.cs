@@ -92,10 +92,7 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
             if (_isDisposed) return;
             EnsureInitialized();
             _latestResult = result;
-            if (ViewSMUConfig.Instance.InsertAtBeginning)
-                ViewResults.Insert(0, result);
-            else
-                ViewResults.Add(result);
+            ViewResults.Insert(0, result);
             if (FollowLatest.IsChecked == true || listView1.SelectedItem == null)
             {
                 listView1.SelectedItem = result;
@@ -154,7 +151,8 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
         {
             if (!_isInitialized) return;
             var result = e.AddedItems.OfType<ViewResultSMU>().LastOrDefault() ?? listView1.SelectedItem as ViewResultSMU;
-            if (result != null && !ReferenceEquals(result, _latestResult)) FollowLatest.IsChecked = false;
+            if (result != null && !ReferenceEquals(result, _latestResult))
+                FollowLatest.SetCurrentValue(ToggleButton.IsCheckedProperty, false);
             PresentResult(result);
         }
 
@@ -165,7 +163,6 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
             ChartTitle.Text = result?.ResultKind == "脉冲" ? EngineLocalization.Get("脉冲采样点 · V–I") : EngineLocalization.Get("I–V 特性");
             ScanPanel.Visibility = scan ? Visibility.Visible : Visibility.Collapsed;
             PointInfo.Visibility = scan ? Visibility.Collapsed : Visibility.Visible;
-            HistorySplitter.Visibility = scan && ViewSMUConfig.Instance.IsShowListView ? Visibility.Visible : Visibility.Collapsed;
             DetailRow.Height = scan ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
             _updatingPoints = true;
             listView2.ItemsSource = result?.SMUDatas;
@@ -382,10 +379,10 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
                 var scanDetails = Local.LocalSmuResultService.ReadDetails(db, true, scans.Select(item => item.Id).ToArray());
                 foreach (var item in points) if (pointDetails.TryGetValue(item.Id, out string? details)) item.LocalDetails = details;
                 foreach (var item in scans) if (scanDetails.TryGetValue(item.Id, out string? details)) item.LocalDetails = details;
-                var results = points.Select(item => new ViewResultSMU(item)).Concat(scans.Select(item => new ViewResultSMU(item))).OrderBy(item => item.CreateTime).ToArray();
+                var results = points.Select(item => new ViewResultSMU(item)).Concat(scans.Select(item => new ViewResultSMU(item))).OrderByDescending(item => item.CreateTime).ToArray();
                 ClearResults();
                 foreach (var result in results) ViewResults.Add(result);
-                _latestResult = results.LastOrDefault();
+                _latestResult = results.FirstOrDefault();
                 listView1.SelectedItem = _latestResult;
             }
             catch (Exception ex) { MessageBox1.Show(EngineLocalization.Format($"查询源表历史失败：{ex.Message}")); }

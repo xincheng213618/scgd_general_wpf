@@ -1,6 +1,5 @@
 ﻿using ColorVision.Common.MVVM;
-using ColorVision.UI;
-using SqlSugar;
+using ColorVision.Engine.Services;
 using System.ComponentModel;
 using System.Windows;
 using ColorVision.Engine.Utilities;
@@ -21,24 +20,23 @@ namespace ColorVision.Engine
 
         public ViewConfigBase()
         {
-            EditCommand = new RelayCommand(a => new PropertyEditorWindow(this) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog());
+            EditCommand = new RelayCommand(_ => new ResultViewSettingsWindow(this)
+            {
+                Owner = Application.Current?.GetActiveWindow()
+            }.ShowDialog());
         }
 
         /// <summary>
         /// 指示视图是否应自动刷新
         /// </summary>
+        [LocalizedDisplayName("ResultView_AutoRefresh")]
+        [LocalizedDescription("ResultView_AutoRefreshHelp")]
         public bool AutoRefreshView { get => _AutoRefreshView; set { _AutoRefreshView = value; OnPropertyChanged(); } }
         private bool _AutoRefreshView = true;
-        public bool InsertAtBeginning { get => _InsertAtBeginning; set { _InsertAtBeginning = value; OnPropertyChanged(); } }
-        private bool _InsertAtBeginning = true;
 
         [LocalizedDisplayName(nameof(Resources.QueryCount)), Category("View")]
+        [LocalizedDescription("ResultView_QueryCountHelp")]
         public int Count { get => _Count; set { _Count = value; OnPropertyChanged(); } }
         private int _Count = 50;
-        [LocalizedDisplayName(nameof(Resources.SortByType)), Category("View")]
-        public OrderByType OrderByType { get => _OrderByType; set { _OrderByType = value; OnPropertyChanged(); } }
-        private OrderByType _OrderByType = OrderByType.Desc;
-
-
     }
 }

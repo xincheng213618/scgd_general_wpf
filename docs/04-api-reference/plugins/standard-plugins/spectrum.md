@@ -154,7 +154,9 @@ EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打�
 
 `SpectralDatas` 按 `max(1, round(1 / fInterval))` 的步长取点并补上实际末端。例如 380–780 nm、0.1 nm 间隔的 4001 个原始点会形成 401 个导出采样点；不能把 CSV 列数当作原始 `fPL` 长度。排查导出为空时先确认已选中结果及有效的 `fSpect1/fSpect2/fInterval/fPL`。
 
-保存前 `ViewResultSpectrum.NormalizeColorParam` 会规范化波长元数据并裁剪 `fPL`。有效起止波长和间隔下，点数按 `round((fSpect2 - fSpect1) / fInterval) + 1` 计算并限制在实际数组容量内；旧数据元信息无效时另有起点、间隔和最多 `4001` 点的初始回退规则，不能一律保存 native 数组全部容量。历史明细和曲线按需生成；`ViewResultManagerConfig.Count` 只限制内存显示集合，不删除 SQLite 历史记录，且 `Count <= 0` 不做该集合裁剪。
+保存前 `ViewResultSpectrum.NormalizeColorParam` 会规范化波长元数据并裁剪 `fPL`。有效起止波长和间隔下，点数按 `round((fSpect2 - fSpect1) / fInterval) + 1` 计算并限制在实际数组容量内；旧数据元信息无效时另有起点、间隔和最多 `4001` 点的初始回退规则，不能一律保存 native 数组全部容量。历史明细和曲线按需生成。
+
+插件启动和普通查询按记录 ID 降序加载，实时新增结果插入首行。`ViewResultManagerConfig.Count` 限制普通查询加载数量和实时新增后的显示行数，超出时从列表末尾移除，数据库记录保留。`Count <= 0` 时普通查询加载全部，实时列表也不裁剪。自动刷新控制是否选中新结果，通用查询和表头提供临时排序。
 
 结果列表中按 Delete 会按所选 ID 在同一事务中删除测量记录及对应画像。全选查询或筛选结果时，删除范围仍是当前所选记录。事务提交后才更新列表，失败时保留当前选择并提示用户。工具栏“清空记录”经单独确认后删除整个结果库中的记录和画像。
 

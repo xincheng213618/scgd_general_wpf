@@ -42,7 +42,13 @@
                 <TextBlock x:Name="SelectionCaption" Text="{i18n:EngineLang Key='选择一条记录查看测量详情'}" Style="{StaticResource MutedText}" Margin="0,5,0,0"/>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <CheckBox x:Name="FollowLatest" Content="{i18n:EngineLang Key='跟随最新'}" IsChecked="True" VerticalAlignment="Center" Margin="0,0,12,0" Click="FollowLatest_Click"/>
+                <ToggleButton x:Name="ShowHistory" Style="{StaticResource CV.Button.ToolbarToggle}" Margin="0,0,8,0"
+                              ToolTip="{i18n:EngineLang Key='显示或隐藏测量列表'}" AutomationProperties.Name="{i18n:EngineLang Key='显示或隐藏测量列表'}"
+                              IsChecked="{Binding IsShowListView, Mode=TwoWay}">
+                    <Path Style="{StaticResource CV.Results.ToggleGlyph}" Data="{StaticResource CV.Results.ListGlyphGeometry}"/>
+                </ToggleButton>
+                <CheckBox x:Name="FollowLatest" Content="{i18n:EngineLang Key='跟随最新'}" IsChecked="{Binding AutoRefreshView, Mode=OneWay}"
+                          VerticalAlignment="Center" Margin="0,0,12,0" Click="FollowLatest_Click"/>
                 <Button Content="{i18n:EngineLang Key='导出所选'}" Style="{StaticResource ActionButton}" Click="Export_Click"/>
                 <Button Content="{i18n:EngineLang Key='视图设置'}" Style="{StaticResource ActionButton}" Command="{Binding EditCommand}"/>
             </StackPanel>
@@ -130,7 +136,22 @@
             </Grid>
         </Grid>
         <GridSplitter x:Name="HistorySplitter" Grid.Row="3" Height="5" Margin="0,0,0,4" HorizontalAlignment="Stretch"
-                      Visibility="Collapsed" Background="{DynamicResource GlobalBorderBrush1}" DragCompleted="HistorySplitter_DragCompleted"/>
+                      Background="{DynamicResource GlobalBorderBrush1}" DragCompleted="HistorySplitter_DragCompleted">
+            <GridSplitter.Style>
+                <Style TargetType="GridSplitter">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding Visibility, ElementName=ScanPanel}" Value="Visible"/>
+                                <Condition Binding="{Binding Visibility, ElementName=HistoryPane}" Value="Visible"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </MultiDataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </GridSplitter.Style>
+        </GridSplitter>
         <Border x:Name="HistoryPane" Grid.Row="4" BorderBrush="{DynamicResource GlobalBorderBrush1}" BorderThickness="1" CornerRadius="5"
                 Visibility="{Binding IsShowListView, Converter={StaticResource bool2VisibilityConverter}}">
             <DockPanel Margin="10">

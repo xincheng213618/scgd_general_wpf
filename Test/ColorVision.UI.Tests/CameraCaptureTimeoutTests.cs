@@ -29,7 +29,7 @@ public sealed partial class CameraResultSelectionTests
                 Interlocked.Increment(ref directReads);
                 throw new InvalidOperationException("A timeout does not look up a capture result by its ID.");
             });
-            using var fixture = new ResultViewFixture(service, readHistory: (database, _, _) =>
+            using var fixture = new ResultViewFixture(service, readHistory: (database, _) =>
             {
                 Assert.Same(endpoint, database);
                 historyStarted.TrySetResult(timeoutShown.Task.IsCompletedSuccessfully);

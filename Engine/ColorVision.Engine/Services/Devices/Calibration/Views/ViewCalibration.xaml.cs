@@ -198,16 +198,12 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
 
             EnsureInitialized();
             ViewResultImage result = new(model);
-            if (Config.InsertAtBeginning)
-                ViewResults.Insert(0, result);
-            else
-                ViewResults.Add(result);
-
+            ViewResults.Insert(0, result);
 
             if (Config.AutoRefreshView)
             {
-                if (listView1.Items.Count > 0) listView1.SelectedIndex = Config.InsertAtBeginning ? 0 : listView1.Items.Count - 1;
-                listView1.ScrollIntoView(listView1.SelectedItem);
+                listView1.SelectedItem = result;
+                listView1.ScrollIntoView(result);
             }
         }
 
@@ -276,11 +272,10 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
         internal async Task LoadRecentHistoryAsync()
         {
             var target = CaptureHistoryTarget();
-            var order = Config.OrderByType;
             int count = Config.Count;
             CancellationToken cancellation = BeginHistoryQuery();
             bool CanApply() => !cancellation.IsCancellationRequested && OwnsHistoryTarget(target)
-                && Config.OrderByType == order && Config.Count == count;
+                && Config.Count == count;
 
             try
             {
@@ -290,7 +285,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
                     RequireHistoryTarget(target);
                     using var db = target.Endpoint.CreateDbClient();
                     RequireHistoryTarget(target);
-                    var query = CalibrationResultHistory.Query(db, target.DeviceCode).OrderBy(row => row.Id, order);
+                    var query = CalibrationResultHistory.Query(db, target.DeviceCode).OrderBy(row => row.Id, OrderByType.Desc);
                     var rows = count > 0 ? query.Take(count).ToList() : query.ToList();
                     return MaterializeHistoryRows(rows, target, cancellation).ToArray();
                 }, cancellation);

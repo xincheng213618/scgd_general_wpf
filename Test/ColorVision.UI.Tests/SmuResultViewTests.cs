@@ -11,6 +11,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -19,10 +20,8 @@ namespace ColorVision.UI.Tests;
 
 public sealed class SmuResultViewTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ResultSelectionSwitchesPointAndScanWithoutChangingUnitsOrJoiningPointHistory(bool insertAtBeginning)
+    [Fact]
+    public void ResultSelectionSwitchesPointAndScanWithoutChangingUnitsOrJoiningPointHistory()
     {
         WpfTestHost.Invoke(() =>
         {
@@ -32,7 +31,6 @@ public sealed class SmuResultViewTests
             try
             {
                 TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
-                ViewSMUConfig.Instance.InsertAtBeginning = insertAtBeginning;
                 foreach (string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
                 {
                     ResourceDictionary dictionary = new() { Source = new Uri(uri, UriKind.RelativeOrAbsolute) };
@@ -57,7 +55,7 @@ public sealed class SmuResultViewTests
                     }));
                 var point = Assert.IsType<ViewResultSMU>(history.SelectedItem);
                 Assert.Equal(1808, point.Id);
-                Assert.Same(point, insertAtBeginning ? view.ViewResults[0] : view.ViewResults[^1]);
+                Assert.Same(point, view.ViewResults[0]);
                 Assert.True(follow.IsChecked);
                 Pump(window);
                 Assert.Equal(Visibility.Collapsed, scanPanel.Visibility);
@@ -77,6 +75,18 @@ public sealed class SmuResultViewTests
                 view.AddViewResultSMU(scan);
                 Pump(window);
                 Assert.Equal(Visibility.Visible, scanPanel.Visibility);
+                var showHistory = Assert.IsType<ToggleButton>(view.FindName("ShowHistory"));
+                var historyPane = Assert.IsType<Border>(view.FindName("HistoryPane"));
+                var historySplitter = Assert.IsType<GridSplitter>(view.FindName("HistorySplitter"));
+                showHistory.SetCurrentValue(ToggleButton.IsCheckedProperty, false);
+                Pump(window);
+                Assert.Equal(Visibility.Collapsed, historyPane.Visibility);
+                Assert.Equal(Visibility.Collapsed, historySplitter.Visibility);
+                showHistory.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+                Pump(window);
+                Assert.Equal(Visibility.Visible, historyPane.Visibility);
+                Assert.Equal(Visibility.Visible, historySplitter.Visibility);
+                Assert.Same(scan, history.SelectedItem);
                 Assert.Same(scan.SMUDatas[^1], metrics.DataContext);
                 Scatter curve = Assert.Single(plot.Plot.GetPlottables().OfType<Scatter>());
                 Assert.Equal(voltages, curve.Data.GetScatterPoints().Select(p => p.X));
@@ -133,22 +143,25 @@ public sealed class SmuResultViewTests
                 logYAxis.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 history.SelectedItem = point;
                 Assert.False(follow.IsChecked);
+                Assert.True(ViewSMUConfig.Instance.AutoRefreshView);
                 ViewResultSMU next = new(new SMUResultModel { IsSourceV = true, VResult = 2, IResult = 12 });
                 view.AddViewResultSMU(next);
                 Assert.Same(point, history.SelectedItem);
                 Assert.Empty(plot.Plot.GetPlottables());
                 // Readings must not jump while reviewing an older record.
                 Assert.Same(point.SMUDatas[0], metrics.DataContext);
-                // Changing insertion direction does not change which capture is the latest.
-                ViewSMUConfig.Instance.InsertAtBeginning = !insertAtBeginning;
-                follow.IsChecked = true;
-                follow.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                follow.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+                follow.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Assert.Same(next, history.SelectedItem);
+                Assert.True(follow.IsChecked);
+                ViewSMUConfig.Instance.AutoRefreshView = false;
+                Assert.False(follow.IsChecked);
+                ViewSMUConfig.Instance.AutoRefreshView = true;
                 Assert.True(follow.IsChecked);
                 ViewResultSMU otherScan = new(MeasurementType.Voltage, 5, [1, 2], [0.001, 0.002]);
                 view.AddViewResultSMU(otherScan);
                 Assert.Same(otherScan, history.SelectedItem);
-                Assert.Same(otherScan, insertAtBeginning ? view.ViewResults[^1] : view.ViewResults[0]);
+                Assert.Same(otherScan, view.ViewResults[0]);
                 Assert.True(follow.IsChecked);
                 history.SelectedItems.Add(scan);
                 CheckBox compare = (CheckBox)view.FindName("CompareScans");

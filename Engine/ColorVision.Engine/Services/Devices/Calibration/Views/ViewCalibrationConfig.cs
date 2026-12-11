@@ -16,7 +16,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
         public ObservableCollection<GridViewColumnVisibility> GridViewColumnVisibilitys { get; set; } = new ObservableCollection<GridViewColumnVisibility>();
 
 
-        [LocalizedDisplayName(nameof(Resources.ShowList)), Category("View")]
+        [Browsable(false)]
         public bool IsShowListView { get => _IsShowListView; set { _IsShowListView = value; OnPropertyChanged(); } }
         private bool _IsShowListView = true;
         [Browsable(false)]

@@ -359,18 +359,15 @@ public sealed partial class CalibrationResultOwnershipTests
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null, new byte[4], 2)));
                 using (FileStream preview = File.Create(previewPath)) encoder.Save(preview);
-                Assert.Equal(1, db.Updateable<MeasureResultImgModel>().SetColumns(row => row.FileUrl == previewPath)
-                    .Where(row => row.Id == FirstImageId).ExecuteCommand());
-
                 Insert(First.Code, "with-legacy-parameters", "legacy non-JSON parameters");
-                Insert(cameraCode, "calibrated-camera", new JObject { ["CalibrationDeviceCode"] = First.Code }.ToString(Formatting.None));
+                Insert(cameraCode, "calibrated-camera", new JObject { ["CalibrationDeviceCode"] = First.Code }.ToString(Formatting.None), previewPath);
                 Insert(cameraCode, "raw-camera");
                 Insert(null, "untagged");
                 Insert(First.Code, "owned-by-second", new JObject { ["CalibrationDeviceCode"] = Second.Code }.ToString(Formatting.None));
                 Insert(First.Code.ToUpperInvariant(), "wrong-case");
 
-                void Insert(string? code, string label, string? parameters = null) =>
-                    db.Insertable(new MeasureResultImgModel { DeviceCode = code, Result = $"{name}-{label}", Params = parameters })
+                void Insert(string? code, string label, string? parameters = null, string? fileUrl = null) =>
+                    db.Insertable(new MeasureResultImgModel { DeviceCode = code, Result = $"{name}-{label}", Params = parameters, FileUrl = fileUrl })
                         .ExecuteCommand();
             }
             return cameraCode;

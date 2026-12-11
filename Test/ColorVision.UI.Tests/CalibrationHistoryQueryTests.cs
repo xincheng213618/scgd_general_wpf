@@ -18,19 +18,17 @@ public sealed partial class CalibrationResultOwnershipTests
         string cameraCode = fixture.SeedHistory();
         var view = fixture.FirstView;
         ViewCalibration.Config.Count = 0;
-        ViewCalibration.Config.OrderByType = OrderByType.Asc;
 
         await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
 
-        Assert.Equal(new[] { "original-first", "original-with-legacy-parameters", "original-calibrated-camera" },
+        Assert.Equal(new[] { "original-calibrated-camera", "original-with-legacy-parameters", "original-first" },
             view.ViewResults.Select(row => row.ResultMsg));
         Assert.All(view.ViewResults, row => Assert.Same(fixture.Original, row.DatabaseEndpoint));
-        Assert.Equal(cameraCode, view.ViewResults[2].DeviceCode);
-        int calibratedId = view.ViewResults[2].Id;
+        Assert.Equal(cameraCode, view.ViewResults[0].DeviceCode);
+        int calibratedId = view.ViewResults[0].Id;
 
         fixture.SwitchDatabase();
         ViewCalibration.Config.Count = 1;
-        ViewCalibration.Config.OrderByType = OrderByType.Desc;
         await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
 
         var replacement = Assert.Single(view.ViewResults);
@@ -52,10 +50,9 @@ public sealed partial class CalibrationResultOwnershipTests
         view.EnsureInitialized();
         var list = Assert.IsType<ListView>(view.FindName("listView1"));
         ViewCalibration.Config.Count = 1;
-        ViewCalibration.Config.OrderByType = OrderByType.Asc;
         await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
         var previous = Assert.Single(view.ViewResults);
-        Assert.Equal("original-first", previous.ResultMsg);
+        Assert.Equal("original-calibrated-camera", previous.ResultMsg);
         list.SelectedItem = previous;
         await view.ImageView.ImageOpenCompletion.WaitAsync(Deadline);
         var preview = Assert.IsAssignableFrom<BitmapSource>(view.ImageView.ViewBitmapSource);
@@ -145,10 +142,9 @@ public sealed partial class CalibrationResultOwnershipTests
             {
                 await converted.Task.WaitAsync(Deadline);
                 ViewCalibration.Config.Count = 1;
-                ViewCalibration.Config.OrderByType = OrderByType.Asc;
                 await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
                 latest = Assert.Single(view.ViewResults);
-                Assert.Equal("original-first", latest.ResultMsg);
+                Assert.Equal("original-calibrated-camera", latest.ResultMsg);
             }
             finally { release.TrySetResult(); }
 

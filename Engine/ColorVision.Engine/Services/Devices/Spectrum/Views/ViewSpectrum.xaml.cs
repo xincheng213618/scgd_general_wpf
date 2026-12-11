@@ -561,12 +561,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         {
             if (_isDisposed) return;
             EnsureInitialized();
-            if (Config.InsertAtBeginning)
-                ViewResults.Insert(0, viewResultSpectrum);
-            else
-                ViewResults.Add(viewResultSpectrum);
-            listView1.SelectedItem = viewResultSpectrum;
-            listView1.ScrollIntoView(viewResultSpectrum);
+            ViewResults.Insert(0, viewResultSpectrum);
+            if (Config.AutoRefreshView)
+            {
+                listView1.SelectedItem = viewResultSpectrum;
+                listView1.ScrollIntoView(viewResultSpectrum);
+            }
         }
 
         internal void ReplaceHistoryResults(IEnumerable<ViewResultSpectrum> results)
@@ -588,13 +588,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             Dispatcher.VerifyAccess();
             var target = CaptureHistoryTarget();
             bool fluxMode = target.Owner.DisplayConfig.IsLuminousFluxMode;
-            var order = Config.OrderByType;
             int count = Config.Count;
             double? minimumLuminance = ViewResultSpectrum.GetMinimumLuminance();
             CancellationToken cancellation = BeginHistoryQuery();
 
             bool CanApply() => !cancellation.IsCancellationRequested && OwnsHistoryTarget(target)
-                && fluxMode == target.Owner.DisplayConfig.IsLuminousFluxMode && order == Config.OrderByType && count == Config.Count;
+                && fluxMode == target.Owner.DisplayConfig.IsLuminousFluxMode && count == Config.Count;
 
             try
             {
@@ -603,7 +602,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                     cancellation.ThrowIfCancellationRequested();
                     if (!target.Endpoint.IsCurrent) return Array.Empty<ViewResultSpectrum>();
                     using var db = target.Endpoint.CreateDbClient();
-                    var query = db.Queryable<SpectumResultEntity>().Where(row => row.DataType == fluxMode).OrderBy(row => row.Id, order);
+                    var query = db.Queryable<SpectumResultEntity>().Where(row => row.DataType == fluxMode).OrderBy(row => row.Id, OrderByType.Desc);
                     var rows = count > 0 ? query.Take(count).ToList() : query.ToList();
                     return MaterializeHistoryRows(rows, target, minimumLuminance, cancellation).ToArray();
                 }, cancellation);

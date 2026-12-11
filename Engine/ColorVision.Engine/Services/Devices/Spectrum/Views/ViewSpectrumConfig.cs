@@ -8,6 +8,7 @@ using ColorVision.Engine.Properties;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 {
+    [LocalizedDisplayName("ResultView_SpectrumTitle")]
     public class ViewSpectrumConfig : ViewConfigBase, IConfig
     {
         public static ViewSpectrumConfig Instance => ConfigService.Instance.GetRequiredService<ViewSpectrumConfig>();
@@ -17,7 +18,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         [Browsable(false)]
         public ObservableCollection<GridViewColumnVisibility> LeftGridViewColumnVisibilitys { get; set; } = new ObservableCollection<GridViewColumnVisibility>();
         
-        [LocalizedDisplayName(nameof(Resources.ShowList)), Category("View")]
+        [Browsable(false)]
         public bool IsShowListView { get => _IsShowListView; set { _IsShowListView = value; OnPropertyChanged(); } }
         private bool _IsShowListView = true;
 

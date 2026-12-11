@@ -6,6 +6,7 @@ using ColorVision.Engine.Services.Results;
 using ColorVision.ImageEditor;
 using ColorVision.UI.Sorts;
 using log4net;
+using SqlSugar;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -261,10 +262,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
                 }
                 EnsureInitialized();
 
-                if (Config.InsertAtBeginning)
-                    ViewResults.Insert(0, viewResult);
-                else
-                    ViewResults.Add(viewResult);
+                ViewResults.Insert(0, viewResult);
 
                 if (Config.AutoRefreshView && _viewResults.ContainsId(result.Id))
                 {
@@ -332,8 +330,11 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
                 return;
 
             EnsureInitialized();
-            if (listView1.Items.Count > 0) listView1.SelectedIndex = Config.InsertAtBeginning? 0: listView1.Items.Count - 1;
-            listView1.ScrollIntoView(listView1.SelectedItem);
+            if (listView1.Items.Count > 0)
+            {
+                listView1.SelectedIndex = 0;
+                listView1.ScrollIntoView(listView1.SelectedItem);
+            }
         }
 
 
@@ -497,8 +498,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
         {
             if (GetHistoryEndpoint() is not { } endpoint) return;
             using var db = endpoint.CreateDbClient();
-            var query = db.Queryable<AlgResultMasterModel>();
-            query = query.OrderBy(x => x.Id, Config.OrderByType);
+            var query = db.Queryable<AlgResultMasterModel>().OrderBy(x => x.Id, OrderByType.Desc);
             var dbList = Config.Count > 0 ? query.Take(Config.Count).ToList() : query.ToList();
             var results = AlgorithmResultHistory.CreateViews(dbList, db, endpoint);
             ViewResults.Clear();

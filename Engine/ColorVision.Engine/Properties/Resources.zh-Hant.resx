@@ -8693,4 +8693,10 @@
   <data name="CameraMotor_RetrySaveSpeed" xml:space="preserve"><value>重試儲存</value></data>
   <data name="CameraMotor_SpeedPermissionDenied" xml:space="preserve"><value>目前權限不足，無法設定電機速度。</value></data>
   <data name="CameraMotor_SpeedReconnect" xml:space="preserve"><value>請關閉並重新連接相機，再讀取驅動器速度。</value></data>
+  <data name="ResultView_AutoRefresh" xml:space="preserve"><value>自動重新整理</value></data>
+  <data name="ResultView_AutoRefreshHelp" xml:space="preserve"><value>收到新結果時自動切換至該結果。</value></data>
+  <data name="ResultView_QueryCountHelp" xml:space="preserve"><value>一般歷史查詢載入的筆數。填寫 0 時查詢全部。</value></data>
+  <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>光譜儀檢視設定</value></data>
+  <data name="ResultView_SmuTitle" xml:space="preserve"><value>源表檢視設定</value></data>
+  <data name="ResultView_InvalidField" xml:space="preserve"><value>請檢查標示的輸入欄位。</value></data>
 </root>

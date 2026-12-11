@@ -32,6 +32,23 @@ public sealed partial class CameraResultSelectionTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
+    [Fact]
+    public Task CameraHistoryReturnsNewestRowsFirst()
+    {
+        return WpfTestHost.Invoke(async () =>
+        {
+            var endpoint = new MySqlConnectedEndpoint(_ => true, () => CreateResultDatabase(FixtureCameraCode, 3, "history"));
+            using var fixture = new ResultViewFixture(endpoint: endpoint);
+            fixture.Device.CameraBackend.SetPreference(false);
+            ViewCamera.Config.Count = 2;
+
+            Func<Task> refresh = fixture.View.PrepareCaptureHistoryRefresh(endpoint, () => true);
+            await refresh().WaitAsync(Deadline);
+
+            Assert.Equal(new[] { 3, 2 }, fixture.View.ViewResults.Select(result => result.Id));
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -40,17 +57,17 @@ public sealed partial class CameraResultSelectionTests
         IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
         var control = new MQTTControl(transport);
-        var readStarted = new TaskCompletionSource<(OrderByType Order, int Count)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readStarted = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var feedbackFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         MySqlConnectedEndpoint? active = null;
         MySqlConnectedEndpoint first = CreateEndpoint(endpoint => ReferenceEquals(Volatile.Read(ref active), endpoint));
         MySqlConnectedEndpoint second = CreateEndpoint(endpoint => ReferenceEquals(Volatile.Read(ref active), endpoint));
         Volatile.Write(ref active, first);
-        var fixture = WpfTestHost.Invoke(() => new ResultViewFixture(control, readHistory: (endpoint, order, count) =>
+        var fixture = WpfTestHost.Invoke(() => new ResultViewFixture(control, readHistory: (endpoint, count) =>
         {
             Assert.Same(first, endpoint);
-            readStarted.TrySetResult((order, count));
+            readStarted.TrySetResult(count);
             releaseRead.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
             return [new() { Id = 99 }];
         }, endpoint: first));
@@ -79,13 +96,13 @@ public sealed partial class CameraResultSelectionTests
                 await client.ReplyAsync(other.SubscribeTopic, new MsgReturn { MsgID = unrelated.MsgID, EventName = "GetData", Code = 0 });
             });
 
-            var options = await readStarted.Task.WaitAsync(Deadline);
+            int queryCount = await readStarted.Task.WaitAsync(Deadline);
             await pump.WaitAsync(Deadline);
             Assert.Equal(MsgRecordState.Fail, camera.MsgRecordState);
             Assert.Equal(MsgRecordState.Success, unrelated.MsgRecordState);
             WpfTestHost.Invoke(() =>
             {
-                Assert.Equal((ViewCamera.Config.OrderByType, ViewCamera.Config.Count), options);
+                Assert.Equal(ViewCamera.Config.Count, queryCount);
                 if (switchDatabase)
                     Volatile.Write(ref active, second);
                 else
@@ -542,7 +559,7 @@ public sealed partial class CameraResultSelectionTests
         internal string ValidImage { get; }
 
         internal ResultViewFixture(MQTTControl? mqtt = null, Func<MySqlConnectedEndpoint, int, MeasureResultImgModel?>? readResult = null,
-            Func<MySqlConnectedEndpoint, OrderByType, int, List<MeasureResultImgModel>>? readHistory = null,
+            Func<MySqlConnectedEndpoint, int, List<MeasureResultImgModel>>? readHistory = null,
             MySqlConnectedEndpoint? endpoint = null)
         {
             try

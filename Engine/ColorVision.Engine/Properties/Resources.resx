@@ -5134,4 +5134,10 @@
   <data name="CameraMotor_RetrySaveSpeed" xml:space="preserve"><value>重试保存</value></data>
   <data name="CameraMotor_SpeedPermissionDenied" xml:space="preserve"><value>当前权限不足，无法设置电机速度。</value></data>
   <data name="CameraMotor_SpeedReconnect" xml:space="preserve"><value>请关闭并重新连接相机，再读取驱动器速度。</value></data>
+  <data name="ResultView_AutoRefresh" xml:space="preserve"><value>自动刷新</value></data>
+  <data name="ResultView_AutoRefreshHelp" xml:space="preserve"><value>收到新结果时自动切换到该结果。</value></data>
+  <data name="ResultView_QueryCountHelp" xml:space="preserve"><value>普通历史查询加载的条数。填 0 时查询全部。</value></data>
+  <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>光谱仪视图配置</value></data>
+  <data name="ResultView_SmuTitle" xml:space="preserve"><value>源表视图配置</value></data>
+  <data name="ResultView_InvalidField" xml:space="preserve"><value>请检查标记的输入项。</value></data>
 </root>

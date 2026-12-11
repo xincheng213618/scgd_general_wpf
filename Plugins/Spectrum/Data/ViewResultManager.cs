@@ -25,10 +25,6 @@ namespace Spectrum.Data
         public int Count { get => _Count; set { _Count = value; OnPropertyChanged(); } }
         private int _Count = 50;
 
-        [DisplayName("按类型排序"), Category("View")]
-        public OrderByType OrderByType { get => _OrderByType; set { _OrderByType = value; OnPropertyChanged(); } }
-        private OrderByType _OrderByType = OrderByType.Desc;
-
         [DisplayName("自动刷新"), Category("View")]
         public bool AutoRefresh { get => _AutoRefresh; set { _AutoRefresh = value; OnPropertyChanged(); } }
         private bool _AutoRefresh = true;
@@ -422,7 +418,7 @@ namespace Spectrum.Data
         }
 
         /// <summary>
-        /// 初始化，从数据库读取数据到ViewResluts，count=-1为全部，否则仅取最新count条
+        /// 按记录 ID 降序加载最新 count 条数据，count 不大于 0 时加载全部。
         /// </summary>
         public void LoadAll(int count = 100)
         {
@@ -431,21 +427,8 @@ namespace Spectrum.Data
             {
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
-                if (count > 0)
-                {
-                    dbList = db.Queryable<SprectrumModel>()
-                        .OrderBy(x => x.Id, OrderByType.Desc)
-                        .Take(count)
-                        .ToList();
-                    if (Config.OrderByType == OrderByType.Asc)
-                        dbList.Reverse();
-                }
-                else
-                {
-                    dbList = db.Queryable<SprectrumModel>()
-                        .OrderBy(x => x.Id, Config.OrderByType)
-                        .ToList();
-                }
+                var query = db.Queryable<SprectrumModel>().OrderBy(x => x.Id, OrderByType.Desc);
+                dbList = count > 0 ? query.Take(count).ToList() : query.ToList();
             }
 
             List<ViewResultSpectrum> results = dbList.Select(item => new ViewResultSpectrum(item)).ToList();
@@ -535,14 +518,9 @@ namespace Spectrum.Data
                     return;
 
                 ViewResultSpectrum? publishedResult = ViewResluts.FirstOrDefault(item => item.Id == viewResultSpectrum.Id);
-                if (publishedResult == null && Config.OrderByType == OrderByType.Desc)
+                if (publishedResult == null)
                 {
                     ViewResluts.Insert(0, viewResultSpectrum);
-                    publishedResult = viewResultSpectrum;
-                }
-                else if (publishedResult == null)
-                {
-                    ViewResluts.Add(viewResultSpectrum);
                     publishedResult = viewResultSpectrum;
                 }
 
@@ -593,10 +571,7 @@ namespace Spectrum.Data
                 return;
 
             while (ViewResluts.Count > Config.Count)
-            {
-                int removeIndex = Config.OrderByType == OrderByType.Desc ? ViewResluts.Count - 1 : 0;
-                ViewResluts.RemoveAt(removeIndex);
-            }
+                ViewResluts.RemoveAt(ViewResluts.Count - 1);
         }
 
         public void GenericQuery()
