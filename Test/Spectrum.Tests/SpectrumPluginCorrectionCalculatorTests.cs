@@ -1,5 +1,6 @@
 #pragma warning disable CA1707
 using cvColorVision;
+using Spectrum.Data;
 using Spectrum.Calibration.Correction;
 using Spectrum.Models;
 using System.IO;
@@ -129,7 +130,7 @@ public class SpectrumPluginCorrectionCalculatorTests
 
     private static ViewResultSpectrum CreateResult(float relativeValue, float absoluteScale, float brightness)
     {
-        return new ViewResultSpectrum(new COLOR_PARA
+        COLOR_PARA data = new()
         {
             fSpect1 = 380,
             fSpect2 = 780,
@@ -138,6 +139,7 @@ public class SpectrumPluginCorrectionCalculatorTests
             fPlambda = absoluteScale,
             fPh = brightness,
             fRi = Array.Empty<float>(),
-        });
+        };
+        return new ViewResultSpectrum(new SprectrumModel { Id = 1, ColorParam = data });
     }
 }

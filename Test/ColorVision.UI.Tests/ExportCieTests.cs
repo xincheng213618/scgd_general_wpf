@@ -108,11 +108,11 @@ public sealed class ExportCieTests
         {
             CVFileReadCache.IsEnabled = false;
             byte[] expected = WritePatternedRawFixture(path, rows: 2, cols: 3, channels: 1);
-            new ColorCalibrationSnapshot
+            CameraFileTestData.WriteCalibration(path, new ColorCalibrationSnapshot
             {
                 Width = 3, Height = 2, RawBpp = 16, Channels = 1, TransformKind = 2,
                 Coefficients = [2, 0, 0, 0, 0, 0, 0, 0, 0], Exposure = [1, 1, 1]
-            }.Save(path, canReplay: true);
+            }, canReplay: true);
             using (FileStream file = File.Open(path, FileMode.Open, FileAccess.ReadWrite))
             {
                 file.Position = file.Length - 1;
@@ -172,7 +172,7 @@ public sealed class ExportCieTests
             if (++updates != 1) return;
             try
             {
-                CameraFileMetadata.Save(path, CameraFileMetadata.AcquisitionKind, new ImageAcquisitionRecord { NdPort = 17 });
+                CameraFileTestData.WriteAcquisition(path, new ImageAcquisitionRecord { NdPort = 17 });
             }
             catch (Exception error) { updateFailure = error; }
         });
@@ -180,11 +180,11 @@ public sealed class ExportCieTests
         {
             CVFileReadCache.IsEnabled = cacheEnabled;
             byte[] raw = WritePatternedRawFixture(path, rows: 2, cols: 3, channels: 1);
-            new ColorCalibrationSnapshot
+            CameraFileTestData.WriteCalibration(path, new ColorCalibrationSnapshot
             {
                 Width = 3, Height = 2, RawBpp = 16, Channels = 1, TransformKind = 2,
                 Coefficients = [2, 0, 0, 0, 0, 0, 0, 0, 0], Exposure = [1, 1, 1], Template = "original"
-            }.Save(path, canReplay: true);
+            }, canReplay: true);
             CVFileMetadata.SetProperty(path, CameraFileMetadata.AcquisitionKind, 1, [(byte)'{']);
             var export = new VExportCIE(path, new MruPathService(new MemoryMruPathStore([]))) { SavePath = root, Name = "export" };
             hierarchy.Configured = true;
@@ -241,11 +241,11 @@ public sealed class ExportCieTests
                 WriteCieFixture(inputPath, rows: 2, cols: 3, channels: 1, srcFileName: Path.GetFileName(rawPath));
             else
             {
-                new ColorCalibrationSnapshot
+                CameraFileTestData.WriteCalibration(rawPath, new ColorCalibrationSnapshot
                 {
                     Width = 3, Height = 2, RawBpp = 16, Channels = 3, TransformKind = 0,
                     Coefficients = [2, 0, 0, 0, -3, 0, 0, 0, 4], Exposure = [1, 1, 1], Template = "export",
-                }.Save(rawPath, canReplay: true);
+                }, canReplay: true);
             }
 
             string sourceTarget = Path.Combine(output, "result_Src.jpg");
@@ -299,12 +299,12 @@ public sealed class ExportCieTests
         {
             if (memoryOnly) CVFileReadCache.IsEnabled = true;
             byte[] raw = WritePatternedRawFixture(sourcePath, rows: 2, cols: 3, channels, memoryOnly ? CVFileSaveMode.MemoryOnly : CVFileSaveMode.Synchronous);
-            new ColorCalibrationSnapshot
+            CameraFileTestData.WriteCalibration(sourcePath, new ColorCalibrationSnapshot
             {
                 Width = 3, Height = 2, RawBpp = 16, Channels = channels,
                 TransformKind = channels == 1 ? 2 : 0, Coefficients = [2, 0, 0, 0, -3, 0, 0, 0, 4],
                 Exposure = [1, 1, 1], Template = "export"
-            }.Save(sourcePath, canReplay);
+            }, canReplay);
             byte[]? original = memoryOnly ? null : File.ReadAllBytes(sourcePath);
             var export = new VExportCIE(sourcePath, new MruPathService(new MemoryMruPathStore([])))
             {
@@ -382,13 +382,13 @@ public sealed class ExportCieTests
         {
             string sourcePath = Path.Combine(root, "source.cvraw");
             byte[] raw = WritePatternedRawFixture(sourcePath, 2, 3, channels);
-            new ColorCalibrationSnapshot
+            CameraFileTestData.WriteCalibration(sourcePath, new ColorCalibrationSnapshot
             {
                 Width = 3, Height = 2, RawBpp = 16, Channels = channels,
                 TransformKind = channels == 1 ? 2 : 0,
                 Coefficients = [2, 0, 0, 0, -3, 0, 0, 0, 4],
                 Exposure = [2, 3, 4], Template = "导出后无需模板-颜色🌈", InterleavedBgr = !planar
-            }.Save(sourcePath, canReplay: true);
+            }, canReplay: true);
             var export = new VExportCIE(sourcePath, new MruPathService(new MemoryMruPathStore([])))
             {
                 SavePath = root, Name = "roundtrip", IsExportSrc = true,

@@ -90,40 +90,6 @@ namespace ColorVision.Copilot
         private static readonly Regex FileNameRegex = new(@"(?<term>[A-Za-z0-9_][A-Za-z0-9_.\-]{1,80}\.[A-Za-z0-9]{1,12})", RegexOptions.Compiled);
         private static readonly Regex IdentifierRegex = new(@"(?<term>[A-Za-z_][A-Za-z0-9_]{2,80})", RegexOptions.Compiled);
 
-        public static CopilotFileSearchResult Search(
-            IEnumerable<string> searchRootPaths,
-            string? query,
-            string? fallbackText,
-            bool allowPlainSearchTerms,
-            CancellationToken cancellationToken)
-        {
-            return SearchWithinScope(
-                searchRootPaths,
-                searchRootPaths,
-                query,
-                fallbackText,
-                allowPlainSearchTerms,
-                cancellationToken);
-        }
-
-        public static CopilotFileSearchResult SearchWithinScope(
-            IEnumerable<string> searchRootPaths,
-            IEnumerable<string> displayRootPaths,
-            string? query,
-            string? fallbackText,
-            bool allowPlainSearchTerms,
-            CancellationToken cancellationToken)
-        {
-            return SearchWithinScope(
-                searchRootPaths,
-                displayRootPaths,
-                query,
-                fallbackText,
-                allowPlainSearchTerms,
-                cursor: null,
-                cancellationToken);
-        }
-
         public static CopilotFileSearchResult SearchWithinScope(
             IEnumerable<string> searchRootPaths,
             IEnumerable<string> displayRootPaths,

@@ -327,7 +327,7 @@ public sealed class CopilotToolResultContractTests
             var trace = Assert.Single(message.AgentTraceEntries);
             Assert.Equal(CopilotToolFailureKind.OutcomeUnknown, trace.FailureKind);
             Assert.Equal([path], trace.WorkspaceRecheckPaths);
-            using var modelResult = JsonDocument.Parse(CopilotFrameworkToolResultFormatter.Format(outcome));
+            using var modelResult = JsonDocument.Parse(CopilotToolResultTestFormatter.Format(outcome));
             Assert.Equal(CopilotToolFailureCode.OutcomeUnknown, modelResult.RootElement.GetProperty("failure_code").GetString());
             Assert.False(modelResult.RootElement.GetProperty("retry_allowed").GetBoolean());
         }
@@ -363,7 +363,7 @@ public sealed class CopilotToolResultContractTests
             var trace = Assert.Single(message.AgentTraceEntries);
             Assert.Equal(CopilotToolFailureKind.OutcomeUnknown, trace.FailureKind);
             Assert.Equal([path], trace.WorkspaceRecheckPaths);
-            using var modelResult = JsonDocument.Parse(CopilotFrameworkToolResultFormatter.Format(outcome));
+            using var modelResult = JsonDocument.Parse(CopilotToolResultTestFormatter.Format(outcome));
             Assert.Equal(CopilotToolFailureCode.OutcomeUnknown, modelResult.RootElement.GetProperty("failure_code").GetString());
             Assert.False(modelResult.RootElement.GetProperty("retry_allowed").GetBoolean());
         }

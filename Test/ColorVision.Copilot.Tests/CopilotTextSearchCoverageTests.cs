@@ -163,7 +163,7 @@ public sealed class CopilotTextSearchCoverageTests : IDisposable
     }
 
     private CopilotTextSearchResult Search(string path, string? cursor = null) => CopilotGrepTextCapability.SearchWithinScope(
-        [path], [_directory.FullName], "SUMMARY", null, cursor, CancellationToken.None);
+        [path], [_directory.FullName], "SUMMARY", null, cursor, new CopilotTextSearchOptions(), CancellationToken.None);
 
     [Fact]
     public void DirectoryDisappearingDuringEnumerationReportsTheScopeGap()
@@ -202,7 +202,7 @@ public sealed class CopilotTextSearchCoverageTests : IDisposable
     public void CancelledSearchDoesNotReturnSuccessfulAbsenceEvidence()
     {
         File.WriteAllText(Path.Combine(_directory.FullName, "normal.log"), "no match");
-        Assert.Throws<OperationCanceledException>(() => CopilotGrepTextCapability.Search(
+        Assert.Throws<OperationCanceledException>(() => CopilotSearchTestCalls.SearchText(
             [_directory.FullName], "SUMMARY", null, new CancellationToken(true)));
     }
 

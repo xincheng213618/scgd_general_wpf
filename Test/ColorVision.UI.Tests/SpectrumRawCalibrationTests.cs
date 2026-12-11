@@ -39,7 +39,7 @@ public sealed class SpectrumRawCalibrationTests
             using CVCIEFile raw = WriteRaw(path);
             byte[] originalPixelsAndHeader = File.ReadAllBytes(path);
             ColorCalibrationSnapshot original = Snapshot(kind);
-            original.Save(path, true);
+            CameraFileTestData.WriteCalibration(path, original, true);
             using LocalFlowFrame frame = LocalFrameFileService.Load(path);
             ColorCalibrationSnapshot corrected = SpectrumRawCalibrationService.Calculate(frame, Point(), .3, .4, 120, mode, 12, 34);
             Assert.Equal(original.Coefficients, corrected.SpectrumCorrection!.OriginalCoefficients);
@@ -84,7 +84,7 @@ public sealed class SpectrumRawCalibrationTests
             using CVCIEFile raw = WriteRaw(path, monochrome: true);
             byte[] originalPixelsAndHeader = File.ReadAllBytes(path);
             ColorCalibrationSnapshot original = MonochromeSnapshot();
-            original.Save(path, true);
+            CameraFileTestData.WriteCalibration(path, original, true);
             using LocalFlowFrame frame = LocalFrameFileService.Load(path);
             LocalPoiPointResult point = Assert.Single(MeasureLuminancePoi(frame).Points);
             Assert.Equal(70, Assert.IsType<POIResultDataCIEY>(point.Value).Y);
@@ -154,7 +154,7 @@ public sealed class SpectrumRawCalibrationTests
         try
         {
             using CVCIEFile raw = WriteRaw(path);
-            Snapshot(0).Save(path, true);
+            CameraFileTestData.WriteCalibration(path, Snapshot(0), true);
             CVFileMetadata.SetProperty(path, "unrelated", 9, [1, 3, 5]);
             using LocalFlowFrame frame = LocalFrameFileService.Load(path);
             ColorCalibrationSnapshot original = frame.ColorCalibration!;
@@ -182,7 +182,7 @@ public sealed class SpectrumRawCalibrationTests
         try
         {
             using CVCIEFile raw = WriteRaw(path);
-            Snapshot(0).Save(path, true);
+            CameraFileTestData.WriteCalibration(path, Snapshot(0), true);
             using LocalFlowFrame frame = LocalFrameFileService.Load(path);
             File.Delete(path);
             var corrected = SpectrumRawCalibrationService.Calculate(frame, Point(), .3, .4, 120,
@@ -259,7 +259,7 @@ public sealed class SpectrumRawCalibrationTests
                 if (!mirrored)
                 {
                     Assert.True(CVFileUtil.WriteCIEFile(path, raw));
-                    baseline.Save(path, true);
+                    CameraFileTestData.WriteCalibration(path, baseline, true);
                 }
                 var frame = mirrored ? CreateMirrorPendingFrame(raw, baseline) : LocalFrameFileService.Load(path);
                 if (monochrome)
@@ -408,7 +408,7 @@ public sealed class SpectrumRawCalibrationTests
 
                     string path = Path.Combine(directory.FullName, "camera.cvraw");
                     using CVCIEFile raw = WriteRaw(path, monochrome: true);
-                    MonochromeSnapshot().Save(path, true);
+                    CameraFileTestData.WriteCalibration(path, MonochromeSnapshot(), true);
                     LocalFlowFrame frame = LocalFrameFileService.Load(path);
                     frame.MasterId = 117;
                     camera.SetCurrentFrame(frame);

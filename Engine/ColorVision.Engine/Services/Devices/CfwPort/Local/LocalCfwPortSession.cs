@@ -33,14 +33,11 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
     private LocalCfwPortConnection? connection;
     private volatile bool disposed;
     private bool quarantined;
-    private DeviceStatusType status = DeviceStatusType.Closed;
     internal event Action<DeviceStatusType>? StatusChanged;
-    internal DeviceStatusType Status => status;
     internal string? Endpoint => connection?.PortName;
 
     private void SetStatus(DeviceStatusType value)
     {
-        status = value;
         foreach (var handler in StatusChanged?.GetInvocationList() ?? Array.Empty<Delegate>())
         {
             try { ((Action<DeviceStatusType>)handler)(value); }

@@ -394,6 +394,8 @@ public sealed class ResultStatisticsTests
             new() { Id = 5, PreviousObjectiveId = 4, SN = "OTHER_R_100125", StartTime = start.AddMinutes(2).AddSeconds(5), EndTime = start.AddMinutes(2).AddSeconds(25) },
             new() { Id = 6, PreviousObjectiveId = 5, SN = "REVERSED_R_100200", StartTime = start.AddMinutes(3), EndTime = start.AddMinutes(3).AddSeconds(20) },
             new() { Id = 7, PreviousObjectiveId = 6, SN = "REVERSED_L_100225", StartTime = start.AddMinutes(3).AddSeconds(25), EndTime = start.AddMinutes(3).AddSeconds(45) },
+            new() { Id = 8, PreviousObjectiveId = 7, SN = "BODY_L_XX5959" },
+            new() { Id = 9, PreviousObjectiveId = 8, SN = "BODY_R_235959" },
         ];
 
         ResultStatisticsCombinedRecordRow pair = Assert.Single(ResultStatisticsLrPairMatcher.MatchInIdOrder(records));
@@ -403,10 +405,6 @@ public sealed class ResultStatisticsTests
         Assert.Equal(5_000, pair.TransitionMilliseconds);
         Assert.Same(records[0], pair.Left);
         Assert.Same(records[1], pair.Right);
-        Assert.True(ResultStatisticsLrPairMatcher.TryParse("BODY_L_235959", out string baseSn, out ResultStatisticsSide side));
-        Assert.Equal("BODY", baseSn);
-        Assert.Equal(ResultStatisticsSide.Left, side);
-        Assert.False(ResultStatisticsLrPairMatcher.TryParse("BODY_L_BAD", out _, out _));
     }
 
     [Fact]
@@ -1652,7 +1650,8 @@ public sealed class ResultStatisticsTests
         ResultStatisticsCombinedRecordRow combined = Assert.Single(store.QueryCombinedRecords(query).Rows);
         Assert.Equal(2, combined.FlowCount);
         Assert.Equal(5_000, combined.FlowRunTimeMilliseconds);
-        Assert.Equal([leftId, rightId], store.QueryFlowDetails(combined).Select(row => row.Id));
+        Assert.Equal(leftId, Assert.Single(store.QueryFlowDetails(combined.Left)).Id);
+        Assert.Equal(rightId, Assert.Single(store.QueryFlowDetails(combined.Right)).Id);
 
         ResultStatistics combinedSummary = store.QueryCombinedDashboard(query, ResultStatisticsPeriodMode.Day, day.AddHours(13)).Summary;
         Assert.Equal(1, combinedSummary.FlowRunTimeSampleCount);

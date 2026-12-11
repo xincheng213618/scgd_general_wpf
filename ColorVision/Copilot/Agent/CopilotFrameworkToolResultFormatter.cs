@@ -47,12 +47,6 @@ namespace ColorVision.Copilot
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         };
 
-        public static string Format(CopilotToolExecutionOutcome outcome)
-            => Format(outcome, toolOutputTokenLimit: null);
-
-        public static string Format(CopilotToolExecutionOutcome outcome, int? toolOutputTokenLimit)
-            => FormatDetailed(outcome, toolOutputTokenLimit).Content;
-
         internal static CopilotFrameworkToolResultFormatResult FormatDetailed(
             CopilotToolExecutionOutcome outcome,
             int? toolOutputTokenLimit)

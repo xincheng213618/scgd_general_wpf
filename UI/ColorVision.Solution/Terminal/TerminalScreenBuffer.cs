@@ -1201,8 +1201,6 @@ namespace ColorVision.Solution.Terminal
             return (lines, historyCount + _active.Row, _active.Col);
         }
 
-        public string Render() => string.Join("\r\n", RenderLines().lines.Select(line => line.Text));
-
         private sealed class LineSnapshot(List<TerminalLine> history, int start, int historyCount, TerminalLine[] screen) : IReadOnlyList<TerminalLine>
         {
             public int Count => historyCount + screen.Length;

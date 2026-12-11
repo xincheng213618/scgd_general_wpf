@@ -107,11 +107,11 @@ public sealed class CvRawBatchExporterTests
             Data = new ushort[] { 100, 101, 200, 201, 300, 301 }.SelectMany(BitConverter.GetBytes).ToArray(),
         };
         Assert.True(CVFileUtil.WriteCVRaw(path, raw));
-        new ColorCalibrationSnapshot
+        CameraFileTestData.WriteCalibration(path, new ColorCalibrationSnapshot
         {
             Width = 2, Height = 1, RawBpp = 16, Channels = 3, TransformKind = 1, InterleavedBgr = false,
             Coefficients = [1, 0, 0, 0, 1, 0, 0, 0, 1], Exposure = [1, 1, 1],
-        }.Save(path, canReplay: true);
+        }, canReplay: true);
 
         Assert.Equal(1, CvRawBatchExporter.ExportFolder(folder.Path, 1).Exported);
 

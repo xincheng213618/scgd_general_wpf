@@ -5,6 +5,9 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.OpticCenter;
+using ColorVision.Engine;
+using ColorVision.Engine.Templates.Jsons;
+using SqlSugar;
 using System.IO;
 
 namespace ProjectARVRPro.Tests;
@@ -231,12 +234,13 @@ public sealed class RgbCrossProcessTests
     [Fact]
     public async Task ExecutionAndCsvSnapshotMeasurementWithoutImplicitPass()
     {
-        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-rgb-cross-batch-");
+        string path = Path.Combine(directory.FullName, "measurement.json");
         try
         {
             await File.WriteAllTextAsync(path, Measurement().ToString());
-            var ctx = new IProcessExecutionContext { Batch = new() { Id = 5 }, Result = new() { Result = true }, ObjectiveTestResult = new() };
-            var process = new RgbCrossProcess(new BatchResults(path));
+            var process = new RgbCrossProcess();
+            var ctx = CreateBatchContext(directory, path);
             Assert.True(await process.Execute(ctx)); Assert.All(process.GetObjectiveCsvRows(ctx.Result), row => Assert.Equal("MEASURED", row.TestResult));
             process.Config.RecipeConfig.EnableJudgment = true; process.Config.RecipeConfig.EdgeSeparation = new RecipeBase(0, 0.4);
             Assert.All(process.GetObjectiveCsvRows(ctx.Result), row => Assert.Equal("MEASURED", row.TestResult));
@@ -244,7 +248,7 @@ public sealed class RgbCrossProcessTests
             process.Config.RecipeConfig.EdgeSeparation = null!;
             Assert.False(await process.Execute(ctx)); Assert.Equal("DATA_ERROR", Assert.Single(process.GetObjectiveCsvRows(ctx.Result)).TestResult); Assert.Equal("DATA_ERROR", ctx.ObjectiveTestResult.DynamicRgbCrossResults["RgbCross"].Status);
         }
-        finally { File.Delete(path); }
+        finally { ScopedProcessBatch.Delete(directory); }
     }
 
     [Fact]
@@ -342,24 +346,39 @@ public sealed class RgbCrossProcessTests
     [Fact]
     public void BatchSelectorUsesFindCrossVersionAndExactDetail()
     {
-        var old = new ColorVision.Engine.AlgResultMasterModel { Id = 1, BatchId = 5, ImgFileType = ColorVision.Engine.ViewResultAlgType.FindCross, version = "1.0" };
-        var nine = new ColorVision.Engine.AlgResultMasterModel { Id = 2, BatchId = 5, TName = "Nine", ImgFileType = ColorVision.Engine.ViewResultAlgType.FindCross, version = "2.0", ResultCode = 0 };
-        List<ColorVision.Engine.Templates.Jsons.DetailCommonModel> Details(int id) => [new() { PId = id, ResultJson = JsonConvert.SerializeObject(new ColorVision.Engine.Templates.Jsons.ResultFile { ResultFileName = @"C:\Results\nine.json" }) }];
-        var input = RgbCrossBatchResults.Select([old,nine],5,Details); Assert.Equal(2,input.MasterId);
-        Assert.Throws<InvalidDataException>(() => RgbCrossBatchResults.Select([nine],6,Details));
-        Assert.Throws<InvalidDataException>(() => RgbCrossBatchResults.Select([nine,nine],5,Details));
-        nine.ResultCode=-1;Assert.Throws<InvalidDataException>(() => RgbCrossBatchResults.Select([nine],5,Details));
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-rgb-cross-selection-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "measurement.json");
+            var old = new AlgResultMasterModel { Id = 1, ImgFileType = ViewResultAlgType.FindCross, version = "1.0" };
+            var selected = new AlgResultMasterModel { Id = 2, TName = "Nine", ImgFileType = ViewResultAlgType.FindCross, version = "2.0", ResultCode = 0 };
+            var duplicate = new AlgResultMasterModel { Id = 3, ImgFileType = ViewResultAlgType.FindCross, version = "2.0", ResultCode = 0 };
+            var openBatch = ScopedProcessBatch.Create(directory, 5, [old, selected], [ResultPointer(2, path)]);
+            var input = RgbCrossBatchResults.Resolve(Context(openBatch));
+            Assert.Equal(2, input.MasterId);
+            Assert.Equal(path, input.JsonFile);
+            Assert.Throws<InvalidDataException>(() => RgbCrossBatchResults.Resolve(Context(openBatch, batchId: 6)));
+            Assert.Throws<InvalidDataException>(() => RgbCrossBatchResults.Resolve(Context(
+                ScopedProcessBatch.Create(directory, 5, [selected, duplicate], [ResultPointer(2, path)]))));
+            Assert.Throws<InvalidDataException>(() => RgbCrossBatchResults.Resolve(Context(
+                ScopedProcessBatch.Create(directory, 5, [selected], [ResultPointer(1, path)]))));
+            selected.ResultCode = -1;
+            Assert.Throws<InvalidDataException>(() => RgbCrossBatchResults.Resolve(Context(
+                ScopedProcessBatch.Create(directory, 5, [selected], [ResultPointer(2, path)]))));
+        }
+        finally { ScopedProcessBatch.Delete(directory); }
     }
 
     [Fact]
     public async Task BatchExecutionUsesPersistedJsonAndKeepsSourceMasterSnapshot()
     {
-        string path = Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-rgb-cross-batch-");
+        string path = Path.Combine(directory.FullName, "measurement.json");
         try
         {
             await File.WriteAllTextAsync(path,Measurement().ToString());
-            var process = new RgbCrossProcess(new BatchResults(path));
-            var ctx = new IProcessExecutionContext { Batch = new() { Id=5 }, Result = new() { Result=true }, ObjectiveTestResult=new() };
+            var process = new RgbCrossProcess();
+            var ctx = CreateBatchContext(directory, path);
             Assert.True(await process.Execute(ctx));
             var snapshot = JsonConvert.DeserializeObject<RgbCrossViewResult>(ctx.Result.ViewResultJson)!;
             Assert.Equal(42,snapshot.SourceMasterId);Assert.Equal(path,snapshot.JsonFile);Assert.Equal("MEASURED",snapshot.Status);
@@ -383,7 +402,7 @@ public sealed class RgbCrossProcessTests
             process.Config.Name = "Changed";
             Assert.All(process.GetObjectiveCsvRows(ctx.Result), row => Assert.Equal("Nine_Red", row.TestScreen));
         }
-        finally { File.Delete(path); }
+        finally { ScopedProcessBatch.Delete(directory); }
     }
     [Fact]
     public async Task MeasurementOnlyCompletesDespiteMissingPairAndTextContainsTwoValues()
@@ -392,12 +411,13 @@ public sealed class RgbCrossProcessTests
         point["status"]="INVALID"; point["separation"]=null; point["reasonCodes"]=new JArray("B:low_contrast");
         point["channels"]!["B"]=new JObject { ["status"]="INVALID",["horizontalArm"]=null,["verticalArm"]=null };
         json["summary"]!["validPointCount"]=8;json["summary"]!["invalidPointCount"]=1;json["summary"]!["complete"]=false;
-        string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-rgb-cross-batch-");
+        string path = Path.Combine(directory.FullName, "measurement.json");
         try
         {
             await File.WriteAllTextAsync(path,json.ToString());
-            var process=new RgbCrossProcess(new BatchResults(path));
-            var ctx=new IProcessExecutionContext {Batch=new(){Id=5},Result=new(){Result=true},ObjectiveTestResult=new()};
+            var process = new RgbCrossProcess();
+            var ctx = CreateBatchContext(directory, path);
             Assert.True(await process.Execute(ctx));Assert.True(ctx.Result.Result);Assert.Equal("Completed",ctx.Result.Msg);
             var rows=process.GetObjectiveCsvRows(ctx.Result);Assert.Equal(18,rows.Count);
             ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(()=>
@@ -413,13 +433,24 @@ public sealed class RgbCrossProcessTests
             process.Config.RecipeConfig.EnableJudgment=true;
             Assert.True(await process.Execute(ctx));Assert.False(ctx.Result.Result);
         }
-        finally {File.Delete(path);}
+        finally { ScopedProcessBatch.Delete(directory); }
     }
 
-    private sealed class BatchResults(string path) : IRgbCrossBatchResults
+    private static IProcessExecutionContext CreateBatchContext(DirectoryInfo directory, string path)
     {
-        public RgbCrossBatchInput Resolve(IProcessExecutionContext ctx) { Assert.Equal(5, ctx.Batch.Id); return new(path, "", 42); }
+        var master = new AlgResultMasterModel { Id = 42, ImgFileType = ViewResultAlgType.FindCross, version = "2.0", ResultCode = 0 };
+        return Context(ScopedProcessBatch.Create(directory, 5, [master], [ResultPointer(master.Id, path)]));
     }
+
+    private static IProcessExecutionContext Context(Func<SqlSugarClient> openBatch, int batchId = 5) => new(openBatch)
+    {
+        Batch = new() { Id = batchId },
+        Result = new() { Result = true },
+        ObjectiveTestResult = new(),
+    };
+
+    private static DetailCommonModel ResultPointer(int id, string path) =>
+        new() { PId = id, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path }) };
 
     private static JObject CompactMeasurement()
     {

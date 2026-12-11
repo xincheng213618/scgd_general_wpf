@@ -138,12 +138,12 @@ public sealed class CopilotPartialEvidencePresentationTests : IDisposable
         if (kind == "unreadable-search")
         {
             File.WriteAllText(path, "SUMMARY\0binary");
-            return CopilotGrepTextCapability.Search([_directory.FullName], "SUMMARY", null, CancellationToken.None).ToCapabilityResult().ToToolResult("GrepText");
+            return CopilotSearchTestCalls.SearchText([_directory.FullName], "SUMMARY", null, CancellationToken.None).ToCapabilityResult().ToToolResult("GrepText");
         }
         if (kind == "search-page")
         {
             File.WriteAllLines(path, Enumerable.Repeat("SUMMARY result=OK", 45));
-            return CopilotGrepTextCapability.Search([_directory.FullName], "SUMMARY", null, CancellationToken.None).ToCapabilityResult().ToToolResult("GrepText");
+            return CopilotSearchTestCalls.SearchText([_directory.FullName], "SUMMARY", null, CancellationToken.None).ToCapabilityResult().ToToolResult("GrepText");
         }
         if (kind is "directory-page" or "file-search-page")
         {
@@ -151,7 +151,7 @@ public sealed class CopilotPartialEvidencePresentationTests : IDisposable
                 File.WriteAllText(Path.Combine(_directory.FullName, $"record-{index:D2}.log"), "record");
             return kind == "directory-page"
                 ? CopilotListDirectoryCapability.List([_directory.FullName], null, cursor: null, CancellationToken.None).ToToolResult("ListDirectory")
-                : CopilotSearchFilesCapability.Search([_directory.FullName], "record-", null, true, CancellationToken.None).ToCapabilityResult().ToToolResult("SearchFiles");
+                : CopilotSearchTestCalls.SearchFiles([_directory.FullName], "record-", null, true, CancellationToken.None).ToCapabilityResult().ToToolResult("SearchFiles");
         }
         File.WriteAllText(path, kind == "truncated-read" ? new string('x', 21_000) : "SUMMARY result=OK");
         var files = new List<string> { path };

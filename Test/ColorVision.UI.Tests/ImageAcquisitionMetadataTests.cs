@@ -31,7 +31,7 @@ public sealed class ImageAcquisitionMetadataTests
             CVFileReadCache.IsEnabled = true;
             using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(3, 2, 16, 1);
             Assert.True(CVFileUtil.WriteCVRaw(path, raw, saveMode));
-            CameraFileMetadata.Save(path, CameraFileMetadata.AcquisitionKind, new ImageAcquisitionRecord { NdPort = 17 });
+            CameraFileTestData.WriteAcquisition(path, new ImageAcquisitionRecord { NdPort = 17 });
             byte[] original = ReadBytes(path);
             using LocalFlowFrame frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
             {
@@ -78,12 +78,12 @@ public sealed class ImageAcquisitionMetadataTests
             const int width = 1025, height = 513;
             using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(width, height, 16, 1);
             Assert.True(CVFileUtil.WriteCVRaw(path, raw, saveMode));
-            new ColorCalibrationSnapshot
+            CameraFileTestData.WriteCalibration(path, new ColorCalibrationSnapshot
             {
                 Width = width, Height = height, RawBpp = 16, Channels = 1, TransformKind = 2,
                 Coefficients = [2, 0, 0, 0, 0, 0, 0, 0, 0], Exposure = [1, 1, 1], Template = "snapshot"
-            }.Save(path, canReplay: true);
-            CameraFileMetadata.Save(path, CameraFileMetadata.AcquisitionKind, new ImageAcquisitionRecord { NdPort = 17 });
+            }, canReplay: true);
+            CameraFileTestData.WriteAcquisition(path, new ImageAcquisitionRecord { NdPort = 17 });
             CVFileReadCache.IsEnabled = true;
             Assert.Equal(initiallyCached, CVFileReadCache.GetCachedLength(path).HasValue);
             long before = CVFileReadCache.GetSnapshot().HitCount;
@@ -182,7 +182,7 @@ public sealed class ImageAcquisitionMetadataTests
             File.WriteAllText(calibration, "{}");
             LocalFrameFileService.SaveCapture(frame, path, memoryOnly ? CVFileSaveMode.MemoryOnly : CVFileSaveMode.Synchronous);
             CVFileMetadata.SetProperty(path, "future.record", 77, [1, 2]);
-            frame.ColorCalibration!.Save(path, true);
+            CameraFileTestData.WriteCalibration(path, frame.ColorCalibration!, true);
             using LocalFlowFrame reopened = LocalFrameFileService.Load(path);
             Assert.Equal("CAM-123", reopened.Metadata.Acquisition!.Camera!.CameraId);
             Assert.Equal(acquisition.OpticalCenter, reopened.Metadata.Acquisition.OpticalCenter);

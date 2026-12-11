@@ -40,7 +40,7 @@ public sealed class CalibratedRawDisplayTests
         RawColorTransformV1 transform = RawColorTransformV1.Create();
         transform.InterleavedBgr = interleavedBgr ? 1 : 0;
         transform.Coefficients = [0.4124564, 0.3575761, 0.1804375, 0.2126729, 0.7151522, 0.0721750, 0.0193339, 0.1191920, 0.9503041];
-        ColorCalibrationSnapshot.Create(transform, width, height, bpp, raw.Exp, "display").Save(path, true);
+        CameraFileTestData.WriteCalibration(path, ColorCalibrationSnapshot.Create(transform, width, height, bpp, raw.Exp, "display"), true);
         byte[] original = File.ReadAllBytes(path);
         IConfigService previous = ConfigService.Instance;
         ImageView? view = null;
@@ -139,7 +139,7 @@ public sealed class CalibratedRawDisplayTests
         transform.Kind = channels == 1 ? 2 : 0;
         transform.Coefficients[0] = channels == 1 ? 1 : double.MaxValue;
         Assert.True(CVFileUtil.WriteCIEFile(path, raw));
-        ColorCalibrationSnapshot.Create(transform, raw.Cols, raw.Rows, raw.Bpp, raw.Exp, "display-fallback").Save(path, true);
+        CameraFileTestData.WriteCalibration(path, ColorCalibrationSnapshot.Create(transform, raw.Cols, raw.Rows, raw.Bpp, raw.Exp, "display-fallback"), true);
         IConfigService previous = ConfigService.Instance;
         ImageView? view = null;
         try
@@ -180,7 +180,7 @@ public sealed class CalibratedRawDisplayTests
         transform.Channels = channels;
         transform.CalibrationType = kind == 2 ? 6 : kind == 1 ? 7 : 8;
         transform.Coefficients = [1, -0.25, 0.12345678901234566, 4, 5, 6, 7, 8, 9];
-        ColorCalibrationSnapshot.Create(transform, 9, 7, 16, raw.Exp, "recorded-only").Save(path, false);
+        CameraFileTestData.WriteCalibration(path, ColorCalibrationSnapshot.Create(transform, 9, 7, 16, raw.Exp, "recorded-only"), false);
         byte[] original = File.ReadAllBytes(path);
         IConfigService previous = ConfigService.Instance;
         ImageView? view = null;
@@ -244,7 +244,7 @@ public sealed class CalibratedRawDisplayTests
     private static ImageViewSettingsEntry CalibrationInformation(ImageView view)
         => Assert.Single(view.GetRegisteredSettings(), entry => entry.Id == "cvraw-color-calibration");
 
-    private static ImageView CreateView()
+    internal static ImageView CreateView()
     {
         Application app = Application.Current;
         app.Resources["TextBox.Small"] = new Style(typeof(TextBox));

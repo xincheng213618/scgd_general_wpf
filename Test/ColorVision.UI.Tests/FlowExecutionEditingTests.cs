@@ -467,7 +467,8 @@ public sealed class FlowExecutionEditingTests
                 var ended = Assert.Single(journal.Events, item => item.EventType == "RunEndedBeforeFinalization");
                 Assert.Equal(ended.OccurredTimeUtc, journal.CompletedRun?.CompletedTimeUtc);
                 Assert.Equal(nameof(FlowStatus.Failed), ended.Code);
-                Assert.Contains(PreProcessManager.GetProcessDisplayName(fixture.PreProcess), ended.Message);
+                var action = Assert.Single(PreProcessManager.GetInstance().Processes, item => ReferenceEquals(item.Process, fixture.PreProcess));
+                Assert.Contains($"({action.DisplayName})", ended.Message);
                 Assert.Equal(ended.Message, fixture.View.logTextBox.Text);
                 var incident = Assert.Single(journal.Incidents);
                 Assert.Equal(ended.RunRecordId, incident.RunRecordId);

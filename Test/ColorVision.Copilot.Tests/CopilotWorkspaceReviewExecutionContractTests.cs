@@ -369,7 +369,7 @@ public sealed class CopilotWorkspaceReviewExecutionContractTests
                 ToolInput = new CopilotAgentToolInput(),
             },
             Observation = CopilotToolObservation.FromResult(result),
-            ModelToolResult = CopilotFrameworkToolResultFormatter.Format(new CopilotToolExecutionOutcome
+            ModelToolResult = CopilotToolResultTestFormatter.Format(new CopilotToolExecutionOutcome
             {
                 Result = result,
                 Execution = execution,
@@ -420,7 +420,7 @@ public sealed class CopilotWorkspaceReviewExecutionContractTests
                 Content = CopilotGitDiffResultProtocol.Serialize(CreateDiffSnapshot(toolInput)),
             };
             observation = CopilotToolObservation.FromResult(result);
-            modelToolResult = CopilotFrameworkToolResultFormatter.Format(new CopilotToolExecutionOutcome
+            modelToolResult = CopilotToolResultTestFormatter.Format(new CopilotToolExecutionOutcome
             {
                 Result = result,
                 Execution = execution,

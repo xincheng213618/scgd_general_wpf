@@ -61,7 +61,7 @@ public sealed class CopilotCodexInterruptMessageTests
                 FailureKind = CopilotToolFailureKind.Cancelled,
             },
         };
-        string modelOutput = CopilotFrameworkToolResultFormatter.Format(outcome);
+        string modelOutput = CopilotToolResultTestFormatter.Format(outcome);
         string recoveryObservations = new CopilotAgentContextBuilder().BuildObservationSummary(
             [outcome.StepRecord],
             maxSteps: 4,

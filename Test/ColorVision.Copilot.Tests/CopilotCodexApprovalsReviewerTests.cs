@@ -31,7 +31,8 @@ public sealed class CopilotCodexApprovalsReviewerTests
             DateTimeOffset.UtcNow.AddMinutes(5));
 
         Assert.True(CopilotAgentAccessPolicy.CanAutoReview(autoReview, tool, workspacePath));
-        Assert.False(autoReview.AccessContext.AllowsUnattendedProtectedActions);
+        Assert.False(autoReview.AccessContext.AllowsUnattendedProtectedActionsFor(
+            autoReview.ConversationId, autoReview.TaskId, workspacePath));
         Assert.False(CopilotAgentAccessPolicy.CanAutoReview(userReview, tool, workspacePath));
         Assert.False(CopilotAgentAccessPolicy.CanAutoApprove(autoReview, tool, workspacePath));
 
@@ -41,7 +42,8 @@ public sealed class CopilotCodexApprovalsReviewerTests
             autoReview.TaskId,
             DateTimeOffset.UtcNow.AddMinutes(5));
         Assert.True(CopilotAgentAccessPolicy.CanAutoReview(autoReview, tool, workspacePath));
-        Assert.False(autoReview.AccessContext.AllowsUnattendedProtectedActions);
+        Assert.False(autoReview.AccessContext.AllowsUnattendedProtectedActionsFor(
+            autoReview.ConversationId, autoReview.TaskId, workspacePath));
 
         var never = CreateRequest(
             workspacePath,

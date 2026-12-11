@@ -114,7 +114,7 @@ public class ServiceHostPipeServerTests
 
         Assert.Same(runTask, stopTask);
         await stopTask.WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.Equal(ServiceHostPipeServerState.Stopped, server.State);
+        Assert.Same(stopTask, server.RunAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public class ServiceHostPipeServerTests
         try
         {
             cancellation.Cancel();
-            Assert.Equal(ServiceHostPipeServerState.Stopping, server.State);
+            Assert.False(runTask.IsCompleted);
         }
         finally
         {
@@ -155,7 +155,7 @@ public class ServiceHostPipeServerTests
         }
 
         Assert.Equal(0, Volatile.Read(ref handlerCalls));
-        Assert.Equal(ServiceHostPipeServerState.Stopped, server.State);
+        Assert.Same(runTask, server.StopAsync());
     }
 
     [Fact]
@@ -247,7 +247,6 @@ public class ServiceHostPipeServerTests
         try
         {
             Assert.Same(runTask, stopTask);
-            Assert.Equal(ServiceHostPipeServerState.Stopping, server.State);
             Assert.False(stopTask.IsCompleted);
             Assert.Equal(0, Volatile.Read(ref commandFinished));
         }
@@ -258,7 +257,6 @@ public class ServiceHostPipeServerTests
         }
 
         Assert.Equal(1, Volatile.Read(ref commandFinished));
-        Assert.Equal(ServiceHostPipeServerState.Stopped, server.State);
     }
 
     [Fact]
@@ -306,7 +304,6 @@ public class ServiceHostPipeServerTests
         AggregateException aggregate = Assert.IsType<AggregateException>(observed);
         Assert.Contains(marker, aggregate.Flatten().InnerExceptions);
         Assert.Equal(1, Volatile.Read(ref reportCount));
-        Assert.Equal(ServiceHostPipeServerState.Stopped, server.State);
     }
 
     [Fact]
@@ -350,7 +347,6 @@ public class ServiceHostPipeServerTests
         {
             stopTasks = await Task.WhenAll(stopCalls).WaitAsync(TimeSpan.FromSeconds(2));
             Assert.All(stopTasks, stopTask => Assert.Same(runTask, stopTask));
-            Assert.Equal(ServiceHostPipeServerState.Stopping, server.State);
             Assert.False(runTask.IsCompleted);
         }
         finally
@@ -363,7 +359,6 @@ public class ServiceHostPipeServerTests
         Assert.Same(runTask, repeatedStop);
         await repeatedStop;
         Assert.Equal(1, Volatile.Read(ref handlerCalls));
-        Assert.Equal(ServiceHostPipeServerState.Stopped, server.State);
     }
 
     [Fact]
@@ -380,7 +375,6 @@ public class ServiceHostPipeServerTests
         Assert.Same(stopTask, runTask);
         await stopTask.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Same(stopTask, server.StopAsync());
-        Assert.Equal(ServiceHostPipeServerState.Stopped, server.State);
     }
 
     [Fact]
@@ -416,7 +410,6 @@ public class ServiceHostPipeServerTests
 
         Assert.Same(returnedTasks[0], returnedTasks[1]);
         await returnedTasks[0].WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.Equal(ServiceHostPipeServerState.Stopped, server.State);
     }
 
     [Fact]
@@ -456,7 +449,6 @@ public class ServiceHostPipeServerTests
                 _ =>
                 {
                     overBudgetReported = true;
-                    Assert.Equal(ServiceHostPipeServerState.Stopping, server.State);
                     Assert.False(stopTask.IsCompleted);
                     Assert.Throws<InvalidOperationException>(server.Dispose);
                     Assert.Same(stopTask, server.StopAsync());
@@ -494,7 +486,6 @@ public class ServiceHostPipeServerTests
             stopStartedTimestamp);
         Assert.Equal(0, Volatile.Read(ref additionalTimeRequests));
         Assert.Same(stopTask, server.StopAsync());
-        Assert.Equal(ServiceHostPipeServerState.Stopped, server.State);
     }
 
     [Fact]

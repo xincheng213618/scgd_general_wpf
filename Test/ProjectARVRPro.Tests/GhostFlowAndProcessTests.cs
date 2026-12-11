@@ -15,6 +15,7 @@ using ProjectARVRPro.Exports;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Recipe;
+using SqlSugar;
 using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -62,8 +63,7 @@ public sealed class GhostFlowAndProcessTests
             var master = LocalRingGhostResultPersistence.CreateMaster(services.Request!, batchId: 5);
             master.Id = saved.MasterId;
             Assert.Equal(warning, master.Result);
-            var ex = Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([master], 5,
-                id => [LocalRingGhostResultPersistence.CreateDetail(id, saved.ResultFilePath)]));
+            var ex = Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Resolve(Context(services.OpenBatch(saved))));
             Assert.Contains("存储满量程", ex.Message);
         }
         finally { action.RuntimeResources.Dispose(); }
@@ -161,14 +161,29 @@ public sealed class GhostFlowAndProcessTests
     [Fact]
     public void BatchSelectionRequiresUniqueSuccessfulLocalResultInCurrentBatch()
     {
-        var old = new AlgResultMasterModel { Id = 1, BatchId = 5, ImgFileType = ViewResultAlgType.Ghost, version = "2.0", ResultCode = 0 };
-        var local = new AlgResultMasterModel { Id = 42, BatchId = 5, ImgFileType = ViewResultAlgType.Ghost, version = LocalRingGhostResult.ResultVersion, ResultCode = 0 };
-        List<DetailCommonModel> Details(int id) => [LocalRingGhostResultPersistence.CreateDetail(id, @"C:\results\ghost.json")];
-        Assert.Equal(42, RingGhostBatchResults.Select([old, local], 5, Details).MasterId);
-        Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([local], 6, Details));
-        Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([local, local], 5, Details));
-        local.ResultCode = null; Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([local], 5, Details));
-        local.ResultCode = 0; Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Select([local], 5, _ => []));
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-ring-ghost-selection-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "measurement.json");
+            var old = new AlgResultMasterModel { Id = 1, ImgFileType = ViewResultAlgType.Ghost, version = "2.0", ResultCode = 0 };
+            var local = new AlgResultMasterModel { Id = 42, ImgFileType = ViewResultAlgType.Ghost, version = LocalRingGhostResult.ResultVersion, ResultCode = 0 };
+            var duplicate = new AlgResultMasterModel { Id = 43, ImgFileType = ViewResultAlgType.Ghost, version = LocalRingGhostResult.ResultVersion, ResultCode = 0 };
+            DetailCommonModel detail = LocalRingGhostResultPersistence.CreateDetail(local.Id, path);
+            var openBatch = ScopedProcessBatch.Create(directory, 5, [old, local], [detail]);
+            var input = RingGhostBatchResults.Resolve(Context(openBatch));
+            Assert.Equal(42, input.MasterId);
+            Assert.Equal(path, input.JsonFile);
+            Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Resolve(Context(openBatch, batchId: 6)));
+            Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Resolve(Context(
+                ScopedProcessBatch.Create(directory, 5, [local, duplicate], [detail]))));
+            local.ResultCode = null;
+            Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Resolve(Context(
+                ScopedProcessBatch.Create(directory, 5, [local], [detail]))));
+            local.ResultCode = 0;
+            Assert.Throws<InvalidDataException>(() => RingGhostBatchResults.Resolve(Context(
+                ScopedProcessBatch.Create(directory, 5, [local]))));
+        }
+        finally { ScopedProcessBatch.Delete(directory); }
     }
 
     [Fact]
@@ -179,7 +194,8 @@ public sealed class GhostFlowAndProcessTests
         try
         {
             var done = new LocalRingGhostNode(services).ExecuteSynchronously(action);
-            var process = new RingGhostProcess(new BatchResults(done.Saved.ResultFilePath)); var ctx = Context();
+            var process = new RingGhostProcess();
+            var ctx = Context(services.OpenBatch(done.Saved));
             Assert.True(await process.Execute(ctx));
             var json = JObject.Parse(File.ReadAllText(done.Saved.ResultFilePath)); json.Remove("GMR2");
             File.WriteAllText(done.Saved.ResultFilePath, json.ToString());
@@ -202,8 +218,8 @@ public sealed class GhostFlowAndProcessTests
             var node = new LocalRingGhostNode(services);
             action.SetCurrentFrame(CiePatternFrame());
             var calibrated = node.ExecuteSynchronously(action);
-            var ctx = Context();
-            var process = new RingGhostProcess(new BatchResults(calibrated.Saved.ResultFilePath));
+            var ctx = Context(services.OpenBatch(calibrated.Saved));
+            var process = new RingGhostProcess();
             Assert.True(await process.Execute(ctx));
             Assert.True(ctx.Result.Result);
             var historical = JObject.Parse(ctx.Result.ViewResultJson!);
@@ -218,7 +234,10 @@ public sealed class GhostFlowAndProcessTests
             Assert.False(relative.Measurement.HasCalibratedLuminance);
             Assert.Equal(2, relative.Measurement.CandidateCount);
             var path = relative.Saved.ResultFilePath;
-            process = new RingGhostProcess(new BatchResults(path));
+            var relativeContext = Context(services.OpenBatch(relative.Saved));
+            relativeContext.Result = ctx.Result;
+            relativeContext.ObjectiveTestResult = ctx.ObjectiveTestResult;
+            ctx = relativeContext;
             foreach (var unit in new[] { relative.Measurement.SignalUnit, null })
             {
                 relative.Measurement.SignalUnit = unit;
@@ -251,15 +270,17 @@ public sealed class GhostFlowAndProcessTests
             var done = new LocalRingGhostNode(services).ExecuteSynchronously(action);
             done.Measurement.GMR1 = 1; done.Measurement.GMR2 = .5;
             Write(done.Saved.ResultFilePath, done.Measurement);
-            var process = new RingGhostProcess(new BatchResults(done.Saved.ResultFilePath)); var ctx = Context();
+            var process = new RingGhostProcess();
+            var openBatch = services.OpenBatch(done.Saved);
+            var ctx = Context(openBatch);
             Assert.True(await process.Execute(ctx)); Assert.True(ctx.Result.Result);
             done.Measurement.GMR2 = .5001; Write(done.Saved.ResultFilePath, done.Measurement);
-            ctx = Context(); Assert.True(await process.Execute(ctx)); Assert.False(ctx.Result.Result);
+            ctx = Context(openBatch); Assert.True(await process.Execute(ctx)); Assert.False(ctx.Result.Result);
             done.Measurement.CandidateCount = 1; done.Measurement.SingleCandidateAssignedToFirst = true;
             done.Measurement.MeasurementStatus = "SECOND_NOT_DETECTED"; done.Measurement.GMR2 = 0;
             done.Measurement.Regions = done.Measurement.Regions.Take(4).ToArray(); Write(done.Saved.ResultFilePath, done.Measurement);
             process.Config.RecipeConfig.GMR2 = new RecipeBase(0, .5, 1, 4);
-            ctx = Context(); Assert.True(await process.Execute(ctx)); Assert.Equal(0, ctx.ObjectiveTestResult.RingGhostTestResults["RingGhost"].GMR2!.Value);
+            ctx = Context(openBatch); Assert.True(await process.Execute(ctx)); Assert.Equal(0, ctx.ObjectiveTestResult.RingGhostTestResults["RingGhost"].GMR2!.Value);
             var restored = new RingGhostProcess(); restored.SetProcessConfig(JsonConvert.SerializeObject(process.Config));
             Assert.Equal(4, restored.Config.RecipeConfig.GMR2.B); Assert.Equal(1, restored.Config.RecipeConfig.GMR1.Max);
             Assert.Equal(ProcessTypeCatalog.DefectSubcategory, ProcessTypeCatalog.GetSubcategory(typeof(RingGhostProcess)));
@@ -290,16 +311,20 @@ public sealed class GhostFlowAndProcessTests
         finally { action.RuntimeResources.Dispose(); }
     }
 
-    private static IProcessExecutionContext Context() => new() { Batch = new() { Id = 5 }, Result = new() { Result = true }, ObjectiveTestResult = new() };
+    private static IProcessExecutionContext Context(Func<SqlSugarClient>? openBatch = null, int batchId = 5) => new(openBatch)
+    {
+        Batch = new() { Id = batchId },
+        Result = new() { Result = true },
+        ObjectiveTestResult = new(),
+    };
+
     private static void Write(string path, LocalRingGhostResult measurement) => File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(measurement));
-    private sealed class BatchResults(string path) : IRingGhostBatchResults
-    { public RingGhostBatchInput Resolve(IProcessExecutionContext ctx) => new(path, "", 42); }
 
     private sealed class NodeServices : ILocalRingGhostNodeServices, IDisposable
     {
         public int Opened, Published; public bool FailSave; public string? ImageFile;
         public LocalRingGhostSaveRequest? Request;
-        private readonly List<string> files = [];
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-ring-ghost-batch-");
         public LocalFlowFrame LoadFrame(string path) { Opened++; return PatternFrame(1); }
         public ColorVision.Engine.MeasureResultImgModel? GetImageResult(int id, MySqlConnectedEndpoint? endpoint) => new() { Id = id, FileUrl = ImageFile };
         public AlgorithmResult Detect(LocalFlowFrameLease frame, AlgorithmInvocation invocation) =>
@@ -307,11 +332,22 @@ public sealed class GhostFlowAndProcessTests
         public LocalRingGhostSavedResult Save(LocalRingGhostSaveRequest request)
         {
             if (FailSave) throw new IOException("simulated save failure");
-            Request = request; string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json"); files.Add(path);
-            Write(path, request.Measurement); return new(42, path);
+            Request = request;
+            string path = Path.Combine(directory.FullName, Guid.NewGuid() + ".json");
+            Write(path, request.Measurement);
+            return new(42, path);
         }
+
+        internal Func<SqlSugarClient> OpenBatch(LocalRingGhostSavedResult saved)
+        {
+            var master = LocalRingGhostResultPersistence.CreateMaster(Request!, batchId: 5);
+            master.Id = saved.MasterId;
+            return ScopedProcessBatch.Create(directory, 5, [master],
+                [LocalRingGhostResultPersistence.CreateDetail(master.Id, saved.ResultFilePath)]);
+        }
+
         public void Publish(string serialNumber, string nodeId, int zIndex, int masterId, MySqlConnectedEndpoint? endpoint) => Published++;
-        public void Dispose() { foreach (string file in files) File.Delete(file); }
+        public void Dispose() => ScopedProcessBatch.Delete(directory);
     }
 
     private static LocalFlowFrame PatternFrame(int ghosts, string mode = "rings")

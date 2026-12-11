@@ -513,6 +513,7 @@ public sealed class ResultJsonPayloadStorageTests
             if (!releaseWriter.Wait(TimeSpan.FromSeconds(10)))
                 throw new TimeoutException("The reader did not release the fixture writer.");
             db.Ado.CommitTran();
+            return true;
         }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         try

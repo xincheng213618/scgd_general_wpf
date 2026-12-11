@@ -21,7 +21,7 @@ public sealed class CvRawProfileTests
     [InlineData(16, 1, true)]
     [InlineData(8, 1, false)]
     [InlineData(16, 2, true)]
-    public void RawAndXyzMatchOriginalPixelsAndNativeCalibrationBeforeInterpolation(int bpp, int kind, bool interleaved)
+    public async Task RawAndXyzMatchOriginalPixelsAndNativeCalibrationBeforeInterpolation(int bpp, int kind, bool interleaved)
     {
         string path = Path.Combine(Path.GetTempPath(), $"cv-profile-{Guid.NewGuid():N}.cvraw");
         int channels = kind == 2 ? 1 : 3;
@@ -31,16 +31,22 @@ public sealed class CvRawProfileTests
         transform.Coefficients = [0.123456789, -0.025, 0.007, 0.009, 0.22, -0.05, 0.03, 0.009, 0.32];
         Assert.True(CVFileUtil.WriteCIEFile(path, raw));
         var snapshot = ColorCalibrationSnapshot.Create(transform, 3, 2, bpp, raw.Exp, "profile");
-        snapshot.Save(path, true);
+        CameraFileTestData.WriteCalibration(path, snapshot, true);
         byte[] original = File.ReadAllBytes(path);
         float[] expected = new float[6 * channels];
+        var previousConfig = ConfigService.Instance;
+        ImageView? view = null;
         GCHandle input = GCHandle.Alloc(raw.Data, GCHandleType.Pinned);
         GCHandle output = GCHandle.Alloc(expected, GCHandleType.Pinned);
         try
         {
             Assert.Equal(OpenCVCalibration.PoiOk, OpenCVMediaHelper.M_TransformRawColorV1(3, 2, bpp,
                 input.AddrOfPinnedObject(), (ulong)raw.Data.Length, in transform, -1, output.AddrOfPinnedObject(), (ulong)expected.Length));
-            using (var source = CvRawProfileSource.CreateOptions(path)[0].Open(default))
+            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+            view = WpfTestHost.Invoke(CalibratedRawDisplayTests.CreateView);
+            await OpenRawAsync(view, path);
+            var option = WpfTestHost.Invoke(() => Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
+            using (var source = option.Open(default))
             using (var result = Run(source))
             {
                 var batch = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(source);
@@ -68,20 +74,27 @@ public sealed class CvRawProfileTests
                 }
             }
             Assert.Equal(original, File.ReadAllBytes(path));
-            CVFileReadCache.Release(); // Exercise the disk-backed profile's file identity check.
-            var choices = CvRawProfileSource.CreateOptions(path);
-            File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
-            Assert.Throws<IOException>(() => choices[0].Open(default));
             using CancellationTokenSource cancellation = new();
-            var reader = new CvRawProfileSource(path, true, cancellation.Token);
+            using var reader = option.Open(cancellation.Token);
             cancellation.Cancel();
             Assert.Throws<OperationCanceledException>(() => reader.Read(0, 0, 0));
             reader.Dispose();
             Assert.Throws<ObjectDisposedException>(() => reader.Read(0, 0, 0));
-            snapshot.Save(path, false);
-            Assert.Throws<InvalidDataException>(() => new CvRawProfileSource(path, true));
+
+            WpfTestHost.Invoke(view.Clear);
+            Assert.Throws<ObjectDisposedException>(() => option.Open(default));
+            CameraFileTestData.WriteCalibration(path, snapshot, canReplay: false);
+            await OpenRawAsync(view, path);
+            WpfTestHost.Invoke(() => Assert.Null(view.EditorContext.ProcessingContext.ProfileMeasurementSources));
         }
-        finally { input.Free(); output.Free(); File.Delete(path); }
+        finally
+        {
+            if (view != null) WpfTestHost.Invoke(view.Dispose);
+            TestEnvironment.SetConfig(previousConfig);
+            input.Free();
+            output.Free();
+            File.Delete(path);
+        }
     }
 
     [Theory]
@@ -215,10 +228,12 @@ public sealed class CvRawProfileTests
     }
 
     [Fact]
-    public void CacheOnlyCalibratedRawSupportsChannelsAndProfileAfterCacheRelease()
+    public async Task CacheOnlyCalibratedRawSupportsChannelsAndProfileAfterCacheRelease()
     {
         string path = Path.Combine(Path.GetTempPath(), $"cv-profile-memory-{Guid.NewGuid():N}.cvraw");
         bool enabled = CVFileReadCache.IsEnabled;
+        var previousConfig = ConfigService.Instance;
+        ImageView? view = null;
         CVFileReadCache.IsEnabled = true;
         try
         {
@@ -227,21 +242,24 @@ public sealed class CvRawProfileTests
             transform.Kind = 0; transform.Channels = 3; transform.InterleavedBgr = 1;
             transform.Coefficients = [1, 0, 0, 0, 1, 0, 0, 0, 1];
             Assert.True(CVFileUtil.WriteCVRaw(path, raw, CVFileSaveMode.MemoryOnly));
-            ColorCalibrationSnapshot.Create(transform, 3, 2, 16, raw.Exp, "memory").Save(path, true);
+            CameraFileTestData.WriteCalibration(path, ColorCalibrationSnapshot.Create(transform, 3, 2, 16, raw.Exp, "memory"), true);
             CVFileReadCacheSnapshot before = CVFileReadCache.GetSnapshot();
             using var channelReader = new CalibratedRawFileReader(path);
             CVFileReadCacheSnapshot opened = CVFileReadCache.GetSnapshot();
             Assert.Equal(1, opened.HitCount - before.HitCount);
             Assert.Equal(before.ActiveReaders + 1, opened.ActiveReaders);
-            using var profile = new CvRawProfileSource(path, true);
-            Assert.Equal(2, Assert.Single(CVFileReadCache.GetSnapshot().Entries, entry => entry.FilePath == path).ActiveReaders);
+            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+            view = WpfTestHost.Invoke(CalibratedRawDisplayTests.CreateView);
+            await OpenRawAsync(view, path);
+            var option = WpfTestHost.Invoke(() => Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
+            using var profile = Assert.IsAssignableFrom<IBatchedImageProfileMeasurementSource>(option.Open(default));
 
             using CVCIEFile replacement = RawColorCalibrationTests.CreateRaw(3, 2, 16, 3);
             Array.Clear(replacement.Data);
             for (int offset = 0; offset < replacement.Data.Length; offset += sizeof(ushort)) replacement.Data[offset] = 7;
             transform.Coefficients[4] = 3;
             Assert.True(CVFileUtil.WriteCVRaw(path, replacement, CVFileSaveMode.MemoryOnly));
-            ColorCalibrationSnapshot.Create(transform, 3, 2, 16, replacement.Exp, "replacement").Save(path, true);
+            CameraFileTestData.WriteCalibration(path, ColorCalibrationSnapshot.Create(transform, 3, 2, 16, replacement.Exp, "replacement"), true);
             using var replacementReader = new CalibratedRawFileReader(path);
             CVFileReadCache.Release();
             using CVCIEFile y = channelReader.ReadChannel(1);
@@ -265,7 +283,13 @@ public sealed class CvRawProfileTests
             Assert.Equal(21f, BitConverter.ToSingle(replacementY.Data, 0));
             Assert.False(File.Exists(path));
         }
-        finally { CVFileReadCache.Release(); CVFileReadCache.IsEnabled = enabled; }
+        finally
+        {
+            if (view != null) WpfTestHost.Invoke(view.Dispose);
+            TestEnvironment.SetConfig(previousConfig);
+            CVFileReadCache.Release();
+            CVFileReadCache.IsEnabled = enabled;
+        }
     }
 
     [Theory]
@@ -308,6 +332,13 @@ public sealed class CvRawProfileTests
         Assert.Equal(table.Columns.Select(column => column.Name).Distinct(), table.Rows[^1].Select(cell => cell.Key));
         Assert.False(table.Rows[0].TryGetValue("missing", out _));
     }
+
+    private static Task OpenRawAsync(ImageView view, string path)
+        => WpfTestHost.Invoke(() =>
+        {
+            Assert.True(view.TryOpenImage(path));
+            return view.ImageOpenCompletion;
+        }).WaitAsync(TimeSpan.FromSeconds(10));
 
     private sealed class DoubleProfileSource(double[] values, string channelName) : IImageProfileMeasurementSource
     {

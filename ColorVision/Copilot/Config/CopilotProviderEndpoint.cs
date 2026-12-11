@@ -23,15 +23,6 @@ namespace ColorVision.Copilot
                 CopilotOpenAiRequestPolicy.UsesResponsesApi(profile));
         }
 
-        public static CopilotProviderEndpointValidation Validate(
-            string? baseUrl,
-            CopilotProviderType providerType,
-            bool allowInsecureHttp)
-        {
-            return Validate(baseUrl, providerType, allowInsecureHttp,
-                CopilotOpenAiRequestPolicy.IsExplicitResponsesEndpoint(baseUrl, providerType));
-        }
-
         private static CopilotProviderEndpointValidation Validate(
             string? baseUrl,
             CopilotProviderType providerType,

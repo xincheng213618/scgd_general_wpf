@@ -116,7 +116,7 @@ public sealed class CopilotCodeReviewEvidenceBoundaryTests
             ToolName = "InspectGitDiff", Success = true, Content = CopilotGitDiffResultProtocol.Serialize(other),
         };
         var outcome = Outcome(toolResult);
-        var agentEvent = CopilotAgentEvent.FromToolResult(toolResult, null, null, CopilotFrameworkToolResultFormatter.Format(outcome));
+        var agentEvent = CopilotAgentEvent.FromToolResult(toolResult, null, null, CopilotToolResultTestFormatter.Format(outcome));
 
         Assert.True(CopilotTurnCodeReviewSnapshotCapture.TryCaptureUpdate(target, first, agentEvent, out var invalidated));
         Assert.True(invalidated.IsStructurallyValid());
@@ -168,7 +168,7 @@ public sealed class CopilotCodeReviewEvidenceBoundaryTests
         {
             ToolName = "InspectGitDiff", Success = true, Content = CopilotGitDiffResultProtocol.Serialize(diff),
         };
-        var observation = CopilotFrameworkToolResultFormatter.Format(Outcome(result));
+        var observation = CopilotToolResultTestFormatter.Format(Outcome(result));
         Assert.True(CopilotCodeReviewSnapshot.TryCreate(diff, observation, out var snapshot));
         return snapshot;
     }

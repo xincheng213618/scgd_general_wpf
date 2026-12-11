@@ -16,8 +16,6 @@ namespace Spectrum.Models
 
     public class ViewResultSpectrum : ViewModelBase
     {
-        private static int No = 1;
-
         [DisplayName("序号")]
         public int Id { get; set; }
         [DisplayName("测量时间")]
@@ -291,14 +289,6 @@ namespace Spectrum.Models
         public ViewResultSpectrum()
         {
 
-        }
-
-        public ViewResultSpectrum(COLOR_PARA colorParam)
-        {
-            Id = No++;
-            CreateTime = DateTime.Now;
-            ApplyColorParam(colorParam);
-            Gen();
         }
 
         public ViewResultSpectrum(SprectrumModel sprectrumModel)

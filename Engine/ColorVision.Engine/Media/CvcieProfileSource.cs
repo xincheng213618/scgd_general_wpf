@@ -64,7 +64,7 @@ public sealed class CvcieProfileSource : IBatchedImageProfileMeasurementSource
         DateTime rawModified = rawIdentity.LastWriteTimeUtc;
         return BuildOptions(path, channels, revision, token =>
         {
-            var raw = new CvRawProfileSource(rawPath, false, token);
+            var raw = new CvRawProfileSource(rawPath, token);
             try
             {
                 FileInfo currentRaw = new(rawPath);
@@ -181,7 +181,7 @@ public sealed class CvcieProfileSource : IBatchedImageProfileMeasurementSource
                 try
                 {
                     if (!string.Equals(Path.GetExtension(candidate), ".cvraw", StringComparison.OrdinalIgnoreCase) || !File.Exists(candidate)) continue;
-                    using var source = new CvRawProfileSource(candidate, false);
+                    using var source = new CvRawProfileSource(candidate);
                     if (source.Width == header.Cols && source.Height == header.Rows) return candidate;
                 }
                 catch (InvalidDataException) { }

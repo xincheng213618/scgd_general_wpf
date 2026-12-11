@@ -388,13 +388,6 @@ namespace ProjectARVRPro
             return result;
         }
 
-        public static bool TryParse(string? sn, out string baseSn, out ResultStatisticsSide side)
-        {
-            bool parsed = TryParse(sn.AsSpan(), out ReadOnlySpan<char> value, out side);
-            baseSn = parsed ? value.ToString() : string.Empty;
-            return parsed;
-        }
-
         private static bool TryParse(ReadOnlySpan<char> sn, out ReadOnlySpan<char> baseSn, out ResultStatisticsSide side)
         {
             baseSn = default;
@@ -1170,12 +1163,6 @@ namespace ProjectARVRPro
             var page = pairs.GetRange(start, end - start);
             page.Reverse();
             return page;
-        }
-
-        public IReadOnlyList<ProjectARVRReuslt> QueryFlowDetails(ResultStatisticsCombinedRecordRow record)
-        {
-            ArgumentNullException.ThrowIfNull(record);
-            return QueryFlowDetails(record.Left).Concat(QueryFlowDetails(record.Right)).ToList();
         }
 
         public IReadOnlyList<ProjectARVRReuslt> QueryFlowDetails(ResultStatisticsRecordRow record)

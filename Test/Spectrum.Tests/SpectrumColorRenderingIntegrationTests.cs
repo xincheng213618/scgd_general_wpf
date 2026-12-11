@@ -1,4 +1,5 @@
 using cvColorVision;
+using Spectrum.Data;
 using System.Globalization;
 using System.IO;
 using EngineResult = ColorVision.Engine.Services.Devices.Spectrum.Views.ViewResultSpectrum;
@@ -26,13 +27,19 @@ public sealed class SpectrumColorRenderingIntegrationTests
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
             var fixture = SpectrumColorRenderingTests.ReferenceSpectra().Select(row => (SpectrumColorRenderingTests.Fixture)row[0]).Single(item => item.Name == "FL4");
             COLOR_PARA data = new() { fPL = fixture.Spectrum, fSpect1 = 380, fSpect2 = 780, fInterval = 1, fRa = 43, fRi = new float[15] };
-            PluginResult plugin = new(data);
-            EngineResult engine = new(data);
-            plugin.AcquisitionFluxMode = engine.AcquisitionFluxMode = eqe;
-            plugin.V = 4.2f; plugin.I = 20f;
+            PluginResult plugin = new(new SprectrumModel
+            {
+                Id = 1,
+                ColorParam = data,
+                EqeVoltage = eqe ? 4.2f : null,
+                EqeCurrentMA = eqe ? 20f : null
+            });
+            EngineResult engine = new(data) { AcquisitionFluxMode = eqe };
             engine.V = 4.2f; engine.I = 20f;
             var engineResults = includeNormal ? new[] { engine, new EngineResult(data) { V = 9, I = 99, AcquisitionFluxMode = false } } : new[] { engine };
-            var pluginResults = includeNormal ? new[] { plugin, new PluginResult(data) { V = 9, I = 99, AcquisitionFluxMode = false } } : new[] { plugin };
+            var pluginResults = includeNormal
+                ? new[] { plugin, new PluginResult(new SprectrumModel { Id = 2, ColorParam = data }) { V = 9, I = 99 } }
+                : new[] { plugin };
             Assert.Equal(15, plugin.fRi.Length);
             Assert.Equal(plugin.fRi, engine.fRi);
             Assert.Equal(plugin.fRa, engine.fRa);
@@ -90,11 +97,12 @@ public sealed class SpectrumColorRenderingIntegrationTests
     [Fact]
     public async Task UnavailableRenderingIsBlankInCsvAndDoesNotReuseOldValues()
     {
-        PluginResult result = new(new COLOR_PARA
+        COLOR_PARA data = new()
         {
             fPL = [1, 1], fSpect1 = 500, fSpect2 = 501, fInterval = 1,
             fRa = 99, fRi = Enumerable.Repeat(99f, 15).ToArray()
-        });
+        };
+        PluginResult result = new(new SprectrumModel { Id = 1, ColorParam = data });
         Assert.Null(result.ColorRendering.Ra);
         Assert.All(result.RenderingIndices, value => Assert.Null(value));
         string[] lines = (await SpectrumCsvExporterTests.ExportTextAsync([result], false)).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);

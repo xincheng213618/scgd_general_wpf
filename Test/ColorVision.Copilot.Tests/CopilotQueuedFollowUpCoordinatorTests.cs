@@ -136,7 +136,7 @@ public sealed class CopilotQueuedFollowUpCoordinatorTests
             }
         };
 
-        Assert.False(queue.TryRestore(item, static (_, _) => Task.CompletedTask));
+        Assert.False(queue.TryRestore(item, static (_, _) => Task.CompletedTask, allowAutomaticDispatch: true));
 
         Assert.Empty(queue.Items);
         Assert.False(queue.TryGet(item.RunId, out _));
@@ -431,7 +431,8 @@ public sealed class CopilotQueuedFollowUpCoordinatorTests
             state.QueuedFollowUpRecoveries.Add(otherRecovery);
             Assert.True(queue.TryRestore(
                 automaticOther,
-                static (_, _) => Task.CompletedTask));
+                static (_, _) => Task.CompletedTask,
+                allowAutomaticDispatch: true));
 
             Assert.Equal(1, queue.CancelAutomaticGoalContinuations("conversation-1"));
 

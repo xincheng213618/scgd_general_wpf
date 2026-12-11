@@ -899,7 +899,7 @@ public sealed class LumFourColorWorkflowSafetyTests
                 Width = 1, Height = 1, RawBpp = 16, Channels = 3,
                 Coefficients = [2, 0, 0, 0, -3, 0, 0, 0, 4], Exposure = [1, 1, 1]
             };
-            snapshot.Save(rawPath, canReplay: true);
+            CameraFileTestData.WriteCalibration(rawPath, snapshot, canReplay: true);
             byte[] original = File.ReadAllBytes(rawPath);
             var calibrated = LumFourColorRecentImages.Load(row, "A");
             Assert.Equal(32, calibrated.BitsPerChannel);
@@ -911,7 +911,7 @@ public sealed class LumFourColorWorkflowSafetyTests
             preview.CopyPixels(previewPixels, 6, 0);
             Assert.Equal(new byte[] { 3, 0, 2, 0, 1, 0 }, previewPixels);
             Assert.Equal(original, File.ReadAllBytes(rawPath));
-            snapshot.Save(rawPath, canReplay: false);
+            CameraFileTestData.WriteCalibration(rawPath, snapshot, canReplay: false);
             Assert.Contains("XYZ", Assert.Throws<InvalidOperationException>(() => LumFourColorRecentImages.Load(row, "A")).Message);
             var items = LumFourColorRecentImages.CreateList([new MeasureResultImgModel { Id = 1, DeviceCode = "A", FileUrl = "preview.png", RawFile = "result.cvcie" }], "A");
             Assert.Equal("result.cvcie", Assert.Single(items).FilePath);

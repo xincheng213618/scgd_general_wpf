@@ -32,7 +32,7 @@ public sealed class CopilotReviewProjectInstructionContextTests : IDisposable
     public async Task BuiltInReviewDiffAddsOnlyNewScopedInstructionsOnce()
     {
         var options = CopilotProjectInstructionDiscoveryConfig.CreateDefault();
-        var initialInstructions = CopilotAgentProjectInstructions.Discover(
+        var initialInstructions = CopilotInstructionTestDiscovery.Discover(
             [_root],
             activeDocumentPath: null);
         var plan = new CopilotAgentRequestPlan
@@ -141,7 +141,7 @@ public sealed class CopilotReviewProjectInstructionContextTests : IDisposable
     public void IncompleteChangedPathListWarnsOnceEvenWithoutNewDocuments()
     {
         var options = CopilotProjectInstructionDiscoveryConfig.CreateDefault();
-        var initialInstructions = CopilotAgentProjectInstructions.Discover(
+        var initialInstructions = CopilotInstructionTestDiscovery.Discover(
             [_root],
             activeDocumentPath: null);
         var context = new CopilotReviewProjectInstructionContext(
@@ -173,7 +173,7 @@ public sealed class CopilotReviewProjectInstructionContextTests : IDisposable
     public async Task SameNamedCustomToolCannotInjectTrustedProjectInstructions()
     {
         var options = CopilotProjectInstructionDiscoveryConfig.CreateDefault();
-        var initialInstructions = CopilotAgentProjectInstructions.Discover(
+        var initialInstructions = CopilotInstructionTestDiscovery.Discover(
             [_root],
             activeDocumentPath: null);
         var request = new CopilotAgentRequest

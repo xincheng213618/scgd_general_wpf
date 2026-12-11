@@ -13,7 +13,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
             File.WriteAllBytes(Path.Combine(root, "AGENTS.md"), System.Text.Encoding.GetEncoding(936).GetBytes("# 规则\n修改相机参数前先备份配置。"));
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             CopilotProjectInstructionDocument document = Assert.Single(documents);
             Assert.Contains("修改相机参数前先备份配置", document.Content, StringComparison.Ordinal);
@@ -33,7 +33,7 @@ public sealed class CopilotAgentProjectInstructionsTests
         {
             File.WriteAllText(Path.Combine(root, "AGENTS.md"), new string('x', 20_000) + "\nCompletion criteria");
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             CopilotProjectInstructionDocument document = Assert.Single(documents);
             Assert.False(document.IsTruncated);
@@ -55,7 +55,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             string claudePath = Path.Combine(root, "CLAUDE.md");
             File.WriteAllText(claudePath, "# Claude project instructions");
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             CopilotProjectInstructionDocument document = Assert.Single(documents);
             Assert.Equal(claudePath, document.Path, ignoreCase: true);
@@ -78,7 +78,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             string claudePath = Path.Combine(claudeDirectory, "CLAUDE.md");
             File.WriteAllText(claudePath, "# Claude directory instructions");
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             CopilotProjectInstructionDocument document = Assert.Single(documents);
             Assert.Equal(claudePath, document.Path, ignoreCase: true);
@@ -99,7 +99,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             File.WriteAllText(agentsPath, "# Agents instructions");
             File.WriteAllText(Path.Combine(root, "CLAUDE.md"), "# Claude instructions");
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             CopilotProjectInstructionDocument document = Assert.Single(documents);
             Assert.Equal(agentsPath, document.Path, ignoreCase: true);
@@ -122,7 +122,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             File.WriteAllText(Path.Combine(root, "AGENTS.md"), "# Agents instructions");
             File.WriteAllText(Path.Combine(root, "CLAUDE.md"), "# Claude instructions");
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             CopilotProjectInstructionDocument document = Assert.Single(documents);
             Assert.Equal(overridePath, document.Path, ignoreCase: true);
@@ -517,7 +517,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             File.WriteAllText(claudePath, "# Claude instructions");
 
             CopilotProjectInstructionDocument document = Assert.Single(
-                CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null));
+                CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null));
 
             Assert.Equal(claudePath, document.Path, ignoreCase: true);
         }
@@ -538,7 +538,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             File.WriteAllText(agentsPath, "# Shared agents instructions");
             File.WriteAllText(localPath, "# Private local instructions");
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             Assert.Equal(2, documents.Count);
             Assert.Equal(agentsPath, documents[0].Path, ignoreCase: true);
@@ -566,7 +566,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             File.WriteAllText(rulePath, "# Testing rule");
             File.WriteAllText(localPath, "# Local instructions");
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             Assert.Equal(
                 new[] { agentsPath, rulePath, localPath },
@@ -605,7 +605,7 @@ public sealed class CopilotAgentProjectInstructionsTests
                 """);
 
             CopilotProjectInstructionDocument document = Assert.Single(
-                CopilotAgentProjectInstructions.Discover([root], activeDocument));
+                CopilotInstructionTestDiscovery.Discover([root], activeDocument));
 
             Assert.Equal(rulePath, document.Path, ignoreCase: true);
             Assert.Contains("# API rule", document.Content, StringComparison.Ordinal);
@@ -640,7 +640,7 @@ public sealed class CopilotAgentProjectInstructionsTests
                 # API only
                 """);
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocument);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocument);
 
             Assert.Empty(documents);
         }
@@ -673,7 +673,7 @@ public sealed class CopilotAgentProjectInstructionsTests
                 """);
 
             CopilotProjectInstructionDocument document = Assert.Single(
-                CopilotAgentProjectInstructions.Discover([root], activeDocument));
+                CopilotInstructionTestDiscovery.Discover([root], activeDocument));
 
             Assert.Equal(rulePath, document.Path, ignoreCase: true);
             Assert.Equal("# Frontend rule", document.Content);
@@ -702,7 +702,7 @@ public sealed class CopilotAgentProjectInstructionsTests
                 # Source rule
                 """);
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             Assert.Empty(documents);
         }
@@ -732,7 +732,7 @@ public sealed class CopilotAgentProjectInstructionsTests
                 Path.Combine(rulesDirectory, "unsafe.md"),
                 $"---{Environment.NewLine}paths:{Environment.NewLine}  - \"{pattern}\"{Environment.NewLine}---{Environment.NewLine}# Unsafe rule");
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocument);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocument);
 
             Assert.Empty(documents);
         }
@@ -759,7 +759,7 @@ public sealed class CopilotAgentProjectInstructionsTests
                 # Missing closing delimiter
                 """);
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             Assert.Empty(documents);
         }
@@ -787,7 +787,7 @@ public sealed class CopilotAgentProjectInstructionsTests
                 # Invalid scoped rule
                 """);
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
 
             Assert.Empty(documents);
         }
@@ -812,7 +812,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             File.WriteAllText(rootInstructions, "# Root instructions");
             File.WriteAllText(nestedInstructions, "# Feature instructions");
 
-            var documents = CopilotAgentProjectInstructions.Discover([root], activeDocument);
+            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocument);
 
             Assert.Equal(2, documents.Count);
             Assert.Equal(rootInstructions, documents[0].Path, ignoreCase: true);
@@ -839,7 +839,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             File.WriteAllText(rootInstructions, "# Root instructions");
             File.WriteAllText(nestedInstructions, "# Feature instructions");
 
-            var documents = CopilotAgentProjectInstructions.Discover(
+            var documents = CopilotInstructionTestDiscovery.Discover(
                 [root],
                 activeDocumentPath: null,
                 [targetDocument]);
@@ -864,7 +864,7 @@ public sealed class CopilotAgentProjectInstructionsTests
             File.WriteAllText(Path.Combine(root, "CLAUDE.md"), "@private.md");
 
             CopilotProjectInstructionDocument document = Assert.Single(
-                CopilotAgentProjectInstructions.Discover([root], activeDocumentPath: null));
+                CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null));
 
             Assert.Equal("@private.md", document.Content);
             Assert.DoesNotContain("PRIVATE_IMPORT_CONTENT", document.Content, StringComparison.Ordinal);

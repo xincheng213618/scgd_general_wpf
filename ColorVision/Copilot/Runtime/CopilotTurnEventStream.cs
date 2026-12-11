@@ -262,23 +262,6 @@ namespace ColorVision.Copilot
             return true;
         }
 
-        public bool TryComplete(Exception? error = null)
-        {
-            TaskCompletionSource stateChanged;
-            lock (_gate)
-            {
-                if (_completed)
-                    return false;
-                _completed = true;
-                if (error != null)
-                    _completionError = ExceptionDispatchInfo.Capture(error);
-                stateChanged = _stateChanged;
-            }
-
-            stateChanged.TrySetResult();
-            return true;
-        }
-
         public void Abandon()
         {
             TaskCompletionSource stateChanged;

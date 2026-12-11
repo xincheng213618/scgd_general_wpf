@@ -91,7 +91,8 @@ public sealed class ResultStatisticsSessionOwnershipTests
         ResultStatisticsCombinedRecordRow pair = Assert.Single(store.QueryCombinedRecords(query).Rows);
         Assert.Equal(3, pair.FlowCount);
         Assert.Equal(7_000, pair.FlowRunTimeMilliseconds);
-        Assert.Equal(new[] { leftEarly, leftLate, rightStep }, store.QueryFlowDetails(pair).Select(step => step.Id));
+        Assert.Equal([leftEarly, leftLate], store.QueryFlowDetails(pair.Left).Select(step => step.Id));
+        Assert.Equal(rightStep, Assert.Single(store.QueryFlowDetails(pair.Right)).Id);
         ResultStatistics combined = store.QueryCombinedDashboard(query, ResultStatisticsPeriodMode.Day, noon).Summary;
         Assert.Equal(1, combined.FlowRunTimeSampleCount);
         Assert.Equal(7_000, combined.AverageFlowRunTimeMilliseconds);

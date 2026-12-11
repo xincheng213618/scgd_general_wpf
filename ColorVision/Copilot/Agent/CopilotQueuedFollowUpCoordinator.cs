@@ -220,11 +220,6 @@ namespace ColorVision.Copilot
             return true;
         }
 
-        public bool TryRestore(
-            CopilotQueuedFollowUp item,
-            Func<CopilotHostedAgentRun, CopilotQueuedFollowUp, Task> executeAsync) =>
-            TryRestore(item, executeAsync, allowAutomaticDispatch: true);
-
         internal bool TryRestore(
             CopilotQueuedFollowUp item,
             Func<CopilotHostedAgentRun, CopilotQueuedFollowUp, Task> executeAsync,

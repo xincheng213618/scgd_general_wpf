@@ -8,7 +8,6 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.MemoryMappedFiles;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 
@@ -46,34 +45,13 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
         : "Original RAW pixels in DN; no normalization or clamping.";
     public string? GetUnit(int channel) => ChannelNames[channel] switch { "CIE x" or "CIE y" => "1", "CIE X" or "CIE Y" or "CIE Z" => null, _ => "DN" };
 
-    internal static IReadOnlyList<ImageProfileSourceOption> CreateOptions(string path)
-    {
-        // Displaying cached pixels must not depend on the profile tool's disk mapping.
-        if (CVFileReadCache.GetCachedLength(path).HasValue)
-            return [new("原始图像 / CIE 全部通道", token => new CvRawProfileSource(path, true, token))];
-        FileInfo identity = new(path);
-        long length = identity.Length;
-        DateTime modified = identity.LastWriteTimeUtc;
-        return [new("原始图像 / CIE 全部通道", token =>
-        {
-            var source = new CvRawProfileSource(path, true, token);
-            try
-            {
-                FileInfo current = new(path);
-                if (current.Length == length && current.LastWriteTimeUtc == modified) return source;
-                throw new IOException("CVRAW 文件已改变，请重新打开图像后分析。");
-            }
-            catch { source.Dispose(); throw; }
-        })];
-    }
-
-    internal CvRawProfileSource(string path, bool calibrated, CancellationToken token = default)
-        : this(path, calibrated, token, verifiedSource: null) { }
+    internal CvRawProfileSource(string path, CancellationToken token = default)
+        : this(path, token, verifiedSource: null) { }
 
     internal CvRawProfileSource(FileStream verifiedSource, CancellationToken token)
-        : this(verifiedSource.Name, calibrated: false, token, verifiedSource) { }
+        : this(verifiedSource.Name, token, verifiedSource) { }
 
-    private CvRawProfileSource(string path, bool calibrated, CancellationToken token, FileStream? verifiedSource)
+    private CvRawProfileSource(string path, CancellationToken token, FileStream? verifiedSource)
     {
         if (verifiedSource == null) token.ThrowIfCancellationRequested();
         _stream = verifiedSource ?? CVFileReadCache.OpenRetainedRead(path);
@@ -89,13 +67,8 @@ internal sealed class CvRawProfileSource : IBatchedImageProfileMeasurementSource
                     throw new InvalidDataException("CVRAW 剖面数据头无效。");
                 header.FileExtType = CVType.Raw;
                 Width = header.Cols; Height = header.Rows; _bpp = header.Bpp; _channels = header.Channels;
-                ColorCalibrationSnapshot? snapshot = calibrated ? ColorCalibrationSnapshot.Read(CVFileMetadata.ReadFromStream(_stream), header) : null;
-                if (calibrated && snapshot?.CanReplay != true) throw new InvalidDataException("CVRAW 没有可重放的色度校正参数。");
-                _interleaved = snapshot?.InterleavedBgr ?? true;
-                _transform = snapshot?.ToNative();
-                string[] rawNames = _channels == 1 ? ["Gray"] : calibrated ? ["B", "G", "R"] : ["B", "G", "R", "Luminance"];
-                ChannelNames = Array.AsReadOnly(!calibrated ? rawNames : rawNames.Concat(_channels == 1
-                    ? new[] { "CIE Y" } : new[] { "CIE X", "CIE Y", "CIE Z", "CIE x", "CIE y" }).ToArray());
+                _interleaved = true;
+                ChannelNames = Array.AsReadOnly(_channels == 1 ? new[] { "Gray" } : new[] { "B", "G", "R", "Luminance" });
                 _stream.Position = headerEnd;
                 using var reader = new BinaryReader(_stream, System.Text.Encoding.UTF8, leaveOpen: true);
                 long bytes = header.Version == 2 ? reader.ReadInt64() : reader.ReadInt32();

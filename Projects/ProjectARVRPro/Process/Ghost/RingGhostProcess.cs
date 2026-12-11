@@ -64,15 +64,13 @@ public sealed class RingGhostViewTestResult : RingGhostTestResult
 }
 
 internal sealed record RingGhostBatchInput(string JsonFile, string ImageFile, int MasterId);
-internal interface IRingGhostBatchResults { RingGhostBatchInput Resolve(IProcessExecutionContext ctx); }
-internal sealed class RingGhostBatchResults : IRingGhostBatchResults
+internal static class RingGhostBatchResults
 {
-    public RingGhostBatchInput Resolve(IProcessExecutionContext ctx) => Select(ctx.ReadMasterResults(), ctx.Batch.Id,
-        id => ctx.ReadDetails(DeatilCommonDao.Instance, id));
-    internal static RingGhostBatchInput Select(IEnumerable<AlgResultMasterModel> masters, int batchId, Func<int, List<DetailCommonModel>> loadDetails)
+    internal static RingGhostBatchInput Resolve(IProcessExecutionContext ctx)
     {
+        int batchId = ctx.Batch.Id;
         if (batchId <= 0) throw new InvalidDataException("读取鬼影需要有效批次。");
-        var matches = masters.Where(m => m.BatchId == batchId && m.ImgFileType == ViewResultAlgType.Ghost
+        var matches = ctx.ReadMasterResults().Where(m => m.BatchId == batchId && m.ImgFileType == ViewResultAlgType.Ghost
             && m.version == LocalRingGhostResult.ResultVersion).ToArray();
         if (matches.Length != 1) throw new InvalidDataException("当前批次必须有且仅有一条本地圆环鬼影结果。");
         var master = matches[0];
@@ -80,7 +78,7 @@ internal sealed class RingGhostBatchResults : IRingGhostBatchResults
             throw new InvalidDataException(master.ResultCode == 1 && !string.IsNullOrWhiteSpace(master.Result)
                 ? master.Result
                 : "鬼影计算失败或状态未知。");
-        var details = loadDetails(master.Id);
+        var details = ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
         if (details.Count != 1 || details[0].PId != master.Id) throw new InvalidDataException("鬼影结果需要一条对应的文件路径明细。");
         var file = JsonConvert.DeserializeObject<ResultFile>(details[0].ResultJson)?.ResultFileName;
         if (string.IsNullOrWhiteSpace(file) || !Path.IsPathFullyQualified(file)) throw new InvalidDataException("鬼影结果缺少绝对路径。");
@@ -90,17 +88,13 @@ internal sealed class RingGhostBatchResults : IRingGhostBatchResults
 
 public sealed class RingGhostProcess : ProcessWithRecipeBase<RingGhostProcessConfig, RingGhostRecipeConfig>
 {
-    private readonly IRingGhostBatchResults results;
-    public RingGhostProcess() : this(new RingGhostBatchResults()) { }
-    internal RingGhostProcess(IRingGhostBatchResults results) => this.results = results;
-
     public override Task<bool> Execute(IProcessExecutionContext ctx)
     {
         if (ctx?.Batch == null || ctx.Result == null || ctx.ObjectiveTestResult == null) return Task.FromResult(false);
         var saved = new RingGhostViewTestResult { OutputKey = KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, "RingGhost") };
         try
         {
-            var input = results.Resolve(ctx);
+            var input = RingGhostBatchResults.Resolve(ctx);
             var measurement = LocalRingGhostResult.Read(input.JsonFile);
             saved.Measurement = measurement; saved.SourceMasterId = input.MasterId;
             ctx.Result.FileName = string.IsNullOrWhiteSpace(input.ImageFile) ? null : input.ImageFile;

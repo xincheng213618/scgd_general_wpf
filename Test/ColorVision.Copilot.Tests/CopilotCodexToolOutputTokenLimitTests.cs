@@ -20,7 +20,7 @@ public sealed class CopilotCodexToolOutputTokenLimitTests
                 ExpiresAtUtc = DateTimeOffset.Parse("2026-08-08T12:00:00Z"),
             });
 
-        string formatted = CopilotFrameworkToolResultFormatter.Format(
+        string formatted = CopilotToolResultTestFormatter.Format(
             outcome,
             SmallTokenLimit);
         using var document = JsonDocument.Parse(formatted);
@@ -43,8 +43,8 @@ public sealed class CopilotCodexToolOutputTokenLimitTests
     {
         var outcome = CreateOutcome(new string('a', 30_000));
 
-        string defaultFormatted = CopilotFrameworkToolResultFormatter.Format(outcome);
-        string configuredFormatted = CopilotFrameworkToolResultFormatter.Format(outcome, 12_000);
+        string defaultFormatted = CopilotToolResultTestFormatter.Format(outcome);
+        string configuredFormatted = CopilotToolResultTestFormatter.Format(outcome, 12_000);
         using var defaultDocument = JsonDocument.Parse(defaultFormatted);
         using var configuredDocument = JsonDocument.Parse(configuredFormatted);
         int defaultCharacters = defaultDocument.RootElement.GetProperty("content_returned_characters").GetInt32();
@@ -62,7 +62,7 @@ public sealed class CopilotCodexToolOutputTokenLimitTests
         string originalContent = string.Concat(Enumerable.Repeat("😀a", 7_000))
             + new string('b', 20_000);
 
-        string formatted = CopilotFrameworkToolResultFormatter.Format(CreateOutcome(originalContent));
+        string formatted = CopilotToolResultTestFormatter.Format(CreateOutcome(originalContent));
         using var document = JsonDocument.Parse(formatted);
         string content = document.RootElement.GetProperty("content").GetString() ?? string.Empty;
 
@@ -93,7 +93,7 @@ public sealed class CopilotCodexToolOutputTokenLimitTests
     [Fact]
     public void ZeroBudgetStoresNoProviderVisiblePayload()
     {
-        Assert.Equal(string.Empty, CopilotFrameworkToolResultFormatter.Format(CreateOutcome("content"), 0));
+        Assert.Equal(string.Empty, CopilotToolResultTestFormatter.Format(CreateOutcome("content"), 0));
         Assert.Equal(
             string.Empty,
             CopilotFrameworkToolResultFormatter.FormatRejected(

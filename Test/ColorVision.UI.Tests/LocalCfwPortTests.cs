@@ -60,7 +60,7 @@ public sealed class LocalCfwPortTests
         session.StatusChanged += statuses.Add;
         transport.OnGet = () =>
         {
-            Assert.Equal(DeviceStatusType.Opening, session.Status);
+            Assert.Equal(DeviceStatusType.Opening, statuses.Last());
             Assert.Equal(1, transport.Opens);
             Assert.Equal(0, transport.Closes);
             if (transport.Reads == 2) transport.ReadTimesOut = false;
@@ -79,11 +79,13 @@ public sealed class LocalCfwPortTests
         var config = Connection() with { RetryCount = 3 };
         var transport = new FakeTransport { ReadTimesOut = true, OnGet = cancellation.Cancel };
         await using var session = new LocalCfwPortSession(transport);
+        List<DeviceStatusType> statuses = [];
+        session.StatusChanged += statuses.Add;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.ExecuteAsync("Open", config, token: cancellation.Token));
 
         Assert.Equal(1, transport.Reads);
         Assert.Equal(1, transport.Closes);
-        Assert.Equal(DeviceStatusType.Closed, session.Status);
+        Assert.Equal(DeviceStatusType.Closed, statuses.Last());
         LocalCfwPortSession.EnsureNotLocallyOwned(config.PortName);
     }
 
@@ -96,20 +98,22 @@ public sealed class LocalCfwPortTests
         var config = Connection() with { Timeout = 4200 };
         var transport = new FakeTransport { Port = response, ReadTimesOut = timesOut };
         await using var session = new LocalCfwPortSession(transport);
-        transport.OnGet = () => Assert.Equal(DeviceStatusType.Opening, session.Status);
+        List<DeviceStatusType> statuses = [];
+        session.StatusChanged += statuses.Add;
+        transport.OnGet = () => Assert.Equal(DeviceStatusType.Opening, statuses.Last());
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteAsync("Open", config));
         Assert.Contains(timesOut ? "NOW 孔位回包超时" : "NOW 返回无效孔位", error.Message);
         Assert.Equal(4200, transport.ReadTimeout);
         Assert.Equal(config.RetryCount + 1, transport.Reads);
         Assert.Equal(1, transport.Opens);
         Assert.Equal(1, transport.Closes);
-        Assert.Equal(DeviceStatusType.Closed, session.Status);
+        Assert.Equal(DeviceStatusType.Closed, statuses.Last());
         LocalCfwPortSession.EnsureNotLocallyOwned(config.PortName);
 
         transport.ReadTimesOut = false;
         transport.Port = 4;
         Assert.Equal(4, await session.ExecuteAsync("Open", config));
-        Assert.Equal(DeviceStatusType.Opened, session.Status);
+        Assert.Equal(DeviceStatusType.Opened, statuses.Last());
         Assert.Equal(0, transport.Sets);
     }
 
@@ -171,6 +175,8 @@ public sealed class LocalCfwPortTests
     {
         var native = new FakeTransport();
         await using var session = new LocalCfwPortSession(native);
+        List<DeviceStatusType> statuses = [];
+        session.StatusChanged += statuses.Add;
         var config = Connection() with { Ports = ports, BaudRate = 19200, Timeout = 7000 };
         Assert.Equal(target, await session.ExecuteAsync("SetPort", config, target, true));
         Assert.Equal(config, native.Connection);
@@ -182,7 +188,7 @@ public sealed class LocalCfwPortTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => session.ExecuteAsync("SetPort", config, ports));
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteAsync("GetPort", config with { BaudRate = 9600 }));
         await session.ExecuteAsync("Close", config);
-        Assert.Equal(DeviceStatusType.Closed, session.Status);
+        Assert.Equal(DeviceStatusType.Closed, statuses.Last());
         Assert.Equal(1, native.Closes);
     }
 
@@ -191,12 +197,14 @@ public sealed class LocalCfwPortTests
     {
         var native = new FakeTransport { ReadOverride = 2 };
         await using var session = new LocalCfwPortSession(native);
+        List<DeviceStatusType> statuses = [];
+        session.StatusChanged += statuses.Add;
         var config = Connection();
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteAsync("SetPort", config, 4, true));
         Assert.Contains("实际孔位 2", error.Message);
         Assert.Equal(config.RetryCount + 1, native.Sets);
         Assert.Equal(config.RetryCount + 2, native.Reads);
-        Assert.Equal(DeviceStatusType.Opened, session.Status);
+        Assert.Equal(DeviceStatusType.Opened, statuses.Last());
         native.ReadOverride = null;
         Assert.Equal(4, await session.ExecuteAsync("SetPort", config, 4));
         native.ReadTimesOut = true;
@@ -209,6 +217,8 @@ public sealed class LocalCfwPortTests
         var config = Connection();
         var native = new FakeTransport { FailOpen = true };
         await using var first = new LocalCfwPortSession(native);
+        List<DeviceStatusType> statuses = [];
+        first.StatusChanged += statuses.Add;
         await using var second = new LocalCfwPortSession(new FakeTransport());
         await Assert.ThrowsAsync<InvalidOperationException>(() => first.ExecuteAsync("Open", config));
         Assert.Null(first.Endpoint);
@@ -217,7 +227,7 @@ public sealed class LocalCfwPortTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => first.ExecuteAsync("Open", config));
         await second.ExecuteAsync("Close", config);
         await first.ExecuteAsync("Open", config);
-        Assert.Equal(DeviceStatusType.Opened, first.Status);
+        Assert.Equal(DeviceStatusType.Opened, statuses.Last());
     }
 
     [Fact]
@@ -241,7 +251,7 @@ public sealed class LocalCfwPortTests
         try
         {
             await session.ExecuteAsync("Open", config);
-            Assert.Equal(DeviceStatusType.Opened, session.Status);
+            Assert.Equal(DeviceStatusType.Opened, observed.Last());
             Assert.Equal(config.PortName, session.Endpoint);
             Assert.Equal(1, native.Opens);
             Assert.Throws<InvalidOperationException>(() => LocalCfwPortSession.EnsureNotLocallyOwned(config.PortName));
@@ -272,6 +282,8 @@ public sealed class LocalCfwPortTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var native = new FakeTransport { FailSet = failSet, OnSet = () => { entered.TrySetResult(); release.Wait(); } };
         await using var session = new LocalCfwPortSession(native);
+        List<DeviceStatusType> statuses = [];
+        session.StatusChanged += statuses.Add;
         var config = Connection() with { RetryCount = 0 };
         using var cancellation = new CancellationTokenSource();
         Task<int?> move = session.ExecuteAsync("SetPort", config, 3, true, cancellation.Token);
@@ -288,7 +300,7 @@ public sealed class LocalCfwPortTests
             await close;
             Assert.Equal(1, native.Reads);
             Assert.Equal(1, native.Closes);
-            Assert.Equal(DeviceStatusType.Closed, session.Status);
+            Assert.Equal(DeviceStatusType.Closed, statuses.Last());
         }
         finally { release.Set(); }
     }
@@ -299,6 +311,8 @@ public sealed class LocalCfwPortTests
         using var cancellation = new CancellationTokenSource();
         var native = new FakeTransport();
         await using var session = new LocalCfwPortSession(native);
+        List<DeviceStatusType> statuses = [];
+        session.StatusChanged += statuses.Add;
         var config = Connection() with { RetryCount = 0 };
         await session.ExecuteAsync("Open", config);
         native.ReadTimesOut = true;
@@ -309,7 +323,7 @@ public sealed class LocalCfwPortTests
 
         Assert.Equal(1, native.Sets);
         Assert.Equal(2, native.Reads);
-        Assert.Equal(DeviceStatusType.Opened, session.Status);
+        Assert.Equal(DeviceStatusType.Opened, statuses.Last());
     }
 
     [Theory]
@@ -342,7 +356,7 @@ public sealed class LocalCfwPortTests
             if (!failClose)
             {
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => open);
-                Assert.Equal(DeviceStatusType.Closed, session.Status);
+                Assert.Equal(DeviceStatusType.Closed, statuses.Last());
                 Assert.Null(session.Endpoint);
                 await competing.ExecuteAsync("Open", config);
             }
@@ -396,6 +410,8 @@ public sealed class LocalCfwPortTests
         var config = Connection();
         var native = new FakeTransport { FailClose = true };
         await using var session = new LocalCfwPortSession(native);
+        List<DeviceStatusType> statuses = [];
+        session.StatusChanged += statuses.Add;
         await using var other = new LocalCfwPortSession(new FakeTransport());
         await session.ExecuteAsync("Open", config);
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteAsync("Close", config));
@@ -403,7 +419,7 @@ public sealed class LocalCfwPortTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => other.ExecuteAsync("Open", config));
         await session.DisposeAsync();
         Assert.Equal(1, native.Closes);
-        Assert.NotEqual(DeviceStatusType.Closed, session.Status);
+        Assert.NotEqual(DeviceStatusType.Closed, statuses.Last());
     }
 
     [Fact]

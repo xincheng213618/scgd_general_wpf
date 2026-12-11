@@ -225,15 +225,6 @@ namespace ColorVision.Copilot
             };
         }
 
-        public static CopilotAgentEvent Error(string text)
-        {
-            return new CopilotAgentEvent
-            {
-                Type = CopilotAgentEventType.Error,
-                Text = text ?? string.Empty,
-            };
-        }
-
         public static CopilotAgentEvent Completed()
         {
             return new CopilotAgentEvent

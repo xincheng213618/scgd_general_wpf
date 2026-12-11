@@ -930,7 +930,7 @@ public sealed class CopilotToolExecutionHookIntegrityTests
             CopilotToolExecutionHookPhase.AfterExecute,
             CopilotToolExecutionHookState.Failed,
             "tool_hook_failed");
-        Assert.DoesNotContain("fixed:0", CopilotFrameworkToolResultFormatter.Format(outcome), StringComparison.Ordinal);
+        Assert.DoesNotContain("fixed:0", CopilotToolResultTestFormatter.Format(outcome), StringComparison.Ordinal);
     }
 
     [Fact]

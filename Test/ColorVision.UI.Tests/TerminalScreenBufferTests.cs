@@ -13,7 +13,7 @@ public class TerminalScreenBufferTests
 
         buffer.Write("abc\r\nxyz");
 
-        Assert.Equal("abc\r\nxyz", buffer.Render());
+        Assert.Equal("abc\r\nxyz", RenderText(buffer));
         var (_, cursorRow, cursorColumn) = buffer.RenderLines();
         Assert.Equal((1, 3), (cursorRow, cursorColumn));
     }
@@ -25,7 +25,7 @@ public class TerminalScreenBufferTests
 
         buffer.Write("abc\bX");
 
-        Assert.Equal("abX", buffer.Render());
+        Assert.Equal("abX", RenderText(buffer));
         Assert.Equal(3, buffer.RenderLines().cursorCol);
     }
 
@@ -36,7 +36,7 @@ public class TerminalScreenBufferTests
 
         buffer.Write("abcdef\x1b[2DZZ");
 
-        Assert.Equal("abcdZZ", buffer.Render());
+        Assert.Equal("abcdZZ", RenderText(buffer));
         Assert.Equal(6, buffer.RenderLines().cursorCol);
     }
 
@@ -47,7 +47,7 @@ public class TerminalScreenBufferTests
 
         buffer.Write("line1\r\nline2\x1b[2J\x1b[Hhome");
 
-        Assert.Equal("home", buffer.Render());
+        Assert.Equal("home", RenderText(buffer));
         var (_, cursorRow, cursorColumn) = buffer.RenderLines();
         Assert.Equal((0, 4), (cursorRow, cursorColumn));
     }
@@ -103,7 +103,7 @@ public class TerminalScreenBufferTests
 
         buffer.Write("abcdef");
 
-        Assert.Equal("abcde\r\nf", buffer.Render());
+        Assert.Equal("abcde\r\nf", RenderText(buffer));
         var (_, cursorRow, cursorColumn) = buffer.RenderLines();
         Assert.Equal((1, 1), (cursorRow, cursorColumn));
     }
@@ -145,13 +145,13 @@ public class TerminalScreenBufferTests
         buffer.Write("first\r\nabcdefghijklmnopqrstuvwxyz0123456789\r\nCURSOR>");
 
         buffer.Resize(18, 6);
-        Assert.Equal("first\r\nabcdefghijklmnopqr\r\nstuvwxyz0123456789\r\nCURSOR>", buffer.Render());
+        Assert.Equal("first\r\nabcdefghijklmnopqr\r\nstuvwxyz0123456789\r\nCURSOR>", RenderText(buffer));
         Assert.Equal(3, buffer.RenderLines().cursorLine);
 
         // The next input from ConPTY uses the new physical position of the prompt.
         buffer.Write("\x1b[4;8Hsize\r\nSIZE18x6\r\nCURSOR>");
         buffer.Resize(40, 6);
-        Assert.Equal("first\r\nabcdefghijklmnopqrstuvwxyz0123456789\r\nCURSOR>size\r\nSIZE18x6\r\nCURSOR>", buffer.Render());
+        Assert.Equal("first\r\nabcdefghijklmnopqrstuvwxyz0123456789\r\nCURSOR>size\r\nSIZE18x6\r\nCURSOR>", RenderText(buffer));
         var (_, cursorRow, cursorColumn) = buffer.RenderLines();
         Assert.Equal((4, 7), (cursorRow, cursorColumn));
     }
@@ -163,7 +163,7 @@ public class TerminalScreenBufferTests
         buffer.Write("ab  \x1b[31m中\x1b[0mcdx");
 
         buffer.Resize(5, 3);
-        Assert.Equal("ab  \r\n中cdx\r\n", buffer.Render());
+        Assert.Equal("ab  \r\n中cdx\r\n", RenderText(buffer));
         var (lines, _, _) = buffer.RenderLines();
         Assert.True(lines[0].IsWrapped);
         Assert.Equal(2, lines[1].Cells[0].Fg);
@@ -171,7 +171,7 @@ public class TerminalScreenBufferTests
 
         buffer.Write("!");
         buffer.Resize(8, 3);
-        Assert.Equal("ab  中cd\r\nx!", buffer.Render());
+        Assert.Equal("ab  中cd\r\nx!", RenderText(buffer));
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public class TerminalScreenBufferTests
         buffer.Write("\x1b[2;1Hsize\r\nSIZE18x6\r\nCURSOR>");
 
         buffer.Resize(40, 6);
-        Assert.Equal("CURSOR>123456789absize\r\nSIZE18x6\r\nCURSOR>", buffer.Render());
+        Assert.Equal("CURSOR>123456789absize\r\nSIZE18x6\r\nCURSOR>", RenderText(buffer));
         Assert.Equal(2, buffer.RenderLines().cursorLine);
     }
 
@@ -214,11 +214,11 @@ public class TerminalScreenBufferTests
         buffer.Write(primaryText + "\x1b[?1049halt output");
 
         buffer.Resize(5, 2);
-        Assert.Equal("alt o", buffer.Render());
+        Assert.Equal("alt o", RenderText(buffer));
         buffer.Resize(20, 4);
         buffer.Write("\x1b[?1049l!");
 
-        Assert.Equal(primaryText + "!", buffer.Render());
+        Assert.Equal(primaryText + "!", RenderText(buffer));
         var (_, cursorRow, cursorColumn) = buffer.RenderLines();
         Assert.Equal((2, 8), (cursorRow, cursorColumn));
     }
@@ -253,17 +253,17 @@ public class TerminalScreenBufferTests
         Assert.True(buffer.ApplicationCursorKeys);
         Assert.True(buffer.BracketedPaste);
         Assert.True(buffer.Win32InputMode);
-        Assert.Equal("two\r\nthree", buffer.Render());
+        Assert.Equal("two\r\nthree", RenderText(buffer));
 
         buffer.Write("\x1b[?1049l!");
         Assert.False(buffer.IsAlternateScreen);
-        Assert.Equal("history\r\nabove\r\nmain!", buffer.Render());
+        Assert.Equal("history\r\nabove\r\nmain!", RenderText(buffer));
 
         buffer.Write("\x1b" + "c");
         Assert.False(buffer.ApplicationCursorKeys);
         Assert.False(buffer.BracketedPaste);
         Assert.False(buffer.Win32InputMode);
-        Assert.Equal("", buffer.Render());
+        Assert.Equal("", RenderText(buffer));
     }
 
     [Fact]
@@ -275,7 +275,7 @@ public class TerminalScreenBufferTests
         buffer.Write("0lqqk\x1b(B\r\n");
         buffer.Write("\x1b)0\x0e" + "x\u001b7\x0f" + "a\u001b8" + "q\x0f" + "x");
 
-        Assert.Equal("┌──┐\r\n│─x", buffer.Render());
+        Assert.Equal("┌──┐\r\n│─x", RenderText(buffer));
     }
 
     [Fact]
@@ -283,10 +283,10 @@ public class TerminalScreenBufferTests
     {
         var buffer = new TerminalScreenBuffer(14, 2);
         buffer.Write("\x1b[3g\x1b[4G\x1bH\x1b[8G\x1bH\rX\tA\x1b[1IB\x1b[2ZC");
-        Assert.Equal("X  C   B", buffer.Render());
+        Assert.Equal("X  C   B", RenderText(buffer));
 
         buffer.Write("\r\x1b[4G\x1b[0g\r\tD");
-        Assert.Equal("X  C   D", buffer.Render());
+        Assert.Equal("X  C   D", RenderText(buffer));
     }
 
     [Fact]
@@ -294,10 +294,10 @@ public class TerminalScreenBufferTests
     {
         var buffer = new TerminalScreenBuffer(12, 4);
         buffer.Write("head\r\none\r\ntwo\r\nfoot\x1b[2;3r\x1b[3;1H\nnew");
-        Assert.Equal("head\r\ntwo\r\nnew\r\nfoot", buffer.Render());
+        Assert.Equal("head\r\ntwo\r\nnew\r\nfoot", RenderText(buffer));
 
         buffer.Write("\x1b[2;1H\x1bM");
-        Assert.Equal("head\r\n\r\ntwo\r\nfoot", buffer.Render());
+        Assert.Equal("head\r\n\r\ntwo\r\nfoot", RenderText(buffer));
     }
 
     [Fact]
@@ -310,7 +310,7 @@ public class TerminalScreenBufferTests
         buffer.Write("one\r\ntwo\x1b[c\x1b[5n\x1b[6n");
 
         Assert.Equal(new[] { "\x1b[?1;2c", "\x1b[0n", "\x1b[2;4R" }, responses);
-        Assert.Equal("one\r\ntwo", buffer.Render());
+        Assert.Equal("one\r\ntwo", RenderText(buffer));
     }
 
     [Fact]
@@ -333,7 +333,7 @@ public class TerminalScreenBufferTests
         Assert.Equal("😀Z", selection.ToString());
 
         buffer.Write("\x1b[2GX");
-        Assert.Equal(" Xe\u0301😀Z", buffer.Render());
+        Assert.Equal(" Xe\u0301😀Z", RenderText(buffer));
     }
 
     [Theory]
@@ -393,7 +393,7 @@ public class TerminalScreenBufferTests
         Assert.Equal(600, buffer.ScrollbackDiscarded);
 
         buffer.Write("\x1b[3J");
-        Assert.Equal("line\r\nline", buffer.Render());
+        Assert.Equal("line\r\nline", RenderText(buffer));
         Assert.Equal("first", original[0].Text);
         Assert.Equal("second", original[1].Text);
         Assert.Equal("line", fullHistory[0].Text);
@@ -419,4 +419,7 @@ public class TerminalScreenBufferTests
         Assert.Equal(2, cursorColumn);
         Assert.True(buffer.BracketedPaste);
     }
+
+    private static string RenderText(TerminalScreenBuffer buffer)
+        => string.Join("\r\n", buffer.RenderLines().lines.Select(line => line.Text));
 }

@@ -78,9 +78,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             _ = checked((long)Width * Height * Channels * (RawBpp / 8));
         }
 
-        internal void Save(string filePath, bool canReplay)
-            => CVFileMetadata.SetProperties(filePath, CreateProperties(canReplay));
-
         internal ColorCalibrationSnapshot? UpdateRawFile(string path, bool canReplay, CVImageFlipMode? savedRawFlip = null)
         {
             ColorCalibrationSnapshot? previous = null;

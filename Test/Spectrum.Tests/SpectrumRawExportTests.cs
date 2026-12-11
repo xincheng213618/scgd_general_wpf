@@ -24,7 +24,7 @@ public sealed class SpectrumRawExportTests
             values[577] = -0.12345679f;
             values[578] = 0.9876543f;
             COLOR_PARA data = new() { fPL = values, fSpect1 = 380, fSpect2 = 780, fInterval = 0.1f, fPlambda = 10, fx = 0.3127f, fy = 0.329f };
-            var plugin = new PluginResult(data);
+            var plugin = new PluginResult(new SprectrumModel { Id = 1, ColorParam = data });
             var engine = new EngineResult(data);
             Assert.Equal(401, plugin.SpectralDatas.Count);
             foreach (var record in new[] { plugin.CreateRawExportRecord(false), engine.CreateRawExportRecord(false) })
@@ -81,7 +81,7 @@ public sealed class SpectrumRawExportTests
         try
         {
             COLOR_PARA data = new() { fPL = [-0.2f, 0.5f, 1], fSpect1 = 0, fSpect2 = 0, fInterval = 0 };
-            var plugin = new PluginResult(data);
+            var plugin = new PluginResult(new SprectrumModel { Id = 1, ColorParam = data });
             var engine = new EngineResult(data);
             plugin.Gen(); engine.Gen(); // Re-rendering must preserve original provenance.
             foreach (var record in new[] { plugin.CreateRawExportRecord(false), engine.CreateRawExportRecord(false) })
@@ -223,7 +223,7 @@ public sealed class SpectrumRawExportTests
         {
             const string original = "{\"Parameters\":{\"Voltage\":4.2,\"Current\":20,\"IntegralTime\":100},\"StepDetailsJson\":\"{\\\"EqeVoltage\\\":4.2,\\\"EqeCurrentMA\\\":20,\\\"ActualIntTime\\\":120}\",\"StoredParameters\":\"{\\\"V\\\":4.2,\\\"I\\\":20,\\\"Average\\\":3}\"}";
             COLOR_PARA data = new() { fPL = [1, 0.5f], fSpect1 = 500, fSpect2 = 501, fInterval = 1 };
-            var plugin = new PluginResult(data) { AcquisitionFluxMode = eqe, AcquisitionParametersJson = original };
+            var plugin = new PluginResult(new SprectrumModel { Id = 1, ColorParam = data }) { AcquisitionFluxMode = eqe, AcquisitionParametersJson = original };
             var engine = new EngineResult(data) { AcquisitionFluxMode = eqe, AcquisitionParametersJson = original };
             foreach (var record in new[] { plugin.CreateRawExportRecord(!eqe), engine.CreateRawExportRecord(!eqe) })
             {

@@ -28,7 +28,7 @@ public sealed class CopilotUnicodeFileReadTests : IDisposable
         };
 
         var result = await new CopilotReadLocalFileTool().ExecuteAsync(request, new CopilotAgentToolInput { Path = "capture.log" }, CancellationToken.None);
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "SUMMARY", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "SUMMARY", null, CancellationToken.None);
 
         Assert.True(result.Success, result.ErrorMessage);
         Assert.Contains("设备=相机🔬", result.Content);
@@ -47,7 +47,7 @@ public sealed class CopilotUnicodeFileReadTests : IDisposable
         var path = Path.Combine(_directory.FullName, "preview.log");
         await File.WriteAllTextAsync(path, source, GetEncoding("utf8"));
 
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "xxxx", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "xxxx", null, CancellationToken.None);
 
         Assert.True(search.Success, search.ErrorMessage);
         var match = Assert.Single(search.Matches);

@@ -219,7 +219,7 @@ public sealed class LocalFileCalibrationPersistenceTests
             Width = width, Height = height, BitsPerChannel = 8, Channels = channels,
             SensorRoi = new ImageSensorRoi(2, 3, width, height), Exposure = source.Exp
         };
-        CameraFileMetadata.Save(sourcePath, CameraFileMetadata.AcquisitionKind, acquisition);
+        CameraFileTestData.WriteAcquisition(sourcePath, acquisition);
         byte[] sourceBytes = File.ReadAllBytes(sourcePath);
         string calibrationPath = fixture.GetPath("color.json");
         string calibration = channels == 1 ? "\"a\":1" : "\"a\":1,\"e\":1,\"i\":1,\"Gain_x\":1,\"Gain_y\":1,\"Gain_z\":1";
@@ -315,7 +315,8 @@ public sealed class LocalFileCalibrationPersistenceTests
         identity.CalibrationType = (int)CalibrationType.LumFourColor;
         identity.InterleavedBgr = 0;
         identity.Coefficients[0] = identity.Coefficients[4] = identity.Coefficients[8] = 1;
-        ColorCalibrationSnapshot.Create(identity, 2, 2, depth, raw.Exp, "original").Save(sourcePath, sourceCanReplay);
+        CameraFileTestData.WriteCalibration(sourcePath,
+            ColorCalibrationSnapshot.Create(identity, 2, 2, depth, raw.Exp, "original"), sourceCanReplay);
         using LocalFlowFrame loaded = LocalFrameFileService.Load(sourcePath);
         using LocalFlowFrame frame = LocalFrameFileService.Load(sourcePath);
         Assert.True(frame.ColorCalibration!.InterleavedBgr);
@@ -376,7 +377,7 @@ public sealed class LocalFileCalibrationPersistenceTests
         transform.Channels = 1;
         transform.Kind = 2;
         transform.Coefficients[0] = 2;
-        ColorCalibrationSnapshot.Create(transform, source.Cols, source.Rows, source.Bpp, source.Exp, "historical").Save(sourcePath, true);
+        CameraFileTestData.WriteCalibration(sourcePath, ColorCalibrationSnapshot.Create(transform, source.Cols, source.Rows, source.Bpp, source.Exp, "historical"), true);
         byte[] sourceBytes = File.ReadAllBytes(sourcePath);
 
         using LocalFlowFrame loaded = LocalFrameFileService.Load(sourcePath);

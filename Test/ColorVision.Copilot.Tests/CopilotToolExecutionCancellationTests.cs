@@ -117,7 +117,7 @@ public sealed class CopilotToolExecutionCancellationTests
             Assert.Equal(CopilotToolFailureKind.OutcomeUnknown, outcome.Result.FailureKind);
             Assert.Equal(CopilotToolFailureCode.OutcomeUnknown, outcome.Result.FailureCode);
             Assert.False(outcome.Execution.RetryEligible);
-            using var payload = JsonDocument.Parse(CopilotFrameworkToolResultFormatter.Format(outcome));
+            using var payload = JsonDocument.Parse(CopilotToolResultTestFormatter.Format(outcome));
             Assert.Equal("outcome_unknown", payload.RootElement.GetProperty("failure_kind").GetString());
             Assert.Equal(CopilotToolFailureCode.OutcomeUnknown, payload.RootElement.GetProperty("failure_code").GetString());
             Assert.False(payload.RootElement.GetProperty("retry_allowed").GetBoolean());

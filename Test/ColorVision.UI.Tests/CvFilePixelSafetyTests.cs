@@ -288,7 +288,7 @@ public sealed class CvFilePixelSafetyTests
                 Data = Enumerable.Range(0, cie ? 24 : 12).Select(value => (byte)value).ToArray(),
             };
             Assert.True(CVFileUtil.WriteCIEFile(path, image));
-            CameraFileMetadata.Save(path, CameraFileMetadata.AcquisitionKind, new ImageAcquisitionRecord { NdPort = 17 });
+            CameraFileTestData.WriteAcquisition(path, new ImageAcquisitionRecord { NdPort = 17 });
             if (calibrationOnly)
                 CVFileMetadata.SetProperty(path, ColorCalibrationSnapshot.PropertyKind, 1, "{invalid"u8.ToArray());
             else

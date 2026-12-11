@@ -144,7 +144,8 @@ public sealed class ArvrSqliteCleanupProviderTests
             var pair = Assert.Single(store.QueryCombinedRecords(query).Rows);
             Assert.Equal(2, pair.FlowCount);
             Assert.Equal(3_000, pair.FlowRunTimeMilliseconds);
-            Assert.Equal([leftStepId, rightStepId], store.QueryFlowDetails(pair).Select(step => step.Id));
+            Assert.Equal(leftStepId, Assert.Single(store.QueryFlowDetails(pair.Left)).Id);
+            Assert.Equal(rightStepId, Assert.Single(store.QueryFlowDetails(pair.Right)).Id);
             var single = store.QueryDashboard(query, ResultStatisticsPeriodMode.Day, retainedDay.AddHours(13), includeTrend: true).Summary;
             Assert.Equal(2, single.TotalCount);
             Assert.Equal(1_500, single.AverageFlowRunTimeMilliseconds);

@@ -94,16 +94,6 @@ namespace ColorVision.Copilot
             }
         }
 
-        public bool AllowsUnattendedProtectedActions
-        {
-            get
-            {
-                lock (_syncRoot)
-                    return IsGrantCurrentNoLock(DateTimeOffset.UtcNow)
-                        && !string.IsNullOrWhiteSpace(_grant!.TaskId);
-            }
-        }
-
         internal void PrepareFullAccess(
             string conversationId,
             string workspacePath,

@@ -52,10 +52,6 @@ public sealed class RgbCrossProcessConfig : ProcessConfigBase<RgbCrossRecipeConf
 public sealed class RgbCrossProcess : ProcessWithRecipeBase<RgbCrossProcessConfig, RgbCrossRecipeConfig>
 {
     private static readonly ConditionalWeakTable<ImageView, List<DrawingVisual>> Overlays = new();
-    private readonly IRgbCrossBatchResults batchResults;
-    public RgbCrossProcess() : this(new RgbCrossBatchResults()) { }
-    internal RgbCrossProcess(IRgbCrossBatchResults batchResults) => this.batchResults = batchResults;
-
 
     public override async Task<bool> Execute(IProcessExecutionContext ctx)
     {
@@ -67,7 +63,7 @@ public sealed class RgbCrossProcess : ProcessWithRecipeBase<RgbCrossProcessConfi
         {
             RecipeBase? judgment = Config.RecipeConfig.EnableJudgment ? Config.RecipeConfig.EdgeSeparation
                 ?? throw new InvalidDataException("启用判定时必须配置 Recipe。") : null;
-            RgbCrossBatchInput batchInput = batchResults.Resolve(ctx);
+            RgbCrossBatchInput batchInput = RgbCrossBatchResults.Resolve(ctx);
             string path = batchInput.JsonFile;
             string imagePath = batchInput.ImageFile;
             byte[] bytes;

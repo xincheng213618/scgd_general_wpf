@@ -319,7 +319,7 @@ public sealed class CVRawManualCieCalculatorTests
         {
             Assert.True(CVFileUtil.WriteCVRaw(path, raw));
             var previous = expected.Snapshot with { InterleavedBgr = false, AppliedRawFlip = CVImageFlipMode.X };
-            previous.Save(path, canReplay: false);
+            CameraFileTestData.WriteCalibration(path, previous, canReplay: false);
 
             using CVCIEFile fileInput = CVFileUtil.OpenLocalCVFile(path);
             var result = CVRawManualCieCalculator.CalculateAndSave(path, fileInput, config);

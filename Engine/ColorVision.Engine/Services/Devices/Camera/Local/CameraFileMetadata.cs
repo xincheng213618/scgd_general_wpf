@@ -16,9 +16,6 @@ internal static class CameraFileMetadata
     internal const string ProvenanceKind = "colorvision.calibration.provenance";
     private static readonly log4net.ILog Log = log4net.LogManager.GetLogger(typeof(CameraFileMetadata));
 
-    internal static void Save<T>(string path, string kind, T record)
-        => CVFileMetadata.SetProperty(path, kind, 1, Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(record)));
-
     internal static CVFileProperty CreateProperty<T>(T record)
         => new(1, Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(record)));
 

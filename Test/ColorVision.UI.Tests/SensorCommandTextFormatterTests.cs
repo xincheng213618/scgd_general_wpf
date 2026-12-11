@@ -80,7 +80,8 @@ public class SensorCommandTextFormatterTests
     [Fact]
     public void TryHexToBracketTextConvertsSampleBackToReadableText()
     {
-        bool success = SensorCommandTextFormatter.TryHexToBracketText("02 FF 30 30 30 45 50 47 2C 31 2C 50 4F 57 45 52 2C 4F 46 46 03", out string bracketText);
+        bool success = SensorCommandTextFormatter.TryHexToBracketText(
+            "02 FF 30 30 30 45 50 47 2C 31 2C 50 4F 57 45 52 2C 4F 46 46 03", useControlNames: false, out string bracketText);
 
         Assert.True(success);
         Assert.Equal("[02][FF]000EPG,1,POWER,OFF[03]", bracketText);
@@ -96,11 +97,13 @@ public class SensorCommandTextFormatterTests
     }
 
     [Fact]
-    public void NormalizeHexAcceptsCompactHex()
+    public void ReadableCommandRoundTripsCompactHex()
     {
-        string hex = SensorCommandTextFormatter.NormalizeHex("02FF3030");
+        var command = new SensorCommand(new ModDetailModel { ValueA = "02FF3030,,Hex,1000/0,0" });
+        string echo = command.RequestReadableText;
 
-        Assert.Equal("02 FF 30 30", hex);
+        Assert.Equal("[STX][FF]00", echo);
+        Assert.Equal("02 FF 30 30", SensorCommandTextFormatter.EditableEchoToHex(echo, SensorCmdType.Hex));
     }
 
     [Fact]

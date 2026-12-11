@@ -12,7 +12,7 @@ public sealed class CopilotAgentEventProtocolTests
             CopilotAgentEvent.ReasoningDelta(" "),
             CopilotAgentEvent.AnswerDelta(" "),
             CopilotAgentEvent.AnswerReset(),
-            CopilotAgentEvent.Error("Provider failed."),
+            new CopilotAgentEvent { Type = CopilotAgentEventType.Error, Text = "Provider failed." },
             CopilotAgentEvent.Completed(),
             CopilotAgentEvent.CheckpointReady(),
         ];

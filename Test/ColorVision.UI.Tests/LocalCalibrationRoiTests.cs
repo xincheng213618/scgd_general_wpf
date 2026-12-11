@@ -94,7 +94,7 @@ public class LocalCalibrationRoiTests
             {
                 using var cie = new CVCIEFile { Version = 2, FileExtType = CVType.CIE, Cols = width, Rows = height, Bpp = 32, Channels = 1, Exp = [10], Data = new byte[width * height * sizeof(float)] };
                 Assert.True(CVFileUtil.WriteCIEFile(path, cie));
-                if (cropped.HasValue) CameraFileMetadata.Save(path, CameraFileMetadata.AcquisitionKind, acquisition);
+                if (cropped.HasValue) CameraFileTestData.WriteAcquisition(path, acquisition);
             }
             else
             {
@@ -108,7 +108,7 @@ public class LocalCalibrationRoiTests
                 using (LocalFlowFrameLease lease = source.Acquire()) Marshal.Copy(raw, 0, lease.RawPointer, raw.Length);
                 LocalFrameFileService.SaveCapture(source, path);
             }
-            if (!cropped.HasValue) CameraFileMetadata.Save(path, CameraFileMetadata.AcquisitionKind, new { Width = width, Height = height });
+            if (!cropped.HasValue) CameraFileTestData.WriteAcquisition(path, new { Width = width, Height = height });
 
             using LocalFlowFrame frame = LocalFrameFileService.Load(path, [10], 1);
             Assert.Equal(cropped.HasValue ? acquisition.SensorRoi : null, frame.Metadata.Acquisition!.SensorRoi);

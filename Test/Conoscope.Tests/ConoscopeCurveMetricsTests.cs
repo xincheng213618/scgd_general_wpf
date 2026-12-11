@@ -86,7 +86,7 @@ public sealed class ConoscopeCurveMetricsTests
     public void FwhmIsLimitedToLuminanceIncidenceCurves(string axis, string channel, string unit, bool supported)
     {
         var snapshot = new ConoscopeCurveSnapshot("test", "source", "VA60", "Polar", "cut", "deg", channel, unit,
-            [-1, 0, 1], [0, 1, 0], "", axis);
+            [-1, 0, 1], [0, 1, 0], DateTimeOffset.UnixEpoch, string.Empty, axisKey: axis);
         Assert.Equal(supported, ConoscopeCurveMetrics.SupportsFwhm(snapshot));
     }
 }

@@ -216,7 +216,7 @@ public sealed class CopilotBackgroundShellCompletionObservationTests
                 var published = Assert.Single(events, item => item.Type == CopilotAgentEventType.ToolResult);
                 Assert.Equal(evidence, Assert.Single(Assert.IsType<CopilotToolResult>(published.ToolResult).BackgroundShellCommands));
                 Assert.Equal(outcome.FormattedModelResult, published.ModelToolResult);
-                Assert.Equal(published.ModelToolResult, CopilotFrameworkToolResultFormatter.Format(outcome, tokenLimit));
+                Assert.Equal(published.ModelToolResult, CopilotToolResultTestFormatter.Format(outcome, tokenLimit));
                 Assert.Null(outcome.ToolOutputArchive);
                 CopilotAgentEventProtocol.Validate(published);
                 Assert.True(CopilotTokenEstimator.EstimateTextWeight(published.ModelToolResult)

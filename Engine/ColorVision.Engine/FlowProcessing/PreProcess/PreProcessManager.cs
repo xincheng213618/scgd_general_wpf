@@ -637,10 +637,5 @@ namespace ColorVision.Engine.FlowProcessing.PreProcess
                 return Properties.Resources.Flow_PreprocessFailedCancelled;
             }
         }
-
-        public static string GetProcessDisplayName(IPreProcessor processor)
-        {
-            return PreProcessMetadata.FromProcess(processor).DisplayName;
-        }
     }
 }

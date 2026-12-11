@@ -20,7 +20,7 @@ public sealed class CopilotOpenAiRequestPolicyTests
         using var document = await CaptureRequestAsync(profile, handler);
         var root = document.RootElement;
         Assert.Equal(new Uri(endpoint.TrimEnd('/')), handler.LastRequestUri);
-        Assert.Equal(handler.LastRequestUri, CopilotProviderEndpoint.Validate(endpoint, profile.ProviderType, false).Endpoint);
+        Assert.Equal(handler.LastRequestUri, CopilotProviderEndpoint.Validate(profile).Endpoint);
         Assert.Equal(4_096, root.GetProperty("max_output_tokens").GetInt32());
         Assert.Equal(effort, root.GetProperty("reasoning").GetProperty("effort").GetString());
         Assert.False(root.GetProperty("store").GetBoolean());

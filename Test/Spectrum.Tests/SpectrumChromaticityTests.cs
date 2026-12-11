@@ -1,4 +1,5 @@
 ﻿using cvColorVision;
+using Spectrum.Data;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
@@ -74,7 +75,7 @@ public sealed class SpectrumChromaticityTests
     public async Task BothClientsAbiAndBothCsvModesAgree(double x, double y)
     {
         COLOR_PARA data = new() { fx = (float)x, fy = (float)y, fPL = [1, 1], fSpect1 = 500, fSpect2 = 501, fInterval = 1 };
-        var plugin = new PluginResult(data);
+        var plugin = new PluginResult(new SprectrumModel { Id = 1, ColorParam = data });
         var previousConfig = ColorVision.UI.ConfigService.Instance;
         EngineResult engine;
         ColorVision.UI.ConfigService.SetInstance(new ColorVision.UI.ConfigHandler { IsAutoSave = false });

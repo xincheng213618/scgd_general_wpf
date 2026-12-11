@@ -371,7 +371,8 @@ public sealed class LocalPoiTemplateStorageTests
                 menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
                 Assert.Equal(Visibility.Collapsed, entries["PoiTemplateSave"].Visibility);
                 selector.SelectedValue = Assert.Single(TemplatePoi.Params).Value;
-                Assert.True(PoiImageViewComponent.TryGetSelectedTemplate(view, out var selected));
+                var selected = Assert.IsType<PoiParam>(view.Config.GetProperties<PoiParam>(PoiImageViewComponent.SelectedTemplateRuntimeKey));
+                Assert.Same(selector.SelectedValue, selected);
                 Assert.Equal(value.Id, selected.Id);
                 Assert.Equal(2, view.EditorContext.DrawingVisualLists.Count);
                 menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
@@ -484,7 +485,8 @@ public sealed class LocalPoiTemplateStorageTests
                 var selector = view.ToolBarAl.Items.OfType<ComboBox>().Single(x => x.Name == "PoiTemplateSelector");
                 selector.SelectedValue = Assert.Single(TemplatePoi.Params).Value;
 
-                Assert.True(PoiImageViewComponent.TryGetSelectedTemplate(view, out var selected));
+                var selected = Assert.IsType<PoiParam>(view.Config.GetProperties<PoiParam>(PoiImageViewComponent.SelectedTemplateRuntimeKey));
+                Assert.Same(selector.SelectedValue, selected);
                 Assert.Equal(template.PoiPoints.Count, selected.PoiPoints.Count);
                 Assert.Collection(view.EditorContext.DrawingVisualLists.Select(drawing => Assert.IsType<PoiPoint>(drawing.BaseAttribute.Tag)),
                     point => Assert.Equal(("PointInt1", PoiShape.Circle, 0d, 0d), (point.Name, point.PointType, point.PixX, point.PixY)),

@@ -300,7 +300,7 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
-        public async Task EnsurePackagesAvailableAsync_DeduplicatesDuplicateRequests()
+        public async Task PreparePackagesAsync_DeduplicatesDuplicateRequests()
         {
             var client = new FakeMarketplacePackageClient
             {
@@ -318,23 +318,23 @@ namespace ColorVision.UI.Tests
             var ui = new FakeMarketplacePackageUi(_downloadDirectory);
             var service = CreateService(client, downloader, installer, ui);
 
-            IReadOnlyList<string> paths = await service.EnsurePackagesAvailableAsync(
+            IReadOnlyList<MarketplacePreparedPackage> packages = await service.PreparePackagesAsync(
                 new[]
                 {
                     CreateRequest("PluginA", "1.0.0", "hash-a"),
                     CreateRequest("PluginA", "1.0.0", "hash-a"),
                     CreateRequest("PluginB", "2.0.0", "hash-b"),
                 },
-                showFailureDialog: false);
+                showFailureDialog: false, showDownloadWindow: true, cancellationToken: default);
 
             Assert.Equal(2, downloader.Invocations.Count);
-            Assert.Equal(2, paths.Count);
-            Assert.Contains(Path.Combine(_downloadDirectory, "PluginA-1.0.0.cvxp"), paths);
-            Assert.Contains(Path.Combine(_downloadDirectory, "PluginB-2.0.0.cvxp"), paths);
+            Assert.Equal(2, packages.Count);
+            Assert.Contains(packages, package => package.Path == Path.Combine(_downloadDirectory, "PluginA-1.0.0.cvxp"));
+            Assert.Contains(packages, package => package.Path == Path.Combine(_downloadDirectory, "PluginB-2.0.0.cvxp"));
         }
 
         [Fact]
-        public async Task EnsurePackagesAvailableAsync_CanPrefetchWithoutShowingDownloadWindow()
+        public async Task PreparePackagesAsync_CanPrefetchWithoutShowingDownloadWindow()
         {
             var client = new FakeMarketplacePackageClient();
             var downloader = new FakeMarketplacePackageDownloader();
@@ -342,12 +342,12 @@ namespace ColorVision.UI.Tests
             var ui = new FakeMarketplacePackageUi(_downloadDirectory);
             var service = CreateService(client, downloader, installer, ui);
 
-            IReadOnlyList<string> paths = await service.EnsurePackagesAvailableAsync(
+            IReadOnlyList<MarketplacePreparedPackage> packages = await service.PreparePackagesAsync(
                 new[] { CreateRequest("PluginA", "1.0.0") },
                 showFailureDialog: false,
-                showDownloadWindow: false);
+                showDownloadWindow: false, cancellationToken: default);
 
-            Assert.Single(paths);
+            Assert.Single(packages);
             Assert.Single(downloader.Invocations);
             Assert.Equal(0, ui.ShowDownloadWindowCalls);
         }
@@ -382,7 +382,7 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
-        public async Task EnsurePackagesAvailableAsync_CancelledBatchCancelsStartedDownloads()
+        public async Task PreparePackagesAsync_CancelledBatchCancelsStartedDownloads()
         {
             var client = new FakeMarketplacePackageClient();
             var downloader = new FakeMarketplacePackageDownloader
@@ -394,13 +394,13 @@ namespace ColorVision.UI.Tests
             var service = CreateService(client, downloader, installer, ui);
             using var cancellationTokenSource = new CancellationTokenSource();
 
-            Task<IReadOnlyList<string>> packagesTask = service.EnsurePackagesAvailableAsync(
+            Task<IReadOnlyList<MarketplacePreparedPackage>> packagesTask = service.PreparePackagesAsync(
                 new[]
                 {
                     CreateRequest("PluginA", "1.0.0"),
                     CreateRequest("PluginB", "2.0.0"),
                 },
-                showFailureDialog: false,
+                showFailureDialog: false, showDownloadWindow: true,
                 cancellationToken: cancellationTokenSource.Token);
 
             Assert.Equal(2, downloader.Invocations.Count);
@@ -413,7 +413,7 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
-        public async Task EnsurePackagesAvailableAsync_ReturnsSuccessfulPackagesWhenOneDownloadFails()
+        public async Task PreparePackagesAsync_ReturnsSuccessfulPackagesWhenOneDownloadFails()
         {
             var client = new FakeMarketplacePackageClient();
             var downloader = new FakeMarketplacePackageDownloader
@@ -431,16 +431,15 @@ namespace ColorVision.UI.Tests
             var ui = new FakeMarketplacePackageUi(_downloadDirectory);
             var service = CreateService(client, downloader, installer, ui);
 
-            IReadOnlyList<string> paths = await service.EnsurePackagesAvailableAsync(
+            IReadOnlyList<MarketplacePreparedPackage> packages = await service.PreparePackagesAsync(
                 new[]
                 {
                     CreateRequest("PluginA", "1.0.0"),
                     CreateRequest("PluginB", "2.0.0"),
                 },
-                showFailureDialog: false);
+                showFailureDialog: false, showDownloadWindow: true, cancellationToken: default);
 
-            Assert.Single(paths);
-            Assert.Equal(Path.Combine(_downloadDirectory, "PluginA-1.0.0.cvxp"), paths[0]);
+            Assert.Equal(Path.Combine(_downloadDirectory, "PluginA-1.0.0.cvxp"), Assert.Single(packages).Path);
             Assert.Equal(2, downloader.Invocations.Count);
             Assert.Empty(ui.Warnings);
             Assert.Empty(installer.InstallCalls);

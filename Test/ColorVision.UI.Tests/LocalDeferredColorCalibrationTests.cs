@@ -402,7 +402,7 @@ public sealed class LocalDeferredColorCalibrationTests
                 Assert.Equal(path, reopened.CvRawFilePath);
                 Assert.Equal(Measure(frame), Measure(execution.Frame));
             }
-            frame.ColorCalibration!.Save(path, canReplay: false);
+            CameraFileTestData.WriteCalibration(path, frame.ColorCalibration!, canReplay: false);
             using LocalFlowFrame invalid = LocalFrameFileService.Load(path);
             Assert.Throws<InvalidOperationException>(() => Measure(invalid));
             using LocalFlowFrame uncalibrated = CreateFrame(raw, CVImageFlipMode.None);

@@ -102,7 +102,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
         string path = Path.Combine(root, "calibrated.cvraw");
         using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(3, 2, 16, 3);
         Assert.True(CVFileUtil.WriteCVRaw(path, raw));
-        ColorCalibrationSnapshot.Create(RawColorTransformV1.Create(), 3, 2, 16, raw.Exp, "previous-file").Save(path, true);
+        CameraFileTestData.WriteCalibration(path, ColorCalibrationSnapshot.Create(RawColorTransformV1.Create(), 3, 2, 16, raw.Exp, "previous-file"), true);
         await OpenAsync(path);
         PoiMeasurementBuffer previous = WpfTestHost.Invoke(() =>
         {

@@ -155,7 +155,7 @@ public sealed class CalibrationEntryPointParityTests
 
             string path = Path.Combine(directory.FullName, "source.cvraw");
             Assert.True(CVFileUtil.WriteCVRaw(path, raw));
-            CameraFileMetadata.Save(path, CameraFileMetadata.AcquisitionKind, acquisition);
+            CameraFileTestData.WriteAcquisition(path, acquisition);
             var model = LocalFileCalibrationService.Calibrate(new(camera.Code, directory.FullName, path, "file-parity",
                 raw.Exp, template.Id, template.Name, files, cache, default, null));
             using var reopened = LocalFrameFileService.Load(Assert.IsType<string>(model.FileUrl));

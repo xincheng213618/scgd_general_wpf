@@ -249,11 +249,6 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
             return length > 0 && remainder[length] == ']' && TryParseBracketByte(remainder[..length].ToString(), out value);
         }
 
-        public static bool TryHexToBracketText(string? hexText, out string bracketText)
-        {
-            return TryHexToBracketText(hexText, useControlNames: false, out bracketText);
-        }
-
         public static bool TryHexToBracketText(string? hexText, bool useControlNames, out string bracketText)
         {
             bracketText = string.Empty;
@@ -304,11 +299,6 @@ namespace ColorVision.Engine.Services.Devices.Sensor.Templates
                 }
             }
             return builder.ToString();
-        }
-
-        public static string NormalizeHex(string? hexText)
-        {
-            return TryParseHexText(hexText, out List<byte> bytes) ? BytesToHex(bytes) : hexText?.Trim() ?? string.Empty;
         }
 
         private static void FlushTextBuffer(StringBuilder textBuffer, List<byte> bytes, Encoding encoding)

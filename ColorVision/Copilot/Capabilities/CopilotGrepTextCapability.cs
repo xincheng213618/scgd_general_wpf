@@ -130,47 +130,6 @@ namespace ColorVision.Copilot
             "啊",
         };
 
-        public static CopilotTextSearchResult Search(
-            IEnumerable<string> searchRootPaths,
-            string? query,
-            string? fallbackText,
-            CancellationToken cancellationToken)
-        {
-            return SearchWithinScope(
-                searchRootPaths,
-                searchRootPaths,
-                query,
-                fallbackText,
-                cancellationToken);
-        }
-
-        public static CopilotTextSearchResult SearchWithinScope(
-            IEnumerable<string> searchRootPaths,
-            IEnumerable<string> displayRootPaths,
-            string? query,
-            string? fallbackText,
-            CancellationToken cancellationToken)
-        {
-            return SearchWithinScope(
-                searchRootPaths,
-                displayRootPaths,
-                query,
-                fallbackText,
-                cursor: null,
-                cancellationToken);
-        }
-
-        public static CopilotTextSearchResult SearchWithinScope(
-            IEnumerable<string> searchRootPaths,
-            IEnumerable<string> displayRootPaths,
-            string? query,
-            string? fallbackText,
-            string? cursor,
-            CancellationToken cancellationToken)
-        {
-            return SearchWithinScope(searchRootPaths, displayRootPaths, query, fallbackText, cursor, new CopilotTextSearchOptions(), cancellationToken);
-        }
-
         public static CopilotTextSearchResult SearchWithinScope(
             IEnumerable<string> searchRootPaths,
             IEnumerable<string> displayRootPaths,

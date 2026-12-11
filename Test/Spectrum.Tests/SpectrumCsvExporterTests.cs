@@ -1,4 +1,5 @@
 using cvColorVision;
+using Spectrum.Data;
 using Spectrum.Models;
 using System.Globalization;
 using System.IO;
@@ -10,8 +11,7 @@ public sealed class SpectrumCsvExporterTests
     [Fact]
     public async Task NormalExportUsesNormalColumnsAndActualSpectrumPairs()
     {
-        ViewResultSpectrum result = CreateResult(500, 2, [0.25f, 0.5f, 1f]);
-        result.Id = 42;
+        ViewResultSpectrum result = CreateResult(500, 2, [0.25f, 0.5f, 1f], id: 42);
 
         string csv = await ExportTextAsync([result], isEqeMode: false);
         string[] lines = csv.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
@@ -103,9 +103,9 @@ public sealed class SpectrumCsvExporterTests
         first.SpectralDatas[4].Wavelength = 503.5;
         first.SpectralDatas[4].AbsoluteSpectrum = double.PositiveInfinity;
         first.SpectralDatas[4].RelativeSpectrum = BitConverter.Int64BitsToDouble(long.MinValue);
-        ViewResultSpectrum second = CreateResult(501, 2.5f, [0.25f, 0.5f]);
+        ViewResultSpectrum second = CreateResult(501, 2.5f, [0.25f, 0.5f], id: 2);
 
-        ViewResultSpectrum third = CreateResult(500, 2, [0.25f]);
+        ViewResultSpectrum third = CreateResult(500, 2, [0.25f], id: 3);
         third.SpectralDatas[0].Wavelength = 0;
 
         string[] rows = (await ExportTextAsync([first, second, third], isEqeMode: false))
@@ -177,9 +177,9 @@ public sealed class SpectrumCsvExporterTests
         }
     }
 
-    private static ViewResultSpectrum CreateResult(float start, float interval, float[] values)
+    private static ViewResultSpectrum CreateResult(float start, float interval, float[] values, int id = 1)
     {
-        return new ViewResultSpectrum(new COLOR_PARA
+        COLOR_PARA data = new()
         {
             fSpect1 = start,
             fSpect2 = start + interval * (values.Length - 1),
@@ -189,6 +189,7 @@ public sealed class SpectrumCsvExporterTests
             fPh = 100,
             fx = 0.25f,
             fy = 0.3f
-        });
+        };
+        return new ViewResultSpectrum(new SprectrumModel { Id = id, ColorParam = data });
     }
 }

@@ -7,12 +7,13 @@ namespace Conoscope.Tests;
 
 public class ConoscopeCurveSnapshotTests
 {
+    private static readonly DateTimeOffset CaptureTime = new(2026, 9, 12, 12, 30, 45, TimeSpan.FromHours(8));
+
     [Fact]
     public void CapturedArraysRemainDetachedAndCannotBeMutatedThroughPublicCollections()
     {
         double[] positions = { -0.5, 0, 0.5 };
         double[] values = { 10, 20, 30 };
-        var before = DateTimeOffset.UtcNow;
         ConoscopeCurveSnapshot snapshot = Create(positions, values);
         positions[0] = 90;
         values[1] = 999;
@@ -21,7 +22,7 @@ public class ConoscopeCurveSnapshotTests
         Assert.Equal(new[] { 10d, 20d, 30d }, snapshot.Values);
         Assert.Throws<NotSupportedException>(() => ((IList<double>)snapshot.Positions)[0] = 90);
         Assert.Throws<NotSupportedException>(() => ((IList<double>)snapshot.Values)[0] = 999);
-        Assert.InRange(snapshot.CapturedAtUtc, before, DateTimeOffset.UtcNow);
+        Assert.Equal(CaptureTime.ToUniversalTime(), snapshot.CapturedAtUtc);
         Assert.Equal(TimeSpan.Zero, snapshot.CapturedAtUtc.Offset);
     }
 
@@ -53,10 +54,10 @@ public class ConoscopeCurveSnapshotTests
     {
         ConoscopeCurveSnapshot horizontal = Create(new[] { 0d }, new[] { 1d }, axisKey: "hv-horizontal-deg");
         ConoscopeCurveSnapshot translated = new("Translated", "source", "VA60", "H/V", "V=0°",
-            "水平角度 (°)", "Y", "cd/m²", new[] { 0d }, new[] { 2d }, axisKey: "hv-horizontal-deg");
+            "水平角度 (°)", "Y", "cd/m²", new[] { 0d }, new[] { 2d }, CaptureTime, string.Empty, axisKey: "hv-horizontal-deg");
         ConoscopeCurveSnapshot vertical = Create(new[] { 0d }, new[] { 1d }, axisKey: "hv-vertical-deg");
         ConoscopeCurveSnapshot dimensionless = new("Ratio", "source", "VA60", "H/V", "V=0°",
-            horizontal.AxisLabel, "Contrast", "", new[] { 0d }, new[] { 1d }, axisKey: "hv-horizontal-deg");
+            horizontal.AxisLabel, "Contrast", "", new[] { 0d }, new[] { 1d }, CaptureTime, string.Empty, axisKey: "hv-horizontal-deg");
 
         Assert.True(horizontal.IsCompatibleWith(translated));
         Assert.False(horizontal.IsCompatibleWith(vertical));
@@ -73,7 +74,7 @@ public class ConoscopeCurveSnapshotTests
             double[] positions = { -0.12345678901234566, 0, 0.8750000000000001 };
             double[] values = { 12345.678901234567, double.NaN, 1.2345678901234567E-12 };
             ConoscopeCurveSnapshot snapshot = new("Before, \"raw\"", "source,one.cvcie", "VA60", "H/V", "V=1.25°",
-                "Horizontal angle (°)", "Y", "cd/m²", positions, values, "Filter: off\r\nChannel: Y", "hv-horizontal-deg");
+                "Horizontal angle (°)", "Y", "cd/m²", positions, values, CaptureTime, string.Empty, "Filter: off\r\nChannel: Y", "hv-horizontal-deg");
             using StringWriter writer = new();
             snapshot.WriteCsv(writer);
             using TextFieldParser parser = new(new StringReader(writer.ToString()));
@@ -137,5 +138,5 @@ public class ConoscopeCurveSnapshotTests
     private static ConoscopeCurveSnapshot Create(IReadOnlyList<double> positions, IReadOnlyList<double> values,
         string axisKey = "polar-incidence-deg")
         => new("Before processing", "test_ND0.cvcie", "VA60", "Polar", "φ=90°", "Angle (°)", "Y", "cd/m²",
-            positions, values, "Filter: off", axisKey);
+            positions, values, CaptureTime, string.Empty, "Filter: off", axisKey);
 }

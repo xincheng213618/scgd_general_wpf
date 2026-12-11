@@ -46,7 +46,7 @@ public sealed class CopilotExternalMcpToolOutcomeTests
         Assert.False(outcome.Execution.RetryEligible);
         var terminal = Assert.Single(events, item => item.Type == CopilotAgentEventType.ToolResult);
         Assert.Equal(CopilotToolFailureCode.OutcomeUnknown, terminal.ToolResult?.FailureCode);
-        using var modelResult = JsonDocument.Parse(CopilotFrameworkToolResultFormatter.Format(outcome));
+        using var modelResult = JsonDocument.Parse(CopilotToolResultTestFormatter.Format(outcome));
         Assert.Equal("outcome_unknown", modelResult.RootElement.GetProperty("failure_kind").GetString());
         Assert.Equal(CopilotToolFailureCode.OutcomeUnknown, modelResult.RootElement.GetProperty("failure_code").GetString());
         Assert.False(modelResult.RootElement.GetProperty("retry_allowed").GetBoolean());

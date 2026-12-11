@@ -15,7 +15,7 @@ public class ViewResultSpectrumTests
     [InlineData(1f, 401)]
     public void Constructor_KeepsOnlyValidSpectrumRange(float interval, int expectedPointCount)
     {
-        ViewResultSpectrum result = new(CreateColorParam(interval));
+        ViewResultSpectrum result = new(new SprectrumModel { Id = 1, ColorParam = CreateColorParam(interval) });
 
         Assert.Equal(expectedPointCount, result.fPL.Length);
         Assert.Equal(380f, result.fSpect1);
@@ -25,7 +25,7 @@ public class ViewResultSpectrumTests
     [Fact]
     public void SpectralDatas_AreSampledAtOneNanometerWithRealEndpoints()
     {
-        ViewResultSpectrum result = new(CreateColorParam(0.1f));
+        ViewResultSpectrum result = new(new SprectrumModel { Id = 1, ColorParam = CreateColorParam(0.1f) });
 
         Assert.Equal(401, result.SpectralDatas.Count);
         Assert.Equal(380f, result.SpectralDatas[0].Wavelength, 3);
@@ -41,7 +41,7 @@ public class ViewResultSpectrumTests
         colorParam.fSpect2 = 0;
         colorParam.fInterval = 0;
 
-        ViewResultSpectrum result = new(colorParam);
+        ViewResultSpectrum result = new(new SprectrumModel { Id = 1, ColorParam = colorParam });
 
         Assert.Equal(4001, result.fPL.Length);
         Assert.Equal(380f, result.fSpect1);
@@ -87,7 +87,7 @@ public class ViewResultSpectrumTests
             ViewResultManagerConfig.Instance.MinLuminanceValue = 0.01;
             COLOR_PARA colorParam = CreateColorParam(1f);
             colorParam.fPh = flux;
-            ViewResultSpectrum result = new(colorParam);
+            ViewResultSpectrum result = new(new SprectrumModel { Id = 1, ColorParam = colorParam });
 
             result.CalculateEqeParams(5f, 10f);
 

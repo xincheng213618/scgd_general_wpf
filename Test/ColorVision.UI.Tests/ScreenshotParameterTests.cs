@@ -87,8 +87,8 @@ public sealed class ScreenshotParameterTests
             var parameters = Parameters();
             using CVCIEFile raw = RawColorCalibrationTests.CreateRaw(4, 4, 16, 1);
             Assert.True(CVFileUtil.WriteCVRaw(rawPath, raw));
-            parameters.Calibration!.ToObject<ColorCalibrationSnapshot>()!.Save(rawPath, true);
-            CameraFileMetadata.Save(rawPath, CameraFileMetadata.AcquisitionKind, parameters.Acquisition);
+            CameraFileTestData.WriteCalibration(rawPath, parameters.Calibration!.ToObject<ColorCalibrationSnapshot>()!, true);
+            CameraFileTestData.WriteAcquisition(rawPath, parameters.Acquisition);
             Task completion = WpfTestHost.Invoke(() =>
             {
                 view.Config.SetImageMetadata(ImageViewPropertyKeys.CameraModel, "previous-camera");

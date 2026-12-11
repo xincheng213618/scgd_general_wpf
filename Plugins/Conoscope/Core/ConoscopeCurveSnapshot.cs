@@ -27,14 +27,6 @@ namespace Conoscope.Core
 
         public ConoscopeCurveSnapshot(string name, string sourceName, string modelName, string coordinateSystemName,
             string referenceDescription, string axisLabel, string channelLabel, string unitLabel,
-            IReadOnlyList<double> positions, IReadOnlyList<double> values, string? metadata = null, string? axisKey = null)
-            : this(name, sourceName, modelName, coordinateSystemName, referenceDescription, axisLabel, channelLabel,
-                unitLabel, positions, values, DateTimeOffset.UtcNow, string.Empty, metadata, axisKey)
-        {
-        }
-
-        public ConoscopeCurveSnapshot(string name, string sourceName, string modelName, string coordinateSystemName,
-            string referenceDescription, string axisLabel, string channelLabel, string unitLabel,
             IReadOnlyList<double> positions, IReadOnlyList<double> values, DateTimeOffset capturedAtUtc,
             string sourcePath, string? metadata = null, string? axisKey = null)
         {

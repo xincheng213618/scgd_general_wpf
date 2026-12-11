@@ -149,7 +149,7 @@ public sealed class CopilotReviewRepositoryBindingTests
         {
             Round = round, ToolCall = new CopilotToolCall { ToolName = result.ToolName, ToolInput = input },
             Observation = CopilotToolObservation.FromResult(result), Execution = execution,
-            ModelToolResult = CopilotFrameworkToolResultFormatter.Format(new CopilotToolExecutionOutcome { Result = result, Execution = execution }),
+            ModelToolResult = CopilotToolResultTestFormatter.Format(new CopilotToolExecutionOutcome { Result = result, Execution = execution }),
         };
     }
 

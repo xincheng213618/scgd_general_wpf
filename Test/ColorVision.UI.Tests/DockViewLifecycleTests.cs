@@ -948,7 +948,7 @@ public sealed class DockViewLifecycleTests
         transform.Kind = 0; transform.Channels = 3; transform.InterleavedBgr = 1;
         transform.Coefficients = [0.1, 0.02, 0.03, 0.04, 0.2, 0.06, 0.07, 0.08, 0.3];
         var snapshot = ColorCalibrationSnapshot.Create(transform, 4, 3, 16, raw.Exp, "lifetime-test");
-        if (calibrated) snapshot.Save(sample.Path, true);
+        if (calibrated) CameraFileTestData.WriteCalibration(sample.Path, snapshot, true);
         using PoiMeasurementBuffer reference = new(raw, snapshot);
         PoiMeasurementPoint[] points = [new(1, 1, 1, 1, PoiMeasurementShape.Point)];
         var expected = PoiMeasurementService.CalculateRaw(reference, points);

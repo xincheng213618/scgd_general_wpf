@@ -18,7 +18,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         var path = Path.Combine(_directory.FullName, "capture.log");
         File.WriteAllText(path, "INFO start" + separator + "SUMMARY serial=CV-721 result=NG" + separator + "INFO end" + separator);
         var original = File.ReadAllBytes(path);
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "SUMMARY", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "SUMMARY", null, CancellationToken.None);
         var match = Assert.Single(search.Matches);
         Assert.Equal(2, match.LineNumber);
 
@@ -85,7 +85,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         foreach (var file in new[] { "App.csproj", "note.txt", Path.Combine("lib", "Lib.csproj"), Path.Combine("src", "Main.cs"), Path.Combine("src", "deep", "Deep.cs") })
             File.WriteAllText(Path.Combine(_directory.FullName, file), "x");
 
-        var search = CopilotSearchFilesCapability.Search([_directory.FullName], query, null, allowPlainSearchTerms: false, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchFiles([_directory.FullName], query, null, allowPlainSearchTerms: false, CancellationToken.None);
 
         Assert.True(search.Success, search.ErrorMessage);
         Assert.Equal(expected, string.Join(",", search.Matches.Select(match => Path.GetFileName(match.FullPath)).Order(StringComparer.OrdinalIgnoreCase)));
@@ -100,7 +100,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_directory.FullName, fileName), "相机曝光");
 
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "相机曝光", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "相机曝光", null, CancellationToken.None);
 
         Assert.Single(search.Matches);
     }
@@ -111,7 +111,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         File.WriteAllBytes(Path.Combine(_directory.FullName, "curve.dat"), [1, 0, 2, 0]);
         File.WriteAllText(Path.Combine(_directory.FullName, "a.txt"), "needle");
 
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "needle", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "needle", null, CancellationToken.None);
 
         Assert.True(search.ScanComplete);
         Assert.Single(search.Matches);
@@ -122,7 +122,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_directory.FullName, "a.cs"), "alpha");
 
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "alpha|beta", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "alpha|beta", null, CancellationToken.None);
 
         Assert.True(search.Success);
         Assert.Contains("regex to true", search.Content);
@@ -155,7 +155,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_directory.FullName, "wide.xaml"), new string('x', prefixLength) + "NEEDLE" + new string('y', 5000));
 
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "needle", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "needle", null, CancellationToken.None);
 
         Assert.Contains("NEEDLE", Assert.Single(search.Matches).AgentLine);
     }
@@ -183,7 +183,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         File.WriteAllBytes(path, bytes);
 
         var read = await ReadToolAsync(path, 1, 2);
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "曝光", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "曝光", null, CancellationToken.None);
         var request = new CopilotAgentRequest { WorkspacePath = _directory.FullName, Mode = CopilotAgentMode.Code, UserText = "patch", WritableLocalRootPaths = [_directory.FullName], SearchRootPaths = [_directory.FullName] };
         var patch = await new CopilotWorkspacePatchStore().PreviewPatchEnvelopeAsync(request, new()
         {
@@ -212,9 +212,9 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         File.WriteAllText(Path.Combine(_directory.FullName, "scratch.tmp.txt"), "needle");
         File.WriteAllText(Path.Combine(_directory.FullName, "kept.txt"), "needle");
 
-        var whole = CopilotGrepTextCapability.Search([_directory.FullName], "needle", null, CancellationToken.None);
-        var scoped = CopilotGrepTextCapability.Search([Path.Combine(_directory.FullName, "dist")], "needle", null, CancellationToken.None);
-        var files = CopilotSearchFilesCapability.Search([_directory.FullName], "*.txt", null, allowPlainSearchTerms: false, CancellationToken.None);
+        var whole = CopilotSearchTestCalls.SearchText([_directory.FullName], "needle", null, CancellationToken.None);
+        var scoped = CopilotSearchTestCalls.SearchText([Path.Combine(_directory.FullName, "dist")], "needle", null, CancellationToken.None);
+        var files = CopilotSearchTestCalls.SearchFiles([_directory.FullName], "*.txt", null, allowPlainSearchTerms: false, CancellationToken.None);
         File.WriteAllText(Path.Combine(_directory.FullName, "Strings.resx"), "x");
         var references = await CopilotComposerReferenceCatalog.SearchWorkspaceReferencesAsync(
             _directory.FullName, ".", refreshIndex: true, CancellationToken.None);
@@ -267,7 +267,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         File.WriteAllBytes(Path.Combine(_directory.FullName, "manual.pdf"), BuildPdf("needle"));
         File.WriteAllText(Path.Combine(_directory.FullName, "a.txt"), "needle");
 
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "needle", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "needle", null, CancellationToken.None);
 
         Assert.True(search.ScanComplete);
         Assert.Equal("a.txt", Path.GetFileName(Assert.Single(search.Matches).FullPath));
@@ -307,7 +307,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     {
         var path = Path.Combine(_directory.FullName, "mixed.log");
         File.WriteAllText(path, "header\r\n\rSUMMARY result=OK\n\r\nlast\r");
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "SUMMARY", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "SUMMARY", null, CancellationToken.None);
         var match = Assert.Single(search.Matches);
         Assert.Equal(3, match.LineNumber);
 
@@ -336,7 +336,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
             source += "\n" + new string('x', readBudget);
         File.WriteAllText(path, source);
         var original = File.ReadAllBytes(path);
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], summary, null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], summary, null, CancellationToken.None);
         var summaryLine = Assert.Single(search.Matches).LineNumber;
 
         var result = await new CopilotReadLocalFileTool(readBudget).ExecuteAsync(new()
@@ -399,12 +399,12 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         var path = Path.Combine(_directory.FullName, "results" + extension);
         File.WriteAllText(path, "serial,result\nCV-721,NG\n");
         var original = File.ReadAllBytes(path);
-        var search = CopilotGrepTextCapability.Search([_directory.FullName], "CV-721", null, CancellationToken.None);
+        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "CV-721", null, CancellationToken.None);
         Assert.True(search.ScanComplete);
         Assert.Equal(2, Assert.Single(search.Matches).LineNumber);
         var listing = CopilotListDirectoryCapability.List([_directory.FullName], _directory.FullName, cursor: null, CancellationToken.None);
         Assert.Contains(path, listing.SuggestedReadableLocalFilePaths);
-        var fileSearch = CopilotSearchFilesCapability.Search([_directory.FullName], Path.GetFileName(path), null, true, CancellationToken.None);
+        var fileSearch = CopilotSearchTestCalls.SearchFiles([_directory.FullName], Path.GetFileName(path), null, true, CancellationToken.None);
         Assert.Contains(path, fileSearch.SuggestedReadableLocalFilePaths);
 
         var dispatcher = new CopilotMcpToolDispatcher(new CopilotMcpToolEnvironment

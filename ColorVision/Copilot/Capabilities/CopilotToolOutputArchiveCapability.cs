@@ -100,26 +100,6 @@ namespace ColorVision.Copilot
             return snapshot;
         }
 
-        public IReadOnlyList<CopilotToolOutputArchiveSnapshot> GetSnapshots(
-            string? conversationId)
-        {
-            var normalizedConversationId = NormalizeScopeId(conversationId);
-            if (normalizedConversationId.Length == 0)
-                return Array.Empty<CopilotToolOutputArchiveSnapshot>();
-
-            lock (_syncRoot)
-            {
-                return _entries
-                    .Where(entry => string.Equals(
-                        entry.Snapshot.ConversationId,
-                        normalizedConversationId,
-                        StringComparison.Ordinal))
-                    .OrderByDescending(entry => entry.Snapshot.CreatedAtUtc)
-                    .Select(entry => entry.Snapshot)
-                    .ToArray();
-            }
-        }
-
         public CopilotToolOutputArchiveReadResult Read(
             string? conversationId,
             string? archiveId,

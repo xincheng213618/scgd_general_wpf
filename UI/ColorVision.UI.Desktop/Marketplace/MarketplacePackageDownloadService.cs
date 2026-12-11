@@ -324,13 +324,6 @@ namespace ColorVision.UI.Desktop.Marketplace
             return await StartDownloadAsync(download, showFailureDialog, cancellationToken).ConfigureAwait(false);
         }
 
-        public async Task<IReadOnlyList<string>> EnsurePackagesAvailableAsync(IEnumerable<MarketplacePackageRequest> requests, bool showFailureDialog = false, bool showDownloadWindow = true, CancellationToken cancellationToken = default)
-        {
-            IReadOnlyList<MarketplacePreparedPackage> packages = await PreparePackagesAsync(requests, showFailureDialog,
-                showDownloadWindow, cancellationToken).ConfigureAwait(false);
-            return packages.Select(package => package.Path).ToArray();
-        }
-
         internal async Task<IReadOnlyList<MarketplacePreparedPackage>> PreparePackagesAsync(IEnumerable<MarketplacePackageRequest> requests,
             bool showFailureDialog, bool showDownloadWindow, CancellationToken cancellationToken)
         {

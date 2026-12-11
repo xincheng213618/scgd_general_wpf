@@ -57,16 +57,6 @@ namespace ColorVision.Copilot
             "AGENTS.md",
         ];
 
-        public static IReadOnlyList<CopilotProjectInstructionDocument> Discover(
-            IEnumerable<string>? searchRootPaths,
-            string? activeDocumentPath,
-            IEnumerable<string>? additionalTargetFilePaths = null)
-        {
-            var options = CopilotProjectInstructionDiscoveryConfig.CreateDefault();
-            var candidates = BuildCandidatePaths(searchRootPaths, activeDocumentPath, additionalTargetFilePaths, options);
-            return DiscoverCandidates(candidates, options.MaximumBytes);
-        }
-
         internal static IReadOnlyList<CopilotProjectInstructionDocument> DiscoverWithGlobal(
             IEnumerable<string>? searchRootPaths,
             string? activeDocumentPath,

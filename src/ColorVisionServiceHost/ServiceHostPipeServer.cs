@@ -70,15 +70,6 @@ internal sealed class ServiceHostPipeServer : IServiceHostPipeServerLifetime
             reportCommandFailure ?? ReportCommandFailure);
     }
 
-    internal ServiceHostPipeServerState State
-    {
-        get
-        {
-            lock (_lifecycleSync)
-                return _state;
-        }
-    }
-
     public Task RunAsync(CancellationToken cancellationToken)
     {
         bool startRun = false;

@@ -135,7 +135,7 @@ public sealed class CopilotFileDiscoveryCoverageTests : IDisposable
         if (textSearch)
         {
             var result = CopilotGrepTextCapability.SearchWithinScope(
-                [available, disappearing], DisplayRootsAfterTheScopeChanges(), "needle", null, CancellationToken.None);
+                [available, disappearing], DisplayRootsAfterTheScopeChanges(), "needle", null, cursor: null, new CopilotTextSearchOptions(), CancellationToken.None);
             Assert.True(result.Success, result.ErrorMessage);
             Assert.False(result.ScanComplete);
             Assert.False(result.ResultsComplete);
@@ -146,7 +146,7 @@ public sealed class CopilotFileDiscoveryCoverageTests : IDisposable
         else
         {
             var result = CopilotSearchFilesCapability.SearchWithinScope(
-                [available, disappearing], DisplayRootsAfterTheScopeChanges(), "needle", null, true, CancellationToken.None);
+                [available, disappearing], DisplayRootsAfterTheScopeChanges(), "needle", null, true, cursor: null, CancellationToken.None);
             Assert.True(result.Success, result.ErrorMessage);
             Assert.False(result.ScanComplete);
             Assert.False(result.ResultsComplete);
@@ -161,7 +161,7 @@ public sealed class CopilotFileDiscoveryCoverageTests : IDisposable
         Assert.DoesNotContain("completed search scope", content);
     }
 
-    private CopilotFileSearchResult Search() => CopilotSearchFilesCapability.Search(
+    private CopilotFileSearchResult Search() => CopilotSearchTestCalls.SearchFiles(
         [_directory.FullName], "needle", null, true, CancellationToken.None);
 
     private sealed class DirectoryEnumerationDenial : IDisposable

@@ -35,13 +35,6 @@ namespace ProjectARVRPro
                 return action();
         }
 
-        internal static void RunDatabaseMaintenance(Action action)
-        {
-            ArgumentNullException.ThrowIfNull(action);
-            lock (DatabaseMaintenanceGate)
-                action();
-        }
-
         public static void EnsureSchema(SqlSugarClient db)
         {
             ArgumentNullException.ThrowIfNull(db);

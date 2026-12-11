@@ -38,14 +38,6 @@ namespace ColorVision.Engine.Media
             element.SetValue(IsTemplateSelectorEnabledProperty, value);
         }
 
-        public static bool TryGetSelectedTemplate(ImageView imageView, out PoiParam poiParam)
-        {
-            poiParam = imageView.Config.GetProperties<PoiParam>(SelectedTemplateRuntimeKey);
-
-
-            return poiParam != null && poiParam.Id != -1;
-        }
-
         public void Execute(ImageView imageView)
         {
             ComboBox? poiTemplateComboBox = null;
