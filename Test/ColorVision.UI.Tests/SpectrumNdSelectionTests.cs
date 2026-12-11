@@ -560,24 +560,27 @@ public sealed class SpectrumNdSelectionTests
         });
     }
 
-    [Fact]
-    public async Task LocalOpenShowsConfirmedHoleOnTheCard()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LocalCardWaitsForManualOpenThenShowsConfirmedHole(bool isAutoOpen)
     {
         TestScope? scope = null;
         DeviceCfwPort? device = null;
         DisplayCfwPort? card = null;
         Window? window = null;
+        var serial = new NdTransport { Port = 3 };
         var positionConfirmed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             WpfTestHost.Invoke(() =>
             {
                 scope = new TestScope();
-                var config = new ConfigCfwPort { SzComName = "COM5718", IsAutoOpen = false };
+                var config = new ConfigCfwPort { SzComName = "COM5718", IsAutoOpen = isAutoOpen };
                 device = new DeviceCfwPort(new SysResourceModel
                 {
                     Id = -2, Code = "ND.Local.Card", Value = JsonConvert.SerializeObject(config)
-                }, new LocalCfwPortSession(new NdTransport { Port = 3 }));
+                }, new LocalCfwPortSession(serial));
                 device.DisplayConfig.UseLocalCfwPort = true;
                 device.DisplayConfig.PropertyChanged += (_, args) =>
                 {
@@ -591,12 +594,16 @@ public sealed class SpectrumNdSelectionTests
 
                 card = new DisplayCfwPort(device);
                 window = ShowCard(card);
+                Assert.Equal(isAutoOpen, device.Config.IsAutoOpen);
+                Assert.False(device.CfwBackend.LocalOwned);
+                Assert.Equal(0, serial.Opens);
                 Assert.IsType<Button>(card.FindName("ButtonOpen")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             });
             await positionConfirmed.Task.WaitAsync(TimeSpan.FromSeconds(10));
             WpfTestHost.Invoke(() =>
             {
                 Pump();
+                Assert.Equal(1, serial.Opens);
                 Assert.Equal(DeviceStatusType.Opened, device!.DService.DeviceStatus);
                 Assert.Equal(3, device.DisplayConfig.PortNum);
                 Assert.Equal(3, device.ConfirmedPort);

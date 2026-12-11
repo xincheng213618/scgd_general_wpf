@@ -19,7 +19,6 @@ public partial class DeviceCfwPort
     internal LocalCfwPortSession LocalSession { get; }
     internal CfwPortBackendState CfwBackend { get; private set; } = null!;
     private volatile bool localDisposed;
-    private bool autoConnectAttempted;
 
     internal Func<bool> CapturePortCommandOwnership(MQTTCfwPort service)
     {
@@ -40,13 +39,6 @@ public partial class DeviceCfwPort
             && string.Equals(service.SubscribeTopic, subscribeTopic, StringComparison.Ordinal)
             && (!managed || (ReferenceEquals(ServiceManager.Current, manager)
                 && manager!.DeviceServices.Any(device => ReferenceEquals(device, this))));
-    }
-
-    internal bool TryBeginLocalAutoConnect()
-    {
-        if (autoConnectAttempted || !Config.IsAutoOpen || !CfwBackend.OpensLocally || CfwBackend.LocalOwned) return false;
-        autoConnectAttempted = true;
-        return true;
     }
 
     private void InitializeLocalCfwPort()

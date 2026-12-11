@@ -47,12 +47,6 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
             DService_DeviceStatusChanged(sender, DService.DeviceStatus);
             subscribedService.DeviceStatusChanged += DService_DeviceStatusChanged;
-            Loaded += Display_Loaded;
-        }
-
-        private void Display_Loaded(object sender, RoutedEventArgs e)
-        {
-            if (Device.TryBeginLocalAutoConnect()) RunCommand(DService.Open);
         }
 
         private void Device_ConfigChanged(object? sender, EventArgs e) => RefreshPortMappings();
@@ -267,7 +261,6 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
                 subscribedDevice.PropertyChanged -= Device_PropertyChanged;
             }
             if (subscribedService != null) subscribedService.DeviceStatusChanged -= DService_DeviceStatusChanged;
-            Loaded -= Display_Loaded;
         }
     }
 }
