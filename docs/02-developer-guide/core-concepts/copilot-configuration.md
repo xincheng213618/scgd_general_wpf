@@ -52,7 +52,7 @@ Profile 模型与提示主体来自 ColorVision 配置，本机 Codex 的空模�
 - “添加供应商”中始终提供“本地 Codex”选项，可以先加入草稿，再在右侧检测运行时和登录。通过 App Server 握手、账户查询及历史接口兼容性检查后才能实际请求；已有 API Key 配置保留，检测本身不会切换当前 Profile。
 - 本地 Codex 和 API 供应商使用同一列表、启用开关和模型编辑入口。没有安装时显示检测结果，仍可配置 API 供应商；页面右上方和本地供应商详情都可重新检测。
 - 未登录时点击“登录 Codex”，通过 Codex 管理的官方浏览器登录完成认证；也可先在桌面版登录，再重新检测。重新检测或登录时先清空上次的账户与模型列表，失败不会留下过期的已登录状态。关闭设置会取消等待，随后到达的结果不再回写或继续发起登录请求。登录只改变 Codex 自己的登录状态，不在 ColorVision 配置中保存密码或 token。
-- 本机 Profile 不需要 API Key 或 Base URL。模型可从 Codex 返回的列表选择，留空使用其默认值；图片能力仍按模型声明。连接测试会发送一条短请求并消耗该账户额度，普通检测不启动模型推理。
+- 本机 Profile 不需要 API Key 或 Base URL。模型选择读取 `model/list` 的各页，保持运行时顺序并去重。模型留空使用运行时默认值，图片能力仍按 Profile 声明。选择显式推理档位时，运行时先按 `thread/start` 实际分配的模型查询能力。运行时声明的档位原样传递，未列出的档位交给运行时取默认值，缺少能力元数据时沿用旧版兼容映射。连接测试会发送一条短请求并消耗该账户额度，普通检测不启动模型推理。 [App Server 模型列表](https://learn.chatgpt.com/docs/app-server#list-models-modellist)
 
 该接入使用实验性的 `codex app-server` stdio 协议，要求运行时支持动态工具及 `thread/inject_items`。`thread/start` 和 `turn/start` 返回的会话、回合标识缺失或为空白时，立即报错并释放连接，不读取后续输出，避免失去通知筛选依据。不兼容、未登录、连接退出或额度不足时明确报错，不自动切换到另一账户或 Key。运行时文件路径和账户凭据不随 Profile 保存；本机 Codex Profile 只保存在本机配置中。
 
@@ -64,7 +64,7 @@ ColorVision 在分块读取 stdout 时检查单行协议消息上限：最多 `1
 
 停止自有进程时，直接关闭启动后、首次写入前取得的 stdin 句柄，不调用可能向满管道同步刷新的 `StreamWriter.Close`，也不在后台遗留关闭任务。先等待最多 500 毫秒让进程因 EOF 正常退出；未退出时尝试终止自有进程树，再最多等待 2 秒确认根进程退出。重复释放共享同一收尾任务，聊天和设置入口异步等待，避免阻塞 UI；进程控制失败时也不会无限等待或按名称寻找其它 Codex 进程。
 
-`CopilotCodexChatClient` 将模型输出转换成现有聊天事件，将动态工具调用交回 Agent Framework 和 ColorVision 的权限、审批、预算与执行链；不会调用 Codex 中的工具来代替宿主审批。独立子进程关闭内置 Shell、外部 MCP、插件、Hook 和网页搜索，并使用只读沙箱。收到独立权限申请或非宿主管理的工具事件时停止本次调用。
+`CopilotCodexChatClient` 将模型输出转换成现有聊天事件，将动态工具调用交回 Agent Framework 和 ColorVision 的权限、审批、预算与执行链。独立子进程关闭内置 Shell、外部 MCP、插件、Hook 和网页搜索。临时线程使用只读沙箱、`approvalPolicy=never` 和空执行环境列表。收到独立权限申请、非宿主命名空间的调用或非宿主管理的工具事件时停止本次调用。
 
 回复按消息条目的 `itemId` 累计流式内容，并在 `item/completed` 到达时补齐尚未显示的文本；同一条目的回合快照不重复输出。完整回复可以只出现在条目完成事件中，不能依赖 `turn/completed.items` 非空，也不能因先前消息已有增量而遗漏最终结论。条目和回合事件均核对当前 thread／turn 标识；没有条目标识的旧协议保留回合级防重复。完整文本与已显示增量不一致时明确报错，避免拼接出错误答案。协议依据见 [App Server 事件](https://learn.chatgpt.com/docs/app-server#events)。
 
@@ -117,9 +117,15 @@ ColorVision 在分块读取 stdout 时检查单行协议消息上限：最多 `1
 
 `CopilotVendorCatalog` 提供新建和编辑 Profile 的模型候选与各协议默认地址。未列出的模型可手工填写。目录更新保留已保存的模型、地址、凭据、默认 Profile 和“支持图片输入”设置。
 
+新建 OpenAI、Claude、Gemini 连接时的首选预设分别是 GPT‑6.2 Sol、Claude Opus 5.5、Gemini 4 Hydrogen。候选还分别包含 GPT‑6.2 Astra 和 GPT‑6.1 Terra、Claude Fable 5.2、Gemini 4 Neon 和 Carbon。
+
 能否连接取决于已选端点、模型和账号权限，使用 Profile 的连接测试核对。供应商停用已保存的模型时，在设置中手动选择可用模型。图像输入由 Profile 的能力声明和附件校验决定。
 
-普通聊天、Agent 工具阶段与最终回答阶段共用采样限制：官方 Claude Fable 5.1、Opus／Sonnet／Haiku 5.5 不发送非默认温度，Haiku 4.5 保留温度；MiMo 默认开启思考，因此仅显式关闭思考时发送温度。官方 OpenAI 推理模型使用现有 Responses 路径，避免 Chat Completions 对新模型工具调用的限制。Profile 中保存的温度不因这些发送规则而被改写。
+普通聊天、Agent 工具阶段与最终回答阶段共用采样限制。官方 Claude Fable 和 Opus／Sonnet／Haiku 5.5 不发送温度，Haiku 4.5 保留温度。MiMo 默认开启思考，仅显式关闭时发送温度。发送规则保留 Profile 中原有的温度值。
+
+官方 OpenAI 使用 `store=false` 的 Responses 路径。GPT‑6.2 Astra／Sol 的普通聊天和 Agent 将固定 Profile 提示放在首条 `developer` 输入，让它参与前缀缓存。聊天 Hook、Agent Harness 和最终回答阶段的动态指令留在顶层 `instructions`。官方 Responses 的 Agent 流缺少终态事件时按连接中断处理，已收到的工具请求不会执行。 [GPT‑6.2 迁移指南](https://developers.openai.com/api/docs/guides/latest-model)
+
+官方 Gemini 的 OpenAI 兼容端点返回工具调用的 `thought_signature` 时，Agent 将它随对应调用保存，并在带工具结果的后续请求中原样回传。签名按调用 ID 关联，并行调用不会共享签名。 [Gemini 工具调用签名](https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking/thought-signatures)
 
 ## `/model` 与 `/reasoning` 不是同一种保存
 
@@ -129,9 +135,9 @@ ColorVision 在分块读取 stdout 时检查单行协议消息上限：最多 `1
 
 模型菜单底部的推理滑杆与 `/reasoning`（兼容 `/effort`）都会修改当前 Profile 的 `ReasoningMode`。滑杆只使用 `CopilotReasoningCapabilities` 为该 Profile 声明的离散档位，拖动时预览、释放时保存；也可用方向键选择，菜单内 Ctrl+T 循环档位。不支持推理配置的模型不显示滑杆。本机 Codex 返回并显式选择的 GPT 推理模型也使用这些档位，选择值经 Agent Framework 传给 App Server。归一化后通过 `TryPersistConfigMutation` 克隆候选并使用上述三态提交；`NotPersisted` 保留原 Profile 并显示“推理模式未更改”，滑杆恢复原档位；`PersistedButPublishFailed` 显示“已保存，但当前聊天界面未能刷新”。成功后重新绑定发布的 Profile，而不是原地修改旧对象；使用同一个 Profile 的后续请求会读取这个配置，不应描述成仅本会话风格。
 
-官方 `api.openai.com` 上的 GPT-6 Astra 与 GPT-6.1 Sol 提供 `Default/Low/Medium/High/XHigh/Max`，不提供 `Disabled/Enabled`；历史 `Disabled` 配置或 Codex `none/minimal` 覆盖发送前收敛为 `low`，`ultra` 收敛为 `max`。本机 Codex 显式选择这两个模型时也不提供关闭档位；动态模型列表仍由本机运行时决定。枚举新增值追加在已有数值之后，避免改变旧 JSON 中 `Default/Disabled/Enabled/High/Max` 的数字含义。伪装成 OpenAI vendor 的第三方兼容端点不会因此获得官方推理档位。
+官方 `api.openai.com` 上的 GPT‑6.2 Astra／Sol、GPT‑6 Astra 和 GPT‑6.1 Sol 提供 `Default/Low/Medium/High/XHigh/Max`。历史 `Disabled` 配置或 `none/minimal` 覆盖发送前收敛为 `low`，`ultra` 收敛为 `max`。官方 Gemini 4 Hydrogen／Neon 提供 `Default/Low/Medium/High/XHigh`，Carbon 最高为 `High`。兼容网关沿用自己的发送规则，旧 JSON 中档位枚举的数值含义保持兼容。
 
-官方 `api.anthropic.com` 上的 Claude 按模型提供档位：Fable、Mythos、Opus 5、Opus 4.7/4.8、Sonnet 5、Haiku 5.5 为 `Default/Low/Medium/High/XHigh`，Opus 4.6、Sonnet 4.6 没有 `XHigh`，历史值收敛为 `High`；Haiku 4.5 等旧模型和兼容网关只有 `Default`，因为这些档位都会发送它们可能拒绝的自适应 thinking。当前模型不能关闭 thinking，共享枚举也没有 `max`，所以不提供 `Disabled/Max`。非默认档不发送 `temperature`。`XHigh` 建议最大输出 Token 不低于 64000。
+官方 `api.anthropic.com` 上的 Fable、Mythos、Opus 5、Opus 4.7/4.8、Sonnet 5、Haiku 5.5 提供 `Default/Low/Medium/High/XHigh/Max`。Opus 4.6 和 Sonnet 4.6 支持 `Max`，其历史 `XHigh` 收敛为 `High`。Haiku 4.5 等旧模型和兼容网关只提供 `Default`，避免发送它们可能拒绝的自适应 thinking。`XHigh` 和 `Max` 建议最大输出 Token 不低于 64000。
 
 `SetSelectedProfileReasoningMode` 返回是否完成设置（或已是所选值）；`SelectReasoningMode` 只有成功时才回显“已设置／保持”，否则展示同一保存失败或刷新失败说明。已是所选值时不重复保存。
 

@@ -80,14 +80,9 @@ namespace ColorVision.Copilot
                 signedIn = account["account"] != null;
             }
             token.ThrowIfCancellationRequested();
-            IReadOnlyList<string> availableModels = Array.Empty<string>();
-            if (signedIn)
-            {
-                var models = await server.RequestAsync("model/list", new { limit = 100 }, token);
-                token.ThrowIfCancellationRequested();
-                if (models["data"] is System.Text.Json.Nodes.JsonArray data)
-                    availableModels = data.Select(m => m?["model"]?.GetValue<string>() ?? string.Empty).Where(m => m.Length > 0).Distinct().ToArray();
-            }
+            var models = signedIn ? await CopilotCodexModelCatalog.ReadAsync(server, token) : [];
+            token.ThrowIfCancellationRequested();
+            var availableModels = models.Select(model => model.Id).ToArray();
             _localCodexModels = availableModels;
             IsLocalCodexSignedIn = signedIn;
             LocalCodexStatus = signedIn ? DisplayText.Get("已检测到 Codex，已登录。可使用本机账户，无需 API Key。") : DisplayText.Get("已检测到 Codex，登录后即可使用。");

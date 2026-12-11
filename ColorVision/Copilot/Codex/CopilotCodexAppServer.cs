@@ -29,13 +29,10 @@ namespace ColorVision.Copilot
         private readonly CopilotCodexOwnedProcessLifetime? _processLifetime;
         private readonly object _disposeGate = new();
         private Task? _disposeTask;
-        internal string ExecutablePath { get; }
-        internal string Version { get; private set; } = string.Empty;
         public bool? InitialSignedIn { get; private set; }
 
         private CopilotCodexAppServer(string executable)
         {
-            ExecutablePath = executable;
             var start = new ProcessStartInfo(executable)
             {
                 UseShellExecute = false,
@@ -92,7 +89,7 @@ namespace ColorVision.Copilot
             "features.plugins=false", "features.remote_plugin=false",
             "features.skill_mcp_dependency_install=false", "features.shell_snapshot=false",
             "features.js_repl=false", "features.hooks=false", "web_search=\"disabled\"",
-            "sandbox_mode=\"read-only\"", "approval_policy=\"on-request\"",
+            "sandbox_mode=\"read-only\"", "approval_policy=\"never\"",
         ];
 
         internal static async Task<CopilotCodexAppServer> ConnectAsync(CancellationToken cancellationToken, IReadOnlyList<string>? candidates = null)
@@ -112,12 +109,11 @@ namespace ColorVision.Copilot
                     server = new CopilotCodexAppServer(candidate);
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                     timeout.CancelAfter(TimeSpan.FromSeconds(10));
-                    var result = await server.RequestAsync("initialize", new
+                    await server.RequestAsync("initialize", new
                     {
                         clientInfo = new { name = "colorvision", version = "1.0" },
                         capabilities = new { experimentalApi = true },
                     }, timeout.Token).ConfigureAwait(false);
-                    server.Version = result["userAgent"]?.GetValue<string>() ?? "Codex";
                     await server.SendAsync(new { method = "initialized" }, timeout.Token).ConfigureAwait(false);
                     var account = await server.RequestAsync("account/read", new { refreshToken = false }, timeout.Token).ConfigureAwait(false);
                     server.InitialSignedIn = account["account"] != null;
@@ -127,7 +123,8 @@ namespace ColorVision.Copilot
                         // cannot carry ColorVision's history. This does not start a model turn.
                         var thread = await server.RequestAsync("thread/start", new
                         {
-                            ephemeral = true, sandbox = "read-only", approvalPolicy = "on-request",
+                            ephemeral = true, sandbox = "read-only", approvalPolicy = "never",
+                            environments = Array.Empty<object>(),
                             baseInstructions = "ColorVision compatibility check. No turn will be started.",
                             dynamicTools = Array.Empty<object>(),
                         }, timeout.Token).ConfigureAwait(false);

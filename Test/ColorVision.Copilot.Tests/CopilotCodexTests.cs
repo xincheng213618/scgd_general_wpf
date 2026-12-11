@@ -80,6 +80,8 @@ public sealed partial class CopilotCodexTests
         var thread = server.Requests.Single(r => r.Method == "thread/start").Parameters;
         Assert.True(thread["ephemeral"]!.GetValue<bool>());
         Assert.Equal("read-only", thread["sandbox"]!.GetValue<string>());
+        Assert.Equal("never", thread["approvalPolicy"]!.GetValue<string>());
+        Assert.Empty(thread["environments"]!.AsArray());
     }
 
     [Theory]
@@ -140,6 +142,47 @@ public sealed partial class CopilotCodexTests
 
         var turn = Assert.Single(server.Requests, item => item.Method == "turn/start").Parameters;
         Assert.Equal(expectedEffort, turn["effort"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("medium", "medium", "medium")]
+    [InlineData("max", "medium", null)]
+    [InlineData("max", null, "max")]
+    [InlineData("ultra", "ultra", "ultra")]
+    [InlineData("ultra", null, "max")]
+    [InlineData(null, "medium", null)]
+    public async Task LocalReasoningConsultsTheResolvedRuntimeModelAndProvider(string? requested, string? advertised, string? expected)
+    {
+        var modelEntry = new JsonObject { ["model"] = "runtime-selected" };
+        if (advertised != null)
+            modelEntry["supportedReasoningEfforts"] = new JsonArray(new JsonObject { ["reasoningEffort"] = advertised });
+        var server = new FakeServer(CodexCompleted)
+        {
+            ResolvedModel = "runtime-selected",
+            ModelCatalog = new JsonObject { ["data"] = new JsonArray(modelEntry) }.ToJsonString(),
+        };
+        var profile = Profile();
+        profile.Model = "gpt-6-astra";
+        Assert.Equal(requested != null, CopilotCodexReasoningEffortSelection.TryParse(requested, out var effort));
+        var options = CopilotMicrosoftAgentFrameworkRuntime.BuildChatOptions(new CopilotAgentRequest
+        {
+            Profile = profile,
+            CodexReasoningEffort = effort,
+        }, []);
+        using var client = new CopilotCodexChatClient(profile, _ => Task.FromResult<ICopilotCodexAppServer>(server));
+
+        await client.GetResponseAsync([new AIMessage(ChatRole.User, "test")], options);
+
+        if (requested != null)
+        {
+            var catalog = Assert.Single(server.Requests, item => item.Method == "model/list").Parameters;
+            Assert.Equal("runtime-provider", catalog["modelProvider"]?.GetValue<string>());
+            Assert.True(catalog["includeHidden"]!.GetValue<bool>());
+        }
+        else
+            Assert.DoesNotContain(server.Requests, item => item.Method == "model/list");
+        var turn = Assert.Single(server.Requests, item => item.Method == "turn/start").Parameters;
+        Assert.Equal(expected, turn["effort"]?.GetValue<string>());
     }
 
     [Fact]
@@ -473,11 +516,27 @@ public sealed partial class CopilotCodexTests
     [InlineData("""{"id":101,"method":"item/tool/call","params":{"tool":"unregistered","arguments":{}}}""")]
     [InlineData("""{"id":102,"method":"item/commandExecution/requestApproval","params":{}}""")]
     [InlineData("""{"method":"item/started","params":{"item":{"type":"commandExecution"}}}""")]
+    [InlineData("""{"method":"item/started","params":{"item":{"type":"subAgentActivity"}}}""")]
+    [InlineData("""{"method":"item/completed","params":{"item":{"type":"imageView"}}}""")]
+    [InlineData("""{"method":"turn/completed","params":{"turn":{"status":"completed","items":[{"type":"imageGeneration"}]}}}""")]
     public async Task RefusesUnknownToolsAndIndependentApprovals(string message)
     {
         var server = new FakeServer(message);
         using var client = new CopilotCodexChatClient(Profile(), _ => Task.FromResult<ICopilotCodexAppServer>(server));
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.GetResponseAsync([new AIMessage(ChatRole.User, "test")]));
+        Assert.True(server.Disposed);
+    }
+
+    [Fact]
+    public async Task NamespacedToolCannotResolveToAFlatHostToolWithTheSameName()
+    {
+        var function = AIFunctionFactory.Create(() => "host-specific tool", "colorvision_test");
+        var server = new FakeServer("""{"id":101,"method":"item/tool/call","params":{"threadId":"thread","turnId":"turn","callId":"call-1","namespace":"other_namespace","tool":"colorvision_test","arguments":{}}}""");
+        using var client = new CopilotCodexChatClient(Profile(), _ => Task.FromResult<ICopilotCodexAppServer>(server));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.GetResponseAsync([new AIMessage(ChatRole.User, "test")], new ChatOptions { Tools = [function] }));
+
         Assert.True(server.Disposed);
     }
 
@@ -827,6 +886,8 @@ public sealed partial class CopilotCodexTests
         public bool SignedIn { get; init; } = true;
         public string? ReturnedThreadId { get; init; } = "thread";
         public string? ReturnedTurnId { get; init; } = "turn";
+        public string? ResolvedModel { get; init; }
+        public string ModelCatalog { get; init; } = "{}";
         public bool Disposed { get; private set; }
         public TaskCompletionSource DisposedSignal { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -839,8 +900,9 @@ public sealed partial class CopilotCodexTests
             return Task.FromResult(JsonNode.Parse(method switch
             {
                 "account/read" => SignedIn ? """{"account":{"type":"chatgpt"}}""" : """{"account":null}""",
-                "thread/start" => JsonSerializer.Serialize(new { thread = new { id = ReturnedThreadId } }),
+                "thread/start" => JsonSerializer.Serialize(new { thread = new { id = ReturnedThreadId }, model = ResolvedModel, modelProvider = "runtime-provider" }),
                 "turn/start" => JsonSerializer.Serialize(new { turn = new { id = ReturnedTurnId } }),
+                "model/list" => ModelCatalog,
                 _ => "{}",
             })!);
         }

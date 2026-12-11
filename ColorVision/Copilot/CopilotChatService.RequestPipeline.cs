@@ -589,25 +589,30 @@ namespace ColorVision.Copilot
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
 
-                var systemPrompt = BuildEffectiveSystemPrompt(
-                    config.EffectiveSystemPrompt,
-                    requestSystemContext);
+                var useDeveloperPrefix = CopilotOpenAiRequestPolicy.UsesOpenAiDeveloperInstructionPrefix(config);
+                var input = new List<object>();
+                if (useDeveloperPrefix && !string.IsNullOrWhiteSpace(config.EffectiveSystemPrompt))
+                    input.Add(new { role = "developer", content = config.EffectiveSystemPrompt.Trim() });
+                input.AddRange(messages.Select((message, index) => new
+                {
+                    role = message.Role,
+                    content = index == lastUserMessageIndex
+                        ? BuildOpenAiResponsesMessageContent(message.Content, imagePayloads)
+                        : message.Content,
+                }));
+                var instructions = useDeveloperPrefix
+                    ? requestSystemContext?.Trim()
+                    : BuildEffectiveSystemPrompt(config.EffectiveSystemPrompt, requestSystemContext);
                 payload = new Dictionary<string, object?>
                 {
                     ["model"] = config.Model,
                     ["store"] = false,
                     ["stream"] = true,
-                    ["input"] = messages.Select((message, index) => new Dictionary<string, object?>
-                    {
-                        ["role"] = message.Role,
-                        ["content"] = index == lastUserMessageIndex
-                            ? BuildOpenAiResponsesMessageContent(message.Content, imagePayloads)
-                            : message.Content,
-                    }).ToArray(),
+                    ["input"] = input,
                     ["max_output_tokens"] = config.MaxTokens,
                 };
-                if (!string.IsNullOrWhiteSpace(systemPrompt))
-                    payload["instructions"] = systemPrompt;
+                if (!string.IsNullOrWhiteSpace(instructions))
+                    payload["instructions"] = instructions;
                 var safetyIdentifier = CopilotOpenAiRequestPolicy.UsesOfficialOpenAiApi(config)
                     ? CopilotOpenAiSafetyIdentifier.GetCurrent() : string.Empty;
                 if (safetyIdentifier.Length > 0)
@@ -627,7 +632,7 @@ namespace ColorVision.Copilot
                 {
                     payloadMessages.Add(new
                     {
-                        role = CopilotOpenAiRequestPolicy.GetInstructionRole(config),
+                        role = "system",
                         content = systemPrompt,
                     });
                 }
@@ -644,16 +649,13 @@ namespace ColorVision.Copilot
                 {
                     ["model"] = config.Model,
                     ["stream"] = true,
+                    ["max_tokens"] = config.MaxTokens,
                     ["stream_options"] = new
                     {
                         include_usage = true,
                     },
                     ["messages"] = payloadMessages,
                 };
-                payload[CopilotOpenAiRequestPolicy
-                    .GetMaximumOutputTokensPropertyName(config)] =
-                    config.MaxTokens;
-
                 if (CopilotReasoningRequestMapper.ShouldIncludeTemperature(config))
                     payload["temperature"] = config.Temperature;
             }

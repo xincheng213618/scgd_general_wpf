@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace ColorVision.Copilot.Tests;
@@ -94,6 +95,32 @@ public sealed class CopilotLocalCodexSettingsLifecycleTests
         Assert.True(second.Disposed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SettingsModelDiscoveryFollowsOpaqueCursorsWithoutPublishingPartialResults(bool repeatsCursor)
+    {
+        var server = new SettingsServer
+        {
+            InitialSignedIn = true,
+            ModelPage = cursor => cursor switch
+            {
+                null => """{"data":[{"model":"first"}],"nextCursor":"next/page+1"}""",
+                "next/page+1" when repeatsCursor => """{"data":[{"model":"second"}],"nextCursor":"next/page+1"}""",
+                "next/page+1" => """{"data":[{"model":"first"},{"model":"second"}],"nextCursor":null}""",
+                _ => throw new InvalidOperationException("Unexpected cursor"),
+            },
+        };
+        using var settings = CreateSettings(() => ["synthetic-codex.exe"], (_, _) => Task.FromResult<ICopilotCodexAppServer>(server));
+
+        await settings.DetectLocalCodexAsync();
+
+        Assert.Equal(["model/list", "model/list"], server.Requests);
+        Assert.Equal(!repeatsCursor, settings.IsLocalCodexSignedIn);
+        Assert.Equal(repeatsCursor ? [] : new[] { "first", "second" }, settings.LocalCodexModels);
+        Assert.True(server.Disposed);
+    }
+
     private static CopilotSettingsViewModel CreateSettings(
         Func<IReadOnlyList<string>> findCandidates,
         Func<IReadOnlyList<string>?, CancellationToken, Task<ICopilotCodexAppServer>> connect)
@@ -109,7 +136,7 @@ public sealed class CopilotLocalCodexSettingsLifecycleTests
     {
         public bool? InitialSignedIn { get; init; }
         public bool SignedIn { get; init; } = true;
-        public bool FailModels { get; init; }
+        public Func<string?, string>? ModelPage { get; init; }
         public string? DeferredMethod { get; init; }
         public TaskCompletionSource? Started { get; init; }
         public TaskCompletionSource? Release { get; init; }
@@ -125,12 +152,11 @@ public sealed class CopilotLocalCodexSettingsLifecycleTests
                 // A reply can already have completed when closing the window cancels its UI continuation.
                 await Release!.Task;
             }
-            if (method == "model/list" && FailModels)
-                throw new InvalidOperationException("synthetic model failure");
             return JsonNode.Parse(method switch
             {
                 "account/read" => SignedIn ? """{"account":{"type":"chatgpt"}}""" : """{"account":null}""",
-                "model/list" => """{"data":[{"model":"synthetic-model"}]}""",
+                "model/list" => ModelPage?.Invoke(JsonSerializer.SerializeToNode(parameters)?["cursor"]?.GetValue<string>())
+                    ?? """{"data":[{"model":"synthetic-model"}]}""",
                 _ => throw new InvalidOperationException("Unexpected method: " + method),
             })!;
         }

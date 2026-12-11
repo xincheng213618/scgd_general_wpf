@@ -15,13 +15,14 @@ public sealed class CopilotClaudeEffortTests
     private const string Official = "https://api.anthropic.com";
 
     [Theory]
-    [InlineData("claude-opus-5-5", Official, "auto,low,medium,high,xhigh")]
-    [InlineData("claude-fable-5-1", Official, "auto,low,medium,high,xhigh")]
-    [InlineData("claude-sonnet-5-5", Official, "auto,low,medium,high,xhigh")]
-    [InlineData("claude-haiku-5-5", Official, "auto,low,medium,high,xhigh")]
-    [InlineData("claude-opus-4-8", Official, "auto,low,medium,high,xhigh")]
-    [InlineData("claude-opus-4-6", Official, "auto,low,medium,high")]
-    [InlineData("claude-sonnet-4-6", Official, "auto,low,medium,high")]
+    [InlineData("claude-opus-5-5", Official, "auto,low,medium,high,xhigh,max")]
+    [InlineData("claude-fable-5-2", Official, "auto,low,medium,high,xhigh,max")]
+    [InlineData("claude-fable-5-1", Official, "auto,low,medium,high,xhigh,max")]
+    [InlineData("claude-sonnet-5-5", Official, "auto,low,medium,high,xhigh,max")]
+    [InlineData("claude-haiku-5-5", Official, "auto,low,medium,high,xhigh,max")]
+    [InlineData("claude-opus-4-8", Official, "auto,low,medium,high,xhigh,max")]
+    [InlineData("claude-opus-4-6", Official, "auto,low,medium,high,max")]
+    [InlineData("claude-sonnet-4-6", Official, "auto,low,medium,high,max")]
     [InlineData("claude-haiku-4-5-20251001", Official, "auto")]
     [InlineData("claude-opus-5-5", "https://gateway.example.test/anthropic", "auto")]
     public void OnlyLevelsTheModelAndEndpointAcceptAreOffered(string model, string endpoint, string expected)
@@ -35,7 +36,8 @@ public sealed class CopilotClaudeEffortTests
     }
 
     [Theory]
-    [InlineData("claude-opus-5-5", CopilotReasoningMode.Max, CopilotReasoningMode.XHigh)]
+    [InlineData("claude-opus-5-5", CopilotReasoningMode.Max, CopilotReasoningMode.Max)]
+    [InlineData("claude-sonnet-4-6", CopilotReasoningMode.Max, CopilotReasoningMode.Max)]
     [InlineData("claude-opus-5-5", CopilotReasoningMode.Disabled, CopilotReasoningMode.Default)]
     [InlineData("claude-sonnet-4-6", CopilotReasoningMode.XHigh, CopilotReasoningMode.High)]
     [InlineData("claude-haiku-4-5-20251001", CopilotReasoningMode.High, CopilotReasoningMode.Default)]
@@ -56,6 +58,8 @@ public sealed class CopilotClaudeEffortTests
     [InlineData("claude-haiku-5-5", CopilotReasoningMode.Default, null)]
     [InlineData("claude-sonnet-4-6", CopilotReasoningMode.High, "high")]
     [InlineData("claude-opus-5-5", CopilotReasoningMode.XHigh, "xhigh")]
+    [InlineData("claude-fable-5-2", CopilotReasoningMode.Max, "max")]
+    [InlineData("claude-sonnet-4-6", CopilotReasoningMode.Max, "max")]
     public async Task AgentAndChatPathsSendTheSameThinkingAndEffort(string model, CopilotReasoningMode mode, string? effort)
     {
         var profile = CreateProfile(model, Official);

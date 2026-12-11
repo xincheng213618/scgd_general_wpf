@@ -618,6 +618,36 @@ public sealed class CopilotOpenAiAgentChatClientFactoryTests
     }
 
     [Fact]
+    public async Task Gpt62AgentKeepsStableInstructionsAtTheInputPrefix()
+    {
+        using var handler = new CapturingHandler(HttpStatusCode.OK, TextResponseStream, "text/event-stream");
+        using var httpClient = new HttpClient(handler);
+        var profile = CreateProfile(CopilotVendorType.OpenAI, "https://api.openai.com/v1", "gpt-6.2-astra");
+        profile.UseSystemPromptOverride("Persistent profile instruction.");
+        using var client = CopilotOpenAiAgentChatClientFactory.Create(profile, httpClient);
+        var agent = client.AsHarnessAgent(new HarnessAgentOptions
+        {
+            ChatOptions = CopilotMicrosoftAgentFrameworkRuntime.BuildChatOptions(new CopilotAgentRequest { Profile = profile }, []),
+            HarnessInstructions = "Current harness instructions.",
+            DisableCompaction = true,
+            DisableFileMemory = true,
+            DisableWebSearch = true,
+            DisableTodoProvider = true,
+            DisableAgentModeProvider = true,
+        });
+
+        await foreach (var _ in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "Inspect the file.")])) { }
+
+        using var payload = JsonDocument.Parse(handler.LastPayload);
+        var root = payload.RootElement;
+        var input = root.GetProperty("input");
+        Assert.Equal("developer", input[0].GetProperty("role").GetString());
+        Assert.Contains("Persistent profile instruction.", input[0].GetProperty("content").GetRawText(), StringComparison.Ordinal);
+        Assert.Equal("user", input[1].GetProperty("role").GetString());
+        Assert.Equal("Current harness instructions.", root.GetProperty("instructions").GetString());
+    }
+
+    [Fact]
     public async Task OfficialOpenAiAgentMapsResponsesFunctionCallsForHarnessExecution()
     {
         using var handler = new CapturingHandler(
@@ -647,6 +677,41 @@ public sealed class CopilotOpenAiAgentChatClientFactoryTests
         Assert.Equal(
             @"C:\workspace\evidence.txt",
             functionCall.Arguments?["path"]?.ToString());
+    }
+
+    [Fact]
+    public async Task OfficialOpenAiAgentDoesNotDispatchToolsFromAStreamThatEndsBeforeItsTerminalEvent()
+    {
+        var terminalStart = FunctionCallResponseStream.IndexOf("data: {\"type\":\"response.completed\"", StringComparison.Ordinal);
+        using var handler = new CapturingHandler(HttpStatusCode.OK, FunctionCallResponseStream[..terminalStart], "text/event-stream");
+        using var httpClient = new HttpClient(handler);
+        using var transport = CopilotOpenAiAgentChatClientFactory.Create(
+            CreateProfile(CopilotVendorType.OpenAI, "https://api.openai.com/v1", "gpt-5.5"), httpClient);
+        using var client = new FunctionInvokingChatClient(new CopilotIncompleteToolCallGuardChatClient(transport));
+        var invocations = 0;
+        var options = new ChatOptions
+        {
+            Tools = [AIFunctionFactory.Create((string path) => { invocations++; return path; }, "read_file")],
+        };
+
+        await Assert.ThrowsAsync<IOException>(() => client.GetStreamingResponseAsync(
+            [new ChatMessage(ChatRole.User, "Inspect the evidence.")], options).ToChatResponseAsync());
+        Assert.Equal(0, invocations);
+    }
+
+    [Fact]
+    public async Task OfficialOpenAiAgentPreservesStructuredErrorBeforeStreamEnd()
+    {
+        const string stream = "data: {\"type\":\"error\",\"sequence_number\":0,\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"Try again later.\"}}\n\n";
+        using var handler = new CapturingHandler(HttpStatusCode.OK, stream, "text/event-stream");
+        using var httpClient = new HttpClient(handler);
+        using var client = CopilotOpenAiAgentChatClientFactory.Create(
+            CreateProfile(CopilotVendorType.OpenAI, "https://api.openai.com/v1", "gpt-5.5"), httpClient);
+
+        var error = await Assert.ThrowsAsync<CopilotProviderPayloadException>(() => client.GetStreamingResponseAsync(
+            [new ChatMessage(ChatRole.User, "Summarize this.")]).ToChatResponseAsync());
+        Assert.Equal("rate_limit_exceeded", error.ErrorCode);
+        Assert.Contains("Try again later.", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

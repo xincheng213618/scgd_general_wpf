@@ -6,23 +6,6 @@ namespace ColorVision.Copilot
     {
         public const string ResponsesAgentSessionTransportVersion = "openai-responses-stateless-v2";
 
-        public static string GetMaximumOutputTokensPropertyName(
-            CopilotProfileConfig profile)
-        {
-            ArgumentNullException.ThrowIfNull(profile);
-            return UsesResponsesApi(profile)
-                ? "max_output_tokens"
-                : "max_tokens";
-        }
-
-        public static string GetInstructionRole(CopilotProfileConfig profile)
-        {
-            ArgumentNullException.ThrowIfNull(profile);
-            return IsOfficialOpenAiReasoningModel(profile)
-                ? "developer"
-                : "system";
-        }
-
         public static bool SupportsTemperature(CopilotProfileConfig profile)
         {
             ArgumentNullException.ThrowIfNull(profile);
@@ -40,6 +23,17 @@ namespace ColorVision.Copilot
             providerType == CopilotProviderType.OpenAICompatible
             && Uri.TryCreate(baseUrl?.Trim(), UriKind.Absolute, out var endpoint)
             && endpoint.AbsolutePath.TrimEnd('/').EndsWith("/responses", StringComparison.OrdinalIgnoreCase);
+
+        internal static bool UsesOpenAiDeveloperInstructionPrefix(CopilotProfileConfig profile) =>
+            UsesOfficialOpenAiApi(profile) && IsGpt62Model(profile.Model);
+
+        internal static bool UsesOfficialGeminiChatApi(CopilotProfileConfig profile) =>
+            profile.VendorType == CopilotVendorType.Gemini
+            && profile.ProviderType == CopilotProviderType.OpenAICompatible
+            && Uri.TryCreate(profile.BaseUrl, UriKind.Absolute, out var endpoint)
+            && endpoint.Scheme == Uri.UriSchemeHttps
+            && string.Equals(endpoint.Host.TrimEnd('.'), "generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase)
+            && endpoint.AbsolutePath.TrimEnd('/') is "/v1beta/openai" or "/v1beta/openai/chat/completions";
 
         internal static bool CanRequestPromptCacheDiagnostics(CopilotProfileConfig profile)
         {
@@ -128,8 +122,13 @@ namespace ColorVision.Copilot
         }
 
         internal static bool HasMandatoryReasoningModelName(string? model) =>
-            string.Equals(model?.Trim(), "gpt-6-astra", StringComparison.OrdinalIgnoreCase)
+            IsGpt62Model(model)
+            || string.Equals(model?.Trim(), "gpt-6-astra", StringComparison.OrdinalIgnoreCase)
             || string.Equals(model?.Trim(), "gpt-6.1-sol", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsGpt62Model(string? model) =>
+            string.Equals(model?.Trim(), "gpt-6.2-astra", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(model?.Trim(), "gpt-6.2-sol", StringComparison.OrdinalIgnoreCase);
 
         internal static bool HasMandatoryReasoning(CopilotProfileConfig profile)
         {

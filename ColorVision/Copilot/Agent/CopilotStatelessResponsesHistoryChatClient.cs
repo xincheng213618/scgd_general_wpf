@@ -6,6 +6,7 @@ using System;
 using System.ClientModel.Primitives;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -21,13 +22,20 @@ namespace ColorVision.Copilot
     {
         private const string ResponseMessageJsonKey = "ColorVision.OpenAI.Responses.MessageJson";
         private const string PlainReasoningItemIdKey = "ColorVision.OpenAI.Responses.PlainReasoningItemId";
+        internal const string DeveloperInstructionPrefixKey = "ColorVision.OpenAI.Responses.DeveloperInstructionPrefix";
         private readonly string _apiKey;
+        private readonly bool _requireTerminalUpdate;
 
-        public CopilotStatelessResponsesHistoryChatClient(IChatClient innerClient, string apiKey)
+        public CopilotStatelessResponsesHistoryChatClient(IChatClient innerClient, string apiKey, bool requireTerminalUpdate)
             : base(innerClient)
         {
             _apiKey = apiKey;
+            _requireTerminalUpdate = requireTerminalUpdate;
         }
+
+        internal static string? GetDeveloperInstructionPrefix(ChatOptions? options) =>
+            options?.AdditionalProperties?.TryGetValue(DeveloperInstructionPrefixKey, out var value) == true
+                ? value as string : null;
 
         public override async Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
@@ -35,7 +43,7 @@ namespace ColorVision.Copilot
             CancellationToken cancellationToken = default)
         {
             var response = await base.GetResponseAsync(
-                PrepareMessages(messages),
+                PrepareMessages(messages, options),
                 options,
                 cancellationToken).ConfigureAwait(false);
             if (response.RawRepresentation is ResponseResult { Status: ResponseStatus.Failed } failedResponse)
@@ -60,18 +68,27 @@ namespace ColorVision.Copilot
             ChatOptions? options = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
+            var receivedTerminalUpdate = false;
             await foreach (var update in base.GetStreamingResponseAsync(
-                PrepareMessages(messages),
+                PrepareMessages(messages, options),
                 options,
                 cancellationToken).ConfigureAwait(false))
             {
                 if (update.RawRepresentation is StreamingResponseFailedUpdate failed)
                     throw CreateFailedResponseException(failed.Response);
+                if (_requireTerminalUpdate && update.RawRepresentation is StreamingResponseErrorUpdate)
+                {
+                    var error = update.Contents.OfType<ErrorContent>().FirstOrDefault();
+                    throw CreateFailedResponseException(error?.ErrorCode, null, error?.Message, CopilotTokenUsage.Empty);
+                }
+                if (update.RawRepresentation is StreamingResponseCompletedUpdate)
+                    receivedTerminalUpdate = true;
 
                 // The upstream adapter surfaces an incomplete terminal event only as
                 // metadata. Restore its authoritative finish and billing before guards.
                 if (update.RawRepresentation is StreamingResponseIncompleteUpdate incomplete)
                 {
+                    receivedTerminalUpdate = true;
                     var preservedUpdate = update.Clone();
                     preservedUpdate.FinishReason = GetIncompleteFinishReason(incomplete.Response);
                     if (!preservedUpdate.Contents.OfType<UsageContent>().Any()
@@ -113,22 +130,30 @@ namespace ColorVision.Copilot
 
                 yield return update;
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_requireTerminalUpdate && !receivedTerminalUpdate)
+                throw new IOException("The provider stream ended before a Responses terminal event was received.");
         }
 
         private CopilotProviderPayloadException CreateFailedResponseException(ResponseResult response)
         {
-            var code = SanitizeErrorCode(response.Error?.Code.ToString());
-            var type = SanitizeErrorCode(response.Error?.Kind);
-            var preferredCode = code.Length > 0 ? code : type;
-            var suffix = preferredCode.Length > 0 ? $" ({preferredCode})" : string.Empty;
-            var detail = string.IsNullOrWhiteSpace(response.Error?.Message)
-                ? "The provider reported a failed response."
-                : response.Error.Message;
-            var message = CopilotUserFacingErrorFormatter.Sanitize($"Responses API error{suffix}: {detail}", _apiKey);
             var usage = response.Usage is { } reported
                 ? new CopilotTokenUsage(reported.InputTokenCount, reported.OutputTokenCount,
                     reported.TotalTokenCount, reported.InputTokenDetails?.CachedTokenCount)
                 : CopilotTokenUsage.Empty;
+            return CreateFailedResponseException(response.Error?.Code.ToString(), response.Error?.Kind, response.Error?.Message, usage);
+        }
+
+        private CopilotProviderPayloadException CreateFailedResponseException(string? errorCode, string? errorKind,
+            string? errorMessage, CopilotTokenUsage usage)
+        {
+            var code = SanitizeErrorCode(errorCode);
+            var type = SanitizeErrorCode(errorKind);
+            var preferredCode = code.Length > 0 ? code : type;
+            var suffix = preferredCode.Length > 0 ? $" ({preferredCode})" : string.Empty;
+            var detail = string.IsNullOrWhiteSpace(errorMessage) ? "The provider reported a failed response." : errorMessage;
+            var message = CopilotUserFacingErrorFormatter.Sanitize($"Responses API error{suffix}: {detail}", _apiKey);
             // A response id is not an HTTP request id. Carry billing separately so
             // buffered calls can be discarded without losing the failed attempt's usage.
             var exception = new CopilotProviderPayloadException(message, preferredCode,
@@ -156,7 +181,7 @@ namespace ColorVision.Copilot
                 : new ChatFinishReason("incomplete");
         }
 
-        private static ChatMessage[] PrepareMessages(IEnumerable<ChatMessage> messages)
+        private static ChatMessage[] PrepareMessages(IEnumerable<ChatMessage> messages, ChatOptions? options)
         {
             var materializedMessages = messages?.ToArray() ?? [];
             for (var index = 0; index < materializedMessages.Length; index++)
@@ -191,7 +216,9 @@ namespace ColorVision.Copilot
                 materializedMessages[index] = preparedMessage;
             }
 
-            return materializedMessages;
+            var developerPrefix = GetDeveloperInstructionPrefix(options);
+            return string.IsNullOrWhiteSpace(developerPrefix) ? materializedMessages
+                : [new ChatMessage(new ChatRole("developer"), developerPrefix), .. materializedMessages];
         }
 
         private static TextReasoningContent MarkPlainReasoning(TextReasoningContent content, string? text, string? itemId)

@@ -55,6 +55,12 @@ namespace ColorVision.Copilot
                 : null;
             if (instructions != null)
                 prepared.Instructions = null;
+            // Microsoft.Extensions.AI's shared effort enum stops at ExtraHigh. Preserve Claude's explicit max.
+            var useMaximumEffort = prepared.Reasoning?.Effort == ReasoningEffort.ExtraHigh
+                && CopilotReasoningCapabilities.SupportsClaudeEffort(profile)
+                && CopilotReasoningCapabilities.GetEffectiveMode(profile) == CopilotReasoningMode.Max;
+            if (useMaximumEffort)
+                prepared.Reasoning = null;
             // The SDK takes model and max_tokens from this object, so it must carry the real values.
             prepared.RawRepresentationFactory = _ =>
             {
@@ -65,6 +71,14 @@ namespace ColorVision.Copilot
                     Messages = [],
                     Model = prepared.ModelId ?? profile.Model,
                 };
+                if (useMaximumEffort)
+                {
+                    parameters = parameters with
+                    {
+                        Thinking = new ThinkingConfigAdaptive { Display = Display.Summarized },
+                        OutputConfig = new OutputConfig { Effort = Effort.Max },
+                    };
+                }
                 return instructions == null ? parameters : parameters with { System = BuildSystem(instructions) };
             };
             return prepared;

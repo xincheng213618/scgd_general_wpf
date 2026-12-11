@@ -52,6 +52,7 @@ namespace ColorVision.Copilot
                         CopilotReasoningMode.Medium,
                         CopilotReasoningMode.High,
                         CopilotReasoningMode.XHigh,
+                        CopilotReasoningMode.Max,
                     }
                     : new[]
                     {
@@ -59,6 +60,7 @@ namespace ColorVision.Copilot
                         CopilotReasoningMode.Low,
                         CopilotReasoningMode.Medium,
                         CopilotReasoningMode.High,
+                        CopilotReasoningMode.Max,
                     };
             }
             else if (profile != null && SupportsOpenAiReasoningModes(profile))
@@ -83,6 +85,12 @@ namespace ColorVision.Copilot
                         CopilotReasoningMode.XHigh,
                         CopilotReasoningMode.Max,
                     };
+            }
+            else if (profile != null && SupportsGeminiEffort(profile))
+            {
+                modes = SupportsGeminiExtraHighEffort(profile.Model)
+                    ? [CopilotReasoningMode.Default, CopilotReasoningMode.Low, CopilotReasoningMode.Medium, CopilotReasoningMode.High, CopilotReasoningMode.XHigh]
+                    : [CopilotReasoningMode.Default, CopilotReasoningMode.Low, CopilotReasoningMode.Medium, CopilotReasoningMode.High];
             }
             else
             {
@@ -128,6 +136,15 @@ namespace ColorVision.Copilot
                 if (!SupportsClaudeEffort(profile))
                     return CopilotReasoningMode.Default;
                 return normalized == CopilotReasoningMode.XHigh && !SupportsClaudeExtraHighEffort(profile.Model)
+                    ? CopilotReasoningMode.High
+                    : normalized;
+            }
+
+            if (profile.VendorType == CopilotVendorType.Gemini)
+            {
+                if (!SupportsGeminiEffort(profile))
+                    return CopilotReasoningMode.Default;
+                return normalized == CopilotReasoningMode.XHigh && !SupportsGeminiExtraHighEffort(profile.Model)
                     ? CopilotReasoningMode.High
                     : normalized;
             }
@@ -183,16 +200,17 @@ namespace ColorVision.Copilot
                         or CopilotReasoningMode.Max => mode,
                     _ => CopilotReasoningMode.Default,
                 },
-                // Thinking cannot be turned off on current Claude models, and "max" has no shared effort value.
                 CopilotVendorType.Claude => mode switch
                 {
-                    CopilotReasoningMode.Max => CopilotReasoningMode.XHigh,
                     _ when mode is CopilotReasoningMode.Low
                         or CopilotReasoningMode.Medium
                         or CopilotReasoningMode.High
-                        or CopilotReasoningMode.XHigh => mode,
+                        or CopilotReasoningMode.XHigh
+                        or CopilotReasoningMode.Max => mode,
                     _ => CopilotReasoningMode.Default,
                 },
+                CopilotVendorType.Gemini when mode is CopilotReasoningMode.Low
+                    or CopilotReasoningMode.Medium or CopilotReasoningMode.High or CopilotReasoningMode.XHigh => mode,
                 _ => CopilotReasoningMode.Default,
             };
         }
@@ -224,8 +242,20 @@ namespace ColorVision.Copilot
         public static bool HasConfigurableReasoning(CopilotProfileConfig? profile)
         {
             return profile?.VendorType is CopilotVendorType.DeepSeek or CopilotVendorType.Xiaomi
-                || profile != null && (SupportsOpenAiReasoningModes(profile) || SupportsClaudeEffort(profile));
+                || profile != null && (SupportsOpenAiReasoningModes(profile) || SupportsClaudeEffort(profile) || SupportsGeminiEffort(profile));
         }
+
+        private static bool SupportsGeminiEffort(CopilotProfileConfig profile)
+        {
+            return CopilotOpenAiRequestPolicy.UsesOfficialGeminiChatApi(profile)
+                && (SupportsGeminiExtraHighEffort(profile.Model)
+                    || profile.Model.Equals("gemini-4-carbon", StringComparison.OrdinalIgnoreCase)
+                    || profile.Model.Equals("gemini-3.5-flash-lite", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool SupportsGeminiExtraHighEffort(string model) =>
+            model.Equals("gemini-4-hydrogen", StringComparison.OrdinalIgnoreCase)
+            || model.Equals("gemini-4-neon", StringComparison.OrdinalIgnoreCase);
 
         // Compatible gateways and older models may reject adaptive thinking, which effort always sends here.
         private const int ClaudeThinkingHeadroomTokens = 4096;
@@ -239,22 +269,22 @@ namespace ColorVision.Copilot
                     || profile.Model.StartsWith("claude-sonnet-4-6", StringComparison.OrdinalIgnoreCase));
         }
 
-        // These models think whether or not it is requested, and by default stream nothing while they do.
+        // These models think by default and stream nothing while they do unless summaries are requested.
         // A summary therefore changes no reasoning, shows the user the progress, and keeps a long silent
         // thinking phase from reading as a stalled provider to the inactivity timeouts.
         internal static bool RequestsClaudeThinkingSummaryByDefault(CopilotProfileConfig profile)
         {
             return profile.VendorType == CopilotVendorType.Claude
                 && CopilotAnthropicPromptCacheChatClient.IsOfficialEndpoint(profile)
-                && ClaudeModelAlwaysThinks(profile.Model);
+                && ClaudeModelThinksByDefault(profile.Model);
         }
 
-        // max_tokens caps thinking and text together on these models and thinking cannot be turned off,
-        // so a budget sized for the visible answer alone can stop with max_tokens before any text.
+        // max_tokens caps default thinking and text together on these models, so a budget sized for the
+        // visible answer alone can stop with max_tokens before any text.
         // The model decides this, so it also applies through a gateway.
         internal static int GetBackgroundOutputTokens(CopilotProfileConfig profile, int visibleTokens)
         {
-            return Math.Min(profile.MaxTokens, ClaudeModelAlwaysThinks(profile.Model) ? visibleTokens + ClaudeThinkingHeadroomTokens : visibleTokens);
+            return Math.Min(profile.MaxTokens, ClaudeModelThinksByDefault(profile.Model) ? visibleTokens + ClaudeThinkingHeadroomTokens : visibleTokens);
         }
 
         // For calls with nothing to reason about, which should not run at the effort chosen for real work.
@@ -264,7 +294,7 @@ namespace ColorVision.Copilot
                 profile.ReasoningMode = CopilotReasoningMode.Low;
         }
 
-        private static bool ClaudeModelAlwaysThinks(string model)
+        private static bool ClaudeModelThinksByDefault(string model)
         {
             return model.StartsWith("claude-fable-5", StringComparison.OrdinalIgnoreCase)
                 || model.StartsWith("claude-mythos-5", StringComparison.OrdinalIgnoreCase)
@@ -273,15 +303,11 @@ namespace ColorVision.Copilot
                 || model.StartsWith("claude-haiku-5-5", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool SupportsClaudeExtraHighEffort(string model)
+        internal static bool SupportsClaudeExtraHighEffort(string model)
         {
-            return model.StartsWith("claude-fable-5", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-mythos-5", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-opus-5", StringComparison.OrdinalIgnoreCase)
+            return ClaudeModelThinksByDefault(model)
                 || model.StartsWith("claude-opus-4-7", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-opus-4-8", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-sonnet-5", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-haiku-5-5", StringComparison.OrdinalIgnoreCase);
+                || model.StartsWith("claude-opus-4-8", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool SupportsOpenAiReasoningModes(CopilotProfileConfig profile)
@@ -387,7 +413,7 @@ namespace ColorVision.Copilot
                 return mode switch
                 {
                     CopilotReasoningMode.Disabled => "关闭支持该档位的 OpenAI 推理模型的显式推理。",
-                    CopilotReasoningMode.Low => "使用 OpenAI 低推理强度；GPT-6 Astra 和 GPT-6.1 Sol 的最低可选档位。",
+                    CopilotReasoningMode.Low => "使用 OpenAI 低推理强度。",
                     CopilotReasoningMode.Medium => "使用 OpenAI 中等推理强度。",
                     CopilotReasoningMode.High => "使用 OpenAI 高推理强度。",
                     CopilotReasoningMode.XHigh => "使用 OpenAI 极高推理强度。",
@@ -404,7 +430,20 @@ namespace ColorVision.Copilot
                     CopilotReasoningMode.Medium => "使用 Claude 中等推理强度。",
                     CopilotReasoningMode.High => "使用 Claude 高推理强度。",
                     CopilotReasoningMode.XHigh => "使用 Claude 极高推理强度，适合复杂的编码和智能体任务；最大输出 Token 建议不低于 64000，避免回答被截断。",
+                    CopilotReasoningMode.Max => "使用 Claude 最高推理强度，通常耗时更长并消耗更多 Token。",
                     _ => "由 Claude 使用模型默认的推理强度。",
+                };
+            }
+
+            if (vendorType == CopilotVendorType.Gemini)
+            {
+                return mode switch
+                {
+                    CopilotReasoningMode.Low => "使用 Gemini 低推理强度，减少延迟和 Token 消耗。",
+                    CopilotReasoningMode.Medium => "使用 Gemini 中等推理强度。",
+                    CopilotReasoningMode.High => "使用 Gemini 高推理强度。",
+                    CopilotReasoningMode.XHigh => "使用 Gemini 极高推理强度，适合复杂的多步任务。",
+                    _ => "由 Gemini 使用模型默认的推理强度。",
                 };
             }
 
@@ -462,6 +501,12 @@ namespace ColorVision.Copilot
                 return;
             }
 
+            if (profile.VendorType == CopilotVendorType.Gemini)
+            {
+                payload["reasoning_effort"] = CopilotReasoningCapabilities.GetCommandToken(mode);
+                return;
+            }
+
             if (profile.VendorType == CopilotVendorType.Claude)
             {
                 payload["thinking"] = CreateClaudeThinking();
@@ -479,7 +524,7 @@ namespace ColorVision.Copilot
 
             if (profile.VendorType == CopilotVendorType.Claude
                 && CopilotAnthropicPromptCacheChatClient.IsOfficialEndpoint(profile)
-                && ClaudeRejectsSampling(profile.Model))
+                && CopilotReasoningCapabilities.SupportsClaudeExtraHighEffort(profile.Model))
                 return false;
 
             var mode = CopilotReasoningCapabilities.GetEffectiveMode(profile);
@@ -491,17 +536,6 @@ namespace ColorVision.Copilot
                 return mode is CopilotReasoningMode.Default or CopilotReasoningMode.Disabled;
 
             return profile.VendorType != CopilotVendorType.Xiaomi || mode == CopilotReasoningMode.Disabled;
-        }
-
-        private static bool ClaudeRejectsSampling(string model)
-        {
-            return model.StartsWith("claude-fable-5", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-mythos-5", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-opus-5", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-opus-4-7", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-opus-4-8", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-sonnet-5", StringComparison.OrdinalIgnoreCase)
-                || model.StartsWith("claude-haiku-5-5", StringComparison.OrdinalIgnoreCase);
         }
 
         private static Dictionary<string, object?> CreateClaudeThinking()

@@ -114,6 +114,9 @@ namespace ColorVision.Copilot
             ChatOptions? options)
         {
             var weight = EstimateTextWeight(options?.Instructions);
+            var developerPrefix = CopilotStatelessResponsesHistoryChatClient.GetDeveloperInstructionPrefix(options);
+            if (!string.IsNullOrWhiteSpace(developerPrefix))
+                weight += 16 + EstimateTextWeight(developerPrefix);
             weight += EstimateToolsWeight(options?.Tools);
             weight += EstimateMessageWeight(messages);
             return weight;

@@ -54,12 +54,12 @@ namespace ColorVision.Copilot
             var profile = request.Profile;
             var options = new ChatOptions
             {
-                Instructions = profile.EffectiveSystemPrompt,
                 MaxOutputTokens = profile.MaxTokens,
                 Temperature = CopilotReasoningRequestMapper.ShouldIncludeTemperature(profile) ? (float)profile.Temperature : null,
                 Reasoning = BuildReasoningOptions(profile),
                 Tools = tools,
             };
+            ApplyProfileInstructions(profile, options, currentInstructions: null);
             ApplyCodexResponseOptions(request, options);
             return options;
         }
@@ -71,16 +71,32 @@ namespace ColorVision.Copilot
             var profile = request.Profile;
             var options = new ChatOptions
             {
-                Instructions = profile.EffectiveSystemPrompt
-                    + "\n\nYou are the final-answer stage of ColorVision Agent. Business and framework tools are unavailable in this stage. Return only a supported user-facing answer based on the supplied evidence, and explicitly identify incomplete work instead of claiming success.\n"
-                    + UserOutputFormatInstruction,
                 MaxOutputTokens = profile.MaxTokens,
                 Temperature = CopilotReasoningRequestMapper.ShouldIncludeTemperature(profile) ? (float)profile.Temperature : null,
                 Reasoning = BuildReasoningOptions(profile),
                 Tools = Array.Empty<AITool>(),
             };
+            ApplyProfileInstructions(profile, options,
+                "You are the final-answer stage of ColorVision Agent. Business and framework tools are unavailable in this stage. Return only a supported user-facing answer based on the supplied evidence, and explicitly identify incomplete work instead of claiming success.\n"
+                + UserOutputFormatInstruction);
             ApplyCodexResponseOptions(request, options);
             return options;
+        }
+
+        private static void ApplyProfileInstructions(CopilotProfileConfig profile, ChatOptions options, string? currentInstructions)
+        {
+            if (CopilotOpenAiRequestPolicy.UsesOpenAiDeveloperInstructionPrefix(profile))
+            {
+                options.AdditionalProperties = new()
+                {
+                    [CopilotStatelessResponsesHistoryChatClient.DeveloperInstructionPrefixKey] = profile.EffectiveSystemPrompt,
+                };
+                options.Instructions = currentInstructions;
+                return;
+            }
+
+            options.Instructions = currentInstructions == null
+                ? profile.EffectiveSystemPrompt : profile.EffectiveSystemPrompt + "\n\n" + currentInstructions;
         }
 
         // A non-streaming call must finish inside the first-content timeout, but official Claude can
@@ -128,7 +144,7 @@ namespace ColorVision.Copilot
         {
             if (request.Profile.IsLocalCodex)
             {
-                var effort = GetConfiguredCodexReasoningEffort(request);
+                var effort = request.CodexReasoningEffort;
                 if (effort != CopilotCodexReasoningEffort.Unspecified)
                 {
                     options.AdditionalProperties ??= new();
@@ -258,8 +274,7 @@ namespace ColorVision.Copilot
         private static CopilotCodexReasoningEffort GetConfiguredCodexReasoningEffort(CopilotAgentRequest request)
         {
             var effort = request.CodexReasoningEffort;
-            if (CopilotOpenAiRequestPolicy.HasMandatoryReasoning(request.Profile)
-                || request.Profile.IsLocalCodex && CopilotOpenAiRequestPolicy.HasMandatoryReasoningModelName(request.Profile.Model))
+            if (CopilotOpenAiRequestPolicy.HasMandatoryReasoning(request.Profile))
             {
                 return effort switch
                 {

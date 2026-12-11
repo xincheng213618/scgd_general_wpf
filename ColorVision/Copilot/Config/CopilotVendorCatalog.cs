@@ -60,7 +60,7 @@ namespace ColorVision.Copilot
                 Label = "OpenAI",
                 DefaultProviderType = CopilotProviderType.OpenAICompatible,
                 OpenAICompatibleBaseUrl = "https://api.openai.com/v1",
-                ModelPresets = new[] { "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna" },
+                ModelPresets = new[] { "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna" },
             },
             new CopilotVendorPreset
             {
@@ -68,7 +68,7 @@ namespace ColorVision.Copilot
                 Label = "Claude",
                 DefaultProviderType = CopilotProviderType.AnthropicCompatible,
                 AnthropicCompatibleBaseUrl = "https://api.anthropic.com",
-                ModelPresets = new[] { "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-haiku-4-5-20251001" },
+                ModelPresets = new[] { "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", "claude-haiku-5-5" },
             },
             new CopilotVendorPreset
             {
@@ -84,7 +84,7 @@ namespace ColorVision.Copilot
                 Label = "Gemini",
                 DefaultProviderType = CopilotProviderType.OpenAICompatible,
                 OpenAICompatibleBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-                ModelPresets = new[] { "gemini-3.1-pro-preview", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite" },
+                ModelPresets = new[] { "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.5-flash-lite" },
             },
             new CopilotVendorPreset
             {

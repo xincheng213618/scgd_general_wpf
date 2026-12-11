@@ -32,17 +32,21 @@ namespace ColorVision.Copilot
             IChatClient chatClient;
             if (CopilotOpenAiRequestPolicy.UsesResponsesApi(profile))
             {
+                var officialEndpoint = CopilotOpenAiRequestPolicy.UsesOfficialOpenAiApi(profile);
                 var client = new OpenAIClient(credential, options)
                     .GetResponsesClient();
                 chatClient = new CopilotStatelessResponsesHistoryChatClient(
                     client.AsIChatClientWithStoredOutputDisabled(
                         profile.Model,
-                        includeReasoningEncryptedContent: CopilotOpenAiRequestPolicy.UsesOfficialOpenAiApi(profile)),
-                    apiKey);
+                        includeReasoningEncryptedContent: officialEndpoint),
+                    apiKey,
+                    requireTerminalUpdate: officialEndpoint);
             }
             else
             {
                 chatClient = new ChatClient(profile.Model, credential, options).AsIChatClient();
+                if (CopilotOpenAiRequestPolicy.UsesOfficialGeminiChatApi(profile))
+                    chatClient = new CopilotGeminiThoughtSignatureChatClient(chatClient);
             }
 
             return new CopilotOpenAiRequestIdChatClient(chatClient, apiKey);

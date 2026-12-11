@@ -11,6 +11,9 @@ namespace ColorVision.Copilot
         // Sources: developers.openai.com/api/docs/models/{model}; platform.claude.com/docs/en/models/overview.
         private static readonly IReadOnlyDictionary<string, CopilotModelCapabilities> Models = new Dictionary<string, CopilotModelCapabilities>(StringComparer.OrdinalIgnoreCase)
         {
+            ["gpt-6.2-sol"] = new(1_050_000, 128_000, true),
+            ["gpt-6.2-astra"] = new(1_050_000, 128_000, true),
+            ["gpt-6.1-terra"] = new(1_050_000, 128_000, true),
             ["gpt-6-astra"] = new(1_050_000, 128_000, true),
             ["gpt-6.1-sol"] = new(1_050_000, 128_000, true),
             ["gpt-6-sol"] = new(1_050_000, 128_000, true),
@@ -20,6 +23,7 @@ namespace ColorVision.Copilot
             ["gpt-5.6-terra"] = new(1_050_000, 128_000, true),
             ["gpt-5.6-luna"] = new(1_050_000, 128_000, true),
             ["gpt-5.4"] = new(1_050_000, 128_000, true),
+            ["claude-fable-5-2"] = new(1_000_000, 128_000, true),
             ["claude-fable-5-1"] = new(1_000_000, 128_000, true),
             ["claude-opus-5-5"] = new(1_000_000, 128_000, true),
             ["claude-sonnet-5-5"] = new(1_000_000, 128_000, true),
@@ -41,7 +45,10 @@ namespace ColorVision.Copilot
             // mimo.mi.com/docs/tokenplan/integration/opencode
             ["mimo-v2.6-pro"] = new(1_048_576, 131_072, true),
             ["mimo-v2.6-flash"] = new(1_048_576, 131_072, true),
-            // ai.google.dev/gemini-api/docs/models/{model}
+            // aistudio.google.com/docs/models/{model}; synchronous requests use the standard output limit.
+            ["gemini-4-hydrogen"] = new(1_048_576, 65_536, true),
+            ["gemini-4-neon"] = new(1_048_576, 65_536, true),
+            ["gemini-4-carbon"] = new(1_048_576, 65_536, true),
             ["gemini-3.1-pro-preview"] = new(1_048_576, 65_536, true),
             ["gemini-3.8-flash"] = new(1_048_576, 65_536, true),
             ["gemini-3.7-flash"] = new(1_048_576, 65_536, true),

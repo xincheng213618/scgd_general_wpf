@@ -129,10 +129,28 @@ public sealed class CopilotOpenAiRequestPolicyTests
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Gpt62ChatKeepsStableInstructionsAtTheInputPrefix()
+    {
+        using var handler = new CapturingHandler();
+        using var document = await CaptureRequestAsync(
+            CreateProfile(CopilotVendorType.OpenAI, "gpt-6.2-sol"), handler, "Current hook context.");
+        var root = document.RootElement;
+        var input = root.GetProperty("input");
+
+        Assert.Equal("developer", input[0].GetProperty("role").GetString());
+        Assert.Equal("Follow the test instruction.", input[0].GetProperty("content").GetString());
+        Assert.Equal("user", input[1].GetProperty("role").GetString());
+        Assert.Equal("Current hook context.", root.GetProperty("instructions").GetString());
+    }
+
     [Theory]
     [InlineData("gpt-6-astra", CopilotReasoningMode.Disabled, "low")]
     [InlineData("gpt-6-astra", CopilotReasoningMode.Max, "max")]
     [InlineData("gpt-6.1-sol", CopilotReasoningMode.Max, "max")]
+    [InlineData("gpt-6.2-astra", CopilotReasoningMode.Disabled, "low")]
+    [InlineData("gpt-6.2-sol", CopilotReasoningMode.Disabled, "low")]
+    [InlineData("gpt-6.2-sol", CopilotReasoningMode.XHigh, "xhigh")]
     public async Task MandatoryReasoningModelsUseOnlySupportedEfforts(
         string model,
         CopilotReasoningMode configuredMode,
