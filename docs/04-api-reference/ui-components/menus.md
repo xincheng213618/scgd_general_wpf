@@ -3,7 +3,7 @@ knowledge_id: "ui.menus"
 knowledge_type: "topic"
 status: "current"
 summary: "插件菜单发现、类型缓存、菜单树、显示覆盖与执行权限。启动时加载可见性、顺序和父级配置，快捷键独立注册。"
-aliases: ["菜单", "菜单管理", "菜单管理器", "菜单排序", "菜单显示覆盖", "OrderOverride", "OwnerGuidOverride", "菜单发现", "插件菜单不显示", "菜单隐藏", "菜单父子关系", "菜单重建", "菜单权限", "快捷键提示", "MenuManager", "IMenuItem", "IMenuItemProvider", "MenuItemBase", "MenuItemAttribute", "MenuItemMetadata", "MenuItemScopeKey", "OwnerGuid", "GuidId", "InputGestureText", "HotkeyMenuGestureBinding", "MenuService", "MenuItemManagerConfig", "MenuItemManagerInitialized", "MenuItemManagerService", "MenuSearchProvider"]
+aliases: ["菜单", "菜单管理", "菜单管理器", "菜单排序", "菜单显示覆盖", "OrderOverride", "OwnerGuidOverride", "菜单发现", "插件 DLL 菜单项发现", "插件菜单不显示", "菜单隐藏", "菜单父子关系", "菜单重建", "菜单权限", "快捷键提示", "MenuManager", "IMenuItem", "IMenuItemProvider", "MenuItemBase", "MenuItemAttribute", "MenuItemMetadata", "MenuItemScopeKey", "OwnerGuid", "GuidId", "InputGestureText", "HotkeyMenuGestureBinding", "MenuService", "MenuItemManagerConfig", "MenuItemManagerInitialized", "MenuItemManagerService", "MenuSearchProvider"]
 code_paths: ["UI/ColorVision.UI/Menus", "UI/ColorVision.Common/Interfaces/Menus", "UI/ColorVision.UI.Desktop/MenuItemManager", "UI/ColorVision.UI/ConfigHandler.cs", "UI/ColorVision.Common/MVVM/RelayCommand.cs", "UI/ColorVision.UI/Search/MenuSearchProvider.cs", "UI/ColorVision.UI/Search/SearchControl.xaml.cs", "UI/ColorVision.UI/HotKey/HotkeyService.cs", "ColorVision/MainWindow.xaml.cs"]
 related: ["ui.framework", "ui.discovery", "ui.common", "ui.desktop", "ui.settings", "ui.configuration", "ui.hotkeys", "ui.search", "platform.security", "algorithms.template-menus"]
 ---

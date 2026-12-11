@@ -14,7 +14,7 @@ ColorVision 是一个 Windows WPF 视觉检测平台，包含设备集成、可�
 
 ## 仓库结构
 
-[生成的源码地图](docs/knowledge/index.md)覆盖主程序、UI、Engine、Native、插件、客户项目、Web、脚本和测试。它随主题的 `code_paths` 更新，不在 README 再维护一份模块目录。
+源码地图由主题的 `code_paths` 生成，按源码根和模块定位。 [生成的源码地图](docs/knowledge/index.md)
 
 跨模块职责与调用边界见[系统职责](docs/03-architecture/overview/system-overview.md)。目录归属、程序集引用、运行调用顺序不是同一件事。
 

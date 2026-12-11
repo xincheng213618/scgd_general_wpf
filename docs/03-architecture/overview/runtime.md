@@ -69,7 +69,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 初始化器发现完成后，以及循环中满足 `180 ms` 让出间隔时，启动链仍等待一次 `Background` 优先级的 Dispatcher 回调。这不是固定时长的休眠，也不表示工作区恢复、服务响应等其他异步任务全部完成。真正依赖 UI 的初始化继续由各初始化器显式调度。
 
-普通 `MainWindow` 保留原生外观；`CompactMainWindow : MainWindow` 继承同一份工作区 XAML 和初始化链，只增加标题栏适配，不第二次构造工作区。主窗口类型由系统版本决定：Windows build 22000 或更高版本直接选择紧凑主窗口，低版本直接创建普通 `MainWindow`。门禁通过后，`CompactTitleBarChrome.TryAttach` 仍重复检查系统版本，并检查 DWM、窗口样式等运行条件；除版本外的条件不满足或初始化失败时，才在已有紧凑实例恢复原生外观，不再创建第二个普通主窗口。这样不会重复改写全局工作区、文档宿主和快捷键注册。标题栏布局、全屏订阅顺序及验证边界见[主窗口与入口装配](../../01-user-guide/interface/main-window.md)。已经匹配的功能启动器、独立文件路由、单实例交接和恢复门禁沿用各自的选择与执行规则。
+`CompactMainWindow` 复用普通主窗口的工作区 XAML 和初始化链。标题栏附加失败时在同一实例恢复原生外观，工作区、文档宿主和快捷键只注册一次。标题栏门禁和回退细节见[紧凑主窗口与标题栏](../../01-user-guide/interface/main-window.md#紧凑主窗口与标题栏)。
 
 启动进度权重先更新内存，主窗口首帧后再后台保存；首帧不等待配置文件锁或强制落盘。看门狗握手在后台单次执行，正常退出会立即发出取消/干净退出信号，握手完成后不能重新激活已退出的会话；仅握手成功后注销 Windows 重启兜底。
 

@@ -191,7 +191,7 @@ next: false
   UI NuGet整批与Algorithms单包发布、Release标签和版本预检；预检不预留版本，逐包上传没有整批回滚或逐条失败检查。
 
 - [POI 模板](../../04-api-reference/algorithms/templates/poi-template.md) — `algorithms.poi-template`
-  说明 POI 主从表、伴生模板、复制导入、运行事件与结果类型映射。
+  说明 POI 模板在 SQLite 与 MySQL 的保存和坐标精度，以及伴生模板、复制导入、运行事件与结果类型映射。
 
 - [opencv\_helper.dll API 参考](../../04-api-reference/engine-components/opencv-helper-api.md) — `engine.opencv-helper-api`
   opencv\_helper 英文 API 参考：校准/POI、图像处理、SFR、检测与内存释放；核对真实参数单位和函数族错误码，声明的选项不等于当前 Engine 提供操作入口。
@@ -375,7 +375,7 @@ next: false
   尚未实现的 ONNX 接入设计：保持基础产品无 ONNX 运行时，新增 adapter 前须明确模型与验收门禁。
 
 - [设备视图内存预览设计（待实施） \[规划\]](../../02-developer-guide/engine-development/local-camera-memory-preview.md) — `engine.camera-preview-plan`
-  设备视图已接入 RAW/CIE 独立快照；记录有界调度、预览模式和更低复制成本等后续优化及验收缺口。
+  规划设备视图的内存预览模式、有界转换调度和降低复制成本，给出所有权与现场验收条件。
 
 - [图像设置：作用范围、保存和扩展](../../02-developer-guide/core-concepts/image-editor-settings-plan.md) — `ui.image-editor-settings-plan`
   图像设置的作用范围、默认值与标定档案保存、视图隔离和扩展入口。

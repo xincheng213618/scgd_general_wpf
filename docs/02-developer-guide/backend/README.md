@@ -3,7 +3,7 @@ knowledge_id: "delivery.backend"
 knowledge_type: "topic"
 status: "current"
 summary: "Flask 后端的组成、配置、CLI 参数、管理入口与探测边界；--storage 不隔离配置或 SQLite，命令退出 0 仍须核对业务结果。"
-aliases: ["插件市场后端","上传401","Flask","marketplace.db","api/ready","create_app_and_context","RuntimeOverrides","AuthPolicy","Session权限","角色权限","Backend CLI","命令行参数","--storage","--refresh-all-indexes","--reconcile-history","--reconcile-plugin-history","--prune-updates","--run-job","--create-api-key","cache/status","cache/cleanup","--refresh-index","--refresh-plugin-index","--cleanup-cache","--scopes","--port","--debug","api/stats","后台管理页面"]
+aliases: ["插件市场后端","上传401","Flask","marketplace.db","api/ready","create_app_and_context","RuntimeOverrides","Backend CLI","命令行参数","--storage","--refresh-all-indexes","--reconcile-history","--reconcile-plugin-history","--prune-updates","--run-job","--create-api-key","cache/status","cache/cleanup","--refresh-index","--refresh-plugin-index","--cleanup-cache","--scopes","--port","--debug","api/stats","后台管理页面"]
 code_paths: ["Web/Backend/app.py","Web/Backend/app_setup.py","Web/Backend/cli.py","Web/Backend/config_loader.py","Web/Backend/runtime_health.py","Web/Backend/routes/health_api.py","Web/Backend/routes/auth_adapters.py","Web/Backend/services/auth_policy.py","Web/Backend/services/auth_middleware.py","Web/Backend/services/permission_service.py","Web/Backend/marketplace_api_routes.py","Web/Backend/services/marketplace_api.py","Web/Backend/services/scheduler.py","Web/Backend/services/storage_events.py","Web/Backend/marketplace_services.py","Web/Backend/app_releases.py","Web/Backend/plugin_marketplace.py","Web/Backend/update_retention.py","Web/Backend/routes/admin_api.py","Web/Backend/db_cache.py","Web/Backend/services/artifact_index.py","Web/Backend/routes/public_api.py","Web/Frontend/src/App.tsx"]
 related: ["delivery.scripts","plugins.index","delivery.file-transfer","delivery.plugin-catalog","delivery.backend-accounts","delivery.backend-auth","delivery.artifact-delivery","delivery.backend-public-data","delivery.backend-observability","delivery.backend-jobs","delivery.backend-retention","delivery.backend-records","delivery.backend-feedback","delivery.backend-operations","delivery.cvwindowsservice","platform.web-architecture","delivery.web-deployment","delivery.web-pages"]
 ---
@@ -105,9 +105,7 @@ ZIP 启动器通过 `COLORVISION_WEB_DATA_DIR` 指定配置、数据库和运行
 
 ## 共用认证不是所有 Session 全权
 
-`AuthPolicy.authorize` 区分管理员 Session、普通用户 Session、配置中的 Basic 凭证和 Bearer API key。普通用户 Session 只有在端点允许 `allow_user_session` 时参与授权，并实时读取角色权限；缺少要求的 scope 会拒绝。默认角色初始拥有较广权限，不代表今后不可撤销，也不能把“已登录”当成任意端点可访问。
-
-插件发布要求 `plugin:publish`，兼容上传按目标检查 `plugin:publish` 或 `release:publish`。Transfer 独立要求 `file:transfer`。配置 Basic 凭证在允许 Basic 的共用策略路径中取得管理员身份，Bearer 按端点检查 scope 或 `admin:*`。凭据优先级、角色权限与 key scope、需要改密码的 Session、CSRF 及 401/403 行为见[HTTP 认证](./authentication.md)。账号状态和配置管理员例外见[账号生命周期](./accounts.md)。
+排查上传或管理 API 的 401/403 时，先核对端点接受的凭据、权限及 scope。 [HTTP 认证](./authentication.md)与[账号生命周期](./accounts.md)分别说明端点授权和账号状态。
 
 ## health 与 ready 的不同副作用
 
@@ -149,7 +147,7 @@ ZIP 启动器通过 `COLORVISION_WEB_DATA_DIR` 指定配置、数据库和运行
 | 后台管理 | `/admin` |
 | 大文件传输 | [文件中转](./file-transfer.md)的整文件/断点上传及分享链，不负责发布插件 |
 | 后台索引检查 | 主入口启动调度器后由相应 job 执行；不能把任意模块导入视为后台刷新完成 |
-| 发布刷新 | storage event派发索引刷新；插件发布后刷新可best-effort失败，周期插件检查可触发全量刷新，详见[插件索引](./plugin-catalog.md) |
+| 插件发布与索引巡检 | 正式发布在返回成功前提交插件索引，周期巡检另行核对目录。 [插件发布与目录索引](./plugin-catalog.md#hash、刷新与完成边界) |
 
 首次部署或大量手工改文件后，可在确认目标制品目录和实际 Backend 数据库后运行 `python app.py --storage <目标目录> --refresh-all-indexes`；该操作会改写当前 Backend 数据库内的索引，不会因为 `--storage` 自动创建一套隔离索引库，不能作为默认只读排查步骤。
 

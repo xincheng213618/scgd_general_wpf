@@ -3,7 +3,7 @@ knowledge_id: "algorithms.platform"
 knowledge_type: "topic"
 status: "current"
 summary: "图像编辑器本地算法扩展：Catalog 描述、provider 注册、Invocation 和 Runner 执行；像素预览与应用/取消、几何结果和叠加显示分流，保留所有权与发布门禁；ONNX仅设计。"
-aliases: ["有哪些本地图像算法","为什么算法有源码但菜单没有","ONNX 是否已经支持","Microsoft.ML.OnnxRuntime","AlgorithmRunner","AlgorithmImageBuffer","RetainReadOnly","AlgorithmImageBufferLease","ImageAlgorithmPlatform","ExperimentalAlgorithmProviderGate","AlgorithmsContextMenu","ImageAlgorithmPreviewSession","StartForCatalogPreview","ImageAlgorithmApplier","BasicAdjustmentWindow","WhiteBalanceWindow","ThresholdWindow","算法预览","应用与保存","基础调整","图像反相","白平衡","图像阈值","ConvertBatchImages","OpenBatchImageProcessing","colorvision-batch-image-conversion","批量图片处理","本地算法扩展","StandardAlgorithmCatalog","IImageAlgorithmProvider"]
+aliases: ["有哪些本地图像算法","为什么算法有源码但菜单没有","ONNX 是否已经支持","Microsoft.ML.OnnxRuntime","AlgorithmRunner","AlgorithmImageBuffer","RetainReadOnly","AlgorithmImageBufferLease","ImageAlgorithmPlatform","ExperimentalAlgorithmProviderGate","AlgorithmsContextMenu","ImageAlgorithmPreviewSession","StartForCatalogPreview","ImageAlgorithmApplier","BasicAdjustmentWindow","WhiteBalanceWindow","ThresholdWindow","算法预览","应用与保存","基础调整","图像反相","白平衡","图像阈值","ConvertBatchImages","OpenBatchImageProcessing","colorvision-batch-image-conversion","批量图片处理","本地算法扩展","StandardAlgorithmCatalog","StandardAlgorithmIds","StandardAlgorithmParameters","IImageAlgorithmProvider"]
 code_paths: ["ColorVision/Copilot/Agent/Tools/Application/CopilotBatchImageSourceResolver.cs","UI/ColorVision.ImageEditor/BatchProcessing","ColorVision/Copilot/Agent/Tools/Application/CopilotConvertBatchImagesTool.Evidence.cs","UI/ColorVision.Algorithms","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmBitmapWriteTarget.cs","UI/ColorVision.ImageEditor/Algorithms/OpenCvImageAlgorithms.cs","UI/ColorVision.ImageEditor/Algorithms/OpenCvAlgorithmProvider.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmImageInterop.cs","UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs","UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmParameters.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPreviewSession.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmApplier.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/README.md","UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmParameterInputs.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/BasicAdjustmentWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/WhiteBalanceWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/ThresholdWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/GaussianBlurWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/MedianBlurWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/EdgeDetectionWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/FilterDenoiseWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/MorphologyWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/InvertEditorTool.cs","Engine/ColorVision.Engine/Media/CVRawBatchImageLoader.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotConvertBatchImagesTool.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotOpenBatchImageProcessingTool.cs","ColorVision/Copilot/Skills/colorvision-batch-image-conversion","Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs","UI/ColorVision.ImageEditor/Operations/ImageOperationCoordinator.cs","UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs"]
 related: ["algorithms.index","algorithms.onnx","ui.index","ui.image-editor","ui.image-editor-context","engine.results","engine.cv-image-export"]
 ---
@@ -28,15 +28,15 @@ related: ["algorithms.index","algorithms.onnx","ui.index","ui.image-editor","ui.
 
 | 发布状态 | 能力 |
 | --- | --- |
-| 当前默认启用 | 14 个既有像素算法；ROI 统计；图像剖面；图像比较；几何变换；图像配准；镜头畸变校正；成像校正 |
-| 当前默认启用（离线图案评价） | 显示计量六项：RGB 套色、鬼影与杂散光、屏体缺陷、双目几何与信号一致性、Eyebox 扫描汇总、全视场斜边 SFR；明确输入图案、信号口径、资源预算与无效结果，不承诺现场精度 |
-| 条件启用 | `RemoveMoire` 属于上述既有像素算法，但只有 `opencv_helper.dll` 可加载且包含 `M_RemoveMoire` export 时才显示和执行；依赖缺失时结构化拒绝 |
+| 当前默认启用 | 普通像素算法（下列条件项除外）、ROI 统计、图像剖面、图像比较、几何变换、图像配准、镜头畸变校正、成像校正 |
+| 当前默认启用（离线图案评价） | [显示图案计量](../../04-api-reference/algorithms/detectors/display-metrology.md#功能与测量口径) |
+| 条件启用 | 普通像素算法 `RemoveMoire` 需要可加载的 `opencv_helper.dll` 及其 `M_RemoveMoire` 导出。依赖缺失时隐藏菜单并返回结构化拒绝 |
 | 暂缓发布（Experimental） | Blob / 连通域、轮廓提取、亚像素边缘、直线拟合、圆拟合、FFT / 频域分析、摩尔纹分析 |
 | 仅设计（Deferred） | ONNX / AI 推理；没有运行时、模型、Execution Provider、产品菜单或默认 Runner 能力 |
 
 暂缓项的 Descriptor 和实现不删除；重新启用必须分别闭环文档中记录的最坏情况资源上限、数值/测量正确性和生产规模测试，再从这一处默认 provider 注册门禁移除，不能在菜单、Batch、Flow 或其他 Runner 调用方单独开旁路。未完成的改进和验证不因文档整理而自动成为已发布能力。
 
-显示计量通过 `DisplayMetrologyCatalog` 与 `DisplayMetrologyProvider` 注册，不启用上述暂缓 provider。菜单复用统一分析会话的取消、换图失效、结果窗口和 overlay 生命周期；多图由专用适配器组织为左右眼对或显式扫描序列，不进入像素输出 Batch/Copilot 白名单。方法、操作、公开依据与合成样本见[显示图案计量](../../04-api-reference/algorithms/detectors/display-metrology.md)。Flow capability 仍只表示 Runner/API 可调用，不表示已注册量产节点。
+显示计量通过 `DisplayMetrologyCatalog` 与 `DisplayMetrologyProvider` 注册。菜单复用统一分析会话的取消、换图失效、结果窗口和 overlay 生命周期。多图由专用适配器组织为左右眼对或显式扫描序列，排除在像素输出 Batch/Copilot 白名单之外。Flow capability 仅表示 Runner/API 可调用，生产画布的节点注册按各算法核对。
 
 ## 当前普通像素算法执行入口
 
@@ -67,32 +67,17 @@ related: ["algorithms.index","algorithms.onnx","ui.index","ui.image-editor","ui.
 
 “应用后已保存原图”是错误推断。需要落盘时继续核对[图像编辑器输出](../../04-api-reference/ui-components/ColorVision.ImageEditor.md)的 source/rendered 格式、像素保真与覆盖边界。
 
-参数的界面范围也不等于全部像素格式都能执行：`ThresholdWindow` 当前最大刻度固定为 `255`，使用标称范围而不是旧教程的按位深扩大到 `65535`；非 8-bit 中值滤波的大核会由 provider 拒绝，即使滑动条允许选择。白平衡菜单还检查当前 Channel 大于 1，Runner 仍另行校验实际格式。参数与输出以以下 Catalog 契约为准，不在 README 维护第二份数值表。
-
 <span id="m0-catalog-能力矩阵"></span>
 
 ## 普通像素算法能力矩阵
 
-格式缩写：`G8/G16/G32F` 分别表示 Gray8、Gray16、Gray32Float；`BGR8/BGR16/BGR32F` 表示 Bgr24、Bgr48、Bgr96Float；`BGRA8/BGRA16/BGRA32F` 表示 Bgra32、Bgra64、Bgra128Float。本表的普通像素算法都以整幅图为输入，不声明 ROI；ROI 裁剪或 mask 不会被宿主静默应用。Batch 保存时的 TIFF/PNG/JPEG 等转换仍是输出策略。
+算法清单、宿主能力与输出策略见 `UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs` 的 `Create()`、`CopilotAllowlist` 和 `ResolveOutputFormatPolicy()`。稳定标识 `StandardAlgorithmIds`、参数类型和默认值见同目录的 `StandardAlgorithmParameters.cs`。
 
-| 稳定 AlgorithmId | 参数与默认值（schema 1） | 输入 → 输出 | ImageView | Batch | 本地 Flow adapter | Copilot |
-| --- | --- | --- | :---: | :---: | :---: | :---: |
-| `colorvision.image.invert` | 无 | 全部格式 → 同输入 | 是 | 是 | 是 | 是 |
-| `colorvision.image.canny` | low=50、high=150、aperture=3、L2=false | 全部格式 → G8 | 是 | 是 | 是 | 是 |
-| `colorvision.image.basic-adjustment` | exposure=0、brightness=0、contrast=0、gamma=1 | 全部格式 → 同输入 | 是 | 是 | 是 | 是 |
-| `colorvision.image.threshold` | nominal=true、threshold=128（0..255 标称刻度，schema 2） | 全部格式 → 同输入 | 是 | 是 | 是 | 是 |
-| `colorvision.image.sharpen` | 无 | 全部格式 → 同输入 | 是 | 是 | 是 | 是 |
-| `colorvision.image.gaussian-blur` | kernel=5、sigma=1.5 | 全部格式 → 同输入 | 是 | 是 | 是 | 是 |
-| `colorvision.image.median-blur` | kernel=5；非 8 位图的 kernel 最大为 5 | 全部格式 → 同输入 | 是 | 是 | 是 | 是 |
-| `colorvision.image.morphology` | erode、kernel=3、iterations=1 | 全部格式 → 同输入 | 是 | 是 | 是 | 是 |
-| `colorvision.image.denoise` | bilateral、kernel=5、nominalColorSigma=true、sigmaColor=75、sigmaSpace=75（schema 2） | 全部格式 → 同输入 | 是 | 是 | 是 | 是 |
-| `colorvision.image.auto-levels` | 无 | 全部格式 → 同输入 | 是 | 是 | 是 | 是 |
-| `colorvision.image.white-balance` | R/G/B scale=1 | BGR8/BGR16/BGR32F/BGRA8/BGRA16/BGRA32F → 同输入 | 是 | 是 | 是 | 是 |
-| `colorvision.image.histogram-equalization` | 无 | 灰度 → G8；彩色 → BGR8 | 是 | 是 | 是 | 是 |
-| `colorvision.image.remove-moire` | 无 | 全部格式 → 同输入 | 条件可用 | 否 | 否 | 否 |
-| `colorvision.image.pseudo-color` | Jet、标称范围、0..255、channel=-1 | 全部格式 → BGR8 | 是 | 是 | 是 | 是 |
+普通像素算法以整图为输入，宿主不会隐式应用 ROI 裁剪或 mask。统一格式覆盖 Gray、BGR、BGRA 的 8 位、16 位和 Float32，浮点标称范围为 `[0,1]`。白平衡仅接受彩色，菜单检查通道数，Runner 核对实际格式。普通算法保持输入格式，Canny 输出 Gray8，直方图均衡化按灰度或彩色输入输出 Gray8 或 Bgr24，伪彩色输出 Bgr24。Batch 落盘时另外应用 TIFF、PNG、JPEG 等编码策略。
 
-这里的“全部格式”只指 G8/G16/G32F/BGR8/BGR16/BGR32F/BGRA8/BGRA16/BGRA32F；需要标称范围的 32F 运算使用 `[0,1]`。Threshold 和 bilateral `SigmaColor` 的当前 schema 2 参数统一使用 0..255 标称刻度：provider 对 8-bit 保持原值、对 16-bit 乘 257、对 float 除 255，因此 ImageView、Batch、Flow 和 Copilot 的默认数值不再按位深漂移。schema 1 Invocation 由显式 migrator 进入绝对 DN 兼容模式，保留旧整数行为；绝对阈值超出目标格式标称峰值（例如 float 的 128）返回 `parameter_format_unsupported`，不再静默生成全黑图。Canny 本来就在 Gray8 规范化边界执行，Basic Adjustment 使用比例参数，核大小及空间 Sigma 使用像素单位，其他普通算法没有同类强度参数漂移。Descriptor 和 provider 都会检查格式；像非 8 位中值滤波大核这样的参数/格式组合同样结构化失败。旧 Batch façade 对偶数 kernel 仍按既有行为向上归一化为奇数；直接 Invocation、Flow 和 Copilot 使用严格参数校验。
+普通像素算法可用于 ImageView、Batch、本地 Flow 适配器和 Copilot 批量工具。条件启用的 `RemoveMoire` 仅向 ImageView 提供菜单入口，Batch、Flow 和 Copilot 都不开放该项。本地 Flow API 和 Copilot 工具仍受各自的输入范围和准入规则约束，见[执行平面与兼容层](#执行平面与兼容层)。
+
+`ThresholdWindow` 与 schema 2 的 Threshold、双边滤波 `SigmaColor` 使用 0–255 标称刻度。provider 在 8 位保持原值、16 位乘 257、浮点除 255。schema 1 通过显式迁移保留绝对 DN 行为，绝对阈值超过目标格式峰值时返回 `parameter_format_unsupported`。中值滤波在非 8 位格式最多接受 5 的核大小，即使滑块允许更大的值，provider 也会返回该错误。核大小和空间 Sigma 以像素为单位。旧 Batch façade 将偶数核向上归一为奇数，直接 Invocation、Flow 和 Copilot 严格校验。
 
 基础调整同时提供原位和独立输出入口。整型中性变换允许跳过色调运算，浮点仍按合同执行标称范围钳制，四通道保留 Alpha。上层 provider 始终交付独立输出，照常核对 Runner 所有权、预览发布和提交。
 
@@ -137,7 +122,7 @@ related: ["algorithms.index","algorithms.onnx","ui.index","ui.image-editor","ui.
 
 ## 执行平面与兼容层
 
-本地像素算法与远端设备共用 Descriptor、Invocation 和 Result，分别执行。保留旧 `AlgorithmNode`、STN 字段、公开构造器和菜单 Guid。矩阵中的“本地 Flow adapter”表示 `LocalFlowImageAlgorithmAdapter.ExecuteRawAsync` 可处理进程内 RAW 帧。流程画布另外提供图像基础调整、RGB 通道处理和伪彩色输出三个本地节点，以各自分支的 8 位或 16 位 RAW 帧为输入，向下游交接派生图像。
+本地像素算法与远端设备共用 Descriptor、Invocation 和 Result，分别执行。保留旧 `AlgorithmNode`、STN 字段、公开构造器和菜单 Guid。`LocalFlowImageAlgorithmAdapter.ExecuteRawAsync` 可处理进程内 RAW 帧。流程画布另外提供图像基础调整、RGB 通道处理和伪彩色输出三个本地节点，以各自分支的 8 位或 16 位 RAW 帧为输入，向下游交接派生图像。
 
 ### Copilot 批量图像工具
 

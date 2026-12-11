@@ -56,7 +56,9 @@ related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol"
 
 节点诊断由 `FlowNodeExecutionRecorder` 按运行编号收尾，旧流程的迟到事件不能关闭新一轮。新批次启动前会收尾停止流程的残留记录。诊断落库超时或失败记日志，操作员可继续启动下一轮。
 
-单步和一键执行先按设置生成批次 Code，在配置的编号后加 16 位随机十六进制字符。精确到秒的格式也可在同一秒启动多个流程。执行、回调和诊断共用这个 Code，MySQL 保留 `idx_code` 唯一索引。创建批次时捕获 MySQL 连接。支持批次绑定的宿主用该批次启动。终态按批次 ID 和 Code 匹配，只更新状态、耗时和结果。后处理的主记录、明细、采集图和尺寸回填沿用原库，即使运行中切库。原库不可读或原批次缺失时报告失败。旧宿主沿用已有启动接口，若启动前已发现切库则拒绝启动。
+单步和一键执行共用 `ViewResultManagerConfig.CreateFlowCode`。按 `CodeUseSN` 拼接 SN 与 `CodeDateFormat` 时间部分，规范为 Windows 文件名片段，再加 16 位随机十六进制后缀。设置页拒绝保存空白时间格式，旧空配置加载时使用 `yyyyMMdd'T'HHmmss.fffffff`。预处理、Flow、算法、解析、回调和诊断与 MySQL 批次共用 `Code`，MySQL 保留 `idx_code` 唯一索引。
+
+创建批次时捕获 MySQL 连接。支持批次绑定的宿主用该批次启动。终态按批次 ID 和 `Code` 匹配，只更新状态、耗时与结果。后处理的主记录、明细、采集图和尺寸回填沿用原库，即使运行中切库。原库不可读或原批次缺失时报告失败。旧宿主沿用已有启动接口，若启动前已发现切库则拒绝启动。
 
 “ARVR结果查看”后处理沿用 Engine 批次的原库。SQLite 已存结果只有数据库来源、批次 ID、Code 和流程名都匹配时才可直接复用。来源由服务器、端口和库名生成，不含凭据。新重放的步骤、压缩正文和摘要在同一事务写入。同一原始流程重复打开时复用已存结果，重放不计入完成批次统计。旧记录缺少来源时从能够确认的原库重新解析。主窗口和结果统计的“流程结果查询”继续核对 MySQL 批次的来源与身份。“流程分析”按本地 `BatchId + Code` 读取 `FlowNodeRecords.db`。清空 MySQL 后仍可查看留存的诊断。旧结果缺少 Code 时，以同一批次 ID 下唯一匹配产品 SN 或 `SN_` 前缀的运行编号打开，缺失或歧义会提示。
 
@@ -131,7 +133,7 @@ related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol"
 | `ViewResultManager.cs` | 本地结果、SQLite、CSV 和输出配置 |
 | `TestResultViewWindow.xaml.cs` | 结果查看和导出 |
 
-流程字段、内置处理类型、解析映射的优先级、实例 Recipe、切图默认值及配置迁移统一见[流程与解析配置](./project-arvr-pro-processes.md)。`ProcessGroup` 决定执行顺序，独立的 `ResultParserMetas` 提供解析映射，不额外加入 RunAll。
+步骤、解析映射、Recipe 和配置迁移见[流程与解析配置](./project-arvr-pro-processes.md)。
 
 ## Socket 自动化
 
@@ -140,6 +142,8 @@ JSON 请求、切图确认、最终结果和并发边界见 [TCP 通讯协议](.
 ## 输出和兼容
 
 标准 CSV 为七列，文本按规则转义，数值用小数点。批量横向 CSV 用首条有指标的记录定列。`UseLegacyARVROutput` 影响 CSV 和 Socket `ProjectARVRResult.Data`，改字段前先确认客户格式。
+
+Socket 保留产品 SN 原值，用于显示、回传和汇总 CSV 内容。汇总 CSV 文件名另行规范化。自动保存同名文件时递增编号，手动另存为可替换所选文件。
 
 嵌套畸变结果的属性和测试项 `Name` 都是 `OpticDistortion`。Engine 映射算法原始字段 `Optic_Distortion`。`DistortionTestResult` 也可读取历史项目结果中的 `Optic_Distortion`，并优先采用非空的 `OpticDistortion`。
 

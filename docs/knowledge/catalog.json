@@ -1179,6 +1179,8 @@
         "批量图片处理",
         "本地算法扩展",
         "StandardAlgorithmCatalog",
+        "StandardAlgorithmIds",
+        "StandardAlgorithmParameters",
         "IImageAlgorithmProvider"
       ],
       "code_paths": [
@@ -1280,10 +1282,12 @@
       "knowledge_id": "algorithms.poi-template",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "说明 POI 主从表、伴生模板、复制导入、运行事件与结果类型映射。",
+      "summary": "说明 POI 模板在 SQLite 与 MySQL 的保存和坐标精度，以及伴生模板、复制导入、运行事件与结果类型映射。",
       "aliases": [
         "POI复制会覆盖旧点位吗",
+        "POI 模板保存",
         "TemplatePoi",
+        "PoiTemplateStorage",
         "PoiParam",
         "FlowPackagePoiCodec",
         "ViewHandleRealPOI",
@@ -2752,9 +2756,6 @@
         "api/ready",
         "create_app_and_context",
         "RuntimeOverrides",
-        "AuthPolicy",
-        "Session权限",
-        "角色权限",
         "Backend CLI",
         "命令行参数",
         "--storage",
@@ -4244,19 +4245,16 @@
       "knowledge_id": "engine.camera-preview-plan",
       "knowledge_type": "decision",
       "status": "planned",
-      "summary": "设备视图已接入 RAW/CIE 独立快照；记录有界调度、预览模式和更低复制成本等后续优化及验收缺口。",
+      "summary": "规划设备视图的内存预览模式、有界转换调度和降低复制成本，给出所有权与现场验收条件。",
       "aliases": [
         "本地相机内存预览设计",
-        "不保存文件能在设备视图预览吗",
-        "相机内存预览怎样验收",
-        "内存预览租约何时释放",
+        "设备视图预览调度验收",
         "设备级Preview Publisher",
         "LocalFrameImagePresenter",
         "latest-wins",
         "FullCie",
         "RAW预览行步长",
-        "预览与校正并发",
-        "内存帧过期"
+        "预览与校正并发"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCameraNode.cs",
@@ -4567,6 +4565,7 @@
         "engine.rc-registration",
         "engine.results",
         "engine.spectrum-device",
+        "engine.pg-device",
         "operations.camera",
         "operations.motor",
         "operations.smu",
@@ -5131,6 +5130,39 @@
       "searchable": true
     },
     {
+      "knowledge_id": "engine.pg-device",
+      "knowledge_type": "topic",
+      "status": "current",
+      "summary": "说明 PG 配置、本地 TCP/串口与旧节点兼容，以及 GECS.V2.4 回包、超时和电压电流结果。",
+      "aliases": [
+        "PG设备",
+        "PG串口指令",
+        "使用本地 PG",
+        "UseLocalPG",
+        "DevicePG",
+        "PGConfigurationDraft",
+        "LocalPGFlowExecution",
+        "GECS.V2.4",
+        "POWER.MEASURE"
+      ],
+      "code_paths": [
+        "Engine/ColorVision.Engine/Services/Devices/PG"
+      ],
+      "related": [
+        "engine.devices",
+        "engine.sensor-device",
+        "operations.device-configuration"
+      ],
+      "code_scopes": [
+        "Engine/ColorVision.Engine"
+      ],
+      "domain": "engine",
+      "title": "PG 配置、本地连接与 GECS 协议",
+      "source": "docs/04-api-reference/engine-components/pg-device.md",
+      "url": "/04-api-reference/engine-components/pg-device",
+      "searchable": true
+    },
+    {
       "knowledge_id": "engine.rc-registration",
       "knowledge_type": "topic",
       "status": "current",
@@ -5305,7 +5337,7 @@
       "aliases": [
         "本地通用传感器",
         "通用传感器模板",
-        "PG串口指令",
+        "通用传感器 PG 基础模板",
         "控制器TCP指令",
         "LocalSensorNode"
       ],
@@ -5315,6 +5347,7 @@
       ],
       "related": [
         "engine.devices",
+        "engine.pg-device",
         "engine.mqtt",
         "flow.runtime",
         "ui.database",
@@ -5417,7 +5450,9 @@
         "光闸",
         "遮光",
         "通光",
-        "光谱采集全黑"
+        "光谱采集全黑",
+        "快门方向检测",
+        "使用滤色轮校零"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Spectrum",
@@ -6588,6 +6623,9 @@
         "通信订阅清理",
         "设备Code",
         "设备配置保存失败",
+        "配置审计",
+        "配置审计记录",
+        "SettingsChanged",
         "RestartRCService",
         "SaveConfig",
         "DeviceService",
@@ -8783,10 +8821,12 @@
       "aliases": [
         "ARVR 流程组",
         "流程解析映射",
+        "流程下拉仅显示当前组",
         "ARVR Recipe",
         "实例 Recipe",
         "外部相机参数",
         "相机参数覆盖",
+        "覆盖相机参数",
         "FlowCameraParameterOverrideConfig",
         "ReadCanvasSnapshot",
         "雷鸟切图",
@@ -8799,6 +8839,8 @@
         "MTFH07",
         "MTFV07",
         "MTFHV048",
+        "MTFHV058ProcessConfig",
+        "图像文字颜色",
         "VR MTF 分区",
         "VRMtfPartitionProcess",
         "VRMTFH",
@@ -10428,6 +10470,7 @@
         "OrderOverride",
         "OwnerGuidOverride",
         "菜单发现",
+        "插件 DLL 菜单项发现",
         "插件菜单不显示",
         "菜单隐藏",
         "菜单父子关系",

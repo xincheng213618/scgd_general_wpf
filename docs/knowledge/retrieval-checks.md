@@ -25,14 +25,14 @@ CLI 查专题元数据，网站搜索使用页面全文。优先用实际界面�
 ### CLI 数量与读取范围
 
 ```powershell
-node docs/.vitepress/scripts/knowledge.mjs search "StateStore.Save" --limit 5
+node docs/.vitepress/scripts/knowledge.mjs search "M_FindLuminousAreaV2" --limit 5
 node docs/.vitepress/scripts/knowledge.mjs search "ONNX" --all --limit 5
-node docs/.vitepress/scripts/knowledge.mjs impact "UI/ColorVision.UI/PropertyEditor"
+node docs/.vitepress/scripts/knowledge.mjs impact "UI/ColorVision.UI/PropertyEditor/PropertyEditors.cs"
 ```
 
-`search` 默认返回 12 条当前主题。`--limit N` 截断结果，`--all` 纳入规划和历史主题。`--` 后按字面查询。`search: false` 的主题始终排除。
+`search` 默认返回 12 条当前主题。用 `--limit 5` 初筛，只读最相关的章节。`--all` 纳入规划和历史主题，`--` 后按字面查询。`search: false` 的主题始终排除。
 
-`impact` 接收一个仓库相对路径，返回全部相交主题，不接受搜索专用选项；已删除路径也可查询。结果是复核候选，不是完整依赖图。
+`impact` 接收一个仓库相对路径，返回全部相交主题供复核，也接受已删除的路径。优先传具体文件；只在核对范围确实覆盖整目录时传目录。搜索专用选项仅适用于 `search`。
 
 ### JSON 查询结果
 
@@ -54,7 +54,7 @@ Windows PowerShell 遇到中文乱码时，可在当前会话指定 UTF-8。
 
 ```powershell
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
-$json = node docs/.vitepress/scripts/knowledge.mjs search "knowledge" --json --limit 5
+$json = node docs/.vitepress/scripts/knowledge.mjs search "M_FindLuminousAreaV2" --json --limit 5
 if ($LASTEXITCODE -ne 0) { throw "Knowledge search failed." }
 $result = $json | ConvertFrom-Json
 $result.matches | Select-Object knowledge_id, source

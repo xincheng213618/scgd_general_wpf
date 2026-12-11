@@ -265,8 +265,8 @@ function escapeMarkdown(value) { return value.replace(/([\\`*_[\]<>])/gu, '\\$1'
 export function renderKnowledgeIndex(catalog) {
   const lines = ['---', 'generated_knowledge_index: true', 'search: false', 'editLink: false', 'prev: false', 'next: false', '---', '', '# 项目知识地图', '',
     '> 由 Markdown 元数据生成。不要手工编辑；在仓库根目录运行 `node docs/.vitepress/scripts/knowledge.mjs generate`。', '',
-    '`docs/` 是 `AGENTS.md` 的按需知识扩展。已知主题时直接读取正文和必要源码；归属不清时使用下面的地图或离线检索。', '',
-    '离线检索：`node docs/.vitepress/scripts/knowledge.mjs search "问题或代码符号"`；反向映射：`node docs/.vitepress/scripts/knowledge.mjs impact "仓库相对路径"`。', '',
+    '`docs/` 是 `AGENTS.md` 的按需知识扩展。用地图或检索定位专题，再读相关章节和源码。', '',
+    '归属不清时运行 `node docs/.vitepress/scripts/knowledge.mjs search "问题或代码符号" --limit 5`。已知文件时用 `node docs/.vitepress/scripts/knowledge.mjs impact "仓库相对文件路径"` 反查。', '',
     `共 ${catalog.entries.length} 个主题；默认 CLI 搜索只返回 current，使用 \`--all\` 明确包含规划与历史。`, '',
     '## 按源码根与模块定位', '',
     '分组由主题的 `code_paths` 和真实目录派生；同一主题可关联多个模块，各组数量不能相加。关联不等于完整调用图；仅引用源码根的概览不会扩散到每个子模块。', '',
@@ -626,9 +626,11 @@ async function main() {
       if (command === 'impact') console.log(`  mapped: ${entry.matched_paths.join(', ')}`)
       else console.log(`  match: ${entry.match_kind}`)
     }
-    if (command === 'search') console.log('Search reads metadata. Read the selected topic for implementation entry points; owner-fallback does not verify the requested member or release tag.')
+    if (command === 'search' && matches.some((entry) => entry.match_kind === 'owner-fallback')) {
+      console.log('Owner fallback does not verify the requested member or release tag.')
+    }
     const count = matches.length < candidates.length ? `${matches.length} of ${candidates.length} match(es) shown (limit ${limit})` : `${matches.length} match(es)`
-    console.log(`${count}. Index is a locator, not proof of current behavior; verify source and tests. Use check to detect stale metadata.`)
+    console.log(`${count}.`)
     return
   }
   throw new Error(cliUsage)

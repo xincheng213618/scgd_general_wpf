@@ -16,7 +16,7 @@ POI 在当前系统里是一套共享点位原语，不是单个“检测算法�
 
 | 现象 | 优先看 |
 | --- | --- |
-| 点位丢失 | `PoiMasterDao` / `PoiDetailDao` 是否有对应 `Pid`，`LoadPoiDetailFromDB` 是否回填 |
+| 点位丢失 | 核对模板所属存储及 `LoadPoiDetailFromDB` 是否回填。见[主模板存储](../templates/poi-template.md#主模板存储) |
 | 位置或 overlay 偏移 | `PixX`、`PixY`、`PixWidth`、`PixHeight` 和当前图像坐标系是否一致 |
 | JSON 算法没有带点位 | 是否传入 `POITemplateParam`，模板是否选中 |
 | Flow 里没有模板选择 | 常规字段检查节点的 PropertyEditor 类型和 `FlowPropertyEditorRegistry`；BuildPOI 的多模板入口再查 `POINodeConfigurators.cs` |
@@ -32,8 +32,6 @@ POI 在当前系统里是一套共享点位原语，不是单个“检测算法�
 | `PoiPoint` | 点位实体，保存 `Id`、`Name`、`PointType`、`PixX`、`PixY`、`PixWidth`、`PixHeight` |
 | `PoiParam` | POI 模板参数，保存尺寸、类型、四角坐标、点集、`CfgJson`、`PoiConfig` |
 | `TemplatePoi` | 主模板入口 |
-| `PoiMasterDao` | POI 主记录 |
-| `PoiDetailDao` | POI 点明细 |
 
 `CfgJson` 不是普通备注字段，当前会和 `PoiConfig` 相互序列化、反序列化。修改配置结构时要同时验证数据库读取、保存和旧模板兼容性。
 
@@ -46,7 +44,7 @@ POI 在当前系统里是一套共享点位原语，不是单个“检测算法�
 - 矩形宽度由上下边平均长度除以列数估算，高度由左右边平均长度除以行数估算；圆形以两者较小值的一半估算半径。
 - 估算尺寸若无法用于区域内布点，会按比例缩小并向下取整数；单行、单列、`1×1` 也需保留有效的内缩布点区域，不追求完全贴边。
 - 操作只回填当前形状的半径或宽高，并将位置选择改为 `Internal`（区域内）；不修改其它形状尺寸、不覆盖已有点位，也不自动绘制。仍可手动微调，点击“绘制”后才生成点位；修改四角或行列数后需重新点击适配。
-- 这是近似填充，不保证无缝、无重叠；圆和倾斜四边形尤其可能留有间隙。尺寸和数据库中的坐标继续遵循现有整数存储，不改变数据库结构。
+- 这是近似填充。圆和倾斜四边形尤其可能留有间隙，也可能发生重叠。采样窗适配回填整数尺寸，点位的持久化精度取决于[模板所属存储](../templates/poi-template.md#主模板存储)。
 - 无效四边形、非正行列数、无法容纳整数采样窗的区域会提示失败且不改当前设置；缩进到单点的区域使用手动尺寸和既有 `1×1` 布点。
 
 “边距设置”与“设置布点区域”位于四角坐标下方，同一操作区在宽度不足时换行；边距弹窗仍锚定“边距设置”按钮。
@@ -59,12 +57,7 @@ POI 在当前系统里是一套共享点位原语，不是单个“检测算法�
 
 ## 存储方式
 
-POI 有专门的主从表结构，不只是普通模板明细：
-
-1. 主记录通过 `PoiMasterDao` 保存。
-2. 点明细通过 `PoiDetailDao` 保存。
-3. `PoiParam.LoadPoiDetailFromDB(...)` 按 `Pid` 回填点集合。
-4. `Save2DB(...)` 会清空旧明细后整批写入新点。
+`PoiParam.LoadPoiDetailFromDB(...)` 和 `Save2DB(...)` 均通过 `PoiTemplateStorage` 访问模板所属存储。SQLite 与 MySQL 的身份、精度和写入边界见[主模板存储](../templates/poi-template.md#主模板存储)。
 
 ## 消费链
 
@@ -78,10 +71,7 @@ Flow 的模板字段、BuildPOI 多模板入口及分析节点对应关系，统
 
 ## 修改边界
 
-- POI 不是单一检测算法的结果结构，它同时用于检测、布点、分析、AOI 和 Flow。
-- 主模板通过 `PoiMasterDao` 和 `PoiDetailDao` 保存点集。
-- 过滤、修正、标定、输出模板都是当前系统的一等成员。
-- `PoiAnalysis` 和 `OLEDAOI` 使用已有 POI 作为输入。
+修改几何或配置字段时，核对共享坐标和旧模板兼容，再检查 `PoiAnalysis`、OLED AOI 与 Flow 的实际输入。生成、过滤、修正、标定及输出参数仍归各自[伴生模板](../templates/poi-template.md#模板族)。
 
 ## 关键文件
 

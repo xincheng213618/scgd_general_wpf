@@ -10,11 +10,11 @@ next: false
 
 > 由 Markdown 元数据生成。不要手工编辑；在仓库根目录运行 `node docs/.vitepress/scripts/knowledge.mjs generate`。
 
-`docs/` 是 `AGENTS.md` 的按需知识扩展。已知主题时直接读取正文和必要源码；归属不清时使用下面的地图或离线检索。
+`docs/` 是 `AGENTS.md` 的按需知识扩展。用地图或检索定位专题，再读相关章节和源码。
 
-离线检索：`node docs/.vitepress/scripts/knowledge.mjs search "问题或代码符号"`；反向映射：`node docs/.vitepress/scripts/knowledge.mjs impact "仓库相对路径"`。
+归属不清时运行 `node docs/.vitepress/scripts/knowledge.mjs search "问题或代码符号" --limit 5`。已知文件时用 `node docs/.vitepress/scripts/knowledge.mjs impact "仓库相对文件路径"` 反查。
 
-共 207 个主题；默认 CLI 搜索只返回 current，使用 `--all` 明确包含规划与历史。
+共 208 个主题；默认 CLI 搜索只返回 current，使用 `--all` 明确包含规划与历史。
 
 ## 按源码根与模块定位
 
@@ -24,7 +24,7 @@ next: false
 | --- | ---: | ---: |
 | [ColorVision](./code/source-ColorVision.md) | 15 | 60 |
 | [UI](./code/source-UI.md) | 14 | 122 |
-| [Engine](./code/source-Engine.md) | 6 | 100 |
+| [Engine](./code/source-Engine.md) | 6 | 101 |
 | [Native](./code/source-Native.md) | 5 | 15 |
 | [Plugins](./code/source-Plugins.md) | 6 | 16 |
 | [Projects](./code/source-Projects.md) | 5 | 15 |
@@ -44,7 +44,7 @@ next: false
 - [AI 共治与知识维护](./domains/governance.md) — 4 个主题；工作边界、知识维护、文档与源码冲突、检索验收。
 - [平台与架构](./domains/platform.md) — 14 个主题；宿主架构、模块责任、扩展分流与权限边界。
 - [UI 与图像交互](./domains/ui.md) — 38 个主题；属性编辑器、窗口组件、图像交互和绘制扩展。
-- [设备、服务与结果](./domains/engine.md) — 20 个主题；设备服务、MQTT、模板宿主和结果展示。
+- [设备、服务与结果](./domains/engine.md) — 21 个主题；设备服务、MQTT、模板宿主和结果展示。
 - [流程编排与执行](./domains/flow.md) — 11 个主题；流程编辑、节点运行、参数传递与完成语义。
 - [算法与模板](./domains/algorithms.md) — 39 个主题；算法平台、传统模板、计算适配和规划中的能力。
 - [Copilot](./domains/copilot.md) — 11 个主题；Agent会话、工具契约、上下文、恢复和MCP边界。

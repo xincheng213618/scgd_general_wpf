@@ -706,6 +706,7 @@ test('search CLI labels owner fallback and bare code symbols while impact retain
   assert.match(bare, /\[current\] ui.fixture/u)
   assert.match(bare, /match: code-symbol/u)
   assert.doesNotMatch(bare, /src\/example\.cs/u)
+  assert.doesNotMatch(bare, /does not verify the requested member/u)
   const impact = execFileSync(process.execPath, [scriptPath, 'impact', 'src/example.cs'], { encoding: 'utf8', cwd: root })
   assert.match(impact, /mapped: src\/example\.cs/u)
 })
@@ -749,7 +750,7 @@ test('search CLI reports truncation and accepts an explicit result window withou
   const empty = run('search', 'DefinitelyAbsentSymbol_297abc', '--limit', '1')
   assert.equal(empty.status, 0, empty.stderr)
   assert.deepEqual(ids(empty.stdout), [])
-  assert.match(empty.stdout, /0 match\(es\)\./u)
+  assert.equal(empty.stdout, '0 match(es).\n')
 })
 
 test('search CLI combines all-status lookup with limits and preserves literal option text', async (t) => {

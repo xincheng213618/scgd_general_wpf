@@ -14,13 +14,13 @@ related: ["governance.maintenance", "governance.retrieval", "platform.system", "
 
 ## 从问题到实现
 
-已有类名、界面文字、报错或协议字段时，用 `rg` 找实现，沿调用核对测试。专题补充设计理由、兼容约束和现场语义。代码入口不清楚时，可在仓库根目录用下面的命令，也可查知识地图。 [知识地图](./knowledge/index.md)
+用 `rg` 在源码中定位类名、界面文字、报错或协议字段，再核对调用和测试。需要设计理由、兼容约束或现场语义时，只读所属专题的相关章节。归属不清时，先用少量检索结果定位。 [知识地图](./knowledge/index.md)
 
 ```powershell
 node docs/.vitepress/scripts/knowledge.mjs search "问题或代码符号" --limit 5
 ```
 
-查询只需 Node，默认查当前主题。查规划或历史时加 `--all`。 [JSON 查询结果](./knowledge/retrieval-checks.md#json-查询结果)
+查询只需 Node。已知改动文件时，可用 `impact` 反查关联专题。地图供浏览定位，`catalog.json` 供工具查询。 [检索参数](./knowledge/retrieval-checks.md#cli-数量与读取范围)
 
 ## 资料职责
 

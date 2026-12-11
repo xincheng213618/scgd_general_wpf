@@ -2,8 +2,8 @@
 knowledge_id: "algorithms.poi-template"
 knowledge_type: "reference"
 status: "current"
-summary: "说明 POI 主从表、伴生模板、复制导入、运行事件与结果类型映射。"
-aliases: ["POI复制会覆盖旧点位吗","TemplatePoi","PoiParam","FlowPackagePoiCodec","ViewHandleRealPOI","POI图标平铺","PoiTemplateManagerWindow","键盘亮度校正","POINode","IsCCTWave","色温/波长","9点校准","EnableNinePointCalibration"]
+summary: "说明 POI 模板在 SQLite 与 MySQL 的保存和坐标精度，以及伴生模板、复制导入、运行事件与结果类型映射。"
+aliases: ["POI复制会覆盖旧点位吗","POI 模板保存","TemplatePoi","PoiTemplateStorage","PoiParam","FlowPackagePoiCodec","ViewHandleRealPOI","POI图标平铺","PoiTemplateManagerWindow","键盘亮度校正","POINode","IsCCTWave","色温/波长","9点校准","EnableNinePointCalibration"]
 code_paths: ["Engine/ColorVision.Engine/Templates/POI","Engine/ColorVision.Engine/Templates/Browser","Engine/ColorVision.Engine/Media/PoiImageViewComponent.cs","Engine/ColorVision.Engine/Templates/Jsons/BuildPOIAA/TemplateBuildPOIAA.cs","Engine/ColorVision.Engine/Templates/Jsons/PoiAnalysis/TemplatePoiAnalysis.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/POI/POINode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/POI/BuildPOINode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCalibrationRealPoiNode.cs","UI/ColorVision.Core/NinePointBlockCalibration.cs"]
 related: ["algorithms.index","algorithms.poi-routes","flow.templates","engine.results"]
 ---
@@ -16,7 +16,7 @@ POI 是“点集模板体系”，不是单个检测算法。维护时先分清�
 
 | 问题 | 第一检查点 |
 | --- | --- |
-| 新建 POI 后点位丢失 | `t_scgd_algorithm_poi_template_master` 和 `t_scgd_algorithm_poi_template_detail` |
+| 新建 POI 后点位丢失 | 核对模板所属存储及保存后的快照 |
 | 复制/导入后覆盖旧点位 | 模板和点明细 `Id` 是否重置为 `-1` |
 | POI 运行没带过滤/修正/输出 | 请求里是否出现 `FilterTemplate`、`ReviseTemplate`、`OutputTemplate` |
 | 文件模式找不到点 | `POIStorageType` 和 `POIPointFileName` |
@@ -48,14 +48,14 @@ POI 是“点集模板体系”，不是单个检测算法。维护时先分清�
 
 图像下拉框绘制模板时跳过位于 `(0,0)` 的发光区辅助点 `PointInt1` 至 `PointInt4`。这些占位点保留在模板中供流程传递发光区坐标，从图像工具栏保存模板时也会保留。
 
-`TemplatePoi` 双击打开 `EditPoiParam`，不是普通右侧 PropertyGrid。`PoiParam` 里保存画布尺寸、四角、配置 JSON 和 `ObservableCollection<PoiPoint>`。POI 主模板走专用表：
+`TemplatePoi` 双击打开 `EditPoiParam`。`PoiParam` 保存画布尺寸、四角、配置 JSON 和 `ObservableCollection<PoiPoint>`。`PoiTemplateStorage` 按模板所属来源读写。新建遵循当前工位配置，已有模板保留所属存储。ID 小于 `-1` 表示本地点集，MySQL ID 为正数，`-1` 表示新建或空项。
 
-| 表 | 作用 |
+| 来源 | 完整保存 |
 | --- | --- |
-| `t_scgd_algorithm_poi_template_master` | 模板主体、尺寸、四角、配置 JSON |
-| `t_scgd_algorithm_poi_template_detail` | 每个点的类型、像素位置、宽高和备注 |
+| [本地 SQLite](../../ui-components/ColorVision.Database.md) | 原子保存整个点集文档，点位的像素坐标和宽高保留小数 |
+| MySQL | 在同一事务中写入主记录 `t_scgd_algorithm_poi_template_master`，按 `Pid` 删除并重写旧点明细 `t_scgd_algorithm_poi_template_detail`。`PoiDetailModel` 将点位坐标及宽高截断为整数 |
 
-编辑器完整保存时会写主记录、删除旧点明细，再批量重写点明细。导入或复制模板时必须把主模板和点明细的 `Id` 都重置，否则容易覆盖旧模板。
+导入或复制以可移植快照开始，主模板和点明细的 `Id` 均重置为 `-1`，保存时按目标存储分配身份。
 
 `EditPoiParam` 和键盘模板编辑器 `EditPoiParam1` 使用动态主题底色、分隔条和无外框点位列表；图像画布独立于窗口主题。界面验收检查浅色、深色及运行时主题切换。
 
@@ -114,7 +114,7 @@ POI 也会被 `POIAnalysisNode`、SFR ROI、OLED AOI、项目包等继续消费�
 
 | 场景 | 通过标准 |
 | --- | --- |
-| 新建/保存 POI | master 有主记录，detail 有对应点明细 |
+| 新建/保存 POI | 重开后核对所属库、点数和坐标。MySQL 另核对主记录与点明细的 `Pid` |
 | 复制/导入 POI | 新模板不覆盖旧模板，点明细重新生成 |
 | DB 模式运行 | 请求不依赖外部点文件 |
 | 文件模式运行 | 请求包含 `POIStorageType` 和 `POIPointFileName` |

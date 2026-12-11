@@ -38,7 +38,7 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | 图像转换输出不对 | `ImageFormat`、`Channel`、上游图像参数、输出文件名 |
 | 校准模板面板不出现 | 选中的 `DeviceCalibration` / `DeviceCamera` 是否有 `PhyCamera` |
 | MQTT 校准节点完成，视图无图像 | 核对原请求的回执、数据库来源及图像文件。 [校准结果回显](../../01-user-guide/devices/calibration.md#结果显示与历史落库不是同一件事) |
-| 旧色差校正节点找不到 | 节点已从目录隐藏；仅保留类型用于旧流程反序列化 |
+| 旧色差校正节点找不到 | 在流程画布右键菜单的“其他”查找，见[兼容节点入口](../extensions/flow-node.md#节点目录与右键菜单) |
 
 ## 真实入口
 
@@ -50,7 +50,7 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | 图像转换参数 | `AlgorithmImageConvertParam` | `AlgorithmImageConvertParam.cs` | `ResultImageFormat`、`ResultDataFileName`、`Channel` |
 | 单输入校准 | `CalibrationNode` | `ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Calibration/CalibrationNode.cs` | 输入图像和校正模板 |
 | 校准 ROI | `CalibrationROINode` | `Node/Camera/CalibrationROINode.cs` | 发送 `SetROI`，不执行完整校准 |
-| 旧色差校正 | `AlgorithmCaliNode` | `Node/Algorithm/AlgorithmCaliNode.cs` | 不提供新建入口，仅兼容旧流程解析 |
+| 旧色差校正 | `AlgorithmCaliNode` | `Node/Algorithm/AlgorithmCaliNode.cs` | 保留节点类型以兼容旧画布 |
 
 ## 节点矩阵
 
@@ -70,7 +70,6 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | 图像转换 | 当前目标格式主要是 `CSV`、`TIF`；默认通道为 `GREEN` |
 | 单输入校准 | 只执行图像校正，使用输入图像携带的曝光信息；服务端请求固定 `IsSaveCIE=true`；内部调用复用本地校正实现，保留完整 CIE 内存及本地结果交接策略 |
 | 校准 ROI | 只设置 ROI，不保存校准结果文件 |
-| 旧色差校正 | `AlgorithmCaliNode` 同时保留 `STNode` 和 `Obsolete`，由编辑器的 Obsolete 过滤隐藏但仍可反序列化旧画布 |
 
 旧画布中单输入校准节点的 POI、曝光、文件输出模板及 `IsSaveCIE` 字段在加载时忽略，重存时不再写入；类型标识和端口连接保持兼容。请求不携带 `POIParam`、`POI_MasterId` 或 `ExpTemplateParam`，不会触发附带 POI 或曝光模板查找。输入图像须保留实际曝光信息；缺失时应在图像输入端补齐。本地校正节点不读取服务端 `IsSaveCIE`，CIE 生成和文件输出遵循本地执行策略。
 
@@ -96,7 +95,7 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 | 单输入校准 | 开关两侧均保留参数和结果类型；内部调用交接当前帧，服务请求固定 `IsSaveCIE=true`，不携带曝光或 POI 参数 |
 | 实时关注点 | 随图像分支的校正开关切换；双输入任意到达顺序均使用 `IN_CIE` 的帧；内部忽略高级设置，服务请求保留原字段 |
 | 校准 ROI | `SetROI` 后设备端 ROI 更新 |
-| 旧色差校正 | 新建节点目录不显示；包含该类型的旧流程可正常反序列化 |
+| 旧色差校正 | 从“其他”插入后检查节点类型及参数，包含该类型的旧流程仍可加载 |
 
 ## 维护要求
 

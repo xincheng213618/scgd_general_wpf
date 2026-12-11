@@ -3,7 +3,7 @@ knowledge_id: "projects.arvr-pro-processes"
 knowledge_type: "guide"
 status: "current"
 summary: "配置 ARVRPro 流程组、流程解析映射、实例 Recipe、外部相机参数与雷鸟切图，说明运行时覆盖、结果快照、配置保存和有效迁移规则。"
-aliases: ["ARVR 流程组", "流程解析映射", "ARVR Recipe", "实例 Recipe", "外部相机参数", "相机参数覆盖", "FlowCameraParameterOverrideConfig", "ReadCanvasSnapshot", "雷鸟切图", "PictureSwitchConfig", "ProcessWithRecipeBase", "ResultParserMetas", "ResultProcessResolver", "ProjectARVRProProcessGroups.json", "ProcessGroups.json", "MTFH07", "MTFV07", "MTFHV048", "VR MTF 分区", "VRMtfPartitionProcess", "VRMTFH", "VRMTFV", "W25", "鬼影解析", "RingGhostProcess", "RingGhostTestResults", "GMR1", "GMR2"]
+aliases: ["ARVR 流程组", "流程解析映射", "流程下拉仅显示当前组", "ARVR Recipe", "实例 Recipe", "外部相机参数", "相机参数覆盖", "覆盖相机参数", "FlowCameraParameterOverrideConfig", "ReadCanvasSnapshot", "雷鸟切图", "PictureSwitchConfig", "ProcessWithRecipeBase", "ResultParserMetas", "ResultProcessResolver", "ProjectARVRProProcessGroups.json", "ProcessGroups.json", "MTFH07", "MTFV07", "MTFHV048", "MTFHV058ProcessConfig", "图像文字颜色", "VR MTF 分区", "VRMtfPartitionProcess", "VRMTFH", "VRMTFV", "W25", "鬼影解析", "RingGhostProcess", "RingGhostTestResults", "GMR1", "GMR2"]
 code_paths: ["Projects/ProjectARVRPro/Process/", "Projects/ProjectARVRPro/Recipe/", "Projects/ProjectARVRPro/Services/PictureSwitchService.cs", "Projects/ProjectARVRPro/ARVRWindow.xaml.cs", "Engine/ST.Library.UI/NodeEditor/STNodeCanvasSnapshot.cs"]
 related: ["projects.arvr-pro", "projects.arvr-pro-demura", "flow.templates", "ui.property-grid"]
 ---
@@ -23,13 +23,11 @@ ARVRPro 用流程组组织测试顺序，用处理类型解释 Engine 输出，�
 | 其他配置 | 设置 LUX 设备号、VID 相机、测量方式、限值和 K/B | 修改后自动保存到原项目配置；这些参数不加入 RunAll 步骤 |
 | 流程解析映射 / `ResultParserMetas` | 按 Flow 模板名配置处理类型与 Recipe | 提供解析查找，不额外加入 RunAll 的步骤序列 |
 
-`FindProcessMetaForTemplate` 先在活动组查找，再查流程解析映射，模板名忽略大小写，取首个具有处理实例的匹配项。该查找不检查 `IsEnabled`；步骤是否执行与能否作为解析映射命中是不同判断。
+`FindProcessMetaForTemplate` 依次查活动组与解析映射，按不区分大小写的模板名取首个已配置处理类型的项，不按 `IsEnabled` 过滤。类型暂不可用时仍可能命中，启动会提示恢复或重配。
 
 在 **模组检测设置 → 界面显示** 开启 **流程下拉仅显示当前组** 后，检测窗口右上角只列出底部当前组关联的流程模板。组内禁用步骤的模板仍可从下拉框选择单独测试。开关默认关闭，仅应用于这个下拉框；流程组配置、一键执行和外部指令仍使用各自原有的流程选择规则。
 
-运行中的结果优先使用该次启动选定的处理实例。历史记录的解析、判定和导出优先根据保存的处理类型和配置快照恢复实例，不能假设修改今天的 Recipe 就会重新解释全部历史结果；结果图片回看在当前流程仍映射到相同处理类型时，使用当前实例的显示配置，使绘制开关和标签模板可以立即调整。
-
-流程和批次重放通过 `IProcessExecutionContext` 使用该批次的数据库读取采集图、算法主记录及明细。屏幕缺陷、POI、FOV、MTF、畸变和 Demura 等解析沿用此连接。切换数据库后，同号的图像或明细不会补入正在处理的批次；原库数据缺失或读取失败时按该解析器的缺测规则处理。独立调用无参上下文或 `DemuraAoiParser.ParseAsync(int, …)` 仍使用已配置的连接。
+流程和批次重放通过 `IProcessExecutionContext` 读取[原批次数据库](./project-arvr-pro.md#主链路)。原库中的算法数据缺失或读失败时，按对应解析器的缺测规则处理。独立调用无参上下文或 `DemuraAoiParser.ParseAsync(int, …)` 时使用已配置的连接。
 
 ## 配置一个测试方案
 
@@ -67,15 +65,9 @@ Flow 执行、项目解析和最终判定分别有状态。`IProcess.Execute` �
 
 ## 外部相机参数覆盖
 
-**覆盖相机参数** 位于流程模板下方。勾选时，界面加载当前模板，从默认 Start 的执行链中找到唯一的 `LVCameraNode` 或 `LocalCameraNode`，把节点的曝光与校正模板同步到步骤配置，再显示节点同款的数值编辑器和校正模板选择器。取消勾选会隐藏编辑项，并恢复为关闭、曝光 `100 ms`、空模板；切换流程模板也会关闭旧覆盖，防止参数与新模板错配。仅切换流程步骤不会重新覆盖已经保存的外部值。
+**覆盖相机参数** 位于流程模板下方。勾选后从画布快照读取节点曝光和校正模板，供编辑。此操作不连接设备或发送 MQTT。取消勾选会隐藏编辑项，并恢复为关闭、曝光 `100 ms`、空模板。更换模板也会关闭旧覆盖，仅切换步骤则保留已保存的值。
 
-单流程与 RunAll 都在已加载的执行链上查找相机。同一流程只支持从默认 Start 可达的唯一 `LVCameraNode` 或 `LocalCameraNode`，孤立相机和其他相机节点不参与。
-
-关闭开关时不扫描节点。开启后如找不到执行入口或目标、存在多台受支持的取图节点、曝光值无效，或者本地相机节点找不到所填校正模板，只记录跳过原因，原 Flow 继续执行，不把这类条件当成检测失败，也不发生部分覆盖。L/BV 节点沿用既有语义，将模板名交给远端相机服务确认；本机模板列表不能作为远端能力的硬门禁。多相机的目标选择与逐节点参数留待后续扩展。
-
-覆盖只应用于本次运行，模板不保存。校正模板按目标 `DeviceCode` 选择，留空表示本次不校正。L/BV 的模板名由远端服务解释，本地节点在执行前校验归属。
-
-勾选时只读取模板的画布快照，无设备或 MQTT 命令。预计时间缓存区分外部相机参数，实际耗时仍取决于曝光与校正。
+编辑和执行都只查找从默认 Start 可达的唯一 `LVCameraNode` 或 `LocalCameraNode`。运行时开关关闭即跳过，开启后如果入口或节点缺失、匹配到多个节点、曝光无效或本地校正模板不属于目标 `DeviceCode`，则记录原因并按原参数运行。L/BV 将校正模板名交给远端服务校验，留空表示本次不校正。两个参数一起覆盖，仅对本次运行生效。预计时间缓存区分覆盖参数。
 
 从流程下拉框手动执行时，只有该模板唯一对应一个处理项才使用其外部相机参数；同一模板对应多个处理项时保持原流程参数。批量执行始终使用当前处理项的配置。
 
@@ -89,8 +81,6 @@ Recipe 按 `[下限] ≤ x ≤ [上限]` 判定修正值 `x`，某侧限值为 `
 
 MTF 点位或分区应用 Recipe 的 K/B 后输出 0～1 的比例值。上游参数明确为百分数时，修正值和判定上下限都除以 100，再按比例判定。有限修正值越界时按最近的边界输出，警告日志记录批次 ID、算法结果 ID、点位、原值、K/B、修正值和限幅结果。非有限修正值使解析失败。直接使用算法原值的图像标注、原始点位和原始分量沿用算法输出尺度。
 
-单次测试和一键执行使用同一入口生成 `Code`。按 `CodeUseSN` 拼接产品 SN 与 `CodeDateFormat` 时间部分，规范为 Windows 文件名片段并加随机后缀。设置页会拦截空白时间格式并保留上次保存的值。已有配置为空时，加载后使用默认格式 `yyyyMMdd'T'HHmmss.fffffff`。MySQL 批次、预处理、Flow 启动、算法服务、结果解析、诊断和完成回调共用本次 `Code`。Socket 接收时保留产品 SN 原值，用于显示、回传和汇总 CSV 内容。汇总 CSV 文件名单独规范化。自动保存遇到同名文件时递增追加编号，保留已有文件。手动另存为可替换所选文件。
-
 W255 与按 Key 亮色度共用均匀性来源规则。**从修正后POI重算均匀性** 默认关闭，按配置的 TName 读取 `PoiAnalysis` 亮度或色度均匀性。找不到某项匹配记录时，从当前 POI 的原始 Y、u′、v′ 补算该项。匹配记录执行失败、明细不唯一或缺少有限的实测 `result.Value` 时，解析失败。开启重算时忽略模板均匀性，使用已应用 Recipe 修正的 POI 重算两项。亮色度 POI 执行失败也会使解析失败。执行码缺省的旧记录照常校验实测数据，实测零值按配方判定。亮度均匀性为最小 Y / 最大 Y，色度均匀性为所有点对的最大 Δu′v′。两种来源的结果都应用各自的 Recipe K/B 与限值，参与 PASS/FAIL。本地计算点数不足或数值无效时解析失败。YW 亮色度始终按两组 POI 本地计算。
 
 固定和动态棋盘格优先使用匹配的 `PoiAnalysis.result.Value`，仅在找不到匹配模板时按当前 POI 本地计算对比度。匹配模板记录的执行码非零时直接判失败。执行失败的 POI 不参与点位读取或原图选择。使用本地对比度时会判失败，模板结果有效时仍可按模板判定。旧记录允许省略执行码。本地计算要求每个点有有限实测亮度 `Y`，模板结果要求有限实测 `Value`。明确记录的零值可以参与计算，两条路径均先检查实测数据，再应用 Recipe K/B 和限值。
@@ -103,7 +93,9 @@ W255 和按 Key 亮色度的 **显示配置** 提供独立的 **亮度均匀性�
 
 ## 结果图显示配置
 
-结果图的内容选择属于每个处理实例，保存在该步骤或解析映射的 `ConfigJson` 中，不读取 CVCIE 全局显示配置。回看历史结果时，若当前流程仍映射到相同处理类型，图层绘制读取当前实例的显示配置；历史解析、判定和导出仍读取执行快照。`BlackProcess`、`PoiDynamicProcess`、`White255Process`、按 Key 亮色度、YW 亮色度和两种棋盘格处理在 **Process > 显示配置 > 显示内容** 中复用 CVCIE 字段选择器，可选 XYZ、xy、u′v′、CCT、主波长及各自小数位。空模板表示不绘制详细数据，不改变点位名称的全局开关。
+显示配置随处理实例保存在步骤或解析映射的 `ConfigJson` 中。`ResultProcessResolver.ResolveForRender` 在当前模板仍映射到相同处理类型时使用当前实例的显示配置，否则沿用历史解析实例。历史解析、判定与导出优先读取执行快照。
+
+`BlackProcess`、`PoiDynamicProcess`、`White255Process`、按 Key 亮色度、YW 亮色度和两种棋盘格处理在 **Process → 显示配置 → 显示内容** 中复用 CVCIE 字段选择器，各实例可选 XYZ、xy、u′v′、CCT、主波长及小数位。CVCIE 全局显示配置不参与。空模板只隐藏详细数据，点位名称仍由全局开关控制。
 
 旧配置没有 `DisplayTemplate` 时，普通亮色度关注点保留全部 CIE 字段和原小数位，YW 与棋盘格只显示 `Y` 两位小数。MTF、畸变和缺陷图层各自定义显示内容。
 
@@ -117,9 +109,11 @@ W255 和按 Key 亮色度的 **显示配置** 提供独立的 **亮度均匀性�
 
 普通和动态光学中心读取非 `2.0` 的 `FindCross` 主记录，以 `optCenter` 和 `ImageCenter` 区分光学中心与图像中心。旧双目融合仍可提供光学中心。单十字取唯一明细的首个 `result` 项，须有有限的 `tilt_x`、`tilt_y` 和 `rotationAngle`。两类中心可单独输出，批次至少要有一组三轴实测，实测零参与配方判定。匹配记录的非零 `ResultCode`（含本地 `1.0` 失败主记录 `LocalFindCross`）或缺测会使解析失败并清除本步旧输出。未写执行码的旧记录继续校验实测。仅有 `ImageCenter` 时，LUX 三轴回包仍只返回前缀。
 
-十字 RGB 分离使用独立的 `RgbCrossProcess`，与原十字定位/光学中心放在同一个“光学与几何”分类。执行时按当前批次读取唯一 `FindCross=63`、`version=2.0` 主记录，再由公共明细的 `ResultFileName` 找到 JSON，原图取该记录的 `ImgFile`。没有手填 JSON、模板名称筛选或原图覆盖入口。零条、多条、失败状态或不完整明细均报错，不扫描目录或回退到旧批次；原单十字解析跳过 2.0 九点记录。
+### 十字 RGB 分离
 
-Process 的“输出Key”默认 `RgbCross`，用于 CSV 分组和 `ObjectiveTestResult.DynamicRgbCrossResults` 字典的 Key。不同画面配置不同 Key，可并存十字测量、几何与判定状态；相同 Key 本次执行替换对应项，失败时写入 DATA_ERROR，避免残留旧成功结果。输出 Key 存入当前结果快照，修改配置不重命名历史导出。使用单独类型的字典保留空测量和 MEASURED/INVALID 状态，不把未判定数据压成普通布尔 PASS。
+`RgbCrossProcess` 要求当前批次恰有一条 `FindCross=63`、`version=2.0` 主记录，且该记录执行成功。JSON 来自公共明细 `ResultFileName`，原图来自该主记录 `ImgFile`。明细不完整时失败，处理器不会扫描目录或回退旧批次。原单十字解析跳过 2.0 记录。
+
+**输出Key** 默认 `RgbCross`，用于 CSV 分组和 `ObjectiveTestResult.DynamicRgbCrossResults`。不同画面用不同 Key，相同 Key 以本次结果替换，解析失败也会写入 `DATA_ERROR`。历史导出沿用快照中的 Key。
 
 通用 artifact JSON 的算法 ID 为 `colorvision.display.rgb-cross-registration`。算法版本 `1.1.0` / `1.2.0` / `1.3.0` 读取 `RGB-cross-separation` 与 `rgb-cross-regions`，`1.4.0` / `1.5.0` / `1.6.0` / `1.6.2` 读取结构化测量并核对算法版本与执行标识。其他算法版本及现场验证脚本的 `measurements.json` 不接受。
 
@@ -129,11 +123,13 @@ Process 的“输出Key”默认 `RgbCross`，用于 CSV 分组和 `ObjectiveTes
 
 JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号、行列、有效性、有限数值、RGB 几何及分离值一致性。v1 还检查原图尺寸、搜索区和汇总计数。有效几何均为原图像素坐标，绘制每通道横臂和竖臂框，可分别关闭 RGB 边缘或点号数值；原图尺寸不匹配或坐标越界时跳过叠图。v1 没有指定原图时可按保存的尺寸用空白底图显示，旧通用 JSON 不含尺寸时数据库记录必须关联原图。原图由同批次数据库记录绑定；若 JSON 有 SHA-256，执行解析时校验原图文件摘要。
 
-**Recipe > 在本项目判定** 默认关闭，运行消息为 `Completed`，结果文本显示“完成”；快照保留 `MEASURED`/`INVALID` 测量有效性；此设置是业务配置，不是对外授权开关。开启时使用与其他项目相同的 `RecipeBase` 编辑器：下限、上限、K、B。各点的 R-G、B-G 两个最大绝对边缘偏移分别按 `原值 × K + B` 后调用 `ObjectiveTestItem` 的上下限规则；某侧限值为 0 表示该侧不限，边界包含等于。上下限与 K/B 必须有限，两侧都非零时下限不得高于上限。配置的全部点位均有效且修正值满足范围才为 `PASS`，超限为 `FAIL`，存在无效点为 `INVALID`。解析失败为 `DATA_ERROR`。旧单上限配置不迁移，使用者重新配置 `EdgeSeparation`。R-G、B-G 原始值与修正值分别保存在 `Comparisons` 字典的 `Value` / `JudgedValue`，旧三通道极差保留在 `MaximumEdgeSeparation`，不得修改输入 JSON 或通道几何。关闭判定不改变已有总结果，包含部分无效测量也完成执行并保留空值；开启判定时无效点才导致项目判定失败。文件/解析错误始终失败，不把错误显示成完成，不用零代替缺失值。CSV 每点输出 `Pn_R-G`、`Pn_B-G` 两行；动态指标导出使用同样的两组键，并保留各自状态。
+**Recipe → 在本项目判定** 默认关闭。读取成功即报告 `Completed`，结果区显示“完成”，快照保留 `MEASURED` 或 `INVALID` 及缺测空值，整组判定不受影响。文件或解析错误始终失败。
+
+开启后对每点的 R-G、B-G 最大绝对边缘偏移分别应用 [Recipe 修正与限值](#recipe-的范围与修正)。K/B 和上下限须有限，两侧都非零时下限不得高于上限。全部点位有效且在限值内为 `PASS`，超限为 `FAIL`，含无效点为 `INVALID`。旧单上限配置需重新设置 `EdgeSeparation`。`Comparisons` 中的 `Value` / `JudgedValue` 分别保留原值和修正值，`MaximumEdgeSeparation` 保留旧三通道极差。标准 CSV 与动态指标均使用 `Pn_R-G`、`Pn_B-G`，并保留各自状态。
 
 标签显示点号和各通道对的 px 数值，缺失用 `—`。开启项目判定后，右侧结果区才显示逐点判定。
 
-历史 `ViewResultJson` 保存来源主记录 ID、原测量、JSON 摘要、原图绑定、本次使用的 Recipe 副本、修正值和逐点状态，回看/导出读取快照。当前显示开关可控制叠图，修改 Recipe 不会静默重新判定历史数据。 现场验收需核对实际数据库、原图身份与客户许可。
+历史 `ViewResultJson` 保存主记录 ID、原测量、JSON 摘要、原图绑定及当次 Recipe、修正值和逐点状态。现场验收需核对实际数据库、原图身份与客户许可。
 
 ## 选择处理类型
 
@@ -166,7 +162,7 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | 畸变 | `DistortionProcess` / `DistortionDynamicProcess` | 批次内每条畸变 2.0 记录均需唯一可读的结果明细和至少一个有限实测指标。非零执行码直接使步骤失败。旧记录未填执行码时仍校验明细。TV 比值按水平和垂直成对读取。缺省的可选指标省略，实测零值保留 |
 | 光学中心 | `OpticCenterProcess` / `OpticCenterDynamicProcess` | 固定或动态点位的中心结果 |
 | 光学中心（回包） | `OpticCenterLuxProcess`，`OpticCenter/` | 继承普通光学中心；选择此类型即通过回包接口返回本次三轴值，不限定设备号或流程命令，切换类型后核对 Recipe |
-| 十字 RGB 分离 | `RgbCrossProcess`，`OpticCenter/` | 与原十字/光学中心同属“光学与几何”；读取 JSON、绘制 RGB 边缘，可选在本项目判定 |
+| 十字 RGB 分离 | `RgbCrossProcess`，`OpticCenter/` | 在“光学与几何”选择，见[输入、显示与判定](#十字-rgb-分离) |
 | 圆环鬼影 | `RingGhostProcess`，`Ghost/` | 在“缺陷检测”分类读取本地圆环结果，对外输出 GMR1/GMR2，正常未检出为 0 |
 | 动态 POI | `PoiDynamicProcess`，`POI/` | 解析当前批次的 `POI_XYZ`。填写“算法名称过滤”后，仅汇总 `TName` 包含该文本的记录，忽略大小写。没有匹配点位时，默认判失败并清除本步旧输出。关闭“无关注点判失败”后可保留空结果 |
 | 杂散光 | `StrayLightProcess`，`POI/` | 按主像和杂散光 POI 亮度计算比值，背景光可选 |

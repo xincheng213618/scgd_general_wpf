@@ -3,7 +3,7 @@ knowledge_id: "engine.spectrum-device"
 knowledge_type: "topic"
 status: "current"
 summary: "主程序物理光谱仪配置、本地 SDK 连接与采集窗口、本地节点及原光谱节点转发；区分本地执行、服务执行和历史结果存储。"
-aliases: ["光谱仪搜不到", "光谱仪连接方式", "光谱单次采集", "SpectrumColorMeasurement", "CaptureColorMeasurementAsync", "ConfigSpectrum", "InfoSpectrum", "GetSpectrSerialNumberAsync", "SpectrumDeviceDiscovery", "CMvSpectra", "Gaolitong", "光谱仪配置分类", "物理光谱仪管理", "PhySpectrumManager", "SpectrumLicenseUpdateService", "光谱仪联网更新许可证", "ND位置记忆", "本地ND标定切换", "光闸", "遮光", "通光", "光谱采集全黑"]
+aliases: ["光谱仪搜不到", "光谱仪连接方式", "光谱单次采集", "SpectrumColorMeasurement", "CaptureColorMeasurementAsync", "ConfigSpectrum", "InfoSpectrum", "GetSpectrSerialNumberAsync", "SpectrumDeviceDiscovery", "CMvSpectra", "Gaolitong", "光谱仪配置分类", "物理光谱仪管理", "PhySpectrumManager", "SpectrumLicenseUpdateService", "光谱仪联网更新许可证", "ND位置记忆", "本地ND标定切换", "光闸", "遮光", "通光", "光谱采集全黑", "快门方向检测", "使用滤色轮校零"]
 code_paths: ["Engine/ColorVision.Engine/Services/Devices/Spectrum", "Engine/ColorVision.Engine/Services/Devices/CfwPort", "Engine/ColorVision.Engine/Services/PhySpectrums", "Engine/ColorVision.Engine/Services/PhyCameras/Licenses/LicenseManagerWindow.xaml.cs"]
 related: ["engine.devices", "engine.native-bindings", "ui.property-grid", "plugins.spectrum"]
 ---
@@ -14,9 +14,13 @@ related: ["engine.devices", "engine.native-bindings", "ui.property-grid", "plugi
 
 主程序光谱卡片与 `ViewSpectrum` 结果详情的登记、首次显示和首结果入口见[设备详情视图按需初始化](./device-service-chain.md#设备详情视图按需初始化)。
 
+## 显示与 CSV 导出
+
 结果列表展示序号、测量时间、积分时间和光谱测量指标。标准亮度和光通量 CSV 保留 `Lot` 的 `BatchID` 与 380–780 nm 固定列，在实测波长范围内按起点和间隔对齐光谱。没有实测样本的列留空，不插值。
 
 结果视图右下角设置打开 `ViewSpectrumConfig`。**View → 显示光谱彩色填充** 控制相对和绝对光谱的单曲线填充。关闭 **View → 显示显色指数** 可在结果表隐藏 Ra、R1～R15 和显色性状态，开启后恢复原逐列设置。两项设置即时生效并保存，分析与导出仍提供显色结果。
+
+## 本地连接与采集
 
 在光谱仪的 **修改配置 → 设备与连接** 设置 **启用本地光谱仪**，右键设备卡片选择 **本地光谱仪** 打开本地窗口，属性中的 **本地光谱仪管理** 也保留入口。新配置及缺少 `UseLocalSpectrum` 字段的旧配置优先本地，已保存的选择继续生效。下次打开时按偏好选用 SDK 或服务，已经打开的连接继续由原后端管理，关闭后才切换。服务打开后心跳断线不代表释放硬件，需要确认服务连接已关闭后再打开本地。窗口和流程共用设备会话及 Spectrum 插件的驱动占用保护，原生释放失败时不允许再创建连接。
 
@@ -28,9 +32,13 @@ related: ["engine.devices", "engine.native-bindings", "ui.property-grid", "plugi
 
 `CMvSpectra` 的原生 SDK 调用在 `cvCamera.dll` 内串行执行，并保护调用线程内的访问异常和 C++ 异常。捕获后停用当前进程内的 SpectraArsenal SDK，清理包装句柄时不再调用该 SDK，也不卸载故障 SDK；搜索和连接返回 `-13025`，提示重启程序后再连接。普通 SDK 失败仍按原返回码处理，不触发停用。日志记录故障函数、异常码及地址。此边界不覆盖 SDK 后台线程崩溃、栈溢出、fail-fast 或已经造成的内存破坏，不能替代真实设备验收和崩溃转储分析。
 
+## 本地许可证来源
+
 本地设备卡片、管理窗口和流程自动连接在命令受理时固定许可证来源。在线配置使用设备所属的已验证数据库，本地配置使用加载设备时的 SQLite，临时设备按受理时的已验证连接或本地存储选择。取得驱动占用后按 SN 和 `lic_type=1` 查询一次，同条记录提供 LIC 和 `ExpiryDate`。原生连接成功并核对 SN 后，比较该到期时间与本机时间。续期从下一次打开起生效。来源失效时拒绝继续打开，已创建的连接按原路径释放。先发生的原生连接错误优先报告。
 
 已有 LIC 可继续供 SDK 读取。选项中的“实验功能”（`ExperimentalFeaturesConfig.IsEnabled`）默认关闭，开启时跳过应用侧缺失或到期判断。文件准备仍需要一次查询，SDK 继续负责文件、设备 SN 和签名验证。复用已打开会话、单次/连续采集和校零沿用本次连接的许可证检查结果。
+
+## 流程节点与测量参数
 
 流程的 **本地光谱采集** 节点支持设备、积分时间、平均次数、自动积分、使用 ND、校零和自动连接。属性中的本地管理窗口可试采集，再通过 **应用到节点** 回写参数并保存流程。已有 `SpectrumNode`（GetData / InitDark）与 `SpectrumEQENode` 在设备选用本地后端时由 `LocalSpectrumFlowExecution` 接管，使用原节点参数。`FWNode` 的 **光谱仪+ND** 类别选择光谱仪设备 Code。光谱仪使用本地后端，或绑定的 ND 已启用本地时，由 `LocalSpectrumNdFlowExecution` 转发切位。连接、定位或采集失败终止本次命令。仅包含本地节点或可本地转发节点的流程可离线手动开始。使用服务后端设备或复用绑定 ND 的服务连接时需要 MQTT。
 
@@ -42,11 +50,15 @@ related: ["engine.devices", "engine.native-bindings", "ui.property-grid", "plugi
 
 本地同步频率采集完成后，结果显示实际积分时间，采集输入框保留原设定供下一次采集及“应用到节点”使用。
 
+## 结果保存与切库
+
 单次和整轮连续测量在命令开始时固定结果库，流程沿用本次执行绑定的结果库和 `PersistResults`。切库期间已完成的在途采样仍写入原 MySQL 光谱结果表，连续采集在下一次采样前停止。原结果库失效后，旧库样本的回调跳过当前图表、积分时间和 ND 显示。离线开始的测量在本轮始终保留内存结果，连网后也可从本地窗口导出 JSON。当前库的连续结果逐条保存并追加到主界面和本地窗口，普通停止期间已完成的采样仍保存和追加。保存成功后列表及导出使用数据库记录 ID。写入失败结束连续采集，当前设备报告错误。结果仅写 MySQL 或保留内存。图表按返回的波长起点、间隔和有效点数绘制，保留原始结果用于校正与导出。
 
 本地光谱和 EQE 流程在采集前固定结果数据库。启用持久化的共享会话使用创建批次的已验证连接查询批次并写入结果，运行中切库仍写回原库。原库不可用时报告结果保存失败。
 
 光谱、显色性数组和 CIE 扩展数据以原始 JSON 文本写入历史表，不再由 ORM 额外序列化字符串。服务历史外部光谱按记录的设备 Code 匹配同一结果库的配置，使用该设备的数据目录，并兼容服务目录中的相对文件与绝对路径。MQTT 回显使用发出本次测量通知的设备配置。缺少外部文件时使用行内样本，原始导出采用同一曲线。写入数值列前，将光谱指标、EQE 和通量中的 `NaN`、正负无穷转换为数据库 `NULL`，不伪造为零；电压、电流和系数转换为单精度后溢出的值也按缺失处理。原始光谱样本及 CIE 扩展 JSON 保留原值，显色性数组包含无效值时沿用缺失处理；此保护不修改本次采集对象或光路配置。读取兼容既有的 JSON 数组/对象及被引号包装的历史字符串，无需批量重写数据。普通查询和高级查询在后台查库、读取文件并转换整批结果，界面仅接收当前设备、原数据库和本次有效查询的结果。查询失败、取消或已被更新查询取代时保留当前列表。
+
+## EQE 测量与 ND 滤光轮
 
 本地 EQE 通过普通原生光谱接口采集 380–780 nm 的标定光谱，再由 ColorVision 按 0.1 nm 间隔及光路系数计算 EQE 和通量。旧 `SpectrumEQENode` 默认读取本次流程前面的 `SMUResult`，其中电压为 V、电流为 mA。开启“自定义电压/流”时以节点填写值覆盖 V/I，保留原有测量关联，且不修改上游测量对象。计算前电流只转换一次为 A（例如 25 mA → 0.025 A）。光效按光通量除以电功率 V×A 计算，保留带符号的电压。电功率为零时仍可获得 EQE 和通量，流程的 `EqeData.dP` 和结果表中的光效为空，表格和 CSV 留空。光通量为零且电功率有效时，光效为 0。历史中缺少光效的本地 EQE 记录可用其已保存的 V/A 参数和光通量重新计算。缺少上游且未启用自定义时明确失败，不使用设备界面中的上次值或 PG 九路数据。PG 的 `POWER.MEASURE` 没有服务默认的多路合成规则，不自动转成 `SMUResult`。
 
@@ -61,6 +73,8 @@ related: ["engine.devices", "engine.native-bindings", "ui.property-grid", "plugi
 ND 采集始终读取实际孔位，加载该孔位对应的波长和幅值文件。采集使用分组中明确关联的 `NDHoleIndex`。自动换档前必须为每个参与孔位关联标定分组，并提供可读取的波长和幅值文件。采集时勾选 **使用 ND** 和 **自动积分** 后，以固定的 100–1000 ms 积分范围按衰减倍率顺序联动切孔。本地倍率按物理孔位保存，可以跳过未参与测量的孔位。倍率须非负且唯一。`EnableResetND` 从最小倍率孔开始。各次自动曝光之间检查停止请求，越界、重复孔位或无法收敛时终止采集。切孔后停止或采集失败时，会在释放 ND 占用前恢复初始孔位和原有暗数据。恢复孔位失败时提示检查光路。成功采集后保留选定的测量孔位。
 
 未启用外部快门时，已配置 ND 的真实暗采集及自适应校零初始化使用 `DarkNDPort`，结束后恢复操作前读回的测量孔位；失败仍尝试恢复，恢复失败明确提示检查光路。同一滤轮同时被旧快门配置引用时，复用 ND 占用，并兼容快门配置中的校零孔位。未配置 ND 或外部快门时仍要求手动遮光；自适应暗校正需要先完成初始化。设备驱动、实际许可证、校正文件与现场遮光条件仍由真实设备验收确认。
+
+## 快门与校零
 
 本地串口快门按 **快门设置** 的串口、波特率、等待时间连接，启用 DTR 接收回执，关闭 RTS。光谱仪连接后，设备卡片、本地窗口和流程共用按需打开的串口，采集中拒绝额外切换光路。修改连接配置后下次操作重连。关窗口保留连接，关闭或释放光谱仪才释放串口。
 

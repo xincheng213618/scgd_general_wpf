@@ -2,32 +2,21 @@
 knowledge_id: "engine.camera-preview-plan"
 knowledge_type: "decision"
 status: "planned"
-summary: "设备视图已接入 RAW/CIE 独立快照；记录有界调度、预览模式和更低复制成本等后续优化及验收缺口。"
-aliases: ["本地相机内存预览设计", "不保存文件能在设备视图预览吗", "相机内存预览怎样验收", "内存预览租约何时释放", "设备级Preview Publisher", "LocalFrameImagePresenter", "latest-wins", "FullCie", "RAW预览行步长", "预览与校正并发", "内存帧过期"]
+summary: "规划设备视图的内存预览模式、有界转换调度和降低复制成本，给出所有权与现场验收条件。"
+aliases: ["本地相机内存预览设计", "设备视图预览调度验收", "设备级Preview Publisher", "LocalFrameImagePresenter", "latest-wins", "FullCie", "RAW预览行步长", "预览与校正并发"]
 code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCameraNode.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCalibrationNode.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFlowFrame.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraCaptureService.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFrameCalibrationService.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCamera.xaml.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/CameraLocalWindow.xaml.cs", "Engine/FlowEngineLib/Base/CVStartCFC.cs", "Engine/FlowEngineLib/Base/FlowRuntimeResources.cs", "Engine/ColorVision.Engine/Media/CVRawOpen.cs", "Engine/ColorVision.Engine/Media/CvRawLayerController.cs", "Engine/ColorVision.Engine/Services/POI/PoiMeasurementService.cs", "UI/ColorVision.ImageEditor/ImageView.xaml.cs"]
 related: ["engine.index", "operations.camera"]
 ---
 
 # 设备视图内存预览设计（待实施）
 
-本方案的目标是：本地相机流程节点在 `SaveFiles=false` 时，也能把当前帧显示到所绑定设备的 `ViewCamera`，不借助临时 CVRAW/CVCIE 文件，不永久保留每帧，也不承诺重新打开无文件历史结果。
-
-**本地流程取图已有统一 CVRAW 显示链，本文保留无文件手动预览及后续优化设计。** `LocalCameraNode` 先完成校正、CVRAW 像素和色度参数写入，再创建或保存结果模型，通过现有 `ResultMessageBus` 一次通知相机视图。视图使用消息附带的模型进入 `ShowResult`，按 `FileUrl` 读取缓存或磁盘；不再同时提交独立预览请求。直接刷新与切换结果使用同一色度测量和图层初始化，本地相机节点不额外复制预览 RAW/CIE。L/BV 本地转发、主面板手动取图和独立自动曝光仍由 `LocalCameraPreview` 生成独立冻结位图和可选 CIE 快照，通过 `TryAttachCapturedRaw` 挂载并保留 RAW 身份与原始通道。自动刷新关闭时只登记结果，显式手动取图仍显示；仅缓存结果被淘汰后不能重新打开。
-
-下文的独立 Preview Publisher、Off/Raw/FullCie 模式、可取消的后台转换调度和零拷贝优化仍未实现，不能视为现有功能。无文件手动预览的同步复制/位图转换仍增加取图耗时，Dispatcher 按设备仅保留一个最新待显示请求；高分辨率连续流程的内存和延迟仍需硬件验收。
+本方案规划设备视图的独立 Preview Publisher、Off/Raw/FullCie 模式、可取消的后台转换及更少复制的呈现路径。这些功能仍待实施。当前取图、自动刷新及历史图像重开见[相机结果契约](../../01-user-guide/devices/camera.md#查询和显示相机结果)。
 
 ## 现有入口与设计缺口
 
-| 入口 | 当前事实 |
-| --- | --- |
-| `CameraLocalWindow` 手动测量 | 能直接显示内存 RAW，并在有 CIE 时挂载数据；不需要保存文件 |
-| `LocalCameraNode` 流程取图 | 可向下游交接内存帧；SaveFiles=false 仍写测量主记录、设置 MasterId 并发布持久化结果通知 |
-| `ViewCamera` 设备结果视图 | 本地相机节点经结果消息按 CVRAW 路径打开；其它本地取图入口保留独立快照；结果按 ID 和路径去重 |
-| 本地 Live 视频 | 有独立实时帧处理与伪彩链，不是本地测量流程帧的设备视图路由 |
+当前 `LocalCameraNode` 经 `ResultMessageBus` 通知视图按 CVRAW 路径显示，配置了自动对焦时还会请求独立预览。L/BV 本地转发和手动采集也能使用 `LocalCameraPreview` 的独立快照。本地 Live 视频沿自己的[实时帧链](../../01-user-guide/devices/camera.md#本地视频与实时伪彩)运行。
 
-操作、文件与数据库完成判据由[相机服务](../../01-user-guide/devices/camera.md)维护。本方案继续优化设备视图的当前帧显示，不改变文件保存和历史重开的责任。
-
-流程帧租约持有取得时的 RAW 和 CIE 缓冲。下游校正改写共享 RAW 时先复制，替换 CIE 后旧租约可以继续读。发布预览时应在租约有效期间取得像素和对应元数据，向 Dispatcher 交付稳定的显示数据。见[流程帧的寿命与读写限制](../../01-user-guide/devices/camera.md#流程帧的寿命与读写限制)。
+独立预览目前先复制和转换，再把每台设备的最新待显示数据交给 Dispatcher。计划需在[现有流程帧寿命契约](../../01-user-guide/devices/camera.md#流程帧的寿命与读写限制)下评估转换前合并，控制高分辨率取图的额外耗时和内存。
 
 ## 发布、转换与显示的责任
 
@@ -63,7 +52,7 @@ flowchart LR
 
 同一设备最多保留一个待显示请求；新请求原子替换旧请求，立即释放被替换请求。另有正在转换/提交的请求时，它仍需要序号或 generation 检查，旧转换完成不得覆盖新图。
 
-关闭自动刷新时，当前实现已经跳过自动采集预览的快照创建；显式手动显示仍生效。View 未加载或不可见时是否进一步跳过仍属后续策略；当前设计倾向无效视图不额外持有帧。视图重新创建、设备切换、用户手动打开历史图和暂停刷新，也要防止旧回调回写。
+当前发布先检查设备详情是否存在且允许显示。关闭自动刷新会跳过自动采集的快照创建，显式手动显示仍可用。计划调度还需确定未选中标签是否跳过转换，并在视图重建、设备切换、手动打开历史图或暂停刷新后丢弃过期请求。
 
 这个队列界限仅约束预览请求，不能保证整个流程只占一帧内存：流程 RuntimeResources 可按不同 FrameId 保留多个根引用。
 
@@ -79,21 +68,13 @@ flowchart LR
 
 ### RAW 转换与源像素一致性
 
-`CameraLocalWindow.CaptureAndPrepareDisplay` 在后台取得独立的图像数据与冻结位图，释放流程帧后再交给 UI。`LocalCameraPreview.Show` 重置原图的打开器、工具、图层和属性，然后发布内存位图。`CVRawOpen` 将当前采集快照交给原生导出器，编码前再恢复 CVRAW 像素排列和文件方向。已有 `CvRawFilePath` 同时用于文件定位和多图浏览。
-
-当前主面板与本地管理窗口共用 RAW 位图 helper，映射为单通道 8/16-bit → Gray8/Gray16、三通道 8/16-bit → Bgr24/Rgb48。helper 拒绝其它组合和长度不匹配，使用紧凑源 stride 和 CVRAW 解码链相同的 OpenCV 位图转换；16 位三通道 BGR 在显示副本中转为 RGB48，不交换第 2、3 通道，不修改源分量顺序或数值。实机颜色仍需核对。
-
-主面板自动对焦过程图在原生评价回调中同步从借用的 RAW 数据生成独立的冻结位图。设备的 Dispatcher 队列只接管该预览快照。回调返回后，原生数据即可释放，过程预览无需占用采集 RAW 缓冲池。
-
-后续指针 Presenter 仍须分别使用源/目标行步长，验证长度、通道排列、非对齐宽度和单/多行样例。当前 helper 复制托管数组的行为不能证明零拷贝指针寿命、并发读写或硬件通道含义正确；不要在新显示路径中重新加入没有采集协议依据的颜色转换。
+当前 RAW 到显示位图的格式转换从 `LocalCameraPreview` 定位。主面板自动对焦在回调返回之前把借用的 RAW 生成独立快照。计划 Presenter 如改用指针，须明确像素寿命和并发读写协议，分别检查源和目标行步长、长度、通道排列及非对齐宽度。
 
 RAW 与 CIE 可能处于不同翻转状态：只翻转最终 CIE 的流程，原 RAW 不一定与 POI 坐标同向；无校正帧还可能延迟翻转。预览要选择对应方向的显示副本并明确坐标映射，不为显示提前改写下游还需使用的传感器数据。
 
 ### CIE 使用当前测量与图层契约
 
-`CVRawOpen.TryAttachCapturedRaw` 为相机内存预览保留 CVRAW 身份并接入色度测量；`PoiMeasurementBuffer` 可使用已计算的托管平面 CIE，也可按当前显示方向从 RAW 回放校正。纯内存 CIE 仍可通过 `CVRawOpen.AttachLiveCvcie` 接入。图层控制器共享同一测量来源，主面板保留独立的可编辑显示，恢复 Composite 时复用相机预览已经持有的冻结原图。
-
-因此 FullCie 的指针优化需要覆盖 PoiMeasurementBuffer、测量调用与图层读取的共同所有权；仅把测量接口换成 IntPtr 不能替代当前挂载链，也不能证明零拷贝或 native 已接管数据。
+`CVRawOpen.TryAttachCapturedRaw` 保留内存预览的 CVRAW 身份并接入色度测量，`AttachLiveCvcie` 提供纯内存 CIE 入口。计划 FullCie 若采用指针，需要同时明确 `PoiMeasurementBuffer`、测量调用和图层读取的所有权。
 
 替换为新内存图、文件图或清空时，应整体更新 opener、属性、工具和图层，释放旧测量 owner、取消旧图层任务，再允许新的取点/伪彩读取。图层和数组还有其它引用时不会因单个租约释放立刻消失，验收须覆盖切换后的实际资源寿命。
 
@@ -122,7 +103,7 @@ RAW 与 CIE 可能处于不同翻转状态：只翻转最终 CIE 的流程，原
 
 ## 实施依赖与验收
 
-实施顺序仍是当前 RAW 预览、完整 CIE、结果列表语义；在 RAW 接入前先确定读写协议、默认模式、视图不可见时的保留策略、AutoRefreshView 关系及结果选择行为。实施完成后按实际能力更新状态，不把阶段标题当成交付证据。
+先实现计划的 RAW 调度，再验证完整 CIE 与结果列表语义。实施前明确读写协议、默认模式、隐藏视图的保留策略、`AutoRefreshView` 和结果选择行为。按实际交付更新专题状态。
 
 | 必须验证的场景 | 完成判据 |
 | --- | --- |
