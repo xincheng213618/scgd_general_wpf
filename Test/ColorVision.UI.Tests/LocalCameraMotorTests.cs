@@ -439,6 +439,87 @@ public class LocalCameraMotorTests
     }
 
     [Theory]
+    [InlineData(FindFuncModel.FindMaxDiff, false)]
+    [InlineData(FindFuncModel.FindMaxSearch, false)]
+    [InlineData(FindFuncModel.FindDichotomy, false)]
+    [InlineData(FindFuncModel.FindMaxDiff, true)]
+    public void AutofocusCanReachTheTemplateOutsideTheLegacyDefaultTravel(FindFuncModel method, bool fineOnly)
+    {
+        var config = Configuration();
+        config.MotorConfig.MaxPosition = 7800;
+        config.MotorConfig.FindFuncModel = method;
+        var template = new AutoFocusParam { MinPosition = 42000, MaxPosition = 43000, CurStep = 100, Forwardparam = 100, StopStep = 1 };
+        var focus = LocalAutoFocusSettings.FromTemplate(template, config.MotorConfig) with { FineOnly = fineOnly };
+        var motor = new FakeMotor { Position = 42480, FocusPosition = 42463 };
+        motor.MoveResponse = position =>
+        {
+            Assert.Equal((0, 43000), motor.ScopeChanges[^1]);
+            Assert.InRange(position, 42000, 43000);
+            return cvErrorDefine.CV_ERR_SUCCESS;
+        };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: motor);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+
+        var result = session.AutoFocus(focus, 10, 1);
+
+        Assert.True(motor.Moves > 0);
+        Assert.InRange(result.Position, 42462, 42464);
+        Assert.Equal(result.Position, motor.Position);
+        Assert.Equal([(0, 43000), (0, 7800)], motor.ScopeChanges);
+        Assert.Equal(7800, config.MotorConfig.MaxPosition);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AutofocusRestoresTheLegacyScopeAfterAnInterruptedSearch(bool cancel)
+    {
+        var config = Configuration();
+        config.MotorConfig.MaxPosition = 7800;
+        using var stop = new CancellationTokenSource();
+        var motor = new FakeMotor
+        {
+            Position = 42480,
+            MoveResult = cancel ? cvErrorDefine.CV_ERR_SUCCESS : cvErrorDefine.CV_ERR_UNKNOWN,
+            OnSample = cancel ? stop.Cancel : null
+        };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: motor);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+        var focus = Settings() with { Minimum = 42000, Maximum = 43000 };
+
+        Exception? error = Record.Exception(() => session.AutoFocus(focus, 10, 1, stop.Token));
+
+        if (cancel) Assert.IsAssignableFrom<OperationCanceledException>(error);
+        else Assert.IsAssignableFrom<InvalidOperationException>(error);
+        Assert.Equal(1, motor.Moves);
+        Assert.Equal([(0, 43000), (0, 7800)], motor.ScopeChanges);
+    }
+
+    [Fact]
+    public void AutofocusScopeRestoreFailureBlocksFurtherMotorCommands()
+    {
+        var config = Configuration();
+        config.MotorConfig.MaxPosition = 7800;
+        var motor = new FakeMotor
+        {
+            Position = 42480,
+            FocusPosition = 42463,
+            OnSetMotorScope = (_, maximum) =>
+            {
+                if (maximum == 7800) throw new InvalidOperationException("restore failed");
+            }
+        };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: motor);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+
+        var error = Assert.Throws<InvalidOperationException>(() => session.AutoFocus(Settings() with { Minimum = 42000, Maximum = 43000 }, 10, 1));
+        Assert.Contains("恢复电机行程失败", error.Message);
+        int moves = motor.Moves;
+        Assert.Throws<InvalidOperationException>(() => session.UseMotor(device => device.Move(200, absolute: true)));
+        Assert.Equal(moves, motor.Moves);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AutoFocusSwitchesTheNativeLiveSessionBeforeMovingTheMotor(bool previewRegistered)
@@ -743,7 +824,7 @@ public class LocalCameraMotorTests
 
             Assert.Equal((398, (double?)200), session.UseMotor(motor => motor.MoveToVid(200)));
             Assert.Equal((504, (double?)128), session.UseMotor(motor => motor.MoveToVid(128)));
-            Assert.Throws<InvalidOperationException>(() => session.UseMotor(motor => motor.MoveToVid(110)));
+            Assert.Throws<LocalMotorTravelLimitException>(() => session.UseMotor(motor => motor.MoveToVid(110)));
             Assert.Equal(2, native.Moves);
             Assert.Equal(504, native.Position);
         }
@@ -765,8 +846,9 @@ public class LocalCameraMotorTests
             using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: native);
             session.Open("camera", TakeImageMode.Measure_Normal, 16);
 
-            var unreachable = Assert.Throws<InvalidOperationException>(() => session.UseMotor(motor => motor.MoveToVid(2200)));
+            var unreachable = Assert.Throws<LocalMotorTravelLimitException>(() => session.UseMotor(motor => motor.MoveToVid(2200)));
             Assert.Contains("0–7800", unreachable.Message);
+            Assert.Equal((0, 7800), (unreachable.Minimum, unreachable.Maximum));
             Assert.Equal(0, native.Moves);
 
             session.Close(unregisterCallback: true);
@@ -946,6 +1028,13 @@ public class LocalCameraMotorTests
         var failed = await Execute(() => device.RunLocalMotorCommand("Move", motor => motor.Move(2000, absolute: true)));
         Assert.Equal(MsgRecordState.Fail, failed.MsgRecordState);
         Assert.Contains("移动本地电机", failed.MsgReturn.Message);
+        Assert.Null((object?)failed.MsgReturn.Data);
+        native.MoveResult = cvErrorDefine.CV_ERR_MOTOR_OUT_SCOPO;
+        var outOfTravel = await Execute(() => device.MoveMotorAndCaptureLocally(2000, absolute: true));
+        Assert.Equal(MsgRecordState.Fail, outOfTravel.MsgRecordState);
+        Assert.Contains("(-10073)", outOfTravel.MsgReturn.Message);
+        var travel = Assert.IsType<DeviceCamera.LocalMotorTravelLimit>((object?)outOfTravel.MsgReturn.Data);
+        Assert.Equal((0, 1000), (travel.Minimum, travel.Maximum));
         WpfTestHost.Invoke(() => Assert.Equal(10, config.MotorConfig.Position));
 
         native.MoveResult = cvErrorDefine.CV_ERR_SUCCESS;
@@ -1083,7 +1172,9 @@ public class LocalCameraMotorTests
         internal readonly List<string> Events = [];
         internal readonly List<bool> PowerCommands = [];
         internal readonly List<(string Stage, VidMotorSpeedParameters Parameters)> VidOperations = [];
+        internal readonly List<(int Minimum, int Maximum)> ScopeChanges = [];
         internal int Moves, Closes, Homes, ApertureChanges, Position, MoveResult = 1, CloseResult = 1, PowerResult = 1;
+        internal int FocusPosition = 463;
         internal int HomeResult = cvErrorDefine.CV_ERR_SUCCESS;
         internal ushort HomeStatusWord;
         internal int HomeDriveErrorCode = -1;
@@ -1093,6 +1184,7 @@ public class LocalCameraMotorTests
         internal Func<VidMotorSpeedParameters, VidMotorSpeedParameters>? VidWriteResponse;
         internal Func<bool, int>? PrepareVidResponse;
         internal Action? BeforeVidRead;
+        internal Action<int, int>? OnSetMotorScope;
         internal Func<int, int>? MoveResponse;
         internal Func<LocalMotorSettings, bool, int, CancellationToken, Action<int?>, int>? JogResponse;
         internal int? VidActualVelocity;
@@ -1101,6 +1193,11 @@ public class LocalCameraMotorTests
         internal Action<Action<LocalAutoFocusFrame>?>? OnPreview;
         public int Open(ref IntPtr handle, LocalMotorSettings settings) { Events.Add("open"); Settings = settings; handle = new IntPtr(700); return 1; }
         public void Configure(IntPtr handle, LocalMotorSettings settings) { Events.Add("configure"); if (ConfigurationError) throw new InvalidOperationException("configuration failed"); }
+        public void SetMotorScope(IntPtr handle, int minimum, int maximum)
+        {
+            ScopeChanges.Add((minimum, maximum));
+            OnSetMotorScope?.Invoke(minimum, maximum);
+        }
         public VidMotorSpeedParameters ReadVidSpeedParameters(IntPtr handle, int timeout)
         {
             BeforeVidRead?.Invoke();
@@ -1150,6 +1247,6 @@ public class LocalCameraMotorTests
             OnPreview?.Invoke(consume);
             return cvErrorDefine.CV_ERR_SUCCESS;
         }
-        public int EvaluateFocus(IntPtr cameraHandle, EvaFunc evaluation, out double value, Action<LocalAutoFocusFrame>? preview) { OnSample?.Invoke(); value = 1000000 - Math.Pow(Position - 463, 2); OnPreview?.Invoke(preview); return 1; }
+        public int EvaluateFocus(IntPtr cameraHandle, EvaFunc evaluation, out double value, Action<LocalAutoFocusFrame>? preview) { OnSample?.Invoke(); value = 1000000 - Math.Pow(Position - FocusPosition, 2); OnPreview?.Invoke(preview); return 1; }
     }
 }

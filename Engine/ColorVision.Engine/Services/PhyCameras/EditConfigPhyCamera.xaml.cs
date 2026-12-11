@@ -35,6 +35,8 @@ namespace ColorVision.Engine.Services.PhyCameras
             ConfigEditor.Initialize(EditConfig, discoveredModel);
         }
 
+        internal void SelectMotorSettings() => ConfigEditor.SelectMotorSettings();
+
         private void OkButton_Click(object sender, RoutedEventArgs e)
         {
             if (!PhyCamera.CanConfigure)

@@ -1458,14 +1458,15 @@ namespace ColorVision.Engine.Services.PhyCameras
             ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Delete, Command = DeleteCommand });
         }
 
-        internal bool EditConfiguration(CameraModel? discoveredModel)
+        internal bool EditConfiguration(CameraModel? discoveredModel, Window? owner = null, bool selectMotorSettings = false)
         {
             if (!CanConfigure) return false;
             var window = new EditConfigPhyCamera(this, discoveredModel)
             {
-                Owner = Application.Current.GetActiveWindow(),
+                Owner = owner ?? Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
+            if (selectMotorSettings) window.SelectMotorSettings();
             if (window.ShowDialog() != true || !CanConfigure) return false;
             DemandConfigurationAccess();
             Save();

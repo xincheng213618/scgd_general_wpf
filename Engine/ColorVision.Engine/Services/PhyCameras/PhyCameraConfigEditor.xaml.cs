@@ -44,6 +44,8 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         public void SelectCameraParameters() => ConfigTabs.SelectedItem = CameraTab;
 
+        internal void SelectMotorSettings() => ConfigTabs.SelectedItem = MotorTab;
+
         internal void SetCameraModelConstraint(CameraModel? cameraModelAnchor)
         {
             bool wasInitializing = _isInitializing;

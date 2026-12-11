@@ -20,6 +20,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
     {
         internal const int LocalAutoFocusCanceledCode = -2;
         internal const string VidMotorJogEvent = "JogVidMotor";
+        internal readonly record struct LocalMotorTravelLimit(int Minimum, int Maximum);
         private object? motorMovePreviewSync;
         private CancellationTokenSource? motorMovePreview;
         private long motorMovePreviewVersion;
@@ -75,7 +76,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     {
                         MsgID = record.MsgID, EventName = eventName, DeviceCode = Code,
                         Code = failure == null ? 0 : canceled ? LocalAutoFocusCanceledCode : -1,
-                        Message = canceled ? EngineLocalization.Get(eventName == "FocusAnalysis" ? "FocusAnalysis_Stopped" : "CameraPanel_AutoFocusStopped") : failure?.Message ?? "ok", Data = data!
+                        Message = canceled ? EngineLocalization.Get(eventName == "FocusAnalysis" ? "FocusAnalysis_Stopped" : "CameraPanel_AutoFocusStopped") : failure?.Message ?? "ok",
+                        Data = failure is LocalMotorTravelLimitException limit ? new LocalMotorTravelLimit(limit.Minimum, limit.Maximum) : data!
                     };
                     record.MsgRecordState = failure == null ? MsgRecordState.Success : MsgRecordState.Fail;
                 }

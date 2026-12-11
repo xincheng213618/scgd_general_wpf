@@ -8,10 +8,17 @@ using System.IO;
 using System.Diagnostics;
 using System.Globalization;
 using Newtonsoft.Json.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Local;
+
+internal sealed class LocalMotorTravelLimitException(string message, int minimum, int maximum) : InvalidOperationException(message)
+{
+    internal int Minimum { get; } = minimum;
+    internal int Maximum { get; } = maximum;
+}
 
 internal sealed record LocalMotorSettings(bool Enabled, bool CameraLinkage, FOCUS_COMMUN Controller, string Port, int BaudRate,
     int Speed, int Acceleration, int Deceleration, int HomeAcceleration, int HomeHighSpeed, int HomeLowSpeed,
@@ -76,6 +83,7 @@ internal interface ILocalCameraMotorNative
 {
     int Open(ref IntPtr handle, LocalMotorSettings settings);
     void Configure(IntPtr handle, LocalMotorSettings settings);
+    void SetMotorScope(IntPtr handle, int minimum, int maximum);
     VidMotorSpeedParameters ReadVidSpeedParameters(IntPtr handle, int timeout);
     void WriteVidSpeedParameters(IntPtr handle, VidMotorSpeedParameters parameters);
     int PrepareVidMotor(IntPtr handle, LocalMotorSettings settings, bool requireHalt);
@@ -107,8 +115,14 @@ internal sealed class LocalCameraMotorNative(Func<bool> sourceIsRgb) : ILocalCam
             LocalCameraMotorSession.Check(cvCameraCSLib.CM_ClearAlarm(handle), "清除电机报警");
             LocalCameraMotorSession.Check(cvCameraCSLib.CM_SetGoHomeSpeed(handle, settings.HomeAcceleration, settings.HomeHighSpeed, settings.HomeLowSpeed), "设置电机回零速度");
             LocalCameraMotorSession.Check(cvCameraCSLib.CM_SetRunSpeed(handle, settings.Speed, settings.Acceleration, settings.Deceleration), "设置电机运行速度");
-            LocalCameraMotorSession.Check(cvCameraCSLib.CM_SetMotorScope(handle, settings.Minimum, settings.Maximum), "设置电机行程");
+            SetMotorScope(handle, settings.Minimum, settings.Maximum);
         }
+    }
+
+    public void SetMotorScope(IntPtr handle, int minimum, int maximum)
+    {
+        lock (nativeSync)
+            LocalCameraMotorSession.Check(cvCameraCSLib.CM_SetMotorScope(handle, minimum, maximum), "设置电机行程");
     }
 
     public VidMotorSpeedParameters ReadVidSpeedParameters(IntPtr handle, int timeout)
@@ -488,7 +502,11 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         var settings = EnsureMotionAllowed();
         long target = absolute ? position : (long)ReadPosition() + position;
         if (target < int.MinValue || target > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(position), "目标位置超出电机位置接口的整数范围。");
-        Check(native.Move(handle, (int)target, settings.Timeout), "移动本地电机");
+        const string operation = "移动本地电机";
+        int code = native.Move(handle, (int)target, settings.Timeout);
+        if (code == cvErrorDefine.CV_ERR_MOTOR_OUT_SCOPO)
+            throw new LocalMotorTravelLimitException(LocalCameraCaptureService.CreateNativeException(operation, code).Message, settings.Minimum, settings.Maximum);
+        Check(code, operation);
         return ReadPosition();
     }
 
@@ -530,8 +548,8 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         catch (FormatException error) { throw new InvalidOperationException(VidMappingError, error); }
         MQTTServiceBase.log.Info(FormattableString.Invariant($"[LocalMotor] Port={settings.Port} TargetVidMm={targetMm:R} MotorRange=[{settings.Minimum},{settings.Maximum}] TargetPosition={position}"));
         if (position is not int targetPosition)
-            throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture,
-                EngineLocalization.Get("CameraPanel_VidMoveUnreachable"), settings.Minimum, settings.Maximum));
+            throw new LocalMotorTravelLimitException(string.Format(CultureInfo.CurrentCulture,
+                EngineLocalization.Get("CameraPanel_VidMoveUnreachable"), settings.Minimum, settings.Maximum), settings.Minimum, settings.Maximum);
         int actualPosition = Move(targetPosition, absolute: true);
         return (actualPosition, ConvertVid(mapping, actualPosition));
     }
@@ -574,16 +592,19 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         bool previewBestPosition = false)
     {
         var settings = EnsureMotionAllowed();
+        // Old camera records store 0–7800 even when the operator configured only the focus template.
+        int maximum = MotorConfigBase.IsDefaultTravel(settings.Minimum, settings.Maximum)
+            ? Math.Max(settings.Maximum, focus.Maximum) : settings.Maximum;
         if (!focus.FineOnly && focus.Method == FindFuncModel.FindMaxDiff
-            && (focus.Minimum < settings.Minimum || focus.Maximum > settings.Maximum))
+            && (focus.Minimum < settings.Minimum || focus.Maximum > maximum))
         {
             // Limit both search stages to the connected motor's travel for this run.
             int minimum = Math.Max(focus.Minimum, settings.Minimum);
-            int maximum = Math.Min(focus.Maximum, settings.Maximum);
-            if (minimum >= maximum)
-                throw new ArgumentException($"自动对焦模板范围 [{focus.Minimum},{focus.Maximum}] 与电机行程 [{settings.Minimum},{settings.Maximum}] 无可扫描的交集。");
-            log.Info($"[LocalAutoFocus] MotorRange=[{settings.Minimum},{settings.Maximum}] EffectiveRange=[{minimum},{maximum}]");
-            focus = focus with { Minimum = minimum, Maximum = maximum };
+            int searchMaximum = Math.Min(focus.Maximum, maximum);
+            if (minimum >= searchMaximum)
+                throw new ArgumentException($"自动对焦模板范围 [{focus.Minimum},{focus.Maximum}] 与电机行程 [{settings.Minimum},{maximum}] 无可扫描的交集。");
+            log.Info($"[LocalAutoFocus] MotorRange=[{settings.Minimum},{maximum}] EffectiveRange=[{minimum},{searchMaximum}]");
+            focus = focus with { Minimum = minimum, Maximum = searchMaximum };
         }
         focus.Validate();
         if (!float.IsFinite(exposure) || exposure <= 0 || !float.IsFinite(gain) || gain < 0)
@@ -615,7 +636,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             movementMs += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         }
 
-        var result = LocalAutoFocusSearch.Run(focus, (position, _) =>
+        LocalAutoFocusResult Search() => LocalAutoFocusSearch.Run(focus, (position, _) =>
         {
             if (!focus.FineOnly || position != initialPosition)
                 MoveForFocus(position, $"自动对焦移动电机至 {position}");
@@ -629,6 +650,35 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             return value;
         }, (position, _) => MoveForFocus(position, $"移动至最佳对焦位置 {position}"), token, () => watch.ElapsedMilliseconds, initialPosition);
 
+        LocalAutoFocusResult SearchWithTemplateScope()
+        {
+            focus.Remaining(watch.ElapsedMilliseconds, token, "设置自动对焦行程");
+            ExceptionDispatchInfo? focusError = null;
+            LocalAutoFocusResult? result = null;
+            try
+            {
+                native.SetMotorScope(handle, settings.Minimum, maximum);
+                log.Info($"[LocalAutoFocus] Port={settings.Port} DefaultMotorRange=[{settings.Minimum},{settings.Maximum}] FocusMotorRange=[{settings.Minimum},{maximum}]");
+                result = Search();
+            }
+            catch (Exception error)
+            {
+                focusError = ExceptionDispatchInfo.Capture(error);
+            }
+            try { native.SetMotorScope(handle, settings.Minimum, settings.Maximum); }
+            catch (Exception restoreError)
+            {
+                ready = false;
+                powerState = PowerState.Unavailable;
+                openError = "恢复电机行程失败，请关闭相机后重新连接。";
+                if (focusError != null) throw new AggregateException(openError, focusError.SourceException, restoreError);
+                throw new InvalidOperationException(openError, restoreError);
+            }
+            focusError?.Throw();
+            return result!;
+        }
+
+        var result = maximum > settings.Maximum ? SearchWithTemplateScope() : Search();
         if (result.Verification is { } fit)
             log.Info(FormattableString.Invariant($"[LocalAutoFocus] Port={settings.Port} FitPosition={fit.Position} PredictedScore={fit.PredictedScore:R} MeasuredScore={fit.MeasuredScore:R} ScanBestPosition={fit.ScanBestPosition} ScanBestScore={fit.ScanBestScore:R} SelectedPosition={result.Position} ScanBestStage=Fine"));
 

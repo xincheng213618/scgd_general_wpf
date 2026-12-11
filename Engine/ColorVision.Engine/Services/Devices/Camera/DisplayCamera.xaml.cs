@@ -1096,7 +1096,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 else RefreshPanelState();
                 if (!IsDisposed && !canceledByUser && state == MsgRecordState.Fail && sender is MsgRecord failed
                     && failed.MsgSend.EventName is "Move" or "MoveDiaphragm" or "GoHome" or "GetPosition" or "AutoFocus" or "SetMotorPower" or DeviceCamera.VidMotorJogEvent)
-                    MessageBox.Show(Application.Current.GetActiveWindow(), failed.MsgReturn.Message, "ColorVision");
+                {
+                    if (failed.MsgReturn.Data is DeviceCamera.LocalMotorTravelLimit range)
+                        ShowMotorTravelConfigurationPrompt(failed.MsgReturn.Message, range);
+                    else
+                        MessageBox.Show(Application.Current.GetActiveWindow(), failed.MsgReturn.Message, "ColorVision");
+                }
             });
         }
 

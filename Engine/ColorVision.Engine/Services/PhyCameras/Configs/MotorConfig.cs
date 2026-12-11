@@ -43,6 +43,12 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
     [LocalizedDisplayName(nameof(Resources.MotorConfig))]
     public class MotorConfigBase: ViewModelBase
     {
+        internal const int DefaultMinimumPosition = 0;
+        internal const int DefaultMaximumPosition = 7800;
+
+        internal static bool IsDefaultTravel(int minimum, int maximum) =>
+            minimum == DefaultMinimumPosition && maximum == DefaultMaximumPosition;
+
         [Browsable(false), JsonIgnore]
         public virtual bool ShowMotorSettings => true;
 
@@ -130,11 +136,11 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
 
         [LocalizedDisplayName(nameof(Resources.MotorMoveRangeLowerLimit)), PropertyVisibility(nameof(ShowMotorSettings))]
         public int MinPosition { get => _MinPosition; set { _MinPosition = value; OnPropertyChanged(); } }
-        private int _MinPosition;
+        private int _MinPosition = DefaultMinimumPosition;
 
         [LocalizedDisplayName(nameof(Resources.MotorMoveRangeupperLimit)), PropertyVisibility(nameof(ShowMotorSettings))]
         public int MaxPosition { get => _MaxPosition; set { _MaxPosition = value; OnPropertyChanged(); } }
-        private int _MaxPosition = 7800;
+        private int _MaxPosition = DefaultMaximumPosition;
 
         [LocalizedDisplayName(nameof(Resources.FocusImageCount)), PropertyVisibility(nameof(ShowMotorSettings))]
         public int AutoFocusSaveImageNum { get => _AutoFocusSaveImageNum; set { _AutoFocusSaveImageNum = value; OnPropertyChanged(); } }
