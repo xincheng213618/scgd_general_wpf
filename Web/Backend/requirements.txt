@@ -1,3 +1,4 @@
 flask>=3.0
 markdown>=3.8
 cryptography>=42.0
+py-ip2region==3.0.6

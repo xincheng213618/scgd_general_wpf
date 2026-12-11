@@ -1,6 +1,7 @@
 from contextlib import closing
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import quote
 
 from flask import request
@@ -33,7 +34,8 @@ class UpdateRequestTests(unittest.TestCase):
             self.cache.get_read_db, machine=filters.get("machine", ""), component_type="", page=1, page_size=50,
         )["items"]
 
-    def test_old_and_named_version_checks_and_package_requests(self):
+    @patch("db.repositories.update_requests.lookup_update_ip_location", return_value="中国 · 北京市")
+    def test_old_and_named_version_checks_and_package_requests(self, lookup):
         address = "2001:db8::42"
         env = {"REMOTE_ADDR": "2001:0DB8:0:0:0:0:0:42"}
         first = self.client.get("/api/app/latest-version", environ_base=env)
@@ -60,9 +62,11 @@ class UpdateRequestTests(unittest.TestCase):
         self.assertEqual(len(self.rows(machine=result[0]["sourceHint"])), 3)
         self.assertEqual(self.rows(machine="%"), [])
         self.assertTrue(all("reportIp" not in row for row in result))
+        self.assertTrue(all("reportLocation" not in row for row in result))
+        lookup.assert_called_once_with(address)
         with closing(self.cache.get_read_db()) as db:
-            self.assertEqual([row[0] for row in db.execute("SELECT report_ip FROM update_request_log ORDER BY id")],
-                             [None, address, None])
+            rows = db.execute("SELECT report_ip, report_location FROM update_request_log ORDER BY id")
+            self.assertEqual([tuple(row) for row in rows], [(None, None), (address, "中国 · 北京市"), (None, None)])
             self.assertEqual(db.execute("SELECT count(*) FROM update_history").fetchone()[0], 0)
 
     def test_disabled_collection_does_not_change_the_update_response(self):

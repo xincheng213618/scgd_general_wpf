@@ -1,4 +1,6 @@
 import argparse
+import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -126,6 +128,47 @@ class DirectoryPackageTests(unittest.TestCase):
             self.skipTest(f'Cannot create a symbolic link on this host: {error}')
         with self.assertRaisesRegex(ValueError, 'Selected source is a link'):
             web_package.directory_sources(self.root)
+
+    def test_package_reuses_verified_geoip_copy_and_fetches_only_missing_snapshot_files(self):
+        self.write_geoip_metadata()
+        self.write('Web/Backend/geoip/ip2region_v4.xdb', 'ipv4 source')
+        self.write('Web/Backend/geoip/unselected.xdb', 'not release data')
+
+        with patch.object(web_package, 'run_frontend', side_effect=self.build_frontend), \
+                patch.object(web_package, 'urlopen', return_value=BytesIO(b'ipv6 source')) as download:
+            first = web_package.build(self.options)
+            download.assert_called_once_with(
+                f'{web_package.IP2REGION_SOURCE_URL}/{"a" * 40}/data/ip2region_v6.xdb', timeout=30,
+            )
+        with ZipFile(first['zipPath']) as archive:
+            manifest = json.loads(archive.read('manifest.json'))
+            paths = {entry['path']: entry['sha256'] for entry in manifest['files']}
+            for name, data in (('ip2region_v4.xdb', b'ipv4 source'), ('ip2region_v6.xdb', b'ipv6 source')):
+                path = f'Backend/geoip/{name}'
+                self.assertEqual(archive.read(path), data)
+                self.assertEqual(paths[path], hashlib.sha256(data).hexdigest())
+            self.assertIn('Backend/geoip/LICENSE.md', paths)
+            self.assertNotIn('Backend/geoip/unselected.xdb', paths)
+
+        self.assertEqual((self.root / 'Web/Backend/geoip/ip2region_v6.xdb').read_bytes(), b'ipv6 source')
+        with patch.object(web_package, 'run_frontend', side_effect=self.build_frontend), \
+                patch.object(web_package, 'urlopen', side_effect=AssertionError('expected offline build')):
+            same_source = web_package.build(self.options)
+        self.assertEqual(first['sha256'], same_source['sha256'])
+
+    def test_package_rejects_geoip_snapshot_bytes_that_do_not_match_the_pin(self):
+        self.write_geoip_metadata()
+        self.write('Web/Backend/geoip/ip2region_v4.xdb', 'ipv4 source')
+        with patch.object(web_package, 'urlopen', return_value=BytesIO(b'wrong bytes')), \
+                self.assertRaisesRegex(ValueError, 'snapshot verification failed for ip2region_v6.xdb'):
+            web_package.build(self.options)
+
+    def write_geoip_metadata(self):
+        files = {}
+        for name, data in (('ip2region_v4.xdb', b'ipv4 source'), ('ip2region_v6.xdb', b'ipv6 source')):
+            files[name] = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+        self.write('Web/Backend/geoip/source.json', json.dumps({'sourceCommit': 'a' * 40, 'files': files}))
+        self.write('Web/Backend/geoip/LICENSE.md', 'upstream license')
 
 
 if __name__ == '__main__':

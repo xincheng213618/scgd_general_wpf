@@ -401,6 +401,8 @@ README.old.backup
 Scripts/*.cvxp
 
 # Backend marketplace artifacts
+/Web/Backend/geoip/ip2region_v4.xdb
+/Web/Backend/geoip/ip2region_v6.xdb
 Backend/**/marketplace.db
 Backend/**/marketplace.db-shm
 Backend/**/marketplace.db-wal

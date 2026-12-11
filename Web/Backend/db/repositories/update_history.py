@@ -11,6 +11,7 @@ from time import time
 
 from db.repositories.update_requests import app_version_transitions
 from services.update_history import InstalledUpdateSubmission, UpdateSubmission, is_update_device_id, normalize_update_timestamp
+from services.update_ip_location import lookup_update_ip_location
 
 
 SUBMIT_WINDOW_SECONDS = 60
@@ -29,7 +30,7 @@ def _install_item(row: sqlite3.Row) -> dict:
         del component["eventId"]
     return {
         "operationId": row["operationId"], "completedAt": row["completedAt"], "components": components,
-        "reportIp": row["report_ip"],
+        "reportIp": row["report_ip"], "reportLocation": row["report_location"],
     }
 
 
@@ -123,6 +124,13 @@ class SqliteUpdateHistoryRepository:
                 (device_id, submission.operation_id, submission.machine_name, submission.completed_at, payload, report_ip),
             )
             if inserted.rowcount:
+                report_location = lookup_update_ip_location(report_ip) if report_ip else None
+                if report_location:
+                    db.execute(
+                        """UPDATE update_install_history SET report_location = ?
+                           WHERE device_id = ? AND operation_id = ?""",
+                        (report_location, device_id, submission.operation_id),
+                    )
                 return
             previous = db.execute(
                 """SELECT completed_at, components_json FROM update_install_history
@@ -145,7 +153,8 @@ class SqliteUpdateHistoryRepository:
         with closing(self._connection_factory()) as db:
             db.execute("BEGIN")
             rows = db.execute(
-                f"""SELECT operation_id AS operationId, completed_at AS completedAt, components_json, report_ip
+                f"""SELECT operation_id AS operationId, completed_at AS completedAt, components_json,
+                           report_ip, report_location
                     FROM update_install_history {where}
                     ORDER BY completed_at DESC, operation_id DESC""",
                 parameters,

@@ -189,7 +189,7 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(first["total"], 2)
         self.assertEqual(first["items"], [{
             "kind": "installed", "operationId": operation, "completedAt": "2026-12-10T04:00:01.1234567Z",
-            "reportIp": "127.0.0.1",
+            "reportIp": "127.0.0.1", "reportLocation": None,
             "components": [
                 {"componentType": "app", "componentId": "ColorVision", "fromVersion": "1.4.18.79",
                  "toVersion": "1.4.18.80"},
@@ -204,12 +204,14 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual((summary["downloadCount"], summary["requestCount"]), (0, 0))
         self.assertEqual(self.query(DEVICES_PATH, machine="INSTALL-PC", machineMatch="exact")["total"], 2)
 
-    def test_install_records_only_first_server_observed_report_source(self):
+    @patch("db.repositories.update_history.lookup_update_ip_location", return_value="中国 · 北京市 · 中国联通")
+    def test_install_records_only_first_server_observed_report_source(self, lookup):
         operation = str(uuid4())
         event = self.event()
         first = self.submit_install(
             operation, event, address="::ffff:198.51.100.42", deviceIp="192.0.2.3",
-            reportIp="203.0.113.8", headers={"X-Forwarded-For": "203.0.113.9", "Forwarded": "for=203.0.113.9"},
+            reportIp="203.0.113.8", reportLocation="伪造地址",
+            headers={"X-Forwarded-For": "203.0.113.9", "Forwarded": "for=203.0.113.9"},
         )
         self.assertEqual(first.status_code, 200)
         retry = self.submit_install(operation, event, address="2001:db8::5", deviceIp="192.0.2.4")
@@ -217,8 +219,12 @@ class UpdateHistoryTests(unittest.TestCase):
         device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
         [row] = self.query(view="timeline", machine=device_id)["items"]
         self.assertEqual(row["reportIp"], "198.51.100.42")
+        self.assertEqual(row["reportLocation"], "中国 · 北京市 · 中国联通")
+        lookup.assert_called_once_with("198.51.100.42")
         self.assertNotIn("deviceIp", row)
-        self.assertNotIn("reportIp", self.query(DEVICES_PATH, machine=device_id)["items"][0])
+        summary = self.query(DEVICES_PATH, machine=device_id)["items"][0]
+        self.assertNotIn("reportIp", summary)
+        self.assertNotIn("reportLocation", summary)
 
     def test_installed_report_validation_and_history_permissions(self):
         operation = str(uuid4())
@@ -255,8 +261,11 @@ class UpdateHistoryTests(unittest.TestCase):
         [row] = self.query(**params)["items"]
         self.assertEqual(len(row["components"]), 51)
 
-    def test_timeline_observed_runs_ignore_nonobservations_and_preserve_same_time_rollback(self):
+    @patch("db.repositories.update_requests.lookup_update_ip_location")
+    def test_timeline_observed_runs_ignore_nonobservations_and_preserve_same_time_rollback(self, lookup):
         device_id = "a" * 64
+        locations = {"192.0.2.42": "中国 · 合肥市", "198.51.100.50": "中国 · 深圳市", "198.51.100.51": "中国 · 南京市"}
+        lookup.side_effect = locations.get
         for at, version, details in (
             ("01:08:00", "1.4.18.108", {}),
             ("01:39:00", "1.4.18.108", {"status": 304, "report_ip": "192.0.2.42"}),
@@ -270,6 +279,8 @@ class UpdateHistoryTests(unittest.TestCase):
         ):
             self.record_request(device_id, f"2026-12-11T{at}+00:00", client_version=version, **details)
         self.record_request("b" * 64, "2026-12-11T02:00:00+00:00", client_version="1.4.18.109")
+        self.assertEqual([call.args[0] for call in lookup.call_args_list], list(locations))
+        lookup.reset_mock()
         params = {"machine": device_id.upper(), "view": "timeline", "pageSize": 1}
         expected = (
             ("1.4.18.108", "1.4.18.110", "10:25:00", "10:25:00", None),
@@ -285,6 +296,8 @@ class UpdateHistoryTests(unittest.TestCase):
                 self.assertEqual(item["firstReportedAt"], f"2026-12-11T{first}+00:00")
                 self.assertEqual(item["lastReportedAt"], f"2026-12-11T{last}+00:00")
                 self.assertEqual(item["reportIp"], report_ip)
+                self.assertEqual(item["reportLocation"], locations.get(report_ip))
+        lookup.assert_not_called()
 
     def test_timeline_collapses_only_matching_installs_before_runtime_observation(self):
         device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
@@ -684,8 +697,9 @@ class UpdateHistoryTests(unittest.TestCase):
             self.assertEqual(read_schema_version(db), 31)
             db.execute("DROP TABLE update_history")
             db.execute("DROP TABLE update_history_submit_rate_limits")
-            db.execute("ALTER TABLE update_install_history DROP COLUMN report_ip")
-            db.execute("ALTER TABLE update_request_log DROP COLUMN report_ip")
+            for table in ("update_install_history", "update_request_log"):
+                db.execute(f"ALTER TABLE {table} DROP COLUMN report_location")
+                db.execute(f"ALTER TABLE {table} DROP COLUMN report_ip")
             db.execute("INSERT INTO download_log (plugin_id, version) VALUES ('legacy', '1.2.3')")
         cache.init_db()
         self.assertEqual(self.query()["total"], 0)
@@ -695,8 +709,10 @@ class UpdateHistoryTests(unittest.TestCase):
         installed, observed = self.query(view="timeline", machine=device_id)["items"]
         self.assertEqual(installed["kind"], "installed")
         self.assertIsNone(installed["reportIp"])
+        self.assertIsNone(installed["reportLocation"])
         self.assertEqual(observed["kind"], "observed")
         self.assertIsNone(observed["reportIp"])
+        self.assertIsNone(observed["reportLocation"])
         with closing(self.ctx.get_db()) as db:
             self.assertEqual(read_schema_version(db), 31)
             self.assertEqual(db.execute("SELECT plugin_id FROM download_log").fetchone()[0], "legacy")
@@ -706,3 +722,22 @@ class UpdateHistoryTests(unittest.TestCase):
         ready = self.client.get("/api/ready?scope=public")
         self.assertEqual(ready.status_code, 200)
         self.assertTrue(ready.json["ready"])
+
+    @patch("db.repositories.update_history.lookup_update_ip_location", return_value="中国 · 北京市")
+    @patch("db.repositories.update_requests.lookup_update_ip_location", return_value="中国 · 深圳市")
+    def test_location_column_migration_preserves_recorded_ips_without_requerying(self, observation_lookup, receipt_lookup):
+        device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+        self.assertEqual(self.submit_install(str(uuid4()), self.event(), address="198.51.100.2").status_code, 200)
+        self.record_request(device_id, "2026-12-10T01:08:00+00:00", client_version="1.4.18.79", report_ip="198.51.100.1")
+        with closing(self.ctx.get_db()) as db, db:
+            db.execute("ALTER TABLE update_install_history DROP COLUMN report_location")
+            db.execute("ALTER TABLE update_request_log DROP COLUMN report_location")
+        observation_lookup.reset_mock()
+        receipt_lookup.reset_mock()
+
+        self.ctx.cache.init_db()
+        results = self.query(view="timeline", machine=device_id)["items"]
+        self.assertEqual([(row["reportIp"], row["reportLocation"]) for row in results],
+                         [("198.51.100.2", None), ("198.51.100.1", None)])
+        observation_lookup.assert_not_called()
+        receipt_lookup.assert_not_called()

@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 from time import perf_counter
+from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
@@ -32,6 +33,9 @@ FRONTEND_ROOT_FILES = {
 FRONTEND_SOURCE_DIRS = {'src', 'public', 'tests', 'scripts'}
 BACKEND_SOURCE_DIRS = {'db', 'ports', 'routes', 'services'}
 BACKEND_SOURCE_REQUIREMENTS = {'requirements.txt', 'requirements-package.txt', 'requirements.lock.txt'}
+GEOIP_SOURCE_FILES = {'geoip/LICENSE.md', 'geoip/source.json'}
+GEOIP_DATABASE_NAMES = ('ip2region_v4.xdb', 'ip2region_v6.xdb')
+IP2REGION_SOURCE_URL = 'https://raw.githubusercontent.com/lionsoul2014/ip2region'
 OBJECT_ID = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})\Z')
 WINDOWS_RESERVED = re.compile(r'(?i)(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?\Z')
 PINNED_REQUIREMENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9][A-Za-z0-9.!+_-]*\Z')
@@ -98,7 +102,9 @@ def should_export(path: str, *, directory: bool = False) -> bool:
         if any(part.startswith(('.', 'test_', 'tests')) or part == '__pycache__' for part in parts):
             return False
         if directory:
-            return parts[0] in BACKEND_SOURCE_DIRS
+            return parts[0] in BACKEND_SOURCE_DIRS or parts == ['geoip']
+        if path[len(BACKEND_PREFIX):] in GEOIP_SOURCE_FILES:
+            return True
         if len(parts) == 1 and parts[0] in BACKEND_SOURCE_REQUIREMENTS:
             return True
         return (len(parts) == 1 or parts[0] in BACKEND_SOURCE_DIRS) and parts[-1].endswith('.py')
@@ -363,6 +369,57 @@ def sha256_file(path: Path) -> str:
         return sha256_stream(stream)
 
 
+def stage_geoip_databases(backend: Path, source_root: Path) -> None:
+    geoip = backend / 'geoip'
+    manifest = geoip / 'source.json'
+    if not manifest.exists():
+        return
+    if not (geoip / 'LICENSE.md').is_file():
+        raise ValueError('The IP geolocation snapshot is missing its upstream license.')
+
+    metadata = json.loads(manifest.read_text(encoding='utf-8'))
+    commit = metadata.get('sourceCommit') if isinstance(metadata, dict) else None
+    files = metadata.get('files') if isinstance(metadata, dict) else None
+    if not isinstance(commit, str) or not re.fullmatch(r'[0-9a-f]{40}', commit) or not isinstance(files, dict) \
+            or set(files) != set(GEOIP_DATABASE_NAMES):
+        raise ValueError('Invalid IP geolocation snapshot source metadata.')
+
+    for name in GEOIP_DATABASE_NAMES:
+        entry = files[name]
+        size = entry.get('bytes') if isinstance(entry, dict) else None
+        sha256 = entry.get('sha256') if isinstance(entry, dict) else None
+        if type(size) is not int or size <= 0 or not isinstance(sha256, str) or not re.fullmatch(r'[0-9a-f]{64}', sha256):
+            raise ValueError(f'Invalid IP geolocation snapshot checksum for {name}.')
+
+        destination = geoip / name
+        cached = source_root / 'Web' / 'Backend' / 'geoip' / name
+        if cached.is_file() and cached.resolve() == cached and not is_link(cached.lstat()) and cached.stat().st_size == size:
+            shutil.copyfile(cached, destination)
+            if sha256_file(destination) == sha256:
+                continue
+
+        url = f'{IP2REGION_SOURCE_URL}/{commit}/data/{name}'
+        with urlopen(url, timeout=30) as response, destination.open('wb') as output:
+            remaining = size
+            while block := response.read(min(remaining + 1, 1 << 20)):
+                if len(block) > remaining:
+                    raise ValueError(f'Unexpected IP geolocation snapshot size for {name}.')
+                output.write(block)
+                remaining -= len(block)
+        if remaining or sha256_file(destination) != sha256:
+            raise ValueError(f'IP geolocation snapshot verification failed for {name}.')
+
+        # Keep the verified copy for the local runtime when it uses the same snapshot.
+        # Packaging a different Git revision or a read-only source must still work.
+        try:
+            local_manifest = cached.parent / manifest.name
+            if not cached.exists() and cached.resolve() == cached and local_manifest.resolve() == local_manifest \
+                    and json.loads(local_manifest.read_text(encoding='utf-8')) == metadata:
+                publish_file(destination, cached)
+        except (OSError, ValueError):
+            pass
+
+
 def json_bytes(value: object) -> bytes:
     return (json.dumps(value, sort_keys=True, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
 
@@ -428,6 +485,7 @@ def build(options: argparse.Namespace) -> dict[str, object]:
         backend, frontend = stage / 'Web' / 'Backend', stage / 'Web' / 'Frontend'
         if 'COLORVISION_WEB_DATA_DIR' not in (backend / 'config_loader.py').read_text(encoding='utf-8-sig'):
             raise ValueError('Web sources do not support the packaged backend runtime (COLORVISION_WEB_DATA_DIR).')
+        stage_geoip_databases(backend, options.source_path)
         locked_requirements = use_backend_lock(options, backend)
         requirements_path = BACKEND_LOCK if locked_requirements else BACKEND_REQUIREMENTS
         wheel_count = wheel_bytes = 0

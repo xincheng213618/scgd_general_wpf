@@ -5,6 +5,7 @@ from dataclasses import astuple, dataclass
 from itertools import chain, groupby, pairwise
 
 from services.update_history import is_update_device_id
+from services.update_ip_location import lookup_update_ip_location
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,12 +25,13 @@ class UpdateRequestEvent:
 
 
 def write_update_request(db, event: UpdateRequestEvent) -> None:
+    report_location = lookup_update_ip_location(event.report_ip) if event.report_ip else None
     db.execute("""
         INSERT INTO update_request_log
             (requested_at, day, source_hint, device_id, machine_name, component_type,
-             component_id, request_kind, client_version, target_version, status, report_ip)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, astuple(event))
+             component_id, request_kind, client_version, target_version, status, report_ip, report_location)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (*astuple(event), report_location))
 
 
 def list_update_requests(get_db, *, machine: str, component_type: str, page: int, page_size: int) -> dict:
@@ -62,7 +64,7 @@ def list_update_requests(get_db, *, machine: str, component_type: str, page: int
 
 def _app_version_spans(db, device_id: str):
     rows = db.execute("""
-        SELECT id, requested_at, client_version, report_ip
+        SELECT id, requested_at, client_version, report_ip, report_location
         FROM update_request_log
         WHERE device_id = ? AND component_type = 'app' AND request_kind = 'check'
             AND client_version IS NOT NULL AND client_version != ''
@@ -79,6 +81,7 @@ def _app_version_spans(db, device_id: str):
             "firstReportedAt": earliest["requested_at"],
             "lastReportedAt": latest["requested_at"],
             "reportIp": earliest["report_ip"],
+            "reportLocation": earliest["report_location"],
         }
 
 

@@ -18,10 +18,12 @@ def create_update_request_schema(db):
             client_version TEXT,
             target_version TEXT,
             status INTEGER NOT NULL,
-            report_ip TEXT
+            report_ip TEXT,
+            report_location TEXT
         )
     """)
     _add_column_if_missing(db, "update_request_log", "report_ip TEXT")
+    _add_column_if_missing(db, "update_request_log", "report_location TEXT")
     db.execute("CREATE INDEX IF NOT EXISTS idx_update_request_day ON update_request_log(day)")
     db.execute("CREATE INDEX IF NOT EXISTS idx_update_request_time ON update_request_log(requested_at DESC, id DESC)")
     for column in ("device_id", "source_hint", "component_type"):

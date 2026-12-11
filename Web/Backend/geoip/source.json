@@ -1,0 +1,14 @@
+{
+  "sourceVersion": "v3.19.0",
+  "sourceCommit": "d003e9ea1cbce169488cea7d7de3ac6d6fd00249",
+  "files": {
+    "ip2region_v4.xdb": {
+      "bytes": 11122742,
+      "sha256": "a12ad5aca1277d67e525efcda531a20cc0d654ff4f087150d45bc17fca4bc260"
+    },
+    "ip2region_v6.xdb": {
+      "bytes": 37277813,
+      "sha256": "939f6b46bd2b8bec3cf7c5ceb8ba782266ae9b1f35b5ba7916700dec0b7506ed"
+    }
+  }
+}

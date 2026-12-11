@@ -35,6 +35,7 @@ def create_update_history_schema(db: sqlite3.Connection) -> None:
             completed_at    TEXT NOT NULL,
             components_json TEXT NOT NULL,
             report_ip       TEXT,
+            report_location TEXT,
             PRIMARY KEY (device_id, operation_id)
         ) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS idx_update_install_device_time
@@ -52,3 +53,4 @@ def create_update_history_schema(db: sqlite3.Connection) -> None:
         """
     )
     _add_column_if_missing(db, "update_install_history", "report_ip TEXT")
+    _add_column_if_missing(db, "update_install_history", "report_location TEXT")

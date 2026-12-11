@@ -14,6 +14,7 @@ function UpdateSourceIp({ item }: { item: DeviceUpdateTimelineItem }) {
   return (
     <Typography.Text type="secondary">
       {item.kind === 'installed' ? '回执来源 IP' : '运行上报 IP'} {item.reportIp ?? '未记录'}
+      {item.reportIp && item.reportLocation && ` · ${item.reportLocation}`}
     </Typography.Text>
   )
 }
