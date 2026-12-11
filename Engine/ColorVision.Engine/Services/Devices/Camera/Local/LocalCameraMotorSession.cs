@@ -454,9 +454,11 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         else log.Info(message);
     }
 
-    internal void EnsureConfiguration(MotorConfig config)
+    internal void EnsureConfiguration(MotorConfig config, bool useTemplateTravel = false)
     {
         LocalMotorSettings next = LocalMotorSettings.FromConfig(config);
+        if (useTemplateTravel && connection is { } connected)
+            next = next with { Minimum = connected.Minimum, Maximum = connected.Maximum };
         if (connection is { Controller: FOCUS_COMMUN.VID_SERIAL } running && next.Controller == FOCUS_COMMUN.VID_SERIAL)
         {
             // The live VID controller owns these six values. Saving a database copy does not replace the session.
@@ -592,20 +594,6 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         bool previewBestPosition = false)
     {
         var settings = EnsureMotionAllowed();
-        // Old camera records store 0–7800 even when the operator configured only the focus template.
-        int maximum = MotorConfigBase.IsDefaultTravel(settings.Minimum, settings.Maximum)
-            ? Math.Max(settings.Maximum, focus.Maximum) : settings.Maximum;
-        if (!focus.FineOnly && focus.Method == FindFuncModel.FindMaxDiff
-            && (focus.Minimum < settings.Minimum || focus.Maximum > maximum))
-        {
-            // Limit both search stages to the connected motor's travel for this run.
-            int minimum = Math.Max(focus.Minimum, settings.Minimum);
-            int searchMaximum = Math.Min(focus.Maximum, maximum);
-            if (minimum >= searchMaximum)
-                throw new ArgumentException($"自动对焦模板范围 [{focus.Minimum},{focus.Maximum}] 与电机行程 [{settings.Minimum},{maximum}] 无可扫描的交集。");
-            log.Info($"[LocalAutoFocus] MotorRange=[{settings.Minimum},{maximum}] EffectiveRange=[{minimum},{searchMaximum}]");
-            focus = focus with { Minimum = minimum, Maximum = searchMaximum };
-        }
         focus.Validate();
         if (!float.IsFinite(exposure) || exposure <= 0 || !float.IsFinite(gain) || gain < 0)
             throw new ArgumentException("对焦曝光须为正有限值，增益须为非负有限值。");
@@ -657,8 +645,8 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             LocalAutoFocusResult? result = null;
             try
             {
-                native.SetMotorScope(handle, settings.Minimum, maximum);
-                log.Info($"[LocalAutoFocus] Port={settings.Port} DefaultMotorRange=[{settings.Minimum},{settings.Maximum}] FocusMotorRange=[{settings.Minimum},{maximum}]");
+                native.SetMotorScope(handle, focus.Minimum, focus.Maximum);
+                log.Info($"[LocalAutoFocus] Port={settings.Port} ConfiguredMotorRange=[{settings.Minimum},{settings.Maximum}] TemplateRange=[{focus.Minimum},{focus.Maximum}]");
                 result = Search();
             }
             catch (Exception error)
@@ -678,7 +666,9 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             return result!;
         }
 
-        var result = maximum > settings.Maximum ? SearchWithTemplateScope() : Search();
+        // The template determines every focus target. Change the native software scope only if it would reject one.
+        var result = focus.Minimum < settings.Minimum || focus.Maximum > settings.Maximum
+            ? SearchWithTemplateScope() : Search();
         if (result.Verification is { } fit)
             log.Info(FormattableString.Invariant($"[LocalAutoFocus] Port={settings.Port} FitPosition={fit.Position} PredictedScore={fit.PredictedScore:R} MeasuredScore={fit.MeasuredScore:R} ScanBestPosition={fit.ScanBestPosition} ScanBestScore={fit.ScanBestScore:R} SelectedPosition={result.Position} ScanBestStage=Fine"));
 

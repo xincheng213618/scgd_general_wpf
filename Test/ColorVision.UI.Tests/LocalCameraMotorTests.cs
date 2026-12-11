@@ -401,9 +401,9 @@ public class LocalCameraMotorTests
         new(EvaFunc.Tenengrad, method, 0, 1000, 100, 100, 0.5, 1, 0, 10000);
 
     [Theory]
-    [InlineData(0, 450, 450)]
-    [InlineData(500, 1000, 500)]
-    public void MaximumDifferenceUsesTheBestScanSampleWhenTheFitExceedsMotorTravel(int minimum, int maximum, int expected)
+    [InlineData(0, 450)]
+    [InlineData(500, 1000)]
+    public void MaximumDifferenceCanSelectTheFitOutsideConfiguredMotorTravel(int minimum, int maximum)
     {
         var config = Configuration();
         config.MotorConfig.MinPosition = minimum;
@@ -412,7 +412,7 @@ public class LocalCameraMotorTests
         {
             MoveResponse = position =>
             {
-                Assert.InRange(position, minimum, maximum);
+                Assert.InRange(position, 0, 1000);
                 return cvErrorDefine.CV_ERR_SUCCESS;
             }
         };
@@ -421,39 +421,29 @@ public class LocalCameraMotorTests
 
         var result = session.AutoFocus(Settings(), 10, 1);
 
-        Assert.Null(result.Verification);
-        Assert.Equal(expected, result.Position);
-        Assert.Equal(expected, motor.Position);
-        Assert.Equal(1000000 - Math.Pow(expected - 463, 2), result.Score);
-    }
-
-    [Fact]
-    public void MaximumDifferenceRejectsADisjointTemplateBeforeMoving()
-    {
-        var motor = new FakeMotor();
-        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), Configuration(), motorNative: motor);
-        session.Open("camera", TakeImageMode.Measure_Normal, 16);
-
-        Assert.Throws<ArgumentException>(() => session.AutoFocus(Settings() with { Minimum = 1200, Maximum = 2000 }, 10, 1));
-        Assert.Equal(0, motor.Moves);
+        Assert.Equal(463, Assert.IsType<LocalFocusVerification>(result.Verification).Position);
+        Assert.Equal(463, result.Position);
+        Assert.Equal(result.Position, motor.Position);
+        Assert.Equal([(0, 1000), (minimum, maximum)], motor.ScopeChanges);
     }
 
     [Theory]
-    [InlineData(FindFuncModel.FindMaxDiff, false)]
-    [InlineData(FindFuncModel.FindMaxSearch, false)]
-    [InlineData(FindFuncModel.FindDichotomy, false)]
-    [InlineData(FindFuncModel.FindMaxDiff, true)]
-    public void AutofocusCanReachTheTemplateOutsideTheLegacyDefaultTravel(FindFuncModel method, bool fineOnly)
+    [InlineData(FindFuncModel.FindMaxDiff, false, 7800)]
+    [InlineData(FindFuncModel.FindMaxDiff, false, 1000)]
+    [InlineData(FindFuncModel.FindMaxSearch, false, 1000)]
+    [InlineData(FindFuncModel.FindDichotomy, false, 1000)]
+    [InlineData(FindFuncModel.FindMaxDiff, true, 1000)]
+    public void AutofocusUsesTheTemplateWhenItDoesNotOverlapConfiguredMotorTravel(FindFuncModel method, bool fineOnly, int motorMaximum)
     {
         var config = Configuration();
-        config.MotorConfig.MaxPosition = 7800;
+        config.MotorConfig.MaxPosition = motorMaximum;
         config.MotorConfig.FindFuncModel = method;
         var template = new AutoFocusParam { MinPosition = 42000, MaxPosition = 43000, CurStep = 100, Forwardparam = 100, StopStep = 1 };
         var focus = LocalAutoFocusSettings.FromTemplate(template, config.MotorConfig) with { FineOnly = fineOnly };
         var motor = new FakeMotor { Position = 42480, FocusPosition = 42463 };
         motor.MoveResponse = position =>
         {
-            Assert.Equal((0, 43000), motor.ScopeChanges[^1]);
+            Assert.Equal((42000, 43000), motor.ScopeChanges[^1]);
             Assert.InRange(position, 42000, 43000);
             return cvErrorDefine.CV_ERR_SUCCESS;
         };
@@ -465,14 +455,34 @@ public class LocalCameraMotorTests
         Assert.True(motor.Moves > 0);
         Assert.InRange(result.Position, 42462, 42464);
         Assert.Equal(result.Position, motor.Position);
-        Assert.Equal([(0, 43000), (0, 7800)], motor.ScopeChanges);
-        Assert.Equal(7800, config.MotorConfig.MaxPosition);
+        Assert.Equal([(42000, 43000), (0, motorMaximum)], motor.ScopeChanges);
+        Assert.Equal(motorMaximum, config.MotorConfig.MaxPosition);
+    }
+
+    [Fact]
+    public void ChangingOnlyTheMotorTravelWhileConnectedDoesNotBlockAutofocus()
+    {
+        var config = Configuration();
+        var motor = new FakeMotor();
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: motor);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+        config.MotorConfig.MinPosition = 500;
+        config.MotorConfig.MaxPosition = 900;
+
+        var result = session.AutoFocus(Settings(), 10, 1);
+
+        Assert.Equal(463, result.Position);
+        Assert.Empty(motor.ScopeChanges);
+        int moves = motor.Moves;
+        var error = Assert.Throws<InvalidOperationException>(() => session.UseMotor(device => device.Move(600, absolute: true)));
+        Assert.Contains("重新连接", error.Message);
+        Assert.Equal(moves, motor.Moves);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AutofocusRestoresTheLegacyScopeAfterAnInterruptedSearch(bool cancel)
+    public void AutofocusRestoresTheConfiguredScopeAfterAnInterruptedSearch(bool cancel)
     {
         var config = Configuration();
         config.MotorConfig.MaxPosition = 7800;
@@ -492,7 +502,7 @@ public class LocalCameraMotorTests
         if (cancel) Assert.IsAssignableFrom<OperationCanceledException>(error);
         else Assert.IsAssignableFrom<InvalidOperationException>(error);
         Assert.Equal(1, motor.Moves);
-        Assert.Equal([(0, 43000), (0, 7800)], motor.ScopeChanges);
+        Assert.Equal([(42000, 43000), (0, 7800)], motor.ScopeChanges);
     }
 
     [Fact]

@@ -685,7 +685,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             bool previewBestPosition = false) => UseOpened(manager =>
         {
             stop.ThrowIfCancellationRequested();
-            motor.EnsureConfiguration(getMotorConfig());
+            motor.EnsureConfiguration(getMotorConfig(), useTemplateTravel: true);
             motor.EnsureMotionAllowed();
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stop);
             lock (focusSync)
