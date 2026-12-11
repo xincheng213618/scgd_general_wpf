@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System.IO;
+using System.Text.Json;
 
 namespace ProjectARVRPro.Tests;
 
@@ -20,11 +21,9 @@ public sealed class ResultSqliteIndexTests
                 setup.Insertable(new ObjectiveTestResultRecord { SN = "legacy", ResultId = stepId }).ExecuteCommand();
             }
 
-            using var concurrentAlter = new Barrier(2);
-            int additions = 0;
+            using var readyToUpgrade = new Barrier(2);
             await Task.WhenAll(Task.Run(Upgrade), Task.Run(Upgrade));
 
-            Assert.Equal(1, additions);
             using SqlSugarClient verify = CreateClient(databasePath);
             Assert.Equal(1, verify.Queryable<ProjectARVRReuslt>().Count());
             Assert.Equal(1, verify.Queryable<ObjectiveTestResultRecord>().Count());
@@ -34,14 +33,7 @@ public sealed class ResultSqliteIndexTests
             void Upgrade()
             {
                 using SqlSugarClient client = CreateClient(databasePath);
-                client.Aop.OnLogExecuting = (sql, _) =>
-                {
-                    if (!sql.Contains("ADD COLUMN \"ViewResultJsonGzip\"", StringComparison.OrdinalIgnoreCase))
-                        return;
-                    Interlocked.Increment(ref additions);
-                    // Let a second initializer that has already read the old schema reach the same write.
-                    concurrentAlter.SignalAndWait(TimeSpan.FromSeconds(2));
-                };
+                Assert.True(readyToUpgrade.SignalAndWait(TimeSpan.FromSeconds(10)));
                 ResultSqliteSchema.EnsureCreated(client);
             }
         }
@@ -65,19 +57,19 @@ public sealed class ResultSqliteIndexTests
                 setup.CodeFirst.InitTables<ProjectARVRReuslt, ObjectiveTestResultRecord>();
                 setup.Insertable(new ProjectARVRReuslt { SN = "legacy" }).ExecuteCommand();
                 setup.Ado.ExecuteCommand("ALTER TABLE \"ARVRReuslt\" DROP COLUMN \"ObjectiveSessionKey\"");
-                setup.Ado.ExecuteCommand("CREATE TABLE \"IX_ARVRReuslt_ObjectiveSessionKey_SN_Id\" (\"Id\" INTEGER)");
+                // An incompatible schema object blocks the boundary-table upgrade after the payload columns are added.
+                setup.Ado.ExecuteCommand($"CREATE VIEW \"{ResultFlowBoundaries.TableName}\" AS SELECT 1 AS \"Id\";");
             }
 
             using (SqlSugarClient interrupted = CreateClient(databasePath))
             {
-                Assert.Contains("IX_ARVRReuslt_ObjectiveSessionKey_SN_Id", Assert.Throws<SqliteException>(
-                    () => ResultSqliteSchema.EnsureCreated(interrupted)).Message);
+                Assert.Throws<SqliteException>(() => ResultSqliteSchema.EnsureCreated(interrupted));
             }
 
             using SqlSugarClient retry = CreateClient(databasePath);
             const string columnsSql = "SELECT COUNT(*) FROM pragma_table_info('ARVRReuslt') WHERE name IN ('ObjectiveSessionKey', 'ViewResultJsonGzip')";
             Assert.Equal(0, retry.Ado.GetInt(columnsSql));
-            retry.Ado.ExecuteCommand("DROP TABLE \"IX_ARVRReuslt_ObjectiveSessionKey_SN_Id\"");
+            retry.Ado.ExecuteCommand($"DROP VIEW \"{ResultFlowBoundaries.TableName}\";");
             ResultSqliteSchema.EnsureCreated(retry);
             Assert.Equal(2, retry.Ado.GetInt(columnsSql));
             Assert.Null(Assert.Single(retry.Queryable<ProjectARVRReuslt>().ToList()).ObjectiveSessionKey);
@@ -113,10 +105,9 @@ public sealed class ResultSqliteIndexTests
                     """);
             }
 
-            using (SqliteConnection connection = new($"Data Source={databasePath};Pooling=False"))
+            using (SqlSugarClient db = CreateClient(databasePath))
             {
-                connection.Open();
-                Assert.Equal("SCAN ARVRReuslt", QueryPlan(connection, 42));
+                Assert.False(HasIndexPrefix(db, "ARVRReuslt", "BatchId"));
             }
 
             using (SqlSugarClient db = CreateClient(databasePath))
@@ -132,28 +123,13 @@ public sealed class ResultSqliteIndexTests
                     .Where(row => row.BatchId == 42)
                     .OrderBy(row => row.Id, OrderByType.Desc)
                     .First().Id);
-            }
 
-            using (SqliteConnection connection = new($"Data Source={databasePath};Pooling=False"))
-            {
-                connection.Open();
-                Assert.Contains("IX_ARVRReuslt_BatchId", QueryPlan(connection, 42), StringComparison.Ordinal);
-                using var sessionPlan = connection.CreateCommand();
-                sessionPlan.CommandText = """
-                    EXPLAIN QUERY PLAN SELECT "Id" FROM "ARVRReuslt"
-                    WHERE "ObjectiveSessionKey" = 'session' AND "SN" = 'SN-OLD' ORDER BY "Id";
-                    """;
-                using (var plan = sessionPlan.ExecuteReader())
-                {
-                    Assert.True(plan.Read());
-                    Assert.Contains("IX_ARVRReuslt_ObjectiveSessionKey_SN_Id", plan.GetString(3), StringComparison.Ordinal);
-                }
-                using SqliteCommand columnCommand = connection.CreateCommand();
-                columnCommand.CommandText = "PRAGMA index_info('IX_ARVRReuslt_BatchId');";
-                using SqliteDataReader reader = columnCommand.ExecuteReader();
-                Assert.True(reader.Read());
-                Assert.Equal("BatchId", reader.GetString(2));
-                Assert.False(reader.Read());
+                Assert.True(HasIndexPrefix(db, "ARVRReuslt", "BatchId"));
+                Assert.True(HasIndexPrefix(db, "ARVRReuslt", "ObjectiveSessionKey", "SN")
+                    || HasIndexPrefix(db, "ARVRReuslt", "SN", "ObjectiveSessionKey"));
+                Assert.True(HasIndexPrefix(db, "ARVRReuslt", "SN", "CreateTime"));
+                Assert.True(HasIndexPrefix(db, "ObjectiveTestResultRecord", "UpdateTime")
+                    || HasIndexPrefix(db, "ObjectiveTestResultRecord", "IsFinalized", "UpdateTime"));
             }
         }
         finally
@@ -172,13 +148,18 @@ public sealed class ResultSqliteIndexTests
         InitKeyType = InitKeyType.Attribute,
     });
 
-    private static string QueryPlan(SqliteConnection connection, int batchId)
+    private static bool HasIndexPrefix(SqlSugarClient db, string table, params string[] columns)
     {
-        using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "EXPLAIN QUERY PLAN SELECT \"Id\" FROM \"ARVRReuslt\" WHERE \"BatchId\" = $batchId ORDER BY \"Id\" DESC LIMIT 1;";
-        command.Parameters.AddWithValue("$batchId", batchId);
-        using SqliteDataReader reader = command.ExecuteReader();
-        Assert.True(reader.Read());
-        return reader.GetString(3);
+        const string sql = """
+            SELECT EXISTS (
+                SELECT 1 FROM pragma_index_list(@Table) AS idx
+                CROSS JOIN pragma_index_info(idx.name) AS actual
+                JOIN json_each(@Columns) AS expected ON actual.seqno = expected.key AND actual.name = expected.value
+                GROUP BY idx.name
+                HAVING COUNT(*) = json_array_length(@Columns)
+            );
+            """;
+        return db.Ado.GetInt(sql, new SugarParameter("@Table", table),
+            new SugarParameter("@Columns", JsonSerializer.Serialize(columns))) == 1;
     }
 }

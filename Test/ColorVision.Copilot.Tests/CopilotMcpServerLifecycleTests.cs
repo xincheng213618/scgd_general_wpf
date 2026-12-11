@@ -1,7 +1,8 @@
 using ColorVision.Copilot.Mcp;
 using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
-using System.Reflection;
 using System.Text;
 
 namespace ColorVision.Copilot.Tests;
@@ -11,52 +12,56 @@ public sealed class CopilotMcpServerLifecycleTests
     [Theory]
     [InlineData(false, "test-token")]
     [InlineData(true, "")]
-    public async Task InactiveLifecycleDoesNotCreateRequestHandler(bool enabled, string token)
+    public async Task DisabledOrUnauthenticatedServerDoesNotStartListening(bool enabled, string token)
     {
         using var server = new CopilotMcpServer();
-        var handler = GetRequestHandler(server);
-        Assert.False(handler.IsValueCreated);
+        Assert.False(server.IsRunning);
 
         server.ApplySettings(new CopilotMcpRuntimeSettings { Enabled = enabled, BearerToken = token });
         Assert.False(server.IsRunning);
-        Assert.False(handler.IsValueCreated);
 
         server.Stop();
-        Assert.False(handler.IsValueCreated);
+        Assert.False(server.IsRunning);
         Assert.True(await server.ShutdownAsync());
         server.ApplySettings(new CopilotMcpRuntimeSettings { Enabled = true, BearerToken = "test-token" });
+        Assert.False(server.IsRunning);
         server.Dispose();
         Assert.False(server.IsRunning);
-        Assert.False(handler.IsValueCreated);
     }
 
     [Fact]
-    public async Task TokenRotationAndRestartReuseHandlerAndInvalidateExistingSessions()
+    public async Task TokenRotationAndRestartInvalidateExistingSessions()
     {
+        const string originalToken = "test-token";
+        const string rotatedToken = "rotated-token";
         using var server = new CopilotMcpServer();
         var port = GetAvailablePort();
-        var handler = GetRequestHandler(server);
-        server.ApplySettings(CreateSettings("test-token"));
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false })
+        {
+            BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
+            Timeout = TimeSpan.FromSeconds(5),
+        };
+
+        server.ApplySettings(CreateSettings(originalToken));
         Assert.True(server.IsRunning);
-        Assert.True(handler.IsValueCreated);
-        var createdHandler = handler.Value;
+        string originalSession = await InitializeAsync(originalToken);
 
-        var sessionStore = Assert.IsType<CopilotMcpClientSessionStore>(
-            typeof(CopilotMcpRequestHandler).GetField("_sessionStore", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(createdHandler));
-        Assert.True(sessionStore.TryCreate("tcp://local", out var session));
-        server.ApplySettings(CreateSettings("test-token"));
-        Assert.True(sessionStore.TryResolve(session!.SessionId, "tcp://local", out _));
+        server.ApplySettings(CreateSettings(originalToken));
+        Assert.Equal(HttpStatusCode.OK, await PingAsync(originalToken, originalSession));
 
-        server.ApplySettings(CreateSettings("rotated-token"));
-        Assert.Same(createdHandler, handler.Value);
-        Assert.False(sessionStore.TryResolve(session.SessionId, "tcp://local", out _));
-        Assert.True(sessionStore.TryCreate("tcp://local", out session));
+        server.ApplySettings(CreateSettings(rotatedToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, await PingAsync(originalToken, originalSession));
+        Assert.Equal(HttpStatusCode.NotFound, await PingAsync(rotatedToken, originalSession));
+        string sessionBeforeStop = await InitializeAsync(rotatedToken);
+        Assert.Equal(HttpStatusCode.OK, await PingAsync(rotatedToken, sessionBeforeStop));
         server.Stop();
-        Assert.False(sessionStore.TryResolve(session!.SessionId, "tcp://local", out _));
+        Assert.False(server.IsRunning);
 
-        server.ApplySettings(CreateSettings("rotated-token"));
+        server.ApplySettings(CreateSettings(rotatedToken));
         Assert.True(server.IsRunning);
-        Assert.Same(createdHandler, handler.Value);
+        Assert.Equal(HttpStatusCode.NotFound, await PingAsync(rotatedToken, sessionBeforeStop));
+        string currentSession = await InitializeAsync(rotatedToken);
+        Assert.Equal(HttpStatusCode.OK, await PingAsync(rotatedToken, currentSession));
         Assert.True(await server.ShutdownAsync());
 
         CopilotMcpRuntimeSettings CreateSettings(string bearerToken) => new()
@@ -66,14 +71,44 @@ public sealed class CopilotMcpServerLifecycleTests
             Port = port,
             BearerToken = bearerToken,
         };
+
+        async Task<string> InitializeAsync(string bearerToken)
+        {
+            const string body = """
+                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"lifecycle-test","version":"1.0"}}}
+                """;
+            using var response = await SendAsync(body, bearerToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return Assert.Single(response.Headers.GetValues("Mcp-Session-Id"));
+        }
+
+        async Task<HttpStatusCode> PingAsync(string bearerToken, string session)
+        {
+            const string body = """{"jsonrpc":"2.0","id":2,"method":"ping"}""";
+            using var response = await SendAsync(body, bearerToken, session);
+            return response.StatusCode;
+        }
+
+        async Task<HttpResponseMessage> SendAsync(string body, string bearerToken, string? session = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "mcp")
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
+            if (session != null)
+            {
+                request.Headers.Add("Mcp-Session-Id", session);
+                request.Headers.Add("MCP-Protocol-Version", "2025-03-26");
+            }
+            return await http.SendAsync(request);
+        }
     }
 
     [Fact]
     public async Task ShutdownCancelsActiveClientsAndPermanentlyStopsListener()
     {
         using var server = new CopilotMcpServer();
-        var handler = GetRequestHandler(server);
-        Assert.False(handler.IsValueCreated);
         var port = GetAvailablePort();
         server.ApplySettings(new CopilotMcpRuntimeSettings
         {
@@ -82,7 +117,6 @@ public sealed class CopilotMcpServerLifecycleTests
             Port = port,
             BearerToken = "test-token",
         });
-        Assert.True(handler.IsValueCreated);
         using var client = new TcpClient();
 
         await client.ConnectAsync(IPAddress.Loopback, port);
@@ -104,10 +138,6 @@ public sealed class CopilotMcpServerLifecycleTests
         Assert.False(server.IsRunning);
         Assert.True(await server.ShutdownAsync());
     }
-
-    private static Lazy<CopilotMcpRequestHandler> GetRequestHandler(CopilotMcpServer server) =>
-        Assert.IsType<Lazy<CopilotMcpRequestHandler>>(
-            typeof(CopilotMcpServer).GetField("_requestHandler", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server));
 
     private static async Task WaitForActiveClientAsync(CopilotMcpServer server)
     {

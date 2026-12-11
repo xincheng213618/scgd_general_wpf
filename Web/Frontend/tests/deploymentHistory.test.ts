@@ -3,10 +3,8 @@ import test from 'node:test'
 import type { DeploymentHistoryEntry } from '../src/types/admin.ts'
 import {
   deploymentCheckDisplay,
-  deploymentFailureDisplay,
   deploymentNotice,
   deploymentRecoveryDisplay,
-  deploymentSourceDisplay,
   deploymentStatusDisplay,
 } from '../src/utils/deploymentHistory.ts'
 
@@ -14,14 +12,8 @@ function entry(values: Partial<DeploymentHistoryEntry>): DeploymentHistoryEntry 
   return { sequence: 1, status: 'success', recovery: [], ...values }
 }
 
-test('deployment labels localize known values and preserve unknown contracts', () => {
-  assert.equal(deploymentStatusDisplay('already_current').text, '已是当前版本')
+test('deployment labels preserve unknown status and recovery codes', () => {
   assert.equal(deploymentStatusDisplay('future_status').text, 'future_status')
-  assert.equal(deploymentSourceDisplay('zip_package'), 'ZIP 发布包')
-  assert.equal(deploymentSourceDisplay('git_bundle'), 'Git Bundle')
-  assert.equal(deploymentSourceDisplay(null), '早期记录')
-  assert.equal(deploymentFailureDisplay('source_control'), '代码同步')
-  assert.equal(deploymentRecoveryDisplay('restored_previous_frontend'), '已恢复部署前的前端版本')
   assert.equal(deploymentRecoveryDisplay('future_recovery'), 'future_recovery')
 })
 

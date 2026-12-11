@@ -6,7 +6,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Reflection;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
+using System.Windows;
 using System.Windows.Media;
 
 namespace Pattern.Tests;
@@ -171,9 +171,11 @@ public sealed class PatternMigrationTests
             Assert.Same(config, editor.DataContext);
             var property = typeof(PatternQuadrantGratingConfig).GetProperty(nameof(config.MainBrush))!;
             var panel = new PatternBrushPropertiesEditor().GenProperties(property, config);
-            var grid = Assert.IsType<UniformGrid>(panel.Children[1]);
-            Assert.Equal(6, grid.Children.Count);
-            var greenButton = Assert.IsType<Button>(grid.Children[2]);
+            Button[] presets = FindButtons(panel).ToArray();
+            foreach (string label in new[] { "R", "B", "W", "K" })
+                Assert.Contains(presets, button => Equals(button.Content, label));
+
+            Button greenButton = Assert.Single(presets, button => Equals(button.Content, "G"));
             greenButton.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(Colors.Lime, config.MainBrush.Color);
         });
@@ -193,7 +195,18 @@ public sealed class PatternMigrationTests
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ColorVision", "Pattern"), config.PatternPath);
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Pattern"), config.SaveFilePath);
         Assert.Equal(Stretch.UniformToFill, ImageProjectorConfig.ToStretch(ImageStretchMode.UniformToFill));
-        Assert.Equal(11, typeof(IPattern).Assembly.GetTypes().Count(t => !t.IsAbstract && typeof(IPattern).IsAssignableFrom(t)));
+    }
+
+    private static IEnumerable<Button> FindButtons(DependencyObject parent)
+    {
+        foreach (DependencyObject child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
+        {
+            if (child is Button button)
+                yield return button;
+
+            foreach (Button descendant in FindButtons(child))
+                yield return descendant;
+        }
     }
 
     private static void AssertGrid(Mat image, int columns, int rows, int lineWidth)

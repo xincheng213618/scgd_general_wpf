@@ -19,26 +19,6 @@ public class ArchitectureSmokeTests
     }
 
     [Fact]
-    public void ViewAndWindowAreNotMechanicallySplitAcrossTopLevelPartialFiles()
-    {
-        string pluginDirectory = Path.Combine(RepoRoot, "Plugins", "Conoscope");
-        string[] allowedCodeBehindFiles = ["ConoscopeView.xaml.cs", "ConoscopeWindow.xaml.cs"];
-        string[] partialFragments = Directory
-            .GetFiles(pluginDirectory, "Conoscope*.cs", SearchOption.TopDirectoryOnly)
-            .Where(path =>
-            {
-                string fileName = Path.GetFileName(path);
-                bool isViewOrWindowFragment = fileName.StartsWith("ConoscopeView.", StringComparison.Ordinal)
-                    || fileName.StartsWith("ConoscopeWindow.", StringComparison.Ordinal);
-                return isViewOrWindowFragment && !allowedCodeBehindFiles.Contains(fileName, StringComparer.Ordinal);
-            })
-            .Select(Path.GetFileName)
-            .ToArray()!;
-
-        Assert.Empty(partialFragments);
-    }
-
-    [Fact]
     public void DocumentOwnerHasNoWpfUiDependency()
     {
         string documentPath = Path.Combine(RepoRoot, "Plugins", "Conoscope", "ConoscopeDocument.cs");

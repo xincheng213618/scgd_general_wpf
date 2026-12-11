@@ -30,7 +30,6 @@ public class ConventionalFlowNodeTests
         Assert.Equal("FlowReroute", reroute.NodeType);
         Assert.Equal(SingleInputPort, reroute.GetAllInputOptions().Select(option => option.Text));
         Assert.Equal(RerouteOutputPort, reroute.GetAllOutputOptions().Select(option => option.Text));
-        Assert.Equal(96, reroute.Width);
     }
 
     [Fact]

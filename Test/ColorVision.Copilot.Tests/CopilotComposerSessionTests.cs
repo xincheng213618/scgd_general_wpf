@@ -6,7 +6,7 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotComposerSessionTests
 {
     [Fact]
-    public void LoadRestoresNormalizedCopiesWithoutTakingAttachmentOwnership()
+    public void LoadRestoresNormalizedCopiesAndLeavesExistingAttachments()
     {
         var reviewTarget = CopilotWorkspaceReviewTargetContext.WorkingTree();
         var skillReference = CreateSkillReference();
@@ -28,8 +28,7 @@ public sealed class CopilotComposerSessionTests
         Assert.NotSame(reviewTarget, session.WorkspaceReviewTarget);
         Assert.NotSame(skillReference, session.AgentSkillReference);
         Assert.Equal(1, session.Version);
-        Assert.Null(typeof(CopilotComposerSession).GetProperty("Attachments"));
-        Assert.Null(typeof(CopilotComposerCaptureSnapshot).GetProperty("Attachments"));
+        Assert.Single(conversation.Attachments);
 
         reviewTarget.Revision = "changed outside the session";
         skillReference.Name = "changed-outside";

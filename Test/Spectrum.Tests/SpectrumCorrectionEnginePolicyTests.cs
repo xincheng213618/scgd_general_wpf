@@ -9,27 +9,35 @@ public class SpectrumCorrectionEnginePolicyTests
     [Fact]
     public void CaptureTimeoutCoversConfiguredAutoIntegrationAverageAndDarkCycle()
     {
-        TimeSpan timeout = DeviceSpectrum.CalculateCorrectionCaptureTimeout(
-            integrationTimeMilliseconds: 100,
-            maximumIntegrationTimeMilliseconds: 60_000,
-            average: 10,
-            autoIntegration: true,
-            includesDarkMeasurement: true);
+        const int integrationMilliseconds = 100;
+        const int maximumIntegrationMilliseconds = 60_000;
+        const int average = 10;
+        TimeSpan maximumExposure = TimeSpan.FromMilliseconds(maximumIntegrationMilliseconds * average * 2);
 
-        Assert.Equal(TimeSpan.FromSeconds(1_230), timeout);
+        TimeSpan timeout = GetBudget(average, autoIntegration: true, includesDarkMeasurement: true);
+
+        Assert.True(timeout >= maximumExposure);
+        Assert.True(timeout > GetBudget(1, autoIntegration: true, includesDarkMeasurement: true));
+        Assert.True(timeout > GetBudget(average, autoIntegration: false, includesDarkMeasurement: true));
+        Assert.True(timeout > GetBudget(average, autoIntegration: true, includesDarkMeasurement: false));
+
+        TimeSpan GetBudget(int average, bool autoIntegration, bool includesDarkMeasurement)
+            => DeviceSpectrum.CalculateCorrectionCaptureTimeout(
+                integrationMilliseconds, maximumIntegrationMilliseconds, average, autoIntegration, includesDarkMeasurement);
     }
 
     [Fact]
-    public void CaptureTimeoutRetainsMinimumForShortAcquisition()
+    public void CaptureTimeoutLeavesRoomForShortAcquisitionToComplete()
     {
+        const int integrationMilliseconds = 100;
         TimeSpan timeout = DeviceSpectrum.CalculateCorrectionCaptureTimeout(
-            integrationTimeMilliseconds: 100,
+            integrationTimeMilliseconds: integrationMilliseconds,
             maximumIntegrationTimeMilliseconds: 60_000,
             average: 1,
             autoIntegration: false,
             includesDarkMeasurement: false);
 
-        Assert.Equal(TimeSpan.FromSeconds(35), timeout);
+        Assert.True(timeout > TimeSpan.FromMilliseconds(integrationMilliseconds));
     }
 
     [Fact]

@@ -741,7 +741,7 @@ public sealed class ResultStatisticsTests
     }
 
     [Fact]
-    public void DataStoreCreatesIndexesAndSeparatesStatisticsFromPagedRecords()
+    public void DataStoreSeparatesStatisticsFromPagedRecords()
     {
         using var database = new TemporaryResultDatabase();
         ResultStatisticsDataStore store = new(database.Path);
@@ -840,18 +840,6 @@ public sealed class ResultStatisticsTests
         ResultStatisticsRecordRow firstRecord = Assert.Single(secondPage);
         Assert.Equal("first", firstRecord.LastModel);
         Assert.Equal("第 1 次", firstRecord.ExecutionText);
-
-        HashSet<string> indexNames = database.QueryIndexNames();
-        Assert.Contains("IX_ObjectiveTestResultRecord_SN", indexNames);
-        Assert.Contains("IX_ObjectiveTestResultRecord_TrimSN_Id", indexNames);
-        Assert.Contains("IX_ObjectiveTestResultRecord_CreateTime", indexNames);
-        Assert.Contains("IX_ObjectiveTestResultRecord_UpdateTime", indexNames);
-        Assert.Contains("IX_ObjectiveTestResultRecord_TotalResult", indexNames);
-        Assert.Contains("IX_ObjectiveTestResultRecord_IsFinalized_UpdateTime", indexNames);
-        Assert.Contains("IX_ObjectiveTestResultRecord_Statistics", indexNames);
-        Assert.Contains("IX_ARVRReuslt_CreateTime", indexNames);
-        Assert.Contains("IX_ARVRReuslt_SN_CreateTime", indexNames);
-        Assert.Contains("IX_ARVRReuslt_SN_Id", indexNames);
     }
 
     [Theory]

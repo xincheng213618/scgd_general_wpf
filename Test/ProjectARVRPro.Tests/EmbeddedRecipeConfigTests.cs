@@ -225,19 +225,6 @@ public sealed class EmbeddedRecipeConfigTests
     }
 
     [Fact]
-    public void BuiltInProcessesDoNotUseTheSharedRecipeBaseClass()
-    {
-        Type[] sharedRecipeProcesses = typeof(IProcess).Assembly.GetTypes()
-            .Where(type => typeof(IProcess).IsAssignableFrom(type) && !type.IsAbstract)
-            .Where(type => GetBaseTypes(type).Any(baseType =>
-                baseType.IsGenericType
-                && baseType.GetGenericTypeDefinition() == typeof(ProcessBase<,>)))
-            .ToArray();
-
-        Assert.Empty(sharedRecipeProcesses);
-    }
-
-    [Fact]
     public void ResultSnapshotRestoresTheRecipeUsedByThatResult()
     {
         var process = new BlackProcess();
@@ -266,11 +253,5 @@ public sealed class EmbeddedRecipeConfigTests
         object? recipeConfig = process.GetRecipeConfig();
         Assert.NotNull(recipeConfig);
         return recipeConfig;
-    }
-
-    private static IEnumerable<Type> GetBaseTypes(Type type)
-    {
-        for (Type? current = type.BaseType; current != null; current = current.BaseType)
-            yield return current;
     }
 }

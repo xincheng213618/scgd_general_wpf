@@ -27,8 +27,6 @@ public sealed class CopilotQueuedFollowUpRestartDispatchTests
         var commandRun = Assert.IsType<CopilotHostedAgentRun>(fixture.Host.ActiveRun);
         Assert.Equal(CommandRunId, commandRun.Id);
         Assert.True(commandRun.IsQueuedLocalCommand);
-        Assert.Null(typeof(CopilotChatViewModel)
-            .GetField("_queuedLocalCommandExecution", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.ViewModel));
         var target = Assert.Single(fixture.ViewModel.QueuedFollowUps, item => item.RunId == SafeSuccessorRunId);
         var targetRun = Assert.Single(fixture.Host.QueuedRuns, run => run.Id == SafeSuccessorRunId);
         Assert.Equal(2, fixture.Host.GetQueuePosition(target.RunId));

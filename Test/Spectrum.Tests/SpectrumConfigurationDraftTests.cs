@@ -8,7 +8,6 @@ using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Themes;
-using ColorVision.Themes.Controls;
 using ColorVision.UI;
 using ColorVision.UI.Tests;
 using Newtonsoft.Json.Linq;
@@ -16,7 +15,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -212,13 +211,17 @@ public sealed class SpectrumConfigurationDraftTests
                     Assert.Null(editor.FindName("NdTab"));
                     Assert.Null(editor.FindName("AdvancedButton"));
                     Assert.IsType<Button>(editor.FindName("ManageCalibrationGroupsButton"));
-                    var connectionFields = Assert.IsType<StackPanel>(editor.FindName("ConnectionFields")).Children.OfType<DockPanel>().ToArray();
-                    Assert.Equal(new[] { nameof(ConfigSpectrum.SpectrometerType), nameof(ConfigSpectrum.IsAutoOpen),
-                        nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode),
-                        nameof(DisplaySpectrumConfig.Divisor) },
-                        connectionFields.Select(panel => Assert.IsAssignableFrom<PropertyInfo>(panel.Tag).Name));
-                    var fluxFactorField = connectionFields[^1];
-                    var fluxFactorEditor = Assert.Single(fluxFactorField.Children.OfType<TextBox>());
+                    var connection = Assert.IsAssignableFrom<FrameworkElement>(editor.FindName("ConnectionFields"));
+                    string[] propertyNames = PropertyFields(connection).Select(field => ((PropertyInfo)field.Tag).Name).ToArray();
+                    Assert.Contains(nameof(ConfigSpectrum.SpectrometerType), propertyNames);
+                    Assert.Contains(nameof(ConfigSpectrum.IsAutoOpen), propertyNames);
+                    int localModeIndex = Array.IndexOf(propertyNames, nameof(DisplaySpectrumConfig.UseLocalSpectrum));
+                    Assert.True(localModeIndex >= 0);
+                    Assert.Equal(localModeIndex + 1, Array.IndexOf(propertyNames, nameof(DisplaySpectrumConfig.IsLuminousFluxMode)));
+
+                    var fluxFactorField = Assert.Single(PropertyFields(connection),
+                        field => ((PropertyInfo)field.Tag).Name == nameof(DisplaySpectrumConfig.Divisor));
+                    var fluxFactorEditor = Assert.Single(VisualDescendants(fluxFactorField).OfType<TextBox>());
                     var factorBinding = fluxFactorEditor.GetBindingExpression(TextBox.TextProperty)?.ParentBinding;
                     Assert.NotNull(factorBinding);
                     Assert.Same(editor.Draft.DisplayConfig, factorBinding.Source);
@@ -231,8 +234,9 @@ public sealed class SpectrumConfigurationDraftTests
                     editor.Draft.DisplayConfig.IsLuminousFluxMode = false;
                     editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
                     Assert.Equal(Visibility.Collapsed, fluxFactorField.Visibility);
-                    var acquisitionFields = Assert.IsType<StackPanel>(editor.FindName("AcquisitionFields")).Children.OfType<DockPanel>();
-                    Assert.DoesNotContain(acquisitionFields, panel => panel.Tag is PropertyInfo property && property.DeclaringType == typeof(DisplaySpectrumConfig));
+                    var acquisition = Assert.IsAssignableFrom<FrameworkElement>(editor.FindName("AcquisitionFields"));
+                    Assert.DoesNotContain(PropertyFields(acquisition),
+                        field => ((PropertyInfo)field.Tag).DeclaringType == typeof(DisplaySpectrumConfig));
                     editor.Draft.DisplayConfig.UseLocalSpectrum = true;
 
                     var window = ShowCalibrationEditor(editor.EditConfig);
@@ -403,8 +407,8 @@ public sealed class SpectrumConfigurationDraftTests
             {
                 window.UpdateLayout();
 
-                AssertFilePreview(Assert.IsType<FilePathTextBox>(window.FindName("WavelengthFileInput")), wavelengthPath, "wavelength.dat");
-                AssertFilePreview(Assert.IsType<FilePathTextBox>(window.FindName("MagnitudeFileInput")), magnitudePath, "amplitude.dat");
+                AssertFilePreview(window, "WavelengthFileInput", wavelengthPath, "wavelength.dat");
+                AssertFilePreview(window, "MagnitudeFileInput", magnitudePath, "amplitude.dat");
                 Assert.True(window.TrySaveChanges(out string error), error);
                 Assert.Equal(wavelengthPath, config.WavelengthFile);
                 Assert.Equal(magnitudePath, config.MaguideFile);
@@ -412,16 +416,17 @@ public sealed class SpectrumConfigurationDraftTests
             finally { window.Close(); }
         });
 
-        static void AssertFilePreview(FilePathTextBox field, string path, string fileName)
+        static void AssertFilePreview(Window window, string fieldName, string path, string fileName)
         {
-            var host = Assert.IsAssignableFrom<FrameworkElement>(field.Template.FindName("PART_ContentHost", field));
-            var layer = Assert.IsType<AdornerLayer>(AdornerLayer.GetAdornerLayer(host));
-            var adorner = Assert.Single(layer.GetAdorners(host));
-            Assert.Equal(Visibility.Visible, adorner.Visibility);
-            var caption = Assert.IsType<MiddleEllipsisText>(VisualTreeHelper.GetChild(adorner, 0));
-            Assert.Equal(fileName, caption.Text);
+            var field = Assert.IsAssignableFrom<TextBox>(window.FindName(fieldName));
             Assert.Equal(path, field.Text);
             Assert.Equal(path, field.ToolTip);
+
+            var caption = Assert.Single(VisualDescendants(window).OfType<TextBlock>(),
+                label => label.IsVisible && label.Text == fileName);
+            Rect fieldBounds = field.TransformToAncestor(window).TransformBounds(new Rect(field.RenderSize));
+            Rect captionBounds = caption.TransformToAncestor(window).TransformBounds(new Rect(caption.RenderSize));
+            Assert.True(captionBounds.IntersectsWith(fieldBounds));
         }
     }
 
@@ -469,6 +474,21 @@ public sealed class SpectrumConfigurationDraftTests
             }
             finally { window.Close(); }
         });
+    }
+
+    private static IEnumerable<FrameworkElement> PropertyFields(DependencyObject parent)
+        => VisualDescendants(parent).OfType<FrameworkElement>().Where(element => element.Tag is PropertyInfo);
+
+    private static IEnumerable<DependencyObject> VisualDescendants(DependencyObject parent)
+    {
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, index);
+            yield return child;
+
+            foreach (DependencyObject descendant in VisualDescendants(child))
+                yield return descendant;
+        }
     }
 
     private static SpectrumCalibrationGroupWindow ShowCalibrationEditor(ConfigSpectrum config)
@@ -732,22 +752,17 @@ public sealed class SpectrumConfigurationDraftTests
             var editor = new EditSpectrum(config, display);
             try
             {
-                var details = Assert.IsType<Border>(editor.FindName("ShutterDetails"));
-                var fields = Assert.IsType<StackPanel>(details.Child);
-                var wheelFields = Assert.IsType<StackPanel>(editor.FindName("ShutterWheelFields"));
-                var serialFields = Assert.IsType<StackPanel>(editor.FindName("SerialShutterFields"));
-                var reverseFields = Assert.IsType<StackPanel>(editor.FindName("ReverseShutterFields"));
-                var connectionFields = Assert.IsType<StackPanel>(editor.FindName("ShutterConnectionFields"));
-                var commandFields = Assert.IsType<StackPanel>(editor.FindName("ServiceShutterCommandFields"));
-                Assert.Contains(serialFields, fields.Children.Cast<UIElement>());
-                Assert.Same(reverseFields, serialFields.Children[0]);
-                Assert.Same(connectionFields, serialFields.Children[1]);
-                Assert.Equal(new[] { nameof(ShutterConfig.OpenCmd), nameof(ShutterConfig.CloseCmd) },
-                    commandFields.Children.OfType<DockPanel>().Select(field => Assert.IsAssignableFrom<PropertyInfo>(field.Tag).Name));
+                var modeFields = Assert.IsAssignableFrom<FrameworkElement>(editor.FindName("ShutterModeFields"));
+                var wheelFields = Assert.IsAssignableFrom<FrameworkElement>(editor.FindName("ShutterWheelFields"));
+                var serialFields = Assert.IsAssignableFrom<FrameworkElement>(editor.FindName("SerialShutterFields"));
+                var reverseFields = Assert.IsAssignableFrom<FrameworkElement>(editor.FindName("ReverseShutterFields"));
+                var connectionFields = Assert.IsAssignableFrom<FrameworkElement>(editor.FindName("ShutterConnectionFields"));
+                var commandFields = Assert.IsAssignableFrom<FrameworkElement>(editor.FindName("ServiceShutterCommandFields"));
+                Assert.Equal(new[] { nameof(ShutterConfig.CloseCmd), nameof(ShutterConfig.OpenCmd) },
+                    PropertyFields(commandFields).Select(field => ((PropertyInfo)field.Tag).Name).Order());
 
-                var reverseField = Assert.Single(reverseFields.Children.OfType<DockPanel>());
-                var toggle = Assert.Single(reverseField.Children.OfType<ToggleSwitch>());
-                var binding = toggle.GetBindingExpression(ToggleSwitch.IsCheckedProperty)?.ParentBinding;
+                var toggle = Assert.Single(VisualDescendants(reverseFields).OfType<ToggleButton>());
+                var binding = toggle.GetBindingExpression(ToggleButton.IsCheckedProperty)?.ParentBinding;
                 Assert.NotNull(binding);
                 Assert.Same(editor.Draft.DisplayConfig, binding.Source);
                 Assert.Equal(nameof(DisplaySpectrumConfig.ReverseLocalShutter), binding.Path.Path);
@@ -756,7 +771,19 @@ public sealed class SpectrumConfigurationDraftTests
                 Assert.Equal(Visibility.Visible, serialFields.Visibility);
                 Assert.Equal(Visibility.Visible, reverseFields.Visibility);
                 Assert.Equal(Visibility.Collapsed, commandFields.Visibility);
-                toggle.SetCurrentValue(ToggleSwitch.IsCheckedProperty, true);
+
+                var shutterTab = Assert.IsAssignableFrom<ListBoxItem>(editor.FindName("ShutterTab"));
+                shutterTab.IsSelected = true;
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                var content = Assert.IsAssignableFrom<FrameworkElement>(editor.Content);
+                content.Measure(new Size(editor.Width, editor.Height));
+                content.Arrange(new Rect(0, 0, editor.Width, editor.Height));
+                double modeTop = modeFields.TranslatePoint(new Point(), content).Y;
+                double reverseTop = reverseFields.TranslatePoint(new Point(), content).Y;
+                double connectionTop = connectionFields.TranslatePoint(new Point(), content).Y;
+                Assert.True(modeTop < reverseTop && reverseTop < connectionTop);
+
+                toggle.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
                 Assert.True(editor.Draft.DisplayConfig.ReverseLocalShutter);
                 Assert.False(display.ReverseLocalShutter);
 

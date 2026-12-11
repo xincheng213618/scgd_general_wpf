@@ -42,31 +42,29 @@ public sealed class CompatibilityCameraPropertyEditorTests
         spectrum.OpenPhysicalSpectrumManagerCommand = new ColorVision.Common.MVVM.RelayCommand(_ => { });
         spectrum.OpenSpectrumDriverToolCommand = new ColorVision.Common.MVVM.RelayCommand(_ => { });
         using var info = new InfoSpectrum(spectrum);
-        var commands = Assert.IsType<UniformGrid>(info.FindName("CommandGrid"));
 
         var host = new Grid();
         PropertyEditorHelper.ConfigureCommandPanel(host, nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand), dense: true);
         host.Children.Add(info);
-        var commandRows = GetCommandRows();
-        Assert.Equal([nameof(DeviceSpectrum.EditCommand), nameof(DeviceSpectrum.OpenSpectrumDriverToolCommand)], CommandNames(commandRows));
-        var size = new Size(410, 240);
-        host.Measure(size);
-        host.Arrange(new Rect(size));
-        host.UpdateLayout();
-        Assert.Equal(2, commandRows.ColumnDefinitions.Count);
+        var configuredButtons = GetButtons(info).ToArray();
+        Assert.Single(configuredButtons, button => ReferenceEquals(button.Command, spectrum.EditCommand));
+        Assert.Single(configuredButtons, button => ReferenceEquals(button.Command, spectrum.OpenSpectrumDriverToolCommand));
+        Assert.DoesNotContain(configuredButtons, button => ReferenceEquals(button.Command, spectrum.OpenPhysicalSpectrumManagerCommand));
 
         host.Children.Remove(info);
-        Assert.Equal([nameof(DeviceSpectrum.EditCommand), nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand),
-            nameof(DeviceSpectrum.OpenSpectrumDriverToolCommand)], CommandNames(GetCommandRows()));
+        var unconfiguredButtons = GetButtons(info).ToArray();
+        Assert.Single(unconfiguredButtons, button => ReferenceEquals(button.Command, spectrum.EditCommand));
+        Assert.Single(unconfiguredButtons, button => ReferenceEquals(button.Command, spectrum.OpenSpectrumDriverToolCommand));
+        Assert.Single(unconfiguredButtons, button => ReferenceEquals(button.Command, spectrum.OpenPhysicalSpectrumManagerCommand));
 
-        Grid GetCommandRows()
+        static IEnumerable<Button> GetButtons(DependencyObject root)
         {
-            var groups = Assert.IsType<StackPanel>(Assert.Single(commands.Children));
-            var section = Assert.IsType<Border>(Assert.Single(groups.Children));
-            return Assert.IsType<StackPanel>(section.Child).Children.OfType<Grid>().Single();
+            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            {
+                if (child is Button button) yield return button;
+                foreach (var descendant in GetButtons(child)) yield return descendant;
+            }
         }
-
-        static string[] CommandNames(Grid rows) => rows.Children.OfType<Button>().Select(button => ((PropertyInfo)button.Tag).Name).ToArray();
     });
 
     [Fact]

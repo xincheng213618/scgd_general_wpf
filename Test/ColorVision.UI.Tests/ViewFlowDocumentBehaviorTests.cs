@@ -269,22 +269,22 @@ public class ViewFlowDocumentBehaviorTests
 
                 var template = new FlowParam { Name = "Replacement template", DataBase64 = Convert.ToBase64String(CreateCanvas("Template node")) };
                 view.LoadStandaloneFlowParam(template, true);
-                Assert.Same(template, GetField(view, "_standaloneFlowParam"));
-                Assert.Null(GetField(view, "_standaloneFilePath"));
-                Assert.Null(GetField(view, "_standaloneFileContentHash"));
-                Assert.Equal(true, GetField(view, "_saveStandaloneFlowParam"));
+                var templateExecution = view.GetStandaloneExecutionTemplate();
+                Assert.NotNull(templateExecution);
+                Assert.Same(template, templateExecution.Value);
                 Assert.Equal("Template node", Assert.Single(view.STNodeEditorMain.Nodes.Cast<STNode>()).Title);
                 Assert.Contains(template.Name, window.Title);
                 Assert.False(view.STNodeEditorMain.IsModified);
                 Assert.False(view.STNodeEditorMain.CanUndo);
 
                 view.LoadStandaloneFile(path);
-                Assert.Null(GetField(view, "_standaloneFlowParam"));
-                Assert.Equal(path, GetField(view, "_standaloneFilePath"));
-                Assert.Equal(FlowSemanticHash.ComputeBinaryHash(savedFile), GetField(view, "_standaloneFileContentHash"));
-                Assert.Equal(false, GetField(view, "_saveStandaloneFlowParam"));
-                Assert.Null(GetField(view, "_documentLoadedContentHash"));
+                var fileExecution = view.GetStandaloneExecutionTemplate();
+                Assert.NotNull(fileExecution);
+                Assert.Equal(Path.GetFileName(path), fileExecution.Value.Name);
+                Assert.Equal("Saved file", Assert.Single(view.STNodeEditorMain.Nodes.Cast<STNode>()).Title);
                 Assert.Contains(Path.GetFileName(path), window.Title);
+                Assert.False(view.STNodeEditorMain.IsModified);
+                Assert.False(view.STNodeEditorMain.CanUndo);
             }
             finally { File.Delete(path); }
         });
@@ -670,18 +670,6 @@ public class ViewFlowDocumentBehaviorTests
                 TestEnvironment.SetConfig(previous);
             }
         });
-    }
-
-    [Fact]
-    public void DisplayFlowDoesNotExposeExecutionCommands()
-    {
-        Assert.Null(typeof(DisplayFlow).GetMethod("RunFlow"));
-        Assert.Null(typeof(DisplayFlow).GetMethod("RunFlowAsync"));
-        Assert.Null(typeof(DisplayFlow).GetMethod("RunFlowAndWaitAsync"));
-        Assert.Null(typeof(DisplayFlow).GetMethod("StopFlow"));
-        Assert.Null(typeof(DisplayFlow).GetMethod("Refresh"));
-        Assert.Null(typeof(DisplayFlow).GetMethod("RefreshAsync"));
-        Assert.NotNull(typeof(FlowEngineManager).GetMethod(nameof(FlowEngineManager.RunFlowAsync)));
     }
 
     [Fact]

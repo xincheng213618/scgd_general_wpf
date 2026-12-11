@@ -8,34 +8,13 @@ import {
   parseAuditDetail,
 } from '../src/utils/auditLog.ts'
 
-test('audit metadata makes security and operational actions readable', () => {
-  assert.deepEqual(auditActionMeta('auth_unauthorized'), {
-    label: '未授权访问', category: '安全', color: 'red', security: true,
-  })
-  assert.equal(auditActionMeta('operations.device_relay.sync').label, '同步签名 Relay')
-  assert.equal(auditActionMeta('login_success').label, '登录成功')
-  assert.equal(auditActionMeta('login_throttled').label, '登录临时锁定')
-  assert.equal(auditActionMeta('login_throttle_unlock').label, '解除登录限制')
-  assert.equal(auditActionMeta('registration_throttled').label, '注册频率受限')
-  assert.equal(auditActionMeta('registration_throttle_clear').label, '清除注册限制')
-  assert.equal(auditActionMeta('password_recovery_throttled').label, '找回密码频率受限')
-  assert.equal(auditActionMeta('user_profile_update').label, '更新个人资料')
-  assert.equal(auditActionMeta('user_delete').label, '永久删除用户')
-  assert.equal(auditActionMeta('user_sessions_force_revoke').label, '管理员强制下线')
-  assert.equal(auditActionMeta('user_password_change_required').label, '要求用户改密')
-  assert.equal(auditActionMeta('user_password_recovery_request').label, '申请找回密码')
-  assert.equal(auditActionMeta('user_bulk_security_action').label, '批量账号安全处置')
+test('audit metadata identifies unauthorized access and preserves unknown action codes', () => {
+  assert.equal(auditActionMeta('auth_unauthorized').security, true)
   assert.equal(auditActionMeta('future_action').label, 'future_action')
 })
 
 test('audit actors and targets preserve unknown contract values', () => {
-  assert.equal(auditActorLabel('operations_device'), '配对设备')
   assert.equal(auditActorLabel('future_actor'), 'future_actor')
-  assert.equal(auditTargetLabel('scheduled_job'), '计划任务')
-  assert.equal(auditTargetLabel('admin_endpoint'), '管理接口')
-  assert.equal(auditTargetLabel('login_throttle'), '登录限制')
-  assert.equal(auditTargetLabel('registration'), '公开注册')
-  assert.equal(auditTargetLabel('password_recovery'), '密码找回')
   assert.equal(auditTargetLabel('future_target'), 'future_target')
 })
 

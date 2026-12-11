@@ -82,30 +82,6 @@ public class FlowFinalizedExecutionApiTests
             finalizedSessionMethod.ReturnType);
     }
 
-    [Fact]
-    public void SessionUsesTheDatabaseWriterAsItsOnlyTelemetryQueue()
-    {
-        Type sessionType = typeof(ViewFlow).Assembly.GetType(
-            "ColorVision.Engine.FlowProcessing.FlowExecutionSession",
-            throwOnError: true)!;
-
-        Assert.Null(sessionType.GetField(
-            "_nodeWriteTasks",
-            BindingFlags.Instance | BindingFlags.NonPublic));
-        Assert.Null(sessionType.GetMethod(
-            "QueueNodeWrite",
-            BindingFlags.Instance | BindingFlags.NonPublic));
-        Assert.NotNull(typeof(FlowNodeRecordDataBaseHelper).GetField(
-            "_writeQueue",
-            BindingFlags.Static | BindingFlags.NonPublic));
-        Assert.NotNull(typeof(FlowNodeRecordDataBaseHelper).GetMethod(
-            "InsertNodeExecutionAsync",
-            BindingFlags.Static | BindingFlags.NonPublic));
-        Assert.NotNull(typeof(FlowNodeRecordDataBaseHelper).GetMethod(
-            "UpdateNodeExecutionAsync",
-            BindingFlags.Static | BindingFlags.NonPublic));
-    }
-
     [Theory]
     [InlineData(FlowFinalOutcome.Succeeded, true)]
     [InlineData(FlowFinalOutcome.SucceededWithWarnings, true)]

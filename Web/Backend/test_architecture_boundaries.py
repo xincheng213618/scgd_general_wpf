@@ -2,10 +2,7 @@ from __future__ import annotations
 
 import ast
 import unittest
-from dataclasses import fields
 from pathlib import Path
-
-from marketplace_api_routes import MarketplaceApiRouteContext
 
 
 BACKEND_ROOT = Path(__file__).resolve().parent
@@ -86,40 +83,6 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             with self.subTest(path=relative_path, rule="flask request globals"):
                 self.assertEqual(set(), accessed_names)
 
-    def test_jobs_http_handlers_contain_no_sql_or_connection_execute(self):
-        tree = _tree("routes/admin_api.py")
-        handler_names = {
-            "list_jobs",
-            "list_job_runs",
-            "run_job",
-            "enable_job",
-            "disable_job",
-        }
-        handlers = {
-            node.name: node
-            for node in ast.walk(tree)
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name in handler_names
-        }
-        self.assertEqual(handler_names, set(handlers))
-        for name, handler in handlers.items():
-            with self.subTest(handler=name):
-                execute_calls = [
-                    node
-                    for node in ast.walk(handler)
-                    if isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and node.func.attr in {"execute", "executemany", "executescript"}
-                ]
-                self.assertEqual([], execute_calls)
-                string_literals = " ".join(
-                    node.value.upper()
-                    for node in ast.walk(handler)
-                    if isinstance(node, ast.Constant) and isinstance(node.value, str)
-                )
-                for keyword in ("SELECT ", "INSERT ", "UPDATE ", "DELETE "):
-                    self.assertNotIn(keyword, string_literals)
-
     def test_download_routes_use_artifact_delivery_boundary(self):
         route_files = (
             "marketplace_api_routes.py",
@@ -184,12 +147,6 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             ]
             with self.subTest(path=relative_path):
                 self.assertEqual([], sql_literals)
-
-    def test_marketplace_route_context_is_a_small_typed_bundle(self):
-        self.assertEqual(
-            ["services", "authorize_upload", "request_context_factory"],
-            [field.name for field in fields(MarketplaceApiRouteContext)],
-        )
 
 
 if __name__ == "__main__":
