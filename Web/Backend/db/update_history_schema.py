@@ -2,6 +2,8 @@
 
 import sqlite3
 
+from db.schema_version import _add_column_if_missing
+
 
 def create_update_history_schema(db: sqlite3.Connection) -> None:
     db.executescript(
@@ -32,6 +34,7 @@ def create_update_history_schema(db: sqlite3.Connection) -> None:
             machine_name    TEXT NOT NULL,
             completed_at    TEXT NOT NULL,
             components_json TEXT NOT NULL,
+            report_ip       TEXT,
             PRIMARY KEY (device_id, operation_id)
         ) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS idx_update_install_device_time
@@ -48,3 +51,4 @@ def create_update_history_schema(db: sqlite3.Connection) -> None:
             ON update_history_submit_rate_limits(window_start);
         """
     )
+    _add_column_if_missing(db, "update_install_history", "report_ip TEXT")

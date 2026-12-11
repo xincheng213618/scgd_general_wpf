@@ -1,5 +1,7 @@
 """Additive schema for the update service's request history."""
 
+from db.schema_version import _add_column_if_missing
+
 
 def create_update_request_schema(db):
     db.execute("""
@@ -15,9 +17,11 @@ def create_update_request_schema(db):
             request_kind TEXT NOT NULL,
             client_version TEXT,
             target_version TEXT,
-            status INTEGER NOT NULL
+            status INTEGER NOT NULL,
+            report_ip TEXT
         )
     """)
+    _add_column_if_missing(db, "update_request_log", "report_ip TEXT")
     db.execute("CREATE INDEX IF NOT EXISTS idx_update_request_day ON update_request_log(day)")
     db.execute("CREATE INDEX IF NOT EXISTS idx_update_request_time ON update_request_log(requested_at DESC, id DESC)")
     for column in ("device_id", "source_hint", "component_type"):

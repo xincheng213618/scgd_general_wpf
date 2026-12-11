@@ -53,6 +53,18 @@ def is_update_device_id(value: object) -> bool:
     return isinstance(value, str) and _DEVICE_KEY.fullmatch(value) is not None
 
 
+def normalize_update_ip(value: object) -> str | None:
+    if not isinstance(value, str) or len(value) > 45 or "%" in value:
+        return None
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return str(address)
+
+
 def submission_source_id(remote_address: str | None, secret: str | bytes) -> str:
     try:
         address = ipaddress.ip_address(remote_address or "")

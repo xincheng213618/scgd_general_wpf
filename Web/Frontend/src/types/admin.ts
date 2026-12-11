@@ -62,12 +62,14 @@ export interface DeviceReportedAppVersion {
   previousVersion: string | null
   firstReportedAt: string
   lastReportedAt: string
+  reportIp: string | null
 }
 
 export interface DeviceInstalledUpdate {
   kind: 'installed'
   operationId: string
   completedAt: string
+  reportIp: string | null
   components: Pick<DeviceUpdateHistoryItem, 'componentType' | 'componentId' | 'fromVersion' | 'toVersion'>[]
 }
 

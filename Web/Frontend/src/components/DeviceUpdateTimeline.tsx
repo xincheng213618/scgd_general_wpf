@@ -10,6 +10,14 @@ function transition(from: string | null, to: string) {
   return from === to ? `重新安装 ${to}` : `${from} → ${to}`
 }
 
+function UpdateSourceIp({ item }: { item: DeviceUpdateTimelineItem }) {
+  return (
+    <Typography.Text type="secondary">
+      {item.kind === 'installed' ? '回执来源 IP' : '运行上报 IP'} {item.reportIp ?? '未记录'}
+    </Typography.Text>
+  )
+}
+
 function InstalledComponents({ app, plugins }: { app?: InstalledComponent; plugins: InstalledComponent[] }) {
   return (
     <Flex vertical gap={12}>
@@ -40,6 +48,7 @@ export function DeviceUpdateTimeline({ items }: { items: DeviceUpdateTimelineIte
             <Typography.Text type="secondary">最早已知运行版本</Typography.Text>
             <Typography.Text strong>{item.version}</Typography.Text>
             <Typography.Text type="secondary"><time dateTime={item.firstReportedAt}>{formatDeviceUpdateTime(item.firstReportedAt)}</time></Typography.Text>
+            <UpdateSourceIp item={item} />
           </Flex>
         )
 
@@ -64,6 +73,7 @@ export function DeviceUpdateTimeline({ items }: { items: DeviceUpdateTimelineIte
                   <Flex align="baseline" gap={8} wrap>
                     <Tag color={installed ? 'green' : undefined} style={{ marginInlineEnd: 0 }}>{installed ? '安装完成' : '已上报运行'}</Tag>
                     <Typography.Text type="secondary"><time dateTime={time}>{formatDeviceUpdateTime(time)}</time></Typography.Text>
+                    <UpdateSourceIp item={item} />
                   </Flex>
                 </Flex>
               ),

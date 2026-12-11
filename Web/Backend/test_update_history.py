@@ -80,12 +80,13 @@ class UpdateHistoryTests(unittest.TestCase):
             headers={"X-Update-Device-Key": key, **(headers or {})},
         )
 
-    def submit_install(self, operation_id, *components, key=DEVICE_KEY, machine="UNIT-PC", **extra):
+    def submit_install(self, operation_id, *components, key=DEVICE_KEY, machine="UNIT-PC", address="127.0.0.1",
+                       headers=None, **extra):
         return self.client.post(
             UPDATE_HISTORY_PATH,
             json={"machineName": machine, "kind": "installed", "operationId": operation_id,
                   "components": list(components), **extra},
-            headers={"X-Update-Device-Key": key},
+            headers={"X-Update-Device-Key": key, **(headers or {})}, environ_base={"REMOTE_ADDR": address},
         )
 
     def query(self, path=ADMIN_PATH, **query_string):
@@ -96,11 +97,11 @@ class UpdateHistoryTests(unittest.TestCase):
 
     def record_request(
         self, device_id, requested_at, *, machine=None, component="app", client_version=None, source_hint=None,
-        kind="check", status=200,
+        kind="check", status=200, report_ip=None,
     ):
         event = UpdateRequestEvent(
             requested_at, requested_at[:10], source_hint, device_id, machine, component,
-            "ColorVision" if component == "app" else "Fixture.Plugin", kind, client_version, "9.8.7", status,
+            "ColorVision" if component == "app" else "Fixture.Plugin", kind, client_version, "9.8.7", status, report_ip,
         )
         with closing(self.ctx.get_db()) as db, db:
             write_update_request(db, event)
@@ -188,6 +189,7 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(first["total"], 2)
         self.assertEqual(first["items"], [{
             "kind": "installed", "operationId": operation, "completedAt": "2026-12-10T04:00:01.1234567Z",
+            "reportIp": "127.0.0.1",
             "components": [
                 {"componentType": "app", "componentId": "ColorVision", "fromVersion": "1.4.18.79",
                  "toVersion": "1.4.18.80"},
@@ -201,6 +203,22 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(summary["machineName"], "INSTALL-PC")
         self.assertEqual((summary["downloadCount"], summary["requestCount"]), (0, 0))
         self.assertEqual(self.query(DEVICES_PATH, machine="INSTALL-PC", machineMatch="exact")["total"], 2)
+
+    def test_install_records_only_first_server_observed_report_source(self):
+        operation = str(uuid4())
+        event = self.event()
+        first = self.submit_install(
+            operation, event, address="::ffff:198.51.100.42", deviceIp="192.0.2.3",
+            reportIp="203.0.113.8", headers={"X-Forwarded-For": "203.0.113.9", "Forwarded": "for=203.0.113.9"},
+        )
+        self.assertEqual(first.status_code, 200)
+        retry = self.submit_install(operation, event, address="2001:db8::5", deviceIp="192.0.2.4")
+        self.assertEqual(retry.status_code, 200)
+        device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+        [row] = self.query(view="timeline", machine=device_id)["items"]
+        self.assertEqual(row["reportIp"], "198.51.100.42")
+        self.assertNotIn("deviceIp", row)
+        self.assertNotIn("reportIp", self.query(DEVICES_PATH, machine=device_id)["items"][0])
 
     def test_installed_report_validation_and_history_permissions(self):
         operation = str(uuid4())
@@ -241,24 +259,24 @@ class UpdateHistoryTests(unittest.TestCase):
         device_id = "a" * 64
         for at, version, details in (
             ("01:08:00", "1.4.18.108", {}),
-            ("01:39:00", "1.4.18.108", {"status": 304}),
+            ("01:39:00", "1.4.18.108", {"status": 304, "report_ip": "192.0.2.42"}),
             ("02:01:00", "1.4.18.109", {"component": "plugin"}),
             ("02:02:00", "1.4.18.109", {"kind": "full"}),
             ("02:03:00", "1.4.18.109", {"status": 500}),
             ("02:04:00", None, {}),
-            ("10:23:00", "1.4.18.110", {}),
-            ("10:25:00", "1.4.18.110", {"status": 304}),
+            ("10:23:00", "1.4.18.110", {"report_ip": "198.51.100.50"}),
+            ("10:25:00", "1.4.18.110", {"status": 304, "report_ip": "198.51.100.51"}),
             ("10:25:00", "1.4.18.108", {}),
         ):
             self.record_request(device_id, f"2026-12-11T{at}+00:00", client_version=version, **details)
         self.record_request("b" * 64, "2026-12-11T02:00:00+00:00", client_version="1.4.18.109")
         params = {"machine": device_id.upper(), "view": "timeline", "pageSize": 1}
         expected = (
-            ("1.4.18.108", "1.4.18.110", "10:25:00", "10:25:00"),
-            ("1.4.18.110", "1.4.18.108", "10:23:00", "10:25:00"),
-            ("1.4.18.108", None, "01:08:00", "01:39:00"),
+            ("1.4.18.108", "1.4.18.110", "10:25:00", "10:25:00", None),
+            ("1.4.18.110", "1.4.18.108", "10:23:00", "10:25:00", "198.51.100.50"),
+            ("1.4.18.108", None, "01:08:00", "01:39:00", None),
         )
-        for page, (version, previous, first, last) in enumerate(expected, start=1):
+        for page, (version, previous, first, last, report_ip) in enumerate(expected, start=1):
             with self.subTest(page=page):
                 result = self.query(**params, page=page)
                 self.assertEqual(result["total"], 3)
@@ -266,6 +284,7 @@ class UpdateHistoryTests(unittest.TestCase):
                 self.assertEqual((item["kind"], item["version"], item["previousVersion"]), ("observed", version, previous))
                 self.assertEqual(item["firstReportedAt"], f"2026-12-11T{first}+00:00")
                 self.assertEqual(item["lastReportedAt"], f"2026-12-11T{last}+00:00")
+                self.assertEqual(item["reportIp"], report_ip)
 
     def test_timeline_collapses_only_matching_installs_before_runtime_observation(self):
         device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
@@ -658,16 +677,26 @@ class UpdateHistoryTests(unittest.TestCase):
 
     def test_existing_v31_database_bootstraps_tables_without_inventing_receipts(self):
         cache = self.ctx.cache
+        device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+        self.assertEqual(self.submit_install(str(uuid4()), self.event()).status_code, 200)
+        self.record_request(device_id, "2026-12-10T01:08:00+00:00", client_version="1.4.18.79", report_ip="198.51.100.1")
         with closing(self.ctx.get_db()) as db, db:
             self.assertEqual(read_schema_version(db), 31)
             db.execute("DROP TABLE update_history")
             db.execute("DROP TABLE update_history_submit_rate_limits")
+            db.execute("ALTER TABLE update_install_history DROP COLUMN report_ip")
+            db.execute("ALTER TABLE update_request_log DROP COLUMN report_ip")
             db.execute("INSERT INTO download_log (plugin_id, version) VALUES ('legacy', '1.2.3')")
         cache.init_db()
         self.assertEqual(self.query()["total"], 0)
         self.assertEqual(self.submit(self.event()).status_code, 200)
         cache.init_db()
         self.assertEqual(self.query()["total"], 1)
+        installed, observed = self.query(view="timeline", machine=device_id)["items"]
+        self.assertEqual(installed["kind"], "installed")
+        self.assertIsNone(installed["reportIp"])
+        self.assertEqual(observed["kind"], "observed")
+        self.assertIsNone(observed["reportIp"])
         with closing(self.ctx.get_db()) as db:
             self.assertEqual(read_schema_version(db), 31)
             self.assertEqual(db.execute("SELECT plugin_id FROM download_log").fetchone()[0], "legacy")

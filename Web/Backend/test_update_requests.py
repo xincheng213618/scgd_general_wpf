@@ -34,14 +34,15 @@ class UpdateRequestTests(unittest.TestCase):
         )["items"]
 
     def test_old_and_named_version_checks_and_package_requests(self):
-        address = "198.51.100.42"
-        env = {"REMOTE_ADDR": address}
+        address = "2001:db8::42"
+        env = {"REMOTE_ADDR": "2001:0DB8:0:0:0:0:0:42"}
         first = self.client.get("/api/app/latest-version", environ_base=env)
         self.assertEqual(first.json, {"version": "1.2.3.4"})
         device = "a" * 64
         name = "工位_03"
         headers = {"If-None-Match": first.headers["ETag"], "X-Update-Machine": quote(name),
-                   "X-Update-Device-Id": device, "X-Client-Version": "1.0.0.7"}
+                   "X-Update-Device-Id": device, "X-Client-Version": "1.0.0.7",
+                   "X-Forwarded-For": "203.0.113.200"}
         self.assertEqual(self.client.get("/api/app/latest-version", headers=headers, environ_base=env).status_code, 304)
         with self.client.get("/api/app/updates/1.2.3.4/download", environ_base=env, headers={"Range": "bytes=0-0"}) as download:
             self.assertEqual(download.status_code, 206)
@@ -58,8 +59,10 @@ class UpdateRequestTests(unittest.TestCase):
         self.assertEqual(self.rows(machine=device)[0]["fromVersion"], "1.0.0.7")
         self.assertEqual(len(self.rows(machine=result[0]["sourceHint"])), 3)
         self.assertEqual(self.rows(machine="%"), [])
+        self.assertTrue(all("reportIp" not in row for row in result))
         with closing(self.cache.get_read_db()) as db:
-            self.assertNotIn(address, repr([tuple(row) for row in db.execute("SELECT * FROM update_request_log")]))
+            self.assertEqual([row[0] for row in db.execute("SELECT report_ip FROM update_request_log ORDER BY id")],
+                             [None, address, None])
             self.assertEqual(db.execute("SELECT count(*) FROM update_history").fetchone()[0], 0)
 
     def test_disabled_collection_does_not_change_the_update_response(self):

@@ -7,7 +7,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from db.repositories.update_history import SqliteUpdateHistoryRepository, UpdateHistoryConflict
 from services.update_history import (
-    InstalledUpdateSubmission, parse_installed_update_submission, parse_update_submission,
+    InstalledUpdateSubmission, normalize_update_ip, parse_installed_update_submission, parse_update_submission,
     submission_source_id, update_device_id,
 )
 
@@ -58,7 +58,7 @@ def register_update_history_routes(app, ctx):
             return jsonify({"error": str(exc), "code": "invalid_update_history"}), 400
         try:
             if isinstance(submission, InstalledUpdateSubmission):
-                history.submit_install(device_id, submission)
+                history.submit_install(device_id, submission, report_ip=normalize_update_ip(request.remote_addr))
             else:
                 history.submit(device_id, submission)
         except UpdateHistoryConflict:

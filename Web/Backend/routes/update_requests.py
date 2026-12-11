@@ -8,7 +8,7 @@ from flask import g, request
 
 from db.repositories.update_requests import UpdateRequestEvent
 from services.access_analytics import analytics_calendar_day, daily_visitor_key, reporting_utc_offset_minutes
-from services.update_history import MAX_MACHINE_LENGTH, is_update_device_id
+from services.update_history import MAX_MACHINE_LENGTH, is_update_device_id, normalize_update_ip
 
 _VERSION = r"[0-9]+(?:\.[0-9]+)*"
 _ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
@@ -104,9 +104,14 @@ def register_update_request_tracking(app, ctx):
             if secret and request.remote_addr:
                 source = daily_visitor_key(secret_key=secret, day=day, remote_addr="update:" + request.remote_addr)
             device, name = _device_fields()
+            client_version = _version(request.headers.get("X-Client-Version"))
+            status = response.status_code
+            report_ip = None
+            if device and client_version and component == "app" and kind == "check" and (200 <= status < 300 or status == 304):
+                report_ip = normalize_update_ip(request.remote_addr)
             event = UpdateRequestEvent(
                 now.isoformat(), day, source, device, name, component, component_id, kind,
-                _version(request.headers.get("X-Client-Version")), target_version, response.status_code,
+                client_version, target_version, status, report_ip,
             )
             ctx.access_recorder.submit(event, db_path=ctx.active_db_path, synchronous=bool(app.testing))
         except Exception:

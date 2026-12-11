@@ -27,7 +27,10 @@ def _install_item(row: sqlite3.Row) -> dict:
     components = json.loads(row["components_json"])
     for component in components:
         del component["eventId"]
-    return {"operationId": row["operationId"], "completedAt": row["completedAt"], "components": components}
+    return {
+        "operationId": row["operationId"], "completedAt": row["completedAt"], "components": components,
+        "reportIp": row["report_ip"],
+    }
 
 
 def _timeline_observations(db: sqlite3.Connection, device_id: str, before: str | None):
@@ -104,7 +107,7 @@ class SqliteUpdateHistoryRepository:
                 if tuple(previous) != event:
                     raise UpdateHistoryConflict()
 
-    def submit_install(self, device_id: str, submission: InstalledUpdateSubmission) -> None:
+    def submit_install(self, device_id: str, submission: InstalledUpdateSubmission, *, report_ip: str | None) -> None:
         components = [
             {"eventId": part.event_id, "componentType": part.component_type, "componentId": part.component_id,
              "fromVersion": part.from_version, "toVersion": part.to_version}
@@ -113,10 +116,11 @@ class SqliteUpdateHistoryRepository:
         payload = json.dumps(components, ensure_ascii=False, separators=(",", ":"))
         with closing(self._connection_factory()) as db, db:
             inserted = db.execute(
-                """INSERT INTO update_install_history (device_id, operation_id, machine_name, completed_at, components_json)
-                   VALUES (?, ?, ?, ?, ?)
+                """INSERT INTO update_install_history
+                       (device_id, operation_id, machine_name, completed_at, components_json, report_ip)
+                   VALUES (?, ?, ?, ?, ?, ?)
                    ON CONFLICT(device_id, operation_id) DO NOTHING""",
-                (device_id, submission.operation_id, submission.machine_name, submission.completed_at, payload),
+                (device_id, submission.operation_id, submission.machine_name, submission.completed_at, payload, report_ip),
             )
             if inserted.rowcount:
                 return
@@ -125,6 +129,7 @@ class SqliteUpdateHistoryRepository:
                    WHERE device_id = ? AND operation_id = ?""",
                 (device_id, submission.operation_id),
             ).fetchone()
+            # Retrying from another network must preserve the first report source IP.
             if tuple(previous) != (submission.completed_at, payload):
                 raise UpdateHistoryConflict()
 
@@ -140,7 +145,7 @@ class SqliteUpdateHistoryRepository:
         with closing(self._connection_factory()) as db:
             db.execute("BEGIN")
             rows = db.execute(
-                f"""SELECT operation_id AS operationId, completed_at AS completedAt, components_json
+                f"""SELECT operation_id AS operationId, completed_at AS completedAt, components_json, report_ip
                     FROM update_install_history {where}
                     ORDER BY completed_at DESC, operation_id DESC""",
                 parameters,
