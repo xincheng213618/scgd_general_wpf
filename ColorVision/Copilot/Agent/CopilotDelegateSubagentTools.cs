@@ -539,36 +539,10 @@ namespace ColorVision.Copilot
         }
     }
 
-    public sealed class CopilotDelegateExploreTool : CopilotDelegateSubagentTool
-    {
-        public CopilotDelegateExploreTool()
-            : this(new CopilotSubagentRunner())
-        {
-        }
-
-        public CopilotDelegateExploreTool(ICopilotSubagentRunner runner)
-            : base(CopilotSubagentRoleCatalog.Default.GetRequired(CopilotSubagentRoleCatalog.ExploreRoleId), runner)
-        {
-        }
-    }
-
-    public sealed class CopilotDelegateScoutTool : CopilotDelegateSubagentTool
-    {
-        public CopilotDelegateScoutTool()
-            : this(new CopilotSubagentRunner())
-        {
-        }
-
-        public CopilotDelegateScoutTool(ICopilotSubagentRunner runner)
-            : base(CopilotSubagentRoleCatalog.Default.GetRequired(CopilotSubagentRoleCatalog.ScoutRoleId), runner)
-        {
-        }
-    }
-
     internal sealed class CopilotRegisteredSubagentTool : CopilotDelegateSubagentTool
     {
-        public CopilotRegisteredSubagentTool(CopilotSubagentRoleDescriptor role)
-            : base(role, new CopilotSubagentRunner())
+        public CopilotRegisteredSubagentTool(CopilotSubagentRoleDescriptor role, ICopilotSubagentRunner runner)
+            : base(role, runner)
         {
         }
     }

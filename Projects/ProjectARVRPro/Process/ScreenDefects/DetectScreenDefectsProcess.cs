@@ -14,9 +14,6 @@ namespace ProjectARVRPro.Process.ScreenDefects
 {
     public sealed class DetectScreenDefectsProcess : ProcessBase<DetectScreenDefectsProcessConfig>
     {
-        internal Func<int, List<AlgResultMasterModel>>? ReadMasters { get; init; }
-        internal Func<int, List<DetailCommonModel>?>? ReadDetails { get; init; }
-
         public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
@@ -152,7 +149,7 @@ namespace ProjectARVRPro.Process.ScreenDefects
 
         private ScreenDefectsData LoadLatestResult(IProcessExecutionContext ctx)
         {
-            var master = (ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults())
+            var master = ctx.ReadMasterResults()
                 .Where(master => master.ImgFileType == ViewResultAlgType.ARVR_DetectScreenDefects && ShouldParse(master))
                 .MaxBy(master => master.Id)
                 ?? throw new InvalidDataException($"批次 {ctx.Batch.Id} 缺少匹配的屏幕缺陷检测结果。");
@@ -163,7 +160,7 @@ namespace ProjectARVRPro.Process.ScreenDefects
             if (master.ResultCode is int resultCode && resultCode != 0)
                 throw new InvalidDataException($"屏幕缺陷检测结果 {master.Id} 执行失败，ResultCode={resultCode}。");
 
-            var details = (ReadDetails != null ? ReadDetails(master.Id) : ctx.TryReadDetails(DeatilCommonDao.Instance, master.Id))
+            var details = ctx.TryReadDetails(DeatilCommonDao.Instance, master.Id)
                 ?? throw new InvalidDataException($"无法读取屏幕缺陷检测结果 {master.Id} 的明细。");
             var detail = details.MaxBy(detail => detail.Id)
                 ?? throw new InvalidDataException($"屏幕缺陷检测结果 {master.Id} 缺少明细。");

@@ -46,9 +46,6 @@ namespace ProjectARVRPro.Process.MTF.MTF07
         where TTestResult : class, IMTF07TestResult
         where TViewResult : TTestResult, IMTF07ViewTestResult, new()
     {
-        internal Func<int, List<AlgResultMasterModel>>? ReadMasters { get; init; }
-        internal Func<int, List<DetailCommonModel>>? ReadDetails { get; init; }
-
         protected abstract void WriteObjectiveResult(ObjectiveTestResult destination, string key, TTestResult result);
         protected virtual IDictionary<string, TTestResult>? GetObjectiveResults(ObjectiveTestResult destination) => null;
 
@@ -70,10 +67,10 @@ namespace ProjectARVRPro.Process.MTF.MTF07
                 if (images.Count > 0)
                     ctx.Result.FileName = images[0].FileUrl;
 
-                foreach (var master in (ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults())
+                foreach (var master in ctx.ReadMasterResults()
                     .Where(item => item.ImgFileType == ViewResultAlgType.MTF && item.version == "2.0"))
                 {
-                    var details = ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
+                    var details = ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
                     if (master.ResultCode is int code && code != 0)
                     {
                         if (details.Any(ContainsConfiguredPoint))

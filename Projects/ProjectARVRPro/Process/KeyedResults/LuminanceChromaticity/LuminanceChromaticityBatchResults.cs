@@ -1,6 +1,5 @@
 using ColorVision.Database;
 using ColorVision.Engine;
-using ColorVision.Engine.Services.Results.LightArea;
 using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.Jsons.PoiAnalysis;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
@@ -14,7 +13,7 @@ using System.IO;
 
 namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 
-internal sealed class LuminanceChromaticityBatchResults
+internal static class LuminanceChromaticityBatchResults
 {
     private static readonly string[] CenterFields =
     [
@@ -22,18 +21,13 @@ internal sealed class LuminanceChromaticityBatchResults
         nameof(POIResultDataCIExyuv.u), nameof(POIResultDataCIExyuv.v), nameof(POIResultDataCIExyuv.CCT),
     ];
 
-    internal Func<int, List<AlgResultMasterModel>>? ReadMasters { get; init; }
-    internal Func<int, List<PoiPointResultModel>>? ReadPoints { get; init; }
-    internal Func<int, List<DetailCommonModel>>? ReadDetails { get; init; }
-    internal Func<int, List<AlgResultLightAreaModel>>? ReadLightAreas { get; init; }
-
-    internal List<PoiPointResultModel> ReadPoiRecord(IProcessExecutionContext context, AlgResultMasterModel master)
+    internal static List<PoiPointResultModel> ReadPoiRecord(IProcessExecutionContext context, AlgResultMasterModel master)
     {
         RequireSuccessfulRecord(master, "亮色度 POI");
-        return ReadPoints?.Invoke(master.Id) ?? context.ReadDetails(PoiPointResultDao.Instance, master.Id);
+        return context.ReadDetails(PoiPointResultDao.Instance, master.Id);
     }
 
-    internal (bool IsLuminance, double Value)? ReadUniformityRecord(IProcessExecutionContext context, AlgResultMasterModel master,
+    internal static (bool IsLuminance, double Value)? ReadUniformityRecord(IProcessExecutionContext context, AlgResultMasterModel master,
         string luminanceName, string colorName)
     {
         bool isLuminance = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, luminanceName);
@@ -44,7 +38,7 @@ internal sealed class LuminanceChromaticityBatchResults
 
         string metric = isLuminance ? "亮度均匀性" : "色度均匀性";
         RequireSuccessfulRecord(master, metric);
-        var details = ReadDetails?.Invoke(master.Id) ?? context.ReadDetails(DeatilCommonDao.Instance, master.Id);
+        var details = context.ReadDetails(DeatilCommonDao.Instance, master.Id);
         if (details.Count != 1)
             throw new InvalidDataException($"{metric}记录 {master.Id} 需要一条结果明细，实际 {details.Count} 条。");
 

@@ -26,9 +26,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         internal static LocalCalibrationRoi FromCameraConfig(PhyCameraCfg? config)
             => config == null ? default : new(config.PointX, config.PointY, config.Width, config.Height);
 
-        internal static LocalCalibrationRoi ResolveForFrame(LocalFrameMetadata metadata, PhyCameraCfg? cameraConfig)
-            => ResolveForFrame(metadata, FromCameraConfig(cameraConfig));
-
         internal static LocalCalibrationRoi ResolveForFrame(LocalFrameMetadata metadata, LocalCalibrationRoi fallbackRoi)
             => metadata.Acquisition?.SensorRoi is ImageSensorRoi captured
                 ? new LocalCalibrationRoi(captured.X, captured.Y, captured.Width, captured.Height).ForImage(metadata.Width, metadata.Height)

@@ -25,7 +25,9 @@ public sealed class BlackLuminanceProcessTests
     [InlineData("Ldark")]
     public async Task BlackLuminanceUsesMeasuredZeroAndJudgesEachRecipeWithoutFofo(string? failingItem)
     {
-        var process = CreateProcess(
+        using var batch = new BlackLuminanceBatch();
+        var process = new BlackLuminanceProcess();
+        var context = batch.CreateContext(
             (ViewResultAlgType.POI_XYZ, 0, [Point("P1", """{"Y":0,"y":0.35}""")]),
             (ViewResultAlgType.POI_Y, null,
             [
@@ -48,7 +50,6 @@ public sealed class BlackLuminanceProcessTests
         recipe.Ldark.Fix = 2;
         recipe.Ldark.B = 0.03125;
         recipe.Ldark.Max = failingItem == "Ldark" ? 0.125 : 0.15625;
-        var context = CreateContext();
 
         Assert.True(await process.Execute(context), context.Result.Msg);
         Assert.Equal(failingItem == null, context.Result.Result);
@@ -119,10 +120,11 @@ public sealed class BlackLuminanceProcessTests
     [InlineData(null, """{"Y":"NaN"}""")]
     public async Task FailedOrUnmeasuredPoiClearsOnlyItsOwnOutput(int? status, string payload)
     {
-        var process = CreateProcess(
+        using var batch = new BlackLuminanceBatch();
+        var process = new BlackLuminanceProcess();
+        var context = batch.CreateContext(
             (ViewResultAlgType.POI_XYZ, 0, [Point("valid", """{"Y":0.125}""")]),
             (ViewResultAlgType.POI_XYZ, status, [Point("invalid", payload)]));
-        var context = CreateContext();
         var black = new BlackTestResult { FOFOContrast = new ObjectiveTestItem { Value = 204800 } };
         var white = new W255TestResult();
         context.ObjectiveTestResult.BlackTestResult = black;
@@ -175,26 +177,36 @@ public sealed class BlackLuminanceProcessTests
         }
     }
 
-    private static BlackLuminanceProcess CreateProcess(params (ViewResultAlgType Type, int? Status, PoiPointResultModel[] Points)[] records) => new()
+    private sealed class BlackLuminanceBatch : IDisposable
     {
-        BatchResults = new()
-        {
-            ReadMasters = _ => records.Select((record, index) => new AlgResultMasterModel
-            {
-                Id = index + 1,
-                ImgFileType = record.Type,
-                ResultCode = record.Status,
-            }).ToList(),
-            ReadPoints = id => records[id - 1].Points.ToList(),
-        },
-    };
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-black-luminance-batch-");
 
-    private static IProcessExecutionContext CreateContext() => new(_ => [])
-    {
-        Batch = new MeasureBatchModel { Id = 1 },
-        Result = new ProjectARVRReuslt { Result = true },
-        ObjectiveTestResult = new ObjectiveTestResult(),
-    };
+        internal IProcessExecutionContext CreateContext(
+            params (ViewResultAlgType Type, int? Status, PoiPointResultModel[] Points)[] records)
+        {
+            var masters = new List<AlgResultMasterModel>();
+            var points = new List<PoiPointResultModel>();
+            foreach (var record in records)
+            {
+                int id = masters.Count + 1;
+                masters.Add(new AlgResultMasterModel { Id = id, ImgFileType = record.Type, ResultCode = record.Status });
+                foreach (PoiPointResultModel point in record.Points)
+                {
+                    point.Pid = id;
+                    points.Add(point);
+                }
+            }
+
+            return new IProcessExecutionContext(ScopedProcessBatch.Create(directory, 1, masters, points: points))
+            {
+                Batch = new MeasureBatchModel { Id = 1 },
+                Result = new ProjectARVRReuslt { Result = true },
+                ObjectiveTestResult = new ObjectiveTestResult(),
+            };
+        }
+
+        public void Dispose() => ScopedProcessBatch.Delete(directory);
+    }
 
     private static PoiPointResultModel Point(string name, string payload) => new() { PoiName = name, Value = payload };
 }

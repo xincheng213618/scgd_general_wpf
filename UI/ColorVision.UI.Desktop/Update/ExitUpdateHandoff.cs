@@ -64,11 +64,6 @@ namespace ColorVision.Update
             TryDeferLaunchForActiveUpdate(programDirectory, Environment.GetEnvironmentVariable(LaunchTokenEnvironmentVariable),
                 stateRootOverride: null, requestReopen);
 
-        public static bool TryDeferLaunchForActiveUpdate(
-            string programDirectory,
-            string? launchToken,
-            string? stateRootOverride) => TryDeferLaunchForActiveUpdate(programDirectory, launchToken, stateRootOverride, requestReopen: true);
-
         internal static bool TryDeferLaunchForActiveUpdate(
             string programDirectory,
             string? launchToken,

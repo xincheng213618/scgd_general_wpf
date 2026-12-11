@@ -33,7 +33,9 @@ namespace ColorVision.UI.Tests
                     "ColorVision.exe",
                     Environment.ProcessId,
                     handoffState,
-                    restartArguments: null);
+                    manifestPluginIds: [],
+                    restartArguments: null,
+                    legacyStageDirectory: Path.Combine(_tempDirectory, "LegacyOverlay"));
             }
             finally
             {
@@ -42,7 +44,7 @@ namespace ColorVision.UI.Tests
 
             string batch = File.ReadAllText(batchFilePath, Encoding.GetEncoding(936));
 
-            Assert.Contains("robocopy \"%STAGE%\" \"%TARGET%\" *.* /E ", batch, StringComparison.Ordinal);
+            Assert.Contains("robocopy \"%STAGE%\" \"%LEGACY_TARGET%\" *.* /E ", batch, StringComparison.Ordinal);
             Assert.Contains("setlocal DisableDelayedExpansion", batch, StringComparison.Ordinal);
             Assert.Contains(PluginUpdater.EscapeForBatchValue(baseDirectory), batch, StringComparison.Ordinal);
             Assert.Contains("^>nul ^& rd /s /q \"%UPDATE_ROOT%\" 2^>nul", batch, StringComparison.Ordinal);
@@ -176,12 +178,9 @@ namespace ColorVision.UI.Tests
             string packagePath = CreatePluginPackage("RootPackage", "third.party", wrapped: false);
             string stagingRoot = Path.Combine(_tempDirectory, "Stage", "Plugins");
 
-            string? pluginId = PluginUpdater.StagePluginPackage(
-                packagePath,
-                stagingRoot,
-                Path.Combine(_tempDirectory, "Extract"));
+            PluginPackageStagingPlan plan = StagePackages([packagePath], stagingRoot);
 
-            Assert.Equal("third.party", pluginId);
+            Assert.Equal(["third.party"], plan.ManifestPluginIds);
             Assert.True(File.Exists(Path.Combine(stagingRoot, "third.party", "manifest.json")));
             Assert.True(File.Exists(Path.Combine(stagingRoot, "third.party", "ThirdParty.dll")));
         }
@@ -192,18 +191,15 @@ namespace ColorVision.UI.Tests
             string packagePath = CreatePluginPackage("DifferentAssemblyName", "third.party", wrapped: true);
             string stagingRoot = Path.Combine(_tempDirectory, "Stage", "Plugins");
 
-            string? pluginId = PluginUpdater.StagePluginPackage(
-                packagePath,
-                stagingRoot,
-                Path.Combine(_tempDirectory, "Extract"));
+            PluginPackageStagingPlan plan = StagePackages([packagePath], stagingRoot);
 
-            Assert.Equal("third.party", pluginId);
+            Assert.Equal(["third.party"], plan.ManifestPluginIds);
             Assert.True(File.Exists(Path.Combine(stagingRoot, "third.party", "manifest.json")));
             Assert.False(Directory.Exists(Path.Combine(stagingRoot, "DifferentAssemblyName")));
         }
 
         [Fact]
-        public void BatchStagingOverlaysPluginAlreadyStagedByApplicationPackage()
+        public void BatchStagingOverlaysAnExistingManifestStage()
         {
             string packagePath = CreatePluginPackage("MarketplacePackage", "third.party", wrapped: false);
             string stagingRoot = Path.Combine(_tempDirectory, "Stage", "Plugins");
@@ -212,12 +208,9 @@ namespace ColorVision.UI.Tests
             File.WriteAllText(Path.Combine(existingPluginDirectory, "HostOnly.dll"), "host");
             File.WriteAllText(Path.Combine(existingPluginDirectory, "ThirdParty.dll"), "old");
 
-            int stagedCount = PluginUpdater.StagePluginPackages(
-                new[] { packagePath },
-                stagingRoot,
-                Path.Combine(_tempDirectory, "Extract"));
+            PluginPackageStagingPlan plan = StagePackages([packagePath], stagingRoot);
 
-            Assert.Equal(1, stagedCount);
+            Assert.Equal(["third.party"], plan.ManifestPluginIds);
             Assert.Equal("host", File.ReadAllText(Path.Combine(existingPluginDirectory, "HostOnly.dll")));
             Assert.Equal("test", File.ReadAllText(Path.Combine(existingPluginDirectory, "ThirdParty.dll")));
             Assert.True(File.Exists(Path.Combine(existingPluginDirectory, "manifest.json")));
@@ -229,10 +222,8 @@ namespace ColorVision.UI.Tests
             string firstPackage = CreatePluginPackage("First", "third.party", wrapped: false);
             string secondPackage = CreatePluginPackage("Second", "third.party", wrapped: true);
 
-            Assert.Throws<InvalidDataException>(() => PluginUpdater.StagePluginPackages(
-                new[] { firstPackage, secondPackage },
-                Path.Combine(_tempDirectory, "Stage", "Plugins"),
-                Path.Combine(_tempDirectory, "Extract")));
+            Assert.Throws<InvalidDataException>(() => StagePackages(
+                [firstPackage, secondPackage], Path.Combine(_tempDirectory, "Stage", "Plugins")));
         }
 
         [Fact]
@@ -275,8 +266,10 @@ namespace ColorVision.UI.Tests
             File.WriteAllText(Path.Combine(manifestDirectory, "HostOnly.dll"), "host");
             File.WriteAllText(Path.Combine(legacyDirectory, "Legacy.dll"), "legacy");
 
-            IReadOnlyList<string> pluginIds = PluginUpdater.PrepareManifestPluginDirectoriesForTransaction(
+            IReadOnlyList<string> pluginIds = PluginUpdater.PrepareCombinedManifestPluginDirectoriesForTransaction(
                 pluginsStage,
+                Path.Combine(_tempDirectory, "Combined", "PackageStage"),
+                Path.Combine(_tempDirectory, "CombinedInstall", "Plugins"),
                 transactionStage);
 
             Assert.Equal(["third.party"], pluginIds);
@@ -293,8 +286,10 @@ namespace ColorVision.UI.Tests
             Directory.CreateDirectory(manifestDirectory);
             File.WriteAllText(Path.Combine(manifestDirectory, "manifest.json"), "{\"id\":\"other.name\"}");
 
-            Assert.Throws<InvalidDataException>(() => PluginUpdater.PrepareManifestPluginDirectoriesForTransaction(
+            Assert.Throws<InvalidDataException>(() => PluginUpdater.PrepareCombinedManifestPluginDirectoriesForTransaction(
                 pluginsStage,
+                Path.Combine(_tempDirectory, "Mismatched", "PackageStage"),
+                Path.Combine(_tempDirectory, "MismatchedInstall", "Plugins"),
                 Path.Combine(_tempDirectory, "Mismatched", "ManifestPlugins")));
             Assert.True(Directory.Exists(manifestDirectory));
         }
@@ -372,10 +367,8 @@ namespace ColorVision.UI.Tests
             }
 
             Assert.False(PluginUpdater.IsPluginPackageFileReady(packagePath));
-            Assert.Throws<InvalidDataException>(() => PluginUpdater.StagePluginPackages(
-                new[] { packagePath },
-                Path.Combine(_tempDirectory, "Stage", "Plugins"),
-                Path.Combine(_tempDirectory, "Extract")));
+            Assert.Throws<InvalidDataException>(() => StagePackages(
+                [packagePath], Path.Combine(_tempDirectory, "Stage", "Plugins")));
         }
 
         [Fact]
@@ -406,11 +399,13 @@ namespace ColorVision.UI.Tests
         {
             string packagePath = CreatePluginPackage("Unsafe", "../Other", wrapped: false);
 
-            Assert.Throws<InvalidDataException>(() => PluginUpdater.StagePluginPackage(
-                packagePath,
-                Path.Combine(_tempDirectory, "Stage", "Plugins"),
-                Path.Combine(_tempDirectory, "Extract")));
+            Assert.Throws<InvalidDataException>(() => StagePackages(
+                [packagePath], Path.Combine(_tempDirectory, "Stage", "Plugins")));
         }
+
+        private PluginPackageStagingPlan StagePackages(IEnumerable<string> packagePaths, string manifestStagingRoot) =>
+            PluginUpdater.StagePluginPackagesForUpdate(packagePaths, manifestStagingRoot,
+                Path.Combine(_tempDirectory, "LegacyOverlay"), Path.Combine(_tempDirectory, "Extract"));
 
         private string CreatePluginPackage(string packageName, string pluginId, bool wrapped)
         {

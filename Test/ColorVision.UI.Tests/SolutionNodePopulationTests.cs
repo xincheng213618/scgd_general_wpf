@@ -25,9 +25,9 @@ public sealed class SolutionNodePopulationTests
             using SolutionCache? cache = useCache ? new SolutionCache(fixture.SolutionPath) : null;
             if (cache != null)
             {
-                foreach (string path in Directory.GetDirectories(fixture.Root)) cache.AddDirectory(path, fixture.Root);
+                foreach (string path in Directory.GetDirectories(fixture.Root)) cache.AddDirectoryTree(path, fixture.Root);
                 foreach (string path in Directory.GetFiles(fixture.Root)) cache.AddFile(path, fixture.Root);
-                Assert.True(cache.ValidateDirectory(fixture.Root));
+                Assert.NotNull(cache.GetValidatedChildren(fixture.Root));
             }
             SolutionExplorer root = fixture.CreateRoot();
             var originalCollection = root.VisualChildren;
@@ -38,13 +38,13 @@ public sealed class SolutionNodePopulationTests
                 : fixture.VisiblePaths();
             using QueuedContext context = new();
 
-            context.Complete(SolutionNodeFactory.PopulateChildren(root, new DirectoryInfo(fixture.Root), cache));
+            context.Complete(PopulateChildren(root, fixture.Root, cache));
 
             Assert.Equal(expected, root.VisualChildren.Select(node => node.FullPath));
             Assert.Same(originalCollection, root.VisualChildren);
             Assert.All(root.VisualChildren, node => Assert.Same(root, node.Parent));
             SolutionNode[] firstPopulation = root.VisualChildren.ToArray();
-            context.Complete(SolutionNodeFactory.PopulateChildren(root, new DirectoryInfo(fixture.Root), cache));
+            context.Complete(PopulateChildren(root, fixture.Root, cache));
             Assert.Equal(firstPopulation, root.VisualChildren);
 
             foreach (IDisposable child in root.VisualChildren.OfType<IDisposable>()) child.Dispose();
@@ -53,7 +53,7 @@ public sealed class SolutionNodePopulationTests
             fixture.WriteFile("fresh.txt");
 
             // Refresh intentionally bypasses the old persisted listing.
-            context.Complete(SolutionNodeFactory.PopulateChildren(root, new DirectoryInfo(fixture.Root), cache: null));
+            context.Complete(PopulateChildren(root, fixture.Root, cache: null));
 
             Assert.Equal(fixture.VisiblePaths(), root.VisualChildren.Select(node => node.FullPath));
             Assert.Same(originalCollection, root.VisualChildren);
@@ -80,7 +80,7 @@ public sealed class SolutionNodePopulationTests
             var originalCollection = root.VisualChildren;
             using QueuedContext context = new();
 
-            Task loading = SolutionNodeFactory.PopulateChildren(root, new DirectoryInfo(fixture.Root));
+            Task loading = PopulateChildren(root, fixture.Root);
 
             Assert.False(loading.IsCompleted);
             string[] attachedBeforeYield = root.VisualChildren.Select(node => node.FullPath).ToArray();
@@ -132,13 +132,13 @@ public sealed class SolutionNodePopulationTests
             var parent = new RecordingNode();
             using QueuedContext context = new();
 
-            context.Complete(SolutionNodeFactory.PopulateChildren(parent, new DirectoryInfo(fixture.Root)));
+            context.Complete(PopulateChildren(parent, fixture.Root));
 
             Assert.Equal(1, parent.AddCalls);
             parent.VisualChildren.Clear();
             var placeholder = new LazyLoadingNode();
             parent.VisualChildren.Add(placeholder);
-            context.Complete(SolutionNodeFactory.PopulateChildren(parent, new DirectoryInfo(fixture.Root)));
+            context.Complete(PopulateChildren(parent, fixture.Root));
             Assert.Same(placeholder, Assert.Single(parent.VisualChildren));
             Assert.Equal(1, parent.AddCalls);
         });
@@ -155,7 +155,7 @@ public sealed class SolutionNodePopulationTests
             SolutionExplorer root = fixture.CreateRoot();
             using QueuedContext context = new();
 
-            Task loading = SolutionNodeFactory.PopulateChildren(root, new DirectoryInfo(fixture.Root));
+            Task loading = PopulateChildren(root, fixture.Root);
 
             string renamedPath = paths[70];
             string removedPath = paths[140];
@@ -189,7 +189,7 @@ public sealed class SolutionNodePopulationTests
                 .SetValue(root, new DispatcherTimer());
             using QueuedContext context = new();
 
-            Task original = SolutionNodeFactory.PopulateChildren(root, new DirectoryInfo(fixture.Root));
+            Task original = PopulateChildren(root, fixture.Root);
             Assert.False(original.IsCompleted);
             string removed = fixture.VisiblePaths()[^1];
             Assert.DoesNotContain(root.VisualChildren, node => node.FullPath == removed);
@@ -213,7 +213,7 @@ public sealed class SolutionNodePopulationTests
             SolutionExplorer root = fixture.CreateRoot();
             using QueuedContext context = new();
 
-            Task loading = SolutionNodeFactory.PopulateChildren(root, new DirectoryInfo(fixture.Root));
+            Task loading = PopulateChildren(root, fixture.Root);
             Assert.False(loading.IsCompleted);
             Assert.NotEmpty(root.VisualChildren);
 
@@ -221,7 +221,7 @@ public sealed class SolutionNodePopulationTests
             context.Complete(loading);
 
             Assert.Empty(root.VisualChildren);
-            context.Complete(SolutionNodeFactory.PopulateChildren(root, new DirectoryInfo(fixture.Root)));
+            context.Complete(PopulateChildren(root, fixture.Root));
             Assert.Empty(root.VisualChildren);
         });
     }
@@ -483,6 +483,14 @@ public sealed class SolutionNodePopulationTests
                 folder.Dispose();
             });
         }
+    }
+
+    private static Task PopulateChildren(ISolutionNode parent, string path, SolutionCache? cache = null)
+    {
+        int version = parent is SolutionExplorer root && parent.VisualChildren.Count == 0
+            ? root.BeginRootPopulation()
+            : 0;
+        return SolutionNodeFactory.PopulateChildren(parent, new DirectoryInfo(path), cache, version);
     }
 
     private sealed class RecordingNode : SolutionNode

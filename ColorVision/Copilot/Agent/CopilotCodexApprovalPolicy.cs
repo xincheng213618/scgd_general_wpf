@@ -39,21 +39,6 @@ namespace ColorVision.Copilot
 
             return new CopilotCodexApprovalPolicy { Mode = mode };
         }
-
-        public static CopilotCodexApprovalPolicy CreateGranular(
-            bool sandboxApproval,
-            bool rules,
-            bool mcpElicitations,
-            bool requestPermissions,
-            bool skillApproval) => new()
-            {
-                Mode = CopilotCodexApprovalPolicyMode.Granular,
-                SandboxApproval = sandboxApproval,
-                Rules = rules,
-                McpElicitations = mcpElicitations,
-                RequestPermissions = requestPermissions,
-                SkillApproval = skillApproval,
-            };
     }
 
     internal static class CopilotCodexApprovalPolicySelection

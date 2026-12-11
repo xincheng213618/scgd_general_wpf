@@ -7,6 +7,7 @@ using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.W51;
+using SqlSugar;
 using System.IO;
 
 namespace ProjectARVRPro.Tests;
@@ -28,11 +29,11 @@ public sealed class FieldOfViewProcessTests
     {
         using var files = new FovFiles();
         files.Add(resultCode, CompleteResult);
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
         IProcess process;
         if (keyed)
         {
-            var fieldOfView = new FieldOfViewProcess { BatchResults = files.Source };
+            var fieldOfView = new FieldOfViewProcess();
             fieldOfView.Config.RecipeConfig.HorizontalFieldOfViewAngle.Min = 0;
             fieldOfView.Config.RecipeConfig.DiagonalFieldOfViewAngle.Min = 29;
             fieldOfView.Config.RecipeConfig.DiagonalFieldOfViewAngle.Max = 31;
@@ -41,7 +42,7 @@ public sealed class FieldOfViewProcessTests
         }
         else
         {
-            var white51 = new White51Process { BatchResults = files.Source };
+            var white51 = new White51Process();
             white51.Config.RecipeConfig.HorizontalFieldOfViewAngle.Min = 0;
             white51.Config.RecipeConfig.VerticalFieldOfViewAngle.Min = 21;
             white51.Config.RecipeConfig.VerticalFieldOfViewAngle.Max = 23;
@@ -103,8 +104,8 @@ public sealed class FieldOfViewProcessTests
             files.Add(record.ResultCode, record.Payloads);
         }
 
-        IProcess process = keyed ? new FieldOfViewProcess { BatchResults = files.Source } : new White51Process { BatchResults = files.Source };
-        var ctx = CreateContext();
+        IProcess process = keyed ? new FieldOfViewProcess() : new White51Process();
+        var ctx = CreateContext(files.OpenDatabase());
         ctx.Result.ViewResultJson = "previous snapshot";
         ctx.ObjectiveTestResult.FieldOfViewTestResults["Other"] = new();
         if (keyed)
@@ -149,7 +150,7 @@ public sealed class FieldOfViewProcessTests
         Assert.Empty(ctx.ObjectiveTestResult.FieldOfViewTestResults);
     }
 
-    private static IProcessExecutionContext CreateContext() => new(_ => [])
+    private static IProcessExecutionContext CreateContext(Func<SqlSugarClient>? openDatabase = null) => new(openDatabase)
     {
         Batch = new MeasureBatchModel { Id = 31 },
         Result = new ProjectARVRReuslt { Result = true },
@@ -162,12 +163,9 @@ public sealed class FieldOfViewProcessTests
         private readonly List<AlgResultMasterModel> masters = [new() { Id = 1, ImgFileType = ViewResultAlgType.FindLightArea }];
         private readonly Dictionary<int, List<DetailCommonModel>> details = [];
 
-        internal FovBatchResults Source => new()
-        {
-            ReadMasters = _ => masters,
-            ReadDetails = masterId => details[masterId],
-            ReadLightAreas = _ => [new AlgResultLightAreaModel()],
-        };
+        internal Func<SqlSugarClient> OpenDatabase() =>
+            ScopedProcessBatch.Create(directory, 31, masters, details.Values.SelectMany(rows => rows),
+                lightAreas: [new AlgResultLightAreaModel { Pid = 1 }]);
 
         internal void Add(int? resultCode, params string[] payloads)
         {
@@ -185,9 +183,7 @@ public sealed class FieldOfViewProcessTests
 
         public void Dispose()
         {
-            foreach (FileInfo file in directory.EnumerateFiles())
-                file.Delete();
-            directory.Delete();
+            ScopedProcessBatch.Delete(directory);
         }
     }
 }

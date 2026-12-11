@@ -118,8 +118,6 @@ namespace ColorVision.Update
 
         public static string GetReleasePackageDownloadUrl(Version version) => GetPackageDownloadUrl(version, isIncremental: false);
 
-        public static string GetIncrementalPackageDownloadUrl(Version version) => GetPackageDownloadUrl(version, isIncremental: true);
-
         internal static string GetPackageDownloadUrl(Version version, bool isIncremental, string? sourceUrl = null)
         {
             string directory = isIncremental ? "updates" : "releases";

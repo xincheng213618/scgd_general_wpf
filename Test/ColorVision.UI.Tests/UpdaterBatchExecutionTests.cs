@@ -274,7 +274,8 @@ namespace ColorVision.UI.Tests
             string batchPath = Path.Combine(tempRoot, "update.bat");
             File.WriteAllText(batchPath, string.Empty);
             ExitUpdateHandoffState handoffState = ExitUpdateHandoff.Prepare(targetDirectory, tempRoot, Path.Combine(_rootDirectory, "PluginState"));
-            PluginUpdater.GenerateBatchFile(batchPath, targetDirectory, executableName, int.MaxValue, handoffState, restartArguments: null);
+            PluginUpdater.GenerateBatchFile(batchPath, targetDirectory, executableName, int.MaxValue, handoffState,
+                manifestPluginIds: [], restartArguments: null, legacyStageDirectory: Path.Combine(stageRoot, "Plugins"));
             ShortenBatchWaits(batchPath, Encoding.GetEncoding(936));
 
             BatchResult result = await RunBatchAsync(batchPath, workingDirectory: tempRoot);

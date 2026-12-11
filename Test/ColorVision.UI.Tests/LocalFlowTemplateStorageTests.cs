@@ -317,7 +317,6 @@ public sealed class LocalFlowTemplateStorageTests
             Assert.NotNull(Record.Exception(() => storage.Read(damaged.Id)));
             Assert.True(templates.ExitsTemplateName(damaged.Name));
             Assert.Throws<InvalidOperationException>(() => templates.Create(damaged.Name));
-            Assert.Throws<InvalidOperationException>(() => templates.AddFlowParam(damaged.Name));
             original.Key = damaged.Name;
             Assert.Throws<InvalidOperationException>(() => templates.Save(original));
             Assert.Equal(first.Name, original.Key);

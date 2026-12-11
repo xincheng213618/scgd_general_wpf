@@ -858,15 +858,6 @@ namespace ColorVision.SocketProtocol
         public SocketServerSettings Settings { get; }
         public bool IsStopRequested => Volatile.Read(ref _stopRequested) != 0;
 
-        public int ClientCount
-        {
-            get
-            {
-                lock (_resourceLock)
-                    return _clients.Count;
-            }
-        }
-
         public void RequestStop() => Interlocked.Exchange(ref _stopRequested, 1);
 
         public bool TryStart(ISocketServerListener listener)

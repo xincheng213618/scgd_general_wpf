@@ -25,7 +25,7 @@ public class LocalCalibrationRoiTests
             Height = 700
         };
 
-        LocalCalibrationRoi roi = LocalCalibrationRoi.ResolveForFrame(new LocalFrameMetadata { Width = 800, Height = 700 }, cameraConfig);
+        LocalCalibrationRoi roi = LocalCalibrationRoi.ResolveForFrame(new LocalFrameMetadata { Width = 800, Height = 700 }, LocalCalibrationRoi.FromCameraConfig(cameraConfig));
 
         Assert.True(roi.IsConfigured);
         Assert.Equal(5000, roi.X);
@@ -62,7 +62,7 @@ public class LocalCalibrationRoiTests
         cameraConfig.Height = 3;
         frame.PrepareForCalibration("test", 12 * sizeof(float), hasBasicCalibration: false);
 
-        LocalCalibrationRoi roi = LocalCalibrationRoi.ResolveForFrame(frame.Metadata, cameraConfig);
+        LocalCalibrationRoi roi = LocalCalibrationRoi.ResolveForFrame(frame.Metadata, LocalCalibrationRoi.FromCameraConfig(cameraConfig));
         var options = OpenCvLocalCalibrationCache.CreateFrameRequest(LocalCalibrationLayout.FromFrame(frame.Metadata),
             [10], roi, CalibrationOutputMode.FullCie, CVImageFlipMode.None);
         Assert.Equal(cropped ? 2u : 0u, options.RoiX);
@@ -112,7 +112,7 @@ public class LocalCalibrationRoiTests
 
             using LocalFlowFrame frame = LocalFrameFileService.Load(path, [10], 1);
             Assert.Equal(cropped.HasValue ? acquisition.SensorRoi : null, frame.Metadata.Acquisition!.SensorRoi);
-            LocalCalibrationRoi roi = LocalCalibrationRoi.ResolveForFrame(frame.Metadata, currentConfig);
+            LocalCalibrationRoi roi = LocalCalibrationRoi.ResolveForFrame(frame.Metadata, LocalCalibrationRoi.FromCameraConfig(currentConfig));
             if (cvcie)
             {
                 Assert.True(frame.HasCie);

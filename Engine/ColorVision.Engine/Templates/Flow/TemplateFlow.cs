@@ -671,18 +671,6 @@ namespace ColorVision.Engine.Templates.Flow
 
         private sealed record PreparedFlowPackage(FlowParam Draft, string FlowName, FlowPackageManifest? Manifest);
 
-        public FlowParam? AddFlowParam(string templateName)
-        {
-            if (UseLocalStorage)
-            {
-                ThrowIfUnavailableLocalName(templateName);
-                var local = new FlowParam { Id = -1, Name = templateName };
-                localStorage.Save(local);
-                return local;
-            }
-            return AddServerFlowParam(templateName, source.CaptureDatabase());
-        }
-
         private static FlowParam? AddServerFlowParam(string templateName, TemplateDatabase database)
         {
             using var Db = database.Open();

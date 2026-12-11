@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 
 namespace ColorVision.Copilot.Tests;
 
@@ -71,7 +73,7 @@ public sealed class CopilotProviderRateLimitTrackerTests
         }
         finally
         {
-            CopilotProviderRateLimitTracker.Clear(profileId);
+            RemoveSnapshot(profileId);
         }
     }
 
@@ -107,7 +109,14 @@ public sealed class CopilotProviderRateLimitTrackerTests
         }
         finally
         {
-            CopilotProviderRateLimitTracker.Clear(profileId);
+            RemoveSnapshot(profileId);
         }
+    }
+
+    private static void RemoveSnapshot(string profileId)
+    {
+        var snapshots = (ConcurrentDictionary<string, CopilotProviderRateLimitSnapshot>)typeof(CopilotProviderRateLimitTracker)
+            .GetField("Snapshots", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        snapshots.TryRemove(profileId, out _);
     }
 }

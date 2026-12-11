@@ -10,7 +10,8 @@ public sealed class CopilotCodexInterruptMessageTests
     public async Task ActualCancellationKeepsLocalAuditButHonorsModelVisibility(bool interruptMessageEnabled)
     {
         var runner = new BlockingSubagentRunner();
-        var tool = new CopilotDelegateExploreTool(runner);
+        var tool = new CopilotRegisteredSubagentTool(
+            CopilotSubagentRoleCatalog.Default.GetRequired(CopilotSubagentRoleCatalog.ExploreRoleId), runner);
         var request = new CopilotAgentRequest
         {
             ConversationId = "interrupt-message-" + Guid.NewGuid().ToString("N"),
@@ -133,7 +134,8 @@ public sealed class CopilotCodexInterruptMessageTests
             UndeliveredSteeringCount = 1,
         };
         var runner = new CooperativeCancellationRunner(returnedResult);
-        var tool = new CopilotDelegateExploreTool(runner);
+        var tool = new CopilotRegisteredSubagentTool(
+            CopilotSubagentRoleCatalog.Default.GetRequired(CopilotSubagentRoleCatalog.ExploreRoleId), runner);
         var request = new CopilotAgentRequest
         {
             ConversationId = "cooperative-cancellation-" + Guid.NewGuid().ToString("N"),

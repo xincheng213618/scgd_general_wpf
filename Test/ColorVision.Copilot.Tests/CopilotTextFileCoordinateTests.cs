@@ -402,7 +402,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         var search = CopilotGrepTextCapability.Search([_directory.FullName], "CV-721", null, CancellationToken.None);
         Assert.True(search.ScanComplete);
         Assert.Equal(2, Assert.Single(search.Matches).LineNumber);
-        var listing = CopilotListDirectoryCapability.List([_directory.FullName], _directory.FullName, CancellationToken.None);
+        var listing = CopilotListDirectoryCapability.List([_directory.FullName], _directory.FullName, cursor: null, CancellationToken.None);
         Assert.Contains(path, listing.SuggestedReadableLocalFilePaths);
         var fileSearch = CopilotSearchFilesCapability.Search([_directory.FullName], Path.GetFileName(path), null, true, CancellationToken.None);
         Assert.Contains(path, fileSearch.SuggestedReadableLocalFilePaths);

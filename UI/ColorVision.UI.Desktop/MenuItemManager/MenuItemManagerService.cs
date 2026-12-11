@@ -141,12 +141,6 @@ namespace ColorVision.UI.Desktop.MenuItemManager
             return ApplyConfigToMenuManager(MenuManager.GetInstance(), config);
         }
 
-        public static void RebuildMenu()
-        {
-            if (ApplySettings())
-                MenuManager.GetInstance().RebuildAllMenus();
-        }
-
         public static bool IsValidOwnerOverride(
             MenuItemSetting setting,
             string? targetOwnerGuid,

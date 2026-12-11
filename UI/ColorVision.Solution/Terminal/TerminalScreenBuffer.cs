@@ -153,8 +153,6 @@ namespace ColorVision.Solution.Terminal
 
         public int Cols => _active.Cols;
         public int Rows => _active.Rows;
-        public int CursorRow => _active.Row;
-        public int CursorCol => _active.Col;
         public bool CursorVisible { get; private set; } = true;
         public bool IsAlternateScreen => _active != _primary;
         public bool ApplicationCursorKeys { get; private set; }

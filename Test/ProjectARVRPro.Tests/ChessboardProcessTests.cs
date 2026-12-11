@@ -4,6 +4,7 @@ using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Chessboard;
+using SqlSugar;
 using System.IO;
 
 namespace ProjectARVRPro.Tests;
@@ -20,7 +21,7 @@ public sealed class ChessboardProcessTests
     public async Task MissingDarkMeasurementCannotRaiseLocalContrast(bool keyed, string? darkMeasurement)
     {
         using var inputs = new ChessboardInputs(darkMeasurement);
-        var context = CreateContext();
+        var context = CreateContext(inputs.OpenDatabase());
 
         Assert.False(await inputs.CreateProcess(keyed).Execute(context));
 
@@ -36,7 +37,7 @@ public sealed class ChessboardProcessTests
     public async Task CompleteLocalMeasurementsUseRecipeIncludingMeasuredZero(bool keyed, string darkMeasurement, bool expectedPass)
     {
         using var inputs = new ChessboardInputs(darkMeasurement);
-        var context = CreateContext();
+        var context = CreateContext(inputs.OpenDatabase());
         IProcess process = inputs.CreateProcess(keyed);
 
         Assert.True(await process.Execute(context));
@@ -60,7 +61,7 @@ public sealed class ChessboardProcessTests
     public async Task MatchingTemplateWithMissingValueCannotPassThroughCorrectionOrLocalFallback(bool keyed, string template)
     {
         using var inputs = new ChessboardInputs("""{"Y":0}""", template);
-        var context = CreateContext();
+        var context = CreateContext(inputs.OpenDatabase());
 
         Assert.False(await inputs.CreateProcess(keyed, correction: true).Execute(context));
 
@@ -73,7 +74,7 @@ public sealed class ChessboardProcessTests
     public async Task MeasuredTemplateWinsEvenWhenOptionalPoiIsIncomplete(bool keyed, string template, double expected)
     {
         using var inputs = new ChessboardInputs(null, template);
-        var context = CreateContext();
+        var context = CreateContext(inputs.OpenDatabase());
 
         Assert.True(await inputs.CreateProcess(keyed, correction: true).Execute(context));
 
@@ -95,7 +96,7 @@ public sealed class ChessboardProcessTests
     public async Task FailedMatchingTemplateCannotUseValidDetailOrFallBackToLocalContrast(bool keyed)
     {
         using var inputs = new ChessboardInputs("""{"Y":0}""", """{"result":{"Value":100}}""", templateCode: 7);
-        var context = CreateContext();
+        var context = CreateContext(inputs.OpenDatabase());
         IProcess process = inputs.CreateProcess(keyed);
 
         Assert.False(await process.Execute(context));
@@ -111,7 +112,7 @@ public sealed class ChessboardProcessTests
     public async Task FailedPoiCannotSupplyLocalContrastEvenWhenItsPointsLookComplete(bool keyed)
     {
         using var inputs = new ChessboardInputs("""{"Y":0}""", poiCode: -1);
-        var context = CreateContext();
+        var context = CreateContext(inputs.OpenDatabase());
 
         Assert.False(await inputs.CreateProcess(keyed).Execute(context));
         AssertRejected(context, keyed, "执行码 -1");
@@ -125,7 +126,7 @@ public sealed class ChessboardProcessTests
     {
         using var inputs = new ChessboardInputs("""{"Y":0}""", """{"result":{"Value":100}}""", poiCode: -1, templateCode: 0);
         string capture = inputs.AddCaptureWithDifferentPoiImage();
-        var context = CreateContext(capture);
+        var context = CreateContext(inputs.OpenDatabase(capture));
 
         Assert.True(await inputs.CreateProcess(keyed).Execute(context));
         Assert.True(context.Result.Result);
@@ -145,7 +146,7 @@ public sealed class ChessboardProcessTests
     {
         using var inputs = new ChessboardInputs(null);
         IProcess process = inputs.CreateProcess(keyed: true, outputKey: " chessboard ");
-        var context = CreateContext();
+        var context = CreateContext(inputs.OpenDatabase());
         var previous = new ChessboardTestResult();
         context.ObjectiveTestResult.ChessboardTestResults["Chessboard"] = previous;
         context.ObjectiveTestResult.ChessboardTestResult = previous;
@@ -165,7 +166,7 @@ public sealed class ChessboardProcessTests
         Assert.Same(independent, context.ObjectiveTestResult.ChessboardTestResult);
     }
 
-    private static IProcessExecutionContext CreateContext(string? capture = null) => new(_ => capture == null ? [] : [new MeasureResultImgModel { FileUrl = capture }])
+    private static IProcessExecutionContext CreateContext(Func<SqlSugarClient> openDatabase) => new(openDatabase)
     {
         Batch = new MeasureBatchModel { Id = 1 },
         Result = new ProjectARVRReuslt { ViewResultJson = "stale result" },
@@ -235,23 +236,33 @@ public sealed class ChessboardProcessTests
             return capture;
         }
 
+        internal Func<SqlSugarClient> OpenDatabase(string? capture = null)
+        {
+            foreach (PoiPointResultModel point in points)
+                point.Pid = masters[0].Id;
+
+            return ScopedProcessBatch.Create(directory, 1, masters, details, points,
+                images: capture == null ? [] : [new MeasureResultImgModel { FileUrl = capture }],
+                observeDetailQuery: (sql, _) =>
+                {
+                    if (sql.Contains(ScopedProcessBatch.PoiTable, StringComparison.OrdinalIgnoreCase))
+                        PoiReads++;
+                    if (sql.Contains(ScopedProcessBatch.CommonDetailTable, StringComparison.OrdinalIgnoreCase))
+                        TemplateReads++;
+                });
+        }
+
         internal IProcess CreateProcess(bool keyed, bool correction = false, string outputKey = "Near")
         {
-            var batch = new ChessboardBatchResults
-            {
-                ReadMasters = _ => masters,
-                ReadPoints = _ => { PoiReads++; return points; },
-                ReadDetails = _ => { TemplateReads++; return details; },
-            };
             if (!keyed)
             {
-                var fixedProcess = new ChessboardProcess { BatchResults = batch };
+                var fixedProcess = new ChessboardProcess();
                 fixedProcess.Config.SaveCsv = false;
                 ConfigureRecipe(fixedProcess.Config.RecipeConfig, correction);
                 return fixedProcess;
             }
 
-            var keyedProcess = new ChessboardDynamicProcess { BatchResults = batch };
+            var keyedProcess = new ChessboardDynamicProcess();
             keyedProcess.Config.Key = outputKey;
             keyedProcess.Config.SaveCsv = false;
             ConfigureRecipe(keyedProcess.Config.RecipeConfig, correction);
@@ -277,9 +288,7 @@ public sealed class ChessboardProcessTests
 
         public void Dispose()
         {
-            foreach (FileInfo file in directory.EnumerateFiles())
-                file.Delete();
-            directory.Delete();
+            ScopedProcessBatch.Delete(directory);
         }
     }
 }

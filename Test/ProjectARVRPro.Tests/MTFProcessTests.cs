@@ -4,6 +4,7 @@ using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.MTF;
 using ProjectARVRPro.Process.MTF.MTFHVDynamic;
+using SqlSugar;
 using System.IO;
 
 namespace ProjectARVRPro.Tests;
@@ -58,7 +59,7 @@ public sealed class MTFProcessTests
         MTFProcess process = files.CreateProcess();
         // A missing sample must fail even when the recipe accepts an actual zero.
         process.Config.RecipeConfig.UnifiedRecipe.Min = 0;
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
         ctx.Result.ViewResultJson = "old snapshot";
         var other = ctx.ObjectiveTestResult.DynamicTestResults["panel"];
 
@@ -86,7 +87,7 @@ public sealed class MTFProcessTests
         recipe.Min = lowerLimit;
         recipe.Max = 0.5;
         recipe.Fix = 2;
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.Equal(passed, ctx.Result.Result);
@@ -127,7 +128,7 @@ public sealed class MTFProcessTests
         var process = files.CreateHvProcess();
         process.Config.RecipeConfig.HRecipe.Min = 0;
         process.Config.RecipeConfig.VRecipe.Min = 0;
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
         ctx.Result.ViewResultJson = "old snapshot";
         var other = ctx.ObjectiveTestResult.DynamicTestResults["panel"];
 
@@ -152,7 +153,7 @@ public sealed class MTFProcessTests
         process.Config.RecipeConfig.VRecipe.Fix = 2;
         process.Config.RecipeConfig.VRecipe.B = 0.125;
         process.Config.RecipeConfig.VRecipe.Max = 0.625;
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
@@ -180,7 +181,7 @@ public sealed class MTFProcessTests
         files.Add("""{"resultChild":[{"name":"0.7F_MTF_HV_LeftUp","horizontalAverage":0.25,"verticalAverage":0.75}]}""");
         files.Add("""{"resultChild":[{"name":"leftup_0_7f","horizontalAverage":0.75,"verticalAverage":0.875}]}""");
         var process = files.CreateHvProcess();
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.False(ctx.Result.Result);
@@ -202,7 +203,7 @@ public sealed class MTFProcessTests
         files.Add(grouped ? GroupOnly : FlatOnly);
         files.Add(payload, resultCode: -7);
         IProcess process = grouped ? files.CreateHvProcess() : files.CreateProcess();
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
         ctx.Result.ViewResultJson = "old snapshot";
 
         Assert.False(await process.Execute(ctx));
@@ -219,7 +220,7 @@ public sealed class MTFProcessTests
         files.Add(grouped ? GroupOnly : FlatOnly, resultCode: 0);
         files.Add(otherPayload, resultCode: -1, parameters: StripePattern(5));
         IProcess process = grouped ? files.CreateHvProcess() : files.CreateProcess();
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
@@ -239,7 +240,7 @@ public sealed class MTFProcessTests
         files.Add(grouped ? GroupOnly : FlatOnly, resultCode: 0);
         files.Add(null, withDetail: false, resultCode: -2, parameters: StripePattern(pattern));
         IProcess process = grouped ? files.CreateHvProcess() : files.CreateProcess();
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
         ctx.Result.ViewResultJson = "old snapshot";
 
         Assert.Equal(!matches, await process.Execute(ctx));
@@ -259,7 +260,7 @@ public sealed class MTFProcessTests
         files.Add(grouped ? GroupOnly : FlatOnly);
         files.Add(null, withDetail: false, resultCode: -1, parameters: parameters, template: "MTF_HV");
         IProcess process = grouped ? files.CreateHvProcess() : files.CreateProcess();
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
@@ -280,7 +281,7 @@ public sealed class MTFProcessTests
         Assert.Equal("panel", Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults).Key);
     }
 
-    private static IProcessExecutionContext CreateContext() => new(_ => [])
+    private static IProcessExecutionContext CreateContext(Func<SqlSugarClient> openDatabase) => new(openDatabase)
     {
         Batch = new MeasureBatchModel { Id = 1 },
         Result = new ProjectARVRReuslt { Result = true },
@@ -300,16 +301,19 @@ public sealed class MTFProcessTests
         private readonly List<AlgResultMasterModel> masters = [];
         private readonly Dictionary<int, List<DetailCommonModel>> details = [];
 
+        internal Func<SqlSugarClient> OpenDatabase() =>
+            ScopedProcessBatch.Create(directory, 1, masters, details.Values.SelectMany(rows => rows));
+
         internal MTFProcess CreateProcess()
         {
-            var process = new MTFProcess { ReadMasters = _ => masters, ReadDetails = id => details[id] };
+            var process = new MTFProcess();
             process.Config.Name = "Panel";
             return process;
         }
 
         internal MTFHVDynamicProcess CreateHvProcess()
         {
-            var process = new MTFHVDynamicProcess { ReadMasters = _ => masters, ReadDetails = id => details[id] };
+            var process = new MTFHVDynamicProcess();
             process.Config.Name = " Panel ";
             return process;
         }
@@ -336,9 +340,7 @@ public sealed class MTFProcessTests
 
         public void Dispose()
         {
-            foreach (FileInfo file in directory.EnumerateFiles())
-                file.Delete();
-            directory.Delete();
+            ScopedProcessBatch.Delete(directory);
         }
     }
 }

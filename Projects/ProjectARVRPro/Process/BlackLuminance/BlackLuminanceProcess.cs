@@ -13,8 +13,6 @@ public sealed class BlackLuminanceProcess : ProcessWithRecipeBase<BlackLuminance
     private const string OutputKey = "BlackLuminance";
     private sealed record ResultSnapshot(ObjectiveTestItem MaximumLuminance, ObjectiveTestItem MinimumLuminance, ObjectiveTestItem? Ldark);
 
-    internal LuminanceChromaticityBatchResults BatchResults { get; init; } = new();
-
     public override Task<bool> Execute(IProcessExecutionContext ctx)
     {
         if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
@@ -27,10 +25,10 @@ public sealed class BlackLuminanceProcess : ProcessWithRecipeBase<BlackLuminance
 
             ctx.Result.FileName = ctx.GetMeasureResults().FirstOrDefault()?.FileUrl ?? ctx.Result.FileName;
             var luminances = new List<double>();
-            var masters = BatchResults.ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults();
+            var masters = ctx.ReadMasterResults();
             foreach (var master in masters.Where(master => master.ImgFileType is ViewResultAlgType.POI_XYZ or ViewResultAlgType.POI_Y))
             {
-                var points = BatchResults.ReadPoiRecord(ctx, master);
+                var points = LuminanceChromaticityBatchResults.ReadPoiRecord(ctx, master);
                 if (points.Count == 0)
                     throw new InvalidDataException($"黑态亮度 POI 记录 {master.Id} 缺少实测点位。");
 

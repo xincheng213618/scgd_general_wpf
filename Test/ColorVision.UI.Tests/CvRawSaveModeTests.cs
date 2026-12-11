@@ -9,12 +9,9 @@ namespace ColorVision.UI.Tests;
 public sealed class CvRawSaveModeTests
 {
     [Fact]
-    public void NodeDefaultsToSynchronousAndKeepsLegacySaveFilesOption()
+    public void CameraNodeDefaultsToSavingItsCapture()
     {
-        var node = new LocalCameraNode();
-        Assert.Equal(CVFileSaveMode.Synchronous, node.SaveMode);
-        node.SaveFiles = false;
-        Assert.Equal(CVFileSaveMode.MemoryOnly, node.SaveMode);
+        Assert.True(new LocalCameraNode().SaveFiles);
     }
 
     [Theory]

@@ -3,6 +3,7 @@ using ColorVision.Engine.Templates.Jsons;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Distortion;
+using SqlSugar;
 using System.IO;
 
 namespace ProjectARVRPro.Tests;
@@ -23,7 +24,7 @@ public sealed class DistortionProcessTests
     public async Task NoOrInvalidMeasurementsFailAndClearOnlyTheAffectedOutput(bool dynamic, string? source, string reason)
     {
         using var files = new DistortionFiles(source);
-        await AssertRejected(files.CreateProcess(dynamic), dynamic, reason);
+        await AssertRejected(files, dynamic, reason);
     }
 
     [Theory]
@@ -36,7 +37,7 @@ public sealed class DistortionProcessTests
         using var files = new DistortionFiles(ValidTv);
         files.AddRecord(ValidTv, detailCount: hasStaleDetail ? 1 : 0, resultCode: -1, result: "IncompleteGrid");
 
-        string message = await AssertRejected(files.CreateProcess(dynamic), dynamic, "畸变结果 ID 2 执行失败，ResultCode=-1");
+        string message = await AssertRejected(files, dynamic, "畸变结果 ID 2 执行失败，ResultCode=-1");
 
         Assert.Contains("IncompleteGrid", message);
         Assert.Empty(files.DetailReads);
@@ -56,7 +57,7 @@ public sealed class DistortionProcessTests
         using var files = new DistortionFiles(ValidTv);
         files.AddRecord(json, detailCount: rows, resultCode: 0);
 
-        string message = await AssertRejected(files.CreateProcess(dynamic), dynamic, reason);
+        string message = await AssertRejected(files, dynamic, reason);
 
         Assert.Contains("畸变结果 ID 2", message);
         Assert.Equal([1, 2], files.DetailReads);
@@ -69,7 +70,7 @@ public sealed class DistortionProcessTests
         int second = files.AddRecord(ValidTv, resultCode: 0);
         files.FailDetailRead(second);
 
-        await AssertRejected(files.CreateProcess(dynamic: false), dynamic: false, "无法读取畸变结果 ID 2 的数据库明细");
+        await AssertRejected(files, dynamic: false, "无法读取畸变结果 ID 2 的数据库明细");
         Assert.Equal([1, 2], files.DetailReads);
     }
 
@@ -83,7 +84,7 @@ public sealed class DistortionProcessTests
         files.AddRecord("""{"Analysis":{"Geometry":{"MaximumTiltDegrees":0}}}""", resultCode: null);
         files.AddRecord(null, detailCount: 0, resultCode: -1, version: "1.0");
         IProcess process = files.CreateProcess(dynamic);
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
@@ -92,9 +93,10 @@ public sealed class DistortionProcessTests
             process.GetObjectiveCsvRows(ctx.Result).Select(row => row.TestItem));
     }
 
-    private static async Task<string> AssertRejected(IProcess process, bool dynamic, string reason)
+    private static async Task<string> AssertRejected(DistortionFiles files, bool dynamic, string reason)
     {
-        var ctx = CreateContext();
+        IProcess process = files.CreateProcess(dynamic);
+        var ctx = CreateContext(files.OpenDatabase());
         var fixedOutput = ctx.ObjectiveTestResult.DistortionTestResult;
         var dynamicOutput = ctx.ObjectiveTestResult.DynamicTestResults["Panel"];
         var other = ctx.ObjectiveTestResult.DynamicTestResults["panel"];
@@ -132,7 +134,7 @@ public sealed class DistortionProcessTests
         IProcess process = files.CreateProcess(dynamic);
         var recipe = Assert.IsType<DistortionRecipeConfig>(process.GetRecipeConfig());
         recipe.VerticalTVDistortion.B = outsideLimit ? 3 : 0;
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.Equal(!outsideLimit, ctx.Result.Result);
@@ -157,7 +159,7 @@ public sealed class DistortionProcessTests
             """;
         using var files = new DistortionFiles(source);
         IProcess process = files.CreateProcess(dynamic);
-        var ctx = CreateContext();
+        var ctx = CreateContext(files.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
@@ -173,7 +175,7 @@ public sealed class DistortionProcessTests
         Assert.Equal(new System.Windows.Point(2, 3), Assert.Single(view.Points));
     }
 
-    private static IProcessExecutionContext CreateContext() => new(_ => [])
+    private static IProcessExecutionContext CreateContext(Func<SqlSugarClient> openDatabase) => new(openDatabase)
     {
         Batch = new MeasureBatchModel { Id = 7 },
         Result = new ProjectARVRReuslt { Result = true },
@@ -204,21 +206,27 @@ public sealed class DistortionProcessTests
             string path = Path.Combine(directory.FullName, $"distortion-{id}.json");
             if (json != null) File.WriteAllText(path, json);
             string pointer = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path });
-            details[id] = Enumerable.Range(1, detailCount).Select(index => new DetailCommonModel { Id = index, PId = id, ResultJson = pointer }).ToList();
+            details[id] = Enumerable.Range(1, detailCount).Select(index => new DetailCommonModel { PId = id, ResultJson = pointer }).ToList();
             return id;
         }
 
         internal void FailDetailRead(int id) => details[id] = null;
 
+        internal Func<SqlSugarClient> OpenDatabase() =>
+            ScopedProcessBatch.Create(directory, 7, masters, details.Values.OfType<List<DetailCommonModel>>().SelectMany(rows => rows),
+                observeDetailQuery: (sql, id) =>
+                {
+                    if (!sql.Contains(ScopedProcessBatch.CommonDetailTable, StringComparison.OrdinalIgnoreCase))
+                        return;
+                    DetailReads.Add(id);
+                    if (details[id] == null)
+                        throw new InvalidOperationException($"Fixture could not read details for result {id}.");
+                });
+
         internal IProcess CreateProcess(bool dynamic)
         {
-            var data = new DistortionBatchResults
-            {
-                ReadMasters = _ => masters,
-                ReadDetails = id => { DetailReads.Add(id); return details[id]; },
-            };
-            if (!dynamic) return new DistortionProcess { BatchResults = data };
-            var process = new DistortionDynamicProcess { BatchResults = data };
+            if (!dynamic) return new DistortionProcess();
+            var process = new DistortionDynamicProcess();
             process.Config.Name = " Panel ";
             process.Config.ShowConfig = "F2";
             return process;
@@ -226,9 +234,7 @@ public sealed class DistortionProcessTests
 
         public void Dispose()
         {
-            foreach (FileInfo file in directory.EnumerateFiles())
-                file.Delete();
-            directory.Delete();
+            ScopedProcessBatch.Delete(directory);
         }
     }
 }

@@ -128,13 +128,6 @@ namespace ColorVision.Copilot
                 : CopilotProviderRateLimitSnapshot.Empty;
         }
 
-        internal static void Clear(string? profileId)
-        {
-            var key = NormalizeProfileId(profileId);
-            if (key.Length > 0)
-                Snapshots.TryRemove(key, out _);
-        }
-
         private static string NormalizeProfileId(string? profileId)
         {
             if (string.IsNullOrWhiteSpace(profileId))

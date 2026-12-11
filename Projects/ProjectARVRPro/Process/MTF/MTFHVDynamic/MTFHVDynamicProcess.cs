@@ -15,9 +15,6 @@ namespace ProjectARVRPro.Process.MTF.MTFHVDynamic
 {
     public class MTFHVDynamicProcess : ProcessBase<MTFHVDynamicProcessConfig>
     {
-        internal Func<int, List<AlgResultMasterModel>>? ReadMasters { get; init; }
-        internal Func<int, List<DetailCommonModel>>? ReadDetails { get; init; }
-
         public override IRecipeConfig GetRecipeConfig() => Config.RecipeConfig;
 
         public override Task<bool> Execute(IProcessExecutionContext ctx)
@@ -43,9 +40,9 @@ namespace ProjectARVRPro.Process.MTF.MTFHVDynamic
                 var recipe = Config.RecipeConfig;
                 Dictionary<string, ObjectiveTestItem> itemMap = new(StringComparer.OrdinalIgnoreCase);
                 bool allPassed = true;
-                foreach (var master in (ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults()).Where(m => m.ImgFileType == ViewResultAlgType.MTF && m.version == "2.0"))
+                foreach (var master in ctx.ReadMasterResults().Where(m => m.ImgFileType == ViewResultAlgType.MTF && m.version == "2.0"))
                 {
-                    var details = ReadDetails?.Invoke(master.Id) ?? ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
+                    var details = ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
                     if (MtfRecordStatus.SkipFailed(master, details, MtfResultRole.Grouped, ctx.Log) || details.Count != 1)
                         continue;
 

@@ -6,6 +6,7 @@ using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.MTF.MTF07;
 using ProjectARVRPro.Process.MTF.MTF07.MTFH;
 using ProjectARVRPro.Process.MTF.MTF07.MTFV;
+using SqlSugar;
 using System.IO;
 
 namespace ProjectARVRPro.Tests;
@@ -25,10 +26,10 @@ public sealed class MTF07ProcessTests
         source.Add(1, vertical ? points : points[..^1], resultCode: 0);
         source.Add(2, points[^1..], resultCode: -12);
         IProcess process;
-        var ctx = CreateContext();
+        var ctx = CreateContext(source.OpenDatabase());
         if (vertical)
         {
-            var v = new MTFV07Process { ReadMasters = source.ReadMasters, ReadDetails = source.ReadDetails };
+            var v = new MTFV07Process();
             v.Config.Key = "Panel";
             ctx.ObjectiveTestResult.MTFV07TestResults["panel"] = new();
             ctx.ObjectiveTestResult.MTFV07TestResults["Other V"] = new();
@@ -36,7 +37,7 @@ public sealed class MTF07ProcessTests
         }
         else
         {
-            var h = new MTFH07Process { ReadMasters = source.ReadMasters, ReadDetails = source.ReadDetails };
+            var h = new MTFH07Process();
             h.Config.Key = "Panel";
             ctx.ObjectiveTestResult.MTFH07TestResults["panel"] = new();
             ctx.ObjectiveTestResult.MTFH07TestResults["Other H"] = new();
@@ -66,8 +67,8 @@ public sealed class MTF07ProcessTests
         source.Add(3, [], resultCode: -12, groups: [new() { name = "Center_0F_H" }]);
         source.Add(4, [], writeFile: false, resultCode: -12);
 
-        var process = new MTFH07Process { ReadMasters = source.ReadMasters, ReadDetails = source.ReadDetails };
-        var ctx = CreateContext();
+        var process = new MTFH07Process();
+        var ctx = CreateContext(source.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
@@ -94,9 +95,9 @@ public sealed class MTF07ProcessTests
             source.Add(2, points[^1..]);
         }
 
-        var process = new MTFH07Process { ReadMasters = source.ReadMasters, ReadDetails = source.ReadDetails };
+        var process = new MTFH07Process();
         process.Config.Key = "Panel";
-        var ctx = CreateContext();
+        var ctx = CreateContext(source.OpenDatabase());
         ctx.Result.ViewResultJson = "previous snapshot";
         ctx.ObjectiveTestResult.MTFH07TestResults["panel"] = new();
         ctx.ObjectiveTestResult.MTFH07TestResults["Other H"] = new();
@@ -128,7 +129,7 @@ public sealed class MTF07ProcessTests
         IProcess process;
         if (vertical)
         {
-            var v = new MTFV07Process { ReadMasters = source.ReadMasters, ReadDetails = source.ReadDetails };
+            var v = new MTFV07Process();
             v.Config.Key = "Panel";
             v.Config.Key_Center_0F = " Center_Custom_V ";
             v.Config.RecipeConfig.MTF_V_RightDown_0_7F.B = 0.1;
@@ -136,7 +137,7 @@ public sealed class MTF07ProcessTests
         }
         else
         {
-            var h = new MTFH07Process { ReadMasters = source.ReadMasters, ReadDetails = source.ReadDetails };
+            var h = new MTFH07Process();
             h.Config.Key = "Panel";
             h.Config.Key_Center_0F = " Center_Custom_H ";
             h.Config.RecipeConfig.MTF_H_Center_0F.Min = 0;
@@ -144,7 +145,7 @@ public sealed class MTF07ProcessTests
             process = h;
         }
 
-        var ctx = CreateContext();
+        var ctx = CreateContext(source.OpenDatabase());
         Assert.True(await process.Execute(ctx));
         Assert.Equal(!vertical, ctx.Result.Result);
 
@@ -167,7 +168,7 @@ public sealed class MTF07ProcessTests
         Assert.Empty(ctx.ObjectiveTestResult.MTFV07TestResults);
     }
 
-    private static IProcessExecutionContext CreateContext() => new(_ => [])
+    private static IProcessExecutionContext CreateContext(Func<SqlSugarClient> openDatabase) => new(openDatabase)
     {
         Batch = new MeasureBatchModel { Id = 41 },
         Result = new ProjectARVRReuslt { Result = true },
@@ -206,14 +207,12 @@ public sealed class MTF07ProcessTests
             });
         }
 
-        internal List<AlgResultMasterModel> ReadMasters(int batchId) => masters.Where(master => master.BatchId == batchId).ToList();
-        internal List<DetailCommonModel> ReadDetails(int masterId) => [details[masterId]];
+        internal Func<SqlSugarClient> OpenDatabase() =>
+            ScopedProcessBatch.Create(directory, 41, masters, details.Values);
 
         public void Dispose()
         {
-            foreach (FileInfo file in directory.EnumerateFiles())
-                file.Delete();
-            directory.Delete();
+            ScopedProcessBatch.Delete(directory);
         }
     }
 }

@@ -126,8 +126,9 @@ public sealed class DetectScreenDefectsProcessTests
     [InlineData("""{"DefectCount":0,"Defects":[{"type":"line"}]}""", "矛盾")]
     public async Task MissingOrInvalidCountDoesNotProduceCleanInspection(string? json, string expectedMessage)
     {
-        var context = CreateContext();
-        var process = CreateProcess([Master(1)], _ => [Detail(11, json)]);
+        using var batch = new ScreenDefectBatch();
+        var context = batch.CreateContext([Master(1)], [Detail(11, 1, json)]);
+        var process = CreateProcess();
 
         Assert.False(await process.Execute(context));
 
@@ -138,30 +139,32 @@ public sealed class DetectScreenDefectsProcessTests
     [Fact]
     public async Task NoMatchingInspectionCannotPassUsingOtherAlgorithmOrTemplate()
     {
-        var context = CreateContext();
+        using var batch = new ScreenDefectBatch();
         var otherTemplate = Master(23, "OtherTemplate");
         var otherAlgorithm = Master(15);
         otherAlgorithm.ImgFileType = ViewResultAlgType.POI_XYZ;
-        var process = CreateProcess([otherTemplate, otherAlgorithm], _ => throw new InvalidOperationException("No matching result should be queried."));
+        var context = batch.CreateContext([otherTemplate, otherAlgorithm]);
+        var process = CreateProcess();
 
         Assert.False(await process.Execute(context));
 
         AssertRejected(context, "缺少匹配");
+        Assert.Empty(batch.DetailReads);
         Assert.Equal("camera-preview.tif", context.Result.FileName);
     }
 
     [Fact]
     public async Task CorruptLatestDetailCannotReuseEarlierCleanInspection()
     {
-        var context = CreateContext();
-        var process = CreateProcess([Master(3), Master(9, "Screen_iNsPeCtIoN_Dark"), Master(12, "DifferentTemplate")], id =>
-            id == 9
-                ? [Detail(91, CleanResult), Detail(95, """{"DefectCount":""")]
-                : throw new InvalidOperationException("An older or unmatched inspection should not be queried."));
+        using var batch = new ScreenDefectBatch();
+        var context = batch.CreateContext([Master(3), Master(9, "Screen_iNsPeCtIoN_Dark"), Master(12, "DifferentTemplate")],
+            [Detail(31, 3, CleanResult), Detail(91, 9, CleanResult), Detail(95, 9, """{"DefectCount":"""), Detail(121, 12, CleanResult)]);
+        var process = CreateProcess();
 
         Assert.False(await process.Execute(context));
 
         AssertRejected(context, "结果 9 明细 95");
+        Assert.Equal([9], batch.DetailReads);
         Assert.Equal("inspection-9.tif", context.Result.FileName);
     }
 
@@ -170,18 +173,15 @@ public sealed class DetectScreenDefectsProcessTests
     [InlineData(17)]
     public async Task FailedLatestMasterCannotPassWithCleanDetails(int resultCode)
     {
-        var context = CreateContext();
-        bool detailsRead = false;
-        var process = CreateProcess([Master(4, resultCode: 0), Master(9, resultCode: resultCode)], id =>
-        {
-            detailsRead = true;
-            return [Detail(id * 10 + 1, CleanResult)];
-        });
+        using var batch = new ScreenDefectBatch();
+        var context = batch.CreateContext([Master(4, resultCode: 0), Master(9, resultCode: resultCode)],
+            [Detail(41, 4, CleanResult), Detail(91, 9, CleanResult)]);
+        var process = CreateProcess();
 
         Assert.False(await process.Execute(context));
 
         AssertRejected(context, $"结果 9 执行失败，ResultCode={resultCode}");
-        Assert.False(detailsRead);
+        Assert.Empty(batch.DetailReads);
         Assert.Equal("inspection-9.tif", context.Result.FileName);
     }
 
@@ -190,12 +190,15 @@ public sealed class DetectScreenDefectsProcessTests
     [InlineData(true, "无法读取")]
     public async Task LatestMasterWithoutUsableDetailsDoesNotReuseOlderCleanMaster(bool lookupFailed, string expectedMessage)
     {
-        var context = CreateContext();
-        var process = CreateProcess([Master(7), Master(4)], id => id == 7 ? lookupFailed ? null : [] : [Detail(41, CleanResult)]);
+        using var batch = new ScreenDefectBatch();
+        var context = batch.CreateContext([Master(7), Master(4)], lookupFailed ? [] : [Detail(41, 4, CleanResult)],
+            includeCommonDetailTable: !lookupFailed);
+        var process = CreateProcess();
 
         Assert.False(await process.Execute(context));
 
         AssertRejected(context, expectedMessage);
+        Assert.Equal([7], batch.DetailReads);
         Assert.Equal("inspection-7.tif", context.Result.FileName);
     }
 
@@ -206,8 +209,9 @@ public sealed class DetectScreenDefectsProcessTests
     [InlineData("""{"DefectCount":2,"Defects":[{"type":"line","x":1,"y":2,"width":3,"height":4}]}""", 2, false, 1)]
     public async Task MeasuredCountKeepsSummaryAndOptionalOverlay(string json, int count, bool passed, int boxes)
     {
-        var context = CreateContext();
-        var process = CreateProcess([Master(1)], _ => [Detail(11, json)]);
+        using var batch = new ScreenDefectBatch();
+        var context = batch.CreateContext([Master(1)], [Detail(11, 1, json)]);
+        var process = CreateProcess();
 
         Assert.True(await process.Execute(context));
 
@@ -231,8 +235,9 @@ public sealed class DetectScreenDefectsProcessTests
     {
         const string timestamp = "2026-08-01T13:15:47.123+08:00";
         const string json = """{"DefectCount":0,"AvgBrightness":92.3,"GradeLevel":"A","TimeStamp":"2026-08-01T13:15:47.123+08:00"}""";
-        var context = CreateContext();
-        var process = CreateProcess([Master(1)], _ => [Detail(11, json)]);
+        using var batch = new ScreenDefectBatch();
+        var context = batch.CreateContext([Master(1)], [Detail(11, 1, json)]);
+        var process = CreateProcess();
 
         Assert.True(await process.Execute(context));
 
@@ -249,15 +254,16 @@ public sealed class DetectScreenDefectsProcessTests
         string path = Path.Combine(directory.FullName, "result.json");
         try
         {
-            var context = CreateContext();
+            using var batch = new ScreenDefectBatch();
             string pointer = JsonConvert.SerializeObject(new ResultFile { ResultFileName = path });
-            var process = CreateProcess([Master(1)], _ => [Detail(11, pointer)]);
+            var context = batch.CreateContext([Master(1)], [Detail(11, 1, pointer)]);
+            var process = CreateProcess();
 
             Assert.False(await process.Execute(context));
             AssertRejected(context, "结果文件");
 
             File.WriteAllText(path, CleanResult);
-            context = CreateContext();
+            context = batch.CreateContext([Master(1)], [Detail(11, 1, pointer)]);
             Assert.True(await process.Execute(context));
             Assert.True(context.Result.Result);
             Assert.Equal(0, context.ObjectiveTestResult.DynamicScreenDefectResults["Screen"].DefectCount);
@@ -274,7 +280,7 @@ public sealed class DetectScreenDefectsProcessTests
     {
         var context = CreateContext();
         context.Result.Msg = "检测服务不可用";
-        var process = CreateProcess([], _ => throw new InvalidOperationException());
+        var process = CreateProcess();
 
         Assert.False(await process.ExecuteFailure(context));
 
@@ -283,9 +289,9 @@ public sealed class DetectScreenDefectsProcessTests
 
     private const string CleanResult = """{"DefectCount":0,"Defects":[]}""";
 
-    private static DetectScreenDefectsProcess CreateProcess(List<AlgResultMasterModel> masters, Func<int, List<DetailCommonModel>?> details)
+    private static DetectScreenDefectsProcess CreateProcess()
     {
-        var process = new DetectScreenDefectsProcess { ReadMasters = _ => masters, ReadDetails = details };
+        var process = new DetectScreenDefectsProcess();
         process.Config.Name = " Screen ";
         process.Config.TemplateName = "Inspection";
         return process;
@@ -300,9 +306,10 @@ public sealed class DetectScreenDefectsProcessTests
         ResultCode = resultCode,
     };
 
-    private static DetailCommonModel Detail(int id, string? json) => new() { Id = id, ResultJson = json! };
+    private static DetailCommonModel Detail(int id, int masterId, string? json) =>
+        new() { Id = id, PId = masterId, ResultJson = json! };
 
-    private static IProcessExecutionContext CreateContext() => new(_ => [new MeasureResultImgModel { FileUrl = "camera-preview.tif" }])
+    private static IProcessExecutionContext CreateContext(Func<SqlSugarClient>? openDatabase = null) => new(openDatabase)
     {
         Batch = new MeasureBatchModel { Id = 1 },
         Result = new ProjectARVRReuslt { ViewResultJson = "old clean inspection" },
@@ -315,6 +322,24 @@ public sealed class DetectScreenDefectsProcessTests
             },
         },
     };
+
+    private sealed class ScreenDefectBatch : IDisposable
+    {
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-screen-defects-batch-");
+        internal List<int> DetailReads { get; } = [];
+
+        internal IProcessExecutionContext CreateContext(IEnumerable<AlgResultMasterModel> masters,
+            IEnumerable<DetailCommonModel>? details = null, bool includeCommonDetailTable = true)
+        {
+            var openDatabase = ScopedProcessBatch.Create(directory, 1, masters, details,
+                images: [new MeasureResultImgModel { FileUrl = "camera-preview.tif" }],
+                observeDetailQuery: (_, id) => DetailReads.Add(id),
+                includeCommonDetailTable: includeCommonDetailTable);
+            return DetectScreenDefectsProcessTests.CreateContext(openDatabase);
+        }
+
+        public void Dispose() => ScopedProcessBatch.Delete(directory);
+    }
 
     private static void AssertRejected(IProcessExecutionContext context, string reason)
     {

@@ -85,7 +85,6 @@ public sealed class LvCameraNodeMigrationTests
         Assert.Null(typeof(LVCameraNode).GetProperty("POIReviseTempName"));
         Assert.Equal(CVImageFlipMode.Y, first.FlipMode);
         Assert.True(first.SaveFiles);
-        Assert.Equal(ColorVision.FileIO.CVFileSaveMode.Synchronous, first.SaveMode);
         Assert.Equal(80, first.Left);
         Assert.Equal(100, first.Top);
         Assert.Equal("legacy-bv-second", second.NodeName);
@@ -119,7 +118,6 @@ public sealed class LvCameraNodeMigrationTests
         container.LoadCanvas(legacyCanvas.ToArray());
         var restored = Assert.IsType<LVCameraNode>(container.Nodes[0]);
         Assert.Equal(saveFiles, restored.SaveFiles);
-        Assert.Equal(saveFiles ? ColorVision.FileIO.CVFileSaveMode.Synchronous : ColorVision.FileIO.CVFileSaveMode.MemoryOnly, restored.SaveMode);
         var saved = ReadRawCanvas(Convert.ToBase64String(container.GetCanvasData()));
         Assert.DoesNotContain("SaveAsynchronously", Encoding.UTF8.GetString(saved.Nodes[0]));
     });

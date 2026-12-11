@@ -20,8 +20,6 @@ namespace ProjectARVRPro.Process.W255
 {
     public class White255Process : ProcessWithRecipeBase<W255ProcessConfig, W255RecipeConfig>
     {
-        internal LuminanceChromaticityBatchResults BatchResults { get; init; } = new();
-
         public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null) return Task.FromResult(false);
@@ -43,17 +41,17 @@ namespace ProjectARVRPro.Process.W255
                 if (values.Count > 0)
                     ctx.Result.FileName = values[0].FileUrl;
 
-                var masters = BatchResults.ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults();
+                var masters = ctx.ReadMasterResults();
                 foreach (var master in masters)
                 {
                     if (master.ImgFileType == ColorVision.Engine.ViewResultAlgType.FindLightArea)
                     {
-                        testResult.AlgResultLightAreaModels = BatchResults.ReadLightAreas?.Invoke(master.Id) ?? ctx.ReadDetails(AlgResultLightAreaDao.Instance, master.Id);
+                        testResult.AlgResultLightAreaModels = ctx.ReadDetails(AlgResultLightAreaDao.Instance, master.Id);
                     }
 
                     if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
                     {
-                        var poiPoints = BatchResults.ReadPoiRecord(ctx, master);
+                        var poiPoints = LuminanceChromaticityBatchResults.ReadPoiRecord(ctx, master);
                         if (File.Exists(master.ImgFile))
                         {
                             ctx.Result.FileName = master.ImgFile;
@@ -138,7 +136,7 @@ namespace ProjectARVRPro.Process.W255
                         }
                     }
                     if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && !calculateUniformityFromCorrectedPoi &&
-                        BatchResults.ReadUniformityRecord(ctx, master, luminanceUniformityResultName, colorUniformityResultName) is { } measurement)
+                        LuminanceChromaticityBatchResults.ReadUniformityRecord(ctx, master, luminanceUniformityResultName, colorUniformityResultName) is { } measurement)
                     {
                         if (measurement.IsLuminance)
                         {
@@ -154,7 +152,7 @@ namespace ProjectARVRPro.Process.W255
 
                     if (master.ImgFileType == ViewResultAlgType.FOV)
                     {
-                        FovAngles angles = FovBatchResults.ReadRecord(master, BatchResults.ReadDetails ?? (id => ctx.ReadDetails(DeatilCommonDao.Instance, id)));
+                        FovAngles angles = FovBatchResults.ReadRecord(ctx, master);
                         ctx.Result.Result &= FovBatchResults.ApplyRecipe(testResult.DiagonalFieldOfViewAngle, angles.Diagonal, recipeConfig.DiagonalFieldOfViewAngle);
                         ctx.Result.Result &= FovBatchResults.ApplyRecipe(testResult.HorizontalFieldOfViewAngle, angles.Horizontal, recipeConfig.HorizontalFieldOfViewAngle);
                         ctx.Result.Result &= FovBatchResults.ApplyRecipe(testResult.VerticalFieldOfViewAngle, angles.Vertical, recipeConfig.VerticalFieldOfViewAngle);

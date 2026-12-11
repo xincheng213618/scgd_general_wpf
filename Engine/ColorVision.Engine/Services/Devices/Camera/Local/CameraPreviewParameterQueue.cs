@@ -11,10 +11,8 @@ internal sealed class CameraPreviewParameterQueue(Action<CameraPreviewParameterC
     private readonly object sync = new();
     private CameraPreviewParameterChange? exposure, gain;
     private long version, exposureVersion, gainVersion;
-    private bool running, disposed;
-    private Task worker = Task.CompletedTask;
-
-    internal Task WhenIdle { get { lock (sync) return worker; } }
+    private bool disposed;
+    private Task? worker;
 
     internal void Enqueue(bool isExposure, float value)
     {
@@ -24,7 +22,7 @@ internal sealed class CameraPreviewParameterQueue(Action<CameraPreviewParameterC
             var change = new CameraPreviewParameterChange(isExposure, value, ++version);
             if (isExposure) { exposure = change; exposureVersion = change.Version; }
             else { gain = change; gainVersion = change.Version; }
-            if (!running) { running = true; worker = Task.Run(Process); }
+            worker ??= Task.Run(Process);
         }
     }
 
@@ -47,7 +45,7 @@ internal sealed class CameraPreviewParameterQueue(Action<CameraPreviewParameterC
             {
                 nextExposure = exposure; nextGain = gain;
                 exposure = gain = null;
-                if (nextExposure == null && nextGain == null) { running = false; return; }
+                if (nextExposure == null && nextGain == null) { worker = null; return; }
             }
             Apply(nextExposure);
             Apply(nextGain);

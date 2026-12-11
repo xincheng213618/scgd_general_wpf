@@ -26,14 +26,6 @@ namespace ColorVision.Copilot
         public static CopilotCapabilityResult List(
             IEnumerable<string> readableLocalDirectoryPaths,
             string? selectedPath,
-            CancellationToken cancellationToken)
-        {
-            return List(readableLocalDirectoryPaths, selectedPath, cursor: null, cancellationToken);
-        }
-
-        public static CopilotCapabilityResult List(
-            IEnumerable<string> readableLocalDirectoryPaths,
-            string? selectedPath,
             string? cursor,
             CancellationToken cancellationToken)
         {

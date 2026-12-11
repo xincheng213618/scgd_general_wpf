@@ -1,4 +1,5 @@
 using ColorVision.Engine.Services.Devices.Camera.Local;
+using System.Reflection;
 
 namespace ColorVision.UI.Tests;
 
@@ -39,7 +40,7 @@ public class CameraPreviewParameterQueueTests
             });
         }
         finally { release.Set(); }
-        await updates.WhenIdle;
+        await WaitForWorkerAsync(updates);
         Assert.NotEqual(dispatcherThread, workerThread);
         Assert.Equal([(true, 4f), (false, 5f)], applied);
     }
@@ -65,11 +66,22 @@ public class CameraPreviewParameterQueueTests
             updates.Enqueue(true, 3);
         }
         finally { release.Set(); }
-        await updates.WhenIdle;
+        await WaitForWorkerAsync(updates);
         Assert.Equal([3f], applied);
         updates.Dispose();
         updates.Enqueue(true, 4);
-        await updates.WhenIdle;
+        await WaitForWorkerAsync(updates);
         Assert.Equal([3f], applied);
+    }
+
+    private static Task WaitForWorkerAsync(CameraPreviewParameterQueue updates)
+    {
+        const BindingFlags instanceField = BindingFlags.Instance | BindingFlags.NonPublic;
+        var sync = typeof(CameraPreviewParameterQueue).GetField("sync", instanceField)!.GetValue(updates)!;
+        lock (sync)
+        {
+            return (Task?)typeof(CameraPreviewParameterQueue).GetField("worker", instanceField)!.GetValue(updates)
+                ?? Task.CompletedTask;
+        }
     }
 }

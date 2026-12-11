@@ -10,8 +10,6 @@ namespace ProjectARVRPro.Process.Chessboard
 {
     public class ChessboardProcess : ProcessWithRecipeBase<ChessboardProcessConfig, ChessboardRecipeConfig>
     {
-        internal ChessboardBatchResults BatchResults { get; init; } = new();
-
         public override async Task<bool> Execute(IProcessExecutionContext ctx)
         {
             if (ctx?.Batch == null || ctx.Result == null || ctx.ObjectiveTestResult == null) return false;
@@ -33,19 +31,19 @@ namespace ProjectARVRPro.Process.Chessboard
                 if (values.Count > 0)
                     ctx.Result.FileName = values[0].FileUrl;
 
-                var masters = BatchResults.ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults();
+                var masters = ctx.ReadMasterResults();
                 foreach (var master in masters)
                 {
                     if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
                     {
-                        string? pointError = BatchResults.AppendMeasuredPoints(ctx, master, testResult.PoixyuvDatas);
+                        string? pointError = ChessboardBatchResults.AppendMeasuredPoints(ctx, master, testResult.PoixyuvDatas);
                         invalidPoiData ??= pointError;
                     }
 
                     if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && master.TName?.Contains(contrastResultName, StringComparison.Ordinal) == true)
                     {
                         databaseContrastFound = true;
-                        double measured = BatchResults.ReadTemplateContrast(ctx, master, contrastResultName);
+                        double measured = ChessboardBatchResults.ReadTemplateContrast(ctx, master, contrastResultName);
                         double corrected = ChessboardBatchResults.ApplyRecipe(measured, recipeConfig.ChessboardContrast);
                         var contrast = new ObjectiveTestItem
                         {

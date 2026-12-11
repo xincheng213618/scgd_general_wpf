@@ -45,12 +45,15 @@ public sealed class CopilotCodexExecPolicyTests
     [Fact]
     public async Task PromptRuleUsesGranularRulesCategoryForPermissionHooks()
     {
-        var policy = CopilotCodexApprovalPolicy.CreateGranular(
-            sandboxApproval: false,
-            rules: true,
-            mcpElicitations: false,
-            requestPermissions: false,
-            skillApproval: false);
+        var policy = new CopilotCodexApprovalPolicy
+        {
+            Mode = CopilotCodexApprovalPolicyMode.Granular,
+            SandboxApproval = false,
+            Rules = true,
+            McpElicitations = false,
+            RequestPermissions = false,
+            SkillApproval = false,
+        };
         var request = CreateRequest(
             Array.Empty<CopilotCodexExecPolicyRule>(),
             policy);

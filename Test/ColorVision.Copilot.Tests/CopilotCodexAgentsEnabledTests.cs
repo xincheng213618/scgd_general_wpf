@@ -25,7 +25,8 @@ public sealed class CopilotCodexAgentsEnabledTests
     public async Task DisabledSnapshotHidesDelegationToolsAndRejectsInjectedCalls()
     {
         var runner = new RecordingSubagentRunner();
-        var delegateTool = new CopilotDelegateExploreTool(runner);
+        var delegateTool = new CopilotRegisteredSubagentTool(
+            CopilotSubagentRoleCatalog.Default.GetRequired(CopilotSubagentRoleCatalog.ExploreRoleId), runner);
         var registry = new CopilotToolRegistry(
             CopilotToolRegistry.CreateCoreDefaultTools().Append(delegateTool));
         var request = new CopilotAgentRequest

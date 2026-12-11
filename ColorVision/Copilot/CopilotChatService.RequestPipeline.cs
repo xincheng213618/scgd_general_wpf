@@ -108,13 +108,6 @@ namespace ColorVision.Copilot
             builder.Append(bounded);
         }
 
-        public Task<CopilotTokenUsage> StreamReplyAsync(
-            CopilotProfileConfig config,
-            IReadOnlyList<CopilotRequestMessage> messages,
-            Action<CopilotStreamDelta> onDelta,
-            CancellationToken cancellationToken) =>
-            StreamReplyAsync(config, messages, onDelta, onRetry: null, imageAttachments: null, cancellationToken);
-
         internal Task<CopilotChatStreamResult> StreamReplyAsync(
             CopilotProfileConfig config,
             IReadOnlyList<CopilotRequestMessage> messages,
@@ -128,24 +121,6 @@ namespace ColorVision.Copilot
                 onRetry,
                 onConnectionRecovery: null,
                 onUsageChanged: null,
-                requestSystemContext: null,
-                imageAttachments: null,
-                cancellationToken);
-
-        internal Task<CopilotChatStreamResult> StreamReplyAsync(
-            CopilotProfileConfig config,
-            IReadOnlyList<CopilotRequestMessage> messages,
-            Action<CopilotStreamDelta> onDelta,
-            Action<CopilotProviderRetryInfo>? onRetry,
-            Action<CopilotTokenUsage>? onUsageChanged,
-            CancellationToken cancellationToken) =>
-            StreamReplyCoreAsync(
-                config,
-                messages,
-                onDelta,
-                onRetry,
-                onConnectionRecovery: null,
-                onUsageChanged,
                 requestSystemContext: null,
                 imageAttachments: null,
                 cancellationToken);
@@ -191,28 +166,7 @@ namespace ColorVision.Copilot
                 cancellationToken);
         }
 
-        internal async Task<CopilotTokenUsage> StreamReplyAsync(
-            CopilotProfileConfig config,
-            IReadOnlyList<CopilotRequestMessage> messages,
-            Action<CopilotStreamDelta> onDelta,
-            Action<CopilotProviderRetryInfo>? onRetry,
-            IReadOnlyList<CopilotAttachmentItem>? imageAttachments,
-            CancellationToken cancellationToken)
-        {
-            var result = await StreamReplyCoreAsync(
-                config,
-                messages,
-                onDelta,
-                onRetry,
-                onConnectionRecovery: null,
-                onUsageChanged: null,
-                requestSystemContext: null,
-                imageAttachments,
-                cancellationToken).ConfigureAwait(false);
-            return result.Usage;
-        }
-
-        private async Task<CopilotChatStreamResult> StreamReplyCoreAsync(
+        internal async Task<CopilotChatStreamResult> StreamReplyCoreAsync(
             CopilotProfileConfig config,
             IReadOnlyList<CopilotRequestMessage> messages,
             Action<CopilotStreamDelta> onDelta,

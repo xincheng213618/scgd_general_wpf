@@ -63,10 +63,9 @@ public sealed class SpectrumMqttResultQueueTests
     }
 
     [Theory]
-    [InlineData("direct")]
-    [InlineData("data")]
-    [InlineData("continuous")]
-    public async Task EqeCommandUsesOneElectricalSnapshotAndTheDevicesDatabase(string entry)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EqeCommandUsesOneElectricalSnapshotAndTheDevicesDatabase(bool continuous)
     {
         IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
@@ -91,17 +90,11 @@ public sealed class SpectrumMqttResultQueueTests
                 spectrum.Device.DisplayConfig.I = 2;
             };
 
-            MsgRecord record = WpfTestHost.Invoke(() => entry switch
-            {
-                "data" => spectrum.Service.GetData(15000),
-                "continuous" => spectrum.Service.GetDataAuto(),
-                _ => spectrum.Service.GetEqe(),
-            });
+            MsgRecord record = WpfTestHost.Invoke(() => continuous ? spectrum.Service.GetDataAuto() : spectrum.Service.GetData(15000));
             JObject packet = JObject.Parse(await client.Commands.Reader.ReadAsync().AsTask().WaitAsync(Deadline));
-            Assert.Equal(entry == "continuous" ? "EQE.GetDataAuto" : "EQE.GetData", packet.Value<string>("EventName"));
+            Assert.Equal(continuous ? "EQE.GetDataAuto" : "EQE.GetData", packet.Value<string>("EventName"));
             var parameters = Assert.IsType<JObject>(packet["params"]);
-            if (entry == "direct") Assert.Null(parameters["IsWithND"]);
-            else Assert.True(parameters.Value<bool>("IsWithND"));
+            Assert.True(parameters.Value<bool>("IsWithND"));
             Assert.Equal(1.25, parameters.Value<double>("AFactor"));
             Assert.Equal("EQEData.json", parameters.Value<string>("OutputDataFilename"));
             var smuData = Assert.IsType<JObject>(parameters["SMUData"]);
@@ -138,6 +131,7 @@ public sealed class SpectrumMqttResultQueueTests
         Assert.True(await control.Connect());
         try
         {
+            stores.WriteSyntheticCalibration(spectrum.Device.Config);
             stores.OnOriginalInsert = () => stores.Active = stores.Replacement;
             var rejected = new TaskCompletionSource<MsgRecordState>(TaskCreationOptions.RunContinuationsAsynchronously);
             WpfTestHost.Invoke(() =>
@@ -154,7 +148,7 @@ public sealed class SpectrumMqttResultQueueTests
             var retry = WpfTestHost.Invoke(() =>
             {
                 spectrum.Device.ResultDatabaseEndpoint = stores.Replacement;
-                return spectrum.Service.GetEqe();
+                return spectrum.Service.GetData();
             });
             Assert.Equal("EQE.GetData", JObject.Parse(await client.Commands.Reader.ReadAsync().AsTask().WaitAsync(Deadline)).Value<string>("EventName"));
             Assert.Equal(2, stores.ReadReplacement().Count);
@@ -618,7 +612,11 @@ public sealed class SpectrumMqttResultQueueTests
     private static async Task<MsgRecord> SendSingleAsync(SpectrumScope spectrum,
         SpectrumNdSelectionTests.CalibrationMqttClient client, bool eqe = false)
     {
-        MsgRecord record = WpfTestHost.Invoke(() => eqe ? spectrum.Service.GetEqe() : spectrum.Service.GetData());
+        MsgRecord record = WpfTestHost.Invoke(() =>
+        {
+            spectrum.Device.DisplayConfig.IsLuminousFluxMode = eqe;
+            return spectrum.Service.GetData();
+        });
         var packet = JObject.Parse(await client.Commands.Reader.ReadAsync().AsTask().WaitAsync(Deadline));
         Assert.Equal(eqe ? "EQE.GetData" : "GetData", packet.Value<string>("EventName"));
         Assert.Equal(record.MsgID, packet.Value<string>("MsgID"));

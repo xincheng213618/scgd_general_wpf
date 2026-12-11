@@ -385,12 +385,6 @@ namespace ColorVision.Solution.Explorer
             }
         }
 
-        /// <summary>
-        /// Validate cache against actual file system for a directory.
-        /// Returns true if cache matches file system, false if stale.
-        /// </summary>
-        public bool ValidateDirectory(string directoryPath) => GetValidatedChildren(directoryPath) != null;
-
         internal List<FileTreeCacheEntry>? GetValidatedChildren(string directoryPath)
         {
             if (_disposed) return null;
@@ -477,34 +471,6 @@ namespace ColorVision.Solution.Explorer
                 catch (Exception ex)
                 {
                     log.Warn($"缓存添加文件失败: {ex.Message}");
-                }
-            }
-        }
-
-        /// <summary>
-        /// Add a directory entry to the cache.
-        /// </summary>
-        public void AddDirectory(string fullPath, string parentPath)
-        {
-            if (_disposed) return;
-            lock (_lock)
-            {
-                if (_disposed) return;
-                try
-                {
-                    var dirInfo = new DirectoryInfo(fullPath);
-                    if (!dirInfo.Exists) return;
-
-                    FileTreeCacheEntry entry = CreateDirectoryEntry(dirInfo, parentPath);
-
-                    if (_db.Queryable<FileTreeCacheEntry>().Any(e => e.FullPath == fullPath))
-                        _db.Updateable(entry).ExecuteCommand();
-                    else
-                        _db.Insertable(entry).ExecuteCommand();
-                }
-                catch (Exception ex)
-                {
-                    log.Warn($"缓存添加目录失败: {ex.Message}");
                 }
             }
         }

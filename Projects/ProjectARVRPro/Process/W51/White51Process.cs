@@ -15,8 +15,6 @@ namespace ProjectARVRPro.Process.W51
 {
     public class White51Process : ProcessWithRecipeBase<W51ProcessConfig, W51RecipeConfig>
     {
-        internal FovBatchResults BatchResults { get; init; } = new();
-
         public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
@@ -30,7 +28,7 @@ namespace ProjectARVRPro.Process.W51
                 if (images.Count > 0)
                     ctx.Result.FileName = images[0].FileUrl;
 
-                var (angles, corners) = BatchResults.Load(ctx);
+                var (angles, corners) = FovBatchResults.Load(ctx);
                 var testResult = new W51ViewTestResult { AlgResultLightAreaModels = corners };
                 var recipe = Config.RecipeConfig;
                 bool allPassed = true;

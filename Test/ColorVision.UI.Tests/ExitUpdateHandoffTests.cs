@@ -24,7 +24,8 @@ namespace ColorVision.UI.Tests
             bool shouldDefer = ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(
                 programDirectory,
                 launchToken: null,
-                stateRootOverride: stateRoot);
+                stateRootOverride: stateRoot,
+                requestReopen: true);
 
             Assert.True(shouldDefer);
             Assert.True(File.Exists(state.MarkerPath));
@@ -92,7 +93,8 @@ namespace ColorVision.UI.Tests
             bool shouldDefer = ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(
                 programDirectory,
                 launchToken: null,
-                stateRootOverride: stateRoot);
+                stateRootOverride: stateRoot,
+                requestReopen: true);
 
             Assert.False(shouldDefer);
             Assert.False(File.Exists(state.MarkerPath));
@@ -108,7 +110,8 @@ namespace ColorVision.UI.Tests
             bool shouldDefer = ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(
                 programDirectory,
                 launchToken: null,
-                stateRootOverride: stateRoot);
+                stateRootOverride: stateRoot,
+                requestReopen: true);
 
             Assert.False(shouldDefer);
             Assert.False(File.Exists(state.MarkerPath));

@@ -8,6 +8,7 @@ using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.W255;
 using System.Globalization;
+using SqlSugar;
 using System.IO;
 using System.Windows.Documents;
 using System.Windows.Media;
@@ -33,7 +34,7 @@ public sealed class LuminanceChromaticityProcessTests
         if (useTemplate)
             data.AddUniformityFiles();
 
-        var process = new LuminanceChromaticityProcess { BatchResults = data.Source };
+        var process = new LuminanceChromaticityProcess();
         var recipe = process.Config.RecipeConfig;
         recipe.CenterLuminance.Fix = 2;
         recipe.CenterLuminance.B = 10;
@@ -49,7 +50,7 @@ public sealed class LuminanceChromaticityProcessTests
         recipe.MinimumLuminance.B = 3;
         recipe.MinimumLuminance.Min = minimumMin;
         recipe.MinimumLuminance.Max = 120;
-        var ctx = CreateContext();
+        var ctx = CreateContext(data.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.Equal(failingItem == null, ctx.Result.Result);
@@ -102,11 +103,11 @@ public sealed class LuminanceChromaticityProcessTests
         var center = CreatePoint("P_5", 0);
         data.Points.Add(center);
         data.AddUniformityFiles();
-        var process = new LuminanceChromaticityProcess { BatchResults = data.Source };
+        var process = new LuminanceChromaticityProcess();
         process.Config.RecipeConfig.CenterLuminance.B = -new PoiResultCIExyuvData(center).Y;
         process.Config.RecipeConfig.CenterCorrelatedColorTemperature.Min = 0;
         process.Config.RecipeConfig.CenterCorrelatedColorTemperature.Max = 0;
-        var ctx = CreateContext();
+        var ctx = CreateContext(data.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
@@ -155,8 +156,8 @@ public sealed class LuminanceChromaticityProcessTests
             });
         }
 
-        IProcess process = keyed ? new LuminanceChromaticityProcess { BatchResults = data.Source } : new White255Process { BatchResults = data.Source };
-        var ctx = CreateContext();
+        IProcess process = keyed ? new LuminanceChromaticityProcess() : new White255Process();
+        var ctx = CreateContext(data.OpenDatabase());
         ctx.Result.ViewResultJson = "previous success";
         var other = new LuminanceChromaticityTestResult();
         KeyedTestResultWriter.Write(ctx.ObjectiveTestResult, "Red", other);
@@ -193,19 +194,19 @@ public sealed class LuminanceChromaticityProcessTests
         IProcess process;
         if (keyed)
         {
-            var configured = new LuminanceChromaticityProcess { BatchResults = data.Source };
+            var configured = new LuminanceChromaticityProcess();
             configured.Config.CenterKey = "center";
             configured.Config.RecipeConfig.CenterCIE1931ChromaticCoordinatesx.B = 0.01;
             process = configured;
         }
         else
         {
-            var configured = new White255Process { BatchResults = data.Source };
+            var configured = new White255Process();
             configured.Config.Key_Center = "center";
             configured.Config.RecipeConfig.CenterCIE1931ChromaticCoordinatesx.B = 0.01;
             process = configured;
         }
-        var ctx = CreateContext();
+        var ctx = CreateContext(data.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         var white = Assert.IsType<W255TestResult>(ctx.ObjectiveTestResult.W255TestResult);
@@ -241,8 +242,8 @@ public sealed class LuminanceChromaticityProcessTests
             "nonfinite" => """{"result":{"Value":"NaN"}}""",
             _ => null,
         });
-        IProcess process = keyed ? new LuminanceChromaticityProcess { BatchResults = data.Source } : new White255Process { BatchResults = data.Source };
-        var ctx = CreateContext();
+        IProcess process = keyed ? new LuminanceChromaticityProcess() : new White255Process();
+        var ctx = CreateContext(data.OpenDatabase());
         ctx.Result.ViewResultJson = "old snapshot";
         var unrelated = new LuminanceChromaticityTestResult();
         KeyedTestResultWriter.Write(ctx.ObjectiveTestResult, "Red", unrelated);
@@ -272,8 +273,8 @@ public sealed class LuminanceChromaticityProcessTests
         data.Points.Add(CreatePoint("P_5", 100));
         data.AddUniformityFiles();
         string failedImage = data.AddFailedPoiRecord(4);
-        IProcess process = keyed ? new LuminanceChromaticityProcess { BatchResults = data.Source } : new White255Process { BatchResults = data.Source };
-        var ctx = CreateContext();
+        IProcess process = keyed ? new LuminanceChromaticityProcess() : new White255Process();
+        var ctx = CreateContext(data.OpenDatabase());
         ctx.Result.FileName = "capture.cvcie";
 
         Assert.False(await process.Execute(ctx));
@@ -301,19 +302,19 @@ public sealed class LuminanceChromaticityProcessTests
         IProcess process;
         if (keyed)
         {
-            var configured = new LuminanceChromaticityProcess { BatchResults = data.Source };
+            var configured = new LuminanceChromaticityProcess();
             configured.Config.CalculateUniformityFromCorrectedPoi = recalculate;
             configured.Config.RecipeConfig.LuminanceUniformity.Min = 0;
             process = configured;
         }
         else
         {
-            var configured = new White255Process { BatchResults = data.Source };
+            var configured = new White255Process();
             configured.Config.CalculateUniformityFromCorrectedPoi = recalculate;
             configured.Config.RecipeConfig.LuminanceUniformity.Min = 0;
             process = configured;
         }
-        var ctx = CreateContext();
+        var ctx = CreateContext(data.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
@@ -336,7 +337,7 @@ public sealed class LuminanceChromaticityProcessTests
         const int cctOffset = 50;
         data.Points.Add(CreatePoint("P_5", 100, correctedCct - cctOffset));
 
-        var process = new White255Process { BatchResults = data.Source };
+        var process = new White255Process();
         var recipe = process.Config.RecipeConfig.CenterCorrelatedColorTemperature;
         recipe.B = cctOffset;
         if (disableLimits)
@@ -344,7 +345,7 @@ public sealed class LuminanceChromaticityProcessTests
             recipe.Min = 0;
             recipe.Max = 0;
         }
-        var ctx = CreateContext();
+        var ctx = CreateContext(data.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.Equal(passed, ctx.Result.Result);
@@ -374,7 +375,7 @@ public sealed class LuminanceChromaticityProcessTests
             data.AddUniformityFiles();
         data.AddFov(4, 0, PassingFovJson);
 
-        var process = new White255Process { BatchResults = data.Source };
+        var process = new White255Process();
         var recipe = process.Config.RecipeConfig;
         recipe.CenterLunimance.Fix = 2;
         recipe.CenterLunimance.B = 10;
@@ -386,7 +387,7 @@ public sealed class LuminanceChromaticityProcessTests
         recipe.MinimumLuminance.B = 3;
         recipe.MinimumLuminance.Min = minimumMin;
         recipe.MinimumLuminance.Max = 120;
-        var ctx = CreateContext();
+        var ctx = CreateContext(data.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.Equal(failingItem == null, ctx.Result.Result);
@@ -452,8 +453,8 @@ public sealed class LuminanceChromaticityProcessTests
         if (hasEarlierSuccess)
             data.AddFov(4, 0, PassingFovJson);
         data.AddFov(5, -1, failedRecordHasMeasurement ? [PassingFovJson] : []);
-        var process = new White255Process { BatchResults = data.Source };
-        var ctx = CreateContext();
+        var process = new White255Process();
+        var ctx = CreateContext(data.OpenDatabase());
         ctx.Result.ViewResultJson = "previous success";
         ctx.ObjectiveTestResult.W255TestResult = new();
 
@@ -477,8 +478,8 @@ public sealed class LuminanceChromaticityProcessTests
         data.Points.Add(CreatePoint("P_5", 100));
         data.AddFov(4, 0, PassingFovJson);
         data.AddFov(5, 0, Enumerable.Repeat(PassingFovJson, detailCount).ToArray());
-        var process = new White255Process { BatchResults = data.Source };
-        var ctx = CreateContext();
+        var process = new White255Process();
+        var ctx = CreateContext(data.OpenDatabase());
 
         Assert.False(await process.Execute(ctx));
         Assert.Contains("视场角记录 5 需要一条结果明细", ctx.Result.Msg);
@@ -495,14 +496,14 @@ public sealed class LuminanceChromaticityProcessTests
         data.AddUniformityFiles();
         data.Points.Add(CreatePoint("P_5", 100));
         data.AddFov(4, null, resultJson);
-        var process = new White255Process { BatchResults = data.Source };
+        var process = new White255Process();
         var recipes = process.Config.RecipeConfig;
         foreach (var recipe in new[] { recipes.HorizontalFieldOfViewAngle, recipes.VerticalFieldOfViewAngle, recipes.DiagonalFieldOfViewAngle })
         {
             recipe.Min = 0;
             recipe.Max = 0;
         }
-        var ctx = CreateContext();
+        var ctx = CreateContext(data.OpenDatabase());
 
         Assert.False(await process.Execute(ctx));
         Assert.Contains($"实测字段 {field}", ctx.Result.Msg);
@@ -520,13 +521,13 @@ public sealed class LuminanceChromaticityProcessTests
         data.Points.Add(CreatePoint("P_5", 100));
         string payload = FormattableString.Invariant($$$"""{"result":{"CLOLORVISIONH_FOV":"{{{measuredHorizontal}}}","clolorVisionV_Fov":18,"D_Fov":30}}""");
         data.AddFov(4, resultCode, payload);
-        var process = new White255Process { BatchResults = data.Source };
+        var process = new White255Process();
         var horizontal = process.Config.RecipeConfig.HorizontalFieldOfViewAngle;
         horizontal.Fix = 2;
         horizontal.Min = lowerLimit;
         if (lowerLimit == 0)
             horizontal.Max = 0;
-        var ctx = CreateContext();
+        var ctx = CreateContext(data.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
@@ -548,8 +549,8 @@ public sealed class LuminanceChromaticityProcessTests
         data.Points.Add(CreatePoint("P_5", 100));
         data.AddFov(4, 0, """{"result":{"clolorVisionH_Fov":22,"clolorVisionV_Fov":18,"D_Fov":30}}""");
         data.AddFov(5, 0, PassingFovJson);
-        var process = new White255Process { BatchResults = data.Source };
-        var ctx = CreateContext();
+        var process = new White255Process();
+        var ctx = CreateContext(data.OpenDatabase());
 
         Assert.True(await process.Execute(ctx));
         Assert.False(ctx.Result.Result);
@@ -576,7 +577,7 @@ public sealed class LuminanceChromaticityProcessTests
         Assert.Same(keyed.CenterLuminance, ctx.ObjectiveTestResult.W255TestResult.CenterLunimance);
     }
 
-    private static IProcessExecutionContext CreateContext() => new(_ => [])
+    private static IProcessExecutionContext CreateContext(Func<SqlSugarClient>? openDatabase = null) => new(openDatabase)
     {
         Batch = new MeasureBatchModel { Id = 1 },
         Result = new ProjectARVRReuslt { Result = true },
@@ -598,12 +599,20 @@ public sealed class LuminanceChromaticityProcessTests
         internal List<PoiPointResultModel> Points { get; } = [];
         internal List<int> PoiReads { get; } = [];
         internal List<int> DetailReads { get; } = [];
-        internal LuminanceChromaticityBatchResults Source => new()
+        internal Func<SqlSugarClient> OpenDatabase()
         {
-            ReadMasters = _ => masters,
-            ReadPoints = id => { PoiReads.Add(id); return Points; },
-            ReadDetails = id => { DetailReads.Add(id); return details[id]; },
-        };
+            foreach (PoiPointResultModel point in Points)
+                point.Pid = masters[0].Id;
+
+            return ScopedProcessBatch.Create(directory, 1, masters, details.Values.SelectMany(rows => rows), Points,
+                observeDetailQuery: (sql, id) =>
+                {
+                    if (sql.Contains(ScopedProcessBatch.PoiTable, StringComparison.OrdinalIgnoreCase))
+                        PoiReads.Add(id);
+                    if (sql.Contains(ScopedProcessBatch.CommonDetailTable, StringComparison.OrdinalIgnoreCase))
+                        DetailReads.Add(id);
+                });
+        }
 
         internal void AddUniformityFiles()
         {
@@ -640,9 +649,7 @@ public sealed class LuminanceChromaticityProcessTests
 
         public void Dispose()
         {
-            foreach (FileInfo file in directory.EnumerateFiles())
-                file.Delete();
-            directory.Delete();
+            ScopedProcessBatch.Delete(directory);
         }
     }
 }

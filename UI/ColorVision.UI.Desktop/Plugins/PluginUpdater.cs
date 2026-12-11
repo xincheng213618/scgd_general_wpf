@@ -274,23 +274,6 @@ namespace ColorVision.UI.Plugins
             }
         }
 
-        public static int StagePluginPackages(IEnumerable<string> packagePaths, string stagingRoot, string extractionRoot)
-        {
-            ArgumentNullException.ThrowIfNull(packagePaths);
-
-            List<string> paths = packagePaths
-                .Where(path => !string.IsNullOrWhiteSpace(path))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (paths.Count == 0)
-                throw new InvalidOperationException("No plugin package was provided.");
-
-            HashSet<string> stagedPluginIds = new(StringComparer.OrdinalIgnoreCase);
-            foreach (string packagePath in paths)
-                StagePluginPackage(packagePath, stagingRoot, extractionRoot, stagedPluginIds);
-            return paths.Count;
-        }
-
         public static PluginPackageStagingPlan StagePluginPackagesForUpdate(
             IEnumerable<string> packagePaths,
             string manifestStagingRoot,
@@ -334,75 +317,6 @@ namespace ColorVision.UI.Plugins
             return new PluginPackageStagingPlan(
                 stagedPluginIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToList(),
                 hasLegacyPackages);
-        }
-
-        /// <summary>
-        /// Moves each direct child carrying a matching manifest.json out of the application
-        /// overlay tree into a dedicated complete-directory transaction stage.
-        /// Directories without a manifest stay in the legacy overlay tree.
-        /// </summary>
-        public static IReadOnlyList<string> PrepareManifestPluginDirectoriesForTransaction(
-            string pluginsStagingRoot,
-            string transactionStagingRoot)
-        {
-            ArgumentException.ThrowIfNullOrWhiteSpace(pluginsStagingRoot);
-            ArgumentException.ThrowIfNullOrWhiteSpace(transactionStagingRoot);
-            string normalizedPluginsStagingRoot = NormalizeAbsoluteDirectory(pluginsStagingRoot, nameof(pluginsStagingRoot));
-            string normalizedTransactionStagingRoot = NormalizeAbsoluteDirectory(transactionStagingRoot, nameof(transactionStagingRoot));
-            if (PathsOverlap(normalizedPluginsStagingRoot, normalizedTransactionStagingRoot))
-                throw new ArgumentException("Manifest transaction staging must be separate from the application overlay staging directory.", nameof(transactionStagingRoot));
-            if (!Directory.Exists(normalizedPluginsStagingRoot))
-                return Array.Empty<string>();
-            EnsureExistingDirectoryIsNotReparsePoint(normalizedPluginsStagingRoot, "Plugin staging root", mustExist: true);
-            EnsureExistingDirectoryIsNotReparsePoint(normalizedTransactionStagingRoot, "Plugin transaction staging root");
-
-            var manifestDirectories = new List<(string PluginId, string SourceDirectory)>();
-            foreach (string sourceDirectory in Directory.EnumerateDirectories(normalizedPluginsStagingRoot, "*", SearchOption.TopDirectoryOnly))
-            {
-                EnsureExistingDirectoryIsNotReparsePoint(sourceDirectory, "Staged plugin directory", mustExist: true);
-                string manifestPath = Path.Combine(sourceDirectory, "manifest.json");
-                if (!File.Exists(manifestPath))
-                    continue;
-
-                PluginManifest manifest;
-                try
-                {
-                    manifest = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(manifestPath))
-                        ?? throw new InvalidDataException($"Plugin manifest is empty: {manifestPath}");
-                }
-                catch (JsonException ex)
-                {
-                    throw new InvalidDataException($"Plugin manifest is invalid: {manifestPath}", ex);
-                }
-
-                string pluginId = manifest.Id?.Trim() ?? string.Empty;
-                if (!TryGetPluginTargetDirectory(normalizedPluginsStagingRoot, pluginId, out string expectedSourceDirectory)
-                    || !string.Equals(expectedSourceDirectory, Path.GetFullPath(sourceDirectory), StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(Path.GetFileName(sourceDirectory), pluginId, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidDataException($"Plugin manifest id '{pluginId}' does not match its direct staging directory.");
-                }
-
-                manifestDirectories.Add((pluginId, sourceDirectory));
-            }
-
-            if (manifestDirectories.Count == 0)
-                return Array.Empty<string>();
-
-            Directory.CreateDirectory(normalizedTransactionStagingRoot);
-            foreach ((string pluginId, string sourceDirectory) in manifestDirectories.OrderBy(item => item.PluginId, StringComparer.OrdinalIgnoreCase))
-            {
-                if (!TryGetPluginTargetDirectory(normalizedTransactionStagingRoot, pluginId, out string targetDirectory))
-                    throw new InvalidDataException($"Plugin manifest id '{pluginId}' is not a safe transaction directory name.");
-                if (Directory.Exists(targetDirectory) || File.Exists(targetDirectory))
-                    throw new InvalidDataException($"Plugin manifest id '{pluginId}' was staged more than once.");
-                Directory.Move(sourceDirectory, targetDirectory);
-            }
-
-            return manifestDirectories
-                .Select(item => item.PluginId)
-                .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
-                .ToList();
         }
 
         /// <summary>
@@ -684,12 +598,12 @@ namespace ColorVision.UI.Plugins
             }
         }
 
-        internal static string? StagePluginPackage(
+        private static string? StagePluginPackage(
             string packagePath,
             string stagingRoot,
             string extractionRoot,
-            ISet<string>? stagedPluginIds = null,
-            string? legacyStagingRoot = null)
+            ISet<string> stagedPluginIds,
+            string legacyStagingRoot)
         {
             if (string.IsNullOrWhiteSpace(packagePath) || !File.Exists(packagePath))
                 throw new FileNotFoundException("Plugin package was not found.", packagePath);
@@ -719,9 +633,8 @@ namespace ColorVision.UI.Plugins
             {
                 // Legacy packages without a manifest keep their existing directory layout and
                 // compatibility overlay behavior. They deliberately have no reliable rollback.
-                string legacyTarget = legacyStagingRoot ?? stagingRoot;
-                Directory.CreateDirectory(legacyTarget);
-                ZipFile.ExtractToDirectory(packagePath, legacyTarget, overwriteFiles: true);
+                Directory.CreateDirectory(legacyStagingRoot);
+                ZipFile.ExtractToDirectory(packagePath, legacyStagingRoot, overwriteFiles: true);
                 return null;
             }
 
@@ -741,7 +654,7 @@ namespace ColorVision.UI.Plugins
             string pluginId = manifest?.Id?.Trim() ?? string.Empty;
             if (!TryGetPluginTargetDirectory(stagingRoot, pluginId, out string targetPluginDirectory))
                 throw new InvalidDataException("Plugin manifest id must be a valid single directory name.");
-            if (stagedPluginIds != null && !stagedPluginIds.Add(pluginId))
+            if (!stagedPluginIds.Add(pluginId))
                 throw new InvalidDataException($"Plugin package '{pluginId}' was supplied more than once.");
 
             string pluginSourceDirectory = Path.GetDirectoryName(manifestPaths[0])!;
@@ -809,8 +722,8 @@ namespace ColorVision.UI.Plugins
             string exeName,
             int originalProcessId,
             ExitUpdateHandoffState handoffState,
+            IReadOnlyList<string> manifestPluginIds,
             string? restartArguments = "-c MenuPluginManager",
-            IReadOnlyList<string>? manifestPluginIds = null,
             string? legacyStageDirectory = null,
             InstalledUpdateHistory? installed = null
         )
@@ -832,11 +745,11 @@ namespace ColorVision.UI.Plugins
             string targetPluginsRoot = Path.Combine(baseDir, "Plugins");
             EnsureExistingDirectoryIsNotReparsePoint(baseDir, "ColorVision installation directory");
             EnsureExistingDirectoryIsNotReparsePoint(targetPluginsRoot, "ColorVision Plugins directory");
-            List<string> normalizedManifestPluginIds = manifestPluginIds?
+            List<string> normalizedManifestPluginIds = manifestPluginIds
                 .Where(id => !string.IsNullOrWhiteSpace(id))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
-                .ToList() ?? new List<string>();
+                .ToList();
             var replacements = new List<PluginDirectoryReplacement>(normalizedManifestPluginIds.Count);
             foreach (string pluginId in normalizedManifestPluginIds)
             {
@@ -849,20 +762,12 @@ namespace ColorVision.UI.Plugins
                 replacements.Add(new PluginDirectoryReplacement(pluginId, sourceDirectory, targetDirectory));
             }
 
-            // Calls from the historical test/compatibility surface omitted an explicit plan and
-            // therefore retain the legacy whole-tree overlay. Production manifest updates pass
-            // an explicit list and never enter this branch.
-            string? effectiveLegacyStageDirectory = legacyStageDirectory;
-            if (manifestPluginIds == null && legacyStageDirectory == null)
-                effectiveLegacyStageDirectory = stageRoot;
-            if (!string.IsNullOrWhiteSpace(effectiveLegacyStageDirectory))
+            if (!string.IsNullOrWhiteSpace(legacyStageDirectory))
             {
-                string normalizedLegacyStage = NormalizeAbsoluteDirectory(effectiveLegacyStageDirectory, nameof(legacyStageDirectory));
-                EnsureExistingDirectoryIsNotReparsePoint(normalizedLegacyStage, "Legacy plugin staging directory");
-                effectiveLegacyStageDirectory = normalizedLegacyStage;
+                legacyStageDirectory = NormalizeAbsoluteDirectory(legacyStageDirectory, nameof(legacyStageDirectory));
+                EnsureExistingDirectoryIsNotReparsePoint(legacyStageDirectory, "Legacy plugin staging directory");
             }
 
-            var escapedBaseDir = EscapeForBatchValue(baseDir);
             var escapedExePath = EscapeForBatchValue(Path.Combine(baseDir, exeName));
 
             var sb = new StringBuilder();
@@ -877,35 +782,23 @@ namespace ColorVision.UI.Plugins
             sb.AppendLine("call :wait_for_original_process");
             ExternalUpdateBatchScript.AppendLog(sb, "Plugin update started.");
             sb.AppendLine();
-            sb.AppendLine($"set \"TARGET={escapedBaseDir}\"");
-            sb.AppendLine();
-
-            if (!string.IsNullOrWhiteSpace(effectiveLegacyStageDirectory))
+            if (!string.IsNullOrWhiteSpace(legacyStageDirectory))
             {
                 sb.AppendLine(Properties.Resources.EchoStartCopyingFiles);
                 sb.AppendLine(Properties.Resources.RemStagePointsToTemp);
-                if (manifestPluginIds == null && legacyStageDirectory == null)
-                    sb.AppendLine("set \"STAGE=%~dp0ColorVision\"");
-                else
-                    sb.AppendLine($"set \"STAGE={EscapeForBatchValue(Path.GetFullPath(effectiveLegacyStageDirectory))}\"");
-                bool legacyStageRepresentsApplicationRoot = manifestPluginIds == null && legacyStageDirectory == null;
-                if (!legacyStageRepresentsApplicationRoot)
-                    sb.AppendLine($"set \"LEGACY_TARGET={EscapeForBatchValue(targetPluginsRoot)}\"");
+                sb.AppendLine($"set \"STAGE={EscapeForBatchValue(legacyStageDirectory)}\"");
+                sb.AppendLine($"set \"LEGACY_TARGET={EscapeForBatchValue(targetPluginsRoot)}\"");
                 ExternalUpdateBatchScript.AppendLog(sb, "Legacy plugin overlay started; reliable rollback is unavailable for packages without manifest.json.");
                 sb.AppendLine("where robocopy >nul 2>nul");
                 sb.AppendLine("if errorlevel 1 goto fallback_copy");
-                sb.AppendLine(legacyStageRepresentsApplicationRoot
-                    ? "robocopy \"%STAGE%\" \"%TARGET%\" *.* /E /IS /IT /NFL /NDL /NP /NJH /NJS /R:2 /W:1"
-                    : "robocopy \"%STAGE%\" \"%LEGACY_TARGET%\" *.* /E /IS /IT /NFL /NDL /NP /NJH /NJS /R:2 /W:1");
+                sb.AppendLine("robocopy \"%STAGE%\" \"%LEGACY_TARGET%\" *.* /E /IS /IT /NFL /NDL /NP /NJH /NJS /R:2 /W:1");
                 sb.AppendLine("if errorlevel 8 goto fallback_copy");
                 sb.AppendLine("goto copy_done");
                 sb.AppendLine();
 
                 sb.AppendLine(":fallback_copy");
                 sb.AppendLine(Properties.Resources.EchoUsingXCOPY);
-                sb.AppendLine(legacyStageRepresentsApplicationRoot
-                    ? "xcopy /y /e /i \"%STAGE%\\*\" \"%TARGET%\\\" >nul"
-                    : "xcopy /y /e /i \"%STAGE%\\*\" \"%LEGACY_TARGET%\\\" >nul");
+                sb.AppendLine("xcopy /y /e /i \"%STAGE%\\*\" \"%LEGACY_TARGET%\\\" >nul");
                 sb.AppendLine("if errorlevel 1 goto fail");
                 sb.AppendLine("goto copy_done");
                 sb.AppendLine();

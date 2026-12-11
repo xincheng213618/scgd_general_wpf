@@ -253,7 +253,7 @@ namespace ColorVision.Copilot
         private static IEnumerable<ICopilotTool> CreateDelegateTools(IEnumerable<CopilotSubagentRoleDescriptor> roles)
         {
             return (roles ?? Array.Empty<CopilotSubagentRoleDescriptor>())
-                .Select(role => (ICopilotTool)new CopilotRegisteredSubagentTool(role));
+                .Select(role => (ICopilotTool)new CopilotRegisteredSubagentTool(role, new CopilotSubagentRunner()));
         }
     }
 }

@@ -28,7 +28,7 @@ public sealed class MenuCustomizationPersistenceTests
                 config.Settings = null;
                 config.Overrides = [new() { TargetName = key.TargetName, GuidId = key.GuidId, OrderOverride = 20 }];
                 Assert.True(handler.TrySave(config, out string error), error);
-                MenuItemManagerService.RebuildMenu();
+                ApplySavedMenus();
                 byte[] before = File.ReadAllBytes(path);
                 var draft = new MenuItemSetting { TargetName = key.TargetName, GuidId = key.GuidId, IsVisible = false };
                 var menu = MenuManager.GetInstance();
@@ -54,7 +54,7 @@ public sealed class MenuCustomizationPersistenceTests
                 handler.ConfigFilePath = previousPath;
                 config.Overrides = previousOverrides;
                 config.Settings = previousLegacySettings;
-                try { MenuItemManagerService.RebuildMenu(); }
+                try { ApplySavedMenus(); }
                 finally
                 {
                     ConfigService.SetInstance(previousService);
@@ -63,5 +63,11 @@ public sealed class MenuCustomizationPersistenceTests
                 }
             }
         });
+    }
+
+    private static void ApplySavedMenus()
+    {
+        if (MenuItemManagerService.ApplySettings())
+            MenuManager.GetInstance().RebuildAllMenus();
     }
 }

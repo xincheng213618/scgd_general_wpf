@@ -27,7 +27,7 @@ public sealed class SolutionCacheTests
         cache.AddFile(internalFile, fixture.Root);
 
         Assert.Equal("visible.txt", Assert.Single(cache.GetChildren(fixture.Root)).Name);
-        Assert.True(cache.ValidateDirectory(fixture.Root));
+        Assert.NotNull(cache.GetValidatedChildren(fixture.Root));
         Assert.Equal("fixture", File.ReadAllText(internalFile));
     }
 
@@ -86,12 +86,12 @@ public sealed class SolutionCacheTests
             fixture.InsertLegacyFile(internalFile);
             Assert.Equal(3, cache.GetChildren(fixture.Root).Count);
 
-            Assert.True(cache.ValidateDirectory(fixture.Root));
+            Assert.NotNull(cache.GetValidatedChildren(fixture.Root));
             Assert.Equal("visible.txt", Assert.Single(cache.GetChildren(fixture.Root)).Name);
         }
 
         using SolutionCache reopened = new(fixture.SolutionPath);
-        Assert.True(reopened.ValidateDirectory(fixture.Root));
+        Assert.NotNull(reopened.GetValidatedChildren(fixture.Root));
         FileTreeCacheEntry entry = Assert.Single(reopened.GetChildren(fixture.Root));
         Assert.Equal("visible.txt", entry.Name);
         Assert.Equal(visible, entry.FullPath);
@@ -115,7 +115,7 @@ public sealed class SolutionCacheTests
         fixture.InsertLegacyFile(fixture.SolutionPath);
         File.Move(visible, Path.Combine(fixture.Root, "renamed.txt"));
 
-        Assert.False(cache.ValidateDirectory(fixture.Root));
+        Assert.Null(cache.GetValidatedChildren(fixture.Root));
         Assert.Equal("old.txt", Assert.Single(cache.GetChildren(fixture.Root)).Name);
     }
 
@@ -127,13 +127,13 @@ public sealed class SolutionCacheTests
         DirectoryInfo second = Directory.CreateDirectory(Path.Combine(fixture.Root, "second"));
         second.Attributes |= FileAttributes.Hidden;
         using SolutionCache cache = new(fixture.SolutionPath);
-        cache.AddDirectory(first.FullName, fixture.Root);
-        Assert.True(cache.ValidateDirectory(fixture.Root));
+        cache.AddDirectoryTree(first.FullName, fixture.Root);
+        Assert.NotNull(cache.GetValidatedChildren(fixture.Root));
 
         first.Attributes |= FileAttributes.Hidden;
         second.Attributes &= ~FileAttributes.Hidden;
 
-        Assert.False(cache.ValidateDirectory(fixture.Root));
+        Assert.Null(cache.GetValidatedChildren(fixture.Root));
         Assert.Equal(first.FullName, Assert.Single(cache.GetChildren(fixture.Root)).FullPath);
     }
 
@@ -209,15 +209,15 @@ public sealed class SolutionCacheTests
         using CacheFixture fixture = new();
         string directory = Directory.CreateDirectory(Path.Combine(fixture.Root, directoryName)).FullName;
         using SolutionCache cache = new(fixture.SolutionPath);
-        cache.AddDirectory(directory, fixture.Root);
+        cache.AddDirectoryTree(directory, fixture.Root);
 
-        Assert.True(cache.ValidateDirectory(fixture.Root));
+        Assert.NotNull(cache.GetValidatedChildren(fixture.Root));
         Assert.True(Assert.Single(cache.GetChildren(fixture.Root)).IsDirectory);
 
         Directory.Delete(directory);
         cache.Remove(directory);
         Assert.Empty(cache.GetChildren(fixture.Root));
-        Assert.True(cache.ValidateDirectory(fixture.Root));
+        Assert.NotNull(cache.GetValidatedChildren(fixture.Root));
     }
 
     [Fact]
@@ -232,15 +232,15 @@ public sealed class SolutionCacheTests
         {
             cache.RebuildCache(fixture.Root);
 
-            Assert.True(cache.ValidateDirectory(fixture.Root));
-            Assert.True(cache.ValidateDirectory(child));
+            Assert.NotNull(cache.GetValidatedChildren(fixture.Root));
+            Assert.NotNull(cache.GetValidatedChildren(child));
             Assert.Equal(new[] { "assets.cvsln.cache.db-journal", "notes.db-journal", "visible.txt" }, cache.GetChildren(fixture.Root).Select(entry => entry.Name));
             Assert.Equal("child.txt", Assert.Single(cache.GetChildren(child)).Name);
         }
 
         using SolutionCache reopened = new(fixture.SolutionPath);
-        Assert.True(reopened.ValidateDirectory(fixture.Root));
-        Assert.True(reopened.ValidateDirectory(child));
+        Assert.NotNull(reopened.GetValidatedChildren(fixture.Root));
+        Assert.NotNull(reopened.GetValidatedChildren(child));
     }
 
     [Theory]
@@ -283,8 +283,8 @@ public sealed class SolutionCacheTests
         command.ExecuteNonQuery();
         Index();
 
-        Assert.True(cache.ValidateDirectory(fixture.Root));
-        Assert.True(cache.ValidateDirectory(child));
+        Assert.NotNull(cache.GetValidatedChildren(fixture.Root));
+        Assert.NotNull(cache.GetValidatedChildren(child));
         List<FileTreeCacheEntry> indexed = cache.GetChildren(child);
         Assert.Equal(fileCount, indexed.Count);
         FileTreeCacheEntry first = indexed[0];
@@ -341,7 +341,7 @@ public sealed class SolutionCacheTests
 
         using SolutionCache cache = new(fixture.SolutionPath);
         Assert.True(cache.HasCache());
-        Assert.True(cache.ValidateDirectory(fixture.Root));
+        Assert.NotNull(cache.GetValidatedChildren(fixture.Root));
         FileTreeCacheEntry entry = Assert.Single(cache.GetChildren(fixture.Root));
         Assert.Equal(visible, entry.FullPath);
         Assert.Equal(0, entry.FileSize);

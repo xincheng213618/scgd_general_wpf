@@ -10,25 +10,6 @@ namespace ColorVision.Copilot.Mcp
             string actionId,
             string toolName,
             string argumentsDigest,
-            string callerSource,
-            string workspacePath,
-            CancellationToken cancellationToken)
-        {
-            return await ExecuteApprovedAsync(
-                actionId,
-                toolName,
-                argumentsDigest,
-                CopilotExecutionScope.ForExternalMcpSession(
-                    callerSource,
-                    callerSource,
-                    workspacePath),
-                cancellationToken);
-        }
-
-        public async Task<CopilotMcpToolCallResult> ExecuteApprovedAsync(
-            string actionId,
-            string toolName,
-            string argumentsDigest,
             CopilotExecutionScope executionScope,
             CancellationToken cancellationToken)
         {

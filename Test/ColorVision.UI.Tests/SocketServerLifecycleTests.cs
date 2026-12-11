@@ -342,14 +342,14 @@ public sealed class SocketServerLifecycleTests
         Assert.Equal(2048, connection.Settings.SocketBufferSize);
         Assert.Equal(SocketPhraseType.Text, connection.Settings.SocketPhraseType);
         Assert.Equal(connection.Settings, Assert.Single(factory.Settings));
-        Assert.Equal(1, connection.Session.ClientCount);
+        Assert.Same(connection, Assert.Single(connection.Session.SnapshotClients()));
 
         lifecycle.Stop(isServerEnabled: false);
         work.RunNext();
         await serverWorker.WaitAsync(TestTimeout);
 
         Assert.Equal(SocketServerState.Disabled, lifecycle.State);
-        Assert.Equal(0, connection.Session.ClientCount);
+        Assert.Empty(connection.Session.TakeClients());
         Assert.Same(client, Assert.Single(closedClients).Client);
         lifecycle.ReleaseClient(connection);
         Assert.Single(closedClients);
@@ -384,7 +384,7 @@ public sealed class SocketServerLifecycleTests
         await serverWorker.WaitAsync(TestTimeout);
 
         Assert.Equal(SocketServerState.Error, lifecycle.State);
-        Assert.Equal(0, connection.Session.ClientCount);
+        Assert.Empty(connection.Session.TakeClients());
         Assert.Same(client, Assert.Single(closedClients).Client);
         SocketServerTransition failure = Assert.Single(transitions, item => item.State == SocketServerState.Error);
         Assert.Same(stopException, failure.Exception);
@@ -440,7 +440,7 @@ public sealed class SocketServerLifecycleTests
         await oldWorker.WaitAsync(TestTimeout);
         await currentWorker.WaitAsync(TestTimeout);
         Assert.Equal(2, closed.Count);
-        Assert.All(connections, connection => Assert.Equal(0, connection.Session.ClientCount));
+        Assert.All(connections, connection => Assert.Empty(connection.Session.TakeClients()));
         Assert.False(lifecycle.Start(CreateSettings(6402)));
     }
 

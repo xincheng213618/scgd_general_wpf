@@ -10,16 +10,13 @@ using System.IO;
 
 namespace ProjectARVRPro.Process.Distortion;
 
-internal sealed class DistortionBatchResults
+internal static class DistortionBatchResults
 {
-    internal Func<int, List<AlgResultMasterModel>>? ReadMasters { get; init; }
-    internal Func<int, List<DetailCommonModel>?>? ReadDetails { get; init; }
-
-    internal bool Apply(IProcessExecutionContext ctx, DistortionViewTestResult target, DistortionPointSource pointSource, DistortionRecipeConfig recipe,
+    internal static bool Apply(IProcessExecutionContext ctx, DistortionViewTestResult target, DistortionPointSource pointSource, DistortionRecipeConfig recipe,
         string showConfig, string? ratioUnit, string ratioSuffix)
     {
         int batchId = ctx.Batch.Id;
-        var masters = (ReadMasters?.Invoke(batchId) ?? ctx.ReadMasterResults())
+        var masters = ctx.ReadMasterResults()
             .Where(master => master.ImgFileType == ViewResultAlgType.Distortion && master.version == "2.0").ToList();
         if (masters.Count == 0)
             throw new InvalidDataException($"批次 {batchId} 没有可判定的畸变 2.0 记录。");
@@ -33,7 +30,7 @@ internal sealed class DistortionBatchResults
         bool allPassed = true;
         foreach (var master in masters)
         {
-            var details = (ReadDetails != null ? ReadDetails(master.Id) : ctx.TryReadDetails(DeatilCommonDao.Instance, master.Id))
+            var details = ctx.TryReadDetails(DeatilCommonDao.Instance, master.Id)
                 ?? throw new InvalidDataException($"无法读取畸变结果 ID {master.Id} 的数据库明细。");
             if (details.Count != 1)
                 throw new InvalidDataException($"畸变结果 ID {master.Id} 需要一条数据库明细，实际 {details.Count} 条。");

@@ -13,24 +13,19 @@ namespace ProjectARVRPro.Process.KeyedResults.FieldOfView;
 
 internal readonly record struct FovAngles(double Horizontal, double Vertical, double Diagonal);
 
-internal sealed class FovBatchResults
+internal static class FovBatchResults
 {
-    internal Func<int, List<AlgResultMasterModel>>? ReadMasters { get; init; }
-    internal Func<int, List<DetailCommonModel>>? ReadDetails { get; init; }
-    internal Func<int, List<AlgResultLightAreaModel>>? ReadLightAreas { get; init; }
-
-    internal (List<FovAngles> Angles, List<AlgResultLightAreaModel> Corners) Load(IProcessExecutionContext ctx)
+    internal static (List<FovAngles> Angles, List<AlgResultLightAreaModel> Corners) Load(IProcessExecutionContext ctx)
     {
         int batchId = ctx.Batch.Id;
         List<FovAngles> angles = [];
         List<AlgResultLightAreaModel> corners = [];
-        Func<int, List<DetailCommonModel>> readDetails = ReadDetails ?? (id => ctx.ReadDetails(DeatilCommonDao.Instance, id));
-        foreach (var master in (ReadMasters?.Invoke(batchId) ?? ctx.ReadMasterResults()))
+        foreach (var master in ctx.ReadMasterResults())
         {
             if (master.ImgFileType == ViewResultAlgType.FindLightArea)
-                corners = ReadLightAreas?.Invoke(master.Id) ?? ctx.ReadDetails(AlgResultLightAreaDao.Instance, master.Id);
+                corners = ctx.ReadDetails(AlgResultLightAreaDao.Instance, master.Id);
             else if (master.ImgFileType == ViewResultAlgType.FOV)
-                angles.Add(ReadRecord(master, readDetails));
+                angles.Add(ReadRecord(ctx, master));
         }
 
         if (angles.Count == 0)
@@ -38,12 +33,12 @@ internal sealed class FovBatchResults
         return (angles, corners);
     }
 
-    internal static FovAngles ReadRecord(AlgResultMasterModel master, Func<int, List<DetailCommonModel>> readDetails)
+    internal static FovAngles ReadRecord(IProcessExecutionContext ctx, AlgResultMasterModel master)
     {
         if (master.ResultCode is int resultCode && resultCode != 0)
             throw new InvalidDataException($"视场角记录 {master.Id} 的算法执行失败（执行码 {resultCode}）。");
 
-        var details = readDetails(master.Id);
+        var details = ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
         if (details.Count != 1)
             throw new InvalidDataException($"视场角记录 {master.Id} 需要一条结果明细，实际 {details.Count} 条。");
 

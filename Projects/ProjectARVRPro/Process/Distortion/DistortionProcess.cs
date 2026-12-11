@@ -8,8 +8,6 @@ namespace ProjectARVRPro.Process.Distortion
 {
     public class DistortionProcess : ProcessWithRecipeBase<DistortionProcessConfig, DistortionRecipeConfig>
     {
-        internal DistortionBatchResults BatchResults { get; init; } = new();
-
         public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
@@ -25,7 +23,7 @@ namespace ProjectARVRPro.Process.Distortion
                     ctx.Result.FileName = values[0].FileUrl;
 
                 var testResult = new DistortionViewTestResult();
-                bool passed = BatchResults.Apply(ctx, testResult, Config.PointSource, Config.RecipeConfig, "F5", null, "%");
+                bool passed = DistortionBatchResults.Apply(ctx, testResult, Config.PointSource, Config.RecipeConfig, "F5", null, "%");
                 string snapshot = JsonConvert.SerializeObject(testResult);
                 ctx.ObjectiveTestResult.DistortionTestResult = JsonConvert.DeserializeObject<DistortionTestResult>(snapshot)
                     ?? throw new JsonSerializationException("无法生成畸变测量结果。");

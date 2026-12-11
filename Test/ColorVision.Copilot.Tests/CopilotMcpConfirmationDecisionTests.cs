@@ -316,8 +316,7 @@ namespace ColorVision.Copilot.Tests
                     action.ActionId,
                     action.ToolName,
                     action.ArgumentsDigest,
-                    "tcp://127.0.0.2",
-                    WorkspacePath,
+                    CopilotExecutionScope.ForExternalMcpSession("tcp://127.0.0.2", "tcp://127.0.0.2", WorkspacePath),
                     CancellationToken.None);
                 Assert.False(wrongCaller.Success);
                 Assert.Equal("action_source_mismatch", wrongCaller.ErrorCode);
@@ -327,8 +326,7 @@ namespace ColorVision.Copilot.Tests
                     action.ActionId,
                     action.ToolName,
                     action.ArgumentsDigest,
-                    callerSource,
-                    @"C:\ColorVision\OtherWorkspace",
+                    CopilotExecutionScope.ForExternalMcpSession(callerSource, callerSource, @"C:\ColorVision\OtherWorkspace"),
                     CancellationToken.None);
                 Assert.False(wrongWorkspace.Success);
                 Assert.Equal("action_workspace_mismatch", wrongWorkspace.ErrorCode);
@@ -338,8 +336,7 @@ namespace ColorVision.Copilot.Tests
                     action.ActionId,
                     action.ToolName,
                     action.ArgumentsDigest,
-                    callerSource,
-                    WorkspacePath,
+                    CopilotExecutionScope.ForExternalMcpSession(callerSource, callerSource, WorkspacePath),
                     CancellationToken.None);
                 Assert.True(executed.Success);
                 Assert.Equal(1, executionCount);
@@ -420,8 +417,7 @@ namespace ColorVision.Copilot.Tests
                     action.ActionId,
                     action.ToolName,
                     action.ArgumentsDigest,
-                    callerSource,
-                    WorkspacePath,
+                    CopilotExecutionScope.ForExternalMcpSession(callerSource, callerSource, WorkspacePath),
                     CancellationToken.None);
                 Assert.False(wrongWorkspace.Success);
                 Assert.Equal("action_workspace_mismatch", wrongWorkspace.ErrorCode);
@@ -431,8 +427,7 @@ namespace ColorVision.Copilot.Tests
                     action.ActionId,
                     action.ToolName,
                     action.ArgumentsDigest,
-                    callerSource,
-                    string.Empty,
+                    CopilotExecutionScope.ForExternalMcpSession(callerSource, callerSource, string.Empty),
                     CancellationToken.None);
                 Assert.True(executed.Success);
                 Assert.Equal(1, executionCount);

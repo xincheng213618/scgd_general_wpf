@@ -150,7 +150,7 @@ public sealed class CopilotPartialEvidencePresentationTests : IDisposable
             for (var index = 0; index < 65; index++)
                 File.WriteAllText(Path.Combine(_directory.FullName, $"record-{index:D2}.log"), "record");
             return kind == "directory-page"
-                ? CopilotListDirectoryCapability.List([_directory.FullName], null, CancellationToken.None).ToToolResult("ListDirectory")
+                ? CopilotListDirectoryCapability.List([_directory.FullName], null, cursor: null, CancellationToken.None).ToToolResult("ListDirectory")
                 : CopilotSearchFilesCapability.Search([_directory.FullName], "record-", null, true, CancellationToken.None).ToCapabilityResult().ToToolResult("SearchFiles");
         }
         File.WriteAllText(path, kind == "truncated-read" ? new string('x', 21_000) : "SUMMARY result=OK");

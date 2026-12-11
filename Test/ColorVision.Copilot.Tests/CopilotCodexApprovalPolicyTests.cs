@@ -57,12 +57,15 @@ public sealed class CopilotCodexApprovalPolicyTests
         var policies = new[]
         {
             CopilotCodexApprovalPolicy.CreateScalar(CopilotCodexApprovalPolicyMode.Never),
-            CopilotCodexApprovalPolicy.CreateGranular(
-                sandboxApproval: false,
-                rules: true,
-                mcpElicitations: true,
-                requestPermissions: false,
-                skillApproval: false),
+            new CopilotCodexApprovalPolicy
+            {
+                Mode = CopilotCodexApprovalPolicyMode.Granular,
+                SandboxApproval = false,
+                Rules = true,
+                McpElicitations = true,
+                RequestPermissions = false,
+                SkillApproval = false,
+            },
         };
         foreach (var policy in policies)
         {
@@ -100,12 +103,15 @@ public sealed class CopilotCodexApprovalPolicyTests
         var policies = new[]
         {
             CopilotCodexApprovalPolicy.CreateScalar(CopilotCodexApprovalPolicyMode.OnRequest),
-            CopilotCodexApprovalPolicy.CreateGranular(
-                sandboxApproval: true,
-                rules: false,
-                mcpElicitations: true,
-                requestPermissions: false,
-                skillApproval: false),
+            new CopilotCodexApprovalPolicy
+            {
+                Mode = CopilotCodexApprovalPolicyMode.Granular,
+                SandboxApproval = true,
+                Rules = false,
+                McpElicitations = true,
+                RequestPermissions = false,
+                SkillApproval = false,
+            },
         };
         foreach (var policy in policies)
         {
@@ -355,12 +361,15 @@ public sealed class CopilotCodexApprovalPolicyTests
 
     private static CopilotCodexApprovalPolicy CreateSingleCategoryPolicy(
         CopilotApprovalPromptCategory category) =>
-        CopilotCodexApprovalPolicy.CreateGranular(
-            sandboxApproval: category == CopilotApprovalPromptCategory.SandboxApproval,
-            rules: category == CopilotApprovalPromptCategory.Rules,
-            mcpElicitations: category == CopilotApprovalPromptCategory.McpElicitations,
-            requestPermissions: category == CopilotApprovalPromptCategory.RequestPermissions,
-            skillApproval: category == CopilotApprovalPromptCategory.SkillApproval);
+        new CopilotCodexApprovalPolicy
+        {
+            Mode = CopilotCodexApprovalPolicyMode.Granular,
+            SandboxApproval = category == CopilotApprovalPromptCategory.SandboxApproval,
+            Rules = category == CopilotApprovalPromptCategory.Rules,
+            McpElicitations = category == CopilotApprovalPromptCategory.McpElicitations,
+            RequestPermissions = category == CopilotApprovalPromptCategory.RequestPermissions,
+            SkillApproval = category == CopilotApprovalPromptCategory.SkillApproval,
+        };
 
     private static string GetConfigCategoryName(CopilotApprovalPromptCategory category) => category switch
     {

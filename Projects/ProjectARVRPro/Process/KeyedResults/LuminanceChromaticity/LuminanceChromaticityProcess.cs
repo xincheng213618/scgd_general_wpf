@@ -15,8 +15,6 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
 {
     public class LuminanceChromaticityProcess : ProcessBase<LuminanceChromaticityProcessConfig>
     {
-        internal LuminanceChromaticityBatchResults BatchResults { get; init; } = new();
-
         public override IRecipeConfig GetRecipeConfig() => Config.RecipeConfig;
 
         public override Task<bool> Execute(IProcessExecutionContext ctx)
@@ -41,14 +39,14 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
                 if (images.Count > 0)
                     ctx.Result.FileName = images[0].FileUrl;
 
-                foreach (var master in BatchResults.ReadMasters?.Invoke(ctx.Batch.Id) ?? ctx.ReadMasterResults())
+                foreach (var master in ctx.ReadMasterResults())
                 {
                     if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
                     {
                         hasCenter = ReadPoiResults(ctx, master, testResult);
                     }
                     else if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && !calculateUniformityFromCorrectedPoi &&
-                        BatchResults.ReadUniformityRecord(ctx, master, luminanceUniformityResultName, colorUniformityResultName) is { } measurement)
+                        LuminanceChromaticityBatchResults.ReadUniformityRecord(ctx, master, luminanceUniformityResultName, colorUniformityResultName) is { } measurement)
                     {
                         if (measurement.IsLuminance)
                         {
@@ -113,7 +111,7 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
 
         private bool ReadPoiResults(IProcessExecutionContext ctx, AlgResultMasterModel master, LuminanceChromaticityViewTestResult testResult)
         {
-            var points = BatchResults.ReadPoiRecord(ctx, master);
+            var points = LuminanceChromaticityBatchResults.ReadPoiRecord(ctx, master);
             if (!string.IsNullOrWhiteSpace(master.ImgFile))
                 ctx.Result.FileName = master.ImgFile;
             testResult.ViewPoixyuvDatas.Clear();

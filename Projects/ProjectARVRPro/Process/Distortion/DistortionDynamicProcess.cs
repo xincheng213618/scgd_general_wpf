@@ -9,8 +9,6 @@ namespace ProjectARVRPro.Process.Distortion
 {
     public class DistortionDynamicProcess : ProcessWithRecipeBase<DistortionDynamicProcessConfig, DistortionRecipeConfig>
     {
-        internal DistortionBatchResults BatchResults { get; init; } = new();
-
         public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
@@ -29,7 +27,7 @@ namespace ProjectARVRPro.Process.Distortion
 
                 var testResult = new DistortionDynamicViewTestResult();
                 var view = testResult.DistortionViewTestResult;
-                bool passed = BatchResults.Apply(ctx, view, Config.PointSource, Config.RecipeConfig, Config.ShowConfig, Config.Unit, string.Empty);
+                bool passed = DistortionBatchResults.Apply(ctx, view, Config.PointSource, Config.RecipeConfig, Config.ShowConfig, Config.Unit, string.Empty);
                 testResult.Items = CollectItems(view);
                 string snapshot = JsonConvert.SerializeObject(testResult);
                 (ctx.ObjectiveTestResult.DynamicTestResults ??= new())[outputName] = testResult.Items;

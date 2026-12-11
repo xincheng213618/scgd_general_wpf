@@ -296,8 +296,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 parameters.FocusMode, parameters.AutoFocusTemplateName, parameters.SaveFiles, AllowAcceleration = true });
         }
 
-        internal CVFileSaveMode SaveMode => SaveFiles ? CVFileSaveMode.Synchronous : CVFileSaveMode.MemoryOnly;
-
         internal CameraRunParam BuildCameraParameters(CVStartCFC? action = null)
         {
             if (action != null)

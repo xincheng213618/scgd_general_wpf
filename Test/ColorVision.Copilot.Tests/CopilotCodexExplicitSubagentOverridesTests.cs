@@ -8,7 +8,8 @@ public sealed class CopilotCodexExplicitSubagentOverridesTests
     public async Task ExplicitOverridesReachTheRunnerAndWinOverConfiguredDefaults()
     {
         var runner = new RecordingSubagentRunner();
-        var tool = new CopilotDelegateExploreTool(runner);
+        var tool = new CopilotRegisteredSubagentTool(
+            CopilotSubagentRoleCatalog.Default.GetRequired(CopilotSubagentRoleCatalog.ExploreRoleId), runner);
         var request = CreateParentRequest(
             defaultModel: "configured-child-model",
             defaultEffort: CopilotCodexReasoningEffort.Low);
@@ -123,7 +124,8 @@ public sealed class CopilotCodexExplicitSubagentOverridesTests
     public async Task InvalidInjectedOverridesAreRejectedBeforeTheRunnerStarts()
     {
         var runner = new RecordingSubagentRunner();
-        var tool = new CopilotDelegateScoutTool(runner);
+        var tool = new CopilotRegisteredSubagentTool(
+            CopilotSubagentRoleCatalog.Default.GetRequired(CopilotSubagentRoleCatalog.ScoutRoleId), runner);
         var request = CreateParentRequest(
             defaultModel: string.Empty,
             defaultEffort: CopilotCodexReasoningEffort.Unspecified);

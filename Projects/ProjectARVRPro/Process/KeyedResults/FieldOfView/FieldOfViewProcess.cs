@@ -11,8 +11,6 @@ namespace ProjectARVRPro.Process.KeyedResults.FieldOfView
 {
     public class FieldOfViewProcess : ProcessBase<FieldOfViewProcessConfig>
     {
-        internal FovBatchResults BatchResults { get; init; } = new();
-
         public override IRecipeConfig GetRecipeConfig() => Config.RecipeConfig;
 
         public override Task<bool> Execute(IProcessExecutionContext ctx)
@@ -30,7 +28,7 @@ namespace ProjectARVRPro.Process.KeyedResults.FieldOfView
                 if (!string.IsNullOrWhiteSpace(fileUrl))
                     ctx.Result.FileName = fileUrl;
 
-                var (angles, corners) = BatchResults.Load(ctx);
+                var (angles, corners) = FovBatchResults.Load(ctx);
                 var testResult = new FieldOfViewViewTestResult { AlgResultLightAreaModels = corners };
                 var recipe = Config.RecipeConfig;
                 bool allPassed = true;

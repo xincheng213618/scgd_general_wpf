@@ -217,7 +217,7 @@ public sealed class OfflineUpdateFolderTests : IDisposable
         try
         {
             string cache = Path.Combine(_root, "cache");
-            DownloadTask good = manager.AddDownload(AutoUpdater.GetIncrementalPackageDownloadUrl(new Version(9, 9, 9, 9)), cache, fileName: "app.cvx");
+            DownloadTask good = manager.AddDownload(AutoUpdater.GetPackageDownloadUrl(new Version(9, 9, 9, 9), isIncremental: true), cache, fileName: "app.cvx");
             await good.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(DownloadStatus.Completed, good.Status);
             Assert.Equal("incremental-package", File.ReadAllText(good.SavePath));

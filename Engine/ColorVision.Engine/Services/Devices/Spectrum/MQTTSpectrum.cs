@@ -435,39 +435,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         }
 
 
-        public MsgRecord GetEqe()
-        {
-            DeviceSpectrum owner = Device;
-            MySqlConnectedEndpoint? endpoint = owner.ResultDatabaseEndpoint;
-            if (owner.SpectrumBackend.OpensLocally) return owner.RunLocalSpectrumCommand("EQE.GetData");
-            if (!owner.TryEnterSpectrumMeasurement(out string rejectionReason))
-                return CreateRejectedMeasurementRecord("EQE.GetData", rejectionReason);
-
-            try
-            {
-                var Param = new Dictionary<string, object>();
-                MsgSend msg = new()
-                {
-                    EventName = "EQE.GetData",
-                    Params = Param
-                };
-                var settings = owner.DisplayConfig;
-                Param.Add("IntegralTime", settings.IntTime);
-                Param.Add("NumberOfAverage", settings.AveNum);
-                Param.Add("AutoInitDark", settings.IsAutoDark);
-                Param.Add("SelfAdaptionInitDark", settings.IsShutter);
-                Param.Add("AutoIntegration", settings.IsAutoIntTime);
-                MsgRecord msgRecord = PublishRemoteEqe(owner, endpoint, msg, Param, settings, 30000);
-                owner.ReleaseSpectrumMeasurementWhenTerminal(msgRecord);
-                return msgRecord;
-            }
-            catch
-            {
-                owner.ReleaseSpectrumMeasurementLease();
-                throw;
-            }
-        }
-
         public MsgRecord Open()
         {
             var Params = new Dictionary<string, object>() { };

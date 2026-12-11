@@ -82,19 +82,15 @@ namespace ColorVision.Solution.Explorer
             }
         }
 
-        public static Task PopulateChildren(ISolutionNode parent, DirectoryInfo directoryInfo, SolutionCache? cache = null) =>
-            PopulateChildren(parent, directoryInfo, cache, rootPopulationVersion: null);
-
         internal static async Task PopulateChildren(ISolutionNode parent, DirectoryInfo directoryInfo, SolutionCache? cache,
-            int? rootPopulationVersion)
+            int rootPopulationVersion)
         {
             if (parent.VisualChildren.Count > 0)
                 return;
 
             var root = parent as SolutionExplorer;
             bool appendInOrder = parent.GetType() == typeof(SolutionExplorer);
-            int populationVersion = rootPopulationVersion ?? root?.BeginRootPopulation() ?? 0;
-            Func<bool> canAttach = () => root == null || root.IsRootPopulationCurrent(populationVersion);
+            Func<bool> canAttach = () => root == null || root.IsRootPopulationCurrent(rootPopulationVersion);
             if (!canAttach())
                 return;
 
