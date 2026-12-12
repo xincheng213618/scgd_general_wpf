@@ -71,12 +71,13 @@ import type {
   UserSessionsRevokeResult,
   UserStatusUpdateResult,
 } from '../types/admin'
-import { buildUserDetailsSearchParams, buildUserListSearchParams } from '../utils/userAccounts'
+import type { AccountFeedbackDevices, FeedbackDevice } from '../types/site'
+import { buildUserDetailsSearchParams, buildUserListSearchParams } from '../utils/userAccounts.ts'
 import {
   buildLoginSecuritySearchParams,
   buildRegistrationSecuritySearchParams,
-} from '../utils/loginSecurity'
-import { deleteJson, getJson, postJson, putJson } from './request'
+} from '../utils/loginSecurity.ts'
+import { deleteJson, getJson, postJson, putJson } from './request.ts'
 
 export function getAdminStats(signal?: AbortSignal) {
   return getJson<AdminStats>('/api/admin/stats/overview', signal)
@@ -410,13 +411,38 @@ function feedbackInboxFilters(params: FeedbackInboxParams): URLSearchParams {
   return search
 }
 
-export function getFeedbackInbox(params: FeedbackInboxParams, signal?: AbortSignal) {
+function feedbackPageFilters(params: FeedbackInboxParams) {
   const pageSize = params.pageSize ?? 20
   const current = params.current ?? 1
   const search = feedbackInboxFilters(params)
   search.set('limit', String(pageSize))
   search.set('offset', String((current - 1) * pageSize))
-  return getJson<FeedbackInboxResponse>(`/api/feedback?${search.toString()}`, signal)
+  return search
+}
+
+export function getFeedbackInbox(params: FeedbackInboxParams, signal?: AbortSignal) {
+  return getJson<FeedbackInboxResponse>(`/api/feedback?${feedbackPageFilters(params)}`, signal)
+}
+
+// Older servers may ignore scope=own and return the full inbox for a privileged account.
+async function readPersonalFeedback<T extends FeedbackInboxResponse | FeedbackDetail>(url: string, signal?: AbortSignal) {
+  const result = await getJson<T>(url, signal)
+  if (result?.access?.scope !== 'own' || result.access.can_manage !== false) {
+    throw new Error('无法确认反馈仅属于当前账号，请刷新后重试。')
+  }
+  return result
+}
+
+export function getPersonalFeedbackInbox(params: Omit<FeedbackInboxParams, 'deviceId' | 'legacyMachine'>, signal?: AbortSignal) {
+  const search = feedbackPageFilters(params)
+  search.set('scope', 'own')
+  return readPersonalFeedback<FeedbackInboxResponse>(`/api/feedback?${search}`, signal)
+}
+
+export function getPersonalFeedbackDetail(feedbackId: string, signal?: AbortSignal) {
+  return readPersonalFeedback<FeedbackDetail>(
+    `/api/feedback/${encodeURIComponent(feedbackId)}?include_hashes=false&scope=own`, signal,
+  )
 }
 
 export function getFeedbackSelection(params: FeedbackInboxParams, signal?: AbortSignal) {
@@ -462,12 +488,13 @@ export function updateFeedbackStatuses(feedbackIds: string[], status: FeedbackSt
   }, AbortSignal.timeout(20000))
 }
 
-export function feedbackAttachmentUrl(feedbackId: string, filename: string) {
-  return `/api/feedback/${encodeURIComponent(feedbackId)}/attachments/${encodeURIComponent(filename)}`
+export function feedbackAttachmentUrl(feedbackId: string, filename: string, scope?: 'own') {
+  const path = `/api/feedback/${encodeURIComponent(feedbackId)}/attachments/${encodeURIComponent(filename)}`
+  return scope === 'own' ? `${path}?scope=own` : path
 }
 
-export async function downloadFeedbackAttachment(feedbackId: string, filename: string) {
-  const response = await fetch(feedbackAttachmentUrl(feedbackId, filename), {
+export async function downloadFeedbackAttachment(feedbackId: string, filename: string, scope?: 'own') {
+  const response = await fetch(feedbackAttachmentUrl(feedbackId, filename, scope), {
     credentials: 'same-origin',
     headers: { Accept: 'application/octet-stream', 'X-ColorVision-Web': '1' },
   })
@@ -490,6 +517,13 @@ export async function downloadFeedbackAttachment(feedbackId: string, filename: s
   } finally {
     URL.revokeObjectURL(url)
   }
+}
+
+export function getUserFeedbackDevices(id: number, page: number, pageSize: number, signal?: AbortSignal) {
+  const query = new URLSearchParams({ limit: String(pageSize), offset: String((page - 1) * pageSize) })
+  return getJson<AccountFeedbackDevices<FeedbackDevice & { update_device_id: string }>>(
+    `/api/admin/users/${id}/feedback-devices?${query}`, signal,
+  )
 }
 
 export function createUserAccount(payload: CreateUserPayload) {

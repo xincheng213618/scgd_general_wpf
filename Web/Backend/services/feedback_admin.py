@@ -451,6 +451,55 @@ def _summarize_feedback(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _validate_pagination(limit: int, offset: int) -> None:
+    if limit < 1 or limit > 100:
+        raise ValueError("limit must be between 1 and 100")
+    if offset < 0:
+        raise ValueError("offset must be non-negative")
+
+
+def query_account_feedback_devices(
+    storage: Path, *, owner_user_id: int, inventory_index: FeedbackInventoryIndex | None, limit: int, offset: int,
+    include_device_id: bool = False,
+) -> dict[str, Any]:
+    """Group one account's submissions. Only authorized admin queries opt into device IDs."""
+    if type(owner_user_id) is not int or owner_user_id <= 0:
+        raise ValueError("Database account required")
+    _validate_pagination(limit, offset)
+    records = (
+        inventory_index.snapshot(storage, require_available=True).records
+        if inventory_index is not None else _all_feedback(storage, require_available=True)
+    )
+    devices: dict[str, dict[str, Any]] = {}
+    unidentified = 0
+    # Inventory is newest first. Keep the latest observation and the original order per device.
+    for item in records:
+        if item["owner_user_id"] != owner_user_id:
+            continue
+        device_id = item.get("update_device_id")
+        if device_id is None:
+            unidentified += 1
+            continue
+        if device_id not in devices:
+            devices[device_id] = {
+                "machine_name": item["machine_name"],
+                "app_version": item["app_version"],
+                "latest_feedback_id": item["feedback_id"],
+                "latest_at": item["created_at"],
+                "feedback_count": 0,
+            }
+            if include_device_id:
+                devices[device_id]["update_device_id"] = device_id
+        devices[device_id]["feedback_count"] += 1
+    return {
+        "items": list(devices.values())[offset:offset + limit],
+        "total": len(devices),
+        "unidentified_count": unidentified,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
 def query_feedback(
     storage: Path,
     *,
@@ -482,10 +531,7 @@ def query_feedback(
     normalized_query = (query or "").strip()
     if len(normalized_query) > _MAX_QUERY_LENGTH:
         raise ValueError(f"query must not exceed {_MAX_QUERY_LENGTH} characters")
-    if limit < 1 or limit > 100:
-        raise ValueError("limit must be between 1 and 100")
-    if offset < 0:
-        raise ValueError("offset must be non-negative")
+    _validate_pagination(limit, offset)
 
     normalized_machine = (machine or "").strip()
     normalized_version = (app_version or "").strip()

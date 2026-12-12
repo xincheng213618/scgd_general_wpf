@@ -215,6 +215,15 @@ export function canLinkFeedbackAndUpdates(session: AuthSession | null): boolean 
     && canOpenAdminRoute(session, devicesOverviewPath)
 }
 
+// A custom developer role can retain inbox access without the rest of the admin console.
+export function feedbackInboxPath(session: AuthSession | null): string | undefined {
+  if (!session?.authenticated || session.must_change_password) return undefined
+  if (!session.is_admin && !(session.role === 'developer' && hasPermission(session, 'feedback:read', 'feedback:manage'))) {
+    return undefined
+  }
+  return session.can_access_admin && canOpenAdminRoute(session, '/admin/feedback') ? '/admin/feedback' : '/feedback?view=inbox'
+}
+
 export function reviewPermissionSelection(
   permissionCodes: string[],
 ): PermissionSelectionReview {

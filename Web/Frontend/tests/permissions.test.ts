@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   canOpenAdminRoute,
   canLinkFeedbackAndUpdates,
+  feedbackInboxPath,
   changePermissionSelection,
   getAdminDashboardCapabilities,
   getAdminOperationsCapabilities,
@@ -64,6 +65,16 @@ test('read-only developers can open feedback without status-management permissio
   assert.equal(hasPermission(developer, 'feedback:manage'), false)
   assert.equal(getAdminDashboardCapabilities(developer).readFeedback, true)
   assert.equal(getAdminDashboardCapabilities({ authenticated: true, permissions: [] }).readFeedback, false)
+})
+
+test('the shared inbox stays separate from personal feedback, even without admin console permissions', () => {
+  const dev = { authenticated: true, role: 'developer', permissions: ['feedback:read'] }
+  assert.equal(feedbackInboxPath(dev), '/feedback?view=inbox')
+  assert.equal(feedbackInboxPath({ ...dev, can_access_admin: true, permissions: ['admin:access', 'feedback:read'] }), '/admin/feedback')
+  assert.equal(feedbackInboxPath({ ...dev, role: 'user' }), undefined)
+  assert.equal(feedbackInboxPath({ ...dev, permissions: [] }), undefined)
+  assert.equal(feedbackInboxPath({ ...dev, must_change_password: true }), undefined)
+  assert.equal(feedbackInboxPath(null), undefined)
 })
 
 test('the benchmark leaderboard requires admin access and benchmark read permission', () => {

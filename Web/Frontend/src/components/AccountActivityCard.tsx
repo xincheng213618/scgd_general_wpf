@@ -70,7 +70,7 @@ export function AccountActivityCard() {
             message={result.summary.throttled_logins > 0
               ? `活动记录中有 ${result.summary.failed_logins} 次失败登录，触发 ${result.summary.throttled_logins} 次临时锁定`
               : `活动记录中有 ${result.summary.failed_logins} 次失败登录`}
-            description="如非本人操作，建议立即修改密码，并在登录设备中退出其他会话。"
+            description="如非本人操作，建议立即修改密码，并在「登录会话」中退出其他登录。"
           />
         )}
         {result && (

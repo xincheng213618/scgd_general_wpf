@@ -1,0 +1,115 @@
+.personal-feedback {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.personal-feedback h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.personal-feedback p {
+  margin: 6px 0 18px;
+  font-size: 14px;
+  color: var(--cv-muted-text);
+}
+
+.personal-feedback .ant-card-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 20px;
+}
+
+.personal-feedback .ant-card-body::before,
+.personal-feedback .ant-card-body::after {
+  display: none;
+}
+
+.personal-feedback-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px auto;
+  gap: 10px;
+}
+
+.personal-feedback-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-block-end: 1px solid var(--cv-border);
+}
+
+.personal-feedback-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 12px;
+  padding: 16px 4px;
+  border-block-start: 1px solid var(--cv-border);
+  color: var(--cv-text);
+  text-decoration: none;
+}
+
+.personal-feedback-row:is(:hover, :focus-visible) {
+  color: var(--cv-primary);
+  background: var(--cv-muted);
+}
+
+.personal-feedback-row .ant-tag {
+  margin: 0;
+}
+
+.personal-feedback-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-weight: 500;
+}
+
+.personal-feedback-meta {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2;
+  gap: 4px 16px;
+  font-size: 13px;
+  color: var(--cv-muted-text);
+}
+
+.personal-feedback-arrow {
+  grid-area: 1 / 3 / 3 / 4;
+  align-self: center;
+  color: var(--cv-subtle-text);
+}
+
+.personal-feedback-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+
+.personal-feedback-detail h3 {
+  font-size: 15px;
+  margin: 0;
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--cv-border);
+}
+
+@media (max-width: 640px) {
+  .personal-feedback .ant-card-body {
+    padding: 14px;
+  }
+
+  .personal-feedback-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .personal-feedback-controls .ant-input-search {
+    grid-column: 1 / -1;
+  }
+
+  .personal-feedback-meta {
+    grid-column: 1 / 3;
+  }
+}

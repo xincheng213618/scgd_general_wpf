@@ -22,6 +22,7 @@ import {
   USER_ROLE_OPTIONS,
   userAccountOriginLabel,
   userDeletionSuccessMessage,
+  userDetailsTargetId,
   userRoleLabel,
 } from '../src/utils/userAccounts.ts'
 
@@ -167,6 +168,15 @@ test('user management entry links apply only supported security filters', () => 
   assert.deepEqual(resolveUserListEntryFilters(new URLSearchParams(
     'recovery_state=expired&password_state=unsafe',
   )), {})
+})
+
+test('account detail links require exactly one positive safe integer ID and never match a name', () => {
+  assert.equal(userDetailsTargetId(new URLSearchParams('recovery_state=pending&userId=42')), 42)
+  assert.equal(userDetailsTargetId(new URLSearchParams('username=42')), null)
+  assert.equal(userDetailsTargetId(new URLSearchParams('userId=1&userId=2')), null)
+  for (const value of ['', '0', '-1', '+1', '1.1', '01', '1e2', ' 1', 'joe', '9007199254740992']) {
+    assert.equal(userDetailsTargetId(new URLSearchParams({ userId: value })), null)
+  }
 })
 
 test('account details query pages only the scoped activity timeline', () => {

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { HistoryResults, RequestResults } from '../components/DeviceUpdateResults'
 import { DeviceUpdateTimeline } from '../components/DeviceUpdateTimeline'
+import { FeedbackSubmitter } from '../components/FeedbackSubmitter'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
@@ -58,7 +59,7 @@ function useDeviceRecords(view: DeviceView, { machine, componentType, page, page
   })
 }
 
-function DeviceFeedbackResults({ items }: { items: FeedbackItem[] }) {
+function DeviceFeedbackResults({ items, session }: { items: FeedbackItem[]; session: AuthSession | null }) {
   return (
     <List<FeedbackItem> dataSource={items} rowKey="feedback_id" renderItem={(item) => (
       <List.Item>
@@ -69,6 +70,7 @@ function DeviceFeedbackResults({ items }: { items: FeedbackItem[] }) {
           <Flex gap={8} align="center" wrap>
             <Tag color={feedbackStatusColors[item.status]}>{feedbackStatusLabels[item.status]}</Tag>
             <Typography.Text type="secondary">{feedbackBeijingTime(item.created_at)}</Typography.Text>
+            <span>提交账号 · <FeedbackSubmitter item={item} session={session} /></span>
             {item.app_version && <Typography.Text type="secondary">上报版本 {item.app_version}</Typography.Text>}
           </Flex>
         </Flex>
@@ -77,7 +79,8 @@ function DeviceFeedbackResults({ items }: { items: FeedbackItem[] }) {
   )
 }
 
-function DeviceDetails({ deviceId, canViewFeedback }: { deviceId: string; canViewFeedback: boolean }) {
+function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthSession | null }) {
+  const canViewFeedback = canLinkFeedbackAndUpdates(session)
   const isPhone = usePhoneLayout()
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
@@ -127,15 +130,20 @@ function DeviceDetails({ deviceId, canViewFeedback }: { deviceId: string; canVie
   } else if (records.data?.view === 'requests') {
     content = <RequestResults items={records.data.items} isPhone={isPhone} />
   } else if (records.data) {
-    content = <DeviceFeedbackResults items={records.data.items} />
+    content = <DeviceFeedbackResults items={records.data.items} session={session} />
   }
 
   const panel = (
     <Flex vertical gap={16}>
-      {view === 'feedback' && legacyPath && (
-        <Link to={legacyPath} title="按机器名查看未关联设备的历史反馈">
-          {typeof legacyCount === 'number' ? `同名历史 ${legacyCount} 条` : '查看同名历史反馈'}
-        </Link>
+      {view === 'feedback' && (
+        <Flex align="baseline" gap={10} wrap>
+          <Typography.Text type="secondary">以下反馈按设备标识匹配。提交账号仅代表当次反馈的提交人。</Typography.Text>
+          {legacyPath && legacyCount !== 0 && (
+            <Link to={legacyPath} title="按机器名查看缺少设备标识的历史反馈">
+              {typeof legacyCount === 'number' ? `另查同名历史 ${legacyCount} 条` : '另查同名历史反馈'}
+            </Link>
+          )}
+        </Flex>
       )}
       {inDiagnostics && (
         <Flex align="center" gap={12} wrap>
@@ -167,7 +175,7 @@ function DeviceDetails({ deviceId, canViewFeedback }: { deviceId: string; canVie
   )
 
   return (
-    <Flex vertical gap={16}>
+    <Flex vertical gap={16} className="client-devices">
       <Card>
         <Flex vertical gap={12}>
           <Flex justify="space-between" align="center" gap={8} wrap>
@@ -180,7 +188,7 @@ function DeviceDetails({ deviceId, canViewFeedback }: { deviceId: string; canVie
               <Typography.Title level={4} style={{ margin: 0 }}>{device?.machineName || '设备详情'}</Typography.Title>
               {device?.lastReportedAppVersion && <Tag color="blue">最近运行版本 {device.lastReportedAppVersion}</Tag>}
             </Flex>
-            <Typography.Text type="secondary" copyable={{ text: deviceId }}>设备标识 {deviceId}</Typography.Text>
+            <Typography.Text type="secondary" copyable={{ text: deviceId }}>更新设备标识 {deviceId}</Typography.Text>
           </Flex>
           {details.initialLoading && <div role="status"><Spin size="small" /> 正在读取设备概况…</div>}
           <ResourceError {...details} />
@@ -209,5 +217,5 @@ export function DeviceUpdateDetailPage({ session }: { session: AuthSession | nul
       </Empty>
     </Card>
   )
-  return <DeviceDetails key={normalizedId} deviceId={normalizedId} canViewFeedback={canLinkFeedbackAndUpdates(session)} />
+  return <DeviceDetails key={normalizedId} deviceId={normalizedId} session={session} />
 }

@@ -26,6 +26,7 @@ import {
 } from 'antd'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FeedbackHandlingCard } from '../components/FeedbackHandlingCard'
+import { FeedbackSubmitter } from '../components/FeedbackSubmitter'
 import { CompactSearchProTable } from '../components/CompactSearchProTable'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
@@ -77,7 +78,7 @@ function labelWithCount(label: string, count?: number) {
   return count === undefined ? label : `${label} (${count})`
 }
 
-const columnsBase: ProColumns<FeedbackItem>[] = [
+const columnsBase = (session: AuthSession): ProColumns<FeedbackItem>[] => [
   {
     title: '状态',
     dataIndex: 'status',
@@ -103,14 +104,14 @@ const columnsBase: ProColumns<FeedbackItem>[] = [
     },
   },
   {
-    title: '提交者',
+    title: '提交账号',
     dataIndex: 'user_name',
-    width: 150,
+    width: 180,
     search: false,
     render: (_, record) => (
       <Space direction="vertical" size={2}>
-        <Typography.Text>{record.owner_username || record.user_name || '未提供'}</Typography.Text>
-        {record.ownership === 'legacy_unbound' && <Tag color="default">历史未绑定</Tag>}
+        <FeedbackSubmitter item={record} session={session} />
+        {record.user_name && <Typography.Text type="secondary">客户端 · {record.user_name}</Typography.Text>}
       </Space>
     ),
   },
@@ -138,7 +139,7 @@ const columnsBase: ProColumns<FeedbackItem>[] = [
     title: '内容',
     dataIndex: 'query',
     ellipsis: true,
-    fieldProps: { placeholder: '编号、提交者、版本或问题描述' },
+    fieldProps: { placeholder: '编号、客户端用户名、版本或问题描述' },
     render: (_, record) => (
       <Space direction="vertical" size={2}>
         <Typography.Text>{record.message_preview || '仅包含诊断附件'}</Typography.Text>
@@ -193,10 +194,10 @@ export function FeedbackPage({ session, sessionScope }: { session: AuthSession |
   const location = useLocation()
   if (session === null) return <Spin tip="正在验证登录状态…" />
   if (!session.authenticated) return <Navigate to={`/login?${new URLSearchParams({ next: location.pathname + location.search })}`} replace />
-  return <FeedbackInbox session={session} sessionScope={sessionScope} />
+  return <AdminFeedbackInbox session={session} sessionScope={sessionScope} />
 }
 
-function FeedbackInbox({ session, sessionScope }: { session: AuthSession; sessionScope: object | null }) {
+function AdminFeedbackInbox({ session, sessionScope }: { session: AuthSession; sessionScope: object | null }) {
   const { message, modal } = App.useApp()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -341,7 +342,7 @@ function FeedbackInbox({ session, sessionScope }: { session: AuthSession; sessio
   }
 
   const columns: ProColumns<FeedbackItem>[] = [
-    ...columnsBase,
+    ...columnsBase(session),
     {
       title: '操作',
       search: false,
@@ -442,7 +443,7 @@ function FeedbackInbox({ session, sessionScope }: { session: AuthSession; sessio
         locale={{ emptyText: statusFilter === 'open' ? '暂无未解决反馈，可切换到“已解决”查看历史记录' : '没有符合条件的反馈' }}
         options={{ density: true, fullScreen: true, reload: false, setting: true }}
         cardBordered
-        headerTitle={(inbox.data?.access.scope ?? (isAdminView ? 'all' : 'own')) === 'own' ? '我的反馈' : '反馈收件箱'}
+        headerTitle={inbox.data?.access.scope === 'own' ? '我的反馈' : '反馈收件箱'}
         toolBarRender={() => [
           Boolean(openCount) && oldestOpenAge && (
             <Typography.Text key="oldest" type="secondary">最早未解决 · {oldestOpenAge.label}</Typography.Text>
@@ -503,10 +504,8 @@ function FeedbackInbox({ session, sessionScope }: { session: AuthSession; sessio
             <Descriptions bordered size="small" column={1}>
               <Descriptions.Item label="状态"><Tag color={feedbackStatusColors[detail.status]}>{feedbackStatusLabels[detail.status]}</Tag></Descriptions.Item>
               <Descriptions.Item label="服务端接收时间（北京时间）">{feedbackBeijingTime(detail.created_at)}</Descriptions.Item>
-              <Descriptions.Item label="提交者">{detail.user_name || '未提供'}</Descriptions.Item>
-              <Descriptions.Item label="账号归属">
-                {detail.owner_username || (detail.ownership === 'legacy_unbound' ? '历史未绑定' : '未提供')}
-              </Descriptions.Item>
+              <Descriptions.Item label="提交账号"><FeedbackSubmitter item={detail} session={session} newTab /></Descriptions.Item>
+              <Descriptions.Item label="客户端用户名">{detail.user_name || '未提供'}</Descriptions.Item>
               <Descriptions.Item label="机器">
                 <Space wrap>
                   {detail.machine_name || '未知机器'}

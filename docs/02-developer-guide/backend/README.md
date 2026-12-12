@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "Flask 后端的组成、配置、CLI 参数、管理入口与探测边界；--storage 不隔离配置或 SQLite，命令退出 0 仍须核对业务结果。"
 aliases: ["插件市场后端","上传401","Flask","marketplace.db","api/ready","create_app_and_context","RuntimeOverrides","Backend CLI","命令行参数","--storage","--refresh-all-indexes","--reconcile-history","--reconcile-plugin-history","--prune-updates","--run-job","--create-api-key","cache/status","cache/cleanup","--refresh-index","--refresh-plugin-index","--cleanup-cache","--scopes","--port","--debug","api/stats","后台管理页面"]
-code_paths: ["Web/Backend/app.py","Web/Backend/app_setup.py","Web/Backend/cli.py","Web/Backend/config_loader.py","Web/Backend/runtime_health.py","Web/Backend/routes/health_api.py","Web/Backend/routes/auth_adapters.py","Web/Backend/services/auth_policy.py","Web/Backend/services/auth_middleware.py","Web/Backend/services/permission_service.py","Web/Backend/marketplace_api_routes.py","Web/Backend/services/marketplace_api.py","Web/Backend/services/scheduler.py","Web/Backend/services/storage_events.py","Web/Backend/marketplace_services.py","Web/Backend/app_releases.py","Web/Backend/plugin_marketplace.py","Web/Backend/update_retention.py","Web/Backend/routes/admin_api.py","Web/Backend/db_cache.py","Web/Backend/services/artifact_index.py","Web/Backend/routes/public_api.py","Web/Frontend/src/App.tsx"]
+code_paths: ["Web/Backend/app.py","Web/Backend/app_setup.py","Web/Backend/cli.py","Web/Backend/config_loader.py","Web/Backend/runtime_health.py","Web/Backend/routes/health_api.py","Web/Backend/routes/auth_adapters.py","Web/Backend/services/auth_policy.py","Web/Backend/services/auth_middleware.py","Web/Backend/services/permission_service.py","Web/Backend/marketplace_api_routes.py","Web/Backend/services/marketplace_api.py","Web/Backend/services/scheduler.py","Web/Backend/services/storage_events.py","Web/Backend/marketplace_services.py","Web/Backend/app_releases.py","Web/Backend/plugin_marketplace.py","Web/Backend/update_retention.py","Web/Backend/routes/admin_api.py","Web/Backend/db_cache.py","Web/Backend/services/artifact_index.py","Web/Backend/routes/public_api.py","Web/Frontend/src/App.tsx", "Web/Frontend/src/layouts/AdminLayout.tsx", "Web/Frontend/src/layouts/PublicLayout.tsx"]
 related: ["delivery.scripts","plugins.index","delivery.file-transfer","delivery.plugin-catalog","delivery.backend-accounts","delivery.backend-auth","delivery.artifact-delivery","delivery.backend-public-data","delivery.backend-observability","delivery.backend-jobs","delivery.backend-retention","delivery.backend-records","delivery.backend-feedback","delivery.backend-operations","delivery.cvwindowsservice","platform.web-architecture","delivery.web-deployment","delivery.web-pages"]
 ---
 
@@ -176,15 +176,15 @@ ZIP 启动器通过 `COLORVISION_WEB_DATA_DIR` 指定配置、数据库和运行
 | `/admin/cache` | 缓存与索引 |
 | `/admin/jobs` | [内置任务](./jobs.md) |
 | `/admin/deployments` | [部署历史](./management-records.md) |
-| `/admin/operations/hosts` | [终端运维](./operations-relay.md) |
+| `/admin/operations/hosts` | [运维终端](./operations-relay.md)，按终端 ID 查看连接和任务 |
 | `/admin/feedback` | [反馈收件箱](./feedback.md) |
 | `/admin/activation` | 配置管理员查看[许可证与设备名额](./activation.md) |
-| `/admin/users` / `/admin/login-security` | [账号管理与账号安全](./accounts.md) |
+| `/admin/users` / `/admin/login-security` | [用户账号与登录安全](./accounts.md) |
 | `/admin/permissions` | [角色权限](./authentication.md) |
 | `/admin/api-keys` | [API key](./authentication.md) |
 | `/admin/audit` | [审计日志](./management-records.md) |
 | `/admin/traffic` | [HTTP/SPA 访问与体验统计](./observability.md) |
-| `/admin/devices` / `/admin/devices/<deviceId>` | 查看设备总览及单台设备的运行版本、下载、版本请求和关联反馈 |
+| `/admin/devices` / `/admin/devices/<deviceId>` | 按更新设备标识查看客户端设备的运行版本、下载、版本请求和关联反馈 |
 | `/admin/update-history` | 全站主程序和插件的[版本请求与下载回执](./observability.md#设备更新记录) |
 | `/admin/settings` | 浏览器外观、[注册策略](./accounts.md)和[六项保留设置](./backup-retention.md)；受保护或需重启的配置仍由部署配置管理 |
 

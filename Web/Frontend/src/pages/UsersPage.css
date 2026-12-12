@@ -1,0 +1,79 @@
+.account-list-summary {
+  padding-bottom: 12px;
+  color: var(--cv-muted-text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.account-list-summary strong {
+  color: var(--cv-text);
+}
+
+.account-list-filters {
+  margin-top: 6px;
+  color: var(--cv-primary-strong);
+}
+
+.account-list-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.account-list-identity > .ant-typography {
+  width: 100%;
+  font-size: 13px;
+}
+
+.account-list-identity .account-nickname {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.account-list .ant-tag,
+.user-details-drawer .ant-tag {
+  margin-inline-end: 0;
+}
+
+.user-details-drawer .ant-drawer-body,
+.user-details-drawer .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
+
+.user-details-drawer .ant-descriptions-item-label {
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .account-list .ant-pro-table-list-toolbar-container {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .account-list .ant-pro-table-list-toolbar-left {
+    max-width: none;
+    margin: 0;
+  }
+
+  .account-list .ant-pro-table-list-toolbar-right [role="status"],
+  .user-details-drawer .ant-drawer-extra [role="status"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+  .account-list .ant-pro-card-body,
+  .user-details-drawer .ant-drawer-body {
+    padding-inline: 12px;
+  }
+
+  .user-details-drawer .ant-alert {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+}

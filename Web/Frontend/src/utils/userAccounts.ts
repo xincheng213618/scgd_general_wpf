@@ -232,6 +232,13 @@ export function resolveUserListEntryFilters(search: URLSearchParams): {
   }
 }
 
+export function userDetailsTargetId(search: URLSearchParams): number | null {
+  const values = search.getAll('userId')
+  if (values.length !== 1 || !/^[1-9]\d*$/.test(values[0])) return null
+  const id = Number(values[0])
+  return Number.isSafeInteger(id) ? id : null
+}
+
 export function buildUserDetailsSearchParams(
   params: { current?: number, pageSize?: number } = {},
 ): URLSearchParams {

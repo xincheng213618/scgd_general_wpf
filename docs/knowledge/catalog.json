@@ -2838,7 +2838,9 @@
         "Web/Backend/db_cache.py",
         "Web/Backend/services/artifact_index.py",
         "Web/Backend/routes/public_api.py",
-        "Web/Frontend/src/App.tsx"
+        "Web/Frontend/src/App.tsx",
+        "Web/Frontend/src/layouts/AdminLayout.tsx",
+        "Web/Frontend/src/layouts/PublicLayout.tsx"
       ],
       "related": [
         "delivery.scripts",
@@ -2888,7 +2890,10 @@
         "角色权限",
         "replace_role_permissions",
         "force_logout",
-        "password_changed_at"
+        "password_changed_at",
+        "用户账号",
+        "登录会话",
+        "个人中心"
       ],
       "code_paths": [
         "Web/Backend/routes/public_pages.py",
@@ -2905,14 +2910,24 @@
         "Web/Backend/services/account_security_cleanup.py",
         "Web/Backend/config_loader.py",
         "Web/Backend/db/schema_version.py",
-        "Web/Backend/db_cache.py"
+        "Web/Backend/db_cache.py",
+        "Web/Frontend/src/layouts/AccountLayout.tsx",
+        "Web/Frontend/src/pages/AccountPage.tsx",
+        "Web/Frontend/src/utils/accountNavigation.ts",
+        "Web/Frontend/src/components/AccountSessionsCard.tsx",
+        "Web/Frontend/src/components/AccountPasswordCard.tsx",
+        "Web/Frontend/src/pages/UsersPage.tsx",
+        "Web/Frontend/src/components/UserDetailsDrawer.tsx",
+        "Web/Frontend/src/services/auth.ts"
       ],
       "related": [
         "delivery.backend",
-        "delivery.backend-auth"
+        "delivery.backend-auth",
+        "delivery.backend-feedback"
       ],
       "code_scopes": [
-        "Web/Backend"
+        "Web/Backend",
+        "Web/Frontend"
       ],
       "domain": "delivery",
       "title": "Web账号、角色与会话生命周期",
@@ -3029,7 +3044,10 @@
         "machineName",
         "serverReceivedAt",
         "feedback.json",
-        ".admin.json"
+        ".admin.json",
+        "反馈设备",
+        "scope=own",
+        "feedback-devices"
       ],
       "code_paths": [
         "Web/Backend/feedback_service.py",
@@ -3042,7 +3060,10 @@
         "Web/Frontend/src/services/admin.ts",
         "Scripts/download_feedback.ps1",
         "Scripts/configure_feedback.ps1",
-        "UI/ColorVision.UI.Desktop/Feedback"
+        "UI/ColorVision.UI.Desktop/Feedback",
+        "Web/Frontend/src/pages/PersonalFeedbackPage.tsx",
+        "Web/Frontend/src/components/FeedbackSubmitter.tsx",
+        "Web/Frontend/src/components/AccountFeedbackDevices.tsx"
       ],
       "related": [
         "delivery.backend",

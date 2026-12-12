@@ -154,10 +154,12 @@ function DashboardContent({ session }: DashboardProps) {
         </Card>
       )}
 
-      {(canOpenPublish || canOpenDevices) && (
+      {(canOpenPublish || canOpenDevices || readUsers || readFeedback) && (
         <Space wrap>
-          {canOpenPublish && <AdminLinkButton size="small" to="/admin/publish">发布中心</AdminLinkButton>}
-          {canOpenDevices && <AdminLinkButton size="small" to="/admin/devices">设备</AdminLinkButton>}
+          {readUsers && <AdminLinkButton to="/admin/users">用户账号</AdminLinkButton>}
+          {canOpenDevices && <AdminLinkButton to="/admin/devices">客户端设备</AdminLinkButton>}
+          {readFeedback && <AdminLinkButton to="/admin/feedback">反馈收件箱</AdminLinkButton>}
+          {canOpenPublish && <AdminLinkButton to="/admin/publish">发布中心</AdminLinkButton>}
         </Space>
       )}
 
@@ -187,7 +189,7 @@ function DashboardContent({ session }: DashboardProps) {
               </Descriptions.Item>
             )}
             {readOperations && (
-              <Descriptions.Item label="终端">
+              <Descriptions.Item label="运维终端">
                 <Space size={8} wrap>
                   <Text>{hosts ? `${hosts.onlineHosts} / ${hosts.totalHosts} 台在线` : '—'}</Text>
                   <AdminLinkButton type="link" size="small" to="/admin/operations/hosts">查看</AdminLinkButton>

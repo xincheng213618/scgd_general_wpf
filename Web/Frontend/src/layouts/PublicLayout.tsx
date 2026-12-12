@@ -2,11 +2,13 @@ import {
   AppstoreOutlined,
   CloudDownloadOutlined,
   DashboardOutlined,
+  DesktopOutlined,
   EllipsisOutlined,
   FolderOpenOutlined,
   HomeOutlined,
   InboxOutlined,
   LoginOutlined,
+  LaptopOutlined,
   LogoutOutlined,
   SafetyCertificateOutlined,
   ToolOutlined,
@@ -17,7 +19,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { DisclosureMenu } from '../components/DisclosureMenu'
 import { logout } from '../services/auth'
 import type { AuthSession, AuthSessionUpdater } from '../types/site'
-import { hasPermission } from '../utils/permissions'
+import { accountSections } from '../utils/accountNavigation'
+import { feedbackInboxPath, hasPermission } from '../utils/permissions'
 import { publicAuthEntryLabel } from '../utils/registrationPolicy'
 
 const menuItems: Array<{ key: string; icon: ReactNode; label: string }> = [
@@ -27,7 +30,6 @@ const menuItems: Array<{ key: string; icon: ReactNode; label: string }> = [
   { key: '/tools', icon: <ToolOutlined aria-hidden />, label: '工具下载' },
   { key: '/benchmarks', icon: <DashboardOutlined aria-hidden />, label: '基准测试' },
   { key: '/transfer', icon: <InboxOutlined aria-hidden />, label: '文件中转' },
-  { key: '/feedback', icon: <SafetyCertificateOutlined aria-hidden />, label: '我的反馈' },
   { key: '/browse', icon: <FolderOpenOutlined aria-hidden />, label: '文件浏览' },
 ]
 
@@ -53,6 +55,8 @@ export function PublicLayout({
   const authEntryLabel = publicAuthEntryLabel(session?.public_registration_enabled === true)
   const accountLabel = session?.username || (session?.is_admin ? '管理员' : '用户')
   const activeMenuKey = selectedKey(location.pathname)
+  const personal = !session?.is_config_admin && !session?.must_change_password
+  const inbox = feedbackInboxPath(session)
   const canUseTransfer = hasPermission(session, 'file:transfer')
   const workspaceTarget = session?.must_change_password
     ? '/account?password_change=required'
@@ -115,17 +119,38 @@ export function PublicLayout({
             </DisclosureMenu>
           </nav>
           <div className="site-actions">
+            {session?.can_access_admin && !session.must_change_password && (
+              <Link to="/admin" className="site-account-button site-admin-link">
+                <DashboardOutlined aria-hidden /> 管理后台
+              </Link>
+            )}
             {session?.authenticated ? (
               <DisclosureMenu
                 label={`账户菜单：${accountLabel}`}
-                trigger={<><SafetyCertificateOutlined aria-hidden /> <span className="site-account-label">{accountLabel}</span></>}
+                trigger={<><UserOutlined aria-hidden /> <span className="site-account-label">{accountLabel}</span></>}
                 buttonClassName="site-account-button site-account-menu-trigger"
               >
                 <Link to="/account" className="disclosure-menu-item">
                   <UserOutlined aria-hidden /> 个人中心
                 </Link>
+                {personal && <>
+                  <Link to={accountSections.sessions.path} className="disclosure-menu-item">
+                    <LaptopOutlined aria-hidden /> 登录会话
+                  </Link>
+                  <Link to={accountSections.devices.path} className="disclosure-menu-item">
+                    <DesktopOutlined aria-hidden /> 反馈设备
+                  </Link>
+                  <Link to="/feedback" className="disclosure-menu-item">
+                    <InboxOutlined aria-hidden /> 我的反馈
+                  </Link>
+                </>}
+                {inbox && (
+                  <Link to={inbox} className="disclosure-menu-item">
+                    <InboxOutlined aria-hidden /> 反馈收件箱
+                  </Link>
+                )}
                 {showWorkspace && (
-                  <Link to={workspaceTarget} className="disclosure-menu-item">
+                  <Link to={workspaceTarget} className={session.can_access_admin ? 'disclosure-menu-item site-admin-menu-item' : 'disclosure-menu-item'}>
                     {session.must_change_password ? <SafetyCertificateOutlined aria-hidden />
                       : session.can_access_admin ? <DashboardOutlined aria-hidden /> : <InboxOutlined aria-hidden />}
                     {session.must_change_password ? '完成密码修改'

@@ -27,6 +27,7 @@ Per-endpoint scope requirements:
   - *    /api-keys            → api_keys:manage
   - *    /settings/*          → settings:manage
   - *    /users/*             → users:manage
+  - GET  /users/*/feedback-devices → users:manage + updates:history:read + full feedback access
   - *    /login-security      → users:manage
   - *    /registration-security → users:manage
   - *    /permissions         → permissions:manage
@@ -113,6 +114,7 @@ ENDPOINT_SCOPES: dict[str, list[str]] = {
     "stats_update_devices": ["updates:history:read"],
     "list_users": ["users:manage"],
     "user_details": ["users:manage"],
+    "user_feedback_devices": ["users:manage", "updates:history:read"],
     "create_user_account": ["users:manage"],
     "delete_user_account": ["users:manage"],
     "update_user_profile": ["users:manage"],
@@ -215,10 +217,12 @@ def _require_admin_auth(required_scopes: list[str] | None = None):
         "admin_api.feedback_handling", "admin_api.feedback_drawer",
     }:
         decision = ctx.auth_policy.authorize(request_context, ["feedback:manage"], allow_user_session=True)
-    if decision.allowed and request.endpoint == "admin_api.feedback_drawer":
+    if decision.allowed and request.endpoint in {"admin_api.feedback_drawer", "admin_api.user_feedback_devices"}:
         from services.feedback_admin import has_full_feedback_access
 
         if not has_full_feedback_access(decision.principal, session.get("user_id")):
+            if request.endpoint == "admin_api.user_feedback_devices":
+                required_scopes = [*scopes_to_check, "feedback:read"]
             decision = AuthorizationDecision(False, "insufficient_scope", decision.principal)
     if decision.allowed:
         if request.endpoint in {"admin_api.activation_licenses", "admin_api.activation_devices"} and (
@@ -1504,6 +1508,31 @@ def user_details(user_id: int):
         "password_recovery": get_pending_password_recovery(ctx.cache, user_id),
         "activity": load_activity(),
     })
+
+
+@admin_api.get("/users/<int:user_id>/feedback-devices")
+def user_feedback_devices(user_id: int):
+    """Return devices observed in this user's feedback, with links keyed by update device ID."""
+    from services.auth_service import get_user_by_id
+    from services.feedback_admin import query_account_feedback_devices
+
+    ctx = _get_ctx()
+    if not get_user_by_id(ctx.cache, user_id):
+        return jsonify({"error": "User not found"}), 404
+    try:
+        result = query_account_feedback_devices(
+            ctx.storage_getter(),
+            inventory_index=ctx.feedback_inventory,
+            owner_user_id=user_id,
+            limit=_query_int_arg("limit", 10, minimum=1, maximum=100),
+            offset=_query_int_arg("offset", 0, minimum=0),
+            include_device_id=True,
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except OSError:
+        return jsonify({"error": "Feedback storage unavailable"}), 503
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 
 @admin_api.route("/login-security", methods=["GET"])

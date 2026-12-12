@@ -92,6 +92,9 @@ function UpdateHistoryRecords() {
         <Typography.Text type="secondary" style={{ flex: '1 1 320px' }}>{tabDetails[view].description}</Typography.Text>
         <ResourceRefresh {...resource} />
       </Flex>
+      <DeviceUpdateFilters machine={machine} componentType={componentType}
+        placeholder={view === 'requests' ? '机器名、设备标识或来源代号' : 'Windows 机器名或完整设备标识'}
+        onSearch={(filters) => applyFilters(view, filters)} onClear={() => applyFilters(view, { machine: '' })} />
       <ResourceError {...resource} />
       {records}
       {data && data.total > 0 && (
@@ -108,9 +111,6 @@ function UpdateHistoryRecords() {
   return (
     <Card>
       <Tabs activeKey={view}
-        tabBarExtraContent={<DeviceUpdateFilters machine={machine} componentType={componentType}
-          placeholder={view === 'requests' ? '机器名、设备标识或来源代号' : 'Windows 机器名或完整设备标识'}
-          onSearch={(filters) => applyFilters(view, filters)} onClear={() => applyFilters(view, { machine: '' })} />}
         onChange={(next) => {
           if (next === 'history' || next === 'requests') applyFilters(next, { machine, componentType })
         }}

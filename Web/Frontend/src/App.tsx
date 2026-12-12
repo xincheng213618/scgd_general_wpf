@@ -7,7 +7,7 @@ import { useAuthSession } from './hooks/useAuthSession'
 import { PublicLayout } from './layouts/PublicLayout'
 import { startWebVitals, trackPageView } from './services/webExperience'
 import type { UiDensity } from './types/admin'
-import { sessionAuthorizationKey, sessionSnapshotKey } from './utils/permissions'
+import { canLinkFeedbackAndUpdates, sessionAuthorizationKey, sessionSnapshotKey } from './utils/permissions'
 import { devicesOverviewPath, isUpdateDeviceDetailPath, updateDeviceDetailPath } from './utils/updateDevices'
 
 const densityStorageKey = 'colorvision-web-density'
@@ -42,14 +42,14 @@ const documentTitles: Record<string, string> = {
   '/admin/jobs': '任务调度 - ColorVision',
   '/admin/deployments': '部署历史 - ColorVision',
   '/admin/update-history': '更新记录 - ColorVision',
-  [devicesOverviewPath]: '设备 - ColorVision',
-  '/admin/operations/hosts': '终端运维 - ColorVision',
+  [devicesOverviewPath]: '客户端设备 - ColorVision',
+  '/admin/operations/hosts': '运维终端 - ColorVision',
   '/admin/benchmarks': '性能排行 - ColorVision',
   '/admin/feedback': '反馈收件箱 - ColorVision',
   '/admin/activation': '许可证激活 - ColorVision',
-  '/admin/users': '账号管理 - ColorVision',
-  '/admin/login-security': '账号安全 - ColorVision',
-  '/admin/permissions': '权限管理 - ColorVision',
+  '/admin/users': '用户账号 - ColorVision',
+  '/admin/login-security': '登录安全 - ColorVision',
+  '/admin/permissions': '角色权限 - ColorVision',
   '/admin/api-keys': 'API Key - ColorVision',
   '/admin/audit': '审计日志 - ColorVision',
   '/admin/traffic': '访问统计 - ColorVision',
@@ -62,17 +62,18 @@ function documentTitle(pathname: string) {
   if (pathname.startsWith('/plugins/')) return '插件详情 - ColorVision'
   if (pathname.startsWith('/transfer/share/')) return '文件分享 - ColorVision'
   if (pathname.startsWith('/browse')) return '文件浏览 - ColorVision'
-  if (isUpdateDeviceDetailPath(pathname)) return '设备详情 - ColorVision'
+  if (isUpdateDeviceDetailPath(pathname)) return '客户端设备详情 - ColorVision'
   if (pathname.startsWith('/admin')) return '管理控制台 - ColorVision'
   return 'ColorVision'
 }
 
 function RouteDocumentTitle() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
 
   useEffect(() => {
-    document.title = documentTitle(pathname)
-  }, [pathname])
+    document.title = pathname === '/feedback' && new URLSearchParams(search).get('view') === 'inbox'
+      ? documentTitles['/admin/feedback'] : documentTitle(pathname)
+  }, [pathname, search])
 
   return null
 }
@@ -92,7 +93,9 @@ function WebExperienceTracker() {
 }
 
 const AdminLayout = lazy(() => import('./layouts/AdminLayout').then((module) => ({ default: module.AdminLayout })))
+const AccountLayout = lazy(() => import('./layouts/AccountLayout').then((module) => ({ default: module.AccountLayout })))
 const AccountPage = lazy(() => import('./pages/AccountPage').then((module) => ({ default: module.AccountPage })))
+const PersonalFeedbackPage = lazy(() => import('./pages/PersonalFeedbackPage').then((module) => ({ default: module.PersonalFeedbackPage })))
 const ActivationPage = lazy(() => import('./pages/ActivationPage').then((module) => ({ default: module.ActivationPage })))
 const ApiKeysPage = lazy(() => import('./pages/ApiKeysPage').then((module) => ({ default: module.ApiKeysPage })))
 const AuditPage = lazy(() => import('./pages/AuditPage').then((module) => ({ default: module.AuditPage })))
@@ -231,8 +234,11 @@ function App() {
               <Route path="benchmarks" element={<PublicBenchmarksPage />} />
               <Route path="browse/*" element={<BrowsePage />} />
               <Route path="transfer" element={<TransferPage session={session} />} />
-              <Route path="account" element={<AccountPage session={session} onSessionChanged={refreshSession} />} />
-              <Route path="feedback" element={<FeedbackPage key={snapshotKey} session={session} sessionScope={sessionScope} />} />
+              <Route element={<AccountLayout key={snapshotKey} session={session} onSessionChanged={refreshSession}
+                inbox={<FeedbackPage session={session} sessionScope={sessionScope} />} />}>
+                <Route path="account" element={<AccountPage />} />
+                <Route path="feedback" element={<PersonalFeedbackPage />} />
+              </Route>
               <Route path="transfer/share/:token" element={<TransferSharePage />} />
             </Route>
             <Route
@@ -252,13 +258,13 @@ function App() {
               <Route path="deployments" element={<DeploymentHistoryPage key={sessionAuthorizationKey(session)} />} />
               <Route path="update-history" element={<DeviceUpdateHistoryPage />} />
               <Route path="update-history/devices/:deviceId" element={<LegacyDeviceUpdateDetailRoute />} />
-              <Route path="devices" element={<DeviceListPage session={session} />} />
-              <Route path="devices/:deviceId" element={<DeviceUpdateDetailPage session={session} />} />
+              <Route path="devices" element={<DeviceListPage key={snapshotKey} session={session} />} />
+              <Route path="devices/:deviceId" element={<DeviceUpdateDetailPage key={snapshotKey} session={session} />} />
               <Route path="operations/hosts" element={<OperationsPage />} />
               <Route path="benchmarks" element={<BenchmarksPage />} />
               <Route path="feedback" element={<FeedbackPage key={snapshotKey} session={session} sessionScope={sessionScope} />} />
               <Route path="activation" element={<ActivationPage />} />
-              <Route path="users" element={<UsersPage key={snapshotKey} sessionScope={sessionScope} />} />
+              <Route path="users" element={<UsersPage key={snapshotKey} sessionScope={sessionScope} canViewDevices={canLinkFeedbackAndUpdates(session)} />} />
               <Route path="login-security" element={<LoginSecurityPage key={sessionAuthorizationKey(session)} />} />
               <Route path="permissions" element={<PermissionsPage key={sessionAuthorizationKey(session)} onPermissionsChanged={refreshSession} />} />
               <Route path="api-keys" element={<ApiKeysPage key={sessionAuthorizationKey(session)} />} />

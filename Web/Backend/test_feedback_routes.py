@@ -182,6 +182,7 @@ class FeedbackRouteTests(unittest.TestCase):
         alice_id = self._submit(alice_client, machine="PC-ALICE", message="owned issue").get_json()["feedbackId"]
         revoke_all_user_sessions(self.cache, int(self.alice["id"]), reason="test")
         self.assertEqual(alice_client.get("/api/feedback").status_code, 401)
+        self.assertEqual(alice_client.get("/api/account/feedback-devices").status_code, 401)
 
         developer_client = self.app.test_client()
         self._login(developer_client, "sdk-developer", "developer password 789")
@@ -226,6 +227,129 @@ class FeedbackRouteTests(unittest.TestCase):
             "/api/feedback?limit=20&offset=0",
             headers={"Authorization": f"Bearer {expired['key']}"},
         ).status_code, 401)
+
+    def test_personal_feedback_scope_is_owner_only_even_with_full_inbox_access(self):
+        _, error = create_user(self.cache, "db-admin", "db admin password 123", role="admin")
+        self.assertIsNone(error)
+        other = self.app.test_client()
+        self._login(other, "alice-user", "alice password phrase 123")
+        fields = {"updateDeviceId": "a" * 64, "appVersion": "1.2.3"}
+        other_id = self._submit(other, machine="SHARED", message="other issue", fields=fields).json["feedbackId"]
+        self._submit(self.app.test_client(), machine="SHARED", message="anonymous", fields=fields)
+        own_access = {"scope": "own", "can_manage": False}
+        for username, password in (("db-admin", "db admin password 123"), ("sdk-developer", "developer password 789")):
+            with self.subTest(username=username):
+                client = self.app.test_client()
+                self._login(client, username, password)
+                own_id = self._submit(client, machine="SHARED", message="personal", fields=fields).json["feedbackId"]
+                listing = client.get("/api/feedback?scope=own&owner_user_id=" + str(self.alice["id"])).json
+                self.assertEqual(listing["access"], own_access)
+                self.assertEqual([item["feedback_id"] for item in listing["items"]], [own_id])
+                self.assertNotIn("update_device_id", listing["items"][0])
+                self.assertEqual(client.get("/api/feedback?scope=own&view=summary").json["summary"]["records"], 1)
+                self.assertEqual(client.get("/api/feedback?scope=own&view=selection").status_code, 403)
+                self.assertEqual(client.get("/api/feedback?scope=own&device_id=" + "a" * 64).status_code, 403)
+                self.assertEqual(client.get(f"/api/feedback/{other_id}?scope=own").status_code, 404)
+                self.assertEqual(client.get(f"/api/feedback/{other_id}/attachments/diagnostics.zip?scope=own").status_code, 404)
+                detail = client.get(f"/api/feedback/{own_id}?scope=own").json
+                self.assertEqual(detail["access"], own_access)
+                self.assertNotIn("update_device_id", detail)
+                with client.get(f"/api/feedback/{own_id}/attachments/diagnostics.zip?scope=own") as download:
+                    self.assertEqual(download.data, b"diagnostics")
+                    self.assertEqual(download.headers["Cache-Control"], "no-store")
+                devices = client.get("/api/account/feedback-devices?scope=all")
+                self.assertEqual(devices.headers["Cache-Control"], "no-store")
+                self.assertEqual(devices.json, {
+                    "items": [{"machine_name": "SHARED", "app_version": "1.2.3", "feedback_count": 1,
+                               "latest_feedback_id": own_id, "latest_at": detail["created_at"]}],
+                    "limit": 20, "offset": 0, "total": 1, "unidentified_count": 0,
+                })
+                self.assertEqual(client.get(f"/api/feedback/{other_id}").json["update_device_id"], "a" * 64)
+                self.assertEqual(client.get("/api/feedback").json["access"]["scope"], "all")
+
+    def test_personal_feedback_requires_a_database_session(self):
+        anonymous = self.app.test_client()
+        configured = self.app.test_client()
+        self._login(configured, "config-admin", "test-secret")
+        key = create_api_key(self.cache, name="inbox", scopes="feedback:read", created_by="test")
+        basic = base64.b64encode(b"config-admin:test-secret").decode("ascii")
+        for path in (
+            "/api/account/feedback-devices", "/api/feedback?scope=own",
+            "/api/feedback/unknown?scope=own", "/api/feedback/unknown/attachments/file?scope=own",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(anonymous.get(path).status_code, 401)
+                self.assertEqual(anonymous.get(path, headers={"Authorization": f"Basic {basic}"}).status_code, 401)
+                self.assertEqual(anonymous.get(path, headers={"Authorization": f"Bearer {key['key']}"}).status_code, 401)
+                self.assertEqual(configured.get(path).status_code, 403)
+
+    def test_feedback_devices_validate_paging_and_distinguish_unavailable_storage(self):
+        client = self.app.test_client()
+        self._login(client, "alice-user", "alice password phrase 123")
+        path = "/api/account/feedback-devices"
+        self.assertEqual(client.get(path).json["total"], 0)
+        for query in ("limit=0", "limit=101", "offset=-1", "offset=invalid"):
+            self.assertEqual(client.get(f"{path}?{query}").status_code, 400)
+        with mock.patch.object(self.ctx.feedback_inventory, "snapshot", side_effect=PermissionError):
+            self.assertEqual(client.get(path).status_code, 503)
+
+    def test_admin_user_devices_share_personal_projection_but_add_ids_only_for_admin(self):
+        alice = self.app.test_client()
+        self._login(alice, "alice-user", "alice password phrase 123")
+        bob = self.app.test_client()
+        self._login(bob, "bob-user", "bob password phrase 456")
+        self._submit(bob, machine="SHARED", message="other account", fields={"updateDeviceId": "a" * 64})
+        self._submit(alice, machine="SHARED", message="unidentified")
+        device_ids = {}
+        for device_id in ("a" * 64, "b" * 64):
+            result = self._submit(alice, machine="SHARED", message="owned", fields={"updateDeviceId": device_id})
+            device_ids[result.json["feedbackId"]] = device_id
+        admin = self.app.test_client()
+        self._login(admin, "config-admin", "test-secret")
+        path = f"/api/admin/users/{self.alice['id']}/feedback-devices"
+        response = admin.get(path, query_string={"owner_user_id": self.bob["id"]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        personal = alice.get("/api/account/feedback-devices?limit=10&include_device_id=true").json
+        self.assertEqual((personal["total"], personal["unidentified_count"]), (2, 1))
+        expected = []
+        for item in personal["items"]:
+            self.assertNotIn("update_device_id", item)
+            expected.append({**item, "update_device_id": device_ids[item["latest_feedback_id"]]})
+        self.assertEqual(response.json, {**personal, "items": expected})
+        second = admin.get(f"{path}?offset=1&limit=1").json
+        self.assertEqual(second["items"], response.json["items"][1:])
+        self.assertEqual(second["total"], 2)
+        self.assertEqual(admin.get("/api/admin/users/99999/feedback-devices").status_code, 404)
+        self.assertEqual(admin.get(f"{path}?limit=0").status_code, 400)
+        self.assertEqual(admin.get(f"{path}?offset=-1").status_code, 400)
+        with mock.patch.object(self.ctx.feedback_inventory, "snapshot", side_effect=PermissionError):
+            self.assertEqual(admin.get(path).status_code, 503)
+
+    def test_admin_user_devices_require_users_and_updates_and_full_feedback_access(self):
+        path = f"/api/admin/users/{self.bob['id']}/feedback-devices"
+        anonymous = self.app.test_client()
+        reader = self.app.test_client()
+        self._login(reader, "sdk-developer", "developer password 789")
+        ordinary = self.app.test_client()
+        self._login(ordinary, "alice-user", "alice password phrase 123")
+        required = {"users:manage", "updates:history:read", "feedback:read"}
+        _, error = replace_role_permissions(self.cache, "user", required)
+        self.assertIsNone(error)
+        with mock.patch.object(self.ctx.feedback_inventory, "snapshot", side_effect=AssertionError("forbidden disk access")):
+            self.assertEqual(anonymous.get(path).status_code, 401)
+            self.assertEqual(ordinary.get(path).status_code, 403)
+            key = create_api_key(self.cache, name="limited", scopes="feedback:read,updates:history:read", created_by="test")
+            self.assertEqual(anonymous.get(path, headers={"Authorization": f"Bearer {key['key']}"}).status_code, 403)
+            for missing in sorted(required):
+                with self.subTest(missing=missing):
+                    _, error = replace_role_permissions(self.cache, "developer", required - {missing})
+                    self.assertIsNone(error)
+                    self.assertEqual(reader.get(path).status_code, 403)
+                    self.assertEqual(reader.get("/api/admin/users/99999/feedback-devices").status_code, 403)
+        _, error = replace_role_permissions(self.cache, "developer", required)
+        self.assertIsNone(error)
+        self.assertEqual(reader.get(path).status_code, 200)
 
     def test_update_device_filters_preserve_legacy_candidates_and_ownership(self):
         owner = self.app.test_client()
@@ -363,6 +487,10 @@ class FeedbackRouteTests(unittest.TestCase):
         self._login(client, "forced-change-user", "temporary password phrase 123")
 
         self.assertEqual(client.get("/api/feedback").status_code, 403)
+        for path in ("/api/account/feedback-devices", "/api/feedback?scope=own"):
+            response = client.get(path)
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json["code"], "password_change_required")
         drawer = client.get("/api/admin/feedback/unknown/drawer")
         self.assertEqual(drawer.status_code, 403)
         self.assertEqual(drawer.json["code"], "password_change_required")

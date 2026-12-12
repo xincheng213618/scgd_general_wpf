@@ -38,18 +38,44 @@ interface AdminPage {
   path: string
   label: string
   icon: ReactNode
+  description?: string
 }
 
 interface AdminGroup {
   label: string
   icon: ReactNode
   pages: AdminPage[]
+  defaultOpen?: boolean
 }
 
 type AdminDestination = AdminPage | AdminGroup
 
 const destinations: AdminDestination[] = [
   { path: '/admin', label: '管理控制台', icon: <DashboardOutlined /> },
+  {
+    label: '用户与权限',
+    icon: <TeamOutlined />,
+    defaultOpen: true,
+    pages: [
+      { path: '/admin/users', label: '用户账号', icon: <UserOutlined />, description: '按用户名、昵称或邮箱查找账号，管理角色、密码和登录会话。' },
+      { path: '/admin/login-security', label: '登录安全', icon: <LockOutlined />, description: '查看登录失败、锁定和注册限制，排查账号访问问题。' },
+      { path: '/admin/permissions', label: '角色权限', icon: <SafetyCertificateOutlined />, description: '按角色分配功能权限。修改会影响该角色下的所有账号。' },
+      { path: '/admin/api-keys', label: 'API Key', icon: <ApiOutlined /> },
+    ],
+  },
+  {
+    label: '设备管理',
+    icon: <DesktopOutlined />,
+    defaultOpen: true,
+    pages: [
+      { path: devicesOverviewPath, label: '客户端设备', icon: <HddOutlined />, description: '按更新设备标识汇总客户端记录。同名电脑可能对应多条记录。' },
+      { path: '/admin/update-history', label: '更新记录', icon: <HistoryOutlined />, description: '逐条查看客户端的下载回执和版本请求。' },
+      { path: '/admin/operations/hosts', label: '运维终端', icon: <DesktopOutlined />, description: '按终端 ID 查看接入运维服务的主机、连接状态和任务回执。' },
+      { path: '/admin/activation', label: '许可证激活', icon: <SafetyCertificateOutlined />, description: '按许可证核对设备名额。每条激活记录使用独立的设备密钥标识。' },
+      { path: '/admin/benchmarks', label: '性能排行', icon: <BarChartOutlined /> },
+    ],
+  },
+  { path: '/admin/feedback', label: '反馈收件箱', icon: <InboxOutlined /> },
   {
     label: '发布管理',
     icon: <CloudUploadOutlined />,
@@ -62,35 +88,19 @@ const destinations: AdminDestination[] = [
     label: '系统运维',
     icon: <DatabaseOutlined />,
     pages: [
-      { path: '/admin/operations/hosts', label: '终端运维', icon: <DesktopOutlined /> },
-      { path: '/admin/update-history', label: '更新记录', icon: <HistoryOutlined /> },
-      { path: '/admin/benchmarks', label: '性能排行', icon: <DashboardOutlined /> },
       { path: '/admin/cache', label: '缓存与索引', icon: <DatabaseOutlined /> },
       { path: '/admin/jobs', label: '任务调度', icon: <ReloadOutlined /> },
       { path: '/admin/deployments', label: '部署历史', icon: <CloudServerOutlined /> },
-      { path: '/admin/feedback', label: '反馈收件箱', icon: <InboxOutlined /> },
-      { path: '/admin/api-keys', label: 'API Key', icon: <ApiOutlined /> },
       { path: '/admin/audit', label: '审计日志', icon: <AuditOutlined /> },
       { path: '/admin/traffic', label: '访问统计', icon: <BarChartOutlined /> },
-    ],
-  },
-  { path: devicesOverviewPath, label: '设备', icon: <HddOutlined /> },
-  {
-    label: '用户与权限',
-    icon: <TeamOutlined />,
-    pages: [
-      { path: '/admin/users', label: '账号管理', icon: <TeamOutlined /> },
-      { path: '/admin/activation', label: '许可证激活', icon: <SafetyCertificateOutlined /> },
-      { path: '/admin/login-security', label: '账号安全', icon: <LockOutlined /> },
-      { path: '/admin/permissions', label: '权限管理', icon: <SafetyCertificateOutlined /> },
     ],
   },
   { path: '/admin/settings', label: '系统设置', icon: <SettingOutlined /> },
 ]
 
-const pageTitles = new Map(destinations.flatMap((destination) => (
+const pagesByPath = new Map(destinations.flatMap((destination) => (
   'pages' in destination ? destination.pages : [destination]
-)).map((page) => [page.path, page.label]))
+)).map((page) => [page.path, page]))
 
 function visibleDestinations(session: AuthSession | null): AdminDestination[] {
   return destinations.flatMap<AdminDestination>((destination) => {
@@ -133,7 +143,7 @@ function AdminNavigation({ entries, activePath, onNavigate }: {
           if (!('pages' in entry)) return pageLink(entry)
           const current = entry.pages.some((page) => page.path === activePath)
           const preference = groupPreferences[entry.label]
-          const expanded = current && preference?.path !== activePath ? true : preference?.expanded ?? false
+          const expanded = current && preference?.path !== activePath ? true : preference?.expanded ?? entry.defaultOpen ?? false
           const groupId = `${id}-${index}`
           return (
             <li key={entry.label}>
@@ -183,7 +193,8 @@ export function AdminLayout({
   const pathname = location.pathname.toLowerCase().replace(/\/+$/, '')
   const isDeviceDetail = isUpdateDeviceDetailPath(pathname)
   const activePath = isDeviceDetail ? devicesOverviewPath : pathname
-  const title = isDeviceDetail ? '设备详情' : pageTitles.get(activePath) ?? '管理控制台'
+  const activePage = pagesByPath.get(activePath)
+  const title = isDeviceDetail ? '客户端设备详情' : activePage?.label ?? '管理控制台'
   const navigation = useMemo(() => visibleDestinations(session), [session])
 
   if (signOutState === 'complete') return <Navigate to="/" replace />
@@ -230,22 +241,22 @@ export function AdminLayout({
           }}
         />
         <Link className="admin-brand" to="/admin">
-          <span className="pro-brand-mark" aria-hidden="true">CV</span>
+          <span className="pro-brand-mark"><img src="/brand/colorvision-icon.png" alt="" /></span>
           <span>ColorVision</span>
+          <span className="admin-brand-context">管理后台</span>
         </Link>
+        <Link className="admin-front-link" to="/" aria-label="返回前台"><AppstoreOutlined /> <span>返回前台</span></Link>
         <Dropdown
           autoFocus
           trigger={['click']}
           menu={{
             items: [
-              { key: 'front', label: '前台发布站', icon: <AppstoreOutlined /> },
               { key: 'account', label: '个人中心', icon: <UserOutlined /> },
               { type: 'divider' },
               { key: 'logout', label: '退出登录', icon: <LogoutOutlined />, disabled: loggingOut },
             ],
             onClick: ({ key }) => {
-              if (key === 'front') navigate('/')
-              else if (key === 'account') navigate('/account')
+              if (key === 'account') navigate('/account')
               else if (key === 'logout') void signOut()
             },
           }}
@@ -285,7 +296,10 @@ export function AdminLayout({
           </aside>
         )}
         <main className="admin-content">
-          <h1 className="admin-page-title">{title}</h1>
+          <header className="admin-page-heading">
+            <h1 className="admin-page-title">{title}</h1>
+            {!isDeviceDetail && activePage?.description && <p>{activePage.description}</p>}
+          </header>
           {children}
         </main>
       </div>

@@ -31,6 +31,12 @@ def register_public_api(app, ctx: MarketplaceContext):
     app.register_blueprint(public_api)
 
 
+def _feedback_session_user_id() -> int | None:
+    # The session hook checks the database account and login session on every API request.
+    user_id = session.get("user_id")
+    return user_id if session.get("user_authenticated") and type(user_id) is int and user_id > 0 else None
+
+
 def _verified_feedback_owner() -> tuple[int | None, str]:
     """Return only a database-backed account identity verified for this request."""
     ctx = _get_ctx()
@@ -44,25 +50,23 @@ def _verified_feedback_owner() -> tuple[int | None, str]:
     )
     if not decision.allowed or decision.principal.auth_method != "session":
         return None, ""
-    try:
-        user_id = int(session.get("user_id"))
-    except (TypeError, ValueError):
-        return None, ""
-    if user_id <= 0 or not request_context.session_user_authenticated:
-        return None, ""
-    return user_id, decision.principal.actor_id
+    user_id = _feedback_session_user_id()
+    return user_id, decision.principal.actor_id if user_id is not None else ""
 
 
-def _feedback_reader_access():
+def _feedback_reader_access(*, own_only: bool = False):
     """Authenticate a feedback reader and calculate its filesystem view."""
     from services.feedback_admin import can_manage_feedback, has_full_feedback_access
 
     ctx = _get_ctx()
     request_context = ctx.request_context_factory()
+    own_only = own_only or "own" in request.args.getlist("scope")
     decision = ctx.auth_policy.authorize(
         request_context,
         [],
         allow_user_session=True,
+        allow_basic=not own_only,
+        allow_bearer=not own_only,
     )
     if not decision.allowed:
         if decision.reason == "password_change_required":
@@ -77,14 +81,11 @@ def _feedback_reader_access():
     principal = decision.principal
     from routes.request_context import set_authenticated_request_context
     set_authenticated_request_context(request_context.with_actor(principal))
-    if has_full_feedback_access(principal, session.get("user_id")):
+    if not own_only and has_full_feedback_access(principal, session.get("user_id")):
         return {"owner_user_id": None, "scope": "all", "can_manage": can_manage_feedback(principal)}, None, None
     if principal.auth_method == "session":
-        try:
-            user_id = int(session.get("user_id"))
-        except (TypeError, ValueError):
-            user_id = 0
-        if user_id <= 0:
+        user_id = _feedback_session_user_id()
+        if user_id is None:
             return None, jsonify({"error": "Database account required", "status": 403}), 403
         return {"owner_user_id": user_id, "scope": "own", "can_manage": False}, None, None
 
@@ -134,6 +135,29 @@ def api_feedback():
     finally:
         ctx.feedback_inventory.invalidate()
     return jsonify({"feedbackId": result.feedback_id, "message": "Feedback received"}), 201
+
+
+@public_api.route("/api/account/feedback-devices", methods=["GET"])
+def api_account_feedback_devices():
+    from services.feedback_admin import query_account_feedback_devices
+
+    access, error_response, status_code = _feedback_reader_access(own_only=True)
+    if error_response is not None:
+        return error_response, status_code
+    ctx = _get_ctx()
+    try:
+        result = query_account_feedback_devices(
+            ctx.storage,
+            inventory_index=ctx.feedback_inventory,
+            owner_user_id=access["owner_user_id"],
+            limit=int(request.args.get("limit", 20)),
+            offset=int(request.args.get("offset", 0)),
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except OSError:
+        return jsonify({"error": "Feedback storage unavailable"}), 503
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 
 @public_api.route("/api/feedback", methods=["GET"])
@@ -223,7 +247,7 @@ def api_feedback_attachment(feedback_id: str, filename: str):
         ip=request.remote_addr or "",
         user_agent=request.headers.get("User-Agent", "")[:200],
     )
-    return deliver_artifact(
+    response = deliver_artifact(
         ctx.artifact_delivery,
         target,
         request_method=request.method,
@@ -235,6 +259,9 @@ def api_feedback_attachment(feedback_id: str, filename: str):
         as_attachment=True,
         download_name=f"{feedback_id}__{target.name}",
     )
+    if access["scope"] == "own":
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @public_api.route("/api/v1/analytics/events", methods=["POST"])

@@ -1,0 +1,121 @@
+.account-layout {
+  width: min(1120px, 100%);
+  margin: 8px auto;
+  display: grid;
+  grid-template-columns: 218px minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  color: var(--cv-text);
+}
+
+.account-sidebar {
+  position: sticky;
+  top: 88px;
+  border-radius: 10px;
+  background: var(--cv-surface-strong);
+  border: 1px solid var(--cv-border);
+  padding: 10px;
+}
+
+.account-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px 18px;
+  border-bottom: 1px solid var(--cv-border);
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+
+.account-identity > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--cv-primary-strong);
+  background: var(--cv-primary-soft);
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.account-identity small {
+  display: block;
+  color: #64748b;
+  margin-top: 3px;
+}
+
+.account-navigation {
+  display: grid;
+  gap: 3px;
+}
+
+.account-navigation a {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 14px;
+  border-radius: 6px;
+  color: #334155;
+  text-decoration: none;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.account-navigation a:hover {
+  background: var(--cv-muted);
+}
+
+.account-navigation a[aria-current] {
+  background: var(--cv-primary-soft);
+  color: var(--cv-primary-strong);
+  font-weight: 600;
+}
+
+.account-panel, .account-stack {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-panel .ant-card-head-wrapper {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 10px;
+}
+
+.account-panel .ant-card-head-title {
+  flex: 1 0 auto;
+}
+
+.account-panel .ant-card-extra {
+  margin-inline-start: 0;
+}
+
+.account-panel .ant-list-item-meta-description {
+  overflow-wrap: anywhere;
+}
+
+.account-panel :target {
+  scroll-margin-top: 90px;
+}
+
+@media (max-width: 860px) {
+  .account-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 0; }
+  .account-sidebar { position: static; padding: 8px; }
+  .account-identity { padding: 2px 6px 8px; margin-bottom: 6px; gap: 10px; }
+  .account-identity > span { width: 32px; height: 32px; font-size: 17px; }
+  .account-identity small { display: inline; margin-inline-start: 8px; }
+  .account-navigation { grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
+  .account-navigation a { justify-content: center; padding: 9px 0; gap: 6px; }
+  .account-panel .ant-card > .ant-card-head, .account-panel .ant-card > .ant-card-body { padding-inline: 14px; }
+}
+
+@media (max-width: 560px) {
+  .account-navigation { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .account-navigation a { flex-direction: column; font-size: 13px; gap: 3px; padding: 6px 0; }
+  .account-navigation a .anticon { font-size: 16px; }
+}

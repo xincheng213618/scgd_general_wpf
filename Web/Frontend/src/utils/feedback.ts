@@ -4,11 +4,11 @@ import { devicesOverviewPath, normalizeUpdateDeviceId, updateDeviceDetailPath } 
 const HOUR_MS = 60 * 60 * 1000
 const DAY_MS = 24 * HOUR_MS
 
-export function feedbackFilterFromSearch(search: string, associated = false): import('../types/admin').FeedbackInboxFilter {
+export function feedbackFilterFromSearch(search: string, defaultToAll = false): import('../types/admin').FeedbackInboxFilter {
   const value = new URLSearchParams(search).get('status')
   return value === 'open' || value === 'new' || value === 'in_progress' || value === 'resolved' || value === 'all'
     ? value
-    : associated ? 'all' : 'open'
+    : defaultToAll ? 'all' : 'open'
 }
 
 export function feedbackDetailPath(pathname: string, feedbackId: string, search = ''): string {
@@ -108,6 +108,15 @@ export function feedbackAgeInfo(
   }
 }
 
+export function feedbackDateBounds(start?: string, end?: string) {
+  const boundary = (date: string | undefined, offset: number) => {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined
+    const instant = Date.parse(`${date}T00:00:00+08:00`)
+    return Number.isFinite(instant) ? new Date(instant + offset).toISOString() : undefined
+  }
+  return { createdFrom: boundary(start, 0), createdTo: boundary(end, DAY_MS) }
+}
+
 export function feedbackDateRangeUtc(value: unknown): { createdFrom?: string, createdTo?: string } {
   if (!Array.isArray(value) || value.length !== 2) return {}
   const calendarDate = (item: unknown) => {
@@ -116,16 +125,8 @@ export function feedbackDateRangeUtc(value: unknown): { createdFrom?: string, cr
     }
     return String(item || '').slice(0, 10)
   }
-  const start = calendarDate(value[0])
-  const end = calendarDate(value[1])
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return {}
-  const from = new Date(`${start}T00:00:00+08:00`)
-  const through = new Date(`${end}T00:00:00+08:00`)
-  if (!Number.isFinite(from.getTime()) || !Number.isFinite(through.getTime())) return {}
-  return {
-    createdFrom: from.toISOString(),
-    createdTo: new Date(through.getTime() + 24 * 60 * 60 * 1000).toISOString(),
-  }
+  const bounds = feedbackDateBounds(calendarDate(value[0]), calendarDate(value[1]))
+  return bounds.createdFrom && bounds.createdTo ? bounds : {}
 }
 
 export function feedbackBeijingTime(value: string): string {

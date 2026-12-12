@@ -6,6 +6,7 @@ from unittest import mock
 
 from services.feedback_admin import (
     get_feedback_detail,
+    query_account_feedback_devices,
     query_feedback,
     resolve_feedback_attachment,
     summarize_feedback_by_device,
@@ -24,6 +25,36 @@ from services.feedback_admin import (
 
 
 class FeedbackAdminTests(unittest.TestCase):
+    def test_personal_devices_group_by_exact_id_and_page_in_latest_feedback_order(self):
+        for key, device_id, machine, owner, hour in (
+            ("original", "a" * 64, "RENAMED", 7, 1),
+            ("other-device", "b" * 64, "SAME", 7, 2),
+            ("latest", "a" * 64, "SAME", 7, 3),
+            ("missing", None, "SAME", 7, 4),
+            ("invalid", "A" * 64, "SAME", 7, 5),
+            ("other-owner", "a" * 64, "PRIVATE", 8, 6),
+            ("anonymous", None, "SAME", None, 7),
+        ):
+            directory = self._create_feedback(key)
+            (directory / "feedback.json").write_text(json.dumps({
+                "feedbackId": key, "ownerUserId": owner, "updateDeviceId": device_id,
+                "machineName": machine, "appVersion": f"1.{hour}",
+                "serverReceivedAt": f"2026-10-01T0{hour}:00:00Z",
+            }), encoding="utf-8")
+        inventory = FeedbackInventoryIndex()
+        query_feedback(self.storage, inventory_index=inventory)
+        with mock.patch("services.feedback_admin._all_feedback", side_effect=AssertionError("rescanned inventory")):
+            first = query_account_feedback_devices(self.storage, owner_user_id=7, inventory_index=inventory, limit=1, offset=0)
+            second = query_account_feedback_devices(self.storage, owner_user_id=7, inventory_index=inventory, limit=1, offset=1)
+        self.assertEqual(first, {
+            "items": [{"machine_name": "SAME", "app_version": "1.3", "latest_at": "2026-10-01T03:00:00+00:00",
+                       "latest_feedback_id": "latest", "feedback_count": 2}],
+            "total": 2, "unidentified_count": 2, "limit": 1, "offset": 0,
+        })
+        self.assertEqual(second["items"][0]["latest_feedback_id"], "other-device")
+        self.assertEqual(second["items"][0]["feedback_count"], 1)
+        self.assertEqual(second["total"], 2)
+
     def test_inventory_reuses_unfiltered_aggregates_and_keeps_owner_summary_separate(self):
         import services.feedback_admin as feedback
 

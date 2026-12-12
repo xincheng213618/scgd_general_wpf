@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   feedbackAgeInfo,
   feedbackBeijingTime,
+  feedbackDateBounds,
   feedbackDateRangeUtc,
   feedbackStatusLabels,
   applyFeedbackStatusUpdate,
@@ -13,6 +14,9 @@ import {
   feedbackUpdateHistoryPath,
   feedbackDownloadCutoff,
 } from '../src/utils/feedback.ts'
+import {
+  feedbackAttachmentUrl, getFeedbackDetail, getFeedbackInbox, getPersonalFeedbackDetail, getPersonalFeedbackInbox,
+} from '../src/services/admin.ts'
 import type { FeedbackDetail } from '../src/types/admin.ts'
 
 test('feedback links preserve selected filter and encode the stable record ID', () => {
@@ -24,6 +28,44 @@ test('feedback links preserve selected filter and encode the stable record ID', 
   assert.equal(feedbackFilterFromSearch('?status=new'), 'new')
   assert.equal(feedbackFilterFromSearch('?status=all'), 'all')
   assert.equal(feedbackFilterFromSearch('?status=in_progress'), 'in_progress')
+})
+
+test('personal feedback requests explicitly scope pages, detail and attachments without changing admin requests', async (t) => {
+  const requests: URL[] = []
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const request = new URL(String(url), 'http://localhost')
+    requests.push(request)
+    const own = request.searchParams.get('scope') === 'own'
+    return Response.json({ access: { scope: own ? 'own' : 'all', can_manage: !own } })
+  })
+  const page = await getPersonalFeedbackInbox({
+    current: 3, pageSize: 10, machine: 'A & B', appVersion: '1.4', status: 'new', query: '图像',
+    ...feedbackDateBounds('2026-01-01'),
+  })
+  assert.equal(page.access.scope, 'own')
+  assert.equal(requests[0].pathname, '/api/feedback')
+  assert.deepEqual(Object.fromEntries(requests[0].searchParams), {
+    scope: 'own', machine: 'A & B', app_version: '1.4', status: 'new', query: '图像', limit: '10', offset: '20',
+    created_from: '2025-12-31T16:00:00.000Z',
+  })
+  await getPersonalFeedbackDetail('abc & 3')
+  assert.equal(requests[1].pathname, '/api/feedback/abc%20%26%203')
+  assert.equal(requests[1].searchParams.get('scope'), 'own')
+  assert.equal(requests[1].searchParams.get('include_hashes'), 'false')
+  assert.equal(feedbackAttachmentUrl('abc & 3', 'A#1.zip', 'own'), '/api/feedback/abc%20%26%203/attachments/A%231.zip?scope=own')
+  assert.equal(feedbackAttachmentUrl('abc', 'A#1.zip'), '/api/feedback/abc/attachments/A%231.zip')
+  assert.equal((await getFeedbackInbox({})).access.scope, 'all')
+  assert.equal((await getFeedbackDetail('abc')).access.can_manage, true)
+  assert.ok(requests.slice(2).every((request) => !request.searchParams.has('scope')))
+})
+
+test('personal feedback rejects unscoped, full or writable results even with successful HTTP status', async (t) => {
+  for (const access of [undefined, { scope: 'all', can_manage: false }, { scope: 'own', can_manage: true }]) {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ access }))
+    await assert.rejects(getPersonalFeedbackInbox({}), /当前账号/)
+    await assert.rejects(getPersonalFeedbackDetail('test'), /当前账号/)
+    fetch.mock.restore()
+  }
 })
 
 test('feedback associations keep exact device IDs distinct from legacy machine names', () => {
@@ -109,6 +151,9 @@ test('feedback date filters use Beijing calendar-day boundaries across UTC dates
     createdTo: '2026-09-16T16:00:00.000Z',
   })
   assert.deepEqual(feedbackDateRangeUtc(undefined), {})
+  assert.deepEqual(feedbackDateBounds(undefined, '2026-09-16'), {
+    createdFrom: undefined, createdTo: '2026-09-16T16:00:00.000Z',
+  })
 })
 
 test('feedback receive time is rendered explicitly in Beijing time', () => {

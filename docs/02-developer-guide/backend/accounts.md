@@ -3,9 +3,9 @@ knowledge_id: "delivery.backend-accounts"
 knowledge_type: "topic"
 status: "current"
 summary: "Backend注册、角色权限、改密与找回、数据库Session撤销；配置管理员不走auth_version，跨服务安全操作可能部分成功。"
-aliases: ["Web账号", "公开注册", "public_registration_enabled", "auth_version", "must_change_password", "配置管理员", "强制改密", "密码找回", "user_sessions", "角色权限", "replace_role_permissions", "force_logout", "password_changed_at"]
-code_paths: ["Web/Backend/routes/public_pages.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/auth_service.py", "Web/Backend/services/session_service.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/account_settings.py", "Web/Backend/services/config_persistence.py", "Web/Backend/services/login_throttle_service.py", "Web/Backend/services/registration_rate_limit_service.py", "Web/Backend/services/password_recovery_service.py", "Web/Backend/services/account_activity_service.py", "Web/Backend/services/account_security_cleanup.py", "Web/Backend/config_loader.py", "Web/Backend/db/schema_version.py", "Web/Backend/db_cache.py"]
-related: ["delivery.backend", "delivery.backend-auth"]
+aliases: ["Web账号", "公开注册", "public_registration_enabled", "auth_version", "must_change_password", "配置管理员", "强制改密", "密码找回", "user_sessions", "角色权限", "replace_role_permissions", "force_logout", "password_changed_at", "用户账号", "登录会话", "个人中心"]
+code_paths: ["Web/Backend/routes/public_pages.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/auth_service.py", "Web/Backend/services/session_service.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/account_settings.py", "Web/Backend/services/config_persistence.py", "Web/Backend/services/login_throttle_service.py", "Web/Backend/services/registration_rate_limit_service.py", "Web/Backend/services/password_recovery_service.py", "Web/Backend/services/account_activity_service.py", "Web/Backend/services/account_security_cleanup.py", "Web/Backend/config_loader.py", "Web/Backend/db/schema_version.py", "Web/Backend/db_cache.py", "Web/Frontend/src/layouts/AccountLayout.tsx", "Web/Frontend/src/pages/AccountPage.tsx", "Web/Frontend/src/utils/accountNavigation.ts", "Web/Frontend/src/components/AccountSessionsCard.tsx", "Web/Frontend/src/components/AccountPasswordCard.tsx", "Web/Frontend/src/pages/UsersPage.tsx", "Web/Frontend/src/components/UserDetailsDrawer.tsx", "Web/Frontend/src/services/auth.ts"]
+related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-feedback"]
 ---
 
 # Web账号、角色与会话生命周期
@@ -93,7 +93,11 @@ PUT必须给字符串数组 `permissions`，可给由64个小写十六进制字�
 
 强制改密登录仍返回 `authenticated=true`，但权限列表为空、`can_access_admin=false`。前置门禁允许个人页面、Session状态、个人资料GET、Session/活动GET、退出及密码PUT；资料PUT和撤销其它Session不在这份放行列表。它约束已列出的管理/账号/Transfer路径及共用认证，不是封锁整个公开站点；其它协议是否接受独立Basic/Bearer仍看自己的前置门禁，不能只凭AuthPolicy单元测试推断所有HTTP入口会绕过标记。
 
-浏览器合并进行中的会话检查。登录、注册或退出返回的会话会取消此前的检查。强制改密成功后读取服务端会话以恢复当前权限，个人资料、登录设备和活动各自加载与重试。个人中心的 GET 复用本次请求已验证的账号，权限和后台入口状态取自同一次授权查询。
+浏览器合并进行中的会话检查。登录、注册或退出返回的会话会取消此前的检查。强制改密成功后读取服务端会话以恢复当前权限，即使此时用户已切换页签。个人资料、登录会话和活动各自加载与重试。个人中心的 GET 复用本次请求已验证的账号，权限和后台入口状态取自同一次授权查询。
+
+前台个人中心 `/account` 默认显示个人资料，`tab=sessions` 管理登录会话，`tab=devices` 查看[反馈设备](./feedback.md#关联设备更新记录)。同一台电脑可以产生多个登录会话，退出登录不影响客户端激活或更新记录。配置管理员仅显示资料、活动和权限。强制改密时默认打开密码表单，仍可查看会话和活动。
+
+后台「用户与权限 → 用户账号」按数据库账号管理。列表的会话数可打开登录会话页签。`/admin/users?userId=<id>` 可按稳定 ID 直达详情，已删除的账号不会按同名新用户重定向。具有相应权限时，详情单列反馈设备，提交人和设备的关联仅用于排查反馈。
 
 Session活动最多按5分钟间隔更新，IP或User-Agent改变时也会更新；这些字段是记录信息，不用于把会话锁死在某个IP/浏览器。30天未活动记录由 `cleanup_account_security_data` 清理时撤销，旧撤销记录也有30天历史保留；不是每次 `validate_user_session` 都按闲置时间独立判过期，也不保证到点立即执行清理。
 

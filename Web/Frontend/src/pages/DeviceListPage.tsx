@@ -1,5 +1,5 @@
-import { MoreOutlined } from '@ant-design/icons'
-import { Button, Card, Descriptions, Dropdown, Empty, Flex, Pagination, Spin, Tooltip, Typography } from 'antd'
+import { DesktopOutlined } from '@ant-design/icons'
+import { Card, Descriptions, Empty, Flex, Pagination, Spin, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -15,14 +15,13 @@ import type { DeviceUpdateHistoryQuery, DeviceUpdateOverviewItem, UpdateHistoryC
 import type { AuthSession } from '../types/site'
 import { deviceFeedbackPath } from '../utils/feedback'
 import { canLinkFeedbackAndUpdates } from '../utils/permissions'
-import { normalizeUpdateDeviceId, updateDeviceDetailPath } from '../utils/updateDevices'
+import { formatDeviceUpdateTime, normalizeUpdateDeviceId, updateDeviceDetailPath } from '../utils/updateDevices'
 
 type SearchValues = Pick<DeviceUpdateHistoryQuery, 'machine' | 'componentType'>
 type OverviewContext = { overviewSearch: string; componentType?: UpdateHistoryComponentType }
 
 const wrapText = { overflowWrap: 'anywhere' } as const
 const reportedVersionLabel = <Tooltip title="客户端最近一次上报的主程序版本"><span>运行版本</span></Tooltip>
-const latestDownloadLabel = <Tooltip title="客户端完成下载的时间（北京时间）"><span>最近更新包</span></Tooltip>
 
 function deviceDetailLocation(deviceId: string, componentType?: UpdateHistoryComponentType, view?: 'feedback' | 'requests') {
   const search = new URLSearchParams()
@@ -37,19 +36,26 @@ function DeviceIdentity({ device, context }: { device: DeviceUpdateOverviewItem;
   const name = device.machineName || '未上报机器名'
   const state = { overviewSearch: context.overviewSearch }
   return (
-    <Flex gap={8} align="start" style={wrapText}>
+    <Flex gap={10} align="start" style={{ maxWidth: 270, ...wrapText }}>
+      <DesktopOutlined style={{ color: 'var(--cv-primary)', marginTop: 4, fontSize: 17 }} />
       <Flex vertical gap={2} style={{ minWidth: 0 }}>
         {deviceId ? <Link to={deviceDetailLocation(deviceId, context.componentType)} state={state} title="查看设备详情">{name}</Link>
           : <Typography.Text>{name}</Typography.Text>}
         <Typography.Text type="secondary" title={device.deviceId} copyable={{ text: device.deviceId }}>{shortId}</Typography.Text>
       </Flex>
-      {deviceId && (
-        <Dropdown trigger={['click']} menu={{ items: [{ key: 'requests',
-          label: <Link to={deviceDetailLocation(deviceId, context.componentType, 'requests')} state={state}>版本请求</Link>,
-        }] }}>
-          <Button size="small" type="text" icon={<MoreOutlined />} aria-label="更多设备操作" />
-        </Dropdown>
-      )}
+    </Flex>
+  )
+}
+
+function DeviceRequests({ device, context }: { device: DeviceUpdateOverviewItem; context: OverviewContext }) {
+  const id = normalizeUpdateDeviceId(device.deviceId)
+  if (!id || !device.requestCount) return '—'
+  return (
+    <Flex vertical gap={2}>
+      <Link to={deviceDetailLocation(id, context.componentType, 'requests')} state={{ overviewSearch: context.overviewSearch }}>
+        版本请求 {device.requestCount} 次
+      </Link>
+      <Typography.Text type="secondary">{formatDeviceUpdateTime(device.lastRequestAt)}</Typography.Text>
     </Flex>
   )
 }
@@ -64,7 +70,7 @@ function DeviceFeedbackLinks({ device, context }: { device: DeviceUpdateOverview
       <Link to={deviceDetailLocation(deviceId, context.componentType, 'feedback')} state={{ overviewSearch: context.overviewSearch }}>
         反馈 {summary.count} 条
       </Link>
-      {legacyPath && typeof summary.legacyCount === 'number' && <Link to={legacyPath}>同名历史 {summary.legacyCount} 条</Link>}
+      {legacyPath && (summary.legacyCount ?? 0) > 0 && <Link to={legacyPath}>同名历史 {summary.legacyCount} 条</Link>}
     </Flex>
   )
 }
@@ -76,9 +82,15 @@ function DeviceListResults({ items, isPhone, canViewFeedback, context }: {
   context: OverviewContext
 }) {
   const emptyLabel = context.componentType === 'plugin' ? '暂无插件下载回执' : '暂无主程序下载回执'
+  const latestDownloadLabel = (
+    <Tooltip title="下载并校验完成的回执，安装结果请在设备详情中查看。">
+      <span>{context.componentType === 'plugin' ? '最近插件下载' : '最近主程序下载'}</span>
+    </Tooltip>
+  )
   const columns: TableColumnsType<DeviceUpdateOverviewItem> = [
-    { title: '设备', key: 'device', width: 250, render: (_, device) => <DeviceIdentity device={device} context={context} /> },
-    { title: reportedVersionLabel, dataIndex: 'lastReportedAppVersion', width: 150, render: (version: string | null) => version || '—' },
+    { title: '机器名 / 更新设备标识', key: 'device', width: 275, render: (_, device) => <DeviceIdentity device={device} context={context} /> },
+    { title: reportedVersionLabel, dataIndex: 'lastReportedAppVersion', width: 115, render: (version: string | null) => version || '—' },
+    { title: '最近请求', key: 'requests', width: 180, render: (_, device) => <DeviceRequests device={device} context={context} /> },
     { title: latestDownloadLabel, key: 'download', render: (_, device) => <LatestDeviceDownload download={device.latestDownload} emptyLabel={emptyLabel} /> },
   ]
   if (canViewFeedback) columns.push({ title: '反馈', key: 'feedback', width: 140, render: (_, device) => <DeviceFeedbackLinks device={device} context={context} /> })
@@ -88,6 +100,7 @@ function DeviceListResults({ items, isPhone, canViewFeedback, context }: {
         <DeviceIdentity device={device} context={context} />
         <Descriptions size="small" column={1}>
           <Descriptions.Item label={reportedVersionLabel}>{device.lastReportedAppVersion || '—'}</Descriptions.Item>
+          <Descriptions.Item label="最近请求"><DeviceRequests device={device} context={context} /></Descriptions.Item>
           <Descriptions.Item label={latestDownloadLabel}><LatestDeviceDownload download={device.latestDownload} emptyLabel={emptyLabel} /></Descriptions.Item>
           {canViewFeedback && <Descriptions.Item label="反馈"><DeviceFeedbackLinks device={device} context={context} /></Descriptions.Item>}
         </Descriptions>
@@ -151,13 +164,17 @@ export function DeviceListPage({ session }: { session: AuthSession | null }) {
 
   return (
     <Card
-      title={data ? `${machine || componentType ? '符合条件的设备' : '设备总数'} ${data.total} 台` : '设备列表'}
-      extra={<ResourceRefresh {...resource} />}
+      className="client-devices"
+      size={isPhone ? 'small' : 'default'}
+      title={data ? `设备列表 · ${data.total} 台` : '设备列表'}
+      extra={<ResourceRefresh {...resource} label="刷新客户端设备" />}
     >
       <Flex vertical gap={16}>
         <DeviceUpdateFilters machine={machine} componentType={componentType} placeholder="Windows 机器名或完整设备标识"
           onSearch={applyFilters} onClear={() => applyFilters({ machine: '' })} />
-        {exactMachine && <Typography.Text type="secondary">按完整机器名匹配的候选设备</Typography.Text>}
+        <Typography.Text type="secondary">
+          {exactMachine && '按完整机器名查找候选设备 · '}时间均为北京时间，下载回执仅代表下载完成。
+        </Typography.Text>
         <ResourceError {...resource} />
         {records}
         {data && data.total > 0 && (

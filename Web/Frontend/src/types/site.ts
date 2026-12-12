@@ -366,6 +366,22 @@ export interface LoginSessionsResponse {
   total: number
 }
 
+export interface FeedbackDevice {
+  machine_name: string
+  app_version: string
+  latest_feedback_id: string
+  latest_at: string
+  feedback_count: number
+}
+
+export interface AccountFeedbackDevices<T extends FeedbackDevice = FeedbackDevice> {
+  items: T[]
+  total: number
+  unidentified_count: number
+  limit: number
+  offset: number
+}
+
 export type AccountActivitySource = 'self' | 'administrator' | 'anonymous'
 
 export interface AccountActivityEntry {

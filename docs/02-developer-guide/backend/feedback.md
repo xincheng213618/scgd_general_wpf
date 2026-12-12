@@ -3,8 +3,8 @@ knowledge_id: "delivery.backend-feedback"
 knowledge_type: "topic"
 status: "current"
 summary: "反馈提交按服务端账号归属，普通用户只读本人记录，研发只读账号/API key可下载全部诊断附件，管理员独立更新状态；新目录使用北京时间和机器标识。"
-aliases: ["反馈收件箱", "我的反馈", "Feedback Inbox", "反馈上传", "feedback:read", "feedback:manage", "feedback_attachment_download", "download_feedback.ps1", "ownerUserId", "machineName", "serverReceivedAt", "feedback.json", ".admin.json"]
-code_paths: ["Web/Backend/feedback_service.py", "Web/Backend/services/feedback_admin.py", "Web/Backend/routes/public_api.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/api_key_service.py", "Web/Frontend/src/pages/FeedbackPage.tsx", "Web/Frontend/src/services/admin.ts", "Scripts/download_feedback.ps1", "Scripts/configure_feedback.ps1", "UI/ColorVision.UI.Desktop/Feedback"]
+aliases: ["反馈收件箱", "我的反馈", "Feedback Inbox", "反馈上传", "feedback:read", "feedback:manage", "feedback_attachment_download", "download_feedback.ps1", "ownerUserId", "machineName", "serverReceivedAt", "feedback.json", ".admin.json", "反馈设备", "scope=own", "feedback-devices"]
+code_paths: ["Web/Backend/feedback_service.py", "Web/Backend/services/feedback_admin.py", "Web/Backend/routes/public_api.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/api_key_service.py", "Web/Frontend/src/pages/FeedbackPage.tsx", "Web/Frontend/src/services/admin.ts", "Scripts/download_feedback.ps1", "Scripts/configure_feedback.ps1", "UI/ColorVision.UI.Desktop/Feedback", "Web/Frontend/src/pages/PersonalFeedbackPage.tsx", "Web/Frontend/src/components/FeedbackSubmitter.tsx", "Web/Frontend/src/components/AccountFeedbackDevices.tsx"]
 related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-accounts", "delivery.artifact-delivery", "ui.desktop"]
 ---
 
@@ -51,7 +51,7 @@ Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 
 ## 读取范围与权限
 
-登录用户统一使用以下只读接口：
+以下为不指定读取范围时的接口权限。
 
 | 方法与路径 | 普通数据库账号 | `developer` / `feedback:read` API key | 管理员 |
 | --- | --- | --- | --- |
@@ -61,7 +61,9 @@ Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 | `PUT /api/admin/feedback/<id>/status` | 拒绝 | 默认拒绝 | 需要 `feedback:manage` |
 | `PUT /api/admin/feedback/status` | 拒绝 | 默认拒绝 | 批量更新，需要 `feedback:manage` |
 
-越权详情和附件统一返回 404，不能用 ID 或直链确认他人的记录是否存在。匿名读取返回 401；强制改密 Session 返回 `password_change_required`；撤销、禁用、版本不匹配的数据库 Session 会在请求前清除。历史没有 `ownerUserId` 的记录不会按 `userName`、Windows 用户名或机器名分配给普通用户，只在全局只读/管理范围出现，并标记“历史未绑定”。
+前台「我的反馈」在列表、详情和附件 GET 上指定 `scope=own`。服务端只接受已验证的数据库账号 Session，按 `ownerUserId` 限定本人记录，管理员和研发也相同。列表与详情不返回更新设备号，页面校验 `access.scope=own` 和 `can_manage=false` 后才展示。配置管理员、Basic 和 Bearer 不提供个人视图。
+
+越权详情和附件统一返回 404，不能用 ID 或直链确认他人的记录是否存在。匿名读取返回 401，强制改密 Session 返回 `password_change_required`。撤销、禁用、版本不匹配的数据库 Session 会在请求前清除。缺少 `ownerUserId` 的记录只在全量范围显示「未关联账号」，客户端用户名另列。
 
 `feedback:read` 是独立只读 permission/scope。`developer` 角色初始只有 `admin:access` 和 `feedback:read`；`feedback:manage` 自动包含 read，但普通 `user` 角色会保持 owner-scoped 访问，旧安装曾继承的反馈管理 grant 会被目录初始化移除。`admin:*` 仍满足管理接口。API key 目录只开放 `feedback:read`，无需给开发电脑完整管理员 key。
 
@@ -75,11 +77,15 @@ Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 
 ### 关联设备更新记录
 
-具备全量反馈读取范围和 `updates:history:read` 的后台用户，可以从「设备」查看同设备号反馈和完整机器名匹配的历史候选。带设备号的反馈可以直接打开对应设备的详情页。反馈详情把提交时上报的程序版本和提交时间之前最近的主程序下载回执放在一起。缺少客户端提交时间时取服务端接收时间。
+具备全量反馈读取范围和 `updates:history:read` 的后台用户，可以从「设备管理 → 客户端设备」查看同设备号反馈和完整机器名匹配的历史候选。带设备号的反馈可以直接打开对应设备的详情页。反馈详情把提交时上报的程序版本和提交时间之前最近的主程序下载回执放在一起。缺少客户端提交时间时取服务端接收时间。
+
+前台 `GET /api/account/feedback-devices` 从当前数据库账号的反馈中按有效 `update_device_id` 分组，按最近接收时间倒序返回机器名、版本、反馈条数及最近反馈编号和时间，隐藏设备号。缺少标识的反馈只计入 `unidentified_count`，不按机器名或 IP 合并。匿名反馈不会关联到个人中心。
+
+后台 `GET /api/admin/users/<id>/feedback-devices` 需要 `users:manage`、`updates:history:read` 和全量反馈读取权限。按目标账号执行相同分组，额外返回设备号，方便从账号详情跳转到设备。两个接口均支持 `limit`（1–100）与非负 `offset`。有账号管理权限时也可从反馈的提交账号打开账号详情。共享设备可出现在多个账号的记录中，反馈只证明一次提交，不建立所有权。
 
 反馈全量查询可以用 `device_id` 筛选公开设备号，或用 `legacy_machine` 按完整机器名找缺少设备号的历史反馈。两种筛选口径独立。旧反馈跳往设备页时按完整历史机器名展示候选，同名的不同设备分别显示。设备号只用于排查关联，Web 账号归属和附件访问沿用各自的鉴权。直连与跳板使用不同更新源时，设备号也可能不同。
 
-前台 `/feedback` 对任何已登录账号开放，普通用户显示“我的反馈”；研发只读或管理员显示完整收件箱。服务端为 `/feedback` 注册 SPA 入口，支持直接访问和浏览器刷新；匿名访问页面后进入登录流程，反馈数据仍须经过 API 授权。页面包含状态、北京时间日期范围、机器、版本和文本筛选，详情展示归属、机器、问题、日志/数据库附件及大小。附件使用受控 fetch，401/403/404/传输失败会显示错误，不把失败导航当成下载成功。管理员入口 `/admin/feedback` 复用同一页面，只有 API 返回 `can_manage=true` 时才显示状态动作。
+前台 `/feedback` 是个人只读页面，未登录先进入登录流程，配置管理员转到后台收件箱。后台 `/admin/feedback` 按原权限加载收件箱。自定义研发角色若保留反馈读取权限但没有后台入口，仍可通过账号菜单「反馈收件箱」访问 `/feedback?view=inbox`。收件箱仅在 API 返回 `can_manage=true` 时显示状态动作。个人页与收件箱均支持状态、北京时间日期范围、机器、版本和文本筛选，通过受控 fetch 下载附件，遇到 401、403、404 或传输失败会显示错误。
 
 管理员可在列表直接标记已解决或重新打开，也可在详情开始处理、标记已解决和刷新。状态更新只合并当前反馈的状态及更新时间，保留详情权限和附件；迟到响应不能替换另一个反馈或重新打开已关闭的详情。更新后重新请求列表与统计。列表和详情读取超时会显示错误并允许重试，“处理中”计数使用静态时钟图标，不表示网络请求仍在加载。
 

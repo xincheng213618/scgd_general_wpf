@@ -6,6 +6,7 @@ import {
   MobileOutlined,
   ReloadOutlined,
   ToolOutlined,
+  UserOutlined,
 } from '@ant-design/icons'
 import { Button } from 'antd'
 import { Link } from 'react-router-dom'
@@ -47,6 +48,12 @@ export function HomePage({ session }: { session?: AuthSession | null }) {
         : '上传、下载与分享文件',
       to: '/transfer',
       icon: <InboxOutlined />,
+    },
+    {
+      label: '个人中心',
+      detail: session?.is_config_admin ? '查看账号资料、活动与权限' : '管理登录会话，查看反馈设备',
+      to: '/account',
+      icon: <UserOutlined />,
     },
   ]
 

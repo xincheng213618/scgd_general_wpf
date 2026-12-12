@@ -43,6 +43,14 @@ a:hover {
   color: var(--cv-primary);
 }
 
+.account-stack a, .feedback-devices a {
+  color: var(--cv-primary-strong);
+}
+
+.account-stack a:hover, .feedback-devices a:hover {
+  text-decoration: underline;
+}
+
 .pro-brand-mark {
   width: 34px;
   height: 34px;
@@ -202,6 +210,9 @@ a:hover {
 
 .site-actions {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 14px;
 }
 
@@ -211,6 +222,23 @@ a:hover {
 
 .site-account-menu-trigger {
   border-color: transparent;
+}
+
+.site-actions .site-admin-link {
+  color: var(--cv-primary-strong);
+  border-color: #cbdafa;
+}
+
+@media (min-width: 769px) {
+  .site-actions .site-admin-menu-item {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .site-actions .site-admin-link {
+    display: none;
+  }
 }
 
 .site-account-label {
@@ -2411,22 +2439,4 @@ a:hover {
     flex-direction: column;
     text-align: center;
   }
-}
-
-.account-page {
-  width: min(1080px, 100%);
-  margin: 0 auto;
-}
-
-.account-page-avatar {
-  width: 58px;
-  height: 58px;
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 16px;
-  color: #fff;
-  background: linear-gradient(135deg, #2563eb, #0f4ca8);
-  box-shadow: 0 12px 26px rgba(37, 99, 235, 0.24);
-  font-size: 26px;
 }

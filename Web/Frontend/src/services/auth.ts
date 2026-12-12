@@ -1,5 +1,6 @@
 import type {
   AccountActivityResponse,
+  AccountFeedbackDevices,
   AccountProfile,
   AuthSession,
   LoginSessionsResponse,
@@ -50,6 +51,11 @@ export function updateAccountProfile(payload: { display_name: string; email: str
 
 export function getAccountSessions(signal?: AbortSignal) {
   return getJson<LoginSessionsResponse>('/api/account/sessions', signal)
+}
+
+export function getAccountFeedbackDevices(page: number, pageSize: number, signal?: AbortSignal) {
+  const query = new URLSearchParams({ limit: String(pageSize), offset: String((page - 1) * pageSize) })
+  return getJson<AccountFeedbackDevices>(`/api/account/feedback-devices?${query}`, signal)
 }
 
 export function revokeAccountSession(id: string) {
