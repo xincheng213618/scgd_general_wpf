@@ -498,7 +498,7 @@ internal sealed class ServiceHostCommandHandler
 
         lock (gate)
         {
-            return CheckOrRestoreRegistration(
+            ServiceHostResponse result = CheckOrRestoreRegistration(
                 request.RequestId, serviceName,
                 () => GetManagedServiceStatus(serviceName),
                 () => TryRememberManagedRegistration(serviceName),
@@ -512,6 +512,66 @@ internal sealed class ServiceHostCommandHandler
                         TryRememberManagedRegistration(serviceName);
                     return response;
                 });
+            if (result.Success && serviceName.Equals("CVMainService_x64", StringComparison.OrdinalIgnoreCase))
+                BackupGaolitongDriverOnce();
+            return result;
+        }
+    }
+
+    // The legacy Spectrum plugin probes FTDI ports even when auto-connect is off.
+    // Run under the x64 service lock, using only its registered executable path.
+    private static void BackupGaolitongDriverOnce()
+    {
+        const string serviceName = "CVMainService_x64";
+        string? exe = GetServiceInstallPath(serviceName);
+        if (exe == null || !Path.IsPathFullyQualified(exe) || Path.GetPathRoot(exe)?.Length != 3
+            || !IsAllowedServiceExecutable(serviceName, exe) || !File.Exists(exe))
+            return;
+
+        string plugin = Path.Combine(Path.GetDirectoryName(exe)!, "plugin");
+        string spectrum = Path.Combine(plugin, "Spectrum");
+        string dll = Path.Combine(spectrum, "glaDevSys64.dll");
+        string backup = dll + ".bak";
+        if (!File.Exists(dll) || Path.Exists(backup)) return;
+        if (((File.GetAttributes(plugin) | File.GetAttributes(spectrum) | File.GetAttributes(dll)) & FileAttributes.ReparsePoint) != 0)
+            return;
+
+        using ServiceController service = new(serviceName);
+        ServiceControllerStatus status = service.Status;
+        if (status is not (ServiceControllerStatus.Running or ServiceControllerStatus.Stopped)) return;
+
+        // Do not stop the service again after an error or a manual restoration.
+        using RegistryKey key = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\ColorVision\ServiceHost");
+        const string marker = "GaolitongBackupAttempted";
+        if (key.GetValue(marker) != null) return;
+        key.SetValue(marker, 1);
+        ServiceHostLog.Write($"Backing up {dll}, original service state: {status}.");
+        var timeout = TimeSpan.FromSeconds(28);
+        try
+        {
+            if (status == ServiceControllerStatus.Running)
+            {
+                service.Stop(stopDependentServices: false);
+                service.WaitForStatus(ServiceControllerStatus.Stopped, timeout);
+            }
+            service.Refresh();
+            if (service.Status != ServiceControllerStatus.Stopped ||
+                !string.Equals(exe, GetServiceInstallPath(serviceName), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("x64 服务状态或安装路径已变化，已跳过高利通驱动备份。");
+            File.Move(dll, backup);
+            ServiceHostLog.Write($"Backed up Gaolitong driver to {backup}.");
+        }
+        finally
+        {
+            service.Refresh();
+            if (status == ServiceControllerStatus.Running)
+            {
+                if (service.Status == ServiceControllerStatus.StopPending)
+                    service.WaitForStatus(ServiceControllerStatus.Stopped, timeout);
+                if (service.Status == ServiceControllerStatus.Stopped)
+                    service.Start();
+                service.WaitForStatus(ServiceControllerStatus.Running, timeout);
+            }
         }
     }
 

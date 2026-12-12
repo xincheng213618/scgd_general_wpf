@@ -78,6 +78,8 @@ ColorVision 每次启动通过带票据的 `service-check-and-restore` 提交本
 
 Windows 注册缺失时，代理按服务名用保存的原程序重新注册并启动。MySQL 复用现有的 `mysqld --install`，沿用原选项文件及数据目录。成功时主程序静默继续。已使用的服务恢复失败时提示原因，原程序文件缺失显示“服务未安装”并标出原路径。未曾安装的可选 CV 服务没有记录时保持安静。
 
+主程序启动检查本机 `CVMainService_x64` 成功后，权限代理按服务 EXE 的实际目录将 `plugin\Spectrum\glaDevSys64.dll` 改名为 `glaDevSys64.dll.bak`，避免旧服务探测 FTDI 串口。缺少原文件或已有备份时跳过。代理在操作前写入 `HKLM\SOFTWARE\ColorVision\ServiceHost\GaolitongBackupAttempted`，每台机器只尝试一次，失败后查看 `ColorVisionServiceHost.log`。运行中的 x64 服务会短暂停止再启动，已停止的服务保持停止。此操作不区分光谱仪型号，使用高利通的工位需手动切换到本地光谱仪。
+
 ## 客户端超时与服务停止
 
 ### 通用进程终止
