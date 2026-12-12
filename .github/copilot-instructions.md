@@ -2,4 +2,4 @@
 
 @../AGENTS.md
 
-If this client does not expand file references automatically, read the repository-root `AGENTS.md` and the nearest nested `AGENTS.md` before editing.
+If this client does not expand file references automatically, read the root `AGENTS.md`. Apply all nested guidance along each target path as described there.

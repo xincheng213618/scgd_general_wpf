@@ -16,6 +16,13 @@ related: ["delivery.index","delivery.prerequisites","delivery.native-testing","g
 
 UI 变更核对 Windows、WPF 和宿主配置。性能数据附带实际硬件、配置、输入和运行条件。设备、网络、安装及交付使用目标环境的独立证据。文档改动按维护规范检查。 [知识维护规范](../knowledge/maintenance.md#按变更选择验证)
 
+具备上述构建环境后，在仓库根目录用 PowerShell 选跑对应的托管测试。以下命令会还原依赖、构建并运行所选项目的测试。只验证某一行为时，可加 `--filter "FullyQualifiedName~测试类名"`。
+
+```powershell
+dotnet test .\Test\ColorVision.Copilot.Tests\ColorVision.Copilot.Tests.csproj -p:Platform=x64
+dotnet test .\Test\ColorVision.UI.Tests\ColorVision.UI.Tests.csproj -p:Platform=x64
+```
+
 临时测试可用于复现、探索和迭代。长期回归测试用于保护现有覆盖遗漏的稳定共享行为、兼容性要求或故障与生命周期边界，并在任务报告中注明保留理由。优先复用所属行为测试或参数化真正不同的边界。避免按每个界面、属性、语言、主题组合和任意次数重复覆盖。
 
 测试与当前生产行为或明确的公开契约不一致时，先核实测试是否过时。只有已确认的产品契约才适合作为时间、像素、迭代次数或调度容差。业务行为调整后，失效的临时阈值或 Dispatcher 时序测试应删除或改成确定性检查，避免通过放宽阈值或修改生产代码迁就测试。

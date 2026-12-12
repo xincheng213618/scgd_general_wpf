@@ -1,74 +1,40 @@
-# ColorVision repository guidance
+# ColorVision
 
-## Project facts
+ColorVision is a Windows WPF inspection platform. Use PowerShell from the repository root unless a subsystem specifies otherwise.
 
-- ColorVision is a Windows WPF inspection platform. The main app targets `net10.0-windows` and primarily ships x64. Check `Directory.Build.props` and the owning project for target frameworks and platforms.
-- Strong-name signing is conditional on `ColorVision.snk`. Do not disable it when the key exists.
-- The application is modular: UI libraries live under `UI/`, engine code under `Engine/`, runtime plugins under `Plugins/`, and customer bundles under `Projects/`.
+## Scope and decisions
 
-## Find and maintain project knowledge
+- Read and apply each `AGENTS.md` from the repository root down to the target directory. Resolve conflicts in favor of the closest file. Preserve unrelated work in the checkout.
+- Publishing, deleting data, operating hardware and accessing credentials require task authorization. Commit, tag or push only on explicit request. Command examples grant no permissions.
+- Protect credentials. Before recursive deletes or moves, verify the resolved absolute path and use `-LiteralPath`.
+- Preserve measurement semantics, algorithm decisions, device behavior and customer protocols during optimization and refactoring. Explain cross-module or protocol impact before editing. For requested behavior changes, describe the difference and how you verified it.
 
-- Start with owning code, callers and tests. Read only relevant topic sections for contracts, compatibility or field behavior. If the owner is unclear, run `node docs/.vitepress/scripts/knowledge.mjs search "<question or symbol>" --limit 5` or use `docs/knowledge/index.md`. Use `impact` on the specific repository-relative file for reverse lookup.
-- Keep the owning topic and source references accurate. Update current facts in place. Put change and verification records in Git, CHANGELOG or the task report. Follow `docs/AGENTS.md` for docs edits. Accurate docs and mappings need no local regeneration for code-only work.
-- Publishing, deleting data, controlling hardware, accessing credentials, committing and pushing require authorization from the task. Command examples supply invocation details only.
+## Project knowledge
 
-## Feedback retrieval
+- Use code, callers and tests for implementation details. Consult relevant topics for contracts, compatibility and field behavior.
+- To find an owner, use `node docs/.vitepress/scripts/knowledge.mjs search "<question or symbol>" --limit 5` or `docs/knowledge/index.md`. To find topics for a file, use `node docs/.vitepress/scripts/knowledge.mjs impact "<repo-relative file>"`.
+- Update changed facts and source references in place per `docs/AGENTS.md`. Keep change records in Git, CHANGELOG or the task report. Code-only changes with accurate mappings need no docs regeneration.
 
-- For the latest feedback, run `pwsh -NoProfile -File .\Scripts\download_feedback.ps1 -Latest -AllowInsecureHttp` first for the current deployment. Use `-List` to list candidates and `-Machine <name>` to filter by machine. Report the selected machine, receive time and feedback ID from the script.
-- Follow `docs/02-developer-guide/backend/feedback.md` for timestamp precedence, credentials, directory layouts and migration. Use feedback metadata rather than filesystem times, protect credentials, and require an explicit request to rename historical folders.
+## Architecture and compatibility
 
-## Architecture boundaries
+- Devices and services belong in `Engine/ColorVision.Engine/Services/`, algorithm templates in `Engine/ColorVision.Engine/Templates/` and flow primitives in `Engine/FlowEngineLib/`. Keep UI access to Engine behind existing abstractions. Use PropertyGrid metadata where supported.
+- Engine history uses `IViewResult` and `IResultHandleBase` via `ResultHandleRegistry`. Unified local algorithms emit neutral Geometry/Overlay artifacts without Engine DAOs or handlers. `AlgorithmOverlayRenderer` renders overlays and `AlgorithmOverlayManager` manages their lifecycle. Keep customer judgments, exports and protocol fields in `Projects/` and shared drawing in `UI/ColorVision.ImageEditor/Draw/`. See `docs/04-api-reference/engine-components/result-handoff-chain.md`.
+- Preserve project and package runtime dependencies, including `DLL/scgd_internal_dll/` and `OpenCvSharp5.runtime.win`. Use `CopyToOutputDirectory` for runtime assets as needed. `CVCommCore.*` and `MQTTMessageLib.*` compile into `cvColorVision.dll`. Retain matching standalone DLLs for plugins referencing those assembly identities. See `docs/04-api-reference/engine-components/cvColorVision.md`.
+- For built-in Copilot settings and scoped instruction discovery, follow `docs/02-developer-guide/core-concepts/copilot-configuration.md`. ColorVision owns its runtime settings.
+- Keep simple calls on one line when readable. Reserve forwarding overloads for reused public APIs. Prefer `out _` when internal callers discard an output.
 
-- Put device and service implementations under `Engine/ColorVision.Engine/Services/**`.
-- Keep flow primitives in `Engine/FlowEngineLib/` and algorithm templates in `Engine/ColorVision.Engine/Templates/**`.
-- Keep result pipelines distinct: Engine historical results use `IViewResult` and `IResultHandleBase`, discovered by `ResultHandleRegistry`; unified local algorithms emit neutral Geometry/Overlay artifacts rendered by `AlgorithmOverlayRenderer` and managed by `AlgorithmOverlayManager`. Do not add Engine DAO/handler dependencies to neutral algorithms. Customer judgment, exports, and protocol fields belong in `Projects/`; shared drawing infrastructure belongs under `UI/ColorVision.ImageEditor/Draw/**`. See `docs/04-api-reference/engine-components/result-handoff-chain.md` for the full contract.
-- Use the metadata-driven PropertyGrid conventions (`Category`, `DisplayName`, `Description`, `PropertyEditorType`, and `PropertyVisibility`) instead of one-off editors where the existing system applies.
-- Keep UI-to-Engine dependencies behind existing abstractions; avoid ad-hoc cross-layer calls.
-- For Copilot configuration and instruction discovery, follow `docs/02-developer-guide/core-concepts/copilot-configuration.md`. Preserve ColorVision-owned runtime settings and scoped instruction discovery.
-- When working in `Native/`, `Plugins/`, `Projects/`, `Web/`, or `docs/`, also read the nearest nested `AGENTS.md`. The closest file supplies the subsystem-specific rules.
+## Verification
 
-## Build and verification
+- Check `Directory.Build.props` and the owning project for framework and platform. Keep strong-name signing when `ColorVision.snk` exists. For the main app use `dotnet build .\ColorVision\ColorVision.csproj -p:Platform=x64`. Full solution prerequisites and commands are in `docs/00-getting-started/prerequisites.md`.
+- Run the closest relevant build or tests per `docs/02-developer-guide/testing.md`. Resolve stale tests against verified production behavior and documented contracts. Keep managed, script, UI and performance tests local. Reserve `.github/workflows/dotnet.yml` for Release/x64 builds and delivery contracts.
+- Review the final diff. Report what you verified, blockers and gaps. Distinguish offline checks from hardware validation and delivery acceptance.
 
-Use PowerShell from the repository root unless an owning guide specifies a different working directory. Before recursive delete or move, verify the resolved absolute target and use `-LiteralPath`.
+## Feedback
 
-```powershell
-# Main application
-dotnet build .\ColorVision\ColorVision.csproj -p:Platform=x64
+- For the latest feedback, first run `pwsh -NoProfile -File .\Scripts\download_feedback.ps1 -Latest -AllowInsecureHttp`. Use `-List` for candidates and `-Machine <name>` to filter. Report the selected machine, receive time (Beijing) and feedback ID from the script.
+- Order by metadata, never file times. See `docs/02-developer-guide/backend/feedback.md` for timestamp precedence, credentials and layout. Rename historical folders only on explicit request.
 
-# Full release solution (run in Visual Studio Developer PowerShell)
-dotnet restore .\build.sln
-msbuild .\build.sln /m /p:Configuration=Release /p:Platform=x64
+## Releases
 
-# Copilot managed test suite
-dotnet test .\Test\ColorVision.Copilot.Tests\ColorVision.Copilot.Tests.csproj -p:Platform=x64
-
-# UI managed test suite
-dotnet test .\Test\ColorVision.UI.Tests\ColorVision.UI.Tests.csproj -p:Platform=x64
-```
-
-- Run the closest relevant build or tests with the existing configuration and platform. Follow `docs/02-developer-guide/testing.md` for regression coverage, deterministic tests and verification evidence. Treat production behavior and documented contracts as authoritative when a test is stale.
-- Keep `.github/workflows/dotnet.yml` focused on Release/x64 builds and delivery contracts. Run managed, script, UI and performance tests locally.
-
-## Release and packaging
-
-- Before editing release metadata or running a wrapper, read `docs/02-developer-guide/scripts/README.md`. An explicitly named target wins. Otherwise publish each affected artifact via its own entry point, including the main app only when its shipped code is affected.
-- Main releases use the entire current checkout and branch, including relevant pending work from other chats. Follow any explicitly requested scope or Git operation. `Scripts\release.bat` owns the main build, upload and acceptance.
-- Default to the documented quick release. Only explicit “完整发布” selects expanded acceptance. Commit, tag or push only when explicitly requested.
-
-## Code conventions
-
-- Preserve the runtime dependencies declared by the actual projects and delivery packages, including vendor assets under `DLL/scgd_internal_dll/` and `OpenCvSharp5.runtime.win`. Current `CVCommCore.*` and `MQTTMessageLib.*` source types compile into `cvColorVision.dll`; retain matching standalone DLLs whenever a legacy or external plugin still references those assembly identities. See `docs/04-api-reference/engine-components/cvColorVision.md` for the namespace and assembly boundary.
-- Use `CopyToOutputDirectory` for runtime configuration or assets when needed.
-- Keep simple calls on one line when readable. Explain the impact of cross-module or protocol changes before making them.
-- Do not add a forwarding overload merely to let one or two internal callers omit a result or replace an `out` value with `out _`. Keep one only when it is a genuine, reused public API shape.
-
-## Completion criteria
-
-- Check the requested behavior and final diff. Report verification evidence, specific blockers and any remaining gap.
-
-## References
-
-- Architecture: `docs/03-architecture/README.md`
-- Extensibility: `docs/02-developer-guide/core-concepts/extensibility.md`
-- Backend: `docs/02-developer-guide/backend/README.md`
-- Build and release scripts: `docs/02-developer-guide/scripts/README.md`
+- Before editing release metadata or running wrappers, read `docs/02-developer-guide/scripts/README.md`. Honor explicit targets. Otherwise publish each affected artifact through its own entry point, including the main app only if its shipped code changed.
+- Unless explicitly scoped otherwise, `Scripts\release.bat` builds, uploads and verifies the main app from the current branch and entire checkout, including pending work from other chats. Default to quick release. Only an explicit “完整发布” selects expanded acceptance.
