@@ -35,17 +35,17 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 ## 启动界面与动画边界
 
-`StartWindow.xaml` 以 `820 × 460` WPF 逻辑单位为设计尺寸居中显示，以光线、光谱曲面、轨道与扫描线组成全景光场，不显示品牌大图或滚动日志。窗口采用不透明背景和 `WindowChrome`，整个窗口区域可拖动，不允许手动调整大小，不单独显示任务栏按钮。`MaxWidth`、`MaxHeight` 按 `SystemParameters.WorkArea` 限制窗口尺寸，外层 `Uniform` Viewbox 同时等比缩放背景、文字与进度条，以适应高 DPI 或较小工作区。
+`StartWindow.xaml` 以 `820 × 460` WPF 逻辑单位为设计尺寸居中显示，以入射光束、三片镜片、焦点与采样点阵展示成像过程，不显示品牌大图或滚动日志。窗口采用不透明背景和 `WindowChrome`，整个窗口区域可拖动，不允许手动调整大小，不单独显示任务栏按钮。`MaxWidth`、`MaxHeight` 按 `SystemParameters.WorkArea` 限制窗口尺寸，外层 `Uniform` Viewbox 同时等比缩放背景、文字与进度条，以适应高 DPI 或较小工作区。
 
 `StartWindow.Presentation.cs` 在构造时捕获 `ThemeConfig.StartupTheme`，默认固定深色；只有选择 `FollowApplication` 才读取 App 在前序阶段已应用的 `ThemeManager.Current.CurrentUITheme` 并跟随后续实际配色变化。固定深浅忽略应用主题变更，设置中的新选择留到下次启动读取。配置默认值、旧配置兼容和设置入口见[启动页主题](../../04-api-reference/ui-components/ColorVision.Themes.md#启动页主题)。这只决定启动窗口呈现，不改变 App 应用主题或初始化流程。
 
-深色采用 `#080E19`，浅色采用 `#F4F5F7`；文字、边界、进度条及光场场景同步配色。窗口没有主题切换按钮，不重新加载或写入配置。现有 `SystemThemeChanged` 仅维护启动图标，不决定窗口背景；跟随软件通过实际 UI 主题事件更新，不直接跟随 Windows 配色。呈现层同时监听高对比度变更，使用系统背景、文字和进度色并隐藏装饰光场；关闭时从最初订阅的主题发布者解绑，并移除系统设置订阅。
+深色采用 `#050A14`，浅色采用 `#F8FAFC`；文字、边界、进度条及光场场景同步配色。窗口没有主题切换按钮，不重新加载或写入配置。启动图标由 `Window_Initialized` 加载。跟随软件通过实际 UI 主题事件更新，不直接跟随 Windows 配色。呈现层同时监听高对比度变更，使用系统背景、文字和进度色并隐藏装饰光场；关闭时从最初订阅的主题发布者解绑，并移除系统设置订阅。
 
 界面保留版本、单行状态和细进度条；默认状态为“正在准备工作空间”，初始化循环结束时显示“正在打开工作空间”。运行中按当前初始化器显示连接基础服务、载入工作空间、加载检测模板、装配设备面板、准备计算资源或加载扩展组件六类状态。状态复用 `UpdateStartupProgress` 的 Dispatcher 调度，仅在文字变化时更新同一个元素，不追加日志、不增加独立计时器。阶段更新与 `CompleteStartupProgressAsync` 的最终状态、进度完成操作都按 `Normal` 优先级投递，保持先入先出的顺序，防止此前排队的阶段状态覆盖“正在打开工作空间”。
 
 标题、主句候选、能力说明、阶段状态和进度辅助功能名称由 `StartupText` 与独立的 `StartupResources.resx`、`.en.resx`、`.zh-Hant.resx` 提供。每次构造启动窗口时，从当前界面语言的六条主句中等概率选择一条；候选均采用视觉标题格式，不保留句末句号。其余构造期界面文案通过 `x:Static` 读取 `CultureInfo.CurrentUICulture`，运行阶段在原有状态更新入口读取对应属性；`GetStage` 只按初始化器类型名选择文本，未知类型仍显示加载扩展组件。中文文化使用简繁父文化回退，其他文化仅在启动组件内回退英文，不修改全局语言、格式文化或语言配置，也不添加即时语言切换事件。资源读取和主句选择不改变初始化器排序、执行或进度完成语义。
 
-`StartupScene.cs` 是纯 WPF 绘制控件，不依赖视频或外部位图素材。普通深浅模式建立五个 `DrawingLayer`，各层的 `DrawingGroup`、`StreamGeometry`、画笔和画刷冻结后复用，并分别使用 `BitmapCache` 缓存绘图。光场摆动、轨道旋转和扫描平移三个动画变换置于各层缓存外，通过 `RenderTransform` 移动已缓存的内容，目标帧率为 `30`，避免因为层内元素移动而逐帧重建整个场景缓存。没有逐帧回调、逐帧几何重建或布局动画。`IsDark` 或高对比度变化时停止动画、移除旧层与缓存，再重建配色并按当前状态恢复动画；高对比度仅保留一个系统背景层。系统关闭客户端区域动画或 WPF 渲染等级为 Tier 0 时显示静态画面；隐藏或 `Unloaded` 时停止动画，卸载时同时解除系统设置与渲染等级事件订阅。
+`StartupScene.cs` 是纯 WPF 绘制控件，不依赖视频或外部位图素材。首次布局时按已选配色创建五个 `DrawingLayer`，避免浅色启动先构建一次深色场景。各层的 `DrawingGroup`、`StreamGeometry`、画笔和画刷冻结后复用。背景与固定镜组保留矢量绘图，光束、调焦镜片和沿光轴移动的亮点分别使用 `BitmapCache`。三组动画通过缓存外的 `RenderTransform` 实现，目标帧率为 `30`。没有逐帧回调、逐帧几何重建或布局动画。`IsDark` 或高对比度变化时停止动画、移除旧层与缓存，再重建配色并按当前状态恢复动画；高对比度仅保留一个系统背景层。系统关闭客户端区域动画、WPF 渲染等级为 Tier 0 或通过 `--software-rendering` 强制软件渲染时显示静态画面，状态和进度仍正常更新。隐藏或 `Unloaded` 时停止动画，卸载时同时解除系统设置与渲染等级事件订阅。
 
 这些约束减少启动界面本身的分配、布局与日志文本刷新开销，不改变 initializer 的工作量。控件仍由 UI Dispatcher 构造；服务阶段之间以 Background 优先级让出 UI；模板加载器和主窗口必要初始化按约 32 ms 时间片让出，短步骤合并执行，避免每项都重新排队。设备卡片保留单次批量创建和集合替换，避免逐卡片调度增加首帧等待。单张卡片或旧模板加载器仍可能同步耗时，因此目标帧率不保证启动全程流畅，也不代表实际启动耗时已经缩短。视觉预览应只承载 `StartupScene` 或隔离的窗口视觉，不触发真实 `StartWindow.ContentRendered` 初始化链。
 

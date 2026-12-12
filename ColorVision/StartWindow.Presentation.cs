@@ -61,10 +61,10 @@ public partial class StartWindow
             brush.Freeze();
             Resources[key] = brush;
         }
-        Set("Startup.Surface", dark ? "#080E19" : "#F4F5F7");
-        Set("Startup.Ink", dark ? "#E1EBF6" : "#202C45");
-        Set("Startup.Muted", dark ? "#93A6BD" : "#50657E");
-        Set("Startup.Faint", dark ? "#71849D" : "#64778B");
+        Set("Startup.Surface", dark ? "#050A14" : "#F8FAFC");
+        Set("Startup.Ink", dark ? "#EDF3FF" : "#101D33");
+        Set("Startup.Muted", dark ? "#A5B6CC" : "#475A73");
+        Set("Startup.Faint", dark ? "#8A9EB8" : "#5F7186");
         Set("Startup.Border", dark ? "#283445" : "#CDD8E3");
         Set("Startup.Track", dark ? "#243041" : "#D8E0E8");
         var progress = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };

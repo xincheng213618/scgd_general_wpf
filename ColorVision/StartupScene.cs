@@ -13,9 +13,11 @@ namespace ColorVision;
 public sealed class StartupScene : FrameworkElement
 {
     private readonly VisualCollection _layers;
-    private readonly RotateTransform _fieldRotation = new(0, 480, 216);
-    private readonly RotateTransform _orbitRotation = new(0, 480, 216);
-    private readonly TranslateTransform _scanTranslation = new();
+    private const double FocusX = 524;
+    private const double AxisY = 193;
+    private readonly ScaleTransform _wave = new(1, 1, FocusX, AxisY);
+    private readonly TranslateTransform _focusTravel = new();
+    private readonly TranslateTransform _pulse = new();
     private bool _observingSettings;
     private bool _highContrast;
 
@@ -24,14 +26,17 @@ public sealed class StartupScene : FrameworkElement
 
     public bool IsDark { get => (bool)GetValue(IsDarkProperty); set => SetValue(IsDarkProperty, value); }
 
-    private static void OnPaletteChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((StartupScene)d).BuildScene();
+    private static void OnPaletteChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var scene = (StartupScene)d;
+        if (scene._layers.Count > 0) scene.BuildScene();
+    }
 
     public StartupScene()
     {
         _layers = new VisualCollection(this);
         IsHitTestVisible = false;
         Focusable = false;
-        BuildScene();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         IsVisibleChanged += OnVisibilityChanged;
@@ -39,6 +44,13 @@ public sealed class StartupScene : FrameworkElement
 
     protected override int VisualChildrenCount => _layers?.Count ?? 0;
     protected override Visual GetVisualChild(int index) => _layers[index];
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        // Window_Initialized chooses the saved theme before the first layout.
+        if (_layers.Count == 0) BuildScene();
+        return base.MeasureOverride(availableSize);
+    }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
@@ -88,30 +100,33 @@ public sealed class StartupScene : FrameworkElement
     private void UpdateMotion()
     {
         StopMotion();
-        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast || (RenderCapability.Tier >> 16) == 0)
+        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast
+            || RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly || (RenderCapability.Tier >> 16) == 0)
             return;
 
-        Animate(_fieldRotation, RotateTransform.AngleProperty, -4, 4, 7, true);
-        Animate(_orbitRotation, RotateTransform.AngleProperty, 0, 360, 32, false);
-        Animate(_scanTranslation, TranslateTransform.XProperty, -170, 190, 4.8, true);
+        Animate(_wave, ScaleTransform.ScaleYProperty, .91, 1.1, 2.9);
+        Animate(_focusTravel, TranslateTransform.XProperty, -7, 7, 2.1);
+        var flight = new DoubleAnimation(-610, 475, TimeSpan.FromSeconds(3.2)) { RepeatBehavior = RepeatBehavior.Forever };
+        Timeline.SetDesiredFrameRate(flight, 30);
+        flight.Freeze();
+        _pulse.BeginAnimation(TranslateTransform.XProperty, flight);
     }
 
     private void StopMotion()
     {
-        _fieldRotation.BeginAnimation(RotateTransform.AngleProperty, null);
-        _orbitRotation.BeginAnimation(RotateTransform.AngleProperty, null);
-        _scanTranslation.BeginAnimation(TranslateTransform.XProperty, null);
+        _wave.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        _focusTravel.BeginAnimation(TranslateTransform.XProperty, null);
+        _pulse.BeginAnimation(TranslateTransform.XProperty, null);
     }
 
-    private static void Animate(Animatable target, DependencyProperty property, double from, double to, double seconds, bool reverse)
+    private static void Animate(Animatable target, DependencyProperty property, double from, double to, double seconds)
     {
         var animation = new DoubleAnimation(from, to, TimeSpan.FromSeconds(seconds))
         {
-            AutoReverse = reverse,
-            RepeatBehavior = RepeatBehavior.Forever
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
         };
-        if (reverse)
-            animation.EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut };
         Timeline.SetDesiredFrameRate(animation, 30);
         animation.Freeze();
         target.BeginAnimation(property, animation);
@@ -130,13 +145,10 @@ public sealed class StartupScene : FrameworkElement
         AddLayer(DrawBackground);
         if (!_highContrast)
         {
-            var orbitTransform = new TransformGroup();
-            orbitTransform.Children.Add(_orbitRotation);
-            orbitTransform.Children.Add(new ScaleTransform(1, 160d / 189, 480, 216));
-            AddLayer(DrawOrbitMarkers, orbitTransform);
-            AddLayer(DrawOpticalField, _fieldRotation);
-            AddLayer(DrawScan, _scanTranslation);
-            AddLayer(DrawForeground);
+            AddLayer(DrawRays, _wave);
+            AddLayer(DrawObjective);
+            AddLayer(DrawFocusLens, _focusTravel);
+            AddLayer(DrawPulse, _pulse);
         }
         InvalidateMeasure();
         InvalidateArrange();
@@ -148,148 +160,252 @@ public sealed class StartupScene : FrameworkElement
         var layer = new DrawingLayer(draw) { RenderTransform = transform ?? Transform.Identity };
         // Cache each immutable drawing BELOW its animated transform: caching the entire
         // scene would be invalidated every frame by the children that move inside it.
-        layer.CacheMode = new BitmapCache();
+        if (transform != null) layer.CacheMode = new BitmapCache();
         _layers.Add(layer);
     }
 
     private void DrawBackground(DrawingContext dc)
     {
-        dc.DrawRectangle(_highContrast ? SystemColors.WindowBrush : Brush(IsDark ? "#080E19" : "#F4F5F7"), null, new Rect(0, 0, 820, 460));
+        dc.DrawRectangle(_highContrast ? SystemColors.WindowBrush : Brush(IsDark ? "#050A14" : "#F8FAFC"), null, new Rect(0, 0, 820, 460));
         if (_highContrast) return;
-        DrawGlow(dc, new Point(470, 213), 315, 206, IsDark ? "#23324F" : "#BACFE1", IsDark ? 0.52 : 0.30);
-        DrawGlow(dc, new Point(391, 219), 200, 130, IsDark ? "#125B68" : "#8EC3C9", IsDark ? 0.20 : 0.18);
-        DrawGlow(dc, new Point(594, 240), 206, 165, IsDark ? "#463A80" : "#B6ACD9", IsDark ? 0.23 : 0.18);
+        DrawGlow(dc, new Point(245, 194), 318, 218, "#007FFF", IsDark ? .24 : .14);
+        DrawGlow(dc, new Point(165, 223), 260, 111, "#00DBDE", IsDark ? .14 : .12);
+        DrawGlow(dc, new Point(419, 203), 233, 165, "#6550F2", IsDark ? .28 : .12);
+        DrawGlow(dc, new Point(649, 176), 245, 142, "#FF5E36", IsDark ? .19 : .10);
+        DrawGlow(dc, new Point(683, 247), 244, 117, "#E22EAF", IsDark ? .13 : .08);
 
-        // A quiet sensor grid; all paths and brushes are immutable render resources.
-        Pen gridPen = Pen(IsDark ? "#101E30" : "#E0E6ED", 0.65);
-        for (int x = 38; x < 820; x += 38)
-            dc.DrawLine(gridPen, new Point(x, 75), new Point(x, 329));
-        for (int y = 101; y < 330; y += 38)
-            dc.DrawLine(gridPen, new Point(38, y), new Point(782, y));
-        Pen crossPen = Pen(IsDark ? "#30415A" : "#A6B8CB", 0.7);
-        foreach (Point point in new[] { new Point(76, 139), new Point(228, 291), new Point(722, 101), new Point(722, 291) })
+        Pen grid = Pen(IsDark ? "#305781AA" : "#284776A2", .65);
+        Pen tick = Pen(IsDark ? "#947CABD6" : "#87527490", .75);
+        dc.DrawLine(grid, new Point(34, AxisY), new Point(786, AxisY));
+        for (int i = 0; i < 5; i++)
         {
-            dc.DrawLine(crossPen, new Point(point.X - 3, point.Y), new Point(point.X + 3, point.Y));
-            dc.DrawLine(crossPen, new Point(point.X, point.Y - 3), new Point(point.X, point.Y + 3));
+            double x = FocusX + (i - 3) * 125;
+            dc.DrawLine(grid, new Point(x, 81), new Point(x, 305));
+            foreach (double y in new[] { 81d, 305d })
+            {
+                dc.DrawLine(tick, new Point(x - 3, y), new Point(x + 3, y));
+                dc.DrawLine(tick, new Point(x, y - 3), new Point(x, y + 3));
+            }
         }
 
-        DrawRays(dc);
-        DrawOrbit(dc);
+        DrawGlow(dc, new Point(174, 214), 114, 49, "#07BDFF", IsDark ? .29 : .14);
+        DrawGlow(dc, new Point(700, 141), 132, 44, "#FF7A18", IsDark ? .35 : .12);
+        DrawGlow(dc, new Point(741, 242), 123, 39, "#9647FF", IsDark ? .43 : .16);
+        DrawSamples(dc);
     }
 
-    private void DrawScan(DrawingContext dc)
+    private static void DrawSamples(DrawingContext dc)
     {
-        // Narrow moving exposure plane, composed behind the lower text fade.
-        var scan = new LinearGradientBrush();
-        Color color = IsDark ? Color.FromRgb(84, 217, 255) : Color.FromRgb(35, 147, 174);
-        scan.GradientStops.Add(new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 0));
-        scan.GradientStops.Add(new GradientStop(Color.FromArgb(13, color.R, color.G, color.B), 0.92));
-        scan.GradientStops.Add(new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 1));
-        scan.Freeze();
-        dc.DrawRectangle(scan, null, new Rect(442, 100, 38, 220));
-        dc.DrawLine(Pen(IsDark ? "#4567A6BD" : "#703D7D96", 0.8), new Point(477, 112), new Point(477, 306));
-        dc.DrawLine(Pen(IsDark ? "#7CACDEE9" : "#A02F718B", 1.1), new Point(473, 112), new Point(481, 112));
-        dc.DrawLine(Pen(IsDark ? "#7CACDEE9" : "#A02F718B", 1.1), new Point(473, 306), new Point(481, 306));
+        // Group the small marks by colour, so hundreds of samples take only a few draw calls.
+        var random = new Random(2718);
+        for (int band = 0; band < 6; band++)
+        {
+            var pixels = new StreamGeometry();
+            using (StreamGeometryContext g = pixels.Open())
+            {
+                for (int i = 0; i < 24; i++)
+                {
+                    double x = band < 3 ? 28 + random.NextDouble() * 484 : 527 + random.NextDouble() * 278;
+                    double y = 57 + random.NextDouble() * 262;
+                    Square(g, x, y, .4 + random.NextDouble() * .98);
+                }
+                if (band >= 3)
+                {
+                    for (int y = -15; y <= 15; y++)
+                    {
+                        if ((y < -4 ? 3 : y < 3 ? 4 : 5) != band) continue;
+                        for (int x = 0; x < 30; x++)
+                        {
+                            double intensity = Math.Exp(-Math.Pow((x - 16) / 11d, 2) - Math.Pow(y / 10d, 2));
+                            if (random.NextDouble() < .8 * intensity)
+                                Square(g, 599 + x * 7 - y * 1.16, AxisY + y * 7, .6 + 3.3 * random.NextDouble() * intensity);
+                        }
+                    }
+                }
+            }
+            Color color = band < 3 ? Color.FromRgb(42, 179, 244) : OutputColor((band - 4) * .77);
+            color.A = (byte)(band < 3 ? 46 + 27 * band : 128);
+            dc.DrawGeometry(new SolidColorBrush(color), null, pixels);
+        }
+
+        static void Square(StreamGeometryContext g, double x, double y, double size)
+        {
+            g.BeginFigure(new Point(x, y), true, true);
+            g.LineTo(new Point(x + size, y), false, false);
+            g.LineTo(new Point(x + size, y + size), false, false);
+            g.LineTo(new Point(x, y + size), false, false);
+        }
     }
 
-    private void DrawForeground(DrawingContext dc)
+    private static Color OutputColor(double position) => position switch
     {
-        Color surface = IsDark ? Color.FromRgb(8, 14, 25) : Color.FromRgb(244, 245, 247);
-        var fade = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-        fade.GradientStops.Add(new GradientStop(Color.FromArgb(0, surface.R, surface.G, surface.B), 0));
-        fade.GradientStops.Add(new GradientStop(Color.FromArgb(234, surface.R, surface.G, surface.B), 0.68));
-        fade.GradientStops.Add(new GradientStop(surface, 1));
-        fade.Freeze();
-        dc.DrawRectangle(fade, null, new Rect(0, 285, 820, 175));
-    }
+        < -.56 => Color.FromRgb(255, 151, 38),
+        < -.23 => Color.FromRgb(255, 93, 69),
+        < .15 => Color.FromRgb(242, 68, 148),
+        < .48 => Color.FromRgb(167, 72, 255),
+        _ => Color.FromRgb(74, 105, 255)
+    };
 
     private void DrawRays(DrawingContext dc)
     {
-        for (int i = 0; i < 17; i++)
+        // Thin filaments and a soft envelope share a focus. Keep each colour
+        // bundle in one geometry and use only the layer transform during startup.
+        var random = new Random(901);
+        const int bundles = 14;
+        for (int i = 0; i < bundles; i++)
         {
-            double spread = i - 8;
-            var geometry = new StreamGeometry();
-            using (StreamGeometryContext path = geometry.Open())
+            double t = 2d * i / (bundles - 1) - 1;
+            var paths = new StreamGeometry();
+            var envelope = new StreamGeometry();
+            using (StreamGeometryContext g = paths.Open())
+            using (StreamGeometryContext glow = envelope.Open())
             {
-                path.BeginFigure(new Point(42, 212 + spread * 0.32), false, false);
-                path.BezierTo(new Point(253, 213 + spread * 0.3), new Point(330, 211 + spread * 1.6), new Point(469, 215 + spread * 2.1), true, false);
-                path.BezierTo(new Point(592, 212 + spread * 3.5), new Point(682, 210 + spread * 7.3), new Point(827, 198 + spread * 8.4), true, false);
-            }
-            geometry.Freeze();
-            var light = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
-            light.GradientStops.Add(new GradientStop(IsDark ? Color.FromArgb(0, 114, 223, 243) : Color.FromArgb(0, 32, 138, 161), 0));
-            light.GradientStops.Add(new GradientStop(IsDark ? Color.FromArgb(70, 132, 231, 244) : Color.FromArgb(80, 32, 138, 161), 0.35));
-            light.GradientStops.Add(new GradientStop(IsDark ? Color.FromArgb(100, 98, 167, 240) : Color.FromArgb(110, 53, 102, 172), 0.60));
-            light.GradientStops.Add(new GradientStop(IsDark ? Color.FromArgb(4, 160, 135, 239) : Color.FromArgb(4, 120, 91, 167), 1));
-            light.Freeze();
-            var pen = new Pen(light, i == 8 ? 1.25 : 0.65);
-            pen.Freeze();
-            dc.DrawGeometry(null, pen, geometry);
-        }
-        DrawGlow(dc, new Point(313, 214), 75, 5, IsDark ? "#A2F6FF" : "#3D9AAE", IsDark ? 0.35 : 0.18);
-    }
-
-    private void DrawOpticalField(DrawingContext dc)
-    {
-        // Parametric toroidal wavefront, projected into an oblique optical volume.
-        for (int ring = 0; ring < 48; ring++)
-        {
-            double v = ring * Math.PI * 2 / 48;
-            var geometry = new StreamGeometry();
-            using (StreamGeometryContext path = geometry.Open())
-            {
-                for (int sample = 0; sample <= 160; sample++)
+                for (int j = 0; j < 6; j++)
                 {
-                    double u = sample * Math.PI * 2 / 160;
-                    double radius = 111 + 37 * Math.Cos(v);
-                    double x = radius * Math.Cos(u);
-                    double y = radius * Math.Sin(u);
-                    double z = 37 * Math.Sin(v) + 14 * Math.Sin(u * 2);
-                    double projectedX = x * 0.84 + z * 0.78;
-                    double projectedY = y * 0.99 + z * 0.28;
-                    Point point = new(480 + projectedX * 1.12 + projectedY * 0.42, 213 + projectedY * 0.88 - projectedX * 0.30);
-                    if (sample == 0)
-                        path.BeginFigure(point, false, true);
-                    else
-                        path.LineTo(point, true, false);
+                    double u = t + (random.NextDouble() - .5) * .16;
+                    double phase = u * 5 + random.NextDouble() * .34;
+                    double height = 96 * u + 7 * Math.Sin(phase * 3);
+                    double entrance = -u * 69 + 43 * Math.Sin(phase);
+                    double exit = -u * 78 + 64 * Math.Cos(phase + .8);
+                    double y = AxisY + height;
+                    double x = 310 - height * .18;
+                    StreamGeometryContext ray = j == 0 ? glow : g;
+                    ray.BeginFigure(new Point(-12, AxisY + entrance), false, false);
+                    ray.BezierTo(new Point(119, AxisY + 124 * Math.Sin(phase + .9)), new Point(183, y - 22 * Math.Cos(phase)), new Point(x, y), true, false);
+                    ray.LineTo(new Point(418 - height * .12, AxisY + .59 * height), true, false);
+                    ray.LineTo(new Point(FocusX, AxisY), true, false);
+                    ray.BezierTo(new Point(614, AxisY - height * .52), new Point(741, AxisY + exit * 1.3), new Point(835, AxisY + exit * .68), true, false);
                 }
             }
-            geometry.Freeze();
-            byte alpha = (byte)((IsDark ? 90 : 100) + (IsDark ? 95 : 100) * (0.5 + 0.5 * Math.Sin(v)));
-            var spectrum = new LinearGradientBrush { StartPoint = new Point(0, 0.2), EndPoint = new Point(1, 0.8) };
-            spectrum.GradientStops.Add(new GradientStop(IsDark ? Color.FromArgb(alpha, 84, 232, 219) : Color.FromArgb(alpha, 17, 129, 129), 0));
-            spectrum.GradientStops.Add(new GradientStop(IsDark ? Color.FromArgb(alpha, 94, 181, 247) : Color.FromArgb(alpha, 41, 108, 173), 0.43));
-            spectrum.GradientStops.Add(new GradientStop(IsDark ? Color.FromArgb(alpha, 130, 120, 239) : Color.FromArgb(alpha, 111, 90, 170), 0.76));
-            spectrum.GradientStops.Add(new GradientStop(IsDark ? Color.FromArgb(alpha, 211, 154, 228) : Color.FromArgb(alpha, 165, 94, 142), 1));
-            spectrum.Freeze();
-            var pen = new Pen(spectrum, ring % 12 == 0 ? 1.25 : 0.72);
-            pen.Freeze();
-            dc.DrawGeometry(null, pen, geometry);
+            Color incoming = t < -.25 ? Color.FromRgb(66, 128, 255) : t < .4 ? Color.FromRgb(0, 204, 255) : Color.FromRgb(24, 237, 219);
+            Color outgoing = OutputColor(-t);
+            var beam = new LinearGradientBrush { StartPoint = new Point(0, .5), EndPoint = new Point(1, .5) };
+            void Stop(Color c, double offset, byte alpha)
+            {
+                c.A = alpha;
+                beam.GradientStops.Add(new GradientStop(c, offset));
+            }
+            Stop(incoming, 0, 35);
+            Stop(incoming, .24, 191);
+            Stop(IsDark ? Color.FromRgb(153, 248, 255) : Color.FromRgb(0, 147, 212), .37, 232);
+            Stop(IsDark ? Color.FromRgb(156, 150, 255) : Color.FromRgb(70, 63, 170), .53, 182);
+            Stop(IsDark ? Colors.White : Color.FromRgb(61, 109, 183), .633, 173);
+            Stop(outgoing, .74, 191);
+            Stop(outgoing, .88, 218);
+            Stop(outgoing, 1, 25);
+            var glowBrush = beam.Clone();
+            glowBrush.Opacity = IsDark ? .14 : .095;
+            dc.DrawGeometry(null, new Pen(glowBrush, 15), envelope);
+            dc.DrawGeometry(null, new Pen(beam, i % 4 == 0 ? .91 : .67), paths);
+            if (i % 3 == 1)
+            {
+                var highlight = new LinearGradientBrush(IsDark ? Color.FromArgb(176, 223, 255, 255) : Color.FromArgb(152, 12, 106, 178),
+                    IsDark ? Color.FromArgb(156, 255, 220, 195) : Color.FromArgb(143, 155, 46, 132), 0);
+                dc.DrawGeometry(null, new Pen(highlight, .83), envelope);
+            }
         }
     }
 
-    private void DrawOrbit(DrawingContext dc)
+    private void DrawObjective(DrawingContext dc)
     {
-        Point center = new(480, 216);
-        dc.DrawEllipse(null, Pen(IsDark ? "#23364D" : "#A8B9C8", 0.8), center, 189, 160);
-        dc.DrawEllipse(null, Pen(IsDark ? "#18273C" : "#CDD7E2", 0.6), center, 199, 168);
-        Pen majorTick = Pen(IsDark ? "#526680" : "#6C87A0", 0.65);
-        Pen minorTick = Pen(IsDark ? "#263951" : "#B7C7D4", 0.65);
-        for (int i = 0; i < 72; i++)
+        DrawLens(dc, 283, 133, 48, 13, "#57EDFF");
+        DrawLens(dc, 347, 121, 42, 8, "#87BDFF");
+        // Engraved scale on the entrance face, projected with the same tilt as the glass.
+        dc.PushTransform(new TranslateTransform(270, AxisY));
+        dc.PushTransform(new SkewTransform(-10, 0));
+        var scale = new StreamGeometry();
+        using (StreamGeometryContext path = scale.Open())
         {
-            double angle = i * Math.PI / 36;
-            double tick = i % 6 == 0 ? 5 : 2;
-            dc.DrawLine(i % 6 == 0 ? majorTick : minorTick,
-                new Point(center.X + 193 * Math.Cos(angle), center.Y + 164 * Math.Sin(angle)),
-                new Point(center.X + (193 + tick) * Math.Cos(angle), center.Y + (164 + tick) * Math.Sin(angle)));
+            for (int i = -36; i <= 36; i++)
+            {
+                double angle = i * Math.PI / 76;
+                double length = i % 6 == 0 ? 9 : 3.5;
+                path.BeginFigure(new Point(-56 * Math.Cos(angle), 141 * Math.Sin(angle)), false, false);
+                path.LineTo(new Point(-(56 + length) * Math.Cos(angle), (141 + length) * Math.Sin(angle)), true, false);
+            }
         }
+        dc.DrawGeometry(null, Pen(IsDark ? "#ADA4E7FF" : "#AA286395", .75), scale);
+        dc.Pop();
+        dc.Pop();
+        DrawFlare(dc);
     }
 
-    private void DrawOrbitMarkers(DrawingContext dc)
+    private void DrawFocusLens(DrawingContext dc) => DrawLens(dc, 422, 92, 31, 9, "#B39DFF");
+
+    private void DrawLens(DrawingContext dc, double x, double height, double width, double thickness, string hue)
     {
-        dc.DrawEllipse(Brush(IsDark ? "#ADEBF2" : "#347E90"), null, new Point(669, 216), 2, 2);
-        DrawGlow(dc, new Point(669, 216), 12, 12, IsDark ? "#71CEDF" : "#4193AB", IsDark ? 0.4 : 0.22);
-        dc.DrawEllipse(Brush(IsDark ? "#9D98D5" : "#736BA9"), null, new Point(291, 216), 1.5, 1.5);
+        dc.PushTransform(new TranslateTransform(x, AxisY));
+        dc.PushTransform(new SkewTransform(-10, 0));
+        Color glass = (Color)ColorConverter.ConvertFromString(hue);
+        Color glint = IsDark ? Colors.White : Color.FromRgb(29, 90, 162);
+        if (!IsDark) glass = Color.Multiply(glass, .56f);
+        var coating = new LinearGradientBrush { StartPoint = new Point(.05, .08), EndPoint = new Point(.91, .97) };
+        var rim = new LinearGradientBrush { StartPoint = new Point(.08, 0), EndPoint = new Point(.92, 1) };
+        Color blue = IsDark ? Color.FromRgb(8, 20, 49) : Color.FromRgb(26, 71, 133);
+        void Stop(LinearGradientBrush b, double offset, Color c, byte opacity)
+        {
+            c.A = opacity;
+            b.GradientStops.Add(new GradientStop(c, offset));
+        }
+        Stop(coating, 0, Colors.White, 126);
+        Stop(coating, .13, glass, 88);
+        Stop(coating, .23, blue, 61);
+        Stop(coating, .47, blue, 19);
+        Stop(coating, .65, glass, 46);
+        Stop(coating, .83, blue, 78);
+        Stop(coating, 1, glass, 161);
+        Stop(rim, 0, glint, 248);
+        Stop(rim, .24, glass, 181);
+        Stop(rim, .42, blue, 144);
+        Stop(rim, .51, Colors.White, 223);
+        Stop(rim, .64, glass, 141);
+        Stop(rim, .81, blue, 190);
+        Stop(rim, 1, glint, 255);
+        dc.DrawEllipse(null, Pen(IsDark ? "#504E84B9" : "#587797B8", .6), new Point(), width + 5, height + 8);
+        dc.DrawEllipse(coating, new Pen(rim, 1), new Point(-thickness, 0), width, height);
+        dc.DrawEllipse(null, new Pen(rim, thickness * .32), new Point(-thickness * .51, 0), width, height);
+        dc.DrawEllipse(coating, new Pen(rim, 1.8), new Point(0, 0), width, height);
+        dc.DrawEllipse(null, new Pen(rim, .75), new Point(0, 0), width * .89, height * .92);
+        var crescent = new StreamGeometry();
+        using (StreamGeometryContext c = crescent.Open())
+        {
+            c.BeginFigure(new Point(-width, 0), true, true);
+            c.BezierTo(new Point(-width, -height * .52), new Point(-width * .59, -height), new Point(0, -height), true, false);
+            c.BezierTo(new Point(-width * .44, -height), new Point(-width * .89, -height * .48), new Point(-width, 0), true, false);
+        }
+        dc.DrawGeometry(rim, null, crescent);
+        dc.PushTransform(new RotateTransform(180));
+        dc.DrawGeometry(rim, null, crescent);
+        dc.Pop();
+        // The rim catches the highlights at a different depth from the glass.
+        dc.DrawEllipse(Brushes.White, null, new Point(-2, -height + 1), 1.7, 1.3);
+        DrawGlow(dc, new Point(-width - thickness, -height * .1), 16, 22, hue, .48);
+        DrawGlow(dc, new Point(width * .92, height * .36), 12, 25, hue, .61);
+        DrawGlow(dc, new Point(-thickness * .46, -height), 17, 18, hue, IsDark ? .57 : .18);
+        DrawGlow(dc, new Point(-thickness * .55, height), 14, 15, hue, IsDark ? .52 : .18);
+        dc.Pop();
+        dc.Pop();
+    }
+
+    private void DrawFlare(DrawingContext dc)
+    {
+        Point focus = new(FocusX, AxisY);
+        DrawGlow(dc, focus, 115, 89, "#A764FF", IsDark ? .42 : .23);
+        DrawGlow(dc, focus, 56, 48, "#FFA68C", .58);
+        DrawGlow(dc, focus, 22, 21, "#FFEFDC", .87);
+        DrawGlow(dc, focus, 188, 2.6, "#E6F9FF", .94);
+        DrawGlow(dc, focus, 1.8, 44, "#FFFFFF", .76);
+        DrawGlow(dc, focus, 10, 9, "#FFFFFF", 1);
+        dc.DrawEllipse(Brushes.White, null, focus, 3.5, 3.5);
+    }
+
+    private void DrawPulse(DrawingContext dc)
+    {
+        Point core = new(FocusX, AxisY);
+        DrawGlow(dc, new Point(FocusX - 56, AxisY), 95, 1.6, IsDark ? "#84EAFF" : "#406DDA", .8);
+        DrawGlow(dc, core, 32, 14, "#64CCFF", .56);
+        DrawGlow(dc, core, 13, 4, "#FFFFFF", .95);
+        dc.DrawEllipse(Brushes.White, null, core, 2.1, 2.1);
     }
 
     private static void DrawGlow(DrawingContext dc, Point center, double radiusX, double radiusY, string color, double opacity)
