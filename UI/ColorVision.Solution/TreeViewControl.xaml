@@ -12,7 +12,7 @@
              mc:Ignorable="d" 
              d:DesignWidth="320" d:DesignHeight="600" FontSize="12" Foreground="{DynamicResource GlobalTextBrush}"
              UseLayoutRounding="True" SnapsToDevicePixels="True"
-             Initialized="UserControl_Initialized" Background="{DynamicResource GlobalBackground}" Loaded="UserControl_Loaded" Unloaded="UserControl_Unloaded">
+             Initialized="UserControl_Initialized" Background="{DynamicResource CV.Surface.WorkspaceChrome}" Loaded="UserControl_Loaded" Unloaded="UserControl_Unloaded">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -64,7 +64,7 @@
                 </hc:SearchBar.Resources>
             </hc:SearchBar>
         </Border>
-        <Border Grid.Row="2" Background="{DynamicResource SecondaryRegionBrush}" Margin="4,0,4,2" Padding="7,5" CornerRadius="2">
+        <Border Grid.Row="2" Background="{DynamicResource CV.Surface.WorkspaceHover}" Margin="4,0,4,2" Padding="7,5" CornerRadius="2">
             <DockPanel>
                 <Path Width="16" Height="16" Data="M1.5,4.5 L6,4.5 7.5,6 14.5,6 14.5,13.5 1.5,13.5 Z"
                       Stroke="{DynamicResource GlobalTextBrush}" StrokeThickness="1" StrokeLineJoin="Round" Margin="0,0,6,0" Opacity="0.7"/>
@@ -74,7 +74,7 @@
             </DockPanel>
         </Border>
         <Border BorderThickness="0" Grid.Row="3" CornerRadius="0"  Padding="0" >
-            <TreeView  x:Name="SolutionTreeView" explorer:ExplorerScrollBarBehavior.IsEnabled="True" Style="{StaticResource TreeView.Small}"  BorderThickness="0" Padding="0" Margin="3,0,3,0" Background="{DynamicResource GlobalBackground}" ScrollViewer.HorizontalScrollBarVisibility="Auto" ContextMenuOpening="SolutionTreeView_ContextMenuOpening" SelectedItemChanged="SolutionTreeView_SelectedItemChanged" PreviewKeyDown="SolutionTreeView_PreviewKeyDown">
+            <TreeView  x:Name="SolutionTreeView" explorer:ExplorerScrollBarBehavior.IsEnabled="True" Style="{StaticResource TreeView.Small}"  BorderThickness="0" Padding="0" Margin="3,0,3,0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Auto" ContextMenuOpening="SolutionTreeView_ContextMenuOpening" SelectedItemChanged="SolutionTreeView_SelectedItemChanged" PreviewKeyDown="SolutionTreeView_PreviewKeyDown">
                 <TreeView.Resources>
                     <local:TreeViewItemMarginConverter x:Key="TreeViewItemMarginConverter" />
                     <Style x:Key="ExpandCollapseToggleStyle" TargetType="{x:Type ToggleButton}">
