@@ -5,6 +5,7 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="Gallery" xml:space="preserve"><value>Visual Archive</value></data>
+  <data name="AllWorks" xml:space="preserve"><value>All works</value></data>
   <data name="Enter" xml:space="preserve"><value>Explore the visual archive</value></data>
   <data name="Back" xml:space="preserve"><value>Back to About · Esc</value></data>
   <data name="Close" xml:space="preserve"><value>Close window</value></data>
@@ -22,10 +23,19 @@
   <data name="Collapse" xml:space="preserve"><value>Return to gallery · Esc</value></data>
   <data name="About" xml:space="preserve"><value>About</value></data>
   <data name="Splash" xml:space="preserve"><value>Splash</value></data>
+  <data name="Artist" xml:space="preserve"><value>Artist</value></data>
   <data name="First" xml:space="preserve"><value>First Glimpse</value></data>
   <data name="FirstNote" xml:space="preserve"><value>The first mark already held a ring of color at the center of an eye.</value></data>
+  <data name="Rainbow" xml:space="preserve"><value>First Rainbow</value></data>
+  <data name="RainbowNote" xml:space="preserve"><value>The introduction shrank to a single line as seven colors drifted behind frosted glass.</value></data>
+  <data name="RedLine" xml:space="preserve"><value>The First Red Line</value></data>
+  <data name="RedLineNote" xml:space="preserve"><value>A red line swept across the first splash screen while ColorVision started up.</value></data>
+  <data name="Wordmark" xml:space="preserve"><value>Wordmark in Motion</value></data>
+  <data name="WordmarkNote" xml:space="preserve"><value>The eye trembled as blue and apricot light circled the wordmark.</value></data>
   <data name="Halo" xml:space="preserve"><value>Blue Halo</value></data>
   <data name="HaloNote" xml:space="preserve"><value>A blue glow behind the log framed each step of startup.</value></data>
+  <data name="Edition" xml:space="preserve"><value>Version in Color</value></data>
+  <data name="EditionNote" xml:space="preserve"><value>The version number moved from the footer to center stage, wearing the wordmark’s rainbow outline.</value></data>
   <data name="Layers" xml:space="preserve"><value>Image in Layers</value></data>
   <data name="LayersNote" xml:space="preserve"><value>One image opens into three layers of pixels, color and contours.</value></data>
   <data name="Orbit" xml:space="preserve"><value>Orbit of Light</value></data>

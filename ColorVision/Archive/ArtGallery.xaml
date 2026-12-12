@@ -45,6 +45,44 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="Category" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource About.Muted}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="AutomationProperties.ItemStatus" Value="{Binding Tag, RelativeSource={RelativeSource Self}}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Body" CornerRadius="6" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="13,0">
+                            <Grid HorizontalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="Caption" Text="{TemplateBinding Content}" FontSize="13" Foreground="{TemplateBinding Foreground}"/>
+                                    <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Margin="7,1,0,0"
+                                               FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+                                </StackPanel>
+                                <Border x:Name="Underline" Background="{DynamicResource About.Brand}" Height="2" CornerRadius="1"
+                                        VerticalAlignment="Bottom" Margin="0,0,0,1" Visibility="Hidden"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Body" Property="Background" Value="{DynamicResource About.Hover}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource About.Ink}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Underline" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Caption" Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="Foreground" Value="{DynamicResource About.Ink}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Body" Property="BorderBrush" Value="{DynamicResource About.Line}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".45"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Grid.Resources>
     <Grid x:Name="Frame">
         <Grid x:Name="Atmosphere" Margin="0,20,0,87" IsHitTestVisible="False">
@@ -68,12 +106,17 @@
                 </Button>
                 <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{x:Static archive:ArchiveText.Gallery}" FontSize="15" FontWeight="SemiBold"/>
                 <Border Width="1" Height="12" Margin="14,0" Background="{DynamicResource About.Line}"/>
-                <TextBlock VerticalAlignment="Center" Text="2 0 2 3    —    2 0 2 6" Foreground="{DynamicResource About.Muted}" FontFamily="Consolas" FontSize="11"/>
+                <TextBlock VerticalAlignment="Center" Text="2023  —  2026" Foreground="{DynamicResource About.Muted}" FontFamily="Consolas" FontSize="11"/>
+            </StackPanel>
+            <StackPanel x:Name="Categories" Orientation="Horizontal" HorizontalAlignment="Center">
+                <RadioButton x:Name="AllTab" Style="{StaticResource Category}" Content="{x:Static archive:ArchiveText.AllWorks}" IsChecked="True"/>
+                <RadioButton x:Name="AboutTab" Style="{StaticResource Category}" Content="{x:Static archive:ArchiveText.About}"/>
+                <RadioButton x:Name="SplashTab" Style="{StaticResource Category}" Content="{x:Static archive:ArchiveText.Splash}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button x:Name="FilterButton" Style="{StaticResource Action}" Padding="12,0" Click="Filter_Click">
                     <StackPanel Orientation="Horizontal">
-                        <Path Style="{StaticResource Icon}" Data="M 0,0 H 10 V 13 L 5,10 0,13 Z" VerticalAlignment="Center"/>
+                        <Path x:Name="FilterIcon" Style="{StaticResource Icon}" Data="M 0,0 H 10 V 13 L 5,10 0,13 Z" VerticalAlignment="Center"/>
                         <TextBlock x:Name="FilterLabel" FontSize="12" Margin="8,0,0,0" Foreground="{Binding Foreground, ElementName=FilterButton}"/>
                     </StackPanel>
                 </Button>
@@ -102,17 +145,28 @@
         </Grid>
         <StackPanel x:Name="Rail" Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,390,0,0"/>
         <Grid Margin="40,426,40,0" VerticalAlignment="Top">
-            <Border Background="{DynamicResource About.Line}" Height="1" VerticalAlignment="Top"/>
-            <StackPanel Margin="0,17,0,0" HorizontalAlignment="Left" Width="585">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="NameLabel" FontSize="21" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
-                    <Border Width="1" Height="13" Margin="16,0" Background="{DynamicResource About.Line}"/>
-                    <TextBlock x:Name="KindLabel" FontSize="12" Foreground="{DynamicResource About.Muted}" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="Stamp" FontSize="12" FontFamily="Consolas" Margin="16,2,0,0" Foreground="{DynamicResource About.Muted}" VerticalAlignment="Center"/>
-                </StackPanel>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Grid.ColumnSpan="2" Background="{DynamicResource About.Line}" Height="1" VerticalAlignment="Top"/>
+            <StackPanel Margin="0,17,16,0">
+                <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="NameLabel" FontSize="21" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                        <Path Margin="15,2,6,0" VerticalAlignment="Center" Stroke="{DynamicResource About.Muted}"
+                              StrokeLineJoin="Round" StrokeThickness="1.1"
+                              Data="M 0,13 L 2,5 8,3 11,6 9,12 Z M 0,13 L 5,8 M 7,2 L 9,0 14,5 12,7 Z M 5,7 A 1,1 0 1 0 7,7 A 1,1 0 1 0 5,7"/>
+                        <TextBlock x:Name="ArtistLabel" VerticalAlignment="Center" Margin="0,1,0,0" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource About.Muted}" ToolTip="{x:Static archive:ArchiveText.Artist}"/>
+                        <Border Width="1" Height="13" Margin="16,0" Background="{DynamicResource About.Line}"/>
+                        <TextBlock x:Name="KindLabel" FontSize="12" Foreground="{DynamicResource About.Muted}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="Stamp" FontSize="12" FontFamily="Consolas" Margin="16,2,0,0" Foreground="{DynamicResource About.Muted}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Viewbox>
                 <TextBlock x:Name="Description" Margin="0,8,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource About.Muted}"/>
             </StackPanel>
-            <StackPanel HorizontalAlignment="Right" Margin="0,30,0,0" Orientation="Horizontal">
+            <StackPanel Grid.Column="1" Margin="0,30,0,0" Orientation="Horizontal">
                 <Button x:Name="PlayButton" Margin="0,0,4,0" Style="{StaticResource Action}" Click="Play_Click">
                     <Path x:Name="PlayIcon" Style="{StaticResource Icon}" Fill="{Binding Foreground, ElementName=PlayButton}" StrokeThickness="1"/>
                 </Button>

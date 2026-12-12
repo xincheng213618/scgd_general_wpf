@@ -5,6 +5,7 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="Gallery" xml:space="preserve"><value>光影典藏</value></data>
+  <data name="AllWorks" xml:space="preserve"><value>全部作品</value></data>
   <data name="Enter" xml:space="preserve"><value>開啟光影典藏</value></data>
   <data name="Back" xml:space="preserve"><value>返回關於頁 · Esc</value></data>
   <data name="Close" xml:space="preserve"><value>關閉視窗</value></data>
@@ -22,10 +23,19 @@
   <data name="Collapse" xml:space="preserve"><value>返回展廳 · Esc</value></data>
   <data name="About" xml:space="preserve"><value>關於頁</value></data>
   <data name="Splash" xml:space="preserve"><value>啟動頁</value></data>
+  <data name="Artist" xml:space="preserve"><value>創作者</value></data>
   <data name="First" xml:space="preserve"><value>初見</value></data>
   <data name="FirstNote" xml:space="preserve"><value>第一枚標誌裡，彩色光圈已經嵌在眼睛中央。</value></data>
+  <data name="Rainbow" xml:space="preserve"><value>初虹</value></data>
+  <data name="RainbowNote" xml:space="preserve"><value>介紹縮成一行，淡淡的七色光在霧面玻璃下輪轉。</value></data>
+  <data name="RedLine" xml:space="preserve"><value>第一道紅線</value></data>
+  <data name="RedLineNote" xml:space="preserve"><value>最早的啟動畫面上，一道紅線來回滑動，陪你等軟體就緒。</value></data>
+  <data name="Wordmark" xml:space="preserve"><value>流光字標</value></data>
+  <data name="WordmarkNote" xml:space="preserve"><value>眼睛輕輕一顫，藍色與杏色的光沿著字標走了一圈。</value></data>
   <data name="Halo" xml:space="preserve"><value>藍色光環</value></data>
   <data name="HaloNote" xml:space="preserve"><value>一圈藍光映在記錄背後，啟動時能看見每一步。</value></data>
+  <data name="Edition" xml:space="preserve"><value>版本印記</value></data>
+  <data name="EditionNote" xml:space="preserve"><value>版本號從頁尾走到中央，接過了字標的七彩描邊。</value></data>
   <data name="Layers" xml:space="preserve"><value>圖像解構</value></data>
   <data name="LayersNote" xml:space="preserve"><value>把一幅影像拆成三層，看見像素、色彩與輪廓。</value></data>
   <data name="Orbit" xml:space="preserve"><value>光場軌道</value></data>

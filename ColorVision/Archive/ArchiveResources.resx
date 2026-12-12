@@ -5,6 +5,7 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="Gallery" xml:space="preserve"><value>光影典藏</value></data>
+  <data name="AllWorks" xml:space="preserve"><value>全部作品</value></data>
   <data name="Enter" xml:space="preserve"><value>打开光影典藏</value></data>
   <data name="Back" xml:space="preserve"><value>返回关于页 · Esc</value></data>
   <data name="Close" xml:space="preserve"><value>关闭窗口</value></data>
@@ -22,10 +23,19 @@
   <data name="Collapse" xml:space="preserve"><value>返回展厅 · Esc</value></data>
   <data name="About" xml:space="preserve"><value>关于页</value></data>
   <data name="Splash" xml:space="preserve"><value>启动页</value></data>
+  <data name="Artist" xml:space="preserve"><value>创作者</value></data>
   <data name="First" xml:space="preserve"><value>初见</value></data>
   <data name="FirstNote" xml:space="preserve"><value>第一枚标志里，彩色光圈已经嵌在眼睛中央。</value></data>
+  <data name="Rainbow" xml:space="preserve"><value>初虹</value></data>
+  <data name="RainbowNote" xml:space="preserve"><value>介绍缩成一行，淡淡的七色光在磨砂底下轮转。</value></data>
+  <data name="RedLine" xml:space="preserve"><value>第一道红线</value></data>
+  <data name="RedLineNote" xml:space="preserve"><value>最早的启动页上，一道红线来回滑动，陪你等软件就绪。</value></data>
+  <data name="Wordmark" xml:space="preserve"><value>流光字标</value></data>
+  <data name="WordmarkNote" xml:space="preserve"><value>眼睛轻轻一颤，蓝色与杏色的光沿着字标走了一圈。</value></data>
   <data name="Halo" xml:space="preserve"><value>蓝色光环</value></data>
   <data name="HaloNote" xml:space="preserve"><value>一圈蓝光映在日志背后，启动时能看见每一步。</value></data>
+  <data name="Edition" xml:space="preserve"><value>版本印记</value></data>
+  <data name="EditionNote" xml:space="preserve"><value>版本号从页脚走到中央，接过了字标的七彩描边。</value></data>
   <data name="Layers" xml:space="preserve"><value>图像解构</value></data>
   <data name="LayersNote" xml:space="preserve"><value>把一幅图像拆成三层，看见像素、色彩与轮廓。</value></data>
   <data name="Orbit" xml:space="preserve"><value>光场轨道</value></data>

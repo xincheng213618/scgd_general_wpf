@@ -17,12 +17,14 @@ internal interface IAnimatedPrint
     void TrackPointer(Point? point);
 }
 
-internal sealed record Exhibit(string Id, string Date, string Version, bool IsSplash)
+internal sealed record Exhibit(string Id, string Date, string Version, bool IsSplash, string Artist)
 {
     public string Title => ArchiveText.Get(Id);
     public FrameworkElement Create() => Id switch
     {
         "First" => new FirstAbout(),
+        "Rainbow" or "Wordmark" or "Edition" => new ClassicAbout(this),
+        "RedLine" => new FirstStartup(this),
         "Halo" => new BlueHalo(),
         "Spectrum" => new SpectrumPrint(this),
         _ => new ArtPrint(this)
@@ -33,13 +35,17 @@ internal partial class ArtGallery : Grid
 {
     internal static readonly Exhibit[] Collection =
     [
-        new("First", "2023.05.29", "1.0.0.10", false),
-        new("Halo", "2025.09.23", "1.3.12.10", true),
-        new("Layers", "2026.09.08", "1.4.14.23", false),
-        new("Orbit", "2026.09.08", "1.4.14.23", true),
-        new("Spectrum", "2026.09.08", "2.3.3.13", false),
-        new("Iris", "2026.12.12", "1.4.18.114", false),
-        new("LightPath", "2026.12.12", "1.4.18.114", true)
+        new("First", "2023.05.29", "1.0.0.10", false, "Xin"),
+        new("Rainbow", "2023.07.12", "1.0.1.6", false, "Xin"),
+        new("RedLine", "2023.08.02", "1.0.1.13", true, "Xin"),
+        new("Wordmark", "2024.07.11", "1.1.2.1", false, "Xin"),
+        new("Halo", "2025.09.23", "1.3.12.10", true, "Xin"),
+        new("Edition", "2025.12.10", "1.3.15.34", false, "Xin"),
+        new("Layers", "2026.09.08", "1.4.14.23", false, "GPT-6 Astra"),
+        new("Orbit", "2026.09.08", "1.4.14.23", true, "GPT-6 Astra"),
+        new("Spectrum", "2026.09.08", "2.3.3.13", false, "GPT-6 Astra"),
+        new("Iris", "2026.12.12", "1.4.18.114", false, "GPT-6"),
+        new("LightPath", "2026.12.12", "1.4.18.114", true, "GPT-6")
     ];
 
     private readonly ConfigHandler? _store;
@@ -64,6 +70,7 @@ internal partial class ArtGallery : Grid
         _config = store?.GetRequiredService<ArtworkConfig>() ?? new ArtworkConfig();
         _inset = Stage.Margin;
         Stage.Child = _mount;
+        Categories.AddHandler(RadioButton.CheckedEvent, new RoutedEventHandler(Category_Checked));
         Loaded += (_, _) =>
         {
             SystemParameters.StaticPropertyChanged += AnimationSettingsChanged;
@@ -85,13 +92,32 @@ internal partial class ArtGallery : Grid
 
     private void RenderTierChanged(object? sender, EventArgs e) => UpdateMotion();
 
+    private void Category_Checked(object sender, RoutedEventArgs e)
+    {
+        ShowCollection(Current);
+        Fade(Rail);
+    }
+
     private void ShowCollection(Exhibit selected)
     {
+        bool MatchesCategory(Exhibit item) => AllTab.IsChecked == true || (item.IsSplash ? SplashTab : AboutTab).IsChecked == true;
+
         var saved = Collection.Where(x => _config.Favorites.Contains(x.Id)).ToArray();
-        if (saved.Length == 0) _onlySaved = false;
-        _visible = _onlySaved ? saved : Collection;
-        FilterButton.IsEnabled = saved.Length > 0;
-        FilterLabel.Text = $"{ArchiveText.Get(_onlySaved ? "All" : "Favorites")}  {(_onlySaved ? Collection.Length : saved.Length)}";
+        int savedInCategory = saved.Count(MatchesCategory);
+        // Removing the last bookmark in this category keeps its artwork on the wall.
+        if (savedInCategory == 0) _onlySaved = false;
+        var works = _onlySaved ? saved : Collection;
+        int splashCount = works.Count(item => item.IsSplash);
+        AllTab.Tag = works.Length;
+        AboutTab.Tag = works.Length - splashCount;
+        SplashTab.Tag = splashCount;
+        AboutTab.IsEnabled = splashCount < works.Length;
+        SplashTab.IsEnabled = splashCount > 0;
+        _visible = works.Where(MatchesCategory).ToArray();
+        FilterButton.IsEnabled = savedInCategory > 0;
+        FilterLabel.Text = _onlySaved ? ArchiveText.Get("All") : $"{ArchiveText.Get("Favorites")}  {savedInCategory}";
+        if (_onlySaved) FilterIcon.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "About.Brand");
+        else FilterIcon.ClearValue(System.Windows.Shapes.Shape.FillProperty);
         FilterButton.ToolTip = FilterLabel.Text;
         PreviousButton.IsEnabled = NextButton.IsEnabled = _visible.Length > 1;
         Rail.Children.Clear();
@@ -100,7 +126,7 @@ internal partial class ArtGallery : Grid
             var button = new Button
             {
                 Style = (Style)Resources["Action"], Height = 32, Width = 41, Tag = i,
-                ToolTip = $"{_visible[i].Title}  ·  {_visible[i].Date}",
+                ToolTip = $"{_visible[i].Title}  ·  {_visible[i].Artist}  ·  {_visible[i].Date}",
                 Content = new Border { Height = 3, Width = 30, CornerRadius = new CornerRadius(2) }
             };
             button.Click += Rail_Click;
@@ -120,8 +146,9 @@ internal partial class ArtGallery : Grid
         if (Rail.IsKeyboardFocusWithin) Rail.Children[index].Focus();
         var item = Current;
         NameLabel.Text = item.Title;
-        KindLabel.Text = (item.Id == "Spectrum" ? "Spectrum  ·  " : "") + ArchiveText.Get(item.IsSplash ? "Splash" : "About");
-        Stamp.Text = $"{item.Date}   /   v{item.Version}";
+        ArtistLabel.Text = item.Artist;
+        KindLabel.Text = (item.Id == "Spectrum" ? "Spectrum  ·  " : "") + (item.IsSplash ? ArchiveText.Splash : ArchiveText.About);
+        Stamp.Text = $"{item.Date}  /  v{item.Version}";
         Description.Text = ArchiveText.Get(item.Id + "Note");
         bool saved = _config.Favorites.Contains(item.Id);
         FavoriteLabel.Text = ArchiveText.Get(saved ? "Remove" : "Add");
@@ -162,7 +189,7 @@ internal partial class ArtGallery : Grid
         PlayButton.Visibility = showPlay ? Visibility.Visible : Visibility.Collapsed;
         PlayButton.ToolTip = ArchiveText.Get(_paused ? "Play" : "Pause");
         PlayIcon.Data = Geometry.Parse(_paused ? "M 0,0 L 11,7 0,14 Z" : "M 0,0 H 3 V 13 H 0 Z M 8,0 H 11 V 13 H 8 Z");
-        if (_mount.Child is IAnimatedPrint print) print.SetAppearance(_dark, _active && !_paused);
+        if (_mount.Child is IAnimatedPrint print) print.SetAppearance(_dark, showPlay && _active && !_paused);
     }
 
     internal static void Fade(UIElement view)

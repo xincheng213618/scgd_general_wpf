@@ -15,7 +15,11 @@ internal static class ArchiveText
     }
 
     public static string Gallery => Get(nameof(Gallery));
+    public static string AllWorks => Get(nameof(AllWorks));
+    public static string About => Get(nameof(About));
+    public static string Splash => Get(nameof(Splash));
     public static string Enter => Get(nameof(Enter));
+    public static string Artist => Get(nameof(Artist));
     public static string Back => Get(nameof(Back));
     public static string Close => Get(nameof(Close));
     public static string Previous => Get(nameof(Previous));

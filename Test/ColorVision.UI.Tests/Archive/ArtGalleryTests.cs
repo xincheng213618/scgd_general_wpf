@@ -4,6 +4,7 @@ using ColorVision.Archive.Orbit;
 using ColorVision.Archive.SpectralContinuum;
 using ColorVision.UI.Views.About;
 using Newtonsoft.Json.Linq;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -54,15 +55,31 @@ public sealed class ArtGalleryTests
                 gallery.Arrange(new Rect(0, 0, 880, 530));
                 var mount = Assert.IsType<Border>(gallery.Stage.Child);
                 Assert.True(seen.Add(gallery.Current.Id));
+                Assert.Equal(gallery.Current.Artist, gallery.ArtistLabel.Text);
                 Assert.False(mount.Child.IsHitTestVisible);
                 Assert.DoesNotContain(Descendants(mount), x => x is Button or TextBox or StartWindow);
                 switch (gallery.Current.Id)
                 {
                     case "First":
+                    case "Rainbow":
+                    case "Wordmark":
+                    case "Edition":
                     case "Halo":
                         var images = Descendants(mount).OfType<Image>().ToArray();
                         Assert.NotEmpty(images);
                         Assert.All(images, image => Assert.NotNull(image.Source));
+                        if (mount.Child is ClassicAbout classic)
+                        {
+                            Assert.Contains(gallery.Current.Version, classic.Build.Text);
+                            Assert.Equal(gallery.Current.Id == "Rainbow", classic.Confirm.Visibility == Visibility.Visible);
+                            if (gallery.Current.Id != "Rainbow")
+                                Assert.False(classic.Lettering.Data.Bounds.IsEmpty);
+                        }
+                        break;
+                    case "RedLine":
+                        var startup = Assert.IsType<FirstStartup>(mount.Child);
+                        Assert.Equal("V1.0.1.13 - 2023/08/02", startup.VersionLabel.Text);
+                        Assert.False(startup.Sweep.HasAnimatedProperties);
                         break;
                     case "Layers":
                         Assert.Contains(Descendants(mount), x => x is ImageLayersScene);
@@ -93,11 +110,119 @@ public sealed class ArtGalleryTests
                 Assert.True(mount.ActualWidth > 0 && mount.ActualHeight > 0);
                 gallery.Navigate(1);
             }
-            Assert.Equal(7, seen.Count);
+            Assert.Equal(ArtGallery.Collection.Length, seen.Count);
             Assert.Contains("Spectrum", seen);
             Assert.Equal(first, gallery.Current);
             gallery.Navigate(-1);
-            Assert.Equal("Halo", gallery.Current.Id);
+            Assert.Equal("Edition", gallery.Current.Id);
+        });
+    }
+
+    [Theory]
+    [InlineData("zh-CN", "流光字标")]
+    [InlineData("zh-TW", "流光字標")]
+    [InlineData("en-US", "Wordmark in Motion")]
+    public void TimelineKeepsCreditsWithTheArtworkAcrossLanguages(string language, string wordmark)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var previous = CultureInfo.CurrentUICulture;
+            try
+            {
+                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+                var gallery = new ArtGallery(null);
+                Assert.Equal(["First", "Rainbow", "RedLine", "Wordmark", "Halo", "Edition", "Layers", "Orbit", "Spectrum", "Iris", "LightPath"],
+                    ArtGallery.Collection.Select(item => item.Id));
+                Assert.Equal(ArtGallery.Collection.OrderBy(item => item.Date, StringComparer.Ordinal), ArtGallery.Collection);
+                foreach (Button tick in gallery.Rail.Children)
+                {
+                    Click(tick);
+                    var item = gallery.Current;
+                    string artist = item.Id switch
+                    {
+                        "Layers" or "Orbit" or "Spectrum" => "GPT-6 Astra",
+                        "Iris" or "LightPath" => "GPT-6",
+                        _ => "Xin"
+                    };
+                    Assert.Equal(artist, gallery.ArtistLabel.Text);
+                    Assert.Contains(artist, Assert.IsType<string>(tick.ToolTip));
+                    Assert.NotEqual(item.Id, gallery.NameLabel.Text);
+                    Assert.NotEqual(item.Id + "Note", gallery.Description.Text);
+                    if (item.Id == "Wordmark") Assert.Equal(wordmark, gallery.NameLabel.Text);
+                }
+            }
+            finally { CultureInfo.CurrentUICulture = previous; }
+        });
+    }
+
+    [Fact]
+    public void CategoryTabsKeepMatchingArtworkAndWrapNavigationWithinTheCategory()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var gallery = new ArtGallery(null);
+            Assert.True(gallery.AllTab.IsChecked);
+            Assert.Equal(11, gallery.Rail.Children.Count);
+
+            gallery.AboutTab.IsChecked = true;
+            Assert.Equal("Layers", gallery.Current.Id);
+            Assert.Equal(7, gallery.Rail.Children.Count);
+            Click(gallery.NextButton);
+            Assert.Equal("Spectrum", gallery.Current.Id);
+
+            gallery.SplashTab.IsChecked = true;
+            Assert.Equal("RedLine", gallery.Current.Id);
+            Assert.Equal(4, gallery.Rail.Children.Count);
+            Click(gallery.PreviousButton);
+            Assert.Equal("LightPath", gallery.Current.Id);
+            Click(gallery.NextButton);
+            Assert.Equal("RedLine", gallery.Current.Id);
+
+            gallery.AllTab.IsChecked = true;
+            Assert.Equal("RedLine", gallery.Current.Id);
+            Assert.Equal(11, gallery.Rail.Children.Count);
+        });
+    }
+
+    [Fact]
+    public void FavoritesIntersectEachCategoryAndRemovingItsLastFavoriteKeepsTheArtwork()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            string path = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(path, "{}");
+                var store = new ConfigHandler { ConfigFilePath = path };
+                store.LoadConfigs();
+                var gallery = new ArtGallery(store);
+                Click(gallery.FavoriteButton); // Layers
+                gallery.Navigate(1);
+                Click(gallery.FavoriteButton); // Orbit
+                Click(gallery.FilterButton);
+                Assert.Equal(2, gallery.Rail.Children.Count);
+
+                gallery.AboutTab.IsChecked = true;
+                Assert.Equal("Layers", gallery.Current.Id);
+                Assert.False(gallery.NextButton.IsEnabled);
+                Assert.True(gallery.SplashTab.IsEnabled);
+                gallery.SplashTab.IsChecked = true;
+                Assert.Equal("Orbit", gallery.Current.Id);
+                Assert.Single(gallery.Rail.Children.Cast<UIElement>());
+                Click(gallery.FavoriteButton);
+                Assert.True(gallery.SplashTab.IsChecked);
+                Assert.Equal("Orbit", gallery.Current.Id);
+                Assert.Equal(4, gallery.Rail.Children.Count);
+
+                gallery.AboutTab.IsChecked = true;
+                Click(gallery.FilterButton);
+                Assert.False(gallery.SplashTab.IsEnabled);
+                Click(gallery.FavoriteButton);
+                Assert.True(gallery.SplashTab.IsEnabled);
+                Assert.False(gallery.FilterButton.IsEnabled);
+                Assert.Equal(7, gallery.Rail.Children.Count);
+            }
+            finally { File.Delete(path); }
         });
     }
 
@@ -122,6 +247,7 @@ public sealed class ArtGalleryTests
                 var reopened = new ArtGallery(reloaded);
                 Click(reopened.FilterButton);
                 Assert.Equal("Orbit", reopened.Current.Id);
+                Assert.Equal("GPT-6 Astra", reopened.ArtistLabel.Text);
                 Assert.False(reopened.NextButton.IsEnabled);
                 Click(reopened.FavoriteButton);
                 Assert.False(reopened.FilterButton.IsEnabled);
