@@ -585,7 +585,7 @@ public sealed class RingGhostMeasurementTests
             var data = result.GetArtifact<AlgorithmStructuredDataArtifact>("ring-ghost-measurement")!.Data;
             // The outer flank returns on a partial arc. Sectors still rising cannot supply its mean.
             Assert.InRange(data.GetProperty("initialInnerSamplingCoverage").GetDouble(), 1.0 / 3, .45);
-            StaTest.Run(() =>
+            WpfTestHost.Invoke(() =>
             {
                 string[] text = ReadText(RingGhostResultView.Create(result)).ToArray();
                 int initialLabel = Array.IndexOf(text, global::ColorVision.ImageEditor.DisplayText.Get("二阶初测"));
