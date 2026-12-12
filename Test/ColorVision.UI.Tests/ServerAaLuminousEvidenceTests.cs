@@ -11,6 +11,44 @@ public sealed class ServerAaLuminousEvidenceTests
 {
     private const string Corners = """{"corner":[{"x":1,"y":2},{"x":8,"y":2},{"x":8,"y":7},{"x":1,"y":7}]}""";
 
+    [Theory]
+    [InlineData("""{"aaLocationWay":2}""")]
+    [InlineData("""{"aaLocationWay":2,"Ar_V1":{}}""")]
+    [InlineData("""{"aaLocationWay":2,"Ar_V1":{"resize_scale":null}}""")]
+    [InlineData("""{"aaLocationWay":2,"Ar_V1":{"resize_scale":0}}""")]
+    [InlineData("""{"aaLocationWay":2,"Ar_V1":{"resize_scale":-1}}""")]
+    [InlineData("""{"aaLocationWay":2.0,"Ar_V1":{"resize_scale":0.5}}""")]
+    [InlineData("""{"aaLocationWay":2,"Ar_V1":{"resize_scale":"4"}}""")]
+    public void UnsafeArScaleFailsBeforeLoadingTheAaLibrary(string json)
+    {
+        var aa = ServerAaLuminousEvidenceAlgorithm.Create("", json, "test");
+        using var result = Assert.Single(ImageEvidenceRunner.Run(new HImage(), [aa])).Result;
+        Assert.Equal(AlgorithmResultStatus.Failed, result.Status);
+        Assert.Contains("Ar_V1.resize_scale", Assert.Single(result.Failures).Message);
+        Assert.Empty(result.Artifacts.OfType<AlgorithmOverlayArtifact>());
+    }
+
+    [Theory]
+    [InlineData("""{"aaLocationWay":"2","Ar_V1":{}}""")]
+    [InlineData("""{"aaLocationWay":2.5}""")]
+    public void NonIntegerLocationDoesNotBypassAaParameterValidation(string json)
+    {
+        var aa = ServerAaLuminousEvidenceAlgorithm.Create("", json, "test");
+        var error = Assert.Throws<System.IO.InvalidDataException>(() => aa.Evaluate(new HImage()));
+        Assert.Contains("aaLocationWay", error.Message);
+    }
+
+    [Theory]
+    [InlineData("""{"aaLocationWay":0}""")]
+    [InlineData("""{"aaLocationWay":1}""")]
+    [InlineData("""{"aaLocationWay":2,"Ar_V1":{"resize_scale":4}}""")]
+    [InlineData("""{"aaLocationWay":2.0,"Ar_V1":{"resize_scale":4.0}}""")]
+    public void SupportedParametersReachTheAaLibraryCheck(string json)
+    {
+        var aa = ServerAaLuminousEvidenceAlgorithm.Create("", json, "test");
+        Assert.Throws<System.IO.FileNotFoundException>(() => aa.Evaluate(new HImage()));
+    }
+
     [Fact]
     public void SuccessfulReplyProducesPixelBoundaryAndRetainsNativeEvidence()
     {

@@ -26,6 +26,13 @@ public static class ServerAaLuminousEvidenceAlgorithm
     {
         JsonObject parameters = JsonNode.Parse(parameterJson) as JsonObject
             ?? throw new InvalidDataException("AA 参数必须是 JSON 对象。");
+        if (parameters.TryGetPropertyValue("aaLocationWay", out var location))
+        {
+            int method = ReadInteger(location) ?? throw new InvalidDataException("AA 参数 aaLocationWay 必须是整数。");
+            // The native AR V1 path can divide by zero when given an empty settings object.
+            if (method == 2 && (parameters["Ar_V1"] is not JsonObject ar || ReadInteger(ar["resize_scale"]) is not > 0))
+                throw new InvalidDataException("AA 定位方式 2 需要正整数参数 Ar_V1.resize_scale。");
+        }
         // Evidence runs never request the provider's debug-image file output.
         if (parameters["debugCfg"] is not JsonObject debug) parameters["debugCfg"] = debug = new JsonObject();
         debug["Debug"] = false;
@@ -46,6 +53,10 @@ public static class ServerAaLuminousEvidenceAlgorithm
             Input = new { image.depth, Channels = pixels.Channels(), ColorOrder = pixels.Channels() == 1 ? "Gray" : "BGR" }
         });
     }
+
+    private static int? ReadInteger(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<decimal>(out var number) &&
+        number is >= int.MinValue and <= int.MaxValue && number == decimal.Truncate(number) ? (int)number : null;
 
     internal static Mat CopyInput(HImage image)
     {
