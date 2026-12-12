@@ -44,7 +44,17 @@ internal static class StripeMtfImageViewRunner
         }).ToArray();
     }
 
-    public static void ShowOptions(EditorContext editor, IEnumerable<IRectangle> rectangles)
+    public static void ShowOptions(EditorContext editor, IEnumerable<IRectangle> rectangles) => _ = StartAsync(editor, rectangles, null, null);
+
+    internal static Task RunCurrentAsync(EditorContext editor, StripeMtfParameters draft, Action<string, bool, Action?> report)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ArgumentNullException.ThrowIfNull(report);
+        return StartAsync(editor, editor.DrawEditorContext.DrawingVisualLists.OfType<IRectangle>(), draft, report);
+    }
+
+    private static async Task StartAsync(EditorContext editor, IEnumerable<IRectangle> rectangles, StripeMtfParameters? inlineDraft,
+        Action<string, bool, Action?>? report)
     {
         ImageProcessingContext image = editor.ProcessingContext;
         DrawEditorContext draw = editor.DrawEditorContext;
@@ -55,10 +65,19 @@ internal static class StripeMtfImageViewRunner
         try
         {
             MtfRoi[] selected = Capture(rectangles, image.Config.GetProperties<double>(ImageViewPropertyKeys.DpiX), image.Config.GetProperties<double>(ImageViewPropertyKeys.DpiY));
-            StripeMtfParameters draft = StripeMtfParameters.FromJson(state.Parameters.ToJson().ToString());
-            PropertyEditorWindow dialog = new(draft, PropertyEditorEditMode.Transactional)
+            if (inlineDraft != null)
+            {
+                await SubmitAsync(inlineDraft);
+                return;
+            }
+
+            StripeMtfParameters dialogDraft = StripeMtfParameters.FromJson(state.Parameters.ToJson().ToString());
+            PropertyEditorWindow dialog = new(dialogDraft, PropertyEditorEditMode.Transactional)
             { Title = LocalizedText.Get("条纹 MTF（H / V / 四部）"), Owner = editor.OwnerWindow, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            dialog.Submitted += (_, _) =>
+            dialog.Submitted += (_, _) => _ = SubmitAsync(dialogDraft);
+            dialog.ShowDialog();
+
+            async Task SubmitAsync(StripeMtfParameters draft)
             {
                 if (!IsCurrent(image, draw, document, revision, request)) return;
                 try
@@ -69,45 +88,67 @@ internal static class StripeMtfImageViewRunner
                     {
                         MtfRoi[] regions = selected.Length > 0 ? selected : [new("Center", 0, 0, lease.Image.cols, lease.Image.rows)];
                         StripeMtfAnalyzer.ValidateRegions(regions, lease.Image.cols, lease.Image.rows);
-                        state.Parameters = options;
-                        Run(editor, state, lease, options, regions, document, revision, request);
+                        if (inlineDraft == null) state.Parameters = options;
+                        await RunAsync(editor, state, lease, options, regions, document, revision, request, report);
                     }
                     catch { lease.Dispose(); throw; }
                 }
-                catch (Exception error) { MessageBox.Show(editor.OwnerWindow, error.Message, LocalizedText.Get("MTF 参数或图像无效"), MessageBoxButton.OK, MessageBoxImage.Warning); }
-            };
-            dialog.ShowDialog();
+                catch (Exception error) { ShowFailure(error.Message, LocalizedText.Get("MTF 参数或图像无效")); }
+            }
         }
-        catch (Exception error) { MessageBox.Show(editor.OwnerWindow, error.Message, LocalizedText.Get("条纹 MTF"), MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception error) { ShowFailure(error.Message, LocalizedText.Get("条纹 MTF")); }
+
+        void ShowFailure(string message, string title)
+        {
+            if (report != null) report(message, true, null);
+            else MessageBox.Show(editor.OwnerWindow, message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     internal static bool IsCurrent(ImageProcessingContext image, DrawEditorContext draw, Guid document, long revision, long request) =>
         image.DocumentInstanceId == document && image.IsCurrentImageRevision(revision) && AlgorithmResultOverlay.IsCurrentRequest(draw, OverlayName, request);
 
-    private static void Run(EditorContext editor, State state, ImageFrameLease lease, StripeMtfParameters options,
-        MtfRoi[] regions, Guid document, long revision, long request)
+    private static Task RunAsync(EditorContext editor, State state, ImageFrameLease lease, StripeMtfParameters options,
+        MtfRoi[] regions, Guid document, long revision, long request, Action<string, bool, Action?>? report)
     {
-        _ = Task.Run(() =>
+        return Task.Run(async () =>
         {
             JObject? result = null; Exception? error = null;
             Stopwatch watch = Stopwatch.StartNew();
             try { using (lease) result = StripeMtfAnalyzer.Calculate(lease.Image, options, regions); }
             catch (Exception failure) { error = failure; }
             watch.Stop();
-            editor.ProcessingContext.Dispatcher.BeginInvoke(() =>
+            await editor.ProcessingContext.Dispatcher.InvokeAsync(() =>
             {
                 ImageProcessingContext image = editor.ProcessingContext; DrawEditorContext draw = editor.DrawEditorContext;
                 if (!IsCurrent(image, draw, document, revision, request)) return;
                 if (result == null)
                 {
-                    MessageBox.Show(editor.OwnerWindow, error?.Message ?? LocalizedText.Get("MTF 计算失败。"), LocalizedText.Get("条纹 MTF"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                    string message = error?.Message ?? LocalizedText.Get("MTF 计算失败。");
+                    if (report != null) report(message, true, null);
+                    else MessageBox.Show(editor.OwnerWindow, message, LocalizedText.Get("条纹 MTF"), MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
                 using AlgorithmResult overlay = CreateOverlay(result, options.PercentageDisplay);
                 state.Overlay = AlgorithmOverlayRenderer.Apply(image, draw, overlay);
-                new StripeMtfResultWindow(result, options, watch.Elapsed.TotalMilliseconds) { Owner = editor.OwnerWindow }.Show();
+                double elapsedMs = watch.Elapsed.TotalMilliseconds;
+                void ShowDetails() => new StripeMtfResultWindow(result, options, elapsedMs) { Owner = editor.OwnerWindow }.Show();
+                if (report == null) ShowDetails();
+                else report(BuildSummary(result, options, elapsedMs), false, ShowDetails);
             });
         });
+    }
+
+    internal static string BuildSummary(JObject result, StripeMtfParameters options, double elapsedMs)
+    {
+        string unit = options.PercentageDisplay ? "%" : string.Empty;
+        string Format(JToken row, string key) => $"{row.Value<double>(key):F4}{unit}";
+        JArray rows = (JArray)result[options.IsFourPart ? "resultChild" : "result"]!;
+        string heading = StripeMtfResultWindow.BuildHeading(result, options, elapsedMs);
+        var values = rows.Take(4).Select(row => options.IsFourPart
+            ? $"{row["name"]}   H {Format(row, "horizontalAverage")}   V {Format(row, "verticalAverage")}   AVG {Format(row, "Average")}"
+            : $"{row["name"]}   {Format(row, "mtfValue")}");
+        return heading + Environment.NewLine + string.Join(Environment.NewLine, values) + (rows.Count > 4 ? "\n…" : "");
     }
 
     internal static AlgorithmResult CreateOverlay(JObject result, bool percentage)

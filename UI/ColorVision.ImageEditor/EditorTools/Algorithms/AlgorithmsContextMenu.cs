@@ -182,6 +182,14 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
             window.ShowDialog();
         }
 
+        internal AlgorithmDescriptor? GetWorkbenchDescriptor(string compatibilityId)
+        {
+            var descriptor = AlgorithmCatalogProjection.ForInteractiveMenu(Runtime.Catalog)
+                .FirstOrDefault(entry => entry.Presentation.CompatibilityId == compatibilityId)?.Descriptor;
+            return descriptor != null && DisplayMetrologyEditorTool.SupportsInlineParameters(descriptor)
+                && CanExecuteDescriptor(descriptor) ? descriptor : null;
+        }
+
         private RelayCommand CreateCommand(AlgorithmInteractiveCatalogEntry entry)
         {
             string compatibilityId = entry.Presentation.CompatibilityId;

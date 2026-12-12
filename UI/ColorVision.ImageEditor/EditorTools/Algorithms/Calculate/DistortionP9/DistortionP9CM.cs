@@ -30,20 +30,23 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
 
         public void Execute()
         {
-            DistortionP9AnalysisRunner.Run(
-                _imageContext,
-                new RoiRect(),
-                _drawContext);
+            _ = DistortionP9AnalysisRunner.RunAsync(_imageContext, default, _drawContext);
         }
     }
 
     internal static class DistortionP9AnalysisRunner
     {
-        public static void Run(ImageProcessingContext imageContext, RoiRect requestedRoi, DrawEditorContext drawContext)
+        internal const string OverlayName = "ImageView.DistortionP9.Result";
+
+        internal static async Task RunAsync(ImageProcessingContext imageContext, RoiRect requestedRoi, DrawEditorContext drawContext,
+            Action<string, bool, Action?>? report = null)
         {
+            long request = report == null ? 0 : AlgorithmResultOverlay.BeginRequest(drawContext, OverlayName);
+            if (report != null) imageContext.AlgorithmOverlays.Remove(OverlayName);
             ImageFrameLease? lease = imageContext.AcquireImageFrame();
             if (lease == null)
             {
+                report?.Invoke(LocalizedText.Get("请先打开待分析图像。"), true, null);
                 return;
             }
 
@@ -51,81 +54,63 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
             if (!TryNormalizeRoi(requestedRoi, image, out RoiRect roi))
             {
                 lease.Dispose();
+                report?.Invoke(LocalizedText.Get("所选 ROI 与当前图像没有有效交集。"), true, null);
                 return;
             }
 
             long revision = lease.Revision;
-            _ = Task.Run(() =>
+            var (result, failure) = await Task.Run(() => Calculate(lease, roi));
+            await imageContext.Dispatcher.InvokeAsync(() =>
             {
-                IntPtr resultPtr = IntPtr.Zero;
-                try
+                if (!imageContext.IsCurrentImageRevision(revision) ||
+                    (report != null && !AlgorithmResultOverlay.IsCurrentRequest(drawContext, OverlayName, request))) return;
+                if (result == null)
                 {
-                    int length;
-                    using (lease)
-                    {
-                        length = OpenCVMediaHelper.M_CalDistortionP9(lease.Image, roi, CreateDefaultConfigJson(), out resultPtr);
-                    }
-
-                    if (length <= 0 || resultPtr == IntPtr.Zero)
-                    {
-                        if (resultPtr != IntPtr.Zero)
-                        {
-                            _ = OpenCVMediaHelper.FreeResult(resultPtr);
-                            resultPtr = IntPtr.Zero;
-                        }
-
-                        imageContext.Dispatcher.BeginInvoke(() =>
-                        {
-                            if (!imageContext.IsCurrentImageRevision(revision)) return;
-
-                            MessageBox.Show(
-                                LocalizedText.Format($"9点畸变计算失败，返回码: {length}\n{DescribeReturnCode(length)}"),
-                                LocalizedText.Get("9点畸变"),
-                                MessageBoxButton.OK,
-                                MessageBoxImage.Error);
-                        });
-                        return;
-                    }
-
-                    IntPtr ownedResult = resultPtr;
-                    resultPtr = IntPtr.Zero;
-                    string json = OpenCVMediaHelper.PtrToStringAnsiAndFree(ownedResult);
-                    DistortionP9NativeResult? result = JsonConvert.DeserializeObject<DistortionP9NativeResult>(json);
-                    if (result == null)
-                    {
-                        imageContext.Dispatcher.BeginInvoke(() =>
-                        {
-                            if (!imageContext.IsCurrentImageRevision(revision)) return;
-
-                            MessageBox.Show(LocalizedText.Get("9点畸变结果解析失败。"), LocalizedText.Get("9点畸变"), MessageBoxButton.OK, MessageBoxImage.Error);
-                        });
-                        return;
-                    }
-
-                    result.RawJson = json;
-                    imageContext.Dispatcher.BeginInvoke(() =>
-                    {
-                        if (!imageContext.IsCurrentImageRevision(revision)) return;
-
-                        ShowResult(result, drawContext);
-                    });
+                    if (report != null) report(failure, true, null);
+                    else MessageBox.Show(failure, LocalizedText.Get("9点畸变"), MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
                 }
-                catch (Exception ex)
+
+                void ShowDetails() => new DistortionP9ResultWindow(result, result.RawJson) { Owner = Application.Current.GetActiveWindow() }.Show();
+                if (report == null)
                 {
-                    lease.Dispose();
-                    if (resultPtr != IntPtr.Zero)
-                    {
-                        _ = OpenCVMediaHelper.FreeResult(resultPtr);
-                    }
-
-                    imageContext.Dispatcher.BeginInvoke(() =>
-                    {
-                        if (!imageContext.IsCurrentImageRevision(revision)) return;
-
-                        MessageBox.Show(LocalizedText.Format($"9点畸变计算异常: {ex.Message}"), LocalizedText.Get("9点畸变"), MessageBoxButton.OK, MessageBoxImage.Error);
-                    });
+                    DrawResultOverlay(result, drawContext, drawContext.DrawCanvas.AddVisualCommand);
+                    ShowDetails();
+                    return;
                 }
+
+                RenderWorkbenchOverlay(imageContext, drawContext, result);
+                report(DistortionP9ResultWindow.BuildSummary(result), !result.Success || result.Metrics == null || result.Warnings.Count > 0, ShowDetails);
             });
+        }
+
+        private static (DistortionP9NativeResult? Result, string Failure) Calculate(ImageFrameLease lease, RoiRect roi)
+        {
+            IntPtr resultPtr = IntPtr.Zero;
+            try
+            {
+                int length;
+                using (lease)
+                    length = OpenCVMediaHelper.M_CalDistortionP9(lease.Image, roi, CreateDefaultConfigJson(), out resultPtr);
+                if (length <= 0 || resultPtr == IntPtr.Zero)
+                    return (null, LocalizedText.Format($"9点畸变计算失败，返回码: {length}\n{DescribeReturnCode(length)}"));
+
+                IntPtr ownedResult = resultPtr;
+                resultPtr = IntPtr.Zero;
+                string json = OpenCVMediaHelper.PtrToStringAnsiAndFree(ownedResult);
+                DistortionP9NativeResult? result = JsonConvert.DeserializeObject<DistortionP9NativeResult>(json);
+                if (result == null) return (null, LocalizedText.Get("9点畸变结果解析失败。"));
+                result.RawJson = json;
+                return (result, string.Empty);
+            }
+            catch (Exception ex)
+            {
+                return (null, LocalizedText.Format($"9点畸变计算异常: {ex.Message}"));
+            }
+            finally
+            {
+                if (resultPtr != IntPtr.Zero) _ = OpenCVMediaHelper.FreeResult(resultPtr);
+            }
         }
 
         private static bool TryNormalizeRoi(RoiRect requestedRoi, HImage image, out RoiRect roi)
@@ -181,18 +166,16 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
             _ => "请检查图像、阈值和点尺寸参数。"
         };
 
-        private static void ShowResult(DistortionP9NativeResult result, DrawEditorContext drawContext)
+        internal static void RenderWorkbenchOverlay(ImageProcessingContext imageContext, DrawEditorContext drawContext, DistortionP9NativeResult result)
         {
-            DrawResultOverlay(result, drawContext);
-
-            DistortionP9ResultWindow window = new(result, result.RawJson)
-            {
-                Owner = Application.Current.GetActiveWindow()
-            };
-            window.Show();
+            // A new workbench run replaces only its own visuals. Keep right-click annotations and undo history intact.
+            DrawingVisual group = new();
+            DrawResultOverlay(result, drawContext, visual => group.Children.Add(visual));
+            if (group.Children.Count > 0)
+                _ = AlgorithmOverlayRenderer.RegisterVisual(imageContext, new(OverlayName, AlgorithmOverlayLifetime.Transient, []), group);
         }
 
-        private static void DrawResultOverlay(DistortionP9NativeResult result, DrawEditorContext drawContext)
+        private static void DrawResultOverlay(DistortionP9NativeResult result, DrawEditorContext drawContext, Action<Visual> add)
         {
             double zoom = drawContext.Zoombox.ContentMatrix.M11;
             double scale = double.IsFinite(zoom) && zoom > 0 ? 1.0 / zoom : 1.0;
@@ -212,7 +195,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
                     continue;
                 }
 
-                AddCircle(drawContext, point, radius * 0.75, candidatePen, Brushes.Gold);
+                AddCircle(add, point, radius * 0.75, candidatePen, Brushes.Gold);
             }
 
             if (result.Success)
@@ -220,19 +203,19 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
                 DistortionP9Point?[,] grid = BuildGrid(result.Points);
                 for (int row = 0; row < 3; ++row)
                 {
-                    AddLine(drawContext, linePen, grid[row, 0], grid[row, 1], grid[row, 2]);
+                    AddLine(add, linePen, grid[row, 0], grid[row, 1], grid[row, 2]);
                 }
 
                 for (int col = 0; col < 3; ++col)
                 {
-                    AddLine(drawContext, linePen, grid[0, col], grid[1, col], grid[2, col]);
+                    AddLine(add, linePen, grid[0, col], grid[1, col], grid[2, col]);
                 }
             }
 
             foreach (DistortionP9Point point in result.Points.OrderBy(p => p.Id))
             {
                 if (HasFiniteCoordinates(point))
-                    AddCircle(drawContext, point, radius, circlePen, Brushes.OrangeRed);
+                    AddCircle(add, point, radius, circlePen, Brushes.OrangeRed);
             }
         }
 
@@ -249,7 +232,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
                 Math.Abs(point.Y - candidate.Y) <= tolerance);
         }
 
-        private static void AddCircle(DrawEditorContext drawContext, DistortionP9Point point, double radius, Pen pen, Brush textBrush)
+        private static void AddCircle(Action<Visual> add, DistortionP9Point point, double radius, Pen pen, Brush textBrush)
         {
             if (!HasFiniteCoordinates(point))
                 return;
@@ -265,7 +248,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
             });
             circle.TextAttribute.FontSize = 20;
             circle.Render();
-            drawContext.DrawCanvas.AddVisualCommand(circle);
+            add(circle);
         }
 
         private static DistortionP9Point?[,] BuildGrid(IEnumerable<DistortionP9Point> points)
@@ -282,7 +265,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
             return grid;
         }
 
-        private static void AddLine(DrawEditorContext drawContext, Pen pen, params DistortionP9Point?[] points)
+        private static void AddLine(Action<Visual> add, Pen pen, params DistortionP9Point?[] points)
         {
             DistortionP9Point[] validPoints = points.Where(HasFiniteCoordinates).Cast<DistortionP9Point>().ToArray();
             if (validPoints.Length < 2)
@@ -296,7 +279,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
                 Points = validPoints.Select(point => new Point(point.X, point.Y)).ToList(),
             });
             line.Render();
-            drawContext.DrawCanvas.AddVisualCommand(line);
+            add(line);
         }
     }
 
@@ -335,7 +318,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
             }
 
             MenuItem item = new() { Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_NinePointDistortion + "..." };
-            item.Click += (_, _) => DistortionP9AnalysisRunner.Run(_imageContext, roi, _drawContext);
+            item.Click += (_, _) => _ = DistortionP9AnalysisRunner.RunAsync(_imageContext, roi, _drawContext);
             menuItems.Add(item);
             return menuItems;
         }

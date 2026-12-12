@@ -27,42 +27,67 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
         internal void ExecuteCurved(RoiRect roi) =>
             Execute(new FindLuminousAreaOptions { Algorithm = LuminousAreaDetectionMode.CurvedBoundary }, roi);
 
-        public void Execute(FindLuminousAreaCorner findLuminousAreaCorner, RoiRect roiRect)
+        public void Execute(FindLuminousAreaCorner findLuminousAreaCorner, RoiRect roiRect) =>
+            _ = Execute(findLuminousAreaCorner, roiRect, null);
+
+        internal Task Execute(FindLuminousAreaCorner findLuminousAreaCorner, RoiRect roiRect, Action<string, bool>? report)
         {
             AlgorithmResultOverlay.ClearTagged(DrawContext, AlgorithmResultOverlay.FindLuminousAreaTag);
             long requestId = AlgorithmResultOverlay.BeginRequest(DrawContext, AlgorithmResultOverlay.FindLuminousAreaTag);
 
             ImageFrameLease? lease = ImageContext.AcquireImageFrame();
-            if (lease == null) return;
+            if (lease == null) return Task.CompletedTask;
 
             long revision = lease.Revision;
-            _ = Task.Run(() =>
+            return Task.Run(async () =>
             {
                 LuminousAreaDetectionResult detectionResult;
                 int imageWidth;
                 int imageHeight;
-                using (lease)
+                try
                 {
-                    imageWidth = lease.Width;
-                    imageHeight = lease.Height;
-                    detectionResult = LuminousAreaDetector.Detect(lease.Image, roiRect, findLuminousAreaCorner);
+                    using (lease)
+                    {
+                        imageWidth = lease.Width;
+                        imageHeight = lease.Height;
+                        detectionResult = LuminousAreaDetector.Detect(lease.Image, roiRect, findLuminousAreaCorner);
+                    }
+                }
+                catch (Exception error)
+                {
+                    await ImageContext.Dispatcher.InvokeAsync(() =>
+                    {
+                        if (IsCurrent()) ShowFailure(error.Message);
+                    });
+                    return;
                 }
 
-                Application.Current.Dispatcher.BeginInvoke(() =>
+                await ImageContext.Dispatcher.InvokeAsync(() =>
                 {
-                    if (!ImageContext.IsCurrentImageRevision(revision) ||
-                        !AlgorithmResultOverlay.IsCurrentRequest(DrawContext, AlgorithmResultOverlay.FindLuminousAreaTag, requestId)) return;
+                    if (!IsCurrent()) return;
 
                     if (!detectionResult.HasValidCorners && !detectionResult.HasValidContour)
                     {
-                        MessageBox.Show(LuminousAreaDetector.GetFailureMessage(detectionResult), LocalizedText.Get("发光区定位"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                        ShowFailure(LuminousAreaDetector.GetFailureMessage(detectionResult));
                         return;
                     }
 
                     RenderResult(detectionResult);
-                    ShowResultDialog(detectionResult, roiRect, imageWidth, imageHeight);
+                    if (report != null)
+                        report(BuildResultMessage(detectionResult, roiRect, imageWidth, imageHeight), detectionResult.Warnings.Count > 0);
+                    else
+                        ShowResultDialog(detectionResult, roiRect, imageWidth, imageHeight);
                 });
             });
+
+            bool IsCurrent() => ImageContext.IsCurrentImageRevision(revision)
+                && AlgorithmResultOverlay.IsCurrentRequest(DrawContext, AlgorithmResultOverlay.FindLuminousAreaTag, requestId);
+
+            void ShowFailure(string message)
+            {
+                if (report != null) report(message, true);
+                else MessageBox.Show(message, LocalizedText.Get("发光区定位"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private void RenderResult(LuminousAreaDetectionResult result)

@@ -21,7 +21,9 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
 {
     public record FindLightBeads(ImageProcessingContext ImageContext, DrawEditorContext DrawContext)
     {
-        public async Task ExecuteAsync(FindLightBeadsConfig config, RoiRect roiRect)
+        public Task ExecuteAsync(FindLightBeadsConfig config, RoiRect roiRect) => ExecuteAsync(config, roiRect, null);
+
+        internal async Task ExecuteAsync(FindLightBeadsConfig config, RoiRect roiRect, Action<string, bool, Action?>? report)
         {
             long revision = ImageContext.ImageRevision;
             int threshold = config.Threshold, minSize = config.MinSize, maxSize = Math.Max(0, config.MaxSize);
@@ -46,14 +48,24 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
                         inspection.Points.Where(point => point.Status != LightBeadStatus.Normal).Select(point => new Point(point.X, point.Y)),
                         radius, DrawContext.DrawCanvas.Scale, Brushes.LimeGreen, Brushes.Red);
                 DrawContext.DrawCanvas.AddVisualCommand(visual);
-                if (inspection != null) new LightBeadsResultWindow(inspection)
+                if (inspection == null)
+                {
+                    report?.Invoke(LocalizedText.Format($"亮点 {result.Centers.Count}，暗点候选 {result.DarkCandidates.Count}"), result.Centers.Count == 0, null);
+                    return;
+                }
+                void Details() => new LightBeadsResultWindow(inspection)
                 {
                     Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner
                 }.Show();
+                if (report == null) Details();
+                else report(LocalizedText.Format($"总数 {inspection.TotalCount}，正常 {inspection.NormalCount}，不良 {inspection.BadCount}，未知 {inspection.UnknownCount}"),
+                    inspection.BadCount > 0 || inspection.UnknownCount > 0, Details);
             }
             catch (Exception ex)
             {
-                if (ImageContext.IsCurrentImageRevision(revision))
+                if (!ImageContext.IsCurrentImageRevision(revision)) return;
+                if (report != null) report(ex.Message, true, null);
+                else
                     MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message, LocalizedText.Get("灯珠定位"), MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }

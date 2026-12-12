@@ -25,11 +25,25 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
             _result = result;
             _json = FormatJson(rawJson);
 
-            SummaryText.Text = LocalizedText.Format($"状态: {(_result.Success ? "OK" : LocalizedText.Get("异常"))}    点数: {_result.Count} / 候选: {_result.CandidateCount}");
+            SummaryText.Text = BuildHeading(_result);
             StatusText.Text = BuildStatusText();
             MetricsGrid.ItemsSource = BuildMetricRows(_result);
             PointsGrid.ItemsSource = _result.Points.Count > 0 ? _result.Points : _result.CandidatePoints;
             JsonText.Text = _json;
+        }
+
+        private static string BuildHeading(DistortionP9NativeResult result) =>
+            LocalizedText.Format($"状态: {(result.Success ? "OK" : LocalizedText.Get("异常"))}    点数: {result.Count} / 候选: {result.CandidateCount}");
+
+        internal static string BuildSummary(DistortionP9NativeResult result)
+        {
+            if (!result.Success) return BuildFailureHint(result);
+            string text = BuildHeading(result);
+            if (result.Metrics is { } metrics)
+                text += $"\nTV   H {metrics.HorizontalTvPercent:F5}%   V {metrics.VerticalTvPercent:F5}%";
+            else text += "\n" + (result.Message ?? LocalizedText.Get("无有效指标"));
+            if (result.Warnings.Count > 0) text += "\n" + string.Join(Environment.NewLine, result.Warnings);
+            return text;
         }
 
         private string BuildStatusText()

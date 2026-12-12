@@ -172,35 +172,32 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
             propertyEditorWindow.ShowDialog();
             if (!submitted) return;
 
+            _ = ExecuteAsync(sharpnessConfig, null);
+        }
+
+        internal async Task ExecuteAsync(ArtculationConfig config, Action<string, bool>? report)
+        {
             ImageFrameLease? lease = _image.AcquireImageFrame();
             if (lease == null) return;
-
             long revision = lease.Revision;
-            _ = Task.Run(() =>
+            var algorithm = config.FocusAlgorithm;
+            try
             {
-                double articulation;
-                using (lease)
+                double value = await Task.Run(() =>
                 {
-                    articulation = OpenCVMediaHelper.M_CalArtculation(
-                        lease.Image,
-                        sharpnessConfig.FocusAlgorithm,
-                        new RoiRect());
-                }
-
-                Application.Current.Dispatcher.BeginInvoke(() =>
-                {
-                    if (!_image.IsCurrentImageRevision(revision))
-                    {
-                        return;
-                    }
-
-                    MessageBox.Show(
-                        $"{Properties.Resources.Artculation_ResultMsg} {articulation}",
-                        Properties.Resources.Artculation_ResultTitle,
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
+                    using (lease) return OpenCVMediaHelper.M_CalArtculation(lease.Image, algorithm, new RoiRect());
                 });
-            });
+                if (!_image.IsCurrentImageRevision(revision)) return;
+                string text = $"{Properties.Resources.Artculation_ResultMsg} {value}";
+                if (report != null) report(text, false);
+                else MessageBox.Show(text, Properties.Resources.Artculation_ResultTitle, MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception error)
+            {
+                if (!_image.IsCurrentImageRevision(revision)) return;
+                if (report != null) report(error.Message, true);
+                else MessageBox.Show(error.Message, Properties.Resources.Artculation_ResultTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
     }
 }

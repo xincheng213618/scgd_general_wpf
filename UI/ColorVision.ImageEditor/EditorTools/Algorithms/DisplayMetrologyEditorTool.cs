@@ -47,8 +47,21 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
         return manifest;
     }
 
+    internal static bool SupportsInlineParameters(AlgorithmDescriptor descriptor) =>
+        DisplayMetrologyIds.All.Contains(descriptor.Id)
+        && descriptor.MinimumInputCount == 1 && descriptor.MaximumInputCount == 1
+        && descriptor.Id != DisplayMetrologyIds.RgbCrossRegistration
+        && AlgorithmsContextMenu.UsesSpecializedAdapter(descriptor);
+
+    internal static IAlgorithmParameters CreateParameters(AlgorithmDescriptor descriptor) =>
+        ReadParameters(descriptor, descriptor.ParameterSchema.Defaults);
+
+    private static IAlgorithmParameters ReadParameters(AlgorithmDescriptor descriptor, JsonElement values) =>
+        values.Deserialize(descriptor.ParameterType, AlgorithmJson.Options) as IAlgorithmParameters
+        ?? throw new InvalidOperationException("参数无法创建。");
+
     public async Task ExecuteAsync(AlgorithmDescriptor descriptor,
-        Rect? rectangleDip = null, ImageSelectionScope? expectedScope = null)
+        Rect? rectangleDip = null, ImageSelectionScope? expectedScope = null, IAlgorithmParameters? inlineParameters = null)
     {
         var owner = AlgorithmAnalysisWindowOwner.Capture();
         var inputs = new List<AlgorithmInput>();
@@ -58,8 +71,9 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
         bool presented = false;
         try
         {
-            IAlgorithmParameters parameters = descriptor.ParameterSchema.Defaults.Deserialize(descriptor.ParameterType, AlgorithmJson.Options) as IAlgorithmParameters
-                ?? throw new InvalidOperationException("参数无法创建。");
+            if (inlineParameters != null && (!SupportsInlineParameters(descriptor) || inlineParameters.GetType() != descriptor.ParameterType))
+                throw new InvalidDataException("当前算法不支持这组分析台参数。");
+            IAlgorithmParameters parameters = inlineParameters ?? CreateParameters(descriptor);
             string[] paths = [];
             if (descriptor.Id == DisplayMetrologyIds.Eyebox)
             {
@@ -75,7 +89,7 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
                 if (editor.ShowDialog() != true) return;
                 parameters = editor.ResultParameters!;
             }
-            else
+            else if (inlineParameters == null)
             {
                 bool submitted = false;
                 var editor = new PropertyEditorWindow(parameters, PropertyEditorEditMode.Transactional) { Title = descriptor.Name, Owner = owner.Current };
@@ -83,7 +97,10 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
                 editor.ShowDialog();
                 if (!submitted) return;
             }
-            if (!parameters.Validate().IsValid) throw new InvalidDataException(string.Join("; ", parameters.Validate().Issues.Select(i => i.Message)));
+            var validation = parameters.Validate();
+            if (!validation.IsValid) throw new InvalidDataException(string.Join("; ", validation.Issues.Select(i => i.Message)));
+            // The non-modal editor can change while a calibrated luminance frame is being acquired.
+            if (inlineParameters != null) parameters = ReadParameters(descriptor, AlgorithmJson.ToElement(parameters));
             if (descriptor.Id == DisplayMetrologyIds.Binocular)
             {
                 var dialog = new OpenFileDialog { Title = LocalizedText.Get("当前图像为左眼：选择右眼图像"), Filter = "图像|*.png;*.tif;*.tiff;*.bmp", CheckFileExists = true };

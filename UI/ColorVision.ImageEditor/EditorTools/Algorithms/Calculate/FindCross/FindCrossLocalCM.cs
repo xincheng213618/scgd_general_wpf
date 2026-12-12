@@ -138,16 +138,26 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
 
     internal static class FindCrossImageViewRunner
     {
-        public static void Run(
+        public static void Run(ImageProcessingContext imageContext, DrawEditorContext drawContext, RoiRect requestedRoi, FindCrossImageViewOptions uiOptions)
+            => _ = RunAsync(imageContext, drawContext, requestedRoi, uiOptions);
+
+        internal static async Task RunAsync(
             ImageProcessingContext imageContext,
             DrawEditorContext drawContext,
             RoiRect requestedRoi,
-            FindCrossImageViewOptions uiOptions)
+            FindCrossImageViewOptions uiOptions,
+            Action<string, bool>? report = null)
         {
+            void Fail(string message, MessageBoxImage icon = MessageBoxImage.Warning)
+            {
+                if (report != null) report(message, true);
+                else MessageBox.Show(message, ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross, MessageBoxButton.OK, icon);
+            }
+
             FindCrossLocalOptions options = uiOptions.ToOptions();
             if (!options.TryValidate(out string validationError))
             {
-                MessageBox.Show(validationError, ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross, MessageBoxButton.OK, MessageBoxImage.Warning);
+                Fail(validationError);
                 return;
             }
 
@@ -159,12 +169,12 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
             if (!TryNormalizeRoi(requestedRoi, lease.Image, out RoiRect roi))
             {
                 lease.Dispose();
-                MessageBox.Show(LocalizedText.Get("所选 ROI 与当前图像没有有效交集。"), ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross, MessageBoxButton.OK, MessageBoxImage.Warning);
+                Fail(LocalizedText.Get("所选 ROI 与当前图像没有有效交集。"));
                 return;
             }
 
             long revision = lease.Revision;
-            _ = Task.Run(() =>
+            await Task.Run(async () =>
             {
                 try
                 {
@@ -174,18 +184,19 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
                         result = ColorVision.Core.FindCrossLocal.Run(lease.Image, roi, options);
                     }
 
-                    imageContext.Dispatcher.BeginInvoke(() =>
+                    await imageContext.Dispatcher.InvokeAsync(() =>
                     {
                         if (!imageContext.IsCurrentImageRevision(revision) ||
                             !AlgorithmResultOverlay.IsCurrentRequest(drawContext, AlgorithmResultOverlay.FindCrossTag, requestId)) return;
 
                         if (!result.Success || result.Items.Count == 0)
                         {
-                            MessageBox.Show(GetFailureMessage(result), ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross, MessageBoxButton.OK, MessageBoxImage.Warning);
+                            Fail(GetFailureMessage(result));
                             return;
                         }
 
                         RenderResult(imageContext, drawContext, result);
+                        report?.Invoke(BuildSummary(result), result.Diagnostics.Warnings.Count > 0);
                         if (uiOptions.ShowResultDialog)
                         {
                             MessageBox.Show(BuildSummary(result), LocalizedText.Get("本地 FindCross 结果"), MessageBoxButton.OK, MessageBoxImage.Information);
@@ -194,12 +205,12 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
                 }
                 catch (Exception ex)
                 {
-                    imageContext.Dispatcher.BeginInvoke(() =>
+                    await imageContext.Dispatcher.InvokeAsync(() =>
                     {
                         if (!imageContext.IsCurrentImageRevision(revision) ||
                             !AlgorithmResultOverlay.IsCurrentRequest(drawContext, AlgorithmResultOverlay.FindCrossTag, requestId)) return;
 
-                        MessageBox.Show(LocalizedText.Format($"本地 FindCross 计算异常：{ex.Message}"), ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross, MessageBoxButton.OK, MessageBoxImage.Error);
+                        Fail(LocalizedText.Format($"本地 FindCross 计算异常：{ex.Message}"), MessageBoxImage.Error);
                     });
                 }
             });

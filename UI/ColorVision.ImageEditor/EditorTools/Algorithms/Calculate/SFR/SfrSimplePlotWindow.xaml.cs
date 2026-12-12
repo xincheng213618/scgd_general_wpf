@@ -22,11 +22,11 @@ public partial class SfrSimplePlotWindow : Window
     private readonly ImageFrameLease _lease;
     private readonly RoiRect _roi;
     private readonly Guid _documentId;
-    private readonly DateTimeOffset _capturedAt = DateTimeOffset.Now;
+    private readonly DateTimeOffset _capturedAt;
     private readonly int _sourceWidth;
     private readonly int _sourceHeight;
     private readonly int _sourceDepth;
-    private SfrAnalysisOptions _options = new();
+    private SfrAnalysisOptions _options;
     private SfrAnalysisOptions? _measuredOptions;
     private SfrAnalysisResult? _result;
     private bool _busy;
@@ -34,11 +34,15 @@ public partial class SfrSimplePlotWindow : Window
     private double _frequency = 0.25;
     private double _threshold = 0.5;
 
-    public SfrSimplePlotWindow(ImageFrameLease lease, RoiRect roi, Guid documentId)
+    public SfrSimplePlotWindow(ImageFrameLease lease, RoiRect roi, Guid documentId) : this(lease, roi, documentId, null) { }
+
+    internal SfrSimplePlotWindow(ImageFrameLease lease, RoiRect roi, Guid documentId, SfrMeasurement? measurement)
     {
         _lease = lease;
         _roi = roi;
         _documentId = documentId;
+        _capturedAt = measurement?.CapturedAt ?? DateTimeOffset.Now;
+        _options = measurement?.Options ?? new();
         HImage image = lease.Image;
         _sourceWidth = image.cols;
         _sourceHeight = image.rows;
@@ -54,7 +58,7 @@ public partial class SfrSimplePlotWindow : Window
         RoiCanvas.Height = RoiImage.Height = roi.Height;
         FitLine.StrokeThickness = Math.Max(1, Math.Max(roi.Width, roi.Height) / 160.0);
         Plot.CursorReadout += text => PlotHelp.Text = text;
-        Loaded += async (_, _) => { if (_result == null) await AnalyzeAsync(); };
+        Loaded += async (_, _) => { if (_result == null) await AnalyzeAsync(measurement?.Result); };
         Closed += (_, _) =>
         {
             _closed = true;
@@ -62,7 +66,7 @@ public partial class SfrSimplePlotWindow : Window
         };
     }
 
-    private async Task AnalyzeAsync()
+    private async Task AnalyzeAsync(SfrAnalysisResult? measured = null)
     {
         if (_busy || _closed) return;
         _busy = true;
@@ -78,7 +82,7 @@ public partial class SfrSimplePlotWindow : Window
         try
         {
             SfrAnalysisOptions options = _options with { };
-            _result = await Task.Run(() => SfrAnalyzer.Analyze(_lease.Image, _roi, options));
+            _result = measured ?? await Task.Run(() => SfrAnalyzer.Analyze(_lease.Image, _roi, options));
             if (_closed) return;
             _measuredOptions = options;
             int valid = _result.Channels.Count(c => c.Valid);
@@ -114,14 +118,9 @@ public partial class SfrSimplePlotWindow : Window
     {
         var c = _result?.Channels.FirstOrDefault(c => c.Channel == "L" && c.Valid);
         if (c == null) return;
-        double height = c.Rotated ? _roi.Width : _roi.Height;
-        double x0 = c.EdgeIntercept, x1 = c.EdgeIntercept + c.EdgeSlope * (height - 1);
-        if (c.Rotated)
-        {
-            FitLine.X1 = _roi.Width - 1; FitLine.Y1 = x0;
-            FitLine.X2 = 0; FitLine.Y2 = x1;
-        }
-        else { FitLine.X1 = x0; FitLine.Y1 = 0; FitLine.X2 = x1; FitLine.Y2 = height - 1; }
+        var (start, end) = SfrAnalysisRunner.FitEndpoints(c, _roi);
+        FitLine.X1 = start.X; FitLine.Y1 = start.Y;
+        FitLine.X2 = end.X; FitLine.Y2 = end.Y;
         FitLine.Visibility = Visibility.Visible;
         RoiText.Text = LocalizedText.Format($"测量方向：{(c.Rotated ? LocalizedText.Get("垂直") : LocalizedText.Get("水平"))}；边缘偏离{(c.Rotated ? LocalizedText.Get("水平") : LocalizedText.Get("竖直"))} {c.AngleDegrees:F2}°。\n输入编码：{_measuredOptions?.InputEncoding}；未自动平滑或重采样测量像素。");
     }

@@ -33,17 +33,24 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
-            window.Submitted += (_, _) => Run(imageContext, drawContext, roi, options);
+            window.Submitted += (_, _) => _ = RunAsync(imageContext, drawContext, roi, options);
             window.ShowDialog();
         }
 
-        internal static void Run(ImageProcessingContext imageContext, DrawEditorContext drawContext, RoiRect roi, GridDistortionOptions options)
+        internal static async Task RunAsync(ImageProcessingContext imageContext, DrawEditorContext drawContext, RoiRect roi,
+            GridDistortionOptions options, Action<string, bool, Action?>? report = null)
         {
+            void ShowFailure(string message, string title)
+            {
+                if (report != null) report(message, true, null);
+                else MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+
             long request = AlgorithmResultOverlay.BeginRequest(drawContext, AlgorithmResultOverlay.GridDistortionTag);
             AlgorithmResultOverlay.ClearTagged(drawContext, AlgorithmResultOverlay.GridDistortionTag);
             if (!options.TryValidate(out string error))
             {
-                MessageBox.Show(error, LocalizedText.Get("点阵畸变参数无效"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowFailure(error, LocalizedText.Get("点阵畸变参数无效"));
                 return;
             }
             GridDistortionOptions snapshot = new()
@@ -55,11 +62,11 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
             ImageFrameLease? lease = imageContext.AcquireImageFrame();
             if (lease == null)
             {
-                MessageBox.Show(LocalizedText.Get("请先打开待分析图像。"), LocalizedText.Get("点阵畸变"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowFailure(LocalizedText.Get("请先打开待分析图像。"), LocalizedText.Get("点阵畸变"));
                 return;
             }
             long revision = lease.Revision;
-            _ = Task.Run(() =>
+            await Task.Run(async () =>
             {
                 GridDistortionResult result;
                 GridDistortionAnalysis? analysis = null;
@@ -79,13 +86,21 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
                 {
                     result = GridDistortionResult.CreateFailure("AnalysisFailed", ex.Message);
                 }
-                imageContext.Dispatcher.BeginInvoke(() =>
+                await imageContext.Dispatcher.InvokeAsync(() =>
                 {
                     if (!imageContext.IsCurrentImageRevision(revision) ||
                         !AlgorithmResultOverlay.IsCurrentRequest(drawContext, AlgorithmResultOverlay.GridDistortionTag, request)) return;
                     RenderResult(imageContext, drawContext, result);
-                    GridDistortionResultWindow window = new(result, analysis) { Owner = Application.Current.GetActiveWindow() };
-                    window.Show();
+                    void ShowDetails() => new GridDistortionResultWindow(result, analysis) { Owner = Application.Current.GetActiveWindow() }.Show();
+                    if (report == null) ShowDetails();
+                    else
+                    {
+                        string text = GridDistortionResultWindow.BuildSummary(result);
+                        if (analysis != null)
+                            text += $"\n{LocalizedText.Get("标准 TV")}   H {analysis.StandardTv.HorizontalPercent:F6}%   V {analysis.StandardTv.VerticalPercent:F6}%";
+                        if (result.Warnings.Count > 0) text += "\n" + string.Join(Environment.NewLine, result.Warnings);
+                        report(text, !result.Success || result.Warnings.Count > 0, ShowDetails);
+                    }
                 });
             });
         }
