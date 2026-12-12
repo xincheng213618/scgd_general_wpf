@@ -119,6 +119,7 @@
 <p>持久化图像和算法结果使用所属批次的数据库连接。工位配置来源决定 POI 模板的读写目标。本地工位原子更新 SQLite 配置文档。MySQL 工位读写已选的配置库。同一目标可以复用批次连接，结果库指向其他目标时使用工位配置连接。POI 回写先提交，算法结果单独提交。</p>
 <h3 id="结果提交与失败状态" tabindex="-1">结果提交与失败状态 <a class="header-anchor" href="#结果提交与失败状态" aria-label="Permalink to &quot;结果提交与失败状态&quot;">&ZeroWidthSpace;</a></h3>
 <p>检测和几何校验成功后执行可选 POI 回写，提交算法结果，设置流程主结果引用并发布结果消息。四角模式在同一事务提交主结果和四条角点明细。轮廓模式使用 <code>FindLightArea</code> / <code>CurvedBoundary</code> 版本，将 <code>Boundary</code>、<code>EnclosingQuadrilateral</code> 和源图标识保存至主记录参数。历史结果按版本显示对应图形。</p>
+<p>下游 FOV 复用曲边结果时会检查中心、轮廓、截线端点和外接四边形。每个点须包含 X 和 Y，零坐标有效。缺坐标或截线端点方向错误时拒绝复用，请从原图重新定位。</p>
 <div class="table-scroll"><table tabindex="0">
 <thead>
 <tr>

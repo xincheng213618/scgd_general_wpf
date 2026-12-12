@@ -44,9 +44,9 @@ namespace ColorVision.Engine.Templates.Jsons.AAFindPoints
     {
         [JsonProperty("id")]
         public int Id { get; set; }
-        [JsonProperty("x")]
+        [JsonProperty("x", Required = Required.Always)]
         public int X { get; set; }
-        [JsonProperty("y")]
+        [JsonProperty("y", Required = Required.Always)]
         public int Y { get; set; }
     }
 
@@ -79,7 +79,12 @@ namespace ColorVision.Engine.Templates.Jsons.AAFindPoints
             {
                 ResultFileName = JsonConvert.DeserializeObject<ResultFile>(detailCommonModel.ResultJson)?.ResultFileName;
                 if (!string.IsNullOrWhiteSpace(ResultFileName))
-                    AAFindPoint = JsonConvert.DeserializeObject<AAFindPoint>(File.ReadAllText(ResultFileName));
+                {
+                    var detail = JsonConvert.DeserializeObject<AAFindPoint>(File.ReadAllText(ResultFileName));
+                    // Leave an incomplete sidecar uncached so reselecting the record can retry it.
+                    if (detail?.Corner is { Count: 4 } corners && corners.TrueForAll(corner => corner != null))
+                        AAFindPoint = detail;
+                }
             }
             catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {

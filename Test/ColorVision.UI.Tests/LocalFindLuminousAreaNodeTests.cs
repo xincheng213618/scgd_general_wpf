@@ -720,6 +720,46 @@ public sealed class LocalFindLuminousAreaNodeTests
         finally { action.RuntimeResources.Dispose(); }
     }
 
+    [Theory]
+    [InlineData("Left")]
+    [InlineData("Center.Y")]
+    [InlineData("DiagonalPoints[0].X")]
+    [InlineData("Contour[1].Y")]
+    public void MissingContourDataCannotBecomeAnOriginCoordinate(string missing)
+    {
+        var detection = CreateSuccessfulCurvedDetection();
+        JObject parameters = JObject.FromObject(new { Boundary = detection.BoundaryGeometry, detection.EnclosingQuadrilateral });
+        parameters["Boundary"]!.SelectToken(missing)!.Parent!.Remove();
+        Assert.Null(ReadSavedContour(parameters));
+    }
+
+    [Theory]
+    [InlineData("Left", "Right")]
+    [InlineData("DiagonalPoints[1]", "DiagonalPoints[2]")]
+    public void SavedContourAcceptsAnExplicitZeroButRejectsReversedEndpoints(string first, string second)
+    {
+        var detection = CreateSuccessfulCurvedDetection();
+        JObject parameters = JObject.FromObject(new { boundary = detection.BoundaryGeometry, detection.EnclosingQuadrilateral });
+        var boundary = parameters["boundary"]!;
+        boundary["Left"] = new JObject { ["x"] = 0, ["y"] = 2.5 };
+        Assert.Equal(new LuminousAreaPoint(0, 2.5), Assert.IsType<LocalLuminousAreaContourResult>(ReadSavedContour(parameters)).Boundary.Left);
+        var a = boundary.SelectToken(first)!;
+        var b = boundary.SelectToken(second)!;
+        var original = a.DeepClone();
+        a.Replace(b.DeepClone());
+        b.Replace(original);
+        Assert.Null(ReadSavedContour(parameters));
+    }
+
+    private static LocalLuminousAreaContourResult? ReadSavedContour(JObject parameters) =>
+        LocalLuminousAreaResultPersistence.ReadContour(new AlgResultMasterModel
+        {
+            ImgFileType = ViewResultAlgType.FindLightArea,
+            version = LocalLuminousAreaResultPersistence.ContourResultVersion,
+            ResultCode = 0,
+            Params = parameters.ToString()
+        });
+
     [Fact]
     public void CurvedModePersistsFailureWithoutLegacyDetailsOrPoiMutation()
     {

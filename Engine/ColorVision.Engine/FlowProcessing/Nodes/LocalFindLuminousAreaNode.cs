@@ -10,6 +10,8 @@ using ColorVision.UI;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.Serialization;
 using ST.Library.UI.NodeEditor;
 using System;
 using System.Collections.Generic;
@@ -222,6 +224,27 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
         private static readonly string[] CornerNames = ["LT", "RT", "RB", "LB"];
 
+        // Missing value-type coordinates otherwise deserialize as real zeroes.
+        // Cache the contracts for this read path only. Legacy four-corner records are unaffected.
+        private sealed class ContourContractResolver : DefaultContractResolver
+        {
+            protected override JsonObjectContract CreateObjectContract(Type objectType)
+            {
+                JsonObjectContract contract = base.CreateObjectContract(objectType);
+                if (objectType == typeof(FovBoundaryGeometry) || objectType == typeof(LuminousAreaPoint))
+                    contract.ItemRequired = Required.Always;
+                return contract;
+            }
+        }
+
+        private static readonly JsonSerializerSettings ContourSettings = new() { ContractResolver = new ContourContractResolver() };
+
+        internal static FovBoundaryGeometry? ReadBoundary(JToken? token)
+        {
+            var boundary = token?.ToObject<FovBoundaryGeometry>(JsonSerializer.CreateDefault(ContourSettings));
+            return boundary != null && ValidBoundary(boundary) ? boundary : null;
+        }
+
         internal static LocalLuminousAreaContourResult? ReadContour(AlgResultMasterModel? master)
         {
             if (master?.ImgFileType != ViewResultAlgType.FindLightArea || master.version != ContourResultVersion ||
@@ -229,7 +252,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
             try
             {
-                LocalLuminousAreaContourResult? result = JsonConvert.DeserializeObject<LocalLuminousAreaContourResult>(master.Params);
+                LocalLuminousAreaContourResult? result = JsonConvert.DeserializeObject<LocalLuminousAreaContourResult>(master.Params, ContourSettings);
                 return result?.Boundary is { } boundary && ValidBoundary(boundary) &&
                     LuminousAreaResultParser.TryValidateOrderedCorners(result.EnclosingQuadrilateral, out _)
                     ? result : null;
@@ -240,10 +263,16 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             }
         }
 
-        private static bool ValidBoundary(FovBoundaryGeometry boundary) =>
-            boundary.Contour is { Count: >= 3 } && boundary.Contour.All(IsFinite) &&
-            boundary.DiagonalPoints is { Count: 4 } && boundary.DiagonalPoints.All(IsFinite) &&
-            IsFinite(boundary.Center) && IsFinite(boundary.Left) && IsFinite(boundary.Right) && IsFinite(boundary.Top) && IsFinite(boundary.Bottom);
+        private static bool ValidBoundary(FovBoundaryGeometry boundary)
+        {
+            var (x, y) = boundary.Center;
+            return boundary.Contour is { Count: >= 3 } && boundary.Contour.All(IsFinite) &&
+                boundary.DiagonalPoints is { Count: 4 } d && d.All(IsFinite) &&
+                IsFinite(boundary.Center) && IsFinite(boundary.Left) && IsFinite(boundary.Right) && IsFinite(boundary.Top) && IsFinite(boundary.Bottom) &&
+                boundary.Left.X < x && x < boundary.Right.X && boundary.Top.Y < y && y < boundary.Bottom.Y &&
+                d[0].X < x && d[0].Y < y && d[1].X > x && d[1].Y < y &&
+                d[2].X > x && d[2].Y > y && d[3].X < x && d[3].Y > y;
+        }
 
         private static bool IsFinite(LuminousAreaPoint point) => double.IsFinite(point.X) && double.IsFinite(point.Y);
 

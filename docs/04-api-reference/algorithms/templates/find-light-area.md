@@ -116,6 +116,8 @@ $$
 
 检测和几何校验成功后执行可选 POI 回写，提交算法结果，设置流程主结果引用并发布结果消息。四角模式在同一事务提交主结果和四条角点明细。轮廓模式使用 `FindLightArea` / `CurvedBoundary` 版本，将 `Boundary`、`EnclosingQuadrilateral` 和源图标识保存至主记录参数。历史结果按版本显示对应图形。
 
+下游 FOV 复用曲边结果时会检查中心、轮廓、截线端点和外接四边形。每个点须包含 X 和 Y，零坐标有效。缺坐标或截线端点方向错误时拒绝复用，请从原图重新定位。
+
 | 失败位置 | 可观察结果 |
 | --- | --- |
 | 检测返回拒绝或四角校验失败 | 尝试保存 `ResultCode = -1` 的失败主结果及诊断参数，不保存角点明细；发布该失败记录后仍按失败结束，不设置本次可用主结果引用 |
@@ -151,7 +153,7 @@ ImageEditor、POI 还可显式选择 `FovLuminanceBoundary`（界面名 **实验
 
 - AA 流程结果：`FindLightArea` 且版本 `AA`，由 AA 所属的 `ViewHandleAAFindPoints` 从公共角点 DAO 加载。
 - 本地 V2 流程结果：`FindLightArea` 且版本 `RobustV2`，由 `ViewHandleLocalFindLuminousArea` 加载。已有本地记录未保存版本，使用空版本且模板名 `RobustV2` 的组合兼容；新成功与失败主记录均保存明确版本，避免按处理器发现顺序分派。
-- 已有独立 AA JSON 结果：`ARVR_AAFindPoints` 且版本 `AA`，由 `ViewHandleAAFindPoints` 读取原库唯一通用明细指向的文件。明细数量有误或文件不可用时预览清空。修复后重新选择同一记录即可重试，原文件菜单随路径更新。JSON `corner` 映射为同一个角点模型，原始 JSON 和 `Points` 布点数据保留。
+- 已有独立 AA JSON 结果：`ARVR_AAFindPoints` 且版本 `AA`，由 `ViewHandleAAFindPoints` 读取原库唯一通用明细指向的文件。`corner` 须包含四个角点，每个角点都要有 `x` 和 `y`，坐标可以为零。明细数量有误、文件不可用或角点不完整时清空预览。原路径的文件补齐后，重新选择同一记录即可重试。明细改为其他路径时，原文件菜单随之更新。角点映射为公共角点模型，原始 JSON 和 `Points` 布点数据保留。
 
 两个处理器的匹配条件互斥。流程角点明细仅在 `ViewResults == null` 时加载，已有集合会复用；失败结果没有明细时不生成角点图元。
 

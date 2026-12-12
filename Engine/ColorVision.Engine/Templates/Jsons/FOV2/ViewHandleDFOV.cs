@@ -2,6 +2,7 @@
 
 using ColorVision.Common.MVVM;
 using ColorVision.Core;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Database;
@@ -165,7 +166,7 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             double angle = saved.Value<double>("cameraDegrees");
             FovMeasurement? measurement = saved.Value<string>("MeasurementMode") switch
             {
-                nameof(FovMeasurementMode.CurvedBoundary) when saved["Boundary"]?.ToObject<FovBoundaryGeometry>() is { } boundary =>
+                nameof(FovMeasurementMode.CurvedBoundary) when LocalLuminousAreaResultPersistence.ReadBoundary(saved["Boundary"]) is { } boundary =>
                     FovCalculator.CalculateFromBoundary(boundary, distance, angle, null, string.Empty).Measurement,
                 null or nameof(FovMeasurementMode.FourCorners) when saved["Corners"]?.ToObject<LuminousAreaPoint[]>() is { Length: 4 } corners =>
                     FovCalculator.Calculate(corners, distance, angle),

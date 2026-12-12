@@ -384,7 +384,8 @@ public sealed class AlgorithmSideDataFilesTests
     [InlineData(null)]
     [InlineData(FovMeasurementMode.FourCorners)]
     [InlineData(FovMeasurementMode.CurvedBoundary)]
-    public async Task LocalFovHistoryDrawsSavedGeometryAndRecordedAngles(FovMeasurementMode? mode)
+    [InlineData(FovMeasurementMode.CurvedBoundary, true)]
+    public async Task LocalFovHistoryDrawsSavedGeometryAndRecordedAngles(FovMeasurementMode? mode, bool missingCoordinate = false)
     {
         bool curved = mode == FovMeasurementMode.CurvedBoundary;
         await WpfTestHost.Invoke(async () =>
@@ -433,6 +434,12 @@ public sealed class AlgorithmSideDataFilesTests
                         Boundary = curved ? boundary : null,
                         Corners = corners.Take(curved ? 0 : corners.Length).Select((point, index) => new { Name = cornerNames[index], point.X, point.Y })
                     });
+                    if (missingCoordinate)
+                    {
+                        var saved = System.Text.Json.Nodes.JsonNode.Parse(result.AlgResultMasterModel.Params)!;
+                        saved["Boundary"]!["Left"]!.AsObject().Remove("X");
+                        result.AlgResultMasterModel.Params = saved.ToJsonString();
+                    }
                     database.Insertable(FileBackedDetail(result.Id, sidePath)).ExecuteCommand();
                     var context = new ViewResultContext
                     {
@@ -452,6 +459,11 @@ public sealed class AlgorithmSideDataFilesTests
                     Assert.Single(context.ListView.Items.Cast<object>());
                     DrawingVisualBase[] overlay = image.EditorContext.DrawEditorContext.DrawCanvas.Visuals.OfType<DrawingVisualBase>()
                         .Where(visual => Equals(visual.BaseAttribute.Tag, AlgorithmResultOverlay.FovTag)).ToArray();
+                    if (missingCoordinate)
+                    {
+                        Assert.Empty(overlay);
+                        return;
+                    }
                     DVPolygon outline = Assert.Single(overlay.OfType<DVPolygon>());
                     double scaleX = 96 / bitmap.DpiX;
                     double scaleY = 96 / bitmap.DpiY;
