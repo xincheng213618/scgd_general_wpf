@@ -3,11 +3,91 @@ using ColorVision.ImageEditor.Algorithms;
 using OpenCvSharp;
 using System.Buffers.Binary;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class DustDetectionTests
 {
+    [Theory]
+    [InlineData(AlgorithmImageFormat.Gray32Float)]
+    [InlineData(AlgorithmImageFormat.Bgr96Float)]
+    public async Task FloatingInputAcceptsTheClosedUnitIntervalAndIgnoresStridePadding(AlgorithmImageFormat format)
+    {
+        const int width = 101, height = 85;
+        int channels = format.Channels(), stride = width * format.BytesPerPixel() + sizeof(float);
+        var pixels = new byte[stride * height];
+        for (int y = 0; y < height; y++)
+        {
+            Span<float> row = MemoryMarshal.Cast<byte, float>(pixels.AsSpan(y * stride, stride));
+            for (int x = 0; x < width; x++)
+            {
+                float signal = (x - 50) * (x - 50) + (y - 42) * (y - 42) <= 25 ? float.NegativeZero : 1f;
+                row.Slice(x * channels, channels).Fill(signal);
+            }
+            row[^1] = float.NaN;
+        }
+
+        using var image = new AlgorithmImageBuffer(width, height, stride, format, pixels);
+        using AlgorithmResult result = await RunDust(image, new() { BorderMargin = 12, BackgroundKernel = 121 });
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("灰尘候选")!.Rows);
+        AlgorithmImageBuffer mask = result.GetArtifact<AlgorithmImageArtifact>("灰尘候选掩膜")!.Image;
+        Assert.Equal(byte.MaxValue, mask.Data.Span[42 * mask.Stride + 50]);
+    }
+
+    [Fact]
+    public async Task InvalidFloatInAnUnselectedChannelIsRejectedBeforeResizing()
+    {
+        const int width = 320, height = 180, stride = width * 3 * sizeof(float);
+        foreach (float invalid in new[] { -float.Epsilon, MathF.BitIncrement(1f), float.NaN, float.NegativeInfinity, float.PositiveInfinity })
+        {
+            var pixels = new byte[stride * height];
+            MemoryMarshal.Cast<byte, float>(pixels.AsSpan()).Fill(0.75f);
+            BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(pixels.Length - sizeof(float)), invalid);
+            using var image = new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Bgr96Float, pixels);
+            using AlgorithmResult result = await RunDust(image, new() { MaximumAnalysisDimension = 256, BorderMargin = 12 });
+            Assert.Equal(AlgorithmResultStatus.Failed, result.Status);
+            Assert.Equal("invalid_signal", Assert.Single(result.Failures).Code);
+        }
+    }
+
+    [Theory]
+    [InlineData(61, 61, false)] // Only the padded box crosses the curved edge.
+    [InlineData(65, 65, true)]
+    [InlineData(92, 0, true)]   // The nearest excluded neighbor is outside the component box.
+    public async Task CircularApertureRejectsOnlySpotsThatTouchTheExcludedEdge(int offsetX, int offsetY, bool touchesEdge)
+    {
+        const int size = 321, center = size / 2;
+        var pixels = new byte[size * size];
+        for (int y = -center; y <= center; y++)
+        for (int x = -center; x <= center; x++)
+        {
+            if (x * x + y * y > 120 * 120) continue;
+            int dx = x - offsetX, dy = y - offsetY;
+            pixels[(center + y) * size + center + x] = dx * dx + dy * dy <= 100 ? (byte)45 : (byte)200;
+        }
+
+        using var image = new AlgorithmImageBuffer(size, size, size, AlgorithmImageFormat.Gray8, pixels);
+        using AlgorithmResult result = await RunDust(image, new() { BorderMargin = 20, ContrastPercent = 8, BackgroundKernel = 121 });
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("灰尘候选")!.Rows;
+        Assert.Equal(touchesEdge ? 0 : 1, rows.Count);
+        var report = result.GetArtifact<AlgorithmStructuredDataArtifact>("dust-analysis")!.Data;
+        Assert.Equal(touchesEdge ? 1 : 0, report.GetProperty("rejectedBoundary").GetInt32());
+        AlgorithmImageBuffer accepted = result.GetArtifact<AlgorithmImageArtifact>("灰尘候选掩膜")!.Image;
+        int spot = (center + offsetY) * accepted.Stride + center + offsetX;
+        Assert.Equal(touchesEdge ? (byte)0 : byte.MaxValue, accepted.Data.Span[spot]);
+    }
+
+    private static ValueTask<AlgorithmResult> RunDust(AlgorithmImageBuffer image, DustDetectionParameters parameters)
+        => ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Dust, parameters),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+
     [Fact]
     public async Task FullFrameApertureCountsDistanceFromThePhysicalImageEdges()
     {
@@ -17,13 +97,7 @@ public sealed class DustDetectionTests
             pixels.AsSpan(y * stride, width).Fill(190);
 
         using var input = new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Gray8, pixels);
-        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
-        {
-            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Dust,
-                new DustDetectionParameters { BorderMargin = margin, BackgroundKernel = 121 }),
-            Inputs = [new AlgorithmInput { Name = "source", Image = input }],
-            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
-        });
+        using AlgorithmResult result = await RunDust(input, new() { BorderMargin = margin, BackgroundKernel = 121 });
 
         Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
         AlgorithmImageBuffer mask = result.GetArtifact<AlgorithmImageArtifact>("有效成像区域")!.Image;
@@ -63,16 +137,10 @@ public sealed class DustDetectionTests
         }
 
         using var image = new AlgorithmImageBuffer(sourceWidth, sourceHeight, stride, format, pixels);
-        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        using AlgorithmResult result = await RunDust(image, new()
         {
-            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Dust,
-                new DustDetectionParameters
-                {
-                    BorderMargin = 12, ContrastPercent = 8, MaximumAnalysisDimension = width,
-                    MinimumArea = rejectByArea ? 1_000 : 8,
-                }),
-            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
-            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+            BorderMargin = 12, ContrastPercent = 8, MaximumAnalysisDimension = width,
+            MinimumArea = rejectByArea ? 1_000 : 8,
         });
 
         Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);

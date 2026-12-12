@@ -7,6 +7,7 @@
     "onlineAnchor": "计算口径"
   },
   "docs/04-api-reference/algorithms/detectors/rgb-cross.md",
+  "docs/04-api-reference/algorithms/detectors/white-frame-chromatic-aberration.md",
   "docs/04-api-reference/algorithms/detectors/find-cross.md",
   "docs/04-api-reference/algorithms/detectors/stripe-mtf.md",
   "docs/04-api-reference/algorithms/templates/matching-template.md",

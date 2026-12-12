@@ -25,7 +25,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes;
 [STNode("Flow_LocalAlgorithms", "白框横向色差", CategoryOrder = 9910, NodeOrder = 82)]
 [FlowEngineLib.FlowNodeDocumentation("从黑底白框彩色图像测量三通道左右线位和同侧红蓝分离（支持曲边非四边形与搜索区域）。",
     Usage = "连接相机取图、寻找发光区或加载原始彩色图片；可选配置搜索区域关注点或固定 ROI。填写实测参考跨度和角度后输出视场角；两项为零时仅输出像素。",
-    TopicId = "algorithms.display-metrology")]
+    TopicId = "algorithms.white-frame-chromatic-aberration")]
 public sealed class LocalWhiteFrameChromaticAberrationNode : LocalFlowNodeBase
 {
     // The algorithm result master table stores at most 16 characters in version.

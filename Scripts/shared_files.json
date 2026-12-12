@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-12-02T23:20:55.377569+00:00",
+  "generated_at": "2026-12-12T06:20:56.958712+00:00",
   "shared_files": [
     "Anthropic.dll",
     "Assets/Help/algorithm-help.css",
@@ -22,6 +22,8 @@
     "Assets/Help/algorithms.ring-ghost.md",
     "Assets/Help/algorithms.stripe-mtf.html",
     "Assets/Help/algorithms.stripe-mtf.md",
+    "Assets/Help/algorithms.white-frame-chromatic-aberration.html",
+    "Assets/Help/algorithms.white-frame-chromatic-aberration.md",
     "Assets/Help/boot.js",
     "Assets/Help/grid-distortion-demo.css",
     "Assets/Help/grid-distortion-demo.js",
@@ -260,6 +262,7 @@
     "SkiaSharp.dll",
     "SqlSugar.dll",
     "System.ClientModel.dll",
+    "System.Diagnostics.DiagnosticSource.dll",
     "System.DirectoryServices.Protocols.dll",
     "System.IO.Ports.dll",
     "System.IdentityModel.Tokens.Jwt.dll",

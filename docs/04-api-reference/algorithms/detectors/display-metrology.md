@@ -2,10 +2,10 @@
 knowledge_id: "algorithms.display-metrology"
 knowledge_type: "topic"
 status: "current"
-summary: "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、屏体缺陷、灰尘、双目和 Eyebox 等口径；十字 RGB 与圆环鬼影另有独立主题。"
-aliases: ["RGB套色", "RGB分通道", "横向色差", "Eyebox", "眼盒", "低灰阶Mura", "灰尘检测", "脏污检测", "DustDetectionParameters", "显示计量", "全视场清晰度", "左右眼对准", "DisplayMetrologyProvider", "generate_display_metrology_samples"]
+summary: "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、屏体缺陷、灰尘、双目和 Eyebox 等口径；十字 RGB、白框横向色差与圆环鬼影另有独立主题。"
+aliases: ["RGB套色", "RGB分通道", "Eyebox", "眼盒", "低灰阶Mura", "灰尘检测", "脏污检测", "DustDetectionParameters", "显示计量", "全视场清晰度", "左右眼对准", "DisplayMetrologyProvider", "generate_display_metrology_samples"]
 code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "Scripts/generate_display_metrology_samples.py"]
-related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms.fov-local", "algorithms.rgb-cross", "algorithms.ring-ghost"]
+related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms.fov-local", "algorithms.rgb-cross", "algorithms.white-frame-chromatic-aberration", "algorithms.ring-ghost"]
 ---
 
 # 显示图案计量
@@ -53,15 +53,7 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 
 ### 白框横向色差
 
-使用黑底白框实拍彩色原图（支持直边、桶形/枕形弯曲及圆瞳切角边框），左右框线外侧在原图内保留黑色背景。ImageView 入口为 **分析测量 → 色彩与套色 → 白框横向色差...**（支持整图及矩形右键局部搜索），流程入口为 **本地算法 → 白框横向色差**，可接入相机取图、寻找发光区或加载图片节点，并可配置 **搜索区域关注点**（如曲边发光区写入的 POI 模板）或固定像素 `SearchRegion`。水平测量线默认取完整图像高度中点（`0.5`）。ROI 须包含测量轴和两侧线心，算法可向框外读取相邻背景。
-
-算法先定位上下横/曲边并沿弧向连续追踪至测量轴，圆瞳切角断开时在轴带外侧恢复纵向一致边框；显式框选局部水平带时可直接定位带内左右边框。对应框边的各通道剖面滤除孤立亮点、扣除局部漏光背景并以底噪限制弱峰，以半高线心测量原图像素位置；两侧背景亮度明显不同时，按框线对称性拟合漏光过渡宽度并修正线心；共同有效行不足时用采样带平均剖面恢复弱线。16 位输入达到或接近满量程（`>= 65280`，兼容 12/14 位左移削顶）或使用估计值时保留测量值并写入 `QualityWarnings`。
-
-角度标定使用原图水平光轴跨度 `FovDist`、对应夹角 `CameraDegrees`（成对填写，支持焦距换算器）和水平光轴位置；局部 ROI 搜索仍按完整原图坐标与标定宽度计算。Flow 节点默认开启 **优先使用相机标定光心**，先减去采集帧的硬件 ROI 水平起点，再按当前帧翻转方向换算物理相机标定光心，无记录时回退手动 `OpticalCenterX`。填写 `CalibrationImageWidth` 可校验图像宽度，裁切起点由采集元数据提供；两项角度参数为零时画布显示“仅像素(未标定角度)”。
-
-若已用同设置线性 RAW 标定红蓝串扰，可填纯红图扣暗场 `B/R` 与纯蓝图扣暗场 `R/B`；默认均为零。
-
-流程结果可在算法历史回看并叠加 R/G/B 左右测量线。Project ARVR 选择 **白框横向色差** 解析类型，读取当前批次唯一结果并在图像上绘制测量线（可开关），支持按指定侧或左右较大角差经 Recipe `K / B` 线性修正（K 为正数，默认 1，B 默认 0）后按严格小于上限（默认 `< 0.18°`）判定 `LCA / DeltaA`。
+黑底白框支持直边、桶形或枕形曲边及圆瞳切角。采样带、原图坐标、角度标定与流程结果见[白框横向色差](./white-frame-chromatic-aberration.md)。
 
 ### 鬼影与杂散光
 
@@ -89,7 +81,7 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 
 大图用面积插值将最长边限制到默认 3200（可设 256–4096），不放大小图。采样后的选定通道按输入指数解码，采用 σ=0.8 分析像素的高斯滤波抑制噪声。用 σ=3 平滑图第 95 百分位的默认 30% 分割成像区，取最大外轮廓并填充内部孔洞；轮廓保留外部缺口，不用理想圆或凸包替代实际成像范围。默认内缩 65 分析像素，同时排除图像四边。没有成像信号、内缩后范围不足或非法浮点输入会失败，不返回“零灰尘”的成功结论。
 
-在 31、121 和可配置的最大窗口（默认 401）上估计高斯背景，取 `(背景−信号)/max(背景,1e-6)` 的最大值。默认相对暗差阈值为 2.5%，在连通域提取前与有效成像掩膜相交，再进行 3×3 椭圆开运算与 8–200000 分析像素²的面积过滤。先限制成像区可防止暗边与内部斑点合并；不使用通用表面缺陷算法基于外接框的跨尺度去重。触及排除边界的候选被剔除并计数。原始噪声连通域超过 100000 或最终候选超过 2048 时拒绝本次结果，不静默截断。
+用 31、121 和可配置的最大窗口（默认 401）估计高斯背景，取 `(背景−信号)/max(背景,1e-6)` 的最大值。按相对暗差阈值（默认 2.5%）筛选后先与有效成像掩膜相交，防止暗边与内部斑点合并。再做 3×3 椭圆开运算和 8–200000 分析像素²的面积过滤，不按外接框跨尺度去重。候选中任一像素的八邻域触及排除区时，剔除该候选并计数。仅外接框空角越界时保留候选。原始连通域超过 100000 或最终候选超过 2048 时拒绝本次结果。
 
 坐标与叠图转换回原图像素；“原图等效面积”是分析面积乘 X/Y 缩放系数，不能当作原分辨率精确分割。两幅掩膜为分析分辨率，`dust-analysis` 与掩膜元数据保存尺寸和缩放系数。小于分析分辨率、非常宽或浅的污斑、排除边缘和非最大成像区域可能漏检；浅纹理也可能误报。输出仅为暗斑候选，不区别灰尘、划痕、坏点或光学缺陷，不给出产品 PASS/FAIL。
 

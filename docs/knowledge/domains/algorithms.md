@@ -24,7 +24,7 @@ next: false
   路由 Engine 模板中的 ROI、POI、Matching 共享构件并区分统一算法平台。
 
 - [显示图案计量](../../04-api-reference/algorithms/detectors/display-metrology.md) — `algorithms.display-metrology`
-  本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、屏体缺陷、灰尘、双目和 Eyebox 等口径；十字 RGB 与圆环鬼影另有独立主题。
+  本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、屏体缺陷、灰尘、双目和 Eyebox 等口径；十字 RGB、白框横向色差与圆环鬼影另有独立主题。
 
 - [本地十字定位 FindCross](../../04-api-reference/algorithms/detectors/find-cross.md) — `algorithms.find-cross`
   本地十字定位的图像菜单、Flow 节点、生产参数、全图坐标、原生返回值与失败诊断。
@@ -70,6 +70,9 @@ next: false
 
 - [算法与模板接入概览](../../04-api-reference/algorithms/overview.md) — `algorithms.template-overview`
   说明 Engine 模板发现、手动算法宿主、MQTT 请求和 Flow 接入链。
+
+- [白框横向色差](../../04-api-reference/algorithms/detectors/white-frame-chromatic-aberration.md) — `algorithms.white-frame-chromatic-aberration`
+  白框横向色差的曲边搜索、红蓝同侧线心分离、光心与角度标定、质量提示和流程结果。
 
 - [ARVR 算法与模板](../../04-api-reference/algorithms/templates/arvr-template.md) — `algorithms.arvr`
   ARVR 远端模板与请求对应关系、结果版本及 SFR 曲线与 CSV 范围；本地条纹 MTF 另有独立主题。

@@ -155,11 +155,10 @@
       "knowledge_id": "algorithms.display-metrology",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、屏体缺陷、灰尘、双目和 Eyebox 等口径；十字 RGB 与圆环鬼影另有独立主题。",
+      "summary": "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、屏体缺陷、灰尘、双目和 Eyebox 等口径；十字 RGB、白框横向色差与圆环鬼影另有独立主题。",
       "aliases": [
         "RGB套色",
         "RGB分通道",
-        "横向色差",
         "Eyebox",
         "眼盒",
         "低灰阶Mura",
@@ -183,6 +182,7 @@
         "algorithms.local-native-analysis",
         "algorithms.fov-local",
         "algorithms.rgb-cross",
+        "algorithms.white-frame-chromatic-aberration",
         "algorithms.ring-ghost"
       ],
       "code_scopes": [
@@ -1766,6 +1766,45 @@
       "title": "Engine 模板共享构件",
       "source": "docs/04-api-reference/algorithms/primitives/common-modules.md",
       "url": "/04-api-reference/algorithms/primitives/common-modules",
+      "searchable": true
+    },
+    {
+      "knowledge_id": "algorithms.white-frame-chromatic-aberration",
+      "knowledge_type": "topic",
+      "status": "current",
+      "summary": "白框横向色差的曲边搜索、红蓝同侧线心分离、光心与角度标定、质量提示和流程结果。",
+      "aliases": [
+        "白框色差",
+        "横向色差",
+        "白框横向色差",
+        "LocalWhiteFrameChromaticAberrationNode",
+        "WhiteFrameChromaticAberrationParameters",
+        "WhiteFrameChromaticAberrationResult",
+        "LcaV1",
+        "DeltaA"
+      ],
+      "code_paths": [
+        "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/WhiteFrameChromaticAberration.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalWhiteFrameChromaticAberrationNode.cs",
+        "Engine/ColorVision.Engine/Templates/Jsons/WhiteFrameChromaticAberration",
+        "Projects/ProjectARVRPro/Process/OpticCenter/WhiteFrameChromaticAberrationProcess.cs"
+      ],
+      "related": [
+        "algorithms.display-metrology",
+        "algorithms.fov-local",
+        "algorithms.rgb-cross",
+        "engine.results",
+        "flow.node-extension"
+      ],
+      "code_scopes": [
+        "Engine/ColorVision.Engine",
+        "Projects/ProjectARVRPro",
+        "UI/ColorVision.ImageEditor"
+      ],
+      "domain": "algorithms",
+      "title": "白框横向色差",
+      "source": "docs/04-api-reference/algorithms/detectors/white-frame-chromatic-aberration.md",
+      "url": "/04-api-reference/algorithms/detectors/white-frame-chromatic-aberration",
       "searchable": true
     },
     {

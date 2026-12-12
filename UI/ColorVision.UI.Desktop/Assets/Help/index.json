@@ -45,6 +45,15 @@
     "markdownSha256": "030ade9c572820d35819af9fbe49d4cee0ae11cb71afcea658748dc1fbaa81ed"
   },
   {
+    "id": "algorithms.white-frame-chromatic-aberration",
+    "title": "白框横向色差测量原理",
+    "relativePath": "algorithms.white-frame-chromatic-aberration.html",
+    "markdownRelativePath": "algorithms.white-frame-chromatic-aberration.md",
+    "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/white-frame-chromatic-aberration#algorithm-principles",
+    "sourceSha256": "5f2dd0b4d6f09d361f426b6e8c121fb3a1fedaa74bf75ee7edee82a7e0de4488",
+    "markdownSha256": "1e7e237adac880a1d7f21cb1ca2defe3328912fc1940623f9830d2b6a61dbb5c"
+  },
+  {
     "id": "algorithms.find-cross",
     "title": "十字中心与倾角原理",
     "relativePath": "algorithms.find-cross.html",

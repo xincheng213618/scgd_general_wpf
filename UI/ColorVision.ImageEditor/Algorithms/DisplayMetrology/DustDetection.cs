@@ -16,7 +16,8 @@ public sealed partial class DisplayMetrologyProvider
         AlgorithmImageBuffer image = context.Inputs[0].Image;
         using AlgorithmImageMatLease source = AlgorithmImageInterop.BorrowReadOnly(image);
         bool floating = image.Format.IsFloatingPoint();
-        if (floating && !Cv2.CheckRange(source.Mat, true, out _, 0, Math.BitIncrement(1.0)))
+        // OpenCV orders signed zeros separately and rounds its exclusive upper limit to the source depth.
+        if (floating && !Cv2.CheckRange(source.Mat, true, out _, double.NegativeZero, MathF.BitIncrement(1f)))
             throw new MeasurementException("invalid_signal", "浮点输入必须为有限的 [0,1] 相对信号。");
         double reduction = Math.Min(1, (double)p.MaximumAnalysisDimension / Math.Max(image.Width, image.Height));
         int width = Math.Max(1, (int)Math.Round(image.Width * reduction));
@@ -76,6 +77,8 @@ public sealed partial class DisplayMetrologyProvider
         var overlays = new List<AlgorithmOverlayItem>();
         // Labeling has finished reading the candidate mask. Reuse its storage for the accepted labels.
         candidateMask.SetTo(Scalar.All(0));
+        using Mat neighborhood = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
+        using Mat interior = new();
         int rejectedBoundary = 0;
         for (int label = 1; label < count; label++)
         {
@@ -83,19 +86,20 @@ public sealed partial class DisplayMetrologyProvider
             int area = stats.At<int>(label, 4);
             if (area < p.MinimumArea || area > p.MaximumArea) continue;
             var box = new Rect(stats.At<int>(label, 0), stats.At<int>(label, 1), stats.At<int>(label, 2), stats.At<int>(label, 3));
-            var padded = new Rect(Math.Max(0, box.X - 1), Math.Max(0, box.Y - 1), 0, 0);
-            padded.Width = Math.Min(width, box.Right + 1) - padded.X;
-            padded.Height = Math.Min(height, box.Bottom + 1) - padded.Y;
-            using Mat boundary = new(mask, padded);
-            if (Cv2.CountNonZero(boundary) != padded.Width * padded.Height) { rejectedBoundary++; continue; }
+            using Mat localLabels = new(labels, box);
+            using Mat component = new();
+            Cv2.Compare(localLabels, label, component, CmpTypes.EQ);
+            // The non-isolated ROI includes neighbors outside the box. Only pixels of this label
+            // need a valid 3x3 neighborhood, even when an empty corner crosses the aperture.
+            using Mat localMask = new(mask, box);
+            Cv2.Erode(localMask, interior, neighborhood);
+            Cv2.MinMaxLoc(interior, out double minimum, out _, out _, out _, component);
+            if (minimum == 0) { rejectedBoundary++; continue; }
             if (rows.Count == MaximumComponents)
                 throw new MeasurementException("defect_budget_exceeded", "候选超过 2048，请提高阈值；未将截断结果报告成成功。");
-            using Mat localLabels = new(labels, box);
             // Opening only removes pixels from the masked candidate set. The component still lies in scoreBounds.
             var scoreBox = new Rect(box.X - scoreBounds.X, box.Y - scoreBounds.Y, box.Width, box.Height);
             using Mat localScore = new(score, scoreBox);
-            using Mat component = new();
-            Cv2.Compare(localLabels, label, component, CmpTypes.EQ);
             Cv2.MinMaxLoc(localScore, out _, out double peak, out _, out _, component);
             using Mat acceptedRoi = new(candidateMask, box);
             Cv2.BitwiseOr(acceptedRoi, component, acceptedRoi);
