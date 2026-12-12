@@ -772,7 +772,7 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 下载链接: 的本地化字符串。
+        ///   查找类似 下载链接 的本地化字符串。
         /// </summary>
         public static string DownloadUrl {
             get {
@@ -1834,7 +1834,7 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 保存目录: 的本地化字符串。
+        ///   查找类似 保存目录 的本地化字符串。
         /// </summary>
         public static string SaveDirectory {
             get {
@@ -2438,7 +2438,7 @@ namespace ColorVision.UI.Desktop.Properties {
 
         
         /// <summary>
-        ///   查找类似 支持 HTTP/HTTPS/FTP 链接、磁力链接 (magnet:)，多个链接用分号或换行分隔 的本地化字符串。
+        ///   查找类似 支持 HTTP、HTTPS、FTP 和磁力链接。多个链接可换行或用分号分隔。 的本地化字符串。
         /// </summary>
         public static string UrlOrMagnetHint {
             get {
@@ -2456,7 +2456,7 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 用户名: 的本地化字符串。
+        ///   查找类似 用户名 的本地化字符串。
         /// </summary>
         public static string UserName {
             get {
@@ -2653,6 +2653,132 @@ namespace ColorVision.UI.Desktop.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 状态 的本地化字符串。
+        /// </summary>
+        public static string DownloadStatusHeader {
+            get {
+                return ResourceManager.GetString("DownloadStatusHeader", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 大小 的本地化字符串。
+        /// </summary>
+        public static string DownloadSize {
+            get {
+                return ResourceManager.GetString("DownloadSize", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 创建时间 的本地化字符串。
+        /// </summary>
+        public static string DownloadCreated {
+            get {
+                return ResourceManager.GetString("DownloadCreated", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 操作 的本地化字符串。
+        /// </summary>
+        public static string DownloadActions {
+            get {
+                return ResourceManager.GetString("DownloadActions", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 清除搜索 的本地化字符串。
+        /// </summary>
+        public static string DownloadClearSearch {
+            get {
+                return ResourceManager.GetString("DownloadClearSearch", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 查看全部 的本地化字符串。
+        /// </summary>
+        public static string DownloadResetFilters {
+            get {
+                return ResourceManager.GetString("DownloadResetFilters", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 暂无下载记录 的本地化字符串。
+        /// </summary>
+        public static string DownloadEmpty {
+            get {
+                return ResourceManager.GetString("DownloadEmpty", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 无法加载下载记录 的本地化字符串。
+        /// </summary>
+        public static string DownloadLoadFailed {
+            get {
+                return ResourceManager.GetString("DownloadLoadFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 没有符合条件的下载记录 的本地化字符串。
+        /// </summary>
+        public static string DownloadNoMatches {
+            get {
+                return ResourceManager.GetString("DownloadNoMatches", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 共 {0} 条记录 的本地化字符串。
+        /// </summary>
+        public static string DownloadCount {
+            get {
+                return ResourceManager.GetString("DownloadCount", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 已选 {0} 项 的本地化字符串。
+        /// </summary>
+        public static string DownloadSelectionCount {
+            get {
+                return ResourceManager.GetString("DownloadSelectionCount", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 下载服务已连接 的本地化字符串。
+        /// </summary>
+        public static string DownloadServiceOnline {
+            get {
+                return ResourceManager.GetString("DownloadServiceOnline", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 下载服务未连接 的本地化字符串。
+        /// </summary>
+        public static string DownloadServiceOffline {
+            get {
+                return ResourceManager.GetString("DownloadServiceOffline", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 选择保存目录 的本地化字符串。
+        /// </summary>
+        public static string DownloadBrowse {
+            get {
+                return ResourceManager.GetString("DownloadBrowse", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 搜索文件名或链接 的本地化字符串。
         /// </summary>

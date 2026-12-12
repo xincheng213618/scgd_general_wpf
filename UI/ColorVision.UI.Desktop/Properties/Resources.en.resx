@@ -258,13 +258,13 @@
     <value>Page</value>
   </data>
   <data name="DownloadUrl" xml:space="preserve">
-    <value>Download URL:</value>
+    <value>Download URL</value>
   </data>
   <data name="SaveDirectory" xml:space="preserve">
-    <value>Save Directory:</value>
+    <value>Save to</value>
   </data>
   <data name="UserName" xml:space="preserve">
-    <value>Username:</value>
+    <value>Username</value>
   </data>
   <data name="UrlRequired" xml:space="preserve">
     <value>Please enter a download URL</value>
@@ -332,7 +332,7 @@
     <value>RPC Port</value>
   </data>
   <data name="UrlOrMagnetHint" xml:space="preserve">
-    <value>Supports HTTP/HTTPS/FTP links, magnet links (magnet:), separated by semicolons or newlines</value>
+    <value>Separate HTTP, HTTPS, FTP or magnet links with new lines or semicolons.</value>
   </data>
   <data name="GlobalSpeed" xml:space="preserve">
     <value>Speed: {0}</value>
@@ -998,8 +998,22 @@ Continue?</value></data>
   <data name="DownloadFilterActive" xml:space="preserve">
     <value>In Progress</value>
   </data>
+  <data name="DownloadStatusHeader" xml:space="preserve"><value>Status</value></data>
+  <data name="DownloadSize" xml:space="preserve"><value>Size</value></data>
+  <data name="DownloadCreated" xml:space="preserve"><value>Added</value></data>
+  <data name="DownloadActions" xml:space="preserve"><value>Actions</value></data>
+  <data name="DownloadClearSearch" xml:space="preserve"><value>Clear search</value></data>
+  <data name="DownloadResetFilters" xml:space="preserve"><value>Show all</value></data>
+  <data name="DownloadEmpty" xml:space="preserve"><value>No downloads yet</value></data>
+  <data name="DownloadLoadFailed" xml:space="preserve"><value>Couldn’t load download history</value></data>
+  <data name="DownloadNoMatches" xml:space="preserve"><value>No matching downloads</value></data>
+  <data name="DownloadCount" xml:space="preserve"><value>Records: {0}</value></data>
+  <data name="DownloadSelectionCount" xml:space="preserve"><value>Selected: {0}</value></data>
+  <data name="DownloadServiceOnline" xml:space="preserve"><value>Download service connected</value></data>
+  <data name="DownloadServiceOffline" xml:space="preserve"><value>Download service disconnected</value></data>
+  <data name="DownloadBrowse" xml:space="preserve"><value>Choose download folder</value></data>
   <data name="DownloadSearchPlaceholder" xml:space="preserve">
-    <value>Search file name or link</value>
+    <value>Search name or URL</value>
   </data>
   <data name="DownloadMoreActions" xml:space="preserve">
     <value>More actions</value>

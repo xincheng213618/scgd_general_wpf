@@ -238,13 +238,13 @@
     <value>页</value>
   </data>
   <data name="DownloadUrl" xml:space="preserve">
-    <value>下载链接:</value>
+    <value>下载链接</value>
   </data>
   <data name="SaveDirectory" xml:space="preserve">
-    <value>保存目录:</value>
+    <value>保存目录</value>
   </data>
   <data name="UserName" xml:space="preserve">
-    <value>用户名:</value>
+    <value>用户名</value>
   </data>
   <data name="UrlRequired" xml:space="preserve">
     <value>请输入下载链接</value>
@@ -312,7 +312,7 @@
     <value>RPC 端口</value>
   </data>
   <data name="UrlOrMagnetHint" xml:space="preserve">
-    <value>支持 HTTP/HTTPS/FTP 链接、磁力链接 (magnet:)，多个链接用分号或换行分隔</value>
+    <value>支持 HTTP、HTTPS、FTP 和磁力链接。多个链接可换行或用分号分隔。</value>
   </data>
   <data name="GlobalSpeed" xml:space="preserve">
     <value>总速度: {0}</value>
@@ -1003,6 +1003,20 @@
   <data name="DownloadFilterActive" xml:space="preserve">
     <value>进行中</value>
   </data>
+  <data name="DownloadStatusHeader" xml:space="preserve"><value>状态</value></data>
+  <data name="DownloadSize" xml:space="preserve"><value>大小</value></data>
+  <data name="DownloadCreated" xml:space="preserve"><value>创建时间</value></data>
+  <data name="DownloadActions" xml:space="preserve"><value>操作</value></data>
+  <data name="DownloadClearSearch" xml:space="preserve"><value>清除搜索</value></data>
+  <data name="DownloadResetFilters" xml:space="preserve"><value>查看全部</value></data>
+  <data name="DownloadEmpty" xml:space="preserve"><value>暂无下载记录</value></data>
+  <data name="DownloadLoadFailed" xml:space="preserve"><value>无法加载下载记录</value></data>
+  <data name="DownloadNoMatches" xml:space="preserve"><value>没有符合条件的下载记录</value></data>
+  <data name="DownloadCount" xml:space="preserve"><value>共 {0} 条记录</value></data>
+  <data name="DownloadSelectionCount" xml:space="preserve"><value>已选 {0} 项</value></data>
+  <data name="DownloadServiceOnline" xml:space="preserve"><value>下载服务已连接</value></data>
+  <data name="DownloadServiceOffline" xml:space="preserve"><value>下载服务未连接</value></data>
+  <data name="DownloadBrowse" xml:space="preserve"><value>选择保存目录</value></data>
   <data name="DownloadSearchPlaceholder" xml:space="preserve">
     <value>搜索文件名或链接</value>
   </data>

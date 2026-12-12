@@ -74,11 +74,12 @@ namespace ColorVision.UI.Desktop.Download
             });
         }
 
-        private Aria2cDownloadManager _manager;
+        private readonly Aria2cDownloadManager _manager;
         private ListCollectionView? _view;
         private string? _searchKeyword;
         private DispatcherTimer? _searchTimer;
         private CancellationTokenSource? _loadCancellation;
+        private string? _loadError;
         private bool _closed;
         private bool _recordsBusy;
 
@@ -86,6 +87,8 @@ namespace ColorVision.UI.Desktop.Download
         {
             InitializeComponent();
             this.ApplyCaption();
+            _manager = Aria2cDownloadManager.GetInstance();
+            InitializeDownloads();
             Closed += (s, e) =>
             {
                 _closed = true;
@@ -97,21 +100,22 @@ namespace ColorVision.UI.Desktop.Download
                     ((INotifyCollectionChanged)_view).CollectionChanged -= OnViewChanged;
                     DownloadListView.ItemsSource = null;
                     _view.DetachFromSourceCollection();
+                    _view = null;
                 }
                 _instance = null;
             };
         }
 
-        private void Window_Initialized(object sender, EventArgs e)
+        private void InitializeDownloads()
         {
-            _manager = Aria2cDownloadManager.GetInstance();
             _manager.StatusMessageChanged += OnStatusMessageChanged;
             // Filtering in memory keeps selection and scrolling while tasks change state.
             _view = new ListCollectionView(_manager.Tasks) { Filter = MatchesFilter, IsLiveFiltering = true };
             _view.LiveFilteringProperties.Add(nameof(DownloadTask.Status));
+            _view.LiveFilteringProperties.Add(nameof(DownloadTask.FileName));
+            _view.LiveFilteringProperties.Add(nameof(DownloadTask.Url));
             ((INotifyCollectionChanged)_view).CollectionChanged += OnViewChanged;
             DownloadListView.ItemsSource = _view;
-            UpdateTotalCount();
             UpdateStatusBar();
             _ = LoadRecordsAsync();
             _manager.PreloadAria2cAsync();
@@ -121,14 +125,36 @@ namespace ColorVision.UI.Desktop.Download
         {
             if (item is not DownloadTask task) return false;
             if (FilterActive.IsChecked == true && !(task.IsDownloading || task.IsPaused)) return false;
+            if (FilterCompleted.IsChecked == true && !task.IsCompleted) return false;
             if (FilterFailed.IsChecked == true && task.Status != DownloadStatus.Failed) return false;
             return _searchKeyword == null
                 || task.FileName.Contains(_searchKeyword, StringComparison.OrdinalIgnoreCase)
                 || task.Url.Contains(_searchKeyword, StringComparison.OrdinalIgnoreCase);
         }
 
-        private void OnViewChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateTotalCount();
-        private void UpdateTotalCount() => TotalCountText.Text = (_view?.Count ?? 0).ToString();
+        private void OnViewChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateEmptyState();
+
+        private void UpdateEmptyState()
+        {
+            bool empty = _view?.IsEmpty == true;
+            EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+            if (!empty) return;
+
+            bool filtered = _searchKeyword != null || FilterAll.IsChecked != true;
+            bool loading = _loadCancellation != null;
+            EmptyMessage.Text = loading ? Properties.Resources.Loading
+                : _loadError != null ? Properties.Resources.DownloadLoadFailed
+                : filtered ? Properties.Resources.DownloadNoMatches : Properties.Resources.DownloadEmpty;
+            EmptyMessage.ToolTip = _loadError;
+            EmptyAction.Content = _loadError != null ? Properties.Resources.Refresh : Properties.Resources.DownloadResetFilters;
+            EmptyAction.Visibility = !loading && (_loadError != null || filtered) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void EmptyAction_Click(object sender, RoutedEventArgs e)
+        {
+            if (_loadError != null) _ = LoadRecordsAsync();
+            else ResetFilters();
+        }
 
         private void OnStatusMessageChanged(object? sender, string message)
         {
@@ -141,11 +167,11 @@ namespace ColorVision.UI.Desktop.Download
         private void UpdateStatusBar()
         {
             bool running = _manager.IsAria2cRunning;
-            StatusBarText.Text = _manager.ActiveTaskCount > 0 ? _manager.StatusMessage : string.Empty;
-            StatusIndicator.Fill = running
-                ? new SolidColorBrush(Color.FromRgb(76, 175, 80))
-                : new SolidColorBrush(Color.FromRgb(158, 158, 158));
-            StatusIndicator.ToolTip = string.Format(Properties.Resources.Aria2cServiceStatus,
+            StatusBarText.Text = _manager.ActiveTaskCount > 0 && !string.IsNullOrEmpty(_manager.StatusMessage)
+                ? _manager.StatusMessage
+                : running ? Properties.Resources.DownloadServiceOnline : Properties.Resources.DownloadServiceOffline;
+            StatusIndicator.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, running ? "DownloadSuccess" : "CV.Text.Disabled");
+            ServiceStatus.ToolTip = string.Format(Properties.Resources.Aria2cServiceStatus,
                 running ? Properties.Resources.Aria2cConnected : Properties.Resources.Aria2cDisconnected, _manager.CurrentRpcPort);
         }
 
@@ -153,6 +179,8 @@ namespace ColorVision.UI.Desktop.Download
         {
             using var cancellation = new CancellationTokenSource();
             _loadCancellation = cancellation;
+            _loadError = null;
+            UpdateEmptyState();
             try
             {
                 await _manager.LoadRecordsAsync(cancellation.Token);
@@ -161,11 +189,17 @@ namespace ColorVision.UI.Desktop.Download
             catch (Exception ex)
             {
                 log4net.LogManager.GetLogger(nameof(DownloadWindow)).Error("Download records could not be loaded.", ex);
-                if (!_closed) StatusBarText.Text = ex.Message;
+                _loadError = ex.Message;
+                if (!_closed) StatusBarText.Text = _loadError;
             }
             finally
             {
                 _loadCancellation = null;
+                if (!_closed)
+                {
+                    UpdateEmptyState();
+                    if (_loadError == null) UpdateStatusBar();
+                }
             }
         }
 
@@ -184,7 +218,7 @@ namespace ColorVision.UI.Desktop.Download
                 try
                 {
                     await Task.Run(() => { foreach (var url in urls) _manager.AddDownload(url, savePath, auth); });
-                    FilterAll.IsChecked = true;
+                    if (!_closed) ResetFilters();
                 }
                 catch (Exception ex) { MessageBox.Show(ex.Message, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error); }
             }
@@ -216,9 +250,45 @@ namespace ColorVision.UI.Desktop.Download
 
         private void Filter_Checked(object sender, RoutedEventArgs e) => _view?.Refresh();
 
+        private void Toolbar_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            AddDownloadLabel.Visibility = e.NewSize.Width < 752 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void Find_Executed(object sender, ExecutedRoutedEventArgs e)
+        {
+            SearchTextBox.Focus();
+            SearchTextBox.SelectAll();
+        }
+
+        private void SearchTextBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || SearchTextBox.Text.Length == 0) return;
+            SearchTextBox.Clear();
+            e.Handled = true;
+        }
+
+        private void ClearSearch_Click(object sender, RoutedEventArgs e)
+        {
+            SearchTextBox.Clear();
+            SearchTextBox.Focus();
+        }
+
+        private void ResetFilters()
+        {
+            SearchTextBox.Clear();
+            FilterAll.IsChecked = true;
+        }
+
         private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             _searchTimer?.Stop();
+            if (SearchTextBox.Text.Length == 0)
+            {
+                _searchKeyword = null;
+                _view?.Refresh();
+                return;
+            }
             if (_searchTimer == null)
             {
                 _searchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
@@ -240,7 +310,9 @@ namespace ColorVision.UI.Desktop.Download
 
         private void DownloadListView_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if (GetPrimarySelectedTask() is DownloadTask task)
+            if (e.ChangedButton == MouseButton.Left && e.OriginalSource is DependencyObject source &&
+                FindVisualParent<ButtonBase>(source) == null &&
+                FindVisualParent<ListBoxItem>(source)?.DataContext is DownloadTask task)
                 OpenTask(task);
         }
 
@@ -259,7 +331,8 @@ namespace ColorVision.UI.Desktop.Download
                 item.IsSelected = true;
             }
 
-            DownloadListView.SelectedItem = item.DataContext;
+            // Setting SelectedItem here would discard the other selected rows.
+            DownloadListView.Items.MoveCurrentTo(item.DataContext);
             item.Focus();
         }
 
@@ -374,6 +447,9 @@ namespace ColorVision.UI.Desktop.Download
 
         private DownloadTask? GetPrimarySelectedTask(List<DownloadTask> selected)
         {
+            if (DownloadListView.Items.CurrentItem is DownloadTask current && selected.Contains(current))
+                return current;
+
             if (DownloadListView.SelectedItem is DownloadTask task && selected.Contains(task))
                 return task;
 

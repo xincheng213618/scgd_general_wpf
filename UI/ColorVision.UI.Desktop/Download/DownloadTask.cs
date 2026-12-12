@@ -17,8 +17,9 @@ namespace ColorVision.UI.Desktop.Download
         public string Url { get => _Url; set { if (_Url == value) return; _Url = value; OnPropertyChanged(); } }
         private string _Url = string.Empty;
 
-        public string FileName { get => _FileName; set { if (_FileName == value) return; _FileName = value; OnPropertyChanged(); OnPropertyChanged(nameof(FileIconSource)); } }
+        public string FileName { get => _FileName; set { if (_FileName == value) return; _FileName = value; OnPropertyChanged(); OnPropertyChanged(nameof(FileIconSource)); OnPropertyChanged(nameof(FileExtension)); } }
         private string _FileName = string.Empty;
+        public string FileExtension => System.IO.Path.GetExtension(FileName).ToLowerInvariant();
 
         public System.Windows.Media.ImageSource? FileIconSource
         {
@@ -75,11 +76,13 @@ namespace ColorVision.UI.Desktop.Download
         public int ProgressValue { get => _ProgressValue; set { if (_ProgressValue == value) return; _ProgressValue = value; OnPropertyChanged(); } }
         private int _ProgressValue;
 
-        public long TotalBytes { get => _TotalBytes; set { if (_TotalBytes == value) return; _TotalBytes = value; OnPropertyChanged(); OnPropertyChanged(nameof(FileSizeDisplayText)); } }
+        public long TotalBytes { get => _TotalBytes; set { if (_TotalBytes == value) return; _TotalBytes = value; OnPropertyChanged(); OnPropertyChanged(nameof(FileSizeDisplayText)); OnPropertyChanged(nameof(TotalSizeText)); } }
         private long _TotalBytes;
+        public string TotalSizeText => TotalBytes > 0 ? FormatBytes(TotalBytes) : "—";
 
-        public long DownloadedBytes { get => _DownloadedBytes; set { if (_DownloadedBytes == value) return; _DownloadedBytes = value; OnPropertyChanged(); OnPropertyChanged(nameof(FileSizeDisplayText)); } }
+        public long DownloadedBytes { get => _DownloadedBytes; set { if (_DownloadedBytes == value) return; _DownloadedBytes = value; OnPropertyChanged(); OnPropertyChanged(nameof(FileSizeDisplayText)); OnPropertyChanged(nameof(DownloadedSizeText)); } }
         private long _DownloadedBytes;
+        public string DownloadedSizeText => FormatBytes(DownloadedBytes);
 
         public string SpeedText { get => _SpeedText; set { if (_SpeedText == value) return; _SpeedText = value; OnPropertyChanged(); } }
         private string _SpeedText = string.Empty;
