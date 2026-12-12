@@ -4,6 +4,7 @@ using ColorVision.Common.MVVM;
 using ColorVision.Database;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Results;
 using ColorVision.ImageEditor.Draw;
 using log4net;
@@ -29,6 +30,14 @@ namespace ColorVision.Engine.Templates.Jsons.MTF2
         public int w { get; set; }
         public int h { get; set; }
         public int id { get; set; } // 新增 id 字段
+
+        // MTF 的 x、y 是左上角，矩形 POI 使用中心点。奇数边长需要保留半像素。
+        internal PoiPoint ToPoiPoint() => new()
+        {
+            Name = name, Id = id, PointType = PoiShape.Rect,
+            PixX = x + w / 2d, PixY = y + h / 2d,
+            PixWidth = w, PixHeight = h,
+        };
     }
 
     // 对应 resultChild.childRects
@@ -166,27 +175,80 @@ namespace ColorVision.Engine.Templates.Jsons.MTF2
             if (detail?.MTFResult is { } data && HasExportData(data))
             {
                 result.ViewResults = new ObservableCollection<IViewResult> { detail };
-                if (GetFlatItems(data) is { Count: > 0 } items)
+                if (GetFlatItems(data) is { Count: > 0 } items && items.TrueForAll(IsPoiRectangle))
                     result.ContextMenu.Items.Add(new MenuItem { Header = Properties.Resources.CreateToPOI, Command = new RelayCommand(_ => ExportToPoi(result, items)) });
             }
             if (!result.ContextMenu.Items.OfType<MenuItem>().Any(item => ReferenceEquals(item.Tag, DebugMenuTag)))
                 result.ContextMenu.Items.Add(new MenuItem { Header = Properties.Resources.Debug, Tag = DebugMenuTag, Command = new RelayCommand(_ => DisplayAlgorithmManager.GetInstance().SetType(new DisplayAlgorithmParam { Type = typeof(AlgorithmMTF2), ImageFilePath = result.FilePath })) });
         }
 
-        private static void ExportToPoi(ViewResultAlg result, IEnumerable<MTFItem> items)
+        internal static ObservableCollection<PoiPoint> CreatePoiPoints(IEnumerable<MTFItem> items)
+        {
+            var points = new ObservableCollection<PoiPoint>(items.Select(item => item.ToPoiPoint()));
+            // Reserve original names first so a child cannot take a later measurement's name.
+            var reserved = points.Select(point => point.Name).ToHashSet(StringComparer.Ordinal);
+            foreach (var group in points.GroupBy(point => point.Name, StringComparer.Ordinal))
+            {
+                if (string.IsNullOrWhiteSpace(group.Key) || group.Count() == 1) continue;
+                // Older results can omit the child ID on every rectangle.
+                var nextSuffix = new Dictionary<int, int>();
+                foreach (PoiPoint point in group)
+                    point.Name = ReserveChildName(group.Key, point.Id, reserved, nextSuffix);
+            }
+            return points;
+        }
+
+        private static string ReserveChildName(string name, int id, HashSet<string> reserved, Dictionary<int, int> nextSuffix)
+        {
+            const int MaxLength = 255; // PoiDetailModel.Name
+            for (int index = nextSuffix.GetValueOrDefault(id); ; index++)
+            {
+                string suffix = index == 0 ? FormattableString.Invariant($"_{id}") : FormattableString.Invariant($"_{id}_{index}");
+                int length = Math.Min(name.Length, MaxLength - suffix.Length);
+                if (char.IsHighSurrogate(name[length - 1])) length--;
+                string candidate = string.Concat(name.AsSpan(0, length), suffix);
+                if (!reserved.Add(candidate)) continue;
+                nextSuffix[id] = index + 1;
+                return candidate;
+            }
+        }
+
+        private static bool IsPoiRectangle(MTFItem item) => item.x >= 0 && item.y >= 0 && item.w > 0 && item.h > 0
+            && item.x <= int.MaxValue - item.w && item.y <= int.MaxValue - item.h;
+
+        internal static PoiParam CreatePoiTemplate(ViewResultAlg result, IReadOnlyList<MTFItem> items)
+        {
+            // A malformed measurement is still part of the historical CSV.
+            // Do not turn a partial set of rectangles into a new template.
+            if (items.Count == 0 || !items.All(IsPoiRectangle))
+                throw new InvalidDataException("MTF 测量框缺失或超出有效范围，无法创建 POI 模板。");
+            var points = new PoiParam { PoiPoints = CreatePoiPoints(items) };
+            points.PoiConfig.BackgroundFilePath = result.FilePath;
+            // The editor uses the image size when it can open the original.
+            // Batch metadata may describe another exposure. Its fallback
+            // canvas must still contain the boxes or saving drops them.
+            if (File.Exists(result.FilePath) || result.AlgResultMasterModel?.DatabaseEndpoint == null
+                || !AlgorithmResultImageDimensions.TryRecoverFromMeasureResults(result, out int width, out int height))
+            {
+                width = 300;
+                height = 400;
+            }
+            foreach (var item in items)
+            {
+                width = Math.Max(width, item.x + item.w);
+                height = Math.Max(height, item.y + item.h);
+            }
+            points.Width = width;
+            points.Height = height;
+            return points;
+        }
+
+        private static void ExportToPoi(ViewResultAlg result, IReadOnlyList<MTFItem> items)
         {
             int previousCount = TemplatePoi.Params.Count;
             var template = new TemplatePoi();
-            var points = new PoiParam { Name = template.NewCreateFileName("poi"), Height = 400, Width = 300 };
-            points.PoiConfig.BackgroundFilePath = result.FilePath;
-            foreach (var item in items)
-            {
-                points.PoiPoints.Add(new PoiPoint
-                {
-                    Name = item.name, PixX = item.x, PixY = item.y, PixHeight = item.w, PixWidth = item.h,
-                    PointType = PoiShape.Rect, Id = item.id,
-                });
-            }
+            var points = CreatePoiTemplate(result, items);
+            points.Name = template.NewCreateFileName("poi");
             template.ImportTemp = points;
             template.OpenCreate();
             if (TemplatePoi.Params.Count == previousCount + 1)
