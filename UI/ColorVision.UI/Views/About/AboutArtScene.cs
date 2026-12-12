@@ -31,6 +31,7 @@ public sealed class AboutArtScene : FrameworkElement
     private TimeSpan _lastFrame = TimeSpan.MinValue;
     private Vector _pointer;
     private Vector _targetPointer;
+    private Point? _pointerPosition;
 
     public static readonly DependencyProperty IsDarkProperty = DependencyProperty.Register(
         nameof(IsDark), typeof(bool), typeof(AboutArtScene), new PropertyMetadata(true, OnPaletteChanged));
@@ -58,7 +59,6 @@ public sealed class AboutArtScene : FrameworkElement
     {
         Focusable = false;
         IsHitTestVisible = false;
-        BuildModel();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         IsVisibleChanged += OnVisibilityChanged;
@@ -66,10 +66,16 @@ public sealed class AboutArtScene : FrameworkElement
 
     public void TrackPointer(Point? point)
     {
+        if (Artwork == AboutArtwork.Vision && IsLoaded && IsVisible && MotionEnabled && !SystemParameters.HighContrast)
+        {
+            _pointerPosition = point;
+            // A manual inspection still works with Windows animations disabled or software rendering.
+            if (!_rendering) InvalidateVisual();
+        }
         if (!_rendering) return;
-        _targetPointer = point.HasValue
-            ? new Vector(Math.Clamp((point.Value.X - 440) / 440, -1, 1), Math.Clamp((point.Value.Y - 250) / 250, -1, 1))
-            : new Vector();
+        if (point is not Point p) _targetPointer = default;
+        else if (Artwork == AboutArtwork.Vision) _targetPointer = VisionImageStudy.GazeAt(p);
+        else _targetPointer = new Vector(Math.Clamp((p.X - 440) / 440, -1, 1), Math.Clamp((p.Y - 250) / 250, -1, 1));
     }
 
     private static void OnPaletteChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -90,6 +96,8 @@ public sealed class AboutArtScene : FrameworkElement
             _observing = true;
         }
         BuildPalette();
+        // Loaded can run after the first render. Static scenes won't get an animation tick.
+        InvalidateVisual();
         UpdateMotion();
     }
 
@@ -134,6 +142,11 @@ public sealed class AboutArtScene : FrameworkElement
         if (_rendering) CompositionTarget.Rendering -= OnFrame;
         _rendering = false;
         _clock.Stop();
+        if (_pointerPosition != null)
+        {
+            _pointerPosition = null;
+            InvalidateVisual();
+        }
         _targetPointer = new Vector();
     }
 
@@ -149,6 +162,7 @@ public sealed class AboutArtScene : FrameworkElement
 
     private void BuildModel()
     {
+        if (Artwork != AboutArtwork.Spectrum) return;
         for (int u = 0; u < Meridians; u++)
         {
             _order[u] = u;
@@ -174,7 +188,7 @@ public sealed class AboutArtScene : FrameworkElement
         bool dark = IsDark;
         if (Artwork == AboutArtwork.Vision)
         {
-            _vision = SystemParameters.HighContrast ? null : new VisionImageStudy(dark);
+            _vision = SystemParameters.HighContrast ? null : new VisionImageStudy(dark, _vision?.Iris ?? VisionIris.Create());
             return;
         }
         _vision = null;
@@ -232,7 +246,7 @@ public sealed class AboutArtScene : FrameworkElement
         if (ActualWidth <= 0 || ActualHeight <= 0 || SystemParameters.HighContrast) return;
         if (Artwork == AboutArtwork.Vision)
         {
-            _vision?.Draw(dc, _clock.Elapsed.TotalSeconds, _pointer, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            _vision?.Draw(dc, _clock.Elapsed.TotalSeconds, _pointer, _pointerPosition, VisualTreeHelper.GetDpi(this).PixelsPerDip);
             return;
         }
         dc.DrawDrawing(_backdrop);

@@ -81,11 +81,11 @@ public partial class AboutMsgWindow : Window
         bool highContrast = SystemParameters.HighContrast;
         Resources["About.Brand"] = highContrast ? SystemColors.WindowTextBrush : _brandBrush;
         void SetBrush(string key, string value) => Resources[key] = FreezeBrush((Color)ColorConverter.ConvertFromString(value));
-        SetBrush("About.Ink", dark ? "#EDF3FF" : "#202C45");
-        SetBrush("About.Muted", dark ? "#99A9C0" : "#5B6C87");
-        SetBrush("About.Faint", dark ? "#788AA5" : "#6B7C92");
+        SetBrush("About.Ink", dark ? "#EDF3FF" : "#101D33");
+        SetBrush("About.Muted", dark ? "#99A9C0" : "#475A73");
+        SetBrush("About.Faint", dark ? "#788AA5" : "#5F7186");
         SetBrush("About.Line", dark ? "#424D6687" : "#35516B8E");
-        SetBrush("About.Surface", dark ? "#FF0B1019" : "#FFF4F5F7");
+        SetBrush("About.Surface", dark ? "#FF050A14" : "#FFF8FAFC");
         SetBrush("About.Hover", dark ? "#246794CD" : "#1853678F");
         Background = (Brush)Resources["About.Surface"];
         if (highContrast)

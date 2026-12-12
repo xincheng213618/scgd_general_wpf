@@ -3,18 +3,18 @@ knowledge_id: "ui.about-exhibition"
 knowledge_type: "topic"
 status: "current"
 summary: "主程序的图像、色彩与测量展示，以及 Spectrum 的光谱关于页：独立品牌和版本、中英文与繁体资源、不透明深浅配色、原生圆角对齐与关闭释放约束。"
-aliases: ["关于页面", "关于窗口", "炫技界面", "光谱之间", "关于窗口黑边", "关于页中英文", "AboutMsg", "AboutMsgWindow", "AboutArtScene", "AboutArtwork", "AboutWindowChrome", "AboutText", "AboutResources", "VisionImageStudy", "SpectrumAboutWindow", "光谱粒子", "NOCTURNE", "OPALINE"]
-code_paths: ["ColorVision/AboutMsg.xaml", "ColorVision/AboutMsg.xaml.cs", "UI/ColorVision.UI/Views/About/AboutArtScene.cs", "UI/ColorVision.UI/Views/About/VisionImageStudy.cs", "UI/ColorVision.UI/Views/About/AboutWindowChrome.cs", "UI/ColorVision.UI/Views/About/AboutText.cs", "UI/ColorVision.UI/Views/About/AboutResources.resx", "UI/ColorVision.UI/Views/About/AboutResources.en.resx", "UI/ColorVision.UI/Views/About/AboutResources.zh-Hant.resx", "Plugins/Spectrum/Help/SpectrumAboutWindow.xaml", "Plugins/Spectrum/Help/SpectrumAboutWindow.xaml.cs"]
+aliases: ["关于页面", "关于窗口", "炫技界面", "光谱之间", "关于窗口黑边", "关于页中英文", "AboutMsg", "AboutMsgWindow", "AboutArtScene", "AboutArtwork", "AboutWindowChrome", "AboutText", "AboutResources", "VisionImageStudy", "VisionIris", "虹膜取色", "SpectrumAboutWindow", "光谱粒子", "NOCTURNE", "OPALINE"]
+code_paths: ["ColorVision/AboutMsg.xaml", "ColorVision/AboutMsg.xaml.cs", "UI/ColorVision.UI/Views/About/AboutArtScene.cs", "UI/ColorVision.UI/Views/About/VisionImageStudy.cs", "UI/ColorVision.UI/Views/About/VisionIris.cs", "UI/ColorVision.UI/Views/About/AboutWindowChrome.cs", "UI/ColorVision.UI/Views/About/AboutText.cs", "UI/ColorVision.UI/Views/About/AboutResources.resx", "UI/ColorVision.UI/Views/About/AboutResources.en.resx", "UI/ColorVision.UI/Views/About/AboutResources.zh-Hant.resx", "Plugins/Spectrum/Help/SpectrumAboutWindow.xaml", "Plugins/Spectrum/Help/SpectrumAboutWindow.xaml.cs"]
 related: ["ui.themes", "ui.hotkeys", "plugins.spectrum"]
 ---
 
 # 关于窗口：视觉展示与光谱展示
 
-主程序 **帮助 → 关于** 通过 `AboutMsgExport` 打开 `AboutMsgWindow`。左侧突出文字品牌 **ColorVision**；简体中文显示“光电视觉检测平台”和“让视觉，成为判断。”，英文显示“OPTICAL VISION INSPECTION”和“Turn vision into insight.”。右侧将同一幅程序生成的光学图像分成色彩图、像素采样与轮廓测量三个平面，用 ROI、尺寸辅助线和少量流程连线表达图像、色彩、测量、流程之间的关系。主窗口下沿以手写字体 **Xin** 署名，无前缀、中文姓名或悬停提示。
+主程序 **帮助 → 关于** 通过 `AboutMsgExport` 打开 `AboutMsgWindow`。左侧突出文字品牌 **ColorVision**；简体中文显示“光电视觉检测平台”和“让视觉，成为判断。”，英文显示“OPTICAL VISION INSPECTION”和“Turn vision into insight.”。右侧的彩色虹膜叠加九叶光圈、镜片反光、取景框和测量刻度。将鼠标移到虹膜的彩色区域，会出现五倍放大镜、色块和十六进制 RGB 色值。取色来自放大镜中心对应的程序生成像素，不含镜面反光与测量标记。移开后隐藏放大镜。主窗口下沿以手写字体 **Xin** 署名，无前缀、中文姓名或悬停提示。
 
 Spectrum 窗口的 **帮助 → 关于 Spectrum** 通过仅面向 `Spectrum` 的 `MenuSpectrumAbout` 打开 `SpectrumAboutWindow`，采用扭转光谱环和波长装饰。两者都是由各自活动窗口拥有的模态展示页，不提供业务操作或显示底部进度条式彩线。
 
-关于页的四个展示类与三份语言资源由 `UI/ColorVision.UI/Views/About` 维护单份源码；主程序与 Spectrum 都直接使用 `ColorVision.UI` 中的 `ColorVision.UI.Views.About` 类型，因此 Spectrum 的 manifest `requires` 不低于包含这些类型的宿主版本。
+关于页的展示类与三份语言资源由 `UI/ColorVision.UI/Views/About` 维护单份源码；主程序与 Spectrum 都直接使用 `ColorVision.UI` 中的 `ColorVision.UI.Views.About` 类型，因此 Spectrum 的 manifest `requires` 不低于包含这些类型的宿主版本。
 
 页面分别读取 `ColorVision` / `Spectrum` 自身的程序集版本和文件本地修改日期，并显示 .NET 运行时和进程位数。构建日期是文件时间，不是可追溯构建标识。主程序保留文字品牌署名，不显示软件图标、CPU/GPU 型号或硬件 ID，也不在打开时查询硬件；Spectrum 展示页同样不连接设备或加载标定。
 
@@ -36,11 +36,11 @@ XAML 通过 `x:Static` 在窗口构造时取值，不订阅额外的即时语言
 
 ## 渲染和资源生命周期
 
-公共 `UI/ColorVision.UI/Views/About/AboutArtScene.cs` 管理两种作品的配色、鼠标缓动和动画生命周期。`AboutArtwork.Vision` 委托内部 `VisionImageStudy` 绘制同源图像的三个平面，保持图像可辨认的轻微视差；`AboutArtwork.Spectrum` 使用扭转环面的采样点，经过透视投影与深度排序后绘制线框、漂浮粒子和游走高光。
+公共 `UI/ColorVision.UI/Views/About/AboutArtScene.cs` 管理两种作品的配色、鼠标缓动和动画生命周期。`AboutArtwork.Vision` 使用 `VisionIris` 在极坐标下生成虹膜纹理，`VisionImageStudy` 绘制光圈、反光与采样点，视差跟随指针，取色时纹理停稳。切换局部配色复用同一张纹理。`AboutArtwork.Spectrum` 使用扭转环面的采样点，经过透视投影与深度排序后绘制线框、漂浮粒子和游走高光。
 
 绘制通过 WPF `DrawingContext` 完成，不依赖主程序、Engine、真实图像文档或设备，使 Spectrum 独立包也能使用。图像与装饰由程序生成，没有外部图片、视频、着色器文件或新增运行依赖；可复用的背景绘图与画刷冻结并缓存。
 
-`CompositionTarget.Rendering` 的重绘请求上限为 30 帧/秒，不保证每台机器达到该帧率。失焦、隐藏、卸载、禁用系统客户端动画、系统高对比度或软件渲染层级 0 时停止持续重绘。高对比度使用系统文字/背景色并隐藏装饰场景。
+`CompositionTarget.Rendering` 的重绘请求上限为 30 帧/秒，不保证每台机器达到该帧率。失焦、隐藏、卸载、禁用系统客户端动画、系统高对比度或软件渲染层级 0 时停止持续重绘。禁用动画或使用软件渲染时，静态首帧仍显示完整作品，主程序窗口响应指针移动按需取色。高对比度使用系统文字/背景色并隐藏装饰场景和放大镜。
 
 窗口关闭时解除主题和系统设置订阅；场景卸载时解除合成、系统设置和渲染层级事件，停止计时。主题订阅保存最初的发布者，关闭不从可能被替换的 `ThemeManager.Current` 解绑。
 
@@ -48,4 +48,4 @@ XAML 通过 `x:Static` 在窗口构造时取值，不订阅额外的即时语言
 
 视觉验收覆盖简体、繁体、英文与非中文界面文化，核对产品名称、窗口标题和程序集版本；本地配色切换不应修改全局主题，关闭重开后应采用应用当前主题。
 
-同时检查深浅配色、鼠标视差、窗口拖动、暂停与恢复、关闭后订阅释放，以及不同 DPI 下原生圆角与内部构图的一致性。资源与源码检查不能证明实际帧率或场景回收。
+同时检查深浅配色、鼠标视差、静态首帧、虹膜取色与移出、窗口拖动、暂停与恢复、关闭后订阅释放，以及不同 DPI 下原生圆角与内部构图的一致性。资源与源码检查不能证明实际帧率或场景回收。

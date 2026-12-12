@@ -6,7 +6,7 @@
                  ResizeMode="NoResize"
                  ShowInTaskbar="False" WindowStyle="None"
                  Title="{x:Static art:AboutText.MainAboutTitle}"
-                 UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+                 UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal">
     <Window.Template>
         <ControlTemplate TargetType="{x:Type Window}">
             <Border Background="{TemplateBinding Background}">
@@ -21,8 +21,11 @@
         <SolidColorBrush x:Key="About.Line" Color="#334C607F" />
         <SolidColorBrush x:Key="About.Surface" Color="#FF080D19" />
         <SolidColorBrush x:Key="About.Hover" Color="#186794CD" />
-        <LinearGradientBrush x:Key="About.Brand" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Offset="0" Color="#59BFCB" /><GradientStop Offset="0.48" Color="#789BE2" /><GradientStop Offset="1" Color="#C891B2" />
+        <LinearGradientBrush x:Key="About.Brand" StartPoint="0,0.32" EndPoint="1,0.7">
+            <GradientStop Offset="0" Color="#00B7B9" />
+            <GradientStop Offset="0.36" Color="#188AF4" />
+            <GradientStop Offset="0.66" Color="#7764ED" />
+            <GradientStop Offset="1" Color="#ED5392" />
         </LinearGradientBrush>
         <Style TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource About.Ink}" />
@@ -69,9 +72,7 @@
     <Viewbox Stretch="Uniform">
         <Grid x:Name="Exhibition" Width="880" Height="530" Background="{DynamicResource About.Surface}" MouseMove="Exhibition_MouseMove" MouseLeave="Exhibition_MouseLeave">
             <Grid.Clip><RectangleGeometry Rect="0,0,880,530" RadiusX="16" RadiusY="16" /></Grid.Clip>
-            <art:AboutArtScene Artwork="Vision" x:Name="SpectralScene" IsHitTestVisible="False">
-                <art:AboutArtScene.RenderTransform><TranslateTransform Y="-24" /></art:AboutArtScene.RenderTransform>
-            </art:AboutArtScene>
+            <art:AboutArtScene Artwork="Vision" x:Name="SpectralScene" IsHitTestVisible="False" />
             <Border Margin="0.5" BorderThickness="1" CornerRadius="16" IsHitTestVisible="False">
                 <Border.BorderBrush>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -82,9 +83,9 @@
                     </LinearGradientBrush>
                 </Border.BorderBrush>
             </Border>
-            <Grid Margin="38,24,28,0" Height="36" VerticalAlignment="Top">
+            <Grid Margin="46,22,24,0" Height="36" VerticalAlignment="Top">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="A B O U T" FontSize="10" Foreground="{DynamicResource About.Muted}" />
+                    <TextBlock Text="A B O U T" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource About.Muted}" />
                     <Border Width="1" Height="10" Margin="15,0" Background="{DynamicResource About.Line}" />
                     <TextBlock Text="{x:Static art:AboutText.AboutCaption}" FontSize="10" Foreground="{DynamicResource About.Muted}" />
                 </StackPanel>
@@ -100,26 +101,26 @@
                     </Button>
                 </StackPanel>
             </Grid>
-            <StackPanel x:Name="IdentityPanel" Width="294" Margin="44,143,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
-                <TextBlock FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="43" FontWeight="Normal">
+            <StackPanel x:Name="IdentityPanel" Width="340" Margin="43,140,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
+                <TextBlock FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="54" FontWeight="SemiBold">
                     <Run Text="Color" Foreground="{DynamicResource About.Brand}" /><Run Text="Vision" />
                 </TextBlock>
-                <TextBlock x:Name="DescriptorLabel" Margin="2,9,0,0" Text="{x:Static art:AboutText.VisionDescriptor}" FontSize="11" Foreground="{DynamicResource About.Muted}" />
-                <TextBlock x:Name="HeadlineLabel" Margin="0,26,0,0" Text="{x:Static art:AboutText.VisionHeadline}" FontSize="22" FontWeight="Light" />
-                <TextBlock Margin="2,10,0,0" Text="{x:Static art:AboutText.VisionSubline}" Style="{StaticResource About.Micro}" FontSize="8.5" />
-                <TextBlock x:Name="CapabilitiesLabel" Margin="2,26,0,0" Text="{x:Static art:AboutText.VisionCapabilities}" FontSize="10" Foreground="{DynamicResource About.Muted}" />
+                <TextBlock x:Name="DescriptorLabel" Margin="3,5,0,0" Text="{x:Static art:AboutText.VisionDescriptor}" FontSize="12" Foreground="{DynamicResource About.Muted}" />
+                <TextBlock x:Name="HeadlineLabel" Margin="1,30,0,0" Text="{x:Static art:AboutText.VisionHeadline}" FontSize="23" FontWeight="Light" />
+                <TextBlock Margin="3,8,0,0" Text="{x:Static art:AboutText.VisionSubline}" Style="{StaticResource About.Micro}" FontSize="10" />
+                <TextBlock x:Name="CapabilitiesLabel" Margin="3,25,0,0" Text="{x:Static art:AboutText.VisionCapabilities}" FontSize="11" Foreground="{DynamicResource About.Muted}" />
             </StackPanel>
-            <Grid Margin="44,0,40,54" VerticalAlignment="Bottom">
+            <Grid Margin="46,0,38,43" VerticalAlignment="Bottom">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <TextBlock Text="Xin" FontFamily="Segoe Script, Segoe UI" FontStyle="Italic" FontSize="16" Foreground="{DynamicResource About.Muted}" VerticalAlignment="Bottom" />
+                <TextBlock Text="Xin" FontFamily="Segoe Script, Segoe UI" FontStyle="Italic" FontSize="17" Foreground="{DynamicResource About.Muted}" VerticalAlignment="Bottom" />
                 <StackPanel Grid.Column="1" VerticalAlignment="Bottom" Margin="24,0,0,0">
-                    <TextBlock x:Name="VersionLabel" Text="1.4.14.23" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="25" FontWeight="Light" HorizontalAlignment="Right" />
-                    <TextBlock x:Name="BuildLabel" Margin="0,8,0,0" Text="BUILD 2026.09.08 / X64" Style="{StaticResource About.Micro}" FontSize="9" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="VersionLabel" Text="1.4.14.23" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="23" FontWeight="Light" HorizontalAlignment="Right" />
+                    <TextBlock x:Name="BuildLabel" Margin="0,4,0,0" Text="BUILD 2026.09.08 / X64" Style="{StaticResource About.Micro}" HorizontalAlignment="Right" />
                 </StackPanel>
             </Grid>
-            <Grid Margin="40,0,40,20" VerticalAlignment="Bottom">
-                <TextBlock x:Name="CopyrightLabel" Text="© 2023–2026 ColorVision" FontSize="9" Foreground="{DynamicResource About.Faint}" />
-                <TextBlock x:Name="RuntimeLabel" HorizontalAlignment="Right" Text=".NET 10 / 64-BIT" Style="{StaticResource About.Micro}" FontSize="9" Foreground="{DynamicResource About.Faint}" />
+            <Grid Margin="46,0,38,24" VerticalAlignment="Bottom">
+                <TextBlock x:Name="CopyrightLabel" Text="© 2023–2026 ColorVision" FontSize="10" Foreground="{DynamicResource About.Faint}" />
+                <TextBlock x:Name="RuntimeLabel" HorizontalAlignment="Right" Text=".NET 10 / 64-BIT" Style="{StaticResource About.Micro}" Foreground="{DynamicResource About.Faint}" />
             </Grid>
         </Grid>
     </Viewbox>
