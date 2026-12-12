@@ -38,6 +38,10 @@ namespace ProjectARVRPro
         [DisplayName("Black")]
         public BlackTestResult BlackTestResult { get; set; }
 
+        /// <summary>按画面输出的黑场点位和可选 FOFO 对比度。</summary>
+        [DisplayName("黑场测试")]
+        public Dictionary<string, BlackTestResult> BlackTestResults { get; set; } = new Dictionary<string, BlackTestResult>();
+
         /// <summary>Demura W128 源文件的文件名和文本内容。</summary>
         [DisplayName("Demura")]
         public Dictionary<string, DemuraTestResult> DemuraTestResults { get; set; } = new Dictionary<string, DemuraTestResult>();

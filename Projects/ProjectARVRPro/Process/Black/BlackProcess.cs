@@ -5,6 +5,7 @@ using ColorVision.Engine.Media;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using ProjectARVRPro.Process.KeyedResults;
 using System.Globalization;
 using System.IO;
 
@@ -17,7 +18,9 @@ namespace ProjectARVRPro.Process.Black
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
                 return Task.FromResult(false);
 
-            var white = ctx.ObjectiveTestResult.W255TestResult;
+            string outputKey = Config.GetOutputKey();
+            var objective = ctx.ObjectiveTestResult;
+            var white = objective.W255TestResult;
             var testResult = new BlackViewTestResult();
             try
             {
@@ -79,16 +82,19 @@ namespace ProjectARVRPro.Process.Black
                 }
 
                 string snapshot = JsonConvert.SerializeObject(testResult);
-                ctx.ObjectiveTestResult.BlackTestResult = JsonConvert.DeserializeObject<BlackTestResult>(snapshot)
+                var objectiveResult = JsonConvert.DeserializeObject<BlackTestResult>(snapshot)
                     ?? throw new JsonSerializationException("无法生成黑场测量结果。");
+                KeyedTestResultDictionary.Set(objective.BlackTestResults ??= new(), outputKey, objectiveResult);
+                if (KeyedTestResultDictionary.IsKey(outputKey, BlackProcessConfig.DefaultKey))
+                    objective.BlackTestResult = objectiveResult;
                 ctx.Result.ViewResultJson = snapshot;
                 return Task.FromResult(true);
             }
             catch (Exception error)
             {
-                string message = $"黑场解析失败：{error.Message}";
+                string message = $"黑场解析失败 [{outputKey}]：{error.Message}";
                 ctx.Log.Error(message, error);
-                Reject(ctx, message);
+                Reject(ctx, outputKey, message);
                 return Task.FromResult(false);
             }
         }
@@ -96,17 +102,23 @@ namespace ProjectARVRPro.Process.Black
         public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
         {
             if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
-                Reject(ctx, string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "黑场流程未成功完成。" : ctx.Result.Msg);
+                Reject(ctx, Config.GetOutputKey(), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "黑场流程未成功完成。" : ctx.Result.Msg);
             return Task.FromResult(false);
         }
 
-        private static void Reject(IProcessExecutionContext ctx, string message)
+        private static void Reject(IProcessExecutionContext ctx, string outputKey, string message)
         {
             ctx.Result.Result = false;
             ctx.Result.Msg = message;
             ctx.Result.ViewResultJson = string.Empty;
-            ctx.ObjectiveTestResult.TotalResult = false;
-            ctx.ObjectiveTestResult.BlackTestResult = null!;
+            var objective = ctx.ObjectiveTestResult;
+            objective.TotalResult = false;
+            if (KeyedTestResultDictionary.IsKey(outputKey, BlackProcessConfig.DefaultKey))
+                objective.BlackTestResult = null!;
+            var results = objective.BlackTestResults;
+            if (results == null) return;
+            foreach (string key in results.Keys.Where(key => KeyedTestResultDictionary.IsKey(key, outputKey)).ToArray())
+                results.Remove(key);
         }
 
         private double ReadCenterLuminance(List<PoiResultCIExyuvData> points)
@@ -158,7 +170,7 @@ namespace ProjectARVRPro.Process.Black
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
-            GetObjectiveCsvRows<BlackTestResult>(result, "Black");
+            GetObjectiveCsvRows<BlackTestResult>(result, Config.GetOutputKey());
 
         public override void Render(IProcessExecutionContext ctx)
         {
@@ -176,10 +188,8 @@ namespace ProjectARVRPro.Process.Black
 
         public override void GenText(IProcessExecutionContext ctx, System.Windows.Documents.Paragraph paragraph, System.Windows.Media.Brush foreground, double fontSize)
         {
-            var result = ctx.Result;
-            string outtext = string.Empty;
-
-            outtext += $"黑画面" + Environment.NewLine;
+            string outputKey = Config.GetOutputKey();
+            string outtext = (outputKey == BlackProcessConfig.DefaultKey ? "黑画面" : $"黑画面 ({outputKey})") + Environment.NewLine;
             if (string.IsNullOrWhiteSpace(ctx.Result.ViewResultJson)) return;
             BlackViewTestResult testResult = JsonConvert.DeserializeObject<BlackViewTestResult>(ctx.Result.ViewResultJson);
             if (testResult == null) return;

@@ -298,7 +298,17 @@ AOI 使用本地 Flow 的「外部切图」节点（右键添加节点 → Proje
 | `MsgID=""` | 最终结果不回显原始请求 MsgID；按当前连接会话与确认的 SN 关联 |
 | 断线或发送失败 | 界面/本地记录可能已经产生，客户端收不到并不代表没有测试；没有重连后自动补发的保证 |
 
-`UseLegacyARVROutput=false` 时，Data 为 `ObjectiveTestResult`。亮色度、视场角和棋盘格等键化集合分别位于 `LuminanceChromaticityTestResults`、`FieldOfViewTestResults`、`ChessboardTestResults`；Key 来自流程配置，应枚举实际值。对应默认 Key 还可能写入 `W255TestResult`、`W51TestResult`、`ChessboardTestResult` 兼容字段。同一集合的同 Key 后写覆盖前值，独立测试项应使用可区分的 Key。
+`UseLegacyARVROutput=false` 时，Data 为 `ObjectiveTestResult`。接收端应枚举各结果字典的实际画面 Key，再按测试项属性读取 `Value`。同一字典的同 Key 后写覆盖前值。旧报文没有对应字典项时再读取兼容字段，避免重复计入。
+
+| 流程 | 默认画面路径（相对于 Data） | 兼容字段 |
+| --- | --- | --- |
+| White 51 | `FieldOfViewTestResults["W51"]` | `W51TestResult` |
+| 视场角 | `FieldOfViewTestResults["White"]` | `W51TestResult` |
+| 黑画面 | `BlackTestResults["Black"]` | `BlackTestResult` |
+| 亮色度 | `LuminanceChromaticityTestResults["White"]` | `W255TestResult` |
+| 棋盘格（按 Key） | `ChessboardTestResults["Chessboard"]` | `ChessboardTestResult` |
+
+White 51 和视场角均以默认 Key 执行时，字典保留两份结果，兼容字段取后写入的一份。White 51 显式配置为 `White` 也会更新兼容字段。其他自定义画面从字典读取。黑场每项包含 `PoixyuvDatas` 和可空的 `FOFOContrast`，未测得对比度时不能按零处理。没有黑场结果时可省略 `BlackTestResults`。
 
 按 Key 亮色度结果可包含 `AverageLuminance`、`MaximumLuminance` 和 `MinimumLuminance`，单位为 nit。`White` 同步到嵌套结果中的 `W255TestResult`。
 

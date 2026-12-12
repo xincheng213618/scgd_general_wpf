@@ -1,6 +1,7 @@
 #pragma warning disable CS0168
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.KeyedResults;
+using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.OpticCenter;
 using System.Collections;
 using System.ComponentModel;
@@ -150,6 +151,7 @@ namespace ProjectARVRPro
                     prop.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.BlackTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.StrayLightTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
@@ -161,7 +163,10 @@ namespace ProjectARVRPro
                     continue;
 
                 if (prop.Name == nameof(ObjectiveTestResult.W51TestResult) &&
-                    KeyedTestResultDictionary.TryGetValue(results.FieldOfViewTestResults, "White", out _))
+                    FieldOfViewCompatibility.FindKeyedWhite(results) != null)
+                    continue;
+
+                if (prop.Name == nameof(ObjectiveTestResult.BlackTestResult) && results.HasKeyedBlackResult())
                     continue;
 
                 if (prop.Name == nameof(ObjectiveTestResult.ChessboardTestResult) &&
@@ -220,6 +225,7 @@ namespace ProjectARVRPro
             CollectRowsFromKeyedResults(results.LuminanceChromaticityTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.LuminanceChromaticityYWTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.FieldOfViewTestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.BlackTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.RingGhostTestResults, rows, useUniformityDisplayUnits);
             if (results.StrayLightTestResults != null)
             {

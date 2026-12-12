@@ -41,9 +41,11 @@ public class W51TestResult : ViewModelBase
 
 | 类型 | 顶层字段 | 说明 |
 | --- | --- | --- |
-| 键化结果 | `FieldOfViewTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 是流程配置的输出名称，例如 `White`、`YW`、`Chessboard`、`MTFH07`、`MTFV07` 或客户自定义名称；客户端不能把 Key 集合写死。YW 结果内分别保存 12X7、8X7 两组 POI，以及各组平均亮度、亮度均匀性和色度均匀性。 |
+| 键化结果 | `BlackTestResults`、`FieldOfViewTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 是流程配置的输出名称，应枚举实际返回的画面。YW 结果内分别保存 12X7、8X7 两组 POI，以及各组平均亮度、亮度均匀性和色度均匀性。 |
 | 动态结果 | `DynamicTestResults`、`DynamicPoixyuvDatas`、`DynamicScreenDefectResults`、`DynamicRgbCrossResults` | 分别承载动态 `ObjectiveTestItem`、POI 光色数据、屏幕缺陷汇总/缺陷框，以及十字 RGB 边缘和 G 基准通道对比结果。 |
-| 固定与兼容结果 | `W51TestResult`、`W255TestResult`、`BlackTestResult`、`ChessboardTestResult`、`MTFHVTestResult`、`MTFHV048TestResults`、`MTFHV058TestResults`、`DistortionTestResult`、`OpticCenterTestResult` | `FieldOfViewTestResults["White"]` 和 `LuminanceChromaticityTestResults["White"]` 会同时保留 W51/W255 兼容字段。 |
+| 固定与兼容结果 | `W51TestResult`、`W255TestResult`、`BlackTestResult`、`ChessboardTestResult`、`MTFHVTestResult`、`MTFHV048TestResults`、`MTFHV058TestResults`、`DistortionTestResult`、`OpticCenterTestResult` | 默认画面保留兼容字段。只返回旧字段的历史报文仍可解析。 |
+
+W51 和视场角流程默认分别写入 `FieldOfViewTestResults["W51"]` 和 `FieldOfViewTestResults["White"]`。两者都能更新 `W51TestResult`，多画面时应按 Key 取值。黑场默认写入 `BlackTestResults["Black"]` 和 `BlackTestResult`。每个黑场包含 `PoixyuvDatas`，未计算对比度时 `FOFOContrast` 可为空。结果表与 CSV 只展开一次兼容副本，原始 JSON 保留全部字段。
 
 `LuminanceChromaticityTestResults[实际配置 Key].ColorCenterRmsToD65` 和 `W255TestResult.ColorCenterRmsToD65` 表示有效 POI 相对 D65 的均方根色度距离，与 `ColorUniformity` 是两个独立测试项。亮色度 Key 为 `White` 时，该指标也同步到 W255 兼容结果。当前服务端为兼容历史数据，`ColorUniformity.Name` 可能返回历史拼写 `Conlor_Uniformity(Δu'v'max)`；对接程序应按 JSON 属性 `ColorUniformity` 取值，不要把内部 `Name` 字符串当成固定键。`ChessboardTestResult` 当前包含 `ChessboardContrast` 和 `AverageBlackLuminance`。`DistortionTestResult.OpticDistortion` 在 JSON 中实际字段名是 `Optic_Distortion`，契约里保留了 `Optic_Distortion` 字段，并提供 `OpticDistortion` 便捷属性。
 
@@ -112,7 +114,7 @@ dotnet run --project Projects/ProjectARVRPro.IntegrationDemo -- --parse-file Pro
 
 自动保存和离线解析使用相同的命名规则。JSON 或 CSV 的名称已被占用时，两份新文件的基名一起追加 `_2`、`_3` 等序号，已有文件保留。
 
-随项目提供的样例包含以下键化/动态顶层字段：`FieldOfViewTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults`、`DynamicPoixyuvDatas`、`DynamicScreenDefectResults`、`DynamicRgbCrossResults`，并覆盖 `W255TestResult.ColorCenterRmsToD65` 和 `ChessboardTestResult.AverageBlackLuminance`。离线解析后，键化 `ObjectiveTestItem`、YW 两组 POI 光色项、动态 POI、屏幕缺陷汇总和每个缺陷框的标量字段都会进入扁平 CSV，并保留可追溯到原始 JSON 的 `Path`；十字结果按强类型模型保留在 `ObjectiveTestResult.DynamicRgbCrossResults`。
+随项目提供的样例包含上表中的键化结果、动态 POI、屏幕缺陷和十字 RGB 结果，并覆盖 `W255TestResult.ColorCenterRmsToD65` 和 `ChessboardTestResult.AverageBlackLuminance`。离线解析后，键化 `ObjectiveTestItem`、YW 两组 POI 光色项、动态 POI、屏幕缺陷汇总和每个缺陷框的标量字段都会进入扁平 CSV，并保留可追溯到原始 JSON 的 `Path`。十字结果按强类型模型保留在 `ObjectiveTestResult.DynamicRgbCrossResults`。
 
 ## 光学参数说明
 

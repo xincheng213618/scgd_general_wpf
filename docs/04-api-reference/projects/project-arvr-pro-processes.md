@@ -101,7 +101,9 @@ W255 和按 Key 亮色度的 **显示配置** 提供独立的 **亮度均匀性�
 
 在 **ProcessManager → 流程解析映射 → Process → 显示配置 → 图像文字颜色** 可为对应的 MTF-HV 058 实例选择数值文字颜色。重新打开结果图时应用所选颜色，适用于重新绘制的图层。已保存的标记图包含绘制后的像素。
 
-`White51Process` 按结果类型读取 FOV 和四个发光区角点。固定 W51 和按 Key 视场角均要求批次至少有一条 FOV 主记录。逐条校验执行码和唯一明细，旧记录允许省略执行码，结果文件须包含有限的 `clolorVisionH_Fov`、`clolorVisionV_Fov`、`D_Fov`。实测零值参与正常判定。任一记录执行码非零、明细不齐或缺测时解析失败并清除该输出。**绘制FOV** 默认开启，使用历史角度和角点绘制四边形、中轴与对角线。关闭时只绘制发光区边界。
+**White 51**、**视场角** 和 **黑画面** 在 **Process → 输出配置 → 输出Key** 分别默认使用 `W51`、`White` 和 `Black`。旧配置缺少 Key 或留空时沿用各自默认值。前两者共用视场角字典，保留各自的 Recipe。要保留多个画面，请配置不同 Key。写入时去掉首尾空白，同一字典内忽略大小写覆盖，解析失败只清除对应 Key。
+
+`White51Process` 按结果类型读取 FOV 和四个发光区角点。W51 和视场角均要求批次至少有一条 FOV 主记录。逐条校验执行码和唯一明细，旧记录允许省略执行码，结果文件须包含有限的 `clolorVisionH_Fov`、`clolorVisionV_Fov`、`D_Fov`。实测零值参与正常判定。任一记录执行码非零、明细不齐或缺测时解析失败。W51 的 **绘制FOV** 默认开启，使用历史角度和角点绘制四边形、中轴与对角线。关闭时只绘制发光区边界。
 
 普通和动态畸变默认绘制点阵连线。仅在所选九点完整、有限、互异且顺序有效时连线，包括只有坐标的旧结果。多点阵可选 `Point9` 代表点。关闭辅助连线或点序无效时保留原点标记。四角边框只是实测点连线。
 
@@ -152,8 +154,8 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | 能力 | 类型 / 位置 | 选择要点 |
 | --- | --- | --- |
 | 固定白场 | `White255Process`，`W255/` | 白场亮色度、均匀性等结果 |
-| 固定视场角 | `White51Process`，`W51/` | 读取 FOV 输出并写入 W51 结果 |
-| 黑场与 FOFO | `BlackProcess`，`Black/` | 黑场需有可读的 POI 实测点位，任一黑场 POI 主记录执行失败或缺测时清除本步旧输出。已有 W255 时，普通 FOFO 使用两场中心亮度，黑场中心由 `Key_Center` 指定。`IsUsingNing` 要求各黑场点有有限的实测 `Y`，按两场全点亮度之和计算一次。单独黑场保留点位，省略 FOFO |
+| White 51 | `White51Process`，`W51/` | 写入 `FieldOfViewTestResults[Key]`，`W51` 或 `White` 同步更新 `W51TestResult` |
+| 黑场与 FOFO | `BlackProcess`，`Black/` | 写入 `BlackTestResults[Key]`，`Black` 同步更新 `BlackTestResult`。黑场需有可读的 POI 实测点位，任一黑场 POI 主记录执行失败或缺测时清除本步旧输出。普通 FOFO 使用 `W255TestResult` 和黑场的中心亮度，黑场中心由 `Key_Center` 指定。`IsUsingNing` 要求各黑场点有有限的实测 `Y`，按两场全点亮度之和计算一次。单独黑场保留点位，省略 FOFO |
 | 黑态亮度 | `BlackLuminanceProcess`，`BlackLuminance/` | 独立采集纯黑图，输出 `BlackLuminance` 分组的最大、最小和 `Ldark` 平均亮度 |
 | 按 Key 亮色度 | `LuminanceChromaticityProcess`，`KeyedResults/LuminanceChromaticity/` | 独立输出 Key、中心点 Key；`Key=White` 同时写入 W255 兼容结果 |
 | YW 亮色度 | `LuminanceChromaticityYWProcess`，同上 | 12×7 与 8×7 两组 POI、均匀性及独立 Recipe；同批次同点数候选重复时取结果主表 Id 最大的后生成结果 |

@@ -1,6 +1,7 @@
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
+using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.W255;
@@ -31,8 +32,44 @@ public sealed class BlackProcessTests
         Assert.Equal(100000, contrast.LowLimit);
         Assert.False(contrast.TestResult);
         var row = Assert.Single(process.GetObjectiveCsvRows(ctx.Result), item => item.TestItem == "FOFOContrast");
+        Assert.Equal("Black", row.TestScreen);
         Assert.Equal("51200", row.TestValue);
         Assert.Equal("fail", row.TestResult);
+        Assert.Equal(51200, ctx.ObjectiveTestResult.BlackTestResults["Black"].FOFOContrast!.Value);
+    }
+
+    [Fact]
+    public async Task BlackScreensKeepIndependentResultsAndClearOnlyTheFailedRetest()
+    {
+        using var batch = new BlackBatch();
+        batch.AddMaster(0, CreatePoint("center", 1d / 2048));
+        var ctx = CreateContext(batch.Open);
+        var objective = ctx.ObjectiveTestResult;
+        var process = new BlackProcess();
+        process.SetProcessConfig("""{"Key_Center":"center"}""");
+        Assert.True(await process.Execute(ctx));
+
+        process.Config.Key = "  Panel_2  ";
+        process.Config.RecipeConfig.FOFOContrast.B = 1;
+        Assert.True(await process.Execute(ctx));
+        var saved = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(objective))!;
+        Assert.Equal(204800, saved.BlackTestResult.FOFOContrast!.Value);
+        Assert.Equal(204800, saved.BlackTestResults["Black"].FOFOContrast!.Value);
+        Assert.Equal(204801, saved.BlackTestResults["Panel_2"].FOFOContrast!.Value);
+        Assert.Equal("center", Assert.Single(saved.BlackTestResults["Panel_2"].PoixyuvDatas).Name);
+        var row = Assert.Single(process.GetObjectiveCsvRows(ctx.Result), item => item.TestItem == "FOFOContrast");
+        Assert.Equal("Panel_2", row.TestScreen);
+        var contrasts = ObjectiveTestResultCsvExporter.CollectRows(saved, true).Where(item => item.TestItem == "FOFOContrast");
+        Assert.Equal(["Black", "Panel_2"], contrasts.Select(item => item.TestScreen).Order(StringComparer.Ordinal));
+
+        process.Config.Key = "panel_2";
+        process.Config.RecipeConfig.FOFOContrast.B = 2;
+        Assert.True(await process.Execute(ctx));
+        Assert.Equal(2, objective.BlackTestResults.Count);
+        Assert.Equal(204802, objective.BlackTestResults["Panel_2"].FOFOContrast!.Value);
+        Assert.False(await process.ExecuteFailure(ctx));
+        Assert.Equal("Black", Assert.Single(objective.BlackTestResults).Key);
+        Assert.Equal(204800, objective.BlackTestResult.FOFOContrast!.Value);
     }
 
     [Theory]
@@ -47,7 +84,10 @@ public sealed class BlackProcessTests
         var process = new BlackProcess();
         var ctx = CreateContext(batch.Open);
         var white = ctx.ObjectiveTestResult.W255TestResult;
+        process.Config.Key = " ";
         ctx.ObjectiveTestResult.BlackTestResult = new();
+        ctx.ObjectiveTestResult.BlackTestResults["black"] = ctx.ObjectiveTestResult.BlackTestResult;
+        ctx.ObjectiveTestResult.BlackTestResults["Other"] = new();
         ctx.Result.ViewResultJson = "old contrast";
 
         Assert.False(await process.Execute(ctx));
@@ -58,6 +98,7 @@ public sealed class BlackProcessTests
         Assert.Equal(string.Empty, ctx.Result.ViewResultJson);
         Assert.Empty(process.GetObjectiveCsvRows(ctx.Result));
         Assert.Null(ctx.ObjectiveTestResult.BlackTestResult);
+        Assert.Equal("Other", Assert.Single(ctx.ObjectiveTestResult.BlackTestResults).Key);
         Assert.Same(white, ctx.ObjectiveTestResult.W255TestResult);
     }
 
@@ -96,7 +137,24 @@ public sealed class BlackProcessTests
         Assert.True(await standalone.Execute(ctx));
         Assert.Equal(2, ctx.ObjectiveTestResult.BlackTestResult.PoixyuvDatas.Count);
         Assert.Null(ctx.ObjectiveTestResult.BlackTestResult.FOFOContrast);
+        Assert.Null(ctx.ObjectiveTestResult.BlackTestResults["Black"].FOFOContrast);
         Assert.DoesNotContain(standalone.GetObjectiveCsvRows(ctx.Result), row => row.TestItem == "FOFOContrast");
+    }
+
+    [Fact]
+    public async Task CustomBlackDoesNotCreateADefaultScreen()
+    {
+        using var batch = new BlackBatch();
+        batch.AddMaster(0, CreatePoint("P_5", 1d / 2048));
+        var ctx = CreateContext(batch.Open);
+        var process = new BlackProcess();
+        process.Config.Key = "Black_2";
+
+        Assert.True(await process.Execute(ctx));
+        Assert.Null(ctx.ObjectiveTestResult.BlackTestResult);
+        Assert.Equal("Black_2", Assert.Single(ctx.ObjectiveTestResult.BlackTestResults).Key);
+        Assert.False(await process.ExecuteFailure(ctx));
+        Assert.DoesNotContain("\"BlackTestResults\"", JsonConvert.SerializeObject(ctx.ObjectiveTestResult));
     }
 
     [Theory]

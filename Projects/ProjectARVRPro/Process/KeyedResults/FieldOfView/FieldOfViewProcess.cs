@@ -51,7 +51,7 @@ namespace ProjectARVRPro.Process.KeyedResults.FieldOfView
             {
                 string message = $"视场角解析失败 [{outputKey}]：{error.Message}";
                 ctx.Log.Error(message, error);
-                Reject(ctx, outputKey, message);
+                FovBatchResults.Reject(ctx, outputKey, message);
                 return Task.FromResult(false);
             }
         }
@@ -59,23 +59,8 @@ namespace ProjectARVRPro.Process.KeyedResults.FieldOfView
         public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
         {
             if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
-                Reject(ctx, Config.GetOutputKey(), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "视场角流程未成功完成。" : ctx.Result.Msg);
+                FovBatchResults.Reject(ctx, Config.GetOutputKey(), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "视场角流程未成功完成。" : ctx.Result.Msg);
             return Task.FromResult(false);
-        }
-
-        private static void Reject(IProcessExecutionContext ctx, string outputKey, string message)
-        {
-            FovBatchResults.Reject(ctx, message);
-            var objective = ctx.ObjectiveTestResult;
-            var results = objective.FieldOfViewTestResults;
-            if (results == null) return;
-
-            foreach (string key in results.Keys.Where(key => KeyedTestResultDictionary.IsKey(key, outputKey)).ToArray())
-            {
-                if (KeyedTestResultDictionary.IsKey(outputKey, "White") && FieldOfViewCompatibility.IsProjectionOf(objective.W51TestResult, results[key]))
-                    objective.W51TestResult = null!;
-                results.Remove(key);
-            }
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>

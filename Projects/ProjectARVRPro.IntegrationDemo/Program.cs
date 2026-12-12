@@ -643,6 +643,14 @@ namespace ProjectARVRPro.IntegrationDemo
         {
             foreach (KeyValuePair<string, object> property in data)
             {
+                if (property.Key == "BlackTestResult" && GetScreen(data, "BlackTestResults", "Black") != null)
+                    continue;
+                // Older messages can contain an independent W51 reading alongside White.
+                if (property.Key == "W51TestResult" && property.Value != null &&
+                    (SameFovReading(property.Value, GetScreen(data, "FieldOfViewTestResults", "W51")) ||
+                     SameFovReading(property.Value, GetScreen(data, "FieldOfViewTestResults", "White"))))
+                    continue;
+
                 if (property.Key == "DynamicScreenDefectResults")
                 {
                     foreach (ResultItem item in FlattenScreenDefectResults(property.Value))
@@ -669,9 +677,23 @@ namespace ProjectARVRPro.IntegrationDemo
             }
         }
 
+        private static Dictionary<string, object> GetScreen(Dictionary<string, object> data, string propertyName, string key)
+        {
+            var screens = GetDictionary(data, propertyName);
+            return screens?.FirstOrDefault(pair => string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase)).Value as Dictionary<string, object>;
+        }
+
+        private static bool SameFovReading(object left, object right)
+        {
+            if (left is Dictionary<string, object> a && right is Dictionary<string, object> b)
+                return a.Count == b.Count && a.All(item => b.TryGetValue(item.Key, out var other) && SameFovReading(item.Value, other));
+            return Equals(left, right);
+        }
+
         private static bool IsKeyedResultProperty(string propertyName)
         {
-            return propertyName == "FieldOfViewTestResults" ||
+            return propertyName == "BlackTestResults" ||
+                   propertyName == "FieldOfViewTestResults" ||
                    propertyName == "LuminanceChromaticityTestResults" ||
                    propertyName == "LuminanceChromaticityYWTestResults" ||
                    propertyName == "ChessboardTestResults" ||

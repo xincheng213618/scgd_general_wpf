@@ -106,6 +106,8 @@ STX(0x02) + Network Number(1 byte) + Message Length(4 byte HEX-ASCII)
 
 收到 `ProjectARVRResult` 后保存原始 JSON 并导出扁平 CSV。键化结果、动态 POI、屏幕缺陷和常用标准结果均保留可追溯 `Path`。
 
+黑场按 `BlackTestResults` 的画面 Key 展开点位和可选的 FOFO 对比度，默认 Key 为 `Black`。W51 和视场角流程在 `FieldOfViewTestResults` 中默认使用 `W51` 和 `White`。结果表与 CSV 保留各画面的值，跳过重复的 `BlackTestResult` 和 `W51TestResult` 兼容副本。只有旧字段的历史报文仍可读取。
+
 自动保存和 `--parse-file` 共用结果命名。已有 JSON 或 CSV 占用名称时，两份新文件的基名一起加上 `_2`、`_3` 等序号，保留此前文件。
 
 PG 联动、主动初始化和 RunAll 按原请求 `MsgID` 匹配成功回复。初始化读取首条 `SwitchPG`，RunAll 读取 `RunAll Code=0`。窗口和联机 CLI 用回复内的实际 SN 识别终态，跳过带其他 SN 的终态。终态先到时暂存。旧端一直没有可用确认时，收到断开、等待超时或达到消息上限后处理首条暂存终态。空 SN 终态和仅连接模式继续兼容旧端。

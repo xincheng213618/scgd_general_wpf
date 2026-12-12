@@ -3,6 +3,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.KeyedResults;
+using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.MTF.MTFHV048;
 using ProjectARVRPro.Process.MTF.MTFHV058;
 using ProjectARVRPro.Process.OpticCenter;
@@ -34,8 +35,7 @@ internal static class LuxCsvProjector
         var mtfSnapshots = LuxMtfCsvProjection.ReadSnapshots(flowResults);
         object? white = KeyedTestResultDictionary.TryGetValue(result.LuminanceChromaticityTestResults, "White", out var keyedWhite)
             ? keyedWhite : result.W255TestResult;
-        object? fov = KeyedTestResultDictionary.TryGetValue(result.FieldOfViewTestResults, "White", out var keyedFov)
-            ? keyedFov : result.W51TestResult;
+        object? fov = (object?)FieldOfViewCompatibility.FindKeyedWhite(result) ?? result.W51TestResult;
         if (white != null)
             CollectWhite(white, fov, format, luminanceUniformityFormat, rows);
         else if (fov != null)
@@ -47,6 +47,8 @@ internal static class LuxCsvProjector
         foreach (PropertyInfo property in typeof(ObjectiveTestResult).GetProperties())
         {
             if (property.Name is nameof(ObjectiveTestResult.W255TestResult) or nameof(ObjectiveTestResult.W51TestResult))
+                continue;
+            if (property.Name == nameof(ObjectiveTestResult.BlackTestResult) && result.HasKeyedBlackResult())
                 continue;
             if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResult)
                 && (chessboards.ContainsKey("Chessboard") || KeyedTestResultDictionary.TryGetValue(result.ChessboardTestResults, "Chessboard", out _)))
@@ -67,8 +69,9 @@ internal static class LuxCsvProjector
                     string key = entry.Key.ToString() ?? string.Empty;
                     if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResults) && chessboards.ContainsKey(key.Trim()))
                         continue;
-                    if (KeyedTestResultDictionary.IsKey(key, "White")
-                        && property.Name is nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) or nameof(ObjectiveTestResult.FieldOfViewTestResults))
+                    if (property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) && KeyedTestResultDictionary.IsKey(key, "White"))
+                        continue;
+                    if (property.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults) && ReferenceEquals(entry.Value, fov))
                         continue;
                     // Snapshot keys identify the process output even when the report aliases its screen name.
                     LuxMtfCsvSnapshot? snapshot = mtfSnapshots.GetValueOrDefault((typeof(MTFHV058TestResult), key.Trim(), 0));

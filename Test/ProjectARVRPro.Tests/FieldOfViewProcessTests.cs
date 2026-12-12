@@ -52,7 +52,10 @@ public sealed class FieldOfViewProcessTests
 
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
-        Assert.Equal(3, process.GetObjectiveCsvRows(ctx.Result).Count);
+        string screen = keyed ? "White" : "W51";
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows, row => Assert.Equal(screen, row.TestScreen));
         var snapshot = JObject.Parse(Assert.IsType<string>(ctx.Result.ViewResultJson));
         Assert.Single(Assert.IsType<JArray>(snapshot["AlgResultLightAreaModels"]));
 
@@ -61,10 +64,75 @@ public sealed class FieldOfViewProcessTests
         Assert.NotNull(result.HorizontalFieldOfViewAngle.TestValue);
         Assert.Equal(22.25, result.VerticalFieldOfViewAngle.Value);
         Assert.Equal(30, result.DiagonalFieldOfViewAngle.Value);
-        if (keyed)
-            Assert.Same(result.HorizontalFieldOfViewAngle, ctx.ObjectiveTestResult.FieldOfViewTestResults["White"].HorizontalFieldOfViewAngle);
-        else
-            Assert.Empty(ctx.ObjectiveTestResult.FieldOfViewTestResults);
+        var saved = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(ctx.ObjectiveTestResult))!;
+        var angles = saved.FieldOfViewTestResults[screen];
+        Assert.Equal(0, angles.HorizontalFieldOfViewAngle.Value);
+        Assert.Equal(22.25, angles.VerticalFieldOfViewAngle.Value);
+        Assert.Equal(30, angles.DiagonalFieldOfViewAngle.Value);
+        Assert.Equal(3, ObjectiveTestResultCsvExporter.CollectRows(saved, true).Count);
+        Assert.Equal(3, ObjectiveTestResultMetricCollector.Collect(saved).Count);
+    }
+
+    [Fact]
+    public async Task White51KeysKeepIndependentScreensAndClearOnlyFailedRetests()
+    {
+        using var files = new FovFiles();
+        files.Add(0, PassingWhite51Result);
+        var ctx = CreateContext(files.OpenDatabase());
+        var process = new White51Process();
+        process.SetProcessConfig("""{"DrawFovOverlay":false}""");
+        Assert.True(await process.Execute(ctx));
+        var objective = ctx.ObjectiveTestResult;
+        Assert.Equal(30, objective.FieldOfViewTestResults["W51"].DiagonalFieldOfViewAngle.Value);
+
+        process.Config.Key = "  Panel_2  ";
+        process.Config.RecipeConfig.DiagonalFieldOfViewAngle.B = 0.1;
+        Assert.True(await process.Execute(ctx));
+        Assert.Equal(30.1, objective.FieldOfViewTestResults["Panel_2"].DiagonalFieldOfViewAngle.Value);
+        Assert.Equal(30, objective.W51TestResult.DiagonalFieldOfViewAngle.Value);
+        ResultProcessResolver.Capture(ctx.Result, process);
+        var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([process]).CollectRows([ctx.Result]);
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows, row => Assert.Equal("Panel_2", row.TestScreen));
+
+        process.Config.Key = "panel_2";
+        process.Config.RecipeConfig.DiagonalFieldOfViewAngle.B = 0.2;
+        Assert.True(await process.Execute(ctx));
+        Assert.Equal(2, objective.FieldOfViewTestResults.Count);
+        Assert.Equal(30.2, objective.FieldOfViewTestResults["Panel_2"].DiagonalFieldOfViewAngle.Value);
+        Assert.False(await process.ExecuteFailure(ctx));
+        Assert.Equal("W51", Assert.Single(objective.FieldOfViewTestResults).Key);
+        Assert.Equal(30, objective.W51TestResult.DiagonalFieldOfViewAngle.Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BothDefaultScreensSurviveUntilTheirOwnRetestFails(bool white51Last)
+    {
+        using var files = new FovFiles();
+        files.Add(0, PassingWhite51Result);
+        var ctx = CreateContext(files.OpenDatabase());
+        var w51 = new White51Process();
+        w51.Config.Key = " ";
+        var fov = new FieldOfViewProcess();
+        fov.Config.RecipeConfig.DiagonalFieldOfViewAngle.B = -18;
+        fov.Config.RecipeConfig.VerticalFieldOfViewAngle.B = 4;
+        IProcess first = white51Last ? fov : w51;
+        IProcess last = white51Last ? w51 : fov;
+        Assert.True(await first.Execute(ctx));
+        Assert.True(await last.Execute(ctx));
+        var objective = ctx.ObjectiveTestResult;
+        Assert.Equal(30, objective.FieldOfViewTestResults["W51"].DiagonalFieldOfViewAngle.Value);
+        Assert.Equal(12, objective.FieldOfViewTestResults["White"].DiagonalFieldOfViewAngle.Value);
+        Assert.Equal(white51Last ? 30 : 12, objective.W51TestResult.DiagonalFieldOfViewAngle.Value);
+        Assert.Equal(6, ObjectiveTestResultCsvExporter.CollectRows(objective, true).Count);
+        Assert.False(await last.ExecuteFailure(ctx));
+        Assert.Equal(white51Last ? "White" : "W51", Assert.Single(objective.FieldOfViewTestResults).Key);
+        Assert.Equal(white51Last ? 12 : 30, objective.W51TestResult.DiagonalFieldOfViewAngle.Value);
+        Assert.False(await first.ExecuteFailure(ctx));
+        Assert.Null(objective.W51TestResult);
+        Assert.Empty(objective.FieldOfViewTestResults);
     }
 
     [Theory]

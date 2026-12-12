@@ -73,7 +73,26 @@
         "TestResult": true
       }
     },
+    "BlackTestResult": {
+      "PoixyuvDatas": [
+        { "Name": "P_5", "Y": 0.008125, "x": 0.31, "y": 0.33, "u": 0.196, "v": 0.468 }
+      ],
+      "FOFOContrast": { "Name": "FOFOContrast", "TestValue": "100000.00", "Value": 100000, "LowLimit": 100000, "UpLimit": 0, "Unit": "%", "TestResult": true }
+    },
+    "BlackTestResults": {
+      "Black": {
+        "PoixyuvDatas": [
+          { "Name": "P_5", "Y": 0.008125, "x": 0.31, "y": 0.33, "u": 0.196, "v": 0.468 }
+        ],
+        "FOFOContrast": { "Name": "FOFOContrast", "TestValue": "100000.00", "Value": 100000, "LowLimit": 100000, "UpLimit": 0, "Unit": "%", "TestResult": true }
+      }
+    },
     "FieldOfViewTestResults": {
+      "W51": {
+        "HorizontalFieldOfViewAngle": { "Name": "Horizontal_Field_Of_View_Angle", "TestValue": "24.0000", "Value": 24, "LowLimit": 23.5, "UpLimit": 24.5, "Unit": "degree", "TestResult": true },
+        "VerticalFieldOfViewAngle": { "Name": "Vertical_Field of_View_Angle", "TestValue": "18.0000", "Value": 18, "LowLimit": 17.5, "UpLimit": 18.5, "Unit": "degree", "TestResult": true },
+        "DiagonalFieldOfViewAngle": { "Name": "Diagonal_Field_of_View_Angle", "TestValue": "30.0000", "Value": 30, "LowLimit": 29.5, "UpLimit": 30.5, "Unit": "degree", "TestResult": true }
+      },
       "White": {
         "HorizontalFieldOfViewAngle": {
           "Name": "Horizontal_Field_Of_View_Angle",

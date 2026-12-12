@@ -37,6 +37,10 @@ namespace ProjectARVRPro
         [DisplayName("Black")]
         public BlackTestResult BlackTestResult { get; set; }
 
+        /// <summary>按画面输出的黑场点位和可选 FOFO 对比度。</summary>
+        [DisplayName("黑场测试")]
+        public Dictionary<string, BlackTestResult> BlackTestResults { get; set; } = new Dictionary<string, BlackTestResult>();
+
         /// <summary>按配置名称输出的视场角测试结果。</summary>
         [DisplayName("视场角测试")]
         public Dictionary<string, FieldOfViewTestResult> FieldOfViewTestResults { get; set; } = new Dictionary<string, FieldOfViewTestResult>();

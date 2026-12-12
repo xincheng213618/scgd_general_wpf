@@ -6,6 +6,7 @@ using ColorVision.Engine.Templates.Jsons.FOV2;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Recipe;
+using ProjectARVRPro.Process.W51;
 using System.Globalization;
 using System.IO;
 
@@ -91,11 +92,25 @@ internal static class FovBatchResults
     internal static ObjectiveTestItem? KeepMeasuredAngle(ObjectiveTestItem? angle) =>
         angle is { Value: 0, LowLimit: 0, UpLimit: 0 } && string.IsNullOrWhiteSpace(angle.TestValue) ? null : angle;
 
-    internal static void Reject(IProcessExecutionContext context, string message)
+    internal static void Reject(IProcessExecutionContext context, string outputKey, string message, bool isWhite51 = false)
     {
         context.Result.Result = false;
         context.Result.Msg = message;
         context.Result.ViewResultJson = string.Empty;
-        context.ObjectiveTestResult.TotalResult = false;
+        var objective = context.ObjectiveTestResult;
+        objective.TotalResult = false;
+        // Older W51 results have only the standalone field, without a dictionary entry.
+        bool refreshLegacy = isWhite51 && KeyedTestResultDictionary.IsKey(outputKey, W51ProcessConfig.DefaultKey);
+        if (objective.FieldOfViewTestResults is { } results)
+        {
+            foreach (string key in results.Keys.Where(key => KeyedTestResultDictionary.IsKey(key, outputKey)).ToArray())
+            {
+                refreshLegacy |= FieldOfViewCompatibility.IsProjectionOf(objective.W51TestResult, results[key]);
+                results.Remove(key);
+            }
+        }
+        if (refreshLegacy)
+            objective.W51TestResult = FieldOfViewCompatibility.FindKeyedWhite(objective) is { } remaining
+                ? FieldOfViewCompatibility.ToW51TestResult(remaining) : null!;
     }
 }

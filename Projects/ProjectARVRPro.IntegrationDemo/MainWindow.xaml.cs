@@ -498,6 +498,7 @@ namespace ProjectARVRPro.IntegrationDemo
                    "    public W51TestResult W51TestResult { get; set; }\r\n" +
                    "    public W255TestResult W255TestResult { get; set; }\r\n" +
                    "    public BlackTestResult BlackTestResult { get; set; }\r\n" +
+                   "    public Dictionary<string, BlackTestResult> BlackTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, FieldOfViewTestResult> FieldOfViewTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, LuminanceChromaticityTestResult> LuminanceChromaticityTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, LuminanceChromaticityYWTestResult> LuminanceChromaticityYWTestResults { get; set; }\r\n" +

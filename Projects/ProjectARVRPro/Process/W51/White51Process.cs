@@ -20,6 +20,7 @@ namespace ProjectARVRPro.Process.W51
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
                 return Task.FromResult(false);
 
+            string outputKey = Config.GetOutputKey();
             try
             {
                 if (ctx.Batch == null)
@@ -40,17 +41,20 @@ namespace ProjectARVRPro.Process.W51
                 }
 
                 string snapshot = JsonConvert.SerializeObject(testResult);
-                ctx.ObjectiveTestResult.W51TestResult = JsonConvert.DeserializeObject<W51TestResult>(snapshot)
+                var objectiveResult = JsonConvert.DeserializeObject<FieldOfViewTestResult>(snapshot)
                     ?? throw new JsonSerializationException("无法生成 W51 测量结果。");
+                KeyedTestResultWriter.Write(ctx.ObjectiveTestResult, outputKey, objectiveResult);
+                if (KeyedTestResultDictionary.IsKey(outputKey, W51ProcessConfig.DefaultKey))
+                    ctx.ObjectiveTestResult.W51TestResult = FieldOfViewCompatibility.ToW51TestResult(objectiveResult);
                 ctx.Result.ViewResultJson = snapshot;
                 ctx.Result.Result &= allPassed;
                 return Task.FromResult(true);
             }
             catch (Exception error)
             {
-                string message = $"W51 视场角解析失败：{error.Message}";
+                string message = $"W51 视场角解析失败 [{outputKey}]：{error.Message}";
                 ctx.Log.Error(message, error);
-                Reject(ctx, message);
+                FovBatchResults.Reject(ctx, outputKey, message, isWhite51: true);
                 return Task.FromResult(false);
             }
         }
@@ -58,20 +62,12 @@ namespace ProjectARVRPro.Process.W51
         public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
         {
             if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
-                Reject(ctx, string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "W51 流程未成功完成。" : ctx.Result.Msg);
+                FovBatchResults.Reject(ctx, Config.GetOutputKey(), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "W51 流程未成功完成。" : ctx.Result.Msg, isWhite51: true);
             return Task.FromResult(false);
         }
 
-        private static void Reject(IProcessExecutionContext ctx, string message)
-        {
-            FovBatchResults.Reject(ctx, message);
-            var objective = ctx.ObjectiveTestResult;
-            objective.W51TestResult = KeyedTestResultDictionary.TryGetValue(objective.FieldOfViewTestResults, "White", out var white) && white != null
-                ? FieldOfViewCompatibility.ToW51TestResult(white) : null!;
-        }
-
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
-            GetObjectiveCsvRows<W51TestResult>(result, "W51");
+            GetObjectiveCsvRows<W51TestResult>(result, Config.GetOutputKey());
 
         public override void Render (IProcessExecutionContext ctx)
         {
@@ -158,9 +154,7 @@ namespace ProjectARVRPro.Process.W51
 
         public override void GenText(IProcessExecutionContext ctx, System.Windows.Documents.Paragraph paragraph, System.Windows.Media.Brush foreground, double fontSize)
         {
-            var result = ctx.Result;
-            string outtext = string.Empty;
-            outtext += $"W51 画面结果" + Environment.NewLine;
+            string outtext = $"{Config.GetOutputKey()} 画面结果" + Environment.NewLine;
 
             if (string.IsNullOrWhiteSpace(ctx.Result.ViewResultJson)) { AppendPlainText(paragraph, outtext, foreground, fontSize); return; }
             W51ViewTestResult testResult = JsonConvert.DeserializeObject<W51ViewTestResult>(ctx.Result.ViewResultJson);

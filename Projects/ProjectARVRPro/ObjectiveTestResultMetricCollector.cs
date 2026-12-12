@@ -1,4 +1,5 @@
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.OpticCenter;
 using System.Collections;
 using System.ComponentModel;
@@ -49,10 +50,13 @@ namespace ProjectARVRPro
                 }
 
                 if (property.Name == nameof(ObjectiveTestResult.W51TestResult) &&
-                    ContainsKey(result.FieldOfViewTestResults, "White"))
+                    FieldOfViewCompatibility.FindKeyedWhite(result) != null)
                 {
                     continue;
                 }
+
+                if (property.Name == nameof(ObjectiveTestResult.BlackTestResult) && result.HasKeyedBlackResult())
+                    continue;
 
                 if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResult) &&
                     ContainsKey(result.ChessboardTestResults, "Chessboard"))
@@ -92,6 +96,7 @@ namespace ProjectARVRPro
             CollectKeyedObjects(result.LuminanceChromaticityTestResults, addMetric);
             CollectKeyedObjects(result.LuminanceChromaticityYWTestResults, addMetric);
             CollectKeyedObjects(result.FieldOfViewTestResults, addMetric);
+            CollectKeyedObjects(result.BlackTestResults, addMetric);
             CollectKeyedObjects(result.RingGhostTestResults, addMetric);
             if (result.StrayLightTestResults != null)
             {
@@ -128,6 +133,7 @@ namespace ProjectARVRPro
                    propertyName == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
+                   propertyName == nameof(ObjectiveTestResult.BlackTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.RingGhostTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.StrayLightTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.DragGhostTestResults) ||

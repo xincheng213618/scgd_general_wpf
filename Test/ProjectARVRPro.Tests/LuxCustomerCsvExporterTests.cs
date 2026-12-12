@@ -2,6 +2,7 @@ using ColorVision.Engine.FlowProcessing;
 using Newtonsoft.Json;
 using ProjectARVRPro.Exports;
 using ProjectARVRPro.Exports.Lux;
+using ProjectARVRPro.Exports.Sz;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
@@ -225,6 +226,58 @@ public sealed class LuxCustomerCsvExporterTests
                 new { name = "Center_0F", childRects = new[] { new { mtfValue = 0.1 }, new { mtfValue = h1 } } }
             } } }
         };
+    }
+
+    [Fact]
+    public void BlackScreensKeepOneContrastPerScreenAcrossReportsAndLookup()
+    {
+        var result = new ObjectiveTestResult { BlackTestResult = new() { FOFOContrast = Item("FOFOContrast", 120000) } };
+        result.BlackTestResults["Black"] = result.BlackTestResult;
+        result.BlackTestResults["Black_2"] = new() { FOFOContrast = Item("FOFOContrast", 130000) };
+        var saved = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(result))!;
+
+        var reports = new[]
+        {
+            LuxCsvProjector.CollectRows(saved, LuxCsvFormat.Current),
+            LuxCsvProjector.CollectRows(saved, LuxCsvFormat.Legacy),
+            SzCsvProjector.CollectRows(saved, null, UniformityDisplayFormat.Percentage)
+        };
+        foreach (var rows in reports)
+        {
+            Assert.Equal(2, rows.Count);
+            Assert.Contains(rows, row => row.TestScreen == "Black" && row.TestValue == "120000");
+            Assert.Contains(rows, row => row.TestScreen == "Black_2" && row.TestValue == "130000");
+        }
+
+        var metrics = ObjectiveTestResultMetricCollector.Collect(saved);
+        Assert.Contains(metrics, metric => metric.Header == "Black_2_FOFOContrast" && metric.Value == "130000");
+        Assert.Equal(130000, new ObjectiveTestResultValueResolver(saved).Find("black_2", "FOFOContrast")!.Value);
+    }
+
+    [Theory]
+    [InlineData(true, false, new[] { "W255=24" })]
+    [InlineData(true, true, new[] { "W255=25", "W51=24" })]
+    [InlineData(false, false, new[] { "W51=24" })]
+    public void SavedW51AnglesAppearOncePerScreenInLuxAndSz(bool hasCompatibilityCopy, bool hasWhite, string[] expected)
+    {
+        const string horizontal = "Horizontal_Field_Of_View_Angle";
+        var result = new ObjectiveTestResult();
+        var w51 = new FieldOfViewTestResult { HorizontalFieldOfViewAngle = Item(horizontal, 24) };
+        result.FieldOfViewTestResults["W51"] = w51;
+        if (hasCompatibilityCopy)
+            result.W51TestResult = FieldOfViewCompatibility.ToW51TestResult(w51);
+        if (hasWhite)
+            result.FieldOfViewTestResults["White"] = new() { HorizontalFieldOfViewAngle = Item(horizontal, 25) };
+
+        var saved = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(result))!;
+        var reports = new[]
+        {
+            LuxCsvProjector.CollectRows(saved, LuxCsvFormat.Current),
+            LuxCsvProjector.CollectRows(saved, LuxCsvFormat.Legacy),
+            SzCsvProjector.CollectRows(saved, null, UniformityDisplayFormat.Percentage)
+        };
+        foreach (var rows in reports)
+            Assert.Equal(expected, rows.Where(row => row.TestItem == horizontal).Select(row => $"{row.TestScreen}={row.TestValue}"));
     }
 
     [Fact]

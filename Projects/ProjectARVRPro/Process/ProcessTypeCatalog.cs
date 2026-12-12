@@ -146,7 +146,7 @@ namespace ProjectARVRPro.Process
         private static (string DisplayName, string Description, string Capabilities) GetDocumentation(string typeName) => typeName switch
         {
             "BlankProcess" => ("空流程", "执行绑定的 Flow 模板，完成后直接通过，不解析业务指标。", "无需配置 · 无业务指标 · 无额外 CSV 项"),
-            "BlackProcess" => ("黑画面", "解析黑画面测量结果，用于暗态亮度、漏光与黑画面区域判定。", "结果解析 · 阈值判定 · 区域叠加 · 文本结果"),
+            "BlackProcess" => ("黑画面", "按画面输出黑场点位，有白场结果时计算 FOFO 对比度。", "黑场点位 · FOFO 对比度 · 输出 Key · 阈值判定"),
             "BlackLuminanceProcess" => ("黑态亮度", "读取独立纯黑流程的 POI 实测亮度，计算 Ldark 平均值及最大、最小亮度。", "Ldark · 亮度极值 · 独立 Recipe"),
             "ChessboardProcess" => ("棋盘格", "解析静态棋盘格结果，用于对比度及棋盘格亮暗区域评价。", "对比度 · 阈值判定 · 点位叠加 · 文本结果"),
             "ChessboardDynamicProcess" => ("动态棋盘格", "解析动态棋盘格结果，适合运行时生成点位的棋盘格对比度评价。", "动态点位 · 对比度 · 阈值判定 · 图形叠加"),
@@ -175,7 +175,7 @@ namespace ProjectARVRPro.Process
             "StrayLightProcess" => ("杂散光", "按主像和杂散光平均亮度计算比值。配置背景光时扣除背景，留空时按 0 计算。", "POI 分组 · 比值判定 · SZ CSV"),
             "DetectScreenDefectsProcess" => ("屏幕缺陷", "解析屏幕缺陷算法结果，显示缺陷类型、位置、尺寸及缺陷区域。", "缺陷解析 · 缺陷列表 · 区域叠加 · 结构化结果"),
             "RingGhostProcess" => ("圆环鬼影", "解析本地圆环鬼影测量；正常未检出输出 0，对外输出 GMR1、GMR2。", "GMR1/GMR2 · 百分比 · 独立 Recipe · 测量区域叠加"),
-            "White51Process" => ("White 51", "解析 White 51 点位结果，用于白画面亮度、色度与均匀性评价。", "51 点位 · 亮色度 · 均匀性 · 边界叠加"),
+            "White51Process" => ("White 51", "按画面输出水平、垂直和对角视场角，默认使用 W51 并保留兼容字段。", "视场角 · 输出 Key · W51 配方 · 边界叠加"),
             "White255Process" => ("White 255", "解析 White 255 点位结果，用于高密度白画面亮色度及均匀性评价。", "255 点位 · 亮色度 · 均匀性 · 点位叠加"),
             "AOIProcess" => ("OLED AOI", "解析 OLED AOI 检测结果，用于画面异常、缺陷与检测状态的综合评价。", "AOI 结果解析 · 缺陷判定 · 图形展示 · 结构化结果"),
             "DemuraProcess" => ("Demura", "执行并解析 Demura 补偿流程，包括测量数据准备、补偿文件生成与设备交互。", "数据准备 · 补偿文件生成/合并 · 设备通信 · 统计结果"),

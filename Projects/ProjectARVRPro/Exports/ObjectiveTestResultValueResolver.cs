@@ -25,6 +25,7 @@ namespace ProjectARVRPro.Exports
 
             ObjectiveTestItem? keyedItem =
                 FindKeyedResult(_result.FieldOfViewTestResults, testScreenName, itemName) ??
+                FindKeyedResult(_result.BlackTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.RingGhostTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.LuminanceChromaticityTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.LuminanceChromaticityYWTestResults, testScreenName, itemName) ??
@@ -85,6 +86,7 @@ namespace ProjectARVRPro.Exports
                     property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.BlackTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.ChessboardTestResults))
