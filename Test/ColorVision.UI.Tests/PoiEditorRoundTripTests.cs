@@ -1,0 +1,309 @@
+using ColorVision.Core;
+using ColorVision.Database;
+using ColorVision.Engine.FlowProcessing.Nodes;
+using ColorVision.Engine.Services;
+using ColorVision.Engine.Templates.POI;
+using ColorVision.Engine.Templates.POI.BuildPoi;
+using ColorVision.ImageEditor.Draw;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+
+namespace ColorVision.UI.Tests;
+
+public sealed class PoiEditorRoundTripTests
+{
+    private static PoiTemplateStorage Offline(FusionFixture files) =>
+        new(new LocalTemplateStore(Path.Combine(files.Directory, "editor.db")), () => false,
+            () => throw new InvalidOperationException("Unexpected access to the server."));
+
+    private static PoiParam NewTemplate(params PoiPoint[] points) =>
+        new() { Id = -1, Name = "region", Width = 240, Height = 180, PoiPoints = [.. points] };
+
+    private static PoiPoint Point(string name, PoiShape shape, double x = 23, double y = 30, double w = 1, double h = 1) =>
+        new() { Name = name, PointType = shape, PixX = x, PixY = y, PixWidth = w, PixHeight = h };
+
+    private static void PressDelete(ListView list, int index)
+    {
+        list.SelectedIndex = index;
+        Assert.Equal(index, list.SelectedIndex);
+        using var source = new HwndSource(new HwndSourceParameters("POI list", 32, 32) { WindowStyle = 0 });
+        list.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Delete) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+    }
+
+    private static async Task EditAsync(PoiParam template, params Action<EditPoiParam>[] changes)
+    {
+        var previousConfig = ConfigService.Instance;
+        ResourceDictionary? theme = null;
+        EditPoiParam? editor = null;
+        try
+        {
+            await WpfTestHost.Invoke(() =>
+            {
+                theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
+                Application.Current.Resources.MergedDictionaries.Add(theme);
+                TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+                editor = new EditPoiParam(template);
+                return editor.PoiLoadTask;
+            });
+            foreach (var change in changes)
+            {
+                await WpfTestHost.Invoke(() =>
+                {
+                    change(editor!);
+                    return editor!.SaveTemplateAsync();
+                });
+            }
+        }
+        finally
+        {
+            WpfTestHost.Invoke(() =>
+            {
+                editor?.Close();
+                if (theme != null) Application.Current.Resources.MergedDictionaries.Remove(theme);
+                TestEnvironment.SetConfig(previousConfig!);
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData(PoiShape.Rect, 1, false)]
+    [InlineData(PoiShape.LeftTopRect, 1, false)]
+    [InlineData(PoiShape.Quadrilateral, 4, false)]
+    [InlineData(PoiShape.Point, 4, false)]
+    [InlineData(PoiShape.Point, 4, true)]
+    public async Task ResavingALuminousAreaKeepsTheSearchRegion(PoiShape shape, int count, bool enableCorners)
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        var template = NewTemplate(Enumerable.Range(1, count).Select(i => Point($"PointInt{i}", shape)).ToArray());
+        template.PoiConfig.IsPointInt = enableCorners;
+        storage.Save(template);
+        var endpoint = new MySqlConnectedEndpoint(_ => true, () => throw new InvalidOperationException("Unexpected database access."));
+        LocalLuminousAreaCorner[] corners =
+        [
+            new() { X = 22, Y = 30 }, new() { X = 81, Y = 30 },
+            new() { X = 81, Y = 79 }, new() { X = 22, Y = 79 },
+        ];
+        new LocalFindLuminousAreaNodeServices(storage).UpdatePoiTemplate(template.Name, corners, endpoint);
+        var reader = new LocalFindCrossNodeServices(storage);
+        var expected = new Int32Rect(22, 30, 60, 50);
+        Assert.Equal(expected, reader.LoadSearchRegionTemplate(template.Name, endpoint));
+        var selected = Assert.Single(storage.Load());
+        await EditAsync(selected, _ => { }, _ => { });
+        Assert.Equal(count, selected.PoiPoints.Count);
+        Assert.All(selected.PoiPoints, point => Assert.Equal(shape, point.PointType));
+        Assert.Equal(expected, reader.LoadSearchRegionTemplate(template.Name, endpoint));
+    }
+
+    [Fact]
+    public async Task EditingAnOffsetRectangleKeepsItsAnchorAndInterleavedDetails()
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        var template = NewTemplate(
+            Point("A", PoiShape.LeftTopRect, 10.5, 21.25, 40, 25),
+            Point("B", PoiShape.LegacySolidPoint, 0, 0),
+            Point("C", PoiShape.Rect, 120, 90, 20, 12),
+            Point("D", PoiShape.Point, 110.25, 0),
+            Point("E", PoiShape.Polygon));
+        storage.Save(template);
+        await EditAsync(Assert.Single(storage.Load()), editor =>
+        {
+            var rect = Assert.IsType<DVRectangleText>(editor.DrawingVisualLists.First());
+            Assert.Equal(new Rect(10.5, 21.25, 40, 25), rect.Attribute.Rect);
+            rect.Attribute.Rect = new Rect(12.25, 18.5, 41, 27);
+        }, _ => { });
+        var saved = Assert.Single(storage.Load()).PoiPoints;
+        Assert.Equal(template.PoiPoints.Select(p => (p.Name, p.PointType)), saved.Select(p => (p.Name, p.PointType)));
+        Assert.Equal((12.25, 18.5, 41d, 27d), (saved[0].PixX, saved[0].PixY, saved[0].PixWidth, saved[0].PixHeight));
+        Assert.Equal(110.25, saved[3].PixX);
+    }
+
+    [Theory]
+    [InlineData(PoiShape.Point)]
+    [InlineData(PoiShape.LegacySolidPoint)]
+    public async Task UneditedFractionalCornerCoordinatesSurviveEditingAnotherAxis(PoiShape shape)
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        var template = NewTemplate(Enumerable.Range(1, 4).Select(i => Point($"PointInt{i}", shape, 10.25 + i, 20.75 + i)).ToArray());
+        template.PoiConfig.IsPointInt = true;
+        storage.Save(template);
+        await EditAsync(Assert.Single(storage.Load()), editor =>
+        {
+            Assert.Equal(11, editor.PoiConfig.PointInt1.X);
+            editor.PoiConfig.PointInt1.Y = 57;
+        }, _ => { });
+        var saved = Assert.Single(storage.Load()).PoiPoints;
+        Assert.Equal(4, saved.Count);
+        Assert.All(saved, p => Assert.Equal(shape, p.PointType));
+        Assert.Equal((11.25, 57d, 24.75), (saved[0].PixX, saved[0].PixY, saved[3].PixY));
+    }
+
+    [Fact]
+    public async Task ExplicitRemovalAndDisablingActiveCornersStillRemoveTheSelectedDetails()
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        var template = NewTemplate(Point("A", PoiShape.Rect, 33, 39, 20, 20),
+            Point("B", PoiShape.Circle, 30, 40, 16, 16), Point("ordinary", PoiShape.Point, 0, 0));
+        template.PoiConfig.IsPointInt = true;
+        storage.Save(template);
+        await EditAsync(Assert.Single(storage.Load()), _ => { }, editor =>
+        {
+            Assert.Equal(7, editor.PoiParam.PoiPoints.Count);
+            editor.PoiConfig.IsPointInt = false;
+            editor.DrawingVisualLists.RemoveAt(0);
+        });
+        Assert.Equal(["B", "ordinary"], Assert.Single(storage.Load()).PoiPoints.Select(p => p.Name));
+    }
+
+    [Fact]
+    public async Task ADeletionBeforeAnUndrawnPointDoesNotMoveItBehindTheNextRectangle()
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        storage.Save(NewTemplate(Point("A", PoiShape.Rect), Point("P", PoiShape.Point),
+            Point("B", PoiShape.Rect), Point("C", PoiShape.LeftTopRect)));
+        await EditAsync(Assert.Single(storage.Load()),
+            editor => editor.DrawingVisualLists.RemoveAt(0),
+            editor => editor.DrawingVisualLists.Move(0, 1));
+        Assert.Equal(["P", "C", "B"], Assert.Single(storage.Load()).PoiPoints.Select(p => p.Name));
+    }
+
+    [Theory]
+    [InlineData(PoiShape.LeftTopRect, 10.875, 21.875, 21.5, 19.5)]
+    [InlineData(PoiShape.Rect, 40, 20, 81, 41)]
+    public async Task UndoAfterSavingADeletionRestoresTheOriginalRectangle(PoiShape shape, double x, double y, double width, double height)
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        storage.Save(NewTemplate(Point("A", shape, x, y, width, height)));
+        await EditAsync(Assert.Single(storage.Load()), editor =>
+        {
+            PressDelete(editor.ListView1, 0);
+            Assert.Empty(editor.DrawingVisualLists);
+        }, editor =>
+        {
+            Assert.Empty(editor.PoiParam.PoiPoints);
+            ApplicationCommands.Undo.Execute(null, editor.ImageShow);
+            Assert.Single(editor.DrawingVisualLists);
+        });
+        var saved = Assert.Single(Assert.Single(storage.Load()).PoiPoints);
+        Assert.Equal((shape, x, y, width, height), (saved.PointType, saved.PixX, saved.PixY, saved.PixWidth, saved.PixHeight));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task DeleteInThePolygonVertexListDoesNotDeleteMeasurements(int index)
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        var template = NewTemplate(Point("A", PoiShape.Rect, 60, 80, 20, 20));
+        template.PoiConfig.IsAreaPolygon = true;
+        template.PoiConfig.Polygons = [new(30, 40), new(210, 40), new(210, 160)];
+        storage.Save(template);
+        await EditAsync(Assert.Single(storage.Load()), editor => PressDelete(editor.ListViewPolygon, index));
+        Assert.Equal("A", Assert.Single(Assert.Single(storage.Load()).PoiPoints).Name);
+    }
+
+    [Fact]
+    public async Task FailedStorageWriteLeavesTheLivePointCollectionIntact()
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        storage.Save(NewTemplate(Point("saved", PoiShape.Rect, 45, 30, 20, 10)));
+        var selected = Assert.Single(storage.Load());
+        var points = selected.PoiPoints;
+        await Assert.ThrowsAsync<InvalidDataException>(() => EditAsync(selected, editor =>
+        {
+            editor.DrawingVisualLists.Clear();
+            selected.Id = -10000; // Missing row in the isolated database.
+        }));
+        Assert.Same(points, selected.PoiPoints);
+        Assert.Equal("saved", Assert.Single(points).Name);
+        Assert.Equal("saved", Assert.Single(Assert.Single(storage.Load()).PoiPoints).Name);
+    }
+
+    [Fact]
+    public async Task FilePreviewCannotOverwriteStoredTemplateDetails()
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        var template = NewTemplate(Point("stored", PoiShape.Rect, 45, 30, 20, 10));
+        template.PoiConfig.IsPoiCIEFile = true;
+        storage.Save(template);
+        await EditAsync(Assert.Single(storage.Load()), editor =>
+        {
+            Assert.Empty(editor.DrawingVisualLists);
+            editor.PoiParam.PoiPoints = [Point("preview", PoiShape.Rect, 110, 55, 20, 10)];
+        }, _ => { });
+        Assert.Equal("stored", Assert.Single(Assert.Single(storage.Load()).PoiPoints).Name);
+    }
+
+    [Fact]
+    public async Task RedrawingInTemplateModeReplacesTheGeneratedPreviewEvenWhenTheCountMatches()
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        var template = NewTemplate();
+        template.PoiConfig.IsPoiCIEFile = true;
+        template.PoiConfig.IsAreaMask = true;
+        template.PoiConfig.AreaPolygonRow = 1;
+        template.PoiConfig.AreaPolygonCol = 2;
+        template.PoiConfig.PoiCIEFileName = Path.Combine(files.Directory, "grid.csv");
+        File.WriteAllText(template.PoiConfig.PoiCIEFileName, "pending");
+        storage.Save(template);
+        var selected = Assert.Single(storage.Load());
+        ObservableCollection<PoiPoint> preview =
+            [Point("A", PoiShape.Rect, 20, 30, 20, 10), Point("B", PoiShape.Rect, 90, 30, 20, 10)];
+        await EditAsync(selected, editor =>
+        {
+            editor.SetGeneratedFileGrid(preview, 1, 2);
+            editor.PoiConfig.AreaPolygonRow = 2;
+            editor.PoiConfig.AreaPolygonCol = 1;
+        }, editor =>
+        {
+            Assert.Same(preview, selected.PoiPoints);
+            Assert.Equal(90, preview[1].PixX);
+            editor.SaveAsFile();
+            var original = ViewHandleBuildPoiFile.ReadPOIPointFromCSV(editor.PoiConfig.PoiCIEFileName)!;
+            Assert.Equal((1, 2), (original.HeaderInfo.Rows, original.HeaderInfo.Cols));
+            editor.PoiConfig.IsPoiCIEFile = false;
+            foreach (int y in new[] { 30, 90 })
+            {
+                var rectangle = new DVRectangleText();
+                rectangle.Attribute.Rect = new Rect(10, y - 5, 20, 10);
+                rectangle.Attribute.Text = $"P{y}";
+                editor.DrawingVisualLists.Add(rectangle);
+            }
+        }, editor =>
+        {
+            Assert.Same(preview, selected.PoiPoints);
+            editor.PoiConfig.IsPoiCIEFile = true;
+            editor.SaveAsFile();
+            var updated = ViewHandleBuildPoiFile.ReadPOIPointFromCSV(editor.PoiConfig.PoiCIEFileName)!;
+            Assert.Equal((2, 1), (updated.HeaderInfo.Rows, updated.HeaderInfo.Cols));
+            Assert.Equal([(20f, 30f), (20f, 90f)], updated.Positions.Select(p => (p.PixelX, p.PixelY)));
+        });
+        Assert.Equal([30d, 90d], Assert.Single(storage.Load()).PoiPoints.Select(p => p.PixY));
+    }
+
+    [Fact]
+    public async Task TruncatedIntegerCentersAtTheOriginAreNotMistakenForDeletedRectangles()
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        PoiPoint point = new(new PoiDetailModel(1, Point("odd", PoiShape.Rect, 40.5, 20.5, 81, 41)));
+        Assert.Equal((40d, 20d), (point.PixX, point.PixY));
+        storage.Save(NewTemplate(point, Point("outside", PoiShape.Rect, 0, 0, 10, 10)));
+        await EditAsync(Assert.Single(storage.Load()), _ => { });
+        var saved = Assert.Single(Assert.Single(storage.Load()).PoiPoints);
+        Assert.Equal(("odd", 40d, 20d, 81d, 41d), (saved.Name, saved.PixX, saved.PixY, saved.PixWidth, saved.PixHeight));
+    }
+}

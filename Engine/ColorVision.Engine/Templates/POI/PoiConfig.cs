@@ -12,6 +12,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.Serialization;
 using System.Windows;
 
 namespace ColorVision.Engine.Templates.POI
@@ -205,8 +206,31 @@ namespace ColorVision.Engine.Templates.POI
         public int AreaPolygonCol { get => _AreaPolygonCol; set { _AreaPolygonCol = value; OnPropertyChanged(); } }
         private int _AreaPolygonCol = 3;
 
-        public int AreaPolygonLenNum { get => _AreaPolygonLenNum; set { _AreaPolygonLenNum = value; OnPropertyChanged(); foreach (var item in Polygons) item.SplitNumber = value; } }
-        private int _AreaPolygonLenNum;
+        public int AreaPolygonLenNum
+        {
+            get => _AreaPolygonLenNum ?? 0;
+            set
+            {
+                _AreaPolygonLenNum = value;
+                OnPropertyChanged();
+                if (!_readingPolygon)
+                    foreach (var item in Polygons) item.SplitNumber = value;
+            }
+        }
+        private int? _AreaPolygonLenNum;
+        private bool _readingPolygon;
+
+        [OnDeserializing]
+        private void BeginReadingPolygon(StreamingContext _) => _readingPolygon = true;
+
+        [OnDeserialized]
+        private void FinishReadingPolygon(StreamingContext _)
+        {
+            _readingPolygon = false;
+            // A saved per-segment count wins regardless of the JSON member order.
+            if (_AreaPolygonLenNum is int count && Polygons != null)
+                foreach (var item in Polygons) item?.UseDefaultSplitNumber(count);
+        }
 
         public bool AreaPolygonUsNode { get => _AreaPolygonUsNode; set { _AreaPolygonUsNode = value; OnPropertyChanged(); } }
         private bool _AreaPolygonUsNode = true;
@@ -250,6 +274,8 @@ namespace ColorVision.Engine.Templates.POI
         private PointInt _PointInt4 = new PointInt();
 
 
+        // Legacy snapshots can contain the same list in CfgJson and PoiConfig.
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
         public ObservableCollection<PolygonPoint> Polygons { get; set; } = new ObservableCollection<PolygonPoint>();
 
         public int DefaultCircleRadius { get => _DefaultCircleRadius; set { _DefaultCircleRadius = value; OnPropertyChanged(); } }
@@ -319,8 +345,10 @@ namespace ColorVision.Engine.Templates.POI
             Y = y;
         }
 
-        public int SplitNumber { get => _SplitNumber; set { _SplitNumber = value; OnPropertyChanged(); } }
-        private int _SplitNumber = 1;
+        public int SplitNumber { get => _SplitNumber ?? 1; set { _SplitNumber = value; OnPropertyChanged(); } }
+        private int? _SplitNumber;
+
+        internal void UseDefaultSplitNumber(int count) => _SplitNumber ??= count;
 
 
         public override string ToString()

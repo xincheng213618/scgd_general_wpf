@@ -23,8 +23,8 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -50,6 +50,7 @@ namespace ColorVision.Engine.Templates.POI
         private bool _isLoadingPoi;
         private bool _poiLoadFailed;
         private bool _isSavingPoi;
+        private ViewHandleBuildPoiFile.FileGrid? _generatedFileGrid;
         internal Task PoiLoadTask { get; private set; } = Task.CompletedTask;
         private string TagName { get; set; } = "P_";
         public PoiParam PoiParam { get; set; }
@@ -113,8 +114,10 @@ namespace ColorVision.Engine.Templates.POI
 
             ImageView.ImageShow.ImageInitialized += (s, e) =>
             {
-                PoiParam.Width = (int)ImageView.ImageShow.Source.Width;
-                PoiParam.Height = (int)ImageView.ImageShow.Source.Height;
+                // Measurement rectangles and the save bounds are both in pixels.
+                if (!ImageUtils.TryGetImageSize(ImageShow.Source, out int width, out int height)) return;
+                PoiParam.Width = width;
+                PoiParam.Height = height;
             };
 
             bool loadExistingPoi = PoiParam.Height != 0 && PoiParam.Width != 0;
@@ -368,7 +371,25 @@ namespace ColorVision.Engine.Templates.POI
             RenderPoiConfig();
         }
 
-        private Dictionary<IDrawingVisual, int> DBIndex = new Dictionary<IDrawingVisual, int>();
+        private readonly record struct TemplateRow(IDrawingVisual? Drawing, PoiPoint Point);
+        private List<TemplateRow> _savedRows = [];
+        private bool _savedWithCorners;
+
+        // Undo can restore the same visual after a save omitted it. Keep its anchor
+        // and edge geometry without keeping deleted visuals alive after history clears.
+        private readonly ConditionalWeakTable<IDrawingVisual, PoiPoint> _drawingSources = new();
+
+        private TemplateRow TrackStoredRow(IDrawingVisual? drawing, PoiPoint point)
+        {
+            if (drawing != null) _drawingSources.AddOrUpdate(drawing, point);
+            return new(drawing, point);
+        }
+
+        private static int CornerIndex(PoiPoint point) => point.PointType is PoiShape.Point or PoiShape.LegacySolidPoint
+            ? point.Name switch { "PointInt1" => 0, "PointInt2" => 1, "PointInt3" => 2, "PointInt4" => 3, _ => -1 }
+            : -1;
+
+        private PointInt[] CornerFields() => [PoiConfig.PointInt1, PoiConfig.PointInt2, PoiConfig.PointInt3, PoiConfig.PointInt4];
 
         private int No;
 
@@ -376,16 +397,24 @@ namespace ColorVision.Engine.Templates.POI
         {
             try
             {
-                if (PoiConfig.IsPoiCIEFile)
-                {
-                    Init = true;
-                    return;
-                }
-
+                _savedWithCorners = PoiConfig.IsPointInt;
+                _savedRows.Clear();
+                var corners = CornerFields();
                 List<Visual> visuals = new(poiParam.PoiPoints.Count);
                 foreach (var item in poiParam.PoiPoints)
                 {
                     No++;
+                    if (PoiConfig.IsPoiCIEFile || item.PointType is not (PoiShape.Circle or PoiShape.Rect or PoiShape.LeftTopRect))
+                    {
+                        _savedRows.Add(new(null, item));
+                        int corner = CornerIndex(item);
+                        if (corner >= 0)
+                        {
+                            corners[corner].X = (int)item.PixX;
+                            corners[corner].Y = (int)item.PixY;
+                        }
+                        continue;
+                    }
                     switch (item.PointType)
                     {
                         case PoiShape.Circle:
@@ -401,11 +430,14 @@ namespace ColorVision.Engine.Templates.POI
 
                             Circle.Render();
                             visuals.Add(Circle);
-                            DBIndex.Add(Circle,item.Id);
+                            _savedRows.Add(TrackStoredRow(Circle, item));
                             break;
                         case PoiShape.Rect:
+                        case PoiShape.LeftTopRect:
                             DVRectangleText Rectangle = new();
-                            Rectangle.Attribute.Rect = new System.Windows.Rect(item.PixX - item.PixWidth /2, item.PixY - item.PixHeight /2, item.PixWidth, item.PixHeight);
+                            bool leftTop = item.PointType == PoiShape.LeftTopRect;
+                            Rectangle.Attribute.Rect = new Rect(item.PixX - (leftTop ? 0 : item.PixWidth / 2),
+                                item.PixY - (leftTop ? 0 : item.PixHeight / 2), item.PixWidth, item.PixHeight);
                             Rectangle.Attribute.Brush = Brushes.Transparent;
                             Rectangle.Attribute.Pen = new Pen(Brushes.Red, item.PixWidth / 30);
                             Rectangle.Attribute.Id = No;
@@ -414,40 +446,19 @@ namespace ColorVision.Engine.Templates.POI
 
                             Rectangle.Render();
                             visuals.Add(Rectangle);
-                            DBIndex.Add(Rectangle, item.Id);
-                            break;
-                        case PoiShape.Quadrilateral:
-                            break;
-                        case PoiShape.Point:
-                            if (item.Name == "PointInt1")
-                            {
-                                PoiConfig.PointInt1.X = (int)item.PixX;
-                                PoiConfig.PointInt1.Y = (int)item.PixY;
-                            }
-                            if (item.Name == "PointInt2")
-                            {
-                                PoiConfig.PointInt2.X = (int)item.PixX;
-                                PoiConfig.PointInt2.Y = (int)item.PixY;
-                            }
-                            if (item.Name == "PointInt3")
-                            {
-                                PoiConfig.PointInt3.X = (int)item.PixX;
-                                PoiConfig.PointInt3.Y = (int)item.PixY;
-                            }
-                            if (item.Name == "PointInt4")
-                            {
-                                PoiConfig.PointInt4.X = (int)item.PixX;
-                                PoiConfig.PointInt4.Y = (int)item.PixY;
-                            }
+                            _savedRows.Add(TrackStoredRow(Rectangle, item));
                             break;
                     }
                 }
-                ImageShow.AddVisuals(visuals);
+                if (visuals.Count != 0) ImageShow.AddVisuals(visuals);
                 Init = true;
             }
-            catch (Exception ex)
+            catch
             {
-                log.Error("加载 POI 关注点视图失败", ex);
+                // A failed batch has no reliable drawing list to save back.
+                _poiLoadFailed = true;
+                SavePoiButton.IsEnabled = false;
+                throw;
             }
         }
 
@@ -550,6 +561,9 @@ namespace ColorVision.Engine.Templates.POI
 
             int Num = 0;
             int start = DrawingVisualLists.Count;
+            // Keep the half pixel on odd windows so an edge-aligned rectangle stays inside the image.
+            double halfRectWidth = PoiConfig.DefaultRectWidth / 2d;
+            double halfRectHeight = PoiConfig.DefaultRectHeight / 2d;
 
             switch (PoiConfig.PointType)
             {
@@ -613,19 +627,19 @@ namespace ColorVision.Engine.Templates.POI
                                         y1 = PoiConfig.CenterY + PoiConfig.AreaCircleRadius * Math.Sin(i * 2 * Math.PI / PoiConfig.AreaCircleNum + Math.PI / 180 * PoiConfig.AreaCircleAngle);
                                         break;
                                     case DrawingGraphicPosition.Internal:
-                                        x1 = PoiConfig.CenterX + (PoiConfig.AreaCircleRadius - PoiConfig.DefaultRectWidth / 2) * Math.Cos(i * 2 * Math.PI / PoiConfig.AreaCircleNum + Math.PI / 180 * PoiConfig.AreaCircleAngle);
-                                        y1 = PoiConfig.CenterY + (PoiConfig.AreaCircleRadius - PoiConfig.DefaultRectHeight / 2) * Math.Sin(i * 2 * Math.PI / PoiConfig.AreaCircleNum + Math.PI / 180 * PoiConfig.AreaCircleAngle);
+                                        x1 = PoiConfig.CenterX + (PoiConfig.AreaCircleRadius - halfRectWidth) * Math.Cos(i * 2 * Math.PI / PoiConfig.AreaCircleNum + Math.PI / 180 * PoiConfig.AreaCircleAngle);
+                                        y1 = PoiConfig.CenterY + (PoiConfig.AreaCircleRadius - halfRectHeight) * Math.Sin(i * 2 * Math.PI / PoiConfig.AreaCircleNum + Math.PI / 180 * PoiConfig.AreaCircleAngle);
                                         break;
                                     case DrawingGraphicPosition.External:
-                                        x1 = PoiConfig.CenterX + (PoiConfig.AreaCircleRadius + PoiConfig.DefaultRectWidth / 2) * Math.Cos(i * 2 * Math.PI / PoiConfig.AreaCircleNum + Math.PI / 180 * PoiConfig.AreaCircleAngle);
-                                        y1 = PoiConfig.CenterY + (PoiConfig.AreaCircleRadius + PoiConfig.DefaultRectHeight / 2) * Math.Sin(i * 2 * Math.PI / PoiConfig.AreaCircleNum + Math.PI / 180 * PoiConfig.AreaCircleAngle);
+                                        x1 = PoiConfig.CenterX + (PoiConfig.AreaCircleRadius + halfRectWidth) * Math.Cos(i * 2 * Math.PI / PoiConfig.AreaCircleNum + Math.PI / 180 * PoiConfig.AreaCircleAngle);
+                                        y1 = PoiConfig.CenterY + (PoiConfig.AreaCircleRadius + halfRectHeight) * Math.Sin(i * 2 * Math.PI / PoiConfig.AreaCircleNum + Math.PI / 180 * PoiConfig.AreaCircleAngle);
                                         break;
                                     default:
                                         break;
                                 }
 
                                 DVRectangleText Rectangle = new();
-                                Rectangle.Attribute.Rect = new System.Windows.Rect(x1 - PoiConfig.DefaultRectWidth / 2, y1 - PoiConfig.DefaultRectHeight / 2, PoiConfig.DefaultRectWidth, PoiConfig.DefaultRectHeight);
+                                Rectangle.Attribute.Rect = new System.Windows.Rect(x1 - halfRectWidth, y1 - halfRectHeight, PoiConfig.DefaultRectWidth, PoiConfig.DefaultRectHeight);
                                 Rectangle.Attribute.Brush = Brushes.Transparent;
                                 Rectangle.Attribute.Pen = new Pen(Brushes.Red, (double)PoiConfig.DefaultRectWidth / 30);
                                 Rectangle.Attribute.Id = start + i + 1;
@@ -694,7 +708,8 @@ namespace ColorVision.Engine.Templates.POI
 
                     if (PoiConfig.IsPoiCIEFile)
                     {
-                        PoiParam.PoiPoints.Clear();
+                        await SaveGridFileAsync(layoutPoints);
+                        break;
                     }
 
                     for (int i = 0; i < rows; i++)
@@ -706,41 +721,27 @@ namespace ColorVision.Engine.Templates.POI
                             switch (PoiConfig.DefaultPointType)
                             {
                                 case GraphicTypes.Circle:
-                                    if (PoiConfig.IsPoiCIEFile)
-                                    {
-                                        PoiParam.PoiPoints.Add(new PoiPoint() { PixX = point.X, PixY = point.Y, PixWidth = PoiConfig.DefaultCircleRadius, PixHeight = PoiConfig.DefaultCircleRadius });
-                                    }
-                                    else
-                                    {
-                                        DVCircleText Circle = new();
-                                        Circle.Attribute.Center = new Point(point.X, point.Y);
-                                        Circle.Attribute.Radius = PoiConfig.DefaultCircleRadius;
-                                        Circle.Attribute.Brush = Brushes.Transparent;
-                                        Circle.Attribute.Pen = new Pen(Brushes.Red, (double)PoiConfig.DefaultCircleRadius / 30);
-                                        Circle.Attribute.Id = start + i * cols + j + 1;
-                                        Circle.Attribute.Name = Circle.Attribute.Id.ToString();
-                                        Circle.Attribute.Text = string.Format("{0}{1}", TagName, Circle.Attribute.Name);
-                                        Circle.Render();
-                                        ImageShow.AddVisualCommand(Circle);
-                                    }
+                                    DVCircleText Circle = new();
+                                    Circle.Attribute.Center = new Point(point.X, point.Y);
+                                    Circle.Attribute.Radius = PoiConfig.DefaultCircleRadius;
+                                    Circle.Attribute.Brush = Brushes.Transparent;
+                                    Circle.Attribute.Pen = new Pen(Brushes.Red, (double)PoiConfig.DefaultCircleRadius / 30);
+                                    Circle.Attribute.Id = start + i * cols + j + 1;
+                                    Circle.Attribute.Name = Circle.Attribute.Id.ToString();
+                                    Circle.Attribute.Text = string.Format("{0}{1}", TagName, Circle.Attribute.Name);
+                                    Circle.Render();
+                                    ImageShow.AddVisualCommand(Circle);
                                     break;
                                 case GraphicTypes.Rect:
-                                    if (PoiConfig.IsPoiCIEFile)
-                                    {
-                                        PoiParam.PoiPoints.Add(new PoiPoint() { PixX = point.X, PixY = point.Y, PointType = PoiShape.Rect, PixWidth = PoiConfig.DefaultRectWidth, PixHeight = PoiConfig.DefaultRectHeight });
-                                    }
-                                    else
-                                    {
-                                        DVRectangleText Rectangle = new();
-                                        Rectangle.Attribute.Rect = new System.Windows.Rect(point.X - PoiConfig.DefaultRectWidth / 2, point.Y - PoiConfig.DefaultRectHeight / 2, PoiConfig.DefaultRectWidth, PoiConfig.DefaultRectHeight);
-                                        Rectangle.Attribute.Brush = Brushes.Transparent;
-                                        Rectangle.Attribute.Pen = new Pen(Brushes.Red, (double)PoiConfig.DefaultRectWidth / 30);
-                                        Rectangle.Attribute.Id = start + i * cols + j + 1;
-                                        Rectangle.Attribute.Name = Rectangle.Attribute.Id.ToString();
-                                        Rectangle.Attribute.Text = string.Format("{0}{1}", TagName, Rectangle.Attribute.Name);
-                                        Rectangle.Render();
-                                        ImageShow.AddVisualCommand(Rectangle);
-                                    }
+                                    DVRectangleText Rectangle = new();
+                                    Rectangle.Attribute.Rect = new System.Windows.Rect(point.X - halfRectWidth, point.Y - halfRectHeight, PoiConfig.DefaultRectWidth, PoiConfig.DefaultRectHeight);
+                                    Rectangle.Attribute.Brush = Brushes.Transparent;
+                                    Rectangle.Attribute.Pen = new Pen(Brushes.Red, (double)PoiConfig.DefaultRectWidth / 30);
+                                    Rectangle.Attribute.Id = start + i * cols + j + 1;
+                                    Rectangle.Attribute.Name = Rectangle.Attribute.Id.ToString();
+                                    Rectangle.Attribute.Text = string.Format("{0}{1}", TagName, Rectangle.Attribute.Name);
+                                    Rectangle.Render();
+                                    ImageShow.AddVisualCommand(Rectangle);
 
                                     break;
                                 case GraphicTypes.Quadrilateral:
@@ -749,62 +750,6 @@ namespace ColorVision.Engine.Templates.POI
                                     break;
                             }
                         }
-                    }
-
-                    if (PoiConfig.IsPoiCIEFile)
-                    {
-
-                        Thread thread = new(() =>
-                        {
-                            log.Info("正在保存关注点");
-                            SaveAsFile();
-
-                            int[] ints = new int[PoiParam.PoiPoints.Count * 2];
-                            for (int i = 0; i < PoiParam.PoiPoints.Count; i++)
-                            {
-                                ints[2 * i] = (int)PoiParam.PoiPoints[i].PixX;
-                                ints[2 * i + 1] = (int)PoiParam.PoiPoints[i].PixY;
-                            }
-                            ImageView.Dispatcher.Invoke(() =>
-                            {
-                                var source = ImageView.Presentation.DisplaySource;
-                                if (source is not BitmapImage && source is not WriteableBitmap) return;
-                                using HImage hImage = source is BitmapImage bitmapSource
-                                    ? bitmapSource.ToHImage() : ((WriteableBitmap)source).ToHImage();
-                                HImage hImageProcessed = default;
-                                try
-                                {
-                                    int ret = OpenCVMediaHelper.M_DrawPoiImage(hImage, out hImageProcessed, PoiConfig.DefaultCircleRadius, ints, ints.Length, PoiConfig.Thickness);
-                                    if (ret != 0) return;
-
-                                    WriteableBitmap? image = null;
-                                    bool replacesSource = false;
-                                    if (source is WriteableBitmap writeable)
-                                    {
-                                        // Retain the former compatible-buffer source-edit contract without mutating a published frame.
-                                        image = writeable.Clone();
-                                        HImage borrowedOutput = hImageProcessed;
-                                        borrowedOutput.isDispose = true;
-                                        if (HImageExtension.UpdateWriteableBitmap(image, borrowedOutput))
-                                        {
-                                            replacesSource = ReferenceEquals(ImageView.ViewBitmapSource, source);
-                                        }
-                                        else image = null;
-                                    }
-
-                                    image ??= hImageProcessed.ToWriteableBitmap();
-                                    image.Freeze();
-                                    if (replacesSource) ImageView.CommitSourcePixels(image);
-                                    else ImageView.Presentation.Publish(image, image);
-                                }
-                                finally
-                                {
-                                    hImageProcessed.Dispose();
-                                }
-                            });
-
-                        });
-                        thread.Start();
                     }
                     break;
 
@@ -836,7 +781,7 @@ namespace ColorVision.Engine.Templates.POI
                                     break;
                                 case GraphicTypes.Rect:
                                     DVRectangleText Rectangle = new();
-                                    Rectangle.Attribute.Rect = new System.Windows.Rect(PoiConfig.Polygons[i].X + dx * j - PoiConfig.DefaultRectWidth / 2, PoiConfig.Polygons[i].Y + dy * j - PoiConfig.DefaultRectHeight / 2, PoiConfig.DefaultRectWidth, PoiConfig.DefaultRectHeight);
+                                    Rectangle.Attribute.Rect = new System.Windows.Rect(PoiConfig.Polygons[i].X + dx * j - halfRectWidth, PoiConfig.Polygons[i].Y + dy * j - halfRectHeight, PoiConfig.DefaultRectWidth, PoiConfig.DefaultRectHeight);
                                     Rectangle.Attribute.Brush = Brushes.Transparent;
                                     Rectangle.Attribute.Pen = new Pen(Brushes.Red, (double)PoiConfig.DefaultRectWidth / 30);
                                     Rectangle.Attribute.Id = start + No;
@@ -875,7 +820,7 @@ namespace ColorVision.Engine.Templates.POI
                                     break;
                                 case GraphicTypes.Rect:
                                     DVRectangleText Rectangle = new();
-                                    Rectangle.Attribute.Rect = new System.Windows.Rect(PoiConfig.Polygons[i].X - PoiConfig.DefaultRectWidth / 2, PoiConfig.Polygons[i].Y - PoiConfig.DefaultRectHeight / 2, PoiConfig.DefaultRectWidth, PoiConfig.DefaultRectHeight);
+                                    Rectangle.Attribute.Rect = new System.Windows.Rect(PoiConfig.Polygons[i].X - halfRectWidth, PoiConfig.Polygons[i].Y - halfRectHeight, PoiConfig.DefaultRectWidth, PoiConfig.DefaultRectHeight);
                                     Rectangle.Attribute.Brush = Brushes.Transparent;
                                     Rectangle.Attribute.Pen = new Pen(Brushes.Red, (double)PoiConfig.DefaultRectWidth / 30);
                                     Rectangle.Attribute.Id = start + i + 1;
@@ -946,22 +891,10 @@ namespace ColorVision.Engine.Templates.POI
                     return;
                 }
 
-                if (sender is ListView listView && listView.SelectedItems.Count > 0)
+                if (sender is ListView listView)
                 {
-                    var visualsToRemove = new List<Visual>();
-
-                    foreach (var selectedItem in listView.SelectedItems)
-                    {
-                        int index = listView.Items.IndexOf(selectedItem);
-                        if (index >= 0 && DrawingVisualLists[index] is Visual visual)
-                        {
-                            visualsToRemove.Add(visual);
-                        }
-                    }
-                    foreach (var visual in visualsToRemove)
-                    {
+                    foreach (var visual in listView.SelectedItems.OfType<Visual>().ToArray())
                         ImageShow.RemoveVisualCommand(visual);
-                    }
                 }
             }
             else if (e.KeyboardDevice.Modifiers == ModifierKeys.Alt && e.SystemKey == Key.Up)
@@ -1066,77 +999,132 @@ namespace ColorVision.Engine.Templates.POI
             }
         }
 
+        // The integer detail format truncates a half-pixel centre at the origin.
+        // Preserve that exact record, never extend the bounds for a new or moved box.
+        private static bool IsStoredEdgeRectangle(PoiPoint? source, Rect box, Rect image)
+        {
+            if (source is not { PointType: PoiShape.Rect } || box.Right > image.Right || box.Bottom > image.Bottom)
+                return false;
+            return box.Width == source.PixWidth && box.Height == source.PixHeight
+                && Fits(box.X, box.Width, source.PixX) && Fits(box.Y, box.Height, source.PixY);
+
+            static bool Fits(double start, double size, double center) =>
+                start == center - size / 2 && (start >= 0 || start == -0.5 && size % 2 == 1 && center == Math.Truncate(center));
+        }
+
+        private Queue<TemplateRow> CaptureDrawings()
+        {
+            var points = new Queue<TemplateRow>(DrawingVisualLists.Count);
+            Rect image = new(0, 0, PoiParam.Width, PoiParam.Height);
+            foreach (var item in DrawingVisualLists)
+            {
+                _drawingSources.TryGetValue(item, out var source);
+                if (item.BaseAttribute is CircleTextProperties circle)
+                {
+                    double diameter = circle.Radius * 2;
+                    if (!image.Contains(new Rect(circle.Center.X - circle.Radius, circle.Center.Y - circle.Radius, diameter, diameter)))
+                        continue;
+                    points.Enqueue(new(item, new PoiPoint
+                    {
+                        Id = source?.Id ?? 0, Name = circle.Text, PointType = PoiShape.Circle,
+                        PixX = circle.Center.X, PixY = circle.Center.Y, PixWidth = diameter, PixHeight = diameter
+                    }));
+                }
+                else if (item.BaseAttribute is RectangleTextProperties rectangle)
+                {
+                    Rect box = rectangle.Rect;
+                    if (!image.Contains(box) && !IsStoredEdgeRectangle(source, box, image)) continue;
+                    bool leftTop = source?.PointType == PoiShape.LeftTopRect;
+                    points.Enqueue(new(item, new PoiPoint
+                    {
+                        Id = source?.Id ?? 0, Name = rectangle.Text,
+                        PointType = leftTop ? PoiShape.LeftTopRect : PoiShape.Rect,
+                        PixX = box.X + (leftTop ? 0 : box.Width / 2),
+                        PixY = box.Y + (leftTop ? 0 : box.Height / 2),
+                        PixWidth = box.Width, PixHeight = box.Height
+                    }));
+                }
+            }
+            return points;
+        }
+
+        private PoiParam CaptureTemplate(out List<TemplateRow> rows)
+        {
+            // Only drawings follow the visible list's order and explicit deletions.
+            // Preserve the slots of non-drawable details, including ordered search corners.
+            var drawings = CaptureDrawings();
+            var visible = drawings.Select(row => row.Drawing).ToHashSet();
+            rows = new(Math.Max(_savedRows.Count, drawings.Count));
+            int[] slots = [-1, -1, -1, -1];
+            foreach (var row in _savedRows)
+            {
+                if (row.Drawing != null)
+                {
+                    if (visible.Contains(row.Drawing)) rows.Add(drawings.Dequeue());
+                    continue;
+                }
+                int corner = CornerIndex(row.Point);
+                if (corner >= 0 && _savedWithCorners && !PoiConfig.IsPointInt) continue;
+                if (corner >= 0) slots[corner] = rows.Count;
+                rows.Add(row);
+            }
+            rows.AddRange(drawings);
+
+            var snapshot = PoiParam.CreateEditorSnapshot([.. rows.Select(row => row.Point)]);
+            snapshot.DetailsLoaded = true;
+            if (!PoiConfig.IsPointInt) return snapshot;
+
+            var fields = CornerFields();
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (slots[i] < 0)
+                {
+                    PoiPoint additional = new()
+                    {
+                        Id = -i - 1, Name = $"PointInt{i + 1}", PointType = PoiShape.Point,
+                        PixX = fields[i].X, PixY = fields[i].Y, PixWidth = 1, PixHeight = 1
+                    };
+                    rows.Add(new(null, additional));
+                    snapshot.PoiPoints.Add(additional);
+                    continue;
+                }
+
+                // The corner text boxes expose integers. Retain the stored precision
+                // independently on each axis until that coordinate is actually changed.
+                var point = snapshot.PoiPoints[slots[i]];
+                if ((int)point.PixX != fields[i].X) point.PixX = fields[i].X;
+                if ((int)point.PixY != fields[i].Y) point.PixY = fields[i].Y;
+            }
+            return snapshot;
+        }
+
         internal async Task SaveTemplateAsync()
         {
             if (_isLoadingPoi || _poiLoadFailed || _isSavingPoi) throw new InvalidOperationException("模板正在读取、保存或读取失败，不能保存。");
-            PoiParam.PoiPoints.Clear();
-            Rect rect = new Rect(0,0, PoiParam.Width, PoiParam.Height);
-            foreach (var item in DrawingVisualLists)
-            {
-                int index = DBIndex.TryGetValue(item, out int value) ? value : 0;
-
-                BaseProperties drawAttributeBase = item.BaseAttribute;
-                if (drawAttributeBase is CircleTextProperties circle)
-                {
-                    Rect rect1 = new Rect(circle.Center.X - circle.Radius, circle.Center.Y - circle.Radius, circle.Radius * 2, circle.Radius * 2);
-                    if (!rect.Contains(rect1))
-                        continue;
-                    PoiPoint poiParamData = new PoiPoint()
-                    {
-                        Id = index,
-                        PointType = PoiShape.Circle,
-                        PixX = circle.Center.X,
-                        PixY = circle.Center.Y,
-                        PixWidth = circle.Radius * 2,
-                        PixHeight = circle.Radius * 2,
-                        Name = circle.Text
-                    };
-                    PoiParam.PoiPoints.Add(poiParamData);
-                }
-                else if (drawAttributeBase is RectangleTextProperties rectangle)
-                {
-                    Rect rect1 = new Rect(rectangle.Rect.X, rectangle.Rect.Y, rectangle.Rect.Width, rectangle.Rect.Height);
-                    if (!rect.Contains(rect1))
-                        continue;
-                    PoiPoint poiParamData = new()
-                    {
-                        Id = index,
-                        Name = rectangle.Text,
-                        PointType = PoiShape.Rect,
-                        PixX = rectangle.Rect.X + rectangle.Rect.Width/2,
-                        PixY = rectangle.Rect.Y + rectangle.Rect.Height/2,
-                        PixWidth = rectangle.Rect.Width,
-                        PixHeight = rectangle.Rect.Height,
-                    };
-                    PoiParam.PoiPoints.Add(poiParamData);
-                }
-            }
-
-            if (PoiConfig.IsPointInt)
-            {
-                PoiPoint PointInt1 = new() { Id = -1, Name = "PointInt1", PointType = PoiShape.Point, PixX = PoiConfig.PointInt1.X, PixY = PoiConfig.PointInt1.Y, PixWidth = 1, PixHeight = 1, };
-                PoiPoint PointInt2 = new() { Id = -2, Name = "PointInt2", PointType = PoiShape.Point, PixX = PoiConfig.PointInt2.X, PixY = PoiConfig.PointInt2.Y, PixWidth = 1, PixHeight = 1, };
-                PoiPoint PointInt3 = new() { Id = -3, Name = "PointInt3", PointType = PoiShape.Point, PixX = PoiConfig.PointInt3.X, PixY = PoiConfig.PointInt3.Y, PixWidth = 1, PixHeight = 1, };
-                PoiPoint PointInt4 = new() { Id = -4, Name = "PointInt4", PointType = PoiShape.Point, PixX = PoiConfig.PointInt4.X, PixY = PoiConfig.PointInt4.Y, PixWidth = 1, PixHeight = 1, };
-
-                PoiParam.PoiPoints.Add(PointInt1);
-                PoiParam.PoiPoints.Add(PointInt2);
-                PoiParam.PoiPoints.Add(PointInt3);
-                PoiParam.PoiPoints.Add(PointInt4);
-            }
-
-            // Capture on the UI thread; background persistence must not enumerate a live drawing collection.
-            var snapshot = Newtonsoft.Json.JsonConvert.DeserializeObject<PoiParam>(Newtonsoft.Json.JsonConvert.SerializeObject(PoiParam))!;
-            snapshot.DetailsLoaded = true;
-            var storage = PoiParam.Storage ?? PoiTemplateStorage.Default;
+            var target = PoiParam;
+            var current = target.PoiPoints;
+            var snapshot = CaptureTemplate(out var rows);
+            var storage = target.Storage ?? PoiTemplateStorage.Default;
             _isSavingPoi = true;
             SavePoiButton.IsEnabled = false;
             try
             {
                 await Task.Run(() => storage.Save(snapshot));
-                PoiParam.Id = snapshot.Id;
-                PoiParam.Storage = snapshot.Storage;
-                PoiParam.DetailsLoaded = true;
+                target.Id = snapshot.Id;
+                target.Storage = snapshot.Storage;
+                target.DetailsLoaded = true;
+                _savedWithCorners = snapshot.PoiConfig.IsPointInt;
+                for (int i = 0; i < rows.Count; i++) rows[i] = TrackStoredRow(rows[i].Drawing, snapshot.PoiPoints[i]);
+                _savedRows = rows;
+
+                // Preserve a generated grid only while saving in file mode.
+                // A template redraw replaces the points and invalidates the old grid dimensions.
+                bool keepPreview = snapshot.PoiConfig.IsPoiCIEFile && _generatedFileGrid?.Matches(current) == true;
+                if (ReferenceEquals(current, target.PoiPoints) && !keepPreview)
+                {
+                    current.Clear();
+                    foreach (var point in snapshot.PoiPoints) current.Add(point);
+                }
             }
             finally
             {
@@ -1337,34 +1325,156 @@ namespace ColorVision.Engine.Templates.POI
 
         private void ReadFile_Click(object sender, RoutedEventArgs e)
         {
-            if (File.Exists(PoiConfig.PoiCIEFileName))
+            if (!File.Exists(PoiConfig.PoiCIEFileName)) return;
+            try
             {
-                ClearRender();
                 ViewHandleBuildPoiFile.CovertPoiParam(PoiParam, PoiConfig.PoiCIEFileName);
+                ClearRender();
                 PoiParamToDrawingVisual(PoiParam);
             }
+            catch (Exception ex)
+            {
+                log.Warn("POI 文件读取失败", ex);
+                MessageBox.Show(this, LocalizedText.Format($"读取失败：{ex.Message}"), "ColorVision");
+            }
+        }
+
+        private string? GetPoiFilePath()
+        {
+            if (File.Exists(PoiConfig.PoiCIEFileName)) return PoiConfig.PoiCIEFileName;
+            using var dialog = new System.Windows.Forms.SaveFileDialog
+            {
+                Filter = "csv Files (*.csv)|*.csv",
+                Title = "Save File",
+                FileName = "PoiCIE.csv",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            };
+            return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.FileName : null;
         }
 
         public void SaveAsFile()
         {
-            if (File.Exists(PoiConfig.PoiCIEFileName))
+            try
             {
-                ViewHandleBuildPoiFile.CoverFile(PoiParam, PoiConfig.PoiCIEFileName);
+                if (GetPoiFilePath() is not { } path) return;
+                var layout = ViewHandleBuildPoiFile.CreateFileLayout(PoiParam, _generatedFileGrid);
+                ViewHandleBuildPoiFile.POIPointToCSV(path, layout);
+                PoiConfig.PoiCIEFileName = path;
             }
-            else
+            catch (Exception ex)
             {
-                using (System.Windows.Forms.SaveFileDialog saveFileDialog = new System.Windows.Forms.SaveFileDialog())
+                ReportFileSaveError(ex);
+            }
+        }
+
+        private void ReportFileSaveError(Exception ex)
+        {
+            log.Warn("POI 文件保存失败", ex);
+            if (!_isClosing) MessageBox.Show(this, LocalizedText.Format($"保存失败：{ex.Message}"), "ColorVision");
+        }
+
+        internal static ObservableCollection<PoiPoint> CreateGridFilePoints(PoiConfig config, IReadOnlyList<Point> centers)
+        {
+            PoiShape shape = config.DefaultPointType.ToPoiShape();
+            double width = shape == PoiShape.Circle ? 2d * config.DefaultCircleRadius : config.DefaultRectWidth;
+            double height = shape == PoiShape.Circle ? width : config.DefaultRectHeight;
+            return new ObservableCollection<PoiPoint>(centers.Select(p => new PoiPoint
+            {
+                PointType = shape, PixX = p.X, PixY = p.Y, PixWidth = width, PixHeight = height,
+            }));
+        }
+
+        internal void SetGeneratedFileGrid(ObservableCollection<PoiPoint> points, int rows, int cols)
+        {
+            PoiParam.PoiPoints = points;
+            _generatedFileGrid = new(points, rows, cols);
+        }
+
+        private async Task SaveGridFileAsync(IReadOnlyList<Point> centers)
+        {
+            var target = PoiParam;
+            var config = target.PoiConfig;
+            var originalPath = config.PoiCIEFileName;
+            var source = ImageView.Presentation.DisplaySource;
+            int radius = config.DefaultCircleRadius, thickness = config.Thickness;
+            button2.IsEnabled = button6.IsEnabled = false;
+            try
+            {
+                // Snapshot the layout on the UI thread. The worker must not read
+                // the live point collection or show a file dialog.
+                var pending = new PoiParam { PoiConfig = config, PoiPoints = CreateGridFilePoints(config, centers) };
+                var layout = ViewHandleBuildPoiFile.CreateFileLayout(pending);
+                if (GetPoiFilePath() is not { } path) return;
+                await Task.Run(() => ViewHandleBuildPoiFile.POIPointToCSV(path, layout));
+                // A file picker or a template switch can supersede this request during I/O.
+                if (_isClosing || !ReferenceEquals(target, PoiParam) || !ReferenceEquals(config, PoiConfig)
+                    || !config.IsPoiCIEFile || originalPath != config.PoiCIEFileName) return;
+                SetGeneratedFileGrid(pending.PoiPoints, layout.HeaderInfo.Rows, layout.HeaderInfo.Cols);
+                config.PoiCIEFileName = path;
+            }
+            catch (Exception ex)
+            {
+                ReportFileSaveError(ex);
+                return;
+            }
+            finally
+            {
+                button2.IsEnabled = button6.IsEnabled = true;
+            }
+
+            if (!ReferenceEquals(source, ImageView.Presentation.DisplaySource)) return;
+            try
+            {
+                DrawGridPreview(centers, radius, thickness);
+            }
+            catch (Exception ex)
+            {
+                log.Warn("POI 文件已保存，预览绘制失败", ex);
+                if (!_isClosing) MessageBox.Show(this, LocalizedText.Format($"POI 文件已保存，预览绘制失败：{ex.Message}"), "ColorVision");
+            }
+        }
+
+        private void DrawGridPreview(IReadOnlyList<Point> centers, int radius, int thickness)
+        {
+            var source = ImageView.Presentation.DisplaySource;
+            if (source is not BitmapImage && source is not WriteableBitmap) return;
+            int[] ints = new int[centers.Count * 2];
+            for (int i = 0; i < centers.Count; i++)
+            {
+                ints[2 * i] = (int)centers[i].X;
+                ints[2 * i + 1] = (int)centers[i].Y;
+            }
+            using HImage hImage = source is BitmapImage bitmapSource
+                ? bitmapSource.ToHImage() : ((WriteableBitmap)source).ToHImage();
+            HImage hImageProcessed = default;
+            try
+            {
+                int ret = OpenCVMediaHelper.M_DrawPoiImage(hImage, out hImageProcessed, radius, ints, ints.Length, thickness);
+                if (ret != 0) return;
+
+                WriteableBitmap? image = null;
+                bool replacesSource = false;
+                if (source is WriteableBitmap writeable)
                 {
-                    saveFileDialog.Filter = "csv Files (*.csv)|*.csv";
-                    saveFileDialog.Title = "Save File";
-                    saveFileDialog.FileName = "PoiCIE.csv";
-                    saveFileDialog.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-                    if (saveFileDialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                    // Retain the former compatible-buffer source-edit contract without mutating a published frame.
+                    image = writeable.Clone();
+                    HImage borrowedOutput = hImageProcessed;
+                    borrowedOutput.isDispose = true;
+                    if (HImageExtension.UpdateWriteableBitmap(image, borrowedOutput))
                     {
-                        PoiConfig.PoiCIEFileName = saveFileDialog.FileName;
-                        ViewHandleBuildPoiFile.CoverFile(PoiParam, PoiConfig.PoiCIEFileName);
+                        replacesSource = ReferenceEquals(ImageView.ViewBitmapSource, source);
                     }
+                    else image = null;
                 }
+
+                image ??= hImageProcessed.ToWriteableBitmap();
+                image.Freeze();
+                if (replacesSource) ImageView.CommitSourcePixels(image);
+                else ImageView.Presentation.Publish(image, image);
+            }
+            finally
+            {
+                hImageProcessed.Dispose();
             }
         }
 

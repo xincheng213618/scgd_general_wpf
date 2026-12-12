@@ -336,12 +336,14 @@ public sealed class LocalPoiTemplateStorageTests
         ImageView? view = null;
         EditPoiParam? editor = null;
         TemplateModel<PoiParam>[] previous = [];
+        ResourceDictionary? theme = null;
         var previousConfig = ConfigService.Instance;
         try
         {
             WpfTestHost.Invoke(() =>
             {
-                Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) });
+                theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
+                Application.Current.Resources.MergedDictionaries.Add(theme);
                 TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
                 previous = TemplatePoi.Params.ToArray();
                 view = new ImageView();
@@ -443,6 +445,7 @@ public sealed class LocalPoiTemplateStorageTests
             {
                 view?.Dispose();
                 TemplatePoi.Params.Clear(); foreach (var item in previous) TemplatePoi.Params.Add(item);
+                if (theme != null) Application.Current.Resources.MergedDictionaries.Remove(theme);
                 TestEnvironment.SetConfig(previousConfig!);
             });
         }

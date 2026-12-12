@@ -52,6 +52,15 @@ namespace ColorVision.Engine.Templates.POI
 
         }
 
+        internal PoiParam CreateEditorSnapshot(ObservableCollection<PoiPoint> points)
+        {
+            // A file preview may contain an entire CSV. Serialize only the details
+            // being saved, without replacing the live editor's point collection.
+            var source = (PoiParam)MemberwiseClone();
+            source.PoiPoints = points;
+            return JsonConvert.DeserializeObject<PoiParam>(JsonConvert.SerializeObject(source))!;
+        }
+
         public PoiParam(PoiMasterModel dbModel)
         {
             Id = dbModel.Id;
