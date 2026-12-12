@@ -1,8 +1,14 @@
+using ColorVision.Startup;
 using ColorVision.Themes;
 using ColorVision.UI;
+using System;
 using System.ComponentModel;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace ColorVision;
 
@@ -10,6 +16,9 @@ public partial class StartWindow
 {
     private bool _presentationClosed;
     private StartupTheme _startupTheme;
+    private StartupSurface? _surface;
+    private Task _presentationReady = Task.CompletedTask;
+    private bool _dark;
 
     private void InitializePresentation()
     {
@@ -18,6 +27,8 @@ public partial class StartWindow
         _subscribedThemeManager!.CurrentUIThemeChanged += StartupUiThemeChanged;
         SystemParameters.StaticPropertyChanged += StartupSystemSettingsChanged;
         ApplyStartupPalette(_subscribedThemeManager.CurrentUITheme);
+        AutomationProperties.SetItemStatus(StartupRoot, StartupText.PreparingWorkspace);
+        _presentationReady = Dispatcher.InvokeAsync(ConnectPresentationAsync, DispatcherPriority.Loaded).Task.Unwrap();
     }
 
     private void StartupUiThemeChanged(Theme theme)
@@ -39,45 +50,101 @@ public partial class StartWindow
 
     private void ApplyStartupPalette(Theme theme)
     {
-        bool dark = _startupTheme switch
+        _dark = _startupTheme switch
         {
             StartupTheme.Light => false,
             StartupTheme.FollowApplication => theme == Theme.Dark,
             _ => true
         };
-        startupScene.IsDark = dark;
-        if (SystemParameters.HighContrast)
+        Background = SystemParameters.HighContrast ? SystemColors.WindowBrush :
+            new SolidColorBrush(_dark ? Color.FromRgb(5, 10, 20) : Color.FromRgb(248, 250, 252));
+        bool dark = _dark;
+        if (_surface is { } surface)
+            surface.Dispatcher.InvokeAsync(() => surface.ApplyPalette(dark));
+    }
+
+    private async Task ConnectPresentationAsync()
+    {
+        if (_presentationClosed) return;
+        string headline = StartupText.GetRandomHeadline();
+        string version = typeof(StartWindow).Assembly.GetName().Version?.ToString() ?? string.Empty;
+        bool dark = _dark;
+        if (!SystemParameters.HighContrast && SystemParameters.ClientAreaAnimation &&
+            !AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged) &&
+            RenderOptions.ProcessRenderMode != System.Windows.Interop.RenderMode.SoftwareOnly && (RenderCapability.Tier >> 16) > 0)
         {
-            Resources["Startup.Surface"] = SystemColors.WindowBrush;
-            Resources["Startup.Ink"] = Resources["Startup.Muted"] = Resources["Startup.Faint"] = SystemColors.WindowTextBrush;
-            Resources["Startup.Border"] = Resources["Startup.Progress"] = SystemColors.HighlightBrush;
-            Resources["Startup.Track"] = SystemColors.ControlBrush;
-            return;
+            try
+            {
+                var host = new StartupVisualHost();
+                StartupRoot.Child = host;
+                _surface = await host.StartAsync(dark, headline, version, StartupCancellationToken);
+                if (_presentationClosed) return;
+                // A separate PresentationSource doesn't inherit the host's visibility.
+                IsVisibleChanged += StartupVisibilityChanged;
+                if (!IsVisible) SetSurfaceVisibility(false);
+                if (_dark != dark) ApplyStartupPalette(_subscribedThemeManager!.CurrentUITheme);
+                return;
+            }
+            catch (OperationCanceledException) when (_presentationClosed) { return; }
+            catch (Exception ex)
+            {
+                log.Warn("Independent startup display unavailable. Using the window dispatcher.", ex);
+            }
         }
 
-        void Set(string key, string hex)
+        if (!_presentationClosed)
+            StartupRoot.Child = _surface = new StartupSurface(_dark, headline, version);
+    }
+
+    private void StartupVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+        SetSurfaceVisibility((bool)e.NewValue);
+
+    private void SetSurfaceVisibility(bool visible)
+    {
+        var surface = _surface!;
+        surface.Dispatcher.InvokeAsync(() => surface.Visibility = visible ? Visibility.Visible : Visibility.Hidden);
+    }
+
+    private Task ShowStageAsync(string stage)
+    {
+        AutomationProperties.SetItemStatus(StartupRoot, stage);
+        return UpdateSurfaceAsync(surface => surface.SetStage(stage));
+    }
+
+    private void PostProgress(double completed, double maximum, double weight, bool running, string? stage)
+    {
+        var surface = _surface!;
+        if (stage != null)
+            Dispatcher.InvokeAsync(() => AutomationProperties.SetItemStatus(StartupRoot, stage));
+        surface.Dispatcher.BeginInvoke(DispatcherPriority.Normal,
+            () => surface.UpdateProgress(completed, maximum, weight, running, stage));
+    }
+
+    private Task FinishProgressAsync(double maximum, string stage)
+    {
+        Dispatcher.InvokeAsync(() => AutomationProperties.SetItemStatus(StartupRoot, stage));
+        return UpdateSurfaceAsync(surface => surface.Complete(maximum, stage));
+    }
+
+    private async Task UpdateSurfaceAsync(Action<StartupSurface> update)
+    {
+        var surface = _surface!;
+        try
         {
-            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-            brush.Freeze();
-            Resources[key] = brush;
+            await surface.Dispatcher.InvokeAsync(() => update(surface), DispatcherPriority.Normal);
         }
-        Set("Startup.Surface", dark ? "#050A14" : "#F8FAFC");
-        Set("Startup.Ink", dark ? "#EDF3FF" : "#101D33");
-        Set("Startup.Muted", dark ? "#A5B6CC" : "#475A73");
-        Set("Startup.Faint", dark ? "#8A9EB8" : "#5F7186");
-        Set("Startup.Border", dark ? "#283445" : "#CDD8E3");
-        Set("Startup.Track", dark ? "#243041" : "#D8E0E8");
-        var progress = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-        progress.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(dark ? "#68E6E8" : "#168E9E"), 0));
-        progress.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(dark ? "#7CA9FF" : "#3E75CB"), 0.55));
-        progress.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(dark ? "#B6A0FF" : "#8164B6"), 1));
-        progress.Freeze();
-        Resources["Startup.Progress"] = progress;
+        catch (OperationCanceledException) when (surface.Dispatcher != Dispatcher && surface.Dispatcher.HasShutdownStarted)
+        {
+            // Losing the presentation dispatcher must not abort business startup.
+            // A real window close still cancels the caller through the startup token.
+            StartupCancellationToken.ThrowIfCancellationRequested();
+        }
     }
 
     private void ReleasePresentation()
     {
         _presentationClosed = true;
+        IsVisibleChanged -= StartupVisibilityChanged;
         if (_subscribedThemeManager != null) _subscribedThemeManager.CurrentUIThemeChanged -= StartupUiThemeChanged;
         SystemParameters.StaticPropertyChanged -= StartupSystemSettingsChanged;
     }

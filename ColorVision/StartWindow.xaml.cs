@@ -12,7 +12,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 using System.Threading;
 using System.Windows;
@@ -43,7 +42,7 @@ namespace ColorVision
         internal async Task ShowPreparationStageAsync(string stage)
         {
             _startupCancellation.Token.ThrowIfCancellationRequested();
-            startupStatusText.Text = stage;
+            await ShowStageAsync(stage);
             await Dispatcher.Yield(DispatcherPriority.Background);
             _startupCancellation.Token.ThrowIfCancellationRequested();
         }
@@ -52,15 +51,11 @@ namespace ColorVision
         {
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             InitializeComponent();
-            headlineText.Text = StartupText.GetRandomHeadline();
-            _startupProgressTimer.Interval = TimeSpan.FromMilliseconds(100);
-            _startupProgressTimer.Tick += StartupProgressTimer_Tick;
             ContentRendered += StartWindow_ContentRendered;
         }
 
         private void Window_Initialized(object sender, EventArgs e)
         {
-            labelVersion.Text = Assembly.GetExecutingAssembly().GetName().Version?.ToString();
             if (ProgramTimer.InitAppender is { } startupAppender)
             {
                 ((Hierarchy)LogManager.GetRepository()).Root.RemoveAppender(startupAppender);
@@ -76,7 +71,6 @@ namespace ColorVision
         {
             _startupCancellation.Cancel();
             ReleasePresentation();
-            _startupProgressTimer.Stop();
             _subscribedThemeManager = null;
 
             base.OnClosed(e);
@@ -87,7 +81,9 @@ namespace ColorVision
             ContentRendered -= StartWindow_ContentRendered;
             try
             {
+                await _presentationReady;
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                _startupCancellation.Token.ThrowIfCancellationRequested();
                 if (PrepareStartupAsync != null)
                     await PrepareStartupAsync();
                 if (Dispatcher.HasShutdownStarted || _presentationClosed)
@@ -150,13 +146,9 @@ namespace ColorVision
 
         private  List<IInitializer> _IComponentInitializers;
         private int _startupTotalSteps;
-        private readonly DispatcherTimer _startupProgressTimer = new(DispatcherPriority.Normal);
         private readonly Dictionary<string, double> _startupStepWeights = new();
         private readonly Dictionary<string, double> _startupObservedDurationsMs = new();
-        private double _startupProgressTarget;
-        private double _startupProgressSoftCap;
         private double _startupTotalWeight;
-        private bool _startupProgressCreepEnabled;
         private long _lastStartupYieldTimestamp;
 
         private void LoadStartupProgressProfile()
@@ -223,64 +215,10 @@ namespace ColorVision
 
         private void UpdateStartupProgress(double completedWeight, bool initializerRunning = false, double runningWeight = 0, string? stage = null)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (startupProgressBar == null)
-                {
-                    return;
-                }
-
-                // Reuse one status element and the existing progress dispatch. No per-log
-                // notifications, growing text buffer or extra status animation/timer.
-                if (stage != null && startupStatusText.Text != stage)
-                    startupStatusText.Text = stage;
-
-                double max = Math.Max(_startupTotalWeight, DefaultStartupStepWeight);
-                startupProgressBar.Maximum = max;
-                _startupProgressTarget = _startupTotalWeight <= 0
-                    ? max
-                    : Math.Min(Math.Max(completedWeight, 0), max);
-                _startupProgressCreepEnabled = initializerRunning && _startupProgressTarget < max;
-                _startupProgressSoftCap = _startupProgressCreepEnabled
-                    ? Math.Min(_startupProgressTarget + Math.Max(runningWeight, DefaultStartupStepWeight) * 0.88, max - 0.02)
-                    : _startupProgressTarget;
-
-                if (!_startupProgressTimer.IsEnabled && startupProgressBar.Value < max)
-                {
-                    _startupProgressTimer.Start();
-                }
-            }));
-        }
-
-        private void StartupProgressTimer_Tick(object? sender, EventArgs e)
-        {
-            if (startupProgressBar == null)
-            {
-                return;
-            }
-
-            // An estimate may have advanced past a concurrent short step's completed
-            // weight. Keep the visible fill anchored and never rewind at stage boundaries.
-            double target = Math.Max(_startupProgressTarget, startupProgressBar.Value);
-            if (_startupProgressCreepEnabled && startupProgressBar.Value < _startupProgressSoftCap)
-            {
-                double remainingToSoftCap = _startupProgressSoftCap - startupProgressBar.Value;
-                target = Math.Max(target, startupProgressBar.Value + Math.Max(remainingToSoftCap * 0.045, 0.01));
-            }
-
-            double delta = target - startupProgressBar.Value;
-            if (Math.Abs(delta) < 0.005)
-            {
-                startupProgressBar.Value = target;
-                if (!_startupProgressCreepEnabled && startupProgressBar.Value >= startupProgressBar.Maximum)
-                {
-                    _startupProgressTimer.Stop();
-                }
-                return;
-            }
-
-            double step = Math.Max(Math.Abs(delta) * 0.35, 0.025);
-            startupProgressBar.Value += Math.Sign(delta) * Math.Min(Math.Abs(delta), step);
+            double maximum = Math.Max(_startupTotalWeight, DefaultStartupStepWeight);
+            double completed = _startupTotalWeight <= 0 ? maximum : completedWeight;
+            double weight = Math.Max(runningWeight, DefaultStartupStepWeight);
+            PostProgress(completed, maximum, weight, initializerRunning, stage);
         }
 
         private static string GetStartupStage(IInitializer initializer) => StartupText.GetStage(initializer.GetType().Name);
@@ -327,24 +265,8 @@ namespace ColorVision
 
         private Task CompleteStartupProgressAsync()
         {
-            // Keep completion behind the phase updates already queued at Normal priority.
-            // A higher-priority callback could otherwise be overwritten by an older phase.
-            return Dispatcher.InvokeAsync(() =>
-            {
-                startupStatusText.Text = StartupText.OpeningWorkspace;
-                if (startupProgressBar == null)
-                {
-                    return;
-                }
-
-                double max = Math.Max(_startupTotalWeight, DefaultStartupStepWeight);
-                _startupProgressTimer.Stop();
-                startupProgressBar.Maximum = max;
-                startupProgressBar.Value = max;
-                _startupProgressTarget = max;
-                _startupProgressSoftCap = max;
-                _startupProgressCreepEnabled = false;
-            }, DispatcherPriority.Normal).Task;
+            // Drain the same Normal-priority queue as phase updates before handing off the window.
+            return FinishProgressAsync(Math.Max(_startupTotalWeight, DefaultStartupStepWeight), StartupText.OpeningWorkspace);
         }
 
         private async Task YieldToUiIfDueAsync()
