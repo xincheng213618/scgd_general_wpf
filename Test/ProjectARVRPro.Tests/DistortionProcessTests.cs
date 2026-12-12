@@ -93,6 +93,66 @@ public sealed class DistortionProcessTests
             process.GetObjectiveCsvRows(ctx.Result).Select(row => row.TestItem));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task ComplementaryGeometryAndTvRecordsKeepTheFailedItemInEitherOrder(bool dynamic, bool geometryFirst)
+    {
+        const string tilt = """{"Analysis":{"Geometry":{"MaximumTiltDegrees":1.25}}}""";
+        const string difference = """{"Analysis":{"Geometry":{"MaximumEdgeLengthDifferencePercent":0}}}""";
+        using var files = new DistortionFiles(geometryFirst ? tilt : ValidTv);
+        files.AddRecord(difference);
+        files.AddRecord(geometryFirst ? ValidTv : tilt);
+        IProcess process = files.CreateProcess(dynamic);
+        var recipe = process is DistortionProcess standard
+            ? standard.Config.RecipeConfig
+            : ((DistortionDynamicProcess)process).Config.RecipeConfig;
+        recipe.MaximumTiltDegrees.Max = 1;
+        var ctx = CreateContext(files.OpenDatabase());
+
+        Assert.True(await process.Execute(ctx));
+        Assert.False(ctx.Result.Result);
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        Assert.Equal(["HorizontalTVDistortion", "VerticalTVDistortion", "MaximumTiltDegrees", "MaximumEdgeLengthDifferencePercent"],
+            rows.Select(row => row.TestItem));
+        Assert.Equal(("1.25", "°", "fail"), (rows[2].TestValue, rows[2].Unit, rows[2].TestResult));
+        Assert.Equal(("0", "%", "pass"), (rows[3].TestValue, rows[3].Unit, rows[3].TestResult));
+        var items = dynamic
+            ? ctx.ObjectiveTestResult.DynamicTestResults["Panel"]
+            : DistortionBatchResults.GetItems(ctx.ObjectiveTestResult.DistortionTestResult);
+        Assert.Equal(rows.Select(row => row.TestItem), items.Select(item => item.Name));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APreviousGeometryMeasurementCannotValidateAnEmptyRecord(bool dynamic)
+    {
+        using var files = new DistortionFiles("""{"Analysis":{"Geometry":{"MaximumTiltDegrees":0}}}""");
+        files.AddRecord("""{"Analysis":{"Geometry":{}}}""");
+
+        string message = await AssertRejected(files, dynamic, "没有可判定");
+        Assert.Contains("畸变结果 ID 2", message);
+    }
+
+    [Fact]
+    public async Task ARepeatedGeometryValueUpdatesTheSnapshotWithoutClearingAnEarlierFailure()
+    {
+        using var files = new DistortionFiles("""{"Analysis":{"Geometry":{"MaximumTiltDegrees":2,"MaximumEdgeLengthDifferencePercent":3}}}""");
+        files.AddRecord("""{"Analysis":{"Geometry":{"MaximumTiltDegrees":0}}}""");
+        var process = new DistortionProcess();
+        process.Config.RecipeConfig.MaximumTiltDegrees.Max = 1;
+        var ctx = CreateContext(files.OpenDatabase());
+
+        Assert.True(await process.Execute(ctx));
+        Assert.False(ctx.Result.Result);
+        var result = ctx.ObjectiveTestResult.DistortionTestResult;
+        Assert.Equal(0, result.MaximumTiltDegrees!.Value);
+        Assert.Equal(3, result.MaximumEdgeLengthDifferencePercent!.Value);
+    }
+
     private static async Task<string> AssertRejected(DistortionFiles files, bool dynamic, string reason)
     {
         IProcess process = files.CreateProcess(dynamic);

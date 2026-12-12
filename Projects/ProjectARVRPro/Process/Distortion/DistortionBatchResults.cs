@@ -60,8 +60,13 @@ internal static class DistortionBatchResults
         if (DistortionPointSourceHelper.GetPoints(source, pointSource) is { } points)
             target.Points.AddRange(points.Select(point => new System.Windows.Point(point.X, point.Y)));
 
-        DistortionGeometryResultBuilder.Apply(source, recipe, target, showConfig);
-        bool hasMeasurements = target.MaximumTiltDegrees != null || target.MaximumEdgeLengthDifferencePercent != null;
+        // Validate this record on its own. A TV-only record cannot erase
+        // earlier geometry, and earlier geometry cannot validate an empty record.
+        var current = new DistortionTestResult();
+        DistortionGeometryResultBuilder.Apply(source, recipe, current, showConfig);
+        bool hasMeasurements = current.MaximumTiltDegrees != null || current.MaximumEdgeLengthDifferencePercent != null;
+        target.MaximumTiltDegrees = current.MaximumTiltDegrees ?? target.MaximumTiltDegrees;
+        target.MaximumEdgeLengthDifferencePercent = current.MaximumEdgeLengthDifferencePercent ?? target.MaximumEdgeLengthDifferencePercent;
         var document = JObject.Parse(detail.Result);
         if (document.GetValue("Optic_Distortion", StringComparison.OrdinalIgnoreCase) is JObject optic)
             target.OpticDistortion = Build(optic, "opticRatio", nameof(target.OpticDistortion), recipe.OpticDistortion) ?? target.OpticDistortion;
