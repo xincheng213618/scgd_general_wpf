@@ -47,6 +47,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -204,6 +205,60 @@ public sealed class DockViewLifecycleTests
             Assert.Null(registration.Current);
             Assert.Empty(docking.Layout.Descendents().OfType<LayoutDocument>());
         });
+    }
+
+    [Fact]
+    public void DeviceCardCommandsStayBoundWithoutAWindowAndFollowTheCurrentHost()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new Scope();
+            using var camera = new DeviceCamera(Resource("command-window"));
+            var card = Assert.IsType<DisplayCamera>(camera.GetDisplayControl());
+            Pump();
+            var buttons = Buttons(card).ToArray();
+            var property = Assert.Single(buttons, button => button.Command == camera.PropertyCommand);
+            var settings = Assert.Single(buttons, button => button.Command == camera.OpenPhyCameraMangerCommand);
+
+            void AssertHost(Window? expected)
+            {
+                Pump();
+                Assert.All(new[] { property, settings }, button =>
+                {
+                    Assert.Equal(BindingStatus.Active, button.GetBindingExpression(Button.CommandParameterProperty)?.Status);
+                    Assert.Same(expected, DeviceService.ResolveCommandWindow(button.CommandParameter));
+                });
+            }
+
+            AssertHost(null);
+            var first = new Window();
+            var second = new Window();
+            try
+            {
+                first.Content = card;
+                AssertHost(first);
+                first.Content = null;
+                AssertHost(null);
+                second.Content = card;
+                AssertHost(second);
+                Assert.Same(first, DeviceService.ResolveCommandWindow(first));
+                Assert.Null(DeviceService.ResolveCommandWindow(null));
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+            }
+        });
+
+        static IEnumerable<Button> Buttons(DependencyObject root)
+        {
+            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            {
+                if (child is Button button) yield return button;
+                foreach (var nested in Buttons(child)) yield return nested;
+            }
+        }
     }
 
     [Fact]

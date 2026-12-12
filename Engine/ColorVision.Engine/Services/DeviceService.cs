@@ -338,6 +338,14 @@ namespace ColorVision.Engine.Services
 
         internal void DemandConfigurationAccess() => ServiceAuthorization.Demand("device.configure", SysResourceModel);
 
+        // A device card can be created without a window or moved to a different one.
+        internal static Window? ResolveCommandWindow(object? parameter) => parameter switch
+        {
+            Window window => window,
+            Button button => Window.GetWindow(button),
+            _ => null
+        };
+
         internal bool ShowRenameDeviceDialog(Window owner)
         {
             if (!CanConfigure) return false;
@@ -647,7 +655,7 @@ namespace ColorVision.Engine.Services
 
             PropertyCommand = new RelayCommand(parameter =>
             {
-                Window? owner = parameter as Window ?? Application.Current.GetActiveWindow();
+                Window? owner = ResolveCommandWindow(parameter) ?? Application.Current.GetActiveWindow();
                 new DevicePropertyWindow(Name, Code, GetDeviceInfo(), DeleteCommand)
                 {
                     Owner = owner,

@@ -113,7 +113,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             OpenPhyCameraMangerCommand = new RelayCommand(a =>
             {
-                if (AccessControl.Evaluate("physical-camera.manage", PermissionMode.Administrator, Code).Allowed) ShowPhyCameraManager(a as Window);
+                if (AccessControl.Evaluate("physical-camera.manage", PermissionMode.Administrator, Code).Allowed) ShowPhyCameraManager(ResolveCommandWindow(a));
             }, _ => AccessControl.Evaluate("physical-camera.manage", PermissionMode.Administrator, Code).Allowed);
             EditPhyCameraConfigCommand = new RelayCommand(_ => PhyCamera?.EditCommand.Execute(null),
                 _ => PhyCamera?.CanConfigure == true);

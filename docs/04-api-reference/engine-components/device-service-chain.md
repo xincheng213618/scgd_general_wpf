@@ -91,7 +91,7 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 本地手动控制、Flow 和本地光谱校零共享设备会话。命令串行执行，关闭和释放等待在途串口指令返回。连接中取消时，串口会在发布已连接状态前关闭。释放失败保留串口占用标记并拒绝重新连接，需重启程序处理。同一程序内同串口的其它滤色轮以及已知的服务连接受互斥保护，服务离线不等于已关闭；模式偏好修改后，已打开的连接仍由原后端关闭。其它进程和相机直接占用串口不在该本地门禁内，连接失败应核对现场服务占用。光谱校零继续使用原占用及孔位确认机制，并等待本地串口指令完成后才释放占用，不套用 MQTT 的回执超时。实现见 `Engine/ColorVision.Engine/Services/Devices/CfwPort/Local/`。现场应核对 6/12 孔滤轮、接线和实际到位。
 
-设备卡片与 Flow 设备选择器的属性按钮绑定 `PropertyCommand`，使用 `ButtonProperty` 主题样式。
+设备卡片与 Flow 设备选择器的属性按钮都绑定 `PropertyCommand`，分别使用 `ButtonProperty.OnDeviceRow` 和 `ButtonProperty`。卡片可能在挂入窗口前创建，也可能因隐藏或重排而脱离窗口。卡片属性按钮和相机的物理相机管理按钮以自身作为命令参数，执行时通过 `Window.GetWindow` 获取当前宿主。直接传入 `Window` 的调用仍使用指定窗口，无参数入口沿用活动窗口回退。
 
 `GenDeviceDisplayControl()` 沿当前类型树生成主显示区；`GenControl(collection)` 使用指定设备集合。两者都先加入共享 `DisplayFlow`，只有设备 `GetDisplayControl()` 返回 `IDisPlayControl` 才追加该页，最后通过 `DisPlayManager.ReplaceControls` 替换显示集合。
 
