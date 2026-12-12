@@ -55,6 +55,23 @@ public sealed class StorageUsageScannerTests : IDisposable
     }
 
     [Fact]
+    public void UsageIgnoresVanishedFilesButStillReportsMissingOwnerDependencies()
+    {
+        CreateFile("vanished.png", 5);
+        string missingState = CreateFile("missing-state.png", 9);
+        var result = StorageUsageScanner.Scan([new(_root, "*.png", IncludeFile: path =>
+        {
+            if (path == missingState) throw new FileNotFoundException("Missing state");
+            File.Delete(path);
+            return true;
+        })]);
+
+        Assert.Empty(result.Files);
+        Assert.Equal(0, result.Bytes);
+        Assert.Contains("Missing state", Assert.Single(result.Issues));
+    }
+
+    [Fact]
     public void CancellationReturnsAnIncompleteReadOnlySnapshot()
     {
         string original = CreateFile("frame.cvraw", 13);

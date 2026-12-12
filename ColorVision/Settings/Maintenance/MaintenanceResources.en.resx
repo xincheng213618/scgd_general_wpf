@@ -6,16 +6,16 @@
   <data name="Description" xml:space="preserve"><value>View and manage local images, camera resources, and cache storage.</value></data>
   <data name="Space" xml:space="preserve"><value>Free up space</value></data>
   <data name="Protected" xml:space="preserve"><value>Cleanup uses category-specific file lists. Active and protected files are retained.</value></data>
-  <data name="Scan" xml:space="preserve"><value>Scan storage</value></data>
-  <data name="CleanSelected" xml:space="preserve"><value>Clean selected</value></data>
+  <data name="Scan" xml:space="preserve"><value>Rescan</value></data>
+  <data name="CleanSelected" xml:space="preserve"><value>Clean selected…</value></data>
   <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Details" xml:space="preserve"><value>View files</value></data>
-  <data name="Clean" xml:space="preserve"><value>Clean</value></data>
+  <data name="Clean" xml:space="preserve"><value>Clean this category…</value></data>
   <data name="NotScanned" xml:space="preserve"><value>Not scanned</value></data>
-  <data name="ScanFirst" xml:space="preserve"><value>Scan first, then review the files to clean.</value></data>
-  <data name="Keep" xml:space="preserve"><value>Keep the last</value></data>
+  <data name="ScanFirst" xml:space="preserve"><value>Rescan to update this list.</value></data>
+  <data name="Keep" xml:space="preserve"><value>Keep {0} days</value></data>
   <data name="Days" xml:space="preserve"><value>days</value></data>
-  <data name="ClearAll" xml:space="preserve"><value>Clear all</value></data>
+  <data name="ClearAll" xml:space="preserve"><value>All ages</value></data>
   <data name="OpenFileLocation" xml:space="preserve"><value>Open file location</value></data>
   <data name="Files" xml:space="preserve"><value>items</value></data>
   <data name="Logs" xml:space="preserve"><value>Application logs</value></data>
@@ -30,10 +30,10 @@
   <data name="ThumbnailsDescription" xml:space="preserve"><value>Clears thumbnail previews and their index. Rebuilt when images are browsed again.</value></data>
   <data name="Scanning" xml:space="preserve"><value>Scanning…</value></data>
   <data name="Cleaning" xml:space="preserve"><value>Cleaning…</value></data>
-  <data name="ScanComplete" xml:space="preserve"><value>Scan complete. Select categories and review their file lists.</value></data>
-  <data name="Result" xml:space="preserve"><value>Freed {0}; deleted {1}, skipped {2}, failed {3}.</value></data>
+  <data name="ScanComplete" xml:space="preserve"><value>Scan complete</value></data>
+  <data name="Result" xml:space="preserve"><value>Freed {0}. Deleted {1:N0}, skipped {2:N0}, failed {3:N0}.</value></data>
   <data name="Cancelled" xml:space="preserve"><value>Cancelled. Files already deleted are not restored.</value></data>
-  <data name="ConfirmClean" xml:space="preserve"><value>Permanently delete {0} scanned items, approximately {1}? Files in use or changed after scanning will be skipped.</value></data>
+  <data name="ConfirmClean" xml:space="preserve"><value>Permanently delete {0:N0} items to free an estimated {1}? This bypasses the Recycle Bin. Files in use or changed since scanning will be skipped.</value></data>
   <data name="History" xml:space="preserve"><value>Data and backups</value></data>
   <data name="Database" xml:space="preserve"><value>Historical data</value></data>
   <data name="DatabaseDescription" xml:space="preserve"><value>Choose the data source, retention and backup separately; never included in storage cleanup.</value></data>
@@ -63,7 +63,7 @@
   <data name="Size" xml:space="preserve"><value>Size</value></data>
   <data name="Modified" xml:space="preserve"><value>Last modified</value></data>
   <data name="Warnings" xml:space="preserve"><value>Scan and cleanup details</value></data>
-  <data name="ViewWarnings" xml:space="preserve"><value>View details</value></data>
+  <data name="ViewWarnings" xml:space="preserve"><value>Details ({0:N0})</value></data>
   <data name="NoFiles" xml:space="preserve"><value>No files match the current cleanup rules.</value></data>
   <data name="Close" xml:space="preserve"><value>Close</value></data>
   <data name="BusyClose" xml:space="preserve"><value>Scanning or cleanup is still running. Cancel or wait before closing the window.</value></data>
@@ -75,7 +75,7 @@
   <data name="StoppedForSafety" xml:space="preserve"><value>This category is protected while related tasks are active.</value></data>
   <data name="FlowBusy" xml:space="preserve"><value>Stop inspection or acquisition and confirm no other writers are using the database before maintenance.</value></data>
   <data name="ResetApplied" xml:space="preserve"><value>Settings reset applied. Full configuration backup: {0}</value></data>
-  <data name="Reclaimable" xml:space="preserve"><value>Estimated space from selected items</value></data>
+  <data name="Reclaimable" xml:space="preserve"><value>Estimated savings</value></data>
   <data name="ResetDeferred" xml:space="preserve"><value>Reset was deferred because another ColorVision instance is running. Save your work, close all instances, then start again.</value></data>
   <data name="UpdateTemporaryProtected" xml:space="preserve"><value>Temporary update files are protected while an update is running or awaiting installation.</value></data>
   <data name="FeedbackProtected" xml:space="preserve"><value>The feedback window is using diagnostic packages and screenshots. These attachments are protected.</value></data>
@@ -103,4 +103,32 @@
   <data name="ReadOnlyResources" xml:space="preserve"><value>Configuration and calibration resources are read-only here. Use the resource manager to modify them.</value></data>
   <data name="ResourceManager" xml:space="preserve"><value>Resource manager</value></data>
   <data name="CategoryUnavailable" xml:space="preserve"><value>This category is unavailable. Refresh the file management list.</value></data>
+  <data name="ConfirmTitle" xml:space="preserve"><value>Confirm permanent deletion</value></data>
+  <data name="ConfirmDelete" xml:space="preserve"><value>Delete permanently</value></data>
+  <data name="EmptyCategory" xml:space="preserve"><value>No items</value></data>
+  <data name="HasNotes" xml:space="preserve"><value>See details</value></data>
+  <data name="CheckNotes" xml:space="preserve"><value>No items to clean. See details about skipped items.</value></data>
+  <data name="NoManifest" xml:space="preserve"><value>This category is cleaned as a whole. No file list is available.</value></data>
+  <data name="Selection" xml:space="preserve"><value>{0:N0} categories selected  ·  {1:N0} items</value></data>
+  <data name="Available" xml:space="preserve"><value>{0:N0} ready</value></data>
+  <data name="ScanCancelled" xml:space="preserve"><value>Scan cancelled. Rescan unfinished categories.</value></data>
+  <data name="ScanPartial" xml:space="preserve"><value>Some items could not be read. See details.</value></data>
+  <data name="ScanFailed" xml:space="preserve"><value>Scan failed. See details.</value></data>
+  <data name="ScanNotes" xml:space="preserve"><value>Scan complete with skipped items.</value></data>
+  <data name="OperationBusy" xml:space="preserve"><value>Another maintenance task is running. Try again later.</value></data>
+  <data name="FileCategories" xml:space="preserve"><value>Categories</value></data>
+  <data name="Retention" xml:space="preserve"><value>Retention</value></data>
+  <data name="ClearSelection" xml:space="preserve"><value>Clear selection</value></data>
+  <data name="DefaultSelection" xml:space="preserve"><value>Reset selection</value></data>
+  <data name="FileName" xml:space="preserve"><value>File name</value></data>
+  <data name="FindFile" xml:space="preserve"><value>Search names or paths</value></data>
+  <data name="FilterNotice" xml:space="preserve"><value>Matches: {0:N0}. Clear the search before cleaning whole categories.</value></data>
+  <data name="CopyPath" xml:space="preserve"><value>Copy path</value></data>
+  <data name="FileGone" xml:space="preserve"><value>The file or folder no longer exists. Rescan to refresh.</value></data>
+  <data name="ProposalChanged" xml:space="preserve"><value>The list has changed. Review it again before cleaning.</value></data>
+  <data name="ModifiedUtc" xml:space="preserve"><value>Modified (UTC)</value></data>
+  <data name="NoCategories" xml:space="preserve"><value>No file categories available.</value></data>
+  <data name="FileHint" xml:space="preserve"><value>Select a file to see its path. Double-click to locate it or right-click to copy its path.</value></data>
+  <data name="ClearSearch" xml:space="preserve"><value>Clear search</value></data>
+  <data name="Processed" xml:space="preserve"><value>Processed</value></data>
 </root>

@@ -265,6 +265,49 @@ public sealed class MaintenanceFileCleanupTests : IDisposable
     }
 
     [Fact]
+    public void SharedTemporaryDirectoryOnlyReportsLinksInTheScopeOfEachRule()
+    {
+        string target = CreateFile("outside/keep.log");
+        string owned = CreateFile("temp/ColorVision_Screenshot_old.png");
+        string allowed = Path.GetDirectoryName(owned)!;
+        string matchedLink = Path.Combine(allowed, "ColorVision_Diagnostics_old.zip");
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(allowed, "other.tmp"), target);
+            Directory.CreateSymbolicLink(Path.Combine(allowed, "ColorVision_Diagnostics_directory.zip"), Path.GetDirectoryName(target)!);
+            File.CreateSymbolicLink(matchedLink, target);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return; }
+
+        string[] patterns = ["ColorVision_Diagnostics_*.zip", "ColorVision_Screenshot_*.png"];
+        var scan = MaintenanceFileCleanup.Scan(patterns.Select(pattern => new MaintenanceFileCleanupRule("temp", allowed, pattern)));
+        Assert.Equal(owned, Assert.Single(scan.Files).FullPath);
+        var issue = Assert.Single(scan.Issues);
+        Assert.Equal(matchedLink, issue.FullPath);
+        Assert.Equal(MaintenanceFileCleanupIssueKind.Skipped, issue.Kind);
+
+        var usage = StorageUsageScanner.Scan(patterns.Select(pattern => new StorageUsageRule(allowed, pattern)));
+        Assert.Equal(owned, Assert.Single(usage.Files).FullPath);
+        Assert.Contains(matchedLink, Assert.Single(usage.Issues));
+        Assert.True(File.Exists(target));
+    }
+
+    [Fact]
+    public void MissingProtectionDependencyAndDisappearanceAfterConfirmationRemainVisible()
+    {
+        string file = CreateFile("old.log");
+        var guarded = MaintenanceFileCleanup.Scan([Rule() with { IsProtected = _ => throw new FileNotFoundException("Missing state") }]);
+        Assert.Empty(guarded.Files);
+        Assert.Contains("Missing state", Assert.Single(guarded.Issues).Message);
+
+        var confirmed = MaintenanceFileCleanup.Scan([Rule()]);
+        File.Delete(file);
+        var result = MaintenanceFileCleanup.Cleanup(confirmed);
+        Assert.Equal(1, result.SkippedFileCount);
+        Assert.Equal(0, result.DeletedBytes);
+    }
+
+    [Fact]
     public void ScanDoesNotFollowDirectoryOrFileLinksWhenSymbolicLinksAreAvailable()
     {
         string target = CreateFile("outside/keep.log");

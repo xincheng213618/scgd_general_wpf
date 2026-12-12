@@ -129,24 +129,26 @@ public static class MaintenanceFileCleanup
                     try
                     {
                         using var directories = PinDirectories(directory);
-                        foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+                        foreach (FileSystemInfo item in new DirectoryInfo(directory).EnumerateFileSystemInfos())
                         {
                             cancellationToken.ThrowIfCancellationRequested();
+                            string entry = item.FullName;
+                            FileIdentity identity;
                             try
                             {
-                                FileAttributes attributes = File.GetAttributes(entry);
-                                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                                    throw new CleanupSkipException("已跳过链接或重解析点。");
-                                if ((attributes & FileAttributes.Directory) != 0)
+                                // Shared roots such as %TEMP% also contain unrelated links and transient files.
+                                bool isDirectory = item is DirectoryInfo;
+                                if (isDirectory ? !rule.Recursive : !MatchesRule(rule, entry))
+                                    continue;
+                                ValidateAttributes(File.GetAttributes(entry), isDirectory);
+                                if (isDirectory)
                                 {
-                                    if (rule.Recursive)
-                                        pending.Push(entry);
+                                    pending.Push(entry);
                                     continue;
                                 }
-                                if (!MatchesRule(rule, entry) || seen.Contains(entry))
+                                if (seen.Contains(entry))
                                     continue;
 
-                                FileIdentity identity;
                                 var info = new FileInfo(entry);
                                 if (priorFiles?.TryGetValue(entry, out var prior) == true &&
                                     info.Length == prior.Length && info.LastWriteTimeUtc == prior.LastWriteTimeUtc &&
@@ -162,6 +164,17 @@ public static class MaintenanceFileCleanup
                                     using SafeFileHandle handle = OpenHandle(entry, ReadAttributes, ShareReadWriteDelete, OpenReparsePoint);
                                     identity = ReadIdentity(handle, isDirectory: false);
                                 }
+                            }
+                            catch (Exception exception) when (IsRecoverable(exception))
+                            {
+                                // A vanished candidate is harmless during discovery. Never hide a protection callback failure.
+                                if (!IsMissing(exception))
+                                    issues.Add(CreateIssue(rule.Id, entry, exception));
+                                continue;
+                            }
+
+                            try
+                            {
                                 if (identity.LastWriteTimeUtc >= cutoff || rule.IsProtected?.Invoke(entry) == true)
                                     continue;
                                 cancellationToken.ThrowIfCancellationRequested();
@@ -310,14 +323,18 @@ public static class MaintenanceFileCleanup
     {
         if (!GetFileInformationByHandle(handle, out ByHandleFileInformation info))
             throw new Win32Exception(Marshal.GetLastWin32Error());
-        var attributes = (FileAttributes)info.FileAttributes;
+        ValidateAttributes((FileAttributes)info.FileAttributes, isDirectory);
+        return new(info.VolumeSerialNumber, ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow,
+            ToFileTime(info.CreationTime), DateTime.FromFileTimeUtc(ToFileTime(info.LastWriteTime)),
+            ((long)info.FileSizeHigh << 32) | info.FileSizeLow);
+    }
+
+    private static void ValidateAttributes(FileAttributes attributes, bool isDirectory)
+    {
         if ((attributes & FileAttributes.ReparsePoint) != 0)
             throw new CleanupSkipException("已跳过链接或重解析点。");
         if (((attributes & FileAttributes.Directory) != 0) != isDirectory)
             throw new CleanupSkipException("目标文件类型发生变化。");
-        return new(info.VolumeSerialNumber, ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow,
-            ToFileTime(info.CreationTime), DateTime.FromFileTimeUtc(ToFileTime(info.LastWriteTime)),
-            ((long)info.FileSizeHigh << 32) | info.FileSizeLow);
     }
 
     private static long ToFileTime(System.Runtime.InteropServices.ComTypes.FILETIME time) => ((long)(uint)time.dwHighDateTime << 32) | (uint)time.dwLowDateTime;

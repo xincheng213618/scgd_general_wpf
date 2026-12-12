@@ -36,7 +36,8 @@ public sealed class StorageMaintenanceTests
         provider.FailPrepare = true;
         await model.ScanAsync();
         Assert.False(item.CanClean);
-        Assert.Contains("fixture-prepare-error", model.Status);
+        Assert.Equal(MaintenanceText.ScanFailed, model.Status);
+        Assert.Contains("fixture-prepare-error", Assert.Single(model.Issues));
         await model.CleanupAsync([item]);
         Assert.True(File.Exists(sandbox.Files["logs"]));
 
@@ -59,7 +60,7 @@ public sealed class StorageMaintenanceTests
                 window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
                 CompleteWithDispatcher(window.ScanTask);
                 Assert.Equal(1, sandbox.RuleFactoryCalls);
-                var filePage = Assert.IsType<FileManagementControl>(Element<ScrollViewer>(window, "FileContent").Content);
+                var filePage = Assert.IsType<FileManagementControl>(Element<ContentPresenter>(window, "FileContent").Content);
                 Assert.True(Element<Button>(filePage, "CleanSelectedButton").IsEnabled);
                 Assert.DoesNotContain(Descendants(filePage), element => element.Name is "FileManagementButton" or "MemoryManagementButton" or "ResetOptions");
                 window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
@@ -70,12 +71,236 @@ public sealed class StorageMaintenanceTests
                 content.Measure(new Size(720, 680));
                 content.Arrange(new Rect(0, 0, 720, 680));
                 content.UpdateLayout();
-                foreach (TextBlock text in Descendants(content).OfType<TextBlock>().Where(IsEffectivelyVisible)) AssertTextFits(text);
+                foreach (TextBlock text in Descendants(content).OfType<TextBlock>().Where(IsEffectivelyVisible))
+                    if (text.TextTrimming == TextTrimming.None) AssertTextFits(text);
                 Assert.True(Element<Button>(page, "FileManagementButton").IsEnabled);
                 Assert.True(Element<Button>(page, "MemoryManagementButton").IsEnabled);
             }
             finally { window.Close(); }
         });
+    }
+
+    [Theory]
+    [InlineData(980, false, "zh-CN")]
+    [InlineData(980, true, "zh-CN")]
+    [InlineData(704, false, "en-US")]
+    [InlineData(704, true, "zh-Hant")]
+    public void FileManagerPreviewsWithoutChangingSelectionAndSearchDoesNotNarrowTheProposal(int width, bool dark, string culture)
+    {
+        WithPage(width, dark, culture, (_, _, _, model, sandbox) =>
+        {
+            for (int index = 1; index <= 12; index++)
+            {
+                string path = sandbox.CreateOldFile("logs", $"ColorVision.2025-10-{index:00}.dat");
+                using (var stream = File.OpenWrite(path)) stream.SetLength(128 * 1024 + 8710 * index);
+                File.SetLastWriteTimeUtc(path, new DateTime(2025, 10, index, 15, 32, 48, DateTimeKind.Utc));
+            }
+            Item(model, "packages").IsSelected = true;
+            var window = new FileManagementWindow(model);
+            string suffix = $"{culture}-{(dark ? "dark" : "light")}";
+            try
+            {
+                Grid content = Assert.IsType<Grid>(window.Content);
+                window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                CompleteWithDispatcher(window.ScanTask);
+                int height = width > 720 ? 640 : 430;
+                RefreshLayout(content, width, height);
+                var page = Assert.IsType<FileManagementControl>(Element<ContentPresenter>(window, "FileContent").Content);
+                var grid = Element<DataGrid>(page, "FileGrid");
+                var list = Element<ListBox>(page, "CategoriesList");
+                var search = Element<TextBox>(page, "FileSearch");
+                var retention = Element<ComboBox>(page, "RetentionPicker");
+                var logs = Item(model, "logs");
+                Assert.Same(logs, list.SelectedItem);
+                Assert.Equal(13, grid.Items.Count);
+                Assert.False(Item(model, "packages").IsSelected);
+                Assert.Equal(1, sandbox.RuleFactoryCalls);
+                // Allow the theme's checkbox animation to settle for optional offline previews.
+                if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("STORAGE_RENDER_DIR")))
+                    CompleteWithDispatcher(Task.Delay(300));
+                CaptureStoragePreview(content, $"02-files-{suffix}.png");
+
+                var selected = model.IncludedItems.ToArray();
+                string summary = model.Summary;
+                search.Text = "2025-10-08";
+                RefreshLayout(content, width, height);
+                Assert.Single(grid.Items.Cast<FileMaintenanceEntry>());
+                Assert.Equal(13, logs.Files.Count);
+                Assert.Equal(summary, model.Summary);
+                Assert.Equal(Visibility.Visible, Element<TextBlock>(page, "SearchSummary").Visibility);
+                Assert.False(Element<Button>(page, "CleanCategoryButton").IsEnabled);
+                Assert.False(Element<Button>(page, "CleanSelectedButton").IsEnabled);
+                CaptureStoragePreview(content, $"03-search-{suffix}.png");
+
+                foreach (StorageCleanupItem item in model.Items)
+                {
+                    page.FocusCategory(item);
+                    RefreshLayout(content, width, height);
+                    Assert.Equal(string.Empty, search.Text);
+                    Assert.True(Element<Button>(page, "CleanCategoryButton").IsEnabled);
+                    Assert.True(Element<Button>(page, "CleanSelectedButton").IsEnabled);
+                    Assert.Equal(item.Files.Count, grid.Items.Count);
+                    Assert.Equal(selected, model.IncludedItems);
+                    Assert.Equal(item.RetentionDays, retention.SelectedItem);
+                    Assert.Equal(1, sandbox.RuleFactoryCalls);
+                    if (item.Id == "thumbnails") CaptureStoragePreview(content, $"04-cache-{suffix}.png");
+                }
+
+                var confirm = new CleanupConfirmationWindow(selected);
+                try
+                {
+                    Grid dialog = Assert.IsType<Grid>(confirm.Content);
+                    dialog.Measure(new Size(480, double.PositiveInfinity));
+                    dialog.Arrange(new Rect(new Size(480, dialog.DesiredSize.Height)));
+                    dialog.UpdateLayout();
+                    Assert.Equal(selected.Length, Element<ItemsControl>(confirm, "ConfirmedCategories").Items.Count);
+                    Assert.True(Element<Button>(confirm, "CancelButton").IsDefault);
+                    Assert.True(Element<Button>(confirm, "CancelButton").IsCancel);
+                    Assert.False(Element<Button>(confirm, "DeleteButton").IsDefault);
+                    Assert.Contains(summary, Element<TextBlock>(confirm, "SummaryText").Text);
+                    CaptureStoragePreview(dialog, $"05-confirmation-{suffix}.png");
+                }
+                finally { confirm.Close(); }
+
+                var previousLogs = logs.Snapshot;
+                TaskCompletionSource completed = new();
+                model.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(model.IsBusy) && model.IsIdle) completed.TrySetResult();
+                };
+                retention.SetCurrentValue(Selector.SelectedItemProperty, 90);
+                CompleteWithDispatcher(completed.Task);
+                RefreshLayout(content, width, height);
+                Assert.Equal(90, Item(model, "packages").RetentionDays);
+                Assert.Equal((30, 7, 90), sandbox.LastRetention);
+                Assert.True(Item(model, "packages").IsScanned);
+                Assert.Same(previousLogs, logs.Snapshot);
+                Assert.Equal(1, sandbox.ThumbnailScanCalls);
+                Assert.Equal(0, sandbox.ThumbnailClearCalls);
+                Assert.All(sandbox.Files.Values, path => Assert.True(File.Exists(path)));
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public void EmptyCategoriesStayOutOfTheBatchAndTheFirstManifestIsVisibleOnOpen()
+    {
+        WithPage(980, false, "zh-CN", (_, _, _, _, sandbox) =>
+        {
+            string cache = Path.Combine(sandbox.Root, "CieCache");
+            foreach (string name in new[] { "Cie1931xy_v2_light.png", "Cie1976uv_v2_light.png" })
+            {
+                string file = sandbox.CreateOldFile("CieCache", name);
+                using (var stream = File.OpenWrite(file)) stream.SetLength(107628);
+                File.SetLastWriteTimeUtc(file, new DateTime(2026, 9, 15, 10, 12, 16, DateTimeKind.Utc));
+            }
+            StorageMaintenanceViewModel model = new(new StorageMaintenanceConfig(),
+                (_, _, _) => [new("cie-cache", cache, "*.png", RetentionDays: 0)],
+                () => new(748 * 1024, 41, sandbox.ThumbnailToken),
+                _ => throw new InvalidOperationException("Preview should not clear the thumbnail cache."));
+            var window = new FileManagementWindow(model);
+            try
+            {
+                Grid content = Assert.IsType<Grid>(window.Content);
+                window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                CompleteWithDispatcher(window.ScanTask);
+                RefreshLayout(content, 980, 640);
+                var page = Assert.IsType<FileManagementControl>(Element<ContentPresenter>(window, "FileContent").Content);
+                Assert.Same(Item(model, "cie-cache"), Element<ListBox>(page, "CategoriesList").SelectedItem);
+                Assert.Equal(["thumbnails", "cie-cache"], model.IncludedItems.Select(item => item.Id));
+                Assert.Equal("958.21 KB", model.Summary);
+                Assert.Equal(string.Format(MaintenanceText.Selection, 2, 43), model.SelectionText);
+                var boxes = Descendants(Element<ListBox>(page, "CategoriesList")).OfType<CheckBox>().ToArray();
+                Assert.Equal(5, boxes.Length);
+                foreach (var box in boxes)
+                {
+                    var item = Assert.IsType<StorageCleanupItem>(box.DataContext);
+                    Assert.Equal(item.IsIncluded, box.IsChecked);
+                    Assert.Equal(item.CanClean, box.IsEnabled);
+                }
+                if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("STORAGE_RENDER_DIR")))
+                    CompleteWithDispatcher(Task.Delay(300));
+                CaptureStoragePreview(content, "06-cache-summary.png");
+                page.FocusCategory(Item(model, "temp"));
+                RefreshLayout(content, 980, 640);
+                Assert.False(Element<Button>(page, "CleanCategoryButton").IsEnabled);
+                Assert.True(Element<Button>(page, "CleanSelectedButton").IsEnabled);
+                Assert.Equal("958.21 KB", model.Summary);
+                CaptureStoragePreview(content, "07-empty.png");
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task LegacyRetentionOptionsShowTheActualDaysUsedToBuildTheRules()
+    {
+        using Sandbox sandbox = new();
+        StorageMaintenanceViewModel model = sandbox.CreateModel(new() { LogRetentionDays = 365, TemporaryRetentionDays = 3 });
+        File.SetLastWriteTimeUtc(sandbox.Files["logs"], DateTime.UtcNow.AddDays(-100));
+        File.SetLastWriteTimeUtc(sandbox.Files["temp"], DateTime.UtcNow.AddDays(-10));
+        await model.ScanAsync();
+        var logs = Item(model, "logs");
+        var temp = Item(model, "temp");
+        Assert.Equal((365, 3, 30), sandbox.LastRetention);
+        Assert.Equal(sandbox.LastRetention.Item1, logs.RetentionDays);
+        Assert.Contains(365, logs.RetentionOptions);
+        Assert.False(logs.CanClean);
+        Assert.Equal(sandbox.LastRetention.Item2, temp.RetentionDays);
+        Assert.Contains(3, temp.RetentionOptions);
+        Assert.True(temp.CanClean);
+    }
+
+    [Fact]
+    public async Task CancellingASecondScanCannotLeaveOldUnvisitedRowsExecutable()
+    {
+        using Sandbox sandbox = new();
+        StorageMaintenanceViewModel model = sandbox.CreateModel();
+        await model.ScanAsync();
+        Assert.True(Item(model, "cie-cache").CanClean);
+        sandbox.ScanThumbnailOverride = () => throw new OperationCanceledException();
+
+        await model.ScanAsync();
+
+        Assert.Equal(MaintenanceText.ScanCancelled, model.Status);
+        Assert.True(Item(model, "logs").CanClean);
+        Assert.False(Item(model, "thumbnails").CanClean);
+        Assert.False(Item(model, "cie-cache").CanClean);
+        Assert.False(Item(model, "packages").CanClean);
+        Assert.NotNull(Item(model, "cie-cache").PreviousSnapshot);
+        await model.CleanupAsync([Item(model, "cie-cache")]);
+        Assert.True(File.Exists(sandbox.Files["cie-cache"]));
+    }
+
+    [Fact]
+    public async Task EmptyCacheWithDatabaseBytesDoesNotInflateTheConfirmedTotal()
+    {
+        using Sandbox sandbox = new();
+        sandbox.ScanThumbnailOverride = () => new(8192, 0, new object());
+        StorageMaintenanceViewModel model = sandbox.CreateModel();
+        await model.ScanAsync();
+        Assert.False(Item(model, "thumbnails").IsIncluded);
+        Assert.Equal(StorageCleanupItem.FormatBytes(model.Items.Where(item => item.Id is "logs" or "temp" or "cie-cache").Sum(item => item.Bytes)), model.Summary);
+        Assert.Equal(string.Format(MaintenanceText.Selection, 3, 3), model.SelectionText);
+    }
+
+    [Fact]
+    public async Task SkippedLinksAreDetailsAndDoNotTurnASuccessfulScanIntoAFailure()
+    {
+        using Sandbox sandbox = new();
+        string link = Path.Combine(sandbox.Root, "temp", "link.dat");
+        try { File.CreateSymbolicLink(link, sandbox.Files["logs"]); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return; }
+        StorageMaintenanceViewModel model = sandbox.CreateModel();
+
+        await model.ScanAsync();
+
+        Assert.Equal(MaintenanceText.ScanNotes, model.Status);
+        Assert.Contains(link, Assert.Single(model.Issues));
+        Assert.Equal(1, Item(model, "temp").Count);
+        Assert.DoesNotContain(link, model.Status);
+        Assert.True(model.CanCleanSelected);
     }
 
     private sealed class FixtureFileProvider(string root) : IFileMaintenanceProvider
@@ -222,6 +447,8 @@ public sealed class StorageMaintenanceTests
         Assert.Null(temporary.FileScan);
         Assert.True(Item(model, "logs").CanClean);
         Assert.Equal(string.Format(MaintenanceText.Result, StorageCleanupItem.FormatBytes(expectedBytes), 1, 0, 0), model.Status);
+        Assert.Equal(model.Status, temporary.LastResult);
+        Assert.Contains(MaintenanceText.ScanFirst, temporary.EmptyMessage);
     }
 
     [Fact]
@@ -289,7 +516,7 @@ public sealed class StorageMaintenanceTests
         finally { release.Set(); }
         await scan.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.Equal(MaintenanceText.Cancelled, model.Status);
+        Assert.Equal(MaintenanceText.ScanCancelled, model.Status);
         Assert.False(model.IsBusy);
         Assert.All(sandbox.Files.Values, path => Assert.True(File.Exists(path)));
         Assert.Equal(0, sandbox.ThumbnailClearCalls);
@@ -336,7 +563,7 @@ public sealed class StorageMaintenanceTests
 
         await model.ScanAsync();
 
-        Assert.Contains("isolated-rule-error", model.Status);
+        Assert.Equal(MaintenanceText.ScanFailed, model.Status);
         Assert.Contains("isolated-rule-error", Assert.Single(model.Issues));
         Assert.True(model.HasIssues);
         Assert.False(model.IsBusy);
@@ -358,6 +585,7 @@ public sealed class StorageMaintenanceTests
         Assert.True(Item(model, "logs").CanClean);
         Assert.True(model.HasIssues);
         Assert.Contains(model.Issues, issue => issue.Contains("isolated-thumbnail-scan-error", StringComparison.Ordinal));
+        Assert.Equal(MaintenanceText.ScanPartial, model.Status);
         Assert.False(model.IsBusy);
     }
 
@@ -825,12 +1053,12 @@ public sealed class StorageMaintenanceTests
         });
     }
 
-    private static void RefreshLayout(Grid host, int width)
+    private static void RefreshLayout(Grid host, int width, int height = 760)
     {
         for (int pass = 0; pass < 2; pass++)
         {
-            host.Measure(new Size(width, 760));
-            host.Arrange(new Rect(0, 0, width, 760));
+            host.Measure(new Size(width, height));
+            host.Arrange(new Rect(0, 0, width, height));
             host.UpdateLayout();
             host.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
         }

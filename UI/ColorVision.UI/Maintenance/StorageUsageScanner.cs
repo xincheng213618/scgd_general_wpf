@@ -46,26 +46,29 @@ public static class StorageUsageScanner
                             string path = entry.FullName;
                             try
                             {
-                                FileAttributes attributes = entry.Attributes;
-                                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                                bool isDirectory = entry is DirectoryInfo;
+                                if (isDirectory ? !rule.Recursive : !FileSystemName.MatchesSimpleExpression(rule.SearchPattern, entry.Name, true))
+                                    continue;
+                                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
                                 {
                                     issues.Add($"{path} — 已跳过链接或重解析点。");
                                     continue;
                                 }
-                                if ((attributes & FileAttributes.Directory) != 0)
+                                if (isDirectory)
                                 {
-                                    if (rule.Recursive) pending.Push(path);
+                                    pending.Push(path);
                                     continue;
                                 }
-                                if (!FileSystemName.MatchesSimpleExpression(rule.SearchPattern, entry.Name, true)
-                                    || (rule.IncludeFile != null && !rule.IncludeFile(path))) continue;
+                                if (rule.IncludeFile != null && !rule.IncludeFile(path)) continue;
                                 string fullPath = Path.GetFullPath(path);
                                 if (!seen.Add(fullPath)) continue;
                                 EnsureNoLinks(Path.GetDirectoryName(fullPath)!);
                                 var file = (FileInfo)entry;
                                 // Owner callbacks run before file accounting and can change the file.
                                 if (rule.IncludeFile != null) file.Refresh();
-                                long length = file.Length;
+                                long length;
+                                try { length = file.Length; }
+                                catch (Exception ex) when (ex is DirectoryNotFoundException or FileNotFoundException) { continue; }
                                 if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
                                 {
                                     issues.Add($"{path} — 已跳过链接或重解析点。");
@@ -77,6 +80,7 @@ public static class StorageUsageScanner
                             catch (Exception ex) when (IsRecoverable(ex)) { issues.Add($"{path} — {ex.Message}"); }
                         }
                     }
+                    catch (Exception ex) when (ex is DirectoryNotFoundException or FileNotFoundException) { continue; }
                     catch (Exception ex) when (IsRecoverable(ex)) { issues.Add($"{directory} — {ex.Message}"); }
                 }
             }

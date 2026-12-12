@@ -6,16 +6,16 @@
   <data name="Description" xml:space="preserve"><value>查看本机图像、相机资源和缓存的占用，按类别管理文件。</value></data>
   <data name="Space" xml:space="preserve"><value>空间清理</value></data>
   <data name="Protected" xml:space="preserve"><value>按类别生成清理清单；正在使用或受保护的文件会保留。</value></data>
-  <data name="Scan" xml:space="preserve"><value>扫描空间</value></data>
-  <data name="CleanSelected" xml:space="preserve"><value>清理选中项</value></data>
+  <data name="Scan" xml:space="preserve"><value>重新扫描</value></data>
+  <data name="CleanSelected" xml:space="preserve"><value>清理选中项…</value></data>
   <data name="Cancel" xml:space="preserve"><value>取消</value></data>
   <data name="Details" xml:space="preserve"><value>查看清单</value></data>
-  <data name="Clean" xml:space="preserve"><value>清理</value></data>
+  <data name="Clean" xml:space="preserve"><value>仅清理此类…</value></data>
   <data name="NotScanned" xml:space="preserve"><value>尚未扫描</value></data>
-  <data name="ScanFirst" xml:space="preserve"><value>先扫描，再确认要清理的文件。</value></data>
-  <data name="Keep" xml:space="preserve"><value>保留最近</value></data>
+  <data name="ScanFirst" xml:space="preserve"><value>重新扫描后可查看清单。</value></data>
+  <data name="Keep" xml:space="preserve"><value>保留 {0} 天</value></data>
   <data name="Days" xml:space="preserve"><value>天</value></data>
-  <data name="ClearAll" xml:space="preserve"><value>全部清理</value></data>
+  <data name="ClearAll" xml:space="preserve"><value>不限时间</value></data>
   <data name="OpenFileLocation" xml:space="preserve"><value>打开文件位置</value></data>
   <data name="Files" xml:space="preserve"><value>项</value></data>
   <data name="Logs" xml:space="preserve"><value>运行日志</value></data>
@@ -30,10 +30,10 @@
   <data name="ThumbnailsDescription" xml:space="preserve"><value>仅清空缩略图索引和预览，下次浏览时按需重建。</value></data>
   <data name="Scanning" xml:space="preserve"><value>正在扫描…</value></data>
   <data name="Cleaning" xml:space="preserve"><value>正在清理…</value></data>
-  <data name="ScanComplete" xml:space="preserve"><value>扫描完成。选中需要清理的类别，可先查看具体清单。</value></data>
-  <data name="Result" xml:space="preserve"><value>已释放 {0}；已删除 {1} 项，跳过 {2} 项，失败 {3} 项。</value></data>
+  <data name="ScanComplete" xml:space="preserve"><value>扫描完成</value></data>
+  <data name="Result" xml:space="preserve"><value>已释放 {0}，删除 {1:N0} 项，跳过 {2:N0} 项，失败 {3:N0} 项。</value></data>
   <data name="Cancelled" xml:space="preserve"><value>操作已取消；已经完成的删除不会撤销。</value></data>
-  <data name="ConfirmClean" xml:space="preserve"><value>将永久删除已扫描的 {0} 项，预计释放 {1}。运行中的文件或扫描后变化的文件会跳过。是否继续？</value></data>
+  <data name="ConfirmClean" xml:space="preserve"><value>将永久删除 {0:N0} 项，预计释放 {1}。文件不进入回收站。正在使用或已变化的文件会跳过。</value></data>
   <data name="History" xml:space="preserve"><value>数据与备份</value></data>
   <data name="Database" xml:space="preserve"><value>历史数据维护</value></data>
   <data name="DatabaseDescription" xml:space="preserve"><value>单独选择数据库、保留时间与备份；不参与空间清理。</value></data>
@@ -63,7 +63,7 @@
   <data name="Size" xml:space="preserve"><value>大小</value></data>
   <data name="Modified" xml:space="preserve"><value>最后修改</value></data>
   <data name="Warnings" xml:space="preserve"><value>扫描或清理提示</value></data>
-  <data name="ViewWarnings" xml:space="preserve"><value>查看处理结果</value></data>
+  <data name="ViewWarnings" xml:space="preserve"><value>查看详情 ({0:N0})</value></data>
   <data name="NoFiles" xml:space="preserve"><value>没有符合当前条件的可清理文件。</value></data>
   <data name="Close" xml:space="preserve"><value>关闭</value></data>
   <data name="BusyClose" xml:space="preserve"><value>仍在扫描或清理。请先取消或等待完成后再关闭窗口。</value></data>
@@ -75,7 +75,7 @@
   <data name="StoppedForSafety" xml:space="preserve"><value>为保护活跃任务，本类别暂不清理。</value></data>
   <data name="FlowBusy" xml:space="preserve"><value>请先停止检测或采集，并确认数据库没有其他写入方，再进行历史数据维护。</value></data>
   <data name="ResetApplied" xml:space="preserve"><value>设置重置已完成。完整配置备份：{0}</value></data>
-  <data name="Reclaimable" xml:space="preserve"><value>选中项预计可释放</value></data>
+  <data name="Reclaimable" xml:space="preserve"><value>预计释放</value></data>
   <data name="ResetDeferred" xml:space="preserve"><value>其他 ColorVision 实例仍在运行，本次已延后重置。请保存工作、关闭所有实例后再启动。</value></data>
   <data name="UpdateTemporaryProtected" xml:space="preserve"><value>存在进行中或待安装的更新，更新临时文件暂不清理。</value></data>
   <data name="FeedbackProtected" xml:space="preserve"><value>反馈窗口仍在使用诊断包和截图，这些附件暂不清理。</value></data>
@@ -103,4 +103,32 @@
   <data name="ReadOnlyResources" xml:space="preserve"><value>配置和校正资源在此仅供查看，请通过资源管理器修改。</value></data>
   <data name="ResourceManager" xml:space="preserve"><value>资源管理器</value></data>
   <data name="CategoryUnavailable" xml:space="preserve"><value>该类别当前不可用，请刷新文件管理列表。</value></data>
+  <data name="ConfirmTitle" xml:space="preserve"><value>确认永久清理</value></data>
+  <data name="ConfirmDelete" xml:space="preserve"><value>永久清理</value></data>
+  <data name="EmptyCategory" xml:space="preserve"><value>无可清理项</value></data>
+  <data name="HasNotes" xml:space="preserve"><value>有提示</value></data>
+  <data name="CheckNotes" xml:space="preserve"><value>未找到可清理项。部分项目已跳过，请查看详情。</value></data>
+  <data name="NoManifest" xml:space="preserve"><value>此类别按整体清理，不提供单个文件清单。</value></data>
+  <data name="Selection" xml:space="preserve"><value>已选 {0:N0} 个类别，共 {1:N0} 项</value></data>
+  <data name="Available" xml:space="preserve"><value>{0:N0} 类可清理</value></data>
+  <data name="ScanCancelled" xml:space="preserve"><value>扫描已取消，未完成的类别需重新扫描。</value></data>
+  <data name="ScanPartial" xml:space="preserve"><value>部分内容未能读取，请查看详情。</value></data>
+  <data name="ScanFailed" xml:space="preserve"><value>扫描失败，请查看详情。</value></data>
+  <data name="ScanNotes" xml:space="preserve"><value>扫描完成，部分项目已跳过。</value></data>
+  <data name="OperationBusy" xml:space="preserve"><value>已有维护任务在运行，请稍后重试。</value></data>
+  <data name="FileCategories" xml:space="preserve"><value>文件类别</value></data>
+  <data name="Retention" xml:space="preserve"><value>保留时间</value></data>
+  <data name="ClearSelection" xml:space="preserve"><value>取消勾选</value></data>
+  <data name="DefaultSelection" xml:space="preserve"><value>恢复默认勾选</value></data>
+  <data name="FileName" xml:space="preserve"><value>文件名</value></data>
+  <data name="FindFile" xml:space="preserve"><value>搜索文件名或路径</value></data>
+  <data name="FilterNotice" xml:space="preserve"><value>匹配 {0:N0} 项。清理按整个类别执行，请先清除搜索。</value></data>
+  <data name="CopyPath" xml:space="preserve"><value>复制路径</value></data>
+  <data name="FileGone" xml:space="preserve"><value>文件或目录已不存在，请重新扫描。</value></data>
+  <data name="ProposalChanged" xml:space="preserve"><value>清单已更新，请重新核对后再清理。</value></data>
+  <data name="ModifiedUtc" xml:space="preserve"><value>修改时间 (UTC)</value></data>
+  <data name="NoCategories" xml:space="preserve"><value>没有可用的文件类别。</value></data>
+  <data name="FileHint" xml:space="preserve"><value>选择文件查看完整路径，双击定位文件，右键可复制路径。</value></data>
+  <data name="ClearSearch" xml:space="preserve"><value>清除搜索</value></data>
+  <data name="Processed" xml:space="preserve"><value>已处理</value></data>
 </root>

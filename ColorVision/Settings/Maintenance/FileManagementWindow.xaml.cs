@@ -22,6 +22,7 @@ public partial class FileManagementWindow : Window
     public FileManagementWindow(StorageMaintenanceViewModel viewModel)
     {
         ViewModel = viewModel;
+        ViewModel.ResetSelection();
         InitializeComponent();
         FileContent.Content = new FileManagementControl(viewModel);
         this.ApplyCaption();
@@ -42,7 +43,7 @@ public partial class FileManagementWindow : Window
         else
         {
             if (_instance.WindowState == WindowState.Minimized) _instance.WindowState = WindowState.Normal;
-            _instance.ScanTask = _instance.ViewModel.ScanAsync();
+            if (!_instance.ViewModel.IsBusy) _instance.ScanTask = ((FileManagementControl)_instance.FileContent.Content).ScanAsync();
         }
         _instance.Activate();
     }
@@ -59,13 +60,12 @@ public partial class FileManagementWindow : Window
         await ScanTask;
         var selected = System.Linq.Enumerable.FirstOrDefault(ViewModel.Items, item => item.Id == categoryId);
         if (selected == null) { ViewModel.Status = MaintenanceText.Get("CategoryUnavailable"); return; }
-        foreach (var item in ViewModel.Items) item.IsSelected = ReferenceEquals(item, selected);
         if (FileContent.Content is FileManagementControl control) control.FocusCategory(selected);
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        ScanTask = ViewModel.ScanAsync();
+        ScanTask = ((FileManagementControl)FileContent.Content).ScanAsync();
         await ScanTask;
     }
 
