@@ -177,7 +177,7 @@
     <value>消息详情</value>
   </data>
   <data name="ResponseCode" xml:space="preserve">
-    <value>响应码:</value>
+    <value>响应码</value>
   </data>
   <data name="CopyFormatted" xml:space="preserve">
     <value>格式化复制</value>
@@ -303,7 +303,7 @@
     <value>暂无消息</value>
   </data>
   <data name="NoMessagesHint" xml:space="preserve">
-    <value>接收到的消息和发送记录会显示在这里，也可以查询历史消息。</value>
+    <value>收发记录会显示在这里，按 F5 可查询历史消息。</value>
   </data>
   <data name="NoMatchingMessages" xml:space="preserve">
     <value>没有匹配的消息</value>

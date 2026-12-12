@@ -9,6 +9,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace ColorVision.SocketProtocol
 {
@@ -59,6 +61,16 @@ namespace ColorVision.SocketProtocol
             WindowKeyboardNavigation.Attach(this, SearchTextBox);
         }
 
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            // Use the current monitor's working area in WPF units, without limiting later resizing.
+            var area = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            Width = Math.Min(Width, Math.Max(MinWidth, area.Width / dpi.DpiScaleX - 24));
+            Height = Math.Min(Height, Math.Max(MinHeight, area.Height / dpi.DpiScaleY - 24));
+        }
+
         private void DatabaseCleanupButton_Click(object sender, RoutedEventArgs e)
         {
             ISocketDatabaseCleanupWindowLauncher? launcher = _cleanupWindowLauncher;
@@ -97,6 +109,12 @@ namespace ColorVision.SocketProtocol
         private void MessagesListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             UpdateDetailContent(MessagesListView.SelectedItem as SocketMessage);
+        }
+
+        private void CloseDetailButton_Click(object sender, RoutedEventArgs e)
+        {
+            MessagesListView.UnselectAll();
+            MessagesListView.Focus();
         }
 
         private void Filter_Changed(object sender, RoutedEventArgs e)
@@ -199,7 +217,7 @@ namespace ColorVision.SocketProtocol
                 - MessagesListView.Padding.Right
                 - SystemParameters.VerticalScrollBarWidth
                 - 12; // row chrome and scrollbar breathing room
-            ContentColumn.Width = Math.Max(140, availableWidth);
+            ContentColumn.Width = Math.Max(72, availableWidth);
         }
 
         private static string FormatResource(string format, params object?[] args)
@@ -236,8 +254,8 @@ namespace ColorVision.SocketProtocol
                 return;
 
             DetailPanel.DataContext = message;
-            MessageMetadataPanel.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
-            NoSelectionPanel.Visibility = message == null ? Visibility.Visible : Visibility.Collapsed;
+            Grid.SetColumnSpan(MessagesPane, message == null ? 3 : 1);
+            DetailPanel.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
             EmptyContentPanel.Visibility = Visibility.Collapsed;
             CopyDetailButton.IsEnabled = false;
             CopyFormattedDetailButton.IsEnabled = false;

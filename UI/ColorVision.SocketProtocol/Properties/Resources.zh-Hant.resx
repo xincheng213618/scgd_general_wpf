@@ -197,7 +197,7 @@
     <value>訊息詳情</value>
   </data>
   <data name="ResponseCode" xml:space="preserve">
-    <value>回應碼:</value>
+    <value>回應碼</value>
   </data>
   <data name="CopyFormatted" xml:space="preserve">
     <value>格式化複製</value>
@@ -323,7 +323,7 @@
     <value>尚無訊息</value>
   </data>
   <data name="NoMessagesHint" xml:space="preserve">
-    <value>接收與傳送的訊息會顯示在這裡，也可以查詢歷史訊息。</value>
+    <value>收發記錄會顯示在這裡，按 F5 可查詢歷史訊息。</value>
   </data>
   <data name="NoMatchingMessages" xml:space="preserve">
     <value>沒有符合條件的訊息</value>

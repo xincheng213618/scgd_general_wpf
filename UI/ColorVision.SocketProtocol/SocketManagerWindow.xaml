@@ -5,112 +5,86 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ColorVision.SocketProtocol"
         xmlns:properties="clr-namespace:ColorVision.SocketProtocol.Properties"
+        xmlns:uiProperties="clr-namespace:ColorVision.UI.Properties;assembly=ColorVision.UI"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:SocketManager}"
         Title="{x:Static properties:Resources.SocketManagementWindow}"
-        Height="780"
-        Width="1340"
-        MinHeight="640"
-        MinWidth="1040"
-        Background="{DynamicResource GlobalBackground}"
+        Width="980" Height="580" MinWidth="820" MinHeight="460"
+        Background="{DynamicResource CV.Surface.Window}"
+        Foreground="{DynamicResource CV.Text.Primary}"
+        FontFamily="{DynamicResource CV.Font.UI}"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         Initialized="Window_Initialized"
         KeyDown="Window_KeyDown">
     <Window.Resources>
-        <Style TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-        </Style>
-
-        <Style TargetType="{x:Type CheckBox}">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+        <BooleanToVisibilityConverter x:Key="ShowWhenTrue"/>
+        <Style TargetType="TextBlock">
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
-
-        <Style x:Key="PaneCardBorder" TargetType="{x:Type Border}">
-            <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Padding" Value="12"/>
-        </Style>
-
-        <Style x:Key="MetricCardBorder" TargetType="{x:Type Border}">
-            <Setter Property="Background" Value="{DynamicResource GlobalBorderBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="7"/>
-            <Setter Property="Padding" Value="12,10"/>
-            <Setter Property="Margin" Value="0,0,10,0"/>
-        </Style>
-
-        <Style x:Key="SectionTitleTextBlock" TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="FontSize" Value="15"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
-
-        <Style x:Key="MessageDirectionTextBlock" TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
+        <Style x:Key="Icon" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
+        </Style>
+        <Style x:Key="Divider" TargetType="Border">
+            <Setter Property="Width" Value="1"/>
+            <Setter Property="Height" Value="16"/>
+            <Setter Property="Background" Value="{DynamicResource CV.Border.Workspace}"/>
+            <Setter Property="Margin" Value="12,0"/>
+        </Style>
+        <Style x:Key="ServiceToggle" TargetType="ToggleButton">
+            <Setter Property="Content" Value="{x:Static properties:Resources.StartService}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{DynamicResource CV.Accent.Primary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+            <Setter Property="MinHeight" Value="30"/>
+            <Setter Property="MinWidth" Value="96"/>
+            <Setter Property="Padding" Value="12,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Surface" CornerRadius="4" Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock x:Name="Glyph" Text="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                           Foreground="{TemplateBinding Foreground}" Margin="0,0,7,0"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Glyph" Property="Text" Value="&#xE71A;"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.8"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
             <Style.Triggers>
-                <DataTrigger Binding="{Binding Direction}" Value="{x:Static local:SocketMessageDirection.Sent}">
-                    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
-                </DataTrigger>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Content" Value="{x:Static properties:Resources.StopService}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                    <Setter Property="Background" Value="{DynamicResource CV.Surface.Window}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Workspace}"/>
+                </Trigger>
             </Style.Triggers>
-        </Style>
-
-        <Style x:Key="EventNameTextBlock" TargetType="{x:Type TextBlock}">
-            <Setter Property="Text" Value="{Binding EventName, TargetNullValue=—}"/>
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-            <Setter Property="ToolTip" Value="{Binding EventName}"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding EventName}" Value="">
-                    <Setter Property="Text" Value="—"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="ContentPreviewTextBlock" TargetType="{x:Type TextBlock}">
-            <Setter Property="Text" Value="{Binding ContentPreview, TargetNullValue={x:Static properties:Resources.NoContentPreview}}"/>
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-            <Setter Property="ToolTip" Value="{Binding ContentPreview}"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding ContentPreview}" Value="">
-                    <Setter Property="Text" Value="{x:Static properties:Resources.NoContentPreview}"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="DetailLabelTextBlock" TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Margin" Value="0,4,12,4"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-
-        <Style x:Key="DetailValueTextBlock" TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-        </Style>
-
-        <Style x:Key="MetaLabelTextBlock" TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Margin" Value="0,0,0,4"/>
         </Style>
 
         <Style x:Key="StatusValueTextBlock" TargetType="{x:Type TextBlock}">
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding ServerState}" Value="{x:Static local:SocketServerState.Running}">
                     <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
@@ -127,592 +101,393 @@
             </Style.Triggers>
         </Style>
 
-        <Style x:Key="StatusDotBorder" TargetType="{x:Type Border}">
-            <Setter Property="Background" Value="{DynamicResource ThirdlyTextBrush}"/>
-            <Setter Property="CornerRadius" Value="5"/>
-            <Setter Property="Width" Value="10"/>
-            <Setter Property="Height" Value="10"/>
+        <DataTemplate x:Key="MessageDirection" DataType="{x:Type local:SocketMessage}">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="Arrow" Style="{StaticResource Icon}" Text="&#xE74B;" FontSize="12"
+                           Foreground="{DynamicResource SuccessBrush}" Margin="0,0,5,0"/>
+                <TextBlock Text="{Binding DirectionDisplay}"/>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Direction}" Value="{x:Static local:SocketMessageDirection.Sent}">
+                    <Setter TargetName="Arrow" Property="Text" Value="&#xE74A;"/>
+                    <Setter TargetName="Arrow" Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <Style x:Key="EventNameTextBlock" TargetType="{x:Type TextBlock}">
+            <Setter Property="Text" Value="{Binding EventName, TargetNullValue=—}"/>
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="ToolTip" Value="{Binding EventName}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding EventName}" Value="">
+                    <Setter Property="Text" Value="—"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ContentPreviewTextBlock" TargetType="{x:Type TextBlock}">
+            <Setter Property="Text" Value="{Binding ContentPreview, TargetNullValue={x:Static properties:Resources.NoContentPreview}}"/>
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="ToolTip" Value="{Binding ContentPreview}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ContentPreview}" Value="">
+                    <Setter Property="Text" Value="{x:Static properties:Resources.NoContentPreview}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="DetailLabelTextBlock" TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="0,2,12,2"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding ServerState}" Value="{x:Static local:SocketServerState.Running}">
-                    <Setter Property="Background" Value="{DynamicResource SuccessBrush}"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding ServerState}" Value="{x:Static local:SocketServerState.Starting}">
-                    <Setter Property="Background" Value="{DynamicResource WarningBrush}"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding ServerState}" Value="{x:Static local:SocketServerState.Stopping}">
-                    <Setter Property="Background" Value="{DynamicResource WarningBrush}"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding ServerState}" Value="{x:Static local:SocketServerState.Error}">
-                    <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
-                </DataTrigger>
-            </Style.Triggers>
         </Style>
 
-        <Style x:Key="ChromeButton" TargetType="{x:Type Button}">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Height" Value="32"/>
-            <Setter Property="MinWidth" Value="78"/>
-            <Setter Property="Padding" Value="14,0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type Button}">
-                        <Border x:Name="Root"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              Margin="{TemplateBinding Padding}"
-                                              RecognizesAccessKey="True"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource GlobalBorderBrush1}"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource GlobalBorderBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <Style x:Key="DetailValueTextBlock" TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         </Style>
 
-        <Style x:Key="DangerChromeButton" TargetType="{x:Type Button}" BasedOn="{StaticResource ChromeButton}">
-            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
-        </Style>
-
-        <Style x:Key="HeroToggleButton" TargetType="{x:Type ToggleButton}">
-            <Setter Property="Content" Value="{x:Static properties:Resources.StartService}"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextIconBrush}"/>
-            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Height" Value="40"/>
-            <Setter Property="MinWidth" Value="156"/>
-            <Setter Property="Padding" Value="12,0"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type ToggleButton}">
-                        <Border x:Name="Root"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8">
-                            <Grid Margin="{TemplateBinding Padding}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Width="26" Height="26" CornerRadius="13" Background="#33FFFFFF" VerticalAlignment="Center">
-                                    <TextBlock x:Name="Glyph"
-                                               Text="&#xE768;"
-                                               FontFamily="Segoe MDL2 Assets"
-                                               FontSize="14"
-                                               HorizontalAlignment="Center"
-                                               VerticalAlignment="Center"
-                                               Foreground="{DynamicResource TextIconBrush}"/>
-                                </Border>
-                                <ContentPresenter Grid.Column="1"
-                                                  Margin="10,0,0,0"
-                                                  HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center"
-                                                  RecognizesAccessKey="True"/>
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Glyph" Property="Text" Value="&#xE71A;"/>
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.92"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.82"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.45"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-                <Trigger Property="IsChecked" Value="True">
-                    <Setter Property="Content" Value="{x:Static properties:Resources.StopService}"/>
-                    <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
-                    <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
     </Window.Resources>
 
-    <Grid Margin="12">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0"
-                Padding="16"
-                Background="{DynamicResource ButtonBackground}"
-                BorderBrush="{DynamicResource ButtonBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="10">
+        <Border Background="{DynamicResource CV.Surface.WorkspaceChrome}" BorderBrush="{DynamicResource CV.Border.Workspace}"
+                BorderThickness="0,0,0,1" Padding="16,10,16,8">
+            <StackPanel>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                        <Button Command="{Binding EditCommand}" Style="{StaticResource CV.Results.TextAction}" Margin="0,0,10,0"
+                                AutomationProperties.Name="{x:Static properties:Resources.ServiceSettings}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE713;" Margin="0,0,6,0"/>
+                                <TextBlock Text="{x:Static properties:Resources.ServiceSettings}"/>
+                            </StackPanel>
+                        </Button>
+                        <ToggleButton Style="{StaticResource ServiceToggle}"
+                                      IsChecked="{Binding Config.IsServerEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      Checked="ServerEnabledCheckBox_Changed" Unchecked="ServerEnabledCheckBox_Changed"/>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE774;" FontSize="18" Foreground="{DynamicResource CV.Accent.Primary}"
+                               ToolTip="{x:Static properties:Resources.ListenAddress}" Margin="0,0,9,0"/>
+                    <DockPanel HorizontalAlignment="Left">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Fill="{Binding Foreground, ElementName=ServiceState}" Margin="14,0,6,0"/>
+                            <TextBlock x:Name="ServiceState" Style="{StaticResource StatusValueTextBlock}" Text="{Binding ServerStateText}" FontSize="13"/>
+                            <Border Style="{StaticResource Divider}"/>
+                            <TextBlock ToolTip="{x:Static properties:Resources.CommunicationProtocol}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                        <Setter Property="Text" Value="{Binding Config.SocketPhraseType}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Config.SocketPhraseType}" Value="{x:Static local:SocketPhraseType.Json}">
+                                                <Setter Property="Text" Value="JSON"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE716;" Margin="16,0,6,0"/>
+                            <TextBlock Text="{Binding ClientCountText}"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding ListenAddress}" ToolTip="{Binding ListenAddress}" FontSize="17" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" AutomationProperties.Name="{x:Static properties:Resources.ListenAddress}"/>
+                    </DockPanel>
+                </DockPanel>
+
+                <DockPanel Margin="0,6,0,0">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding LastStatusChangedText}" Margin="12,0,0,0"
+                               Foreground="{DynamicResource CV.Text.WorkspaceMuted}"/>
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xEA18;" Width="18" TextAlignment="Center" Margin="0,0,9,0"/>
+                    <WrapPanel>
+                        <StackPanel Orientation="Horizontal" MinHeight="24" ToolTip="{Binding PrivateFirewallTooltip}" Margin="0,0,24,0">
+                            <TextBlock Text="{x:Static properties:Resources.FirewallPrivate}" Foreground="{DynamicResource CV.Text.WorkspaceMuted}"/>
+                            <TextBlock Text="{Binding PrivateFirewallStatusText}" Margin="8,0,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CanAllowPrivateFirewall}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Button Content="{x:Static properties:Resources.AllowFirewall}" Command="{Binding AllowFirewallRuleCommand}"
+                                    CommandParameter="private" ToolTip="{x:Static properties:Resources.AllowPrivateFirewallTooltip}"
+                                    Margin="6,0,0,0" Height="24" Foreground="{DynamicResource CV.Accent.Primary}"
+                                    Visibility="{Binding CanAllowPrivateFirewall, Converter={StaticResource ShowWhenTrue}}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" MinHeight="24" ToolTip="{Binding PublicFirewallTooltip}">
+                            <TextBlock Text="{x:Static properties:Resources.FirewallPublic}" Foreground="{DynamicResource CV.Text.WorkspaceMuted}"/>
+                            <TextBlock Text="{Binding PublicFirewallStatusText}" Margin="8,0,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CanAllowPublicFirewall}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <Button Content="{x:Static properties:Resources.AllowFirewall}" Command="{Binding AllowFirewallRuleCommand}"
+                                    CommandParameter="public" ToolTip="{x:Static properties:Resources.AllowPublicFirewallTooltip}"
+                                    Margin="6,0,0,0" Height="24" Foreground="{DynamicResource CV.Accent.Primary}"
+                                    Visibility="{Binding CanAllowPublicFirewall, Converter={StaticResource ShowWhenTrue}}"/>
+                        </StackPanel>
+                    </WrapPanel>
+                </DockPanel>
+
+                <DockPanel Margin="0,6,0,0" TextElement.Foreground="{DynamicResource DangerBrush}"
+                           Visibility="{Binding HasLastError, Converter={StaticResource ShowWhenTrue}}">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xEA39;" Foreground="{DynamicResource DangerBrush}" Margin="2,0,11,0"/>
+                    <ScrollViewer MaxHeight="34" VerticalScrollBarVisibility="Auto">
+                        <TextBlock Text="{Binding LastErrorDisplay}" TextWrapping="Wrap" ToolTip="{Binding LastErrorDisplay}"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <Grid x:Name="MessageToolbar" Grid.Row="1" Margin="14,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
             <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MaxWidth="310"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid>
+                    <TextBox x:Name="SearchTextBox" Style="{StaticResource TextBox.Small}" Height="30" Padding="30,3,6,3" TextChanged="Filter_Changed"
+                             Background="{DynamicResource CV.Surface.Window}" BorderBrush="{DynamicResource CV.Border.Workspace}"
+                             AutomationProperties.Name="{x:Static properties:Resources.SearchTooltip}" ToolTip="{x:Static properties:Resources.SearchTooltip}"/>
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" Margin="10,0,0,0" IsHitTestVisible="False"/>
+                    <TextBlock Text="{x:Static properties:Resources.SearchPlaceholder}" Margin="31,0,6,0" Foreground="{DynamicResource CV.Text.WorkspaceMuted}"
+                               TextTrimming="CharacterEllipsis" IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=SearchTextBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <ComboBox x:Name="DirectionFilterCombo" BorderBrush="{DynamicResource CV.Border.Workspace}" Width="100" Height="30" Margin="8,0,4,0" SelectedIndex="0"
+                              SelectionChanged="Filter_Changed" AutomationProperties.Name="{x:Static properties:Resources.Direction}">
+                        <ComboBoxItem Content="{x:Static properties:Resources.FilterAll}" Tag="All"/>
+                        <ComboBoxItem Content="{x:Static properties:Resources.FilterReceived}" Tag="Received"/>
+                        <ComboBoxItem Content="{x:Static properties:Resources.FilterSent}" Tag="Sent"/>
+                    </ComboBox>
+                    <Button x:Name="ClearFilterButton" Click="ClearFilterButton_Click" Style="{StaticResource CV.Button.WorkspaceIcon}"
+                            Content="&#xE777;" Width="28" Height="28" IsEnabled="False" ToolTip="{x:Static properties:Resources.ResetFilters}"
+                            AutomationProperties.Name="{x:Static properties:Resources.ResetFilters}"/>
+                    <CheckBox x:Name="AutoScrollCheckBox" Content="{x:Static properties:Resources.AutoScroll}" IsChecked="True" Margin="10,0,14,0"/>
+                </StackPanel>
+            </Grid>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="{x:Static properties:Resources.Query}" Command="{Binding MessageManager.QueryCommand}"
+                        Style="{StaticResource ButtonDefault}" MinWidth="58" Height="28"/>
+                <Button Content="{x:Static properties:Resources.AdvancedQuery}" Command="{Binding MessageManager.GenericQueryCommand}"
+                        Style="{StaticResource CV.Results.TextAction}" Margin="6,0,0,0"/>
+                <Button Content="{x:Static properties:Resources.ClearMessages}" Command="{Binding MessageManager.MessagesClearCommand}"
+                        Style="{StaticResource CV.Results.TextAction}"/>
+                <Border Style="{StaticResource Divider}" Margin="6,0"/>
+                <Button Content="{x:Static properties:Resources.MessageSettings}" Command="{Binding MessageManager.EditConfigCommand}"
+                        Style="{StaticResource CV.Results.TextAction}"/>
+            </StackPanel>
+        </Grid>
+
+        <Grid x:Name="MessagePanesGrid" Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" MinWidth="468"/>
+                <ColumnDefinition Width="6"/>
+                <ColumnDefinition Width="2*" MinWidth="304"/>
+            </Grid.ColumnDefinitions>
+
+            <Grid x:Name="MessagesPane" Grid.ColumnSpan="3">
+                <ListView x:Name="MessagesListView"
+                          Background="{DynamicResource CV.Surface.Window}"
+                          AutomationProperties.Name="{x:Static properties:Resources.MessageLog}"
+                          BorderThickness="0"
+                          SelectionMode="Single"
+                          IsSynchronizedWithCurrentItem="False"
+                          SelectionChanged="MessagesListView_SelectionChanged"
+                          SizeChanged="MessagesListView_SizeChanged"
+                          Padding="6,0"
+                          Style="{DynamicResource ListView.Small}"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="True"
+                          ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                    <ListView.Resources>
+                        <ContextMenu x:Key="MessageContextMenu">
+                            <MenuItem Header="{x:Static properties:Resources.Copy}" Click="CopyMessage_Click" Tag="{Binding .}"/>
+                            <MenuItem Header="{x:Static properties:Resources.Resend}" Click="ResendMessage_Click" Tag="{Binding .}"/>
+                            <MenuItem Header="{x:Static properties:Resources.Delete}" Click="DeleteMessage_Click" Tag="{Binding .}"/>
+                        </ContextMenu>
+                    </ListView.Resources>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
+                            <Setter Property="ContextMenu" Value="{StaticResource MessageContextMenu}"/>
+                            <Setter Property="MinHeight" Value="28"/>
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.View>
+                        <GridView>
+                            <GridView.ColumnHeaderContainerStyle>
+                                <Style TargetType="{x:Type GridViewColumnHeader}" BasedOn="{StaticResource CV.Results.ColumnHeader}">
+                                    <Setter Property="Height" Value="30"/>
+                                </Style>
+                            </GridView.ColumnHeaderContainerStyle>
+                            <GridViewColumn Header="{x:Static properties:Resources.Time}" Width="172">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate DataType="{x:Type local:SocketMessage}">
+                                        <TextBlock Text="{Binding MessageTime, StringFormat=yyyy-MM-dd HH:mm:ss.fff}" FontFamily="Consolas" FontSize="12"
+                                                   Foreground="{DynamicResource CV.Text.WorkspaceMuted}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn Header="{x:Static properties:Resources.Direction}" Width="84" CellTemplate="{StaticResource MessageDirection}"/>
+                            <GridViewColumn Header="{x:Static properties:Resources.EventName}" Width="112">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate DataType="{x:Type local:SocketMessage}">
+                                        <TextBlock Style="{StaticResource EventNameTextBlock}" VerticalAlignment="Center" FontSize="12"/>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn x:Name="ContentColumn" Header="{x:Static properties:Resources.Content}" Width="300">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate DataType="{x:Type local:SocketMessage}">
+                                        <TextBlock Style="{StaticResource ContentPreviewTextBlock}" VerticalAlignment="Center" FontSize="12"/>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+
+                <StackPanel x:Name="EmptyMessagesPanel" Margin="24,32,24,10" MaxWidth="380" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <TextBlock Text="&#xE8BD;" Style="{StaticResource Icon}" FontSize="26" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                    <TextBlock x:Name="EmptyMessagesTitleTextBlock" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="EmptyMessagesHintTextBlock" Foreground="{DynamicResource CV.Text.WorkspaceMuted}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Grid>
+
+            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                          Visibility="{Binding Visibility, ElementName=DetailPanel}" Background="{DynamicResource CV.Border.Workspace}">
+                <GridSplitter.Template>
+                    <ControlTemplate TargetType="GridSplitter">
+                        <Grid Background="Transparent">
+                            <Border Width="1" Background="{TemplateBinding Background}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource CV.Accent.Primary}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </GridSplitter.Template>
+            </GridSplitter>
+
+            <Grid x:Name="DetailPanel" Grid.Column="2" DataContext="{x:Null}" d:DataContext="{d:DesignInstance local:SocketMessage}"
+                  Visibility="Collapsed" AutomationProperties.Name="{x:Static properties:Resources.MessageDetail}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+                <DockPanel Background="{DynamicResource CV.Surface.DeviceCard}" Height="30">
+                    <Button DockPanel.Dock="Right" Click="CloseDetailButton_Click" Style="{StaticResource CV.Button.WorkspaceIcon}"
+                            Content="&#xE711;" Margin="8,0" AutomationProperties.Name="{x:Static uiProperties:Resources.Close}"
+                            ToolTip="{x:Static uiProperties:Resources.Close}"/>
+                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource MessageDirection}" Margin="12,0,0,0"/>
+                    <TextBlock Text="{Binding MessageTime, StringFormat=yyyy-MM-dd HH:mm:ss.fff}" Margin="12,0,4,0"
+                               FontFamily="Consolas" Foreground="{DynamicResource CV.Text.WorkspaceMuted}"/>
+                </DockPanel>
 
-                <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="44" Height="44" CornerRadius="11" Background="{DynamicResource GlobalBorderBrush1}" Margin="0,0,12,0">
-                        <TextBlock Text="&#xE774;"
-                                   FontFamily="Segoe MDL2 Assets"
-                                   FontSize="24"
-                                   Foreground="{DynamicResource PrimaryBrush}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"/>
-                    </Border>
-                    <StackPanel VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{x:Static properties:Resources.SocketManagementWindow}" FontSize="22" FontWeight="SemiBold" Margin="0,0,12,0"/>
-                            <Border Style="{StaticResource StatusDotBorder}" Margin="0,1,7,0"/>
-                            <TextBlock Text="{Binding ServerStateText}" Style="{StaticResource StatusValueTextBlock}" FontSize="15"/>
-                        </StackPanel>
-                        <TextBlock Text="{Binding LastStatusChangedText}"
-                                   Foreground="{DynamicResource SecondaryTextBrush}"
-                                   Margin="0,4,0,0"/>
-                    </StackPanel>
-                </StackPanel>
-
-                <Grid Grid.Row="0" Grid.Column="1" HorizontalAlignment="Right">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <ToggleButton Grid.Row="0"
-                                  HorizontalAlignment="Right"
-                                  Style="{StaticResource HeroToggleButton}"
-                                  IsChecked="{Binding Config.IsServerEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                  Checked="ServerEnabledCheckBox_Changed"
-                                  Unchecked="ServerEnabledCheckBox_Changed"/>
-                    <WrapPanel Grid.Row="1" HorizontalAlignment="Right" MaxWidth="450" Margin="0,10,0,-6">
-                        <Button Content="{x:Static properties:Resources.ServiceSettings}" Command="{Binding EditCommand}" Style="{StaticResource ChromeButton}" Margin="0,0,8,6"/>
-                        <Button x:Name="DatabaseCleanupButton" Content="{x:Static properties:Resources.DatabaseCleanup}" Click="DatabaseCleanupButton_Click" Style="{StaticResource ChromeButton}" Margin="0,0,8,6"/>
-                        <Button Content="{x:Static properties:Resources.MessageSettings}" Command="{Binding MessageManager.EditConfigCommand}" Style="{StaticResource ChromeButton}" Margin="0,0,8,6"/>
-                        <Button Content="{x:Static properties:Resources.OpenDatabase}" Command="{Binding MessageManager.SelectDbFileCommand}" Style="{StaticResource ChromeButton}" MinWidth="96" Margin="0,0,0,6"/>
-                    </WrapPanel>
-                </Grid>
-
-                <UniformGrid Grid.Row="1" Grid.ColumnSpan="2" Columns="4" Margin="0,14,0,0">
-                    <Border Style="{StaticResource MetricCardBorder}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="&#xE839;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource WarningBrush}" FontSize="20" Margin="0,0,10,0"/>
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="{x:Static properties:Resources.ListenAddress}" Style="{StaticResource MetaLabelTextBlock}"/>
-                                <TextBlock Text="{Binding ListenAddress}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </Grid>
-                    </Border>
-                    <Border Style="{StaticResource MetricCardBorder}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="&#xE8D4;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource PrimaryBrush}" FontSize="20" Margin="0,0,10,0"/>
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="{x:Static properties:Resources.ProtocolAndClients}" Style="{StaticResource MetaLabelTextBlock}"/>
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding Config.SocketPhraseType}" FontSize="16" FontWeight="SemiBold" Margin="0,0,12,0"/>
-                                    <TextBlock Text="{Binding ClientCountText}" FontSize="16" FontWeight="SemiBold"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </Grid>
-                    </Border>
-                    <Border Style="{StaticResource MetricCardBorder}">
-                        <Grid ToolTip="{Binding PrivateFirewallTooltip}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource PrimaryBrush}" FontSize="20" Margin="0,0,10,0"/>
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="{x:Static properties:Resources.FirewallPrivate}" Style="{StaticResource MetaLabelTextBlock}"/>
-                                <TextBlock Text="{Binding PrivateFirewallStatusText}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
-                                    <TextBlock.Style>
-                                        <Style TargetType="{x:Type TextBlock}">
-                                            <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding CanAllowPrivateFirewall}" Value="True">
-                                                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </StackPanel>
-                            <Button Grid.Column="2"
-                                    Content="{x:Static properties:Resources.AllowFirewall}"
-                                    Command="{Binding AllowFirewallRuleCommand}"
-                                    CommandParameter="private"
-                                    Height="28"
-                                    Width="54"
-                                    MinWidth="54"
-                                    Padding="8,0"
-                                    Margin="8,0,0,0"
-                                    VerticalAlignment="Center"
-                                    ToolTip="{x:Static properties:Resources.AllowPrivateFirewallTooltip}">
-                                <Button.Style>
-                                    <Style TargetType="{x:Type Button}" BasedOn="{StaticResource ChromeButton}">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding CanAllowPrivateFirewall}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                        </Grid>
-                    </Border>
-                    <Border Style="{StaticResource MetricCardBorder}" Margin="0">
-                        <Grid ToolTip="{Binding PublicFirewallTooltip}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource PrimaryBrush}" FontSize="20" Margin="0,0,10,0"/>
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="{x:Static properties:Resources.FirewallPublic}" Style="{StaticResource MetaLabelTextBlock}"/>
-                                <TextBlock Text="{Binding PublicFirewallStatusText}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
-                                    <TextBlock.Style>
-                                        <Style TargetType="{x:Type TextBlock}">
-                                            <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding CanAllowPublicFirewall}" Value="True">
-                                                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </StackPanel>
-                            <Button Grid.Column="2"
-                                    Content="{x:Static properties:Resources.AllowFirewall}"
-                                    Command="{Binding AllowFirewallRuleCommand}"
-                                    CommandParameter="public"
-                                    Height="28"
-                                    Width="54"
-                                    MinWidth="54"
-                                    Padding="8,0"
-                                    Margin="8,0,0,0"
-                                    VerticalAlignment="Center"
-                                    ToolTip="{x:Static properties:Resources.AllowPublicFirewallTooltip}">
-                                <Button.Style>
-                                    <Style TargetType="{x:Type Button}" BasedOn="{StaticResource ChromeButton}">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding CanAllowPublicFirewall}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                        </Grid>
-                    </Border>
-                </UniformGrid>
-
-                <Border Grid.Row="2"
-                        Grid.ColumnSpan="2"
-                        Margin="0,14,0,0"
-                        Padding="12,10"
-                        Background="{DynamicResource ButtonBackground}"
-                        BorderBrush="{DynamicResource DangerBrush}"
-                        BorderThickness="1"
-                        CornerRadius="7">
-                    <Border.Style>
-                        <Style TargetType="{x:Type Border}">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding HasLastError}" Value="True">
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <DockPanel LastChildFill="True">
-                        <TextBlock Text="&#xEA39;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource DangerBrush}" FontSize="16" Margin="0,1,8,0" DockPanel.Dock="Left"/>
-                        <TextBlock Text="{x:Static properties:Resources.OpenFailed}" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}" Margin="0,0,10,0" DockPanel.Dock="Left"/>
-                        <TextBlock Text="{Binding LastErrorDisplay}" TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}"/>
-                    </DockPanel>
+                <Border Grid.Row="1" Padding="12,6" BorderBrush="{DynamicResource CV.Border.Workspace}" BorderThickness="0,0,0,1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="{x:Static properties:Resources.Client}" Style="{StaticResource DetailLabelTextBlock}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" x:Name="DetailClientTextBlock" Style="{StaticResource DetailValueTextBlock}"/>
+                        <TextBlock Grid.Row="1" Text="{x:Static properties:Resources.EventName}" Style="{StaticResource DetailLabelTextBlock}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="DetailEventTextBlock" Style="{StaticResource DetailValueTextBlock}"/>
+                        <TextBlock Grid.Row="2" Text="{x:Static properties:Resources.MessageId}" Style="{StaticResource DetailLabelTextBlock}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DetailMsgIdTextBlock" Style="{StaticResource DetailValueTextBlock}"/>
+                        <TextBlock Grid.Row="3" Text="{x:Static properties:Resources.ResponseCode}" Style="{StaticResource DetailLabelTextBlock}"/>
+                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="DetailResponseCodeTextBlock" Style="{StaticResource DetailValueTextBlock}"/>
+                    </Grid>
                 </Border>
-            </Grid>
-        </Border>
 
-        <Grid x:Name="MessagePanesGrid" Grid.Row="1" Margin="0,10,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="3*" MinWidth="620"/>
-                <ColumnDefinition Width="8"/>
-                <ColumnDefinition Width="2*" MinWidth="360"/>
-            </Grid.ColumnDefinitions>
-
-            <Border x:Name="MessagesPane" Grid.Column="0" Style="{StaticResource PaneCardBorder}" Padding="0">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <DockPanel Grid.Row="0" Margin="14,12,14,4">
-                        <Border DockPanel.Dock="Right" Padding="8,3" CornerRadius="5" Background="{DynamicResource GlobalBorderBrush1}">
-                            <TextBlock x:Name="MessageCountTextBlock" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
-                        </Border>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE8BD;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource PrimaryBrush}" FontSize="16" Margin="0,0,8,0"/>
-                            <TextBlock Text="{x:Static properties:Resources.MessageLog}" Style="{StaticResource SectionTitleTextBlock}"/>
+                <DockPanel Grid.Row="2">
+                    <DockPanel DockPanel.Dock="Top" Margin="12,4,6,2">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="CopyDetailButton" Content="{x:Static properties:Resources.CopyRaw}" Click="CopyMessage_Click"
+                                    Tag="{Binding .}" Style="{StaticResource CV.Results.TextAction}"/>
+                            <Button x:Name="CopyFormattedDetailButton" Content="{x:Static properties:Resources.CopyFormatted}"
+                                    Click="CopyFormattedMessage_Click" Style="{StaticResource CV.Results.TextAction}"/>
                         </StackPanel>
+                        <CheckBox x:Name="PrettyPrintCheckBox" Content="{x:Static properties:Resources.PrettyPrintView}"
+                                  IsChecked="True" Checked="PrettyPrintCheckBox_Changed" Unchecked="PrettyPrintCheckBox_Changed"/>
                     </DockPanel>
-
-                    <WrapPanel x:Name="MessageToolbar" Grid.Row="1" Margin="14,6,8,6" VerticalAlignment="Center">
-                        <Border Width="220" Height="30" Margin="0,0,8,6" CornerRadius="5" BorderThickness="1"
-                                BorderBrush="{DynamicResource ButtonBorderBrush}" Background="{DynamicResource GlobalBackground}">
-                            <Grid>
-                                <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}"
-                                           HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0" IsHitTestVisible="False"/>
-                                <TextBox x:Name="SearchTextBox" Margin="26,0,2,0" Padding="2,3" BorderThickness="0" Background="Transparent"
-                                         Foreground="{DynamicResource GlobalTextBrush}" VerticalContentAlignment="Center" TextChanged="Filter_Changed"
-                                         AutomationProperties.Name="{x:Static properties:Resources.SearchTooltip}" ToolTip="{x:Static properties:Resources.SearchTooltip}"/>
-                                <TextBlock Text="{x:Static properties:Resources.SearchPlaceholder}" Margin="28,0,6,0" FontSize="12"
-                                           Foreground="{DynamicResource SecondaryTextBrush}" Opacity="0.75" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsHitTestVisible="False">
-                                    <TextBlock.Style>
-                                        <Style TargetType="{x:Type TextBlock}">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Text, ElementName=SearchTextBox}" Value="">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Grid>
-                        </Border>
-                        <ComboBox x:Name="DirectionFilterCombo" Width="94" Height="30" Margin="0,0,10,6" SelectedIndex="0"
-                                  SelectionChanged="Filter_Changed" AutomationProperties.Name="{x:Static properties:Resources.Direction}">
-                            <ComboBoxItem Content="{x:Static properties:Resources.FilterAll}" Tag="All"/>
-                            <ComboBoxItem Content="{x:Static properties:Resources.FilterReceived}" Tag="Received"/>
-                            <ComboBoxItem Content="{x:Static properties:Resources.FilterSent}" Tag="Sent"/>
-                        </ComboBox>
-                        <CheckBox x:Name="AutoScrollCheckBox" Content="{x:Static properties:Resources.AutoScroll}" IsChecked="True" Margin="0,0,12,6"/>
-                        <Button Content="{x:Static properties:Resources.Query}" Command="{Binding MessageManager.QueryCommand}" Style="{StaticResource ChromeButton}"
-                                MinWidth="58" Height="30" Padding="10,0" Margin="0,0,6,6"/>
-                        <Button Content="{x:Static properties:Resources.AdvancedQuery}" Command="{Binding MessageManager.GenericQueryCommand}" Style="{StaticResource ChromeButton}"
-                                MinWidth="76" Height="30" Padding="10,0" Margin="0,0,6,6"/>
-                        <Button Content="{x:Static properties:Resources.ClearMessages}" Command="{Binding MessageManager.MessagesClearCommand}" Style="{StaticResource DangerChromeButton}"
-                                MinWidth="76" Height="30" Padding="10,0" Margin="0,0,6,6"/>
-                        <Button x:Name="ClearFilterButton" Click="ClearFilterButton_Click" Style="{StaticResource ChromeButton}" IsEnabled="False"
-                                MinWidth="30" Height="30" Padding="8,0" Margin="0,0,6,6" ToolTip="{x:Static properties:Resources.ResetFilters}"
-                                AutomationProperties.Name="{x:Static properties:Resources.ResetFilters}">
-                            <TextBlock Text="&#xE777;" FontFamily="Segoe MDL2 Assets"/>
-                        </Button>
-                    </WrapPanel>
-
-                    <Grid Grid.Row="2">
-                        <ListView x:Name="MessagesListView"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  SelectionMode="Single"
-                                  SelectionChanged="MessagesListView_SelectionChanged"
-                                  SizeChanged="MessagesListView_SizeChanged"
-                                  Padding="8,0,8,8"
-                                  Style="{DynamicResource ListView.Small}"
-                                  VirtualizingPanel.IsVirtualizing="True"
-                                  VirtualizingPanel.VirtualizationMode="Recycling"
-                                  ScrollViewer.CanContentScroll="True"
-                                  ScrollViewer.HorizontalScrollBarVisibility="Auto">
-                            <ListView.Resources>
-                                <ContextMenu x:Key="MessageContextMenu">
-                                    <MenuItem Header="{x:Static properties:Resources.Copy}" Click="CopyMessage_Click" Tag="{Binding .}"/>
-                                    <MenuItem Header="{x:Static properties:Resources.Resend}" Click="ResendMessage_Click" Tag="{Binding .}"/>
-                                    <MenuItem Header="{x:Static properties:Resources.Delete}" Click="DeleteMessage_Click" Tag="{Binding .}"/>
-                                </ContextMenu>
-                            </ListView.Resources>
-                            <ListView.ItemContainerStyle>
-                                <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
-                                    <Setter Property="ContextMenu" Value="{StaticResource MessageContextMenu}"/>
-                                    <Setter Property="MinHeight" Value="30"/>
-                                </Style>
-                            </ListView.ItemContainerStyle>
-                            <ListView.View>
-                                <GridView>
-                                    <GridView.ColumnHeaderContainerStyle>
-                                        <Style TargetType="{x:Type GridViewColumnHeader}" BasedOn="{StaticResource GridViewColumnHeaderBase}">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                            <Setter Property="Background" Value="Transparent"/>
-                                            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                                            <Setter Property="Height" Value="30"/>
-                                        </Style>
-                                    </GridView.ColumnHeaderContainerStyle>
-                                    <GridViewColumn Header="{x:Static properties:Resources.Time}" Width="182">
-                                        <GridViewColumn.CellTemplate>
-                                            <DataTemplate DataType="{x:Type local:SocketMessage}">
-                                                <TextBlock Text="{Binding MessageTime, StringFormat=yyyy-MM-dd HH:mm:ss.fff}" FontFamily="Consolas" FontSize="12"
-                                                           VerticalAlignment="Center" ToolTip="{Binding MessageTime, StringFormat=yyyy-MM-dd HH:mm:ss.fff}"/>
-                                            </DataTemplate>
-                                        </GridViewColumn.CellTemplate>
-                                    </GridViewColumn>
-                                    <GridViewColumn Header="{x:Static properties:Resources.Direction}" Width="68">
-                                        <GridViewColumn.CellTemplate>
-                                            <DataTemplate DataType="{x:Type local:SocketMessage}">
-                                                <TextBlock Text="{Binding DirectionDisplay}" Style="{StaticResource MessageDirectionTextBlock}" FontSize="12" VerticalAlignment="Center"/>
-                                            </DataTemplate>
-                                        </GridViewColumn.CellTemplate>
-                                    </GridViewColumn>
-                                    <GridViewColumn Header="{x:Static properties:Resources.EventName}" Width="112">
-                                        <GridViewColumn.CellTemplate>
-                                            <DataTemplate DataType="{x:Type local:SocketMessage}">
-                                                <TextBlock Style="{StaticResource EventNameTextBlock}" VerticalAlignment="Center" FontSize="12"/>
-                                            </DataTemplate>
-                                        </GridViewColumn.CellTemplate>
-                                    </GridViewColumn>
-                                    <GridViewColumn x:Name="ContentColumn" Header="{x:Static properties:Resources.Content}" Width="300">
-                                        <GridViewColumn.CellTemplate>
-                                            <DataTemplate DataType="{x:Type local:SocketMessage}">
-                                                <TextBlock Style="{StaticResource ContentPreviewTextBlock}" VerticalAlignment="Center" FontSize="12"/>
-                                            </DataTemplate>
-                                        </GridViewColumn.CellTemplate>
-                                    </GridViewColumn>
-                                </GridView>
-                            </ListView.View>
-                        </ListView>
-
-                        <StackPanel x:Name="EmptyMessagesPanel" Margin="24,40,24,16" MaxWidth="340" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                            <TextBlock Text="&#xE8BD;" FontFamily="Segoe MDL2 Assets" FontSize="30" Foreground="{DynamicResource SecondaryTextBrush}" Opacity="0.65" HorizontalAlignment="Center" Margin="0,0,0,12"/>
-                            <TextBlock x:Name="EmptyMessagesTitleTextBlock" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="EmptyMessagesHintTextBlock" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"/>
-                        </StackPanel>
-                    </Grid>
-
-                    <Border Grid.Row="3" BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="0,1,0,0" Padding="14,7">
-                        <TextBlock Text="{x:Static properties:Resources.KeyboardShortcutsHint}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" TextTrimming="CharacterEllipsis"/>
-                    </Border>
-                </Grid>
-            </Border>
-
-            <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"/>
-
-            <Border x:Name="DetailsPane" Grid.Column="2" Style="{StaticResource PaneCardBorder}" Padding="0">
-                <Grid x:Name="DetailPanel" Margin="14,12,14,12" DataContext="{x:Null}" d:DataContext="{d:DesignInstance local:SocketMessage}">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-                    <DockPanel Grid.Row="0" Margin="0,0,0,12">
-                        <CheckBox DockPanel.Dock="Right" x:Name="PrettyPrintCheckBox" Content="{x:Static properties:Resources.PrettyPrintView}" IsChecked="True" Checked="PrettyPrintCheckBox_Changed" Unchecked="PrettyPrintCheckBox_Changed"/>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource PrimaryBrush}" FontSize="16" Margin="0,0,8,0"/>
-                            <TextBlock Text="{x:Static properties:Resources.MessageDetail}" Style="{StaticResource SectionTitleTextBlock}"/>
-                        </StackPanel>
-                    </DockPanel>
-
-                    <Border x:Name="MessageMetadataPanel" Grid.Row="1" Margin="0,0,0,12" Padding="12,10" CornerRadius="6"
-                            Background="{DynamicResource GlobalBorderBrush}" Visibility="Collapsed">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,6">
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding MessageTime, StringFormat=yyyy-MM-dd HH:mm:ss.fff}"
-                                           Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding DirectionDisplay}" Style="{StaticResource MessageDirectionTextBlock}" FontSize="12"/>
-                            </DockPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Text="{x:Static properties:Resources.Client}" Style="{StaticResource DetailLabelTextBlock}"/>
-                                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="DetailClientTextBlock" Style="{StaticResource DetailValueTextBlock}"/>
-                                <TextBlock Grid.Row="1" Text="{x:Static properties:Resources.EventName}" Style="{StaticResource DetailLabelTextBlock}"/>
-                                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="DetailEventTextBlock" Style="{StaticResource DetailValueTextBlock}"/>
-                                <TextBlock Grid.Row="2" Text="{x:Static properties:Resources.MessageId}" Style="{StaticResource DetailLabelTextBlock}"/>
-                                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="DetailMsgIdTextBlock" Style="{StaticResource DetailValueTextBlock}"/>
-                                <TextBlock Grid.Row="3" Text="{x:Static properties:Resources.ResponseCode}" Style="{StaticResource DetailLabelTextBlock}"/>
-                                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="DetailResponseCodeTextBlock" Style="{StaticResource DetailValueTextBlock}"/>
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <WrapPanel Grid.Row="2" Margin="0,0,0,4">
-                        <TextBlock Text="{x:Static properties:Resources.MessageBody}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,12,6"/>
-                        <Button x:Name="CopyDetailButton" Content="{x:Static properties:Resources.CopyRaw}" Click="CopyMessage_Click" Tag="{Binding .}"
-                                Style="{StaticResource ChromeButton}" MinWidth="64" Height="28" Padding="10,0" Margin="0,0,6,6" IsEnabled="False"/>
-                        <Button x:Name="CopyFormattedDetailButton" Content="{x:Static properties:Resources.CopyFormatted}" Click="CopyFormattedMessage_Click"
-                                Style="{StaticResource ChromeButton}" MinWidth="76" Height="28" Padding="10,0" Margin="0,0,0,6" IsEnabled="False"/>
-                    </WrapPanel>
-
-                    <Grid Grid.Row="3">
-                        <TextBox x:Name="DetailContentTextBox"
-                                 IsReadOnly="True"
-                                 AcceptsReturn="True"
-                                 TextWrapping="Wrap"
-                                 VerticalContentAlignment="Top"
-                                 HorizontalContentAlignment="Left"
-                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                 BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                 Background="{DynamicResource GlobalBackground}"
-                                 Foreground="{DynamicResource GlobalTextBrush}"
-                                 FontFamily="Consolas"
-                                 FontSize="13"
-                                 Padding="10"/>
-                        <StackPanel x:Name="NoSelectionPanel" Margin="18" MaxWidth="290" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                            <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="30" Foreground="{DynamicResource SecondaryTextBrush}" Opacity="0.65" HorizontalAlignment="Center" Margin="0,0,0,12"/>
-                            <TextBlock Text="{x:Static properties:Resources.SelectMessage}" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
-                            <TextBlock Text="{x:Static properties:Resources.SelectMessageHint}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                        </StackPanel>
-                        <StackPanel x:Name="EmptyContentPanel" Margin="18" MaxWidth="290" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
+                    <Grid>
+                        <TextBox x:Name="DetailContentTextBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                 VerticalContentAlignment="Top" HorizontalContentAlignment="Left" Padding="10,4,10,8"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                 Background="Transparent" BorderThickness="0" Foreground="{DynamicResource CV.Text.Primary}"
+                                 FontFamily="Consolas" FontSize="13" AutomationProperties.Name="{x:Static properties:Resources.MessageBody}"/>
+                        <StackPanel x:Name="EmptyContentPanel" Margin="12" MaxWidth="290" HorizontalAlignment="Center"
+                                    VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
                             <TextBlock Text="{x:Static properties:Resources.NoMessageContent}" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
-                            <TextBlock Text="{x:Static properties:Resources.NoMessageContentHint}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <TextBlock Text="{x:Static properties:Resources.NoMessageContentHint}" Foreground="{DynamicResource CV.Text.WorkspaceMuted}"
+                                       TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         </StackPanel>
                     </Grid>
-                </Grid>
-            </Border>
+                </DockPanel>
+            </Grid>
         </Grid>
+
+        <Border Grid.Row="3" Background="{DynamicResource CV.Surface.WorkspaceChrome}" Padding="14,2,8,2"
+                BorderBrush="{DynamicResource CV.Border.Workspace}" BorderThickness="0,1,0,0">
+            <DockPanel>
+                <TextBlock x:Name="MessageCountTextBlock" FontWeight="SemiBold" DockPanel.Dock="Left"/>
+                <Border Style="{StaticResource Divider}" DockPanel.Dock="Left"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="{x:Static properties:Resources.OpenDatabase}" Command="{Binding MessageManager.SelectDbFileCommand}"
+                            Style="{StaticResource CV.Results.TextAction}"/>
+                    <Button x:Name="DatabaseCleanupButton" Content="{x:Static properties:Resources.DatabaseCleanup}"
+                            Click="DatabaseCleanupButton_Click" Style="{StaticResource CV.Results.TextAction}"/>
+                </StackPanel>
+                <TextBlock Text="{x:Static properties:Resources.KeyboardShortcutsHint}" Foreground="{DynamicResource CV.Text.WorkspaceMuted}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+        </Border>
     </Grid>
 </Window>

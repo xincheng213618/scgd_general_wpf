@@ -197,7 +197,7 @@
     <value>Message Details</value>
   </data>
   <data name="ResponseCode" xml:space="preserve">
-    <value>Response code:</value>
+    <value>Response code</value>
   </data>
   <data name="CopyFormatted" xml:space="preserve">
     <value>Formatted copy</value>
@@ -218,7 +218,7 @@
     <value>Auto scroll</value>
   </data>
   <data name="ClientCountFormat" xml:space="preserve">
-    <value>{0} clients</value>
+    <value>Clients: {0}</value>
   </data>
   <data name="Disabled" xml:space="preserve">
     <value>Disabled</value>
@@ -314,7 +314,7 @@
     <value>Sort by Type</value>
   </data>
   <data name="SearchPlaceholder" xml:space="preserve">
-    <value>Search events, clients, or content</value>
+    <value>Search log</value>
   </data>
   <data name="ResetFilters" xml:space="preserve">
     <value>Reset filters</value>
@@ -323,7 +323,7 @@
     <value>No messages yet</value>
   </data>
   <data name="NoMessagesHint" xml:space="preserve">
-    <value>Received and sent messages will appear here. You can also query message history.</value>
+    <value>Sent and received messages appear here. Press F5 to load history.</value>
   </data>
   <data name="NoMatchingMessages" xml:space="preserve">
     <value>No matching messages</value>
