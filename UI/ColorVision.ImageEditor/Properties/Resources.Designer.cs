@@ -61,6 +61,78 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 {0} - 结果 的本地化字符串。
+        /// </summary>
+        public static string _0____结果 {
+            get {
+                return ResourceManager.GetString("{0} - 结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 0 个样品 的本地化字符串。
+        /// </summary>
+        public static string _0_个样品 {
+            get {
+                return ResourceManager.GetString("0 个样品", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 9点坐标 的本地化字符串。
+        /// </summary>
+        public static string _9点坐标 {
+            get {
+                return ResourceManager.GetString("9点坐标", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 9点畸变 的本地化字符串。
+        /// </summary>
+        public static string _9点畸变 {
+            get {
+                return ResourceManager.GetString("9点畸变", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 9点畸变分析 的本地化字符串。
+        /// </summary>
+        public static string _9点畸变分析 {
+            get {
+                return ResourceManager.GetString("9点畸变分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 9点畸变计算异常: {0} 的本地化字符串。
+        /// </summary>
+        public static string _9点畸变计算异常___0_ {
+            get {
+                return ResourceManager.GetString("9点畸变计算异常: {0}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 (未命名) 的本地化字符串。
+        /// </summary>
+        public static string _未命名_ {
+            get {
+                return ResourceManager.GetString("(未命名)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 (未提供) 的本地化字符串。
+        /// </summary>
+        public static string _未提供_ {
+            get {
+                return ResourceManager.GetString("(未提供)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 绝对值 的本地化字符串。
         /// </summary>
         public static string Absolute {
@@ -113,9 +185,18 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_Apply", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 左右眼对准与信号一致性... 的本地化字符串。
+        ///   查找类似 双边滤波… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_BilateralFilter {
+            get {
+                return ResourceManager.GetString("Algorithm_BilateralFilter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 左右眼对准与信号一致性… 的本地化字符串。
         /// </summary>
         public static string Algorithm_BinocularQuality {
             get {
@@ -129,6 +210,15 @@ namespace ColorVision.ImageEditor.Properties {
         public static string Algorithm_Blue {
             get {
                 return ResourceManager.GetString("Algorithm_Blue", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 均值滤波… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_Blur {
+            get {
+                return ResourceManager.GetString("Algorithm_Blur", resourceCulture);
             }
         }
         
@@ -169,20 +259,47 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 显示缺陷检测（亮暗点 / 线 / Mura）... 的本地化字符串。
+        ///   查找类似 膨胀… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_Dilate {
+            get {
+                return ResourceManager.GetString("Algorithm_Dilate", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 显示缺陷检测（亮暗点 / 线 / Mura）… 的本地化字符串。
         /// </summary>
         public static string Algorithm_DisplayDefects {
             get {
                 return ResourceManager.GetString("Algorithm_DisplayDefects", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   查找类似 灰尘 / 脏污检测… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_DustDetection {
+            get {
+                return ResourceManager.GetString("Algorithm_DustDetection", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   查找类似 边缘检测 (Canny) 的本地化字符串。
         /// </summary>
         public static string Algorithm_EdgeDetectionTitle {
             get {
                 return ResourceManager.GetString("Algorithm_EdgeDetectionTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 腐蚀… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_Erode {
+            get {
+                return ResourceManager.GetString("Algorithm_Erode", resourceCulture);
             }
         }
         
@@ -196,14 +313,14 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 眼盒扫描评价（Eyebox）... 的本地化字符串。
+        ///   查找类似 眼盒扫描评价（Eyebox）… 的本地化字符串。
         /// </summary>
         public static string Algorithm_Eyebox {
             get {
                 return ResourceManager.GetString("Algorithm_Eyebox", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 视场角测量（FOV） 的本地化字符串。
         /// </summary>
@@ -212,16 +329,16 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_FieldOfView", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 全视场斜边 SFR... 的本地化字符串。
+        ///   查找类似 全视场斜边 SFR… 的本地化字符串。
         /// </summary>
         public static string Algorithm_FieldSfr {
             get {
                 return ResourceManager.GetString("Algorithm_FieldSfr", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 滤波与增强 的本地化字符串。
         /// </summary>
@@ -230,7 +347,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_FilterCategory", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 十字中心与倾角 的本地化字符串。
         /// </summary>
@@ -239,7 +356,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_FindCross", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 灯珠定位 的本地化字符串。
         /// </summary>
@@ -248,13 +365,31 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_FindLightBeads", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 发光区域定位 的本地化字符串。
         /// </summary>
         public static string Algorithm_FindLuminousArea {
             get {
                 return ResourceManager.GetString("Algorithm_FindLuminousArea", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 四边 SFR… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_FourEdgeSfr {
+            get {
+                return ResourceManager.GetString("Algorithm_FourEdgeSfr", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 频谱分析… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_FrequencySpectrum {
+            get {
+                return ResourceManager.GetString("Algorithm_FrequencySpectrum", resourceCulture);
             }
         }
         
@@ -277,6 +412,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 几何变换… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_GeometricTransform {
+            get {
+                return ResourceManager.GetString("Algorithm_GeometricTransform", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 鬼影检测（Ghost） 的本地化字符串。
         /// </summary>
         public static string Algorithm_GhostDetection {
@@ -284,16 +428,16 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GhostDetection", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 鬼影与杂散光评价... 的本地化字符串。
+        ///   查找类似 鬼影与杂散光评价… 的本地化字符串。
         /// </summary>
         public static string Algorithm_GhostMetrology {
             get {
                 return ResourceManager.GetString("Algorithm_GhostMetrology", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 绿色 的本地化字符串。
         /// </summary>
@@ -302,7 +446,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_Green", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 点阵畸变测量 的本地化字符串。
         /// </summary>
@@ -311,7 +455,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GridDistortion", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 色彩与套色 的本地化字符串。
         /// </summary>
@@ -320,7 +464,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GroupColorRegistration", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 几何变换与校正 的本地化字符串。
         /// </summary>
@@ -329,7 +473,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GroupCorrection", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 缺陷与鬼影 的本地化字符串。
         /// </summary>
@@ -338,7 +482,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GroupDefects", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 视场与畸变 的本地化字符串。
         /// </summary>
@@ -347,7 +491,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GroupFieldGeometry", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 清晰度与频域 的本地化字符串。
         /// </summary>
@@ -356,7 +500,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GroupImageQuality", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 定位与几何 的本地化字符串。
         /// </summary>
@@ -365,7 +509,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GroupLocalization", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 阈值与形态学 的本地化字符串。
         /// </summary>
@@ -374,7 +518,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GroupMorphology", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 灰度与统计 的本地化字符串。
         /// </summary>
@@ -383,7 +527,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GroupStatistics", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 双目与视区 的本地化字符串。
         /// </summary>
@@ -392,7 +536,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_GroupStereo", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 灰度与色彩 的本地化字符串。
         /// </summary>
@@ -412,11 +556,38 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 图像配准… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_ImageRegistration {
+            get {
+                return ResourceManager.GetString("Algorithm_ImageRegistration", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 成像校正… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_ImagingCorrection {
+            get {
+                return ResourceManager.GetString("Algorithm_ImagingCorrection", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 核大小 (必须为奇数): 的本地化字符串。
         /// </summary>
         public static string Algorithm_KernelSizeOdd {
             get {
                 return ResourceManager.GetString("Algorithm_KernelSizeOdd", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 镜头畸变校正… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_LensDistortionCorrection {
+            get {
+                return ResourceManager.GetString("Algorithm_LensDistortionCorrection", resourceCulture);
             }
         }
         
@@ -439,6 +610,24 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 摩尔纹分析… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_MoireAnalysis {
+            get {
+                return ResourceManager.GetString("Algorithm_MoireAnalysis", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 形态学操作… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_MorphologyEx {
+            get {
+                return ResourceManager.GetString("Algorithm_MorphologyEx", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 九点畸变测量 的本地化字符串。
         /// </summary>
         public static string Algorithm_NinePointDistortion {
@@ -446,7 +635,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_NinePointDistortion", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 预览 的本地化字符串。
         /// </summary>
@@ -475,32 +664,32 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 十字 RGB 分离测量... 的本地化字符串。
+        ///   查找类似 十字 RGB 分离测量… 的本地化字符串。
         /// </summary>
         public static string Algorithm_RgbCross {
             get {
                 return ResourceManager.GetString("Algorithm_RgbCross", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 RGB 图案套色测量... 的本地化字符串。
+        ///   查找类似 RGB 图案套色测量… 的本地化字符串。
         /// </summary>
         public static string Algorithm_RgbRegistration {
             get {
                 return ResourceManager.GetString("Algorithm_RgbRegistration", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 白框横向色差… 的本地化字符串。
+        ///   查找类似 圆环鬼影亮度比… 的本地化字符串。
         /// </summary>
-        public static string Algorithm_WhiteFrameChromaticAberration {
+        public static string Algorithm_RingGhostMetrology {
             get {
-                return ResourceManager.GetString("Algorithm_WhiteFrameChromaticAberration", resourceCulture);
+                return ResourceManager.GetString("Algorithm_RingGhostMetrology", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 旋转模板匹配 的本地化字符串。
         /// </summary>
@@ -509,7 +698,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_RotatedTemplate", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 斜边清晰度（SFR/MTF） 的本地化字符串。
         /// </summary>
@@ -527,7 +716,7 @@ namespace ColorVision.ImageEditor.Properties {
                 return ResourceManager.GetString("Algorithm_SigmaStdDev", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 表面缺陷检测（Mura） 的本地化字符串。
         /// </summary>
@@ -561,6 +750,15 @@ namespace ColorVision.ImageEditor.Properties {
         public static string Algorithm_WhiteBalanceTitle {
             get {
                 return ResourceManager.GetString("Algorithm_WhiteBalanceTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 白框横向色差… 的本地化字符串。
+        /// </summary>
+        public static string Algorithm_WhiteFrameChromaticAberration {
+            get {
+                return ResourceManager.GetString("Algorithm_WhiteFrameChromaticAberration", resourceCulture);
             }
         }
         
@@ -655,11 +853,578 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 缩放质量 的本地化字符串。
+        ///   查找类似 B-G 最大边缘分离 的本地化字符串。
+        /// </summary>
+        public static string B_G_最大边缘分离 {
+            get {
+                return ResourceManager.GetString("B-G 最大边缘分离", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 B 通道 的本地化字符串。
+        /// </summary>
+        public static string B_通道 {
+            get {
+                return ResourceManager.GetString("B 通道", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 添加文件... 的本地化字符串。
+        /// </summary>
+        public static string BatchAddFiles {
+            get {
+                return ResourceManager.GetString("BatchAddFiles", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 添加文件夹... 的本地化字符串。
+        /// </summary>
+        public static string BatchAddFolder {
+            get {
+                return ResourceManager.GetString("BatchAddFolder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 添加文件夹失败 的本地化字符串。
+        /// </summary>
+        public static string BatchAddFolderFailed {
+            get {
+                return ResourceManager.GetString("BatchAddFolderFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请先添加需要处理的图像。 的本地化字符串。
+        /// </summary>
+        public static string BatchAddImagesFirst {
+            get {
+                return ResourceManager.GetString("BatchAddImagesFirst", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 算法 的本地化字符串。
+        /// </summary>
+        public static string BatchAlgorithm {
+            get {
+                return ResourceManager.GetString("BatchAlgorithm", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 降噪滤波 的本地化字符串。
+        /// </summary>
+        public static string BatchAlgorithmDenoise {
+            get {
+                return ResourceManager.GetString("BatchAlgorithmDenoise", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 形态学操作 的本地化字符串。
+        /// </summary>
+        public static string BatchAlgorithmMorphology {
+            get {
+                return ResourceManager.GetString("BatchAlgorithmMorphology", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 分析中... 的本地化字符串。
+        /// </summary>
+        public static string BatchAnalyzing {
+            get {
+                return ResourceManager.GetString("BatchAnalyzing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 不覆盖已有结果（自动追加编号） 的本地化字符串。
+        /// </summary>
+        public static string BatchAvoidOverwrite {
+            get {
+                return ResourceManager.GetString("BatchAvoidOverwrite", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 浏览... 的本地化字符串。
+        /// </summary>
+        public static string BatchBrowse {
+            get {
+                return ResourceManager.GetString("BatchBrowse", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 取消 的本地化字符串。
+        /// </summary>
+        public static string BatchCancel {
+            get {
+                return ResourceManager.GetString("BatchCancel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 已取消 的本地化字符串。
+        /// </summary>
+        public static string BatchCanceled {
+            get {
+                return ResourceManager.GetString("BatchCanceled", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 已取消。成功 {0} 个，失败 {1} 个。 的本地化字符串。
+        /// </summary>
+        public static string BatchCanceledSummary {
+            get {
+                return ResourceManager.GetString("BatchCanceledSummary", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在取消... 的本地化字符串。
+        /// </summary>
+        public static string BatchCanceling {
+            get {
+                return ResourceManager.GetString("BatchCanceling", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输出文件不能覆盖源文件，请设置输出后缀或输出目录。 的本地化字符串。
+        /// </summary>
+        public static string BatchCannotOverwriteSource {
+            get {
+                return ResourceManager.GetString("BatchCannotOverwriteSource", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 清空 的本地化字符串。
+        /// </summary>
+        public static string BatchClear {
+            get {
+                return ResourceManager.GetString("BatchClear", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 完成 的本地化字符串。
+        /// </summary>
+        public static string BatchCompleted {
+            get {
+                return ResourceManager.GetString("BatchCompleted", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 处理完成。成功 {0} 个，失败 {1} 个。 的本地化字符串。
+        /// </summary>
+        public static string BatchCompletedSummary {
+            get {
+                return ResourceManager.GetString("BatchCompletedSummary", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 失败：{0} 的本地化字符串。
+        /// </summary>
+        public static string BatchFailed {
+            get {
+                return ResourceManager.GetString("BatchFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 共 {0} 个文件 的本地化字符串。
+        /// </summary>
+        public static string BatchFileCount {
+            get {
+                return ResourceManager.GetString("BatchFileCount", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 支持的图像文件 ({0})|{0}|所有文件 (*.*)|*.* 的本地化字符串。
+        /// </summary>
+        public static string BatchFileFilter {
+            get {
+                return ResourceManager.GetString("BatchFileFilter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 文件名 的本地化字符串。
+        /// </summary>
+        public static string BatchFilename {
+            get {
+                return ResourceManager.GetString("BatchFilename", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 文件名后缀 的本地化字符串。
+        /// </summary>
+        public static string BatchFilenameSuffix {
+            get {
+                return ResourceManager.GetString("BatchFilenameSuffix", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 仅转换格式 的本地化字符串。
+        /// </summary>
+        public static string BatchFormatOnly {
+            get {
+                return ResourceManager.GetString("BatchFormatOnly", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 无法读取图像：{0} 的本地化字符串。
+        /// </summary>
+        public static string BatchImageReadFailed {
+            get {
+                return ResourceManager.GetString("BatchImageReadFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存图像失败：{0} 的本地化字符串。
+        /// </summary>
+        public static string BatchImageSaveFailed {
+            get {
+                return ResourceManager.GetString("BatchImageSaveFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 包含子文件夹 的本地化字符串。
+        /// </summary>
+        public static string BatchIncludeSubfolders {
+            get {
+                return ResourceManager.GetString("BatchIncludeSubfolders", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 待处理图像 的本地化字符串。
+        /// </summary>
+        public static string BatchInputImages {
+            get {
+                return ResourceManager.GetString("BatchInputImages", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输出目录无效：{0} 的本地化字符串。
+        /// </summary>
+        public static string BatchInvalidOutputFolder {
+            get {
+                return ResourceManager.GetString("BatchInvalidOutputFolder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 文件名后缀包含无效字符。 的本地化字符串。
+        /// </summary>
+        public static string BatchInvalidSuffix {
+            get {
+                return ResourceManager.GetString("BatchInvalidSuffix", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 此算法无需额外参数 的本地化字符串。
+        /// </summary>
+        public static string BatchNoExtraParameters {
+            get {
+                return ResourceManager.GetString("BatchNoExtraParameters", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 尚未执行 的本地化字符串。
+        /// </summary>
+        public static string BatchNotStarted {
+            get {
+                return ResourceManager.GetString("BatchNotStarted", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输出 的本地化字符串。
+        /// </summary>
+        public static string BatchOutput {
+            get {
+                return ResourceManager.GetString("BatchOutput", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输出目录 的本地化字符串。
+        /// </summary>
+        public static string BatchOutputDirectory {
+            get {
+                return ResourceManager.GetString("BatchOutputDirectory", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 留空时保存到每个源文件所在目录 的本地化字符串。
+        /// </summary>
+        public static string BatchOutputDirectoryHint {
+            get {
+                return ResourceManager.GetString("BatchOutputDirectoryHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输出文件 的本地化字符串。
+        /// </summary>
+        public static string BatchOutputFile {
+            get {
+                return ResourceManager.GetString("BatchOutputFile", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 结果格式 的本地化字符串。
+        /// </summary>
+        public static string BatchOutputFormat {
+            get {
+                return ResourceManager.GetString("BatchOutputFormat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输出目录留空时，将在源文件同目录按“原名 + 后缀”保存；CVRAW/CVCIE 的“与源格式相同”会输出 TIFF。 的本地化字符串。
+        /// </summary>
+        public static string BatchOutputHint {
+            get {
+                return ResourceManager.GetString("BatchOutputHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 文件夹输入时保留目录结构 的本地化字符串。
+        /// </summary>
+        public static string BatchPreserveFolders {
+            get {
+                return ResourceManager.GetString("BatchPreserveFolders", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 处理中... 的本地化字符串。
+        /// </summary>
+        public static string BatchProcessing {
+            get {
+                return ResourceManager.GetString("BatchProcessing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 移除选中 的本地化字符串。
+        /// </summary>
+        public static string BatchRemoveSelected {
+            get {
+                return ResourceManager.GetString("BatchRemoveSelected", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 批量执行 的本地化字符串。
+        /// </summary>
+        public static string BatchRunTitle {
+            get {
+                return ResourceManager.GetString("BatchRunTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 与源格式相同 的本地化字符串。
+        /// </summary>
+        public static string BatchSameAsSource {
+            get {
+                return ResourceManager.GetString("BatchSameAsSource", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在扫描文件夹… 的本地化字符串。
+        /// </summary>
+        public static string BatchScanningFolder {
+            get {
+                return ResourceManager.GetString("BatchScanningFolder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择包含待处理图像的文件夹 的本地化字符串。
+        /// </summary>
+        public static string BatchSelectInputFolder {
+            get {
+                return ResourceManager.GetString("BatchSelectInputFolder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择结果图像的保存目录 的本地化字符串。
+        /// </summary>
+        public static string BatchSelectOutputFolder {
+            get {
+                return ResourceManager.GetString("BatchSelectOutputFolder", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 源文件 的本地化字符串。
+        /// </summary>
+        public static string BatchSourceFile {
+            get {
+                return ResourceManager.GetString("BatchSourceFile", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 开始执行 的本地化字符串。
+        /// </summary>
+        public static string BatchStart {
+            get {
+                return ResourceManager.GetString("BatchStart", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 状态 的本地化字符串。
+        /// </summary>
+        public static string BatchStatus {
+            get {
+                return ResourceManager.GetString("BatchStatus", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 批量执行图像算法 的本地化字符串。
+        /// </summary>
+        public static string BatchTitle {
+            get {
+                return ResourceManager.GetString("BatchTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 不支持的图像格式：{0} 的本地化字符串。
+        /// </summary>
+        public static string BatchUnsupportedFormat {
+            get {
+                return ResourceManager.GetString("BatchUnsupportedFormat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 等待处理 的本地化字符串。
+        /// </summary>
+        public static string BatchWaiting {
+            get {
+                return ResourceManager.GetString("BatchWaiting", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 双线性（快速） 的本地化字符串。
+        /// </summary>
+        public static string BitmapScaling_Bilinear {
+            get {
+                return ResourceManager.GetString("BitmapScaling_Bilinear", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 默认 的本地化字符串。
+        /// </summary>
+        public static string BitmapScaling_Default {
+            get {
+                return ResourceManager.GetString("BitmapScaling_Default", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Fant（高质量） 的本地化字符串。
+        /// </summary>
+        public static string BitmapScaling_Fant {
+            get {
+                return ResourceManager.GetString("BitmapScaling_Fant", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最近邻（硬边缘） 的本地化字符串。
+        /// </summary>
+        public static string BitmapScaling_NearestNeighbor {
+            get {
+                return ResourceManager.GetString("BitmapScaling_NearestNeighbor", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 缩放插值 的本地化字符串。
         /// </summary>
         public static string BitmapScalingMode {
             get {
                 return ResourceManager.GetString("BitmapScalingMode", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Blob / 连通域 的本地化字符串。
+        /// </summary>
+        public static string Blob___连通域 {
+            get {
+                return ResourceManager.GetString("Blob / 连通域", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Blob / 连通域参数 的本地化字符串。
+        /// </summary>
+        public static string Blob___连通域参数 {
+            get {
+                return ResourceManager.GetString("Blob / 连通域参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Blob / 连通域失败 的本地化字符串。
+        /// </summary>
+        public static string Blob___连通域失败 {
+            get {
+                return ResourceManager.GetString("Blob / 连通域失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Blob / 连通域结果 的本地化字符串。
+        /// </summary>
+        public static string Blob___连通域结果 {
+            get {
+                return ResourceManager.GetString("Blob / 连通域结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 BMW SFR 测量质量参数 的本地化字符串。
+        /// </summary>
+        public static string BMW_SFR_测量质量参数 {
+            get {
+                return ResourceManager.GetString("BMW SFR 测量质量参数", resourceCulture);
             }
         }
         
@@ -669,6 +1434,15 @@ namespace ColorVision.ImageEditor.Properties {
         public static string Canny {
             get {
                 return ResourceManager.GetString("Canny", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 CCT / Duv: 不适用 的本地化字符串。
+        /// </summary>
+        public static string CCT___Duv__不适用 {
+            get {
+                return ResourceManager.GetString("CCT / Duv: 不适用", resourceCulture);
             }
         }
         
@@ -826,6 +1600,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 CIE 当前色坐标 的本地化字符串。
+        /// </summary>
+        public static string CIE_当前色坐标 {
+            get {
+                return ResourceManager.GetString("CIE 当前色坐标", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 清空(_C) 的本地化字符串。
         /// </summary>
         public static string Clear {
@@ -840,6 +1623,33 @@ namespace ColorVision.ImageEditor.Properties {
         public static string ColormapTypes {
             get {
                 return ResourceManager.GetString("ColormapTypes", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 无数据 的本地化字符串。
+        /// </summary>
+        public static string ContextSettingsNoData {
+            get {
+                return ResourceManager.GetString("ContextSettingsNoData", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 CSV / TSV|*.csv;*.tsv|文本|*.txt 的本地化字符串。
+        /// </summary>
+        public static string CSV___TSV___csv___tsv_文本___txt {
+            get {
+                return ResourceManager.GetString("CSV / TSV|*.csv;*.tsv|文本|*.txt", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Delta E 00 阈值 的本地化字符串。
+        /// </summary>
+        public static string Delta_E_00_阈值 {
+            get {
+                return ResourceManager.GetString("Delta E 00 阈值", resourceCulture);
             }
         }
         
@@ -1060,6 +1870,51 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 Eyebox 采样点 的本地化字符串。
+        /// </summary>
+        public static string Eyebox_采样点 {
+            get {
+                return ResourceManager.GetString("Eyebox 采样点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 FFT / 频域分析 的本地化字符串。
+        /// </summary>
+        public static string FFT___频域分析 {
+            get {
+                return ResourceManager.GetString("FFT / 频域分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 FFT / 频域分析参数 的本地化字符串。
+        /// </summary>
+        public static string FFT___频域分析参数 {
+            get {
+                return ResourceManager.GetString("FFT / 频域分析参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 FFT / 频域分析失败 的本地化字符串。
+        /// </summary>
+        public static string FFT___频域分析失败 {
+            get {
+                return ResourceManager.GetString("FFT / 频域分析失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 FFT / 频域分析结果 的本地化字符串。
+        /// </summary>
+        public static string FFT___频域分析结果 {
+            get {
+                return ResourceManager.GetString("FFT / 频域分析结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 水平翻转(_H) 的本地化字符串。
         /// </summary>
         public static string FlipHorizontal {
@@ -1083,6 +1938,15 @@ namespace ColorVision.ImageEditor.Properties {
         public static string FullScreen {
             get {
                 return ResourceManager.GetString("FullScreen", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 G 通道 的本地化字符串。
+        /// </summary>
+        public static string G_通道 {
+            get {
+                return ResourceManager.GetString("G 通道", resourceCulture);
             }
         }
         
@@ -1339,6 +2203,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 H / V 汇总 的本地化字符串。
+        /// </summary>
+        public static string H___V_汇总 {
+            get {
+                return ResourceManager.GetString("H / V 汇总", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 直方图 (Histogram) 的本地化字符串。
         /// </summary>
         public static string Histogram_Title {
@@ -1357,11 +2230,65 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 HTML 离线报告|*.html 的本地化字符串。
+        /// </summary>
+        public static string HTML_离线报告___html {
+            get {
+                return ResourceManager.GetString("HTML 离线报告|*.html", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 图像处理 的本地化字符串。
         /// </summary>
         public static string ImageAlgorithm {
             get {
                 return ResourceManager.GetString("ImageAlgorithm", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 问 AI 分析当前图像… 的本地化字符串。
+        /// </summary>
+        public static string ImageView_AskAiAboutImage {
+            get {
+                return ResourceManager.GetString("ImageView_AskAiAboutImage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 批量处理图像… 的本地化字符串。
+        /// </summary>
+        public static string ImageView_BatchProcessing {
+            get {
+                return ResourceManager.GetString("ImageView_BatchProcessing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设置… 的本地化字符串。
+        /// </summary>
+        public static string ImageView_ContextSettings {
+            get {
+                return ResourceManager.GetString("ImageView_ContextSettings", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请基于已附加的图像元数据、选区/ROI 和标注摘要，分析当前图像可能需要关注的质量问题、测量风险和下一步检查建议。注意：当前上下文不包含图像像素，只能基于结构化信息判断。 的本地化字符串。
+        /// </summary>
+        public static string ImageView_CopilotImagePrompt {
+            get {
+                return ResourceManager.GetString("ImageView_CopilotImagePrompt", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 当前图像 的本地化字符串。
+        /// </summary>
+        public static string ImageView_CurrentImageContext {
+            get {
+                return ResourceManager.GetString("ImageView_CurrentImageContext", resourceCulture);
             }
         }
         
@@ -1618,6 +2545,33 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 JNCD 步长 的本地化字符串。
+        /// </summary>
+        public static string JNCD_步长 {
+            get {
+                return ResourceManager.GetString("JNCD 步长", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 JSON / 结构化结果 的本地化字符串。
+        /// </summary>
+        public static string JSON___结构化结果 {
+            get {
+                return ResourceManager.GetString("JSON / 结构化结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 L 亮度 的本地化字符串。
+        /// </summary>
+        public static string L_亮度 {
+            get {
+                return ResourceManager.GetString("L 亮度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 线上 的本地化字符串。
         /// </summary>
         public static string LineOn {
@@ -1663,7 +2617,61 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 打开(_O) 的本地化字符串。
+        ///   查找类似 MTF 参数或图像无效 的本地化字符串。
+        /// </summary>
+        public static string MTF_参数或图像无效 {
+            get {
+                return ResourceManager.GetString("MTF 参数或图像无效", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Mura 候选数 的本地化字符串。
+        /// </summary>
+        public static string Mura_候选数 {
+            get {
+                return ResourceManager.GetString("Mura 候选数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Mura 最小面积 的本地化字符串。
+        /// </summary>
+        public static string Mura_最小面积 {
+            get {
+                return ResourceManager.GetString("Mura 最小面积", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 NG 十字数 的本地化字符串。
+        /// </summary>
+        public static string NG_十字数 {
+            get {
+                return ResourceManager.GetString("NG 十字数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 notch 滤波亮度 的本地化字符串。
+        /// </summary>
+        public static string notch_滤波亮度 {
+            get {
+                return ResourceManager.GetString("notch 滤波亮度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 OK 十字数 的本地化字符串。
+        /// </summary>
+        public static string OK_十字数 {
+            get {
+                return ResourceManager.GetString("OK 十字数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 打开(_O)… 的本地化字符串。
         /// </summary>
         public static string Open {
             get {
@@ -1672,7 +2680,7 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 打印 的本地化字符串。
+        ///   查找类似 打印… 的本地化字符串。
         /// </summary>
         public static string Print {
             get {
@@ -1699,6 +2707,24 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 R-G 最大边缘分离 的本地化字符串。
+        /// </summary>
+        public static string R_G_最大边缘分离 {
+            get {
+                return ResourceManager.GetString("R-G 最大边缘分离", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 R 通道 的本地化字符串。
+        /// </summary>
+        public static string R_通道 {
+            get {
+                return ResourceManager.GetString("R 通道", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 相对值 的本地化字符串。
         /// </summary>
         public static string Relative {
@@ -1708,11 +2734,92 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 一键还原 的本地化字符串。
+        ///   查找类似 还原原图 的本地化字符串。
         /// </summary>
         public static string RestoreOriginalImage {
             get {
                 return ResourceManager.GetString("RestoreOriginalImage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 RGB CIE 1931 xy 坐标 的本地化字符串。
+        /// </summary>
+        public static string RGB_CIE_1931_xy_坐标 {
+            get {
+                return ResourceManager.GetString("RGB CIE 1931 xy 坐标", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 RGB 位移明细 的本地化字符串。
+        /// </summary>
+        public static string RGB_位移明细 {
+            get {
+                return ResourceManager.GetString("RGB 位移明细", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 RGB 测量不完整点数 的本地化字符串。
+        /// </summary>
+        public static string RGB_测量不完整点数 {
+            get {
+                return ResourceManager.GetString("RGB 测量不完整点数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 RGB 测量完整点数 的本地化字符串。
+        /// </summary>
+        public static string RGB_测量完整点数 {
+            get {
+                return ResourceManager.GetString("RGB 测量完整点数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 ROI 统计 的本地化字符串。
+        /// </summary>
+        public static string ROI_统计 {
+            get {
+                return ResourceManager.GetString("ROI 统计", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 ROI 统计... 的本地化字符串。
+        /// </summary>
+        public static string ROI_统计___ {
+            get {
+                return ResourceManager.GetString("ROI 统计...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 ROI 统计参数 的本地化字符串。
+        /// </summary>
+        public static string ROI_统计参数 {
+            get {
+                return ResourceManager.GetString("ROI 统计参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 ROI 统计失败 的本地化字符串。
+        /// </summary>
+        public static string ROI_统计失败 {
+            get {
+                return ResourceManager.GetString("ROI 统计失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 ROI 统计结果 的本地化字符串。
+        /// </summary>
+        public static string ROI_统计结果 {
+            get {
+                return ResourceManager.GetString("ROI 统计结果", resourceCulture);
             }
         }
         
@@ -1726,7 +2833,7 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 左旋转(_L) 的本地化字符串。
+        ///   查找类似 向左旋转 90°(_L) 的本地化字符串。
         /// </summary>
         public static string RotateLeft {
             get {
@@ -1735,7 +2842,7 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 右旋转(_R) 的本地化字符串。
+        ///   查找类似 向右旋转 90°(_R) 的本地化字符串。
         /// </summary>
         public static string RotateRight {
             get {
@@ -1825,7 +2932,7 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 截屏 的本地化字符串。
+        ///   查找类似 另存快照… 的本地化字符串。
         /// </summary>
         public static string SaveAsImage {
             get {
@@ -1960,11 +3067,38 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 SFR 曲线数据 的本地化字符串。
+        /// </summary>
+        public static string SFR_曲线数据 {
+            get {
+                return ResourceManager.GetString("SFR 曲线数据", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 SFR 测量与显示 的本地化字符串。
+        /// </summary>
+        public static string SFR_测量与显示 {
+            get {
+                return ResourceManager.GetString("SFR 测量与显示", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 锐化 的本地化字符串。
         /// </summary>
         public static string Sharpening {
             get {
                 return ResourceManager.GetString("Sharpening", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 sRGB 推算 / D65 的本地化字符串。
+        /// </summary>
+        public static string sRGB_推算___D65 {
+            get {
+                return ResourceManager.GetString("sRGB 推算 / D65", resourceCulture);
             }
         }
         
@@ -2863,6 +3997,33 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 X (cy/px 或 px) 的本地化字符串。
+        /// </summary>
+        public static string X__cy_px_或_px_ {
+            get {
+                return ResourceManager.GetString("X (cy/px 或 px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 X 扫描跨度 的本地化字符串。
+        /// </summary>
+        public static string X_扫描跨度 {
+            get {
+                return ResourceManager.GetString("X 扫描跨度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 Y 扫描跨度 的本地化字符串。
+        /// </summary>
+        public static string Y_扫描跨度 {
+            get {
+                return ResourceManager.GetString("Y 扫描跨度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 缩放工具 的本地化字符串。
         /// </summary>
         public static string Zoom {
@@ -2890,677 +4051,5960 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 适应屏幕 的本地化字符串。
+        ///   查找类似 适应窗口 的本地化字符串。
         /// </summary>
         public static string ZoomUniform {
             get {
                 return ResourceManager.GetString("ZoomUniform", resourceCulture);
             }
         }
+        
         /// <summary>
-        ///   查找类似 设置… 的本地化字符串。
+        ///   查找类似 ΔE00 阈值 的本地化字符串。
         /// </summary>
-        public static string ImageView_ContextSettings {
+        public static string ΔE00_阈值 {
             get {
-                return ResourceManager.GetString("ImageView_ContextSettings", resourceCulture);
+                return ResourceManager.GetString("ΔE00 阈值", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 问 AI 分析当前图像… 的本地化字符串。
+        ///   查找类似 三维点 的本地化字符串。
         /// </summary>
-        public static string ImageView_AskAiAboutImage {
+        public static string 三维点 {
             get {
-                return ResourceManager.GetString("ImageView_AskAiAboutImage", resourceCulture);
+                return ResourceManager.GetString("三维点", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 请基于已附加的图像元数据、选区/ROI 和标注摘要，分析当前图像可能需要关注的质量问题、测量风险和下一步检查建议。注意：当前上下文不包含图像像素，只能基于结构化信息判断。 的本地化字符串。
+        ///   查找类似 上中到下中 的本地化字符串。
         /// </summary>
-        public static string ImageView_CopilotImagePrompt {
+        public static string 上中到下中 {
             get {
-                return ResourceManager.GetString("ImageView_CopilotImagePrompt", resourceCulture);
+                return ResourceManager.GetString("上中到下中", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   查找类似 上边倾斜角 的本地化字符串。
+        /// </summary>
+        public static string 上边倾斜角 {
+            get {
+                return ResourceManager.GetString("上边倾斜角", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 上边宽度 的本地化字符串。
+        /// </summary>
+        public static string 上边宽度 {
+            get {
+                return ResourceManager.GetString("上边宽度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 上边畸变 的本地化字符串。
+        /// </summary>
+        public static string 上边畸变 {
+            get {
+                return ResourceManager.GetString("上边畸变", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 下边倾斜角 的本地化字符串。
+        /// </summary>
+        public static string 下边倾斜角 {
+            get {
+                return ResourceManager.GetString("下边倾斜角", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 下边宽度 的本地化字符串。
+        /// </summary>
+        public static string 下边宽度 {
+            get {
+                return ResourceManager.GetString("下边宽度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 下边畸变 的本地化字符串。
+        /// </summary>
+        public static string 下边畸变 {
+            get {
+                return ResourceManager.GetString("下边畸变", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 不亮 的本地化字符串。
+        /// </summary>
+        public static string 不亮 {
+            get {
+                return ResourceManager.GetString("不亮", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 不可用 的本地化字符串。
+        /// </summary>
+        public static string 不可用 {
+            get {
+                return ResourceManager.GetString("不可用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 不良检测 的本地化字符串。
+        /// </summary>
+        public static string 不良检测 {
+            get {
+                return ResourceManager.GetString("不良检测", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 中心 X 的本地化字符串。
+        /// </summary>
+        public static string 中心_X {
+            get {
+                return ResourceManager.GetString("中心 X", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 中心 Y 的本地化字符串。
+        /// </summary>
+        public static string 中心_Y {
+            get {
+                return ResourceManager.GetString("中心 Y", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 中间宽度 的本地化字符串。
+        /// </summary>
+        public static string 中间宽度 {
+            get {
+                return ResourceManager.GetString("中间宽度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 中间高度 的本地化字符串。
+        /// </summary>
+        public static string 中间高度 {
+            get {
+                return ResourceManager.GetString("中间高度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 主 / 补波长: -- 的本地化字符串。
+        /// </summary>
+        public static string 主___补波长____ {
+            get {
+                return ResourceManager.GetString("主 / 补波长: --", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 主 / 补波长辅助线 的本地化字符串。
+        /// </summary>
+        public static string 主___补波长辅助线 {
+            get {
+                return ResourceManager.GetString("主 / 补波长辅助线", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 主像环区平均信号 的本地化字符串。
+        /// </summary>
+        public static string 主像环区平均信号 {
+            get {
+                return ResourceManager.GetString("主像环区平均信号", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 主像环半径 的本地化字符串。
+        /// </summary>
+        public static string 主像环半径 {
+            get {
+                return ResourceManager.GetString("主像环半径", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 主环半径 {0:0.#} px 的本地化字符串。
+        /// </summary>
+        public static string 主环半径__0_0____px {
+            get {
+                return ResourceManager.GetString("主环半径 {0:0.#} px", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 主环测量带 的本地化字符串。
+        /// </summary>
+        public static string 主环测量带 {
+            get {
+                return ResourceManager.GetString("主环测量带", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 二值化阈值 (0-255) 的本地化字符串。
+        /// </summary>
+        public static string 二值化阈值__0_255_ {
+            get {
+                return ResourceManager.GetString("二值化阈值 (0-255)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 二阶初测 的本地化字符串。
+        /// </summary>
+        public static string 二阶初测 {
+            get {
+                return ResourceManager.GetString("二阶初测", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亚像素边缘 的本地化字符串。
+        /// </summary>
+        public static string 亚像素边缘 {
+            get {
+                return ResourceManager.GetString("亚像素边缘", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亚像素边缘参数 的本地化字符串。
+        /// </summary>
+        public static string 亚像素边缘参数 {
+            get {
+                return ResourceManager.GetString("亚像素边缘参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亚像素边缘失败 的本地化字符串。
+        /// </summary>
+        public static string 亚像素边缘失败 {
+            get {
+                return ResourceManager.GetString("亚像素边缘失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亚像素边缘结果 的本地化字符串。
+        /// </summary>
+        public static string 亚像素边缘结果 {
+            get {
+                return ResourceManager.GetString("亚像素边缘结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 交互时使用缓存的较低细节网格 的本地化字符串。
+        /// </summary>
+        public static string 交互时使用缓存的较低细节网格 {
+            get {
+                return ResourceManager.GetString("交互时使用缓存的较低细节网格", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 交互细节 的本地化字符串。
+        /// </summary>
+        public static string 交互细节 {
+            get {
+                return ResourceManager.GetString("交互细节", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 交集面积 的本地化字符串。
+        /// </summary>
+        public static string 交集面积 {
+            get {
+                return ResourceManager.GetString("交集面积", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮度 的本地化字符串。
+        /// </summary>
+        public static string 亮度 {
+            get {
+                return ResourceManager.GetString("亮度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮度/Luma 的本地化字符串。
+        /// </summary>
+        public static string 亮度_Luma {
+            get {
+                return ResourceManager.GetString("亮度/Luma", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮度信号 (CIE) 的本地化字符串。
+        /// </summary>
+        public static string 亮度信号__CIE_ {
+            get {
+                return ResourceManager.GetString("亮度信号 (CIE)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮度尺度 的本地化字符串。
+        /// </summary>
+        public static string 亮度尺度 {
+            get {
+                return ResourceManager.GetString("亮度尺度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮度尺度不同 的本地化字符串。
+        /// </summary>
+        public static string 亮度尺度不同 {
+            get {
+                return ResourceManager.GetString("亮度尺度不同", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮度高度图 的本地化字符串。
+        /// </summary>
+        public static string 亮度高度图 {
+            get {
+                return ResourceManager.GetString("亮度高度图", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮点候选数 的本地化字符串。
+        /// </summary>
+        public static string 亮点候选数 {
+            get {
+                return ResourceManager.GetString("亮点候选数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 亮缺陷阈值(%) 的本地化字符串。
+        /// </summary>
+        public static string 亮缺陷阈值___ {
+            get {
+                return ResourceManager.GetString("亮缺陷阈值(%)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 仅色坐标 的本地化字符串。
+        /// </summary>
+        public static string 仅色坐标 {
+            get {
+                return ResourceManager.GetString("仅色坐标", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 从一个样品开始 的本地化字符串。
+        /// </summary>
+        public static string 从一个样品开始 {
+            get {
+                return ResourceManager.GetString("从一个样品开始", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 估计状态 的本地化字符串。
+        /// </summary>
+        public static string 估计状态 {
+            get {
+                return ResourceManager.GetString("估计状态", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 位置 的本地化字符串。
+        /// </summary>
+        public static string 位置 {
+            get {
+                return ResourceManager.GetString("位置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存 mask... 的本地化字符串。
+        /// </summary>
+        public static string 保存_mask___ {
+            get {
+                return ResourceManager.GetString("保存 mask...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存 preset... 的本地化字符串。
+        /// </summary>
+        public static string 保存_preset___ {
+            get {
+                return ResourceManager.GetString("保存 preset...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存会话 的本地化字符串。
+        /// </summary>
+        public static string 保存会话 {
+            get {
+                return ResourceManager.GetString("保存会话", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存功率图... 的本地化字符串。
+        /// </summary>
+        public static string 保存功率图___ {
+            get {
+                return ResourceManager.GetString("保存功率图...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存变换图... 的本地化字符串。
+        /// </summary>
+        public static string 保存变换图___ {
+            get {
+                return ResourceManager.GetString("保存变换图...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存图像 的本地化字符串。
+        /// </summary>
+        public static string 保存图像 {
+            get {
+                return ResourceManager.GetString("保存图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存失败 的本地化字符串。
+        /// </summary>
+        public static string 保存失败 {
+            get {
+                return ResourceManager.GetString("保存失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存失败: {0} 的本地化字符串。
+        /// </summary>
+        public static string 保存失败___0_ {
+            get {
+                return ResourceManager.GetString("保存失败: {0}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存完整测量... 的本地化字符串。
+        /// </summary>
+        public static string 保存完整测量___ {
+            get {
+                return ResourceManager.GetString("保存完整测量...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存幅度图... 的本地化字符串。
+        /// </summary>
+        public static string 保存幅度图___ {
+            get {
+                return ResourceManager.GetString("保存幅度图...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存并运行 的本地化字符串。
+        /// </summary>
+        public static string 保存并运行 {
+            get {
+                return ResourceManager.GetString("保存并运行", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存当前差分 PNG 的本地化字符串。
+        /// </summary>
+        public static string 保存当前差分_PNG {
+            get {
+                return ResourceManager.GetString("保存当前差分 PNG", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存成功 的本地化字符串。
+        /// </summary>
+        public static string 保存成功 {
+            get {
+                return ResourceManager.GetString("保存成功", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存校正图... 的本地化字符串。
+        /// </summary>
+        public static string 保存校正图___ {
+            get {
+                return ResourceManager.GetString("保存校正图...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存滤波图... 的本地化字符串。
+        /// </summary>
+        public static string 保存滤波图___ {
+            get {
+                return ResourceManager.GetString("保存滤波图...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存配准图... 的本地化字符串。
+        /// </summary>
+        public static string 保存配准图___ {
+            get {
+                return ResourceManager.GetString("保存配准图...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 信号码值 (16-bit) 的本地化字符串。
+        /// </summary>
+        public static string 信号码值__16_bit_ {
+            get {
+                return ResourceManager.GetString("信号码值 (16-bit)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 信号码值 (8-bit) 的本地化字符串。
+        /// </summary>
+        public static string 信号码值__8_bit_ {
+            get {
+                return ResourceManager.GetString("信号码值 (8-bit)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 信噪比 的本地化字符串。
+        /// </summary>
+        public static string 信噪比 {
+            get {
+                return ResourceManager.GetString("信噪比", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 俯视 的本地化字符串。
+        /// </summary>
+        public static string 俯视 {
+            get {
+                return ResourceManager.GetString("俯视", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 候选图像 的本地化字符串。
+        /// </summary>
+        public static string 候选图像 {
+            get {
+                return ResourceManager.GetString("候选图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 候选图覆盖比例 的本地化字符串。
+        /// </summary>
+        public static string 候选图覆盖比例 {
+            get {
+                return ResourceManager.GetString("候选图覆盖比例", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 候选热力图 的本地化字符串。
+        /// </summary>
+        public static string 候选热力图 {
+            get {
+                return ResourceManager.GetString("候选热力图", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 值 的本地化字符串。
+        /// </summary>
+        public static string 值 {
+            get {
+                return ResourceManager.GetString("值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 偏心对齐信号 的本地化字符串。
+        /// </summary>
+        public static string 偏心对齐信号 {
+            get {
+                return ResourceManager.GetString("偏心对齐信号", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 偏暗 的本地化字符串。
+        /// </summary>
+        public static string 偏暗 {
+            get {
+                return ResourceManager.GetString("偏暗", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 偏暗比例 的本地化字符串。
+        /// </summary>
+        public static string 偏暗比例 {
+            get {
+                return ResourceManager.GetString("偏暗比例", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 停止 的本地化字符串。
+        /// </summary>
+        public static string 停止 {
+            get {
+                return ResourceManager.GetString("停止", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 光学相对估计 的本地化字符串。
+        /// </summary>
+        public static string 光学相对估计 {
+            get {
+                return ResourceManager.GetString("光学相对估计", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 光谱分析 的本地化字符串。
+        /// </summary>
+        public static string 光谱分析 {
+            get {
+                return ResourceManager.GetString("光谱分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 光通量 的本地化字符串。
+        /// </summary>
+        public static string 光通量 {
+            get {
+                return ResourceManager.GetString("光通量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 全径向曲线 的本地化字符串。
+        /// </summary>
+        public static string 全径向曲线 {
+            get {
+                return ResourceManager.GetString("全径向曲线", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 全选 的本地化字符串。
+        /// </summary>
+        public static string 全选 {
+            get {
+                return ResourceManager.GetString("全选", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 全部分析 JSON 的本地化字符串。
+        /// </summary>
+        public static string 全部分析_JSON {
+            get {
+                return ResourceManager.GetString("全部分析 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 全部通道 的本地化字符串。
+        /// </summary>
+        public static string 全部通道 {
+            get {
+                return ResourceManager.GetString("全部通道", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 关联源文件 的本地化字符串。
+        /// </summary>
+        public static string 关联源文件 {
+            get {
+                return ResourceManager.GetString("关联源文件", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 关闭 的本地化字符串。
+        /// </summary>
+        public static string 关闭 {
+            get {
+                return ResourceManager.GetString("关闭", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 内侧鬼影环测量结果 的本地化字符串。
+        /// </summary>
+        public static string 内侧鬼影环测量结果 {
+            get {
+                return ResourceManager.GetString("内侧鬼影环测量结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 内环放大 的本地化字符串。
+        /// </summary>
+        public static string 内环放大 {
+            get {
+                return ResourceManager.GetString("内环放大", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 准备执行... 的本地化字符串。
+        /// </summary>
+        public static string 准备执行___ {
+            get {
+                return ResourceManager.GetString("准备执行...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 几何 的本地化字符串。
+        /// </summary>
+        public static string 几何 {
+            get {
+                return ResourceManager.GetString("几何", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 几何变换 的本地化字符串。
+        /// </summary>
+        public static string 几何变换 {
+            get {
+                return ResourceManager.GetString("几何变换", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 几何变换参数 的本地化字符串。
+        /// </summary>
+        public static string 几何变换参数 {
+            get {
+                return ResourceManager.GetString("几何变换参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 几何变换结果 的本地化字符串。
+        /// </summary>
+        public static string 几何变换结果 {
+            get {
+                return ResourceManager.GetString("几何变换结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 分数 的本地化字符串。
+        /// </summary>
+        public static string 分数 {
+            get {
+                return ResourceManager.GetString("分数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 分析 的本地化字符串。
+        /// </summary>
+        public static string 分析 {
+            get {
+                return ResourceManager.GetString("分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 分析此光谱 的本地化字符串。
+        /// </summary>
+        public static string 分析此光谱 {
+            get {
+                return ResourceManager.GetString("分析此光谱", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 分析选中的光谱 的本地化字符串。
+        /// </summary>
+        public static string 分析选中的光谱 {
+            get {
+                return ResourceManager.GetString("分析选中的光谱", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 分析面板 的本地化字符串。
+        /// </summary>
+        public static string 分析面板 {
+            get {
+                return ResourceManager.GetString("分析面板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 分箱覆盖 的本地化字符串。
+        /// </summary>
+        public static string 分箱覆盖 {
+            get {
+                return ResourceManager.GetString("分箱覆盖", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 分组 的本地化字符串。
+        /// </summary>
+        public static string 分组 {
+            get {
+                return ResourceManager.GetString("分组", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 列 的本地化字符串。
+        /// </summary>
+        public static string 列 {
+            get {
+                return ResourceManager.GetString("列", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 列 (0起) 的本地化字符串。
+        /// </summary>
+        public static string 列__0起_ {
+            get {
+                return ResourceManager.GetString("列 (0起)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 列数 的本地化字符串。
+        /// </summary>
+        public static string 列数 {
+            get {
+                return ResourceManager.GetString("列数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 删除所选 的本地化字符串。
+        /// </summary>
+        public static string 删除所选 {
+            get {
+                return ResourceManager.GetString("删除所选", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 判定 的本地化字符串。
+        /// </summary>
+        public static string 判定 {
+            get {
+                return ResourceManager.GetString("判定", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 刷新前清除旧 Overlay 的本地化字符串。
+        /// </summary>
+        public static string 刷新前清除旧_Overlay {
+            get {
+                return ResourceManager.GetString("刷新前清除旧 Overlay", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 削顶比例 的本地化字符串。
+        /// </summary>
+        public static string 削顶比例 {
+            get {
+                return ResourceManager.GetString("削顶比例", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 剖面分析 的本地化字符串。
+        /// </summary>
+        public static string 剖面分析 {
+            get {
+                return ResourceManager.GetString("剖面分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 剖面分析失败 的本地化字符串。
+        /// </summary>
+        public static string 剖面分析失败 {
+            get {
+                return ResourceManager.GetString("剖面分析失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 剖面分析结果 的本地化字符串。
+        /// </summary>
+        public static string 剖面分析结果 {
+            get {
+                return ResourceManager.GetString("剖面分析结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 剖面采样参数 的本地化字符串。
+        /// </summary>
+        public static string 剖面采样参数 {
+            get {
+                return ResourceManager.GetString("剖面采样参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 功率频谱 的本地化字符串。
+        /// </summary>
+        public static string 功率频谱 {
+            get {
+                return ResourceManager.GetString("功率频谱", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 加入常用 的本地化字符串。
+        /// </summary>
+        public static string 加入常用 {
+            get {
+                return ResourceManager.GetString("加入常用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 加入色度图当前点 的本地化字符串。
+        /// </summary>
+        public static string 加入色度图当前点 {
+            get {
+                return ResourceManager.GetString("加入色度图当前点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 加载 preset... 的本地化字符串。
+        /// </summary>
+        public static string 加载_preset___ {
+            get {
+                return ResourceManager.GetString("加载 preset...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 加载双目标定 JSON 的本地化字符串。
+        /// </summary>
+        public static string 加载双目标定_JSON {
+            get {
+                return ResourceManager.GetString("加载双目标定 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 加载右图失败 的本地化字符串。
+        /// </summary>
+        public static string 加载右图失败 {
+            get {
+                return ResourceManager.GetString("加载右图失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 加载标定 JSON... 的本地化字符串。
+        /// </summary>
+        public static string 加载标定_JSON___ {
+            get {
+                return ResourceManager.GetString("加载标定 JSON...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 加载标定失败 的本地化字符串。
+        /// </summary>
+        public static string 加载标定失败 {
+            get {
+                return ResourceManager.GetString("加载标定失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 匹配点 的本地化字符串。
+        /// </summary>
+        public static string 匹配点 {
+            get {
+                return ResourceManager.GetString("匹配点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 匹配结果 的本地化字符串。
+        /// </summary>
+        public static string 匹配结果 {
+            get {
+                return ResourceManager.GetString("匹配结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 十字 RGB 分离 的本地化字符串。
+        /// </summary>
+        public static string 十字_RGB_分离 {
+            get {
+                return ResourceManager.GetString("十字 RGB 分离", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 十字 RGB 分离... 的本地化字符串。
+        /// </summary>
+        public static string 十字_RGB_分离___ {
+            get {
+                return ResourceManager.GetString("十字 RGB 分离...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 十字 RGB 分离明细 的本地化字符串。
+        /// </summary>
+        public static string 十字_RGB_分离明细 {
+            get {
+                return ResourceManager.GetString("十字 RGB 分离明细", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 十字候选数 的本地化字符串。
+        /// </summary>
+        public static string 十字候选数 {
+            get {
+                return ResourceManager.GetString("十字候选数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 十字轴线最大 RGB 分离 的本地化字符串。
+        /// </summary>
+        public static string 十字轴线最大_RGB_分离 {
+            get {
+                return ResourceManager.GetString("十字轴线最大 RGB 分离", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 十字边缘分离均方根 的本地化字符串。
+        /// </summary>
+        public static string 十字边缘分离均方根 {
+            get {
+                return ResourceManager.GetString("十字边缘分离均方根", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 十字边缘最大 RGB 分离 的本地化字符串。
+        /// </summary>
+        public static string 十字边缘最大_RGB_分离 {
+            get {
+                return ResourceManager.GetString("十字边缘最大 RGB 分离", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 半值 TV 的本地化字符串。
+        /// </summary>
+        public static string 半值_TV {
+            get {
+                return ResourceManager.GetString("半值 TV", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 半径为主环的 {0:F3} 倍 的本地化字符串。
+        /// </summary>
+        public static string 半径为主环的__0_F3__倍 {
+            get {
+                return ResourceManager.GetString("半径为主环的 {0:F3} 倍", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 单位 的本地化字符串。
+        /// </summary>
+        public static string 单位 {
+            get {
+                return ResourceManager.GetString("单位", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 原始 JSON 的本地化字符串。
+        /// </summary>
+        public static string 原始_JSON {
+            get {
+                return ResourceManager.GetString("原始 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参数 的本地化字符串。
+        /// </summary>
+        public static string 参数 {
+            get {
+                return ResourceManager.GetString("参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参数无效 的本地化字符串。
+        /// </summary>
+        public static string 参数无效 {
+            get {
+                return ResourceManager.GetString("参数无效", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考 的本地化字符串。
+        /// </summary>
+        public static string 参考 {
+            get {
+                return ResourceManager.GetString("参考", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考 X (px) 的本地化字符串。
+        /// </summary>
+        public static string 参考_X__px_ {
+            get {
+                return ResourceManager.GetString("参考 X (px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考 Y (px) 的本地化字符串。
+        /// </summary>
+        public static string 参考_Y__px_ {
+            get {
+                return ResourceManager.GetString("参考 Y (px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考半径 (px) 的本地化字符串。
+        /// </summary>
+        public static string 参考半径__px_ {
+            get {
+                return ResourceManager.GetString("参考半径 (px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考图与参数随流程节点保存 的本地化字符串。
+        /// </summary>
+        public static string 参考图与参数随流程节点保存 {
+            get {
+                return ResourceManager.GetString("参考图与参数随流程节点保存", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考帧有效像素 的本地化字符串。
+        /// </summary>
+        public static string 参考帧有效像素 {
+            get {
+                return ResourceManager.GetString("参考帧有效像素", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考点 的本地化字符串。
+        /// </summary>
+        public static string 参考点 {
+            get {
+                return ResourceManager.GetString("参考点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考白 的本地化字符串。
+        /// </summary>
+        public static string 参考白 {
+            get {
+                return ResourceManager.GetString("参考白", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考白 x 的本地化字符串。
+        /// </summary>
+        public static string 参考白_x {
+            get {
+                return ResourceManager.GetString("参考白 x", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考白 y 的本地化字符串。
+        /// </summary>
+        public static string 参考白_y {
+            get {
+                return ResourceManager.GetString("参考白 y", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考白与判定条件 的本地化字符串。
+        /// </summary>
+        public static string 参考白与判定条件 {
+            get {
+                return ResourceManager.GetString("参考白与判定条件", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考白预设 的本地化字符串。
+        /// </summary>
+        public static string 参考白预设 {
+            get {
+                return ResourceManager.GetString("参考白预设", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考跨度 的本地化字符串。
+        /// </summary>
+        public static string 参考跨度 {
+            get {
+                return ResourceManager.GetString("参考跨度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参考追溯 的本地化字符串。
+        /// </summary>
+        public static string 参考追溯 {
+            get {
+                return ResourceManager.GetString("参考追溯", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 双目标定融合 的本地化字符串。
+        /// </summary>
+        public static string 双目标定融合 {
+            get {
+                return ResourceManager.GetString("双目标定融合", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 双目标定融合... 的本地化字符串。
+        /// </summary>
+        public static string 双目标定融合___ {
+            get {
+                return ResourceManager.GetString("双目标定融合...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 双目检测与三角化计算中... 的本地化字符串。
+        /// </summary>
+        public static string 双目检测与三角化计算中___ {
+            get {
+                return ResourceManager.GetString("双目检测与三角化计算中...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 双边滤波 的本地化字符串。
+        /// </summary>
+        public static string 双边滤波 {
+            get {
+                return ResourceManager.GetString("双边滤波", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 发光区定位 的本地化字符串。
+        /// </summary>
+        public static string 发光区定位 {
+            get {
+                return ResourceManager.GetString("发光区定位", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 取消 的本地化字符串。
+        /// </summary>
+        public static string 取消 {
+            get {
+                return ResourceManager.GetString("取消", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 取消导出 的本地化字符串。
+        /// </summary>
+        public static string 取消导出 {
+            get {
+                return ResourceManager.GetString("取消导出", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 变换图像 的本地化字符串。
+        /// </summary>
+        public static string 变换图像 {
+            get {
+                return ResourceManager.GetString("变换图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 变换矩阵 的本地化字符串。
+        /// </summary>
+        public static string 变换矩阵 {
+            get {
+                return ResourceManager.GetString("变换矩阵", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 只看不良/异常点 的本地化字符串。
+        /// </summary>
+        public static string 只看不良_异常点 {
+            get {
+                return ResourceManager.GetString("只看不良/异常点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 可用 的本地化字符串。
+        /// </summary>
+        public static string 可用 {
+            get {
+                return ResourceManager.GetString("可用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 可靠分离的环状候选数 的本地化字符串。
+        /// </summary>
+        public static string 可靠分离的环状候选数 {
+            get {
+                return ResourceManager.GetString("可靠分离的环状候选数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 右上到右下 的本地化字符串。
+        /// </summary>
+        public static string 右上到右下 {
+            get {
+                return ResourceManager.GetString("右上到右下", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 右眼 / 左眼倍率 的本地化字符串。
+        /// </summary>
+        public static string 右眼___左眼倍率 {
+            get {
+                return ResourceManager.GetString("右眼 / 左眼倍率", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 右边倾斜角 的本地化字符串。
+        /// </summary>
+        public static string 右边倾斜角 {
+            get {
+                return ResourceManager.GetString("右边倾斜角", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 右边畸变 的本地化字符串。
+        /// </summary>
+        public static string 右边畸变 {
+            get {
+                return ResourceManager.GetString("右边畸变", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 右边高度 的本地化字符串。
+        /// </summary>
+        public static string 右边高度 {
+            get {
+                return ResourceManager.GetString("右边高度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 各框数值 的本地化字符串。
+        /// </summary>
+        public static string 各框数值 {
+            get {
+                return ResourceManager.GetString("各框数值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 合并距离(px) 的本地化字符串。
+        /// </summary>
+        public static string 合并距离_px_ {
+            get {
+                return ResourceManager.GetString("合并距离(px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 名称 的本地化字符串。
+        /// </summary>
+        public static string 名称 {
+            get {
+                return ResourceManager.GetString("名称", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 启用物理单位 的本地化字符串。
+        /// </summary>
+        public static string 启用物理单位 {
+            get {
+                return ResourceManager.GetString("启用物理单位", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 启用线缺陷分类 的本地化字符串。
+        /// </summary>
+        public static string 启用线缺陷分类 {
+            get {
+                return ResourceManager.GetString("启用线缺陷分类", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 噪声 的本地化字符串。
+        /// </summary>
+        public static string 噪声 {
+            get {
+                return ResourceManager.GetString("噪声", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 四角几何 的本地化字符串。
+        /// </summary>
+        public static string 四角几何 {
+            get {
+                return ResourceManager.GetString("四角几何", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 四角满足阈值的网格面积 的本地化字符串。
+        /// </summary>
+        public static string 四角满足阈值的网格面积 {
+            get {
+                return ResourceManager.GetString("四角满足阈值的网格面积", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 四边 SFR 的本地化字符串。
+        /// </summary>
+        public static string 四边_SFR {
+            get {
+                return ResourceManager.GetString("四边 SFR", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 四通道指标 的本地化字符串。
+        /// </summary>
+        public static string 四通道指标 {
+            get {
+                return ResourceManager.GetString("四通道指标", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 回显通道 的本地化字符串。
+        /// </summary>
+        public static string 回显通道 {
+            get {
+                return ResourceManager.GetString("回显通道", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像信息 的本地化字符串。
+        /// </summary>
+        public static string 图像信息 {
+            get {
+                return ResourceManager.GetString("图像信息", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像文件|*.png;*.tif;*.tiff;*.bmp;*.jpg;*.jpeg|所有文件|*.* 的本地化字符串。
+        /// </summary>
+        public static string 图像文件___png___tif___tiff___bmp___jpg___jpeg_所有文件____ {
+            get {
+                return ResourceManager.GetString("图像文件|*.png;*.tif;*.tiff;*.bmp;*.jpg;*.jpeg|所有文件|*.*", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像比较 的本地化字符串。
+        /// </summary>
+        public static string 图像比较 {
+            get {
+                return ResourceManager.GetString("图像比较", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像比较参数 的本地化字符串。
+        /// </summary>
+        public static string 图像比较参数 {
+            get {
+                return ResourceManager.GetString("图像比较参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像比较失败 的本地化字符串。
+        /// </summary>
+        public static string 图像比较失败 {
+            get {
+                return ResourceManager.GetString("图像比较失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像比较结果 的本地化字符串。
+        /// </summary>
+        public static string 图像比较结果 {
+            get {
+                return ResourceManager.GetString("图像比较结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像配准 的本地化字符串。
+        /// </summary>
+        public static string 图像配准 {
+            get {
+                return ResourceManager.GetString("图像配准", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像配准参数 的本地化字符串。
+        /// </summary>
+        public static string 图像配准参数 {
+            get {
+                return ResourceManager.GetString("图像配准参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像配准失败 的本地化字符串。
+        /// </summary>
+        public static string 图像配准失败 {
+            get {
+                return ResourceManager.GetString("图像配准失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图像配准结果 的本地化字符串。
+        /// </summary>
+        public static string 图像配准结果 {
+            get {
+                return ResourceManager.GetString("图像配准结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 图层与标准色域 的本地化字符串。
+        /// </summary>
+        public static string 图层与标准色域 {
+            get {
+                return ResourceManager.GetString("图层与标准色域", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 圆周中位信号 的本地化字符串。
+        /// </summary>
+        public static string 圆周中位信号 {
+            get {
+                return ResourceManager.GetString("圆周中位信号", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 圆拟合 的本地化字符串。
+        /// </summary>
+        public static string 圆拟合 {
+            get {
+                return ResourceManager.GetString("圆拟合", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 圆拟合... 的本地化字符串。
+        /// </summary>
+        public static string 圆拟合___ {
+            get {
+                return ResourceManager.GetString("圆拟合...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 圆拟合参数 的本地化字符串。
+        /// </summary>
+        public static string 圆拟合参数 {
+            get {
+                return ResourceManager.GetString("圆拟合参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 圆拟合失败 的本地化字符串。
+        /// </summary>
+        public static string 圆拟合失败 {
+            get {
+                return ResourceManager.GetString("圆拟合失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 圆拟合结果 的本地化字符串。
+        /// </summary>
+        public static string 圆拟合结果 {
+            get {
+                return ResourceManager.GetString("圆拟合结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 圆环鬼影测量 的本地化字符串。
+        /// </summary>
+        public static string 圆环鬼影测量 {
+            get {
+                return ResourceManager.GetString("圆环鬼影测量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 在光谱图上移动鼠标读取采样值 的本地化字符串。
+        /// </summary>
+        public static string 在光谱图上移动鼠标读取采样值 {
+            get {
+                return ResourceManager.GetString("在光谱图上移动鼠标读取采样值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 在文件夹中选择文件 的本地化字符串。
+        /// </summary>
+        public static string 在文件夹中选择文件 {
+            get {
+                return ResourceManager.GetString("在文件夹中选择文件", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 在新窗口中打开图像 的本地化字符串。
+        /// </summary>
+        public static string 在新窗口中打开图像 {
+            get {
+                return ResourceManager.GetString("在新窗口中打开图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 在此 ROI 执行旋转模板匹配 的本地化字符串。
+        /// </summary>
+        public static string 在此_ROI_执行旋转模板匹配 {
+            get {
+                return ResourceManager.GetString("在此 ROI 执行旋转模板匹配", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 均值模糊 的本地化字符串。
+        /// </summary>
+        public static string 均值模糊 {
+            get {
+                return ResourceManager.GetString("均值模糊", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 坏点候选 的本地化字符串。
+        /// </summary>
+        public static string 坏点候选 {
+            get {
+                return ResourceManager.GetString("坏点候选", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 坐标与光谱信息 的本地化字符串。
+        /// </summary>
+        public static string 坐标与光谱信息 {
+            get {
+                return ResourceManager.GetString("坐标与光谱信息", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 垂直 的本地化字符串。
+        /// </summary>
+        public static string 垂直 {
+            get {
+                return ResourceManager.GetString("垂直", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 增益 的本地化字符串。
+        /// </summary>
+        public static string 增益 {
+            get {
+                return ResourceManager.GetString("增益", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制 JSON 的本地化字符串。
+        /// </summary>
+        public static string 复制_JSON {
+            get {
+                return ResourceManager.GetString("复制 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制全部分析 JSON 的本地化字符串。
+        /// </summary>
+        public static string 复制全部分析_JSON {
+            get {
+                return ResourceManager.GetString("复制全部分析 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制原始 JSON 的本地化字符串。
+        /// </summary>
+        public static string 复制原始_JSON {
+            get {
+                return ResourceManager.GetString("复制原始 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制失败 的本地化字符串。
+        /// </summary>
+        public static string 复制失败 {
+            get {
+                return ResourceManager.GetString("复制失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制失败: {0} 的本地化字符串。
+        /// </summary>
+        public static string 复制失败___0_ {
+            get {
+                return ResourceManager.GetString("复制失败: {0}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制指标 的本地化字符串。
+        /// </summary>
+        public static string 复制指标 {
+            get {
+                return ResourceManager.GetString("复制指标", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制结果 的本地化字符串。
+        /// </summary>
+        public static string 复制结果 {
+            get {
+                return ResourceManager.GetString("复制结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制结果 JSON 的本地化字符串。
+        /// </summary>
+        public static string 复制结果_JSON {
+            get {
+                return ResourceManager.GetString("复制结果 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制结果文本 的本地化字符串。
+        /// </summary>
+        public static string 复制结果文本 {
+            get {
+                return ResourceManager.GetString("复制结果文本", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 复制配置 的本地化字符串。
+        /// </summary>
+        public static string 复制配置 {
+            get {
+                return ResourceManager.GetString("复制配置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 外接框 的本地化字符串。
+        /// </summary>
+        public static string 外接框 {
+            get {
+                return ResourceManager.GetString("外接框", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 外部平均值 / 主像峰值 的本地化字符串。
+        /// </summary>
+        public static string 外部平均值___主像峰值 {
+            get {
+                return ResourceManager.GetString("外部平均值 / 主像峰值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 外部积分 / 主像积分 的本地化字符串。
+        /// </summary>
+        public static string 外部积分___主像积分 {
+            get {
+                return ResourceManager.GetString("外部积分 / 主像积分", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 套用标准值 的本地化字符串。
+        /// </summary>
+        public static string 套用标准值 {
+            get {
+                return ResourceManager.GetString("套用标准值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 套色偏移均方根 的本地化字符串。
+        /// </summary>
+        public static string 套色偏移均方根 {
+            get {
+                return ResourceManager.GetString("套色偏移均方根", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 字体 的本地化字符串。
+        /// </summary>
+        public static string 字体 {
+            get {
+                return ResourceManager.GetString("字体", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 字段 的本地化字符串。
+        /// </summary>
+        public static string 字段 {
+            get {
+                return ResourceManager.GetString("字段", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 完整数据 的本地化字符串。
+        /// </summary>
+        public static string 完整数据 {
+            get {
+                return ResourceManager.GetString("完整数据", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 完整曲线数据 的本地化字符串。
+        /// </summary>
+        public static string 完整曲线数据 {
+            get {
+                return ResourceManager.GetString("完整曲线数据", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 完整细节 的本地化字符串。
+        /// </summary>
+        public static string 完整细节 {
+            get {
+                return ResourceManager.GetString("完整细节", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 完整结果 JSON 的本地化字符串。
+        /// </summary>
+        public static string 完整结果_JSON {
+            get {
+                return ResourceManager.GetString("完整结果 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 完整编辑 的本地化字符串。
+        /// </summary>
+        public static string 完整编辑 {
+            get {
+                return ResourceManager.GetString("完整编辑", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 定义 的本地化字符串。
+        /// </summary>
+        public static string 定义 {
+            get {
+                return ResourceManager.GetString("定义", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 定位 的本地化字符串。
+        /// </summary>
+        public static string 定位 {
+            get {
+                return ResourceManager.GetString("定位", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 实际半径 (px) 的本地化字符串。
+        /// </summary>
+        public static string 实际半径__px_ {
+            get {
+                return ResourceManager.GetString("实际半径 (px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 宽 的本地化字符串。
+        /// </summary>
+        public static string 宽 {
+            get {
+                return ResourceManager.GetString("宽", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 对比度 的本地化字符串。
+        /// </summary>
+        public static string 对比度 {
+            get {
+                return ResourceManager.GetString("对比度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 对边均值 9 点 的本地化字符串。
+        /// </summary>
+        public static string 对边均值_9_点 {
+            get {
+                return ResourceManager.GetString("对边均值 9 点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 对齐预检 的本地化字符串。
+        /// </summary>
+        public static string 对齐预检 {
+            get {
+                return ResourceManager.GetString("对齐预检", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导入与保存 的本地化字符串。
+        /// </summary>
+        public static string 导入与保存 {
+            get {
+                return ResourceManager.GetString("导入与保存", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出 的本地化字符串。
+        /// </summary>
+        public static string 导出 {
+            get {
+                return ResourceManager.GetString("导出", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出 CSV 的本地化字符串。
+        /// </summary>
+        public static string 导出_CSV {
+            get {
+                return ResourceManager.GetString("导出 CSV", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出 CSV... 的本地化字符串。
+        /// </summary>
+        public static string 导出_CSV___ {
+            get {
+                return ResourceManager.GetString("导出 CSV...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出 JSON 的本地化字符串。
+        /// </summary>
+        public static string 导出_JSON {
+            get {
+                return ResourceManager.GetString("导出 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出 JSON... 的本地化字符串。
+        /// </summary>
+        public static string 导出_JSON___ {
+            get {
+                return ResourceManager.GetString("导出 JSON...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出 PNG 的本地化字符串。
+        /// </summary>
+        public static string 导出_PNG {
+            get {
+                return ResourceManager.GetString("导出 PNG", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出 TIFF 的本地化字符串。
+        /// </summary>
+        public static string 导出_TIFF {
+            get {
+                return ResourceManager.GetString("导出 TIFF", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出不良 CSV 的本地化字符串。
+        /// </summary>
+        public static string 导出不良_CSV {
+            get {
+                return ResourceManager.GetString("导出不良 CSV", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出全部 CSV 的本地化字符串。
+        /// </summary>
+        public static string 导出全部_CSV {
+            get {
+                return ResourceManager.GetString("导出全部 CSV", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出十字 JSON 的本地化字符串。
+        /// </summary>
+        public static string 导出十字_JSON {
+            get {
+                return ResourceManager.GetString("导出十字 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出失败 的本地化字符串。
+        /// </summary>
+        public static string 导出失败 {
+            get {
+                return ResourceManager.GetString("导出失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出完成 的本地化字符串。
+        /// </summary>
+        public static string 导出完成 {
+            get {
+                return ResourceManager.GetString("导出完成", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出完整原始光谱 CSV 的本地化字符串。
+        /// </summary>
+        public static string 导出完整原始光谱_CSV {
+            get {
+                return ResourceManager.GetString("导出完整原始光谱 CSV", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出此条完整原始光谱 CSV 的本地化字符串。
+        /// </summary>
+        public static string 导出此条完整原始光谱_CSV {
+            get {
+                return ResourceManager.GetString("导出此条完整原始光谱 CSV", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出此条测量结果 CSV 的本地化字符串。
+        /// </summary>
+        public static string 导出此条测量结果_CSV {
+            get {
+                return ResourceManager.GetString("导出此条测量结果 CSV", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 导出测量结果 CSV 的本地化字符串。
+        /// </summary>
+        public static string 导出测量结果_CSV {
+            get {
+                return ResourceManager.GetString("导出测量结果 CSV", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 尚未导出 的本地化字符串。
+        /// </summary>
+        public static string 尚未导出 {
+            get {
+                return ResourceManager.GetString("尚未导出", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 尚未设置模板 的本地化字符串。
+        /// </summary>
+        public static string 尚未设置模板 {
+            get {
+                return ResourceManager.GetString("尚未设置模板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 尚未选中样品 的本地化字符串。
+        /// </summary>
+        public static string 尚未选中样品 {
+            get {
+                return ResourceManager.GetString("尚未选中样品", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 尺度 的本地化字符串。
+        /// </summary>
+        public static string 尺度 {
+            get {
+                return ResourceManager.GetString("尺度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 展开超 Nyquist 区域 的本地化字符串。
+        /// </summary>
+        public static string 展开超_Nyquist_区域 {
+            get {
+                return ResourceManager.GetString("展开超 Nyquist 区域", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 展开预览 的本地化字符串。
+        /// </summary>
+        public static string 展开预览 {
+            get {
+                return ResourceManager.GetString("展开预览", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 峰值波长 的本地化字符串。
+        /// </summary>
+        public static string 峰值波长 {
+            get {
+                return ResourceManager.GetString("峰值波长", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 左上到右上 的本地化字符串。
+        /// </summary>
+        public static string 左上到右上 {
+            get {
+                return ResourceManager.GetString("左上到右上", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 左上到左下 的本地化字符串。
+        /// </summary>
+        public static string 左上到左下 {
+            get {
+                return ResourceManager.GetString("左上到左下", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 左下到右下 的本地化字符串。
+        /// </summary>
+        public static string 左下到右下 {
+            get {
+                return ResourceManager.GetString("左下到右下", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 左中到右中 的本地化字符串。
+        /// </summary>
+        public static string 左中到右中 {
+            get {
+                return ResourceManager.GetString("左中到右中", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 左右眼分区明细 的本地化字符串。
+        /// </summary>
+        public static string 左右眼分区明细 {
+            get {
+                return ResourceManager.GetString("左右眼分区明细", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 左右眼颜色通道 的本地化字符串。
+        /// </summary>
+        public static string 左右眼颜色通道 {
+            get {
+                return ResourceManager.GetString("左右眼颜色通道", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 左边倾斜角 的本地化字符串。
+        /// </summary>
+        public static string 左边倾斜角 {
+            get {
+                return ResourceManager.GetString("左边倾斜角", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 左边畸变 的本地化字符串。
+        /// </summary>
+        public static string 左边畸变 {
+            get {
+                return ResourceManager.GetString("左边畸变", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 左边高度 的本地化字符串。
+        /// </summary>
+        public static string 左边高度 {
+            get {
+                return ResourceManager.GetString("左边高度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 差分 的本地化字符串。
+        /// </summary>
+        public static string 差分 {
+            get {
+                return ResourceManager.GetString("差分", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 差分热力图 的本地化字符串。
+        /// </summary>
+        public static string 差分热力图 {
+            get {
+                return ResourceManager.GetString("差分热力图", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 已复制到剪贴板 的本地化字符串。
+        /// </summary>
+        public static string 已复制到剪贴板 {
+            get {
+                return ResourceManager.GetString("已复制到剪贴板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 已配准图像 的本地化字符串。
+        /// </summary>
+        public static string 已配准图像 {
+            get {
+                return ResourceManager.GetString("已配准图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 常用 的本地化字符串。
+        /// </summary>
+        public static string 常用 {
+            get {
+                return ResourceManager.GetString("常用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 幅度频谱 的本地化字符串。
+        /// </summary>
+        public static string 幅度频谱 {
+            get {
+                return ResourceManager.GetString("幅度频谱", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 平台波动 的本地化字符串。
+        /// </summary>
+        public static string 平台波动 {
+            get {
+                return ResourceManager.GetString("平台波动", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 平均右眼 / 左眼信号比 的本地化字符串。
+        /// </summary>
+        public static string 平均右眼___左眼信号比 {
+            get {
+                return ResourceManager.GetString("平均右眼 / 左眼信号比", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 平均垂直视差 的本地化字符串。
+        /// </summary>
+        public static string 平均垂直视差 {
+            get {
+                return ResourceManager.GetString("平均垂直视差", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 平均水平视差 的本地化字符串。
+        /// </summary>
+        public static string 平均水平视差 {
+            get {
+                return ResourceManager.GetString("平均水平视差", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 平均波长 的本地化字符串。
+        /// </summary>
+        public static string 平均波长 {
+            get {
+                return ResourceManager.GetString("平均波长", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 平移 的本地化字符串。
+        /// </summary>
+        public static string 平移 {
+            get {
+                return ResourceManager.GetString("平移", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 序列 的本地化字符串。
+        /// </summary>
+        public static string 序列 {
+            get {
+                return ResourceManager.GetString("序列", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 序号 的本地化字符串。
+        /// </summary>
+        public static string 序号 {
+            get {
+                return ResourceManager.GetString("序号", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 应用 的本地化字符串。
+        /// </summary>
+        public static string 应用 {
+            get {
+                return ResourceManager.GetString("应用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 应用到节点 的本地化字符串。
+        /// </summary>
+        public static string 应用到节点 {
+            get {
+                return ResourceManager.GetString("应用到节点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 应用参考白 的本地化字符串。
+        /// </summary>
+        public static string 应用参考白 {
+            get {
+                return ResourceManager.GetString("应用参考白", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 应用并刷新 的本地化字符串。
+        /// </summary>
+        public static string 应用并刷新 {
+            get {
+                return ResourceManager.GetString("应用并刷新", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 应用计算条件 的本地化字符串。
+        /// </summary>
+        public static string 应用计算条件 {
+            get {
+                return ResourceManager.GetString("应用计算条件", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 开始 的本地化字符串。
+        /// </summary>
+        public static string 开始 {
+            get {
+                return ResourceManager.GetString("开始", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 开运算 的本地化字符串。
+        /// </summary>
+        public static string 开运算 {
+            get {
+                return ResourceManager.GetString("开运算", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 异常 的本地化字符串。
+        /// </summary>
+        public static string 异常 {
+            get {
+                return ResourceManager.GetString("异常", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 弱环估计 的本地化字符串。
+        /// </summary>
+        public static string 弱环估计 {
+            get {
+                return ResourceManager.GetString("弱环估计", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   查找类似 当前图像 的本地化字符串。
         /// </summary>
-        public static string ImageView_CurrentImageContext {
+        public static string 当前图像 {
             get {
-                return ResourceManager.GetString("ImageView_CurrentImageContext", resourceCulture);
+                return ResourceManager.GetString("当前图像", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 批量处理图像… 的本地化字符串。
+        ///   查找类似 当前点 的本地化字符串。
         /// </summary>
-        public static string ImageView_BatchProcessing {
+        public static string 当前点 {
             get {
-                return ResourceManager.GetString("ImageView_BatchProcessing", resourceCulture);
+                return ResourceManager.GetString("当前点", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 四边 SFR… 的本地化字符串。
+        ///   查找类似 形态学 的本地化字符串。
         /// </summary>
-        public static string Algorithm_FourEdgeSfr {
+        public static string 形态学 {
             get {
-                return ResourceManager.GetString("Algorithm_FourEdgeSfr", resourceCulture);
+                return ResourceManager.GetString("形态学", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 默认 的本地化字符串。
+        ///   查找类似 形态学操作 的本地化字符串。
         /// </summary>
-        public static string BitmapScaling_Default {
+        public static string 形态学操作 {
             get {
-                return ResourceManager.GetString("BitmapScaling_Default", resourceCulture);
+                return ResourceManager.GetString("形态学操作", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 双线性（快速） 的本地化字符串。
+        ///   查找类似 径向亮度曲线数据 的本地化字符串。
         /// </summary>
-        public static string BitmapScaling_Bilinear {
+        public static string 径向亮度曲线数据 {
             get {
-                return ResourceManager.GetString("BitmapScaling_Bilinear", resourceCulture);
+                return ResourceManager.GetString("径向亮度曲线数据", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 Fant（高质量） 的本地化字符串。
+        ///   查找类似 径向偏差 (%) 的本地化字符串。
         /// </summary>
-        public static string BitmapScaling_Fant {
+        public static string 径向偏差____ {
             get {
-                return ResourceManager.GetString("BitmapScaling_Fant", resourceCulture);
+                return ResourceManager.GetString("径向偏差 (%)", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 最近邻（硬边缘） 的本地化字符串。
+        ///   查找类似 径向曲线不可用 的本地化字符串。
         /// </summary>
-        public static string BitmapScaling_NearestNeighbor {
+        public static string 径向曲线不可用 {
             get {
-                return ResourceManager.GetString("BitmapScaling_NearestNeighbor", resourceCulture);
+                return ResourceManager.GetString("径向曲线不可用", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 腐蚀… 的本地化字符串。
+        ///   查找类似 径向模型估计 的本地化字符串。
         /// </summary>
-        public static string Algorithm_Erode {
+        public static string 径向模型估计 {
             get {
-                return ResourceManager.GetString("Algorithm_Erode", resourceCulture);
+                return ResourceManager.GetString("径向模型估计", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 膨胀… 的本地化字符串。
+        ///   查找类似 径向频谱 的本地化字符串。
         /// </summary>
-        public static string Algorithm_Dilate {
+        public static string 径向频谱 {
             get {
-                return ResourceManager.GetString("Algorithm_Dilate", resourceCulture);
+                return ResourceManager.GetString("径向频谱", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 形态学操作… 的本地化字符串。
+        ///   查找类似 怎么看结果 的本地化字符串。
         /// </summary>
-        public static string Algorithm_MorphologyEx {
+        public static string 怎么看结果 {
             get {
-                return ResourceManager.GetString("Algorithm_MorphologyEx", resourceCulture);
+                return ResourceManager.GetString("怎么看结果", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 双边滤波… 的本地化字符串。
+        ///   查找类似 恢复到全局 的本地化字符串。
         /// </summary>
-        public static string Algorithm_BilateralFilter {
+        public static string 恢复到全局 {
             get {
-                return ResourceManager.GetString("Algorithm_BilateralFilter", resourceCulture);
+                return ResourceManager.GetString("恢复到全局", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 均值滤波… 的本地化字符串。
+        ///   查找类似 恢复默认参数 的本地化字符串。
         /// </summary>
-        public static string Algorithm_Blur {
+        public static string 恢复默认参数 {
             get {
-                return ResourceManager.GetString("Algorithm_Blur", resourceCulture);
+                return ResourceManager.GetString("恢复默认参数", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 几何变换… 的本地化字符串。
+        ///   查找类似 成像校正 的本地化字符串。
         /// </summary>
-        public static string Algorithm_GeometricTransform {
+        public static string 成像校正 {
             get {
-                return ResourceManager.GetString("Algorithm_GeometricTransform", resourceCulture);
+                return ResourceManager.GetString("成像校正", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 图像配准… 的本地化字符串。
+        ///   查找类似 成像校正结果 的本地化字符串。
         /// </summary>
-        public static string Algorithm_ImageRegistration {
+        public static string 成像校正结果 {
             get {
-                return ResourceManager.GetString("Algorithm_ImageRegistration", resourceCulture);
+                return ResourceManager.GetString("成像校正结果", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 镜头畸变校正… 的本地化字符串。
+        ///   查找类似 成像校正高级参数 的本地化字符串。
         /// </summary>
-        public static string Algorithm_LensDistortionCorrection {
+        public static string 成像校正高级参数 {
             get {
-                return ResourceManager.GetString("Algorithm_LensDistortionCorrection", resourceCulture);
+                return ResourceManager.GetString("成像校正高级参数", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 成像校正… 的本地化字符串。
+        ///   查找类似 成功 的本地化字符串。
         /// </summary>
-        public static string Algorithm_ImagingCorrection {
+        public static string 成功 {
             get {
-                return ResourceManager.GetString("Algorithm_ImagingCorrection", resourceCulture);
+                return ResourceManager.GetString("成功", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 频谱分析… 的本地化字符串。
+        ///   查找类似 截图失败 的本地化字符串。
         /// </summary>
-        public static string Algorithm_FrequencySpectrum {
+        public static string 截图失败 {
             get {
-                return ResourceManager.GetString("Algorithm_FrequencySpectrum", resourceCulture);
+                return ResourceManager.GetString("截图失败", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找类似 摩尔纹分析… 的本地化字符串。
+        ///   查找类似 所选样品分析 的本地化字符串。
         /// </summary>
-        public static string Algorithm_MoireAnalysis {
+        public static string 所选样品分析 {
             get {
-                return ResourceManager.GetString("Algorithm_MoireAnalysis", resourceCulture);
+                return ResourceManager.GetString("所选样品分析", resourceCulture);
             }
         }
-
-
+        
         /// <summary>
-        ///   查找本地化的 ContextSettingsNoData 字符串。
+        ///   查找类似 打开专用工具 的本地化字符串。
         /// </summary>
-        public static string ContextSettingsNoData {
+        public static string 打开专用工具 {
             get {
-                return ResourceManager.GetString("ContextSettingsNoData", resourceCulture);
+                return ResourceManager.GetString("打开专用工具", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchTitle 字符串。
+        ///   查找类似 打开会话 的本地化字符串。
         /// </summary>
-        public static string BatchTitle {
+        public static string 打开会话 {
             get {
-                return ResourceManager.GetString("BatchTitle", resourceCulture);
+                return ResourceManager.GetString("打开会话", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchAlgorithm 字符串。
+        ///   查找类似 打开原工具 的本地化字符串。
         /// </summary>
-        public static string BatchAlgorithm {
+        public static string 打开原工具 {
             get {
-                return ResourceManager.GetString("BatchAlgorithm", resourceCulture);
+                return ResourceManager.GetString("打开原工具", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchOutput 字符串。
+        ///   查找类似 扣背景后主像峰值 的本地化字符串。
         /// </summary>
-        public static string BatchOutput {
+        public static string 扣背景后主像峰值 {
             get {
-                return ResourceManager.GetString("BatchOutput", resourceCulture);
+                return ResourceManager.GetString("扣背景后主像峰值", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchOutputFormat 字符串。
+        ///   查找类似 执行并提交 的本地化字符串。
         /// </summary>
-        public static string BatchOutputFormat {
+        public static string 执行并提交 {
             get {
-                return ResourceManager.GetString("BatchOutputFormat", resourceCulture);
+                return ResourceManager.GetString("执行并提交", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchFilenameSuffix 字符串。
+        ///   查找类似 拍摄时间 的本地化字符串。
         /// </summary>
-        public static string BatchFilenameSuffix {
+        public static string 拍摄时间 {
             get {
-                return ResourceManager.GetString("BatchFilenameSuffix", resourceCulture);
+                return ResourceManager.GetString("拍摄时间", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchOutputDirectory 字符串。
+        ///   查找类似 拟合 RMS (px) 的本地化字符串。
         /// </summary>
-        public static string BatchOutputDirectory {
+        public static string 拟合_RMS__px_ {
             get {
-                return ResourceManager.GetString("BatchOutputDirectory", resourceCulture);
+                return ResourceManager.GetString("拟合 RMS (px)", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchOutputDirectoryHint 字符串。
+        ///   查找类似 指标 的本地化字符串。
         /// </summary>
-        public static string BatchOutputDirectoryHint {
+        public static string 指标 {
             get {
-                return ResourceManager.GetString("BatchOutputDirectoryHint", resourceCulture);
+                return ResourceManager.GetString("指标", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchBrowse 字符串。
+        ///   查找类似 按名称或分组筛选 的本地化字符串。
         /// </summary>
-        public static string BatchBrowse {
+        public static string 按名称或分组筛选 {
             get {
-                return ResourceManager.GetString("BatchBrowse", resourceCulture);
+                return ResourceManager.GetString("按名称或分组筛选", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchPreserveFolders 字符串。
+        ///   查找类似 排除边界宽度 的本地化字符串。
         /// </summary>
-        public static string BatchPreserveFolders {
+        public static string 排除边界宽度 {
             get {
-                return ResourceManager.GetString("BatchPreserveFolders", resourceCulture);
+                return ResourceManager.GetString("排除边界宽度", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchAvoidOverwrite 字符串。
+        ///   查找类似 提示 的本地化字符串。
         /// </summary>
-        public static string BatchAvoidOverwrite {
+        public static string 提示 {
             get {
-                return ResourceManager.GetString("BatchAvoidOverwrite", resourceCulture);
+                return ResourceManager.GetString("提示", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchInputImages 字符串。
+        ///   查找类似 搜索算法或分类 的本地化字符串。
         /// </summary>
-        public static string BatchInputImages {
+        public static string 搜索算法或分类 {
             get {
-                return ResourceManager.GetString("BatchInputImages", resourceCulture);
+                return ResourceManager.GetString("搜索算法或分类", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchAddFiles 字符串。
+        ///   查找类似 摘要 的本地化字符串。
         /// </summary>
-        public static string BatchAddFiles {
+        public static string 摘要 {
             get {
-                return ResourceManager.GetString("BatchAddFiles", resourceCulture);
+                return ResourceManager.GetString("摘要", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchAddFolder 字符串。
+        ///   查找类似 摩尔纹分析 的本地化字符串。
         /// </summary>
-        public static string BatchAddFolder {
+        public static string 摩尔纹分析 {
             get {
-                return ResourceManager.GetString("BatchAddFolder", resourceCulture);
+                return ResourceManager.GetString("摩尔纹分析", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchRemoveSelected 字符串。
+        ///   查找类似 摩尔纹分析参数 的本地化字符串。
         /// </summary>
-        public static string BatchRemoveSelected {
+        public static string 摩尔纹分析参数 {
             get {
-                return ResourceManager.GetString("BatchRemoveSelected", resourceCulture);
+                return ResourceManager.GetString("摩尔纹分析参数", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchClear 字符串。
+        ///   查找类似 摩尔纹分析结果 的本地化字符串。
         /// </summary>
-        public static string BatchClear {
+        public static string 摩尔纹分析结果 {
             get {
-                return ResourceManager.GetString("BatchClear", resourceCulture);
+                return ResourceManager.GetString("摩尔纹分析结果", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchIncludeSubfolders 字符串。
+        ///   查找类似 操作 的本地化字符串。
         /// </summary>
-        public static string BatchIncludeSubfolders {
+        public static string 操作 {
             get {
-                return ResourceManager.GetString("BatchIncludeSubfolders", resourceCulture);
+                return ResourceManager.GetString("操作", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchFilename 字符串。
+        ///   查找类似 收起分析台 的本地化字符串。
         /// </summary>
-        public static string BatchFilename {
+        public static string 收起分析台 {
             get {
-                return ResourceManager.GetString("BatchFilename", resourceCulture);
+                return ResourceManager.GetString("收起分析台", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchSourceFile 字符串。
+        ///   查找类似 收起预览 的本地化字符串。
         /// </summary>
-        public static string BatchSourceFile {
+        public static string 收起预览 {
             get {
-                return ResourceManager.GetString("BatchSourceFile", resourceCulture);
+                return ResourceManager.GetString("收起预览", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchStatus 字符串。
+        ///   查找类似 数值 的本地化字符串。
         /// </summary>
-        public static string BatchStatus {
+        public static string 数值 {
             get {
-                return ResourceManager.GetString("BatchStatus", resourceCulture);
+                return ResourceManager.GetString("数值", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchOutputFile 字符串。
+        ///   查找类似 数值超出计算范围 的本地化字符串。
         /// </summary>
-        public static string BatchOutputFile {
+        public static string 数值超出计算范围 {
             get {
-                return ResourceManager.GetString("BatchOutputFile", resourceCulture);
+                return ResourceManager.GetString("数值超出计算范围", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchNotStarted 字符串。
+        ///   查找类似 数据与尺度 的本地化字符串。
         /// </summary>
-        public static string BatchNotStarted {
+        public static string 数据与尺度 {
             get {
-                return ResourceManager.GetString("BatchNotStarted", resourceCulture);
+                return ResourceManager.GetString("数据与尺度", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchCancel 字符串。
+        ///   查找类似 数量 的本地化字符串。
         /// </summary>
-        public static string BatchCancel {
+        public static string 数量 {
             get {
-                return ResourceManager.GetString("BatchCancel", resourceCulture);
+                return ResourceManager.GetString("数量", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchStart 字符串。
+        ///   查找类似 整体均值 的本地化字符串。
         /// </summary>
-        public static string BatchStart {
+        public static string 整体均值 {
             get {
-                return ResourceManager.GetString("BatchStart", resourceCulture);
+                return ResourceManager.GetString("整体均值", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchOutputHint 字符串。
+        ///   查找类似 文件修改时间 的本地化字符串。
         /// </summary>
-        public static string BatchOutputHint {
+        public static string 文件修改时间 {
             get {
-                return ResourceManager.GetString("BatchOutputHint", resourceCulture);
+                return ResourceManager.GetString("文件修改时间", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchSameAsSource 字符串。
+        ///   查找类似 文件创建时间 的本地化字符串。
         /// </summary>
-        public static string BatchSameAsSource {
+        public static string 文件创建时间 {
             get {
-                return ResourceManager.GetString("BatchSameAsSource", resourceCulture);
+                return ResourceManager.GetString("文件创建时间", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchNoExtraParameters 字符串。
+        ///   查找类似 文件类型 的本地化字符串。
         /// </summary>
-        public static string BatchNoExtraParameters {
+        public static string 文件类型 {
             get {
-                return ResourceManager.GetString("BatchNoExtraParameters", resourceCulture);
+                return ResourceManager.GetString("文件类型", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchSelectInputFolder 字符串。
+        ///   查找类似 文本 的本地化字符串。
         /// </summary>
-        public static string BatchSelectInputFolder {
+        public static string 文本 {
             get {
-                return ResourceManager.GetString("BatchSelectInputFolder", resourceCulture);
+                return ResourceManager.GetString("文本", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchAddFolderFailed 字符串。
+        ///   查找类似 斜边测量参数 的本地化字符串。
         /// </summary>
-        public static string BatchAddFolderFailed {
+        public static string 斜边测量参数 {
             get {
-                return ResourceManager.GetString("BatchAddFolderFailed", resourceCulture);
+                return ResourceManager.GetString("斜边测量参数", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchSelectOutputFolder 字符串。
+        ///   查找类似 斜边清晰度 的本地化字符串。
         /// </summary>
-        public static string BatchSelectOutputFolder {
+        public static string 斜边清晰度 {
             get {
-                return ResourceManager.GetString("BatchSelectOutputFolder", resourceCulture);
+                return ResourceManager.GetString("斜边清晰度", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchAddImagesFirst 字符串。
+        ///   查找类似 新建样品会话 的本地化字符串。
         /// </summary>
-        public static string BatchAddImagesFirst {
+        public static string 新建样品会话 {
             get {
-                return ResourceManager.GetString("BatchAddImagesFirst", resourceCulture);
+                return ResourceManager.GetString("新建样品会话", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchRunTitle 字符串。
+        ///   查找类似 新建模板 的本地化字符串。
         /// </summary>
-        public static string BatchRunTitle {
+        public static string 新建模板 {
             get {
-                return ResourceManager.GetString("BatchRunTitle", resourceCulture);
+                return ResourceManager.GetString("新建模板", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchInvalidSuffix 字符串。
+        ///   查找类似 方向频谱 的本地化字符串。
         /// </summary>
-        public static string BatchInvalidSuffix {
+        public static string 方向频谱 {
             get {
-                return ResourceManager.GetString("BatchInvalidSuffix", resourceCulture);
+                return ResourceManager.GetString("方向频谱", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchInvalidOutputFolder 字符串。
+        ///   查找类似 方案 的本地化字符串。
         /// </summary>
-        public static string BatchInvalidOutputFolder {
+        public static string 方案 {
             get {
-                return ResourceManager.GetString("BatchInvalidOutputFolder", resourceCulture);
+                return ResourceManager.GetString("方案", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchCanceledSummary 字符串。
+        ///   查找类似 旋转 的本地化字符串。
         /// </summary>
-        public static string BatchCanceledSummary {
+        public static string 旋转 {
             get {
-                return ResourceManager.GetString("BatchCanceledSummary", resourceCulture);
+                return ResourceManager.GetString("旋转", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchCompletedSummary 字符串。
+        ///   查找类似 旋转角度 的本地化字符串。
         /// </summary>
-        public static string BatchCompletedSummary {
+        public static string 旋转角度 {
             get {
-                return ResourceManager.GetString("BatchCompletedSummary", resourceCulture);
+                return ResourceManager.GetString("旋转角度", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchFileFilter 字符串。
+        ///   查找类似 无 的本地化字符串。
         /// </summary>
-        public static string BatchFileFilter {
+        public static string 无 {
             get {
-                return ResourceManager.GetString("BatchFileFilter", resourceCulture);
+                return ResourceManager.GetString("无", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchFileCount 字符串。
+        ///   查找类似 无效对准分区 的本地化字符串。
         /// </summary>
-        public static string BatchFileCount {
+        public static string 无效对准分区 {
             get {
-                return ResourceManager.GetString("BatchFileCount", resourceCulture);
+                return ResourceManager.GetString("无效对准分区", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchCanceling 字符串。
+        ///   查找类似 无效斜边分区 的本地化字符串。
         /// </summary>
-        public static string BatchCanceling {
+        public static string 无效斜边分区 {
             get {
-                return ResourceManager.GetString("BatchCanceling", resourceCulture);
+                return ResourceManager.GetString("无效斜边分区", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchWaiting 字符串。
+        ///   查找类似 无效通道对应点 的本地化字符串。
         /// </summary>
-        public static string BatchWaiting {
+        public static string 无效通道对应点 {
             get {
-                return ResourceManager.GetString("BatchWaiting", resourceCulture);
+                return ResourceManager.GetString("无效通道对应点", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchScanningFolder 字符串。
+        ///   查找类似 无数据 的本地化字符串。
         /// </summary>
-        public static string BatchScanningFolder {
+        public static string 无数据 {
             get {
-                return ResourceManager.GetString("BatchScanningFolder", resourceCulture);
+                return ResourceManager.GetString("无数据", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchProcessing 字符串。
+        ///   查找类似 无有效光谱数据 的本地化字符串。
         /// </summary>
-        public static string BatchProcessing {
+        public static string 无有效光谱数据 {
             get {
-                return ResourceManager.GetString("BatchProcessing", resourceCulture);
+                return ResourceManager.GetString("无有效光谱数据", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchCompleted 字符串。
+        ///   查找类似 无有效指标 的本地化字符串。
         /// </summary>
-        public static string BatchCompleted {
+        public static string 无有效指标 {
             get {
-                return ResourceManager.GetString("BatchCompleted", resourceCulture);
+                return ResourceManager.GetString("无有效指标", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchCanceled 字符串。
+        ///   查找类似 日光轨迹 的本地化字符串。
         /// </summary>
-        public static string BatchCanceled {
+        public static string 日光轨迹 {
             get {
-                return ResourceManager.GetString("BatchCanceled", resourceCulture);
+                return ResourceManager.GetString("日光轨迹", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchFailed 字符串。
+        ///   查找类似 是 的本地化字符串。
         /// </summary>
-        public static string BatchFailed {
+        public static string 是 {
             get {
-                return ResourceManager.GetString("BatchFailed", resourceCulture);
+                return ResourceManager.GetString("是", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchUnsupportedFormat 字符串。
+        ///   查找类似 显示 的本地化字符串。
         /// </summary>
-        public static string BatchUnsupportedFormat {
+        public static string 显示 {
             get {
-                return ResourceManager.GetString("BatchUnsupportedFormat", resourceCulture);
+                return ResourceManager.GetString("显示", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchFormatOnly 字符串。
+        ///   查找类似 显示或折叠分析面板 的本地化字符串。
         /// </summary>
-        public static string BatchFormatOnly {
+        public static string 显示或折叠分析面板 {
             get {
-                return ResourceManager.GetString("BatchFormatOnly", resourceCulture);
+                return ResourceManager.GetString("显示或折叠分析面板", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchAlgorithmMorphology 字符串。
+        ///   查找类似 显示或隐藏测量列表 的本地化字符串。
         /// </summary>
-        public static string BatchAlgorithmMorphology {
+        public static string 显示或隐藏测量列表 {
             get {
-                return ResourceManager.GetString("BatchAlgorithmMorphology", resourceCulture);
+                return ResourceManager.GetString("显示或隐藏测量列表", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchAlgorithmDenoise 字符串。
+        ///   查找类似 显示文字 的本地化字符串。
         /// </summary>
-        public static string BatchAlgorithmDenoise {
+        public static string 显示文字 {
             get {
-                return ResourceManager.GetString("BatchAlgorithmDenoise", resourceCulture);
+                return ResourceManager.GetString("显示文字", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchImageReadFailed 字符串。
+        ///   查找类似 显示消息 的本地化字符串。
         /// </summary>
-        public static string BatchImageReadFailed {
+        public static string 显示消息 {
             get {
-                return ResourceManager.GetString("BatchImageReadFailed", resourceCulture);
+                return ResourceManager.GetString("显示消息", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchCannotOverwriteSource 字符串。
+        ///   查找类似 显示至 1 cy/px 的本地化字符串。
         /// </summary>
-        public static string BatchCannotOverwriteSource {
+        public static string 显示至_1_cy_px {
             get {
-                return ResourceManager.GetString("BatchCannotOverwriteSource", resourceCulture);
+                return ResourceManager.GetString("显示至 1 cy/px", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchImageSaveFailed 字符串。
+        ///   查找类似 显示高度 的本地化字符串。
         /// </summary>
-        public static string BatchImageSaveFailed {
+        public static string 显示高度 {
             get {
-                return ResourceManager.GetString("BatchImageSaveFailed", resourceCulture);
+                return ResourceManager.GetString("显示高度", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   查找本地化的 BatchAnalyzing 字符串。
+        ///   查找类似 暂无可用算法 的本地化字符串。
         /// </summary>
-        public static string BatchAnalyzing {
+        public static string 暂无可用算法 {
             get {
-                return ResourceManager.GetString("BatchAnalyzing", resourceCulture);
+                return ResourceManager.GetString("暂无可用算法", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 暗点候选数 的本地化字符串。
+        /// </summary>
+        public static string 暗点候选数 {
+            get {
+                return ResourceManager.GetString("暗点候选数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 暗缺陷阈值(%) 的本地化字符串。
+        /// </summary>
+        public static string 暗缺陷阈值___ {
+            get {
+                return ResourceManager.GetString("暗缺陷阈值(%)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 曝光 的本地化字符串。
+        /// </summary>
+        public static string 曝光 {
+            get {
+                return ResourceManager.GetString("曝光", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 曝光 (EV) 的本地化字符串。
+        /// </summary>
+        public static string 曝光__EV_ {
+            get {
+                return ResourceManager.GetString("曝光 (EV)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 曲边发光区域定位 的本地化字符串。
+        /// </summary>
+        public static string 曲边发光区域定位 {
+            get {
+                return ResourceManager.GetString("曲边发光区域定位", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 更新所选 的本地化字符串。
+        /// </summary>
+        public static string 更新所选 {
+            get {
+                return ResourceManager.GetString("更新所选", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最大倾斜角 的本地化字符串。
+        /// </summary>
+        public static string 最大倾斜角 {
+            get {
+                return ResourceManager.GetString("最大倾斜角", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最大偏差点 ID 的本地化字符串。
+        /// </summary>
+        public static string 最大偏差点_ID {
+            get {
+                return ResourceManager.GetString("最大偏差点 ID", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最大套色偏移 的本地化字符串。
+        /// </summary>
+        public static string 最大套色偏移 {
+            get {
+                return ResourceManager.GetString("最大套色偏移", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最大绝对径向偏差 的本地化字符串。
+        /// </summary>
+        public static string 最大绝对径向偏差 {
+            get {
+                return ResourceManager.GetString("最大绝对径向偏差", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最大输出数 的本地化字符串。
+        /// </summary>
+        public static string 最大输出数 {
+            get {
+                return ResourceManager.GetString("最大输出数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最大边长差比例 的本地化字符串。
+        /// </summary>
+        public static string 最大边长差比例 {
+            get {
+                return ResourceManager.GetString("最大边长差比例", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最大面积(px) 的本地化字符串。
+        /// </summary>
+        public static string 最大面积_px_ {
+            get {
+                return ResourceManager.GetString("最大面积(px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最小 severity 的本地化字符串。
+        /// </summary>
+        public static string 最小_severity {
+            get {
+                return ResourceManager.GetString("最小 severity", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最小灯珠尺寸 (像素) 的本地化字符串。
+        /// </summary>
+        public static string 最小灯珠尺寸__像素_ {
+            get {
+                return ResourceManager.GetString("最小灯珠尺寸 (像素)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最小面积(px) 的本地化字符串。
+        /// </summary>
+        public static string 最小面积_px_ {
+            get {
+                return ResourceManager.GetString("最小面积(px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最近使用 的本地化字符串。
+        /// </summary>
+        public static string 最近使用 {
+            get {
+                return ResourceManager.GetString("最近使用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 有效信号分区 的本地化字符串。
+        /// </summary>
+        public static string 有效信号分区 {
+            get {
+                return ResourceManager.GetString("有效信号分区", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 有效分析像素数 的本地化字符串。
+        /// </summary>
+        public static string 有效分析像素数 {
+            get {
+                return ResourceManager.GetString("有效分析像素数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 有效区域 mask 的本地化字符串。
+        /// </summary>
+        public static string 有效区域_mask {
+            get {
+                return ResourceManager.GetString("有效区域 mask", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 有效对准分区 的本地化字符串。
+        /// </summary>
+        public static string 有效对准分区 {
+            get {
+                return ResourceManager.GetString("有效对准分区", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 有效性 mask 的本地化字符串。
+        /// </summary>
+        public static string 有效性_mask {
+            get {
+                return ResourceManager.GetString("有效性 mask", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 有效性与测量口径 的本地化字符串。
+        /// </summary>
+        public static string 有效性与测量口径 {
+            get {
+                return ResourceManager.GetString("有效性与测量口径", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 有效斜边分区 的本地化字符串。
+        /// </summary>
+        public static string 有效斜边分区 {
+            get {
+                return ResourceManager.GetString("有效斜边分区", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 有效点: {0}/5    深度: {1:F2} mm    重投影: {2:F3} px    Confidence: {3:F3} 的本地化字符串。
+        /// </summary>
+        public static string 有效点___0__5____深度___1_F2__mm____重投影___2_F3__px____Confidence___3_F3_ {
+            get {
+                return ResourceManager.GetString("有效点: {0}/5    深度: {1:F2} mm    重投影: {2:F3} px    Confidence: {3:F3}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 有效通道对应点 的本地化字符串。
+        /// </summary>
+        public static string 有效通道对应点 {
+            get {
+                return ResourceManager.GetString("有效通道对应点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未交叉 的本地化字符串。
+        /// </summary>
+        public static string 未交叉 {
+            get {
+                return ResourceManager.GetString("未交叉", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未匹配 的本地化字符串。
+        /// </summary>
+        public static string 未匹配 {
+            get {
+                return ResourceManager.GetString("未匹配", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未找到匹配的算法 的本地化字符串。
+        /// </summary>
+        public static string 未找到匹配的算法 {
+            get {
+                return ResourceManager.GetString("未找到匹配的算法", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未检出内侧鬼影环 的本地化字符串。
+        /// </summary>
+        public static string 未检出内侧鬼影环 {
+            get {
+                return ResourceManager.GetString("未检出内侧鬼影环", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未检测 的本地化字符串。
+        /// </summary>
+        public static string 未检测 {
+            get {
+                return ResourceManager.GetString("未检测", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未确定 的本地化字符串。
+        /// </summary>
+        public static string 未确定 {
+            get {
+                return ResourceManager.GetString("未确定", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未设参考 的本地化字符串。
+        /// </summary>
+        public static string 未设参考 {
+            get {
+                return ResourceManager.GetString("未设参考", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未设置 的本地化字符串。
+        /// </summary>
+        public static string 未设置 {
+            get {
+                return ResourceManager.GetString("未设置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地 FindCross 结果 的本地化字符串。
+        /// </summary>
+        public static string 本地_FindCross_结果 {
+            get {
+                return ResourceManager.GetString("本地 FindCross 结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地模板匹配 的本地化字符串。
+        /// </summary>
+        public static string 本地模板匹配 {
+            get {
+                return ResourceManager.GetString("本地模板匹配", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 杂散光候选数 的本地化字符串。
+        /// </summary>
+        public static string 杂散光候选数 {
+            get {
+                return ResourceManager.GetString("杂散光候选数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 杂散光候选明细 的本地化字符串。
+        /// </summary>
+        public static string 杂散光候选明细 {
+            get {
+                return ResourceManager.GetString("杂散光候选明细", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 条纹 MTF 的本地化字符串。
+        /// </summary>
+        public static string 条纹_MTF {
+            get {
+                return ResourceManager.GetString("条纹 MTF", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 条纹 MTF 结果 的本地化字符串。
+        /// </summary>
+        public static string 条纹_MTF_结果 {
+            get {
+                return ResourceManager.GetString("条纹 MTF 结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 来源 的本地化字符串。
+        /// </summary>
+        public static string 来源 {
+            get {
+                return ResourceManager.GetString("来源", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 极性 的本地化字符串。
+        /// </summary>
+        public static string 极性 {
+            get {
+                return ResourceManager.GetString("极性", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 查看详情 的本地化字符串。
+        /// </summary>
+        public static string 查看详情 {
+            get {
+                return ResourceManager.GetString("查看详情", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 查询 的本地化字符串。
+        /// </summary>
+        public static string 查询 {
+            get {
+                return ResourceManager.GetString("查询", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 查询全部通道 的本地化字符串。
+        /// </summary>
+        public static string 查询全部通道 {
+            get {
+                return ResourceManager.GetString("查询全部通道", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 标准 Horizontal TV / 2 的本地化字符串。
+        /// </summary>
+        public static string 标准_Horizontal_TV___2 {
+            get {
+                return ResourceManager.GetString("标准 Horizontal TV / 2", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 标准 TV 的本地化字符串。
+        /// </summary>
+        public static string 标准_TV {
+            get {
+                return ResourceManager.GetString("标准 TV", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 标准 Vertical TV / 2 的本地化字符串。
+        /// </summary>
+        public static string 标准_Vertical_TV___2 {
+            get {
+                return ResourceManager.GetString("标准 Vertical TV / 2", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 标准中心 X 的本地化字符串。
+        /// </summary>
+        public static string 标准中心_X {
+            get {
+                return ResourceManager.GetString("标准中心 X", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 标准中心 Y 的本地化字符串。
+        /// </summary>
+        public static string 标准中心_Y {
+            get {
+                return ResourceManager.GetString("标准中心 Y", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 标准色域 的本地化字符串。
+        /// </summary>
+        public static string 标准色域 {
+            get {
+                return ResourceManager.GetString("标准色域", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 标准面积 的本地化字符串。
+        /// </summary>
+        public static string 标准面积 {
+            get {
+                return ResourceManager.GetString("标准面积", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 校正图像 的本地化字符串。
+        /// </summary>
+        public static string 校正图像 {
+            get {
+                return ResourceManager.GetString("校正图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 样品 的本地化字符串。
+        /// </summary>
+        public static string 样品 {
+            get {
+                return ResourceManager.GetString("样品", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 样品 {0} 的本地化字符串。
+        /// </summary>
+        public static string 样品__0_ {
+            get {
+                return ResourceManager.GetString("样品 {0}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 样品 1 的本地化字符串。
+        /// </summary>
+        public static string 样品_1 {
+            get {
+                return ResourceManager.GetString("样品 1", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 样品与色差 的本地化字符串。
+        /// </summary>
+        public static string 样品与色差 {
+            get {
+                return ResourceManager.GetString("样品与色差", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 样品分组 的本地化字符串。
+        /// </summary>
+        public static string 样品分组 {
+            get {
+                return ResourceManager.GetString("样品分组", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 样品名称 的本地化字符串。
+        /// </summary>
+        public static string 样品名称 {
+            get {
+                return ResourceManager.GetString("样品名称", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 样品面积 的本地化字符串。
+        /// </summary>
+        public static string 样品面积 {
+            get {
+                return ResourceManager.GetString("样品面积", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 梯度 的本地化字符串。
+        /// </summary>
+        public static string 梯度 {
+            get {
+                return ResourceManager.GetString("梯度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检出 {0} 个内侧鬼影环 的本地化字符串。
+        /// </summary>
+        public static string 检出__0__个内侧鬼影环 {
+            get {
+                return ResourceManager.GetString("检出 {0} 个内侧鬼影环", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检出中心 的本地化字符串。
+        /// </summary>
+        public static string 检出中心 {
+            get {
+                return ResourceManager.GetString("检出中心", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检查配置 的本地化字符串。
+        /// </summary>
+        public static string 检查配置 {
+            get {
+                return ResourceManager.GetString("检查配置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检测 的本地化字符串。
+        /// </summary>
+        public static string 检测 {
+            get {
+                return ResourceManager.GetString("检测", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检测中... 的本地化字符串。
+        /// </summary>
+        public static string 检测中___ {
+            get {
+                return ResourceManager.GetString("检测中...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检测亮缺陷 的本地化字符串。
+        /// </summary>
+        public static string 检测亮缺陷 {
+            get {
+                return ResourceManager.GetString("检测亮缺陷", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检测后刷新 Overlay 的本地化字符串。
+        /// </summary>
+        public static string 检测后刷新_Overlay {
+            get {
+                return ResourceManager.GetString("检测后刷新 Overlay", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检测暗缺陷 的本地化字符串。
+        /// </summary>
+        public static string 检测暗缺陷 {
+            get {
+                return ResourceManager.GetString("检测暗缺陷", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 检测通道 的本地化字符串。
+        /// </summary>
+        public static string 检测通道 {
+            get {
+                return ResourceManager.GetString("检测通道", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 模式 的本地化字符串。
+        /// </summary>
+        public static string 模式 {
+            get {
+                return ResourceManager.GetString("模式", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 模板名称 的本地化字符串。
+        /// </summary>
+        public static string 模板名称 {
+            get {
+                return ResourceManager.GetString("模板名称", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 次数 的本地化字符串。
+        /// </summary>
+        public static string 次数 {
+            get {
+                return ResourceManager.GetString("次数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在分析固定图像快照... 的本地化字符串。
+        /// </summary>
+        public static string 正在分析固定图像快照___ {
+            get {
+                return ResourceManager.GetString("正在分析固定图像快照...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在取消... 的本地化字符串。
+        /// </summary>
+        public static string 正在取消___ {
+            get {
+                return ResourceManager.GetString("正在取消...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在载入 的本地化字符串。
+        /// </summary>
+        public static string 正在载入 {
+            get {
+                return ResourceManager.GetString("正在载入", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正常 的本地化字符串。
+        /// </summary>
+        public static string 正常 {
+            get {
+                return ResourceManager.GetString("正常", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 残差 px 的本地化字符串。
+        /// </summary>
+        public static string 残差_px {
+            get {
+                return ResourceManager.GetString("残差 px", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 比例值 的本地化字符串。
+        /// </summary>
+        public static string 比例值 {
+            get {
+                return ResourceManager.GetString("比例值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 水平 的本地化字符串。
+        /// </summary>
+        public static string 水平 {
+            get {
+                return ResourceManager.GetString("水平", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 波长 的本地化字符串。
+        /// </summary>
+        public static string 波长 {
+            get {
+                return ResourceManager.GetString("波长", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测得 MTF50 的分区 的本地化字符串。
+        /// </summary>
+        public static string 测得_MTF50_的分区 {
+            get {
+                return ResourceManager.GetString("测得 MTF50 的分区", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量 的本地化字符串。
+        /// </summary>
+        public static string 测量 {
+            get {
+                return ResourceManager.GetString("测量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量参数... 的本地化字符串。
+        /// </summary>
+        public static string 测量参数___ {
+            get {
+                return ResourceManager.GetString("测量参数...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量参数 / 重新分析 的本地化字符串。
+        /// </summary>
+        public static string 测量参数___重新分析 {
+            get {
+                return ResourceManager.GetString("测量参数 / 重新分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量口径 的本地化字符串。
+        /// </summary>
+        public static string 测量口径 {
+            get {
+                return ResourceManager.GetString("测量口径", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量框与显示 的本地化字符串。
+        /// </summary>
+        public static string 测量框与显示 {
+            get {
+                return ResourceManager.GetString("测量框与显示", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量汇总 的本地化字符串。
+        /// </summary>
+        public static string 测量汇总 {
+            get {
+                return ResourceManager.GetString("测量汇总", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量状态 的本地化字符串。
+        /// </summary>
+        public static string 测量状态 {
+            get {
+                return ResourceManager.GetString("测量状态", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量结果不可用 的本地化字符串。
+        /// </summary>
+        public static string 测量结果不可用 {
+            get {
+                return ResourceManager.GetString("测量结果不可用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 测量质量 的本地化字符串。
+        /// </summary>
+        public static string 测量质量 {
+            get {
+                return ResourceManager.GetString("测量质量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 添加 的本地化字符串。
+        /// </summary>
+        public static string 添加 {
+            get {
+                return ResourceManager.GetString("添加", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 添加 / 编辑样品 的本地化字符串。
+        /// </summary>
+        public static string 添加___编辑样品 {
+            get {
+                return ResourceManager.GetString("添加 / 编辑样品", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 添加样品 的本地化字符串。
+        /// </summary>
+        public static string 添加样品 {
+            get {
+                return ResourceManager.GetString("添加样品", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 清空 的本地化字符串。
+        /// </summary>
+        public static string 清空 {
+            get {
+                return ResourceManager.GetString("清空", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 清空搜索 的本地化字符串。
+        /// </summary>
+        public static string 清空搜索 {
+            get {
+                return ResourceManager.GetString("清空搜索", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 清除 Overlay 的本地化字符串。
+        /// </summary>
+        public static string 清除_Overlay {
+            get {
+                return ResourceManager.GetString("清除 Overlay", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 清除参考 的本地化字符串。
+        /// </summary>
+        public static string 清除参考 {
+            get {
+                return ResourceManager.GetString("清除参考", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 清除结果 的本地化字符串。
+        /// </summary>
+        public static string 清除结果 {
+            get {
+                return ResourceManager.GetString("清除结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 源图坐标 X {0:F1}  Y {1:F1}    采样灰度 {2} / 255    Z(灰度) {3:F2}    曲面交点 Z {4:F2} 的本地化字符串。
+        /// </summary>
+        public static string 源图坐标_X__0_F1___Y__1_F1_____采样灰度__2____255____Z_灰度___3_F2_____曲面交点_Z__4_F2_ {
+            get {
+                return ResourceManager.GetString("源图坐标 X {0:F1}  Y {1:F1}    采样灰度 {2} / 255    Z(灰度) {3:F2}    曲面交点 Z {4:F2}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 源文件位深 的本地化字符串。
+        /// </summary>
+        public static string 源文件位深 {
+            get {
+                return ResourceManager.GetString("源文件位深", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 源文件通道数 的本地化字符串。
+        /// </summary>
+        public static string 源文件通道数 {
+            get {
+                return ResourceManager.GetString("源文件通道数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 满足阈值的采样点 的本地化字符串。
+        /// </summary>
+        public static string 满足阈值的采样点 {
+            get {
+                return ResourceManager.GetString("满足阈值的采样点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 滤波 的本地化字符串。
+        /// </summary>
+        public static string 滤波 {
+            get {
+                return ResourceManager.GetString("滤波", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 滤波/去噪 的本地化字符串。
+        /// </summary>
+        public static string 滤波_去噪 {
+            get {
+                return ResourceManager.GetString("滤波/去噪", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 激发纯度: -- 的本地化字符串。
+        /// </summary>
+        public static string 激发纯度____ {
+            get {
+                return ResourceManager.GetString("激发纯度: --", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 灯珠定位 的本地化字符串。
+        /// </summary>
+        public static string 灯珠定位 {
+            get {
+                return ResourceManager.GetString("灯珠定位", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 灯珠尺寸 的本地化字符串。
+        /// </summary>
+        public static string 灯珠尺寸 {
+            get {
+                return ResourceManager.GetString("灯珠尺寸", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 灯珠检测结果 的本地化字符串。
+        /// </summary>
+        public static string 灯珠检测结果 {
+            get {
+                return ResourceManager.GetString("灯珠检测结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 灰度与颜色剖面 的本地化字符串。
+        /// </summary>
+        public static string 灰度与颜色剖面 {
+            get {
+                return ResourceManager.GetString("灰度与颜色剖面", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 点 ID 的本地化字符串。
+        /// </summary>
+        public static string 点_ID {
+            get {
+                return ResourceManager.GetString("点 ID", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 点阵坐标 的本地化字符串。
+        /// </summary>
+        public static string 点阵坐标 {
+            get {
+                return ResourceManager.GetString("点阵坐标", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 点阵畸变 的本地化字符串。
+        /// </summary>
+        public static string 点阵畸变 {
+            get {
+                return ResourceManager.GetString("点阵畸变", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 点阵畸变分析 (V2) 的本地化字符串。
+        /// </summary>
+        public static string 点阵畸变分析__V2_ {
+            get {
+                return ResourceManager.GetString("点阵畸变分析 (V2)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 点阵畸变参数无效 的本地化字符串。
+        /// </summary>
+        public static string 点阵畸变参数无效 {
+            get {
+                return ResourceManager.GetString("点阵畸变参数无效", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 焦距 (mm) 的本地化字符串。
+        /// </summary>
+        public static string 焦距__mm_ {
+            get {
+                return ResourceManager.GetString("焦距 (mm)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 物理单位 的本地化字符串。
+        /// </summary>
+        public static string 物理单位 {
+            get {
+                return ResourceManager.GetString("物理单位", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 状态 的本地化字符串。
+        /// </summary>
+        public static string 状态 {
+            get {
+                return ResourceManager.GetString("状态", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 状态: {0}    点数: {1} / 候选: {2} 的本地化字符串。
+        /// </summary>
+        public static string 状态___0_____点数___1____候选___2_ {
+            get {
+                return ResourceManager.GetString("状态: {0}    点数: {1} / 候选: {2}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 状态 / 警告 的本地化字符串。
+        /// </summary>
+        public static string 状态___警告 {
+            get {
+                return ResourceManager.GetString("状态 / 警告", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 用于色域 的本地化字符串。
+        /// </summary>
+        public static string 用于色域 {
+            get {
+                return ResourceManager.GetString("用于色域", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 畸变指标 的本地化字符串。
+        /// </summary>
+        public static string 畸变指标 {
+            get {
+                return ResourceManager.GetString("畸变指标", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 畸变系数 的本地化字符串。
+        /// </summary>
+        public static string 畸变系数 {
+            get {
+                return ResourceManager.GetString("畸变系数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 白点 x 的本地化字符串。
+        /// </summary>
+        public static string 白点_x {
+            get {
+                return ResourceManager.GetString("白点 x", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 白点 y 的本地化字符串。
+        /// </summary>
+        public static string 白点_y {
+            get {
+                return ResourceManager.GetString("白点 y", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 百分数 (%) 的本地化字符串。
+        /// </summary>
+        public static string 百分数____ {
+            get {
+                return ResourceManager.GetString("百分数 (%)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 目标 的本地化字符串。
+        /// </summary>
+        public static string 目标 {
+            get {
+                return ResourceManager.GetString("目标", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 目标响应 (0..1) 的本地化字符串。
+        /// </summary>
+        public static string 目标响应__0__1_ {
+            get {
+                return ResourceManager.GetString("目标响应 (0..1)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 目标频率 (cy/pixel) 的本地化字符串。
+        /// </summary>
+        public static string 目标频率__cy_pixel_ {
+            get {
+                return ResourceManager.GetString("目标频率 (cy/pixel)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 目标频率 (cy/px) 的本地化字符串。
+        /// </summary>
+        public static string 目标频率__cy_px_ {
+            get {
+                return ResourceManager.GetString("目标频率 (cy/px)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 直方图 的本地化字符串。
+        /// </summary>
+        public static string 直方图 {
+            get {
+                return ResourceManager.GetString("直方图", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 直线拟合 的本地化字符串。
+        /// </summary>
+        public static string 直线拟合 {
+            get {
+                return ResourceManager.GetString("直线拟合", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 直线拟合... 的本地化字符串。
+        /// </summary>
+        public static string 直线拟合___ {
+            get {
+                return ResourceManager.GetString("直线拟合...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 直线拟合参数 的本地化字符串。
+        /// </summary>
+        public static string 直线拟合参数 {
+            get {
+                return ResourceManager.GetString("直线拟合参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 直线拟合失败 的本地化字符串。
+        /// </summary>
+        public static string 直线拟合失败 {
+            get {
+                return ResourceManager.GetString("直线拟合失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 直线拟合结果 的本地化字符串。
+        /// </summary>
+        public static string 直线拟合结果 {
+            get {
+                return ResourceManager.GetString("直线拟合结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相似变换残差均方根 的本地化字符串。
+        /// </summary>
+        public static string 相似变换残差均方根 {
+            get {
+                return ResourceManager.GetString("相似变换残差均方根", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相关色温 CCT: -- 的本地化字符串。
+        /// </summary>
+        public static string 相关色温_CCT____ {
+            get {
+                return ResourceManager.GetString("相关色温 CCT: --", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相对 Y 的本地化字符串。
+        /// </summary>
+        public static string 相对_Y {
+            get {
+                return ResourceManager.GetString("相对 Y", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相对主环半径 的本地化字符串。
+        /// </summary>
+        public static string 相对主环半径 {
+            get {
+                return ResourceManager.GetString("相对主环半径", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相对信号 的本地化字符串。
+        /// </summary>
+        public static string 相对信号 {
+            get {
+                return ResourceManager.GetString("相对信号", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相对值 的本地化字符串。
+        /// </summary>
+        public static string 相对值 {
+            get {
+                return ResourceManager.GetString("相对值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相对光谱 的本地化字符串。
+        /// </summary>
+        public static string 相对光谱 {
+            get {
+                return ResourceManager.GetString("相对光谱", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相机厂商 的本地化字符串。
+        /// </summary>
+        public static string 相机厂商 {
+            get {
+                return ResourceManager.GetString("相机厂商", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相机型号 的本地化字符串。
+        /// </summary>
+        public static string 相机型号 {
+            get {
+                return ResourceManager.GetString("相机型号", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相机矩阵 的本地化字符串。
+        /// </summary>
+        public static string 相机矩阵 {
+            get {
+                return ResourceManager.GetString("相机矩阵", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 矩形 的本地化字符串。
+        /// </summary>
+        public static string 矩形 {
+            get {
+                return ResourceManager.GetString("矩形", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 矩形范围无效 的本地化字符串。
+        /// </summary>
+        public static string 矩形范围无效 {
+            get {
+                return ResourceManager.GetString("矩形范围无效", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 移出常用 的本地化字符串。
+        /// </summary>
+        public static string 移出常用 {
+            get {
+                return ResourceManager.GetString("移出常用", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 移除 的本地化字符串。
+        /// </summary>
+        public static string 移除 {
+            get {
+                return ResourceManager.GetString("移除", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 空间 Sigma 的本地化字符串。
+        /// </summary>
+        public static string 空间_Sigma {
+            get {
+                return ResourceManager.GetString("空间 Sigma", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 空间频率 (cycles/pixel) 的本地化字符串。
+        /// </summary>
+        public static string 空间频率__cycles_pixel_ {
+            get {
+                return ResourceManager.GetString("空间频率 (cycles/pixel)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 立体光照 的本地化字符串。
+        /// </summary>
+        public static string 立体光照 {
+            get {
+                return ResourceManager.GetString("立体光照", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 竖直 的本地化字符串。
+        /// </summary>
+        public static string 竖直 {
+            get {
+                return ResourceManager.GetString("竖直", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 端点像素 的本地化字符串。
+        /// </summary>
+        public static string 端点像素 {
+            get {
+                return ResourceManager.GetString("端点像素", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 笔宽 的本地化字符串。
+        /// </summary>
+        public static string 笔宽 {
+            get {
+                return ResourceManager.GetString("笔宽", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 第一个分量 的本地化字符串。
+        /// </summary>
+        public static string 第一个分量 {
+            get {
+                return ResourceManager.GetString("第一个分量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 第三个分量 的本地化字符串。
+        /// </summary>
+        public static string 第三个分量 {
+            get {
+                return ResourceManager.GetString("第三个分量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 第二个分量 的本地化字符串。
+        /// </summary>
+        public static string 第二个分量 {
+            get {
+                return ResourceManager.GetString("第二个分量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 等级 的本地化字符串。
+        /// </summary>
+        public static string 等级 {
+            get {
+                return ResourceManager.GetString("等级", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 等级阈值 的本地化字符串。
+        /// </summary>
+        public static string 等级阈值 {
+            get {
+                return ResourceManager.GetString("等级阈值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 筛选样品 的本地化字符串。
+        /// </summary>
+        public static string 筛选样品 {
+            get {
+                return ResourceManager.GetString("筛选样品", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 算法 的本地化字符串。
+        /// </summary>
+        public static string 算法 {
+            get {
+                return ResourceManager.GetString("算法", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 算法依据 的本地化字符串。
+        /// </summary>
+        public static string 算法依据 {
+            get {
+                return ResourceManager.GetString("算法依据", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 算法分析台 的本地化字符串。
+        /// </summary>
+        public static string 算法分析台 {
+            get {
+                return ResourceManager.GetString("算法分析台", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 算法列表 的本地化字符串。
+        /// </summary>
+        public static string 算法列表 {
+            get {
+                return ResourceManager.GetString("算法列表", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 算法结果 的本地化字符串。
+        /// </summary>
+        public static string 算法结果 {
+            get {
+                return ResourceManager.GetString("算法结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 类型 的本地化字符串。
+        /// </summary>
+        public static string 类型 {
+            get {
+                return ResourceManager.GetString("类型", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 粘贴 Excel 表格 的本地化字符串。
+        /// </summary>
+        public static string 粘贴_Excel_表格 {
+            get {
+                return ResourceManager.GetString("粘贴 Excel 表格", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 纯伪彩色                         明暗塑形 的本地化字符串。
+        /// </summary>
+        public static string 纯伪彩色_________________________明暗塑形 {
+            get {
+                return ResourceManager.GetString("纯伪彩色                         明暗塑形", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 线宽 的本地化字符串。
+        /// </summary>
+        public static string 线宽 {
+            get {
+                return ResourceManager.GetString("线宽", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 线缺陷候选数 的本地化字符串。
+        /// </summary>
+        public static string 线缺陷候选数 {
+            get {
+                return ResourceManager.GetString("线缺陷候选数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 线缺陷长宽比 的本地化字符串。
+        /// </summary>
+        public static string 线缺陷长宽比 {
+            get {
+                return ResourceManager.GetString("线缺陷长宽比", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 结果 的本地化字符串。
+        /// </summary>
+        public static string 结果 {
+            get {
+                return ResourceManager.GetString("结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 结果 JSON 的本地化字符串。
+        /// </summary>
+        public static string 结果_JSON {
+            get {
+                return ResourceManager.GetString("结果 JSON", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 绘制 Overlay 的本地化字符串。
+        /// </summary>
+        public static string 绘制_Overlay {
+            get {
+                return ResourceManager.GetString("绘制 Overlay", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 绘制文字大小 的本地化字符串。
+        /// </summary>
+        public static string 绘制文字大小 {
+            get {
+                return ResourceManager.GetString("绘制文字大小", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 绝对 Y 的本地化字符串。
+        /// </summary>
+        public static string 绝对_Y {
+            get {
+                return ResourceManager.GetString("绝对 Y", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 绝对值 的本地化字符串。
+        /// </summary>
+        public static string 绝对值 {
+            get {
+                return ResourceManager.GetString("绝对值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 绝对光谱 的本地化字符串。
+        /// </summary>
+        public static string 绝对光谱 {
+            get {
+                return ResourceManager.GetString("绝对光谱", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 统计摘要 的本地化字符串。
+        /// </summary>
+        public static string 统计摘要 {
+            get {
+                return ResourceManager.GetString("统计摘要", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 编号 的本地化字符串。
+        /// </summary>
+        public static string 编号 {
+            get {
+                return ResourceManager.GetString("编号", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 编辑参数... 的本地化字符串。
+        /// </summary>
+        public static string 编辑参数___ {
+            get {
+                return ResourceManager.GetString("编辑参数...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 缺少亮度 的本地化字符串。
+        /// </summary>
+        public static string 缺少亮度 {
+            get {
+                return ResourceManager.GetString("缺少亮度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 缺陷候选明细 的本地化字符串。
+        /// </summary>
+        public static string 缺陷候选明细 {
+            get {
+                return ResourceManager.GetString("缺陷候选明细", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 缺陷列表 的本地化字符串。
+        /// </summary>
+        public static string 缺陷列表 {
+            get {
+                return ResourceManager.GetString("缺陷列表", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 背景 的本地化字符串。
+        /// </summary>
+        public static string 背景 {
+            get {
+                return ResourceManager.GetString("背景", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 背景尺度 的本地化字符串。
+        /// </summary>
+        public static string 背景尺度 {
+            get {
+                return ResourceManager.GetString("背景尺度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 腐蚀 的本地化字符串。
+        /// </summary>
+        public static string 腐蚀 {
+            get {
+                return ResourceManager.GetString("腐蚀", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 膨胀 的本地化字符串。
+        /// </summary>
+        public static string 膨胀 {
+            get {
+                return ResourceManager.GetString("膨胀", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 自动刷新 的本地化字符串。
+        /// </summary>
+        public static string 自动刷新 {
+            get {
+                return ResourceManager.GetString("自动刷新", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 自动清除上次结果 的本地化字符串。
+        /// </summary>
+        public static string 自动清除上次结果 {
+            get {
+                return ResourceManager.GetString("自动清除上次结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 自定义 的本地化字符串。
+        /// </summary>
+        public static string 自定义 {
+            get {
+                return ResourceManager.GetString("自定义", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 自定义白点 的本地化字符串。
+        /// </summary>
+        public static string 自定义白点 {
+            get {
+                return ResourceManager.GetString("自定义白点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 色差与白点 的本地化字符串。
+        /// </summary>
+        public static string 色差与白点 {
+            get {
+                return ResourceManager.GetString("色差与白点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 色度分析 的本地化字符串。
+        /// </summary>
+        public static string 色度分析 {
+            get {
+                return ResourceManager.GetString("色度分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 色度分析会话|*.cie-session.json 的本地化字符串。
+        /// </summary>
+        public static string 色度分析会话___cie_session_json {
+            get {
+                return ResourceManager.GetString("色度分析会话|*.cie-session.json", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 色度分析会话|*.cie-session.json;*.json 的本地化字符串。
+        /// </summary>
+        public static string 色度分析会话___cie_session_json___json {
+            get {
+                return ResourceManager.GetString("色度分析会话|*.cie-session.json;*.json", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 色度图坐标系 的本地化字符串。
+        /// </summary>
+        public static string 色度图坐标系 {
+            get {
+                return ResourceManager.GetString("色度图坐标系", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 色度图暂无有效当前点 的本地化字符串。
+        /// </summary>
+        public static string 色度图暂无有效当前点 {
+            get {
+                return ResourceManager.GetString("色度图暂无有效当前点", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 行 的本地化字符串。
+        /// </summary>
+        public static string 行 {
+            get {
+                return ResourceManager.GetString("行", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 行 (0起) 的本地化字符串。
+        /// </summary>
+        public static string 行__0起_ {
+            get {
+                return ResourceManager.GetString("行 (0起)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 行数 的本地化字符串。
+        /// </summary>
+        public static string 行数 {
+            get {
+                return ResourceManager.GetString("行数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 表面缺陷/Mura 检测 的本地化字符串。
+        /// </summary>
+        public static string 表面缺陷_Mura_检测 {
+            get {
+                return ResourceManager.GetString("表面缺陷/Mura 检测", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 裁剪 的本地化字符串。
+        /// </summary>
+        public static string 裁剪 {
+            get {
+                return ResourceManager.GetString("裁剪", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 裁剪复制到剪贴板 的本地化字符串。
+        /// </summary>
+        public static string 裁剪复制到剪贴板 {
+            get {
+                return ResourceManager.GetString("裁剪复制到剪贴板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 裁剪并另存... 的本地化字符串。
+        /// </summary>
+        public static string 裁剪并另存___ {
+            get {
+                return ResourceManager.GetString("裁剪并另存...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 裁剪并替换当前图像 的本地化字符串。
+        /// </summary>
+        public static string 裁剪并替换当前图像 {
+            get {
+                return ResourceManager.GetString("裁剪并替换当前图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 覆盖率(%) 的本地化字符串。
+        /// </summary>
+        public static string 覆盖率___ {
+            get {
+                return ResourceManager.GetString("覆盖率(%)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 视场最大 MTF50 的本地化字符串。
+        /// </summary>
+        public static string 视场最大_MTF50 {
+            get {
+                return ResourceManager.GetString("视场最大 MTF50", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 视场最小 MTF50 的本地化字符串。
+        /// </summary>
+        public static string 视场最小_MTF50 {
+            get {
+                return ResourceManager.GetString("视场最小 MTF50", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 视场清晰度 的本地化字符串。
+        /// </summary>
+        public static string 视场清晰度 {
+            get {
+                return ResourceManager.GetString("视场清晰度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 视角 的本地化字符串。
+        /// </summary>
+        public static string 视角 {
+            get {
+                return ResourceManager.GetString("视角", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 角度 的本地化字符串。
+        /// </summary>
+        public static string 角度 {
+            get {
+                return ResourceManager.GetString("角度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 角色 的本地化字符串。
+        /// </summary>
+        public static string 角色 {
+            get {
+                return ResourceManager.GetString("角色", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 计算 的本地化字符串。
+        /// </summary>
+        public static string 计算 {
+            get {
+                return ResourceManager.GetString("计算", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 计算中... 的本地化字符串。
+        /// </summary>
+        public static string 计算中___ {
+            get {
+                return ResourceManager.GetString("计算中...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 计算参考白 的本地化字符串。
+        /// </summary>
+        public static string 计算参考白 {
+            get {
+                return ResourceManager.GetString("计算参考白", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 计算参考白 x 的本地化字符串。
+        /// </summary>
+        public static string 计算参考白_x {
+            get {
+                return ResourceManager.GetString("计算参考白 x", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 计算参考白 y 的本地化字符串。
+        /// </summary>
+        public static string 计算参考白_y {
+            get {
+                return ResourceManager.GetString("计算参考白 y", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 计算参考白亮度 的本地化字符串。
+        /// </summary>
+        public static string 计算参考白亮度 {
+            get {
+                return ResourceManager.GetString("计算参考白亮度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 计算方式 的本地化字符串。
+        /// </summary>
+        public static string 计算方式 {
+            get {
+                return ResourceManager.GetString("计算方式", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 计算说明 的本地化字符串。
+        /// </summary>
+        public static string 计算说明 {
+            get {
+                return ResourceManager.GetString("计算说明", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 让每一个结果都有明确的计算条件 的本地化字符串。
+        /// </summary>
+        public static string 让每一个结果都有明确的计算条件 {
+            get {
+                return ResourceManager.GetString("让每一个结果都有明确的计算条件", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设为参考 的本地化字符串。
+        /// </summary>
+        public static string 设为参考 {
+            get {
+                return ResourceManager.GetString("设为参考", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设为旋转匹配模板 的本地化字符串。
+        /// </summary>
+        public static string 设为旋转匹配模板 {
+            get {
+                return ResourceManager.GetString("设为旋转匹配模板", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设为红原色 R 的本地化字符串。
+        /// </summary>
+        public static string 设为红原色_R {
+            get {
+                return ResourceManager.GetString("设为红原色 R", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设为绿原色 G 的本地化字符串。
+        /// </summary>
+        public static string 设为绿原色_G {
+            get {
+                return ResourceManager.GetString("设为绿原色 G", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设为蓝原色 B 的本地化字符串。
+        /// </summary>
+        public static string 设为蓝原色_B {
+            get {
+                return ResourceManager.GetString("设为蓝原色 B", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设置无效 的本地化字符串。
+        /// </summary>
+        public static string 设置无效 {
+            get {
+                return ResourceManager.GetString("设置无效", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 设置模板失败 的本地化字符串。
+        /// </summary>
+        public static string 设置模板失败 {
+            get {
+                return ResourceManager.GetString("设置模板失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 说明 的本地化字符串。
+        /// </summary>
+        public static string 说明 {
+            get {
+                return ResourceManager.GetString("说明", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请先加载实际图像 的本地化字符串。
+        /// </summary>
+        public static string 请先加载实际图像 {
+            get {
+                return ResourceManager.GetString("请先加载实际图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请选择算法 的本地化字符串。
+        /// </summary>
+        public static string 请选择算法 {
+            get {
+                return ResourceManager.GetString("请选择算法", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 读取所选 的本地化字符串。
+        /// </summary>
+        public static string 读取所选 {
+            get {
+                return ResourceManager.GetString("读取所选", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 质量与耗时 的本地化字符串。
+        /// </summary>
+        public static string 质量与耗时 {
+            get {
+                return ResourceManager.GetString("质量与耗时", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 质量诊断 的本地化字符串。
+        /// </summary>
+        public static string 质量诊断 {
+            get {
+                return ResourceManager.GetString("质量诊断", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 超出阈值 的本地化字符串。
+        /// </summary>
+        public static string 超出阈值 {
+            get {
+                return ResourceManager.GetString("超出阈值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 距中心 {0:F1} px 的本地化字符串。
+        /// </summary>
+        public static string 距中心__0_F1__px {
+            get {
+                return ResourceManager.GetString("距中心 {0:F1} px", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 跨度 的本地化字符串。
+        /// </summary>
+        public static string 跨度 {
+            get {
+                return ResourceManager.GetString("跨度", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 轮廓提取 的本地化字符串。
+        /// </summary>
+        public static string 轮廓提取 {
+            get {
+                return ResourceManager.GetString("轮廓提取", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 轮廓提取参数 的本地化字符串。
+        /// </summary>
+        public static string 轮廓提取参数 {
+            get {
+                return ResourceManager.GetString("轮廓提取参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 轮廓提取失败 的本地化字符串。
+        /// </summary>
+        public static string 轮廓提取失败 {
+            get {
+                return ResourceManager.GetString("轮廓提取失败", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 轮廓提取结果 的本地化字符串。
+        /// </summary>
+        public static string 轮廓提取结果 {
+            get {
+                return ResourceManager.GetString("轮廓提取结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 载入演示数据 的本地化字符串。
+        /// </summary>
+        public static string 载入演示数据 {
+            get {
+                return ResourceManager.GetString("载入演示数据", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输入 的本地化字符串。
+        /// </summary>
+        public static string 输入 {
+            get {
+                return ResourceManager.GetString("输入", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输入色彩空间 的本地化字符串。
+        /// </summary>
+        public static string 输入色彩空间 {
+            get {
+                return ResourceManager.GetString("输入色彩空间", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输入范围 的本地化字符串。
+        /// </summary>
+        public static string 输入范围 {
+            get {
+                return ResourceManager.GetString("输入范围", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 输出 的本地化字符串。
+        /// </summary>
+        public static string 输出 {
+            get {
+                return ResourceManager.GetString("输出", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 边 的本地化字符串。
+        /// </summary>
+        public static string 边 {
+            get {
+                return ResourceManager.GetString("边", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 边缘法线方向位置 (pixel) 的本地化字符串。
+        /// </summary>
+        public static string 边缘法线方向位置__pixel_ {
+            get {
+                return ResourceManager.GetString("边缘法线方向位置 (pixel)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 运行 的本地化字符串。
+        /// </summary>
+        public static string 运行 {
+            get {
+                return ResourceManager.GetString("运行", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 运行匹配 的本地化字符串。
+        /// </summary>
+        public static string 运行匹配 {
+            get {
+                return ResourceManager.GetString("运行匹配", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 运行结果 的本地化字符串。
+        /// </summary>
+        public static string 运行结果 {
+            get {
+                return ResourceManager.GetString("运行结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 运行融合 的本地化字符串。
+        /// </summary>
+        public static string 运行融合 {
+            get {
+                return ResourceManager.GetString("运行融合", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选区并运行 的本地化字符串。
+        /// </summary>
+        public static string 选区并运行 {
+            get {
+                return ResourceManager.GetString("选区并运行", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择... 的本地化字符串。
+        /// </summary>
+        public static string 选择___ {
+            get {
+                return ResourceManager.GetString("选择...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择 moving... 的本地化字符串。
+        /// </summary>
+        public static string 选择_moving___ {
+            get {
+                return ResourceManager.GetString("选择 moving...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择 moving 图像 的本地化字符串。
+        /// </summary>
+        public static string 选择_moving_图像 {
+            get {
+                return ResourceManager.GetString("选择 moving 图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择双目右图 的本地化字符串。
+        /// </summary>
+        public static string 选择双目右图 {
+            get {
+                return ResourceManager.GetString("选择双目右图", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择右图... 的本地化字符串。
+        /// </summary>
+        public static string 选择右图___ {
+            get {
+                return ResourceManager.GetString("选择右图...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择要与当前图像比较的图像 的本地化字符串。
+        /// </summary>
+        public static string 选择要与当前图像比较的图像 {
+            get {
+                return ResourceManager.GetString("选择要与当前图像比较的图像", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 通道 的本地化字符串。
+        /// </summary>
+        public static string 通道 {
+            get {
+                return ResourceManager.GetString("通道", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 通道质量 的本地化字符串。
+        /// </summary>
+        public static string 通道质量 {
+            get {
+                return ResourceManager.GetString("通道质量", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 配置无效 的本地化字符串。
+        /// </summary>
+        public static string 配置无效 {
+            get {
+                return ResourceManager.GetString("配置无效", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 配置的边缘分离上限 的本地化字符串。
+        /// </summary>
+        public static string 配置的边缘分离上限 {
+            get {
+                return ResourceManager.GetString("配置的边缘分离上限", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 采样数据 的本地化字符串。
+        /// </summary>
+        public static string 采样数据 {
+            get {
+                return ResourceManager.GetString("采样数据", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 采样覆盖 的本地化字符串。
+        /// </summary>
+        public static string 采样覆盖 {
+            get {
+                return ResourceManager.GetString("采样覆盖", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 采样间距 的本地化字符串。
+        /// </summary>
+        public static string 采样间距 {
+            get {
+                return ResourceManager.GetString("采样间距", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 采集增益 的本地化字符串。
+        /// </summary>
+        public static string 采集增益 {
+            get {
+                return ResourceManager.GetString("采集增益", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重新分析 的本地化字符串。
+        /// </summary>
+        public static string 重新分析 {
+            get {
+                return ResourceManager.GetString("重新分析", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 重置参数 的本地化字符串。
+        /// </summary>
+        public static string 重置参数 {
+            get {
+                return ResourceManager.GetString("重置参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 金字塔层数 的本地化字符串。
+        /// </summary>
+        public static string 金字塔层数 {
+            get {
+                return ResourceManager.GetString("金字塔层数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 错误 的本地化字符串。
+        /// </summary>
+        public static string 错误 {
+            get {
+                return ResourceManager.GetString("错误", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 镜头畸变校正 的本地化字符串。
+        /// </summary>
+        public static string 镜头畸变校正 {
+            get {
+                return ResourceManager.GetString("镜头畸变校正", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 镜头畸变校正参数 的本地化字符串。
+        /// </summary>
+        public static string 镜头畸变校正参数 {
+            get {
+                return ResourceManager.GetString("镜头畸变校正参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 镜头畸变校正结果 的本地化字符串。
+        /// </summary>
+        public static string 镜头畸变校正结果 {
+            get {
+                return ResourceManager.GetString("镜头畸变校正结果", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 闭合 的本地化字符串。
+        /// </summary>
+        public static string 闭合 {
+            get {
+                return ResourceManager.GetString("闭合", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 闭合区域 的本地化字符串。
+        /// </summary>
+        public static string 闭合区域 {
+            get {
+                return ResourceManager.GetString("闭合区域", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 闭合区域可计算 POI 的本地化字符串。
+        /// </summary>
+        public static string 闭合区域可计算_POI {
+            get {
+                return ResourceManager.GetString("闭合区域可计算 POI", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 闭运算 的本地化字符串。
+        /// </summary>
+        public static string 闭运算 {
+            get {
+                return ResourceManager.GetString("闭运算", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 间隔 (ms) 的本地化字符串。
+        /// </summary>
+        public static string 间隔__ms_ {
+            get {
+                return ResourceManager.GetString("间隔 (ms)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 阈值 的本地化字符串。
+        /// </summary>
+        public static string 阈值 {
+            get {
+                return ResourceManager.GetString("阈值", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 阈值内 的本地化字符串。
+        /// </summary>
+        public static string 阈值内 {
+            get {
+                return ResourceManager.GetString("阈值内", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 阶段统计 的本地化字符串。
+        /// </summary>
+        public static string 阶段统计 {
+            get {
+                return ResourceManager.GetString("阶段统计", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 面积 的本地化字符串。
+        /// </summary>
+        public static string 面积 {
+            get {
+                return ResourceManager.GetString("面积", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 面积比 的本地化字符串。
+        /// </summary>
+        public static string 面积比 {
+            get {
+                return ResourceManager.GetString("面积比", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 面积比(%) 的本地化字符串。
+        /// </summary>
+        public static string 面积比___ {
+            get {
+                return ResourceManager.GetString("面积比(%)", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 面积比与覆盖率 的本地化字符串。
+        /// </summary>
+        public static string 面积比与覆盖率 {
+            get {
+                return ResourceManager.GetString("面积比与覆盖率", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 面积计算平面 的本地化字符串。
+        /// </summary>
+        public static string 面积计算平面 {
+            get {
+                return ResourceManager.GetString("面积计算平面", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 顶帽 的本地化字符串。
+        /// </summary>
+        public static string 顶帽 {
+            get {
+                return ResourceManager.GetString("顶帽", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 预处理 的本地化字符串。
+        /// </summary>
+        public static string 预处理 {
+            get {
+                return ResourceManager.GetString("预处理", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 频率 @ {0:P0} 的本地化字符串。
+        /// </summary>
+        public static string 频率____0_P0_ {
+            get {
+                return ResourceManager.GetString("频率 @ {0:P0}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 频率 @ 50% 的本地化字符串。
+        /// </summary>
+        public static string 频率___50_ {
+            get {
+                return ResourceManager.GetString("频率 @ 50%", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 频率范围为 0..0.5 的本地化字符串。
+        /// </summary>
+        public static string 频率范围为_0__0_5 {
+            get {
+                return ResourceManager.GetString("频率范围为 0..0.5", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 颜色 的本地化字符串。
+        /// </summary>
+        public static string 颜色 {
+            get {
+                return ResourceManager.GetString("颜色", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 颜色 Sigma 的本地化字符串。
+        /// </summary>
+        public static string 颜色_Sigma {
+            get {
+                return ResourceManager.GetString("颜色 Sigma", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 高 的本地化字符串。
+        /// </summary>
+        public static string 高 {
+            get {
+                return ResourceManager.GetString("高", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 高度图显示设置 的本地化字符串。
+        /// </summary>
+        public static string 高度图显示设置 {
+            get {
+                return ResourceManager.GetString("高度图显示设置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 高级参数 的本地化字符串。
+        /// </summary>
+        public static string 高级参数 {
+            get {
+                return ResourceManager.GetString("高级参数", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 高级参数... 的本地化字符串。
+        /// </summary>
+        public static string 高级参数___ {
+            get {
+                return ResourceManager.GetString("高级参数...", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 高级设置 的本地化字符串。
+        /// </summary>
+        public static string 高级设置 {
+            get {
+                return ResourceManager.GetString("高级设置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 鬼影测量带 的本地化字符串。
+        /// </summary>
+        public static string 鬼影测量带 {
+            get {
+                return ResourceManager.GetString("鬼影测量带", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 鬼影环 {0} 的本地化字符串。
+        /// </summary>
+        public static string 鬼影环__0_ {
+            get {
+                return ResourceManager.GetString("鬼影环 {0}", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 鬼影环位置 的本地化字符串。
+        /// </summary>
+        public static string 鬼影环位置 {
+            get {
+                return ResourceManager.GetString("鬼影环位置", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 鬼影阶次对应 的本地化字符串。
+        /// </summary>
+        public static string 鬼影阶次对应 {
+            get {
+                return ResourceManager.GetString("鬼影阶次对应", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 黑体轨迹与色温参考 的本地化字符串。
+        /// </summary>
+        public static string 黑体轨迹与色温参考 {
+            get {
+                return ResourceManager.GetString("黑体轨迹与色温参考", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 黑帽 的本地化字符串。
+        /// </summary>
+        public static string 黑帽 {
+            get {
+                return ResourceManager.GetString("黑帽", resourceCulture);
             }
         }
     }
