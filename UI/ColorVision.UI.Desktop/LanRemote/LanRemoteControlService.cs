@@ -140,6 +140,8 @@ namespace ColorVision.UI.Desktop.LanRemote
 
             try
             {
+                // Resolve identity and relay before either listener can accept a client.
+                _ = _operationsHost.Relay;
                 _cts = new CancellationTokenSource();
                 _listener = new TcpListener(IPAddress.Any, port);
                 _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);

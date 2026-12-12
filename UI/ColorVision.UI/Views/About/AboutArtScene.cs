@@ -128,7 +128,8 @@ public sealed class AboutArtScene : FrameworkElement
     private void UpdateMotion()
     {
         bool animate = IsLoaded && IsVisible && MotionEnabled && SystemParameters.ClientAreaAnimation
-            && !SystemParameters.HighContrast && (RenderCapability.Tier >> 16) > 0;
+            && !SystemParameters.HighContrast && RenderOptions.ProcessRenderMode != System.Windows.Interop.RenderMode.SoftwareOnly
+            && (RenderCapability.Tier >> 16) > 0;
         if (!animate) { StopMotion(); return; }
         if (_rendering) return;
         _rendering = true;

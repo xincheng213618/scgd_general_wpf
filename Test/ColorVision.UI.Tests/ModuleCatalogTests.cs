@@ -130,6 +130,42 @@ namespace ColorVision.UI.Tests
 
         public enum BrokenMetadata { Attributes, Constructors }
 
+        [Fact]
+        public async Task PreloadCachesOnlyCompleteBuiltInsAndLeavesPluginsForDiscovery()
+        {
+            var handler = AssemblyHandler.Instance;
+            var catalog = new ModuleCatalog(new RecordingAssemblyService());
+            var complete = new CountedAssembly();
+            var partial = new CountedAssembly(failFirst: true);
+            var plugin = new CountedAssembly();
+            catalog.AddBuiltIn("complete", complete);
+            catalog.AddBuiltIn("partial", partial);
+            catalog.AddPlugin("plugin", plugin);
+
+            await handler.PreloadBuiltInTypesAsync(catalog, CancellationToken.None);
+            Assert.Equal(1, complete.Reads);
+            Assert.Equal(1, partial.Reads);
+            Assert.Equal(0, plugin.Reads);
+            Assert.False(catalog.IsSealed);
+
+            Assert.Equal([typeof(ModuleCatalogTests)], handler.GetTypes(complete));
+            Assert.Equal([typeof(ModuleCatalogTests)], handler.GetTypes(partial));
+            Assert.Equal(1, complete.Reads);
+            Assert.Equal(2, partial.Reads);
+        }
+
+        private sealed class CountedAssembly(bool failFirst = false) : Assembly
+        {
+            public int Reads { get; private set; }
+
+            public override Type[] GetTypes()
+            {
+                if (++Reads == 1 && failFirst)
+                    throw new ReflectionTypeLoadException([null!], [new System.IO.FileNotFoundException()]);
+                return [typeof(ModuleCatalogTests)];
+            }
+        }
+
         private sealed class PartiallyLoadableAssembly(BrokenMetadata? brokenMetadata) : Assembly
         {
             public override string FullName => $"PartiallyLoadableExtensionAssembly{brokenMetadata}";

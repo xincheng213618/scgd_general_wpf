@@ -1,181 +1,61 @@
+using ColorVision.Startup;
 using System;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
+using static ColorVision.Startup.OpticalSceneLayers;
 
 namespace ColorVision;
 
-/// <summary>
-/// Retained optical field: geometry is rebuilt only for palette changes, three composition transforms animate.
-/// No frame callbacks, layout animations, bitmap effects or external assets.
-/// </summary>
+/// <summary>The lens train, moving light pulse and spectral samples shown during startup.</summary>
 public sealed class StartupScene : FrameworkElement
 {
-    private readonly VisualCollection _layers;
     private const double FocusX = 524;
     private const double AxisY = 193;
-    private readonly ScaleTransform _wave = new(1, 1, FocusX, AxisY);
-    private readonly TranslateTransform _focusTravel = new();
-    private readonly TranslateTransform _pulse = new();
-    private bool _observingSettings;
-    private bool _highContrast;
+    private readonly OpticalSceneLayers _layers;
+
+    public StartupScene() => _layers = new OpticalSceneLayers(this, BuildLayers);
 
     public static readonly DependencyProperty IsDarkProperty = DependencyProperty.Register(
         nameof(IsDark), typeof(bool), typeof(StartupScene), new PropertyMetadata(true, OnPaletteChanged));
 
     public bool IsDark { get => (bool)GetValue(IsDarkProperty); set => SetValue(IsDarkProperty, value); }
 
-    private static void OnPaletteChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
-    {
-        var scene = (StartupScene)d;
-        if (scene._layers.Count > 0) scene.BuildScene();
-    }
+    private static void OnPaletteChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
+        ((StartupScene)d)._layers.RefreshPalette();
 
-    public StartupScene()
-    {
-        _layers = new VisualCollection(this);
-        IsHitTestVisible = false;
-        Focusable = false;
-        Loaded += OnLoaded;
-        Unloaded += OnUnloaded;
-        IsVisibleChanged += OnVisibilityChanged;
-    }
+    internal bool MotionEnabled { get => _layers.MotionEnabled; set => _layers.MotionEnabled = value; }
 
     protected override int VisualChildrenCount => _layers?.Count ?? 0;
     protected override Visual GetVisualChild(int index) => _layers[index];
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        // Window_Initialized chooses the saved theme before the first layout.
-        if (_layers.Count == 0) BuildScene();
+        _layers.EnsureBuilt();
         return base.MeasureOverride(availableSize);
     }
 
-    protected override Size ArrangeOverride(Size finalSize)
+    protected override Size ArrangeOverride(Size finalSize) => _layers.Arrange(finalSize);
+
+    private void BuildLayers(OpticalSceneLayers layers)
     {
-        foreach (DrawingLayer layer in _layers)
-            layer.Arrange(new Rect(finalSize));
-        return finalSize;
-    }
-
-    private void OnLoaded(object sender, RoutedEventArgs e)
-    {
-        if (!_observingSettings)
-        {
-            SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
-            RenderCapability.TierChanged += OnRenderTierChanged;
-            _observingSettings = true;
-        }
-        if (_highContrast != SystemParameters.HighContrast) BuildScene();
-        else UpdateMotion();
-    }
-
-    private void OnUnloaded(object sender, RoutedEventArgs e)
-    {
-        if (_observingSettings)
-        {
-            SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
-            RenderCapability.TierChanged -= OnRenderTierChanged;
-            _observingSettings = false;
-        }
-        StopMotion();
-    }
-
-    private void OnVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateMotion();
-
-    private void OnSystemParametersChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName is not (nameof(SystemParameters.ClientAreaAnimation) or nameof(SystemParameters.HighContrast))) return;
-        Dispatcher.InvokeAsync(() =>
-        {
-            if (!IsLoaded) return;
-            if (e.PropertyName == nameof(SystemParameters.HighContrast)) BuildScene();
-            else UpdateMotion();
-        });
-    }
-
-    private void OnRenderTierChanged(object? sender, EventArgs e) => UpdateMotion();
-
-    private void UpdateMotion()
-    {
-        StopMotion();
-        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast
-            || RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly || (RenderCapability.Tier >> 16) == 0)
-            return;
-
-        Animate(_wave, ScaleTransform.ScaleYProperty, .91, 1.1, 2.9);
-        Animate(_focusTravel, TranslateTransform.XProperty, -7, 7, 2.1);
-        var flight = new DoubleAnimation(-610, 475, TimeSpan.FromSeconds(3.2)) { RepeatBehavior = RepeatBehavior.Forever };
-        Timeline.SetDesiredFrameRate(flight, 30);
-        flight.Freeze();
-        _pulse.BeginAnimation(TranslateTransform.XProperty, flight);
-    }
-
-    private void StopMotion()
-    {
-        _wave.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        _focusTravel.BeginAnimation(TranslateTransform.XProperty, null);
-        _pulse.BeginAnimation(TranslateTransform.XProperty, null);
-    }
-
-    private static void Animate(Animatable target, DependencyProperty property, double from, double to, double seconds)
-    {
-        var animation = new DoubleAnimation(from, to, TimeSpan.FromSeconds(seconds))
-        {
-            AutoReverse = true,
-            RepeatBehavior = RepeatBehavior.Forever,
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-        };
-        Timeline.SetDesiredFrameRate(animation, 30);
-        animation.Freeze();
-        target.BeginAnimation(property, animation);
-    }
-
-    private void BuildScene()
-    {
-        StopMotion();
-        foreach (DrawingLayer layer in _layers)
-        {
-            layer.RenderTransform = Transform.Identity;
-            layer.CacheMode = null;
-        }
-        _layers.Clear();
-        _highContrast = SystemParameters.HighContrast;
-        AddLayer(DrawBackground);
-        if (!_highContrast)
-        {
-            AddLayer(DrawRays, _wave);
-            AddLayer(DrawObjective);
-            AddLayer(DrawFocusLens, _focusTravel);
-            AddLayer(DrawPulse, _pulse);
-        }
-        InvalidateMeasure();
-        InvalidateArrange();
-        UpdateMotion();
-    }
-
-    private void AddLayer(Action<DrawingContext> draw, Transform? transform = null)
-    {
-        var layer = new DrawingLayer(draw) { RenderTransform = transform ?? Transform.Identity };
-        // Cache each immutable drawing BELOW its animated transform: caching the entire
-        // scene would be invalidated every frame by the children that move inside it.
-        if (transform != null) layer.CacheMode = new BitmapCache();
-        _layers.Add(layer);
+        layers.Add(DrawBackground);
+        layers.Add(DrawRays, layers.Motion(new ScaleTransform(1, 1, FocusX, AxisY), ScaleTransform.ScaleYProperty, .91, 1.1, 2.9));
+        layers.Add(DrawObjective);
+        layers.Add(DrawFocusLens, layers.Motion(new TranslateTransform(), TranslateTransform.XProperty, -7, 7, 2.1));
+        layers.Add(DrawPulse, layers.Motion(new TranslateTransform(), TranslateTransform.XProperty, -610, 475, 3.2, reverse: false));
     }
 
     private void DrawBackground(DrawingContext dc)
     {
-        dc.DrawRectangle(_highContrast ? SystemColors.WindowBrush : Brush(IsDark ? "#050A14" : "#F8FAFC"), null, new Rect(0, 0, 820, 460));
-        if (_highContrast) return;
+        dc.DrawRectangle(FrozenBrush(IsDark ? "#050A14" : "#F8FAFC"), null, new Rect(0, 0, 820, 460));
         DrawGlow(dc, new Point(245, 194), 318, 218, "#007FFF", IsDark ? .24 : .14);
         DrawGlow(dc, new Point(165, 223), 260, 111, "#00DBDE", IsDark ? .14 : .12);
         DrawGlow(dc, new Point(419, 203), 233, 165, "#6550F2", IsDark ? .28 : .12);
         DrawGlow(dc, new Point(649, 176), 245, 142, "#FF5E36", IsDark ? .19 : .10);
         DrawGlow(dc, new Point(683, 247), 244, 117, "#E22EAF", IsDark ? .13 : .08);
 
-        Pen grid = Pen(IsDark ? "#305781AA" : "#284776A2", .65);
-        Pen tick = Pen(IsDark ? "#947CABD6" : "#87527490", .75);
+        Pen grid = FrozenPen(IsDark ? "#305781AA" : "#284776A2", .65);
+        Pen tick = FrozenPen(IsDark ? "#947CABD6" : "#87527490", .75);
         dc.DrawLine(grid, new Point(34, AxisY), new Point(786, AxisY));
         for (int i = 0; i < 5; i++)
         {
@@ -324,7 +204,7 @@ public sealed class StartupScene : FrameworkElement
                 path.LineTo(new Point(-(56 + length) * Math.Cos(angle), (141 + length) * Math.Sin(angle)), true, false);
             }
         }
-        dc.DrawGeometry(null, Pen(IsDark ? "#ADA4E7FF" : "#AA286395", .75), scale);
+        dc.DrawGeometry(null, FrozenPen(IsDark ? "#ADA4E7FF" : "#AA286395", .75), scale);
         dc.Pop();
         dc.Pop();
         DrawFlare(dc);
@@ -361,7 +241,7 @@ public sealed class StartupScene : FrameworkElement
         Stop(rim, .64, glass, 141);
         Stop(rim, .81, blue, 190);
         Stop(rim, 1, glint, 255);
-        dc.DrawEllipse(null, Pen(IsDark ? "#504E84B9" : "#587797B8", .6), new Point(), width + 5, height + 8);
+        dc.DrawEllipse(null, FrozenPen(IsDark ? "#504E84B9" : "#587797B8", .6), new Point(), width + 5, height + 8);
         dc.DrawEllipse(coating, new Pen(rim, 1), new Point(-thickness, 0), width, height);
         dc.DrawEllipse(null, new Pen(rim, thickness * .32), new Point(-thickness * .51, 0), width, height);
         dc.DrawEllipse(coating, new Pen(rim, 1.8), new Point(0, 0), width, height);
@@ -406,42 +286,5 @@ public sealed class StartupScene : FrameworkElement
         DrawGlow(dc, core, 32, 14, "#64CCFF", .56);
         DrawGlow(dc, core, 13, 4, "#FFFFFF", .95);
         dc.DrawEllipse(Brushes.White, null, core, 2.1, 2.1);
-    }
-
-    private static void DrawGlow(DrawingContext dc, Point center, double radiusX, double radiusY, string color, double opacity)
-    {
-        Color inner = (Color)ColorConverter.ConvertFromString(color);
-        var brush = new RadialGradientBrush(inner, Color.FromArgb(0, inner.R, inner.G, inner.B)) { Opacity = opacity };
-        brush.Freeze();
-        dc.DrawEllipse(brush, null, center, radiusX, radiusY);
-    }
-
-    private static SolidColorBrush Brush(string color)
-    {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-        brush.Freeze();
-        return brush;
-    }
-
-    private static Pen Pen(string color, double thickness)
-    {
-        var pen = new Pen(Brush(color), thickness);
-        pen.Freeze();
-        return pen;
-    }
-
-    private sealed class DrawingLayer : FrameworkElement
-    {
-        private readonly DrawingGroup _drawing = new();
-
-        public DrawingLayer(Action<DrawingContext> draw)
-        {
-            using (DrawingContext context = _drawing.Open())
-                draw(context);
-            _drawing.Freeze();
-            IsHitTestVisible = false;
-        }
-
-        protected override void OnRender(DrawingContext drawingContext) => drawingContext.DrawDrawing(_drawing);
     }
 }

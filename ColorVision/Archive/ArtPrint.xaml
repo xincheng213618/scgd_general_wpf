@@ -1,0 +1,64 @@
+<Grid x:Class="ColorVision.Archive.ArtPrint" x:ClassModifier="internal"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:archive="clr-namespace:ColorVision.Archive"
+      Background="{DynamicResource About.Surface}" IsHitTestVisible="False">
+    <Grid.Resources>
+        <Style x:Key="Mono" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Foreground" Value="{DynamicResource About.Muted}"/>
+        </Style>
+    </Grid.Resources>
+    <!-- A facsimile of the original lettering. The central illustration is drawn live underneath. -->
+    <Grid x:Name="AboutPage" Visibility="Collapsed">
+        <StackPanel Orientation="Horizontal" Margin="46,33,0,0" VerticalAlignment="Top">
+            <TextBlock Text="A B O U T" FontWeight="SemiBold" FontSize="10" Foreground="{DynamicResource About.Muted}"/>
+            <Border Width="1" Height="10" Margin="15,0" Background="{DynamicResource About.Line}"/>
+            <TextBlock Text="{x:Static archive:ArchiveText.AboutCaption}" FontSize="10" Foreground="{DynamicResource About.Muted}"/>
+        </StackPanel>
+        <Grid Width="54" Height="15" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,33,35,0">
+            <Path Data="M 7,0 A 7,7 0 0 0 7,14 Z" Fill="{DynamicResource About.Muted}"/>
+            <Path Data="M 7,0 A 7,7 0 0 0 7,14 A 7,7 0 0 0 7,0 M 41,1 L 53,13 M 53,1 L 41,13" Stroke="{DynamicResource About.Muted}"/>
+        </Grid>
+        <StackPanel x:Name="Identity" Margin="44,143,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <TextBlock x:Name="Brand" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="43">
+                <Run Text="Color" Foreground="{DynamicResource About.Brand}"/><Run Text="Vision"/>
+            </TextBlock>
+            <TextBlock Margin="2,9,0,0" FontSize="11" Text="{x:Static archive:ArchiveText.VisionDescriptor}" Foreground="{DynamicResource About.Muted}"/>
+            <TextBlock Margin="0,26,0,0" FontSize="22" FontWeight="Light" Text="{x:Static archive:ArchiveText.VisionHeadline}"/>
+            <TextBlock Margin="2,10,0,0" FontSize="9" Text="{x:Static archive:ArchiveText.VisionSubline}" Style="{StaticResource Mono}"/>
+            <TextBlock Margin="2,26,0,0" FontSize="10" Text="{x:Static archive:ArchiveText.VisionCapabilities}" Foreground="{DynamicResource About.Muted}"/>
+        </StackPanel>
+        <TextBlock Text="Xin" Margin="44,0,0,54" VerticalAlignment="Bottom" FontFamily="Segoe Script, Segoe UI" FontStyle="Italic" FontSize="16" Foreground="{DynamicResource About.Muted}"/>
+        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,40,54">
+            <TextBlock x:Name="Version" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="25" FontWeight="Light" HorizontalAlignment="Right"/>
+            <TextBlock x:Name="Build" Margin="0,8,0,0" Style="{StaticResource Mono}" FontSize="9" HorizontalAlignment="Right"/>
+        </StackPanel>
+        <TextBlock Text="© 2023–2026 ColorVision" Margin="40,0,0,20" VerticalAlignment="Bottom" FontSize="9" Foreground="{DynamicResource About.Faint}"/>
+        <TextBlock Text=".NET 10 / 64-BIT" Margin="0,0,40,20" VerticalAlignment="Bottom" HorizontalAlignment="Right" Style="{StaticResource Mono}" FontSize="9"/>
+    </Grid>
+    <Grid x:Name="SplashPage" Visibility="Collapsed" Margin="38,30,38,29">
+        <TextBlock Text="V I S I O N   /   C O M P U T E" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource About.Muted}"/>
+        <TextBlock x:Name="SplashVersion" HorizontalAlignment="Right" Style="{StaticResource Mono}" FontSize="11"/>
+        <StackPanel VerticalAlignment="Bottom">
+            <TextBlock x:Name="Headline" FontSize="25" FontWeight="Light" FontFamily="Segoe UI Variable Display, Microsoft YaHei UI"/>
+            <Grid Margin="0,14,0,17">
+                <TextBlock Text="{x:Static archive:ArchiveText.PreparingCompute}" FontSize="12" Foreground="{DynamicResource About.Muted}"/>
+                <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="10" Text="{x:Static archive:ArchiveText.Capabilities}" Foreground="{DynamicResource About.Faint}"/>
+            </Grid>
+            <Border Height="2" Background="{DynamicResource About.Line}">
+                <Border Width="644" HorizontalAlignment="Left">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="#68E6E8" Offset="0"/>
+                            <GradientStop Color="#7CA9FF" Offset="0.55"/>
+                            <GradientStop Color="#B6A0FF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+            </Border>
+        </StackPanel>
+    </Grid>
+    <Border CornerRadius="16" BorderThickness="1" BorderBrush="{DynamicResource About.Line}"/>
+</Grid>

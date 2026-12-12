@@ -14,13 +14,14 @@ namespace ColorVision.UI.Desktop.Operations
         private static readonly ILog Log = LogManager.GetLogger(typeof(OperationsSecureHostService));
         private readonly object _syncRoot = new();
         private readonly OperationsDeviceRegistry _registry;
-        private readonly OperationsServerIdentity _identity;
+        private readonly Func<OperationsServerIdentity> _createIdentity;
+        private OperationsServerIdentity? _identity;
         private readonly OperationsPairingService _pairing;
         private readonly OperationsWorkStore _workStore;
         private readonly OperationsAlertService _alerts;
         private readonly OperationsDiagnosticBundleService _diagnosticBundles;
         private readonly OperationsWindowSnapshotService _windowSnapshots;
-        private readonly OperationsRelayClientService _relay;
+        private OperationsRelayClientService? _relay;
         private readonly OperationsRuntimePerformanceService _runtimePerformanceProvider;
         private IOperationsServiceHealthProvider _serviceHealthProvider = UnavailableOperationsServiceHealthProvider.Instance;
         private IOperationsDeviceHealthProvider _deviceHealthProvider = UnavailableOperationsDeviceHealthProvider.Instance;
@@ -38,18 +39,22 @@ namespace ColorVision.UI.Desktop.Operations
         private OperationsSecureApiRouter? _router;
 
         public OperationsSecureHostService()
+            : this(new OperationsDeviceRegistry(), new OperationsWorkStore(), static () => new OperationsServerIdentity())
         {
-            _registry = new OperationsDeviceRegistry();
-            _identity = new OperationsServerIdentity();
+        }
+
+        internal OperationsSecureHostService(OperationsDeviceRegistry registry, OperationsWorkStore workStore,
+            Func<OperationsServerIdentity> createIdentity)
+        {
+            _registry = registry;
+            _createIdentity = createIdentity;
             _pairing = new OperationsPairingService(_registry);
             _pairing.ClaimsChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
-            _workStore = new OperationsWorkStore();
+            _workStore = workStore;
             _workStore.Changed += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
             _alerts = new OperationsAlertService();
             _diagnosticBundles = new OperationsDiagnosticBundleService(_workStore);
             _windowSnapshots = new OperationsWindowSnapshotService();
-            _relay = new OperationsRelayClientService(_identity, _registry, _workStore);
-            _relay.ConfigureWindowSnapshotService(_windowSnapshots);
             _runtimePerformanceProvider = new OperationsRuntimePerformanceService();
         }
 
@@ -61,9 +66,20 @@ namespace ColorVision.UI.Desktop.Operations
 
         public string LastStatusMessage { get; private set; } = LanRemoteText.Get("SecureDisabledStatus");
 
-        public string HostId => _identity.HostId;
+        // Local job recovery runs even when remote operations are disabled. Only an
+        // explicit identity request or starting the channel needs the certificate.
+        private OperationsServerIdentity Identity
+        {
+            get
+            {
+                lock (_syncRoot)
+                    return _identity ??= _createIdentity();
+            }
+        }
 
-        public string CertificateSha256 => _identity.CertificateSha256;
+        public string HostId => Identity.HostId;
+
+        public string CertificateSha256 => Identity.CertificateSha256;
 
         public OperationsPairingService Pairing => _pairing;
 
@@ -75,7 +91,25 @@ namespace ColorVision.UI.Desktop.Operations
 
         public OperationsWindowSnapshotService WindowSnapshots => _windowSnapshots;
 
-        public OperationsRelayClientService Relay => _relay;
+        public OperationsRelayClientService Relay
+        {
+            get
+            {
+                lock (_syncRoot)
+                {
+                    if (_relay != null) return _relay;
+
+                    var relay = new OperationsRelayClientService(Identity, _registry, _workStore);
+                    relay.ConfigureWindowSnapshotService(_windowSnapshots);
+                    relay.ConfigureFlowRuntimeController(_flowRuntimeController);
+                    relay.ConfigureMqttRestartController(_mqttRestartController);
+                    relay.ConfigureMessageChannelRecoveryController(_messageChannelRecoveryController);
+                    relay.ConfigureFailureEvidenceProvider(_failureEvidenceProvider);
+                    relay.ConfigureApplicationRestartController(_applicationRestartController);
+                    return _relay = relay;
+                }
+            }
+        }
 
         public void ConfigureServiceHealthProvider(IOperationsServiceHealthProvider provider)
         {
@@ -98,7 +132,7 @@ namespace ColorVision.UI.Desktop.Operations
                 _flowRuntimeStatusProvider = provider;
                 _flowRuntimeController = provider as IOperationsFlowRuntimeController
                     ?? UnavailableOperationsFlowRuntimeController.Instance;
-                _relay.ConfigureFlowRuntimeController(_flowRuntimeController);
+                _relay?.ConfigureFlowRuntimeController(_flowRuntimeController);
             }
         }
 
@@ -132,7 +166,7 @@ namespace ColorVision.UI.Desktop.Operations
                 if (IsRunning)
                     throw new InvalidOperationException("Configure the Operations MQTT restart controller before starting the secure host.");
                 _mqttRestartController = controller;
-                _relay.ConfigureMqttRestartController(controller);
+                _relay?.ConfigureMqttRestartController(controller);
             }
         }
 
@@ -144,7 +178,7 @@ namespace ColorVision.UI.Desktop.Operations
                 if (IsRunning)
                     throw new InvalidOperationException("Configure the Operations message-channel recovery controller before starting the secure host.");
                 _messageChannelRecoveryController = controller;
-                _relay.ConfigureMessageChannelRecoveryController(controller);
+                _relay?.ConfigureMessageChannelRecoveryController(controller);
             }
         }
 
@@ -156,7 +190,7 @@ namespace ColorVision.UI.Desktop.Operations
                 if (IsRunning)
                     throw new InvalidOperationException("Configure the Operations failure-evidence provider before starting the secure host.");
                 _failureEvidenceProvider = provider;
-                _relay.ConfigureFailureEvidenceProvider(provider);
+                _relay?.ConfigureFailureEvidenceProvider(provider);
             }
         }
 
@@ -168,7 +202,7 @@ namespace ColorVision.UI.Desktop.Operations
                 if (IsRunning)
                     throw new InvalidOperationException("Configure the Operations application restart controller before starting the secure host.");
                 _applicationRestartController = controller;
-                _relay.ConfigureApplicationRestartController(controller);
+                _relay?.ConfigureApplicationRestartController(controller);
             }
         }
 
@@ -181,6 +215,7 @@ namespace ColorVision.UI.Desktop.Operations
                 StopNoLock();
                 try
                 {
+                    var relay = Relay;
                     _cts = new CancellationTokenSource();
                     _router = new OperationsSecureApiRouter(_pairing, new OperationsRequestAuthenticator(_registry),
                         _workStore, snapshotProvider, actionExecutor: OperationsDesktopActionService.Execute,
@@ -203,7 +238,7 @@ namespace ColorVision.UI.Desktop.Operations
                     IsRunning = true;
                     LastStatusMessage = LanRemoteText.Format("SecureRunningStatus", port);
                     _acceptLoop = Task.Run(() => AcceptLoopAsync(_cts.Token));
-                    _relay.Start(snapshotProvider, CaptureRelayMonitor);
+                    relay.Start(snapshotProvider, CaptureRelayMonitor);
                     Log.Info(LastStatusMessage);
                 }
                 catch (Exception ex)
@@ -253,7 +288,7 @@ namespace ColorVision.UI.Desktop.Operations
                 _acceptLoop = null;
                 _router = null;
                 _snapshotProvider = null;
-                _relay.Stop();
+                _relay?.Stop();
                 RunningPort = 0;
                 IsRunning = false;
             }
@@ -348,7 +383,7 @@ namespace ColorVision.UI.Desktop.Operations
                     using SslStream ssl = new(client.GetStream(), leaveInnerStreamOpen: false);
                     await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
                     {
-                        ServerCertificate = _identity.Certificate,
+                        ServerCertificate = Identity.Certificate,
                         ClientCertificateRequired = false,
                         EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12
                             | System.Security.Authentication.SslProtocols.Tls13,

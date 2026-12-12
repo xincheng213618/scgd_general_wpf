@@ -37,6 +37,7 @@ public partial class AboutMsgWindow : Window
     public AboutMsgWindow()
     {
         InitializeComponent();
+        ConfigureSignature();
         _brandBrush = (Brush)Resources["About.Brand"];
         Icon = null;
         AboutWindowChrome.FitToWorkArea(this, 16);
@@ -53,6 +54,10 @@ public partial class AboutMsgWindow : Window
         Deactivated += Window_Deactivated;
     }
 
+    partial void ConfigureSignature();
+    partial void UpdatePage(bool active);
+    partial void PreviewPageKey(KeyEventArgs e);
+
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
         Loaded -= Window_Loaded;
@@ -60,7 +65,7 @@ public partial class AboutMsgWindow : Window
         _themePublisher.CurrentUIThemeChanged += ThemeChanged;
         SystemParameters.StaticPropertyChanged += SystemSettingsChanged;
         ApplyPalette(_themePublisher.CurrentUITheme == Theme.Dark);
-        SpectralScene.MotionEnabled = IsActive;
+        SetActive(IsActive);
     }
 
     private void ThemeChanged(Theme theme)
@@ -95,6 +100,7 @@ public partial class AboutMsgWindow : Window
             Resources["About.Line"] = Resources["About.Hover"] = SystemColors.HighlightBrush;
         }
         SpectralScene.IsDark = dark;
+        UpdatePage(IsActive);
     }
 
     private static SolidColorBrush FreezeBrush(Color color)
@@ -106,8 +112,15 @@ public partial class AboutMsgWindow : Window
 
     private void PaletteButton_Click(object sender, RoutedEventArgs e) => ApplyPalette(!_dark);
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
-    private void Window_Activated(object? sender, EventArgs e) => SpectralScene.MotionEnabled = true;
-    private void Window_Deactivated(object? sender, EventArgs e) => SpectralScene.MotionEnabled = false;
+    private void Window_Activated(object? sender, EventArgs e) => SetActive(true);
+    private void Window_Deactivated(object? sender, EventArgs e) => SetActive(false);
+
+    private void SetActive(bool active)
+    {
+        SpectralScene.MotionEnabled = active && Exhibition.Visibility == Visibility.Visible;
+        UpdatePage(active);
+    }
+
     private void Exhibition_MouseMove(object sender, MouseEventArgs e) => SpectralScene.TrackPointer(e.GetPosition(Exhibition));
     private void Exhibition_MouseLeave(object sender, MouseEventArgs e) => SpectralScene.TrackPointer(null);
 
@@ -119,6 +132,9 @@ public partial class AboutMsgWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && e.IsRepeat) { e.Handled = true; return; }
+        PreviewPageKey(e);
+        if (e.Handled) return;
         if (e.Key != Key.Escape) { base.OnPreviewKeyDown(e); return; }
         Close();
         e.Handled = true;
@@ -130,7 +146,7 @@ public partial class AboutMsgWindow : Window
         if (_themePublisher != null) _themePublisher.CurrentUIThemeChanged -= ThemeChanged;
         _themePublisher = null;
         SystemParameters.StaticPropertyChanged -= SystemSettingsChanged;
-        SpectralScene.MotionEnabled = false;
+        SetActive(false);
         base.OnClosed(e);
     }
 }

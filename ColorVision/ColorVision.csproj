@@ -62,9 +62,7 @@
 
 	
   <ItemGroup>
-    <None Remove="Assets\Image\ColorVision.png" />
     <None Remove="Assets\Image\ColorVision1.ico" />
-    <None Remove="Assets\Image\ComfyUI_00080_.png" />
     <None Remove="Assets\Image\connect.png" />
     <None Remove="Assets\Image\Paomedia-Small-N-Flat-Key.ico" />
     <None Remove="Assets\Pets\xiaocai.png" />
@@ -146,10 +144,19 @@
     <ProjectReference Include="..\UI\ColorVision.UI\ColorVision.UI.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(EnableArtGallery)' == 'false'">
+    <Compile Remove="Archive\**\*.cs" />
+    <Page Remove="Archive\**\*.xaml" />
+    <EmbeddedResource Remove="Archive\**\*.resx" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EnableArtGallery)' != 'false'">
+    <None Remove="Archive\**\*.ico;Archive\**\*.png" />
+    <Resource Include="Archive\**\*.ico" />
+    <!-- Preserve the original pack URIs of the two retired images in the normal build. -->
+    <Resource Include="Archive\**\*.png" Link="Assets\Image\%(Filename)%(Extension)" />
+  </ItemGroup>
   <ItemGroup>
-    <Resource Include="Assets\Image\ColorVision.png" />
     <Resource Include="Assets\Image\ColorVision1.ico" />
-    <Resource Include="Assets\Image\ComfyUI_00080_.png" />
     <Resource Include="Assets\Image\connect.png" />
     <Resource Include="Assets\Image\Paomedia-Small-N-Flat-Key.ico" />
     <Resource Include="Assets\Pets\xiaocai.png" />

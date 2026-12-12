@@ -213,9 +213,25 @@ namespace ColorVision.UI
         }
 
         /// <summary>
-        /// Safely loads types from an assembly
+        /// Warm the built-in type cache without publishing a discovery snapshot or
+        /// constructing extensions. Plugin registration and discovery stay on their normal path.
         /// </summary>
-        private bool TryLoadAssemblyTypes(Assembly assembly, out Type[] types)
+        public Task PreloadBuiltInTypesAsync(ModuleCatalog catalog, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(catalog);
+            var modules = catalog.Registrations;
+            return Task.Run(() =>
+            {
+                foreach (var module in modules)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (module.Kind == ModuleKind.BuiltIn)
+                        TryLoadAssemblyTypes(module.Assembly, out _, preload: true);
+                }
+            }, cancellationToken);
+        }
+
+        private bool TryLoadAssemblyTypes(Assembly assembly, out Type[] types, bool preload = false)
         {
             if (_assemblyTypeCache.TryGetValue(assembly, out types!))
                 return true;
@@ -225,6 +241,13 @@ namespace ColorVision.UI
                 types = assembly.GetTypes();
                 _assemblyTypeCache.TryAdd(assembly, types);
                 return true;
+            }
+            catch (Exception) when (preload)
+            {
+                // A dependency may only become resolvable after plugins load. Leave
+                // partial results and diagnostics to the regular discovery pass.
+                types = [];
+                return false;
             }
             catch (ReflectionTypeLoadException ex)
             {

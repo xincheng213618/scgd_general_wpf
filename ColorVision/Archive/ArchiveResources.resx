@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Gallery" xml:space="preserve"><value>光影典藏</value></data>
+  <data name="Enter" xml:space="preserve"><value>打开光影典藏</value></data>
+  <data name="Back" xml:space="preserve"><value>返回关于页 · Esc</value></data>
+  <data name="Close" xml:space="preserve"><value>关闭窗口</value></data>
+  <data name="Previous" xml:space="preserve"><value>上一件 · ←</value></data>
+  <data name="Next" xml:space="preserve"><value>下一件 · →</value></data>
+  <data name="Favorites" xml:space="preserve"><value>只看收藏</value></data>
+  <data name="All" xml:space="preserve"><value>查看全部</value></data>
+  <data name="Add" xml:space="preserve"><value>收藏</value></data>
+  <data name="Remove" xml:space="preserve"><value>已收藏</value></data>
+  <data name="Unsave" xml:space="preserve"><value>取消收藏</value></data>
+  <data name="Failed" xml:space="preserve"><value>收藏未保存，请重试</value></data>
+  <data name="Play" xml:space="preserve"><value>播放动画</value></data>
+  <data name="Pause" xml:space="preserve"><value>暂停动画</value></data>
+  <data name="Expand" xml:space="preserve"><value>放大欣赏</value></data>
+  <data name="Collapse" xml:space="preserve"><value>返回展厅 · Esc</value></data>
+  <data name="About" xml:space="preserve"><value>关于页</value></data>
+  <data name="Splash" xml:space="preserve"><value>启动页</value></data>
+  <data name="First" xml:space="preserve"><value>初见</value></data>
+  <data name="FirstNote" xml:space="preserve"><value>第一枚标志里，彩色光圈已经嵌在眼睛中央。</value></data>
+  <data name="Halo" xml:space="preserve"><value>蓝色光环</value></data>
+  <data name="HaloNote" xml:space="preserve"><value>一圈蓝光映在日志背后，启动时能看见每一步。</value></data>
+  <data name="Layers" xml:space="preserve"><value>图像解构</value></data>
+  <data name="LayersNote" xml:space="preserve"><value>把一幅图像拆成三层，看见像素、色彩与轮廓。</value></data>
+  <data name="Orbit" xml:space="preserve"><value>光场轨道</value></data>
+  <data name="OrbitNote" xml:space="preserve"><value>光点沿着轨道运行，扫描线一遍遍掠过光场。</value></data>
+  <data name="Iris" xml:space="preserve"><value>光谱之眼</value></data>
+  <data name="IrisNote" xml:space="preserve"><value>标志里的光圈化作一枚虹膜。把指针移上去，看看每一处的颜色。</value></data>
+  <data name="LightPath" xml:space="preserve"><value>光的旅程</value></data>
+  <data name="LightPathNote" xml:space="preserve"><value>光束穿过三片透镜，在焦点相遇，又散成一束光谱。</value></data>
+  <data name="Spectrum" xml:space="preserve"><value>光谱之间</value></data>
+  <data name="SpectrumNote" xml:space="preserve"><value>从紫到红，光点沿着扭转的圆环流动。移动指针，换个角度看。</value></data>
+  <data name="AboutCaption" xml:space="preserve"><value>关 于</value></data>
+  <data name="VisionDescriptor" xml:space="preserve"><value>光 电 视 觉 检 测 平 台</value></data>
+  <data name="VisionHeadline" xml:space="preserve"><value>让视觉，成为判断。</value></data>
+  <data name="VisionSubline" xml:space="preserve"><value>FROM IMAGE TO INSIGHT</value></data>
+  <data name="VisionCapabilities" xml:space="preserve"><value>图像  /  色彩  /  测量  /  流程</value></data>
+  <data name="SpectrumEyebrow" xml:space="preserve"><value>光 谱 之 间</value></data>
+  <data name="SpectrumHeadline" xml:space="preserve"><value>每一束光，皆有无限。</value></data>
+  <data name="SpectrumSubline" xml:space="preserve"><value>E V E R Y   W A V E L E N G T H .   A   N E W   P E R S P E C T I V E .</value></data>
+  <data name="PreparingCompute" xml:space="preserve"><value>正在准备计算资源</value></data>
+  <data name="Capabilities" xml:space="preserve"><value>光学  /  色彩  /  机器视觉</value></data>
+  <data name="OrbitHeadline" xml:space="preserve"><value>让每一束光，成为洞见。</value></data>
+  <data name="LightPathHeadline" xml:space="preserve"><value>看见色彩，更看见真相</value></data>
+</root>

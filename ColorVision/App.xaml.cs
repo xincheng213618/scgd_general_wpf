@@ -329,10 +329,18 @@ namespace ColorVision
             }
 
             var startWindow = new StartWindow();
-            startWindow.PrepareStartupAsync = () => PrepareStartupModulesAsync(
-                shouldLoadPlugins, skipOncePluginKeys, startWindow.ShowPreparationStageAsync, startWindow.StartupCancellationToken);
             startWindow.ShowSetupWizardAfterPreparation = shouldShowSetupWizard || !WizardWindowConfig.Instance.WizardCompletionKey;
             _startupWizardWasShown = startWindow.ShowSetupWizardAfterPreparation;
+            var cancellationToken = startWindow.StartupCancellationToken;
+            Task preload = startupWasHealthy && maintenanceMode == null && !_startupWizardWasShown
+                ? AssemblyHandler.Instance.PreloadBuiltInTypesAsync(_moduleCatalog, cancellationToken)
+                : Task.CompletedTask;
+            startWindow.PrepareStartupAsync = async () =>
+            {
+                await preload;
+                cancellationToken.ThrowIfCancellationRequested();
+                await PrepareStartupModulesAsync(shouldLoadPlugins, skipOncePluginKeys, startWindow.ShowPreparationStageAsync, cancellationToken);
+            };
             startWindow.Show();
         }
 
@@ -348,21 +356,26 @@ namespace ColorVision
                 : null;
             Rbac.ApplicationUsageTracker.StartSession();
             TraceStartupHostPhase(startupHostTrace, "RBAC usage tracking");
+            long usageDone = startupPhaseStopwatch.ElapsedMilliseconds;
 
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
             cancellationToken.ThrowIfCancellationRequested();
             TraceStartupHostPhase(startupHostTrace, "UI checkpoint");
+            long mcpStarted = startupPhaseStopwatch.ElapsedMilliseconds;
             CopilotMcpServer mcpServer = CopilotMcpServer.Instance;
             TraceStartupHostPhase(startupHostTrace, "MCP singleton construction");
             mcpServer.ApplyConfig();
             TraceStartupHostPhase(startupHostTrace, "MCP configuration");
             FlowOperationsRuntimeStatusProvider flowOperations = new();
             OperationsApplicationRestartHandoff applicationRestartHandoff = new();
+            long mcpDone = startupPhaseStopwatch.ElapsedMilliseconds;
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
             cancellationToken.ThrowIfCancellationRequested();
             TraceStartupHostPhase(startupHostTrace, "UI checkpoint");
+            long lanStarted = startupPhaseStopwatch.ElapsedMilliseconds;
             LanRemoteControlService lanRemoteControl = LanRemoteControlService.Instance;
             TraceStartupHostPhase(startupHostTrace, "LAN singleton construction");
+            long lanCreated = startupPhaseStopwatch.ElapsedMilliseconds;
             OperationsWorkStore operationsWorkStore = lanRemoteControl.OperationsHost.WorkStore;
             applicationRestartHandoff.CompletePending(
                 operationsWorkStore, OperationsApplicationRestartController.RestartJobId);
@@ -383,9 +396,15 @@ namespace ColorVision
                     applicationRestartHandoff,
                     () => _isSingleInstanceReplacement = true));
             TraceStartupHostPhase(startupHostTrace, "LAN provider configuration");
+            long providersDone = startupPhaseStopwatch.ElapsedMilliseconds;
             lanRemoteControl.ApplyConfig();
             TraceStartupHostPhase(startupHostTrace, "LAN listener configuration");
-            log.Info($"Startup RBAC, MCP and LAN host setup took {startupPhaseStopwatch.ElapsedMilliseconds} ms.");
+            long hostMs = startupPhaseStopwatch.ElapsedMilliseconds;
+            string breakdown = hostMs < 1000 ? string.Empty :
+                $" StageAndUsage={usageDone}ms, UiWait={mcpStarted - usageDone + lanStarted - mcpDone}ms, " +
+                $"McpAndSetup={mcpDone - mcpStarted}ms, LanCreate={lanCreated - lanStarted}ms, " +
+                $"HandoffAndProviders={providersDone - lanCreated}ms, LanApply={hostMs - providersDone}ms.";
+            log.Info($"Startup RBAC, MCP and LAN host setup took {hostMs} ms.{breakdown}");
 
             log.Info($"ColorVision startup context. Version={Assembly.GetExecutingAssembly().GetName().Version}; " +
                 $"Architecture={(Environment.Is64BitProcess ? "x64" : "x86")}; Runtime=.NET {Environment.Version}; " +
