@@ -13,6 +13,7 @@ internal sealed class AnalysisWorkbenchTool : IEditorCustomControlTool, IDisposa
 {
     private readonly EditorContext _editor;
     private AnalysisWorkbenchPanel? _panel;
+    private AnalysisWorkbenchWindow? _window;
 
     public AnalysisWorkbenchTool(EditorContext editor)
     {
@@ -21,6 +22,7 @@ internal sealed class AnalysisWorkbenchTool : IEditorCustomControlTool, IDisposa
     }
 
     public ToolBarLocal ToolBarLocal => ToolBarLocal.Right;
+    public EmptyViewBehavior EmptyViewBehavior => EmptyViewBehavior.Hidden;
     public string GuidId => "AnalysisWorkbench";
     public int Order => 20;
     public object? Icon => null;
@@ -42,22 +44,27 @@ internal sealed class AnalysisWorkbenchTool : IEditorCustomControlTool, IDisposa
 
     private void Open()
     {
-        if (_editor.ProcessingContext.IsDisposed) return;
-        var host = _editor.ImageView.AnalysisHost;
-        if (_panel == null)
+        if (_editor.ProcessingContext.IsDisposed || !_editor.DrawCanvas.HasImage) return;
+        if (_window != null)
         {
-            if (!_editor.DrawCanvas.HasImage) return;
-            _panel = new AnalysisWorkbenchPanel(_editor, new());
-            host.Content = _panel;
+            if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+            _window.Activate();
+            return;
         }
-        _panel.SetOpen(host.Visibility != Visibility.Visible);
+
+        if (_panel == null)
+            _panel = new AnalysisWorkbenchPanel(_editor, new());
+        else
+            _panel.Refresh();
+        _window = new AnalysisWorkbenchWindow(_editor.ImageView.ImageContentGrid, _panel);
+        _window.Closed += (_, _) => _window = null;
+        _window.Show();
     }
 
     public void Dispose()
     {
-        if (_panel == null) return;
-        _panel.Dispose();
-        _editor.ImageView.AnalysisHost.Content = null;
+        _window?.Close();
+        _panel?.Dispose();
         _panel = null;
     }
 }

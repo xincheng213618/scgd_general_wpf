@@ -24,6 +24,14 @@ namespace ColorVision.ImageEditor
         None
     }
 
+    /// <summary>Controls how the toolbar presents a tool when no image is displayed.</summary>
+    public enum EmptyViewBehavior
+    {
+        Enabled,
+        Disabled,
+        Hidden
+    }
+
     /// <summary>
     /// 编辑器工具接口 - 定义可在工具栏显示的工具
     /// </summary>
@@ -35,6 +43,7 @@ namespace ColorVision.ImageEditor
         object? Icon { get; }
         ICommand? Command { get; }
         bool SupportsEmptyView => false;
+        EmptyViewBehavior EmptyViewBehavior => this.DefaultEmptyViewBehavior();
     }
 
     /// <summary>
@@ -68,6 +77,7 @@ namespace ColorVision.ImageEditor
         public virtual object Icon { get; set; }
         public virtual ICommand? Command { get; set; }
         public virtual bool IsChecked { get; set; }
+        public virtual EmptyViewBehavior EmptyViewBehavior => this.DefaultEmptyViewBehavior();
     }
 
     /// <summary>
@@ -99,6 +109,11 @@ namespace ColorVision.ImageEditor
     /// </summary>
     public static class ToolBarLocalExtensions
     {
+        // Preserve the behavior of existing plugins and the drawing/ruler tools that manage their own state.
+        internal static EmptyViewBehavior DefaultEmptyViewBehavior(this IEditorTool tool) =>
+            !tool.SupportsEmptyView && tool.ToolBarLocal is ToolBarLocal.Top or ToolBarLocal.Left or ToolBarLocal.LeftTop or ToolBarLocal.Right or ToolBarLocal.RightBottom
+                ? EmptyViewBehavior.Disabled : EmptyViewBehavior.Enabled;
+
         /// <summary>
         /// 根据位置获取对应的工具栏控件
         /// </summary>

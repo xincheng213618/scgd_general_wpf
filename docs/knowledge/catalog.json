@@ -10120,7 +10120,8 @@
         "ImageDrawingPresentation",
         "ImageContextMenuComposer",
         "算法分析台",
-        "AnalysisWorkbenchPanel"
+        "AnalysisWorkbenchPanel",
+        "AnalysisWorkbenchWindow"
       ],
       "code_paths": [
         "UI/ColorVision.ImageEditor/Tif/ImageAcquisitionRecord.cs",
@@ -10213,6 +10214,9 @@
         "ImageViewConfig",
         "ImageViewPropertyScope",
         "IEditorToolFactory",
+        "EditorToolbarComposer",
+        "EmptyViewBehavior",
+        "无图隐藏",
         "BeginSelectAsync",
         "SelectShapeType",
         "SelectResult",
@@ -10221,6 +10225,7 @@
         "EnableEditorImageServices"
       ],
       "code_paths": [
+        "UI/ColorVision.ImageEditor/Abstractions/IEditorTool.cs",
         "UI/ColorVision.ImageEditor/Abstractions/DecodedImageContent.cs",
         "UI/ColorVision.ImageEditor/ImageView.Content.cs",
         "UI/ColorVision.ImageEditor/ARCHITECTURE.md",

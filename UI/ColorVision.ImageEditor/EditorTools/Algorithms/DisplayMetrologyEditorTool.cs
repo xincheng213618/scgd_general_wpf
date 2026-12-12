@@ -61,7 +61,8 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
         ?? throw new InvalidOperationException("参数无法创建。");
 
     public async Task ExecuteAsync(AlgorithmDescriptor descriptor,
-        Rect? rectangleDip = null, ImageSelectionScope? expectedScope = null, IAlgorithmParameters? inlineParameters = null)
+        Rect? rectangleDip = null, ImageSelectionScope? expectedScope = null, IAlgorithmParameters? inlineParameters = null,
+        Action<AlgorithmResult, Func<AlgorithmResult, Window>>? workbench = null)
     {
         var owner = AlgorithmAnalysisWindowOwner.Capture();
         var inputs = new List<AlgorithmInput>();
@@ -160,6 +161,11 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
                 string message = string.Join(Environment.NewLine, result.Failures.Select(f => descriptor.Id == DisplayMetrologyIds.RingGhost
                     ? LocalizedText.Get(f.Message) : $"[{f.Code}] {f.Message}"));
                 result.Dispose(); throw new InvalidDataException(message);
+            }
+            if (workbench != null)
+            {
+                workbench(result, value => new DisplayMetrologyResultWindow(value, descriptor.Name, image, null));
+                return;
             }
             presented = AlgorithmAnalysisResultWindowTransaction.TryShow(result, owner,
                 value => new DisplayMetrologyResultWindow(value, descriptor.Name, image, descriptor.Id == DisplayMetrologyIds.Eyebox ? null : draw),
@@ -283,7 +289,9 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
         HeadersVisibility = DataGridHeadersVisibility.Column, Margin = new Thickness(8), FontSize = 13, MinRowHeight = 26,
     };
 
-    private string Label(string name) => name switch
+    private string Label(string name) => Label(name, _result.AlgorithmId);
+
+    internal static string Label(string name, AlgorithmId algorithmId) => name switch
     {
         "bright_point_candidates" => LocalizedText.Get("亮点候选数"), "dark_point_candidates" => LocalizedText.Get("暗点候选数"),
         "line_candidates" => LocalizedText.Get("线缺陷候选数"), "mura_candidates" => LocalizedText.Get("Mura 候选数"),
@@ -300,7 +308,7 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
         "mean_horizontal_disparity" => LocalizedText.Get("平均水平视差"), "mean_vertical_disparity" => LocalizedText.Get("平均垂直视差"),
         "right_over_left_scale" => LocalizedText.Get("右眼 / 左眼倍率"), "right_rotation_clockwise" => LocalizedText.Get("右眼相对旋转（顺时针）"),
         "similarity_residual_rms" => LocalizedText.Get("相似变换残差均方根"), "mean_right_over_left_signal" => LocalizedText.Get("平均右眼 / 左眼信号比"),
-        "valid_signal_cells" => LocalizedText.Get("有效信号分区"), "candidate_count" => _result.AlgorithmId == DisplayMetrologyIds.RgbCrossRegistration ? LocalizedText.Get("十字候选数") : LocalizedText.Get("杂散光候选数"),
+        "valid_signal_cells" => LocalizedText.Get("有效信号分区"), "candidate_count" => algorithmId == DisplayMetrologyIds.RgbCrossRegistration ? LocalizedText.Get("十字候选数") : LocalizedText.Get("杂散光候选数"),
         "primary_peak_above_background" => LocalizedText.Get("扣背景后主像峰值"), "outside_integral_over_primary_region" => LocalizedText.Get("外部积分 / 主像积分"),
         "outside_mean_over_primary_peak" => LocalizedText.Get("外部平均值 / 主像峰值"), "accepted_sample_count" => LocalizedText.Get("满足阈值的采样点"),
         "reference_valid_pixels" => LocalizedText.Get("参考帧有效像素"), "four_corner_accepted_mesh_area" => LocalizedText.Get("四角满足阈值的网格面积"),

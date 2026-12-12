@@ -73,7 +73,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
             ImageProfileParameters parameters,
             ImageSelectionScope? expectedScope = null,
             AlgorithmAnalysisWindowOwner? windowOwner = null,
-            int selectedSource = 0)
+            int selectedSource = 0,
+            Action<AlgorithmResult, Func<AlgorithmResult, Window>>? workbench = null)
         {
             windowOwner ??= AlgorithmAnalysisWindowOwner.Capture();
             AlgorithmInvocation invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageProfile, parameters, roi);
@@ -226,17 +227,24 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
                 ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId);
                 return;
             }
+            Window CreateWindow(AlgorithmResult value)
+            {
+                ImageProfileResultWindow window = new(value, image, workbench == null ? draw : null);
+                if (sources.Length > 0)
+                    window.ConfigureSources(sources.Select(source => source.Name).Append("当前显示图像").ToArray(), selectedSource,
+                        index => _ = ExecuteAsync(roi, parameters, scope, windowOwner, index, workbench));
+                return window;
+            }
+            if (workbench != null)
+            {
+                try { workbench(result, CreateWindow); }
+                finally { ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId); }
+                return;
+            }
             bool shown = AlgorithmAnalysisResultWindowTransaction.TryShow(
                 result,
                 windowOwner,
-                value =>
-                {
-                    ImageProfileResultWindow window = new(value, image, draw);
-                    if (sources.Length > 0)
-                        window.ConfigureSources(sources.Select(source => source.Name).Append("当前显示图像").ToArray(), selectedSource,
-                            index => _ = ExecuteAsync(roi, parameters, scope, windowOwner, index));
-                    return window;
-                },
+                CreateWindow,
                 window => ImageAlgorithmAnalysisSession.Present(image, invocation.InvocationId, window),
                 () => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId),
                 previous,

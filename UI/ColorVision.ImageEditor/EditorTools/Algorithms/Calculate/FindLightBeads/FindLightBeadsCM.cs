@@ -21,11 +21,18 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
 {
     public record FindLightBeads(ImageProcessingContext ImageContext, DrawEditorContext DrawContext)
     {
+        internal const string OverlayName = "ImageView.FindLightBeads.Result";
+
         public Task ExecuteAsync(FindLightBeadsConfig config, RoiRect roiRect) => ExecuteAsync(config, roiRect, null);
 
         internal async Task ExecuteAsync(FindLightBeadsConfig config, RoiRect roiRect, Action<string, bool, Action?>? report)
         {
+            Guid document = ImageContext.DocumentInstanceId;
             long revision = ImageContext.ImageRevision;
+            long request = report == null ? 0 : AlgorithmResultOverlay.BeginRequest(DrawContext, OverlayName);
+            bool IsCurrent() => ImageContext.IsCurrentImageRevision(revision)
+                && (report == null || AlgorithmResultOverlay.IsCurrentRequest(DrawContext, OverlayName, request));
+            if (report != null) ImageContext.AlgorithmOverlays.Remove(OverlayName);
             int threshold = config.Threshold, minSize = config.MinSize, maxSize = Math.Max(0, config.MaxSize);
             int rows = Math.Max(0, config.Rows), columns = Math.Max(0, config.Cols), radius = config.Radius;
             bool inspectDefects = config.InspectDefects;
@@ -40,14 +47,18 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
                 using AlgorithmImageBuffer snapshot = ImageAlgorithmInputFactory.Copy(source);
                 var (result, inspection) = await Task.Run(() =>
                     InspectSnapshot(snapshot, roiRect, threshold, minSize, maxSize, rows, columns, dimRatio, inspectDefects));
-                if (!ImageContext.IsCurrentImageRevision(revision)) return;
+                if (!IsCurrent()) return;
                 var visual = inspection == null
                     ? new DensePointVisual(result.Centers.Select(point => new Point(point.X, point.Y)),
                         result.DarkCandidates.Select(point => new Point(point.X, point.Y)), radius, DrawContext.DrawCanvas.Scale)
                     : new DensePointVisual(inspection.Points.Where(point => point.Status == LightBeadStatus.Normal).Select(point => new Point(point.X, point.Y)),
                         inspection.Points.Where(point => point.Status != LightBeadStatus.Normal).Select(point => new Point(point.X, point.Y)),
                         radius, DrawContext.DrawCanvas.Scale, Brushes.LimeGreen, Brushes.Red);
-                DrawContext.DrawCanvas.AddVisualCommand(visual);
+                if (report == null)
+                    DrawContext.DrawCanvas.AddVisualCommand(visual);
+                // Dense tiles can take time to render. Register against the measured frame, never a newer live frame.
+                else if (!ImageContext.TryRegisterAlgorithmOverlay(new(OverlayName, AlgorithmOverlayLifetime.Transient, []),
+                    visual, document, revision, out _)) return;
                 if (inspection == null)
                 {
                     report?.Invoke(LocalizedText.Format($"亮点 {result.Centers.Count}，暗点候选 {result.DarkCandidates.Count}"), result.Centers.Count == 0, null);
@@ -63,7 +74,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
             }
             catch (Exception ex)
             {
-                if (!ImageContext.IsCurrentImageRevision(revision)) return;
+                if (!IsCurrent()) return;
                 if (report != null) report(ex.Message, true, null);
                 else
                     MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message, LocalizedText.Get("灯珠定位"), MessageBoxButton.OK, MessageBoxImage.Error);

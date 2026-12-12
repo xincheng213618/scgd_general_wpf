@@ -1,12 +1,11 @@
+using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using ColorVision.ImageEditor.Settings;
 using ColorVision.ImageEditor.Tooling;
-using System.Windows.Controls.Primitives;
 using ColorVision.UI;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using ColorVision.Algorithms;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -30,10 +29,10 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private string? _firstMatch;
     private bool _closed;
     private bool _busy;
+    private TransientRoiSelectionSession? _selection;
     private bool _refreshPending;
     private bool _catalogVisible = true;
     private bool _compact;
-    private double _inspectorWidth = 362;
     private bool IsSpecialized => _selected != null && _draft == null && !AnalysisWorkbenchSession.Parameterless(_selected);
 
     internal AnalysisWorkbenchPanel(EditorContext editor, AnalysisWorkbenchSession session)
@@ -42,7 +41,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         _session = session;
         _menus = new(editor);
         InitializeComponent();
-        editor.ImageView.ImageContentGrid.SizeChanged += HostSizeChanged;
+        Inspector.SizeChanged += (_, _) => SizeParameterArea();
+        SizeChanged += (_, e) => { if (e.WidthChanged) LayoutPanel(); };
         editor.DrawCanvas.IsVisibleChanged += CanvasVisibilityChanged;
         editor.ImageView.ImageSourceLoaded += ImageLoaded;
         editor.ImageView.ClearImageEventHandler += ImageCleared;
@@ -53,7 +53,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     public void Dispose()
     {
         _closed = true;
-        _editor.ImageView.ImageContentGrid.SizeChanged -= HostSizeChanged;
+        _selection?.Cancel();
         _editor.DrawCanvas.IsVisibleChanged -= CanvasVisibilityChanged;
         _editor.ImageView.ImageSourceLoaded -= ImageLoaded;
         _editor.ImageView.ClearImageEventHandler -= ImageCleared;
@@ -61,69 +61,30 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         _session.ClearResults();
     }
 
-    internal void SetOpen(bool open)
-    {
-        if (open) Refresh();
-        ResizeViewport(() =>
-        {
-            _editor.ImageView.AnalysisHost.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-            if (open) LayoutPanel();
-        });
-        if (!open) _editor.DrawCanvas.Focus();
-    }
+    internal void CancelSelection() => _selection?.Cancel();
 
-    private void HidePanel(object sender, RoutedEventArgs e) => SetOpen(false);
+    private void CloseWindow(object sender, RoutedEventArgs e) => Window.GetWindow(this)?.Close();
+
+    private void MinimizeWindow(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is { } window) window.WindowState = WindowState.Minimized;
+    }
 
     private void ToggleLibrary(object sender, RoutedEventArgs e)
     {
         _catalogVisible = !_catalogVisible;
-        ResizeViewport(LayoutPanel);
-    }
-
-    private void ResizePanel(object sender, DragDeltaEventArgs e)
-    {
-        _inspectorWidth = Math.Clamp(Width - 5 - (_catalogVisible && !_compact ? LibraryColumn.ActualWidth : 0)
-            - e.HorizontalChange, 315, 800);
-        ResizeViewport(LayoutPanel);
-    }
-
-    private void HostSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (e.WidthChanged && _editor.ImageView.AnalysisHost.IsVisible) LayoutPanel();
+        LayoutPanel();
     }
 
     private void LayoutPanel()
     {
-        double available = _editor.ImageView.ImageContentGrid.ActualWidth;
-        if (available <= 0) return;
-        const double libraryWidth = 206;
-        _compact = available < 840;
+        if (ActualWidth <= 0) return;
+        _compact = ActualWidth < 522;
         bool listOnly = _compact && _catalogVisible;
-        double maxWidth = Math.Max(0, available - Math.Min(290, available * .35));
-        Width = Math.Min(maxWidth, _inspectorWidth + 5 + (_catalogVisible && !_compact ? libraryWidth : 0));
-        LibraryColumn.Width = new GridLength(!_catalogVisible ? 0 : listOnly ? Math.Max(0, Width - 5) : libraryWidth);
+        LibraryColumn.Width = listOnly ? new GridLength(1, GridUnitType.Star) : new GridLength(_catalogVisible ? 206 : 0);
         Catalog.Visibility = _catalogVisible ? Visibility.Visible : Visibility.Collapsed;
         Inspector.Visibility = listOnly ? Visibility.Collapsed : Visibility.Visible;
-        ShortcutText.Visibility = Width - LibraryColumn.Width.Value < 346 ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    // Fitted images remain fitted. Preserve the user's magnification and center when inspecting a detail.
-    private void ResizeViewport(Action change)
-    {
-        var zoom = _editor.Zoombox;
-        var viewport = zoom.RenderSize;
-        var matrix = zoom.ContentMatrix;
-        var image = _editor.DrawCanvas.DesiredSize;
-        change();
-        _editor.ImageView.ImageContentGrid.UpdateLayout();
-        if (zoom.RenderSize == viewport || zoom.ContentMatrix != matrix || zoom.ActualWidth <= 0 ||
-            viewport.Width <= 0 || !_editor.DrawCanvas.HasImage) return;
-        if (Math.Abs(matrix.OffsetX * 2 + image.Width * matrix.M11 - viewport.Width) < 1 &&
-            Math.Abs(matrix.OffsetY * 2 + image.Height * matrix.M22 - viewport.Height) < 1 &&
-            (Math.Abs(matrix.OffsetX) < 1 || Math.Abs(matrix.OffsetY) < 1))
-            zoom.ZoomUniform();
-        else
-            zoom.Pan(new Vector((zoom.ActualWidth - viewport.Width) / 2, 0));
+        ShortcutText.Visibility = ActualWidth - (_catalogVisible ? 206 : 0) < 346 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void CanvasVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateStatus();
@@ -143,7 +104,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         }, DispatcherPriority.Background);
     }
 
-    private void Refresh()
+    internal void Refresh()
     {
         if (_closed) return;
         _actions = _menus.GetAnalysisActions();
@@ -210,7 +171,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         RunButton.IsEnabled = CanAnalyze && inResults && _selected?.CanExecute() == true;
         ResetButton.IsEnabled = GlobalButton.IsEnabled = Parameters.IsEnabled = !_busy && _draft != null && inResults;
         Catalog.IsEnabled = !_busy;
-        StatusText.Text = _busy ? Get("分析中…")
+        StatusText.Text = _selection != null ? Get("在原图上选区，Esc 取消。")
+            : _busy ? Get("分析中…")
             : bitmap == null ? Get("请先打开待分析图像。")
             : _selected == null || !inResults ? Get("请选择算法")
             : IsSpecialized ? _selected.Group
@@ -370,6 +332,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private async void RunClicked(object sender, RoutedEventArgs e)
     {
         if (!CanAnalyze || _selected == null || !_selected.Matches(SearchBox.Text)) return;
+        if (_compact && _catalogVisible) ToggleLibrary(this, e);
         RunButton.Focus();
         if (HasInvalidInput(Parameters))
         {
@@ -388,6 +351,19 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         var image = _editor.ProcessingContext;
         long revision = image.ImageRevision;
         var extension = _extension;
+        void Present(AlgorithmResult result, Func<AlgorithmResult, Window> create)
+        {
+            if (_closed || image.IsDisposed || !image.IsCurrentImageRevision(revision)) { result.Dispose(); return; }
+            try
+            {
+                var text = AnalysisWorkbenchMeasurement.Summary(result);
+                var measurement = new AnalysisWorkbenchMeasurement(_editor, result, create);
+                _session.Record(current, text, false, measurement.ShowDetails, measurement);
+            }
+            catch { result.Dispose(); throw; }
+            if (SameAction(current, _selected)) ShowResult();
+        }
+
         void Report(string text, bool warning, Action? details)
         {
             if (_closed || image.IsDisposed || !image.IsCurrentImageRevision(revision) || extension?.IsCurrent() == false) return;
@@ -415,13 +391,26 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             SelectResult? selection = null;
             if (AnalysisWorkbenchSession.Selection(current.Id) is { } shape)
             {
-                _editor.DrawCanvas.Focus();
-                selection = await new TransientRoiSelectionSession(_editor.DrawEditorContext, shape).Start();
+                var workbench = Window.GetWindow(this) as AnalysisWorkbenchWindow;
+                _selection = new TransientRoiSelectionSession(_editor.DrawEditorContext, shape);
+                UpdateStatus();
+                try
+                {
+                    workbench?.SetSelecting(true);
+                    _editor.DrawCanvas.Focus();
+                    selection = await _selection.Start();
+                }
+                finally
+                {
+                    _selection = null;
+                    workbench?.SetSelecting(false);
+                }
                 if (_closed || selection?.SourceScope is not { } scope ||
                     !TransientRoiSelectionSession.IsSourceScopeCurrent(image, scope)) return;
+                UpdateStatus();
             }
             _session.Remember(current.Id);
-            await AnalysisWorkbenchSession.RunAsync(_editor, current, snapshot, selection, Report);
+            await AnalysisWorkbenchSession.RunAsync(_editor, current, snapshot, selection, Report, Present);
         }
         catch (Exception error) { Report(error.Message, true, null); }
         finally
@@ -446,16 +435,23 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private void InvalidateResult(object? sender, EventArgs e)
     {
         _session.ClearResults();
-        ShowResult();
+        if (Results.Visibility == Visibility.Visible) ShowResult();
+    }
+
+    private void SizeParameterArea()
+    {
+        bool hasReading = Results.Visibility == Visibility.Visible;
+        ParameterRow.Height = hasReading ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        ParametersScroll.MaxHeight = hasReading ? Math.Max(70, (Inspector.ActualHeight - 156) * .53) : double.PositiveInfinity;
     }
 
     private void ShowResult()
     {
         var result = _session.ResultFor(_selected);
         Results.Visibility = result == null ? Visibility.Collapsed : Visibility.Visible;
-        ResultRow.Height = result == null ? new GridLength(0) : new GridLength(_draft == null ? 1 : .82, GridUnitType.Star);
+        ResultRow.Height = result == null ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         ParametersScroll.Visibility = _draft == null ? Visibility.Collapsed : Visibility.Visible;
-        ParameterRow.Height = _draft == null ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        SizeParameterArea();
         ResultText.Text = result?.Text ?? "";
         ResultText.ScrollToHome();
         DetailsButton.Visibility = result?.Details == null ? Visibility.Collapsed : Visibility.Visible;

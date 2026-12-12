@@ -3,7 +3,7 @@ knowledge_id: "ui.image-editor"
 knowledge_type: "topic"
 status: "current"
 summary: "图像打开、绘图撤销、叠加层、3D 与快照输出边界，区分渲染图、当前源像素和重读源文件的模型导出。"
-aliases: ["打开图像","看图","标注","撤销标注","自由套索","闭合多边形","图形旋转","绘图连续模式","绘图锁定","紧凑属性条","CompactInspector","保存原图还是截图","图像叠加层为什么没有显示","像素数字显示","PixelValueOverlay","ColorVision.ImageEditor","ImageView","OpenImage","ImageSourceLoaded","ExternalRenderCompleted","TIFF","Gray32Float","ImageViewSnapshot","AlgorithmOverlayManager","3D高度图","3D模型查看器","ModelViewer3D","ModelViewer3DControl","ModelViewer3DModel","Window3D","HeightMapPixelSampler","ImageGroupNavigation","ImageSnapshotCapture","ImageDrawingPresentation","ImageContextMenuComposer","算法分析台","AnalysisWorkbenchPanel"]
+aliases: ["打开图像","看图","标注","撤销标注","自由套索","闭合多边形","图形旋转","绘图连续模式","绘图锁定","紧凑属性条","CompactInspector","保存原图还是截图","图像叠加层为什么没有显示","像素数字显示","PixelValueOverlay","ColorVision.ImageEditor","ImageView","OpenImage","ImageSourceLoaded","ExternalRenderCompleted","TIFF","Gray32Float","ImageViewSnapshot","AlgorithmOverlayManager","3D高度图","3D模型查看器","ModelViewer3D","ModelViewer3DControl","ModelViewer3DModel","Window3D","HeightMapPixelSampler","ImageGroupNavigation","ImageSnapshotCapture","ImageDrawingPresentation","ImageContextMenuComposer","算法分析台","AnalysisWorkbenchPanel","AnalysisWorkbenchWindow"]
 code_paths: ["UI/ColorVision.ImageEditor/Tif/ImageAcquisitionRecord.cs", "UI/ColorVision.ImageEditor/Output/ImageSnapshotMetadata.cs", "UI/ColorVision.ImageEditor/Cie","UI/ColorVision.ImageEditor/Zoombox.cs","UI/ColorVision.ImageEditor/EditorTools/FullScreen","UI/ColorVision.ImageEditor/ImageView.xaml","UI/ColorVision.ImageEditor/ImageView.xaml.cs","UI/ColorVision.ImageEditor/ImageViewLifecycleEventArgs.cs","UI/ColorVision.ImageEditor/ImageView.Snapshot.cs","UI/ColorVision.ImageEditor/EditorContext.cs","UI/ColorVision.ImageEditor/EditorToolFactory.cs","UI/ColorVision.ImageEditor/CompactInspector.cs","UI/ColorVision.ImageEditor/DrawCanvas.cs","UI/ColorVision.ImageEditor/Draw/SelectEditorVisual.cs","UI/ColorVision.ImageEditor/Draw/RegionProperties.cs","UI/ColorVision.ImageEditor/Draw/Polygon","UI/ColorVision.ImageEditor/Draw/Circle/CircleManager.cs","UI/ColorVision.ImageEditor/Draw/Rectangle/RectangleManager.cs","UI/ColorVision.ImageEditor/Draw/Annotations/AnnotationMapper.cs","UI/ColorVision.ImageEditor/Tif","UI/ColorVision.ImageEditor/Algorithms/AlgorithmOverlayManager.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmOverlayRenderer.cs","UI/ColorVision.ImageEditor/ColorVision.ImageEditor.csproj","Engine/ColorVision.Engine/Media/CVRawOpen.cs","UI/ColorVision.ImageEditor/README.md","UI/ColorVision.ImageEditor/EditorTools/ThreeD","UI/ColorVision.ImageEditor/PixelValueOverlay.cs","UI/ColorVision.ImageEditor/Settings/DefaultImageViewDisplayConfig.cs","UI/ColorVision.ImageEditor/Settings/ImageViewSettingsWindow.xaml.cs","UI/ColorVision.ImageEditor/Settings/ImageViewSettingsEntry.cs","Engine/ColorVision.Engine/Media/CvcieDisplaySettingProvider.cs","UI/ColorVision.ImageEditor/ImageEditorSession.cs","UI/ColorVision.ImageEditor/Documents","UI/ColorVision.ImageEditor/Presentation","UI/ColorVision.ImageEditor/Output","UI/ColorVision.ImageEditor/Navigation","UI/ColorVision.ImageEditor/Draw/ImageDrawingPresentation.cs","UI/ColorVision.ImageEditor/Tooling/ImageContextMenuComposer.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench"]
 related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.results","algorithms.platform","algorithms.local-native-analysis","operations.first-run","ui.publishing"]
 ---
@@ -16,7 +16,7 @@ related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.re
 
 图像顶部、左右两侧、底部绘图及 POI 工具栏的“更多”箭头仅在存在溢出项目时显示；窗口尺寸或工具项目变化后随实际布局更新。内容全部放得下时不占用箭头空间，模板等 ComboBox 自身的下拉入口保持可用。
 
-顶部和两侧工具栏随当前图像启用缩放、保存、直方图、3D 和滤镜等操作。左侧工具栏的设置齿轮位于“清空”下方，打开统一设置的“显示”页，滤镜参数可在“滤镜”页调整。无图时仍可打开文件、进入设置和手动计算 CIE 色域。
+顶部和两侧工具栏随当前图像启用缩放、保存、直方图、3D 和滤镜等操作。左侧工具栏的设置齿轮位于“清空”下方，打开统一设置的“显示”页，滤镜参数可在“滤镜”页调整。无图时隐藏算法分析台和伪彩色，直方图、3D 和滤镜置灰，仍可打开文件、进入设置和手动计算 CIE 色域。
 
 ## 图像全屏与恢复
 
@@ -132,11 +132,11 @@ related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.re
 
 图像右键分为“图像处理”和“分析测量”，批量算法入口在“图像处理”。分类见 `AlgorithmMenuGroups`，定位时可按真实菜单文案搜源码。
 
-在右侧工具栏点击“算法分析台”，可在当前图像右侧展开或收起面板。列表来自当前图像右键“分析测量”中的可执行项。可按名称、分类或兼容 ID 搜索，用星标固定常用项。针对已有图元的操作保留在图元右键。
+点击图像右侧工具栏的“算法分析台”，独立窗口初始对齐图像区右上角，可拖动标题栏移开或拖动边缘调整大小。原图尺寸和缩放保持不变，再点按钮激活已有窗口。左侧选算法，右侧直接改参数、看结果。点左上角的列表按钮可收起目录。窄窗口下选定算法后自动切换到参数页。列表来自当前图像右键“分析测量”的可执行项。按 `Ctrl+F` 搜索名称、分类或兼容 ID，点星标固定常用项。针对已有图元的操作保留在图元右键。
 
-选中算法后，在面板中调整参数，点击“运行”或按 `Ctrl+Enter`。FOV 参数在“保存并运行”时写入当前配置。需要独立设置的算法可从“打开专用工具”进入。需要临时选区时在原图绘制，按 `Esc` 取消。条纹 MTF 使用已有的全部矩形，无矩形时分析全图。
+点击列表只切换算法。调整参数后点“运行”或按 `Ctrl+Enter`。FOV 显示目标相机或全局范围，只有“保存并运行”才写入配置。旋转模板匹配等独立工具仍需点“打开专用工具”。需要临时选区时分析台自动隐藏，在原图绘制完成或按 `Esc` 取消后重新显示。条纹 MTF 测量已有的全部矩形，无矩形时分析全图。
 
-参数草稿按图像视图和算法保留，收起面板后可继续调整。支持在面板中显示结果的算法会列出读数，提供详细结果时可点击“查看详情”。换图清除旧读数，不自动运行。草稿随视图释放，星标由工作区配置保存。
+每个视图按算法保留参数草稿和本图最近一次运行的读数、时间。关闭后重新打开分析台、切换算法或重复通知同一图像加载完成后，仍可回看。读数对应上次运行，修改参数后需重新运行。九点畸变、MTF、ROI 统计等可点“查看详情”打开表格或曲线。重跑替换同类测量标记，换图、原地更新像素或清图会释放旧读数及关联的临时图层。结果仅在本图会话内保留，需要长期留存时复制读数或通过详情导出。星标由工作区配置保存。
 
 算法结果窗口保存预览 PNG 或 TIFF 时先在目标目录暂存，编码完成后再移入所选路径。专用结果窗口保留已有同名文件。
 

@@ -26,7 +26,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
         private bool _disposed;
         private Exception? _disposeFailure;
 
-        public RoiStatisticsResultWindow(AlgorithmResult result, ImageProcessingContext image, DrawEditorContext draw)
+        public RoiStatisticsResultWindow(AlgorithmResult result, ImageProcessingContext image, DrawEditorContext? draw)
         {
             ArgumentNullException.ThrowIfNull(result);
             AlgorithmTableArtifact summary = result.GetArtifact<AlgorithmTableArtifact>("roi-statistics-summary")
@@ -52,7 +52,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
                 SummaryText.Text = LocalizedText.Format($"ROI 像素：{pixelCount:N0}；通道：{summary.Rows.Count}；坏点候选：{badPixels:N0}。统计值排除 NaN/Infinity，StdDev 为总体标准差。");
                 if (loadDetails)
                     RenderHistogram();
-                _overlaySession = AlgorithmOverlayRenderer.Apply(image, draw, result);
+                if (draw != null) _overlaySession = AlgorithmOverlayRenderer.Apply(image, draw, result);
                 Closed += (_, _) => DisposeOwnedState();
             }
             catch

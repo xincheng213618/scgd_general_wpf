@@ -25,6 +25,7 @@ namespace ColorVision.ImageEditor.EditorTools.PseudoColor
         }
 
         public ToolBarLocal ToolBarLocal => ToolBarLocal.Right;
+        public EmptyViewBehavior EmptyViewBehavior => EmptyViewBehavior.Hidden;
         public string? GuidId => nameof(PseudoColorEditorTool);
         public int Order => 40;
         public object? Icon => null;

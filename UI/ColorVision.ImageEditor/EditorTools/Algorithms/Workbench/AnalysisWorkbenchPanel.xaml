@@ -42,9 +42,9 @@
         </Style>
         <Style TargetType="TextBox" BasedOn="{StaticResource TextBox.Small}"/>
     </UserControl.Resources>
+    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="5"/>
             <ColumnDefinition x:Name="LibraryColumn" Width="206"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
@@ -52,27 +52,22 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <Thumb Grid.RowSpan="2" Cursor="SizeWE" DragDelta="ResizePanel">
-            <Thumb.Template>
-                <ControlTemplate TargetType="Thumb">
-                    <Border Background="Transparent">
-                        <Border Width="1" HorizontalAlignment="Left" Background="{DynamicResource BorderBrush}"/>
-                    </Border>
-                </ControlTemplate>
-            </Thumb.Template>
-        </Thumb>
-        <Border Grid.Column="1" Grid.ColumnSpan="2" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrush}">
+        <Border Grid.ColumnSpan="2" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrush}">
             <DockPanel Margin="4,5,6,5">
-                <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="HidePanel" Content="&#xE8BB;"
-                        FontFamily="Segoe MDL2 Assets" ToolTip="{local:DisplayText Key=收起分析台}" AutomationProperties.Name="{local:DisplayText Key=收起分析台}"/>
-                <Button x:Name="LibraryToggle" DockPanel.Dock="Left" Style="{StaticResource Flat}" Click="ToggleLibrary"
+                <Button DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Flat}"
+                        Click="CloseWindow" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" Padding="11,6"
+                        ToolTip="{local:DisplayText Key=关闭}" AutomationProperties.Name="{local:DisplayText Key=关闭}"/>
+                <Button DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Flat}"
+                        Click="MinimizeWindow" Content="&#xE921;" FontFamily="Segoe MDL2 Assets" Padding="11,6"
+                        ToolTip="{local:DisplayText Key=最小化}" AutomationProperties.Name="{local:DisplayText Key=最小化}"/>
+                <Button x:Name="LibraryToggle" WindowChrome.IsHitTestVisibleInChrome="True" DockPanel.Dock="Left" Style="{StaticResource Flat}" Click="ToggleLibrary"
                         Content="&#xE700;" FontFamily="Segoe MDL2 Assets" FontSize="15" ToolTip="{local:DisplayText Key=算法列表}"
                         AutomationProperties.Name="{local:DisplayText Key=算法列表}"/>
                 <TextBlock DockPanel.Dock="Left" Text="{local:DisplayText Key=算法分析台}" FontWeight="SemiBold" FontSize="14" Margin="4,0,12,0"/>
                 <TextBlock x:Name="SourceText" Style="{StaticResource Hint}" HorizontalAlignment="Right" Margin="0,0,6,0"/>
             </DockPanel>
         </Border>
-        <Grid Grid.Row="1" Grid.Column="1" x:Name="Catalog" Margin="4,11,4,6">
+        <Grid Grid.Row="1" x:Name="Catalog" Margin="4,11,4,6">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
@@ -94,7 +89,7 @@
                 <StackPanel x:Name="Library" Margin="0,0,5,8"/>
             </ScrollViewer>
         </Grid>
-        <Border Grid.Column="2" Grid.Row="1" x:Name="Inspector" Background="{DynamicResource GlobalBorderBrush}"
+        <Border Grid.Column="1" Grid.Row="1" x:Name="Inspector" Background="{DynamicResource GlobalBorderBrush}"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
             <Grid>
                 <Grid.RowDefinitions>
@@ -160,4 +155,5 @@
             </Grid>
         </Border>
     </Grid>
+    </Border>
 </UserControl>

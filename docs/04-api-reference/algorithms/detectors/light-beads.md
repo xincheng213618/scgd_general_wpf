@@ -189,7 +189,7 @@ native 在调用期间借用帧，托管 `using (lease)` 在调用结束或异�
 
 `DensePointVisual` 用一个批量图层和一次撤销记录承载整批点，避免每点一个编辑对象、事件通知和历史记录。检测完成时按源图位置分块，冻结圆轮廓并生成显示用的静态位图缓存；缩放和平移只变换已有图块，不重建点集合、圆轮廓或缓存，也不为此启动缩放刷新定时器。半径和线宽按源像素定义，随图像一起缩放。过大半径的图块保留静态矢量显示以限制位图分配；后台 rendered 保存使用完整矢量轮廓，全部坐标始终保留。此图层不支持逐圆编辑，仍可整批撤销、重做、清空及保存 rendered 图像；不会截获图像的鼠标命中。
 
-这条链不创建中立 algorithm artifact，不调用 `AlgorithmOverlayManager`，不在执行前清理既有标注，也不提交源像素或自动保存文件。保存 source 与 rendered 的差别见[图像编辑器输出](../../ui-components/ColorVision.ImageEditor.md)，不能把画布上的圆等同于源图已改写或业务结果已落库。
+右键入口将定位结果作为可撤销标注追加。算法分析台通过 `AlgorithmOverlayManager` 单独管理 `ImageView.FindLightBeads.Result` 临时层，重跑只替换本层，保留原有标注和撤销记录，换图释放。两种入口均不提交源像素或自动保存文件。保存 source 与 rendered 的差别见[图像编辑器输出](../../ui-components/ColorVision.ImageEditor.md)。
 
 导出先将输出指针置空。无效图像/空参数返回 `-1`，内部算法失败为 `-2`，分配失败为 `-3`，JSON 格式/类型异常为 `-4`，OpenCV、标准和其他 native 异常分别映射为 `-5/-6/-7`。UI 捕获整个异步任务的异常，只在源图仍有效时显示错误。
 

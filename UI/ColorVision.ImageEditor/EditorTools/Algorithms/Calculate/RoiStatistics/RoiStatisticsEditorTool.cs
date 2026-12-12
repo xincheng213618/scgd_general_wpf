@@ -48,7 +48,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
             AlgorithmRoi roi,
             RoiStatisticsParameters parameters,
             ImageSelectionScope? expectedScope = null,
-            AlgorithmAnalysisWindowOwner? windowOwner = null)
+            AlgorithmAnalysisWindowOwner? windowOwner = null,
+            Action<AlgorithmResult, Func<AlgorithmResult, Window>>? workbench = null)
         {
             ArgumentNullException.ThrowIfNull(roi);
             ArgumentNullException.ThrowIfNull(parameters);
@@ -162,6 +163,12 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
                 return;
             }
 
+            if (workbench != null)
+            {
+                try { workbench(result, value => new RoiStatisticsResultWindow(value, image, null)); }
+                finally { ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId); }
+                return;
+            }
             bool shown = AlgorithmAnalysisResultWindowTransaction.TryShow(
                 result,
                 windowOwner,

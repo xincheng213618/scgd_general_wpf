@@ -35,7 +35,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
         private bool _disposed;
         private Exception? _disposeFailure;
 
-        public ImageProfileResultWindow(AlgorithmResult result, ImageProcessingContext image, DrawEditorContext draw)
+        public ImageProfileResultWindow(AlgorithmResult result, ImageProcessingContext image, DrawEditorContext? draw)
         {
             ArgumentNullException.ThrowIfNull(result);
             AlgorithmTableArtifact samples = result.GetArtifact<AlgorithmTableArtifact>("image-profile-samples")
@@ -66,7 +66,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
                 Render(samples, chartRows);
                 ApplyPlotTheme(_themeManager.CurrentUITheme);
                 _themeManager.CurrentUIThemeChanged += OnThemeChanged;
-                _overlaySession = AlgorithmOverlayRenderer.Apply(image, draw, result);
+                if (draw != null) _overlaySession = AlgorithmOverlayRenderer.Apply(image, draw, result);
                 Closed += (_, _) => DisposeOwnedState();
             }
             catch

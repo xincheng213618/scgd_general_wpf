@@ -24,6 +24,7 @@ using ColorVision.UI;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Media.Imaging;
 
 namespace ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
@@ -39,15 +40,25 @@ internal sealed class AnalysisWorkbenchSession
     private readonly Dictionary<(Type?, string), object?> _drafts = [];
     private readonly Dictionary<string, (IAnalysisWorkbenchProvider Provider, AnalysisWorkbenchEditor Editor)> _extensions = [];
     private readonly Dictionary<(Type?, string), Reading> _readings = [];
-    internal sealed record Reading(string Text, bool Warning, DateTime Time, Action? Details);
+    internal sealed record Reading(string Text, bool Warning, DateTime Time, Action? Details, AnalysisWorkbenchMeasurement? Measurement);
 
-    internal void Record(AnalysisAction action, string text, bool warning, Action? details)
-        => _readings[(action.Provider?.GetType(), action.Id)] = new(text, warning, DateTime.Now, details);
+    internal void Record(AnalysisAction action, string text, bool warning, Action? details, AnalysisWorkbenchMeasurement? measurement = null)
+    {
+        var key = (action.Provider?.GetType(), action.Id);
+        if (_readings.Remove(key, out var previous)) previous.Measurement?.Dispose();
+        _readings[key] = new(text, warning, DateTime.Now, details, measurement);
+    }
 
     internal Reading? ResultFor(AnalysisAction? action) =>
         action == null ? null : _readings.GetValueOrDefault((action.Provider?.GetType(), action.Id));
 
-    internal void ClearResults() => _readings.Clear();
+    internal void ClearResults()
+    {
+        if (_readings.Count == 0) return;
+        var readings = _readings.Values.ToArray();
+        _readings.Clear();
+        foreach (var reading in readings) reading.Measurement?.Dispose();
+    }
 
     internal AnalysisWorkbenchEditor? GetExtension(AnalysisAction action, bool reset)
     {
@@ -117,7 +128,8 @@ internal sealed class AnalysisWorkbenchSession
         _ => null
     };
 
-    internal static Task RunAsync(EditorContext editor, AnalysisAction action, object? snapshot, SelectResult? selection, Action<string, bool, Action?> report)
+    internal static Task RunAsync(EditorContext editor, AnalysisAction action, object? snapshot, SelectResult? selection,
+        Action<string, bool, Action?> report, Action<AlgorithmResult, Func<AlgorithmResult, Window>> present)
     {
         var image = editor.ProcessingContext;
         var draw = editor.DrawEditorContext;
@@ -129,7 +141,7 @@ internal sealed class AnalysisWorkbenchSession
         if (snapshot is SfrAnalysisOptions sfr && selection?.SourceScope is { } scope)
             return SfrAnalysisRunner.RunAsync(image, SfrAnalysisRunner.PixelRoi(selection.Rect, scope), report, sfr);
         if (selection != null && snapshot is ImageProfileParameters or SubpixelEdgeParameters or LineFitParameters or CircleFitParameters)
-            return RunPathAsync(image, draw, action.Id, snapshot, selection);
+            return RunPathAsync(image, draw, action.Id, snapshot, selection, present);
 
         AlgorithmRoi? roi = selection == null ? null : RoiStatisticsEditorTool.FromSelection(selection, image.ViewBitmapSource as BitmapSource);
         switch (snapshot)
@@ -147,20 +159,21 @@ internal sealed class AnalysisWorkbenchSession
             case FindLightBeadsConfig beads:
                 return new FindLightBeads(image, draw).ExecuteAsync(beads, default, report);
             case RoiStatisticsParameters statistics when roi != null:
-                return new RoiStatisticsEditorTool(image, draw).ExecuteAsync(roi, statistics, selection?.SourceScope);
+                return new RoiStatisticsEditorTool(image, draw).ExecuteAsync(roi, statistics, selection?.SourceScope, workbench: present);
             case BlobAnalysisParameters blobs:
                 return new BlobAnalysisEditorTool(image, draw).ExecuteAsync(roi, blobs, selection?.SourceScope);
             case ContourAnalysisParameters contour:
                 return new ContourAnalysisEditorTool(image, draw).ExecuteAsync(roi, contour, selection?.SourceScope);
             case IAlgorithmParameters parameters when action.Provider is AlgorithmsContextMenu menu &&
                 menu.GetWorkbenchDescriptor(action.Id) is { } descriptor:
-                return new DisplayMetrologyEditorTool(image, draw).ExecuteAsync(descriptor, inlineParameters: parameters);
+                return new DisplayMetrologyEditorTool(image, draw).ExecuteAsync(descriptor, inlineParameters: parameters, workbench: present);
             default:
                 throw new InvalidOperationException(DisplayText.Get("请重新选择算法。"));
         }
     }
 
-    private static Task RunPathAsync(ImageProcessingContext image, DrawEditorContext draw, string id, object snapshot, SelectResult selection)
+    private static Task RunPathAsync(ImageProcessingContext image, DrawEditorContext draw, string id, object snapshot,
+        SelectResult selection, Action<AlgorithmResult, Func<AlgorithmResult, Window>> present)
     {
         if (image.ViewBitmapSource is not BitmapSource bitmap) return Task.CompletedTask;
         var (sx, sy) = ImageProfileEditorTool.PixelScale(bitmap);
@@ -177,7 +190,7 @@ internal sealed class AnalysisWorkbenchSession
         };
         return snapshot switch
         {
-            ImageProfileParameters profile => new ImageProfileEditorTool(image, draw).ExecuteAsync(path, profile, selection.SourceScope),
+            ImageProfileParameters profile => new ImageProfileEditorTool(image, draw).ExecuteAsync(path, profile, selection.SourceScope, workbench: present),
             SubpixelEdgeParameters edge => new SubpixelEdgeEditorTool(image, draw).ExecuteAsync(path, edge, selection.SourceScope),
             LineFitParameters line => new LineFitEditorTool(image, draw).ExecuteAsync(path, line, selection.SourceScope),
             CircleFitParameters circle => new CircleFitEditorTool(image, draw).ExecuteAsync(path, circle, selection.SourceScope),

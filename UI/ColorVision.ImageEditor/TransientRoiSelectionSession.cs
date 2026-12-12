@@ -554,7 +554,7 @@ namespace ColorVision.ImageEditor
             }
         }
 
-        private void Cancel()
+        internal void Cancel()
         {
             if (_cleanedUp) return;
             Cleanup();

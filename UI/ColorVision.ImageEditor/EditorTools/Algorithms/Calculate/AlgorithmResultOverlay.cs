@@ -18,7 +18,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
     {
         private sealed class RequestState
         {
-            public ConcurrentDictionary<string, long> Versions { get; } = new(StringComparer.Ordinal);
+            public ConcurrentDictionary<string, (long Id, long? Revision)> Versions { get; } = new(StringComparer.Ordinal);
         }
 
         private static readonly ConditionalWeakTable<DrawEditorContext, RequestState> RequestStates = new();
@@ -32,7 +32,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
         {
             DrawingVisualBase[] visuals = drawContext.DrawCanvas.Visuals
                 .OfType<DrawingVisualBase>()
-                .Where(visual => Equals(visual.BaseAttribute.Tag, tag))
+                .Where(visual => Equals(visual.BaseAttribute?.Tag, tag))
                 .ToArray();
             foreach (DrawingVisualBase visual in visuals)
             {
@@ -40,15 +40,20 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
             }
         }
 
+        // Stamp requests once instead of updating every tag's version for each incoming video frame.
         public static long BeginRequest(DrawEditorContext drawContext, string tag) =>
-            RequestStates.GetOrCreateValue(drawContext).Versions.AddOrUpdate(tag, 1, static (_, value) => value + 1);
+            RequestStates.GetOrCreateValue(drawContext).Versions.AddOrUpdate(tag,
+                static (_, revision) => (1L, revision),
+                static (_, previous, revision) => (previous.Id + 1, revision),
+                drawContext.ProcessingContext?.ImageRevision).Id;
 
         public static bool IsCurrentRequest(DrawEditorContext drawContext, string tag, long requestId) =>
             RequestStates.TryGetValue(drawContext, out RequestState? state) &&
-            state.Versions.TryGetValue(tag, out long current) && current == requestId;
+            state.Versions.TryGetValue(tag, out var current) && current.Id == requestId &&
+            current.Revision == drawContext.ProcessingContext?.ImageRevision;
 
         public static void InvalidateRequest(DrawEditorContext drawContext, string tag) =>
-            RequestStates.GetOrCreateValue(drawContext).Versions.AddOrUpdate(tag, 1, static (_, value) => value + 1);
+            BeginRequest(drawContext, tag);
 
         public static void AddPolygon(
             DrawEditorContext drawContext,
@@ -131,21 +136,25 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
     {
         public void Execute(ImageView imageView)
         {
-            imageView.ImageSourceLoaded += (_, _) =>
+            long revision = imageView.ImageRevision;
+            imageView.EditorContext.ProcessingContext.DocumentScopeChanged += ClearPreviousRevision;
+            imageView.ImageSourceLoaded += ClearPreviousRevision;
+
+            void ClearPreviousRevision(object? sender, EventArgs e)
             {
-                DrawEditorContext drawContext = imageView.EditorContext.DrawEditorContext;
-                foreach (string tag in new[]
+                // A source replacement can raise both events. A refresh may raise only the latter.
+                long current = imageView.ImageRevision;
+                if (revision == current) return;
+                revision = current;
+                DrawCanvas canvas = imageView.EditorContext.DrawCanvas;
+                for (int i = canvas.Visuals.Count - 1; i >= 0; i--)
                 {
-                    AlgorithmResultOverlay.FindCrossTag,
-                    AlgorithmResultOverlay.FindLuminousAreaTag,
-                    AlgorithmResultOverlay.GridDistortionTag,
-                    AlgorithmResultOverlay.FovTag
-                })
-                {
-                    AlgorithmResultOverlay.InvalidateRequest(drawContext, tag);
-                    AlgorithmResultOverlay.ClearTagged(drawContext, tag);
+                    if (canvas.Visuals[i] is DrawingVisualBase visual && visual.BaseAttribute?.Tag is
+                        AlgorithmResultOverlay.FindCrossTag or AlgorithmResultOverlay.FindLuminousAreaTag or
+                        AlgorithmResultOverlay.GridDistortionTag or AlgorithmResultOverlay.FovTag)
+                        canvas.RemoveOverlayVisual(visual);
                 }
-            };
+            }
         }
     }
 }
