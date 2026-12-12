@@ -280,6 +280,102 @@ public sealed class FovCalculationTests
     }
 
     [Fact]
+    public void CurvedModeKeepsTheMeasuredDiagonalPastALocalShadow()
+    {
+        // The diagonal crosses a narrow shadow between two contour rays.
+        // Its inner transition has appreciable contrast but light continues beyond it.
+        LuminousAreaPoint clean = Measure(0);
+        LuminousAreaPoint shadowed = Measure(16);
+        Assert.InRange(shadowed.X, clean.X - 2, clean.X + 2);
+        Assert.InRange(shadowed.Y, clean.Y - 2, clean.Y + 2);
+
+        static LuminousAreaPoint Measure(int shadow)
+        {
+            const double a = 476, b = 448;
+            double diagonal = Math.Sqrt(a * a + b * b);
+            using SyntheticImage image = new(32, 1, (_, _) => true, (x, y, _) =>
+            {
+                double dx = x - 500, dy = y - 500;
+                double inset = a - Math.Sqrt(dx * dx + Math.Pow(dy * a / b, 2));
+                double light = Math.Clamp(inset * 2.5, 0, 180);
+                if (dx > 0 && Math.Abs(a * dy - b * dx) <= 1.7 * diagonal && inset is > 17 and < 30)
+                    light -= shadow * Math.Min(1, (inset - 17) / 10);
+                return light;
+            }, width: 1001, height: 1001);
+            return FovCalculator.DetectAndCalculate(image.Image, default, 9410, 74.2,
+                FovMeasurementMode.CurvedBoundary).Measurement.Boundary!.DiagonalPoints[2];
+        }
+    }
+
+    [Theory]
+    [InlineData(24, true)]
+    [InlineData(16, false)]
+    public void CurvedModeRequiresMeasuredEdgesAroundAnIsolatedDimRay(int edgeLight, bool resolved)
+    {
+        // A circle with a broad, quantized transition in its lower-right sector.
+        // A whole unresolved arc cannot be filled from neighboring rays.
+        using SyntheticImage image = new(8, 1, (_, _) => true, (x, y, _) =>
+        {
+            int dx = x - 1050, dy = y - 600;
+            double inset = 460 - Math.Sqrt(dx * dx + dy * dy);
+            double sector = dx >= 0 && dy >= 0 ? Math.Exp(-Math.Pow((Math.Atan2(dy, dx) - 0.5) / 0.12, 4)) : 0;
+            double amplitude = 1 - sector * (1 - edgeLight / 120.0) * (1 - Math.Clamp((inset - 42) / 390, 0, 1));
+            double profile = Math.Clamp(inset / (12 + 33 * sector), -1, 1);
+            return 1 + 60 * amplitude * (1 + Math.Sin(profile * Math.PI / 2));
+        }, width: 2101, height: 1201);
+
+        if (!resolved)
+        {
+            Assert.Throws<InvalidOperationException>(() => Measure());
+            return;
+        }
+
+        FovBoundaryGeometry boundary = Measure();
+        Assert.All(boundary.Contour, point =>
+        {
+            double radius = Math.Sqrt(Math.Pow(point.X - 1050, 2) + Math.Pow(point.Y - 600, 2));
+            Assert.InRange(radius, 440, 480);
+        });
+        Assert.InRange(boundary.Right.X - boundary.Left.X, 914, 926);
+        Assert.InRange(boundary.Bottom.Y - boundary.Top.Y, 914, 926);
+
+        FovBoundaryGeometry Measure() => FovCalculator.DetectAndCalculate(
+            image.Image, default, 9410, 74.2, FovMeasurementMode.CurvedBoundary).Measurement.Boundary!;
+    }
+
+    [Theory]
+    [InlineData(0.125, false)]
+    [InlineData(0.25, true)]
+    public void CurvedModeRejectsCompetingTransitionsWithinAnUnresolvedArc(double edgeRatio, bool resolved)
+    {
+        // The same 390 px circle has a long, dim lower-right arc. At the
+        // lower signal level quantization creates a false inner edge near 295 px.
+        using SyntheticImage image = new(8, 1, (_, _) => true, (x, y, _) =>
+        {
+            int dx = x - 2050, dy = y - 560;
+            if (Math.Abs(dx) > 560) return 3;
+            double inset = 390 - Math.Sqrt(dx * dx + dy * dy);
+            double sector = dx >= 0 && dy >= 0 ? Math.Exp(-Math.Pow((Math.Atan2(dy, dx) - Math.PI / 4) / 0.32, 4)) : 0;
+            double amplitude = 1 - (1 - edgeRatio) * sector * (1 - Math.Clamp((inset - 80) / 280, 0, 1));
+            double profile = Math.Clamp(inset / (15 + 75 * sector), -1, 1);
+            return 3 + 90 * amplitude * (0.5 + 0.5 * Math.Sin(profile * Math.PI / 2));
+        }, width: 4101, height: 1121);
+
+        if (!resolved)
+        {
+            Assert.Throws<InvalidOperationException>(() => Measure());
+            return;
+        }
+
+        LuminousAreaPoint point = Measure().DiagonalPoints[2];
+        double radius = Math.Sqrt(Math.Pow(point.X - 2050, 2) + Math.Pow(point.Y - 560, 2));
+        Assert.InRange(radius, 370, 410);
+
+        FovBoundaryGeometry Measure() => FovCalculator.DetectAndCalculate(
+            image.Image, default, 9410, 74.2, FovMeasurementMode.CurvedBoundary).Measurement.Boundary!;
+    }
+
+    [Fact]
     public void CurvedModeReportsLowContrastAndMeasuresTheVisibleEdge()
     {
         const int centerX = 328, centerY = 324, edgeRadius = 240;
@@ -776,6 +872,164 @@ public sealed class FovCalculationTests
     }
 
     [Fact]
+    public void CurvedModeKeepsTheSameWeakArcWhenAnOffGridRoiContainsTheField()
+    {
+        // The full frame uses a four-pixel seed grid. The ROI alone would use
+        // one pixel, and its origin is not aligned with the full-frame samples.
+        RoiRect roi = new(1131, 127, 940, 946);
+        using var image = CreateSoftField(roi);
+        using var isolated = CreateSoftField(roi, outside: 61000);
+        FovMeasurement full = Measure(image, default);
+        foreach (var source in new[] { image, isolated })
+        {
+            FovMeasurement actual = Measure(source, roi);
+            Assert.Equal(full with { Boundary = actual.Boundary, Corners = actual.Corners }, actual);
+            FovBoundaryGeometry expected = full.Boundary!;
+            FovBoundaryGeometry boundary = actual.Boundary!;
+            Assert.Equal(expected with { DiagonalPoints = boundary.DiagonalPoints, Contour = boundary.Contour }, boundary);
+            Assert.Equal(expected.DiagonalPoints, boundary.DiagonalPoints);
+            Assert.Equal(expected.Contour, boundary.Contour);
+        }
+        Assert.Throws<InvalidOperationException>(() => Measure(image, new RoiRect(1131, 127, 787, 946)));
+        // This cut is outside the dim seed but still four pixels inside the
+        // nominal radius. Clamping the outer sample can mimic a complete edge.
+        Assert.Throws<InvalidOperationException>(() => Measure(image, new RoiRect(1131, 127, 826, 946)));
+
+        static FovMeasurement Measure(SyntheticImage source, RoiRect region) =>
+            FovCalculator.DetectAndCalculate(source.Image, region, 9410, 74.2, FovMeasurementMode.CurvedBoundary).Measurement;
+    }
+
+    [Theory]
+    [InlineData("hole")]
+    [InlineData("slit")]
+    public void CurvedModePreservesDefectsResolvedOnlyByTheFinerRoiGrid(string defect)
+    {
+        RoiRect roi = new(1131, 127, 940, 946);
+        using var image = CreateSoftField(roi, defect);
+        Assert.Throws<InvalidOperationException>(() =>
+            FovCalculator.DetectAndCalculate(image.Image, roi, 9410, 74.2, FovMeasurementMode.CurvedBoundary));
+    }
+
+    [Fact]
+    public void CurvedModeRejectsACutWhileTheDimArcIsStillFalling()
+    {
+        RoiRect complete = new(1131, 127, 940, 946);
+        using var image = CreateSoftField(complete, arcSpread: 10);
+        FovMeasurement Measure(RoiRect roi) =>
+            FovCalculator.DetectAndCalculate(image.Image, roi, 9410, 74.2, FovMeasurementMode.CurvedBoundary).Measurement;
+        Assert.InRange(Measure(complete).Boundary!.Right.X, 1955, 1974);
+        // The bright centre is intact. The last available column is at
+        // x = 1958, two pixels short of the nominal transition midpoint.
+        Assert.Throws<InvalidOperationException>(() => Measure(new RoiRect(1131, 127, 828, 946)));
+    }
+
+    [Fact]
+    public void CurvedModePropagatesNonFiniteSamplesFoundOnlyOnTheAlignedGrid()
+    {
+        // The ROI seed step is three. (540, 64) is sampled only on the
+        // image-aligned grid, whose step is four.
+        RoiRect roi = new(511, 32, 2052, 289);
+        using SyntheticImage image = new(32, 1, (_, _) => true, (x, y, _) =>
+        {
+            if (x == 540 && y == 64) return double.NaN;
+            double r = Math.Sqrt(Math.Pow((x - 1550) / 3d, 2) + Math.Pow(y - 180, 2));
+            return 0.5 + 0.5 * Math.Sin(Math.Clamp((100 - r) / 20, -1, 1) * Math.PI / 2);
+        }, width: 3180, height: 350);
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            FovCalculator.DetectAndCalculate(image.Image, roi, 9410, 74.2, FovMeasurementMode.CurvedBoundary));
+        Assert.Contains("非有限", error.Message);
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(16)]
+    public void CurvedModeSeparatesASlopingBackgroundFromAClippedField(int depth)
+    {
+        using SyntheticImage image = new(depth, 1, (_, _) => true, (x, y, _) =>
+        {
+            double r = Math.Pow((x - 341) / 270d, 2) + Math.Pow((y - 248) / 156d, 2);
+            double value = 1200 + x * 0.58 + y * 0.29 + (r <= 1 ? 44000 : 0);
+            return depth == 8 ? value / 256 : value;
+        }, width: 700, height: 520);
+        FovBoundaryGeometry boundary = FovCalculator.DetectAndCalculate(image.Image, new RoiRect(61, 37, 554, 421),
+            9410, 74.2, FovMeasurementMode.CurvedBoundary).Measurement.Boundary!;
+        Assert.InRange(boundary.Left.X, 70, 72);
+        Assert.InRange(boundary.Right.X, 610, 612);
+        Assert.Throws<InvalidOperationException>(() => FovCalculator.DetectAndCalculate(image.Image,
+            new RoiRect(112, 37, 503, 421), 9410, 74.2, FovMeasurementMode.CurvedBoundary));
+    }
+
+    [Fact]
+    public void CurvedModeDoesNotMistakeClippedDimLightAroundABrightCoreForBackground()
+    {
+        // On the right the outer rim is lit, yet its absolute intensity
+        // overlaps the dark class at the opposite side of the image.
+        using SyntheticImage image = new(16, 1, (_, _) => true, (x, y, _) =>
+        {
+            double u = (x - 480) / 372.48, v = (y - 320) / 217.6;
+            bool rim = Math.Pow(u / 1.17, 2) + Math.Pow(v / 1.06, 2) <= 1;
+            return 3100 - (x - 480) * 0.75 + (y - 320) * 0.3 + (u * u + v * v <= 1 ? 44000 : 0) + (rim ? 850 : 0);
+        }, width: 960, height: 640);
+        Assert.Throws<InvalidOperationException>(() => FovCalculator.DetectAndCalculate(image.Image,
+            new RoiRect(31, 27, 860, 582), 9410, 74.2, FovMeasurementMode.CurvedBoundary));
+    }
+
+    [Fact]
+    public void CurvedModeKeepsSharpPincushionTipsNearTheirMeasuredExtents()
+    {
+        using SyntheticImage image = new(8, 1, (x, y) =>
+        {
+            double u = Math.Abs(x - 1170) / 910d, v = Math.Abs(y - 800) / 575d;
+            return u <= 1 && v <= 1 && u <= 0.84 + 0.16 * v * v && v <= 0.84 + 0.16 * u * u;
+        }, width: 2345, height: 1604);
+        var boundary = FovCalculator.DetectAndCalculate(image.Image, default, 9410, 74.2,
+            FovMeasurementMode.CurvedBoundary).Measurement.Boundary!;
+        Assert.InRange(boundary.Contour.Min(p => p.X), 257, 263);
+        Assert.InRange(boundary.Contour.Max(p => p.X), 2077, 2083);
+        Assert.InRange(boundary.Contour.Min(p => p.Y), 222, 228);
+        Assert.InRange(boundary.Contour.Max(p => p.Y), 1372, 1378);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CurvedModeDistinguishesAGrazingTipFromARealGap(bool slit)
+    {
+        // At this aspect ratio a diagonal ray briefly leaves the six-pixel
+        // seed contour, even on a continuously lit tip.
+        using SyntheticImage image = new(8, 1, (x, y) =>
+        {
+            if (slit && x <= 2655 && Math.Abs(y - 805) < 21) return false;
+            double u = Math.Abs(x - 2615) / 2094d, v = Math.Abs(y - 980) / 774d;
+            return u <= 1 && v <= 1 && u <= 0.86 + 0.14 * v * v && v <= 0.86 + 0.14 * u * u;
+        }, width: 5241, height: 2001);
+        FovCalculationResult Measure() => FovCalculator.DetectAndCalculate(image.Image, new RoiRect(51, 53, 5148, 1907),
+            9410, 74.2, FovMeasurementMode.CurvedBoundary);
+        if (slit)
+        {
+            Assert.Throws<InvalidOperationException>(Measure);
+            return;
+        }
+        var points = Measure().Measurement.Boundary!.DiagonalPoints;
+        Assert.InRange(points[0].X, 517, 525);
+        Assert.InRange(points[0].Y, 202, 210);
+        Assert.InRange(points[2].X, 4705, 4713);
+        Assert.InRange(points[2].Y, 1750, 1758);
+    }
+
+    [Fact]
+    public void CurvedModeRejectsADeepSlotBetweenRegularRays()
+    {
+        // At 0.5 degrees the ray stays in the slot. At 1 degree it
+        // misses the slot. In between it crosses dark pixels then light.
+        using SyntheticImage image = new(8, 1, (x, y) => Math.Abs(x - 1000) < 800 && Math.Abs(y - 500) < 380
+            && !(x > 1500 && Math.Abs(y - 500) < 8), width: 2000, height: 1000);
+        var error = Assert.Throws<InvalidOperationException>(() => FovCalculator.DetectAndCalculate(image.Image, default,
+            9410, 74.2, FovMeasurementMode.CurvedBoundary));
+        Assert.Contains("多段", error.Message);
+    }
+
+    [Fact]
     public void SeedMedianMatchesSortedWindowsIncludingSimdTails()
     {
         // Cover every tail length on the SIMD width of the current machine.
@@ -948,6 +1202,22 @@ public sealed class FovCalculationTests
         Assert.Throws<ArgumentOutOfRangeException>(() => FovCalculator.DetectAndCalculate(default, default, 9410, 74.2, mode: (FovMeasurementMode)99));
     }
 
+    private static SyntheticImage CreateSoftField(RoiRect roi, string? defect = null, int outside = 1200, int arcSpread = 20) =>
+        new(16, 1, (_, _) => true, (x, y, _) =>
+        {
+            if (x < roi.X || x >= roi.X + roi.Width || y < roi.Y || y >= roi.Y + roi.Height) return outside;
+            int dx = x - 1600, dy = y - 600;
+            if (defect == "hole" && (dx + 93) * (dx + 93) + (dy + 93) * (dy + 93) <= 25) return 1200;
+            if (defect == "slit" && dx <= 54 && Math.Abs(dy - 57) <= 4) return 1200;
+
+            // The right-hand arc fades more slowly than the rest of the circle.
+            double inset = 360 - Math.Sqrt(dx * dx + dy * dy);
+            double arc = Math.Exp(-Math.Pow(Math.Sin(Math.Atan2(dy, dx) / 2) / 0.18, 4));
+            double amplitude = 1 - 0.75 * arc * (1 - Math.Clamp((inset - 100) / 230, 0, 1));
+            double profile = Math.Clamp(inset / (1.5 * (9 + arcSpread * arc)), -1, 1);
+            return 1200 + 50000 * amplitude * (0.5 + 0.5 * Math.Sin(profile * Math.PI / 2));
+        }, width: 3201, height: 1200);
+
     private static SyntheticImage CreateShadowedCircularField(int shadowHalfHeight) => new(32, 1, (_, _) => true, (x, y, _) =>
     {
         int dx = x - 328;
@@ -978,8 +1248,8 @@ public sealed class FovCalculationTests
                         bool bright = inside(x, y);
                         double value = pixelValue?.Invoke(x, y, c) ?? (depth == 16 ? bright ? 40000 : 1000 : bright ? 200 : 10);
                         if (depth == 8) pixels[offset] = (byte)value;
-                        else if (depth == 16) BitConverter.GetBytes((ushort)value).CopyTo(pixels, offset);
-                        else BitConverter.GetBytes((float)value).CopyTo(pixels, offset);
+                        else if (depth == 16) BitConverter.TryWriteBytes(pixels.AsSpan(offset), (ushort)value);
+                        else BitConverter.TryWriteBytes(pixels.AsSpan(offset), (float)value);
                     }
             Image = new HImage { rows = height, cols = width, channels = channels, depth = depth, stride = stride, pData = Marshal.AllocCoTaskMem(length) };
             Marshal.Copy(pixels, 0, Image.pData, length);

@@ -25,9 +25,12 @@ namespace ColorVision.Core
         private const int SeedBackground = -2;
         private const int ContourSamples = 720;
         private const double RayAngleStep = 2 * Math.PI / ContourSamples;
+        private const string MissingEdgeMessage = "曲边发光区存在缺失、裁切或低对比边界。";
+        private const string InterruptedArcMessage = "曲边模式要求连续填充图案，当前轮廓含孔洞或同一方向的多段边界。";
         // A weak candidate may need a second look at its position.
         private const double WeakEdgeContrast = 0.25;
         private const double NeighborContrastFraction = 0.8;
+        private const double TerminalDropFraction = 0.8;
 
         [Flags]
         private enum ImageEdge
@@ -39,42 +42,81 @@ namespace ColorVision.Core
             Bottom = 8
         }
 
-        private readonly record struct RayBoundary(LuminousAreaPoint Point, double Radius, double Contrast, ImageEdge FrameEdges, bool OuterSampleIsLit)
+        private enum RayKind { Standard, Contour, Tip }
+
+        private readonly record struct RayBoundary(LuminousAreaPoint Point, double Radius, double Contrast,
+            ImageEdge FrameEdges, bool OuterSampleIsLit, bool NeedsSupport = false)
         {
             public bool IsWeak => FrameEdges == ImageEdge.None && Contrast < WeakEdgeContrast;
+            public bool HasIndependentExterior => FrameEdges == ImageEdge.None && !NeedsSupport && !IsWeak && !OuterSampleIsLit;
         }
 
         private readonly record struct EdgeSearch(double Start, double End, double MinimumContrast, bool RequireExterior = false);
 
-        internal static (LuminousAreaDetectionResult Detection, FovBoundaryGeometry Geometry) Detect(HImage image, RoiRect roi)
+        private sealed class SeedGrid : IDisposable
         {
-            ImageReader reader = new(image, roi);
-            int step = Math.Max(1, (int)Math.Ceiling(Math.Max(reader.Width, reader.Height) / (double)MaximumSeedDimension));
-            int width = (reader.Width - 1) / step + 1;
-            int height = (reader.Height - 1) / step + 1;
-            int length = checked(width * height);
-            int workers = image.depth == 32 ? 1 : Math.Min(MaximumWorkers, Environment.ProcessorCount);
-            int seedWorkers = Math.Min(workers, (length - 1) / SeedCellsPerWorker + 1);
-            var values = ArrayPool<double>.Shared.Rent(length);
-            int[]? labels = null;
-            try
+            public ImageReader Source { get; }
+            public int Step { get; }
+            public int Width { get; }
+            public int Height { get; }
+            public int BackgroundWeight { get; }
+            public bool IsImageAligned => BackgroundWeight > 0;
+            public double[] Values { get; }
+            public int[] Labels { get; }
+
+            public SeedGrid(ImageReader source, int step, int backgroundWeight = 0)
             {
-                reader.ReadSeedGrid(step, width, height, seedWorkers, values);
-                labels = ArrayPool<int>.Shared.Rent(length);
-                return Measure(image, reader, width, height, step, workers, values, labels);
+                Source = source;
+                Step = step;
+                Width = DivideRoundUp(source.Width, step);
+                Height = DivideRoundUp(source.Height, step);
+                BackgroundWeight = backgroundWeight;
+                int length = checked(Width * Height);
+                Values = ArrayPool<double>.Shared.Rent(length);
+                Labels = ArrayPool<int>.Shared.Rent(length);
             }
-            finally
+
+            public void Read(int workers)
             {
-                if (labels != null) ArrayPool<int>.Shared.Return(labels);
-                ArrayPool<double>.Shared.Return(values);
+                int seedWorkers = Math.Min(workers, DivideRoundUp(Width * Height, SeedCellsPerWorker));
+                Source.ReadSeedGrid(Step, Width, Height, seedWorkers, Values);
+            }
+
+            // Round before subtracting the grid offset. Half-step ties must
+            // select the same (even) cell as the full image.
+            public int Cell(double coordinate, int origin) => IsImageAligned
+                ? (int)Math.Round(coordinate / Step) - origin / Step
+                : (int)Math.Round((coordinate - origin) / Step);
+
+            public void Dispose()
+            {
+                ArrayPool<int>.Shared.Return(Labels);
+                ArrayPool<double>.Shared.Return(Values);
             }
         }
 
-        private static (LuminousAreaDetectionResult Detection, FovBoundaryGeometry Geometry) Measure(
-            HImage image, ImageReader reader, int width, int height, int step, int workers, double[] values, int[] labels)
+        private static int DivideRoundUp(int length, int step) => (length - 1) / step + 1;
+
+        private static int SeedStep(int width, int height) => DivideRoundUp(Math.Max(width, height), MaximumSeedDimension);
+
+        internal static (LuminousAreaDetectionResult Detection, FovBoundaryGeometry Geometry) Detect(HImage image, RoiRect roi)
         {
+            ImageReader reader = new(image, roi);
+            int workers = image.depth == 32 ? 1 : Math.Min(MaximumWorkers, Environment.ProcessorCount);
+            using SeedGrid seeds = new(reader, SeedStep(reader.Width, reader.Height));
+            seeds.Read(workers);
+            return Measure(image, reader, seeds, workers);
+        }
+
+        private static (LuminousAreaDetectionResult Detection, FovBoundaryGeometry Geometry) Measure(
+            HImage image, ImageReader reader, SeedGrid seeds, int workers)
+        {
+            int width = seeds.Width, height = seeds.Height, step = seeds.Step;
+            double[] values = seeds.Values;
+            int[] labels = seeds.Labels;
             double smoothing = Math.Max(1, step / 2d);
             double plateauDistance = 2 * step + 2 * smoothing;
+            double seedMargin = 4 * step;
             int length = width * height;
             ReadOnlySpan<double> grid = values.AsSpan(0, length);
             var (minimum, maximum) = FindRange(grid);
@@ -83,10 +125,22 @@ namespace ColorVision.Core
             double minimumDrop = signalRange * 0.01;
             double scoreTolerance = signalRange * 1e-10;
             double contrastFloor = signalRange * 1e-6;
-            double brightThreshold = FindOtsuThreshold(grid, minimum, maximum);
-            double threshold = FindSeedThreshold(grid, minimum, brightThreshold);
+            double brightThreshold = FindOtsuThreshold(grid, minimum, maximum, seeds.BackgroundWeight);
+            double threshold = FindSeedThreshold(grid, minimum, brightThreshold, seeds.BackgroundWeight);
+            bool isRoi = reader.Width != image.cols || reader.Height != image.rows;
+            bool slopedBackground = isRoi && !seeds.IsImageAligned
+                && brightThreshold - minimum < signalRange * 0.1
+                && TryLabelSlopingBackground(grid, labels, width, signalRange, brightThreshold, image.depth);
+            if (!slopedBackground)
+            {
+                for (int i = 0; i < length; i++)
+                    labels[i] = grid[i] > threshold ? 0 : SeedBackground;
+            }
+            // A split in the first histogram bin indicates a near-binary
+            // border. Only its tip probes need a tighter spatial median.
+            bool sharp = step > 1 && brightThreshold - minimum <= signalRange / 255;
             var pending = new Stack<SeedRun>(width);
-            var (largestLabel, largestArea, componentCount) = LabelSeedComponents(grid, threshold, labels, width, pending);
+            var (largestLabel, largestArea, componentCount) = LabelSeedComponents(labels, length, width, pending);
             if (largestArea < 16) throw new InvalidOperationException("未找到完整的曲边发光区。");
 
             LuminousAreaPoint[] corners = new LuminousAreaPoint[4];
@@ -115,8 +169,8 @@ namespace ColorVision.Core
                 if ((seedEdges & ~imageEdges) != ImageEdge.None)
                     throw new InvalidOperationException("曲边发光区接触图像或搜索区域边缘，无法确认完整边界。");
                 touchedEdges |= seedEdges;
-                LuminousAreaPoint leftPoint = new(reader.X + first * step, reader.Y + y * step);
-                LuminousAreaPoint rightPoint = new(reader.X + last * step, leftPoint.Y);
+                LuminousAreaPoint leftPoint = new(seeds.Source.X + first * step, seeds.Source.Y + y * step);
+                LuminousAreaPoint rightPoint = new(seeds.Source.X + last * step, leftPoint.Y);
                 minX = Math.Min(minX, leftPoint.X); maxX = Math.Max(maxX, rightPoint.X);
                 minY = Math.Min(minY, leftPoint.Y); maxY = Math.Max(maxY, leftPoint.Y);
                 for (int corner = 0; corner < 4; corner++)
@@ -131,27 +185,66 @@ namespace ColorVision.Core
             LuminousAreaPoint center = new((minX + maxX) / 2, (minY + maxY) / 2);
             if (ComponentIndex(center) < 0) throw new InvalidOperationException("曲边模式要求中心位于连续、填充的发光区内。");
 
-            ImageEdge usedImageEdges = ImageEdge.None;
-            int recoveredRays = 0;
-            int skippedExtremumProbes = 0;
             Dictionary<double, double> raySamples = new();
-            List<LuminousAreaPoint> contour = new(ContourSamples + 4);
-            var initialContour = new RayBoundary[ContourSamples];
-            var measuredContrasts = new double?[ContourSamples];
             var caches = new Dictionary<double, double>[workers];
             caches[0] = raySamples;
             for (int i = 1; i < workers; i++) caches[i] = new();
+
+            // Validate the fine grid before any change of scale. A narrow slit
+            // open to the outside is not a hole and can vanish on a coarse grid.
+            if (isRoi && !seeds.IsImageAligned && !slopedBackground && componentCount == 1
+                && GetAlignedGrid(image, reader, grid, threshold, brightThreshold, step, maxX - minX, maxY - minY) is SeedGrid aligned)
+            {
+                using (aligned)
+                {
+                    MeasureBatch(ContourSamples, (sample, _) => TraceSeed(center, 2 * Math.PI * sample / ContourSamples));
+                    // Invalid input (including non-finite float samples) must
+                    // propagate even if the original grid missed that pixel.
+                    aligned.Read(workers);
+                    try
+                    {
+                        return Measure(image, reader, aligned, workers);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // A tight ROI may not leave a background cell on the
+                        // coarser grid. The original ROI must then pass every check.
+                    }
+                }
+            }
+
+            ImageEdge usedImageEdges = ImageEdge.None;
+            int recoveredRays = 0;
+            int skippedExtremumProbes = 0;
+            List<LuminousAreaPoint> contour = new(ContourSamples + 4);
+            var initialContour = new RayBoundary[ContourSamples];
+            var measuredContrasts = new double?[ContourSamples];
             MeasureBatch(ContourSamples, (sample, cache) =>
-                initialContour[sample] = FindBoundary(center, 2 * Math.PI * sample / ContourSamples, cache));
+                initialContour[sample] = LocateBoundary(center, 2 * Math.PI * sample / ContourSamples, cache, kind: RayKind.Contour)
+                    ?? throw new InvalidOperationException(MissingEdgeMessage));
             for (int sample = 0; sample < ContourSamples; sample++)
             {
                 RayBoundary boundary = initialContour[sample];
-                if (boundary.IsWeak)
+                RayBoundary previous = initialContour[(sample + ContourSamples - 1) % ContourSamples];
+                RayBoundary next = initialContour[(sample + 1) % ContourSamples];
+                if (boundary.NeedsSupport)
                 {
-                    int previous = (sample + ContourSamples - 1) % ContourSamples;
-                    int next = (sample + 1) % ContourSamples;
-                    boundary = RecoverWeakBoundary(center, 2 * Math.PI * sample / ContourSamples,
-                        boundary, initialContour[previous], initialContour[next]);
+                    // Never bridge adjacent misses or borrow a frame closure.
+                    // All three independently measured positions must agree.
+                    double first = Math.Min(previous.Radius, next.Radius), last = Math.Max(previous.Radius, next.Radius);
+                    if (!previous.HasIndependentExterior || !next.HasIndependentExterior
+                        || Math.Max(last, boundary.Radius) - Math.Min(first, boundary.Radius) > 2 * step)
+                        throw new InvalidOperationException(MissingEdgeMessage);
+                    recoveredRays++;
+                }
+                if (boundary.IsWeak)
+                    boundary = RecoverWeakBoundary(center, 2 * Math.PI * sample / ContourSamples, boundary, previous, next);
+                if (sharp && componentCount == 1)
+                    ValidateSharpArc(sample, boundary, next);
+                if (boundary.OuterSampleIsLit && boundary.Radius * RayAngleStep < step)
+                {
+                    CheckUnresolvedArc(sample, boundary, previous);
+                    CheckUnresolvedArc(sample, boundary, next);
                 }
                 if (boundary.FrameEdges == ImageEdge.None) measuredContrasts[sample] = boundary.Contrast;
                 contour.Add(RecordBoundary(boundary));
@@ -168,7 +261,7 @@ namespace ColorVision.Core
                 double searchAngle = Math.Atan2(2 * step, radius);
                 LuminousAreaPoint best = contour.MaxBy(point => Support(point, corner));
                 MeasureBatch(probes.Length, (index, cache) =>
-                    probes[index] = LocateBoundary(center, angle + searchAngle * (index - 8) / 8, cache));
+                    probes[index] = LocateBoundary(center, angle + searchAngle * (index - 8) / 8, cache, kind: sharp ? RayKind.Tip : RayKind.Standard));
                 foreach (RayBoundary? probe in probes)
                 {
                     // A probe only refines an extremum already supported by
@@ -181,7 +274,7 @@ namespace ColorVision.Core
                     }
                     if (Support(measured.Point, corner) > Support(best, corner)) best = measured.Point;
                 }
-                best = MeasureBoundary(center, Math.Atan2(best.Y - center.Y, best.X - center.X));
+                best = RecordBoundary(MeasureBoundary(center, Math.Atan2(best.Y - center.Y, best.X - center.X), sharp));
                 corners[corner] = best;
                 contour.Add(best);
             }
@@ -194,17 +287,20 @@ namespace ColorVision.Core
             FovBoundaryGeometry geometry = new()
             {
                 Center = center,
-                Left = MeasureBoundary(center, Math.PI),
-                Right = MeasureBoundary(center, 0),
-                Top = MeasureBoundary(center, -Math.PI / 2),
-                Bottom = MeasureBoundary(center, Math.PI / 2),
-                DiagonalPoints = [MeasureBoundary(center, diagonalAngle - Math.PI), MeasureBoundary(center, -diagonalAngle),
-                    MeasureBoundary(center, diagonalAngle), MeasureBoundary(center, Math.PI - diagonalAngle)],
+                Left = MeasureEndpoint(Math.PI),
+                Right = MeasureEndpoint(0),
+                Top = MeasureEndpoint(-Math.PI / 2),
+                Bottom = MeasureEndpoint(Math.PI / 2),
+                DiagonalPoints = [MeasureEndpoint(diagonalAngle - Math.PI, sharp), MeasureEndpoint(-diagonalAngle, sharp),
+                    MeasureEndpoint(diagonalAngle, sharp), MeasureEndpoint(Math.PI - diagonalAngle, sharp)],
                 Contour = contour.OrderBy(point => Math.Atan2(point.Y - center.Y, point.X - center.X)).ToArray()
             };
             double confidence = CalculateContourConfidence(measuredContrasts)
                 ?? throw new InvalidOperationException("曲边发光区没有可定位的明暗边界。");
             string diagnostic = $"SeedStep={step}; Seed=NoiseBoundedOtsu; Sampling=SpatialMedian; ContourSamples={contour.Count}; Edge=ContrastSupportedLocalGradient; Center=ContourBounds; Axes=ImageXY; Confidence=WeakestSupportedArc.";
+            if (seeds.IsImageAligned) diagnostic += " SeedGrid=ImageAligned.";
+            if (slopedBackground) diagnostic += " SeedBackground=Sloped.";
+            if (sharp) diagnostic += " TipSpacing=1.";
             if (usedImageEdges != ImageEdge.None) diagnostic += $" FrameEdges={usedImageEdges}.";
             if (recoveredRays > 0) diagnostic += $" NeighborRecoveredRays={recoveredRays}.";
             if (skippedExtremumProbes > 0) diagnostic += $" SkippedExtremumProbes={skippedExtremumProbes}.";
@@ -213,8 +309,8 @@ namespace ColorVision.Core
 
             int ComponentIndex(LuminousAreaPoint point)
             {
-                int x = (int)Math.Round((point.X - reader.X) / step);
-                int y = (int)Math.Round((point.Y - reader.Y) / step);
+                int x = seeds.Cell(point.X, seeds.Source.X);
+                int y = seeds.Cell(point.Y, seeds.Source.Y);
                 // The last sample can be up to one seed spacing from the image edge.
                 if (x == width && (touchedEdges & ImageEdge.Right) != ImageEdge.None) x = width - 1;
                 if (y == height && (touchedEdges & ImageEdge.Bottom) != ImageEdge.None) y = height - 1;
@@ -256,9 +352,10 @@ namespace ColorVision.Core
                     if (error != null) ExceptionDispatchInfo.Throw(error);
             }
 
-            LuminousAreaPoint MeasureBoundary(LuminousAreaPoint origin, double angle)
+            RayBoundary MeasureBoundary(LuminousAreaPoint origin, double angle, bool refineTip = false)
             {
-                RayBoundary boundary = FindBoundary(origin, angle, raySamples);
+                RayBoundary? tip = refineTip ? LocateBoundary(origin, angle, raySamples, kind: RayKind.Tip) : null;
+                RayBoundary boundary = tip ?? FindBoundary(origin, angle, raySamples);
                 if (boundary.IsWeak)
                 {
                     // Supplemental rays guide this measurement. They must not
@@ -273,7 +370,45 @@ namespace ColorVision.Core
                     {
                     }
                 }
+                return boundary;
+            }
+
+            LuminousAreaPoint MeasureEndpoint(double angle, bool refineTip = false)
+            {
+                RayBoundary boundary = MeasureBoundary(center, angle, refineTip);
+                if (boundary.OuterSampleIsLit && GetExteriorSearch(angle, boundary) is EdgeSearch search
+                    && LocateBoundary(center, angle, raySamples, search) is RayBoundary outer)
+                {
+                    recoveredRays++;
+                    boundary = outer;
+                }
                 return RecordBoundary(boundary);
+            }
+
+            EdgeSearch? GetExteriorSearch(double angle, RayBoundary boundary)
+            {
+                // The final bounding-box center can differ from the seed center.
+                // Project the two measured contour samples straddling the line
+                // into this new frame. Use them only to bracket a second search.
+                double dx = Math.Cos(angle), dy = Math.Sin(angle);
+                double start = boundary.Radius + 2 * plateauDistance;
+                for (int i = 0; i < ContourSamples; i++)
+                {
+                    int next = (i + 1) % ContourSamples;
+                    LuminousAreaPoint a = contour[i], b = contour[next];
+                    if (Side(a) > 0 || Side(b) <= 0) continue;
+                    double r1 = Along(a), r2 = Along(b);
+                    if (r1 < start || r2 < start || Math.Abs(r1 - r2) > seedMargin
+                        || measuredContrasts[i] is not >= WeakEdgeContrast || measuredContrasts[next] is not >= WeakEdgeContrast)
+                        continue;
+                    double minimumContrast = Math.Max(WeakEdgeContrast, boundary.Contrast);
+                    return new EdgeSearch(Math.Max(start, Math.Ceiling(Math.Min(r1, r2) - 2 * step)),
+                        Math.Floor(Math.Max(r1, r2) + 2 * step), minimumContrast, RequireExterior: true);
+                }
+                return null;
+
+                double Side(LuminousAreaPoint p) => (p.Y - center.Y) * dx - (p.X - center.X) * dy;
+                double Along(LuminousAreaPoint p) => (p.X - center.X) * dx + (p.Y - center.Y) * dy;
             }
 
             RayBoundary RecoverWeakBoundary(LuminousAreaPoint origin, double angle, RayBoundary boundary,
@@ -306,11 +441,53 @@ namespace ColorVision.Core
             }
 
             RayBoundary FindBoundary(LuminousAreaPoint origin, double angle, Dictionary<double, double> samples) =>
-                LocateBoundary(origin, angle, samples) ?? throw new InvalidOperationException("曲边发光区存在缺失、裁切或低对比边界。");
+                LocateBoundary(origin, angle, samples) ?? throw new InvalidOperationException(MissingEdgeMessage);
 
-            RayBoundary? LocateBoundary(LuminousAreaPoint origin, double angle, Dictionary<double, double> samples, EdgeSearch? search = null)
+            void CheckUnresolvedArc(int sample, RayBoundary boundary, RayBoundary neighbor)
             {
-                samples.Clear();
+                // These rays are less than one sample spacing apart, yet the
+                // two edge windows do not overlap. If the seed and the actual
+                // pixels are both still lit halfway across the gap, the inner
+                // peak cannot establish an indentation in this dim arc.
+                if (neighbor.FrameEdges != ImageEdge.None || neighbor.Radius - boundary.Radius <= 2 * seedMargin)
+                    return;
+                double middle = (boundary.Radius + neighbor.Radius) / 2;
+                double angle = RayAngleStep * sample;
+                double x = center.X + middle * Math.Cos(angle), y = center.Y + middle * Math.Sin(angle);
+                if (ComponentIndex(new(x, y)) >= 0 && reader.SampleRobust(x, y, step) > threshold)
+                    throw new InvalidOperationException(MissingEdgeMessage);
+            }
+
+            void ValidateSharpArc(int sample, RayBoundary first, RayBoundary second)
+            {
+                // A deep slot can re-enter the field entirely between two
+                // regular rays. Check only disjoint search intervals. Require
+                // sustained dark then lit runs, not an isolated dark pixel.
+                if (first.FrameEdges != ImageEdge.None || second.FrameEdges != ImageEdge.None
+                    || Math.Abs(first.Radius - second.Radius) <= 2 * seedMargin) return;
+                double start = Math.Min(first.Radius, second.Radius) + step;
+                double end = Math.Max(first.Radius, second.Radius) - step;
+                const int subdivisions = 4;
+                for (int probe = 0; probe <= subdivisions; probe++)
+                {
+                    double angle = RayAngleStep * (sample + probe / (double)subdivisions);
+                    double dx = Math.Cos(angle), dy = Math.Sin(angle);
+                    int dark = 0, lit = 0;
+                    for (double t = start; t <= end; t += step)
+                    {
+                        double value = reader.SampleRobust(center.X + dx * t, center.Y + dy * t, 1);
+                        if (dark < 3)
+                            dark = value <= threshold ? dark + 1 : 0;
+                        else
+                            lit = value > minimum + minimumDrop ? lit + 1 : 0;
+                        if (lit >= 3) throw new InvalidOperationException(InterruptedArcMessage);
+                    }
+                }
+            }
+
+            (double Dx, double Dy, double Limit, ImageEdge LimitEdges, double Radius, double InnerRadius) TraceSeed(
+                LuminousAreaPoint origin, double angle)
+            {
                 double dx = Math.Cos(angle);
                 double dy = Math.Sin(angle);
                 double limitX = dx > 0 ? (right - origin.X) / dx
@@ -324,7 +501,6 @@ namespace ColorVision.Core
                 bool canEndAtImageEdge = (limitEdges & touchedEdges) == limitEdges;
                 double radius = 0;
                 double innerRadius = double.NaN;
-                double seedMargin = 4 * step;
                 while (true)
                 {
                     LuminousAreaPoint point = new(origin.X + dx * radius, origin.Y + dy * radius);
@@ -342,11 +518,34 @@ namespace ColorVision.Core
                 {
                     LuminousAreaPoint point = new(origin.X + dx * r, origin.Y + dy * r);
                     if (point.X < reader.X || point.Y < reader.Y || point.X >= reader.X + reader.Width || point.Y >= reader.Y + reader.Height) break;
-                    // Near a grazing edge, the nearest seed cell can still be lit while the ray is in background.
-                    if (ComponentIndex(point) >= 0
-                        && (r - radius > seedMargin || reader.SampleRobust(point.X, point.Y, 1) > threshold))
-                        throw new InvalidOperationException("曲边模式要求连续填充图案，当前轮廓含孔洞或同一方向的多段边界。");
+                    if (ComponentIndex(point) < 0) continue;
+                    if (r - radius <= seedMargin)
+                    {
+                        // Near a grazing edge, the nearest cell can still be lit
+                        // while the ray is in background. At a sharp tip the
+                        // converse also happens: a coarse cell can cut a lit ray.
+                        double reentry = reader.SampleRobust(point.X, point.Y, 1);
+                        if (reentry <= (sharp ? minimum + minimumDrop : threshold)) continue;
+                        if (sharp && !HasDarkGap(origin, dx, dy, radius, r)) continue;
+                    }
+                    throw new InvalidOperationException(InterruptedArcMessage);
                 }
+                return (dx, dy, limit, limitEdges, radius, innerRadius);
+            }
+
+            bool HasDarkGap(LuminousAreaPoint origin, double dx, double dy, double start, double end)
+            {
+                for (double t = start; t < end; t++)
+                    if (!(reader.SampleRobust(origin.X + dx * t, origin.Y + dy * t, 1) > threshold)) return true;
+                return false;
+            }
+
+            RayBoundary? LocateBoundary(LuminousAreaPoint origin, double angle, Dictionary<double, double> samples,
+                EdgeSearch? search = null, RayKind kind = RayKind.Standard)
+            {
+                samples.Clear();
+                var (dx, dy, limit, limitEdges, radius, innerRadius) = TraceSeed(origin, angle);
+                bool canEndAtImageEdge = (limitEdges & touchedEdges) == limitEdges;
                 // Confirm brightness at the actual image edge, including non-grid pixels.
                 // A dark opening in the edge must use its measured light-to-dark transition.
                 if (canEndAtImageEdge && limit - radius <= step && At(limit) > threshold)
@@ -368,31 +567,61 @@ namespace ColorVision.Core
                     start = Math.Max(start, guided.Start);
                     end = Math.Min(end, guided.End);
                 }
-                double bestScore = double.NegativeInfinity;
-                double bestDrop = double.NegativeInfinity;
-                double bestRadius = 0;
-                int ties = 0;
+                double bestDrop, bestRadius = 0;
                 double coarseStep = Math.Max(1, step / 2d);
                 Search(start, end, coarseStep);
                 if (!double.IsFinite(bestDrop)) return null;
                 double refinementStart = Math.Max(start, bestRadius - coarseStep);
                 double refinementEnd = Math.Min(end, bestRadius + coarseStep);
-                bestScore = double.NegativeInfinity;
-                bestDrop = double.NegativeInfinity;
-                ties = 0;
                 Search(refinementStart, refinementEnd, 1);
+
+                // A high-contrast peak can have too little absolute drop.
+                // Check the nearby skipped pixels against the same drop floor
+                // and require measured exterior plus two regular neighbors.
+                bool needsSupport = kind == RayKind.Contour && coarseStep > 1 && bestDrop > 0 && bestDrop <= minimumDrop;
+                if (needsSupport)
+                {
+                    double localStart = Math.Max(start, bestRadius - seedMargin);
+                    double localEnd = Math.Min(end, bestRadius + seedMargin);
+                    search = new EdgeSearch(localStart, localEnd, WeakEdgeContrast, RequireExterior: true);
+                    Search(localStart, localEnd, 1);
+                }
                 double inside = At(bestRadius - plateauDistance);
                 double outside = At(bestRadius + plateauDistance);
                 if (!double.IsFinite(bestDrop) || bestDrop <= minimumDrop || !double.IsFinite(inside) || !double.IsFinite(outside))
                 {
                     return null;
                 }
+                if ((limitEdges & ~imageEdges) != ImageEdge.None)
+                {
+                    // Clamping the outer sample can create an apparent peak
+                    // inside a cut. Require one full search increment beyond
+                    // the exterior plateau before accepting a change of scale.
+                    double margin = limit - bestRadius;
+                    if (seeds.IsImageAligned && margin < plateauDistance + coarseStep) return null;
+
+                    // A dim arc may already be below the seed threshold. If
+                    // its last two equal intervals show a fall still steepening
+                    // near peak strength, the ROI has not resolved its exterior.
+                    if (!slopedBackground && threshold - minimum > minimumDrop && margin <= 2 * plateauDistance)
+                    {
+                        double edge = At(limit);
+                        double middle = At(limit - 2 * smoothing);
+                        double outerDrop = middle - edge;
+                        if (edge - minimum > minimumDrop && outerDrop > minimumDrop
+                            && outerDrop >= bestDrop * TerminalDropFraction && outerDrop >= At(limit - 4 * smoothing) - middle)
+                            return null;
+                    }
+                }
                 double contrast = Math.Clamp((inside - outside) / Math.Max(inside - minimum, contrastFloor), 0, 1);
                 if (search is { } recovery && (contrast < recovery.MinimumContrast || (recovery.RequireExterior && outside > threshold))) return null;
-                return new(new(origin.X + dx * bestRadius, origin.Y + dy * bestRadius), bestRadius, contrast, ImageEdge.None, outside > threshold);
+                return new(new(origin.X + dx * bestRadius, origin.Y + dy * bestRadius), bestRadius, contrast, ImageEdge.None, outside > threshold, needsSupport);
 
                 void Search(double from, double to, double increment)
                 {
+                    double bestScore = double.NegativeInfinity;
+                    bestDrop = double.NegativeInfinity;
+                    int ties = 0;
                     for (double r = from; r <= to; r += increment)
                     {
                         double drop = At(r - smoothing) - At(r + smoothing);
@@ -428,11 +657,35 @@ namespace ColorVision.Core
                     if (samples.TryGetValue(distance, out double value)) return value;
                     double x = Math.Clamp(origin.X + dx * distance, reader.X, reader.X + reader.Width - 1);
                     double y = Math.Clamp(origin.Y + dy * distance, reader.Y, reader.Y + reader.Height - 1);
-                    value = reader.SampleRobust(x, y, step);
+                    value = reader.SampleRobust(x, y, kind == RayKind.Tip ? 1 : step);
                     samples.Add(distance, value);
                     return value;
                 }
             }
+        }
+
+        private static SeedGrid? GetAlignedGrid(HImage image, ImageReader reader, ReadOnlySpan<double> values,
+            double threshold, double brightThreshold, int step, double spanX, double spanY)
+        {
+            int frameStep = SeedStep(image.cols, image.rows);
+            if (frameStep == 1 || Math.Min(spanX, spanY) < 16 * frameStep) return null;
+
+            // Approximate the transition width by its area divided by the
+            // bounding perimeter. Keep fine sampling for edges narrower than
+            // three pixels or half a frame cell, to avoid eroding sharp tips.
+            int dimCells = 0;
+            foreach (double value in values)
+                if (value <= brightThreshold && value > threshold) dimCells++;
+            if (dimCells * (double)step * step < (spanX + spanY) * Math.Max(6, frameStep)) return null;
+
+            // Anchor to the sensor grid without ever extending the ROI. The
+            // original reader still bounds every full-resolution sample.
+            int dx = (frameStep - reader.X % frameStep) % frameStep;
+            int dy = (frameStep - reader.Y % frameStep) % frameStep;
+            ImageReader aligned = new(image, new RoiRect(reader.X + dx, reader.Y + dy, reader.Width - dx, reader.Height - dy));
+            int frameCells = DivideRoundUp(image.cols, frameStep) * DivideRoundUp(image.rows, frameStep);
+            int roiCells = DivideRoundUp(aligned.Width, frameStep) * DivideRoundUp(aligned.Height, frameStep);
+            return frameCells > roiCells ? new SeedGrid(aligned, frameStep, frameCells - roiCells) : null;
         }
 
         // Each entry represents one uniformly spaced ray. Null marks a frame
@@ -457,13 +710,8 @@ namespace ColorVision.Core
             return confidence;
         }
 
-        private static (int Label, int Area, int Count) LabelSeedComponents(
-            ReadOnlySpan<double> values, double threshold, int[] labels, int width, Stack<SeedRun> pending)
+        private static (int Label, int Area, int Count) LabelSeedComponents(int[] labels, int length, int width, Stack<SeedRun> pending)
         {
-            int length = values.Length;
-            for (int index = 0; index < length; index++)
-                labels[index] = values[index] > threshold ? 0 : SeedBackground;
-
             int largestLabel = 0, largestArea = 0, label = 0;
             for (int index = 0; index < length; index++)
             {
@@ -590,14 +838,54 @@ namespace ColorVision.Core
             return (min, max);
         }
 
-        private static double FindSeedThreshold(ReadOnlySpan<double> values, double minimum, double brightThreshold)
+        private static bool TryLabelSlopingBackground(ReadOnlySpan<double> grid, int[] labels, int width,
+            double range, double brightThreshold, int depth)
+        {
+            // A second Otsu split of a gently tilted black level can turn the
+            // high side of the background into a false, edge-touching region.
+            int height = grid.Length / width;
+            if (width <= 1 || height <= 1) return false;
+            double bin = range / 255;
+            double tolerance = depth == 32 ? bin : Math.Max(1, bin);
+            double left = grid[0], right = grid[width - 1];
+            double bottom = grid[^width], opposite = grid[^1];
+            double darkCeiling = brightThreshold + bin * 0.5;
+            if (Math.Max(Math.Max(left, right), Math.Max(bottom, opposite)) > darkCeiling
+                || Math.Abs(left + opposite - right - bottom) > tolerance
+                || Math.Max(Math.Abs(right - left), Math.Abs(bottom - left)) < bin)
+                return false;
+
+            // The four corners must predict the majority of the measured dark
+            // class, with no substantially darker cells. Keep *all* connected
+            // light above the local black level, even a dim outer rim.
+            double dy = (bottom - left) / (height - 1), dyRight = (opposite - right) / (height - 1);
+            int dark = 0, supported = 0;
+            for (int y = 0; y < height; y++)
+            {
+                double first = left + y * dy;
+                double dx = (right + y * dyRight - first) / (width - 1);
+                for (int x = 0; x < width; x++)
+                {
+                    int index = y * width + x;
+                    double value = grid[index];
+                    double residual = value - (first + x * dx);
+                    if (residual < -tolerance) return false;
+                    if (value <= darkCeiling) dark++;
+                    if (residual <= tolerance && value <= darkCeiling) supported++;
+                    labels[index] = residual > tolerance ? 0 : SeedBackground;
+                }
+            }
+            return 2 * supported > dark;
+        }
+
+        private static double FindSeedThreshold(ReadOnlySpan<double> values, double minimum, double brightThreshold, int backgroundWeight)
         {
             // Split the original dark class once more to recover dim corners.
             // Keep the seed above measured background noise; splitting noise
             // itself must not grow the component throughout the background.
             double maximum = FindDarkMaximum(values, minimum, brightThreshold);
             if (maximum <= minimum) return brightThreshold;
-            double threshold = FindOtsuThreshold(values, minimum, maximum);
+            double threshold = FindOtsuThreshold(values, minimum, maximum, backgroundWeight);
             int count = 0;
             double sum = 0;
             foreach (double value in values)
@@ -634,7 +922,7 @@ namespace ColorVision.Core
             return result;
         }
 
-        private static double FindOtsuThreshold(ReadOnlySpan<double> values, double minimum, double maximum)
+        private static double FindOtsuThreshold(ReadOnlySpan<double> values, double minimum, double maximum, int backgroundWeight)
         {
             Span<int> histogram = stackalloc int[256];
             histogram.Clear();
@@ -653,6 +941,25 @@ namespace ColorVision.Core
                     histogram[(int)((value - minimum) / range * 255)]++;
                     totalCount++;
                 }
+            }
+            // Preserve the background weight of a full-frame search when the
+            // ROI tightly surrounds a broad transition. This prior applies only
+            // to the seed histogram, never to noise, topology or measured edges.
+            if (backgroundWeight > 0)
+            {
+                // The mean of the lowest bin's worth of observed samples is
+                // less sensitive to isolated black pixels than the minimum.
+                int tailCount = Math.Min(totalCount, Math.Max(1, values.Length / histogram.Length));
+                int remaining = tailCount;
+                int tailSum = 0;
+                for (int bin = 0; remaining > 0; bin++)
+                {
+                    int take = Math.Min(remaining, histogram[bin]);
+                    tailSum += bin * take;
+                    remaining -= take;
+                }
+                histogram[tailSum / tailCount] += backgroundWeight;
+                totalCount += backgroundWeight;
             }
             double total = 0;
             for (int bin = 0; bin < histogram.Length; bin++) total += bin * (double)histogram[bin];
