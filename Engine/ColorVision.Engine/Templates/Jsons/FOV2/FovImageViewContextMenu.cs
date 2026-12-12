@@ -144,59 +144,110 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 () => string.Equals(camera?.Key, ResolveCamera(editorContext.ImageView)?.Key, StringComparison.OrdinalIgnoreCase));
             window.Owner = editorContext.OwnerWindow;
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            window.Submitted += (_, _) => Run(editorContext, roi, (FovImageViewOptions)window.Config);
+            window.Submitted += (_, _) => _ = RunAsync(editorContext, roi, (FovImageViewOptions)window.Config);
             window.ShowDialog();
         }
 
-        internal static PropertyEditorWindow CreateOptionsEditor(ConfigHandler? config, FovImageViewCamera? camera = null, Func<bool>? isCurrentCamera = null)
+        private sealed class OptionsScope(ConfigHandler? config, FovImageViewCamera? camera)
         {
-            FovImageViewOptions global = config?.GetRequiredService<FovImageViewOptions>() ?? SessionOptions;
-            FovImageViewCameraOptions? cameraOptions = camera == null ? null : config?.GetRequiredService<FovImageViewCameraOptions>() ?? SessionCameraOptions;
-            FovImageViewOptions options = camera == null ? global : CopyOptions(cameraOptions!.Overrides.GetValueOrDefault(camera.Key) ?? global);
-            string scope = camera?.Name ?? LocalizedText.Get("全局");
-            string destination = LocalizedText.Format($"保存到：{scope}");
-            PropertyEditorWindow window = new(options, PropertyEditorEditMode.Transactional)
-            {
-                Title = $"{ColorVision.ImageEditor.Properties.Resources.Algorithm_FieldOfView} · {destination}"
-            };
-            if (camera != null)
-                window.ConfigureResetToDefaults(LocalizedText.Get("恢复到全局"), () => global);
+            private readonly FovImageViewCameraOptions? _cameras = camera == null ? null
+                : config?.GetRequiredService<FovImageViewCameraOptions>() ?? SessionCameraOptions;
 
-            window.Submitting += (_, args) =>
-            {
-                if (isCurrentCamera?.Invoke() == false
-                    || (config != null && (!ReferenceEquals(global, config.GetRequiredService<FovImageViewOptions>())
-                        || (cameraOptions != null && !ReferenceEquals(cameraOptions, config.GetRequiredService<FovImageViewCameraOptions>())))))
-                {
-                    args.Cancel = true;
-                    args.ErrorMessage = LocalizedText.Get("配置已更新，请重新打开参数窗口。");
-                    return;
-                }
+            internal FovImageViewOptions Global { get; } = config?.GetRequiredService<FovImageViewOptions>() ?? SessionOptions;
+            internal FovImageViewOptions Current => camera == null ? Global : _cameras!.Overrides.GetValueOrDefault(camera.Key) ?? Global;
+            internal string Destination => LocalizedText.Format($"保存到：{camera?.Name ?? LocalizedText.Get("全局")}");
+            internal bool IsCurrent => config == null || (ReferenceEquals(Global, config.GetRequiredService<FovImageViewOptions>())
+                && (_cameras == null || ReferenceEquals(_cameras, config.GetRequiredService<FovImageViewCameraOptions>())));
 
-                var draft = (FovImageViewOptions)window.EditConfig;
+            internal bool TrySave(FovImageViewOptions draft, out string error)
+            {
                 try
                 {
                     FovCalculator.ValidateCalibration(draft.FovDist, draft.CameraDegrees);
                 }
                 catch (ArgumentOutOfRangeException ex)
                 {
+                    error = ex.Message;
+                    return false;
+                }
+                error = string.Empty;
+                return camera == null
+                    ? config == null || config.TrySave(draft, out error)
+                    : SaveCameraOptions(config, _cameras!, camera.Key, draft, Global, out error);
+            }
+        }
+
+        internal static PropertyEditorWindow CreateOptionsEditor(ConfigHandler? config, FovImageViewCamera? camera = null, Func<bool>? isCurrentCamera = null)
+        {
+            OptionsScope scope = new(config, camera);
+            FovImageViewOptions options = camera == null ? scope.Global : CopyOptions(scope.Current);
+            PropertyEditorWindow window = new(options, PropertyEditorEditMode.Transactional)
+            {
+                Title = $"{ColorVision.ImageEditor.Properties.Resources.Algorithm_FieldOfView} · {scope.Destination}"
+            };
+            if (camera != null)
+                window.ConfigureResetToDefaults(LocalizedText.Get("恢复到全局"), () => scope.Global);
+
+            window.Submitting += (_, args) =>
+            {
+                if (isCurrentCamera?.Invoke() == false || !scope.IsCurrent)
+                {
                     args.Cancel = true;
-                    args.ErrorMessage = ex.Message;
+                    args.ErrorMessage = LocalizedText.Get("配置已更新，请重新打开参数窗口。");
                     return;
                 }
 
                 // Save the working copy before the editor commits it to the live options.
-                string error = string.Empty;
-                bool saved = camera == null
-                    ? config == null || config.TrySave(draft, out error)
-                    : SaveCameraOptions(config, cameraOptions!, camera.Key, draft, global, out error);
-                if (!saved)
+                if (!scope.TrySave((FovImageViewOptions)window.EditConfig, out string error))
                 {
                     args.Cancel = true;
                     args.ErrorMessage = error;
                 }
             };
             return window;
+        }
+
+        internal static AnalysisWorkbenchEditor CreateWorkbenchEditor(EditorContext editor)
+        {
+            var config = ConfigService.Instance;
+            var camera = ResolveCamera(editor.ImageView);
+            OptionsScope scope = new(config as ConfigHandler, camera);
+            FovImageViewOptions draft = CopyOptions(scope.Current);
+            var baseline = OptionValues(scope.Current);
+            var globalBaseline = OptionValues(scope.Global);
+
+            bool IsCurrent() => !editor.ProcessingContext.IsDisposed
+                && string.Equals(camera?.Key, ResolveCamera(editor.ImageView)?.Key, StringComparison.OrdinalIgnoreCase)
+                && ReferenceEquals(config, ConfigService.Instance) && scope.IsCurrent
+                && baseline.Equals(OptionValues(scope.Current)) && globalBaseline.Equals(OptionValues(scope.Global));
+
+            Task SaveAndRun(Action<string, bool, Action?> report)
+            {
+                if (!IsCurrent())
+                {
+                    report(LocalizedText.Get("相机或配置已更新，请重新选择视场角测量。"), true, null);
+                    return Task.CompletedTask;
+                }
+                if (!editor.DrawCanvas.HasImage)
+                {
+                    report(LocalizedText.Get("请先打开待计算图像。"), true, null);
+                    return Task.CompletedTask;
+                }
+                long revision = editor.ProcessingContext.ImageRevision;
+                var snapshot = CopyOptions(draft);
+                if (!scope.TrySave(snapshot, out string error))
+                {
+                    report(error, true, null);
+                    return Task.CompletedTask;
+                }
+                if (camera == null) CopyOptions(snapshot, scope.Global);
+                baseline = OptionValues(snapshot);
+                globalBaseline = OptionValues(scope.Global);
+                if (!IsCurrent() || !editor.ProcessingContext.IsCurrentImageRevision(revision)) return Task.CompletedTask;
+                return RunAsync(editor, default, snapshot, report, IsCurrent);
+            }
+
+            return new(draft, scope.Destination, IsCurrent, SaveAndRun, camera == null ? null : () => CopyOptions(scope.Global, draft));
         }
 
         private static bool SaveCameraOptions(ConfigHandler? config, FovImageViewCameraOptions current, string key,
@@ -223,23 +274,34 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 == ConfigSavePublicationStatus.PersistedAndPublished;
         }
 
-        private static FovImageViewOptions CopyOptions(FovImageViewOptions options) => new()
+        private static FovImageViewOptions CopyOptions(FovImageViewOptions options, FovImageViewOptions? target = null)
         {
-            FovDist = options.FovDist,
-            CameraDegrees = options.CameraDegrees,
-            MeasurementMode = options.MeasurementMode,
-            MinimumConfidence = options.MinimumConfidence
-        };
+            target ??= new();
+            target.FovDist = options.FovDist;
+            target.CameraDegrees = options.CameraDegrees;
+            target.MeasurementMode = options.MeasurementMode;
+            target.MinimumConfidence = options.MinimumConfidence;
+            target.LuminanceBoundaryRatio = options.LuminanceBoundaryRatio;
+            return target;
+        }
 
         private static (double, double, FovMeasurementMode, double) OptionValues(FovImageViewOptions options) =>
             (options.FovDist, options.CameraDegrees, options.MeasurementMode, options.MinimumConfidence);
 
-        internal static void Run(EditorContext editorContext, RoiRect roi, FovImageViewOptions options)
+        private static async Task RunAsync(EditorContext editorContext, RoiRect roi, FovImageViewOptions options,
+            Action<string, bool, Action?>? report = null, Func<bool>? isCurrent = null)
         {
             ImageProcessingContext imageContext = editorContext.ProcessingContext;
             DrawEditorContext drawContext = editorContext.DrawEditorContext;
             long requestId = AlgorithmResultOverlay.BeginRequest(drawContext, AlgorithmResultOverlay.FovTag);
             AlgorithmResultOverlay.ClearTagged(drawContext, AlgorithmResultOverlay.FovTag);
+
+            void ShowResult(string message, string title, bool failed)
+            {
+                if (report != null) report(message, failed, null);
+                else MessageBox.Show(editorContext.OwnerWindow, message, title, MessageBoxButton.OK,
+                    failed ? MessageBoxImage.Warning : MessageBoxImage.Information);
+            }
 
             try
             {
@@ -247,14 +309,14 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
             {
-                MessageBox.Show(editorContext.OwnerWindow, ex.Message, LocalizedText.Get("FOV 参数无效"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowResult(ex.Message, LocalizedText.Get("FOV 参数无效"), true);
                 return;
             }
 
             ImageFrameLease? lease = imageContext.AcquireImageFrame();
             if (lease == null)
             {
-                MessageBox.Show(editorContext.OwnerWindow, LocalizedText.Get("请先打开待计算图像。"), LocalizedText.Get("FOV 计算"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowResult(LocalizedText.Get("请先打开待计算图像。"), LocalizedText.Get("FOV 计算"), true);
                 return;
             }
 
@@ -263,9 +325,8 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             double minimumConfidence = options.MinimumConfidence;
             FovMeasurementMode mode = options.MeasurementMode;
             long revision = lease.Revision;
-            _ = Task.Run(() =>
+            FovImageViewRunResult result = await Task.Run(() =>
             {
-                FovImageViewRunResult runResult;
                 Stopwatch stopwatch = Stopwatch.StartNew();
                 try
                 {
@@ -282,7 +343,7 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                     }
                     stopwatch.Stop();
                     int totalTime = checked((int)Math.Min(stopwatch.ElapsedMilliseconds, int.MaxValue));
-                    runResult = new FovImageViewRunResult
+                    return new FovImageViewRunResult
                     {
                         Calculation = calculation,
                         TotalTime = totalTime
@@ -291,31 +352,23 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 catch (Exception ex)
                 {
                     stopwatch.Stop();
-                    runResult = new FovImageViewRunResult
+                    return new FovImageViewRunResult
                     {
                         Error = ex.Message,
                         TotalTime = checked((int)Math.Min(stopwatch.ElapsedMilliseconds, int.MaxValue))
                     };
                 }
-
-                imageContext.Dispatcher.BeginInvoke(() =>
-                {
-                    if (!imageContext.IsCurrentImageRevision(revision)
-                        || !AlgorithmResultOverlay.IsCurrentRequest(drawContext, AlgorithmResultOverlay.FovTag, requestId)) return;
-                    if (runResult.Calculation == null)
-                    {
-                        MessageBox.Show(editorContext.OwnerWindow, runResult.Error ?? LocalizedText.Get("FOV 计算失败。"), LocalizedText.Get("FOV 计算"), MessageBoxButton.OK, MessageBoxImage.Warning);
-                        return;
-                    }
-                    Render(imageContext, drawContext, runResult.Calculation.Measurement);
-                    MessageBox.Show(
-                        editorContext.OwnerWindow,
-                        BuildResultMessage(runResult),
-                        LocalizedText.Get("FOV 计算结果"),
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
-                });
             });
+            if (imageContext.IsDisposed || !imageContext.IsCurrentImageRevision(revision)
+                || !AlgorithmResultOverlay.IsCurrentRequest(drawContext, AlgorithmResultOverlay.FovTag, requestId)
+                || isCurrent?.Invoke() == false) return;
+            if (result.Calculation == null)
+            {
+                ShowResult(result.Error ?? LocalizedText.Get("FOV 计算失败。"), LocalizedText.Get("FOV 计算"), true);
+                return;
+            }
+            Render(imageContext, drawContext, result.Calculation.Measurement);
+            ShowResult(BuildResultMessage(result), LocalizedText.Get("FOV 计算结果"), false);
         }
 
         internal static void Render(ImageProcessingContext imageContext, DrawEditorContext drawContext, FovMeasurement measurement)
@@ -349,14 +402,19 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
 
     }
 
-    public sealed class CMFovV2(EditorContext editorContext) : IIEditorToolContextMenu
+    public sealed class CMFovV2(EditorContext editorContext) : IIEditorToolContextMenu, IAnalysisWorkbenchProvider
     {
+        private const string ActionId = "FOV2.Local";
+
+        public AnalysisWorkbenchEditor? CreateWorkbenchEditor(string actionId) =>
+            actionId == ActionId ? FovImageViewRunner.CreateWorkbenchEditor(editorContext) : null;
+
         public List<MenuItemMetadata> GetContextMenuItems() =>
         [
             new MenuItemMetadata
             {
                 OwnerGuid = AlgorithmMenuGroups.FieldGeometry.Id,
-                GuidId = "FOV2.Local",
+                GuidId = ActionId,
                 Order = 1,
                 Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FieldOfView + "...",
                 Command = new RelayCommand(_ => FovImageViewRunner.ShowOptions(editorContext, new RoiRect()))
