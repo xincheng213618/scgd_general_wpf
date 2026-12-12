@@ -216,6 +216,9 @@
   <data name="ControlPanel" xml:space="preserve"><value>Control Panel</value></data>
   <data name="SpectrometerConnection" xml:space="preserve"><value>Spectrometer Connection</value></data>
   <data name="GetDeviceList" xml:space="preserve"><value>Get Device List</value></data>
+  <data name="USB 序列号" xml:space="preserve"><value>USB serial number</value></data>
+  <data name="请选择或输入高利通 USB 序列号。" xml:space="preserve"><value>Select or enter the Gaolitong USB serial number.</value></data>
+  <data name="光谱仪驱动正在使用中。请先关闭其他光谱仪连接。" xml:space="preserve"><value>The spectrometer driver is in use. Disconnect the other spectrometer first.</value></data>
   <data name="当前型号不支持设备列表。请配置串口后直接连接。" xml:space="preserve"><value>This model does not support device discovery. Configure the serial port and connect directly.</value></data>
   <data name="未能获取光谱仪列表。请检查设备连接和驱动，或查看光谱仪原生日志。" xml:space="preserve"><value>Could not get the spectrometer list. Check the connection and driver, or view the native spectrometer log.</value></data>
   <data name="未检测到光谱仪。请检查设备是否通电，以及连接方式是否正确。" xml:space="preserve"><value>No spectrometer found. Check the power and connection settings.</value></data>

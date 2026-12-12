@@ -248,6 +248,7 @@ namespace Spectrum
 
         public const int CalibrationUnavailable = int.MinValue + 1;
         internal const int LicenseUnavailable = int.MinValue + 6;
+        internal const int GaolitongUsbSerialNumberRequired = int.MinValue + 7;
 
         public SpectrumConfig Config => ConfigService.Instance.GetRequiredService<SpectrumConfig>();
 
@@ -311,6 +312,8 @@ namespace Spectrum
 
         public string GetOperationErrorMessage(int resultCode)
         {
+            if (resultCode == GaolitongUsbSerialNumberRequired)
+                return DisplayText.Get("请选择或输入高利通 USB 序列号。");
             return resultCode is CalibrationUnavailable or ShutterOperationFailed or FilterWheelOperationFailed or InvalidAdaptiveDarkSettings or AdaptiveDarkSaveFailed or LicenseUnavailable
                 ? LastOperationError
                 : Spectrometer.GetErrorMessage(resultCode);
@@ -1109,17 +1112,22 @@ namespace Spectrum
 
         public async Task<(int Result, string Json)> GetSpectrometerSerialNumbersAsync(CancellationToken cancellationToken = default)
         {
+            SpectrometerType type = Config.SpectrometerType;
+            bool gaolitongUsb = Config.IsGaolitongUsb;
+            int port = type == SpectrometerType.Gaolitong ? 0 : GetConfiguredComPort();
             (int Result, string Json) discovery = await RunExclusiveAsync(token => Task.Run(() =>
             {
                 token.ThrowIfCancellationRequested();
+                using var lease = gaolitongUsb ? SpectrometerDriverLease.TryAcquire() : null;
+                if (gaolitongUsb && lease == null) return (OperationBusy, string.Empty);
                 const int bufferLength = 1024;
                 StringBuilder result = new(bufferLength);
-                int nativeResult = Spectrometer.CM_Emission_GetAllSN((int)Config.SpectrometerType, GetDiscoveryComPort(), result, bufferLength);
+                int nativeResult = Spectrometer.CM_Emission_GetAllSN((int)type, port, result, bufferLength);
                 return (nativeResult, result.ToString());
             }, token), cancellationToken).ConfigureAwait(false);
 
             if (!HasDeviceList(discovery.Result, discovery.Json))
-                log.Warn($"获取光谱仪设备列表失败: Type={Config.SpectrometerType}, NativeResult={discovery.Result}");
+                log.Warn($"获取光谱仪设备列表失败: Type={type}, NativeResult={discovery.Result}");
             return discovery;
         }
 
@@ -1134,12 +1142,17 @@ namespace Spectrum
             [JsonProperty("ID")]
             public List<string> IDs { get; set; }
         }
-        internal static string FormatSerialNumberResult(string raw)
+        internal static string[] ReadSerialNumberList(string raw)
         {
             var result = JsonConvert.DeserializeObject<SpectrometerSnResult>(raw);
             if (result?.IDs == null)
                 throw new JsonSerializationException("Missing spectrum discovery serial numbers.");
-            var serials = result.IDs.Where(sn => !string.IsNullOrWhiteSpace(sn)).ToArray();
+            return result.IDs.Where(sn => !string.IsNullOrWhiteSpace(sn)).ToArray();
+        }
+
+        internal static string FormatSerialNumberResult(string raw)
+        {
+            string[] serials = ReadSerialNumberList(raw);
             if (serials.Length == 0)
                 return DisplayText.Get("未检测到光谱仪。请检查设备是否通电，以及连接方式是否正确。");
             if (serials.Length == 1)
@@ -1248,10 +1261,14 @@ namespace Spectrum
                 return 1;
             }
 
-            if (Handle != IntPtr.Zero)
-            {
-                DisconnectCore();
-            }
+            SpectrumConfig config = Config;
+            SpectrometerType type = config.SpectrometerType;
+            string? gaolitongUsbSerialNumber = config.IsGaolitongUsb ? config.GaolitongUsbSerialNumber.Trim() : null;
+            if (gaolitongUsbSerialNumber is { Length: 0 })
+                return GaolitongUsbSerialNumberRequired;
+
+            if (Handle != IntPtr.Zero && DisconnectCore() == Spectrometer.CloseFailedErrorCode)
+                return Spectrometer.CloseFailedErrorCode;
 
             if (!SpectrometerNativeSession.TryAcquire(SpectrometerNativeSessionOwner.Main))
             {
@@ -1261,7 +1278,7 @@ namespace Spectrum
 
             try
             {
-                Handle = Spectrometer.CM_CreateEmission((int)Config.SpectrometerType, MyCallback);
+                Handle = Spectrometer.CM_CreateEmission((int)type, MyCallback);
                 if (Handle == IntPtr.Zero)
                 {
                     ResetConnectionState();
@@ -1269,13 +1286,14 @@ namespace Spectrum
                     return -1;
                 }
 
-                int result = Spectrometer.CM_Emission_Init(Handle, GetConfiguredComPort(), Config.BaudRate);
+                int result = gaolitongUsbSerialNumber != null
+                    ? Spectrometer.CM_Emission_InitGaolitongUsb(Handle, gaolitongUsbSerialNumber)
+                    : Spectrometer.CM_Emission_Init(Handle, GetConfiguredComPort(), config.BaudRate);
                 if (result != 1)
                 {
                     string errorMessage = Spectrometer.GetErrorMessage(result);
                     log.Error($"光谱仪连接失败: {errorMessage}");
-                    DisconnectCore();
-                    return result;
+                    return DisconnectCore() == Spectrometer.CloseFailedErrorCode ? Spectrometer.CloseFailedErrorCode : result;
                 }
 
                 ReadSerialNumberCore();
@@ -1287,7 +1305,8 @@ namespace Spectrum
                 }
                 catch (InvalidOperationException ex)
                 {
-                    DisconnectCore();
+                    if (DisconnectCore() == Spectrometer.CloseFailedErrorCode)
+                        return Spectrometer.CloseFailedErrorCode;
                     LastOperationError = ex.Message;
                     log.Warn($"光谱仪许可证校验未通过: {LastOperationError}");
                     return LicenseUnavailable;
@@ -1297,12 +1316,12 @@ namespace Spectrum
                 // Loading the group updates both file paths. IsConnected remains false here,
                 // so ApplyActiveGroup does not load the same files a second time.
                 LoadCalibrationConfig();
-                HardwareModel = Config.SpectrometerType switch
+                HardwareModel = type switch
                 {
                     SpectrometerType.CMvSpectra => "SP-100",
                     SpectrometerType.LightModule => "SP-10",
                     SpectrometerType.Gaolitong => "高利通",
-                    _ => Config.SpectrometerType.ToString()
+                    _ => type.ToString()
                 };
                 IsConnected = true;
 
@@ -1354,7 +1373,8 @@ namespace Spectrum
                 for (int attempt = 1; attempt <= maxAttempts; attempt++)
                 {
                     log.Warn($"尝试重连光谱仪 ({attempt}/{maxAttempts})");
-                    DisconnectCore();
+                    if (DisconnectCore() == Spectrometer.CloseFailedErrorCode)
+                        return false;
                     await Task.Delay(200, token).ConfigureAwait(false);
 
                     int result = ConnectCore();
@@ -1363,7 +1383,7 @@ namespace Spectrum
                         log.Info("光谱仪重连成功");
                         return true;
                     }
-                    if (result == LicenseUnavailable)
+                    if (result is LicenseUnavailable or GaolitongUsbSerialNumberRequired or Spectrometer.CloseFailedErrorCode)
                         return false;
 
                     log.Debug($"重连尝试 {attempt} 失败: {GetOperationErrorMessage(result)}");
@@ -1405,7 +1425,8 @@ namespace Spectrum
                 }
                 finally
                 {
-                    if (releaseResult != 1)
+                    // Deleting the wrapper can succeed even if the SDK failed to close the FTDI device.
+                    if (closeResult == Spectrometer.CloseFailedErrorCode || releaseResult != 1)
                         SpectrometerNativeSession.Quarantine(SpectrometerNativeSessionOwner.Main);
                     ResetConnectionState();
                 }
@@ -1457,13 +1478,6 @@ namespace Spectrum
             }
 
             throw new FormatException($"无效串口名称: {Config.SzComName}");
-        }
-
-        private int GetDiscoveryComPort()
-        {
-            // 高利通 SDK 只支持通过 USB_GetDeviceList 枚举设备。串口选项只用于连接，
-            // 不能传给 GetAllSN，否则原生层会误走串口枚举并返回空列表。
-            return Config.SpectrometerType == SpectrometerType.Gaolitong ? 0 : GetConfiguredComPort();
         }
 
         private void ReadSerialNumberCore()

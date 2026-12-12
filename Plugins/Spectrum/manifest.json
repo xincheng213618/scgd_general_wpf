@@ -5,5 +5,5 @@
   "version": "2.3.3.39",
   "description": "Spectrum",
   "dllpath": "Spectrum.dll",
-  "requires": "1.4.18.63"
+  "requires": "1.4.18.119"
 }

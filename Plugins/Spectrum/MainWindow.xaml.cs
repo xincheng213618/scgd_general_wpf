@@ -497,16 +497,34 @@ namespace Spectrum
                 return;
             }
 
+            bool gaolitongUsb = Manager.Config.IsGaolitongUsb;
             try
             {
                 (int result, string json) = await Manager.GetSpectrometerSerialNumbersAsync(windowLifetimeCancellation.Token);
                 if (!SpectrometerManager.HasDeviceList(result, json))
                 {
-                    string message = result == Spectrometer.SdkFaultErrorCode
-                        ? Spectrometer.GetErrorMessage(result)
-                        : LocalizedText.Get("未能获取光谱仪列表。请检查设备连接和驱动，或查看光谱仪原生日志。");
+                    string message = result switch
+                    {
+                        SpectrometerManager.OperationBusy => LocalizedText.Get("光谱仪驱动正在使用中。请先关闭其他光谱仪连接。"),
+                        Spectrometer.SdkFaultErrorCode => Spectrometer.GetErrorMessage(result),
+                        _ => LocalizedText.Get("未能获取光谱仪列表。请检查设备连接和驱动，或查看光谱仪原生日志。")
+                    };
                     MessageBox.Show(this, message, SpectrumResources.GetDeviceList, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
+                }
+
+                if (gaolitongUsb && Manager.Config.IsGaolitongUsb && !Manager.IsConnected)
+                {
+                    string[] serialNumbers = SpectrometerManager.ReadSerialNumberList(json);
+                    string currentSerial = Manager.Config.GaolitongUsbSerialNumber;
+                    GaolitongUsbSerialNumberBox.ItemsSource = serialNumbers;
+                    GaolitongUsbSerialNumberBox.SetCurrentValue(ComboBox.TextProperty, currentSerial);
+                    if (serialNumbers.Length > 0)
+                    {
+                        GaolitongUsbSerialNumberBox.Focus();
+                        GaolitongUsbSerialNumberBox.IsDropDownOpen = true;
+                        return;
+                    }
                 }
 
                 MessageBox.Show(this, SpectrometerManager.FormatSerialNumberResult(json), SpectrumResources.GetDeviceList,

@@ -143,6 +143,12 @@
                                                             <ComboBox x:Name="ComboBoxSerial" Width="90" IsEditable="True" Style="{StaticResource ComboBox.Small}" Text="{Binding Config.BaudRate}" />
                                                         </DockPanel>
                                                     </StackPanel>
+                                                    <DockPanel Margin="0,0,0,4" Visibility="{Binding Config.IsGaolitongUsb, Converter={StaticResource bool2VisibilityConverter}}">
+                                                        <TextBlock Margin="0,0,8,0" Text="{display:DisplayText Key='USB 序列号'}" />
+                                                        <ComboBox x:Name="GaolitongUsbSerialNumberBox" IsEditable="True" IsTextSearchEnabled="False"
+                                                                  Style="{StaticResource ComboBox.Small}"
+                                                                  Text="{Binding Config.GaolitongUsbSerialNumber, UpdateSourceTrigger=PropertyChanged}" />
+                                                    </DockPanel>
                                                 </StackPanel>
 
                                                 <Grid Margin="0,4,0,0">
