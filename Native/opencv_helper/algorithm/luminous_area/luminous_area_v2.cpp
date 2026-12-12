@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
@@ -32,6 +33,7 @@ namespace
 constexpr int kSideCount = 4;
 constexpr int kCandidatesPerCaliper = 4;
 constexpr double kEpsilon = 1e-9;
+constexpr double kLowestCoarseThreshold = 0.05;
 
 struct CoarseCandidate
 {
@@ -140,7 +142,15 @@ double Quantile(std::vector<T> values, double quantile)
     return values[index];
 }
 
-bool NormalizeGray(const cv::Mat& image, cv::Mat& normalized, double& sourceRange)
+struct GrayLevels
+{
+    cv::Mat linear;
+    double low = 0.0;
+    double range = 0.0;
+    double highlightRange = 0.0;
+};
+
+bool ToLinearGray(const cv::Mat& image, cv::Mat& linear)
 {
     if (image.empty()) {
         return false;
@@ -160,16 +170,21 @@ bool NormalizeGray(const cv::Mat& image, cv::Mat& normalized, double& sourceRang
         return false;
     }
 
-    gray.convertTo(normalized, CV_32F);
-    cv::patchNaNs(normalized, 0.0);
+    gray.convertTo(linear, CV_32F);
+    cv::patchNaNs(linear, 0.0);
+    return true;
+}
 
-    const double sampleScale = std::min(1.0, 512.0 / std::max(normalized.cols, normalized.rows));
+bool MeasureGrayLevels(GrayLevels& levels)
+{
+    const cv::Mat& linear = levels.linear;
+    const double sampleScale = std::min(1.0, 512.0 / std::max(linear.cols, linear.rows));
     cv::Mat sampled;
     if (sampleScale < 1.0) {
-        cv::resize(normalized, sampled, cv::Size(), sampleScale, sampleScale, cv::INTER_AREA);
+        cv::resize(linear, sampled, cv::Size(), sampleScale, sampleScale, cv::INTER_AREA);
     }
     else {
-        sampled = normalized;
+        sampled = linear;
     }
 
     std::vector<float> values;
@@ -187,26 +202,86 @@ bool NormalizeGray(const cv::Mat& image, cv::Mat& normalized, double& sourceRang
     }
 
     // Preserve a thin dark surround when the panel fills almost the whole
-    // frame, while excluding sub-percent saturated leaks from the scale. A
-    // small target over a flat background still clips cleanly to 1.0.
-    const double low = Quantile(values, 0.001);
-    double high = Quantile(values, 0.99);
-    double sourceRangeCandidate = high - low;
-    const double initialScaleReference = std::max({ std::abs(low), std::abs(high), 1.0 });
-    if (!std::isfinite(sourceRangeCandidate)
-        || sourceRangeCandidate <= initialScaleReference * 1e-6) {
-        high = Quantile(std::move(values), 0.9995);
+    // frame, while excluding sub-percent saturated leaks from the main scale.
+    // Partition once at the upper cutoff. The two remaining percentiles
+    // lie on opposite sides, so neither needs a copy or a full extra scan.
+    const auto position = [&](double q) {
+        return values.begin() + static_cast<std::ptrdiff_t>(q * (values.size() - 1));
+    };
+    const auto high = position(0.99);
+    const auto dark = position(0.001);
+    const auto peak = position(0.9995);
+    std::nth_element(values.begin(), high, values.end());
+    std::nth_element(values.begin(), dark, high);
+    if (peak != high) {
+        std::nth_element(high + 1, peak, values.end());
     }
-    sourceRange = high - low;
-    const double scaleReference = std::max({ std::abs(low), std::abs(high), 1.0 });
-    if (!std::isfinite(sourceRange) || sourceRange <= scaleReference * 1e-6) {
-        normalized.release();
-        return true;
+    const double low = *dark;
+    levels.low = low;
+    double sourceRange = *high - low;
+    const double tail = *peak - low;
+    if (tail > 2.0 * sourceRange) {
+        levels.highlightRange = tail;
+        // If the 99th percentile is still background, first look below
+        // the lowest highlight threshold for a dim enclosing panel.
+        if (sourceRange <= std::max(1.0, std::abs(low)) * 1e-6) {
+            sourceRange = kLowestCoarseThreshold * tail;
+        }
     }
+    const double scaleReference = std::max({ std::abs(low), std::abs(low + sourceRange), 1.0 });
+    if (std::isfinite(sourceRange) && sourceRange > scaleReference * 1e-6) {
+        levels.range = sourceRange;
+    }
+    return true;
+}
 
-    normalized = (normalized - low) / sourceRange;
-    cv::max(normalized, 0.0, normalized);
-    cv::min(normalized, 1.0, normalized);
+// Retry a missed interior target only if one plane explains the entire rim.
+// Fitting the background through the panel itself would remove real edges.
+bool RemoveBackgroundSlope(const cv::Mat& gray, cv::Mat& corrected)
+{
+    if (std::min(gray.rows, gray.cols) < 32) return false;
+    const double top = cv::mean(gray.row(0))[0];
+    const double bottom = cv::mean(gray.row(gray.rows - 1))[0];
+    const double left = cv::mean(gray.col(0))[0];
+    const double right = cv::mean(gray.col(gray.cols - 1))[0];
+    const double span = std::hypot(right - left, bottom - top);
+    if (!std::isfinite(span) || span <= kEpsilon) return false;
+
+    const double dx = (right - left) / (gray.cols - 1);
+    const double dy = (bottom - top) / (gray.rows - 1);
+    const double origin = 0.5 * (top + left) - 0.25 * ((right - left) + (bottom - top));
+    // Test the trend on short strip means so sensor noise alone does not
+    // mask a coherent slope. No interior pixels contribute to this fit.
+    double squaredError = 0.0;
+    int stripCount = 0;
+    const auto checkRim = [&](int length, int xStep, int yStep, int startX, int startY) {
+        for (int i = 0; i < length; i += 8) {
+            const int count = std::min(8, length - i);
+            double error = 0.0;
+            for (int j = i; j < i + count; ++j) {
+                const int x = startX + j * xStep;
+                const int y = startY + j * yStep;
+                error += gray.at<float>(y, x) - (origin + dx * x + dy * y);
+            }
+            squaredError += (error / count) * (error / count);
+            ++stripCount;
+        }
+    };
+    checkRim(gray.cols, 1, 0, 0, 0);
+    checkRim(gray.cols, 1, 0, 0, gray.rows - 1);
+    checkRim(gray.rows, 0, 1, 0, 0);
+    checkRim(gray.rows, 0, 1, gray.cols - 1, 0);
+    const double rms = std::sqrt(squaredError / stripCount);
+    if (!std::isfinite(rms) || span <= 8.0 * rms) return false;
+
+    corrected.create(gray.size(), CV_32F);
+    for (int y = 0; y < gray.rows; ++y) {
+        const float* source = gray.ptr<float>(y);
+        float* target = corrected.ptr<float>(y);
+        for (int x = 0; x < gray.cols; ++x) {
+            target[x] = static_cast<float>(source[x] - (origin + dx * x + dy * y));
+        }
+    }
     return true;
 }
 
@@ -384,8 +459,22 @@ bool SimilarQuad(const CoarseCandidate& left, const CoarseCandidate& right)
     leftCenter *= 0.25f;
     rightCenter *= 0.25f;
     const double scale = std::max(1.0, leftLength * 0.25);
-    return cv::norm(leftCenter - rightCenter) / scale < 0.05
-        && std::abs(left.areaRatio - right.areaRatio) < std::max(0.01, left.areaRatio * 0.15);
+    if (cv::norm(leftCenter - rightCenter) >= 0.05 * scale
+        || std::abs(left.areaRatio - right.areaRatio) >= std::max(0.01, left.areaRatio * 0.15)) {
+        return false;
+    }
+    // A hull on a long strip can have the same center and area as its
+    // oriented box while tilting both short ends away from the real edge.
+    // Retain distinct end geometries for the bounded fine fitting stage.
+    const double thickness = std::abs(SignedArea(left.quad)) / (2.0 * scale);
+    if (thickness < 0.20 * scale) {
+        for (int i = 0; i < kSideCount; ++i) {
+            if (cv::norm(left.quad[i] - right.quad[i]) > std::max(3.0, 0.5 * thickness)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 std::array<cv::Point2f, 4> QuadFromContour(const std::vector<cv::Point>& contour)
@@ -417,8 +506,10 @@ std::array<cv::Point2f, 4> RobustBoxFromContour(const std::vector<cv::Point>& co
     const auto box = OrderCorners({ vertices[0], vertices[1], vertices[2], vertices[3] });
     cv::Point2f axisU = box[1] - box[0];
     cv::Point2f axisV = box[3] - box[0];
-    axisU *= static_cast<float>(1.0 / std::max(1e-6, cv::norm(axisU)));
-    axisV *= static_cast<float>(1.0 / std::max(1e-6, cv::norm(axisV)));
+    const double lengthU = cv::norm(axisU);
+    const double lengthV = cv::norm(axisV);
+    axisU *= static_cast<float>(1.0 / std::max(1e-6, lengthU));
+    axisV *= static_cast<float>(1.0 / std::max(1e-6, lengthV));
 
     std::vector<float> projectionsU;
     std::vector<float> projectionsV;
@@ -429,10 +520,16 @@ std::array<cv::Point2f, 4> RobustBoxFromContour(const std::vector<cv::Point>& co
         projectionsU.push_back(value.dot(axisU));
         projectionsV.push_back(value.dot(axisV));
     }
-    const float lowU = static_cast<float>(Quantile(projectionsU, 0.08));
-    const float highU = static_cast<float>(Quantile(std::move(projectionsU), 0.92));
-    const float lowV = static_cast<float>(Quantile(projectionsV, 0.08));
-    const float highV = static_cast<float>(Quantile(std::move(projectionsV), 0.92));
+    // A fixed 8% trim can consume both short ends of a long panel. Cap each
+    // tail at half an end's share of the box perimeter, independent of noise
+    // and the sampling density of diagonal contours.
+    const double perimeter = 2.0 * (lengthU + lengthV);
+    const double trimU = std::min(0.08, 0.5 * lengthV / perimeter);
+    const double trimV = std::min(0.08, 0.5 * lengthU / perimeter);
+    const float lowU = static_cast<float>(Quantile(projectionsU, trimU));
+    const float highU = static_cast<float>(Quantile(std::move(projectionsU), 1.0 - trimU));
+    const float lowV = static_cast<float>(Quantile(projectionsV, trimV));
+    const float highV = static_cast<float>(Quantile(std::move(projectionsV), 1.0 - trimV));
     return OrderCorners({
         axisU * lowU + axisV * lowV,
         axisU * highU + axisV * lowV,
@@ -676,7 +773,7 @@ std::vector<CoarseCandidate> FindCoarseCandidates(
         // Low thresholds keep a dark side of a strongly sloped display in the
         // same coarse component as its bright side. Later line evidence and
         // confidence checks, rather than this threshold, decide acceptance.
-        std::vector<double> thresholds{ 0.05, 0.08, 0.10, 0.15, 0.28, 0.45, 0.65, otsu };
+        std::vector<double> thresholds{ kLowestCoarseThreshold, 0.08, 0.10, 0.15, 0.28, 0.45, 0.65, otsu };
         for (double& threshold : thresholds) {
             threshold = std::clamp(threshold, 0.04, 0.90);
         }
@@ -1215,6 +1312,30 @@ SideFit FitSide(
     if (inliers.size() < 2) {
         return fit;
     }
+
+    // A central obstruction can win the inlier vote with a parallel line
+    // inside the hull. Recover the outer edge only when both exposed ends
+    // independently support the same line, closer to the coarse boundary.
+    if (inliers.front().caliper > 0 && inliers.back().caliper < caliperCount - 1
+        && !candidates.front().empty() && !candidates.back().empty()) {
+        const auto& first = candidates.front().front();
+        const auto& last = candidates.back().front();
+        const auto outsideInset = [&](const EdgeCandidate& endPoint, const EdgeCandidate& middle) {
+            return std::abs(endPoint.offset) + 2.0 * distanceThreshold < -middle.offset
+                && std::abs(endPoint.offset) <= 0.35 * searchHalfWidth;
+        };
+        if (outsideInset(first, inliers.front()) && outsideInset(last, inliers.back())) {
+            const auto outer = RobustRefineLine(candidates, LineFromPoints(first.point, last.point), distanceThreshold);
+            auto exposed = SelectInliers(candidates, outer, distanceThreshold);
+            if (exposed.size() >= 4 && exposed.size() * 5 >= candidates.size()
+                && exposed[1].caliper < inliers.front().caliper
+                && exposed[exposed.size() - 2].caliper > inliers.back().caliper) {
+                best = outer;
+                inliers = std::move(exposed);
+            }
+        }
+    }
+
     double squaredResidual = 0.0;
     std::vector<float> strengths;
     strengths.reserve(inliers.size());
@@ -1312,6 +1433,93 @@ bool ValidGeometry(const std::array<cv::Point2f, 4>& corners, const cv::Size& si
     return true;
 }
 
+// A Gaussian spot has a line of maximum directional derivatives in every
+// direction. Check the actual step at fixed positions, without searching
+// for a nearby peak as the fitting calipers do.
+bool HasLocalizedTransition(const GrayLevels& levels, const std::array<cv::Point2f, 4>& corners)
+{
+    const cv::Mat& gray = levels.linear;
+    int observableSides = 0;
+    int sharpSides = 0;
+    int supportedSides = 0;
+    for (int side = 0; side < kSideCount; ++side) {
+        const auto& a = corners[side];
+        const auto& b = corners[(side + 1) % kSideCount];
+        const cv::Point2f edge = b - a;
+        const cv::Point2f normal = cv::Point2f(edge.y, -edge.x) * static_cast<float>(1.0 / cv::norm(edge));
+        const cv::Point2f opposite = corners[(side + 2) % kSideCount] + corners[(side + 3) % kSideCount];
+        const float depth = (a + b - opposite).dot(normal) * 0.5f;
+        const cv::Point2f offset = normal * std::clamp(0.18f * depth, 4.0f, 24.0f);
+        constexpr int probes = 24;
+        int observed = 0;
+        int localized = 0;
+        int sharp = 0;
+        int closeSteps = 0;
+        for (int i = 0; i < probes; ++i) {
+            const cv::Point2f p = a + edge * (0.10f + 0.80f * (i + 0.5f) / probes);
+            bool inside, outside;
+            const float wide = BilinearSample(gray, p - offset, inside) - BilinearSample(gray, p + offset, outside);
+            if (!inside || !outside) {
+                continue;
+            }
+            ++observed;
+            const float narrow = BilinearSample(gray, p - offset / 3.0f, inside)
+                - BilinearSample(gray, p + offset / 3.0f, outside);
+            // A smooth ramp puts only a third of its contrast in the central
+            // third. A defocused step may put less than half there.
+            if (wide > 0 && narrow > 0.40f * wide) {
+                ++localized;
+                sharp += narrow > 0.50f * wide;
+            }
+            if (levels.highlightRange > 0 && wide > 0 && narrow > 0) {
+                // The far probe may have entered a much brighter internal
+                // patch. Require a majority of the near contrast right at
+                // the edge, with support at one consistent scale per side.
+                const float center = BilinearSample(gray, p - offset / 9.0f, inside)
+                    - BilinearSample(gray, p + offset / 9.0f, outside);
+                closeSteps += center > 0.50f * narrow;
+            }
+        }
+        if (observed >= probes / 2) {
+            ++observableSides;
+            // A diffuse spot can produce a steep tangent on one side.
+            // Require a second sharp edge, or corroboration on a third
+            // side for weaker transitions such as a defocused small panel.
+            sharpSides += std::max(sharp, closeSteps) * 3 >= observed * 2;
+            supportedSides += std::max(localized, closeSteps) * 3 >= observed * 2;
+            if (sharpSides >= 2 || supportedSides >= 3) {
+                return true;
+            }
+        }
+    }
+    // Do not penalize panels that fill the image or extend outside the ROI.
+    return observableSides < 2;
+}
+
+// A few correlated noise peaks can support short lines. Sample the core
+// independently of the calipers and require broad support across the grid.
+bool HasBrightCore(const GrayLevels& levels, const std::array<cv::Point2f, 4>& corners, bool requirePeak)
+{
+    constexpr int grid = 5;
+    // Below one percent, unstable candidates must stand out above the
+    // background percentile itself. Larger panels affect that percentile,
+    // so allow some variation across their interior.
+    const double cutoff = levels.low + levels.range * (requirePeak ? 1.0 : 0.85);
+    int bright = 0;
+    for (int i = 1; i <= grid; ++i) {
+        const float t = static_cast<float>(i) / (grid + 1);
+        const cv::Point2f left = corners[0] + (corners[3] - corners[0]) * t;
+        const cv::Point2f right = corners[1] + (corners[2] - corners[1]) * t;
+        for (int j = 1; j <= grid; ++j) {
+            bool valid;
+            const float u = static_cast<float>(j) / (grid + 1);
+            const float value = BilinearSample(levels.linear, left + (right - left) * u, valid);
+            bright += valid && value >= cutoff;
+        }
+    }
+    return bright * 3 >= grid * grid * 2;
+}
+
 bool SimilarDetection(
     const FindLuminousAreaV2Result& left,
     const FindLuminousAreaV2Result& right)
@@ -1342,22 +1550,35 @@ bool SimilarDetection(
     return meanCornerDistance <= std::sqrt(std::max(1.0, std::min(leftArea, rightArea))) * 0.10;
 }
 
+int InferredSideCount(const FindLuminousAreaV2Result& result)
+{
+    return static_cast<int>(std::count_if(
+        result.warnings.begin(), result.warnings.end(),
+        [](const std::string& warning) { return warning.rfind("Inferred", 0) == 0; }));
+}
+
+bool HasMeasuredSides(const FindLuminousAreaV2Result& result)
+{
+    int denseSides = 0;
+    for (const auto& side : result.sideQuality) {
+        if (side.inlierRatio >= 0.70 && side.coverage >= 0.45 && side.confidence >= 0.35) {
+            ++denseSides;
+        }
+        else if (side.inlierRatio < 0.20 || side.coverage < 0.90 || side.confidence < 0.35) {
+            return false;
+        }
+    }
+    // A central obstruction can leave only the two ends of the fourth edge.
+    return denseSides >= 3;
+}
+
 bool HasMeasuredBoundaryReplacement(
     const FindLuminousAreaV2Result& outer,
     const FindLuminousAreaV2Result& inner)
 {
-    const bool innerHasInference = std::any_of(
-        inner.warnings.begin(), inner.warnings.end(),
-        [](const std::string& warning) { return warning.rfind("Inferred", 0) == 0; });
-    const bool innerHasDenseSides = std::all_of(
-        inner.sideQuality.begin(), inner.sideQuality.end(),
-        [](const LuminousSideQuality& side) {
-            return side.inlierRatio >= 0.70 && side.coverage >= 0.45 && side.confidence >= 0.35;
-        });
-    if (innerHasInference || !innerHasDenseSides) {
+    if (InferredSideCount(inner) != 0 || !HasMeasuredSides(inner)) {
         return false;
     }
-
     const double tolerance = std::max(2.0, std::sqrt(std::abs(SignedArea(inner.corners))) * 0.015);
     int sharedSides = 0;
     static constexpr std::array<const char*, 4> sideNames{ "Top", "Right", "Bottom", "Left" };
@@ -1411,20 +1632,29 @@ bool CoincidesWithImageBorder(
         || (nearBottom(start) && nearBottom(end));
 }
 
+bool HasContinuousSupport(const LuminousSideQuality& side)
+{
+    return side.inlierRatio >= 0.90 && side.coverage >= 0.90 && side.confidence >= 0.85;
+}
+
 FindLuminousAreaV2Result EvaluateCandidate(
     const cv::Mat& gray,
+    const GrayLevels& levels,
     const CoarseCandidate& coarse,
     const FindLuminousAreaV2Config& config,
     int candidateIndex)
 {
     FindLuminousAreaV2Result result;
-    const double averageShortSide = 0.5 * (
+    const double height = 0.5 * (
         cv::norm(coarse.quad[3] - coarse.quad[0])
         + cv::norm(coarse.quad[2] - coarse.quad[1]));
-    const double searchHalfWidth = std::clamp(
-        averageShortSide * config.searchWidthRatio,
-        6.0,
-        std::min(gray.cols, gray.rows) * 0.30);
+    const double width = 0.5 * (
+        cv::norm(coarse.quad[1] - coarse.quad[0])
+        + cv::norm(coarse.quad[2] - coarse.quad[3]));
+    // The hull simplification error grows with perimeter. A height-only
+    // band misses the ends of wide strips even when both ends are visible.
+    const double searchHalfWidth = std::min(std::min(gray.cols, gray.rows) * 0.30,
+        std::max(6.0, std::max(height, width * 0.25) * config.searchWidthRatio));
 
     std::array<SideFit, 4> fits;
     std::array<LineModel, 4> selectedLines;
@@ -1489,6 +1719,15 @@ FindLuminousAreaV2Result EvaluateCandidate(
             if (selectedLines[side].valid) {
                 continue;
             }
+            // A halo can move one coarse boundary well beyond the anchor
+            // tolerance. Prefer a continuous measured edge to extrapolating
+            // the halo, but only with independent support on all other sides.
+            if (denseSideCount == 3 && fits[side].line.valid && HasContinuousSupport(fits[side].quality)) {
+                selectedLines[side] = fits[side].line;
+                result.warnings.push_back(std::string("Weak") + sideNames[side] + "Side");
+                --missingSideCount;
+                continue;
+            }
             const bool recoverableFineLine = fits[side].line.valid
                 && fits[side].anchored
                 && fits[side].quality.inlierCount >= 3
@@ -1539,6 +1778,20 @@ FindLuminousAreaV2Result EvaluateCandidate(
     }
     if (!ValidGeometry(corners, gray.size(), config)) {
         result.failureReason = "InvalidGeometry";
+        return result;
+    }
+    // Quantile clipping can turn a smooth highlight into an apparent step.
+    // A single apparent edge is particularly unreliable on a small spot.
+    const double areaRatio = std::min(coarse.areaRatio, std::abs(SignedArea(corners)) / gray.total());
+    const bool requirePeak = areaRatio < 0.01 && (coarseScaleVotes < 3 || coarse.sourceVotes < 2 * coarseScaleVotes);
+    // A sloped background can be brighter than a small panel elsewhere in
+    // the frame. Do not overrule four continuous, persistent measured edges
+    // just because the core is dim relative to that background.
+    const bool checkCore = requirePeak || (areaRatio < 0.02 && levels.highlightRange == 0
+        && !std::all_of(result.sideQuality.begin(), result.sideQuality.end(), HasContinuousSupport));
+    if (!HasLocalizedTransition(levels, corners)
+        || (checkCore && !HasBrightCore(levels, corners, requirePeak))) {
+        result.failureReason = "InsufficientSideSupport";
         return result;
     }
 
@@ -1667,6 +1920,112 @@ bool ParseFindLuminousAreaV2Config(
     return true;
 }
 
+static FindLuminousAreaV2Result DetectAtRange(
+    const GrayLevels& levels, double range, const FindLuminousAreaV2Config& config);
+
+static FindLuminousAreaV2Result DetectPrimary(const GrayLevels& levels, const FindLuminousAreaV2Config& config)
+{
+    auto result = DetectAtRange(levels, levels.range, config);
+    // A sub-bin signal can be either a valid very dim panel or just the
+    // tail of a blurred edge. Preserve any geometry at the original scale.
+    if (!result.hasCorners && levels.range * 255.0 < levels.highlightRange) {
+        return DetectAtRange(levels, kLowestCoarseThreshold * levels.highlightRange, config);
+    }
+    return result;
+}
+
+static bool IsSmallPanel(const FindLuminousAreaV2Result& result, const GrayLevels& levels)
+{
+    // Allow for the apparent expansion of a sub-percent target by blur.
+    return result.hasCorners && std::abs(SignedArea(result.corners)) < 0.02 * levels.linear.total();
+}
+
+static bool HasSparseSide(const FindLuminousAreaV2Result& result)
+{
+    return std::any_of(result.sideQuality.begin(), result.sideQuality.end(),
+        [](const LuminousSideQuality& side) { return side.inlierRatio < 0.70; });
+}
+
+static bool IsSamePanel(const FindLuminousAreaV2Result& original, const FindLuminousAreaV2Result& refined)
+{
+    // SimilarDetection intentionally groups nested objects for ranking.
+    // Allow more shrinkage only when dense measurements replace a noisy
+    // outer edge. A saturated patch alone cannot replace a supported panel.
+    const bool improvedSupport = HasSparseSide(original) && refined.confidence > original.confidence
+        && std::all_of(refined.sideQuality.begin(), refined.sideQuality.end(), HasContinuousSupport);
+    const double minimumArea = std::abs(SignedArea(original.corners)) * (improvedSupport ? 0.50 : 0.60);
+    return std::abs(SignedArea(refined.corners)) >= minimumArea
+        && SimilarDetection(original, refined);
+}
+
+static FindLuminousAreaV2Result RefineSmallPanel(const GrayLevels& levels,
+    const FindLuminousAreaV2Config& config, FindLuminousAreaV2Result result)
+{
+    // On a sloping background the 99th percentile can be background alone.
+    // Keep large dim panels even when they contain a small saturated leak.
+    if (levels.highlightRange > 0 && (!result.hasCorners || IsSmallPanel(result, levels))) {
+        auto highlight = DetectAtRange(levels, levels.highlightRange, config);
+        if (highlight.success && IsSmallPanel(highlight, levels)
+            && (!result.success || InferredSideCount(highlight) <= InferredSideCount(result))
+            && (!result.hasCorners || IsSamePanel(result, highlight))) {
+            return highlight;
+        }
+    }
+    return result;
+}
+
+static bool HasReliableInterior(const FindLuminousAreaV2Result& result, const GrayLevels& levels)
+{
+    // Absence of a gap warning does not imply dense support. A noisy fit
+    // can have scattered inliers spanning both ends of the line.
+    if (!result.success || HasSparseSide(result)) return false;
+    if (result.warnings.empty()) return true;
+    // On a very small panel, a few pixels of blur can move a measured
+    // line away from the coarse anchor. Retain the warning, and require
+    // strong independent measurements on all four sides in this case.
+    return IsSmallPanel(result, levels)
+        && std::all_of(result.warnings.begin(), result.warnings.end(),
+            [](const std::string& warning) { return warning.rfind("Weak", 0) == 0; })
+        && std::all_of(result.sideQuality.begin(), result.sideQuality.end(), HasContinuousSupport);
+}
+
+static bool TryRecoverInterior(const GrayLevels& levels, FindLuminousAreaV2Config config,
+    FindLuminousAreaV2Result& result)
+{
+    if (result.hasCorners) {
+        const bool touchesBorder = std::find(result.warnings.begin(), result.warnings.end(),
+            "CandidateTouchesImageBorder") != result.warnings.end();
+        const bool uncertain = HasSparseSide(result) || InferredSideCount(result) > 0;
+        if (!result.success || !uncertain || (!touchesBorder && !IsSmallPanel(result, levels))) {
+            return false;
+        }
+    }
+
+    GrayLevels corrected;
+    if (!RemoveBackgroundSlope(levels.linear, corrected.linear)
+        || !MeasureGrayLevels(corrected) || corrected.range <= 0) {
+        return false;
+    }
+
+    // Check for a dim enclosing panel before accepting a saturated patch.
+    config.allowBorder = false;
+    auto interior = RefineSmallPanel(corrected, config, DetectPrimary(corrected, config));
+    if (!HasReliableInterior(interior, levels) || interior.confidence <= result.confidence) {
+        return false;
+    }
+
+    // Sub-percent panels can still clip after slope correction. Prefer the
+    // original highlight if it measures the same target with stronger support.
+    if (IsSmallPanel(interior, levels) && levels.highlightRange > 0) {
+        auto raw = DetectAtRange(levels, levels.highlightRange, config);
+        if (HasReliableInterior(raw, levels) && raw.confidence > interior.confidence && IsSamePanel(interior, raw)) {
+            interior = std::move(raw);
+        }
+    }
+    result = std::move(interior);
+    return true;
+}
+
 FindLuminousAreaV2Result FindLuminousAreaV2(
     const cv::Mat& image,
     const FindLuminousAreaV2Config& config)
@@ -1689,20 +2048,34 @@ FindLuminousAreaV2Result FindLuminousAreaV2(
         processingImage = image;
     }
 
-    cv::Mat normalized;
-    double sourceRange = 0.0;
-    if (!NormalizeGray(processingImage, normalized, sourceRange)) {
+    GrayLevels levels;
+    if (!ToLinearGray(processingImage, levels.linear) || !MeasureGrayLevels(levels)) {
         result.failureReason = "UnsupportedImage";
         return result;
     }
-    if (normalized.empty() || sourceRange <= 0.0) {
+    processingImage.release();
+    if (levels.range <= 0.0) {
         result.failureReason = "NoSignal";
         return result;
     }
 
-    FindLuminousAreaV2Config scaledConfig = config;
-    std::vector<CoarseCandidate> coarseCandidates = FindCoarseCandidates(normalized, scaledConfig);
+    result = DetectPrimary(levels, config);
+    if (!TryRecoverInterior(levels, config, result)) {
+        result = RefineSmallPanel(levels, config, std::move(result));
+    }
+    RestoreInputScale(result, processingScale);
+    return result;
+}
+
+static FindLuminousAreaV2Result DetectAtRange(
+    const GrayLevels& levels, double range, const FindLuminousAreaV2Config& config)
+{
+    cv::Mat normalized = (levels.linear - levels.low) / range;
+    cv::max(normalized, 0.0, normalized);
+    cv::min(normalized, 1.0, normalized);
+    std::vector<CoarseCandidate> coarseCandidates = FindCoarseCandidates(normalized, config);
     if (coarseCandidates.empty()) {
+        FindLuminousAreaV2Result result;
         result.failureReason = "NoCandidate";
         return result;
     }
@@ -1716,7 +2089,7 @@ FindLuminousAreaV2Result FindLuminousAreaV2(
     std::vector<FindLuminousAreaV2Result> fittedCandidates(coarseCandidates.size());
     cv::parallel_for_(cv::Range(0, static_cast<int>(coarseCandidates.size())), [&](const cv::Range& range) {
         for (int index = range.start; index < range.end; ++index) {
-            fittedCandidates[index] = EvaluateCandidate(normalized, coarseCandidates[index], scaledConfig, index);
+            fittedCandidates[index] = EvaluateCandidate(normalized, levels, coarseCandidates[index], config, index);
         }
     }, static_cast<double>(coarseCandidates.size()));
     for (size_t index = 0; index < coarseCandidates.size(); ++index) {
@@ -1759,22 +2132,21 @@ FindLuminousAreaV2Result FindLuminousAreaV2(
                 successfulCandidates.push_back(std::move(evaluated));
             }
             else {
-                const auto inferredSideCount = [](const SuccessfulCandidate& value) {
-                    return static_cast<int>(std::count_if(
-                        value.result.warnings.begin(),
-                        value.result.warnings.end(),
-                        [](const std::string& warning) { return warning.rfind("Inferred", 0) == 0; }));
-                };
                 const auto isTrustedStableOuter = [&](
                     const SuccessfulCandidate& outer,
                     const SuccessfulCandidate& inner) {
-                    const int inferredSides = inferredSideCount(outer);
+                    const int inferredSides = InferredSideCount(outer.result);
                     if (outer.result.confidence < inner.result.confidence - 0.45) {
                         return false;
                     }
                     if (inferredSides == 0) {
+                        // Larger threshold masks can also be halos or noise.
+                        // Only override the quality ranking if the fitted
+                        // outer box is larger and has actual side support.
                         return outer.areaRatio >= inner.areaRatio * 1.12
-                            && outer.scaleVotes >= 2;
+                            && outer.scaleVotes >= 2
+                            && HasMeasuredSides(outer.result)
+                            && std::abs(SignedArea(outer.result.corners)) >= std::abs(SignedArea(inner.result.corners)) * 1.12;
                     }
                     if (inferredSides != 1
                         || outer.areaRatio < inner.areaRatio * 1.35
@@ -1831,15 +2203,13 @@ FindLuminousAreaV2Result FindLuminousAreaV2(
                 selected.confidence *= 0.90;
             }
         }
-        if (selected.confidence < scaledConfig.minConfidence) {
+        if (selected.confidence < config.minConfidence) {
             selected.success = false;
             selected.failureReason = "LowConfidence";
         }
-        RestoreInputScale(selected, processingScale);
         return selected;
     }
 
-    RestoreInputScale(bestRejected, processingScale);
     return bestRejected;
 }
 

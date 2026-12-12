@@ -741,10 +741,201 @@ static bool VerifyIntegerAreaResize()
     return true;
 }
 
+static bool VerifyLuminousBoundaryEvidence()
+{
+    bool passed = true;
+
+    // Trimming a fixed fraction of the perimeter can move both short ends of
+    // an elongated target outside the caliper search band.
+    for (float angle : { 0.0f, 15.0f, 67.0f, 90.0f }) {
+        cv::Point2f vertices[4];
+        cv::RotatedRect({ 400.0f, 300.0f }, { 480.0f, 40.0f }, angle).points(vertices);
+        const auto strip = orderFixtureCorners({ vertices[0], vertices[1], vertices[2], vertices[3] });
+        const cv::Mat image = createUniformLuminousFixture(800, 600, strip, 42000, false);
+        json output;
+        int code = 0;
+        if (!callLuminousV2(image, RoiRect{}, json::object(), output, code)
+            || !validateLuminousV2Success(output, strip, 3.0)) {
+            std::cerr << "V2 elongated panel failed at " << angle << std::endl;
+            passed = false;
+        }
+    }
+
+    // A smooth radial falloff has strong directional derivatives but no
+    // straight edges, even if all of the calipers agree on a tangent.
+    cv::Mat spot(600, 800, CV_16UC1);
+    for (int y = 0; y < spot.rows; ++y) {
+        auto* row = spot.ptr<uint16_t>(y);
+        for (int x = 0; x < spot.cols; ++x) {
+            const int radiusSquared = (x - 400) * (x - 400) + (y - 300) * (y - 300);
+            row[x] = static_cast<uint16_t>(1200 + 40000 * std::exp(-radiusSquared / (2.0 * 45 * 45)));
+        }
+    }
+    json spotOutput;
+    int spotCode = 0;
+    if (!callLuminousV2(spot, RoiRect{}, json::object(), spotOutput, spotCode)
+        || !validateLuminousV2Rejection(spotOutput)) {
+        std::cerr << "V2 smooth spot was accepted as a panel" << std::endl;
+        passed = false;
+    }
+
+    cv::RNG rng(0x51CB);
+    for (int i = 0; i < 6; ++i) {
+        cv::Mat noise(360, 480, CV_16UC1);
+        rng.fill(noise, cv::RNG::NORMAL, 4800., 600.);
+        cv::GaussianBlur(noise, noise, cv::Size(), 1.4);
+        json output;
+        int code = 0;
+        if (!callLuminousV2(noise, RoiRect{}, json::object(), output, code)
+            || !validateLuminousV2Rejection(output)) {
+            std::cerr << "V2 correlated noise was accepted as a panel at " << i << std::endl;
+            passed = false;
+        }
+    }
+
+    // A narrow light spot can produce one apparent sharp edge even when
+    // three smoothing scales agree on a diamond-shaped contour.
+    for (int variant = 0; variant < 2; ++variant) {
+        cv::Mat diffuse(1024, 1500, CV_16UC1);
+        cv::RNG noise = variant == 0 ? rng : cv::RNG(1);
+        noise.fill(diffuse, cv::RNG::NORMAL, 4800., 680.);
+        const double sigmaX = variant == 0 ? 27.0 : 17.0;
+        const double sigmaY = variant == 0 ? 78.0 : 110.0;
+        for (int y = 0; y < diffuse.rows; ++y) {
+            auto* row = diffuse.ptr<uint16_t>(y);
+            const double dy = (y - 512) / sigmaY;
+            for (int x = 0; x < diffuse.cols; ++x) {
+                const double dx = (x - 750) / sigmaX;
+                row[x] += static_cast<uint16_t>(22000 * std::exp(-0.5 * (dx * dx + dy * dy)));
+            }
+        }
+        if (!callLuminousV2(diffuse, RoiRect{}, json::object(), spotOutput, spotCode)
+            || !validateLuminousV2Rejection(spotOutput)) {
+            std::cerr << "V2 noisy diffuse highlight was accepted as a panel at " << variant << std::endl;
+            passed = false;
+        }
+    }
+
+    // A low threshold can connect background noise to one side of the
+    // panel. A larger contour with a sparse edge must not win on area alone.
+    const std::array<cv::Point2f, 4> noisyExpected{
+        cv::Point2f(142, 163), cv::Point2f(653, 175), cv::Point2f(654, 423), cv::Point2f(159, 410)
+    };
+    cv::Mat noisy(550, 800, CV_32F, cv::Scalar(1500));
+    cv::fillConvexPoly(noisy, std::vector<cv::Point>(noisyExpected.begin(), noisyExpected.end()), cv::Scalar(38000));
+    cv::GaussianBlur(noisy, noisy, cv::Size(), 1.4);
+    cv::Mat grain(noisy.size(), CV_32F);
+    cv::RNG(210).fill(grain, cv::RNG::NORMAL, 0., 2500.);
+    noisy += grain;
+    noisy.convertTo(noisy, CV_16U);
+    json noisyOutput;
+    int noisyCode = 0;
+    if (!callLuminousV2(noisy, RoiRect{}, json::object(), noisyOutput, noisyCode)
+        || !validateLuminousV2Success(noisyOutput, noisyExpected, 3.0)) {
+        std::cerr << "V2 preferred a noisy outer contour to the measured panel" << std::endl;
+        passed = false;
+    }
+
+    // The panel occupies less than 1% of the frame. A shallow background
+    // gradient must not turn the tails of the blur into the measured edge.
+    const std::array<cv::Point2f, 4> smallExpected{
+        cv::Point2f(360, 270), cv::Point2f(410, 270), cv::Point2f(410, 305), cv::Point2f(360, 305)
+    };
+    cv::Mat smallPanel = createUniformLuminousFixture(800, 600, smallExpected, 29200, false);
+    cv::GaussianBlur(smallPanel, smallPanel, cv::Size(), 2.0);
+    for (int y = 0; y < smallPanel.rows; ++y) {
+        auto* row = smallPanel.ptr<uint16_t>(y);
+        for (int x = 0; x < smallPanel.cols; ++x) {
+            row[x] += static_cast<uint16_t>(x);
+        }
+    }
+    json smallOutput;
+    int smallCode = 0;
+    if (!callLuminousV2(smallPanel, RoiRect{}, json::object(), smallOutput, smallCode)
+        || !validateLuminousV2Success(smallOutput, smallExpected, 2.0)) {
+        std::cerr << "V2 small panel on a sloped background failed" << std::endl;
+        passed = false;
+    }
+
+    // Both the target and a saturated defect can fit in the upper tail.
+    // The defect must not replace a measured outer boundary on either side
+    // of the 1% normalization percentile.
+    for (int halfWidth : { 29, 37 }) {
+        const float r = static_cast<float>(halfWidth);
+        const std::array<cv::Point2f, 4> outer{
+            cv::Point2f(400 - r, 300 - r), cv::Point2f(400 + r, 300 - r),
+            cv::Point2f(400 + r, 300 + r), cv::Point2f(400 - r, 300 + r)
+        };
+        cv::Mat nested(600, 800, CV_16UC1, cv::Scalar(1200));
+        cv::rectangle(nested, outer[0], outer[2], cv::Scalar(2000), cv::FILLED);
+        cv::rectangle(nested, cv::Point(379, 279), cv::Point(421, 321), cv::Scalar(65000), cv::FILLED);
+        cv::GaussianBlur(nested, nested, cv::Size(), 1.2);
+        json output;
+        int code = 0;
+        if (!callLuminousV2(nested, RoiRect{}, json::object(), output, code)
+            || !validateLuminousV2Success(output, outer, 3.0)) {
+            std::cerr << "V2 selected a saturated defect inside a small panel at " << halfWidth << std::endl;
+            passed = false;
+        }
+    }
+
+    // The background rises by more than the panel step across this frame.
+    // A saturated interior defect must not become the detected panel.
+    const std::array<cv::Point2f, 4> slopedExpected{
+        cv::Point2f(153, 127), cv::Point2f(610, 80), cv::Point2f(680, 472), cv::Point2f(104, 502)
+    };
+    const cv::Mat dim = createUniformLuminousFixture(800, 600, slopedExpected, 1250, true);
+    json dimOutput;
+    int dimCode = 0;
+    if (!callLuminousV2(dim, RoiRect{}, json::object(), dimOutput, dimCode)
+        || !validateLuminousV2Success(dimOutput, slopedExpected, 3.0)) {
+        std::cerr << "V2 lost a dim panel below one gray8 bin of the saturated leak" << std::endl;
+        passed = false;
+    }
+
+    cv::Mat sloped = createUniformLuminousFixture(800, 600, slopedExpected, 1800, true);
+    for (int y = 0; y < sloped.rows; ++y) {
+        auto* row = sloped.ptr<uint16_t>(y);
+        for (int x = 0; x < sloped.cols; ++x) {
+            row[x] = cv::saturate_cast<uint16_t>(row[x] + 1.5 * x + 0.8 * y);
+        }
+    }
+    cv::GaussianBlur(sloped, sloped, cv::Size(), 1.2);
+    json slopedOutput;
+    int slopedCode = 0;
+    if (!callLuminousV2(sloped, RoiRect{}, json::object(), slopedOutput, slopedCode)
+        || !validateLuminousV2Success(slopedOutput, slopedExpected, 3.0)) {
+        std::cerr << "V2 dim panel on an uneven background failed" << std::endl;
+        passed = false;
+    }
+
+    // Here blur levels merge into a single coarse candidate. The diffuse
+    // top must not replace the measured line, even without a second box.
+    const std::array<cv::Point2f, 4> panel{
+        cv::Point2f(120, 100), cv::Point2f(680, 100), cv::Point2f(680, 450), cv::Point2f(120, 450)
+    };
+    cv::Mat glow = createUniformLuminousFixture(800, 600, panel, 38000, false);
+    for (int y = 0; y < 100; ++y) {
+        auto* row = glow.ptr<uint16_t>(y);
+        std::fill(row + 120, row + 681, static_cast<uint16_t>(1200 + 14720 * std::exp((y - 100) / 20.0)));
+    }
+    cv::GaussianBlur(glow, glow, cv::Size(), 1.0);
+    json glowOutput;
+    int glowCode = 0;
+    if (!callLuminousV2(glow, RoiRect{}, json::object(), glowOutput, glowCode)
+        || !validateLuminousV2Success(glowOutput, panel, 2.0)
+        || hasLuminousV2Warning(glowOutput, "InferredTopSide")) {
+        std::cerr << "V2 ignored an independently measured edge beneath a halo" << std::endl;
+        passed = false;
+    }
+    return passed;
+}
+
 bool RunLuminousAreaV2SyntheticTests()
 {
     std::cout << "M_FindLuminousAreaV2 synthetic regression..." << std::endl;
     if (!VerifyIntegerAreaResize()) return false;
+    const bool boundaryEvidencePassed = VerifyLuminousBoundaryEvidence();
     const std::array<cv::Point2f, 4> expected{
         cv::Point2f(153.0f, 126.0f),
         cv::Point2f(746.0f, 96.0f),
@@ -948,6 +1139,23 @@ bool RunLuminousAreaV2SyntheticTests()
     if (!callLuminousV2(diamond, RoiRect{ 0, 0, 0, 0 }, json::object(), diamondOutput, diamondReturnCode)
         || !validateLuminousV2CanonicalCornerSet(diamondOutput, diamondExpected, 14.0)) {
         std::cerr << "V2 45-degree corner-order regression failed: " << diamondOutput.dump() << std::endl;
+        return false;
+    }
+
+    // The inset edge of a shallow central obstruction has more samples than
+    // the true edge. Both exposed ends still lie on the original line.
+    const std::array<cv::Point2f, 4> recessedExpected{
+        cv::Point2f(140, 120), cv::Point2f(660, 120), cv::Point2f(660, 480), cv::Point2f(140, 480)
+    };
+    cv::Mat recessed = createUniformLuminousFixture(800, 600, recessedExpected, 42000, false);
+    cv::rectangle(recessed, cv::Point(231, 0), cv::Point(569, 144), cv::Scalar(1200), cv::FILLED);
+    cv::GaussianBlur(recessed, recessed, cv::Size(), 1.2);
+    json recessedOutput;
+    int recessedCode = 0;
+    if (!callLuminousV2(recessed, RoiRect{}, json::object(), recessedOutput, recessedCode)
+        || !validateLuminousV2DegradedSuccess(recessedOutput, recessedExpected, 3.0,
+            cleanConfidence, "PartialTopSupport")) {
+        std::cerr << "V2 used the inner edge of a central obstruction" << std::endl;
         return false;
     }
 
@@ -1160,6 +1368,7 @@ bool RunLuminousAreaV2SyntheticTests()
         return false;
     }
 
+    if (!boundaryEvidencePassed) return false;
     std::cout << "M_FindLuminousAreaV2 synthetic regression passed" << std::endl;
     return true;
 }
