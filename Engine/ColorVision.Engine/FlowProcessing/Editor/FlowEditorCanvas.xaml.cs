@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -90,8 +91,11 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             _executionReadOnly = value;
             STNodeEditorMain.EnableEdit = value ? false : _editingEnabledBeforeExecution;
             NodePropertyPanel.IsEnabled = _showNodeDocumentation || STNodeEditorMain.EnableEdit;
-            foreach (StepItem step in FlowStepsList.Items)
-                step.UpdateEditAccess();
+            if (IsListView)
+            {
+                foreach (StepItem step in FlowStepsList.Items)
+                    step.UpdateEditAccess();
+            }
             CloseFlowListMenu();
             QueueFlowListRefresh();
             CommandManager.InvalidateRequerySuggested();
@@ -394,7 +398,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         {
             bool changed = _showNodeDocumentation != showDocumentation;
             _showNodeDocumentation = showDocumentation;
-            if (!showDocumentation)
+            if (!showDocumentation && IsListView)
             {
                 foreach (StepItem step in FlowStepsList.Items)
                     step.ShowsDocumentation = false;
@@ -435,8 +439,11 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 return;
 
             FlowNodePropertyMetadataProvider.AdvancedOptions.ShowAdvancedProperties = showAdvancedProperties;
-            foreach (StepItem step in FlowStepsList.Items)
-                step.RefreshConfiguration();
+            if (IsListView)
+            {
+                foreach (StepItem step in FlowStepsList.Items)
+                    step.RefreshConfiguration();
+            }
             UpdateInspectorViewButtons();
             RefreshNodePropertyPanel();
             QueuePropertyPanelPositionUpdate();
@@ -444,8 +451,11 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         private void UpdateInspectorViewButtons()
         {
-            ListAdvancedButton.IsChecked = FlowNodePropertyMetadataProvider.AdvancedOptions.ShowAdvancedProperties;
-            ListAdvancedButton.ToolTip = FlowNodePropertyMetadataProvider.AdvancedOptions.ToolTip;
+            if (ListAdvancedButton != null)
+            {
+                ListAdvancedButton.IsChecked = FlowNodePropertyMetadataProvider.AdvancedOptions.ShowAdvancedProperties;
+                ListAdvancedButton.ToolTip = FlowNodePropertyMetadataProvider.AdvancedOptions.ToolTip;
+            }
             ConfigurationViewButton.FontWeight = _showNodeDocumentation ? FontWeights.Normal : FontWeights.SemiBold;
             DocumentationViewButton.FontWeight = _showNodeDocumentation ? FontWeights.SemiBold : FontWeights.Normal;
             ConfigurationViewButton.Opacity = _showNodeDocumentation ? 0.65 : 1;
@@ -474,6 +484,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 PropertyEditorPanel.MaxWidth = Math.Min(PropertyPanelMaxWidth, availableWidth);
             if (availableHeight > 0)
                 PropertyEditorPanel.MaxHeight = Math.Min(PropertyPanelMaxHeight, availableHeight);
+            if (FlowListLayout == null)
+                return;
             FlowListLayout.Margin = new Thickness(
                 FlowListHorizontalMargin,
                 Math.Max(63, PropertyPanelMargin.Top + 9),
@@ -776,11 +788,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             STNodeEditorMain.MagnetColor = theme.Accent;
             if (_paletteIsDark != theme.IsDark)
             {
-                var palette = new ResourceDictionary();
-                var sources = new List<string>(theme.IsDark ? ThemeManager.ResourceDictionaryDark : ThemeManager.ResourceDictionaryWhite);
-                sources.AddRange(ThemeManager.ResourceDictionaryBase);
-                foreach (string source in sources)
-                    palette.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(source, UriKind.RelativeOrAbsolute) });
+                var palette = CreateEditorPalette(theme.IsDark);
                 if (_paletteResources != null) Resources.MergedDictionaries.Remove(_paletteResources);
                 Resources.MergedDictionaries.Add(palette);
                 _paletteResources = palette;
@@ -794,6 +802,36 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             SetBrush("SecondaryTextBrush", theme.SecondaryText);
             SetBrush("PrimaryBrush", theme.Accent);
             ApplyFlowListPalette(theme);
+        }
+
+        private static ResourceDictionary CreateEditorPalette(bool dark)
+        {
+            var palette = new ResourceDictionary();
+            var sources = new List<string>(dark ? ThemeManager.ResourceDictionaryDark : ThemeManager.ResourceDictionaryWhite);
+            sources.AddRange(ThemeManager.ResourceDictionaryBase);
+            if (Application.Current is { } app && app.Dispatcher.CheckAccess())
+            {
+                // ThemeAppearance adds GlobalBackground for a custom palette. Its overrides can
+                // already affect the host's resolved styles, even if we omit the last dictionary.
+                foreach (var theme in app.Resources.MergedDictionaries.OfType<ThemeResourceDictionary>())
+                {
+                    if (theme.MergedDictionaries.Count != sources.Count + 1 ||
+                        theme.MergedDictionaries[^1].Contains("GlobalBackground"))
+                        continue;
+
+                    var defaults = theme.MergedDictionaries.Take(sources.Count);
+                    if (!sources.SequenceEqual(defaults.Select(item => item.Source?.OriginalString), StringComparer.Ordinal))
+                        continue;
+
+                    foreach (var dictionary in defaults)
+                        palette.MergedDictionaries.Add(dictionary);
+                    return palette;
+                }
+            }
+
+            foreach (string source in sources)
+                palette.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(source, UriKind.RelativeOrAbsolute) });
+            return palette;
         }
 
         private void ApplyFlowListPalette(STNodeVisualTheme theme)

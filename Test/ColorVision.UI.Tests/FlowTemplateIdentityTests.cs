@@ -62,6 +62,73 @@ public sealed class FlowTemplateIdentityTests
     }
 
     [Fact]
+    public void ServerListReadsBoundedBatchesAndKeepsResourceIdentityAndOrder()
+    {
+        using var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = "Data Source=:memory:", DbType = DbType.Sqlite });
+        db.CodeFirst.InitTables<ModDetailModel, SysResourceModel>();
+        const string code = "de782aa3dfe84fc482825c12bbb2df65";
+        int resource = db.Insertable(new SysResourceModel { Name = "canvas", Code = code, Value = "AQID" }).ExecuteReturnIdentity();
+        var masters = Enumerable.Range(1, 501).Reverse().Select(id => new ModMasterModel { Id = id }).ToArray();
+        db.Insertable(masters.Select(master => new ModDetailModel
+        {
+            Pid = master.Id, SysPid = 42, ValueA = resource.ToString(), ValueB = "old", IsDelete = true, IsEnable = false
+        }).ToArray()).ExecuteCommand();
+        int queries = 0;
+        db.Aop.OnLogExecuting = (_, _) => queries++;
+
+        var rows = TemplateFlow.ReadFlowRows(db, masters).ToArray();
+
+        Assert.Equal(4, queries);
+        Assert.Equal(masters, rows.Select(row => row.Master));
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(resource, row.ResourceId);
+            Assert.Equal(code, row.Code);
+            var detail = Assert.Single(row.Details);
+            Assert.Equal(row.Master.Id, detail.Pid);
+            Assert.Equal(42, detail.SysPid);
+            Assert.Equal("AQID", detail.Value);
+            Assert.Equal("old", detail.ValueB);
+            Assert.True(detail.IsDelete);
+            Assert.False(detail.IsEnable);
+        });
+    }
+
+    [Fact]
+    public void ServerListUsesOriginalFirstDetailAndPreservesMissingAndInvalidReferences()
+    {
+        using var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = "Data Source=:memory:", DbType = DbType.Sqlite });
+        db.CodeFirst.InitTables<ModDetailModel, SysResourceModel>();
+        int resource = db.Insertable(new SysResourceModel { Name = "legacy", Code = "existing", Value = "AQID" }).ExecuteReturnIdentity();
+        db.Insertable(new[]
+        {
+            new ModDetailModel { Pid = 10, ValueA = resource.ToString() },
+            new ModDetailModel { Pid = 10, ValueA = "99" },
+            new ModDetailModel { Pid = 11, ValueA = "99" },
+            new ModDetailModel { Pid = 12, ValueA = "bad" },
+            new ModDetailModel { Pid = 14, ValueA = resource.ToString() }
+        }).ExecuteCommand();
+        var masters = Enumerable.Range(10, 4).Select(id => new ModMasterModel { Id = id }).ToArray();
+        var original = TemplateFlow.ReadFlowRows(db, [masters[0]]).Single();
+        var queries = new List<string>();
+        db.Aop.OnLogExecuting = (sql, _) => queries.Add(sql);
+
+        var rows = TemplateFlow.ReadFlowRows(db, masters).ToArray();
+
+        Assert.Equal(3, queries.Count);
+        Assert.Equal(4, rows.Length);
+        Assert.Equal(original.Details.Select(d => (d.ValueA, d.Value)), rows[0].Details.Select(d => (d.ValueA, d.Value)));
+        Assert.Equal((original.ResourceId, original.Code), (rows[0].ResourceId, rows[0].Code));
+        Assert.Equal(99, rows[1].ResourceId);
+        Assert.Null(rows[1].Code);
+        Assert.Null(Assert.Single(rows[1].Details).Value);
+        Assert.Null(rows[2].ResourceId);
+        Assert.Null(rows[2].Code);
+        Assert.Empty(rows[3].Details);
+        Assert.Null(rows[3].ResourceId);
+    }
+
+    [Fact]
     public void RefreshReadsThePinnedServerTemplateAndRequiresItsOriginalIdentity()
     {
         string connectionString = $"Data Source={Guid.NewGuid():N};Mode=Memory;Cache=Shared;Pooling=False";

@@ -156,17 +156,24 @@ namespace ColorVision
             // Record the attempt before configuration and built-in modules initialize. The recovery
             // UI is shown later, after the minimum theme/language services are available.
             bool startupWasHealthy = StartupRegistryChecker.CheckAndSet();
+            long entryMs = startupPhaseStopwatch.ElapsedMilliseconds;
 
             ConfigHandler.ConfigureMaintenanceResetSections(Settings.Maintenance.ConfigurationMaintenanceControl.ResetSectionNames, Settings.Maintenance.MaintenanceStartupGuard.CanApplyReset);
             _moduleCatalog = new ModuleCatalog(AssemblyHandler.GetInstance());
             BuiltInModules.Register(_moduleCatalog);
             AssemblyHandler.GetInstance().UseRegisteredAssembliesOnly();
+            long modulesMs = startupPhaseStopwatch.ElapsedMilliseconds;
             ConfigHandler configHandler = ConfigHandler.GetInstance();
             configHandler.IsAutoSave = false;
             LogConfig.Instance.SetLog();
+            long configurationMs = startupPhaseStopwatch.ElapsedMilliseconds;
             ThemeConfig.Instance.Apply(this);
             Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(LanguageConfig.Instance.UICulture);
-            log.Info($"Startup core setup completed in {startupPhaseStopwatch.ElapsedMilliseconds} ms.");
+            long coreMs = startupPhaseStopwatch.ElapsedMilliseconds;
+            bool traceStartup = Environment.GetEnvironmentVariable("COLORVISION_STARTUP_TRACE") == "1";
+            string coreBreakdown = coreMs < 1000 && !traceStartup ? string.Empty :
+                $" EntryAndRecovery={entryMs}ms, Modules={modulesMs - entryMs}ms, ConfigAndLog={configurationMs - modulesMs}ms, ThemeAndLanguage={coreMs - configurationMs}ms.";
+            log.Info($"Startup core setup completed in {coreMs} ms.{coreBreakdown}");
             startupPhaseStopwatch.Restart();
             //Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo("en");
             //Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo("ja");
@@ -215,7 +222,6 @@ namespace ColorVision
 
             string executablePath = Environment.ProcessPath
                 ?? throw new InvalidOperationException("Unable to resolve the current ColorVision executable path.");
-            startupPhaseStopwatch.Restart();
             mutex = new Mutex(true, SingleInstanceMutexName.Create(executablePath), out bool ownsMutex);
             _ownsSingleInstanceMutex = ownsMutex;
             APPConfig appConfig = configHandler.GetRequiredService<APPConfig>();
@@ -328,17 +334,24 @@ namespace ColorVision
                 skipOncePluginKeys = recoveryResult.SelectedPluginKeys;
             }
 
+            long instanceMs = startupPhaseStopwatch.ElapsedMilliseconds;
             var startWindow = new StartWindow();
             startWindow.ShowSetupWizardAfterPreparation = shouldShowSetupWizard || !WizardWindowConfig.Instance.WizardCompletionKey;
             _startupWizardWasShown = startWindow.ShowSetupWizardAfterPreparation;
+            long windowMs = startupPhaseStopwatch.ElapsedMilliseconds;
             var cancellationToken = startWindow.StartupCancellationToken;
             Task preload = startupWasHealthy && maintenanceMode == null && !_startupWizardWasShown
                 ? AssemblyHandler.Instance.PreloadBuiltInTypesAsync(_moduleCatalog, cancellationToken)
                 : Task.CompletedTask;
             startWindow.PrepareStartupAsync = async () =>
             {
+                long presentationMs = startupPhaseStopwatch.ElapsedMilliseconds;
                 await preload;
                 cancellationToken.ThrowIfCancellationRequested();
+                long preparationMs = startupPhaseStopwatch.ElapsedMilliseconds;
+                if (preparationMs >= 1000 || traceStartup)
+                    log.Info($"Startup before host setup took {preparationMs} ms. InstanceAndRecovery={instanceMs}ms, " +
+                        $"WindowConstruction={windowMs - instanceMs}ms, Presentation={presentationMs - windowMs}ms, PreloadWait={preparationMs - presentationMs}ms.");
                 await PrepareStartupModulesAsync(shouldLoadPlugins, skipOncePluginKeys, startWindow.ShowPreparationStageAsync, cancellationToken);
             };
             startWindow.Show();

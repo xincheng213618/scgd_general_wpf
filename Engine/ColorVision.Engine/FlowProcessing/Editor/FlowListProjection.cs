@@ -29,7 +29,14 @@ internal sealed record FlowListProjection(IReadOnlyList<FlowListRow> Rows, BaseS
     bool IsLinear, bool SupportsLinearEditing, bool SupportsInputEditing, bool IsComplete, bool CanShowList,
     bool PreferListByDefault)
 {
-    public static FlowListProjection Build(STNodeEditor editor)
+    private static readonly FlowListProjection Empty = new([], null, null, null,
+        IsLinear: false, SupportsLinearEditing: false, SupportsInputEditing: false,
+        IsComplete: false, CanShowList: true, PreferListByDefault: true);
+
+    public static FlowListProjection Build(STNodeEditor editor, bool includeRows = true)
+        => editor.Nodes.Count == 0 ? Empty : BuildGraph(editor, includeRows);
+
+    private static FlowListProjection BuildGraph(STNodeEditor editor, bool includeRows)
     {
         STNode[] nodes = editor.Nodes.Cast<STNode>()
             .OrderBy(node => node is BaseStartNode ? 0 : node is CVEndNode ? 2 : 1)
@@ -68,10 +75,6 @@ internal sealed record FlowListProjection(IReadOnlyList<FlowListRow> Rows, BaseS
                 SupportsInputEditing: false, IsComplete: false, CanShowList: false, PreferListByDefault: false);
         }
 
-        STNode[] visibleSteps = steps.Where(node => node is not LogicalANDNode).ToArray();
-        var stepNumbers = visibleSteps.Select((node, index) => (node, number: index + 1))
-            .ToDictionary(step => step.node, step => step.number);
-        var titles = nodes.ToDictionary(node => node, GetStepTitle);
         bool isComplete = hasBoundaries && incoming[end!].Any() && outgoing[start!].Any()
             && steps.All(node => inputs[node].Length > 0 && inputs[node].All(port => port.ConnectionCount == 1)
                 && outgoing[node].Any());
@@ -79,26 +82,35 @@ internal sealed record FlowListProjection(IReadOnlyList<FlowListRow> Rows, BaseS
         bool preferListByDefault = isComplete || (steps.Length <= 1
             && outgoing.All(group => group.Count() <= 1) && incoming.All(group => group.Count() <= 1));
 
-        FlowListRow[] rows = visibleSteps.Select(CreateRow).ToArray();
-        return new FlowListProjection(rows, start, end, steps.LastOrDefault(), isLinear, isLinear && nodes.All(node => !node.LockOption),
+        // The graph toolbar needs list eligibility, but not each node's title, summary or port labels.
+        return new FlowListProjection(includeRows ? BuildRows() : [], start, end, steps.LastOrDefault(), isLinear, isLinear && nodes.All(node => !node.LockOption),
             SupportsInputEditing: hasBoundaries, IsComplete: isComplete, CanShowList: true, PreferListByDefault: preferListByDefault);
 
-        FlowListRow CreateRow(STNode node)
+        FlowListRow[] BuildRows()
         {
-            int number = stepNumbers[node];
-            STNodeOption[] flowInputs = inputs[node];
-            var sourcesByPort = incoming[node].ToLookup(link => link.Input);
-            FlowListInput[] rowInputs = flowInputs.SelectMany(port => sourcesByPort[port]
-                .OrderBy(link => stepNumbers.GetValueOrDefault(link.Output.Owner))
-                .ThenBy(link => link.Output.Owner.Guid)
-                .ThenBy(link => link.Output.Text, StringComparer.Ordinal)
-                .Select(link =>
-                {
-                    STNode source = link.Output.Owner;
-                    int sourceNumber = stepNumbers.GetValueOrDefault(source);
-                    return new FlowListInput(sourceNumber, source, titles[source], link.Output, port);
-                })).ToArray();
-            return new FlowListRow(number, node, titles[node], GetSummary(node), rowInputs, flowInputs);
+            STNode[] visibleSteps = steps.Where(node => node is not LogicalANDNode).ToArray();
+            var stepNumbers = visibleSteps.Select((node, index) => (node, number: index + 1))
+                .ToDictionary(step => step.node, step => step.number);
+            var titles = nodes.ToDictionary(node => node, GetStepTitle);
+            return visibleSteps.Select(CreateRow).ToArray();
+
+            FlowListRow CreateRow(STNode node)
+            {
+                int number = stepNumbers[node];
+                STNodeOption[] flowInputs = inputs[node];
+                var sourcesByPort = incoming[node].ToLookup(link => link.Input);
+                FlowListInput[] rowInputs = flowInputs.SelectMany(port => sourcesByPort[port]
+                    .OrderBy(link => stepNumbers.GetValueOrDefault(link.Output.Owner))
+                    .ThenBy(link => link.Output.Owner.Guid)
+                    .ThenBy(link => link.Output.Text, StringComparer.Ordinal)
+                    .Select(link =>
+                    {
+                        STNode source = link.Output.Owner;
+                        int sourceNumber = stepNumbers.GetValueOrDefault(source);
+                        return new FlowListInput(sourceNumber, source, titles[source], link.Output, port);
+                    })).ToArray();
+                return new FlowListRow(number, node, titles[node], GetSummary(node), rowInputs, flowInputs);
+            }
         }
 
         bool HasOnlyLocalConnections(STNode node) => node.GetAllInputOptions().Concat(node.GetAllOutputOptions())

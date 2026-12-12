@@ -132,6 +132,7 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 | 设备卡片登记 | `AddViewConfig` 登记 `Device.ViewRegistration` 的工厂与稳定设备身份，不立即创建详情。注册在设备构造时就按设备 Code／旧名称读取隐藏配置，布局恢复和启动显示全部视图时跳过隐藏项 |
 | 公开访问 | `Device.View` 先执行 `EnsureInitialized` 再返回；原公开详情构造函数也立即初始化。因此直接访问图像、列表和结果操作的既有调用方仍取得可用控件 |
 | 显示详情 | `Loaded` 仅在 `IsVisible` 为 true 时初始化；`IsVisibleChanged` 仅在 `IsLoaded && IsVisible` 时初始化。未选中的 Dock 标签也可能先收到 `Loaded`，不能只用 Loaded 判断用户正在查看详情 |
+| 算法详情 | 首次创建延迟初始化的 `AlgorithmView` 外壳时，后台准备进程共享的 `ImageAlgorithmPlatform.Runtime`，允许显示但未选中的标签也会触发。图像控件仍在首次使用时由 UI 线程创建，共享运行时的初始化异常在访问时仍会抛出 |
 | 切换标签 | `EnsureInitialized` 防止重入及重复初始化；初始化后解除两种显示事件订阅，普通标签切换复用已有内容 |
 | 隐藏与重新显示 | `DockViewRegistration.IsVisible` 表示是否允许设备界面出现，与控件当前是否可见分开。隐藏释放当前详情，重新显示创建新页面并补回标签，不主动激活；不回放关闭前的内存图像或列表，历史记录仍可查询 |
 

@@ -20,7 +20,7 @@ related: ["flow.architecture","flow.workspace","flow.session","flow.headless","e
 
 Flow 使用本次工位固定的模板来源。本地工位直接加载 SQLite，MySQL 工位读取原数据库。服务器列表读取失败时保留已发布的列表，恢复连接后刷新。`LocalFlowTemplateStorage` 使用当前用户 `ApplicationData/ColorVision/Config/ColorVision.Local.db` 的 `local_templates` 表，`kind=flow`，每条记录直接保存名称、稳定 `local-flow:<guid>` 身份和完整 Base64 STN，不创建 MySQL 的主表、明细或资源关系，不保存执行结果。管理器标题标识“本地”或“MySQL”；两库独立，不缓存或同步服务器流程，首次使用本地空库需新建或导入 `.stn`。
 
-启动通过可选的 `IAsyncTemplateLoad.LoadAsync` 读取 Flow：数据库、本地存储和版本查询在后台运行，尚未绑定的参数准备完成后回到 UI 线程更新共享集合。旧模板加载器继续调用同步 `Load()`，按约 32 ms 时间片在加载器之间让出 Dispatcher；本地工位的数据库重连跳过模板重载，MySQL 工位在原库恢复后更新模板。启动尚未完成时收到重载请求会合并并补做一轮，避免两个批次同时发布。
+启动时 `IAsyncTemplateLoad.LoadAsync` 在后台读取 Flow 存储与版本，回到 UI 线程更新共享集合。MySQL 按主记录顺序分批读明细和资源编码，多明细模板沿用单条查询的顺序，以首条确定画布与身份。版本匹配复用本次画布哈希。旧加载器同步加载，约每 32 ms 在加载器间让出 Dispatcher。本地工位重连不重载，MySQL 在原库恢复后刷新。启动中重载请求合并后补做，避免并发发布。
 
 本地支持新建、编辑保存、重命名、复制、删除、排序及 `.stn` 导入导出；多选导出仍为多个 STN 的 ZIP。当前本地管理入口不导入带关联模板的 `.cvflow` 包，也不保证服务节点或其他 MySQL 模板可离线执行。本地 ID 小于 -1，复制生成新 FlowKey，排序保留身份。已经打开的本地流程在重新联网后仍保存到原本地库；服务器流程断线保存会报错，不自动变成本地流程。
 

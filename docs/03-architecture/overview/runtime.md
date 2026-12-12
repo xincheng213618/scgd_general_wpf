@@ -71,7 +71,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 `IInitializer` 的实例构造发生在 `--skip` 过滤之前，跳过其 InitializeAsync 不保证没有构造副作用。程序集过滤、provider 构造及各消费者缓存见[扩展发现与排查](../../04-api-reference/ui-components/ui-runtime-handoff.md)；插件的清单、条件依赖预检和装载失败规则只在[插件装载](../../02-developer-guide/plugin-development/overview.md)中维护。
 
-`IInitializerDependencies.Dependencies` 使用精确的 initializer Name 声明顺序关系。MySQL、工作区和 MQTT 可独立开始，RC 等待 MQTT，模板等待 MySQL、工作区与 RC；整个计划在执行前检查重复名称和循环依赖。未知旧插件保持串行屏障：它等待前面全部步骤，后续步骤等待它。新扩展声明依赖后可加入并行计划，不再依赖五个具体类型相邻。`--skip` 排除的依赖不会被重新启用；这些边是执行顺序，不是连接成功或硬件就绪证明。单项失败保留日志和结果，后续支持离线的步骤继续执行。
+`IInitializerDependencies.Dependencies` 使用精确的 initializer Name 声明顺序关系。MySQL、工作区、更新源本地配置和 MQTT 可独立开始。RC 等待 MySQL 与 MQTT，模板等待 MySQL、工作区与 RC。调度前检查重复名称和循环依赖。未声明依赖的旧插件仍等待前面全部步骤，后续步骤等待它。`--skip` 排除的依赖不会被重新启用。单项失败保留日志和结果，后续支持离线的步骤继续执行。完成顺序不保证连接成功或硬件就绪。
 
 `SolutionManagerInitializer` 等待其创建管理器的 UI 操作；工作区恢复自身仍通过 `InitialWorkspaceOpenTask` 表达，命令行文件打开明确等待该 Task。背景更新请求不再是文件打开的前置条件。必要初始化在首帧后以 Loaded 优先级启动；状态栏和新用户引导随后调度，避免与命令注册、文件打开争用启动队列。旧 `IInitializer` 不接受取消令牌，关闭启动窗口只阻止后续步骤和窗口创建，不能中止已经开始的原生调用或服务修复。数据库与 MQTT 的现有服务修复超时保持不变，不用超时返回伪装底层操作已经停止。
 
@@ -90,7 +90,8 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 | 日志计时 | 覆盖范围与限制 |
 | --- | --- |
 | `Startup to first render completed` | 由 `ProgramTimer.StopAndReport` 输出；正常主程序路径从 `ProgramTimer.Start` 计时，到主窗口首次 `ContentRendered` 停止，包含基础装配、实例交接、插件、初始化器和首帧前 UI 工作，不代表所有异步主窗口初始化器或隐藏详情已经完成 |
-| `Startup core setup completed` | 覆盖启动参数、启动记录、内置模块、主配置、日志、主题与语言的基础装配；更新交接或独立文件提前返回时可能没有该日志 |
+| `Startup core setup completed` | 覆盖启动参数、启动记录、内置模块、主配置、日志、主题与语言。满 1 秒或启用启动跟踪时附加入口与恢复记录、模块、配置与日志、主题与语言四段耗时 |
+| `Startup before host setup took` | 基础装配结束到宿主准备开始，满 1 秒或启用启动跟踪时记录。依次统计实例交接与恢复选择、启动窗口构造、显示与画面就绪、预读剩余等待。`Presentation` 含预读调度、Show 和 Dispatcher 等待，`PreloadWait` 只计尚未重叠的等待 |
 | `Startup RBAC, MCP and LAN host setup` / `Startup plugin loading` | 分别覆盖运行宿主装配和外部插件加载。宿主耗时达到 1 秒时，同一行附加阶段提示和使用统计、两次 UI 让出等待、MCP 与前置对象、LAN 构造、重启交接与提供器、LAN 配置应用的分段毫秒数。插件逐项日志保留英文动作和清单原名 |
 | `Slow startup initializer … completed` | 只输出耗时至少 `100 ms` 的 `IInitializer`；短初始化器不再逐项写开始、线程、队列和完成日志，失败仍单独记录 Error |
 | `Device display controls generated` | `Creation` 是当前卡片构造时间，`PanelBuild` 是替换显示集合的时间，`Total` 是整个同步装配耗时；未在该调用内初始化的详情内容不计入这两个值 |

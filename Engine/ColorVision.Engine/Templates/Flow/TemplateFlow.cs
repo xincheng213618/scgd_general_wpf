@@ -161,7 +161,7 @@ namespace ColorVision.Engine.Templates.Flow
 
             using var db = database.Open();
             ModMasterModel? master = QueryMySqlFlows(db).First(item => item.Id == current.Id);
-            FlowParam? latest = master == null ? null : ReadMySqlFlow(db, master, database);
+            FlowParam? latest = master == null ? null : ReadMySqlFlows(db, [master], database).Single();
             if (!database.IsCurrent) throw TemplateDatabase.Unavailable();
             // Template-manager reconciliation owns ID changes after a sort. A
             // focused read cannot safely adopt a different row as a save target.
@@ -176,33 +176,73 @@ namespace ColorVision.Engine.Templates.Flow
         private static IReadOnlyList<FlowParam> LoadMySql(TemplateDatabase database)
         {
             using var db = database.Open();
-            return QueryMySqlFlows(db).OrderBy(item => item.Id).ToList()
-                .Select(item => ReadMySqlFlow(db, item, database)).ToList();
+            var masters = QueryMySqlFlows(db).OrderBy(item => item.Id).ToList();
+            return ReadMySqlFlows(db, masters, database).ToList();
         }
 
         private static ISugarQueryable<ModMasterModel> QueryMySqlFlows(SqlSugarClient db)
             => db.Queryable<ModMasterModel>().Where(item => item.Pid == 11 && item.TenantId == 0 && !item.IsDelete);
 
-        private static FlowParam ReadMySqlFlow(SqlSugarClient db, ModMasterModel master, TemplateDatabase database)
+        private static IEnumerable<FlowParam> ReadMySqlFlows(SqlSugarClient db, IEnumerable<ModMasterModel> masters, TemplateDatabase database)
         {
-            var details = db.Queryable<ModDetailModel>().Where(item => item.Pid == master.Id)
-                .Select(it => new ModDetailModel
+            foreach (var (master, details, resourceId, code) in ReadFlowRows(db, masters))
+            {
+                yield return new FlowParam(master, details)
                 {
-                    SysPid = it.SysPid,
-                    Pid = it.Pid,
-                    ValueA = it.ValueA,
-                    ValueB = it.ValueB,
-                    IsEnable = it.IsEnable,
-                    IsDelete = it.IsDelete,
-                    Value = SqlFunc.Subqueryable<SysResourceModel>()
-                        .Where(resource => resource.Id == SqlFunc.ToInt32(it.ValueA))
-                        .Select(resource => resource.Value)
-                })
-                .ToList();
-            var flow = new FlowParam(master, details) { Database = database };
-            AssignRuntimeIdentity(db, flow, details);
-            return flow;
+                    Database = database,
+                    ResourceId = resourceId,
+                    ResourceCode = code,
+                    FlowKey = FlowTemplateIdentity.Create(master.Id, resourceId, code)
+                };
+            }
         }
+
+        internal static IEnumerable<(ModMasterModel Master, List<ModDetailModel> Details, int? ResourceId, string? Code)>
+            ReadFlowRows(SqlSugarClient db, IEnumerable<ModMasterModel> masters)
+        {
+            foreach (var batch in masters.Chunk(TemplateDetailReader.ParentsPerBatch))
+            {
+                int[] ids = batch.Select(master => master.Id).ToArray();
+                var details = ids.Length == 1
+                    ? ReadSingle(ids[0])
+                    : ProjectDetails(db.Queryable<ModDetailModel>().Where(item => ids.Contains(item.Pid)));
+                var groups = details.ToLookup(item => item.Pid);
+                var rows = new List<(ModMasterModel Master, List<ModDetailModel> Details, int? ResourceId)>(batch.Length);
+                foreach (var master in batch)
+                {
+                    var group = groups[master.Id].ToList();
+                    // The first detail owns the canvas and identity. An IN query need not
+                    // return legacy multi-detail templates in the original per-parent order.
+                    if (ids.Length > 1 && group.Count > 1) group = ReadSingle(master.Id);
+                    rows.Add((master, group, GetResourceId(group)));
+                }
+
+                int[] resourceIds = rows.Select(row => row.ResourceId.GetValueOrDefault()).Where(id => id > 0).Distinct().ToArray();
+                Dictionary<int, string?> codes = resourceIds.Length == 0 ? [] :
+                    db.Queryable<SysResourceModel>().Where(resource => resourceIds.Contains(resource.Id))
+                        .Select(resource => new { resource.Id, resource.Code }).ToList()
+                        .ToDictionary(resource => resource.Id, resource => resource.Code);
+                foreach (var row in rows)
+                    yield return (row.Master, row.Details, row.ResourceId, row.ResourceId is int id ? codes.GetValueOrDefault(id) : null);
+            }
+
+            List<ModDetailModel> ReadSingle(int id) =>
+                ProjectDetails(db.Queryable<ModDetailModel>().Where(item => item.Pid == id));
+        }
+
+        private static List<ModDetailModel> ProjectDetails(ISugarQueryable<ModDetailModel> query) =>
+            query.Select(it => new ModDetailModel
+            {
+                SysPid = it.SysPid,
+                Pid = it.Pid,
+                ValueA = it.ValueA,
+                ValueB = it.ValueB,
+                IsEnable = it.IsEnable,
+                IsDelete = it.IsDelete,
+                Value = SqlFunc.Subqueryable<SysResourceModel>()
+                    .Where(resource => resource.Id == SqlFunc.ToInt32(it.ValueA))
+                    .Select(resource => resource.Value)
+            }).ToList();
 
         public override void Delete(int index) => DeleteTemplates(GetMarkedTemplatesOrCurrent(index));
 
@@ -866,20 +906,14 @@ namespace ColorVision.Engine.Templates.Flow
         {
             flowParam.TemplateRevision = null;
             flowParam.TemplateContentHash = null;
-            UpdateLoadedContentHash(flowParam);
-            if (string.IsNullOrWhiteSpace(flowParam.FlowKey)
-                || string.IsNullOrWhiteSpace(flowParam.DataBase64))
-            {
-                return;
-            }
-
+            flowParam.LoadedContentHash = null;
             try
             {
-                FlowRevision? revision =
-                    FlowCatalogProvider.Shared.FindRevision(
-                        flowParam.FlowKey,
-                        Convert.FromBase64String(
-                            flowParam.DataBase64));
+                flowParam.LoadedContentHash = ComputeCanvasHash(flowParam.DataBase64);
+                if (string.IsNullOrWhiteSpace(flowParam.FlowKey) || string.IsNullOrWhiteSpace(flowParam.DataBase64))
+                    return;
+                FlowRevision? revision = FlowCatalogProvider.Shared.FindRevisionByHash(
+                    flowParam.FlowKey, flowParam.LoadedContentHash);
                 if (revision == null)
                     return;
 
@@ -915,14 +949,15 @@ namespace ColorVision.Engine.Templates.Flow
             };
         }
 
+        private static int? GetResourceId(List<ModDetailModel> details) =>
+            details.Count > 0 && int.TryParse(details[0].ValueA, out int id) && id > 0 ? id : null;
+
         private static void AssignRuntimeIdentity(
             SqlSugarClient db,
             FlowParam flowParam,
             List<ModDetailModel> details)
         {
-            if (details.Count == 0
-                || !int.TryParse(details[0].ValueA, out int resourceId)
-                || resourceId <= 0)
+            if (GetResourceId(details) is not int resourceId)
             {
                 flowParam.FlowKey = FlowTemplateIdentity.Create(
                     flowParam.Id,

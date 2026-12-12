@@ -130,10 +130,12 @@ namespace ColorVision.Update
     }
 
     /// <summary>Applies the saved update source settings during startup.</summary>
-    public sealed class UpdateSourceInitializer : InitializerBase
+    public sealed class UpdateSourceInitializer : InitializerBase, IInitializerDependencies
     {
         public override int Order => 1;
         public override string Name => nameof(UpdateSourceInitializer);
+        // Parsing local settings must not put MQTT behind the database and workspace.
+        public IReadOnlyCollection<string> Dependencies => [];
 
         public override Task InitializeAsync()
         {

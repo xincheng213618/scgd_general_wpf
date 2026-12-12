@@ -36,6 +36,33 @@ public partial class FlowEditorCanvas
     private bool? _flowDocumentViewChoice;
     private FlowDisplayPreferenceStore _flowViewPreferences = FlowDisplayPreferenceStore.Default;
 
+    // These controls belong to the list template's own namescope. Graph-only editors never create it.
+    private Grid FlowListLayout = null!;
+    private ListBox FlowStepsList = null!;
+    private ToggleButton ListAdvancedButton = null!;
+    private Button AddFlowStepButton = null!;
+    private TextBlock FlowListNotice = null!;
+    private TextBlock FlowStepCountText = null!;
+    private Border FlowStepCountBadge = null!;
+
+    private void EnsureFlowListContent()
+    {
+        if (FlowListLayout != null)
+            return;
+
+        var template = (DataTemplate)Resources["FlowListTemplate"];
+        var layout = (Grid)template.LoadContent();
+        FlowStepsList = (ListBox)layout.FindName(nameof(FlowStepsList));
+        ListAdvancedButton = (ToggleButton)layout.FindName(nameof(ListAdvancedButton));
+        AddFlowStepButton = (Button)layout.FindName(nameof(AddFlowStepButton));
+        FlowListNotice = (TextBlock)layout.FindName(nameof(FlowListNotice));
+        FlowStepCountText = (TextBlock)layout.FindName(nameof(FlowStepCountText));
+        FlowStepCountBadge = (Border)layout.FindName(nameof(FlowStepCountBadge));
+        FlowListLayout = layout;
+        FlowListSurface.Children.Add(layout);
+        UpdateInspectorViewButtons();
+    }
+
     internal bool IsListView { get; private set; }
     internal FlowNodeContextMenuService? NodeContextMenus { get; set; }
     internal FlowDisplayPreferenceStore FlowViewPreferences
@@ -66,7 +93,7 @@ public partial class FlowEditorCanvas
     {
         var (explicitChoice, useGraphByDefault) = FlowViewPreferences.Read(_flowDocumentViewKey);
         _flowDocumentViewChoice = explicitChoice;
-        FlowListProjection projection = FlowListProjection.Build(STNodeEditorMain);
+        FlowListProjection projection = FlowListProjection.Build(STNodeEditorMain, includeRows: explicitChoice ?? !useGraphByDefault);
         SetListView(explicitChoice ?? (!useGraphByDefault && projection.PreferListByDefault), projection);
     }
 
@@ -84,7 +111,7 @@ public partial class FlowEditorCanvas
 
     private void FlowViewSelector_Click(object sender, RoutedEventArgs e)
     {
-        FlowListProjection projection = FlowListProjection.Build(STNodeEditorMain);
+        FlowListProjection projection = FlowListProjection.Build(STNodeEditorMain, includeRows: !IsListView);
         SetListView(!IsListView, projection);
         if (projection.CanShowList)
         {
@@ -106,6 +133,8 @@ public partial class FlowEditorCanvas
             return;
         }
 
+        if (showList)
+            EnsureFlowListContent();
         IsListView = showList;
         // Keep the highlighted step, but wait for a canvas interaction before opening its inspector.
         _hidePropertyEditorUntilNextSelection = !showList;
@@ -156,7 +185,7 @@ public partial class FlowEditorCanvas
 
     private void FlowListHistoryChanged(object? sender, EventArgs e) => QueueFlowListRefresh();
 
-    private void RefreshFlowList() => SetListView(IsListView, FlowListProjection.Build(STNodeEditorMain));
+    private void RefreshFlowList() => SetListView(IsListView, FlowListProjection.Build(STNodeEditorMain, includeRows: IsListView));
 
     private void RefreshFlowList(FlowListProjection projection)
     {
@@ -306,6 +335,9 @@ public partial class FlowEditorCanvas
 
     internal void UpdateFlowListColumnLayout()
     {
+        if (FlowListLayout == null)
+            return;
+
         double availableWidth = Math.Max(0, ActualWidth - 2 * FlowListHorizontalMargin);
         int count = FlowStepsList.Items.Count;
         if (count == 0)

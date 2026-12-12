@@ -10,6 +10,25 @@ public sealed class StartupSchedulingTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     [Fact]
+    public void BuiltInConnectionStepsStayIndependentUntilRegistrationAndTemplateLoading()
+    {
+        var database = new Engine.MySqlInitializer();
+        var workspace = new Solution.SolutionManagerInitializer();
+        var sources = new Update.UpdateSourceInitializer();
+        var mqtt = new Engine.MQTT.MqttInitializer();
+        var registration = new Engine.Services.RC.RCInitializer();
+        var templates = new Engine.Templates.TemplateInitializer();
+
+        foreach (IInitializer step in new IInitializer[] { database, workspace, sources, mqtt })
+            Assert.Empty(Assert.IsAssignableFrom<IInitializerDependencies>(step).Dependencies);
+        Assert.Contains(database.Name, registration.Dependencies);
+        Assert.Contains(mqtt.Name, registration.Dependencies);
+        Assert.Contains(database.Name, templates.Dependencies);
+        Assert.Contains(workspace.Name, templates.Dependencies);
+        Assert.Contains(registration.Name, templates.Dependencies);
+    }
+
+    [Fact]
     public async Task DeclaredExtensionDoesNotSerializeIndependentPrerequisites()
     {
         var database = Signal();

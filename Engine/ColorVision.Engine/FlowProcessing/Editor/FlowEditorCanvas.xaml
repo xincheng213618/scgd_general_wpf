@@ -36,242 +36,227 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-    </UserControl.Resources>
-    <Grid>
-        <st:STNodeEditor x:Name="STNodeEditorMain"
-                         LimitCanvasToContentBounds="False"
-                         ShowLocation="False"
-                         ShowCanvasDragLockButton="False"
-                         AutoSwitchCanvasDragBySelection="False"
-                         HighlightGridOrigin="False"
-                         ShowNodeShadow="False"
-                         NodeCornerRadius="10"
-                         HorizontalAlignment="Stretch"
-                         VerticalAlignment="Stretch"/>
-
-        <Grid x:Name="FlowListSurface" Visibility="Collapsed" Background="{DynamicResource FlowList.Background}"
-              PreviewMouseRightButtonUp="FlowList_RightButtonUp">
-            <Grid.Resources>
-                <Style x:Key="FlowListPageRepeatButton" TargetType="{x:Type RepeatButton}">
-                    <Setter Property="OverridesDefaultStyle" Value="True"/>
-                    <Setter Property="Background" Value="Transparent"/>
-                    <Setter Property="Focusable" Value="False"/>
-                    <Setter Property="IsTabStop" Value="False"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="{x:Type RepeatButton}">
-                                <Border Background="Transparent"/>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-
-                <Style x:Key="FlowListScrollThumb" TargetType="{x:Type Thumb}">
-                    <Setter Property="OverridesDefaultStyle" Value="True"/>
-                    <Setter Property="IsTabStop" Value="False"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="{x:Type Thumb}">
-                                <Border x:Name="ThumbSurface" CornerRadius="4"
-                                        Background="{DynamicResource FlowList.ScrollThumb}" Opacity="0.52"
-                                        SnapsToDevicePixels="True"/>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="ThumbSurface" Property="Opacity" Value="0.82"/>
-                                    </Trigger>
-                                    <Trigger Property="IsDragging" Value="True">
-                                        <Setter TargetName="ThumbSurface" Property="Opacity" Value="1"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-
-                <Style TargetType="{x:Type ScrollBar}">
-                    <Setter Property="OverridesDefaultStyle" Value="True"/>
-                    <Setter Property="Stylus.IsPressAndHoldEnabled" Value="False"/>
-                    <Setter Property="Stylus.IsFlicksEnabled" Value="False"/>
-                    <Setter Property="Background" Value="Transparent"/>
-                    <Setter Property="Width" Value="6"/>
-                    <Setter Property="MinWidth" Value="6"/>
-                    <Setter Property="Margin" Value="1,3,1,3"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="{x:Type ScrollBar}">
-                                <Grid Background="Transparent" SnapsToDevicePixels="True">
-                                    <Track x:Name="PART_Track" IsDirectionReversed="True" IsEnabled="{TemplateBinding IsMouseOver}">
-                                        <Track.DecreaseRepeatButton>
-                                            <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageUpCommand"/>
-                                        </Track.DecreaseRepeatButton>
-                                        <Track.IncreaseRepeatButton>
-                                            <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageDownCommand"/>
-                                        </Track.IncreaseRepeatButton>
-                                        <Track.Thumb>
-                                            <Thumb Style="{StaticResource FlowListScrollThumb}"/>
-                                        </Track.Thumb>
-                                    </Track>
-                                </Grid>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                    <Style.Triggers>
-                        <Trigger Property="Orientation" Value="Horizontal">
-                            <Setter Property="Width" Value="Auto"/>
-                            <Setter Property="MinWidth" Value="0"/>
-                            <Setter Property="Height" Value="8"/>
-                            <Setter Property="MinHeight" Value="8"/>
-                            <Setter Property="Margin" Value="2,6,2,0"/>
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="{x:Type ScrollBar}">
-                                        <Grid Background="Transparent" SnapsToDevicePixels="True">
-                                            <Track x:Name="PART_Track" IsDirectionReversed="False" IsEnabled="{TemplateBinding IsMouseOver}">
-                                                <Track.DecreaseRepeatButton>
-                                                    <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageLeftCommand"/>
-                                                </Track.DecreaseRepeatButton>
-                                                <Track.IncreaseRepeatButton>
-                                                    <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageRightCommand"/>
-                                                </Track.IncreaseRepeatButton>
-                                                <Track.Thumb>
-                                                    <Thumb Style="{StaticResource FlowListScrollThumb}"/>
-                                                </Track.Thumb>
-                                            </Track>
-                                        </Grid>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Trigger>
-                    </Style.Triggers>
-                </Style>
-
-                <Style x:Key="FlowListToolbarToggleStyle" TargetType="{x:Type ToggleButton}">
-                    <Setter Property="Height" Value="28"/>
-                    <Setter Property="Padding" Value="10,0"/>
-                    <Setter Property="Background" Value="{DynamicResource FlowList.CardBackground}"/>
-                    <Setter Property="BorderBrush" Value="{DynamicResource FlowList.CardBorder}"/>
-                    <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
-                    <Setter Property="BorderThickness" Value="1"/>
-                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="{x:Type ToggleButton}">
-                                <Border x:Name="PillSurface"
-                                        Background="{TemplateBinding Background}"
-                                        BorderBrush="{TemplateBinding BorderBrush}"
-                                        BorderThickness="{TemplateBinding BorderThickness}"
-                                        CornerRadius="6"
-                                        Padding="{TemplateBinding Padding}"
-                                        SnapsToDevicePixels="True">
-                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="PillSurface" Property="Background" Value="{DynamicResource FlowList.CardHeaderHoverBackground}"/>
-                                        <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
-                                    </Trigger>
-                                    <Trigger Property="IsChecked" Value="True">
-                                        <Setter TargetName="PillSurface" Property="Background" Value="{DynamicResource FlowList.CardHeaderSelectedBackground}"/>
-                                        <Setter TargetName="PillSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
-                                        <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
-                                        <Setter Property="FontWeight" Value="SemiBold"/>
-                                    </Trigger>
-                                    <Trigger Property="IsKeyboardFocused" Value="True">
-                                        <Setter TargetName="PillSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
-                                    </Trigger>
-                                    <Trigger Property="IsEnabled" Value="False">
-                                        <Setter TargetName="PillSurface" Property="Opacity" Value="0.45"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-
-                <Style x:Key="FlowListAddStepButtonStyle" TargetType="{x:Type Button}">
-                    <Setter Property="Height" Value="28"/>
-                    <Setter Property="Padding" Value="12,0"/>
-                    <Setter Property="Background" Value="{DynamicResource CV.Accent.Primary}"/>
-                    <Setter Property="Foreground" Value="White"/>
-                    <Setter Property="BorderThickness" Value="0"/>
-                    <Setter Property="FontWeight" Value="SemiBold"/>
-                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="{x:Type Button}">
-                                <Border x:Name="ActionSurface"
-                                        Background="{TemplateBinding Background}"
-                                        CornerRadius="6"
-                                        Padding="{TemplateBinding Padding}"
-                                        SnapsToDevicePixels="True">
-                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="ActionSurface" Property="Opacity" Value="0.9"/>
-                                    </Trigger>
-                                    <Trigger Property="IsPressed" Value="True">
-                                        <Setter TargetName="ActionSurface" Property="Opacity" Value="0.78"/>
-                                    </Trigger>
-                                    <Trigger Property="IsKeyboardFocused" Value="True">
-                                        <Setter TargetName="ActionSurface" Property="BorderBrush" Value="{DynamicResource CV.Text.Primary}"/>
-                                        <Setter TargetName="ActionSurface" Property="BorderThickness" Value="1"/>
-                                    </Trigger>
-                                    <Trigger Property="IsEnabled" Value="False">
-                                        <Setter TargetName="ActionSurface" Property="Opacity" Value="0.42"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-
-                <Style x:Key="FlowStepHeaderDocToggleStyle" TargetType="{x:Type ToggleButton}">
-                    <Setter Property="Width" Value="24"/>
-                    <Setter Property="Height" Value="24"/>
-                    <Setter Property="Padding" Value="0"/>
-                    <Setter Property="Background" Value="Transparent"/>
-                    <Setter Property="BorderBrush" Value="Transparent"/>
-                    <Setter Property="BorderThickness" Value="1"/>
-                    <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
-                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="{x:Type ToggleButton}">
-                                <Border x:Name="DocSurface"
-                                        Background="{TemplateBinding Background}"
-                                        BorderBrush="{TemplateBinding BorderBrush}"
-                                        BorderThickness="{TemplateBinding BorderThickness}"
-                                        CornerRadius="4"
-                                        SnapsToDevicePixels="True">
-                                    <TextBlock Text="&#xE946;"
-                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                               FontSize="12.5"
-                                               Foreground="{TemplateBinding Foreground}"
-                                               HorizontalAlignment="Center"
-                                               VerticalAlignment="Center"/>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="DocSurface" Property="Background" Value="{DynamicResource CV.Surface.WorkspaceHover}"/>
-                                        <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
-                                    </Trigger>
-                                    <Trigger Property="IsChecked" Value="True">
-                                        <Setter TargetName="DocSurface" Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
-                                        <Setter TargetName="DocSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
-                                        <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
-                                    </Trigger>
-                                    <Trigger Property="IsKeyboardFocused" Value="True">
-                                        <Setter TargetName="DocSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-            </Grid.Resources>
-
+        <DataTemplate x:Key="FlowListTemplate">
             <Grid x:Name="FlowListLayout" Margin="20,63,20,16" HorizontalAlignment="Center">
+                <Grid.Resources>
+                    <Style x:Key="FlowListPageRepeatButton" TargetType="{x:Type RepeatButton}">
+                        <Setter Property="OverridesDefaultStyle" Value="True"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="Focusable" Value="False"/>
+                        <Setter Property="IsTabStop" Value="False"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="{x:Type RepeatButton}">
+                                    <Border Background="Transparent"/>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+
+                    <Style x:Key="FlowListScrollThumb" TargetType="{x:Type Thumb}">
+                        <Setter Property="OverridesDefaultStyle" Value="True"/>
+                        <Setter Property="IsTabStop" Value="False"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="{x:Type Thumb}">
+                                    <Border x:Name="ThumbSurface" CornerRadius="4"
+                                            Background="{DynamicResource FlowList.ScrollThumb}" Opacity="0.52"
+                                            SnapsToDevicePixels="True"/>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="ThumbSurface" Property="Opacity" Value="0.82"/>
+                                        </Trigger>
+                                        <Trigger Property="IsDragging" Value="True">
+                                            <Setter TargetName="ThumbSurface" Property="Opacity" Value="1"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+
+                    <Style TargetType="{x:Type ScrollBar}">
+                        <Setter Property="OverridesDefaultStyle" Value="True"/>
+                        <Setter Property="Stylus.IsPressAndHoldEnabled" Value="False"/>
+                        <Setter Property="Stylus.IsFlicksEnabled" Value="False"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="Width" Value="6"/>
+                        <Setter Property="MinWidth" Value="6"/>
+                        <Setter Property="Margin" Value="1,3,1,3"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="{x:Type ScrollBar}">
+                                    <Grid Background="Transparent" SnapsToDevicePixels="True">
+                                        <Track x:Name="PART_Track" IsDirectionReversed="True" IsEnabled="{TemplateBinding IsMouseOver}">
+                                            <Track.DecreaseRepeatButton>
+                                                <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageUpCommand"/>
+                                            </Track.DecreaseRepeatButton>
+                                            <Track.IncreaseRepeatButton>
+                                                <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageDownCommand"/>
+                                            </Track.IncreaseRepeatButton>
+                                            <Track.Thumb>
+                                                <Thumb Style="{StaticResource FlowListScrollThumb}"/>
+                                            </Track.Thumb>
+                                        </Track>
+                                    </Grid>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <Trigger Property="Orientation" Value="Horizontal">
+                                <Setter Property="Width" Value="Auto"/>
+                                <Setter Property="MinWidth" Value="0"/>
+                                <Setter Property="Height" Value="8"/>
+                                <Setter Property="MinHeight" Value="8"/>
+                                <Setter Property="Margin" Value="2,6,2,0"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="{x:Type ScrollBar}">
+                                            <Grid Background="Transparent" SnapsToDevicePixels="True">
+                                                <Track x:Name="PART_Track" IsDirectionReversed="False" IsEnabled="{TemplateBinding IsMouseOver}">
+                                                    <Track.DecreaseRepeatButton>
+                                                        <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageLeftCommand"/>
+                                                    </Track.DecreaseRepeatButton>
+                                                    <Track.IncreaseRepeatButton>
+                                                        <RepeatButton Style="{StaticResource FlowListPageRepeatButton}" Command="ScrollBar.PageRightCommand"/>
+                                                    </Track.IncreaseRepeatButton>
+                                                    <Track.Thumb>
+                                                        <Thumb Style="{StaticResource FlowListScrollThumb}"/>
+                                                    </Track.Thumb>
+                                                </Track>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+
+                    <Style x:Key="FlowListToolbarToggleStyle" TargetType="{x:Type ToggleButton}">
+                        <Setter Property="Height" Value="28"/>
+                        <Setter Property="Padding" Value="10,0"/>
+                        <Setter Property="Background" Value="{DynamicResource FlowList.CardBackground}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource FlowList.CardBorder}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+                        <Setter Property="BorderThickness" Value="1"/>
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="{x:Type ToggleButton}">
+                                    <Border x:Name="PillSurface"
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            CornerRadius="6"
+                                            Padding="{TemplateBinding Padding}"
+                                            SnapsToDevicePixels="True">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="PillSurface" Property="Background" Value="{DynamicResource FlowList.CardHeaderHoverBackground}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="PillSurface" Property="Background" Value="{DynamicResource FlowList.CardHeaderSelectedBackground}"/>
+                                            <Setter TargetName="PillSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="PillSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter TargetName="PillSurface" Property="Opacity" Value="0.45"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+
+                    <Style x:Key="FlowListAddStepButtonStyle" TargetType="{x:Type Button}">
+                        <Setter Property="Height" Value="28"/>
+                        <Setter Property="Padding" Value="12,0"/>
+                        <Setter Property="Background" Value="{DynamicResource CV.Accent.Primary}"/>
+                        <Setter Property="Foreground" Value="White"/>
+                        <Setter Property="BorderThickness" Value="0"/>
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="{x:Type Button}">
+                                    <Border x:Name="ActionSurface"
+                                            Background="{TemplateBinding Background}"
+                                            CornerRadius="6"
+                                            Padding="{TemplateBinding Padding}"
+                                            SnapsToDevicePixels="True">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="ActionSurface" Property="Opacity" Value="0.9"/>
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="ActionSurface" Property="Opacity" Value="0.78"/>
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="ActionSurface" Property="BorderBrush" Value="{DynamicResource CV.Text.Primary}"/>
+                                            <Setter TargetName="ActionSurface" Property="BorderThickness" Value="1"/>
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter TargetName="ActionSurface" Property="Opacity" Value="0.42"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+
+                    <Style x:Key="FlowStepHeaderDocToggleStyle" TargetType="{x:Type ToggleButton}">
+                        <Setter Property="Width" Value="24"/>
+                        <Setter Property="Height" Value="24"/>
+                        <Setter Property="Padding" Value="0"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="BorderBrush" Value="Transparent"/>
+                        <Setter Property="BorderThickness" Value="1"/>
+                        <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="{x:Type ToggleButton}">
+                                    <Border x:Name="DocSurface"
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            CornerRadius="4"
+                                            SnapsToDevicePixels="True">
+                                        <TextBlock Text="&#xE946;"
+                                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                   FontSize="12.5"
+                                                   Foreground="{TemplateBinding Foreground}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="DocSurface" Property="Background" Value="{DynamicResource CV.Surface.WorkspaceHover}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="DocSurface" Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
+                                            <Setter TargetName="DocSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="DocSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Grid.Resources>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -558,7 +543,22 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
             </Grid>
-        </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid>
+        <st:STNodeEditor x:Name="STNodeEditorMain"
+                         LimitCanvasToContentBounds="False"
+                         ShowLocation="False"
+                         ShowCanvasDragLockButton="False"
+                         AutoSwitchCanvasDragBySelection="False"
+                         HighlightGridOrigin="False"
+                         ShowNodeShadow="False"
+                         NodeCornerRadius="10"
+                         HorizontalAlignment="Stretch"
+                         VerticalAlignment="Stretch"/>
+
+        <Grid x:Name="FlowListSurface" Visibility="Collapsed" Background="{DynamicResource FlowList.Background}"
+              PreviewMouseRightButtonUp="FlowList_RightButtonUp"/>
 
         <Grid Margin="0,10,10,0" VerticalAlignment="Top" Panel.ZIndex="20">
             <Grid.ColumnDefinitions>

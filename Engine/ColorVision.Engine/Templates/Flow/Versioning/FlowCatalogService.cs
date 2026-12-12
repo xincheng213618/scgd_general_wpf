@@ -125,8 +125,11 @@ namespace ColorVision.Engine.Templates.Flow.Versioning
             byte[] snapshot)
         {
             ArgumentNullException.ThrowIfNull(snapshot);
-            string binaryHash =
-                FlowSemanticHash.ComputeBinaryHash(snapshot);
+            return FindRevisionByHash(flowKey, FlowSemanticHash.ComputeBinaryHash(snapshot));
+        }
+
+        internal FlowRevision? FindRevisionByHash(string flowKey, string binaryHash)
+        {
             FlowRevision? head = revisionStore.GetHead(flowKey);
             return head != null
                 && string.Equals(
