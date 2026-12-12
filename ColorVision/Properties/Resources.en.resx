@@ -757,6 +757,10 @@
     <value>About</value>
   </data>
 
+  <data name="VersionStatusBarTooltip" xml:space="preserve">
+    <value>Double-click to open About ColorVision</value>
+  </data>
+
 <data name="ForceUpdate" xml:space="preserve">
     <value>Force Update</value>
   </data>

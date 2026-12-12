@@ -317,7 +317,7 @@ namespace ColorVision.UI
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 12,
             };
-            textBlock.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
+            textBlock.SetResourceReference(TextBlock.ForegroundProperty, meta.TextForegroundResourceKey ?? "GlobalTextBrush");
 
             if (!string.IsNullOrEmpty(meta.BindingName))
             {
@@ -364,7 +364,7 @@ namespace ColorVision.UI
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 12,
             };
-            textBlock.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
+            textBlock.SetResourceReference(TextBlock.ForegroundProperty, meta.TextForegroundResourceKey ?? "GlobalTextBrush");
 
             var textBindingName = meta.TextBindingName ?? meta.BindingName;
             if (!string.IsNullOrEmpty(textBindingName))

@@ -1,25 +1,47 @@
+using ColorVision.Common.MVVM;
 using ColorVision.Properties;
 using ColorVision.Themes;
+using ColorVision.UI;
 using ColorVision.UI.HotKey;
 using ColorVision.UI.Menus;
 using ColorVision.UI.Views.About;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 
 namespace ColorVision;
 
-public class AboutMsgExport : MenuItemBase, IHotKey
+public class AboutMsgExport : MenuItemBase, IHotKey, IStatusBarProvider
 {
     public HotKeys HotKeys => new(Resources.About, new Hotkey(), Execute) { Description = BuiltInHotkeyDescriptions.OpenAbout };
     public override string OwnerGuid => "Help";
     public override string GuidId => "AboutMsg";
     public override int Order => 100000;
     public override string Header => Resources.MenuAbout;
+
+    public IEnumerable<StatusBarMeta> GetStatusBarIconMetadata()
+    {
+        var about = RelayCommand;
+        yield return new StatusBarMeta
+        {
+            Id = "ColorVisionVersion",
+            Name = Resources.Version,
+            Description = DisplayText.Get("VersionStatusBarTooltip"),
+            TargetName = MenuItemConstants.MainWindowTarget,
+            Type = StatusBarType.Text,
+            Alignment = StatusBarAlignment.Left,
+            Order = -1,
+            Source = AboutMsgWindow.VersionText,
+            BindingName = ".",
+            TextForegroundResourceKey = SystemParameters.HighContrast ? null : "CV.Text.WorkspaceMuted",
+            Command = new RelayCommand(about.Execute, e =>
+                e is MouseButtonEventArgs { ChangedButton: MouseButton.Left, ClickCount: 2 } && about.CanExecute(e)),
+        };
+    }
 
     public override void Execute()
     {
@@ -29,6 +51,8 @@ public class AboutMsgExport : MenuItemBase, IHotKey
 
 public partial class AboutMsgWindow : Window
 {
+    internal static string VersionText { get; } = typeof(AboutMsgWindow).Assembly.GetName().Version?.ToString() ?? "—";
+
     private ThemeManager? _themePublisher;
     private bool _dark;
     private bool _closed;
@@ -43,9 +67,8 @@ public partial class AboutMsgWindow : Window
         AboutWindowChrome.FitToWorkArea(this, 16);
         Closing += (_, _) => Owner?.Activate();
 
-        Assembly assembly = typeof(AboutMsgWindow).Assembly;
-        VersionLabel.Text = assembly.GetName().Version?.ToString() ?? "—";
-        BuildLabel.Text = $"BUILD {File.GetLastWriteTime(assembly.Location):yyyy.MM.dd} / X{IntPtr.Size * 8}";
+        VersionLabel.Text = VersionText;
+        BuildLabel.Text = $"BUILD {File.GetLastWriteTime(typeof(AboutMsgWindow).Assembly.Location):yyyy.MM.dd} / X{IntPtr.Size * 8}";
         RuntimeLabel.Text = $".NET {Environment.Version} / {IntPtr.Size * 8}-BIT";
         CopyrightLabel.Text = $"© 2023–{DateTime.Now.Year} ColorVision";
         ApplyPalette(ThemeManager.Current.CurrentUITheme == Theme.Dark);

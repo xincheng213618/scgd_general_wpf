@@ -78,9 +78,14 @@ namespace ColorVision.UI
         public string TextBindingName { get; set; }
 
         /// <summary>
-        /// Popup模式下的内容工厂方法
+        /// 状态栏文字的主题画刷资源键，未指定时沿用默认文字色。
         /// </summary>
-        public Func<FrameworkElement> PopupContentFactory { get; set; }
+        public string? TextForegroundResourceKey { get; set; }
+
+        /// <summary>
+        /// Popup 模式下的内容工厂。返回 null 时不显示弹层。
+        /// </summary>
+        public Func<FrameworkElement?>? PopupContentFactory { get; set; }
 
         /// <summary>
         /// 为每个宿主创建独立的状态栏控件，由控件处理自身交互。

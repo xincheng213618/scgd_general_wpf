@@ -736,6 +736,10 @@
     <value>關於</value>
   </data>
 
+  <data name="VersionStatusBarTooltip" xml:space="preserve">
+    <value>按兩下開啟「關於 ColorVision」</value>
+  </data>
+
 <data name="ForceUpdate" xml:space="preserve">
     <value>強制更新</value>
   </data>

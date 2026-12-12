@@ -36,7 +36,9 @@ provider 构造不保证无副作用。例如 `SchedulerStatusBarProvider` 构�
 
 新 ActiveContent 不实现接口时，只清除上一份文档项目；实现接口时，项目送到所有 TargetName 匹配的宿主。manager 仅有一个 `_currentDocumentProvider`，不是每个宿主一个。当前文档事件要求 sender 为当前 provider；它重新取 metadata，不代表业务已执行完成。
 
-具体例子：`SolutionStatusBarProvider` 只实现基础 provider，以 Source + BindingName 显示工作区名称和打开状态；`SystemMonitorIStatusBarProvider` 用配置变化事件增删项目，但数值仍从 monitor 绑定读取。`ImageView` 在发布新图像、清除图像或连续帧尺寸及格式变化时刷新图像信息，状态栏只读取已发布的元数据快照。
+`SolutionStatusBarProvider` 绑定工作区名称。`WorkspaceOpeningStatusBarProvider` 只在打开工作区期间显示“正在打开”，点击可查看路径并取消打开。操作结束后移除该项，保留工作区名称的显示设置。
+
+`SystemMonitorIStatusBarProvider` 用配置变化事件增删项目，数值从 monitor 绑定读取。`ImageView` 在发布新图像、清除图像或连续帧尺寸及格式变化时刷新图像信息，状态栏只读取已发布的元数据快照。
 
 公共 Init、AddItem、RemoveItem、RefreshAll、OnActiveDocumentChanged 不自动切到 UI 线程；两类项目变化事件内部才使用 `Application.Current?.Dispatcher.Invoke` 同步调度。没有统一节流、超时或取消协议，调用方要区分事件调度和直接方法调用；活动文档的 metadata 获取/添加也没有全局 provider 那样的异常隔离。
 
@@ -65,6 +67,8 @@ Name 用作右键菜单标题。`ContentFactory` 可为每个宿主创建独立�
 | Text | BindingName 非空则绑定文本；否则使用非空 Description |
 | Icon | 先 IconContent，再 IconResourceKey；均无则走 Text 回退 |
 | IconText | 图标先资源键、再 IconContent；文字用 TextBindingName ?? BindingName，不自动用 Description 补正文 |
+
+文字默认使用 `GlobalTextBrush`，可通过 `TextForegroundResourceKey` 指定随主题切换的画刷。ColorVision 主窗口的版本号使用 `CV.Text.WorkspaceMuted`，与相邻的工作区名称区分。装配时若系统已开启高对比度，则沿用默认文字色。
 
 `StatusBarMeta` 的 BindingName 注释仍提到 Icon 的 IsChecked，但当前 Icon 呈现没有这种绑定。Source、IconContent 都沿用对象引用；IconContent 若为 UIElement，没有自动为多个匹配宿主克隆的机制。不要把给两个 ContentControl 传同一视觉对象描述成受支持的多宿主复用保证。
 
