@@ -27,7 +27,17 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         public CameraMode CameraMode { get => _CameraMode; set { if (_CameraMode == value) return; _CameraMode = value; OnPropertyChanged(); OnPropertyChanged(nameof(Channel)); } }
         private CameraMode _CameraMode = CameraMode.BV_MODE;
 
-        public CameraModel CameraModel { get => _CameraModel; set { if (_CameraModel == value) return; _CameraModel = value; OnPropertyChanged();  } }
+        public CameraModel CameraModel
+        {
+            get => _CameraModel;
+            set
+            {
+                if (_CameraModel == value) return;
+                _CameraModel = value;
+                CameraCfg?.UpdateTemperatureControlVisibility(value);
+                OnPropertyChanged();
+            }
+        }
         private CameraModel _CameraModel = CameraModel.QHY_USB;
 
         public TakeImageMode TakeImageMode { get => _TakeImageMode; set { _TakeImageMode = value; OnPropertyChanged(); } }
@@ -41,7 +51,17 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
 
         public MotorConfig MotorConfig { get => _motorConfig; set => SetProperty(ref _motorConfig, value); }
         private MotorConfig _motorConfig = new();
-        public PhyCameraCfg CameraCfg { get; set; } = new PhyCameraCfg();
+        public PhyCameraCfg CameraCfg
+        {
+            get => _cameraCfg;
+            set
+            {
+                _cameraCfg = value;
+                _cameraCfg?.UpdateTemperatureControlVisibility(CameraModel);
+                OnPropertyChanged();
+            }
+        }
+        private PhyCameraCfg _cameraCfg = new();
         public CFWPORT CFW { get; set; } = new CFWPORT();
         [Browsable(false)]
         public FileSeviceConfig FileServerCfg { get => _FileServerCfg; set { _FileServerCfg = value; OnPropertyChanged(); } } 

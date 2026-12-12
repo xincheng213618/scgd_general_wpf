@@ -3,19 +3,21 @@ using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Themes;
 using cvColorVision;
+using Newtonsoft.Json.Linq;
 using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class PhysicalCameraConfigEditorTests
 {
     [Fact]
-    public void CompactEditorKeepsRoiAlignedAndPreservesAnExistingLvToBvMode()
+    public void CompactEditorKeepsCameraAndMotorFieldsAlignedWhenVisibilityChanges()
     {
         WpfTestHost.Invoke(() =>
         {
@@ -28,6 +30,7 @@ public sealed class PhysicalCameraConfigEditorTests
                 var editor = new PhyCameraConfigEditor();
                 editor.SetResourceReference(Control.BackgroundProperty, "GlobalBackground");
                 var config = new ConfigPhyCamera { CameraModel = CameraModel.HK_USB };
+                config.CameraCfg.TempCtlChecked = true;
                 config.CameraCfg.OpticalCenterCoordinates = (4784.07, 3165.46);
                 editor.Initialize(config);
                 editor.Measure(new Size(636, 370));
@@ -50,11 +53,13 @@ public sealed class PhysicalCameraConfigEditorTests
                 Assert.All(fields, field => Assert.InRange(Math.Abs(VerticalCenter(field, roi) - buttonCenter), 0, 1));
                 Assert.All(fields, field => Assert.True(field.ActualWidth > 0));
                 SavePreview(editor, "camera");
+                VerifyTemperatureFields(editor, config, rows);
 
                 var tabs = (ListBox)editor.FindName("ConfigTabs");
                 tabs.SelectedItem = editor.FindName("MotorTab");
                 editor.UpdateLayout();
                 SavePreview(editor, "motor");
+                VerifyMotorLayout(editor, config);
 
                 var legacy = new ConfigPhyCamera { CameraMode = CameraMode.LVTOBV_MODE };
                 var legacyEditor = new PhyCameraConfigEditor();
@@ -69,6 +74,91 @@ public sealed class PhysicalCameraConfigEditorTests
                 foreach (var dictionary in dictionaries) appDictionaries.Remove(dictionary);
             }
         });
+    }
+
+    [Fact]
+    public void TemperatureVisibilityFollowsTheModelWhenReplacingOrCopyingCameraSettings()
+    {
+        var config = new ConfigPhyCamera
+        {
+            CameraModel = CameraModel.HK_CARD,
+            CameraCfg = new PhyCameraCfg { TempCtlChecked = true, TargetTemp = 8.5f, TempSpanTime = 42 }
+        };
+        var session = PropertyEditSession.Create(config, PropertyEditorEditMode.Transactional);
+        var draft = Assert.IsType<ConfigPhyCamera>(session.EditableObject);
+        Assert.False(draft.CameraCfg.ShowTemperatureControl);
+        Assert.False(draft.CameraCfg.ShowTemperatureSettings);
+        draft.CameraModel = CameraModel.QHY_USB;
+        Assert.True(draft.CameraCfg.ShowTemperatureSettings);
+        draft.CameraModel = CameraModel.HK_FG_CARD;
+        session.Commit();
+
+        Assert.False(config.CameraCfg.ShowTemperatureControl);
+        var saved = JObject.FromObject(config.CameraCfg);
+        Assert.Null(saved[nameof(PhyCameraCfg.ShowTemperatureControl)]);
+        Assert.Null(saved[nameof(PhyCameraCfg.ShowTemperatureSettings)]);
+        Assert.True(saved.Value<bool>("tempCtlChecked"));
+        Assert.Equal(8.5f, saved.Value<float>("targetTemp"));
+        Assert.Equal(42, saved.Value<int>("TempSpanTime"));
+    }
+
+    private static void VerifyTemperatureFields(PhyCameraConfigEditor editor, ConfigPhyCamera config, DockPanel[] rows)
+    {
+        var model = (ComboBox)editor.FindName("ComboxCameraModel");
+        DockPanel Row(string name) => Assert.Single(rows, row => ((PropertyInfo)row.Tag).Name == name);
+        var toggle = Row(nameof(PhyCameraCfg.TempCtlChecked));
+        var target = Row(nameof(PhyCameraCfg.TargetTemp));
+        var interval = Row(nameof(PhyCameraCfg.TempSpanTime));
+        foreach (var choice in Enum.GetValues<CameraModel>().Where(choice => choice != CameraModel.QHY_USB))
+        {
+            model.SelectedValue = choice;
+            Assert.Equal(choice, config.CameraModel);
+            Assert.Equal(Visibility.Collapsed, toggle.Visibility);
+            Assert.Equal(Visibility.Collapsed, target.Visibility);
+            Assert.Equal(Visibility.Collapsed, interval.Visibility);
+            Assert.Equal(Visibility.Visible, Row(nameof(PhyCameraCfg.ROI)).Visibility);
+        }
+
+        model.SelectedValue = CameraModel.QHY_USB;
+        Assert.True(config.CameraCfg.TempCtlChecked);
+        Assert.Equal(Visibility.Visible, toggle.Visibility);
+        Assert.Equal(Visibility.Visible, target.Visibility);
+        Assert.Equal(Visibility.Visible, interval.Visibility);
+        editor.UpdateLayout();
+        SavePreview(editor, "qhy-on");
+
+        config.CameraCfg.TempCtlChecked = false;
+        Assert.Equal(Visibility.Visible, toggle.Visibility);
+        Assert.Equal(Visibility.Collapsed, target.Visibility);
+        Assert.Equal(Visibility.Collapsed, interval.Visibility);
+        editor.UpdateLayout();
+        SavePreview(editor, "qhy-off");
+        model.SelectedValue = CameraModel.HK_USB;
+        Assert.Equal(Visibility.Collapsed, toggle.Visibility);
+    }
+
+    private static void VerifyMotorLayout(PhyCameraConfigEditor editor, ConfigPhyCamera config)
+    {
+        var panel = (StackPanel)editor.FindName("MotorConfigPanel");
+        var rows = Descendants<DockPanel>(panel).Where(row => row.Tag is PropertyInfo)
+            .ToDictionary(row => ((PropertyInfo)row.Tag).Name);
+        var toggle = rows[nameof(MotorConfig.IsUseMotor)];
+        var card = (Border)((StackPanel)toggle.Parent).Parent;
+        void AssertCentered()
+        {
+            Assert.True(toggle.ActualHeight > 0);
+            Assert.InRange(Math.Abs(VerticalCenter(toggle, card) - card.ActualHeight / 2), 0, 0.5);
+        }
+
+        AssertCentered();
+        config.MotorConfig.IsUseMotor = true;
+        editor.UpdateLayout();
+        SavePreview(editor, "motor-on");
+        double FieldLeft(string name) => Assert.Single(Descendants<TextBox>(rows[name])).TranslatePoint(new Point(), panel).X;
+        Assert.Equal(FieldLeft(nameof(MotorConfig.FocusEarlyStopRatio)), FieldLeft(nameof(MotorConfig.FocusEarlyStopCount)));
+        config.MotorConfig.IsUseMotor = false;
+        editor.UpdateLayout();
+        AssertCentered();
     }
 
     [Fact]
@@ -150,6 +240,12 @@ public sealed class PhysicalCameraConfigEditorTests
         if (Environment.GetEnvironmentVariable("CV_PHY_CAMERA_PREVIEW_DIR") is not { Length: > 0 } directory)
             return;
 
+        // Let the toggle animation finish before capturing an optional preview.
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.ApplicationIdle,
+            (_, _) => frame.Continue = false, content.Dispatcher);
+        Dispatcher.PushFrame(frame);
+        timer.Stop();
         Directory.CreateDirectory(directory);
         var bitmap = new RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(content);

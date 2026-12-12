@@ -156,7 +156,7 @@ namespace ColorVision.UI
                     {
                         Margin = useIntegratedLayout
                             ? new Thickness(5, 4, 5, 6)
-                            : showCategoryHeader ? new Thickness(5, 5, 5, 0) : new Thickness(5),
+                            : new Thickness(5, 5, 5, 0),
                         Tag = categoryGroup.Key
                     };
 

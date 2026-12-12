@@ -176,7 +176,10 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         private void AddGeneratedPanel(Panel panel, object config, bool showCategoryHeader = true)
         {
-            var editor = PropertyEditorHelper.GenPropertyEditorControl(config, showCategoryHeader: showCategoryHeader);
+            var options = config is MotorConfig
+                ? new PropertyEditorAdvancedOptions(_ => false) { UseIntegratedCategoryLayout = false, PropertyLabelWidth = 136 }
+                : null;
+            var editor = PropertyEditorHelper.GenPropertyEditorControl(config, showCategoryHeader: showCategoryHeader, advancedOptions: options);
             NormalizeGeneratedEditor(editor);
             if (editor.Children.Count > 0)
             {

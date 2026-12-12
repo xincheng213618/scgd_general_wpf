@@ -3,6 +3,7 @@ using ColorVision.Common.MVVM;
 using ColorVision.Engine.Properties;
 using ColorVision.Engine.Utilities;
 using ColorVision.ImageEditor.Tif;
+using cvColorVision;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -50,25 +51,38 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         private int _ObB;
 
 
+        [Browsable(false), JsonIgnore]
+        public bool ShowTemperatureControl { get; private set; } = true;
+
+        [Browsable(false), JsonIgnore]
+        public bool ShowTemperatureSettings => ShowTemperatureControl && TempCtlChecked;
+
+        internal void UpdateTemperatureControlVisibility(CameraModel model)
+        {
+            ShowTemperatureControl = model == CameraModel.QHY_USB;
+            OnPropertyChanged(nameof(ShowTemperatureControl));
+            OnPropertyChanged(nameof(ShowTemperatureSettings));
+        }
+
         /// <summary>
         /// 温控
         /// </summary>
         [JsonProperty("tempCtlChecked")]
-        [LocalizedDisplayName(nameof(Resources.TemperatureCtrl))]
-        public bool TempCtlChecked { get => _TempCtlChecked; set { _TempCtlChecked = value; OnPropertyChanged(); } }
+        [LocalizedDisplayName(nameof(Resources.TemperatureCtrl)), PropertyVisibility(nameof(ShowTemperatureControl))]
+        public bool TempCtlChecked { get => _TempCtlChecked; set { _TempCtlChecked = value; OnPropertyChanged(); OnPropertyChanged(nameof(ShowTemperatureSettings)); } }
         private bool _TempCtlChecked;
 
         /// <summary>
         /// 目标温度
         /// </summary>
         [JsonProperty("targetTemp")]
-        [LocalizedDisplayName(nameof(Resources.TemperatureTarget)), PropertyVisibility(nameof(TempCtlChecked))]
+        [LocalizedDisplayName(nameof(Resources.TemperatureTarget)), PropertyVisibility(nameof(ShowTemperatureSettings))]
         public float TargetTemp { get => _TargetTemp; set { _TargetTemp = value; OnPropertyChanged(); } }
         private float _TargetTemp = 10.0f;
         /// <summary>
         /// 温度查询时间间隔
         /// </summary>
-        [LocalizedDisplayName(nameof(Resources.TempQuaryInterval_S)), PropertyVisibility(nameof(TempCtlChecked))]
+        [LocalizedDisplayName(nameof(Resources.TempQuaryInterval_S)), PropertyVisibility(nameof(ShowTemperatureSettings))]
         public int TempSpanTime { get; set; } = 60;
 
         /// <summary>
