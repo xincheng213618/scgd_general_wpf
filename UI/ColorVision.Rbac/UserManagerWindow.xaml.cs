@@ -35,16 +35,19 @@ namespace ColorVision.Rbac
         private void UpdateStatusInfo()
         {
             var mode = Authorization.Instance.PermissionMode;
-            TxtStatusInfo.Text = LocalizedText.Format($"当前权限: {GetPermissionModeName(mode)}");
+            TxtStatusInfo.Text = LocalizedText.Format($"当前权限: {UserCenterText.GetPermissionModeName(mode)}");
         }
 
         private void UpdateSessionInfo()
         {
-            if (RbacManager.Config.LoginResult?.User != null)
+            if (!RbacManager.IsUserLoggedIn())
             {
-                var user = RbacManager.Config.LoginResult.User;
-                TxtSessionInfo.Text = LocalizedText.Format($"登录用户: {user.Username} | 会话: {(string.IsNullOrEmpty(RbacManager.Config.SessionToken) ? LocalizedText.Get("无") : LocalizedText.Get("有效"))}");
+                TxtSessionInfo.Text = LocalizedText.Get("本机模式");
+                return;
             }
+
+            var user = RbacManager.Config.LoginResult.User;
+            TxtSessionInfo.Text = LocalizedText.Format($"登录用户: {user.Username} | 会话: {(string.IsNullOrEmpty(RbacManager.Config.SessionToken) ? LocalizedText.Get("无") : LocalizedText.Get("有效"))}");
         }
 
         private async void UpdateCacheStats()
@@ -58,18 +61,6 @@ namespace ColorVision.Rbac
             {
                 TxtCacheStats.Text = LocalizedText.Get("权限缓存统计: 不可用");
             }
-        }
-
-        private string GetPermissionModeName(PermissionMode mode)
-        {
-            return mode switch
-            {
-                PermissionMode.Administrator => "系统管理员",
-                PermissionMode.PowerUser => "高级用户",
-                PermissionMode.User => "普通用户",
-                PermissionMode.Guest => "访客",
-                _ => "未知"
-            };
         }
 
         private async Task LoadUsersAsync()

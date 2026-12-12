@@ -400,8 +400,8 @@ Keep this password secure.</value>
 
 This is a logical deletion; user data will be retained and marked as deleted.</value>
   </data>
-  <data name="确定要退出登录吗？" xml:space="preserve">
-    <value>Sign out?</value>
+  <data name="退出后将恢复本机管理员权限。确定退出登录吗？" xml:space="preserve">
+    <value>Signing out will restore administrator access on this device. Sign out?</value>
   </data>
   <data name="确定要重置用户 '{0}' 的密码吗？&#10;&#10;将生成一个新的随机密码。" xml:space="preserve">
     <value>Reset the password for user '{0}'?
@@ -448,7 +448,7 @@ A new random password will be generated.</value>
     <value>Enter your username and password</value>
   </data>
   <data name="退出登录" xml:space="preserve">
-    <value>Logout</value>
+    <value>Sign out</value>
   </data>
   <data name="选择要分享的文件" xml:space="preserve">
     <value>Select Files to Share</value>
@@ -643,4 +643,33 @@ A new random password will be generated.</value>
   <data name="移除 {0} 条本机记录？已经发出的分享链接在原有效期内仍可使用。" xml:space="preserve"><value>Remove {0} local record(s)? Previously shared links remain valid until they expire.</value></data>
   <data name="移出选中的 {0} 项？本机续传记录将一并移除。" xml:space="preserve"><value>Remove {0} selected item(s) and their local resume records?</value></data>
   <data name="本次完成 {0} / {1} 项，可在“已上传”中分享。" xml:space="preserve"><value>Completed {0} of {1}. Share completed files from Uploaded.</value></data>
+  <data name="本机模式" xml:space="preserve"><value>Device mode</value></data>
+  <data name="未登录，可直接使用" xml:space="preserve"><value>No sign-in required</value></data>
+  <data name="本机信息" xml:space="preserve"><value>This device</value></data>
+  <data name="设备名称" xml:space="preserve"><value>Device name</value></data>
+  <data name="当前权限" xml:space="preserve"><value>Current access</value></data>
+  <data name="超级管理员" xml:space="preserve"><value>Super administrator</value></data>
+  <data name="管理员" xml:space="preserve"><value>Administrator</value></data>
+  <data name="高级用户" xml:space="preserve"><value>Power user</value></data>
+  <data name="普通用户" xml:space="preserve"><value>User</value></data>
+  <data name="访客" xml:space="preserve"><value>Guest</value></data>
+  <data name="已登录" xml:space="preserve"><value>Signed in</value></data>
+  <data name="已停用" xml:space="preserve"><value>Disabled</value></data>
+  <data name="本次开始记录" xml:space="preserve"><value>Started this session</value></data>
+  <data name="正在读取流程活动…" xml:space="preserve"><value>Loading flow activity…</value></data>
+  <data name="等待业务数据库连接" xml:space="preserve"><value>Waiting for the database</value></data>
+  <data name="业务数据库未连接，流程统计暂不可用" xml:space="preserve"><value>Flow statistics are unavailable while the database is offline.</value></data>
+  <data name="流程统计读取失败，请稍后重试" xml:space="preserve"><value>Could not load flow statistics. Try again later.</value></data>
+  <data name="暂无流程" xml:space="preserve"><value>No runs</value></data>
+  <data name="近一年共执行 {0:N0} 次流程" xml:space="preserve"><value>{0:N0} runs in the past year</value></data>
+  <data name="{0:MM-dd} · {1:N0} 次" xml:space="preserve"><value>{0:MM-dd} · {1:N0} runs</value></data>
+  <data name="{0} / {1} 天" xml:space="preserve"><value>{0} / {1} days</value></data>
+  <data name="{0} 天 {1} 小时" xml:space="preserve"><value>{0}d {1}h</value></data>
+  <data name="{0} 小时 {1} 分" xml:space="preserve"><value>{0}h {1}m</value></data>
+  <data name="{0} 分 {1} 秒" xml:space="preserve"><value>{0}m {1}s</value></data>
+  <data name="{0} 秒" xml:space="preserve"><value>{0}s</value></data>
+  <data name="{0:0.#} 秒" xml:space="preserve"><value>{0:0.#}s</value></data>
+  <data name="{0:0} 毫秒" xml:space="preserve"><value>{0:0} ms</value></data>
+  <data name="用户管理" xml:space="preserve"><value>Users</value></data>
+  <data name="编辑信息" xml:space="preserve"><value>Edit profile</value></data>
 </root>

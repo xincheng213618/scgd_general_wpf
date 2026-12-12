@@ -28,14 +28,14 @@ internal partial class AccountMenu : ContextMenu
     {
         var login = RbacManagerConfig.Instance.LoginResult;
         bool isLoggedIn = RbacManager.IsValidLoginResult(login);
-        string username = isLoggedIn ? login.User.Username.Trim() : DisplayText.Get("未登录");
+        string username = isLoggedIn ? login.User.Username.Trim() : DisplayText.Get("本机模式");
         ProfileName.Text = username;
         ProfileName.ToolTip = isLoggedIn ? username : null;
         ProfileAvatar.FontFamily = isLoggedIn ? FontFamily : new FontFamily("Segoe MDL2 Assets");
-        ProfileAvatar.Text = isLoggedIn ? StringInfo.GetNextTextElement(username).ToUpper(CultureInfo.CurrentCulture) : "\uE77B";
-        ProfileRole.Text = isLoggedIn && login.Roles?.Count > 0
-            ? string.Join(" · ", login.Roles.Select(role => role.Name))
-            : string.Empty;
+        ProfileAvatar.Text = isLoggedIn ? StringInfo.GetNextTextElement(username).ToUpper(CultureInfo.CurrentCulture) : "\uE7F4";
+        ProfileRole.Text = isLoggedIn
+            ? string.Join(" · ", login.Roles?.Select(role => role.Name) ?? [])
+            : DisplayText.Get("未登录");
         ProfileRole.Visibility = string.IsNullOrWhiteSpace(ProfileRole.Text) ? Visibility.Collapsed : Visibility.Visible;
         LoginItem.Visibility = isLoggedIn ? Visibility.Collapsed : Visibility.Visible;
         LogoutItem.Visibility = isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
@@ -61,8 +61,8 @@ internal partial class AccountMenu : ContextMenu
 
     private async void Logout_Click(object sender, RoutedEventArgs e)
     {
-        if (Owner is { } owner && await RbacManager.GetInstance().LogoutAsync(owner) && owner.IsVisible)
-            ShowLogin(owner);
+        if (Owner is { } owner)
+            await RbacManager.GetInstance().LogoutAsync(owner);
     }
 
     private static void ShowLogin(Window? owner) =>

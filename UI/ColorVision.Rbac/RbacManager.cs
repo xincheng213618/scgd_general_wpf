@@ -97,7 +97,6 @@ namespace ColorVision.Rbac
             OpenUserManagerCommand = new RelayCommand(a => OpenUserManager());
             OpenPermissionManagerCommand = new RelayCommand(a => OpenPermissionManager());
 
-            // 若已有有效登录缓存则同步权限；无有效登录态时默认允许管理员级操作。
             if (IsValidLoginResult(Config.LoginResult))
             {
                 Authorization.Instance.SubjectId = Config.LoginResult.User.Id.ToString(CultureInfo.InvariantCulture);
@@ -105,9 +104,22 @@ namespace ColorVision.Rbac
             }
             else
             {
-                Authorization.Instance.SubjectId = null;
-                Authorization.Instance.PermissionMode = PermissionMode.Administrator;
+                EnterDeviceMode();
             }
+        }
+
+        /// <summary>主程序启动时恢复未登录设备的本地权限，无需打开 RBAC 数据库。</summary>
+        public static void InitializeDeviceModeIfSignedOut()
+        {
+            if (!IsValidLoginResult(RbacManagerConfig.Instance.LoginResult))
+                EnterDeviceMode();
+        }
+
+        private static void EnterDeviceMode()
+        {
+            // 本机权限不代表登录了内置管理员账号。
+            Authorization.Instance.SubjectId = null;
+            Authorization.Instance.PermissionMode = PermissionMode.Administrator;
         }
 
         private void SeedPermissionsAndRoles()
@@ -351,7 +363,7 @@ namespace ColorVision.Rbac
             _isLoggingOut = true;
             try
             {
-                var result = MessageBox.Show(owner, LocalizedText.Get("确定要退出登录吗？"), LocalizedText.Get("退出登录"),
+                var result = MessageBox.Show(owner, LocalizedText.Get("退出后将恢复本机管理员权限。确定退出登录吗？"), LocalizedText.Get("退出登录"),
                     MessageBoxButton.YesNo, MessageBoxImage.Question);
                 if (result != MessageBoxResult.Yes)
                     return false;
@@ -386,8 +398,7 @@ namespace ColorVision.Rbac
                 Config.SessionToken = string.Empty;
                 Config.RememberMe = false;
                 Config.SavedUsername = string.Empty;
-                Authorization.Instance.SubjectId = null;
-                Authorization.Instance.PermissionMode = PermissionMode.Guest;
+                EnterDeviceMode();
                 ConfigService.Instance.Save<RbacManagerConfig>();
                 return true;
             }

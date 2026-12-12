@@ -12,7 +12,7 @@ related: ["platform.security","ui.common","ui.configuration"]
 
 RBAC 当前实现集中在独立项目 `UI/ColorVision.Rbac/`，并由 `ColorVision/BuiltInModules.cs` 注册到主程序。账户、角色、权限、会话和审计使用本地 SQLite；用户中心的流程统计另读配置的业务数据库。它不是 Engine 层统一安全内核，也不是远程身份平台。
 
-当前缓存恢复和失败处理存在未修复的授权限制：缓存字段完整不等于会话有效，无缓存时的初始化权限仍为 `Administrator`。本页如实记录这些限制，不将其包装为安全默认值或新增授权入口的设计建议；全局粗粒度权限与细粒度 RBAC 的关系见[安全边界](./overview.md)。
+未登录时可直接使用本机，应用权限默认为 `Administrator`，没有登录用户 ID。登录后按账号权限操作。**普通账号退出后同样能使用本机管理员入口**，包括用户管理和设备配置。现场需要限制这些操作时，不能依赖登录角色来隔离共用设备上的人员。缓存字段完整也不能证明会话有效。全局权限与细粒度 RBAC 的关系见[安全边界](./overview.md)。
 
 ## 先查什么
 
@@ -27,6 +27,8 @@ RBAC 当前实现集中在独立项目 `UI/ColorVision.Rbac/`，并由 `ColorVis
 | 审计缺记录 | `AuditLogService` 调用点；当前不是覆盖全业务的统一审计总线 |
 
 ## 初始化链路
+
+主程序准备启动模块时先调用 `RbacManager.InitializeDeviceModeIfSignedOut()`。没有结构有效的登录缓存时清空 `Authorization.SubjectId` 并恢复本机管理员权限，包括旧版登出保存的 `Guest`。这一步不打开账号数据库，有登录缓存时也不提前恢复或验证账号。首次构造 `RbacManager` 时才执行以下步骤。
 
 1. `RbacManager` 构造创建默认 `%AppData%/ColorVision/Config/`；`DirectoryPath` 和 `SqliteDbPath` 均为可设置属性，不能把默认路径当作不可覆盖的部署约束。
 2. 打开或创建本地 SQLite 数据库，默认是该目录的 `Rbac.db`。
@@ -87,9 +89,9 @@ RBAC 当前实现集中在独立项目 `UI/ColorVision.Rbac/`，并由 `ColorVis
 
 ### 登出与保存不是一项事务
 
-账号菜单和用户中心共用 `RbacManager.LogoutAsync`。经确认后先尝试撤销当前 token，再尝试写审计；两处异常都被吞掉。若期间没有完成新的登录，随后清空 LoginResult、SessionToken、SavedUsername 和当前 `Authorization.SubjectId`，关闭 RememberMe，把当前全局权限设为 `Guest`，调用配置保存并重新显示登录窗口。重新登录可再次改变权限；本地状态清空不能证明数据库会话已成功撤销。
+账号菜单和用户中心共用 `RbacManager.LogoutAsync`。确认框说明退出后将恢复本机管理员权限。确认后先尝试撤销当前 token，再尝试写审计，两处异常均不阻止本地登出。若期间没有完成新的登录，清空 LoginResult、SessionToken、SavedUsername 和当前 `Authorization.SubjectId`，关闭 RememberMe，恢复本机模式并请求保存。用户中心保持打开，两个入口都不自动弹出登录窗口。
 
-登出当下的 `Guest` 与下次无结构有效缓存时初始化的 `Administrator` 是两条不同分支，不能承诺登出后重启仍保持 Guest。配置保存调用也不能替代对落盘结果的验证，保存层边界见[配置、恢复与保存](../../04-api-reference/ui-components/configuration.md)。
+本地状态清空不能证明数据库会话已成功撤销。配置保存调用也不能替代对落盘结果的验证，保存层边界见[配置、恢复与保存](../../04-api-reference/ui-components/configuration.md)。
 
 ## 权限检查
 
@@ -115,7 +117,9 @@ RBAC 当前实现集中在独立项目 `UI/ColorVision.Rbac/`，并由 `ColorVis
 
 ## 用户窗口外观
 
-`UserManagerWindow` 使用角色管理与用户列表两个分区，保留角色创建、权限管理、用户搜索及行内账户操作。`RbacManagerWindow` 使用原生标题栏，按账户资料、运行指标、流程活动和详情组织内容，窗口可调整大小。两个窗口共享 Themes 的更新窗口资源，背景、表格和统计文字随深浅主题变化；外观与布局不改变以下统计范围或账户权限边界。
+`UserManagerWindow` 使用角色管理与用户列表两个分区，保留角色创建、权限管理、用户搜索及行内账户操作。两个窗口共享 Themes 的更新窗口资源，背景、表格和统计文字随深浅主题变化。
+
+`RbacManagerWindow` 默认 760 × 520 个 WPF 逻辑单位，首次显示时按所在屏幕的工作区和 DPI 缩小。800 × 600 屏幕上应能看到标题栏、访问所有操作并滚动查看详情。未登录时显示“本机模式”，隐藏用户 ID、角色和更新时间。登录后单列账号资料。“本机信息”中的当前权限取自 `Authorization.Instance.PermissionMode`，随权限变化刷新，不读空账号的 `UserDetailDto`。
 
 主窗口右侧的账号图标打开圆角菜单，显示当前用户名和角色或未登录状态，并提供用户中心、云盘、激活与登录或退出登录。紧凑标题栏空间不足时，从“更多”菜单打开账号菜单。
 
@@ -131,7 +135,7 @@ RBAC 当前实现集中在独立项目 `UI/ColorVision.Rbac/`，并由 `ColorVis
 - 一条批次记录按一次流程执行尝试计数，`result_code = 6` 按已完成计数，不等于检测 OK/合格率。该常量对应持久化的 Completed 值，避免 UI 为统计反向依赖 Engine。
 - 累计次数查询全表；活动图查询包含今天在内的最近 364 天（52 周）。Presenter 的“最近”次数与完成率使用其中最近 7 天，平均时长按期间执行次数加权，不是所有窗口都使用同一分母。
 - `UserCenterStatisticsPresenter` 补齐缺失日期、合并重复日期、约束异常计数并计算完成率与加权平均；页面代码负责绑定展示。数据库未连接或查询失败时返回 `IsAvailable=false`，本机使用数据和用户资料仍可展示，流程区域标记不可用；失败的空/零结果不能解释为真实零次执行，也不使用模拟记录填充。
-- 页面文案使用 `ColorVision.Solution` 资源及 `UserCenterText` 包装；新增资源键应在简体中文、繁体中文和英语资源中保持一致。
+- 页面文案使用 `ColorVision.Solution` 的 `UserCenterText` 包装及 RBAC 的 `DisplayText`。新增资源键应在简体中文、繁体中文和英语资源中保持一致。
 
 打开/刷新用户中心会尝试查询业务库，账户修改、会话撤销与统计查询不是同一种操作。只读代码核验无需启动窗口、连接业务库或访问真实用户数据。
 

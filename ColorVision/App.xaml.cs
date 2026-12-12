@@ -354,6 +354,7 @@ namespace ColorVision
             Stopwatch? startupHostTrace = Environment.GetEnvironmentVariable("COLORVISION_STARTUP_TRACE") == "1"
                 ? Stopwatch.StartNew()
                 : null;
+            Rbac.RbacManager.InitializeDeviceModeIfSignedOut();
             Rbac.ApplicationUsageTracker.StartSession();
             TraceStartupHostPhase(startupHostTrace, "RBAC usage tracking");
             long usageDone = startupPhaseStopwatch.ElapsedMilliseconds;

@@ -1,4 +1,5 @@
 using ColorVision.Solution.Properties;
+using ColorVision.UI.Authorizations;
 using System.Globalization;
 
 namespace ColorVision.Rbac
@@ -25,6 +26,16 @@ namespace ColorVision.Rbac
         public static string LastLaunch => Get(nameof(LastLaunch));
         public static string ActivityLess => Get(nameof(ActivityLess));
         public static string ActivityMore => Get(nameof(ActivityMore));
+
+        internal static string GetPermissionModeName(PermissionMode mode) => mode switch
+        {
+            PermissionMode.SuperAdministrator => DisplayText.Get("超级管理员"),
+            PermissionMode.Administrator => DisplayText.Get("管理员"),
+            PermissionMode.PowerUser => DisplayText.Get("高级用户"),
+            PermissionMode.User => DisplayText.Get("普通用户"),
+            PermissionMode.Guest => DisplayText.Get("访客"),
+            _ => "--"
+        };
 
         private static string Get(string name) =>
             Resources.ResourceManager.GetString("Sol_UserCenter_" + name, CultureInfo.CurrentUICulture) ?? name;

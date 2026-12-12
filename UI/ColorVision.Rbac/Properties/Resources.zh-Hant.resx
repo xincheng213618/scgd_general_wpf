@@ -400,8 +400,8 @@
 
 此操作將進行邏輯刪除，用戶數據將被保留但標記爲已刪除狀態。</value>
   </data>
-  <data name="确定要退出登录吗？" xml:space="preserve">
-    <value>確定要退出登錄嗎？</value>
+  <data name="退出后将恢复本机管理员权限。确定退出登录吗？" xml:space="preserve">
+    <value>登出後將恢復本機管理員權限。確定登出嗎？</value>
   </data>
   <data name="确定要重置用户 '{0}' 的密码吗？&#10;&#10;将生成一个新的随机密码。" xml:space="preserve">
     <value>確定要重置用戶 '{0}' 的密碼嗎？
@@ -448,7 +448,7 @@
     <value>請輸入用戶名和密碼</value>
   </data>
   <data name="退出登录" xml:space="preserve">
-    <value>退出登錄</value>
+    <value>登出</value>
   </data>
   <data name="选择要分享的文件" xml:space="preserve">
     <value>選擇要分享的文件</value>
@@ -643,4 +643,33 @@
   <data name="移除 {0} 条本机记录？已经发出的分享链接在原有效期内仍可使用。" xml:space="preserve"><value>移除 {0} 筆本機記錄？已傳出的分享連結在原有效期限內仍可使用。</value></data>
   <data name="移出选中的 {0} 项？本机续传记录将一并移除。" xml:space="preserve"><value>移出選取的 {0} 項？本機續傳記錄將一併移除。</value></data>
   <data name="本次完成 {0} / {1} 项，可在“已上传”中分享。" xml:space="preserve"><value>本次完成 {0} / {1} 項，可在「已上傳」中分享。</value></data>
+  <data name="本机模式" xml:space="preserve"><value>本機模式</value></data>
+  <data name="未登录，可直接使用" xml:space="preserve"><value>未登入，可直接使用</value></data>
+  <data name="本机信息" xml:space="preserve"><value>本機資訊</value></data>
+  <data name="设备名称" xml:space="preserve"><value>裝置名稱</value></data>
+  <data name="当前权限" xml:space="preserve"><value>目前權限</value></data>
+  <data name="超级管理员" xml:space="preserve"><value>超級管理員</value></data>
+  <data name="管理员" xml:space="preserve"><value>管理員</value></data>
+  <data name="高级用户" xml:space="preserve"><value>進階使用者</value></data>
+  <data name="普通用户" xml:space="preserve"><value>一般使用者</value></data>
+  <data name="访客" xml:space="preserve"><value>訪客</value></data>
+  <data name="已登录" xml:space="preserve"><value>已登入</value></data>
+  <data name="已停用" xml:space="preserve"><value>已停用</value></data>
+  <data name="本次开始记录" xml:space="preserve"><value>本次開始記錄</value></data>
+  <data name="正在读取流程活动…" xml:space="preserve"><value>正在讀取流程活動…</value></data>
+  <data name="等待业务数据库连接" xml:space="preserve"><value>等待業務資料庫連線</value></data>
+  <data name="业务数据库未连接，流程统计暂不可用" xml:space="preserve"><value>業務資料庫未連線，流程統計暫不可用</value></data>
+  <data name="流程统计读取失败，请稍后重试" xml:space="preserve"><value>流程統計讀取失敗，請稍後重試</value></data>
+  <data name="暂无流程" xml:space="preserve"><value>暫無流程</value></data>
+  <data name="近一年共执行 {0:N0} 次流程" xml:space="preserve"><value>近一年共執行 {0:N0} 次流程</value></data>
+  <data name="{0:MM-dd} · {1:N0} 次" xml:space="preserve"><value>{0:MM-dd} · {1:N0} 次</value></data>
+  <data name="{0} / {1} 天" xml:space="preserve"><value>{0} / {1} 天</value></data>
+  <data name="{0} 天 {1} 小时" xml:space="preserve"><value>{0} 天 {1} 小時</value></data>
+  <data name="{0} 小时 {1} 分" xml:space="preserve"><value>{0} 小時 {1} 分</value></data>
+  <data name="{0} 分 {1} 秒" xml:space="preserve"><value>{0} 分 {1} 秒</value></data>
+  <data name="{0} 秒" xml:space="preserve"><value>{0} 秒</value></data>
+  <data name="{0:0.#} 秒" xml:space="preserve"><value>{0:0.#} 秒</value></data>
+  <data name="{0:0} 毫秒" xml:space="preserve"><value>{0:0} 毫秒</value></data>
+  <data name="用户管理" xml:space="preserve"><value>使用者管理</value></data>
+  <data name="编辑信息" xml:space="preserve"><value>編輯資訊</value></data>
 </root>

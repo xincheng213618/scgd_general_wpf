@@ -400,8 +400,8 @@
 
 此操作将进行逻辑删除，用户数据将被保留但标记为已删除状态。</value>
   </data>
-  <data name="确定要退出登录吗？" xml:space="preserve">
-    <value>确定要退出登录吗？</value>
+  <data name="退出后将恢复本机管理员权限。确定退出登录吗？" xml:space="preserve">
+    <value>退出后将恢复本机管理员权限。确定退出登录吗？</value>
   </data>
   <data name="确定要重置用户 '{0}' 的密码吗？&#10;&#10;将生成一个新的随机密码。" xml:space="preserve">
     <value>确定要重置用户 '{0}' 的密码吗？
@@ -541,4 +541,33 @@
   <data name="移除 {0} 条本机记录？已经发出的分享链接在原有效期内仍可使用。" xml:space="preserve"><value>移除 {0} 条本机记录？已经发出的分享链接在原有效期内仍可使用。</value></data>
   <data name="移出选中的 {0} 项？本机续传记录将一并移除。" xml:space="preserve"><value>移出选中的 {0} 项？本机续传记录将一并移除。</value></data>
   <data name="本次完成 {0} / {1} 项，可在“已上传”中分享。" xml:space="preserve"><value>本次完成 {0} / {1} 项，可在“已上传”中分享。</value></data>
+  <data name="本机模式" xml:space="preserve"><value>本机模式</value></data>
+  <data name="未登录，可直接使用" xml:space="preserve"><value>未登录，可直接使用</value></data>
+  <data name="本机信息" xml:space="preserve"><value>本机信息</value></data>
+  <data name="设备名称" xml:space="preserve"><value>设备名称</value></data>
+  <data name="当前权限" xml:space="preserve"><value>当前权限</value></data>
+  <data name="超级管理员" xml:space="preserve"><value>超级管理员</value></data>
+  <data name="管理员" xml:space="preserve"><value>管理员</value></data>
+  <data name="高级用户" xml:space="preserve"><value>高级用户</value></data>
+  <data name="普通用户" xml:space="preserve"><value>普通用户</value></data>
+  <data name="访客" xml:space="preserve"><value>访客</value></data>
+  <data name="已登录" xml:space="preserve"><value>已登录</value></data>
+  <data name="已停用" xml:space="preserve"><value>已停用</value></data>
+  <data name="本次开始记录" xml:space="preserve"><value>本次开始记录</value></data>
+  <data name="正在读取流程活动…" xml:space="preserve"><value>正在读取流程活动…</value></data>
+  <data name="等待业务数据库连接" xml:space="preserve"><value>等待业务数据库连接</value></data>
+  <data name="业务数据库未连接，流程统计暂不可用" xml:space="preserve"><value>业务数据库未连接，流程统计暂不可用</value></data>
+  <data name="流程统计读取失败，请稍后重试" xml:space="preserve"><value>流程统计读取失败，请稍后重试</value></data>
+  <data name="暂无流程" xml:space="preserve"><value>暂无流程</value></data>
+  <data name="近一年共执行 {0:N0} 次流程" xml:space="preserve"><value>近一年共执行 {0:N0} 次流程</value></data>
+  <data name="{0:MM-dd} · {1:N0} 次" xml:space="preserve"><value>{0:MM-dd} · {1:N0} 次</value></data>
+  <data name="{0} / {1} 天" xml:space="preserve"><value>{0} / {1} 天</value></data>
+  <data name="{0} 天 {1} 小时" xml:space="preserve"><value>{0} 天 {1} 小时</value></data>
+  <data name="{0} 小时 {1} 分" xml:space="preserve"><value>{0} 小时 {1} 分</value></data>
+  <data name="{0} 分 {1} 秒" xml:space="preserve"><value>{0} 分 {1} 秒</value></data>
+  <data name="{0} 秒" xml:space="preserve"><value>{0} 秒</value></data>
+  <data name="{0:0.#} 秒" xml:space="preserve"><value>{0:0.#} 秒</value></data>
+  <data name="{0:0} 毫秒" xml:space="preserve"><value>{0:0} 毫秒</value></data>
+  <data name="用户管理" xml:space="preserve"><value>用户管理</value></data>
+  <data name="编辑信息" xml:space="preserve"><value>编辑信息</value></data>
 </root>

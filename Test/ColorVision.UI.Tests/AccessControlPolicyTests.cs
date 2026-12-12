@@ -1,5 +1,6 @@
 using ColorVision.Common.ThirdPartyApps;
 using ColorVision.Common.MVVM;
+using ColorVision.Rbac;
 using ColorVision.UI.Authorizations;
 using ColorVision.UI.Menus;
 using Newtonsoft.Json;
@@ -57,6 +58,42 @@ public sealed class AccessControlPolicyTests
             subject: new AccessSubject(null, (PermissionMode)role));
         Assert.False(decision.Allowed);
         Assert.Equal("invalid_permission", decision.ReasonCode);
+    }
+
+    [Fact]
+    public void DeviceModeRestoresLocalAccessWithoutSigningInOrOverridingAGuestAccount()
+    {
+        using var scope = new AuthorizationScope();
+        var previousConfig = ConfigService.Instance;
+        try
+        {
+            ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+            var config = RbacManagerConfig.Instance;
+            Authorization.Instance = new Authorization { PermissionMode = PermissionMode.Guest, SubjectId = "42" };
+
+            // A real Guest account keeps its restrictions, even with the same mode as the empty DTO.
+            config.LoginResult = new()
+            {
+                User = new() { Id = 42, Username = "operator", IsEnable = true },
+                UserDetail = new() { UserId = 42, PermissionMode = PermissionMode.Guest }
+            };
+            RbacManager.InitializeDeviceModeIfSignedOut();
+            Assert.Equal(PermissionMode.Guest, AccessControl.CurrentSubject.Role);
+            Assert.Equal("42", AccessControl.CurrentSubject.Id);
+
+            // Older versions could persist Guest after sign-out.
+            config.LoginResult = new();
+            RbacManager.InitializeDeviceModeIfSignedOut();
+            Assert.Equal(PermissionMode.Administrator, AccessControl.CurrentSubject.Role);
+            Assert.Null(AccessControl.CurrentSubject.Id);
+            Assert.Equal(0, config.LoginResult.User.Id);
+            Assert.Equal(PermissionMode.Guest, config.LoginResult.UserDetail.PermissionMode);
+            Assert.Empty(config.SessionToken);
+        }
+        finally
+        {
+            ConfigService.SetInstance(previousConfig);
+        }
     }
 
     [Fact]

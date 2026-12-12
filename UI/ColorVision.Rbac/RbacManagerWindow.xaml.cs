@@ -1,13 +1,18 @@
-#pragma warning disable CA1822,CA1860,CS8625
+#pragma warning disable CA1822
 using ColorVision.Common.MVVM;
 using ColorVision.Database;
+using ColorVision.Rbac.Dtos;
 using ColorVision.Rbac.Services;
 using ColorVision.Themes;
+using ColorVision.Themes.Controls;
 using ColorVision.UI.Authorizations;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace ColorVision.Rbac
@@ -20,7 +25,7 @@ namespace ColorVision.Rbac
         private const int ActivityDayCount = 364;
         private readonly DispatcherTimer _runtimeTimer;
         private CancellationTokenSource? _statisticsCancellation;
-        private PropertyChangedEventHandler? _configPropertyChangedHandler;
+        private readonly Authorization _authorization;
         private EventHandler? _mysqlConnectionChangedHandler;
         private bool _disposed;
 
@@ -34,33 +39,29 @@ namespace ColorVision.Rbac
 
         public ObservableCollection<UserCenterActivityDay> ActivityDays { get; } = new();
 
-        public bool IsAdminUser => Authorization.Instance.PermissionMode <= PermissionMode.Administrator;
+        private LoginResultDto? Account => Manager.IsUserLoggedIn() ? Config.LoginResult : null;
+        public bool IsAdminUser => _authorization.PermissionMode <= PermissionMode.Administrator;
         public Visibility AdminButtonVisibility => IsAdminUser ? Visibility.Visible : Visibility.Collapsed;
         public Visibility LoggedInButtonVisibility => Manager.IsUserLoggedIn() ? Visibility.Visible : Visibility.Collapsed;
         public Visibility LoginButtonVisibility => Manager.IsUserLoggedIn() ? Visibility.Collapsed : Visibility.Visible;
-        public string CurrentUserDisplay => Config.LoginResult?.User?.Username ?? "未登录";
-        public string UserIdDisplay => Config.LoginResult?.User?.Id.ToString(CultureInfo.CurrentCulture) ?? "--";
-        public string StatusDisplay => Config.LoginResult?.User is { } user ? (user.IsEnable ? "已启用" : "已停用") : "未知";
-        public string PermissionModeDisplay => Config.LoginResult?.UserDetail?.PermissionMode.ToString() ?? "--";
-        public string UserRoleDisplay
-        {
-            get
-            {
-                var loginResult = Config.LoginResult;
-                if (loginResult?.Roles != null && loginResult.Roles.Any())
-                    return string.Join(" · ", loginResult.Roles.Select(role => role.Name));
-                return loginResult?.User?.Username != null ? "普通用户" : "未登录";
-            }
-        }
-        public string ProfileSubtitle => $"{UserRoleDisplay}  ·  {StatusDisplay}";
-        public string AccountUpdatedDisplay => Config.LoginResult?.User?.UpdatedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture) ?? "--";
+        public string DeviceName => Environment.MachineName;
+        public string CurrentUserDisplay => Account?.User.Username.Trim() ?? DisplayText.Get("本机模式");
+        public string UserIdDisplay => Account?.User.Id.ToString(CultureInfo.CurrentCulture) ?? "--";
+        public string StatusDisplay => Account is { } login
+            ? DisplayText.Get(login.User.IsEnable ? "已登录" : "已停用")
+            : DisplayText.Get("未登录");
+        public string PermissionModeDisplay => UserCenterText.GetPermissionModeName(_authorization.PermissionMode);
+        public string UserRoleDisplay => Account?.Roles is { Count: > 0 } roles ? string.Join(" · ", roles.Select(role => role.Name)) : "--";
+        public string ProfileSubtitle => Account == null ? DisplayText.Get("未登录，可直接使用") : StatusDisplay;
+        public string AccountUpdatedDisplay => Account?.User.UpdatedAt is { Year: > 1 } updated
+            ? updated.ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture) : "--";
 
         public string CurrentSessionDisplay { get => _currentSessionDisplay; private set => SetField(ref _currentSessionDisplay, value); }
-        private string _currentSessionDisplay = "0 分钟";
+        private string _currentSessionDisplay = "--";
         public string TotalRunTimeDisplay { get => _totalRunTimeDisplay; private set => SetField(ref _totalRunTimeDisplay, value); }
-        private string _totalRunTimeDisplay = "0 分钟";
+        private string _totalRunTimeDisplay = "--";
         public string LaunchCountDisplay => Math.Max(0, Config.ApplicationLaunchCount).ToString("N0", CultureInfo.CurrentCulture);
-        public string FirstLaunchDisplay => Config.FirstApplicationLaunchAt?.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture) ?? "本次开始记录";
+        public string FirstLaunchDisplay => Config.FirstApplicationLaunchAt?.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture) ?? DisplayText.Get("本次开始记录");
         public string LastLaunchDisplay => Config.LastApplicationLaunchAt?.ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture) ?? "--";
 
         public string TotalFlowCountDisplay { get => _totalFlowCountDisplay; private set => SetField(ref _totalFlowCountDisplay, value); }
@@ -78,7 +79,7 @@ namespace ColorVision.Rbac
         public string ActivityRangeDisplay { get => _activityRangeDisplay; private set => SetField(ref _activityRangeDisplay, value); }
         private string _activityRangeDisplay = string.Empty;
         public string ActivitySummaryDisplay { get => _activitySummaryDisplay; private set => SetField(ref _activitySummaryDisplay, value); }
-        private string _activitySummaryDisplay = "正在读取流程活动…";
+        private string _activitySummaryDisplay = DisplayText.Get("正在读取流程活动…");
         public string StatisticsStatusDisplay { get => _statisticsStatusDisplay; private set => SetField(ref _statisticsStatusDisplay, value); }
         private string _statisticsStatusDisplay = string.Empty;
         public Visibility StatisticsStatusVisibility => string.IsNullOrWhiteSpace(StatisticsStatusDisplay) ? Visibility.Collapsed : Visibility.Visible;
@@ -88,9 +89,44 @@ namespace ColorVision.Rbac
         public RbacManagerWindow()
         {
             Manager = RbacManager.GetInstance();
+            _authorization = Authorization.Instance;
             InitializeComponent();
             this.ApplyCaption();
             _runtimeTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => RefreshRuntimeMetrics(), Dispatcher);
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            // CenterOwner may place the window beyond the taskbar on a small or scaled display.
+            var work = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var bounds = this.GetWindowRectInPixel();
+            double width = Math.Min(Width, Math.Floor(work.Width / dpi.DpiScaleX) - 16);
+            double height = Math.Min(Height, Math.Floor(work.Height / dpi.DpiScaleY) - 16);
+            MinWidth = Math.Min(MinWidth, width);
+            MinHeight = Math.Min(MinHeight, height);
+            Width = width;
+            Height = height;
+            double pixelWidth = Math.Ceiling(width * dpi.DpiScaleX);
+            double pixelHeight = Math.Ceiling(height * dpi.DpiScaleY);
+            double left = Math.Clamp(bounds.Left + (bounds.Width - pixelWidth) / 2, work.Left, work.Right - pixelWidth);
+            double top = Math.Clamp(bounds.Top + (bounds.Height - pixelHeight) / 2, work.Top, work.Bottom - pixelHeight);
+            this.MoveWindow(left, top, width, height);
+        }
+
+        private void Content_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (!e.WidthChanged)
+                return;
+            bool narrow = e.NewSize.Width < 540;
+            Grid.SetRow(AccountActions, narrow ? 1 : 0);
+            Grid.SetColumn(AccountActions, narrow ? 0 : 1);
+            Grid.SetColumnSpan(AccountActions, narrow ? 2 : 1);
+            AccountActions.MaxWidth = narrow ? e.NewSize.Width : e.NewSize.Width - 175;
+            Details.Columns = narrow ? 1 : 2;
+            DateRangeInline.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+            DateRangeBelow.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void OnPropertyChanged([System.Runtime.CompilerServices.CallerMemberName] string? propertyName = null) =>
@@ -110,7 +146,8 @@ namespace ColorVision.Rbac
         {
             DataContext = this;
 
-            SetupPropertyChangeListener();
+            Config.PropertyChanged += Config_PropertyChanged;
+            _authorization.PermissionModeChanged += Authorization_PermissionModeChanged;
             Loaded += Window_Loaded;
             Closed += Window_Closed;
         }
@@ -136,61 +173,31 @@ namespace ColorVision.Rbac
             _runtimeTimer.Stop();
             _statisticsCancellation?.Cancel();
             _statisticsCancellation?.Dispose();
-            if (_configPropertyChangedHandler != null)
-                Config.PropertyChanged -= _configPropertyChangedHandler;
+            Config.PropertyChanged -= Config_PropertyChanged;
+            _authorization.PermissionModeChanged -= Authorization_PermissionModeChanged;
             if (_mysqlConnectionChangedHandler != null)
                 MySqlControl.GetInstance().MySqlConnectChanged -= _mysqlConnectionChangedHandler;
             GC.SuppressFinalize(this);
         }
 
-        private LoginWindow CreateLoginWindow()
+        private void Authorization_PermissionModeChanged(object? sender, EventArgs e)
         {
-            var loginWindow = new LoginWindow();
-            var owner = GetShownOwner();
-            if (owner != null)
-            {
-                loginWindow.Owner = owner;
-                loginWindow.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            }
-            else
-            {
-                loginWindow.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            }
-            return loginWindow;
+            OnPropertyChanged(nameof(PermissionModeDisplay));
+            OnPropertyChanged(nameof(IsAdminUser));
+            OnPropertyChanged(nameof(AdminButtonVisibility));
         }
 
-        private Window? GetShownOwner()
+        private void Config_PropertyChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (Owner != null && Owner.IsVisible)
-                return Owner;
-            var activeWindow = Application.Current.GetActiveWindow();
-            if (activeWindow != null && activeWindow != this && activeWindow.IsVisible)
-                return activeWindow;
-            return IsVisible ? this : null;
-        }
-
-        private void SetupPropertyChangeListener()
-        {
-            _configPropertyChangedHandler = (_, args) =>
-            {
-                if (args.PropertyName == nameof(RbacManagerConfig.LoginResult))
-                    NotifyUserProperties();
-            };
-            Config.PropertyChanged += _configPropertyChangedHandler;
-        }
-
-        private void NotifyUserProperties()
-        {
+            if (args.PropertyName != nameof(RbacManagerConfig.LoginResult))
+                return;
             OnPropertyChanged(nameof(Config));
             OnPropertyChanged(nameof(CurrentUserDisplay));
             OnPropertyChanged(nameof(UserIdDisplay));
             OnPropertyChanged(nameof(UserRoleDisplay));
             OnPropertyChanged(nameof(StatusDisplay));
             OnPropertyChanged(nameof(ProfileSubtitle));
-            OnPropertyChanged(nameof(PermissionModeDisplay));
             OnPropertyChanged(nameof(AccountUpdatedDisplay));
-            OnPropertyChanged(nameof(IsAdminUser));
-            OnPropertyChanged(nameof(AdminButtonVisibility));
             OnPropertyChanged(nameof(LoggedInButtonVisibility));
             OnPropertyChanged(nameof(LoginButtonVisibility));
         }
@@ -246,8 +253,8 @@ namespace ColorVision.Rbac
                 AverageFlowDurationDisplay = "--";
                 BusiestDayDisplay = "--";
                 ActiveDaysDisplay = "--";
-                ActivitySummaryDisplay = "等待业务数据库连接";
-                StatisticsStatusDisplay = summary.StatusMessage;
+                ActivitySummaryDisplay = DisplayText.Get("等待业务数据库连接");
+                StatisticsStatusDisplay = DisplayText.Get(summary.StatusMessage);
                 return;
             }
 
@@ -256,22 +263,22 @@ namespace ColorVision.Rbac
             CompletionRateDisplay = summary.RecentCompletionRatePercent.HasValue ? $"{summary.RecentCompletionRatePercent:0.#}%" : "--";
             AverageFlowDurationDisplay = summary.AverageDurationMs.HasValue ? FormatFlowDuration(summary.AverageDurationMs.Value) : "--";
             BusiestDayDisplay = summary.BusiestDay is { } busiestDay
-                ? $"{busiestDay.Date:MM-dd} · {busiestDay.ExecutionCount:N0} 次"
-                : "暂无流程";
-            ActiveDaysDisplay = $"{summary.ActiveDayCount} / {ActivityDayCount} 天";
-            ActivitySummaryDisplay = $"近一年共执行 {summary.PeriodExecutionCount:N0} 次流程";
+                ? DisplayText.Format($"{busiestDay.Date:MM-dd} · {busiestDay.ExecutionCount:N0} 次")
+                : DisplayText.Get("暂无流程");
+            ActiveDaysDisplay = DisplayText.Format($"{summary.ActiveDayCount} / {ActivityDayCount} 天");
+            ActivitySummaryDisplay = DisplayText.Format($"近一年共执行 {summary.PeriodExecutionCount:N0} 次流程");
         }
 
         private static string FormatDuration(TimeSpan duration)
         {
             duration = duration < TimeSpan.Zero ? TimeSpan.Zero : duration;
             if (duration.TotalDays >= 1)
-                return $"{(int)duration.TotalDays} 天 {duration.Hours} 小时";
+                return DisplayText.Format($"{(int)duration.TotalDays} 天 {duration.Hours} 小时");
             if (duration.TotalHours >= 1)
-                return $"{(int)duration.TotalHours} 小时 {duration.Minutes} 分";
+                return DisplayText.Format($"{(int)duration.TotalHours} 小时 {duration.Minutes} 分");
             if (duration.TotalMinutes >= 1)
-                return $"{(int)duration.TotalMinutes} 分 {duration.Seconds} 秒";
-            return $"{duration.Seconds} 秒";
+                return DisplayText.Format($"{(int)duration.TotalMinutes} 分 {duration.Seconds} 秒");
+            return DisplayText.Format($"{duration.Seconds} 秒");
         }
 
         private static string FormatFlowDuration(double milliseconds)
@@ -279,8 +286,8 @@ namespace ColorVision.Rbac
             if (milliseconds >= 60_000)
                 return $"{TimeSpan.FromMilliseconds(milliseconds):mm\\:ss}";
             if (milliseconds >= 1_000)
-                return $"{milliseconds / 1_000:0.#} 秒";
-            return $"{milliseconds:0} 毫秒";
+                return DisplayText.Format($"{milliseconds / 1_000:0.#} 秒");
+            return DisplayText.Format($"{milliseconds:0} 毫秒");
         }
 
         private void BtnRefreshStatistics_Click(object sender, RoutedEventArgs e) => _ = RefreshStatisticsAsync();
@@ -297,20 +304,6 @@ namespace ColorVision.Rbac
             window.ShowDialog();
         }
 
-        private async void BtnLogout_Click(object sender, RoutedEventArgs e)
-        {
-            if (!await Manager.LogoutAsync(this) || !IsVisible)
-                return;
-
-            var loginWindow = new LoginWindow
-            {
-                Owner = this,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            };
-            if (loginWindow.ShowDialog() == true && Manager.IsUserLoggedIn())
-                NotifyUserProperties();
-            else
-                Close();
-        }
+        private async void BtnLogout_Click(object sender, RoutedEventArgs e) => await Manager.LogoutAsync(this);
     }
 }
