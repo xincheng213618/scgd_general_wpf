@@ -160,7 +160,7 @@ namespace ProjectARVRPro
         private double _LuxVidB;
 
         [DisplayName("串口名称"), Category("串口参数")]
-        [Description("例如 COM3；从流程处理配置的“雷鸟连接与切图”中连接和调试设备。")]
+        [Description("例如 COM3。在流程处理配置中点击“连接与切屏”即可连接和调试设备。")]
         public string ThunderbirdPortName { get => _ThunderbirdPortName; set { _ThunderbirdPortName = value; OnPropertyChanged(); } }
         private string _ThunderbirdPortName = string.Empty;
 

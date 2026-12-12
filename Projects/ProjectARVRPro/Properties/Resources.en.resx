@@ -725,8 +725,8 @@
   <data name="设置定位目录" xml:space="preserve">
     <value>Settings Index</value>
   </data>
-  <data name="设置雷鸟串口连接、自动连接，并手动调试切图" xml:space="preserve">
-    <value>Configure the Thunderbird serial connection and automatic connection; test pattern switching manually</value>
+  <data name="设置串口参数和自动连接，手动测试切屏" xml:space="preserve">
+    <value>Configure the serial port and auto-connect settings, then test screen switching manually</value>
   </data>
   <data name="说明：" xml:space="preserve">
     <value>Notes:</value>
@@ -761,11 +761,8 @@
   <data name="释放截图缓存" xml:space="preserve">
     <value>Release Image Cache</value>
   </data>
-  <data name="雷鸟连接与切图" xml:space="preserve">
-    <value>Thunderbird Connection and Pattern Switching</value>
-  </data>
-  <data name="雷鸟连接与切图…" xml:space="preserve">
-    <value>Thunderbird Connection and Pattern Switching…</value>
+  <data name="连接与切屏" xml:space="preserve">
+    <value>Connection and Screen Switching</value>
   </data>
   <data name="首页" xml:space="preserve">
     <value>First Page</value>

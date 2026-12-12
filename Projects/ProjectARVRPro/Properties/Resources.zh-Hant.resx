@@ -725,8 +725,8 @@
   <data name="设置定位目录" xml:space="preserve">
     <value>設置定位目錄</value>
   </data>
-  <data name="设置雷鸟串口连接、自动连接，并手动调试切图" xml:space="preserve">
-    <value>設置雷鳥串口連接、自動連接，並手動調試切圖</value>
+  <data name="设置串口参数和自动连接，手动测试切屏" xml:space="preserve">
+    <value>設置串口參數和自動連接，手動測試切屏</value>
   </data>
   <data name="说明：" xml:space="preserve">
     <value>說明：</value>
@@ -761,11 +761,8 @@
   <data name="释放截图缓存" xml:space="preserve">
     <value>釋放截圖緩存</value>
   </data>
-  <data name="雷鸟连接与切图" xml:space="preserve">
-    <value>雷鳥連接與切圖</value>
-  </data>
-  <data name="雷鸟连接与切图…" xml:space="preserve">
-    <value>雷鳥連接與切圖…</value>
+  <data name="连接与切屏" xml:space="preserve">
+    <value>連接與切屏</value>
   </data>
   <data name="首页" xml:space="preserve">
     <value>首頁</value>
