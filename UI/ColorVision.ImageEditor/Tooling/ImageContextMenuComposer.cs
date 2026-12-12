@@ -43,7 +43,7 @@ namespace ColorVision.ImageEditor.Tooling
             }
             else
             {
-                CreateStandardContextMenu(hasImage);
+                AddMetadataItems(GetStandardItems(hasImage));
             }
 
             e.Handled = _context.ContextMenu.Items.Count == 0;
@@ -129,41 +129,99 @@ namespace ColorVision.ImageEditor.Tooling
             => (_context.ImageView.ImageContentCapability ?? (object?)_context.IImageOpen) is IIEditorToolContextMenu provider
                 ? provider.GetContextMenuItems() : [];
 
-        private void CreateStandardContextMenu(bool hasImage)
+        private List<MenuItemMetadata> GetStandardItems(bool hasImage, Dictionary<MenuItemMetadata, IIEditorToolContextMenu>? analysisProviders = null)
         {
             List<MenuItemMetadata> metadata = hasImage ? [.. GetContentItems()] : [];
             foreach (var provider in _context.IEditorToolFactory.IIEditorToolContextMenus)
             {
-                if (provider is not IImageOpen)
-                {
-                    metadata.AddRange(provider.GetContextMenuItems(hasImage));
-                }
+                if (provider is IImageOpen) continue;
+                // This provider publishes a Copilot snapshot on right click. Listing tools must not publish one.
+                if (analysisProviders != null && provider is EditorTools.AppCommand.ZoomEditorToolContextMenu) continue;
+                var items = provider.GetContextMenuItems(hasImage);
+                if (analysisProviders != null)
+                    foreach (var item in items) analysisProviders[item] = provider;
+                metadata.AddRange(items);
             }
-
-            AddMetadataItems(metadata);
+            return metadata;
         }
 
-        private void AddMetadataItems(IEnumerable<MenuItemMetadata> metadata)
+        internal IReadOnlyList<AnalysisAction> GetAnalysisActions()
+        {
+            if (!_context.DrawCanvas.HasImage || _context.ProcessingContext.IsDisposed) return [];
+            List<AnalysisAction> actions = [];
+            Dictionary<MenuItemMetadata, IIEditorToolContextMenu> providers = [];
+            foreach (var root in BuildMenu(GetStandardItems(hasImage: true, providers), "AlgorithmsCall"))
+            {
+                foreach (var child in root.Children)
+                {
+                    if (child.Children.Length == 0)
+                    {
+                        AddAction(child, Label(root), "");
+                        continue;
+                    }
+                    string group = Label(child);
+                    foreach (var entry in child.Children) AddAction(entry, group, "");
+                }
+            }
+            return actions;
+
+            static string Label(MenuEntry entry) => (entry.Item.Header ?? entry.Item.GuidId ?? "").Trim().TrimEnd('.', '…').TrimEnd();
+
+            void AddAction(MenuEntry entry, string group, string prefix)
+            {
+                string title = prefix + Label(entry);
+                if (entry.Children.Length != 0)
+                {
+                    foreach (var child in entry.Children) AddAction(child, group, title + " · ");
+                }
+                else if (entry.Item.Command is { } command)
+                {
+                    string? id = entry.Item.GuidId;
+                    if (string.IsNullOrWhiteSpace(id) || id == Guid.Empty.ToString()) id = $"{group}/{title}";
+                    actions.Add(new AnalysisAction(id, title, group, command, _context, providers.GetValueOrDefault(entry.Item)));
+                }
+            }
+        }
+
+        internal static bool CanExecute(ICommand? command, ImageView target) => command is RoutedCommand routed
+            ? routed.CanExecute(null, target)
+            : command?.CanExecute(null) ?? true;
+
+        private sealed record MenuEntry(MenuItemMetadata Item, MenuEntry[] Children);
+
+        private MenuEntry[] BuildMenu(IEnumerable<MenuItemMetadata> metadata, string? rootId = null)
         {
             var groups = metadata.Where(item => item.Visibility == Visibility.Visible && item.OwnerGuid != null)
                 .OrderBy(item => item.Order)
                 .GroupBy(item => item.OwnerGuid!)
                 .ToDictionary(group => group.Key);
 
-            AddItems(_context.ContextMenu.Items, MenuItemConstants.Menu);
+            return BuildChildren(MenuItemConstants.Menu, rootId);
 
-            void AddItems(ItemCollection destination, string ownerGuid)
+            MenuEntry[] BuildChildren(string ownerGuid, string? onlyId = null)
             {
-                if (!groups.Remove(ownerGuid, out var children)) return;
-
-                int? previousOrder = null;
+                if (!groups.Remove(ownerGuid, out var children)) return [];
+                List<MenuEntry> entries = [];
                 foreach (MenuItemMetadata item in children)
                 {
-                    bool canExecute = item.Command is RoutedCommand routedCommand
-                        ? routedCommand.CanExecute(null, _context.ImageView)
-                        : item.Command?.CanExecute(null) ?? true;
-                    if (!canExecute) continue;
+                    if (onlyId != null && item.GuidId != onlyId) continue;
+                    if (!CanExecute(item.Command, _context.ImageView)) continue;
+                    MenuEntry[] nested = item.GuidId != null ? BuildChildren(item.GuidId) : [];
+                    if (item.Command != null || nested.Length != 0) entries.Add(new(item, nested));
+                }
+                return entries.ToArray();
+            }
+        }
 
+        private void AddMetadataItems(IEnumerable<MenuItemMetadata> metadata)
+        {
+            AddItems(_context.ContextMenu.Items, BuildMenu(metadata));
+
+            void AddItems(ItemCollection destination, MenuEntry[] entries)
+            {
+                int? previousOrder = null;
+                foreach (var (item, nested) in entries)
+                {
                     MenuItem menuItem = new()
                     {
                         Header = item.Header,
@@ -175,12 +233,7 @@ namespace ColorVision.ImageEditor.Tooling
                         IsChecked = item.IsChecked ?? false,
                     };
 
-                    if (item.GuidId != null)
-                    {
-                        AddItems(menuItem.Items, item.GuidId);
-                    }
-
-                    if (item.Command == null && !menuItem.HasItems) continue;
+                    if (nested.Length != 0) AddItems(menuItem.Items, nested);
                     if ((previousOrder is int order && item.Order - order > 4)
                         || (previousOrder == null && destination.Count > 0 && destination[destination.Count - 1] is not Separator))
                     {
