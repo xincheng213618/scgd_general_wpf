@@ -3776,4 +3776,39 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="相对信号" xml:space="preserve"><value>相對訊號</value></data>
   <data name="二阶已检出，测量环带待复核。" xml:space="preserve"><value>二階已檢出，測量環帶待複核。</value></data>
   <data name="二阶初测" xml:space="preserve"><value>二階初測</value></data>
+  <data name="算法分析台" xml:space="preserve"><value>演算法分析台</value></data>
+  <data name="搜索算法或分类" xml:space="preserve"><value>搜尋演算法或分類</value></data>
+  <data name="清空搜索" xml:space="preserve"><value>清空搜尋</value></data>
+  <data name="收起预览" xml:space="preserve"><value>收起預覽</value></data>
+  <data name="展开预览" xml:space="preserve"><value>展開預覽</value></data>
+  <data name="恢复默认参数" xml:space="preserve"><value>還原預設參數</value></data>
+  <data name="选区并运行" xml:space="preserve"><value>選區並執行</value></data>
+  <data name="分析中…" xml:space="preserve"><value>分析中…</value></data>
+  <data name="请切回打开分析台的图像页。" xml:space="preserve"><value>請切回開啟分析台的影像頁。</value></data>
+  <data name="请选择算法" xml:space="preserve"><value>請選擇演算法</value></data>
+  <data name="测量全部矩形，无矩形时使用全图。" xml:space="preserve"><value>測量全部矩形，無矩形時使用全圖。</value></data>
+  <data name="点击运行后在原图上选区，Esc 取消。" xml:space="preserve"><value>按一下執行後在原圖上選區，Esc 取消。</value></data>
+  <data name="分析范围 · 全图" xml:space="preserve"><value>分析範圍 · 全圖</value></data>
+  <data name="常用" xml:space="preserve"><value>常用</value></data>
+  <data name="最近使用" xml:space="preserve"><value>最近使用</value></data>
+  <data name="暂无可用算法" xml:space="preserve"><value>暫無可用演算法</value></data>
+  <data name="未找到匹配的算法" xml:space="preserve"><value>找不到相符的演算法</value></data>
+  <data name="移出常用" xml:space="preserve"><value>移出常用</value></data>
+  <data name="加入常用" xml:space="preserve"><value>加入常用</value></data>
+  <data name="打开原工具" xml:space="preserve"><value>開啟原工具</value></data>
+  <data name="请检查标红的参数。" xml:space="preserve"><value>請檢查標紅的參數。</value></data>
+  <data name="运行结果 · 需复核" xml:space="preserve"><value>執行結果 · 需複核</value></data>
+  <data name="运行结果" xml:space="preserve"><value>執行結果</value></data>
+  <data name="请重新选择算法。" xml:space="preserve"><value>請重新選擇演算法。</value></data>
+  <data name="复制结果文本" xml:space="preserve"><value>複製結果文字</value></data>
+  <data name="算法列表" xml:space="preserve"><value>演算法清單</value></data>
+  <data name="收起分析台" xml:space="preserve"><value>收起分析台</value></data>
+  <data name="保存并运行" xml:space="preserve"><value>儲存並執行</value></data>
+  <data name="恢复到全局" xml:space="preserve"><value>還原為全域</value></data>
+  <data name="查看详情" xml:space="preserve"><value>查看詳情</value></data>
+  <data name="打开专用工具" xml:space="preserve"><value>開啟專用工具</value></data>
+  <data name="无需设置参数，可直接运行。" xml:space="preserve"><value>無需設定參數，可直接執行。</value></data>
+  <data name="此算法需要在专用工具中完成设置。" xml:space="preserve"><value>此演算法需要在專用工具中完成設定。</value></data>
+  <data name="亮点 {0}，暗点候选 {1}" xml:space="preserve"><value>亮點 {0}，暗點候選 {1}</value></data>
+  <data name="总数 {0}，正常 {1}，不良 {2}，未知 {3}" xml:space="preserve"><value>總數 {0}，正常 {1}，不良 {2}，未知 {3}</value></data>
 </root>

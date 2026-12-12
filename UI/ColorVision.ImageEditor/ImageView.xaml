@@ -144,6 +144,12 @@
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <Grid x:Name="ImageContentGrid" Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ContentControl x:Name="AnalysisHost" Grid.Column="1" Focusable="False" Visibility="Collapsed"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             <Grid Background="{StaticResource LargeGridLinesDrawingBrush}" Visibility="Collapsed" />
             <Grid Background="{StaticResource SmallGridLinesDrawingBrush}" Visibility="Collapsed" />
 

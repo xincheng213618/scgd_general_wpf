@@ -3776,4 +3776,39 @@ ORB 特征上限: {6:N0}    最少匹配/内点: {7}/{8}    重投影阈值: {9:
   <data name="相对信号" xml:space="preserve"><value>相对信号</value></data>
   <data name="二阶已检出，测量环带待复核。" xml:space="preserve"><value>二阶已检出，测量环带待复核。</value></data>
   <data name="二阶初测" xml:space="preserve"><value>二阶初测</value></data>
+  <data name="算法分析台" xml:space="preserve"><value>算法分析台</value></data>
+  <data name="搜索算法或分类" xml:space="preserve"><value>搜索算法或分类</value></data>
+  <data name="清空搜索" xml:space="preserve"><value>清空搜索</value></data>
+  <data name="收起预览" xml:space="preserve"><value>收起预览</value></data>
+  <data name="展开预览" xml:space="preserve"><value>展开预览</value></data>
+  <data name="恢复默认参数" xml:space="preserve"><value>恢复默认参数</value></data>
+  <data name="选区并运行" xml:space="preserve"><value>选区并运行</value></data>
+  <data name="分析中…" xml:space="preserve"><value>分析中…</value></data>
+  <data name="请切回打开分析台的图像页。" xml:space="preserve"><value>请切回打开分析台的图像页。</value></data>
+  <data name="请选择算法" xml:space="preserve"><value>请选择算法</value></data>
+  <data name="测量全部矩形，无矩形时使用全图。" xml:space="preserve"><value>测量全部矩形，无矩形时使用全图。</value></data>
+  <data name="点击运行后在原图上选区，Esc 取消。" xml:space="preserve"><value>点击运行后在原图上选区，Esc 取消。</value></data>
+  <data name="分析范围 · 全图" xml:space="preserve"><value>分析范围 · 全图</value></data>
+  <data name="常用" xml:space="preserve"><value>常用</value></data>
+  <data name="最近使用" xml:space="preserve"><value>最近使用</value></data>
+  <data name="暂无可用算法" xml:space="preserve"><value>暂无可用算法</value></data>
+  <data name="未找到匹配的算法" xml:space="preserve"><value>未找到匹配的算法</value></data>
+  <data name="移出常用" xml:space="preserve"><value>移出常用</value></data>
+  <data name="加入常用" xml:space="preserve"><value>加入常用</value></data>
+  <data name="打开原工具" xml:space="preserve"><value>打开原工具</value></data>
+  <data name="请检查标红的参数。" xml:space="preserve"><value>请检查标红的参数。</value></data>
+  <data name="运行结果 · 需复核" xml:space="preserve"><value>运行结果 · 需复核</value></data>
+  <data name="运行结果" xml:space="preserve"><value>运行结果</value></data>
+  <data name="请重新选择算法。" xml:space="preserve"><value>请重新选择算法。</value></data>
+  <data name="复制结果文本" xml:space="preserve"><value>复制结果文本</value></data>
+  <data name="算法列表" xml:space="preserve"><value>算法列表</value></data>
+  <data name="收起分析台" xml:space="preserve"><value>收起分析台</value></data>
+  <data name="保存并运行" xml:space="preserve"><value>保存并运行</value></data>
+  <data name="恢复到全局" xml:space="preserve"><value>恢复到全局</value></data>
+  <data name="查看详情" xml:space="preserve"><value>查看详情</value></data>
+  <data name="打开专用工具" xml:space="preserve"><value>打开专用工具</value></data>
+  <data name="无需设置参数，可直接运行。" xml:space="preserve"><value>无需设置参数，可直接运行。</value></data>
+  <data name="此算法需要在专用工具中完成设置。" xml:space="preserve"><value>此算法需要在专用工具中完成设置。</value></data>
+  <data name="亮点 {0}，暗点候选 {1}" xml:space="preserve"><value>亮点 {0}，暗点候选 {1}</value></data>
+  <data name="总数 {0}，正常 {1}，不良 {2}，未知 {3}" xml:space="preserve"><value>总数 {0}，正常 {1}，不良 {2}，未知 {3}</value></data>
 </root>

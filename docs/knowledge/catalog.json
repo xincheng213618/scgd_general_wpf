@@ -10118,7 +10118,9 @@
         "ImageGroupNavigation",
         "ImageSnapshotCapture",
         "ImageDrawingPresentation",
-        "ImageContextMenuComposer"
+        "ImageContextMenuComposer",
+        "算法分析台",
+        "AnalysisWorkbenchPanel"
       ],
       "code_paths": [
         "UI/ColorVision.ImageEditor/Tif/ImageAcquisitionRecord.cs",
@@ -10158,7 +10160,8 @@
         "UI/ColorVision.ImageEditor/Output",
         "UI/ColorVision.ImageEditor/Navigation",
         "UI/ColorVision.ImageEditor/Draw/ImageDrawingPresentation.cs",
-        "UI/ColorVision.ImageEditor/Tooling/ImageContextMenuComposer.cs"
+        "UI/ColorVision.ImageEditor/Tooling/ImageContextMenuComposer.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench"
       ],
       "related": [
         "ui.discovery",

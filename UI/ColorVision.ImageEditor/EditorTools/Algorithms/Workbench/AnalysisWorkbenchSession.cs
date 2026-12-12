@@ -1,0 +1,187 @@
+using ColorVision.Algorithms;
+using ColorVision.Core;
+using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Algorithms.Mtf;
+using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.BlobAnalysis;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ContourAnalysis;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBeads;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousArea;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortion;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.Mtf;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.CircleFit;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.LineFit;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SFR;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SubpixelEdge;
+using ColorVision.ImageEditor.Tooling;
+using System.Linq;
+using ColorVision.UI;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using System.Windows.Media.Imaging;
+
+namespace ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+
+public sealed class AnalysisWorkbenchConfig : IConfig
+{
+    public string[] Favorites { get; set; } = ["FindLuminousAreaCorner", "FindCrossLocal", "GridDistortionV2", "StripeMtf.Local"];
+}
+
+/// <summary>Drafts belong to the view. Readings and optional details are scoped to a single image revision.</summary>
+internal sealed class AnalysisWorkbenchSession
+{
+    private readonly Dictionary<(Type?, string), object?> _drafts = [];
+    private readonly Dictionary<string, (IAnalysisWorkbenchProvider Provider, AnalysisWorkbenchEditor Editor)> _extensions = [];
+    private readonly Dictionary<(Type?, string), Reading> _readings = [];
+    internal sealed record Reading(string Text, bool Warning, DateTime Time, Action? Details);
+
+    internal void Record(AnalysisAction action, string text, bool warning, Action? details)
+        => _readings[(action.Provider?.GetType(), action.Id)] = new(text, warning, DateTime.Now, details);
+
+    internal Reading? ResultFor(AnalysisAction? action) =>
+        action == null ? null : _readings.GetValueOrDefault((action.Provider?.GetType(), action.Id));
+
+    internal void ClearResults() => _readings.Clear();
+
+    internal AnalysisWorkbenchEditor? GetExtension(AnalysisAction action, bool reset)
+    {
+        if (action.Provider is not IAnalysisWorkbenchProvider provider) return null;
+        if (_extensions.TryGetValue(action.Id, out var saved))
+        {
+            if (ReferenceEquals(saved.Provider, provider) && saved.Editor.IsCurrent())
+            {
+                if (!reset) return saved.Editor;
+            }
+            else _readings.Remove((action.Provider.GetType(), action.Id));
+            _extensions.Remove(action.Id);
+        }
+        var editor = provider.CreateWorkbenchEditor(action.Id);
+        if (editor != null) _extensions[action.Id] = (provider, editor);
+        return editor;
+    }
+
+    public string? SelectedId { get; set; }
+    public List<string> Recent { get; } = [];
+    public AnalysisWorkbenchConfig FavoritesConfig { get; } = ConfigService.Instance?.GetRequiredService<AnalysisWorkbenchConfig>() ?? new();
+
+    public void Remember(string id)
+    {
+        Recent.Remove(id);
+        Recent.Insert(0, id);
+        if (Recent.Count > 4) Recent.RemoveAt(4);
+    }
+
+    // Only adapt known providers from the actual menu. A plugin using the same identifier keeps its own command.
+    public object? GetDraft(AnalysisAction action, bool reset = false)
+    {
+        var key = (action.Provider?.GetType(), action.Id);
+        if (!reset && _drafts.TryGetValue(key, out object? draft)) return draft;
+        return _drafts[key] = action.Provider switch
+        {
+            CMFindLuminousArea when action.Id == "FindLuminousAreaCorner" => new FindLuminousAreaOptions(),
+            AlgorithmsContextMenu when action.Id == "SFR" => new SfrAnalysisOptions(),
+            AlgorithmsContextMenu when action.Id == "Artculation" => new ArtculationConfig(),
+            ImageProfileContextMenu => new ImageProfileParameters(),
+            LineFitContextMenu => new LineFitParameters(),
+            CircleFitContextMenu => new CircleFitParameters(),
+            SubpixelEdgeContextMenu => new SubpixelEdgeParameters(),
+            CMFindCrossLocal => new FindCrossImageViewOptions(),
+            CMGridDistortion => new GridDistortionOptions(),
+            CMStripeMtf => new StripeMtfParameters(),
+            CMFindLightBeads => new FindLightBeadsConfig(),
+            RoiStatisticsContextMenu => new RoiStatisticsParameters(),
+            BlobAnalysisContextMenu => new BlobAnalysisParameters(),
+            ContourAnalysisContextMenu => new ContourAnalysisParameters(),
+            AlgorithmsContextMenu menu when menu.GetWorkbenchDescriptor(action.Id) is { } descriptor =>
+                DisplayMetrologyEditorTool.CreateParameters(descriptor),
+            _ => null
+        };
+    }
+
+    internal static bool Parameterless(AnalysisAction action) => action.Provider is CMDistortionP9
+        || action.Provider is CMFindLuminousArea && action.Id == "FindLuminousAreaCurvedBoundary";
+
+    public static SelectShapeType? Selection(string id) => id switch
+    {
+        "SFR" or "ImageProfileHorizontal" or "ImageProfileVertical" or "SubpixelEdgeHorizontal" or "SubpixelEdgeVertical" or
+        "RoiStatisticsRectangle" or "BlobAnalysisRectangle" or "ContourAnalysisRectangle" => SelectShapeType.Rectangle,
+        "RoiStatisticsCircle" or "BlobAnalysisCircle" or "ContourAnalysisCircle" => SelectShapeType.Circle,
+        "ImageProfilePolyline" or "SubpixelEdgePolyline" or "CircleFit" or "LineFit" or
+        "RoiStatisticsPolygon" or "BlobAnalysisPolygon" or "ContourAnalysisPolygon" => SelectShapeType.Polygon,
+        _ => null
+    };
+
+    internal static Task RunAsync(EditorContext editor, AnalysisAction action, object? snapshot, SelectResult? selection, Action<string, bool, Action?> report)
+    {
+        var image = editor.ProcessingContext;
+        var draw = editor.DrawEditorContext;
+        void Summary(string text, bool warning) => report(text, warning, null);
+        if (action.Provider is CMDistortionP9)
+            return DistortionP9AnalysisRunner.RunAsync(image, default, draw, report);
+        if (action.Provider is CMFindLuminousArea && action.Id == "FindLuminousAreaCurvedBoundary")
+            snapshot = new FindLuminousAreaOptions { Algorithm = LuminousAreaDetectionMode.CurvedBoundary };
+        if (snapshot is SfrAnalysisOptions sfr && selection?.SourceScope is { } scope)
+            return SfrAnalysisRunner.RunAsync(image, SfrAnalysisRunner.PixelRoi(selection.Rect, scope), report, sfr);
+        if (selection != null && snapshot is ImageProfileParameters or SubpixelEdgeParameters or LineFitParameters or CircleFitParameters)
+            return RunPathAsync(image, draw, action.Id, snapshot, selection);
+
+        AlgorithmRoi? roi = selection == null ? null : RoiStatisticsEditorTool.FromSelection(selection, image.ViewBitmapSource as BitmapSource);
+        switch (snapshot)
+        {
+            case FindLuminousAreaOptions luminous:
+                return new Calculate.FindLuminousArea.FindLuminousArea(image, draw).Execute(luminous, default, Summary);
+            case ArtculationConfig focus:
+                return new ArtculationEditorTool(image).ExecuteAsync(focus, Summary);
+            case FindCrossImageViewOptions cross:
+                return FindCrossImageViewRunner.RunAsync(image, draw, default, cross, Summary);
+            case GridDistortionOptions grid:
+                return GridDistortionImageViewRunner.RunAsync(image, draw, default, grid, report);
+            case StripeMtfParameters mtf:
+                return StripeMtfImageViewRunner.RunCurrentAsync(editor, mtf, report);
+            case FindLightBeadsConfig beads:
+                return new FindLightBeads(image, draw).ExecuteAsync(beads, default, report);
+            case RoiStatisticsParameters statistics when roi != null:
+                return new RoiStatisticsEditorTool(image, draw).ExecuteAsync(roi, statistics, selection?.SourceScope);
+            case BlobAnalysisParameters blobs:
+                return new BlobAnalysisEditorTool(image, draw).ExecuteAsync(roi, blobs, selection?.SourceScope);
+            case ContourAnalysisParameters contour:
+                return new ContourAnalysisEditorTool(image, draw).ExecuteAsync(roi, contour, selection?.SourceScope);
+            case IAlgorithmParameters parameters when action.Provider is AlgorithmsContextMenu menu &&
+                menu.GetWorkbenchDescriptor(action.Id) is { } descriptor:
+                return new DisplayMetrologyEditorTool(image, draw).ExecuteAsync(descriptor, inlineParameters: parameters);
+            default:
+                throw new InvalidOperationException(DisplayText.Get("请重新选择算法。"));
+        }
+    }
+
+    private static Task RunPathAsync(ImageProcessingContext image, DrawEditorContext draw, string id, object snapshot, SelectResult selection)
+    {
+        if (image.ViewBitmapSource is not BitmapSource bitmap) return Task.CompletedTask;
+        var (sx, sy) = ImageProfileEditorTool.PixelScale(bitmap);
+        var rect = selection.Rect;
+        double x = (rect.Left + rect.Width / 2) * sx;
+        double y = (rect.Top + rect.Height / 2) * sy;
+        PolylineAlgorithmRoi path = id switch
+        {
+            "ImageProfileHorizontal" => new([new(0, y), new(bitmap.PixelWidth - 1, y)]),
+            "ImageProfileVertical" => new([new(x, 0), new(x, bitmap.PixelHeight - 1)]),
+            "SubpixelEdgeHorizontal" => new([new(rect.Left * sx, y), new(rect.Right * sx, y)]),
+            "SubpixelEdgeVertical" => new([new(x, rect.Top * sy), new(x, rect.Bottom * sy)]),
+            _ => new(selection.Points.Select(p => new AlgorithmPoint(p.X * sx, p.Y * sy)).ToArray())
+        };
+        return snapshot switch
+        {
+            ImageProfileParameters profile => new ImageProfileEditorTool(image, draw).ExecuteAsync(path, profile, selection.SourceScope),
+            SubpixelEdgeParameters edge => new SubpixelEdgeEditorTool(image, draw).ExecuteAsync(path, edge, selection.SourceScope),
+            LineFitParameters line => new LineFitEditorTool(image, draw).ExecuteAsync(path, line, selection.SourceScope),
+            CircleFitParameters circle => new CircleFitEditorTool(image, draw).ExecuteAsync(path, circle, selection.SourceScope),
+            _ => throw new InvalidOperationException()
+        };
+    }
+}

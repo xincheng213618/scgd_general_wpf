@@ -3776,4 +3776,39 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="相对信号" xml:space="preserve"><value>Relative signal</value></data>
   <data name="二阶已检出，测量环带待复核。" xml:space="preserve"><value>Second-order ghost detected. Review the measurement band.</value></data>
   <data name="二阶初测" xml:space="preserve"><value>Preliminary second-order result</value></data>
+  <data name="算法分析台" xml:space="preserve"><value>Analysis workbench</value></data>
+  <data name="搜索算法或分类" xml:space="preserve"><value>Search tools or categories</value></data>
+  <data name="清空搜索" xml:space="preserve"><value>Clear search</value></data>
+  <data name="收起预览" xml:space="preserve"><value>Hide preview</value></data>
+  <data name="展开预览" xml:space="preserve"><value>Show preview</value></data>
+  <data name="恢复默认参数" xml:space="preserve"><value>Reset parameters</value></data>
+  <data name="选区并运行" xml:space="preserve"><value>Select ROI and run</value></data>
+  <data name="分析中…" xml:space="preserve"><value>Analyzing…</value></data>
+  <data name="请切回打开分析台的图像页。" xml:space="preserve"><value>Switch back to the image tab that opened this window.</value></data>
+  <data name="请选择算法" xml:space="preserve"><value>Select an algorithm</value></data>
+  <data name="测量全部矩形，无矩形时使用全图。" xml:space="preserve"><value>Uses all rectangles, or the full image if none are drawn.</value></data>
+  <data name="点击运行后在原图上选区，Esc 取消。" xml:space="preserve"><value>Select an area on the image after starting. Esc cancels.</value></data>
+  <data name="分析范围 · 全图" xml:space="preserve"><value>Full image</value></data>
+  <data name="常用" xml:space="preserve"><value>Favorites</value></data>
+  <data name="最近使用" xml:space="preserve"><value>Recent</value></data>
+  <data name="暂无可用算法" xml:space="preserve"><value>No algorithms available</value></data>
+  <data name="未找到匹配的算法" xml:space="preserve"><value>No matching algorithms</value></data>
+  <data name="移出常用" xml:space="preserve"><value>Remove from favorites</value></data>
+  <data name="加入常用" xml:space="preserve"><value>Add to favorites</value></data>
+  <data name="打开原工具" xml:space="preserve"><value>Open original tool</value></data>
+  <data name="请检查标红的参数。" xml:space="preserve"><value>Check the highlighted parameters.</value></data>
+  <data name="运行结果 · 需复核" xml:space="preserve"><value>Last result · Review required</value></data>
+  <data name="运行结果" xml:space="preserve"><value>Last result</value></data>
+  <data name="请重新选择算法。" xml:space="preserve"><value>Select the algorithm again.</value></data>
+  <data name="复制结果文本" xml:space="preserve"><value>Copy result text</value></data>
+  <data name="算法列表" xml:space="preserve"><value>Algorithms</value></data>
+  <data name="收起分析台" xml:space="preserve"><value>Hide workbench</value></data>
+  <data name="保存并运行" xml:space="preserve"><value>Save and run</value></data>
+  <data name="恢复到全局" xml:space="preserve"><value>Use global</value></data>
+  <data name="查看详情" xml:space="preserve"><value>Details</value></data>
+  <data name="打开专用工具" xml:space="preserve"><value>Open tool</value></data>
+  <data name="无需设置参数，可直接运行。" xml:space="preserve"><value>No parameters are required.</value></data>
+  <data name="此算法需要在专用工具中完成设置。" xml:space="preserve"><value>Configure this algorithm in its dedicated tool.</value></data>
+  <data name="亮点 {0}，暗点候选 {1}" xml:space="preserve"><value>Bright points {0}, dark candidates {1}</value></data>
+  <data name="总数 {0}，正常 {1}，不良 {2}，未知 {3}" xml:space="preserve"><value>Total {0}, normal {1}, defects {2}, unknown {3}</value></data>
 </root>
