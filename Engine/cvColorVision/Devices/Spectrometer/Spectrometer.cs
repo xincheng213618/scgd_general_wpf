@@ -12,12 +12,14 @@ namespace cvColorVision
     public static class Spectrometer
     {
         private const string LIBRARY_CVCAMERA = "cvCamera.dll";
+        public const int CloseFailedErrorCode = -13013;
         public const int SdkFaultErrorCode = -13025;
         public const int AutoExposureCancelledErrorCode = -13026;
         public const int AutoExposureNotConvergedErrorCode = -13027;
         public const int AutoExposureInvalidErrorCode = -13028;
         public const int RawCaptureInvalidArgumentErrorCode = -13029;
         public const int RawCaptureBufferTooSmallErrorCode = -13030;
+        public const int GaolitongUsbSerialErrorCode = -13031;
 
         // EXPORTC MYDLL BOOL STDCALL CM_GetErrorMessage(int nErr, char* szMsg, int& strLen);
         [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
@@ -31,12 +33,14 @@ namespace cvColorVision
         public static string GetErrorMessage(int errorCode)
         {
             if (errorCode == 1) return string.Empty;
+            if (errorCode == CloseFailedErrorCode) return "光谱仪驱动关闭设备失败，端口可能仍被占用。请重启程序后再连接。";
             if (errorCode == SdkFaultErrorCode) return "光谱仪底层 SDK 发生异常，已停止调用该驱动。请重启程序后重新连接；若仍失败，请发送反馈。";
             if (errorCode == AutoExposureCancelledErrorCode) return "光谱仪自动曝光已停止。";
             if (errorCode == AutoExposureNotConvergedErrorCode) return "自动曝光无法收敛，请检查光路、亮度和 ND 设置，或改用手动积分时间。";
             if (errorCode == AutoExposureInvalidErrorCode) return "自动曝光参数或光谱数据无效，请检查积分时间上限、起始时间和设备状态。";
             if (errorCode == RawCaptureInvalidArgumentErrorCode) return "原始光谱采集参数无效，请检查积分时间、平均次数和采样缓冲区。";
             if (errorCode == RawCaptureBufferTooSmallErrorCode) return "原始光谱采样点数超出缓冲区容量。";
+            if (errorCode == GaolitongUsbSerialErrorCode) return "高利通 USB 序列号为空、未找到或重复。请核对设备列表并选择唯一的序列号。";
             try
             {
                 const int bufferSize = 1024;
@@ -73,6 +77,17 @@ namespace cvColorVision
         //连接光谱仪
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_Init", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_Emission_Init(IntPtr handle, int nComPort, int dwBaudRate);
+
+        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "spectrometerOpenGaolitongUsb", ExactSpelling = true,
+            CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true, CallingConvention = CallingConvention.StdCall)]
+        private static extern int OpenGaolitongUsb(IntPtr handle, string serialNumber);
+
+        public static int CM_Emission_InitGaolitongUsb(IntPtr handle, string serialNumber)
+        {
+            if (string.IsNullOrWhiteSpace(serialNumber) || serialNumber.Contains('\0'))
+                return GaolitongUsbSerialErrorCode;
+            return OpenGaolitongUsb(handle, serialNumber.Trim());
+        }
 
         //关闭光谱仪
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Emission_Close", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]

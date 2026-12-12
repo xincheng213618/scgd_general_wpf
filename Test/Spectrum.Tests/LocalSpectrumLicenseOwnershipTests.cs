@@ -304,7 +304,7 @@ public sealed class LocalSpectrumLicenseOwnershipTests
     {
         internal List<string> Calls { get; } = [];
         public IntPtr Create(int type, Spectrometer.Emission_CallBack callback) { Calls.Add("create"); return (IntPtr)123; }
-        public int Init(IntPtr handle, int port, int baud) { Calls.Add("init"); onInit?.Invoke(); return 1; }
+        public int Init(IntPtr handle, int port, int baud, string? gaolitongUsbSerial) { Calls.Add("init"); onInit?.Invoke(); return 1; }
         public int SerialNumber(IntPtr handle, StringBuilder serial) { Calls.Add("serial"); serial.Append(LicenseFixture.Serial); return 1; }
         public int Close(IntPtr handle) { Calls.Add("close"); return 1; }
         public int Release(IntPtr handle) { Calls.Add("release"); return 1; }

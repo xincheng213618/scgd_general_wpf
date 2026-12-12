@@ -245,7 +245,7 @@ public sealed class LocalSpectrumFlowTests
         }
 
         public IntPtr Create(int type, Spectrometer.Emission_CallBack callback) => new(1);
-        public int Init(IntPtr handle, int port, int baud) => 1;
+        public int Init(IntPtr handle, int port, int baud, string? gaolitongUsbSerial) => 1;
         public int SerialNumber(IntPtr handle, StringBuilder serial) { serial.Append("Synthetic"); return 1; }
         public int Close(IntPtr handle) => 1;
         public int Release(IntPtr handle) => 1;

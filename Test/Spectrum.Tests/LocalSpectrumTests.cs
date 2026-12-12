@@ -21,6 +21,7 @@ using cvColorVision;
 using MQTTnet;
 using Newtonsoft.Json;
 using EngineSettings = ColorVision.Engine.Services.Devices.Spectrum.Configs.GetDataConfig;
+using EngineSpectrometerType = ColorVision.Engine.Services.Devices.Spectrum.Configs.SpectrometerType;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -474,6 +475,37 @@ public sealed class LocalSpectrumTests
         Assert.Equal(1, native.CloseCalls);
         Assert.Equal(1, native.ReleaseCalls);
         Assert.Equal(0, native.CaptureCalls);
+    }
+
+    [Theory]
+    [InlineData(EngineSpectrometerType.Gaolitong, 0, "TEST-SPECTRUM")]
+    [InlineData(EngineSpectrometerType.Gaolitong, 10, null)]
+    [InlineData(EngineSpectrometerType.CMvSpectra, 0, null)]
+    [InlineData(EngineSpectrometerType.LightModule, 0, null)]
+    public void OnlyGaolitongUsbPassesTheSelectedSerialToInit(EngineSpectrometerType type, int port, string? expectedSerial)
+    {
+        var native = new FakeNative();
+        using var session = new LocalSpectrumSession(native);
+        var config = Config();
+        config.SpectrometerType = type;
+        config.ComPort = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        session.Open(config);
+        Assert.Equal((port, expectedSerial), Assert.Single(native.InitTargets));
+    }
+
+    [Fact]
+    public void MissingGaolitongUsbTargetDoesNotRetryAnotherDevice()
+    {
+        var native = new FakeNative { InitCode = Spectrometer.GaolitongUsbSerialErrorCode };
+        using var session = new LocalSpectrumSession(native);
+        var config = Config();
+        config.SpectrometerType = EngineSpectrometerType.Gaolitong;
+        config.ComPort = "0";
+        Assert.Contains("序列号", Assert.Throws<InvalidOperationException>(() => session.Open(config)).Message);
+        Assert.Equal((0, config.SN), Assert.Single(native.InitTargets));
+        Assert.Equal(1, native.CloseCalls);
+        Assert.Equal(1, native.ReleaseCalls);
+        Assert.False(session.IsOpen);
     }
 
     [Fact]
@@ -1814,7 +1846,12 @@ public sealed class LocalSpectrumTests
         public string Serial = "TEST-SPECTRUM";
         public List<string> Calls = [];
         public IntPtr Create(int type, Spectrometer.Emission_CallBack callback) { CreateCalls++; return (IntPtr)123; }
-        public int Init(IntPtr h, int port, int baud) => InitCode;
+        public List<(int Port, string? Serial)> InitTargets { get; } = [];
+        public int Init(IntPtr h, int port, int baud, string? gaolitongUsbSerial)
+        {
+            InitTargets.Add((port, gaolitongUsbSerial));
+            return InitCode;
+        }
         public int SerialNumber(IntPtr h, StringBuilder serial) { serial.Append(Serial); return 1; }
         public int Close(IntPtr h) { CloseCalls++; return CloseCode; }
         public int Release(IntPtr h) { ReleaseCalls++; return 1; }

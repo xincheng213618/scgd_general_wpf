@@ -91,7 +91,7 @@ public sealed class LocalSpectrumCapture
 internal interface ILocalSpectrumNative
 {
     IntPtr Create(int type, Spectrometer.Emission_CallBack callback);
-    int Init(IntPtr handle, int port, int baud);
+    int Init(IntPtr handle, int port, int baud, string? gaolitongUsbSerial);
     int SerialNumber(IntPtr handle, StringBuilder serial);
     int Close(IntPtr handle);
     int Release(IntPtr handle);
@@ -111,7 +111,9 @@ internal sealed class LocalSpectrumNative : ILocalSpectrumNative
     private const int EqeSampleCount = 4001;
 
     public IntPtr Create(int type, Spectrometer.Emission_CallBack callback) => Spectrometer.CM_CreateEmission(type, callback);
-    public int Init(IntPtr h, int port, int baud) => Spectrometer.CM_Emission_Init(h, port, baud);
+    public int Init(IntPtr h, int port, int baud, string? gaolitongUsbSerial) => gaolitongUsbSerial == null
+        ? Spectrometer.CM_Emission_Init(h, port, baud)
+        : Spectrometer.CM_Emission_InitGaolitongUsb(h, gaolitongUsbSerial);
     public int SerialNumber(IntPtr h, StringBuilder serial) => Spectrometer.CM_GetSpectrSerialNumber(h, serial);
     public int Close(IntPtr h) => Spectrometer.CM_Emission_Close(h);
     public int Release(IntPtr h) => Spectrometer.CM_ReleaseEmission(h);
@@ -244,7 +246,9 @@ internal sealed class LocalSpectrumSession : IDisposable
             {
                 handle = native.Create((int)snapshot.SpectrometerType, callback);
                 if (handle == IntPtr.Zero) throw new InvalidOperationException("创建本地光谱仪失败，请检查驱动和许可证。");
-                Check(native.Init(handle, int.TryParse(snapshot.ComPort, out int port) ? port : 0, snapshot.BaudRate), "连接光谱仪");
+                int.TryParse(snapshot.ComPort, out int port);
+                string? usbSerial = snapshot.SpectrometerType == Configs.SpectrometerType.Gaolitong && port <= 0 ? snapshot.SN.Trim() : null;
+                Check(native.Init(handle, port, snapshot.BaudRate, usbSerial), "连接光谱仪");
                 var serial = new StringBuilder(1024);
                 Check(native.SerialNumber(handle, serial), "读取光谱仪 SN");
                 if (!string.Equals(serial.ToString().Trim(), snapshot.SN.Trim(), StringComparison.OrdinalIgnoreCase))
