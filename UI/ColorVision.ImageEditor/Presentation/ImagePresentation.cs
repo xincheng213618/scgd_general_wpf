@@ -161,8 +161,19 @@ public sealed class ImagePresentation
         Interlocked.Increment(ref _generation);
     }
 
+    internal void PublishInteractivePreview(BitmapSource preview)
+    {
+        _canvas.Dispatcher.VerifyAccess();
+        if (_isDisposed()) return;
+        Interlocked.Increment(ref _generation);
+        ++_selectionVersion;
+        _canvas.SetInteractivePreview(preview);
+    }
+
     private void PublishCore(ImageSource? displaySource, ImageSource? functionImage)
     {
+        // Cancelling can restore the same Source reference, so SourceChanged alone is insufficient.
+        _canvas.SetInteractivePreview(null);
         FunctionImage = functionImage;
         _canvas.Source = displaySource;
     }

@@ -48,6 +48,7 @@ namespace ColorVision.ImageEditor
         private readonly DrawingVisual imageVisual = new();
         private DrawingGroup? _rgb48ImageDrawing;
         private BitmapSource? _renderProxy;
+        private BitmapSource? _interactivePreview;
         private ImageSource? _renderProxyOwner;
         // 使用只读集合，防止外部直接修改
         private readonly List<Visual> visuals = new();
@@ -238,6 +239,7 @@ namespace ColorVision.ImageEditor
             base.OnPropertyChanged(e);
             if (e.Property == SourceProperty && !ReferenceEquals(e.OldValue, e.NewValue))
             {
+                _interactivePreview = null;
                 if (!ReferenceEquals(_renderProxyOwner, e.NewValue)) SetRenderProxy(null, null);
                 ClearImageDrawing();
                 if ((e.OldValue == null) != (e.NewValue == null))
@@ -309,7 +311,15 @@ namespace ColorVision.ImageEditor
             }
         }
 
-        internal BitmapSource? ActiveRenderProxy => ReferenceEquals(_renderProxyOwner, Source) ? _renderProxy : null;
+        internal BitmapSource? ActiveRenderProxy => _interactivePreview ?? (ReferenceEquals(_renderProxyOwner, Source) ? _renderProxy : null);
+
+        // A temporary display can cover a frame's own rendering proxy without replacing it.
+        internal void SetInteractivePreview(BitmapSource? preview)
+        {
+            if (ReferenceEquals(_interactivePreview, preview)) return;
+            _interactivePreview = preview;
+            InvalidateVisual();
+        }
 
         /// <summary>Draws <paramref name="proxy"/> while <paramref name="owner"/> is Source; Source stays the pixel contract.</summary>
         internal void SetRenderProxy(ImageSource? owner, BitmapSource? proxy)

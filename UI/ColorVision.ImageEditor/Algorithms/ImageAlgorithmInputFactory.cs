@@ -232,25 +232,30 @@ namespace ColorVision.ImageEditor.Algorithms
 
         public static unsafe WriteableBitmap ToWriteableBitmap(AlgorithmImageBuffer image)
         {
-            WriteableBitmap bitmap = new(image.Width, image.Height, image.DpiX, image.DpiY, ToPixelFormat(image.Format), null);
-            Int32Rect bounds = new(0, 0, image.Width, image.Height);
-            if (image.Format is AlgorithmImageFormat.Bgr48 or AlgorithmImageFormat.Bgra64)
+            using MemoryHandle pin = image.Data.Pin();
+            return CopyToBitmap((IntPtr)pin.Pointer, image.Stride, image.Width, image.Height, image.Format, image.DpiX, image.DpiY);
+        }
+
+        // Copy synchronously while the caller owns the pinned buffer or native Mat.
+        internal static unsafe WriteableBitmap CopyToBitmap(IntPtr data, int stride, int width, int height,
+            AlgorithmImageFormat format, double dpiX, double dpiY)
+        {
+            WriteableBitmap bitmap = new(width, height, dpiX, dpiY, ToPixelFormat(format), null);
+            Int32Rect bounds = new(0, 0, width, height);
+            if (format is AlgorithmImageFormat.Bgr48 or AlgorithmImageFormat.Bgra64)
             {
                 bitmap.Lock();
                 try
                 {
-                    using MemoryHandle pin = image.Data.Pin();
-                    CopyColor16((byte*)pin.Pointer, image.Stride, (byte*)bitmap.BackBuffer, bitmap.BackBufferStride,
-                        image.Width, image.Height, image.Format.BytesPerPixel());
+                    CopyColor16((byte*)data, stride, (byte*)bitmap.BackBuffer, bitmap.BackBufferStride,
+                        width, height, format.BytesPerPixel());
                     bitmap.AddDirtyRect(bounds);
                 }
                 finally { bitmap.Unlock(); }
             }
             else
             {
-                ReadOnlyMemory<byte> data = image.Data;
-                using MemoryHandle pin = data.Pin();
-                bitmap.WritePixels(bounds, (IntPtr)pin.Pointer, data.Length, image.Stride);
+                bitmap.WritePixels(bounds, data, checked(stride * (height - 1) + width * format.BytesPerPixel()), stride);
             }
             return bitmap;
         }

@@ -221,6 +221,13 @@ public sealed class WorkbenchImageProcessingTests
             while (ReferenceEquals(source, view.ImageShow.Source)) await Task.Delay(10, timeout.Token);
             Assert.Same(source, view.ViewBitmapSource);
             Assert.Equal(255, FirstPixel(view.ImageShow.Source));
+            var brightFrame = view.ImageShow.Source;
+            brightness.SetCurrentValue(RangeBase.ValueProperty, 50d);
+            Assert.Same(brightFrame, view.ImageShow.Source);
+            while (ReferenceEquals(brightFrame, view.ImageShow.Source)) await Task.Delay(5, timeout.Token);
+            Assert.InRange(FirstPixel(view.ImageShow.Source), (byte)127, (byte)128);
+            brightness.SetCurrentValue(RangeBase.ValueProperty, 100d);
+            Assert.NotSame(source, view.ImageShow.Source);
             panel.RunButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             while (!panel.Catalog.IsEnabled) await Task.Delay(10, timeout.Token);
             Assert.Equal(255, FirstPixel(view.ViewBitmapSource));
@@ -251,6 +258,79 @@ public sealed class WorkbenchImageProcessingTests
             Assert.Equal(original, File.ReadAllBytes(path));
         }
         finally { File.Delete(path); }
+    });
+
+    [Fact]
+    public Task ExposureDragKeepsPreviousFrameAndAppliesOnlyFullResolutionLatestValues() => WpfTestHost.Invoke(async () =>
+    {
+        using var view = CreateView();
+        const int width = 2048, height = 1024;
+        var pixels = new byte[width * height];
+        Array.Fill(pixels, (byte)32);
+        var original = new WriteableBitmap(width, height, 96, 96, PixelFormats.Gray8, null);
+        original.WritePixels(new Int32Rect(0, 0, width, height), pixels, width, 0);
+        view.SetImageSource(original, false, false);
+        var root = new Grid();
+        root.Children.Add(view);
+        using var host = new HwndSource(new HwndSourceParameters("Exposure", 1000, 700)
+        {
+            WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x08000080
+        }) { RootVisual = root };
+        using var panel = new AnalysisWorkbenchPanel(view.EditorContext, new AnalysisWorkbenchSession()) { Width = 573 };
+        root.Children.Add(panel);
+        root.Measure(new Size(1000, 700));
+        root.Arrange(new Rect(0, 0, 1000, 700));
+        root.UpdateLayout();
+        panel.ProcessingModeButton.IsChecked = true;
+        panel.SearchBox.Text = "BasicAdjustment";
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        var slider = Descendants<Slider>(panel.Parameters).Single(s =>
+            s.GetBindingExpression(RangeBase.ValueProperty)?.ParentBinding.Path.Path == "Exposure");
+        var canvas = view.ImageShow;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        async Task WaitFor(Func<bool> ready)
+        {
+            while (!ready()) await Task.Delay(5, timeout.Token);
+        }
+        void SetExposure(double ev) => slider.SetCurrentValue(RangeBase.ValueProperty, ev);
+
+        SetExposure(1);
+        await WaitFor(() => canvas.ActiveRenderProxy == null && FirstPixel(canvas.Source) == 64);
+        var previous = canvas.Source;
+        SetExposure(1.5);
+        Assert.Same(previous, canvas.Source);
+        await WaitFor(() => canvas.ActiveRenderProxy != null);
+        var frame = canvas.ActiveRenderProxy!;
+        Assert.True(frame.PixelWidth < width && frame.PixelHeight < height);
+        Assert.InRange(FirstPixel(frame), (byte)90, (byte)91);
+        Assert.Same(previous, canvas.Source);
+        SetExposure(-1);
+        SetExposure(2);
+        Assert.Same(frame, canvas.ActiveRenderProxy);
+        await WaitFor(() => canvas.ActiveRenderProxy is { } proxy && FirstPixel(proxy) == 128);
+        Assert.Same(previous, canvas.Source);
+        Assert.Same(original, view.ViewBitmapSource);
+        await WaitFor(() => canvas.ActiveRenderProxy == null && FirstPixel(canvas.Source) == 128);
+        Assert.Equal(width, ((BitmapSource)canvas.Source).PixelWidth);
+
+        SetExposure(1);
+        await WaitFor(() => canvas.ActiveRenderProxy != null);
+        panel.PreviewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Null(canvas.ActiveRenderProxy);
+        Assert.Same(original, canvas.Source);
+
+        SetExposure(2);
+        await WaitFor(() => canvas.ActiveRenderProxy != null);
+        SetExposure(-1);
+        panel.RunButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(() => panel.Catalog.IsEnabled);
+        await Task.Delay(240, timeout.Token);
+        Assert.Null(canvas.ActiveRenderProxy);
+        Assert.Same(view.ViewBitmapSource, canvas.Source);
+        Assert.Equal(width, ((BitmapSource)canvas.Source).PixelWidth);
+        Assert.Equal(height, ((BitmapSource)canvas.Source).PixelHeight);
+        Assert.Equal(16, FirstPixel(canvas.Source));
+        Assert.Equal(32, FirstPixel(original));
     });
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root)

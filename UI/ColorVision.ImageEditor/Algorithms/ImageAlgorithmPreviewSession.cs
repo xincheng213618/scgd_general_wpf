@@ -104,6 +104,22 @@ namespace ColorVision.ImageEditor.Algorithms
             finally { retained?.Dispose(); }
         }
 
+        /// <summary>Display only. A scaled preview must never be eligible for Commit.</summary>
+        internal bool TryDisplayProxy(BitmapSource proxy)
+        {
+            AlgorithmInvocationClaim? claim;
+            lock (_sync)
+            {
+                if (_disposed || _isCompleted) return false;
+                claim = _latestClaim;
+            }
+            return claim.HasValue && _image != null && _image.TryPublishAlgorithmPreview(claim.Value, () =>
+            {
+                lock (_sync) _previewBitmapClaim = null;
+                _image.Presentation.PublishInteractivePreview(proxy);
+            });
+        }
+
         public bool OwnsHostPreview
         {
             get

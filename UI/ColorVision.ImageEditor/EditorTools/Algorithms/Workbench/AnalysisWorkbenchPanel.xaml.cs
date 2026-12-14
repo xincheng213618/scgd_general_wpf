@@ -29,6 +29,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private readonly AnalysisWorkbenchSession _processing = new(WorkbenchMode.Processing);
     private readonly WorkbenchImageProcessing _imageProcessing = new();
     private CancellationTokenSource? _tonePreview;
+    private CancellationTokenSource? _toneRefinement;
+    private long _toneVersion;
     private AnalysisWorkbenchSession _session;
     private bool Processing => _session.Mode == WorkbenchMode.Processing;
     private readonly ImageContextMenuComposer _menus;
@@ -83,7 +85,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         _editor.ImageView.ClearImageEventHandler -= ImageCleared;
         _editor.ProcessingContext.DocumentScopeChanged -= InvalidateResult;
         _editor.DrawCanvas.MarksHidden = false;
-        _tonePreview?.Cancel();
+        StopToneUpdates();
         _imageProcessing.Dispose();
         _analysis.ClearResults();
         _processing.ClearResults();
@@ -111,14 +113,26 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
 
     private void ParameterChanged(object sender, RoutedEventArgs e)
     {
-        if (!_busy && (_imageProcessing.IsPreviewing || (_tonePreview != null && HasInvalidInput(Parameters))))
-            CancelPreview();
+        if (_busy) return;
+        // A slider also updates its numeric TextBox. That notification must not restore the original.
+        if (_draft is BasicAdjustmentParameters)
+        {
+            if (HasInvalidInput(Parameters)) CancelPreview();
+        }
+        else if (_imageProcessing.IsPreviewing) CancelPreview();
+    }
+
+    private void StopToneUpdates()
+    {
+        var pending = _tonePreview;
+        _tonePreview = null;
+        _toneRefinement = null;
+        pending?.Cancel();
     }
 
     private void StopPreview()
     {
-        _tonePreview?.Cancel();
-        _tonePreview = null;
+        StopToneUpdates();
         _imageProcessing.Cancel();
     }
 
@@ -128,21 +142,65 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         if (Processing && !_closed) UpdateStatus();
     }
 
-    // Wait for the slider to settle before processing a full camera frame. A later edit supersedes this preview.
+    // One worker per gesture. New edits replace the pending values, never the frame being displayed.
     private async void PreviewAdjustment(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (!CanAnalyze || !IsVisible || _draft is not BasicAdjustmentParameters tone || _selected is not { } action) return;
-        StopPreview();
+        ++_toneVersion;
+        if (_tonePreview != null)
+        {
+            _toneRefinement?.Cancel();
+            return;
+        }
+        var image = _editor.ProcessingContext;
+        var bitmap = (BitmapSource)image.ViewBitmapSource;
+        bool large = (long)bitmap.PixelWidth * bitmap.PixelHeight > WorkbenchTonePreview.PixelBudget;
+        long sequence = image.AlgorithmClaimSequence;
         using var request = new CancellationTokenSource();
         _tonePreview = request;
         PreviewButton.Content = Get("取消预览");
         try
         {
-            await Task.Delay(220, request.Token);
-            if (request.IsCancellationRequested || !CanAnalyze || !IsVisible || HasInvalidInput(Parameters)
-                || !action.Matches(SearchBox.Text) || !action.CanExecute() || !tone.Validate().IsValid) return;
-            if (await _imageProcessing.RunAsync(_editor.ProcessingContext, action, tone, apply: false)
-                && !request.IsCancellationRequested && _processing.ResultFor(action)?.Warning == true)
+            while (true)
+            {
+                // Let bindings and input settle for this frame, including a numeric edit from the keyboard.
+                await Dispatcher.Yield(DispatcherPriority.Input);
+                if (request.IsCancellationRequested || !CanAnalyze || !IsVisible || image.AlgorithmClaimSequence != sequence
+                    || !action.Matches(SearchBox.Text) || !action.CanExecute()) return;
+                if (HasInvalidInput(Parameters) || !tone.Validate().IsValid) { CancelPreview(); return; }
+                long version = _toneVersion;
+                var snapshot = new BasicAdjustmentParameters
+                {
+                    Exposure = tone.Exposure, Brightness = tone.Brightness, Contrast = tone.Contrast, Gamma = tone.Gamma
+                };
+                if (large)
+                {
+                    if (!await _imageProcessing.PreviewToneFrameAsync(image, snapshot, request.Token)) return;
+                    if (version == _toneVersion)
+                    {
+                        // Only full-resolution refinement waits for idle. Drag frames never wait for this timer.
+                        using var refinement = CancellationTokenSource.CreateLinkedTokenSource(request.Token);
+                        _toneRefinement = refinement;
+                        try
+                        {
+                            await Task.Delay(160, refinement.Token);
+                            if (!refinement.IsCancellationRequested && _imageProcessing.OwnsPreview &&
+                                await _imageProcessing.RunAsync(image, action, snapshot, false, refinement.Token)
+                                && version == _toneVersion) break;
+                        }
+                        catch (OperationCanceledException) when (refinement.IsCancellationRequested) { }
+                        finally { if (_toneRefinement == refinement) _toneRefinement = null; }
+                    }
+                }
+                else
+                {
+                    if (!await _imageProcessing.RunAsync(image, action, snapshot, false, request.Token)) return;
+                    if (version == _toneVersion) break;
+                }
+                if (request.IsCancellationRequested || !_imageProcessing.OwnsPreview || version == _toneVersion) return;
+                sequence = image.AlgorithmClaimSequence;
+            }
+            if (!request.IsCancellationRequested && _processing.ResultFor(action)?.Warning == true)
             {
                 _processing.ClearWarning(action);
                 ShowResult();
@@ -153,6 +211,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         {
             if (!request.IsCancellationRequested)
             {
+                _imageProcessing.Cancel();
                 _processing.Record(action, error.Message, true, null);
                 ShowResult();
             }
@@ -545,7 +604,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             StatusText.Text = Get("请检查标红的参数。");
             return;
         }
-        if (_tonePreview != null) StopPreview();
+        if (_tonePreview != null) StopToneUpdates();
 
         var current = _menus.GetAnalysisActions(_session.Mode).FirstOrDefault(a => a.Id == _selected.Id);
         if (current == null || !SameAction(current, _selected) || !current.CanExecute() || _extension?.IsCurrent() == false)
