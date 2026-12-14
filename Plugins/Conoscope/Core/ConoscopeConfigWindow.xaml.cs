@@ -16,27 +16,24 @@ namespace Conoscope.Core
 {
     public partial class ConoscopeConfigWindow : Window
     {
-        private readonly ConoscopeConfig config;
-        private readonly ConoscopeConfig workingConfig;
+        private readonly ConoscopeSettingsEdit edit;
         private static readonly DisplayMetadataProvider MetadataProvider = new DisplayMetadataProvider();
 
-        public bool CurrentModelGeometryChanged { get; private set; }
-        public bool CurrentModelViewSettingsChanged { get; private set; }
+        public bool CurrentModelGeometryChanged => edit.CurrentModelGeometryChanged;
+        public bool CurrentModelViewSettingsChanged => edit.CurrentModelViewSettingsChanged;
 
         public ConoscopeConfigWindow(ConoscopeConfig config)
         {
-            this.config = config ?? throw new ArgumentNullException(nameof(config));
-            workingConfig = new ConoscopeConfig();
-            CopyEditableSettings(config, workingConfig);
+            edit = new ConoscopeSettingsEdit(config);
 
             InitializeComponent();
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
             InitializeLocalizedText();
             InitializeOptions();
 
-            basicSettingsPanel.DataContext = workingConfig;
-            PreprocessSettingsHost.Content = new ConoscopePreprocessSettingsControl(workingConfig);
-            cbCurrentModel.SelectedItem = workingConfig.CurrentModel;
+            basicSettingsPanel.DataContext = edit.Draft;
+            PreprocessSettingsHost.Content = new ConoscopePreprocessSettingsControl(edit.Draft);
+            cbCurrentModel.SelectedItem = edit.Draft.CurrentModel;
             RefreshModelEditors();
         }
 
@@ -76,18 +73,18 @@ namespace Conoscope.Core
 
         private void cbCurrentModel_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (cbCurrentModel.SelectedItem is not ConoscopeModelType modelType || workingConfig == null)
+            if (cbCurrentModel.SelectedItem is not ConoscopeModelType modelType)
             {
                 return;
             }
 
-            workingConfig.CurrentModel = modelType;
+            edit.Draft.CurrentModel = modelType;
             RefreshModelEditors();
         }
 
         private void RefreshModelEditors()
         {
-            ConoscopeModelProfile profile = workingConfig.CurrentModelProfile;
+            ConoscopeModelProfile profile = edit.Draft.CurrentModelProfile;
             modelBasicPanel.DataContext = profile;
             AdvancedProfileHost.Content = PropertyEditorHelper.GenPropertyEditorControl(
                 profile,
@@ -103,14 +100,10 @@ namespace Conoscope.Core
 
         private void btnRestoreDefaults_Click(object sender, RoutedEventArgs e)
         {
-            ConoscopeModelType currentModel = workingConfig.CurrentModel;
-            ConoscopeConfig defaults = new ConoscopeConfig();
-            CopyGeneralSettings(defaults, workingConfig);
-            CopyProfile(ConoscopeModelProfile.CreateDefault(currentModel), workingConfig.CurrentModelProfile);
-            workingConfig.CurrentModel = currentModel;
+            edit.RestoreDefaults();
 
             basicSettingsPanel.DataContext = null;
-            basicSettingsPanel.DataContext = workingConfig;
+            basicSettingsPanel.DataContext = edit.Draft;
             RefreshModelEditors();
             tbSettingsStatus.Text = UiText("Ui_DefaultsLoaded", "已载入默认值；应用并保存后才会生效。");
         }
@@ -128,164 +121,31 @@ namespace Conoscope.Core
                 return;
             }
 
-            ConoscopeConfig backup = new ConoscopeConfig();
-            CopyEditableSettings(config, backup);
             try
             {
-                UpdateCurrentModelChangeFlags();
-                CopyEditableSettings(workingConfig, config);
-                ConfigService.Instance.Save<ConoscopeConfig>();
-                DialogResult = true;
+                var status = edit.Apply(ConfigService.Instance, out string error);
+                if (status == ConfigSavePublicationStatus.PersistedAndPublished)
+                {
+                    DialogResult = true;
+                    return;
+                }
+
+                bool written = status == ConfigSavePublicationStatus.PersistedButPublishFailed;
+                string format = written ? Properties.Resources.ConfigPublishFailed : Properties.Resources.MsgSaveConfigFailedDetail;
+                MessageBox.Show(this, CompositeFormatCache.Format(format, error), Properties.Resources.TitleError, MessageBoxButton.OK,
+                    written ? MessageBoxImage.Warning : MessageBoxImage.Error);
+                if (written) DialogResult = false;
             }
             catch (Exception ex)
             {
-                CopyEditableSettings(backup, config);
-                MessageBox.Show(
-                    CompositeFormatCache.Format(Properties.Resources.MsgSaveConfigFailedDetail, ex.Message),
-                    Properties.Resources.TitleError,
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
+                MessageBox.Show(this, CompositeFormatCache.Format(Properties.Resources.MsgSaveConfigFailedDetail, ex.Message),
+                    Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
             }
-        }
-
-        private void UpdateCurrentModelChangeFlags()
-        {
-            ConoscopeModelProfile source = workingConfig.CurrentModelProfile;
-            ConoscopeModelProfile? target = config.ModelProfiles.FirstOrDefault(item => item.ModelType == source.ModelType);
-            if (target == null)
-            {
-                CurrentModelGeometryChanged = true;
-                CurrentModelViewSettingsChanged = true;
-                return;
-            }
-
-            CurrentModelGeometryChanged = source.MaxAngle != target.MaxAngle
-                || source.CalculationDiameterPixels != target.CalculationDiameterPixels
-                || source.ManualConoscopeCoefficient != target.ManualConoscopeCoefficient;
-            CurrentModelViewSettingsChanged = CurrentModelGeometryChanged
-                || !HaveEquivalentCoordinateAxis(source.CoordinateAxisParam, target.CoordinateAxisParam);
-        }
-
-        private static bool HaveEquivalentCoordinateAxis(ConoscopeCoordinateAxisParam left, ConoscopeCoordinateAxisParam right)
-        {
-            return left.IsInteractionEnabled == right.IsInteractionEnabled
-                && left.MaxAngle == right.MaxAngle
-                && left.ConoscopeCoefficient == right.ConoscopeCoefficient
-                && left.CenterX == right.CenterX
-                && left.CenterY == right.CenterY
-                && left.AxisRadius == right.AxisRadius
-                && left.AzimuthStep == right.AzimuthStep
-                && left.PolarStep == right.PolarStep
-                && left.LineWidth == right.LineWidth
-                && HaveEquivalentBrush(left.AxisBrush, right.AxisBrush)
-                && left.ReferenceMode == right.ReferenceMode
-                && left.ReferenceAngle == right.ReferenceAngle
-                && left.ReferenceRadiusAngle == right.ReferenceRadiusAngle
-                && left.ReferenceLineWidth == right.ReferenceLineWidth
-                && HaveEquivalentBrush(left.ReferenceBrush, right.ReferenceBrush)
-                && left.IsMaskVisible == right.IsMaskVisible
-                && left.MaskOpacity == right.MaskOpacity
-                && left.MaskColor == right.MaskColor
-                && left.IsTextVisible == right.IsTextVisible
-                && left.FontSize == right.FontSize
-                && HaveEquivalentBrush(left.TextBrush, right.TextBrush);
-        }
-
-        private static bool HaveEquivalentBrush(Brush left, Brush right)
-        {
-            return string.Equals(
-                left.ToString(CultureInfo.InvariantCulture),
-                right.ToString(CultureInfo.InvariantCulture),
-                StringComparison.Ordinal);
         }
 
         private void btnCancel_Click(object sender, RoutedEventArgs e)
         {
             DialogResult = false;
-        }
-
-        private static void CopyEditableSettings(ConoscopeConfig source, ConoscopeConfig target)
-        {
-            CopyGeneralSettings(source, target);
-            foreach (ConoscopeModelProfile sourceProfile in source.ModelProfiles)
-            {
-                ConoscopeModelProfile? targetProfile = target.ModelProfiles.FirstOrDefault(item => item.ModelType == sourceProfile.ModelType);
-                if (targetProfile == null)
-                {
-                    targetProfile = ConoscopeModelProfile.CreateDefault(sourceProfile.ModelType);
-                    target.ModelProfiles.Add(targetProfile);
-                }
-
-                CopyProfile(sourceProfile, targetProfile);
-            }
-
-            target.CurrentModel = source.CurrentModel;
-        }
-
-        private static void CopyGeneralSettings(ConoscopeConfig source, ConoscopeConfig target)
-        {
-            target.DisplayChannel = source.DisplayChannel;
-            target.PseudoColorMap = source.PseudoColorMap;
-            target.UsePseudoColor = source.UsePseudoColor;
-            target.UsePseudoColorRangeLimit = source.UsePseudoColorRangeLimit;
-
-            target.ApplyFilterOnOpen = source.ApplyFilterOnOpen;
-            target.ClampNonPositiveXyzOnLoad = source.ClampNonPositiveXyzOnLoad;
-            target.FilterType = source.FilterType;
-            target.FilterKernelSize = source.FilterKernelSize;
-            target.FilterSigma = source.FilterSigma;
-            target.FilterD = source.FilterD;
-            target.FilterSigmaColor = source.FilterSigmaColor;
-            target.FilterSigmaSpace = source.FilterSigmaSpace;
-            target.DustRemovalEnabled = source.DustRemovalEnabled;
-            target.DustRemovalMode = source.DustRemovalMode;
-            target.DustThresholdPercent = source.DustThresholdPercent;
-            target.DustMinArea = source.DustMinArea;
-            target.DustMaxArea = source.DustMaxArea;
-            target.DustRepairRadius = source.DustRepairRadius;
-
-            target.CurrentCurveExportStepDegrees = source.CurrentCurveExportStepDegrees;
-            target.CurrentCurveExportIncludeMetadata = source.CurrentCurveExportIncludeMetadata;
-            target.ExportDecimalPlaces = source.ExportDecimalPlaces;
-        }
-
-        private static void CopyProfile(ConoscopeModelProfile source, ConoscopeModelProfile target)
-        {
-            target.ModelType = source.ModelType;
-            target.DisplayName = source.DisplayName;
-            target.MaxAngle = source.MaxAngle;
-            target.CalculationDiameterPixels = source.CalculationDiameterPixels;
-            target.ManualConoscopeCoefficient = source.ManualConoscopeCoefficient;
-            target.HasObservationCamera = source.HasObservationCamera;
-            target.ObservationCameraScaleCoefficient = source.ObservationCameraScaleCoefficient;
-            target.ObservationCameraCenterX = source.ObservationCameraCenterX;
-            target.ObservationCameraCenterY = source.ObservationCameraCenterY;
-            CopyCoordinateAxis(source.CoordinateAxisParam, target.CoordinateAxisParam);
-        }
-
-        private static void CopyCoordinateAxis(ConoscopeCoordinateAxisParam source, ConoscopeCoordinateAxisParam target)
-        {
-            target.IsInteractionEnabled = source.IsInteractionEnabled;
-            target.MaxAngle = source.MaxAngle;
-            target.ConoscopeCoefficient = source.ConoscopeCoefficient;
-            target.CenterX = source.CenterX;
-            target.CenterY = source.CenterY;
-            target.AxisRadius = source.AxisRadius;
-            target.AzimuthStep = source.AzimuthStep;
-            target.PolarStep = source.PolarStep;
-            target.LineWidth = source.LineWidth;
-            target.AxisBrush = source.AxisBrush.CloneCurrentValue();
-            target.ReferenceMode = source.ReferenceMode;
-            target.ReferenceAngle = source.ReferenceAngle;
-            target.ReferenceRadiusAngle = source.ReferenceRadiusAngle;
-            target.ReferenceLineWidth = source.ReferenceLineWidth;
-            target.ReferenceBrush = source.ReferenceBrush.CloneCurrentValue();
-            target.IsMaskVisible = source.IsMaskVisible;
-            target.MaskOpacity = source.MaskOpacity;
-            target.MaskColor = source.MaskColor;
-            target.IsTextVisible = source.IsTextVisible;
-            target.FontSize = source.FontSize;
-            target.TextBrush = source.TextBrush.CloneCurrentValue();
         }
 
         private static void UpdateBindingSources(DependencyObject root)

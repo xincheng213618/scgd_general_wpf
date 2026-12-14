@@ -90,6 +90,27 @@ public sealed class ConoscopeFocusToolbarTests
         });
 
     [Fact]
+    public Task LeavingEditModeRespectsTheModelReferenceInteractionPreference() =>
+        ConoscopeTestWorkspace.WithImage(view =>
+        {
+            view.RefreshRenderingFromConfig();
+            view.CurrentModelProfile.CoordinateAxisParam.IsInteractionEnabled = false;
+            view.ApplyCurrentModelDefaults(geometryChanged: false, refreshNow: true);
+            Assert.False(view.State.CoordinateAxis.IsInteractionEnabled);
+            view.FocusTools.tglFocusCircleMode.IsChecked = true;
+            view.FocusTools.tglFocusCircleMode.IsChecked = false;
+            Assert.False(view.State.CoordinateAxis.IsInteractionEnabled);
+            Assert.Equal(ModifierKeys.None, view.ImageView.Viewport.ActivateOn);
+
+            view.FocusTools.tglFocusCircleMode.IsChecked = true;
+            view.CurrentModelProfile.CoordinateAxisParam.IsInteractionEnabled = true;
+            view.ApplyCurrentModelDefaults(geometryChanged: false, refreshNow: true);
+            Assert.False(view.State.CoordinateAxis.IsInteractionEnabled);
+            view.FocusTools.tglFocusCircleMode.IsChecked = false;
+            Assert.True(view.State.CoordinateAxis.IsInteractionEnabled);
+        });
+
+    [Fact]
     public Task SelectedCircleShowsTheMeasuredValueUntilSelectionIsCleared() =>
         ConoscopeTestWorkspace.WithImage(view =>
         {

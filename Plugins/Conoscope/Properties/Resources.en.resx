@@ -1056,6 +1056,15 @@ Count: {2}</value>
   <data name="FocusTemplateReplace" xml:space="preserve">
     <value>Replace the points in “{0}”? Choose Yes to update the original or No to save a new copy.</value>
   </data>
+  <data name="ConfigHostCannotPersist" xml:space="preserve">
+    <value>The configuration service cannot confirm writes. The settings were not saved.</value>
+  </data>
+  <data name="ConfigPublishFailed" xml:space="preserve">
+    <value>Settings were saved, but some changes could not be applied to this session. Restart the application to check them. {0}</value>
+  </data>
+  <data name="ConfigSectionSaveFailed" xml:space="preserve">
+    <value>Could not save configuration section {0}. Previously written sections remain saved. {1}</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>Saved focus points to POI template: {0}</value>
   </data>

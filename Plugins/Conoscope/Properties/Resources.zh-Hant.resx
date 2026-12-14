@@ -1023,6 +1023,15 @@
   <data name="FocusTemplateReplace" xml:space="preserve">
     <value>是否以目前關注點覆寫「{0}」？選擇「是」更新原範本，選擇「否」另存為新範本。</value>
   </data>
+  <data name="ConfigHostCannotPersist" xml:space="preserve">
+    <value>目前設定服務無法確認寫入結果。設定未儲存。</value>
+  </data>
+  <data name="ConfigPublishFailed" xml:space="preserve">
+    <value>設定已寫入檔案，但目前工作階段未能完整套用。請重新開啟程式核對。{0}</value>
+  </data>
+  <data name="ConfigSectionSaveFailed" xml:space="preserve">
+    <value>無法儲存設定項目 {0}。先前寫入的設定項目仍然有效。{1}</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>已將關注點儲存到 POI 模板: {0}</value>
   </data>

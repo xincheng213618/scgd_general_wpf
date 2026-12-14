@@ -1138,6 +1138,15 @@
   <data name="FocusTemplateReplace" xml:space="preserve">
     <value>是否用当前关注点覆盖“{0}”？选择“是”更新原模板，选择“否”另存为新模板。</value>
   </data>
+  <data name="ConfigHostCannotPersist" xml:space="preserve">
+    <value>当前配置服务无法确认写入结果。设置未保存。</value>
+  </data>
+  <data name="ConfigPublishFailed" xml:space="preserve">
+    <value>设置已写入文件，但当前会话未能完整应用。请重新打开程序核对。{0}</value>
+  </data>
+  <data name="ConfigSectionSaveFailed" xml:space="preserve">
+    <value>未能保存配置项 {0}。之前写入的配置项仍然有效。{1}</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>已保存关注点到 POI 模板: {0}</value>
   </data>

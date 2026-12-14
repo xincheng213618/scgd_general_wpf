@@ -1,4 +1,4 @@
-using ColorVision.UI;
+using Conoscope.ApplicationServices;
 using Conoscope.ApplicationServices.Export;
 using Conoscope.Core;
 using Conoscope.Properties;
@@ -50,7 +50,7 @@ internal sealed class ConoscopeDocumentExport(
             dialog.SetSource(selected.Geometry);
             if (dialog.ShowDialog() != true || dialog.Plan is not { } plan) return;
             config.AdvancedExport = dialog.Settings;
-            SaveSettings();
+            ConoscopeConfigPersistence.SavePreferences();
             if (!TryRead(selected, plan.Channels, out _)) return;
             using var folder = new System.Windows.Forms.FolderBrowserDialog
             {
@@ -83,7 +83,7 @@ internal sealed class ConoscopeDocumentExport(
             config.CurrentCurveExportStepDegrees = options.StepDegrees;
             config.CurrentCurveExportIncludeMetadata = options.IncludeMetadata;
             config.ExportDecimalPlaces = options.DecimalPlaces;
-            SaveSettings();
+            ConoscopeConfigPersistence.SavePreferences();
             log.Info($"{label}截面导出成功: {path}");
         }
         catch (Exception ex) { ShowError(ex, Resources.MsgExportFailed); }
@@ -139,11 +139,5 @@ internal sealed class ConoscopeDocumentExport(
     {
         log.Error("CSV export failed", error);
         MessageBox.Show(owner, CompositeFormatCache.Format(format, error.Message), Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-    }
-
-    private static void SaveSettings()
-    {
-        try { ConfigService.Instance.Save<ConoscopeConfig>(); }
-        catch (Exception ex) { log.Warn("保存导出配置失败", ex); }
     }
 }

@@ -1789,6 +1789,33 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 当前配置服务无法确认写入结果。设置未保存。 的本地化字符串。
+        /// </summary>
+        public static string ConfigHostCannotPersist {
+            get {
+                return ResourceManager.GetString("ConfigHostCannotPersist", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 设置已写入文件，但当前会话未能完整应用。请重新打开程序核对。{0} 的本地化字符串。
+        /// </summary>
+        public static string ConfigPublishFailed {
+            get {
+                return ResourceManager.GetString("ConfigPublishFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 未能保存配置项 {0}。之前写入的配置项仍然有效。{1} 的本地化字符串。
+        /// </summary>
+        public static string ConfigSectionSaveFailed {
+            get {
+                return ResourceManager.GetString("ConfigSectionSaveFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 全部关注点 的本地化字符串。
         /// </summary>
         public static string Conoscope_AllFocusPoints {

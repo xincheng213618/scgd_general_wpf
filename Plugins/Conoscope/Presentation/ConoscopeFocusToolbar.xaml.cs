@@ -20,6 +20,7 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
     private ConoscopeCoordinateAxisParam axis = null!;
     private ConoscopeFocusPoints points = null!;
     private bool updatingTemplates;
+    private bool referenceInteractionAllowed = true;
 
     public ConoscopeFocusToolbar() => InitializeComponent();
 
@@ -84,6 +85,12 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
         UpdateInteraction();
     }
 
+    internal void SetReferenceInteraction(bool allowed)
+    {
+        referenceInteractionAllowed = allowed;
+        if (host != null) UpdateInteraction();
+    }
+
     private void UpdateInteraction()
     {
         bool editing = CanEdit && tglFocusCircleMode.IsChecked == true;
@@ -93,7 +100,7 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
             : tglFocusCircleDrawTool.IsChecked == true ? FocusCircleInteractionMode.Draw
             : tglFocusCircleEraseTool.IsChecked == true ? FocusCircleInteractionMode.Erase
             : FocusCircleInteractionMode.Select;
-        bool allowReferenceDrag = !editing;
+        bool allowReferenceDrag = referenceInteractionAllowed && !editing;
         if (axis.IsInteractionEnabled != allowReferenceDrag) axis.IsInteractionEnabled = allowReferenceDrag;
         if (host.InteractionMode != mode) host.InteractionMode = mode;
         host.SetPanModifier(editing ? ModifierKeys.Control : ModifierKeys.None);

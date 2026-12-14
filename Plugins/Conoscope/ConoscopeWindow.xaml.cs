@@ -6,6 +6,7 @@ using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.UI.Languages;
 using ColorVision.UI.Menus;
+using Conoscope.ApplicationServices;
 using Conoscope.Core;
 using Conoscope.MVS;
 using System;
@@ -471,9 +472,10 @@ namespace Conoscope
         {
             try
             {
-                ConfigService.Instance.Save<ConoscopeConfig>();
-                ConfigService.Instance.Save<ConoscopeWindowConfig>();
-                ConfigService.Instance.Save<FlowEngineConfig>();
+                var service = ConfigService.Instance;
+                ConoscopeConfigPersistence.SaveCurrent<ConoscopeConfig>(service);
+                ConoscopeConfigPersistence.SaveCurrent<ConoscopeWindowConfig>(service);
+                ConoscopeConfigPersistence.SaveCurrent<FlowEngineConfig>(service);
                 MessageBox.Show(Properties.Resources.MsgConfigSaved, Properties.Resources.TitleSuccess, MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
@@ -1065,7 +1067,7 @@ namespace Conoscope
             }
 
             ConoscopeConfig.ApplyFilterOnOpen = chkWindowApplyFilterOnOpen.IsChecked == true;
-            SaveConoscopeConfig();
+            ConoscopeConfigPersistence.SavePreferences();
         }
 
         private void chkWindowEnableFilter_Changed(object sender, RoutedEventArgs e)
@@ -1096,7 +1098,7 @@ namespace Conoscope
             }
 
             UpdateWindowPreprocessVisibility();
-            SaveConoscopeConfig();
+            ConoscopeConfigPersistence.SavePreferences();
         }
 
         private void cbWindowFilterType_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1115,7 +1117,7 @@ namespace Conoscope
                 }
 
                 UpdateWindowPreprocessVisibility();
-                SaveConoscopeConfig();
+                ConoscopeConfigPersistence.SavePreferences();
             }
         }
 
@@ -1129,7 +1131,7 @@ namespace Conoscope
             if (cbWindowPseudoColorMap.SelectedItem is PseudoColorMapOption selectedItem)
             {
                 ConoscopeConfig.PseudoColorMap = selectedItem.Value;
-                SaveConoscopeConfig();
+                ConoscopeConfigPersistence.SavePreferences();
             }
         }
 
@@ -1143,7 +1145,7 @@ namespace Conoscope
             ConoscopeConfig.UsePseudoColor = chkWindowUsePseudoColor.IsChecked == true;
             ConoscopeConfig.UsePseudoColorRangeLimit = chkWindowUsePseudoColorRangeLimit.IsChecked == true;
             UpdateWindowPreprocessVisibility();
-            SaveConoscopeConfig();
+            ConoscopeConfigPersistence.SavePreferences();
         }
 
         private void WindowDustRemoval_Changed(object sender, RoutedEventArgs e)
@@ -1154,7 +1156,7 @@ namespace Conoscope
             }
 
             ConoscopeConfig.DustRemovalEnabled = chkWindowDustRemovalEnabled.IsChecked == true;
-            SaveConoscopeConfig();
+            ConoscopeConfigPersistence.SavePreferences();
         }
 
         private void WindowPreprocessValue_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -1186,7 +1188,7 @@ namespace Conoscope
                 return;
             }
 
-            SaveConoscopeConfig();
+            ConoscopeConfigPersistence.SavePreferences();
         }
 
         private bool TryApplyWindowPreprocessValues()
@@ -1331,11 +1333,6 @@ namespace Conoscope
                     }
                 }
             }
-        }
-
-        private void SaveConoscopeConfig()
-        {
-            ConfigService.Instance.Save<ConoscopeConfig>();
         }
 
         private void ConoscopeConfig_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

@@ -382,6 +382,7 @@ namespace Conoscope
         private void InitializeLocalCoordinateAxisState(bool preserveReferenceState)
         {
             ConoscopeCoordinateAxisParam source = CurrentModelProfile.CoordinateAxisParam;
+            FocusTools.SetReferenceInteraction(source.IsInteractionEnabled);
             ConoscopeCoordinateReferenceMode referenceMode = State.CoordinateAxis.ReferenceMode;
             double referenceAngle = State.CoordinateAxis.ReferenceAngle;
             double referenceRadiusAngle = State.CoordinateAxis.ReferenceRadiusAngle;

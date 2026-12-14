@@ -278,6 +278,13 @@ namespace Conoscope.Core
     /// </summary>
     public sealed class AdvancedExportSettings
     {
+        internal AdvancedExportSettings Copy()
+        {
+            var copy = (AdvancedExportSettings)MemberwiseClone();
+            copy.Channels = Channels == null ? [] : [.. Channels];
+            return copy;
+        }
+
         internal static double NormalizeStep(double value, double maximum)
             => double.IsFinite(value) ? Math.Clamp(value, ConoscopeExportService.MinimumStepDegrees, maximum) : 1;
 

@@ -178,9 +178,9 @@ Manual EZCom Software 第 109/111 页按线条横竖命名 Marker，第 110/112 
 
 ## 配置 working copy、参考与持久化
 
-`ConoscopeConfig` 持有全局默认值和型号配置；单 View 的 State 是当前文档状态。`ConoscopeConfigWindow` 复制可编辑设置为 working copy，预处理控件直接绑定该副本，恢复默认也只先修改副本。取消或未应用即关闭不会主动提交这些编辑。
+`ConoscopeConfig` 存全局默认和型号配置。`ConoscopeSettingsEdit` 的草稿供窗口编辑和恢复默认，含 H/V 参考角。取消丢弃草稿。文档保留当前参考位置，结束关注点编辑后按型号的“启用交互”设置恢复参考线交互。
 
-“应用并保存”先更新绑定源并检查输入验证错误，再备份活配置、把副本复制到活配置、调用 `ConfigService.Instance.Save<ConoscopeConfig>()`，正常返回后设置 `DialogResult = true`。catch 中只在实际抛出异常时复制备份回活对象。当前 `ConfigHandler.Save<T>()` 丢弃 `TrySave` 的失败结果，因此窗口返回成功不证明落盘成功，内存通知也可能已经发出；不能宣称此窗口具有“文件与全部消费者一起回滚”的事务。完整保存机制见[配置持久化](../../ui-components/configuration.md)。
+“应用并保存”检查输入并合入最新的 ND 绑定、参考和高级导出配置。`ConoscopeConfigPersistence` 调用 `ConfigHandler.TrySaveAndPublish`，写盘成功再更新活对象。写入失败可重试，已落盘却应用失败则提示重开程序核对。窗口的单独保存按钮依次写插件、窗口和 Flow 配置，后项失败不撤销前项。见[配置持久化](../../ui-components/configuration.md)。
 
 Window 将预处理/显示属性变更合并到待执行的 Dispatcher 刷新中，再更新打开的 View；这不是同步完成所有渲染的承诺，也不表示所有 View 始终与全局默认值相同。
 
