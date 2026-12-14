@@ -57,7 +57,7 @@ namespace Spectrum
         internal void ApplySmuReading(EqeInput requested, float voltage, float currentMA)
         {
             // A manual edit during capture belongs to the next measurement, even if edited back.
-            EqeInput updated = new(true, voltage, currentMA);
+            EqeInput updated = new(requested.Enabled, voltage, currentMA);
             if (!ReferenceEquals(Interlocked.CompareExchange(ref electrical, updated, requested), requested)) return;
             OnPropertyChanged(nameof(EqeVoltage));
             OnPropertyChanged(nameof(EqeCurrentMA));

@@ -26,6 +26,35 @@ public sealed class SmuDisplayConfigTests
         Assert.Equal(3.4f, config.EqeVoltage);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ManualReadingPublishesOnePairWithoutChangingModeOrOverwritingUserEdits(bool enabled)
+    {
+        var controller = new SmuController();
+        var config = new MainWindowConfig { EqeEnabled = enabled };
+        var requested = config.Electrical;
+        var point = controller.DisplayConfig.GetMeasurementPoint();
+        controller.DisplayConfig.IsChannelA = !point.IsChannelA;
+        controller.DisplayConfig.V = 9;
+        controller.DisplayConfig.I = 99;
+        var reading = controller.PublishManualReading(point, new(2.5f, 17));
+        Assert.NotNull(reading);
+        Assert.Equal((9f, 99f), controller.GetVI());
+        var observed = new List<(float V, float I)>();
+        config.PropertyChanged += (_, _) => observed.Add((config.EqeVoltage, config.EqeCurrentMA));
+        config.ApplySmuReading(requested, reading.Value.Voltage, reading.Value.CurrentMA);
+        Assert.Equal(enabled, config.EqeEnabled);
+        Assert.Equal(2, observed.Count);
+        Assert.All(observed, pair => Assert.Equal((2.5f, 17f), pair));
+
+        requested = config.Electrical;
+        config.EqeVoltage = 6;
+        config.EqeVoltage = 2.5f;
+        config.ApplySmuReading(requested, 3f, 20);
+        Assert.Equal(17f, config.EqeCurrentMA);
+        Assert.Null(controller.PublishManualReading(point, null));
+    }
 
     [Theory]
     [InlineData(true)]

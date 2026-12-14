@@ -1860,8 +1860,7 @@ namespace Spectrum
 
         private async void CalculateEqe_Click(object sender, RoutedEventArgs e)
         {
-            float voltage = MainWindowConfig.Instance.EqeVoltage;
-            float currentMA = MainWindowConfig.Instance.EqeCurrentMA;
+            var input = Config.Electrical;
 
             var selectedItems = ViewResultList.SelectedItems.Cast<ViewResultSpectrum>().ToList();
             if (selectedItems.Count == 0)
@@ -1880,7 +1879,7 @@ namespace Spectrum
             {
                 foreach (var item in selectedItems)
                 {
-                    item.CalculateEqeParams(voltage, currentMA);
+                    item.CalculateEqeParams(input.Voltage, input.CurrentMA);
                     item.IsRecalculated = true;
                 }
                 await ViewResultManager.UpdateEqeFieldsAsync(selectedItems, isRecalculated: true);
@@ -1971,13 +1970,14 @@ namespace Spectrum
             try
             {
                 operationScope = EnsureSmuTimedButtonOperations().Begin(button, runningText: SpectrumResources.SmuMeasureOrSet);
-                success = await Manager.SmuController.MeasureAndApplyAsync();
-                if (success)
+                var config = Config;
+                var requested = config.Electrical;
+                var reading = await Manager.SmuController.MeasureForDisplayAsync();
+                if (reading is { } actual)
                 {
-                    var (voltage, currentMA) = Manager.SmuController.GetVI();
-                    MainWindowConfig.Instance.EqeVoltage = voltage;
-                    MainWindowConfig.Instance.EqeCurrentMA = currentMA;
-                    log.Debug($"SMU 测量结果: V={voltage}, I={currentMA}mA");
+                    success = true;
+                    config.ApplySmuReading(requested, actual.Voltage, actual.CurrentMA);
+                    log.Debug($"SMU 测量结果: V={actual.Voltage}, I={actual.CurrentMA}mA");
                 }
                 else
                 {

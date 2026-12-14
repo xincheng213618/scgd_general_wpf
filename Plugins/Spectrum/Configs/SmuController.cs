@@ -586,65 +586,48 @@ namespace Spectrum.Configs
         public void ApplyMeasurement(SmuMeasurementSnapshot snapshot) =>
             DisplayConfig.ApplyReading(DisplayConfig.IsChannelA, snapshot);
 
-        public async Task<bool> MeasureAndApplyAsync()
-        {
-            if (!await TryBeginOperationAsync()) return false;
+        public async Task<bool> MeasureAndApplyAsync() => await MeasureForDisplayAsync() != null;
 
+        internal async Task<SmuMeasurementSnapshot?> MeasureForDisplayAsync()
+        {
+            if (!await TryBeginOperationAsync()) return null;
             try
             {
-                if (!IsOpen) return false;
-
+                if (GetMeasurementPoint() is not { } point) return null;
                 StatusText = SpectrumResources.MeasuringAndReading;
                 LastErrorMessage = string.Empty;
-                var point = GetMeasurementPoint();
-                SmuMeasurementSnapshot? snapshot = await Task.Run(() => CaptureMeasurementCore(point));
-                if (snapshot is null)
-                {
-                    if (LastErrorMessage.Length == 0) LastErrorMessage = SpectrumResources.SourceMeterReadFailed;
-                    StatusText = SpectrumResources.ReadFailedTitle;
-                    return false;
-                }
-
-                DisplayConfig.ApplyReading(point!.IsChannelA, snapshot.Value);
-                LastErrorMessage = string.Empty;
-                StatusText = string.Format(SpectrumResources.ReadCompletedAt, DateTime.Now.ToString("HH:mm:ss"));
-                log.Info($"SMU MeasureData: V={V}, I={I} mA");
-                return true;
+                var reading = await Task.Run(() => CaptureMeasurementCore(point));
+                return PublishManualReading(point, reading);
             }
-            finally
-            {
-                EndOperation();
-            }
+            finally { EndOperation(); }
         }
 
         public bool MeasureData()
         {
             if (!TryBeginOperation()) return false;
-
             try
             {
-                if (!IsOpen) return false;
-
+                if (GetMeasurementPoint() is not { } point) return false;
                 LastErrorMessage = string.Empty;
-                var point = GetMeasurementPoint();
-                SmuMeasurementSnapshot? snapshot = CaptureMeasurementCore(point);
-                if (snapshot is null)
-                {
-                    if (LastErrorMessage.Length == 0) LastErrorMessage = SpectrumResources.SourceMeterReadFailed;
-                    StatusText = SpectrumResources.ReadFailedTitle;
-                    return false;
-                }
-
-                DisplayConfig.ApplyReading(point!.IsChannelA, snapshot.Value);
-                LastErrorMessage = string.Empty;
-                StatusText = string.Format(SpectrumResources.ReadCompletedAt, DateTime.Now.ToString("HH:mm:ss"));
-                log.Info($"SMU MeasureData: V={V}, I={I} mA");
-                return true;
+                return PublishManualReading(point, CaptureMeasurementCore(point)) != null;
             }
-            finally
+            finally { EndOperation(); }
+        }
+
+        internal SmuMeasurementSnapshot? PublishManualReading(SmuMeasurementPoint point, SmuMeasurementSnapshot? reading)
+        {
+            if (reading is not { } actual)
             {
-                EndOperation();
+                if (LastErrorMessage.Length == 0) LastErrorMessage = SpectrumResources.SourceMeterReadFailed;
+                StatusText = SpectrumResources.ReadFailedTitle;
+                return null;
             }
+
+            DisplayConfig.ApplyReading(point.IsChannelA, actual);
+            LastErrorMessage = string.Empty;
+            StatusText = string.Format(SpectrumResources.ReadCompletedAt, DateTime.Now.ToString("HH:mm:ss"));
+            log.Info($"SMU MeasureData: V={actual.Voltage}, I={actual.CurrentMA} mA");
+            return actual;
         }
 
         public (float voltage, float currentMA) GetVI() => ((float)(DisplayConfig.V ?? 0), (float)(DisplayConfig.I ?? 0));
