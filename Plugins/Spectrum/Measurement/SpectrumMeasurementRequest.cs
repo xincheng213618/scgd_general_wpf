@@ -38,7 +38,7 @@ internal sealed class SpectrumMeasurementRequest(SpectrometerManager device, Eqe
     public float SetWL1 { get; } = device.GetDataConfig.SetWL1;
     public float SetWL2 { get; } = device.GetDataConfig.SetWL2;
 
-    internal SpectrumCalibrationSnapshot? Calibration { get; } = device.GetLoadedCalibrationSnapshot();
+    internal SpectrumCalibrationSnapshot? Calibration { get; } = device.Calibration.Loaded;
     public string? CalibrationGroup => Calibration?.GroupName;
     public string? WavelengthFile => Calibration?.WavelengthPath;
     public string? WavelengthSha256 => Calibration?.WavelengthSha256;

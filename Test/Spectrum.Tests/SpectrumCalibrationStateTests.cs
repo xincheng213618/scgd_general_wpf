@@ -19,12 +19,143 @@ public sealed class SpectrumCalibrationStateTests
 {
     private const string TestSerialNumber = "SPECTRUM-TEST";
 
+    private static SpectrometerManager Calibrated(CalibrationFiles files)
+    {
+        var manager = new SpectrometerManager { WavelengthFile = files.WavelengthPath, MaguideFile = files.MagnitudePath };
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        manager.Calibration.SaveGroups = (_, _) => SpectrumCalibrationApplyResult.Success;
+        return manager;
+    }
+
+    private static CalibrationGroupConfig Candidate(CalibrationFiles files, string name) => new()
+    {
+        ActiveGroupName = name,
+        Groups = { new CalibrationGroup { GroupName = name, WavelengthFile = files.WavelengthPath, MaguideFile = files.MagnitudePath } }
+    };
+
+    [Theory]
+    [InlineData("load")]
+    [InlineData("save")]
+    [InlineData("throw")]
+    [InlineData("restore")]
+    [InlineData("replace")]
+    public async Task SwitchRestoresOnlyTheExactPreviousCalibration(string failure)
+    {
+        using var first = CalibrationFiles.Create();
+        using var second = CalibrationFiles.Create();
+        var manager = Calibrated(first);
+        var original = manager.Calibration.Loaded;
+        List<string> loads = [];
+        manager.Calibration.LoadFiles = (_, candidate) =>
+        {
+            loads.Add(candidate.GroupName);
+            if (candidate.GroupName == "Default") return failure == "restore" ? new(false, "restore") : SpectrumCalibrationApplyResult.Success;
+            if (failure == "replace") WriteWavelengthFile(first.WavelengthPath, [381, 780], FileMode.Create);
+            if (failure == "throw") throw new InvalidOperationException("native");
+            return failure == "save" ? SpectrumCalibrationApplyResult.Success : new(false, "load");
+        };
+        manager.Calibration.SaveGroups = (_, _) => new(false, "save");
+
+        var result = await manager.Calibration.ApplyAsync(Candidate(second, "ND1"), manager.Session.Id);
+        Assert.False(result.IsSuccess);
+        Assert.Equal("Default", manager.ActiveCalibrationGroupName);
+        Assert.Equal(first.MagnitudePath, manager.MaguideFile);
+        Assert.False(manager.IsCalibrationConfigurationPending);
+        Assert.Equal(failure == "replace" ? ["ND1"] : new[] { "ND1", "Default" }, loads);
+        bool restored = failure is not ("restore" or "replace");
+        Assert.Equal(restored, manager.IsCalibrationReady);
+        Assert.Equal(restored ? original : null, manager.Calibration.Loaded);
+        Assert.Contains(restored ? "已恢复" : "恢复原标定失败", result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task LaterSelectionSupersedesInFlightLoadWithoutPublishingOrSavingIt()
+    {
+        using var files = CalibrationFiles.Create();
+        using var next = CalibrationFiles.Create();
+        var manager = Calibrated(files);
+        using var release = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<string> loads = [], saved = [];
+        manager.Calibration.LoadFiles = (_, snapshot) =>
+        {
+            loads.Add(snapshot.GroupName);
+            if (snapshot.GroupName == "ND1")
+            {
+                started.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            }
+            return SpectrumCalibrationApplyResult.Success;
+        };
+        manager.Calibration.SaveGroups = (config, _) =>
+        {
+            saved.Add(config.ActiveGroupName);
+            return SpectrumCalibrationApplyResult.Success;
+        };
+        var a = manager.Calibration.ApplyAsync(Candidate(next, "ND1"), manager.Session.Id);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(manager.IsCalibrationReady);
+        Assert.True(manager.IsCalibrationConfigurationPending);
+        Assert.False((await manager.ApplyConfiguredCalibrationAsync()).IsSuccess);
+        var candidate = Candidate(next, "ND2");
+        var b = manager.Calibration.ApplyAsync(candidate, manager.Session.Id);
+        candidate.ActiveGroup!.MaguideFile = "changed-by-editor.dat";
+        release.Set();
+
+        Assert.False((await a).IsSuccess);
+        Assert.True((await b).IsSuccess);
+        Assert.Equal(new[] { "ND1", "Default", "ND2" }, loads);
+        Assert.Equal(new[] { "ND2" }, saved);
+        Assert.True(manager.IsCalibrationReady);
+        Assert.False(manager.IsCalibrationConfigurationPending);
+        Assert.Equal("ND2", manager.ActiveCalibrationGroupName);
+        Assert.Equal(next.MagnitudePath, manager.MaguideFile);
+        Assert.Equal(next.MagnitudePath, manager.Calibration.Loaded!.MagnitudePath);
+    }
+
+    [Fact]
+    public async Task CancelledOrStaleConnectionCannotLeavePendingOrTouchHardware()
+    {
+        using var files = CalibrationFiles.Create();
+        var manager = Calibrated(files);
+        var previous = manager.Calibration.Loaded;
+        manager.Calibration.LoadFiles = (_, _) => throw new InvalidOperationException("unexpected load");
+        var candidate = Candidate(files, "ND1");
+        Assert.False((await manager.Calibration.ApplyAsync(candidate, Guid.NewGuid())).IsSuccess);
+        await manager.RunExclusiveAsync(async _ =>
+        {
+            using var stop = new CancellationTokenSource();
+            var queued = manager.Calibration.ApplyAsync(candidate, manager.Session.Id, stop.Token);
+            Assert.True(manager.IsCalibrationConfigurationPending);
+            stop.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
+            return 0;
+        });
+        Assert.True(manager.IsCalibrationReady);
+        Assert.False(manager.IsCalibrationConfigurationPending);
+        Assert.Equal(previous, manager.Calibration.Loaded);
+    }
+
+    [Fact]
+    public void ChangedWavelengthInvalidatesAnOtherwiseMatchingMagnitude()
+    {
+        using var files = CalibrationFiles.Create();
+        var manager = Calibrated(files);
+        var previous = manager.Calibration.Loaded;
+        WriteWavelengthFile(files.WavelengthPath, [381, 780], FileMode.Create);
+        Assert.False(manager.Calibration.CheckReady(previous, out var error));
+        Assert.Contains("发生变化", error);
+        Assert.False(manager.IsCalibrationReady);
+        Assert.Null(manager.Calibration.Loaded);
+    }
+
     [Fact]
     public void TryCreateCalibrationSnapshot_ValidFilesCapturesNormalizedPathsAndHashes()
     {
         using var files = CalibrationFiles.Create();
 
-        bool success = SpectrometerManager.TryCreateCalibrationSnapshot(
+        bool success = SpectrumCalibrationSnapshot.TryCreate(
             "default",
             files.WavelengthPath,
             files.MagnitudePath,
@@ -47,7 +178,7 @@ public sealed class SpectrumCalibrationStateTests
     public void TryCreateCalibrationSnapshot_ChangedValidContentProducesDifferentHash()
     {
         using var files = CalibrationFiles.Create();
-        Assert.True(SpectrometerManager.TryCreateCalibrationSnapshot(
+        Assert.True(SpectrumCalibrationSnapshot.TryCreate(
             "default",
             files.WavelengthPath,
             files.MagnitudePath,
@@ -56,7 +187,7 @@ public sealed class SpectrumCalibrationStateTests
 
         WriteWavelengthFile(files.WavelengthPath, [381d, 780d], FileMode.Create);
 
-        Assert.True(SpectrometerManager.TryCreateCalibrationSnapshot(
+        Assert.True(SpectrumCalibrationSnapshot.TryCreate(
             "default",
             files.WavelengthPath,
             files.MagnitudePath,
@@ -75,7 +206,7 @@ public sealed class SpectrumCalibrationStateTests
         using var files = CalibrationFiles.Create();
         File.WriteAllBytes(files.MagnitudePath, [0x01, 0x02, 0x03]);
 
-        bool success = SpectrometerManager.TryCreateCalibrationSnapshot(
+        bool success = SpectrumCalibrationSnapshot.TryCreate(
             "default",
             files.WavelengthPath,
             files.MagnitudePath,
@@ -890,11 +1021,11 @@ public sealed class SpectrumCalibrationStateTests
 
     private static void LoadTestCalibration(SpectrometerManager manager, CalibrationFiles files)
     {
-        Assert.True(SpectrometerManager.TryCreateCalibrationSnapshot(
-            manager.ActiveCalibrationGroupName, files.WavelengthPath, files.MagnitudePath,
-            out SpectrumCalibrationSnapshot? calibration, out string error), error);
-        typeof(SpectrometerManager).GetField("loadedCalibration", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(manager, calibration);
+        Assert.Equal(files.WavelengthPath, manager.WavelengthFile);
+        Assert.Equal(files.MagnitudePath, manager.MaguideFile);
+        manager.Calibration.LoadFiles = (_, _) => SpectrumCalibrationApplyResult.Success;
+        manager.Calibration.LoadOnConnect();
+        Assert.True(manager.IsCalibrationReady, manager.CalibrationStatus);
     }
 
     [Theory]

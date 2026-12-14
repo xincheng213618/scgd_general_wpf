@@ -16,56 +16,22 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 
 #pragma warning disable CA1001 // App-lifetime singleton owns the device gate.
 
 namespace Spectrum
 {
-    internal sealed record SpectrumCalibrationSnapshot(
-        string GroupName,
-        string WavelengthPath,
-        string WavelengthSha256,
-        string MagnitudePath,
-        string MagnitudeSha256)
-    {
-        internal bool MatchesConfigured(string groupName, string wavelengthPath, string magnitudePath)
-        {
-            try
-            {
-                return string.Equals(GroupName, groupName, StringComparison.Ordinal)
-                    && string.Equals(WavelengthPath, Path.GetFullPath(wavelengthPath), StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(MagnitudePath, Path.GetFullPath(magnitudePath), StringComparison.OrdinalIgnoreCase);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-    }
-
-    public sealed record SpectrumCalibrationApplyResult(bool IsSuccess, string ErrorMessage)
-    {
-        public static SpectrumCalibrationApplyResult Success { get; } = new(true, string.Empty);
-
-        internal int RequestVersion { get; init; }
-    }
-
     public partial class SpectrometerManager : ViewModelBase,IConfig
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(SpectrometerManager));
         private readonly SemaphoreSlim deviceOperationGate = new(1, 1);
         private readonly object measurementStateLock = new();
-        private readonly object calibrationStateLock = new();
+        internal SpectrumCalibrationState Calibration { get; }
         private int measurementPauseCount;
         private TaskCompletionSource<bool>? measurementsDrained;
-        private SpectrumCalibrationSnapshot? loadedCalibration;
         private SpectrumAdaptiveDarkTable? adaptiveDarkTable;
         private SpectrumAdaptiveDarkStore? adaptiveDarkStore;
-        private int calibrationRequestVersion;
-        private bool calibrationLoadInProgress;
-        private int pendingCalibrationConfigurationVersion;
         private int suppressFilterWheelCalibrationSwitchCount;
 
         public const int CalibrationUnavailable = int.MinValue + 1;
@@ -128,21 +94,21 @@ namespace Spectrum
         private int activeMeasurementCount;
 
         [JsonIgnore]
-        public bool IsCalibrationConfigurationPending => Volatile.Read(ref pendingCalibrationConfigurationVersion) != 0;
+        public bool IsCalibrationConfigurationPending => Calibration.IsPending;
 
         [JsonIgnore]
-        public bool IsCalibrationReady => IsConnected
-            && !Volatile.Read(ref calibrationLoadInProgress)
-            && !IsCalibrationConfigurationPending
-            && loadedCalibration?.MatchesConfigured(ActiveCalibrationGroupName, WavelengthFile, MaguideFile) == true;
+        public bool IsCalibrationReady => Calibration.IsReady;
 
         [JsonIgnore]
-        public string CalibrationStatus
+        public string CalibrationStatus => Calibration.Status;
+
+        internal void NotifyCalibrationChanged()
         {
-            get => _CalibrationStatus;
-            private set { _CalibrationStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsCalibrationReady)); }
+            OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
+            OnPropertyChanged(nameof(ActiveCalibrationGroupName));
+            OnPropertyChanged(nameof(CalibrationStatus));
+            OnPropertyChanged(nameof(IsCalibrationReady));
         }
-        private string _CalibrationStatus = "标定文件尚未加载";
 
         [JsonIgnore]
         public string LastOperationError
@@ -287,605 +253,36 @@ namespace Spectrum
         [JsonIgnore]
         public string ActiveCalibrationGroupName
         {
-            get => CalibrationGroupConfig.ActiveGroupName;
-            set
-            {
-                lock (calibrationStateLock)
-                {
-                    if (CalibrationGroupConfig.ActiveGroupName == value) return;
-                    string previousGroupName = CalibrationGroupConfig.ActiveGroupName;
-                    CalibrationGroupConfig.ActiveGroupName = value;
-                    OnPropertyChanged();
-                    ApplyActiveGroup(previousGroupName);
-                    if (!IsConnected)
-                        SaveCalibrationConfig();
-                }
-            }
+            get => Calibration.SelectedGroup;
+            set => Calibration.Select(value);
         }
 
         [JsonIgnore]
         public RelayCommand ApplyActiveGroupCommand { get; set; }
 
-        /// <summary>
-        /// Loads calibration config for the current SN.
-        /// </summary>
         public void LoadCalibrationConfig()
         {
             if (string.IsNullOrEmpty(SerialNumber)) return;
-            CalibrationGroupConfig = CalibrationGroupConfig.Load(SerialNumber);
-            OnPropertyChanged(nameof(CalibrationGroupNames));
+            var config = CalibrationGroupConfig.Load(SerialNumber);
+            if (IsConnected) _ = Calibration.ApplyAsync(config, Session.Id);
+            else PublishCalibrationGroup(config);
+        }
+
+        internal void PublishCalibrationGroup(CalibrationGroupConfig configuration)
+        {
+            // A corrupt or orphaned active group must never reuse paths from the last instrument.
+            _WavelengthFile = configuration.ActiveGroup?.WavelengthFile ?? string.Empty;
+            _MaguideFile = configuration.ActiveGroup?.MaguideFile ?? string.Empty;
+            CalibrationGroupConfig = configuration;
+            OnPropertyChanged(nameof(WavelengthFile));
+            OnPropertyChanged(nameof(MaguideFile));
             OnPropertyChanged(nameof(ActiveCalibrationGroupName));
-            ApplyActiveGroup();
         }
 
-        /// <summary>
-        /// Saves calibration config for the current SN.
-        /// </summary>
-        public bool SaveCalibrationConfig()
-        {
-            lock (calibrationStateLock)
-            {
-                if (string.IsNullOrEmpty(SerialNumber))
-                {
-                    LastOperationError = "设备序列号未知，无法保存标定配置";
-                    return false;
-                }
-
-                CalibrationGroupConfig configuration = CalibrationGroupConfig.Clone();
-                if (configuration.TrySave(SerialNumber, out string errorMessage))
-                    return true;
-
-                LastOperationError = $"保存标定配置失败：{errorMessage}";
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// Applies the active calibration group: updates WavelengthFile/MaguideFile and reloads if connected.
-        /// </summary>
-        private void ApplyActiveGroup(string? rollbackGroupName = null)
-        {
-            var group = CalibrationGroupConfig.ActiveGroup;
-            if (group == null) return;
-
-            WavelengthFile = group.WavelengthFile;
-            MaguideFile = group.MaguideFile;
-
-            if (IsConnected && Handle != IntPtr.Zero)
-            {
-                string? lastLoadedGroupName = loadedCalibration?.GroupName;
-                CalibrationGroupConfig requestedConfiguration = CalibrationGroupConfig.Clone();
-                int requestVersion = BeginCalibrationRequest("正在加载标定文件…", requiresConfigurationCommit: true);
-                _ = ReloadActiveGroupAsync(
-                    requestVersion,
-                    requestedConfiguration,
-                    rollbackGroupName,
-                    lastLoadedGroupName);
-            }
-            else
-            {
-                loadedCalibration = null;
-                CalibrationStatus = "连接光谱仪后加载标定文件";
-            }
-        }
-
-        private async Task ReloadActiveGroupAsync(
-            int requestVersion,
-            CalibrationGroupConfig requestedConfiguration,
-            string? rollbackGroupName,
-            string? lastLoadedGroupName)
-        {
-            CalibrationGroup requestedGroup = requestedConfiguration.ActiveGroup
-                ?? throw new InvalidOperationException("标定配置中没有活动分组");
-            SpectrumCalibrationApplyResult result = await ReloadCalibrationFilesAsync(
-                requestVersion,
-                requestedGroup.GroupName,
-                requestedGroup.WavelengthFile,
-                requestedGroup.MaguideFile).ConfigureAwait(false);
-
-            if (requestVersion != Volatile.Read(ref calibrationRequestVersion))
-                return;
-
-            if (result.IsSuccess)
-            {
-                if (CommitCalibrationConfiguration(requestedConfiguration, requestVersion))
-                    return;
-
-                if (requestVersion != Volatile.Read(ref calibrationRequestVersion))
-                    return;
-
-                string saveError = LastOperationError;
-                if (TryRestoreConfiguredCalibration(lastLoadedGroupName, requestVersion))
-                {
-                    SpectrumCalibrationApplyResult restore = await RestoreConfiguredCalibrationAsync(requestVersion).ConfigureAwait(false);
-                    string restoreStatus = restore.IsSuccess
-                        ? $"标定切换未保存，已恢复：{ActiveCalibrationGroupName}（{saveError}）"
-                        : $"标定切换未保存且恢复失败：{restore.ErrorMessage}";
-                    TrySetCalibrationStatus(restore.RequestVersion, restoreStatus);
-                }
-                else
-                {
-                    ClearPendingCalibrationConfiguration(requestVersion);
-                    SpectrumCalibrationSnapshot? loadedSnapshot = GetLoadedCalibrationSnapshot();
-                    if (loadedSnapshot != null)
-                        InvalidateLoadedCalibration(loadedSnapshot, $"标定配置保存失败：{saveError}");
-                    TrySetCalibrationStatus(requestVersion, $"标定已加载但配置保存失败：{saveError}");
-                }
-                return;
-            }
-
-            string? restoredGroupName = loadedCalibration?.GroupName ?? rollbackGroupName;
-            if (TryRestoreConfiguredCalibration(restoredGroupName, requestVersion))
-            {
-                ClearPendingCalibrationConfiguration(requestVersion);
-                string failureStatus = IsCalibrationReady
-                    ? $"标定切换失败，继续使用：{restoredGroupName}"
-                    : $"标定切换失败，原标定也不可用：{result.ErrorMessage}";
-                TrySetCalibrationStatus(requestVersion, failureStatus);
-            }
-            else
-            {
-                ClearPendingCalibrationConfiguration(requestVersion);
-            }
-        }
-
-        private bool TryRestoreConfiguredCalibration(string? groupName, int expectedRequestVersion)
-        {
-            lock (calibrationStateLock)
-            {
-                if (expectedRequestVersion != calibrationRequestVersion)
-                    return false;
-
-                CalibrationGroup? group = CalibrationGroupConfig.Groups.FirstOrDefault(item =>
-                    string.Equals(item.GroupName, groupName, StringComparison.Ordinal));
-                if (group == null)
-                    return false;
-
-                CalibrationGroupConfig.ActiveGroupName = group.GroupName;
-                _WavelengthFile = group.WavelengthFile;
-                _MaguideFile = group.MaguideFile;
-                OnPropertyChanged(nameof(ActiveCalibrationGroupName));
-                OnPropertyChanged(nameof(WavelengthFile));
-                OnPropertyChanged(nameof(MaguideFile));
-                OnPropertyChanged(nameof(IsCalibrationReady));
-                return true;
-            }
-        }
-
-        private int BeginCalibrationRequest(
-            string status,
-            bool requiresConfigurationCommit = false,
-            bool rejectWhenConfigurationPending = false)
-        {
-            lock (calibrationStateLock)
-            {
-                if (rejectWhenConfigurationPending && pendingCalibrationConfigurationVersion != 0)
-                    return 0;
-
-                int requestVersion = ++calibrationRequestVersion;
-                calibrationLoadInProgress = true;
-                if (requiresConfigurationCommit)
-                {
-                    pendingCalibrationConfigurationVersion = requestVersion;
-                    OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
-                }
-                CalibrationStatus = status;
-                LastOperationError = string.Empty;
-                return requestVersion;
-            }
-        }
-
-        private void ClearPendingCalibrationConfiguration(int requestVersion)
-        {
-            lock (calibrationStateLock)
-            {
-                if (pendingCalibrationConfigurationVersion != requestVersion)
-                    return;
-
-                pendingCalibrationConfigurationVersion = 0;
-                OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
-                OnPropertyChanged(nameof(IsCalibrationReady));
-            }
-        }
-
-        internal bool IsCalibrationRequestCurrent(int requestVersion)
-        {
-            lock (calibrationStateLock)
-                return requestVersion != 0 && requestVersion == calibrationRequestVersion;
-        }
-
-        private bool TrySetCalibrationStatus(int expectedRequestVersion, string status)
-        {
-            lock (calibrationStateLock)
-            {
-                if (expectedRequestVersion == 0 || expectedRequestVersion != calibrationRequestVersion)
-                    return false;
-
-                CalibrationStatus = status;
-                return true;
-            }
-        }
+        public bool SaveCalibrationConfig() => Calibration.SaveCurrent();
 
         public Task<SpectrumCalibrationApplyResult> ApplyConfiguredCalibrationAsync(CancellationToken cancellationToken = default)
-            => ApplyCalibrationRequestAsync(
-                ActiveCalibrationGroupName,
-                WavelengthFile,
-                MaguideFile,
-                requiresConfigurationCommit: false,
-                rejectWhenConfigurationPending: true,
-                cancellationToken);
-
-        internal async Task<SpectrumCalibrationApplyResult> ApplyCalibrationAsync(
-            string groupName,
-            string wavelengthFile,
-            string magnitudeFile,
-            CancellationToken cancellationToken = default)
-            => await ApplyCalibrationRequestAsync(
-                groupName,
-                wavelengthFile,
-                magnitudeFile,
-                requiresConfigurationCommit: true,
-                rejectWhenConfigurationPending: false,
-                cancellationToken).ConfigureAwait(false);
-
-        internal async Task<SpectrumCalibrationApplyResult> RestoreConfiguredCalibrationAsync(
-            int pendingRequestVersion,
-            CancellationToken cancellationToken = default)
-        {
-            if (!TryBeginCalibrationRestore(
-                pendingRequestVersion,
-                out int restoreRequestVersion,
-                out string groupName,
-                out string wavelengthFile,
-                out string magnitudeFile))
-            {
-                return new SpectrumCalibrationApplyResult(false, "标定恢复请求已被更新的选择替代");
-            }
-
-            try
-            {
-                SpectrumCalibrationApplyResult result = await ReloadCalibrationFilesAsync(
-                    restoreRequestVersion,
-                    groupName,
-                    wavelengthFile,
-                    magnitudeFile,
-                    cancellationToken).ConfigureAwait(false);
-                return result with { RequestVersion = restoreRequestVersion };
-            }
-            finally
-            {
-                ClearPendingCalibrationConfiguration(pendingRequestVersion);
-            }
-        }
-
-        private bool TryBeginCalibrationRestore(
-            int pendingRequestVersion,
-            out int restoreRequestVersion,
-            out string groupName,
-            out string wavelengthFile,
-            out string magnitudeFile)
-        {
-            lock (calibrationStateLock)
-            {
-                if (pendingRequestVersion == 0
-                    || calibrationRequestVersion != pendingRequestVersion
-                    || pendingCalibrationConfigurationVersion != pendingRequestVersion)
-                {
-                    restoreRequestVersion = 0;
-                    groupName = string.Empty;
-                    wavelengthFile = string.Empty;
-                    magnitudeFile = string.Empty;
-                    return false;
-                }
-
-                restoreRequestVersion = ++calibrationRequestVersion;
-                groupName = ActiveCalibrationGroupName;
-                wavelengthFile = WavelengthFile;
-                magnitudeFile = MaguideFile;
-                calibrationLoadInProgress = true;
-                CalibrationStatus = "正在恢复上一组标定文件…";
-                LastOperationError = string.Empty;
-                return true;
-            }
-        }
-
-        private async Task<SpectrumCalibrationApplyResult> ApplyCalibrationRequestAsync(
-            string groupName,
-            string wavelengthFile,
-            string magnitudeFile,
-            bool requiresConfigurationCommit,
-            bool rejectWhenConfigurationPending,
-            CancellationToken cancellationToken)
-        {
-            int requestVersion = BeginCalibrationRequest(
-                "正在加载标定文件…",
-                requiresConfigurationCommit,
-                rejectWhenConfigurationPending);
-            if (requestVersion == 0)
-                return new SpectrumCalibrationApplyResult(false, "标定配置正在提交，请稍候");
-
-            try
-            {
-                SpectrumCalibrationApplyResult result = await ReloadCalibrationFilesAsync(
-                    requestVersion,
-                    groupName,
-                    wavelengthFile,
-                    magnitudeFile,
-                    cancellationToken).ConfigureAwait(false);
-                if (requiresConfigurationCommit && !result.IsSuccess)
-                    ClearPendingCalibrationConfiguration(requestVersion);
-                return result with { RequestVersion = requestVersion };
-            }
-            catch
-            {
-                if (requiresConfigurationCommit)
-                    ClearPendingCalibrationConfiguration(requestVersion);
-                throw;
-            }
-        }
-
-        private async Task<SpectrumCalibrationApplyResult> ReloadCalibrationFilesAsync(
-            int requestVersion,
-            string groupName,
-            string wavelengthFile,
-            string magnitudeFile,
-            CancellationToken cancellationToken = default)
-        {
-            SpectrumCalibrationSnapshot? previousSnapshot = loadedCalibration;
-            bool candidateLoadStarted = false;
-            try
-            {
-                if (!TryCreateCalibrationSnapshot(groupName, wavelengthFile, magnitudeFile, out SpectrumCalibrationSnapshot? candidate, out string validationError))
-                {
-                    SpectrumCalibrationApplyResult invalid = new(false, validationError);
-                    CommitCalibrationResult(requestVersion, previousSnapshot, invalid);
-                    return invalid;
-                }
-
-                SpectrumCalibrationApplyResult result = await RunExclusiveAsync(token => Task.Run(() =>
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (requestVersion != Volatile.Read(ref calibrationRequestVersion))
-                        return new SpectrumCalibrationApplyResult(false, "标定加载请求已被更新的选择替代");
-                    if (!IsConnected || Handle == IntPtr.Zero)
-                        return new SpectrumCalibrationApplyResult(false, "光谱仪未连接");
-
-                    candidateLoadStarted = true;
-                    SpectrumCalibrationApplyResult loadResult;
-                    try
-                    {
-                        loadResult = LoadCalibrationFilesCore(candidate!);
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Error("加载候选标定时发生异常", ex);
-                        loadResult = new SpectrumCalibrationApplyResult(false, ex.GetBaseException().Message);
-                    }
-                    if (loadResult.IsSuccess)
-                        return CompleteCalibrationLoadWithinDeviceGate(requestVersion, candidate, loadResult);
-
-                    if (previousSnapshot != null)
-                    {
-                        SpectrumCalibrationApplyResult restoreResult;
-                        try
-                        {
-                            restoreResult = LoadCalibrationFilesCore(previousSnapshot);
-                        }
-                        catch (Exception ex)
-                        {
-                            log.Error("恢复上一组标定时发生异常", ex);
-                            restoreResult = new SpectrumCalibrationApplyResult(false, ex.GetBaseException().Message);
-                        }
-                        if (restoreResult.IsSuccess)
-                        {
-                            SpectrumCalibrationApplyResult restoredFailure = loadResult with
-                            {
-                                ErrorMessage = $"{loadResult.ErrorMessage}；已恢复上一组标定"
-                            };
-                            return CompleteCalibrationLoadWithinDeviceGate(requestVersion, previousSnapshot, restoredFailure);
-                        }
-
-                        SpectrumCalibrationApplyResult restoreFailed = loadResult with
-                        {
-                            ErrorMessage = $"{loadResult.ErrorMessage}；恢复上一组标定也失败：{restoreResult.ErrorMessage}"
-                        };
-                        return CompleteCalibrationLoadWithinDeviceGate(requestVersion, null, restoreFailed);
-                    }
-
-                    return CompleteCalibrationLoadWithinDeviceGate(requestVersion, null, loadResult);
-                }, CancellationToken.None), cancellationToken).ConfigureAwait(false);
-
-                return result;
-            }
-            catch (OperationCanceledException)
-            {
-                SpectrumCalibrationApplyResult cancelled = new(false, "标定文件加载已取消");
-                CommitCalibrationResult(requestVersion, previousSnapshot, cancelled);
-                throw;
-            }
-            catch (Exception ex)
-            {
-                log.Warn("切换校准组时重新加载标定文件失败", ex);
-                SpectrumCalibrationApplyResult failed = new(false, ex.GetBaseException().Message);
-                CommitCalibrationResult(requestVersion, candidateLoadStarted ? null : previousSnapshot, failed);
-                return failed;
-            }
-        }
-
-        private bool CommitCalibrationResult(
-            int requestVersion,
-            SpectrumCalibrationSnapshot? snapshot,
-            SpectrumCalibrationApplyResult result)
-        {
-            lock (calibrationStateLock)
-            {
-                if (requestVersion != calibrationRequestVersion)
-                    return false;
-
-                loadedCalibration = snapshot;
-                calibrationLoadInProgress = false;
-                LastOperationError = result.ErrorMessage;
-                if (result.IsSuccess)
-                    CalibrationStatus = $"标定已加载：{snapshot!.GroupName}";
-                else if (snapshot != null)
-                    CalibrationStatus = $"标定切换失败，已恢复：{snapshot.GroupName}";
-                else
-                    CalibrationStatus = $"标定不可用：{result.ErrorMessage}";
-                return true;
-            }
-        }
-
-        internal SpectrumCalibrationSnapshot? GetLoadedCalibrationSnapshot()
-        {
-            lock (calibrationStateLock)
-                return loadedCalibration;
-        }
-
-        private SpectrumCalibrationApplyResult CompleteCalibrationLoadWithinDeviceGate(
-            int requestVersion,
-            SpectrumCalibrationSnapshot? effectiveSnapshot,
-            SpectrumCalibrationApplyResult result)
-        {
-            if (CommitCalibrationResult(requestVersion, effectiveSnapshot, result))
-                return result;
-
-            SpectrumCalibrationSnapshot? declaredSnapshot = GetLoadedCalibrationSnapshot();
-            if (declaredSnapshot != null && declaredSnapshot != effectiveSnapshot)
-            {
-                SpectrumCalibrationApplyResult restoreResult;
-                try
-                {
-                    restoreResult = LoadCalibrationFilesCore(declaredSnapshot);
-                }
-                catch (Exception ex)
-                {
-                    log.Error("恢复被替代请求之前的标定时发生异常", ex);
-                    restoreResult = new SpectrumCalibrationApplyResult(false, ex.GetBaseException().Message);
-                }
-
-                if (!restoreResult.IsSuccess)
-                {
-                    InvalidateLoadedCalibration(
-                        declaredSnapshot,
-                        $"被替代的标定请求已改变硬件，恢复失败：{restoreResult.ErrorMessage}");
-                }
-            }
-
-            return new SpectrumCalibrationApplyResult(false, "标定加载请求已被更新的选择替代");
-        }
-
-        private void InvalidateLoadedCalibration(SpectrumCalibrationSnapshot expectedSnapshot, string errorMessage)
-        {
-            lock (calibrationStateLock)
-            {
-                if (loadedCalibration != expectedSnapshot)
-                    return;
-
-                loadedCalibration = null;
-                LastOperationError = errorMessage;
-                if (calibrationLoadInProgress)
-                    OnPropertyChanged(nameof(IsCalibrationReady));
-                else
-                    CalibrationStatus = $"标定不可用：{errorMessage}";
-            }
-        }
-
-        internal bool CommitCalibrationConfiguration(CalibrationGroupConfig configuration, int expectedRequestVersion = 0)
-        {
-            ArgumentNullException.ThrowIfNull(configuration);
-            lock (calibrationStateLock)
-            {
-                if (expectedRequestVersion != 0 && expectedRequestVersion != calibrationRequestVersion)
-                {
-                    LastOperationError = "标定加载请求已被更新的选择替代";
-                    return false;
-                }
-
-                CalibrationGroupConfig committedConfiguration = configuration.Clone();
-                CalibrationGroup? activeGroup = committedConfiguration.ActiveGroup;
-                if (activeGroup == null)
-                    throw new InvalidOperationException("标定配置中没有活动分组");
-
-                if (string.IsNullOrEmpty(SerialNumber))
-                {
-                    LastOperationError = "设备序列号未知，无法保存标定配置";
-                    return false;
-                }
-                if (!committedConfiguration.TrySave(SerialNumber, out string saveError))
-                {
-                    LastOperationError = $"保存标定配置失败：{saveError}";
-                    return false;
-                }
-
-                CalibrationGroupConfig = committedConfiguration;
-                activeGroup = CalibrationGroupConfig.ActiveGroup
-                    ?? throw new InvalidOperationException("标定配置中没有活动分组");
-                _WavelengthFile = activeGroup.WavelengthFile;
-                _MaguideFile = activeGroup.MaguideFile;
-                pendingCalibrationConfigurationVersion = 0;
-                OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
-                OnPropertyChanged(nameof(ActiveCalibrationGroupName));
-                OnPropertyChanged(nameof(WavelengthFile));
-                OnPropertyChanged(nameof(MaguideFile));
-                OnPropertyChanged(nameof(IsCalibrationReady));
-
-                if (IsCalibrationReady)
-                    CalibrationStatus = $"标定已加载：{activeGroup.GroupName}";
-                else if (!IsConnected)
-                    CalibrationStatus = "连接光谱仪后加载标定文件";
-
-                LastOperationError = string.Empty;
-                return true;
-            }
-        }
-
-        internal static bool TryCreateCalibrationSnapshot(
-            string groupName,
-            string wavelengthFile,
-            string magnitudeFile,
-            out SpectrumCalibrationSnapshot? snapshot,
-            out string errorMessage)
-        {
-            snapshot = null;
-            errorMessage = string.Empty;
-            try
-            {
-                string wavelengthPath = Path.GetFullPath(wavelengthFile);
-                CalibrationFileValidationResult wavelengthValidation = CalibrationFileValidator.ValidateWavelengthFile(wavelengthPath);
-                if (!wavelengthValidation.IsValid)
-                {
-                    errorMessage = $"波长文件无效：{wavelengthValidation.Message}";
-                    return false;
-                }
-
-                string magnitudePath = Path.GetFullPath(magnitudeFile);
-                CalibrationFileValidationResult magnitudeValidation = CalibrationFileValidator.ValidateMaguideFile(magnitudePath);
-                if (!magnitudeValidation.IsValid)
-                {
-                    errorMessage = $"幅值文件无效：{magnitudeValidation.Message}";
-                    return false;
-                }
-
-                snapshot = new SpectrumCalibrationSnapshot(
-                    groupName,
-                    wavelengthPath,
-                    ComputeFileSha256(wavelengthPath),
-                    magnitudePath,
-                    ComputeFileSha256(magnitudePath));
-                return true;
-            }
-            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                errorMessage = $"无法读取标定文件：{ex.GetBaseException().Message}";
-                return false;
-            }
-        }
-
-        private static string ComputeFileSha256(string filePath)
-        {
-            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return Convert.ToHexString(SHA256.HashData(stream));
-        }
+            => Calibration.ApplyAsync(null, Session.Id, cancellationToken);
 
         /// <summary>
         /// Called when the CFW (filter wheel) switches to a position. If a calibration group
@@ -893,9 +290,7 @@ namespace Spectrum
         /// </summary>
         public void OnNDPositionChanged(string ndPositionName)
         {
-            string? groupName;
-            lock (calibrationStateLock)
-                groupName = CalibrationGroupConfig.FindGroupForNDPosition(ndPositionName)?.GroupName;
+            string? groupName = CalibrationGroupConfig.FindGroupForNDPosition(ndPositionName)?.GroupName;
 
             if (groupName != null)
             {
@@ -920,15 +315,8 @@ namespace Spectrum
                 return;
             }
 
-            // First try to find a group by FilterWheelPosition
-            string? groupName;
-            string? ndName;
-            lock (calibrationStateLock)
-            {
-                groupName = CalibrationGroupConfig.FindGroupForFilterWheelPosition(position)?.GroupName;
-                ndName = groupName == null ? FilterWheelConfig.GetHoleName(position) : null;
-            }
-
+            string? groupName = CalibrationGroupConfig.FindGroupForFilterWheelPosition(position)?.GroupName;
+            string? ndName = groupName == null ? FilterWheelConfig.GetHoleName(position) : null;
             if (groupName != null)
             {
                 log.Debug($"滤光轮位置切换至 {position}，自动切换校准组 '{groupName}'");
@@ -949,8 +337,8 @@ namespace Spectrum
 
         public SpectrometerManager()
         {
-            MaguideFile = "Magiude.dat";
-            ApplyActiveGroupCommand = new RelayCommand(a => ApplyActiveGroup());
+            Calibration = new SpectrumCalibrationState(this);
+            ApplyActiveGroupCommand = new RelayCommand(_ => Calibration.Select(ActiveCalibrationGroupName, force: true));
 
             shutter.Device = this;
             wheel.Device = this;
@@ -1170,8 +558,6 @@ namespace Spectrum
                 }
                 RestoreAdaptiveDarkForSerialNumber();
 
-                // Loading the group updates both file paths. IsConnected remains false here,
-                // so ApplyActiveGroup does not load the same files a second time.
                 LoadCalibrationConfig();
                 HardwareModel = type switch
                 {
@@ -1180,30 +566,8 @@ namespace Spectrum
                     SpectrometerType.Gaolitong => "高利通",
                     _ => type.ToString()
                 };
+                Calibration.LoadOnConnect();
                 IsConnected = true;
-
-                if (!TryCreateCalibrationSnapshot(ActiveCalibrationGroupName, WavelengthFile, MaguideFile, out SpectrumCalibrationSnapshot? calibration, out string calibrationError))
-                {
-                    LastOperationError = calibrationError;
-                    CalibrationStatus = $"标定不可用：{calibrationError}";
-                    log.Error(CalibrationStatus);
-                }
-                else
-                {
-                    SpectrumCalibrationApplyResult calibrationResult = LoadCalibrationFilesCore(calibration!);
-                    if (!calibrationResult.IsSuccess)
-                    {
-                        LastOperationError = calibrationResult.ErrorMessage;
-                        CalibrationStatus = $"标定不可用：{calibrationResult.ErrorMessage}";
-                        log.Error(CalibrationStatus);
-                    }
-                    else
-                    {
-                        loadedCalibration = calibration;
-                        LastOperationError = string.Empty;
-                        CalibrationStatus = $"标定已加载：{calibration!.GroupName}";
-                    }
-                }
 
                 int sp100Result = ApplySp100ConfigurationCore();
                 if (sp100Result != 1)
@@ -1303,20 +667,12 @@ namespace Spectrum
 
         private void ResetConnectionState()
         {
-            lock (calibrationStateLock)
-            {
-                calibrationRequestVersion++;
-                calibrationLoadInProgress = false;
-                pendingCalibrationConfigurationVersion = 0;
-                OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
-                loadedCalibration = null;
-                adaptiveDarkTable = null;
-                session = new SpectrumMeasurementSession();
-                Handle = IntPtr.Zero;
-                IsConnected = false;
-                SerialNumber = string.Empty;
-                CalibrationStatus = "标定文件尚未加载";
-            }
+            IsConnected = false;
+            Handle = IntPtr.Zero;
+            SerialNumber = string.Empty;
+            adaptiveDarkTable = null;
+            session = new SpectrumMeasurementSession();
+            Calibration.Reset();
             SpectrometerNativeSession.Release(SpectrometerNativeSessionOwner.Main);
         }
 
@@ -1386,29 +742,6 @@ namespace Spectrum
             {
                 log.Warn($"无法加载光谱仪 {serialNumber} 的自适应暗表，请重新初始化", ex);
             }
-        }
-
-        private SpectrumCalibrationApplyResult LoadCalibrationFilesCore(SpectrumCalibrationSnapshot snapshot)
-        {
-            int wavelengthResult = Spectrometer.CM_Emission_LoadWavaLengthFile(Handle, snapshot.WavelengthPath);
-            if (wavelengthResult != 1)
-            {
-                string message = $"加载波长文件失败：{Spectrometer.GetErrorMessage(wavelengthResult)}";
-                log.Warn($"{message}，文件: {snapshot.WavelengthPath}");
-                return new SpectrumCalibrationApplyResult(false, message);
-            }
-
-            log.Info($"加载波长文件成功: {snapshot.WavelengthPath}");
-            int magnitudeResult = Spectrometer.CM_Emission_LoadMagiudeFile(Handle, snapshot.MagnitudePath);
-            if (magnitudeResult != 1)
-            {
-                string message = $"加载幅值文件失败：{Spectrometer.GetErrorMessage(magnitudeResult)}";
-                log.Warn($"{message}，文件: {snapshot.MagnitudePath}");
-                return new SpectrumCalibrationApplyResult(false, message);
-            }
-
-            log.Info($"加载幅值文件成功: {snapshot.MagnitudePath}");
-            return SpectrumCalibrationApplyResult.Success;
         }
 
         private int ApplySp100ConfigurationCore()
@@ -1686,7 +1019,7 @@ namespace Spectrum
                 if (string.Equals(_WavelengthFile, value, StringComparison.Ordinal)) return;
                 _WavelengthFile = value;
                 OnPropertyChanged();
-                OnCalibrationPathChanged();
+                Calibration.PathsChanged();
             }
         }
         private string _WavelengthFile = "WavaLength.dat";
@@ -1702,17 +1035,10 @@ namespace Spectrum
                 if (string.Equals(_MaguideFile, value, StringComparison.Ordinal)) return;
                 _MaguideFile = value;
                 OnPropertyChanged();
-                OnCalibrationPathChanged();
+                Calibration.PathsChanged();
             }
         }
-        private string _MaguideFile;
-
-        private void OnCalibrationPathChanged()
-        {
-            OnPropertyChanged(nameof(IsCalibrationReady));
-            if (IsConnected && !IsCalibrationReady)
-                CalibrationStatus = "标定配置已改变，等待重新加载";
-        }
+        private string _MaguideFile = "Magiude.dat";
 
         public string MaguideFileOutput { get => _MaguideFileOutput; set { _MaguideFileOutput = value; OnPropertyChanged(); } }
         private string _MaguideFileOutput;
@@ -1889,11 +1215,8 @@ namespace Spectrum
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsConnected || Handle == IntPtr.Zero)
                 return Failure(null, "光谱仪未连接");
-            if (!TryGetCalibrationNotReadyReason(out string calibrationError))
+            if (!Calibration.CheckReady(input.Calibration, out string calibrationError))
                 return Failure(CalibrationUnavailable, calibrationError);
-
-            if (input.Calibration != loadedCalibration)
-                return Failure(CalibrationUnavailable, "标定文件已切换，请重新测量");
 
             profile.MeasurementMode = input.IsSyncFrequencyEnabled ? "sync-frequency" : "standard";
             profile.InputParametersJson = JsonConvert.SerializeObject(input);
@@ -2058,51 +1381,6 @@ namespace Spectrum
             COLOR_PARA data = new();
             int code = Spectrometer.CM_Emission_GetData(handle, 0, integrationTime, average, filterWidth, dark, 0, 0, startWavelength, endWavelength, ref data);
             return (code, data);
-        }
-
-        private bool TryGetCalibrationNotReadyReason(out string errorMessage)
-        {
-            if (Volatile.Read(ref calibrationLoadInProgress))
-            {
-                errorMessage = "标定文件正在加载，请稍候";
-                return false;
-            }
-            if (Volatile.Read(ref pendingCalibrationConfigurationVersion) != 0)
-            {
-                errorMessage = "标定配置正在提交，请稍候";
-                return false;
-            }
-
-            SpectrumCalibrationSnapshot? snapshot = loadedCalibration;
-            if (snapshot == null || !snapshot.MatchesConfigured(ActiveCalibrationGroupName, WavelengthFile, MaguideFile))
-            {
-                errorMessage = string.IsNullOrWhiteSpace(CalibrationStatus)
-                    ? "标定文件尚未成功加载"
-                    : CalibrationStatus;
-                return false;
-            }
-
-            try
-            {
-                if (!string.Equals(snapshot.WavelengthSha256, ComputeFileSha256(snapshot.WavelengthPath), StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(snapshot.MagnitudeSha256, ComputeFileSha256(snapshot.MagnitudePath), StringComparison.OrdinalIgnoreCase))
-                {
-                    loadedCalibration = null;
-                    CalibrationStatus = "标定文件在加载后发生变化，请重新加载";
-                    errorMessage = CalibrationStatus;
-                    return false;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                loadedCalibration = null;
-                CalibrationStatus = $"无法验证已加载的标定文件：{ex.GetBaseException().Message}";
-                errorMessage = CalibrationStatus;
-                return false;
-            }
-
-            errorMessage = string.Empty;
-            return true;
         }
     }
 }
