@@ -1,11 +1,8 @@
-using ColorVision.UI;
 using ColorVision.Engine.Templates.POI;
 using Conoscope.Core;
 using OpenCvSharp;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
-using System.Runtime.ExceptionServices;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
@@ -14,20 +11,15 @@ using Point = System.Windows.Point;
 
 namespace Conoscope.Tests;
 
-[CollectionDefinition("Conoscope view export", DisableParallelization = true)]
-public sealed class ConoscopeViewExportCollection
-{
-}
-
 [Collection("Conoscope view export")]
 public sealed class ConoscopeExportGeometryTests
 {
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ImmediatePanAfterCircleFitSurvivesChannelRefreshButNotAProjectionChange(bool waitForLayout)
+    public Task ImmediatePanAfterCircleFitSurvivesChannelRefreshButNotAProjectionChange(bool waitForLayout)
     {
-        WithImage(view =>
+        return ConoscopeTestWorkspace.WithImage(view =>
         {
             using var surface = new HwndSource(new HwndSourceParameters("Conoscope zoom test", 1240, 570)
             {
@@ -73,9 +65,9 @@ public sealed class ConoscopeExportGeometryTests
     }
 
     [Fact]
-    public void SnapshotPreservesTheActualPreviewNameAndPolarSamplingAxisAcrossViewChanges()
+    public Task SnapshotPreservesTheActualPreviewNameAndPolarSamplingAxisAcrossViewChanges()
     {
-        WithImage(view =>
+        return ConoscopeTestWorkspace.WithImage(view =>
         {
             view.RefreshRenderingFromConfig();
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.AzimuthLine);
@@ -109,9 +101,9 @@ public sealed class ConoscopeExportGeometryTests
     }
 
     [Fact]
-    public void ImportedEllipsesShowTheCircularSamplingRuleAndKeepTheHistoricalRoi()
+    public Task ImportedEllipsesShowTheCircularSamplingRuleAndKeepTheHistoricalRoi()
     {
-        WithImage(view =>
+        return ConoscopeTestWorkspace.WithImage(view =>
         {
             view.YMat!.Set(128, 120, 101f);
             view.RefreshRenderingFromConfig();
@@ -127,9 +119,9 @@ public sealed class ConoscopeExportGeometryTests
     }
 
     [Fact]
-    public void ImportedPointsWithDistinctIdsAndTheSameNameCannotSilentlyReuseTheFirstMeasurement()
+    public Task ImportedPointsWithDistinctIdsAndTheSameNameCannotSilentlyReuseTheFirstMeasurement()
     {
-        WithImage(view =>
+        return ConoscopeTestWorkspace.WithImage(view =>
         {
             view.RefreshRenderingFromConfig();
             view.ImageView.ReplaceFocusCirclesFromPoiPoints([
@@ -149,9 +141,9 @@ public sealed class ConoscopeExportGeometryTests
     [InlineData(ConoscopeCoordinateSystem.NorthPolar, true)]
     [InlineData(ConoscopeCoordinateSystem.EastPolar, false)]
     [InlineData(ConoscopeCoordinateSystem.EastPolar, true)]
-    public void ModelSwitchUpdatesProjectedProbe(ConoscopeCoordinateSystem coordinateSystem, bool useMask)
+    public Task ModelSwitchUpdatesProjectedProbe(ConoscopeCoordinateSystem coordinateSystem, bool useMask)
     {
-        WithImage(view =>
+        return ConoscopeTestWorkspace.WithImage(view =>
         {
             view.State.UsePseudoColorRangeLimit = useMask;
             view.State.CoordinateSystem = coordinateSystem;
@@ -176,9 +168,9 @@ public sealed class ConoscopeExportGeometryTests
     [Theory]
     [InlineData(false, ConoscopeCoordinateReferenceMode.FixedHorizontal)]
     [InlineData(true, ConoscopeCoordinateReferenceMode.FixedVertical)]
-    public void NinetyDegreeModelRestoresPolarImageAndReferenceWithoutClamping(bool useMask, ConoscopeCoordinateReferenceMode mode)
+    public Task NinetyDegreeModelRestoresPolarImageAndReferenceWithoutClamping(bool useMask, ConoscopeCoordinateReferenceMode mode)
     {
-        WithImage(view =>
+        return ConoscopeTestWorkspace.WithImage(view =>
         {
             var selector = Assert.IsType<ComboBox>(view.FindName("cbImageCoordinateSystem"));
             var host = Assert.IsType<ConoscopeImageHost>(view.FindName("ImageView"));
@@ -206,100 +198,58 @@ public sealed class ConoscopeExportGeometryTests
         });
     }
 
-    private static void WithImage(Action<ConoscopeView> verify)
-    {
-        RunOnStaThread(() =>
-        {
-            IConfigService previousConfig = ConfigService.Instance;
-            ConfigService.SetInstance(new MemoryConfig());
-            ConoscopeConfig config = ConoscopeManager.Instance.Config;
-            var previousProfiles = config.ModelProfiles;
-            var previousModel = config.CurrentModel;
-            try
-            {
-                // The singleton survives between STA tests. Create the profile brushes on this thread.
-                config.ModelProfiles = [];
-                config.CurrentModel = ConoscopeModelType.VA60;
-                using ConoscopeView view = new();
-                var document = (ConoscopeDocument)GetField("document").GetValue(view)!;
-                foreach (string channel in new[] { nameof(document.X), nameof(document.Y), nameof(document.Z) })
-                    typeof(ConoscopeDocument).GetProperty(channel)!.SetValue(document, new Mat(240, 240, MatType.CV_32FC1, Scalar.All(1)));
-                view.XMat!.Set(120, 180, 2f);
-                verify(view);
-            }
-            finally
-            {
-                config.ModelProfiles = previousProfiles;
-                config.CurrentModel = previousModel;
-                ConfigService.SetInstance(previousConfig);
-            }
-        });
-    }
-
     [Fact]
-    public void CappedProjectionsDoNotChangeSourcePixelsUsedByLineAndCircleExports()
+    public Task CappedProjectionsDoNotChangeSourcePixelsUsedByLineAndCircleExports()
     {
-        RunOnStaThread(() =>
+        return ConoscopeTestWorkspace.Run(() =>
         {
-            IConfigService previousConfig = ConfigService.Instance;
-            ConfigService.SetInstance(new MemoryConfig());
-            try
+            using ConoscopeView view = new();
+            const int sourceSize = 4096;
+            const double maxAngle = 60;
+            Point sourceCenter = new(2048, 2048);
+            double sourceScale = sourceSize / (maxAngle * 2);
+            Mat source = new(sourceSize, sourceSize, MatType.CV_32FC1, Scalar.All(0));
+            ConoscopeTestWorkspace.SetDocumentProperty(view, nameof(ConoscopeDocument.Y), source);
+            source.Set(2048, 0, 10f);
+            source.Set(2048, 1024, 20f);
+            source.Set(2048, 2048, 30f);
+            source.Set(2048, 3072, 40f);
+            source.Set(2048, 4095, 50f);
+            source.Set(1024, 2048, 60f);
+            source.Set(3072, 2048, 70f);
+            view.State.UsePseudoColorRangeLimit = false;
+            view.State.UsePseudoColor = false;
+            view.RefreshRenderingFromConfig();
+
+            ConoscopeExportContext polarContext = view.CreateExportContext();
+            (double[] polarLine, double[] polarCircle) = ExportSamples(polarContext);
+            Assert.Equal(new double[] { 10, 20, 30, 40, 50 }, polarLine);
+            Assert.Equal(new double[] { 40, 60, 20, 70, 40 }, polarCircle);
+
+            foreach (ConoscopeCoordinateSystem coordinateSystem in new[]
             {
-                using ConoscopeView view = new();
-                const int sourceSize = 4096;
-                const double maxAngle = 60;
-                Point sourceCenter = new(2048, 2048);
-                double sourceScale = sourceSize / (maxAngle * 2);
-                Mat source = new(sourceSize, sourceSize, MatType.CV_32FC1, Scalar.All(0));
-                ConoscopeDocument document = (ConoscopeDocument)GetField("document").GetValue(view)!;
-                typeof(ConoscopeDocument).GetProperty(nameof(ConoscopeDocument.Y))!.SetValue(document, source);
-                source.Set(2048, 0, 10f);
-                source.Set(2048, 1024, 20f);
-                source.Set(2048, 2048, 30f);
-                source.Set(2048, 3072, 40f);
-                source.Set(2048, 4095, 50f);
-                source.Set(1024, 2048, 60f);
-                source.Set(3072, 2048, 70f);
-                view.State.UsePseudoColorRangeLimit = false;
-                view.State.UsePseudoColor = false;
-                view.RefreshRenderingFromConfig();
-
-                ConoscopeExportContext polarContext = view.CreateExportContext();
-                (double[] polarLine, double[] polarCircle) = ExportSamples(polarContext);
-                Assert.Equal(new double[] { 10, 20, 30, 40, 50 }, polarLine);
-                Assert.Equal(new double[] { 40, 60, 20, 70, 40 }, polarCircle);
-
-                foreach (ConoscopeCoordinateSystem coordinateSystem in new[]
-                {
-                    ConoscopeCoordinateSystem.HorizontalVertical,
-                    ConoscopeCoordinateSystem.NorthPolar,
-                    ConoscopeCoordinateSystem.EastPolar,
-                })
-                {
-                    view.cbImageCoordinateSystem.SelectedIndex = (int)coordinateSystem;
-                    Assert.Equal(2049, Assert.IsAssignableFrom<BitmapSource>(view.ImageView.Source).PixelWidth);
-                    Assert.Equal(1024, view.State.CoordinateAxis.CenterX);
-                    Assert.Equal(1024, view.State.CoordinateAxis.CenterY);
-                    Assert.NotEqual(sourceScale, view.State.CoordinateAxis.ConoscopeCoefficient);
-
-                    ConoscopeExportContext projectedContext = view.CreateExportContext();
-                    Assert.Equal(sourceSize, projectedContext.ImageWidth);
-                    Assert.Equal(sourceSize, projectedContext.ImageHeight);
-                    Assert.Equal(sourceCenter, projectedContext.Center);
-                    Assert.Equal(sourceScale, projectedContext.PixelsPerDegree);
-                    (double[] projectedLine, double[] projectedCircle) = ExportSamples(projectedContext);
-                    Assert.Equal(polarLine, projectedLine);
-                    Assert.Equal(polarCircle, projectedCircle);
-                }
-            }
-            finally
+                ConoscopeCoordinateSystem.HorizontalVertical,
+                ConoscopeCoordinateSystem.NorthPolar,
+                ConoscopeCoordinateSystem.EastPolar,
+            })
             {
-                ConfigService.SetInstance(previousConfig);
+                view.cbImageCoordinateSystem.SelectedIndex = (int)coordinateSystem;
+                Assert.Equal(2049, Assert.IsAssignableFrom<BitmapSource>(view.ImageView.Source).PixelWidth);
+                Assert.Equal(1024, view.State.CoordinateAxis.CenterX);
+                Assert.Equal(1024, view.State.CoordinateAxis.CenterY);
+                Assert.NotEqual(sourceScale, view.State.CoordinateAxis.ConoscopeCoefficient);
+
+                ConoscopeExportContext projectedContext = view.CreateExportContext();
+                Assert.Equal(sourceSize, projectedContext.ImageWidth);
+                Assert.Equal(sourceSize, projectedContext.ImageHeight);
+                Assert.Equal(sourceCenter, projectedContext.Center);
+                Assert.Equal(sourceScale, projectedContext.PixelsPerDegree);
+                (double[] projectedLine, double[] projectedCircle) = ExportSamples(projectedContext);
+                Assert.Equal(polarLine, projectedLine);
+                Assert.Equal(polarCircle, projectedCircle);
             }
         });
     }
-
-    private static FieldInfo GetField(string name) => typeof(ConoscopeView).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     private static (double[] Line, double[] Circle) ExportSamples(ConoscopeExportContext context)
     {
@@ -325,40 +275,4 @@ public sealed class ConoscopeExportGeometryTests
         return File.ReadLines(path).Skip(1).Select(line => double.Parse(line.Split(',')[1], CultureInfo.InvariantCulture)).ToArray();
     }
 
-    private sealed class MemoryConfig : IConfigService
-    {
-        private readonly Dictionary<Type, IConfig> values = new();
-        public IConfig GetRequiredService(Type type)
-        {
-            if (!values.TryGetValue(type, out IConfig? value))
-                values[type] = value = (IConfig)Activator.CreateInstance(type)!;
-            return value;
-        }
-        public T GetRequiredService<T>() where T : IConfig => (T)GetRequiredService(typeof(T));
-        public void SaveConfigs() { }
-        public void LoadConfigs() { }
-        public void Save<T>() where T : IConfig { }
-    }
-
-    private static void RunOnStaThread(Action action)
-    {
-        Exception? failure = null;
-        Thread thread = new(() =>
-        {
-            try
-            {
-                CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-                action();
-            }
-            catch (Exception ex)
-            {
-                failure = ex;
-            }
-        });
-        Assert.True(thread.TrySetApartmentState(ApartmentState.STA));
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "STA export-geometry test did not finish.");
-        if (failure != null)
-            ExceptionDispatchInfo.Capture(failure).Throw();
-    }
 }

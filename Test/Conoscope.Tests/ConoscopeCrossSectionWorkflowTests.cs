@@ -1,9 +1,7 @@
-using ColorVision.UI;
 using Conoscope.Core;
 using OpenCvSharp;
 using System.Globalization;
 using System.Reflection;
-using System.Runtime.ExceptionServices;
 
 namespace Conoscope.Tests;
 
@@ -11,9 +9,9 @@ namespace Conoscope.Tests;
 public sealed class ConoscopeCrossSectionWorkflowTests
 {
     [Fact]
-    public void FixedCoordinatesFreezeValuesAndKeepProjectionAndAxisMeaningDistinct()
+    public Task FixedCoordinatesFreezeValuesAndKeepProjectionAndAxisMeaningDistinct()
     {
-        WithView(view =>
+        return WithView(view =>
         {
             view.State.CoordinateSystem = ConoscopeCoordinateSystem.HorizontalVertical;
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
@@ -49,9 +47,9 @@ public sealed class ConoscopeCrossSectionWorkflowTests
     }
 
     [Fact]
-    public void CurrentHvExportMatchesLiveSamplingAndPreservesGapsInCommaDecimalCulture()
+    public Task CurrentHvExportMatchesLiveSamplingAndPreservesGapsInCommaDecimalCulture()
     {
-        WithView(view =>
+        return WithView(view =>
         {
             view.State.CoordinateSystem = ConoscopeCoordinateSystem.EastPolar;
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedVertical);
@@ -87,9 +85,9 @@ public sealed class ConoscopeCrossSectionWorkflowTests
     }
 
     [Fact]
-    public void InvalidInputsCannotChangeFixedAngleOrEnableHvInPolar()
+    public Task InvalidInputsCannotChangeFixedAngleOrEnableHvInPolar()
     {
-        WithView(view =>
+        return WithView(view =>
         {
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
             Assert.Equal(ConoscopeCoordinateReferenceMode.AzimuthLine, view.State.CoordinateAxis.ReferenceMode);
@@ -118,39 +116,14 @@ public sealed class ConoscopeCrossSectionWorkflowTests
     private static object? Invoke(ConoscopeView view, string name, params object[] args)
         => typeof(ConoscopeView).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(view, args);
 
-    private static void WithView(Action<ConoscopeView> action)
+    private static Task WithView(Action<ConoscopeView> action) => ConoscopeTestWorkspace.Run(() =>
     {
-        Exception? failure = null;
-        Thread thread = new(() =>
-        {
-            IConfigService previous = ConfigService.Instance;
-            try
-            {
-                ConfigService.SetInstance(new MemoryConfig());
-                using ConoscopeView view = new();
-                var document = (ConoscopeDocument)typeof(ConoscopeView).GetField("document", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;
-                Mat y = new(240, 240, MatType.CV_32FC1);
-                for (int row = 0; row < 240; row++)
-                    for (int col = 0; col < 240; col++) y.Set(row, col, (float)(col + 2 * row + 860));
-                typeof(ConoscopeDocument).GetProperty(nameof(ConoscopeDocument.Y))!.SetValue(document, y);
-                action(view);
-            }
-            catch (Exception ex) { failure = ex; }
-            finally { ConfigService.SetInstance(previous); }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Cross-section workflow did not finish.");
-        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
-    }
-
-    private sealed class MemoryConfig : IConfigService
-    {
-        private readonly Dictionary<Type, IConfig> values = new();
-        public IConfig GetRequiredService(Type type) => values.TryGetValue(type, out IConfig? value) ? value : values[type] = (IConfig)Activator.CreateInstance(type)!;
-        public T GetRequiredService<T>() where T : IConfig => (T)GetRequiredService(typeof(T));
-        public void SaveConfigs() { }
-        public void LoadConfigs() { }
-        public void Save<T>() where T : IConfig { }
-    }
+        using ConoscopeView view = new();
+        const int size = 240;
+        Mat y = new(size, size, MatType.CV_32FC1);
+        for (int row = 0; row < size; row++)
+            for (int col = 0; col < size; col++) y.Set(row, col, (float)(col + 2 * row + 860));
+        ConoscopeTestWorkspace.SetDocumentProperty(view, nameof(ConoscopeDocument.Y), y);
+        action(view);
+    });
 }

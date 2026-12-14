@@ -2,7 +2,7 @@ namespace Conoscope.Tests;
 
 internal static class ConoscopeSta
 {
-    internal static Task Run(Action check)
+    internal static Task Run(Action check, int timeoutSeconds = 30)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Thread thread = new(() =>
@@ -16,6 +16,6 @@ internal static class ConoscopeSta
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        return done.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        return done.Task.WaitAsync(TimeSpan.FromSeconds(timeoutSeconds));
     }
 }

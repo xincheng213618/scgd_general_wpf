@@ -1,5 +1,4 @@
 using ColorVision.Themes;
-using ColorVision.UI;
 using Conoscope.ApplicationServices.Analysis;
 using Conoscope.ApplicationServices.Preprocess;
 using Conoscope.Core;
@@ -11,7 +10,6 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
-using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows;
@@ -20,6 +18,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Xunit.Abstractions;
+using static Conoscope.Tests.ConoscopeTestWorkspace;
 using Point = System.Windows.Point;
 using Window = System.Windows.Window;
 
@@ -29,9 +28,9 @@ namespace Conoscope.Tests;
 public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
 {
     [Fact]
-    public void OptionsDialogDefaultsOffValidatesInputsAndKeepsAnUncommittedDraft()
+    public Task OptionsDialogDefaultsOffValidatesInputsAndKeepsAnUncommittedDraft()
     {
-        OnSta(() =>
+        return ConoscopeTestWorkspace.Run(() =>
         {
             ConoscopeExportContext source = new()
             {
@@ -86,9 +85,9 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void AnalysisAndNormalizationPreserveLegacyCurvesExportsAndSessionValues()
+    public Task AnalysisAndNormalizationPreserveLegacyCurvesExportsAndSessionValues()
     {
-        OnSta(() =>
+        return ConoscopeTestWorkspace.Run(() =>
         {
             using ConoscopeView view = new();
             Mat y = new(240, 240, MatType.CV_32FC1);
@@ -101,9 +100,9 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void SourceCanCloseWhileAnalysisRetainsItsReadOnlyBuffer()
+    public Task SourceCanCloseWhileAnalysisRetainsItsReadOnlyBuffer()
     {
-        OnSta(() =>
+        return ConoscopeTestWorkspace.Run(() =>
         {
             var view = new ConoscopeView();
             SetDocumentProperty(view, nameof(ConoscopeDocument.Y), new Mat(241, 241, MatType.CV_32FC1, Scalar.All(12)));
@@ -116,7 +115,7 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void ViewOpenKeepsYOnlyStatusAfterSourceReplacementAndRetryLoadsNewXyz()
+    public async Task ViewOpenKeepsYOnlyStatusAfterSourceReplacementAndRetryLoadsNewXyz()
     {
         string prefix = Path.Combine(Path.GetTempPath(), $"conoscope-view-source-{Guid.NewGuid():N}");
         string path = prefix + ".cvcie";
@@ -125,7 +124,7 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
         {
             ConoscopeDocumentTests.WriteSample(path, offset: 0);
             ConoscopeDocumentTests.WriteSample(replacement, offset: 1000);
-            OnSta(() =>
+            await ConoscopeTestWorkspace.Run(() =>
             {
                 using ConoscopeView view = new();
                 view.State.ApplyFilterOnOpen = false;
@@ -209,7 +208,7 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
         string[] hashes = [HashMat(loaded.X!), HashMat(loaded.Y!), HashMat(loaded.Z!)];
         int dataVersion = loaded.DataVersion;
         output.WriteLine($"Source: {loaded.Y!.Width} x {loaded.Y.Height}; SHA256={originalFileHash}");
-        OnSta(() =>
+        await ConoscopeTestWorkspace.Run(() =>
         {
             using ConoscopeView view = new();
             SetDocumentProperty(view, nameof(ConoscopeDocument.X), loaded.X!.SubMat(0, loaded.X.Rows, 0, loaded.X.Cols));
@@ -448,39 +447,7 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
         for (int y = 0; y < rows; y++) { Marshal.Copy(mat.Ptr(y), row, 0, row.Length); hash.AppendData(row); }
         return Convert.ToHexString(hash.GetHashAndReset());
     }
-    private static ConoscopeDocument Document(ConoscopeView view) => (ConoscopeDocument)typeof(ConoscopeView).GetField("document", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;
-    private static void SetDocumentProperty(ConoscopeView view, string name, object value) => typeof(ConoscopeDocument).GetProperty(name)!.SetValue(Document(view), value);
     private static object? Invoke(ConoscopeView view, string name) => typeof(ConoscopeView).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(view, null);
-    private static void OnSta(Action action)
-    {
-        Exception? failure = null;
-        Thread thread = new(() =>
-        {
-            IConfigService previous = ConfigService.Instance;
-            try
-            {
-                CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
-                ConfigService.SetInstance(new MemoryConfig());
-                action();
-            }
-            catch (Exception ex) { failure = ex; }
-            finally { ConfigService.SetInstance(previous); }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(90)), "Angular workflow did not finish.");
-        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
-    }
-    private sealed class MemoryConfig : IConfigService
-    {
-        private readonly Dictionary<Type, IConfig> values = new();
-        public IConfig GetRequiredService(Type type) => values.TryGetValue(type, out IConfig? value) ? value : values[type] = (IConfig)Activator.CreateInstance(type)!;
-        public T GetRequiredService<T>() where T : IConfig => (T)GetRequiredService(typeof(T));
-        public void SaveConfigs() { }
-        public void LoadConfigs() { }
-        public void Save<T>() where T : IConfig { }
-    }
     public sealed class LocalSampleFactAttribute : FactAttribute
     {
         public LocalSampleFactAttribute()
