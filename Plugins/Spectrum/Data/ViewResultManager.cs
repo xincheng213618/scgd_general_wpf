@@ -39,118 +39,6 @@ namespace Spectrum.Data
 
     }
 
-    [SugarTable("Sprectrum")]
-    public class SprectrumModel : ViewModelBase,IEntity
-    {
-        [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
-        public int Id { get; set; }
-
-        [DisplayName("创建时间")]
-        public DateTime CreateTime { get; set; } = DateTime.Now;
-
-        [DisplayName("结果就绪耗时(ms)")]
-        [SugarColumn(IsNullable = true)]
-        public long? TotalDurationMs { get; set; }
-
-        [SugarColumn(IsIgnore =true)]
-        public COLOR_PARA ColorParam { get; set; }
-
-        public string ColorParamJson
-        {
-            get => JsonConvert.SerializeObject(ColorParam);
-            set
-            {
-                if (!string.IsNullOrEmpty(value))
-                    ColorParam = JsonConvert.DeserializeObject<COLOR_PARA>(value);
-            }
-        }
-
-        // EQE / 光通量模式 persisted fields
-        [SugarColumn(IsNullable = true)]
-        public float? EqeVoltage { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public float? EqeCurrentMA { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public double? Eqe { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public float? LuminousFlux { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public double? RadiantFlux { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public double? LuminousEfficacy { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public double? ExcitationPurity { get; set; }
-
-        /// <summary>
-        /// 是否为重新计算的数据 (true = 用户手动重新计算, false/null = 原始测量数据)
-        /// </summary>
-        [SugarColumn(IsNullable = true)]
-        public bool? IsRecalculated { get; set; }
-    }
-
-    [SugarTable("SpectrumMeasurementProfile")]
-    public class SpectrumMeasurementProfile
-    {
-        // Local only. An acquisition in flight must not write a result or failure into a replacement database.
-        internal long? CaptureGeneration { get; init; }
-
-        [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
-        public int Id { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public int? SpectrumId { get; set; }
-
-        public DateTime CreateTime { get; set; } = DateTime.Now;
-
-        public bool IsSuccess { get; set; }
-
-        public long TotalDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? AutoDarkDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? AutoIntegrationDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? AdaptiveAutoDarkDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? AcquireDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? RenderDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? PersistDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public int? ErrorCode { get; set; }
-
-        [SugarColumn(IsNullable = true, Length = 1024)]
-        public string? ErrorMessage { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public string? MeasurementMode { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public string? InputParametersJson { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public string? StepDetailsJson { get; set; }
-    }
-
-    internal readonly record struct SpectrumRecordKey(long Generation, int Id)
-    {
-        public bool IsCurrent => Id > 0 && Generation == ViewResultManager.DatabaseGeneration;
-    }
-
     public class ViewResultManager : ViewModelBase
     {
         private static ViewResultManager _instance;
@@ -189,7 +77,8 @@ namespace Spectrum.Data
 
         public ViewResultManagerConfig Config { get; set; }
 
-        public ObservableCollection<ViewResultSpectrum> ViewResluts { get; set; } = new ObservableCollection<ViewResultSpectrum>();
+        public ObservableCollection<ViewResultSpectrum> ViewResluts { get; set; } = new SpectrumHistoryCollection();
+        private int historyVersion;
 
         public int ViewReslutsSelectedIndex { get => _ViewReslutsSelectedIndex; set { _ViewReslutsSelectedIndex = value; OnPropertyChanged(); } }
         private int _ViewReslutsSelectedIndex = -1;
@@ -235,7 +124,16 @@ namespace Spectrum.Data
         {
             Config = ConfigService.Instance.GetRequiredService<ViewResultManagerConfig>();
             EditConfigCommand = new RelayCommand(a => EditConfig());
-            QueryCommand = new RelayCommand(a => Query());
+            QueryCommand = new RelayCommand(async _ =>
+            {
+                try { await QueryAsync(); }
+                catch (Exception ex)
+                {
+                    log4net.LogManager.GetLogger(typeof(ViewResultManager)).Error("查询光谱历史失败", ex);
+                    MessageBox.Show(LocalizedText.Get("光谱查询失败，当前列表已保留。详情请查看日志。"),
+                        LocalizedText.Get("查询失败"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            });
             GenericQueryCommand = new RelayCommand(a => GenericQuery());
             DeleteAllCommand = new RelayCommand(a =>
             {
@@ -262,6 +160,7 @@ namespace Spectrum.Data
         }
         public void ViewReslutsClear()
         {
+            CancelHistoryQuery();
             ViewReslutsSelectedIndex = -1;
             ViewResluts.Clear();
         }
@@ -340,9 +239,16 @@ namespace Spectrum.Data
                 })
             };
         }
-        public void Query()
+        public void Query() => LoadAll(Config.Count);
+
+        internal void CancelHistoryQuery() => Interlocked.Increment(ref historyVersion);
+
+        internal async Task<bool> QueryAsync()
         {
-            LoadAll(Config.Count);
+            int version = Interlocked.Increment(ref historyVersion);
+            int count = Config.Count;
+            var rows = await Task.Run(() => ReadHistory(version, count));
+            return count == Config.Count && PublishHistory(version, rows);
         }
 
         public void Delete(int index)
@@ -377,6 +283,7 @@ namespace Spectrum.Data
                         db.Deleteable<SprectrumModel>().Where(x => batch.Contains(x.Id)).ExecuteCommand();
                     }
                 });
+                CancelHistoryQuery();
                 foreach (int id in ids)
                     _pendingResultsToPublish.TryRemove(id, out _);
             }
@@ -468,6 +375,7 @@ namespace Spectrum.Data
                             if (affected != 1) throw new InvalidOperationException("光谱记录已删除，请重新查询。");
                         }
                     });
+                    CancelHistoryQuery();
                 }
             }, cancellationToken);
         }
@@ -489,11 +397,18 @@ namespace Spectrum.Data
         /// </summary>
         public void LoadAll(int count = 100)
         {
+            int version = Interlocked.Increment(ref historyVersion);
+            PublishHistory(version, ReadHistory(version, count));
+        }
+
+        private List<ViewResultSpectrum>? ReadHistory(int version, int count)
+        {
             List<SprectrumModel> dbList;
             Dictionary<int, SpectrumMeasurementProfile> profiles;
             long generation;
             lock (_databaseGate)
             {
+                if (version != Volatile.Read(ref historyVersion)) return null;
                 generation = DatabaseGeneration;
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
@@ -502,13 +417,30 @@ namespace Spectrum.Data
                 profiles = ReadProfiles(db, dbList.Where(row => row.IsRecalculated == true).Select(row => row.Id).ToArray());
             }
 
-            var results = dbList.Select(item => new ViewResultSpectrum(item) { RecordKey = new(generation, item.Id) }).ToList();
-            foreach (var row in results)
-                if (profiles.TryGetValue(row.Id, out var profile)) row.OriginalFluxMode = OriginalMode(profile);
-            if (generation != DatabaseGeneration) return;
-            ViewResluts.Clear();
-            foreach (var result in results)
-                ViewResluts.Add(result);
+            List<ViewResultSpectrum> results = new(dbList.Count);
+            foreach (var item in dbList)
+            {
+                if (version != Volatile.Read(ref historyVersion) || generation != DatabaseGeneration) return null;
+                ViewResultSpectrum row = new(item) { RecordKey = new(generation, item.Id) };
+                if (profiles.TryGetValue(item.Id, out var profile)) row.OriginalFluxMode = OriginalMode(profile);
+                results.Add(row);
+            }
+            return results;
+        }
+
+        // Only the requesting UI thread may replace its visible collection. A later edit or measurement wins.
+        private bool PublishHistory(int version, List<ViewResultSpectrum>? rows)
+        {
+            if (rows == null || version != Volatile.Read(ref historyVersion)
+                || rows.Count != 0 && rows[0].RecordKey?.IsCurrent != true) return false;
+            ViewReslutsSelectedIndex = -1;
+            if (ViewResluts is SpectrumHistoryCollection history) history.Replace(rows);
+            else
+            {
+                ViewResluts.Clear();
+                foreach (var row in rows) ViewResluts.Add(row);
+            }
+            return true;
         }
 
         public ViewResultSpectrum SaveMeasurement(
@@ -577,6 +509,7 @@ namespace Spectrum.Data
                     throw;
                 }
                 generation = DatabaseGeneration;
+                CancelHistoryQuery();
                 viewResultSpectrum.RecordKey = new(generation, viewResultSpectrum.Id);
                 // A query can surface this row before the dispatcher publishes the captured result.
                 _pendingResultsToPublish[viewResultSpectrum.Id] = viewResultSpectrum;
@@ -653,6 +586,7 @@ namespace Spectrum.Data
 
         public void GenericQuery()
         {
+            CancelHistoryQuery();
             SqlSugarClient db;
             long generation;
             lock (_databaseGate)

@@ -702,6 +702,7 @@ namespace Spectrum
                 try
                 {
                     spectrumSeries.Clear();
+                    ViewResultManager.CancelHistoryQuery();
                     ViewResultManager.ViewResluts.CollectionChanged -= ViewResults_CollectionChanged;
                     Config.PropertyChanged -= MainWindowConfig_PropertyChanged;
                     Manager.AutodarkParam.ExecuteAdaptiveAutoDark = null;

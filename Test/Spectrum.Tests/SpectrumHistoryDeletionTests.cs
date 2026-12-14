@@ -12,6 +12,80 @@ namespace Spectrum.Tests;
 public sealed class SpectrumHistoryDeletionTests
 {
     [Fact]
+    public Task HistoryQueryPublishesOnceOnTheRequestingDispatcherAndDropsStaleResults() => WpfTestHost.Invoke(async () =>
+    {
+        using var fixture = new SpectrumHistoryFixture();
+        using var db = fixture.OpenDatabase();
+        var manager = fixture.Manager;
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        db.Insertable(Enumerable.Range(0, 12).Select(_ => NewMeasurement()).ToArray()).ExecuteCommand();
+        manager.Config.Count = 10;
+        int resets = 0;
+        manager.ViewResluts.CollectionChanged += (_, args) =>
+        {
+            Assert.True(dispatcher.CheckAccess());
+            if (args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset) resets++;
+        };
+
+        Assert.True(await manager.QueryAsync());
+        Assert.Equal(1, resets);
+        Assert.Equal(10, manager.ViewResluts.Count);
+        var previous = manager.ViewResluts[0];
+        var older = manager.QueryAsync();
+        manager.Config.Count = 4;
+        var newest = manager.QueryAsync();
+        Assert.False(await older);
+        Assert.True(await newest);
+        Assert.Equal(4, manager.ViewResluts.Count);
+        Assert.Equal(2, resets);
+
+        var stale = manager.QueryAsync();
+        var latest = manager.SaveMeasurement(NewMeasurement(), null, null, new SpectrumMeasurementProfile());
+        Assert.False(await stale);
+        Assert.Same(latest, manager.ViewResluts[0]);
+        Assert.NotSame(previous, manager.ViewResluts[0]);
+        var queued = manager.QueryAsync();
+        manager.ViewReslutsClear();
+        Assert.False(await queued);
+        Assert.Empty(manager.ViewResluts);
+    });
+
+    [Fact]
+    public Task MalformedHistoryDoesNotClearLastSuccessfulQuery() => WpfTestHost.Invoke(async () =>
+    {
+        using var fixture = new SpectrumHistoryFixture();
+        using var db = fixture.OpenDatabase();
+        var manager = fixture.Manager;
+        db.Insertable(NewMeasurement()).ExecuteCommand();
+        Assert.True(await manager.QueryAsync());
+        var visible = Assert.Single(manager.ViewResluts);
+        db.Ado.ExecuteCommand("UPDATE Sprectrum SET ColorParamJson = 'invalid-json'");
+        await Assert.ThrowsAnyAsync<Newtonsoft.Json.JsonException>(() => manager.QueryAsync());
+        Assert.Same(visible, Assert.Single(manager.ViewResluts));
+    });
+
+    [Fact]
+    public void HistoryDecoderMatchesStoredSinglesAndSupportsLegacyNumbers()
+    {
+        var data = new COLOR_PARA
+        {
+            fPL = Enumerable.Range(0, 4001).Select(i => (float)Math.Sin(i * .001)).Concat(
+                new[] { -0f, float.Epsilon, float.MaxValue, float.MinValue, float.NaN, float.PositiveInfinity, float.NegativeInfinity }).ToArray(),
+            fRi = [-10.5f, 90, float.NaN], fSpect1 = 380, fSpect2 = 780, fInterval = 0.1f
+        };
+        string json = new SprectrumModel { ColorParam = data }.ColorParamJson;
+        var expected = Newtonsoft.Json.JsonConvert.DeserializeObject<COLOR_PARA>(json);
+        var model = new SprectrumModel { ColorParamJson = json };
+        Assert.Equal(expected.fPL.Select(BitConverter.SingleToInt32Bits), model.ColorParam.fPL.Select(BitConverter.SingleToInt32Bits));
+        Assert.Equal(expected.fRi, model.ColorParam.fRi);
+        Assert.Equal(expected.fInterval, model.ColorParam.fInterval);
+        model.ColorParamJson = """{'fPL': [NaN, 2.5], 'fSpect1': 381}""";
+        Assert.Equal(381, model.ColorParam.fSpect1);
+        Assert.True(float.IsNaN(model.ColorParam.fPL[0]));
+        Assert.Equal(2.5f, model.ColorParam.fPL[1]);
+    }
+
+    [Fact]
     public void RecentQueryAndLiveRetentionShowNewestFirstWithoutDeletingHistory() => WpfTestHost.Invoke(() =>
     {
         using var fixture = new SpectrumHistoryFixture();
