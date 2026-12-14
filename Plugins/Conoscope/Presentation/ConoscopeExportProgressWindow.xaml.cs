@@ -1,5 +1,6 @@
 ﻿using Conoscope.Core;
 using System;
+using Conoscope.ApplicationServices.Export;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading;
@@ -8,8 +9,6 @@ using System.Windows;
 
 namespace Conoscope.Presentation
 {
-    internal sealed record ConoscopeExportJob(string Path, Action<string, ConoscopeExportContext> Export);
-
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "Window close and worker completion jointly own cancellation and Mat disposal; disposal cannot precede the worker.")]
     public partial class ConoscopeExportProgressWindow : Window
     {

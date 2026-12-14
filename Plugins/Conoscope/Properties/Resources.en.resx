@@ -722,7 +722,7 @@
     <value>Azimuth section angle must be between 0 and 180</value>
   </data>
   <data name="MsgInvalidPolarSection" xml:space="preserve">
-    <value>Polar section angle must be between 0 and 80</value>
+    <value>Enter a polar section angle between 0° and {0}°.</value>
   </data>
   <data name="GroupBoxSamplingSettings" xml:space="preserve">
     <value>Sampling Settings</value>

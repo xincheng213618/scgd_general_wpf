@@ -3511,7 +3511,7 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 极角截面角度必须是0-80之间的数值 的本地化字符串。
+        ///   查找类似 请输入 0° 到 {0}° 之间的极角截面角度。 的本地化字符串。
         /// </summary>
         public static string MsgInvalidPolarSection {
             get {

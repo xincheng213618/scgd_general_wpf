@@ -197,6 +197,9 @@ namespace Conoscope.Core
             => (long)MatrixAxis(0, polar ? maxAngle : 180, columnStep, !polar).Length
                 * MatrixAxis(polar ? 0 : -maxAngle, polar ? 360 : maxAngle, rowStep).Length;
 
+        internal static long EstimateCrossSectionSamples(double maxAngle, double step, bool diameter) =>
+            EnumerateRange(diameter ? -maxAngle : 0, diameter ? maxAngle : 360, step).LongCount();
+
         private static void ValidateStep(double step)
         {
             if (!double.IsFinite(step) || step < MinimumStepDegrees) throw new ArgumentOutOfRangeException(nameof(step), "Export step must be at least 0.1 degrees.");

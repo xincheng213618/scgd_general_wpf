@@ -761,7 +761,7 @@
     <value>方位角截面角度必须是0-180之间的数值</value>
   </data>
   <data name="MsgInvalidPolarSection" xml:space="preserve">
-    <value>极角截面角度必须是0-80之间的数值</value>
+    <value>请输入 0° 到 {0}° 之间的极角截面角度。</value>
   </data>
   <data name="GroupBoxSamplingSettings" xml:space="preserve">
     <value>采样设置</value>

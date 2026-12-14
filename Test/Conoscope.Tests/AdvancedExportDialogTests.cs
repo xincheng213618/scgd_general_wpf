@@ -8,6 +8,66 @@ namespace Conoscope.Tests;
 public sealed class AdvancedExportDialogTests
 {
     [Fact]
+    public Task ModelAndCountsInThePreviewMatchTheJobsIncludingNearEndpointSteps() => ConoscopeSta.Run(() =>
+    {
+        var saved = new AdvancedExportSettings
+        {
+            ExportAzimuth = false, ExportPolar = true, FilePrefix = "VA", Channels = [ExportChannel.Y],
+            EnableCrossSection = true, CrossSectionType = CrossSectionType.Azimuth, RadialStep = 39.999
+        };
+        AdvancedExportDialog dialog = new(saved);
+        try
+        {
+            dialog.SetSource(new("VA60", new(120, 120), 60, 2));
+            Assert.Contains("VA_Polar_Y_VA60_", dialog.tbExportSummary.Text);
+            Assert.Equal("0–60°", dialog.tbPolarSectionRange.Text);
+            Assert.Equal(2, dialog.Plan!.FileCount);
+            Assert.Equal(61 * 361 + 4, dialog.Plan.SampleCount);
+            dialog.chkExportPolar.IsChecked = false;
+            Assert.False(dialog.txtAzimuthStep.IsEnabled);
+            Assert.True(dialog.txtRadialStep.IsEnabled);
+            Assert.Equal(4, dialog.Plan!.SampleCount);
+            dialog.txtRadialStep.Text = "0.09";
+            Assert.Null(dialog.Plan);
+            Assert.False(dialog.btnExport.IsEnabled);
+            dialog.txtRadialStep.Text = "0.1";
+            Assert.Equal(1201, dialog.Plan!.SampleCount);
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Fact]
+    public Task PolarSectionCannotExceedTheSelectedFieldAndItsNameIncludesTheActualAngle() => ConoscopeSta.Run(() =>
+    {
+        var saved = new AdvancedExportSettings
+        {
+            ExportAzimuth = false, ExportPolar = false, EnableCrossSection = true,
+            CrossSectionType = CrossSectionType.Polar, CrossSectionPolarAngle = 75.25, FilePrefix = "Test"
+        };
+        AdvancedExportDialog dialog = new(saved) { ExportMaxAngle = 60 };
+        try
+        {
+            Assert.False(dialog.btnExport.IsEnabled);
+            Assert.Equal("75.25", dialog.txtCrossSectionPolarAngle.Text);
+            Assert.Contains("60", dialog.tbExportSummary.Text);
+            dialog.ExportMaxAngle = 80;
+            Assert.True(dialog.btnExport.IsEnabled);
+            Assert.Contains("Test_CrossSection_Polar_75.25deg_Y_", dialog.tbExportSummary.Text);
+            dialog.txtCrossSectionPolarAngle.Text = "NaN";
+            Assert.False(dialog.btnExport.IsEnabled);
+            dialog.txtCrossSectionPolarAngle.Text = "80";
+            Assert.True(dialog.btnExport.IsEnabled);
+            dialog.txtCrossSectionPolarAngle.Text = "85";
+            Assert.False(dialog.btnExport.IsEnabled);
+            dialog.ExportMaxAngle = 90;
+            Assert.True(dialog.btnExport.IsEnabled);
+            Assert.Contains("Test_CrossSection_Polar_85deg_Y_", dialog.tbExportSummary.Text);
+            Assert.Equal(75.25, saved.CrossSectionPolarAngle);
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Fact]
     public Task RestoredChannelsFollowExportOrderWithoutChangingSavedSettings() => ConoscopeSta.Run(() =>
     {
         ExportChannel[] saved = [ExportChannel.Contrast, ExportChannel.CieU, ExportChannel.Y, ExportChannel.Y];

@@ -629,7 +629,7 @@
     <value>方位角截面角度必須是0-180之間的數值</value>
   </data>
   <data name="MsgInvalidPolarSection" xml:space="preserve">
-    <value>極角截面角度必須是0-80之間的數值</value>
+    <value>請輸入 0° 到 {0}° 之間的極角截面角度。</value>
   </data>
   <data name="GroupBoxSamplingSettings" xml:space="preserve">
     <value>採樣設定</value>

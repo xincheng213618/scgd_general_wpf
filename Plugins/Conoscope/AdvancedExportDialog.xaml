@@ -178,7 +178,7 @@
                                              Checked="ExportOption_Changed"/>
                                 <TextBox x:Name="txtCrossSectionPolarAngle" Grid.Row="1" Grid.Column="1" MinHeight="27"
                                          automation:AutomationProperties.Name="{x:Static properties:Resources.LabelPolarDegLabel}"/>
-                                <TextBlock Grid.Row="1" Grid.Column="2" Text="0–80°" Foreground="Gray" VerticalAlignment="Center" Margin="7,0,0,0"/>
+                                <TextBlock x:Name="tbPolarSectionRange" Grid.Row="1" Grid.Column="2" Foreground="Gray" VerticalAlignment="Center" Margin="7,0,0,0"/>
                             </Grid>
                             <TextBlock Text="{x:Static properties:Resources.HintSectionExport}" Margin="0,8,0,0" FontSize="11" Foreground="Gray" TextWrapping="Wrap"/>
                         </StackPanel>

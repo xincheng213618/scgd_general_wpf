@@ -27,6 +27,7 @@ using Conoscope.Processing.Preprocess;
 using Conoscope.Presentation.Formatters;
 using System.Windows.Threading;
 using Conoscope.ApplicationServices.Analysis;
+using Conoscope.ApplicationServices.Export;
 using Conoscope.ApplicationServices.FocusPoints;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
@@ -2455,19 +2456,18 @@ namespace Conoscope
                 }
 
                 ConoscopeConfig config = ConoscopeManager.Instance.Config;
-                AdvancedExportDialog dialog = new AdvancedExportDialog(config.AdvancedExport, config.ExportDecimalPlaces) { Owner = Window.GetWindow(this), ExportMaxAngle = MaxAngle };
-                if (dialog.ShowDialog() == true)
+                AdvancedExportDialog dialog = new(config.AdvancedExport, config.ExportDecimalPlaces) { Owner = Window.GetWindow(this) };
+                dialog.SetSource(GetSourceGeometry());
+                if (dialog.ShowDialog() != true || dialog.Plan is not { } plan) return;
+
+                SaveAdvancedExportSettings(dialog.Settings);
+                if (!plan.Channels.All(EnsureExportChannelReady)) return;
+                using System.Windows.Forms.FolderBrowserDialog folderDialog = new()
                 {
-                    AdvancedExportSettings settings = dialog.Settings;
-                    SaveAdvancedExportSettings(settings);
-
-                    if (!settings.Channels.All(EnsureExportChannelReady))
-                    {
-                        return;
-                    }
-
-                    await PerformAdvancedExportAsync(settings);
-                }
+                    Description = Properties.Resources.MsgSelectExportFolder, ShowNewFolderButton = true
+                };
+                if (folderDialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || !plan.Channels.All(EnsureExportChannelReady)) return;
+                await RunExportJobsAsync(plan.CreateJobs(folderDialog.SelectedPath, DateTime.Now));
             }
             catch (Exception ex)
             {
@@ -2489,45 +2489,6 @@ namespace Conoscope
             {
                 log.Warn($"保存高级导出配置失败: {ex.Message}");
             }
-        }
-
-        private async Task PerformAdvancedExportAsync(AdvancedExportSettings settings)
-        {
-            using System.Windows.Forms.FolderBrowserDialog folderDialog = new()
-            {
-                Description = Properties.Resources.MsgSelectExportFolder, ShowNewFolderButton = true
-            };
-            if (folderDialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || !settings.Channels.All(EnsureExportChannelReady)) return;
-            string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
-            string model = ConoscopeConfig.CurrentModel.ToString();
-            List<ConoscopeExportJob> jobs = new();
-            foreach (ExportChannel channel in settings.Channels)
-            {
-                if (settings.ExportAzimuth)
-                    jobs.Add(new(Path.Combine(folderDialog.SelectedPath, $"{settings.FilePrefix}_Azimuth_{channel}_{timestamp}.csv"),
-                        (path, context) => ConoscopeExportService.ExportAzimuthWithStep(path, channel, context, settings.AzimuthStep, settings.RadialStep, settings.DecimalPlaces)));
-                if (settings.ExportPolar)
-                    jobs.Add(new(Path.Combine(folderDialog.SelectedPath, $"{settings.FilePrefix}_Polar_{channel}_{model}_{timestamp}.csv"),
-                        (path, context) => ConoscopeExportService.ExportPolarWithStep(path, channel, context, settings.PolarStep, settings.CircumferentialStep, settings.DecimalPlaces)));
-                if (settings.EnableCrossSection)
-                {
-                    bool azimuth = settings.CrossSectionType == CrossSectionType.Azimuth;
-                    string sectionType = azimuth ? "Azimuth" : "Polar";
-                    ConoscopeCrossSectionExportOptions options = new()
-                    {
-                        StepDegrees = azimuth ? settings.RadialStep : settings.CircumferentialStep,
-                        IncludeMetadata = true, DecimalPlaces = settings.DecimalPlaces
-                    };
-                    string angle = settings.CrossSectionAngle.ToString(CultureInfo.InvariantCulture);
-                    jobs.Add(new(Path.Combine(folderDialog.SelectedPath, $"{settings.FilePrefix}_CrossSection_{sectionType}_{angle}deg_{channel}_{timestamp}.csv"),
-                        (path, context) =>
-                        {
-                            if (azimuth) ConoscopeExportService.ExportAzimuthCrossSection(path, channel, context, settings.CrossSectionAngle, options);
-                            else ConoscopeExportService.ExportPolarCrossSection(path, channel, context, settings.CrossSectionAngle, options);
-                        }));
-                }
-            }
-            await RunExportJobsAsync(jobs);
         }
 
         private void btnExportCurrentReference_Click(object sender, RoutedEventArgs e)
