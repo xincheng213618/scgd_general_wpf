@@ -86,6 +86,7 @@
 <p>选择轮廓模式时，可接入取图、图像或发光区节点。上游为 <code>FindLightArea</code> / <code>CurvedBoundary</code> 时直接使用主记录中的实测轮廓、中心截线端点和源图标识，记为 <code>Localization.UsedUpstreamContour=true</code>。接入图像或旧发光区结果时，优先复用匹配源图记录的内存帧，其次读取对应图像文件，再定位轮廓。</p>
 <p>若提示“IN 曲边发光区结果没有可用轮廓”，请检查上游主记录的 <code>Boundary</code> 和外接四边形。中心、轮廓点和截线端点均须有完整的 X、Y 坐标。水平、垂直端点应分处中心两侧，对角端点按左上、右上、右下、左下排列。坐标可以为零。缺失坐标或端点方向错误时，本次计算失败，请从原图重新定位。</p>
 <h2 id="imageview-使用和绘制" tabindex="-1">ImageView 使用和绘制 <a class="header-anchor" href="#imageview-使用和绘制" aria-label="Permalink to &quot;ImageView 使用和绘制&quot;">&ZeroWidthSpace;</a></h2>
+<p>算法分析台运行 FOV 后，可点“导出 CSV”保存七项角度，单位为度。前三项 <code>HorizontalFieldOfViewAngle</code>、<code>VerticalFieldOfViewAngle</code>、<code>DiagonalFieldOfViewAngle</code> 分别是中心横向、中心纵向和对角平均值。辅助项 <code>H_Fov</code>、<code>V_FOV</code> 在四角模式下取对应两边角度的均值，在轮廓模式下取整个轮廓的横纵包络对应角度。<code>LB-RT</code>、<code>LT-RB</code> 分别为左下到右上、左上到右下的斜向视场角。导出使用本次独立测量值，未套用客户配方。</p>
 <p>打开图像，在图像右键选择 <strong>分析测量 → 视场与畸变 → 视场角测量（FOV）...</strong>；矩形区域右键直接选择同名命令。矩形入口将选择框作为搜索区域；整图入口搜索完整图像。独立入口自行定位并直接计算，ImageView 绘制本次几何边界：</p>
 <ul>
 <li>LT、RT、RB、LB 四角标签及蓝色四边形；</li>
