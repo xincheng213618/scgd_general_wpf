@@ -1096,7 +1096,7 @@ namespace ColorVision.Update
                     restartApplication: restartApplication,
                     scanProtectionId: scanProtectionId,
                     installed: installed);
-                File.WriteAllText(batchFilePath, batchContent);
+                ExternalUpdateBatchScript.Write(batchFilePath, batchContent);
 
                 // 设置批处理文件的启动信息
                 ProcessStartInfo startInfo = new()
@@ -1212,9 +1212,7 @@ namespace ColorVision.Update
             InstalledUpdateHistory? installed = null)
         {
             string executablePath = Path.Combine(programDirectory, executableName);
-            StringBuilder sb = new();
-            sb.AppendLine("@echo off");
-            sb.AppendLine("setlocal DisableDelayedExpansion");
+            StringBuilder sb = ExternalUpdateBatchScript.Create();
             sb.AppendLine("title ColorVision Incremental Updater");
             sb.AppendLine($"set \"STAGE={EscapeForBatchValue(stageDirectory)}\"");
             sb.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(cleanupDirectory)}\"");

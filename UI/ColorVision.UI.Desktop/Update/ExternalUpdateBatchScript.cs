@@ -5,6 +5,14 @@ namespace ColorVision.Update
 {
     public static class ExternalUpdateBatchScript
     {
+        // The first lines must stay ASCII. cmd reads each subsequent command using the selected code page.
+        public static StringBuilder Create() => new StringBuilder()
+            .AppendLine("@echo off")
+            .AppendLine("chcp 65001 >nul || exit /b 1")
+            .AppendLine("setlocal DisableDelayedExpansion");
+
+        public static void Write(string path, string script) => File.WriteAllText(path, script, new UTF8Encoding(false, true));
+
         public static void AppendSessionVariables(StringBuilder builder, int originalProcessId, ExitUpdateHandoffState handoffState)
         {
             builder.AppendLine($"set \"ORIGINAL_PID={originalProcessId}\"");

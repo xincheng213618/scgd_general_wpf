@@ -478,7 +478,7 @@ namespace ColorVision.UI.Plugins
                 string batchPath = Path.Combine(restoreRoot, "update.bat");
                 File.WriteAllText(batchPath, string.Empty);
                 handoffState = ExitUpdateHandoff.Prepare(location.ProgramDirectory, restoreRoot);
-                File.WriteAllText(
+                ExternalUpdateBatchScript.Write(
                     batchPath,
                     CreateRestoreBatch(
                         batchPath,
@@ -487,8 +487,7 @@ namespace ColorVision.UI.Plugins
                         location.ProgramDirectory,
                         executableName,
                         Environment.ProcessId,
-                        handoffState),
-                    Encoding.GetEncoding(936));
+                        handoffState));
 
                 ProcessStartInfo startInfo = new()
                 {
@@ -545,9 +544,7 @@ namespace ColorVision.UI.Plugins
                 pluginsDirectory,
                 $".ColorVisionRecovery-{Guid.NewGuid():N}");
 
-            StringBuilder builder = new();
-            builder.AppendLine("@echo off");
-            builder.AppendLine("setlocal DisableDelayedExpansion");
+            StringBuilder builder = ExternalUpdateBatchScript.Create();
             builder.AppendLine("title ColorVision Plugin Recovery");
             builder.AppendLine($"set \"EXEPATH={EscapeForBatchValue(Path.Combine(programDirectory, executableName))}\"");
             builder.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(Path.GetDirectoryName(batchFilePath)!)}\"");

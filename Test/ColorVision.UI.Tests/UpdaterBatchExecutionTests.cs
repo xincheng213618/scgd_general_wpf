@@ -21,12 +21,31 @@ namespace ColorVision.UI.Tests
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         }
 
+        [Theory]
+        [InlineData(936)]
+        [InlineData(65001)]
+        public async Task SharedBatchWriterHandlesUnicodeRegardlessOfInitialCodePage(int codePage)
+        {
+            const string marker = "更新验证 Ω 한글.txt";
+            File.WriteAllText(Path.Combine(_rootDirectory, marker), "ok");
+            string batch = Path.Combine(_rootDirectory, "probe.bat");
+            ExternalUpdateBatchScript.Write(batch, ExternalUpdateBatchScript.Create()
+                .AppendLine($"if exist \"{marker}\" exit /b 0")
+                .AppendLine("exit /b 1").ToString());
+            Assert.False(File.ReadAllBytes(batch).AsSpan().StartsWith(Encoding.UTF8.Preamble));
+            string driver = Path.Combine(_rootDirectory, "driver.bat");
+            File.WriteAllText(driver, $"@chcp {codePage} >nul || exit /b 2\r\n@probe.bat\r\n");
+
+            BatchResult result = await RunBatchAsync(driver, workingDirectory: _rootDirectory);
+            Assert.True(result.ExitCode == 0, result.ToString());
+        }
+
         [Fact]
         public async Task ApplicationBatchCopiesFilesAndCleansSpecialCharacterStageDirectory()
         {
             string tempRoot = Path.Combine(_rootDirectory, "Application Update Root %CACHE%!");
             string stageDirectory = Path.Combine(tempRoot, "ColorVision");
-            string targetDirectory = Path.Combine(_rootDirectory, "Application Target %PATH%! & ^");
+            string targetDirectory = Path.Combine(_rootDirectory, "应用目录 Ω %PATH%! & ^");
             Directory.CreateDirectory(stageDirectory);
             Directory.CreateDirectory(Path.Combine(tempRoot, "Packages"));
             Directory.CreateDirectory(targetDirectory);
@@ -265,7 +284,7 @@ namespace ColorVision.UI.Tests
             string tempRoot = Path.Combine(_rootDirectory, "Plugin Stage");
             string stageRoot = Path.Combine(tempRoot, "ColorVision");
             string stagedPluginDirectory = Path.Combine(stageRoot, "Plugins", "third.party");
-            string targetDirectory = Path.Combine(_rootDirectory, "Plugin Target %PATH%! & ^");
+            string targetDirectory = Path.Combine(_rootDirectory, "插件目标 Ω %PATH%! & ^");
             Directory.CreateDirectory(stagedPluginDirectory);
             Directory.CreateDirectory(targetDirectory);
             File.WriteAllText(Path.Combine(stagedPluginDirectory, "payload.txt"), "plugin");
@@ -276,7 +295,7 @@ namespace ColorVision.UI.Tests
             ExitUpdateHandoffState handoffState = ExitUpdateHandoff.Prepare(targetDirectory, tempRoot, Path.Combine(_rootDirectory, "PluginState"));
             PluginUpdater.GenerateBatchFile(batchPath, targetDirectory, executableName, int.MaxValue, handoffState,
                 manifestPluginIds: [], restartArguments: null, legacyStageDirectory: Path.Combine(stageRoot, "Plugins"));
-            ShortenBatchWaits(batchPath, Encoding.GetEncoding(936));
+            ShortenBatchFileWaits(batchPath);
 
             BatchResult result = await RunBatchAsync(batchPath, workingDirectory: tempRoot);
 
@@ -318,7 +337,7 @@ namespace ColorVision.UI.Tests
                 restartArguments: null,
                 manifestPluginIds: ["third.party"],
                 legacyStageDirectory: null);
-            ShortenBatchWaits(batchPath, Encoding.GetEncoding(936));
+            ShortenBatchFileWaits(batchPath);
 
             BatchResult result = await RunBatchAsync(batchPath, workingDirectory: tempRoot);
 
@@ -357,7 +376,7 @@ namespace ColorVision.UI.Tests
                 restartArguments: null,
                 manifestPluginIds: Array.Empty<string>(),
                 legacyStageDirectory: legacyStage);
-            ShortenBatchWaits(batchPath, Encoding.GetEncoding(936));
+            ShortenBatchFileWaits(batchPath);
 
             BatchResult result = await RunBatchAsync(batchPath, workingDirectory: tempRoot);
 
@@ -589,10 +608,10 @@ namespace ColorVision.UI.Tests
             .Replace("ping -n 2 127.0.0.1", "ping -n 1 127.0.0.1", StringComparison.Ordinal)
             .Replace("call :schedule_cleanup", "if exist \"%UPDATE_LOG%\" type \"%UPDATE_LOG%\"" + Environment.NewLine + "call :schedule_cleanup", StringComparison.Ordinal);
 
-        private static void ShortenBatchWaits(string batchPath, Encoding encoding)
+        private static void ShortenBatchFileWaits(string batchPath)
         {
-            string batch = File.ReadAllText(batchPath, encoding);
-            File.WriteAllText(batchPath, ShortenBatchWaits(batch), encoding);
+            string batch = File.ReadAllText(batchPath);
+            ExternalUpdateBatchScript.Write(batchPath, ShortenBatchWaits(batch));
         }
 
         private static string CreateProbeExecutable(string directory)

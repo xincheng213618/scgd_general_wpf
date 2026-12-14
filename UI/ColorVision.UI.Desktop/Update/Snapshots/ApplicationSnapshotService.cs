@@ -557,10 +557,7 @@ namespace ColorVision.Update
             string batchPath = Path.Combine(stageDirectory, "update.bat");
             File.WriteAllText(batchPath, string.Empty);
             ExitUpdateHandoffState handoffState = ExitUpdateHandoff.Prepare(programDirectory, stageDirectory);
-            File.WriteAllText(
-                batchPath,
-                CreateRestoreBatch(stageDirectory, programDirectory, executableName, Environment.ProcessId, handoffState),
-                Encoding.UTF8);
+            ExternalUpdateBatchScript.Write(batchPath, CreateRestoreBatch(stageDirectory, programDirectory, executableName, Environment.ProcessId, handoffState));
 
             ProcessStartInfo startInfo = new()
             {
@@ -596,9 +593,7 @@ namespace ColorVision.Update
             ExitUpdateHandoffState handoffState)
         {
             string executablePath = Path.Combine(programDirectory, executableName);
-            StringBuilder sb = new();
-            sb.AppendLine("@echo off");
-            sb.AppendLine("setlocal DisableDelayedExpansion");
+            StringBuilder sb = ExternalUpdateBatchScript.Create();
             sb.AppendLine("title ColorVision Snapshot Restore");
             sb.AppendLine($"set \"STAGE={EscapeForBatchValue(stageDirectory)}\"");
             sb.AppendLine($"set \"TARGET={EscapeForBatchValue(programDirectory)}\"");

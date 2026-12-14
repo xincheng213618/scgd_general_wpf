@@ -42,7 +42,7 @@ namespace ColorVision.UI.Tests
                 ExitUpdateHandoff.Clear(handoffState);
             }
 
-            string batch = File.ReadAllText(batchFilePath, Encoding.GetEncoding(936));
+            string batch = File.ReadAllText(batchFilePath);
 
             Assert.Contains("robocopy \"%STAGE%\" \"%LEGACY_TARGET%\" *.* /E ", batch, StringComparison.Ordinal);
             Assert.Contains("setlocal DisableDelayedExpansion", batch, StringComparison.Ordinal);
@@ -88,7 +88,7 @@ namespace ColorVision.UI.Tests
                 ExitUpdateHandoff.Clear(handoffState);
             }
 
-            string batch = File.ReadAllText(batchFilePath, Encoding.GetEncoding(936));
+            string batch = File.ReadAllText(batchFilePath);
             Assert.Contains("Preparing 1 manifest plugin directory replacement(s).", batch, StringComparison.Ordinal);
             Assert.Contains("\\Plugins\\.ColorVisionUpdate-", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("move /y \"%PLUGIN_TARGET_0%\" \"%PLUGIN_ROLLBACK_0%\"", batch, StringComparison.OrdinalIgnoreCase);
@@ -122,7 +122,7 @@ namespace ColorVision.UI.Tests
                 ExitUpdateHandoff.Clear(handoffState);
             }
 
-            string batch = File.ReadAllText(batchFilePath, Encoding.GetEncoding(936));
+            string batch = File.ReadAllText(batchFilePath);
             Assert.Contains("taskkill /f /pid \"%ORIGINAL_PID%\"", batch, StringComparison.Ordinal);
             Assert.DoesNotContain("taskkill /f /im", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains(ExitUpdateHandoff.LaunchTokenEnvironmentVariable, batch, StringComparison.Ordinal);

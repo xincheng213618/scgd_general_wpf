@@ -770,9 +770,7 @@ namespace ColorVision.UI.Plugins
 
             var escapedExePath = EscapeForBatchValue(Path.Combine(baseDir, exeName));
 
-            var sb = new StringBuilder();
-            sb.AppendLine("@echo off");
-            sb.AppendLine("setlocal DisableDelayedExpansion");
+            StringBuilder sb = ExternalUpdateBatchScript.Create();
             sb.AppendLine("title ColorVision Updater");
             sb.AppendLine($"set \"EXEPATH={escapedExePath}\"");
             sb.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(Path.GetDirectoryName(batchFilePath)!)}\"");
@@ -855,7 +853,7 @@ namespace ColorVision.UI.Plugins
 
             ExternalUpdateBatchScript.AppendWaitForOriginalProcess(sb);
 
-            File.WriteAllText(batchFilePath, sb.ToString(), Encoding.GetEncoding(936));
+            ExternalUpdateBatchScript.Write(batchFilePath, sb.ToString());
         }
 
         internal static void GenerateDeleteBatchFile(
@@ -888,9 +886,7 @@ namespace ColorVision.UI.Plugins
                 EnsureExistingDirectoryIsNotReparsePoint(targetPluginDirectory, "Plugin deletion target");
             }
 
-            StringBuilder builder = new();
-            builder.AppendLine("@echo off");
-            builder.AppendLine("setlocal DisableDelayedExpansion");
+            StringBuilder builder = ExternalUpdateBatchScript.Create();
             builder.AppendLine($"set \"EXEPATH={EscapeForBatchValue(executablePath)}\"");
             builder.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(Path.GetDirectoryName(batchFilePath)!)}\"");
             ExternalUpdateBatchScript.AppendSessionVariables(builder, originalProcessId, handoffState);
@@ -926,7 +922,7 @@ namespace ColorVision.UI.Plugins
             builder.AppendLine("exit /b 0");
             builder.AppendLine();
             ExternalUpdateBatchScript.AppendWaitForOriginalProcess(builder);
-            File.WriteAllText(batchFilePath, builder.ToString(), Encoding.GetEncoding(936));
+            ExternalUpdateBatchScript.Write(batchFilePath, builder.ToString());
         }
     }
 }
