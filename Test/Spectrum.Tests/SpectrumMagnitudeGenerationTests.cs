@@ -51,6 +51,16 @@ public sealed class SpectrumMagnitudeGenerationTests
         string engineOutput = engineCorrection.CorrectedFile.SaveNew(files.Output + ".engine.dat");
         Assert.Equal(negativeCoefficient * 2, EngineMagnitudeCalibrationFile.Load(engineOutput).Coefficients[signedIndex]);
         Assert.Null(DeviceSpectrum.ValidateCorrectionMagnitudeFile(engineOutput));
+        Assert.Equal(File.ReadAllBytes(pluginOutput), File.ReadAllBytes(engineOutput));
+
+        string copy = SpectrumMagnitudeFile.Load(engineOutput).SaveNew(files.Output + ".copy.dat", out string sha256);
+        byte[] bytes = File.ReadAllBytes(engineOutput);
+        Assert.Equal(bytes, File.ReadAllBytes(copy));
+        Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), sha256);
+        Assert.Throws<IOException>(() => pluginCorrected.SaveNew(copy));
+        Assert.Throws<IOException>(() => engineSource.SaveNew(copy));
+        Assert.Equal(bytes, File.ReadAllBytes(copy));
+        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(copy)!, "*.tmp"));
 
         void AssertCoefficient(int index, double expected)
         {
@@ -160,6 +170,20 @@ public sealed class SpectrumMagnitudeGenerationTests
 
         void Generate() => MagnitudeCalibrationGenerator.Generate(1, [], [10, 20],
             files.Reference, files.Wavelength, files.Output, default);
+    }
+
+    [Fact]
+    public void SharedWriter_InvalidOrCancelledGenerationCannotReplaceAnExistingFile()
+    {
+        using var files = new CalibrationFiles();
+        File.WriteAllText(files.Output, "keep");
+        Assert.Throws<InvalidDataException>(() => SpectrumMagnitudeFile.SaveGenerated(files.Output, 1, [381, 380], [1, 2], default));
+        Assert.Throws<InvalidDataException>(() => SpectrumMagnitudeFile.SaveGenerated(files.Output, 1, [380, 381], [1, double.NaN], default));
+        Assert.Throws<InvalidDataException>(() => SpectrumMagnitudeFile.SaveGenerated(files.Output, 1, [380, 381], [1], default));
+        Assert.Throws<InvalidDataException>(() => SpectrumMagnitudeFile.SaveGenerated(files.Output, 0, [380, 381], [1, 2], default));
+        Assert.Throws<OperationCanceledException>(() => SpectrumMagnitudeFile.SaveGenerated(files.Output, 1, [380, 381], [1, 2], new(true)));
+        Assert.Equal("keep", File.ReadAllText(files.Output));
+        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(files.Output)!, "*.tmp"));
     }
 
     private sealed class CalibrationFiles : IDisposable

@@ -1,5 +1,6 @@
 #pragma warning disable CA1707, CA1861
 using ColorVision.Engine.Services.Devices.Spectrum.Correction;
+using cvColorVision;
 using System.IO;
 
 namespace Spectrum.Tests;
@@ -80,10 +81,21 @@ public class SpectrumMagnitudeCorrectorTests
     [InlineData(double.NegativeInfinity)]
     public void MagnitudeFile_LoadRejectsNonfiniteCoefficient(double coefficient)
     {
-        Assert.Throws<InvalidDataException>(() => LoadGeneratedMagnitude(
-            4.5f,
-            [380d, 381d],
-            [1d, coefficient]));
+        string path = CreateTemporaryPath();
+        try
+        {
+            SpectrumMagnitudeFile.SaveGenerated(path, 4.5f, [380d, 381d], [1d, 2d], default);
+            using (var writer = new BinaryWriter(File.OpenWrite(path)))
+            {
+                writer.BaseStream.Seek(-sizeof(double), SeekOrigin.End);
+                writer.Write(coefficient);
+            }
+            Assert.Throws<InvalidDataException>(() => MagnitudeCalibrationFile.Load(path));
+        }
+        finally
+        {
+            DeleteTemporaryFile(path);
+        }
     }
 
     [Fact]
@@ -315,7 +327,7 @@ public class SpectrumMagnitudeCorrectorTests
         string path = CreateTemporaryPath();
         try
         {
-            global::Spectrum.Calibration.Correction.MagnitudeCalibrationFile.SaveGenerated(
+            SpectrumMagnitudeFile.SaveGenerated(
                 path, exposureTime, wavelengths, coefficients, CancellationToken.None);
             return MagnitudeCalibrationFile.Load(path);
         }

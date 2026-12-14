@@ -106,46 +106,20 @@ namespace cvColorVision
             try
             {
                 using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                long fileLength = stream.Length;
-                const int headerSize = sizeof(ulong) + sizeof(float) + sizeof(int) + sizeof(ulong);
-                if (fileLength < headerSize)
-                {
-                    result.Message = $"文件太小 ({fileLength} bytes)，格式不正确";
-                    return result;
-                }
-
                 using var reader = new BinaryReader(stream);
-                ulong dataLength = reader.ReadUInt64();
-                if (dataLength < sizeof(ulong) || dataLength != (ulong)fileLength)
-                {
-                    result.Message = $"文件头DataLength={dataLength}，文件大小={fileLength}，格式不匹配";
-                    return result;
-                }
-
-                float magExpTime = reader.ReadSingle();
-                int lvCoefficient = reader.ReadInt32();
-                ulong count = reader.ReadUInt64();
-                if (count > int.MaxValue)
-                {
-                    result.Message = $"标定数据点数量过大: {count}";
-                    return result;
-                }
-
-                long expectedDataBytes = (long)count * 2 * sizeof(double);
-                long remainingBytes = fileLength - headerSize;
-                if (remainingBytes != expectedDataBytes)
-                {
-                    result.Message = $"标定数据长度不匹配，{count} 个标定点应为 {expectedDataBytes} bytes，实际为 {remainingBytes} bytes";
-                    return result;
-                }
+                var (magExpTime, lvCoefficient, count) = SpectrumMagnitudeFile.ReadHeader(reader);
 
                 result.IsValid = true;
-                result.DataCount = (int)count;
+                result.DataCount = count;
                 result.MagExpTime = magExpTime;
                 result.LvCoefficient = lvCoefficient;
                 result.Message = $"有效: {count} 个标定数据点, 积分时间={magExpTime}ms, Lv系数={lvCoefficient}";
                 if (logSuccess)
                     log.Info($"Maguide file validated: {filePath}, {count} points, ExpTime={magExpTime}, LvCoffe={lvCoefficient}");
+            }
+            catch (InvalidDataException ex)
+            {
+                result.Message = ex.Message;
             }
             catch (Exception ex)
             {

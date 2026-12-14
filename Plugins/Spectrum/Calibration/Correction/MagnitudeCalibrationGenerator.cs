@@ -1,4 +1,5 @@
 using System.Globalization;
+using cvColorVision;
 using System.IO;
 
 namespace Spectrum.Calibration.Correction;
@@ -41,7 +42,7 @@ internal static class MagnitudeCalibrationGenerator
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        MagnitudeCalibrationFile.SaveGenerated(outputPath, integrationTime, outputWavelengths, coefficients, cancellationToken);
+        SpectrumMagnitudeFile.SaveGenerated(outputPath, integrationTime, outputWavelengths, coefficients, cancellationToken);
     }
 
     private static double[] ReadWavelengths(string path, int sampleCount)
