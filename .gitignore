@@ -419,6 +419,9 @@ dist/
 build/
 
 # Repository-local generated and personal artifacts
+/ColorVision/Assets/InstallTool/Everything-*.exe
+/ColorVision/Assets/InstallTool/winrar-*.exe
+/ColorVision/Assets/Tool/sscom*.exe
 /_codeql_detected_source_root
 /.claude/settings.local.json
 /Test/opencv_helper_test/out.png

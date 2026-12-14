@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 try:
     from .backend_client import upload_file_to_folder
     from .desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
-    from .native_runtime_integrity import ensure_native_runtime_integrity, validate_native_archive
+    from .native_runtime_integrity import ensure_desktop_tools, ensure_native_runtime_integrity, validate_native_archive
     from .optional_camera_runtimes import optional_camera_runtime_output_paths
     from .operations_watchdog_runtime import (
         REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS,
@@ -20,7 +20,7 @@ try:
 except ImportError:
     from backend_client import upload_file_to_folder
     from desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
-    from native_runtime_integrity import ensure_native_runtime_integrity, validate_native_archive
+    from native_runtime_integrity import ensure_desktop_tools, ensure_native_runtime_integrity, validate_native_archive
     from optional_camera_runtimes import optional_camera_runtime_output_paths
     from operations_watchdog_runtime import (
         REQUIRED_OPERATIONS_WATCHDOG_RUNTIME_PATHS,
@@ -325,10 +325,11 @@ def find_incremental_baseline(directory, version):
     return min(baseline_candidates, key=lambda item: item[0])[1]
 
 
-def build_update_packages(version: str) -> tuple[Path, Path | None]:
+def build_update_packages(version: str, *, backend_url: str | None = None) -> tuple[Path, Path | None]:
     validate_service_host_runtime(new_version_dir)
     validate_operations_watchdog_runtime(new_version_dir)
     native_hashes = ensure_native_runtime_integrity(base_path, new_version_dir)
+    native_hashes.update(ensure_desktop_tools(new_version_dir, backend_url=backend_url))
     print("打包版本: " + version)
 
     # 创建目录

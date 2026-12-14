@@ -71,12 +71,13 @@ class NativeRuntimeDeliveryTests(unittest.TestCase):
              mock.patch.object(build_update, "validate_service_host_runtime"), \
              mock.patch.object(build_update, "validate_operations_watchdog_runtime"), \
              mock.patch.object(build_update, "ensure_native_runtime_integrity", return_value={"native.dll": "hash"}), \
+             mock.patch.object(build_update, "ensure_desktop_tools", return_value={"tool.exe": "tool-hash"}), \
              mock.patch.object(build_update, "create_directory_if_not_exists"), \
              mock.patch.object(build_update, "find_incremental_baseline", return_value="base.zip"), \
              mock.patch.object(build_update, "make_incremental_zip", side_effect=ValueError("bad archive")) as pack, \
              mock.patch.object(build_update, "upload_file") as upload:
             self.assertEqual(build_update.main(), 1)
-        self.assertEqual(pack.call_args.kwargs["native_hashes"], {"native.dll": "hash"})
+        self.assertEqual(pack.call_args.kwargs["native_hashes"], {"native.dll": "hash", "tool.exe": "tool-hash"})
         upload.assert_not_called()
 
 
@@ -102,6 +103,7 @@ class ReleaseBaselineTests(unittest.TestCase):
                  mock.patch.object(build_update, "validate_service_host_runtime"), \
                  mock.patch.object(build_update, "validate_operations_watchdog_runtime"), \
                  mock.patch.object(build_update, "ensure_native_runtime_integrity", return_value={}), \
+                 mock.patch.object(build_update, "ensure_desktop_tools", return_value={}), \
                  mock.patch.object(build_update, "upload_file", return_value=True) as upload, \
                  mock.patch.object(verify_release, "read_version", side_effect=[first_version, next_version]), \
                  mock.patch.object(verify_release, "get_installer_path", return_value=installer), \

@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Iterable
 
 try:
-    from .desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
+    from .desktop_delivery_paths import DESKTOP_TOOLS, RETIRED_DESKTOP_OUTPUT_PATHS
     from .optional_camera_runtimes import optional_camera_runtime_output_paths
 except ImportError:
-    from desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
+    from desktop_delivery_paths import DESKTOP_TOOLS, RETIRED_DESKTOP_OUTPUT_PATHS
     from optional_camera_runtimes import optional_camera_runtime_output_paths
 
 
@@ -31,7 +31,7 @@ def normalize_relative_path(path: str | Path) -> str:
     return Path(str(path).replace("\\", "/")).as_posix()
 
 
-def collect_shared_files(root_dir: Path, *, excluded_files: Iterable[Path] = ()) -> list[str]:
+def collect_shared_files(root_dir: Path, *, excluded_files: Iterable[Path] = (), installed_only: bool = False) -> list[str]:
     root_dir = root_dir.resolve()
     resolved_excluded_files = {file_path.resolve() for file_path in excluded_files}
     excluded_paths = optional_camera_runtime_output_paths() | RETIRED_DESKTOP_OUTPUT_PATHS
@@ -58,6 +58,10 @@ def collect_shared_files(root_dir: Path, *, excluded_files: Iterable[Path] = ())
             ):
                 continue
             shared_files.append(normalize_relative_path(relative_path))
+    # The repository/SDK mirrors describe the packaged host even on CI machines without the tools.
+    # A published version must still have real runtime, archive and installer evidence.
+    if not installed_only and root_dir == DEFAULT_ROOT_DIR.resolve():
+        shared_files.extend(sorted(DESKTOP_TOOLS.keys() - set(shared_files)))
     return shared_files
 
 
@@ -76,7 +80,7 @@ def build_release_manifest(root_dir: Path, host_version: str, *, delivered_files
     if not root_dir.is_dir():
         raise FileNotFoundError(f"Host output directory not found: {root_dir}")
     delivered_set = {normalize_relative_path(path).casefold() for path in delivered_files}
-    shared_files = [path for path in collect_shared_files(root_dir) if path.casefold() in delivered_set]
+    shared_files = [path for path in collect_shared_files(root_dir, installed_only=True) if path.casefold() in delivered_set]
     if not shared_files:
         raise ValueError("Cannot publish an empty host shared-file manifest.")
     return {

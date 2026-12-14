@@ -2,7 +2,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from Scripts.desktop_delivery_paths import DESKTOP_TOOLS
 from Scripts.generate_shared_files import (
     build_release_manifest,
     check_manifest,
@@ -77,6 +79,14 @@ class SharedFilesGeneratorTests(unittest.TestCase):
         (native_folder / "qhyccd.dll").write_bytes(b"required")
 
         self.assertEqual(["runtimes/win-x64/native/qhyccd.dll"], collect_shared_files(self.root_dir))
+
+    def test_clean_ci_preserves_tool_paths_only_in_local_mirrors(self) -> None:
+        (self.root_dir / "Host.dll").write_bytes(b"host")
+        expected = {"Host.dll", *DESKTOP_TOOLS}
+        with mock.patch("Scripts.generate_shared_files.DEFAULT_ROOT_DIR", self.root_dir):
+            self.assertEqual(set(collect_shared_files(self.root_dir)), expected)
+            manifest = build_release_manifest(self.root_dir, "1.2.3.4", delivered_files=expected)
+            self.assertEqual(manifest["shared_files"], ["Host.dll"])
 
     def test_retired_desktop_files_are_not_host_shared_files(self) -> None:
         tools = self.root_dir / "Tools" / "Spectrum"

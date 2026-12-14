@@ -66,12 +66,26 @@ class InstallerRuntimeValidationTests(unittest.TestCase):
              mock.patch("Scripts.build.ensure_runtime_copy_integrity", return_value=True), \
              mock.patch("Scripts.build.ensure_native_runtime_integrity"), \
              mock.patch("Scripts.build.validate_installer_runtime_dlls", return_value=True), \
+             mock.patch("Scripts.build.ensure_desktop_tools", return_value={}), \
              mock.patch("Scripts.build.validate_basic_template_runtime"), \
              mock.patch("builtins.print") as report:
             self.assertFalse(rebuild_project(Path("msbuild"), self.root / "build.sln", Path("installer"), aip))
 
         self.assertEqual([call.args[0][0] for call in run.call_args_list], ["node", "msbuild"])
         report.assert_any_call(f"Installer delivery check failed: Advanced Installer does not include desktop help assets: {help_path}")
+
+    def test_missing_external_tool_mapping_stops_before_installer(self):
+        with mock.patch("Scripts.build.subprocess.run") as run, \
+             mock.patch("Scripts.build.ensure_runtime_copy_integrity", return_value=True), \
+             mock.patch("Scripts.build.ensure_native_runtime_integrity"), \
+             mock.patch("Scripts.build.validate_installer_runtime_dlls", return_value=True), \
+             mock.patch("Scripts.build.ensure_desktop_tools", return_value={"Assets/Tool/tool.exe": "hash"}), \
+             mock.patch("Scripts.build.collect_installer_shared_files", return_value=set()), \
+             mock.patch("builtins.print") as report:
+            aip = self._write_aip(REQUIRED_SERVICE_HOST_RUNTIME_PATHS)
+            self.assertFalse(rebuild_project(Path("msbuild"), self.root / "build.sln", Path("installer"), aip))
+        self.assertEqual([call.args[0][0] for call in run.call_args_list], ["node", "msbuild"])
+        report.assert_any_call("Installer delivery check failed: Advanced Installer does not include desktop tools: Assets/Tool/tool.exe")
 
     def test_installer_repairs_stale_help_even_when_file_is_mapped_and_same_size(self) -> None:
         relative = "Assets/Help/algorithms.example.md"

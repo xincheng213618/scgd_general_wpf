@@ -53,6 +53,12 @@ Scripts\release.bat
 
 主程序、ServiceHost 和 OperationsWatchdog 共用根目录 `Directory.Build.props` 的 `VersionPrefix`。增量包携带完整的 `ServiceHost/` 和 `OperationsWatchdog/`，支持 ZIP 部署后的首次安装，以及下一次增量更新对旧安装的修复。
 
+WinRAR、Everything 和 SSCOM 默认和 `ColorVision.aip` 一起存放在 `%USERPROFILE%\Documents\Advanced Installer\Projects\ColorVision`，可用环境变量 `COLORVISION_DESKTOP_TOOLS` 单独指定工具的绝对目录。普通编译只复制本机已有的工具，不联网补件。下载引擎的 `aria2c.exe` 仍由 UI.Desktop 提供。
+
+正式打包时，脚本只从所选 ColorVision 后台的「工具下载」补齐缺少的 EXE，分别使用 `/download/Tool/Everything/`、`/download/Tool/Winrar/` 和 `/download/Tool/SSCOM/`。后台地址沿用 `--upload-url`、`COLORVISION_UPLOAD_URL` 或默认配置。脚本按 `Scripts/desktop_delivery_paths.py` 校验下载大小和 SHA-256，验证通过后才保存到工具目录。离线打包可提前备齐三个文件。已有源文件的 SHA-256 不符时停止打包，保留原件。确认来源并移走不符的文件后，再次打包即可重新下载。更换版本时核对来源、签名、分发授权和安装路径。
+
+打包时修复输出副本，安装工程缺少同路径映射时停止。本地两份共享清单保留正式交付路径。安装包和全量 ZIP 仍使用 `Assets/InstallTool` 和 `Assets/Tool`，增量包只携带新增或内容有变化的工具。
+
 安装工程 `ColorVision.aip` 中，开始菜单和桌面的 ColorVision 快捷方式使用目标 `ColorVision.exe` 的默认图标。这样增量更新替换 EXE 后，快捷方式也能读取新版图标。给快捷方式指定自定义图标会让 Windows Installer 创建独立的图标副本；正式打包前 `build.py` 会检查这两项。安装包自身和“已安装的应用”列表仍使用各自的图标资源。
 
 `docs/_history/CHANGELOG.md` 保存既有旧版记录和已经结束的版本系列，仅供仓库内回顾。只在三段版本系列切换时合并上一系列，同系列的日常发布不修改历史文件。历史文件不作为主程序 changelog 上传；下划线目录会从公开文档构建中排除。

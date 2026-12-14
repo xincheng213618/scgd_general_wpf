@@ -32,9 +32,9 @@ try:
         validate_service_host_runtime,
     )
     from .generate_shared_files import build_release_manifest
-    from .native_runtime_integrity import ensure_native_runtime_integrity
+    from .native_runtime_integrity import ensure_desktop_tools, ensure_native_runtime_integrity
     from .build_update import FULL_RELEASE_ZIP_RE, build_update_packages, get_all_files, get_file_version
-    from .desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
+    from .desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS, installer_project_directory
     from .installer_shared_files import collect_installer_shared_files
     from .optional_camera_runtimes import OptionalCameraRuntime, load_optional_camera_runtimes, optional_camera_runtime_output_paths
     from .build_basic_templates import validate_runtime as validate_basic_template_runtime
@@ -64,9 +64,9 @@ except ImportError:
         validate_service_host_runtime,
     )
     from generate_shared_files import build_release_manifest
-    from native_runtime_integrity import ensure_native_runtime_integrity
+    from native_runtime_integrity import ensure_desktop_tools, ensure_native_runtime_integrity
     from build_update import FULL_RELEASE_ZIP_RE, build_update_packages, get_all_files, get_file_version
-    from desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS
+    from desktop_delivery_paths import RETIRED_DESKTOP_OUTPUT_PATHS, installer_project_directory
     from installer_shared_files import collect_installer_shared_files
     from optional_camera_runtimes import OptionalCameraRuntime, load_optional_camera_runtimes, optional_camera_runtime_output_paths
     from build_basic_templates import validate_runtime as validate_basic_template_runtime
@@ -377,7 +377,7 @@ def validate_cvraw_system_integration(aip_path: Path, runtime_directory: Path) -
         raise ValueError("Advanced Installer does not register the protected CVRAW handler DLL.")
 
 
-def rebuild_project(msbuild_path: Path, solution_path: Path, advanced_installer_path: Path, aip_path: Path) -> bool:
+def rebuild_project(msbuild_path: Path, solution_path: Path, advanced_installer_path: Path, aip_path: Path, *, backend_url: str | None = None) -> bool:
     try:
         print("Syncing offline algorithm help before MSBuild...", flush=True)
         subprocess.run(["node", "docs/.vitepress/scripts/algorithm-help.mjs", "generate"], cwd=solution_path.parent, check=True)
@@ -414,7 +414,11 @@ def rebuild_project(msbuild_path: Path, solution_path: Path, advanced_installer_
 
         try:
             validate_installer_shortcut_icons(aip_path)
+            desktop_tools = ensure_desktop_tools(runtime_directory, backend_url=backend_url)
             installed_files = collect_installer_shared_files(aip_path, runtime_directory)
+            missing_tools = desktop_tools.keys() - installed_files
+            if missing_tools:
+                raise ValueError("Advanced Installer does not include desktop tools: " + ", ".join(sorted(missing_tools)))
             validate_basic_template_runtime(runtime_directory, installed_files)
             ensure_installer_help_assets(solution_path.parent, runtime_directory, installed_files)
             validate_cvraw_system_integration(aip_path, runtime_directory)
@@ -596,9 +600,7 @@ def resolve_msbuild_path() -> Path:
 
 
 def build_projects(base_path: Path) -> dict[str, ProjectConfig]:
-    user_home = Path(os.environ.get("USERPROFILE") or os.path.expanduser("~"))
-    documents_dir = user_home / "Documents"
-    ai_project_dir = documents_dir / "Advanced Installer" / "Projects" / "ColorVision"
+    ai_project_dir = installer_project_directory()
 
     return {
         "ColorVision": ProjectConfig(
@@ -719,6 +721,7 @@ def main() -> int:
         project.solution_path,
         project.advanced_installer_path,
         project.aip_path,
+        backend_url=upload_url,
     ):
         return 1
 
@@ -756,7 +759,7 @@ def main() -> int:
             raise ReleaseVerificationError(f"Packaged version {latest_version} does not match VersionPrefix {expected_version}")
         print(f"[pre-publish] installer signature: {verify_signature(latest_file)}")
         camera_runtimes = load_optional_camera_runtimes()
-        full_zip, incremental_zip = build_update_packages(latest_version)
+        full_zip, incremental_zip = build_update_packages(latest_version, backend_url=upload_url)
     except (OSError, ValueError, ElementTree.ParseError, ReleaseVerificationError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         print(f"Release preparation failed: {exc}")
         return 1

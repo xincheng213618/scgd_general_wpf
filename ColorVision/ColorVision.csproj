@@ -87,19 +87,18 @@
     </Compile>
   </ItemGroup>
 
+  <!-- Optional for development and CI. Release packaging verifies all three external tools. -->
+  <PropertyGroup>
+    <COLORVISION_DESKTOP_TOOLS Condition="'$(COLORVISION_DESKTOP_TOOLS)' == '' and '$(USERPROFILE)' != ''">$(USERPROFILE)\Documents\Advanced Installer\Projects\ColorVision</COLORVISION_DESKTOP_TOOLS>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(COLORVISION_DESKTOP_TOOLS)' != ''">
+    <DesktopTool Include="$(COLORVISION_DESKTOP_TOOLS)\Everything-1.4.1.1032.x64-Setup.exe" Link="Assets\InstallTool\Everything-1.4.1.1032.x64-Setup.exe" />
+    <DesktopTool Include="$(COLORVISION_DESKTOP_TOOLS)\winrar-x64-720sc.exe" Link="Assets\InstallTool\winrar-x64-720sc.exe" />
+    <DesktopTool Include="$(COLORVISION_DESKTOP_TOOLS)\sscom5.13.1.exe" Link="Assets\Tool\sscom5.13.1.exe" />
+    <None Include="@(DesktopTool->Exists())" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
-    <None Update="Assets\InstallTool\Everything-1.4.1.1032.x64-Setup.exe">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
-    <None Update="Assets\InstallTool\winrar-x64-720sc.exe">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
-    <None Update="Assets\Tool\sscom5.13.1.exe">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
     <None Update="log4net.config">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
