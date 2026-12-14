@@ -170,7 +170,7 @@ namespace Conoscope
             InitializeLocalViewStateFromDefaults();
             viewThemeManager.CurrentUIThemeChanged += CurrentUIThemeChanged;
             focusPoints = new ConoscopeFocusPoints(ImageView, viewport, CreateFocusPointSampler);
-            FocusTools.Attach(ImageView, viewport, State.CoordinateAxis, focusPoints);
+            FocusTools.Attach(ImageView, viewport, State, focusPoints);
             ImageView.ScreenshotRequested += ImageView_ScreenshotRequested;
         }
 
@@ -290,7 +290,7 @@ namespace Conoscope
         {
             RefreshChannelAvailability();
             if (e.Kind == ConoscopeDocumentChangeKind.DeferredChannelsReady)
-                FocusTools.RefreshSelection();
+                FocusTools.RefreshCircles();
             if (e.Kind == ConoscopeDocumentChangeKind.InitialDisplayReady)
             {
                 try

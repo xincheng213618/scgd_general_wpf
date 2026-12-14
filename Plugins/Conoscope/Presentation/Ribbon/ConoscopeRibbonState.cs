@@ -18,6 +18,7 @@ internal sealed class ConoscopeRibbonState : ViewModelBase, IDisposable
     public ConoscopeViewState State => View.State;
     private ConoscopeCoordinateAxisParam Axis => State.CoordinateAxis;
     private bool CanEdit => !disposed && State.HasDisplayData;
+    public bool CanRecordFocus => CanEdit && State.CanMeasureFocusPoints;
 
     public ConoscopeRibbonState(ConoscopeView view)
     {
@@ -125,6 +126,10 @@ internal sealed class ConoscopeRibbonState : ViewModelBase, IDisposable
     {
         switch (e.PropertyName)
         {
+            case nameof(State.HasDisplayData):
+            case nameof(State.CanMeasureFocusPoints):
+                OnPropertyChanged(nameof(CanRecordFocus));
+                break;
             case nameof(State.DisplayChannel): OnPropertyChanged(nameof(DisplayChannel)); break;
             case nameof(State.ContrastImageKind): OnPropertyChanged(nameof(ContrastImageKind)); break;
             case nameof(State.ColorDifferenceReferenceMode):
@@ -163,5 +168,6 @@ internal sealed class ConoscopeRibbonState : ViewModelBase, IDisposable
         disposed = true;
         State.PropertyChanged -= StateChanged;
         Axis.PropertyChanged -= AxisChanged;
+        OnPropertyChanged(nameof(CanRecordFocus));
     }
 }

@@ -12,6 +12,30 @@ namespace Conoscope.Tests;
 public sealed class ConoscopeFocusToolbarTests
 {
     [Fact]
+    public Task YOnlyCanEditTheTemplateButCalculationWaitsForBothColorChannels() =>
+        ConoscopeTestWorkspace.Run(() =>
+        {
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"conoscope-deferred-{Guid.NewGuid():N}.cvcie");
+            try
+            {
+                ConoscopeDocumentTests.WriteSample(path, 0);
+                using var view = new ConoscopeView();
+                using var ribbon = new Presentation.Ribbon.ConoscopeRibbonState(view);
+                view.State.ApplyFilterOnOpen = false;
+                List<(bool Save, bool Calculate, bool Record)> states = [];
+                ConoscopeTestWorkspace.Document(view).Changed += (_, change) =>
+                {
+                    if (change.Kind == ConoscopeDocumentChangeKind.InitialDisplayReady)
+                        view.ImageView.ReplaceFocusCirclesFromPoiPoints([new PoiPoint(1, 1, "A", PoiShape.Circle, 1, 1, 8, 8)]);
+                    states.Add((view.FocusTools.btnSaveFocusPoiTemplate.IsEnabled, view.FocusTools.btnCalculateFocusCircles.IsEnabled, ribbon.CanRecordFocus));
+                };
+                ConoscopeTestWorkspace.WaitForLoad(view, () => view.OpenConoscope(path));
+                Assert.Equal([(true, false, false), (true, true, true)], states);
+            }
+            finally { System.IO.File.Delete(path); }
+        });
+
+    [Fact]
     public Task PanelsResolveTheirOwnIconsAndButtonStylesWithoutAnApplication() =>
         ConoscopeTestWorkspace.Run(() =>
         {

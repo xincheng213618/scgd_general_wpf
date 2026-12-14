@@ -31,8 +31,6 @@ using System.ComponentModel;
 using ColorVision.Core;
 using Conoscope.Presentation.Formatters;
 using System.Windows.Input;
-using Conoscope.Analysis;
-using Conoscope.ApplicationServices.Analysis;
 using Conoscope.Presentation.Docking;
 using Conoscope.Presentation;
 using Conoscope.Presentation.Ribbon;
@@ -110,6 +108,12 @@ namespace Conoscope
 
         private void ShowCurveWorkspace_Click(object sender, RoutedEventArgs e) => ShowCurveWorkspace(null);
 
+        private void RefreshAngularAnalysisState(ConoscopeView? activeView)
+        {
+            btnAngularAnalysis.IsEnabled = angularAnalysisCancellation != null || activeView?.State.HasDisplayData == true;
+            tbAngularAnalysisAction.Text = angularAnalysisCancellation != null ? Properties.Resources.AngularAnalysisCancel : Properties.Resources.AngularAnalysisTitle;
+        }
+
         private async void AnalyzeAngularLuminance_Click(object sender, RoutedEventArgs e)
         {
             if (angularAnalysisCancellation != null) { angularAnalysisCancellation.Cancel(); return; }
@@ -117,7 +121,7 @@ namespace Conoscope
             if (view == null || !view.State.HasDisplayData) return;
             using CancellationTokenSource cancellation = new();
             angularAnalysisCancellation = cancellation;
-            RefreshAnalysisRibbonState(view);
+            RefreshAngularAnalysisState(view);
             try
             {
                 var selected = view.CaptureMeasurement();
@@ -145,7 +149,7 @@ namespace Conoscope
             finally
             {
                 angularAnalysisCancellation = null;
-                if (!disposed) RefreshAnalysisRibbonState(ActiveView);
+                if (!disposed) RefreshAngularAnalysisState(ActiveView);
             }
         }
 
@@ -301,14 +305,16 @@ namespace Conoscope
             RefreshCameraDevices();
             EnsureCaptureTimedButtonOperations();
             InitializePreprocessControls();
-            InitializeAnalysisRibbonControls();
-            RefreshActiveViewControlState(ActiveView);
+            RefreshRibbonState(ActiveView);
         }
 
         private void RefreshRibbonState(ConoscopeView? activeView)
         {
-            RefreshActiveViewControlState(activeView);
-            RefreshAnalysisRibbonState(activeView);
+            SetRibbonDocument(activeView);
+            RefreshAngularAnalysisState(activeView);
+            if (activeView == null) return;
+            UpdateActiveContrastReferenceStatus();
+            UpdateActiveColorDifferenceReferenceStatus();
         }
 
         private void InitializeTheme()
@@ -1414,14 +1420,6 @@ namespace Conoscope
         private ConoscopeRibbonState? activeRibbon;
         private DispatcherOperation? pendingStatusRefresh;
 
-        private void RefreshActiveViewControlState(ConoscopeView? activeView)
-        {
-            SetRibbonDocument(activeView);
-            if (activeView == null) return;
-            UpdateActiveContrastReferenceStatus();
-            UpdateActiveColorDifferenceReferenceStatus();
-        }
-
         private void SetRibbonDocument(ConoscopeView? view)
         {
             if (ReferenceEquals(activeRibbon?.View, view)) return;
@@ -1438,6 +1436,7 @@ namespace Conoscope
             bdActiveViewControls.DataContext = activeRibbon;
             bdActiveViewExportControls.DataContext = activeRibbon;
             panelActiveAnalysisParameters.DataContext = activeRibbon;
+            CapturePanel.DataContext = activeRibbon;
         }
 
         private void ActiveViewStatusBarItemsChanged(object? sender, EventArgs e)
@@ -1616,168 +1615,6 @@ namespace Conoscope
             {
                 MessageBox.Show(this, ex.Message, Properties.Resources.GroupContrast, MessageBoxButton.OK, MessageBoxImage.Warning);
             }
-        }
-
-        private readonly ConoscopeAnalysisSession analysisSession = new();
-        private readonly Dictionary<Button, (object? Content, object? ToolTip)> recordButtonVisualStates = new();
-
-        private void InitializeAnalysisRibbonControls()
-        {
-            if (cbRibbonGamutStandard == null)
-            {
-                return;
-            }
-
-            cbRibbonGamutStandard.ItemsSource = ColorGamutStandards.All;
-            ColorGamutStandard? selectedStandard = ColorGamutStandards.All
-                .FirstOrDefault(standard => string.Equals(standard.Name, "sRGB", StringComparison.OrdinalIgnoreCase));
-            cbRibbonGamutStandard.SelectedItem = selectedStandard ?? (ColorGamutStandards.All.Count > 0 ? ColorGamutStandards.All[0] : null);
-            RefreshAnalysisRibbonState(ActiveView);
-        }
-
-        private void RefreshAnalysisRibbonState(ConoscopeView? activeView)
-        {
-            bool hasActiveView = activeView != null;
-            if (btnRecordGamutRed == null || btnAngularAnalysis == null)
-            {
-                return;
-            }
-
-            btnAngularAnalysis.IsEnabled = angularAnalysisCancellation != null || activeView?.State.HasDisplayData == true;
-            tbAngularAnalysisAction.Text = angularAnalysisCancellation != null ? Properties.Resources.AngularAnalysisCancel : Properties.Resources.AngularAnalysisTitle;
-
-            btnRecordGamutRed.IsEnabled = hasActiveView;
-            btnRecordGamutGreen.IsEnabled = hasActiveView;
-            btnRecordGamutBlue.IsEnabled = hasActiveView;
-            btnRecordContrastWhite.IsEnabled = hasActiveView;
-            btnRecordContrastBlack.IsEnabled = hasActiveView;
-
-            btnComputeGamut.IsEnabled = analysisSession.CanComputeGamut(cbRibbonGamutStandard?.SelectedItem as ColorGamutStandard);
-            btnClearGamut.IsEnabled = analysisSession.HasAnyGamutCapture;
-            btnComputeContrast.IsEnabled = analysisSession.CanComputeContrast;
-            btnClearContrast.IsEnabled = analysisSession.HasAnyContrastCapture;
-
-            UpdateRecordButton(btnRecordGamutRed, analysisSession.GamutRedCapture, Color.FromRgb(214, 69, 65), "R");
-            UpdateRecordButton(btnRecordGamutGreen, analysisSession.GamutGreenCapture, Color.FromRgb(66, 165, 79), "G");
-            UpdateRecordButton(btnRecordGamutBlue, analysisSession.GamutBlueCapture, Color.FromRgb(52, 120, 246), "B");
-            UpdateRecordButton(btnRecordContrastWhite, analysisSession.ContrastWhiteCapture, Color.FromRgb(160, 160, 160), Properties.Resources.SlotWhite);
-            UpdateRecordButton(btnRecordContrastBlack, analysisSession.ContrastBlackCapture, Color.FromRgb(90, 90, 90), Properties.Resources.SlotBlack);
-        }
-
-        private (object? Content, object? ToolTip) GetRecordButtonVisualState(Button button)
-        {
-            if (recordButtonVisualStates.TryGetValue(button, out var state))
-            {
-                return state;
-            }
-
-            state = (button.Content, button.ToolTip);
-            recordButtonVisualStates.Add(button, state);
-            return state;
-        }
-
-        private void UpdateRecordButton(Button button, MeasurementCapture? capture, Color accentColor, string slotName)
-        {
-            var baseState = GetRecordButtonVisualState(button);
-            button.Content = baseState.Content;
-
-            if (capture == null)
-            {
-                button.ClearValue(Control.BackgroundProperty);
-                button.ClearValue(Control.BorderBrushProperty);
-                button.ClearValue(Control.ForegroundProperty);
-                button.ClearValue(Control.FontWeightProperty);
-                button.ToolTip = baseState.ToolTip;
-                return;
-            }
-
-            button.Background = new SolidColorBrush(Color.FromArgb(64, accentColor.R, accentColor.G, accentColor.B));
-            button.BorderBrush = new SolidColorBrush(accentColor);
-            button.Foreground = Brushes.White;
-            button.FontWeight = FontWeights.SemiBold;
-            button.ToolTip = Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgSlotRecordedDetail, slotName, capture.SourceLabel, capture.PointCount);
-        }
-
-        private void btnRecordGamutRed_Click(object sender, RoutedEventArgs e) => RecordFocusCapture(CaptureSlot.GamutRed, "R");
-        private void btnRecordGamutGreen_Click(object sender, RoutedEventArgs e) => RecordFocusCapture(CaptureSlot.GamutGreen, "G");
-        private void btnRecordGamutBlue_Click(object sender, RoutedEventArgs e) => RecordFocusCapture(CaptureSlot.GamutBlue, "B");
-
-        private void btnClearGamut_Click(object sender, RoutedEventArgs e)
-        {
-            analysisSession.ClearGamut();
-            RefreshAnalysisRibbonState(ActiveView);
-        }
-
-        private void btnComputeGamut_Click(object sender, RoutedEventArgs e)
-        {
-            if (cbRibbonGamutStandard.SelectedItem is not ColorGamutStandard standard)
-            {
-                MessageBox.Show(this, Properties.Resources.MsgSelectGamutStandard, Properties.Resources.TitleGamutCalc, MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            var (gamutResult, gamutError) = analysisSession.ComputeGamut(standard);
-            if (gamutError != null)
-            {
-                MessageBox.Show(this, gamutError, Properties.Resources.TitleGamutCalc, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            ColorGamutResultWindow window = new(gamutResult!)
-            {
-                Owner = this,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner
-            };
-            window.Show();
-            window.Activate();
-        }
-
-        private void btnRecordContrastWhite_Click(object sender, RoutedEventArgs e) => RecordFocusCapture(CaptureSlot.ContrastWhite, Properties.Resources.SlotWhite);
-        private void btnRecordContrastBlack_Click(object sender, RoutedEventArgs e) => RecordFocusCapture(CaptureSlot.ContrastBlack, Properties.Resources.SlotBlack);
-
-        private void btnClearContrast_Click(object sender, RoutedEventArgs e)
-        {
-            analysisSession.ClearContrast();
-            RefreshAnalysisRibbonState(ActiveView);
-        }
-
-        private void btnComputeContrast_Click(object sender, RoutedEventArgs e)
-        {
-            var (contrastResult, contrastError) = analysisSession.ComputeContrast();
-            if (contrastError != null)
-            {
-                MessageBox.Show(this, contrastError, Properties.Resources.TitleContrastCalc, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            ContrastResultWindow window = new(contrastResult!)
-            {
-                Owner = this,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner
-            };
-            window.Show();
-            window.Activate();
-        }
-
-        private void RecordFocusCapture(CaptureSlot slot, string slotName)
-        {
-            ConoscopeView? activeView = ActiveView;
-            if (activeView == null)
-            {
-                MessageBox.Show(this, analysisSession.DescribeRecordFailure(slot, Properties.Resources.MsgNoActiveView),
-                    Properties.Resources.TitleAnalysisRecord, MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            if (!activeView.TryGetFocusPointMeasurementCapture(slotName, out MeasurementCapture capture, out string? errorMessage))
-            {
-                MessageBox.Show(this, analysisSession.DescribeRecordFailure(slot, errorMessage ?? Properties.Resources.MsgFocusPointsUnavailable),
-                    Properties.Resources.TitleAnalysisRecord, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            analysisSession.RecordCapture(slot, capture);
-            RefreshAnalysisRibbonState(activeView);
         }
     }
 }

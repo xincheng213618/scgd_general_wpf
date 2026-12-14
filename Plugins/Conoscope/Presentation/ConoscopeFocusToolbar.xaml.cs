@@ -17,18 +17,18 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
     private static readonly ILog log = LogManager.GetLogger(typeof(ConoscopeFocusToolbar));
     private ConoscopeImageHost host = null!;
     private ConoscopeViewport viewport = null!;
-    private ConoscopeCoordinateAxisParam axis = null!;
+    private ConoscopeViewState state = null!;
     private ConoscopeFocusPoints points = null!;
     private bool updatingTemplates;
     private bool referenceInteractionAllowed = true;
 
     public ConoscopeFocusToolbar() => InitializeComponent();
 
-    internal void Attach(ConoscopeImageHost imageHost, ConoscopeViewport display, ConoscopeCoordinateAxisParam coordinateAxis, ConoscopeFocusPoints focusPoints)
+    internal void Attach(ConoscopeImageHost imageHost, ConoscopeViewport display, ConoscopeViewState viewState, ConoscopeFocusPoints focusPoints)
     {
         host = imageHost;
         viewport = display;
-        axis = coordinateAxis;
+        state = viewState;
         points = focusPoints;
         host.FocusCircleCalculationRequested += CalculateRequested;
         host.FocusCircleEditRequested += EditRequested;
@@ -44,6 +44,7 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
         host.FocusCircleEditRequested -= EditRequested;
         host.FocusCirclesChanged -= CirclesChanged;
         host.FocusCircleSelectionChanged -= SelectionChanged;
+        state.CanMeasureFocusPoints = false;
         host = null!;
         points = null!;
         IsEnabled = false;
@@ -101,6 +102,7 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
             : tglFocusCircleEraseTool.IsChecked == true ? FocusCircleInteractionMode.Erase
             : FocusCircleInteractionMode.Select;
         bool allowReferenceDrag = referenceInteractionAllowed && !editing;
+        var axis = state.CoordinateAxis;
         if (axis.IsInteractionEnabled != allowReferenceDrag) axis.IsInteractionEnabled = allowReferenceDrag;
         if (host.InteractionMode != mode) host.InteractionMode = mode;
         host.SetPanModifier(editing ? ModifierKeys.Control : ModifierKeys.None);
@@ -118,11 +120,12 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
     private void CirclesChanged(object? sender, EventArgs e) => RefreshCircles();
     private void SelectionChanged(object? sender, EventArgs e) => RefreshSelection();
 
-    private void RefreshCircles()
+    internal void RefreshCircles()
     {
         var circles = host.FocusCircles;
-        btnCalculateFocusCircles.IsEnabled = CanEdit && circles.Count > 0;
         btnSaveFocusPoiTemplate.IsEnabled = CanEdit && circles.Count > 0;
+        state.CanMeasureFocusPoints = CanEdit && circles.Count > 0 && points.IsReady;
+        btnCalculateFocusCircles.IsEnabled = state.CanMeasureFocusPoints;
         // Imported ellipses still use the horizontal radius for the circular ROI.
         tbCircleSamplingNotice.Visibility = circles.Any(circle =>
             circle.Attribute.RadiusY > 0 && Math.Abs(circle.Attribute.RadiusY - circle.Attribute.Radius) > 1e-6)

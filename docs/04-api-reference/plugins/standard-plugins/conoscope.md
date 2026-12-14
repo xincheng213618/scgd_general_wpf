@@ -84,7 +84,7 @@ CVRAW 通过 Engine 的 `CalibratedRawFileReader` 读取原始像素，以文件
 
 | 改动位置 | 状态归属与边界 |
 | --- | --- |
-| `ConoscopeWindow` | 管理文档、记录槽位和曲线会话。无活动页时禁用文档操作。 |
+| `ConoscopeWindow` | 管理文档和曲线会话。无活动页时禁用文档操作。 |
 | `ConoscopeRibbonState` | 只绑定活动页，切页退订。参考角和自定义 u′v′ 只回写编辑过的数值。 |
 | `ConoscopeView` | 协调单文档交互。`ConoscopeViewState` 保存通道、伪彩、预处理、参考、坐标和能力。 |
 | `ConoscopeViewport` | 持有预览映射和掩膜，浮层与 CIE 共用一次反查。关闭范围限制即释放掩膜。 |
@@ -193,7 +193,7 @@ Window 将预处理/显示属性变更合并到待执行的 Dispatcher 刷新中
 
 `FocusPoiTemplateRepository` 展开列表才读库。Engine `PoiTemplateStorage` 按工位保存，SQLite 保留小数，MySQL 在同一事务写主表和整数点位，断线不改存本地。覆盖前核对原点集，过期时停止。含非圆形点、动态配置或画布尺寸不符时，只能另存圆形副本。保存成功后若刷新失败，重开列表核对。
 
-记录 R/G/B 或白/黑时，全部点成功才更新窗口 `ConoscopeAnalysisSession` 对应槽位。失败提示沿用的旧来源。换图、移动或预处理后需重新记录。`ConoscopeFocusPointEdit` 提交时只写改动项，改名或移动保留椭圆双轴。显式改半径按圆处理，再约束圆心。
+`ConoscopeCapturePanel` 持有工作区 `ConoscopeAnalysisSession`。仅 Y 时可编辑和保存模板，XYZ 就绪且有点才可计算和记录。R/G/B 或白/黑每次记录须全部点成功，失败提示沿用的旧来源。关图后仍可计算或清空，换图、移动或预处理后需重新记录。`ConoscopeFocusPointEdit` 提交时只写改动项，改名或移动保留椭圆双轴。显式改半径按圆处理，再约束圆心。
 
 `CanComputeGamut` 检查 R/G/B 和标准，`CanComputeContrast` 检查白/黑。`MeasurementCaptureAlignment.Align` 按以下规则配对。
 

@@ -18,6 +18,8 @@ namespace Conoscope.Presentation;
 // One per document. Borrow channels only for the duration of a read, never across a dialog.
 internal sealed class ConoscopeFocusPoints(ConoscopeImageHost host, ConoscopeViewport viewport, Func<FocusPointSampler> createSampler)
 {
+    internal bool IsReady => createSampler().IsReady;
+
     internal bool TryCapture(string slotName, out MeasurementCapture capture, out string? errorMessage)
         => createSampler().TryCapture(slotName, host.FocusCircles.Select(ToFocusRegion), out capture, out errorMessage);
 

@@ -36,6 +36,7 @@ internal sealed class ConoscopeViewState : ViewModelBase
     private bool hasDisplayData;
     private bool canUseDerivedChannels;
     private bool canUseContrastChannel;
+    private bool canMeasureFocusPoints;
     private ConoscopeCoordinateSystem coordinateSystem;
 
     public ExportChannel DisplayChannel { get => displayChannel; set => Set(ref displayChannel, value); }
@@ -63,6 +64,7 @@ internal sealed class ConoscopeViewState : ViewModelBase
     public bool HasDisplayData { get => hasDisplayData; private set => Set(ref hasDisplayData, value); }
     public bool CanUseDerivedChannels { get => canUseDerivedChannels; private set => Set(ref canUseDerivedChannels, value); }
     public bool CanUseContrastChannel { get => canUseContrastChannel; private set => Set(ref canUseContrastChannel, value); }
+    public bool CanMeasureFocusPoints { get => canMeasureFocusPoints; set => Set(ref canMeasureFocusPoints, value); }
     public ConoscopeCoordinateSystem CoordinateSystem { get => coordinateSystem; set => Set(ref coordinateSystem, value); }
     public ConoscopeCoordinateAxisParam CoordinateAxis { get; } = new();
 
