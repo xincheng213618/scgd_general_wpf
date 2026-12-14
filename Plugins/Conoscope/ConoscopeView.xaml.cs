@@ -149,13 +149,10 @@ namespace Conoscope
         private int sourceImageRadius;
         private double sourcePixelsPerDegree;
         private ConoscopeHorizontalVerticalProjection? horizontalVerticalProjection;
-        private ConoscopeUvReference? imageCenterColorDifferenceReference;
-        private int imageCenterColorDifferenceReferenceVersion = -1;
         private ExportChannel currentReferenceScaleChannel = ExportChannel.Y;
         private double currentReferenceScaleMaximum = 1;
         private ConoscopeCoordinateAxisController? coordinateAxisController;
         private ReferenceCurve? coordinateAxisReferenceCurve;
-        private ReferencePlotDisplayMode referencePlotDisplayMode;
         private WindowCIE? cieWindow;
         private ConoscopeModelProfile? subscribedModelProfile;
         private DispatcherOperation? pendingModelProfileRefreshOperation;
@@ -174,12 +171,6 @@ namespace Conoscope
         internal ConoscopeViewState State { get; } = new();
 
         public event EventHandler StatusBarItemsChanged;
-
-        private enum ReferencePlotDisplayMode
-        {
-            Cartesian,
-            Polar
-        }
 
         private enum ConoscopeImageZoomMode
         {
@@ -208,37 +199,30 @@ namespace Conoscope
 
         internal void RefreshRenderingFromConfig()
         {
-            RefreshDisplayControlsFromConfig();
+            RefreshChannelAvailability();
             UpdatePseudoColorMapPreview();
-            if (HasDisplayData())
-            {
-                EnsureSelectedDisplayChannelAvailable();
-
-                RefreshDisplayedImage();
-            }
+            if (document.HasDisplayData) RefreshDisplayedImage();
         }
 
         internal void RefreshGlobalReferenceState()
         {
-            ExportChannel previousChannel = GetSelectedDisplayChannel();
+            ExportChannel previousChannel = State.DisplayChannel;
             RefreshChannelAvailability();
 
-            if (!HasDisplayData())
+            if (!document.HasDisplayData)
             {
                 return;
             }
 
-            ExportChannel channel = GetSelectedDisplayChannel();
+            ExportChannel channel = State.DisplayChannel;
             bool channelFellBack = channel != previousChannel;
             bool usesGlobalReference = previousChannel == ExportChannel.Contrast
-                || (previousChannel == ExportChannel.ColorDifference && GetSelectedColorDifferenceReferenceMode() == ColorDifferenceReferenceMode.ReferenceImage);
+                || (previousChannel == ExportChannel.ColorDifference && State.ColorDifferenceReferenceMode == ColorDifferenceReferenceMode.ReferenceImage);
 
             if (!usesGlobalReference && !channelFellBack)
             {
                 return;
             }
-
-            EnsureSelectedDisplayChannelAvailable();
 
             try
             {
@@ -249,23 +233,6 @@ namespace Conoscope
             {
                 log.Warn($"刷新全局基准图状态失败: {ex.Message}", ex);
             }
-        }
-
-        private void EnsureSelectedDisplayChannelAvailable()
-        {
-            ExportChannel channel = GetSelectedDisplayChannel();
-            if (GetChannelNotReadyReason(channel) == null)
-            {
-                return;
-            }
-
-            State.DisplayChannel = ExportChannel.Y;
-            RefreshDisplayControlsFromConfig();
-        }
-
-        private void RefreshDisplayControlsFromConfig()
-        {
-            RefreshChannelAvailability();
         }
 
         public IEnumerable<StatusBarMeta> GetActiveStatusBarItems()
@@ -414,8 +381,6 @@ namespace Conoscope
             sourceImageCenter = default;
             sourceImageRadius = 0;
             sourcePixelsPerDegree = 0;
-            imageCenterColorDifferenceReference = null;
-            imageCenterColorDifferenceReferenceVersion = -1;
             ImageView.ResetDocument();
             isFocusCircleModeEnabled = false;
             tglFocusCircleMode.IsChecked = false;
@@ -447,26 +412,24 @@ namespace Conoscope
             State.DisplayChannel = ExportChannel.Y;
             currentReferenceScaleChannel = ExportChannel.Y;
             currentReferenceScaleMaximum = 1;
+            ReferencePlot.Clear();
 
             if (!IsLoaded)
             {
                 return;
             }
 
-            RefreshDisplayControlsFromConfig();
+            RefreshChannelAvailability();
         }
 
         private void Document_Changed(object? sender, ConoscopeDocumentChangedEventArgs e)
         {
-            imageCenterColorDifferenceReference = null;
-            imageCenterColorDifferenceReferenceVersion = -1;
             RefreshChannelAvailability();
             if (e.Kind == ConoscopeDocumentChangeKind.InitialDisplayReady)
             {
                 try
                 {
                     applyCircleFitOnNextRefresh = true;
-                    EnsureSelectedDisplayChannelAvailable();
                     RefreshDisplayedImage();
                     SyncCieWindowFromCurrentPointer();
                 }
@@ -475,10 +438,6 @@ namespace Conoscope
                     log.Error($"Conoscope 文档已加载，但初始显示失败: {ex.Message}", ex);
                     MessageBox.Show(ex.Message, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
                 }
-            }
-            else
-            {
-                RefreshChannelAvailability();
             }
 
             StatusBarItemsChanged?.Invoke(this, EventArgs.Empty);
@@ -550,14 +509,7 @@ namespace Conoscope
         internal void ApplyWindowRenderingDefaults()
         {
             ApplyDefaultRenderingStateFromConfig();
-            RefreshDisplayControlsFromConfig();
-            UpdatePseudoColorMapPreview();
-
-            if (HasDisplayData())
-            {
-                EnsureSelectedDisplayChannelAvailable();
-                RefreshDisplayedImage();
-            }
+            RefreshRenderingFromConfig();
         }
 
         internal void ApplyWindowPreprocessDefaults()
@@ -604,15 +556,14 @@ namespace Conoscope
 
         private void Window_Initialized(object sender, EventArgs e)
         {
-            RefreshDisplayControlsFromConfig();
+            RefreshChannelAvailability();
             NotifyReferenceStateChanged();
             AttachCurrentModelProfile();
 
             ConoscopeConfig.ModelTypeChanged -= ConoscopeConfig_ModelTypeChanged;
             ConoscopeConfig.ModelTypeChanged += ConoscopeConfig_ModelTypeChanged;
             ConoscopeConfig_ModelTypeChanged(sender, ConoscopeConfig.CurrentModel);
-            InitializePlot(wpfPlotReference, Properties.Resources.ReferenceCurve);
-            UpdateReferencePlotDisplayMode();
+            ReferencePlot.Initialize(MaxAngle);
             UpdateReferencePlotHeader();
 
             ImageView.ZoomChanged -= ImageView_ZoomChanged;
@@ -638,13 +589,7 @@ namespace Conoscope
                     return;
                 }
 
-                // Theme replacement must not discard the user's chart zoom or reload image data.
-                var limits = wpfPlotReference.Plot.Axes.GetLimits();
-                ConoscopePlotTheme.ApplyCartesian(wpfPlotReference, this);
-                polarPlotReference.RefreshTheme();
-                UpdateReferencePlot();
-                wpfPlotReference.Plot.Axes.SetLimits(limits);
-                wpfPlotReference.Refresh();
+                ReferencePlot.RefreshTheme();
             }));
         }
 
@@ -715,7 +660,7 @@ namespace Conoscope
         {
             pendingModelProfileRefreshOperation?.Abort();
             pendingModelProfileRefreshOperation = null;
-            bool hasDisplayData = HasDisplayData();
+            bool hasDisplayData = document.HasDisplayData;
             if (hasDisplayData)
             {
                 // Stop the old visual before copying the parameter set so a single
@@ -723,9 +668,11 @@ namespace Conoscope
                 DisposeCoordinateAxis();
             }
 
+            bool wasProjected = ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(State.CoordinateSystem);
             if (geometryChanged)
             {
                 DisposeHorizontalVerticalProjection();
+                UpdateProjectionAvailability();
             }
 
             InitializeLocalCoordinateAxisState(preserveReferenceState: true);
@@ -740,16 +687,13 @@ namespace Conoscope
                 return;
             }
 
-            if (geometryChanged && State.UsePseudoColorRangeLimit)
+            // A projection and its probe mapping share the same model geometry, even without a range mask.
+            if (geometryChanged && (State.UsePseudoColorRangeLimit || wasProjected))
             {
                 RefreshDisplayedImage();
                 return;
             }
 
-            // Axis styling and geometry do not change image pixels when the
-            // pseudo-color range mask is disabled. Rebuild only the overlay and
-            // derived geometry instead of re-running statistics and bitmap render.
-            DisposeCoordinateAxis();
             CreateAndAnalyzePolarLines();
         }
 
@@ -827,7 +771,7 @@ namespace Conoscope
         {
             try
             {
-                if (!HasXyzData())
+                if (!document.HasXyzData)
                 {
                     MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
@@ -836,8 +780,6 @@ namespace Conoscope
                 bool applyPreprocess = HasPreprocessEnabled();
                 if (!document.Reload(CreatePreprocessOptions(), applyPreprocess)) return;
 
-                imageCenterColorDifferenceReference = null;
-                imageCenterColorDifferenceReferenceVersion = -1;
                 RefreshChannelAvailability();
                 StatusBarItemsChanged?.Invoke(this, EventArgs.Empty);
                 RefreshDisplayedImage();
@@ -901,27 +843,25 @@ namespace Conoscope
 
         private void RefreshDisplayedImage()
         {
-            if (!HasDisplayData())
+            if (!document.HasDisplayData)
             {
                 UpdatePseudoColorLegendVisibility(false);
                 return;
             }
 
-            EnsureSelectedDisplayChannelAvailable();
-            ExportChannel displayChannel = GetSelectedDisplayChannel();
-            OpenCvSharp.Mat displayBaseMat = YMat!;
+            RefreshChannelAvailability();
+            ExportChannel displayChannel = State.DisplayChannel;
+            var channels = BorrowChannels(displayChannel);
+            OpenCvSharp.Mat displayBaseMat = channels.Y!;
             OpenCvSharp.Mat? rangeMask = GetPseudoColorRangeMask(displayBaseMat.Width, displayBaseMat.Height);
             ConoscopeHorizontalVerticalProjection? projection = ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(State.CoordinateSystem)
                 ? GetOrCreateHorizontalVerticalProjection(displayBaseMat.Width, displayBaseMat.Height)
                 : null;
             ConoscopePseudoColorRenderResult renderResult = ConoscopePseudoColorRenderer.Render(
-                XMat ?? displayBaseMat,
-                YMat!,
-                ZMat ?? displayBaseMat,
+                channels.X ?? displayBaseMat, displayBaseMat, channels.Z ?? displayBaseMat,
                 displayChannel,
                 State.PseudoColorMap,
-                () => CreateColorDifferenceMat() ?? throw new InvalidOperationException(GetChannelNotReadyReason(ExportChannel.ColorDifference) ?? Properties.Resources.MsgLoadImageFirstColorDiff),
-                () => CreateContrastMat() ?? throw new InvalidOperationException(GetChannelNotReadyReason(ExportChannel.Contrast) ?? Properties.Resources.MsgLoadImageFirst),
+                channels.CreateColorDifferenceMat, channels.CreateContrastMat,
                 State.UsePseudoColor,
                 rangeMask,
                 rangeMask == null ? null : pseudoColorRangeOutsideMask,
@@ -975,6 +915,26 @@ namespace Conoscope
             horizontalVerticalProjection = null;
         }
 
+        private void UpdateProjectionAvailability()
+        {
+            bool available = ConoscopeHorizontalVerticalProjection.SupportsMaxAngle(MaxAngle);
+            cbImageCoordinateSystem.IsEnabled = available;
+            if (available || State.CoordinateSystem == ConoscopeCoordinateSystem.Polar) return;
+
+            // Keep the model's actual field of view, including the 90° Polar endpoint.
+            State.CoordinateSystem = ConoscopeCoordinateSystem.Polar;
+            if (IsHorizontalVerticalReference) State.CoordinateAxis.ReferenceMode = ConoscopeCoordinateReferenceMode.AzimuthLine;
+            SyncCoordinateSystemSelection();
+            UpdateFocusCircleModeState();
+        }
+
+        private void SyncCoordinateSystemSelection()
+        {
+            isUpdatingCoordinateSystemControl = true;
+            try { cbImageCoordinateSystem.SelectedIndex = GetCoordinateSystemSelectedIndex(State.CoordinateSystem); }
+            finally { isUpdatingCoordinateSystemControl = false; }
+        }
+
         private void cbImageCoordinateSystem_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (isUpdatingCoordinateSystemControl || cbImageCoordinateSystem?.SelectedItem is not ComboBoxItem selectedItem)
@@ -991,18 +951,16 @@ namespace Conoscope
                 return;
             }
 
-            if (ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(requestedSystem) && ImageView?.FocusCircles.Count > 0)
+            bool requestedProjection = ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(requestedSystem);
+            if (requestedProjection && !ConoscopeHorizontalVerticalProjection.SupportsMaxAngle(MaxAngle))
             {
-                isUpdatingCoordinateSystemControl = true;
-                try
-                {
-                    cbImageCoordinateSystem.SelectedIndex = GetCoordinateSystemSelectedIndex(State.CoordinateSystem);
-                }
-                finally
-                {
-                    isUpdatingCoordinateSystemControl = false;
-                }
+                SyncCoordinateSystemSelection();
+                return;
+            }
 
+            if (requestedProjection && ImageView?.FocusCircles.Count > 0)
+            {
+                SyncCoordinateSystemSelection();
                 MessageBox.Show(Properties.Resources.MsgHorizontalVerticalFocusPointsUnsupported, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
@@ -1019,7 +977,7 @@ namespace Conoscope
             }
 
             UpdateFocusCircleModeState();
-            if (!HasDisplayData())
+            if (!document.HasDisplayData)
             {
                 return;
             }
@@ -1035,16 +993,7 @@ namespace Conoscope
                 log.Error($"切换 Conoscope 坐标显示失败: {ex.Message}", ex);
                 State.CoordinateSystem = previousSystem;
                 State.CoordinateAxis.ReferenceMode = previousReferenceMode;
-                isUpdatingCoordinateSystemControl = true;
-                try
-                {
-                    cbImageCoordinateSystem.SelectedIndex = GetCoordinateSystemSelectedIndex(previousSystem);
-                }
-                finally
-                {
-                    isUpdatingCoordinateSystemControl = false;
-                }
-
+                SyncCoordinateSystemSelection();
                 UpdateFocusCircleModeState();
                 try
                 {
@@ -1191,16 +1140,6 @@ namespace Conoscope
             PseudoColorLegendPanel.Visibility = isVisible ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private bool HasXyzData()
-        {
-            return XMat != null && YMat != null && ZMat != null;
-        }
-
-        private bool HasDisplayData()
-        {
-            return YMat != null;
-        }
-
         private void RefreshChannelAvailability()
         {
             if (GetChannelNotReadyReason(State.DisplayChannel) != null)
@@ -1214,12 +1153,10 @@ namespace Conoscope
         private void UpdateStateCapabilities()
         {
             State.SetCapabilities(
-                HasDisplayData(),
-                HasXyzData(),
-                HasDisplayData() && CanRefreshContrastDisplay());
+                document.HasDisplayData,
+                document.HasXyzData,
+                document.HasDisplayData && GetChannelNotReadyReason(ExportChannel.Contrast) == null);
         }
-
-        private ExportChannel GetSelectedDisplayChannel() => State.DisplayChannel;
 
         private void UpdatePanModeState()
         {
@@ -1238,7 +1175,7 @@ namespace Conoscope
 
         internal void OpenCieForCurrentView()
         {
-            if (!HasXyzData() || currentBitmapSource == null || coordinateAxisController == null)
+            if (!document.HasXyzData || currentBitmapSource == null || coordinateAxisController == null)
             {
                 MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
@@ -1313,7 +1250,7 @@ namespace Conoscope
 
         private void ApplyCircleFitZoomMode()
         {
-            if (!HasDisplayData())
+            if (!document.HasDisplayData)
             {
                 MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
@@ -1395,8 +1332,9 @@ namespace Conoscope
 
         internal void Open3DForCurrentView()
         {
-            ExportChannel channel = GetSelectedDisplayChannel();
-            string? channelError = GetChannelNotReadyReason(channel);
+            ExportChannel channel = State.DisplayChannel;
+            var channels = BorrowChannels(channel);
+            string? channelError = channels.GetUnavailableReason(channel);
             if (currentBitmapSource == null || channelError != null)
             {
                 MessageBox.Show(channelError ?? Properties.Resources.Msg3DViewNotReady, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -1405,14 +1343,11 @@ namespace Conoscope
 
             try
             {
-                OpenCvSharp.Mat fallback = YMat!;
+                OpenCvSharp.Mat fallback = channels.Y!;
                 WriteableBitmap heightBitmap = ConoscopePseudoColorRenderer.CreateHeightMapBitmap(
-                    XMat ?? fallback,
-                    YMat!,
-                    ZMat ?? fallback,
+                    channels.X ?? fallback, fallback, channels.Z ?? fallback,
                     channel,
-                    () => CreateColorDifferenceMat() ?? throw new InvalidOperationException(GetChannelNotReadyReason(ExportChannel.ColorDifference) ?? Properties.Resources.MsgLoadImageFirstColorDiff),
-                    () => CreateContrastMat() ?? throw new InvalidOperationException(GetChannelNotReadyReason(ExportChannel.Contrast) ?? Properties.Resources.MsgLoadImageFirst),
+                    channels.CreateColorDifferenceMat, channels.CreateContrastMat,
                     sourceImageCenter,
                     sourceImageRadius);
                 Window3D window3D = new(heightBitmap, Conoscope3DInitialHeightScale)
@@ -1440,11 +1375,6 @@ namespace Conoscope
                 : ContrastReferenceKind.Black;
         }
 
-        private static string GetContrastReferenceKindText(ContrastReferenceKind kind)
-        {
-            return kind == ContrastReferenceKind.Black ? Properties.Resources.ContrastReferenceBlackField : Properties.Resources.ContrastReferenceWhiteField;
-        }
-
         private void ApplyContrastImageKind(ContrastReferenceKind kind, bool refreshDisplay)
         {
             if (State.ContrastImageKind == kind)
@@ -1456,7 +1386,7 @@ namespace Conoscope
             State.ContrastImageKind = kind;
             UpdateStateCapabilities();
 
-            if (!refreshDisplay || GetSelectedDisplayChannel() != ExportChannel.Contrast || !HasDisplayData())
+            if (!refreshDisplay || State.DisplayChannel != ExportChannel.Contrast || !document.HasDisplayData)
             {
                 return;
             }
@@ -1483,45 +1413,6 @@ namespace Conoscope
             }
         }
 
-        private bool CanRefreshContrastDisplay()
-        {
-            return GetChannelNotReadyReason(ExportChannel.Contrast) == null;
-        }
-
-        private OpenCvSharp.Mat? CreateContrastMat()
-        {
-            if (YMat == null || !CanRefreshContrastDisplay())
-            {
-                return null;
-            }
-
-            ContrastReferenceKind referenceKind = GetRequiredContrastReferenceKind();
-            return ConoscopeColorimetry.CreateContrastMat(YMat, GlobalReferences.GetContrastReferenceYMat(referenceKind)!, referenceKind);
-        }
-
-        private double GetContrastValue(int ix, int iy, double currentY)
-        {
-            ContrastReferenceKind referenceKind = GetRequiredContrastReferenceKind();
-            OpenCvSharp.Mat? referenceYMat = GlobalReferences.GetContrastReferenceYMat(referenceKind);
-            if (referenceYMat == null || YMat == null)
-            {
-                return double.NaN;
-            }
-
-            if (YMat.Width != referenceYMat.Width || YMat.Height != referenceYMat.Height)
-            {
-                return double.NaN;
-            }
-
-            if (ix < 0 || iy < 0 || ix >= referenceYMat.Width || iy >= referenceYMat.Height)
-            {
-                return double.NaN;
-            }
-
-            double referenceY = referenceYMat.At<float>(iy, ix);
-            return ConoscopeColorimetry.CalculateContrast(currentY, referenceY, referenceKind);
-        }
-
         public void SaveCurrentAsGlobalContrastReference(ContrastReferenceKind referenceKind)
         {
             if (YMat == null)
@@ -1538,7 +1429,7 @@ namespace Conoscope
             ColorDifferenceReferenceMode previousMode = State.ColorDifferenceReferenceMode;
             State.ColorDifferenceReferenceMode = mode;
             if (refreshDisplay
-                && GetSelectedDisplayChannel() == ExportChannel.ColorDifference
+                && State.DisplayChannel == ExportChannel.ColorDifference
                 && !EnsureChannelReady(ExportChannel.ColorDifference, Properties.Resources.PanelColorDiff))
             {
                 State.ColorDifferenceReferenceMode = previousMode;
@@ -1565,8 +1456,8 @@ namespace Conoscope
             State.ColorDifferenceCustomU = u;
             State.ColorDifferenceCustomV = v;
             if (refreshDisplay
-                && GetSelectedDisplayChannel() == ExportChannel.ColorDifference
-                && GetSelectedColorDifferenceReferenceMode() == ColorDifferenceReferenceMode.Custom
+                && State.DisplayChannel == ExportChannel.ColorDifference
+                && State.ColorDifferenceReferenceMode == ColorDifferenceReferenceMode.Custom
                 && !EnsureChannelReady(ExportChannel.ColorDifference, Properties.Resources.PanelColorDiff))
             {
                 State.ColorDifferenceCustomU = previousU;
@@ -1576,7 +1467,7 @@ namespace Conoscope
 
             try
             {
-                RefreshColorDifferenceDisplayIfNeeded(refreshDisplay && GetSelectedColorDifferenceReferenceMode() == ColorDifferenceReferenceMode.Custom);
+                RefreshColorDifferenceDisplayIfNeeded(refreshDisplay && State.ColorDifferenceReferenceMode == ColorDifferenceReferenceMode.Custom);
             }
             catch (Exception ex)
             {
@@ -1590,7 +1481,7 @@ namespace Conoscope
 
         private void RefreshColorDifferenceDisplayIfNeeded(bool refreshDisplay)
         {
-            if (!refreshDisplay || GetSelectedDisplayChannel() != ExportChannel.ColorDifference || !HasXyzData())
+            if (!refreshDisplay || State.DisplayChannel != ExportChannel.ColorDifference || !document.HasXyzData)
             {
                 return;
             }
@@ -1616,7 +1507,7 @@ namespace Conoscope
 
         public void SaveCurrentAsGlobalColorDifferenceReference()
         {
-            if (!HasXyzData() || XMat == null || YMat == null || ZMat == null)
+            if (XMat == null || YMat == null || ZMat == null)
             {
                 MessageBox.Show(Properties.Resources.MsgLoadImageFirstColorDiff, Properties.Resources.PanelColorDiff, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
@@ -1630,178 +1521,40 @@ namespace Conoscope
             ApplyColorDifferenceReferenceMode(ColorDifferenceReferenceMode.ReferenceImage, refreshDisplay: true);
         }
 
-        private ColorDifferenceReferenceMode GetSelectedColorDifferenceReferenceMode()
-        {
-            return State.ColorDifferenceReferenceMode;
-        }
+        private ConoscopeUvReference? ResolvePointReference() =>
+            State.ColorDifferenceReferenceMode == ColorDifferenceReferenceMode.ImageCenter
+                ? document.GetCenterReference()
+                : ConoscopeChannels.ResolveFixedPoint(State.ColorDifferenceReferenceMode, State.ColorDifferenceCustomU, State.ColorDifferenceCustomV);
 
-        private static ConoscopeUvReference GetStandardColorDifferenceReference(ColorDifferenceReferenceMode mode)
+        // Borrow live planes for this operation only. Capture reference choices once, outside sample loops.
+        private ConoscopeChannels BorrowChannels(ExportChannel? channel = null)
         {
-            return mode switch
+            bool difference = channel is null or ExportChannel.ColorDifference;
+            bool image = difference && State.ColorDifferenceReferenceMode == ColorDifferenceReferenceMode.ReferenceImage;
+            var kind = GetRequiredContrastReferenceKind();
+            return new(XMat, YMat, ZMat)
             {
-                ColorDifferenceReferenceMode.D65 => new ConoscopeUvReference(0.1978, 0.4684),
-                ColorDifferenceReferenceMode.D50 => new ConoscopeUvReference(0.2009, 0.4707),
-                ColorDifferenceReferenceMode.A => new ConoscopeUvReference(0.2560, 0.5242),
-                ColorDifferenceReferenceMode.D75 => new ConoscopeUvReference(0.1952, 0.4670),
-                _ => throw new InvalidOperationException(Properties.Resources.MsgNoFixedLightSource)
+                DifferenceMode = State.ColorDifferenceReferenceMode,
+                PointReference = difference && !image ? ResolvePointReference() : null,
+                ReferenceU = image ? GlobalReferences.ColorDifferenceReferenceUMat : null,
+                ReferenceV = image ? GlobalReferences.ColorDifferenceReferenceVMat : null,
+                ContrastKind = kind,
+                ReferenceY = channel is null or ExportChannel.Contrast ? GlobalReferences.GetContrastReferenceYMat(kind) : null
             };
         }
 
-        private bool TryParseCustomColorDifferenceReference(out ConoscopeUvReference reference)
+        private (double[] Positions, double[] Values) GetPolarSeries(ReferenceCurve curve, ExportChannel channel)
         {
-            reference = default;
-            double u = State.ColorDifferenceCustomU;
-            double v = State.ColorDifferenceCustomV;
-            if (!double.IsFinite(u) || !double.IsFinite(v))
+            var channels = BorrowChannels(channel);
+            double[] positions = new double[curve.Samples.Count];
+            double[] values = new double[curve.Samples.Count];
+            for (int index = 0; index < curve.Samples.Count; index++)
             {
-                return false;
+                RgbSample sample = curve.Samples[index];
+                positions[index] = sample.Position;
+                values[index] = channels.GetPixelValue(sample.DX, sample.DY, new(sample.X, sample.Y, sample.Z), channel);
             }
-
-            reference = new ConoscopeUvReference(u, v);
-            return true;
-        }
-
-        private ConoscopeUvReference? TryResolvePointColorDifferenceReference()
-        {
-            ColorDifferenceReferenceMode mode = GetSelectedColorDifferenceReferenceMode();
-            if (mode is ColorDifferenceReferenceMode.D65 or ColorDifferenceReferenceMode.D50 or ColorDifferenceReferenceMode.A or ColorDifferenceReferenceMode.D75)
-            {
-                return GetStandardColorDifferenceReference(mode);
-            }
-
-            if (mode == ColorDifferenceReferenceMode.Custom)
-            {
-                return TryParseCustomColorDifferenceReference(out ConoscopeUvReference customReference) ? customReference : null;
-            }
-
-            if (mode == ColorDifferenceReferenceMode.ImageCenter)
-            {
-                return TryCalculateImageCenterColorDifferenceReference();
-            }
-
-            return null;
-        }
-
-        private ConoscopeUvReference? TryCalculateImageCenterColorDifferenceReference()
-        {
-            int dataVersion = document.DataVersion;
-            if (imageCenterColorDifferenceReferenceVersion == dataVersion
-                && imageCenterColorDifferenceReference.HasValue)
-            {
-                return imageCenterColorDifferenceReference;
-            }
-
-            imageCenterColorDifferenceReference = null;
-            imageCenterColorDifferenceReferenceVersion = dataVersion;
-
-            if (XMat == null || YMat == null || ZMat == null)
-            {
-                return null;
-            }
-
-            int centerX = XMat.Width / 2;
-            int centerY = XMat.Height / 2;
-            const int roiRadius = 25;
-            double sumU = 0;
-            double sumV = 0;
-            int count = 0;
-
-            int startY = Math.Max(0, centerY - roiRadius);
-            int endY = Math.Min(XMat.Height - 1, centerY + roiRadius);
-            int startX = Math.Max(0, centerX - roiRadius);
-            int endX = Math.Min(XMat.Width - 1, centerX + roiRadius);
-
-            for (int y = startY; y <= endY; y++)
-            {
-                for (int x = startX; x <= endX; x++)
-                {
-                    int dx = x - centerX;
-                    int dy = y - centerY;
-                    if (dx * dx + dy * dy > roiRadius * roiRadius)
-                    {
-                        continue;
-                    }
-
-                    ExtractXYZValues(x, y, out double X, out double Y, out double Z);
-                    ConoscopeChromaticity chromaticity = ConoscopeColorimetry.Calculate(X, Y, Z);
-                    sumU += chromaticity.u;
-                    sumV += chromaticity.v;
-                    count++;
-                }
-            }
-
-            if (count == 0)
-            {
-                return null;
-            }
-
-            imageCenterColorDifferenceReference = new ConoscopeUvReference(sumU / count, sumV / count);
-            return imageCenterColorDifferenceReference;
-        }
-
-        private OpenCvSharp.Mat? CreateColorDifferenceMat()
-        {
-            if (XMat == null || YMat == null || ZMat == null)
-            {
-                return null;
-            }
-
-            ColorDifferenceReferenceMode mode = GetSelectedColorDifferenceReferenceMode();
-            if (mode == ColorDifferenceReferenceMode.ReferenceImage)
-            {
-                if (!CanRefreshColorDifferenceDisplay()) return null;
-                return ConoscopeColorimetry.CreateColorDifferenceMat(XMat, YMat, ZMat, GlobalReferences.ColorDifferenceReferenceUMat!, GlobalReferences.ColorDifferenceReferenceVMat!);
-            }
-
-            ConoscopeUvReference? reference = TryResolvePointColorDifferenceReference();
-            if (reference == null) return null;
-            return ConoscopeColorimetry.CreateColorDifferenceMat(XMat, YMat, ZMat, reference.Value.U, reference.Value.V);
-        }
-
-        private bool CanRefreshColorDifferenceDisplay()
-        {
-            return GetChannelNotReadyReason(ExportChannel.ColorDifference) == null;
-        }
-
-        private double GetChannelValue(RgbSample sample, ExportChannel channel)
-        {
-            return GetChannelValue(sample.DX, sample.DY, sample.X, sample.Y, sample.Z, channel);
-        }
-
-        private double GetChannelValue(int ix, int iy, double X, double Y, double Z, ExportChannel channel)
-        {
-            if (channel == ExportChannel.ColorDifference)
-            {
-                return GetColorDifferenceValue(ix, iy, X, Y, Z);
-            }
-
-            if (channel == ExportChannel.Contrast)
-            {
-                return GetContrastValue(ix, iy, Y);
-            }
-
-            return ConoscopeColorimetry.GetChannelValue(X, Y, Z, channel);
-        }
-
-        private double GetColorDifferenceValue(int ix, int iy, double X, double Y, double Z)
-        {
-            ColorDifferenceReferenceMode mode = GetSelectedColorDifferenceReferenceMode();
-
-            if (mode == ColorDifferenceReferenceMode.ReferenceImage)
-            {
-                if (GlobalReferences.ColorDifferenceReferenceUMat == null || GlobalReferences.ColorDifferenceReferenceVMat == null)
-                {
-                    return 0;
-                }
-
-                int sx = ConoscopeNumericHelper.ClampToInt(ix, 0, GlobalReferences.ColorDifferenceReferenceUMat.Width - 1);
-                int sy = ConoscopeNumericHelper.ClampToInt(iy, 0, GlobalReferences.ColorDifferenceReferenceUMat.Height - 1);
-                return ConoscopeColorimetry.CalculateColorDifference(X, Y, Z, GlobalReferences.ColorDifferenceReferenceUMat.At<float>(sy, sx), GlobalReferences.ColorDifferenceReferenceVMat.At<float>(sy, sx));
-            }
-
-            ConoscopeUvReference? reference = TryResolvePointColorDifferenceReference();
-            if (reference == null) return 0;
-            return ConoscopeColorimetry.CalculateColorDifference(X, Y, Z, reference.Value.U, reference.Value.V);
+            return (positions, values);
         }
 
         private void NotifyReferenceStateChanged()
@@ -1920,8 +1673,8 @@ namespace Conoscope
                 return GetReferenceValueText(e.Mode, e.Angle, e.RadiusAngle);
             }
 
-            ExportChannel displayChannel = GetSelectedDisplayChannel();
-            double displayValue = GetChannelValue(sample.XyzX, sample.XyzY, sample.X, sample.Y, sample.Z, displayChannel);
+            ExportChannel displayChannel = State.DisplayChannel;
+            double displayValue = BorrowChannels(displayChannel).GetPixelValue(sample.XyzX, sample.XyzY, new(sample.X, sample.Y, sample.Z), displayChannel);
             if (!TryGetAngularCoordinatesAtPosition(e.Position, out double horizontalAngle, out double verticalAngle, out double polarAngle, out double azimuthAngle))
             {
                 return GetReferenceValueText(e.Mode, e.Angle, e.RadiusAngle);
@@ -1958,7 +1711,7 @@ namespace Conoscope
         private bool TryGetChromaticityAtPosition(Point position, out PixelChromaticitySample sample)
         {
             sample = default;
-            if (currentBitmapSource == null || !HasXyzData())
+            if (currentBitmapSource == null || !document.HasXyzData)
             {
                 return false;
             }
@@ -2049,7 +1802,6 @@ namespace Conoscope
                 return;
             }
 
-            UpdateReferencePlotDisplayMode();
             if (IsHorizontalVerticalReference)
             {
                 UpdateHorizontalVerticalReference();
@@ -2198,70 +1950,10 @@ namespace Conoscope
             }
         }
 
-        private void InitializePlot(ScottPlot.WPF.WpfPlot plot, string title)
-        {
-            plot.Plot.Title(title);
-            plot.Plot.XLabel("Degrees");
-            plot.Plot.YLabel(ConoscopeChannelDisplayFormatter.GetAxisLabel(ExportChannel.Y));
-            plot.Plot.Legend.FontName = ScottPlot.Fonts.Detect("中文");
-
-            string fontSample = "中文 Luminance Voltage";
-            plot.Plot.Axes.Title.Label.FontName = ScottPlot.Fonts.Detect(fontSample);
-            plot.Plot.Axes.Left.Label.FontName = ScottPlot.Fonts.Detect(fontSample);
-            plot.Plot.Axes.Bottom.Label.FontName = ScottPlot.Fonts.Detect(fontSample);
-
-            ConoscopePlotTheme.ApplyCartesian(plot, this);
-            plot.Plot.Axes.SetLimits(-MaxAngle, MaxAngle, 0, 600);
-
-            plot.Refresh();
-        }
-
-        private void UpdateReferencePlotDisplayMode()
-        {
-            bool isPolar = !IsHorizontalVerticalReference && referencePlotDisplayMode == ReferencePlotDisplayMode.Polar;
-            if (tglReferencePolarMode != null) tglReferencePolarMode.IsEnabled = !IsHorizontalVerticalReference;
-
-            if (wpfPlotReference != null)
-            {
-                wpfPlotReference.Visibility = isPolar ? Visibility.Collapsed : Visibility.Visible;
-            }
-
-            if (polarPlotReference != null)
-            {
-                polarPlotReference.Visibility = isPolar ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (tglReferencePolarMode != null && tglReferencePolarMode.IsChecked != isPolar)
-            {
-                tglReferencePolarMode.IsChecked = isPolar;
-            }
-        }
-
-        private void tglReferencePolarMode_Checked(object sender, RoutedEventArgs e)
-        {
-            referencePlotDisplayMode = ReferencePlotDisplayMode.Polar;
-            UpdateReferencePlotDisplayMode();
-            UpdateReferencePlot();
-        }
-
-        private void tglReferencePolarMode_Unchecked(object sender, RoutedEventArgs e)
-        {
-            referencePlotDisplayMode = ReferencePlotDisplayMode.Cartesian;
-            UpdateReferencePlotDisplayMode();
-            UpdateReferencePlot();
-        }
-
         private void UpdateReferencePlotHeader()
         {
-            ConoscopeCoordinateAxisParam axisParam = State.CoordinateAxis;
-            tbReferenceMode.Text = axisParam.ReferenceMode switch
-            {
-                ConoscopeCoordinateReferenceMode.FixedHorizontal => Properties.Resources.Con_Axis_FixedH,
-                ConoscopeCoordinateReferenceMode.FixedVertical => Properties.Resources.Con_Axis_FixedV,
-                ConoscopeCoordinateReferenceMode.AzimuthLine => Properties.Resources.RefAzimuthLine,
-                _ => Properties.Resources.RefPolarCircle
-            };
-            tbReferenceValue.Text = GetReferenceValueText(axisParam.ReferenceMode, axisParam.ReferenceAngle, axisParam.ReferenceRadiusAngle);
+            var axis = State.CoordinateAxis;
+            ReferencePlot.SetHeader(axis.ReferenceMode, GetReferenceValueText(axis.ReferenceMode, axis.ReferenceAngle, axis.ReferenceRadiusAngle));
         }
 
         private string GetReferenceValueText(ConoscopeCoordinateReferenceMode mode, double angle, double radiusAngle)
@@ -2275,17 +1967,7 @@ namespace Conoscope
             };
         }
 
-        private void SetReferencePlotLimits()
-        {
-            if (State.CoordinateAxis.ReferenceMode != ConoscopeCoordinateReferenceMode.PolarCircle)
-            {
-                wpfPlotReference.Plot.Axes.SetLimitsX(-MaxAngle, MaxAngle);
-            }
-            else
-            {
-                wpfPlotReference.Plot.Axes.SetLimitsX(0, 360);
-            }
-        }
+        private void SetReferencePlotLimits() => ReferencePlot.SetLimits(State.CoordinateAxis.ReferenceMode, MaxAngle);
 
         private void UpdateReferencePlot()
         {
@@ -2298,87 +1980,6 @@ namespace Conoscope
                 ? selectedPolarLine
                 : selectedCircleLine;
             UpdateReferenceCurvePlot(curve);
-        }
-
-        private SolidColorBrush GetChannelPlotBrush(ExportChannel channel) => ConoscopePlotTheme.GetChannelBrush(channel, this);
-
-        private static double GetNicePolarReferenceRadiusMaximum(double maxValue)
-        {
-            if (maxValue <= 0)
-            {
-                return 1;
-            }
-
-            const int ringCount = 6;
-            double rawStep = maxValue / ringCount;
-            double magnitude = Math.Pow(10, Math.Floor(Math.Log10(rawStep)));
-            double normalized = rawStep / magnitude;
-            double niceNormalized = normalized <= 1 ? 1
-                : normalized <= 1.5 ? 1.5
-                : normalized <= 2 ? 2
-                : normalized <= 2.5 ? 2.5
-                : normalized <= 3 ? 3
-                : normalized <= 4 ? 4
-                : normalized <= 5 ? 5
-                : 10;
-
-            return niceNormalized * magnitude * ringCount;
-        }
-
-        private double GetStablePolarReferenceRadiusMaximum(ExportChannel channel, IReadOnlyList<PolarPlotPoint> points)
-        {
-            double curveMaximum = 0;
-            for (int index = 0; index < points.Count; index++)
-            {
-                double radius = points[index].Radius;
-                if (double.IsFinite(radius))
-                {
-                    curveMaximum = Math.Max(curveMaximum, radius);
-                }
-            }
-
-            double scaleMaximum = curveMaximum;
-            if (channel == currentReferenceScaleChannel
-                && double.IsFinite(currentReferenceScaleMaximum)
-                && currentReferenceScaleMaximum > 0)
-            {
-                scaleMaximum = Math.Max(scaleMaximum, currentReferenceScaleMaximum);
-            }
-
-            return GetNicePolarReferenceRadiusMaximum(scaleMaximum);
-        }
-
-        private static double NormalizePolarPlotAngle(double angleDegrees)
-        {
-            double normalized = angleDegrees % 360.0;
-            return normalized < 0 ? normalized + 360.0 : normalized;
-        }
-
-        private static double ConvertCircleAngleToPolarDisplayAngle(double angleDegrees)
-        {
-            return NormalizePolarPlotAngle(90.0 - angleDegrees);
-        }
-
-        private void UpdatePolarReferencePlot(IReadOnlyList<PolarPlotPoint> points, ExportChannel channel, bool closePath)
-        {
-            if (polarPlotReference == null)
-            {
-                return;
-            }
-
-            double radialMaximum = GetStablePolarReferenceRadiusMaximum(channel, points);
-            polarPlotReference.UpdatePlot(
-                points,
-                GetChannelPlotBrush(channel),
-                Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.RadiusFormat, ConoscopeChannelDisplayFormatter.GetAxisLabel(channel)),
-                radialMaximum,
-                closePath);
-        }
-
-        private ScottPlot.Color GetPlotColor(ExportChannel channel)
-        {
-            Color color = GetChannelPlotBrush(channel).Color;
-            return new ScottPlot.Color(color.R, color.G, color.B, color.A);
         }
 
         private void ExtractRgbAlongLine(PolarAngleLine curve, Point start, Point end)
@@ -2471,55 +2072,18 @@ namespace Conoscope
             {
                 if (curve == null || curve.Samples.Count == 0)
                 {
-                    wpfPlotReference.Plot.Clear();
-                    wpfPlotReference.Refresh();
-                    polarPlotReference?.Clear();
+                    ReferencePlot.Clear();
                     return;
                 }
 
-                ExportChannel channel = GetSelectedDisplayChannel();
-                if (referencePlotDisplayMode == ReferencePlotDisplayMode.Polar)
-                {
-                    PolarPlotPoint[] points = new PolarPlotPoint[curve.Samples.Count];
-                    for (int index = 0; index < curve.Samples.Count; index++)
-                    {
-                        RgbSample sample = curve.Samples[index];
-                        double angle = curve.IsClosed
-                            ? ConvertCircleAngleToPolarDisplayAngle(sample.Position)
-                            : NormalizePolarPlotAngle(sample.Position);
-                        points[index] = new PolarPlotPoint(angle, GetChannelValue(sample, channel));
-                    }
+                ExportChannel channel = State.DisplayChannel;
+                var (positions, values) = GetPolarSeries(curve, channel);
 
-                    UpdatePolarReferencePlot(points, channel, curve.IsClosed);
-                    return;
-                }
-
-                wpfPlotReference.Plot.Clear();
-                double[] positions = new double[curve.Samples.Count];
-                double[] values = new double[curve.Samples.Count];
-                for (int index = 0; index < curve.Samples.Count; index++)
-                {
-                    RgbSample sample = curve.Samples[index];
-                    positions[index] = sample.Position;
-                    values[index] = GetChannelValue(sample, channel);
-                }
-
-                ScottPlot.Plottables.Scatter scatter = wpfPlotReference.Plot.Add.Scatter(positions, values);
-                scatter.Color = GetPlotColor(channel);
-                scatter.LineWidth = 2;
-                scatter.MarkerSize = 0;
-                scatter.LegendText = ConoscopeChannelDisplayFormatter.GetLabel(channel);
-
-                string channelLabel = ConoscopeChannelDisplayFormatter.GetLabel(channel);
-                string title = curve is ConcentricCircleLine circle
-                    ? string.Format(Properties.Resources.Conoscope_CircleDistributionTitle, circle.RadiusAngle.ToString("F2"), channelLabel)
-                    : string.Format(Properties.Resources.Conoscope_PolarDistributionTitle, ((PolarAngleLine)curve).Angle.ToString("F2"), channelLabel);
-                wpfPlotReference.Plot.Title(title);
-                wpfPlotReference.Plot.XLabel(curve.IsClosed ? Properties.Resources.Conoscope_CircleAngleDegrees : Properties.Resources.Conoscope_AngleDegrees);
-                wpfPlotReference.Plot.YLabel(ConoscopeChannelDisplayFormatter.GetAxisLabel(channel));
-                wpfPlotReference.Plot.Legend.IsVisible = true;
-                wpfPlotReference.Plot.Axes.AutoScale();
-                wpfPlotReference.Refresh();
+                string format = curve.IsClosed ? Properties.Resources.Conoscope_CircleDistributionTitle : Properties.Resources.Conoscope_PolarDistributionTitle;
+                string title = CompositeFormatCache.Format(format, curve.ReferenceValue.ToString("F2"), ConoscopeChannelDisplayFormatter.GetLabel(channel));
+                string axisLabel = curve.IsClosed ? Properties.Resources.Conoscope_CircleAngleDegrees : Properties.Resources.Conoscope_AngleDegrees;
+                ReferencePlot.SetSeries(new(channel, positions, values, title, axisLabel, curve.IsClosed,
+                    ScaleMaximum: channel == currentReferenceScaleChannel ? currentReferenceScaleMaximum : 0));
 
                 log.Info($"更新参考曲线: {curve}");
             }
@@ -2624,18 +2188,13 @@ namespace Conoscope
 
         private void btnSaveFocusPoiTemplate_Click(object sender, RoutedEventArgs e)
         {
-            if (!TryGetFocusPoiTemplateForSave(out PoiParam? poiParam) || poiParam == null)
-            {
-                return;
-            }
-
             if (ImageView.FocusCircles.Count == 0)
             {
                 MessageBox.Show(Properties.Resources.MsgDrawFocusPointsFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
-            if (!SaveFocusPoiTemplate(poiParam))
+            if (!TryGetFocusPoiTemplateForSave(out PoiParam? poiParam) || poiParam == null || !SaveFocusPoiTemplate(poiParam))
             {
                 return;
             }
@@ -2807,6 +2366,12 @@ namespace Conoscope
             }
 
             bool hasFocusCircles = ImageView.FocusCircles.Count > 0;
+            // Imported POI may draw an ellipse. The established ROI uses the horizontal radius.
+            if (tbCircleSamplingNotice != null)
+                tbCircleSamplingNotice.Visibility = ImageView.FocusCircles.Any(circle =>
+                    circle.Attribute.RadiusY > 0 && Math.Abs(circle.Attribute.RadiusY - circle.Attribute.Radius) > 1e-6)
+                    ? Visibility.Visible : Visibility.Collapsed;
+
             if (btnCalculateFocusCircles != null)
             {
                 btnCalculateFocusCircles.IsEnabled = hasFocusCircles;
@@ -2996,54 +2561,32 @@ namespace Conoscope
             sepSelectedFocusPointInfo.Visibility = Visibility.Visible;
         }
 
+        private FocusPointSampler CreateFocusPointSampler() => new(
+            FileName, XMat, YMat, ZMat, currentBitmapSource?.PixelWidth ?? 0, currentBitmapSource?.PixelHeight ?? 0,
+            currentImageCenter, currentImageRadius, currentPixelsPerDegree, MaxAngle);
+
+        private static FocusPointRegion ToFocusRegion(DVCircleText circle) => new(
+            ResolveFocusCircleName(circle), circle.Attribute.Center, Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius));
+
         private string BuildSelectedFocusPointInfo(DVCircleText circle, bool includeMeasurement)
         {
-            double radiusPixels = Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius);
-            string circleName = ResolveFocusCircleName(circle);
-            double azimuthDegrees = FocusPointMeasurementService.GetFullAzimuthAngle(circle.Attribute.Center, currentImageCenter);
-            double polarDegrees = FocusPointMeasurementService.GetPolarRadiusAngle(circle.Attribute.Center, currentImageCenter, currentImageRadius, MaxAngle);
-            double radiusDegrees = FocusPointMeasurementService.GetFocusCircleRadiusAngle(radiusPixels, currentPixelsPerDegree, currentImageRadius, MaxAngle);
-            string info = string.Format(Properties.Resources.Conoscope_FocusPointInfo, circleName, azimuthDegrees, polarDegrees, radiusPixels, radiusDegrees);
-
-            if (includeMeasurement
-                && TryCalculateFocusPointAverage(circle.Attribute.Center, radiusPixels, out _, out double avgY, out _, out int sampleCount))
-            {
-                info += $"  N {sampleCount}  Y {avgY:F3}";
-            }
+            var sampler = CreateFocusPointSampler();
+            var region = ToFocusRegion(circle);
+            var angles = sampler.GetAngles(region);
+            string info = string.Format(Properties.Resources.Conoscope_FocusPointInfo, region.Name, angles.Azimuth, angles.Polar, region.RadiusPixels, angles.Radius);
+            if (includeMeasurement && sampler.TryAverage(region, out var average, out int sampleCount))
+                info += $"  N {sampleCount}  Y {average.Y:F3}";
 
             return info;
         }
 
         public bool TryGetFocusPointMeasurementCapture(string slotName, out MeasurementCapture capture, out string? errorMessage)
-        {
-            capture = default!;
-            errorMessage = null;
-
-            IReadOnlyList<DVCircleText> focusCircles = ImageView.FocusCircles;
-            if (focusCircles.Count == 0)
-            {
-                errorMessage = Properties.Resources.MsgDrawFocusPointsFirst;
-                return false;
-            }
-
-            List<MeasurementPoint> points = new(focusCircles.Count);
-            foreach (DVCircleText circle in focusCircles)
-            {
-                if (!TryCreateFocusPointMeasurementPoint(circle, out MeasurementPoint point, out errorMessage))
-                {
-                    return false;
-                }
-
-                points.Add(point);
-            }
-
-            capture = new MeasurementCapture(slotName, string.IsNullOrWhiteSpace(FileName) ? "CurrentView" : Path.GetFileName(FileName), points);
-            return true;
-        }
+            => CreateFocusPointSampler().TryCapture(slotName, ImageView.FocusCircles.Select(ToFocusRegion), out capture, out errorMessage);
 
         private void CalculateFocusPoints(IReadOnlyList<DVCircleText> circles)
         {
-            if (!HasXyzData() || XMat == null || YMat == null || ZMat == null || currentBitmapSource == null)
+            var sampler = CreateFocusPointSampler();
+            if (!sampler.IsReady)
             {
                 MessageBox.Show(Properties.Resources.MsgFocusPointNotReady, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
@@ -3060,18 +2603,16 @@ namespace Conoscope
 
             foreach (DVCircleText circle in circles.Where(static item => item != null).Distinct())
             {
-                if (!TryCreateFocusPointResult(circle, out PoiResultCIExyuvData? result, out int sampleCount, out string? errorMessage))
+                if (!sampler.TryMeasure(ToFocusRegion(circle), out var point, out int sampleCount, out string? errorMessage))
                 {
-                    if (!string.IsNullOrWhiteSpace(errorMessage))
-                    {
-                        failedCircles.Add(errorMessage);
-                    }
+                    if (!string.IsNullOrWhiteSpace(errorMessage)) failedCircles.Add(errorMessage);
                     continue;
                 }
 
+                PoiResultCIExyuvData result = CreateFocusPointResult(circle, point);
                 results.Add(result);
-                double msgRadiusDegrees = FocusPointMeasurementService.GetFocusCircleRadiusAngle(Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius), currentPixelsPerDegree, currentImageRadius, MaxAngle);
-                circle.Attribute.Msg = $"{Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.FocusPointYUV, result.Y.ToString("F3"), result.u.ToString("F4"), result.v.ToString("F4"))}  R:{msgRadiusDegrees:F2}°  N:{sampleCount}";
+                string yuv = CompositeFormatCache.Format(Properties.Resources.FocusPointYUV, result.Y.ToString("F3"), result.u.ToString("F4"), result.v.ToString("F4"));
+                circle.Attribute.Msg = $"{yuv}  R:{point.RadiusDegrees:F2}°  N:{sampleCount}";
             }
 
             if (results.Count == 0)
@@ -3097,107 +2638,32 @@ namespace Conoscope
             UpdateSelectedFocusPointInfo();
         }
 
-        private bool TryCreateFocusPointResult(DVCircleText circle, out PoiResultCIExyuvData result, out int sampleCount, out string? errorMessage)
+        private static PoiResultCIExyuvData CreateFocusPointResult(DVCircleText circle, MeasurementPoint point)
         {
-            result = new PoiResultCIExyuvData();
-            sampleCount = 0;
-            if (!TryCreateFocusPointMeasurement(circle, out ImageMeasurement measurement, out sampleCount, out errorMessage))
-            {
-                return false;
-            }
-
+            ImageMeasurement measurement = point.Measurement;
             ConoscopeChromaticity chromaticity = measurement.Chromaticity;
-            double dominantWave = ColorimetryHelper.CalculateDominantWavelength(measurement.Chromaticity.x, measurement.Chromaticity.y);
-            if (!double.IsFinite(dominantWave) || dominantWave < 0)
+            double dominantWave = ColorimetryHelper.CalculateDominantWavelength(chromaticity.x, chromaticity.y);
+            return new PoiResultCIExyuvData
             {
-                dominantWave = 0;
-            }
-
-            PoiPoint poiPoint = new()
-            {
-                Name = ResolveFocusCircleName(circle),
-                PixelX = (int)Math.Round(circle.Attribute.Center.X),
-                PixelY = (int)Math.Round(circle.Attribute.Center.Y),
-                PointType = PoiShape.Circle,
-                Width = (int)Math.Round(circle.Attribute.Radius * 2),
-                Height = (int)Math.Round(circle.Attribute.RadiusY * 2)
+                Point = new PoiPoint
+                {
+                    Name = point.Name,
+                    PixelX = (int)Math.Round(circle.Attribute.Center.X),
+                    PixelY = (int)Math.Round(circle.Attribute.Center.Y),
+                    PointType = PoiShape.Circle,
+                    Width = (int)Math.Round(circle.Attribute.Radius * 2),
+                    Height = (int)Math.Round(circle.Attribute.RadiusY * 2)
+                },
+                X = measurement.X,
+                Y = measurement.Y,
+                Z = measurement.Z,
+                x = chromaticity.x,
+                y = chromaticity.y,
+                u = chromaticity.u,
+                v = chromaticity.v,
+                CCT = chromaticity.Cct,
+                Wave = double.IsFinite(dominantWave) && dominantWave >= 0 ? dominantWave : 0
             };
-
-            result.Point = poiPoint;
-            result.X = measurement.X;
-            result.Y = measurement.Y;
-            result.Z = measurement.Z;
-            result.x = measurement.Chromaticity.x;
-            result.y = measurement.Chromaticity.y;
-            result.u = measurement.Chromaticity.u;
-            result.v = measurement.Chromaticity.v;
-            result.CCT = chromaticity.Cct;
-            result.Wave = dominantWave;
-            return true;
-        }
-
-        private bool TryCreateFocusPointMeasurement(DVCircleText circle, out ImageMeasurement measurement, out int sampleCount, out string? errorMessage)
-        {
-            measurement = default!;
-            errorMessage = null;
-            sampleCount = 0;
-
-            if (XMat == null || YMat == null || ZMat == null || currentBitmapSource == null)
-            {
-                return false;
-            }
-
-            double radius = Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius);
-            string label = $"[{Properties.Resources.FocusPointLabel}] {(string.IsNullOrWhiteSpace(FileName) ? "CurrentView" : Path.GetFileName(FileName))} - {ResolveFocusCircleName(circle)}";
-            if (!FocusPointMeasurementService.TryCalculateCircleRoiAverage(
-                XMat, YMat, ZMat,
-                currentBitmapSource.PixelWidth, currentBitmapSource.PixelHeight,
-                circle.Attribute.Center, radius,
-                out double avgX, out double avgY, out double avgZ, out sampleCount))
-            {
-                errorMessage = CompositeFormatCache.Format(Properties.Resources.MsgFocusPointNoPixels, label);
-                return false;
-            }
-
-            ConoscopeChromaticity chromaticity = ConoscopeColorimetry.Calculate(avgX, avgY, avgZ);
-            measurement = new ImageMeasurement(label, avgX, avgY, avgZ, chromaticity);
-            return true;
-        }
-
-        private bool TryCreateFocusPointMeasurementPoint(DVCircleText circle, out MeasurementPoint point, out string? errorMessage)
-        {
-            point = default!;
-            if (!TryCreateFocusPointMeasurement(circle, out ImageMeasurement measurement, out _, out errorMessage))
-            {
-                return false;
-            }
-
-            string pointName = ResolveFocusCircleName(circle);
-            double radiusPixels = Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius);
-            double azimuthDegrees = FocusPointMeasurementService.GetFullAzimuthAngle(circle.Attribute.Center, currentImageCenter);
-            double polarDegrees = FocusPointMeasurementService.GetPolarRadiusAngle(circle.Attribute.Center, currentImageCenter, currentImageRadius, MaxAngle);
-            double radiusDegrees = FocusPointMeasurementService.GetFocusCircleRadiusAngle(radiusPixels, currentPixelsPerDegree, currentImageRadius, MaxAngle);
-            point = new MeasurementPoint(pointName, pointName, measurement, azimuthDegrees, polarDegrees, radiusDegrees);
-            return true;
-        }
-
-        private bool TryCalculateFocusPointAverage(Point imageCenter, double imageRadius, out double avgX, out double avgY, out double avgZ, out int sampleCount)
-        {
-            avgX = 0;
-            avgY = 0;
-            avgZ = 0;
-            sampleCount = 0;
-
-            if (XMat == null || YMat == null || ZMat == null || currentBitmapSource == null || imageRadius <= 0)
-            {
-                return false;
-            }
-
-            return FocusPointMeasurementService.TryCalculateCircleRoiAverage(
-                XMat, YMat, ZMat,
-                currentBitmapSource.PixelWidth, currentBitmapSource.PixelHeight,
-                imageCenter, imageRadius,
-                out avgX, out avgY, out avgZ, out sampleCount);
         }
 
         private static string ResolveFocusCircleName(DVCircleText circle)
@@ -3426,7 +2892,7 @@ namespace Conoscope
                 return false;
             }
 
-            channel = GetSelectedCurrentCurveChannel();
+            channel = State.DisplayChannel;
             if (!EnsureExportChannelReady(channel))
             {
                 return false;
@@ -3435,10 +2901,8 @@ namespace Conoscope
             string suffixPart = string.IsNullOrEmpty(suffix) ? "" : $"{suffix}_";
             string fileName = $"{filePrefix}{channel}_{suffixPart}{DateTime.Now:yyyyMMdd_HHmmss}.csv";
             filePath = TrySelectCsvSavePath(fileName);
-            return filePath != null;
+            return filePath != null && EnsureExportChannelReady(channel);
         }
-
-        private ExportChannel GetSelectedCurrentCurveChannel() => GetSelectedDisplayChannel();
 
         private bool EnsureExportChannelReady(ExportChannel channel)
         {
@@ -3457,124 +2921,7 @@ namespace Conoscope
             return false;
         }
 
-        private bool TryValidateExportChannels(List<ExportChannel> channels)
-        {
-            foreach (ExportChannel channel in channels)
-            {
-                string? error = GetChannelNotReadyReason(channel);
-                if (error != null)
-                {
-                    MessageBox.Show(error, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        private string? GetChannelNotReadyReason(ExportChannel channel)
-        {
-            ContrastReferenceKind contrastKind = GetRequiredContrastReferenceKind();
-            OpenCvSharp.Mat? contrastRefMat = GlobalReferences.GetContrastReferenceYMat(contrastKind);
-            bool contrastSizeOk = contrastRefMat == null || YMat == null || (YMat.Width == contrastRefMat.Width && YMat.Height == contrastRefMat.Height);
-            OpenCvSharp.Mat? colorDifferenceUMat = GlobalReferences.ColorDifferenceReferenceUMat;
-            OpenCvSharp.Mat? colorDifferenceVMat = GlobalReferences.ColorDifferenceReferenceVMat;
-            bool cdSizeOk = XMat == null || colorDifferenceUMat == null || colorDifferenceVMat == null
-                || (XMat.Width == colorDifferenceUMat.Width && XMat.Height == colorDifferenceUMat.Height
-                    && XMat.Width == colorDifferenceVMat.Width && XMat.Height == colorDifferenceVMat.Height);
-
-            string? error = GetExportChannelReadiness(channel,
-                hasYMat: YMat != null,
-                hasXyzData: HasXyzData(),
-                hasContrastReference: contrastRefMat != null,
-                contrastReferenceSizeMatches: contrastSizeOk,
-                colorDifferenceMode: GetSelectedColorDifferenceReferenceMode(),
-                hasColorDifferenceReference: GlobalReferences.HasColorDifferenceReference,
-                colorDifferenceReferenceSizeMatches: cdSizeOk,
-                hasValidCustomUv: TryParseCustomColorDifferenceReference(out _));
-
-            if (error == null
-                && channel == ExportChannel.ColorDifference
-                && GetSelectedColorDifferenceReferenceMode() == ColorDifferenceReferenceMode.ImageCenter
-                && TryCalculateImageCenterColorDifferenceReference() == null)
-            {
-                return Properties.Resources.MsgNoPixelsInCenter;
-            }
-
-            if (channel == ExportChannel.Contrast && error == Properties.Resources.MsgSaveContrastReferenceRequired)
-            {
-                return CompositeFormatCache.Format(error, GetContrastReferenceKindText(contrastKind));
-            }
-
-            if (channel == ExportChannel.Contrast && error == Properties.Resources.MsgContrastReferenceImageSizeMismatch)
-            {
-                return CompositeFormatCache.Format(error, GetContrastReferenceKindText(contrastKind));
-            }
-
-            return error;
-        }
-
-        internal static string? GetExportChannelReadiness(
-            ExportChannel channel,
-            bool hasYMat,
-            bool hasXyzData,
-            bool hasContrastReference,
-            bool contrastReferenceSizeMatches,
-            ColorDifferenceReferenceMode colorDifferenceMode,
-            bool hasColorDifferenceReference,
-            bool colorDifferenceReferenceSizeMatches,
-            bool hasValidCustomUv)
-        {
-            if (channel == ExportChannel.Y)
-            {
-                return hasYMat ? null : Properties.Resources.MsgLoadImageFirst;
-            }
-
-            if (channel == ExportChannel.Contrast)
-            {
-                if (!hasYMat)
-                {
-                    return Properties.Resources.MsgLoadImageFirst;
-                }
-
-                if (!hasContrastReference)
-                {
-                    return Properties.Resources.MsgSaveContrastReferenceRequired;
-                }
-
-                if (!contrastReferenceSizeMatches)
-                {
-                    return Properties.Resources.MsgContrastReferenceImageSizeMismatch;
-                }
-
-                return null;
-            }
-
-            if (!hasXyzData)
-            {
-                return Properties.Resources.XYZDataNotLoaded;
-            }
-
-            if (channel == ExportChannel.ColorDifference)
-            {
-                if (colorDifferenceMode == ColorDifferenceReferenceMode.ReferenceImage && !hasColorDifferenceReference)
-                {
-                    return Properties.Resources.MsgGlobalColorDifferenceReferenceRequired;
-                }
-
-                if (colorDifferenceMode == ColorDifferenceReferenceMode.ReferenceImage && !colorDifferenceReferenceSizeMatches)
-                {
-                    return Properties.Resources.MsgImageSizeMismatch;
-                }
-
-                if (colorDifferenceMode == ColorDifferenceReferenceMode.Custom && !hasValidCustomUv)
-                {
-                    return Properties.Resources.MsgInvalidCustomUvReference;
-                }
-            }
-
-            return null;
-        }
+        private string? GetChannelNotReadyReason(ExportChannel channel) => BorrowChannels(channel).GetUnavailableReason(channel);
 
         private string? TrySelectCsvSavePath(string defaultFileName)
         {
@@ -3589,56 +2936,22 @@ namespace Conoscope
             return saveFileDialog.ShowDialog() == true ? saveFileDialog.FileName : null;
         }
 
+        private ConoscopeSourceGeometry GetSourceGeometry()
+        {
+            if (YMat == null) throw new InvalidOperationException(Properties.Resources.MsgLoadImageFirst);
+            double scale = sourcePixelsPerDegree > 0 ? sourcePixelsPerDegree : CurrentModelProfile.GetConoscopeCoefficient(YMat.Width, YMat.Height);
+            return new(ConoscopeConfig.CurrentModel.ToString(), sourceImageCenter, MaxAngle, scale);
+        }
+
         private async Task RunExportJobsAsync(IReadOnlyList<ConoscopeExportJob> jobs)
         {
-            if (YMat == null) throw new InvalidOperationException(Properties.Resources.XYZDataNotLoaded);
-            double scale = sourcePixelsPerDegree > 0 ? sourcePixelsPerDegree : CurrentModelProfile.GetConoscopeCoefficient(YMat.Width, YMat.Height);
-            ContrastReferenceKind kind = GetRequiredContrastReferenceKind();
-            ConoscopeExportSource source = new(ConoscopeConfig.CurrentModel.ToString(), sourceImageCenter, MaxAngle, scale,
-                XMat, YMat, ZMat, GetSelectedColorDifferenceReferenceMode(), TryResolvePointColorDifferenceReference(),
-                GlobalReferences.ColorDifferenceReferenceUMat, GlobalReferences.ColorDifferenceReferenceVMat,
-                kind, GlobalReferences.GetContrastReferenceYMat(kind));
+            ConoscopeExportSource source = new(GetSourceGeometry(), BorrowChannels());
             Exception? error = await ConoscopeExportProgressWindow.ExecuteAsync(source, jobs, Window.GetWindow(this));
             if (error != null) log.Error("CSV export failed", error);
         }
 
-        internal ConoscopeExportContext CreateExportContext()
-        {
-            if (YMat == null)
-            {
-                throw new InvalidOperationException(Properties.Resources.XYZDataNotLoaded);
-            }
-
-            // All readers below address the original XYZ matrices, regardless of the preview projection.
-            double pixelsPerDegree = sourcePixelsPerDegree > 0
-                ? sourcePixelsPerDegree
-                : CurrentModelProfile.GetConoscopeCoefficient(YMat.Width, YMat.Height);
-
-            return new ConoscopeExportContext
-            {
-                ModelName = ConoscopeConfig.CurrentModel.ToString(),
-                ImageWidth = YMat.Width,
-                ImageHeight = YMat.Height,
-                Center = sourceImageCenter,
-                MaxAngle = MaxAngle,
-                PixelsPerDegree = pixelsPerDegree,
-                ReadXyz = (ix, iy) =>
-                {
-                    ExtractXYZValues(ix, iy, out double X, out double Y, out double Z);
-                    return new ConoscopeXyzValue(X, Y, Z);
-                },
-                ReadColorDifference = (ix, iy) =>
-                {
-                    ExtractXYZValues(ix, iy, out double X, out double Y, out double Z);
-                    return GetColorDifferenceValue(ix, iy, X, Y, Z);
-                },
-                ReadContrast = (ix, iy) =>
-                {
-                    ExtractXYZValues(ix, iy, out _, out double Y, out _);
-                    return GetContrastValue(ix, iy, Y);
-                }
-            };
-        }
+        internal ConoscopeExportContext CreateExportContext() =>
+            ConoscopeExportSource.CreateBorrowedContext(GetSourceGeometry(), BorrowChannels());
 
         public async void AdvancedExport()
         {
@@ -3657,7 +2970,7 @@ namespace Conoscope
                     AdvancedExportSettings settings = dialog.Settings;
                     SaveAdvancedExportSettings(settings);
 
-                    if (!TryValidateExportChannels(settings.Channels))
+                    if (!settings.Channels.All(EnsureExportChannelReady))
                     {
                         return;
                     }
@@ -3693,7 +3006,7 @@ namespace Conoscope
             {
                 Description = Properties.Resources.MsgSelectExportFolder, ShowNewFolderButton = true
             };
-            if (folderDialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+            if (folderDialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || !settings.Channels.All(EnsureExportChannelReady)) return;
             string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
             string model = ConoscopeConfig.CurrentModel.ToString();
             List<ConoscopeExportJob> jobs = new();
@@ -3771,8 +3084,7 @@ namespace Conoscope
             TryExportCurrentCrossSection(
                 "Azimuth",
                 selectedPolarLine.Angle,
-                (filePath, channel, context, angle, options) =>
-                    ConoscopeExportService.ExportAzimuthCrossSection(filePath, channel, context, angle, options));
+                ConoscopeExportService.ExportAzimuthCrossSection);
         }
 
         private void btnExportCurrentPolar_Click(object sender, RoutedEventArgs e)
@@ -3786,8 +3098,7 @@ namespace Conoscope
             TryExportCurrentCrossSection(
                 "Polar",
                 selectedCircleLine.RadiusAngle,
-                (filePath, channel, context, angle, options) =>
-                    ConoscopeExportService.ExportPolarCrossSection(filePath, channel, context, angle, options));
+                ConoscopeExportService.ExportPolarCrossSection);
         }
 
         private void TryExportCurrentCrossSection(
@@ -3803,7 +3114,7 @@ namespace Conoscope
                     return;
                 }
 
-                ExportChannel channel = GetSelectedCurrentCurveChannel();
+                ExportChannel channel = State.DisplayChannel;
                 if (!EnsureExportChannelReady(channel))
                 {
                     return;
@@ -3816,7 +3127,7 @@ namespace Conoscope
                 }
 
                 string? filePath = TrySelectCsvSavePath($"{sectionLabel}_{angle}deg_{channel}_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
-                if (filePath == null)
+                if (filePath == null || !EnsureExportChannelReady(channel))
                 {
                     return;
                 }
@@ -3882,7 +3193,6 @@ namespace Conoscope
         {
             try
             {
-                EnsureSelectedDisplayChannelAvailable();
                 RefreshDisplayedImage();
                 UpdateReferencePlot();
             }
@@ -3973,99 +3283,41 @@ namespace Conoscope
 
         private void UpdateHorizontalVerticalReferencePlot()
         {
-            ExportChannel channel = GetSelectedDisplayChannel();
-            wpfPlotReference.Plot.Clear();
-            polarPlotReference.Clear();
-            if (horizontalVerticalReferenceSamples.Count > 0)
-            {
-                var scatter = wpfPlotReference.Plot.Add.Scatter(
-                    horizontalVerticalReferenceSamples.Select(sample => sample.PositionDegrees).ToArray(),
-                    horizontalVerticalReferenceSamples.Select(sample => GetHorizontalVerticalValue(sample, channel)).ToArray());
-                scatter.Color = GetPlotColor(channel);
-                scatter.LineWidth = 1.6f;
-                scatter.MarkerSize = 0;
-                scatter.LegendText = ConoscopeChannelDisplayFormatter.GetLabel(channel);
-                wpfPlotReference.Plot.Axes.AutoScale();
-            }
-            wpfPlotReference.Plot.Title($"{GetCoordinateSystemDisplayName(State.CoordinateSystem)} · {GetReferenceValueText(State.CoordinateAxis.ReferenceMode, 0, 0)}");
-            wpfPlotReference.Plot.XLabel(VariableAxisLabel);
-            wpfPlotReference.Plot.YLabel(ConoscopeChannelDisplayFormatter.GetAxisLabel(channel));
-            wpfPlotReference.Plot.Legend.IsVisible = horizontalVerticalReferenceSamples.Count > 0;
-            SetReferencePlotLimits();
-            wpfPlotReference.Refresh();
+            ExportChannel channel = State.DisplayChannel;
+            var (positions, values) = GetHorizontalVerticalSeries(channel);
+            string title = $"{GetCoordinateSystemDisplayName(State.CoordinateSystem)} · {GetReferenceValueText(State.CoordinateAxis.ReferenceMode, 0, 0)}";
+            ReferencePlot.SetSeries(new(channel, positions, values, title, VariableAxisLabel, CrossSectionLimit: MaxAngle));
         }
 
-        private double GetHorizontalVerticalValue(ConoscopeHorizontalVerticalSample sample, ExportChannel channel)
+        private (double[] Positions, double[] Values) GetHorizontalVerticalSeries(ExportChannel channel)
         {
-            if (!sample.IsValid) return double.NaN;
-            ConoscopeXyzValue xyz = sample.Xyz;
-            if (channel is not (ExportChannel.X or ExportChannel.Y or ExportChannel.Z or ExportChannel.Contrast)
-                && (!double.IsFinite(xyz.X) || !double.IsFinite(xyz.Y) || !double.IsFinite(xyz.Z))) return double.NaN;
-            if (channel == ExportChannel.ColorDifference)
+            var channels = BorrowChannels(channel);
+            var samples = horizontalVerticalReferenceSamples;
+            var positions = new double[samples.Count];
+            var values = new double[samples.Count];
+            for (int i = 0; i < samples.Count; i++)
             {
-                if (GetSelectedColorDifferenceReferenceMode() == ColorDifferenceReferenceMode.ReferenceImage)
-                {
-                    double u = ReadReferenceBilinear(GlobalReferences.ColorDifferenceReferenceUMat, sample);
-                    double v = ReadReferenceBilinear(GlobalReferences.ColorDifferenceReferenceVMat, sample);
-                    return double.IsFinite(u) && double.IsFinite(v)
-                        ? ConoscopeColorimetry.CalculateColorDifference(xyz.X, xyz.Y, xyz.Z, u, v) : double.NaN;
-                }
-                ConoscopeUvReference? reference = TryResolvePointColorDifferenceReference();
-                return reference is { } uv
-                    ? ConoscopeColorimetry.CalculateColorDifference(xyz.X, xyz.Y, xyz.Z, uv.U, uv.V) : double.NaN;
+                positions[i] = samples[i].PositionDegrees;
+                values[i] = ConoscopeHorizontalVerticalCrossSection.GetValue(samples[i], channel, channels);
             }
-            if (channel == ExportChannel.Contrast)
-            {
-                ContrastReferenceKind kind = GetRequiredContrastReferenceKind();
-                double referenceY = ReadReferenceBilinear(GlobalReferences.GetContrastReferenceYMat(kind), sample);
-                return double.IsFinite(xyz.Y) && double.IsFinite(referenceY)
-                    ? ConoscopeColorimetry.CalculateContrast(xyz.Y, referenceY, kind) : double.NaN;
-            }
-            double value = ConoscopeColorimetry.GetChannelValue(xyz.X, xyz.Y, xyz.Z, channel);
-            return double.IsFinite(value) ? value : double.NaN;
+            return (positions, values);
         }
-
-        private double ReadReferenceBilinear(OpenCvSharp.Mat? reference, ConoscopeHorizontalVerticalSample sample)
-        {
-            if (reference == null || YMat == null || reference.Width != YMat.Width || reference.Height != YMat.Height)
-                return double.NaN;
-            int left = (int)Math.Floor(sample.SourceX), top = (int)Math.Floor(sample.SourceY);
-            int right = Math.Min(left + 1, reference.Width - 1), bottom = Math.Min(top + 1, reference.Height - 1);
-            double fx = sample.SourceX - left, fy = sample.SourceY - top;
-            double upper = reference.At<float>(top, left);
-            if (fx > 0) upper = upper * (1 - fx) + reference.At<float>(top, right) * fx;
-            if (fy == 0) return upper;
-            double lower = reference.At<float>(bottom, left);
-            if (fx > 0) lower = lower * (1 - fx) + reference.At<float>(bottom, right) * fx;
-            return upper * (1 - fy) + lower * fy;
-        }
-
-        private static string GetCurveUnit(ExportChannel channel) => channel switch
-        {
-            ExportChannel.X or ExportChannel.Y or ExportChannel.Z => "cd/m²",
-            ExportChannel.CieX or ExportChannel.CieY => "CIE xy",
-            ExportChannel.CieU or ExportChannel.CieV => "CIE u′v′",
-            ExportChannel.ColorDifference => "Δu′v′",
-            ExportChannel.Contrast => "ratio",
-            _ => channel.ToString()
-        };
 
         private string GetCurveMetadata()
         {
-            ConoscopeUvReference? uv = TryResolvePointColorDifferenceReference();
-            return FormattableString.Invariant($"DataVersion={document.DataVersion}; SourceSize={YMat?.Width}x{YMat?.Height}; Center=({sourceImageCenter.X:R},{sourceImageCenter.Y:R}); PixelsPerDegree={sourcePixelsPerDegree:R}; MaxAngle={MaxAngle:R}; Exposure={document.ExposureSummary}; Processing={document.ProcessingDescription}; ColorDifferenceReference={State.ColorDifferenceReferenceMode}; ReferenceUV=({uv?.U:R},{uv?.V:R}); ColorReferenceSource={Path.GetFileName(GlobalReferences.ColorDifferenceReferenceFileName)}; ContrastKind={GetRequiredContrastReferenceKind()}; ContrastSource={Path.GetFileName(GlobalReferences.GetContrastReferenceFileName(GetRequiredContrastReferenceKind()))}");
+            ConoscopeUvReference? uv = ResolvePointReference();
+            return FormattableString.Invariant($"{document.DescribeSource(GetSourceGeometry())}; ColorDifferenceReference={State.ColorDifferenceReferenceMode}; ReferenceUV=({uv?.U:R},{uv?.V:R}); ColorReferenceSource={Path.GetFileName(GlobalReferences.ColorDifferenceReferenceFileName)}; ContrastKind={GetRequiredContrastReferenceKind()}; ContrastSource={Path.GetFileName(GlobalReferences.GetContrastReferenceFileName(GetRequiredContrastReferenceKind()))}");
         }
 
         internal ConoscopeCurveSnapshot? CreateCurrentCurveSnapshot()
         {
             if (YMat == null) return null;
-            ExportChannel channel = GetSelectedDisplayChannel();
+            ExportChannel channel = State.DisplayChannel;
             double[] positions, values;
             string axisLabel, axisKey, sampling;
             if (IsHorizontalVerticalReference)
             {
-                positions = horizontalVerticalReferenceSamples.Select(sample => sample.PositionDegrees).ToArray();
-                values = horizontalVerticalReferenceSamples.Select(sample => GetHorizontalVerticalValue(sample, channel)).ToArray();
+                (positions, values) = GetHorizontalVerticalSeries(channel);
                 axisLabel = VariableAxisLabel;
                 axisKey = $"{State.CoordinateSystem}:{(FixedAxis == ConoscopeFixedAxis.Horizontal ? "V" : "H")}-degrees";
                 sampling = "SourceXYZ=Bilinear; ReferenceImages=Bilinear; DerivedChannels=AfterInterpolation; StepDegrees=0.1; Invalid=NaN";
@@ -4074,96 +3326,25 @@ namespace Conoscope
             {
                 ReferenceCurve? curve = State.CoordinateAxis.ReferenceMode == ConoscopeCoordinateReferenceMode.AzimuthLine ? selectedPolarLine : selectedCircleLine;
                 if (curve == null) return null;
-                positions = curve.Samples.Select(sample => sample.Position).ToArray();
-                values = curve.Samples.Select(sample => GetChannelValue(sample, channel)).ToArray();
+                (positions, values) = GetPolarSeries(curve, channel);
                 axisLabel = curve.IsClosed ? Properties.Resources.Conoscope_CircleAngleDegrees : Properties.Resources.Conoscope_AngleDegrees;
                 axisKey = curve.IsClosed ? "polar-circumference-angle" : "polar-diameter-angle";
                 sampling = "SourceXYZ=LegacyNearestPixel; Samples=CapturedLiveCurve; ReferenceCoordinates=SourcePolar";
             }
             if (positions.Length == 0 || !values.Any(double.IsFinite)) return null;
-            string reference = $"{tbReferenceMode.Text} {GetReferenceValueText(State.CoordinateAxis.ReferenceMode, State.CoordinateAxis.ReferenceAngle, State.CoordinateAxis.ReferenceRadiusAngle)}";
+            string reference = $"{ConoscopeReferencePlotPanel.GetModeLabel(State.CoordinateAxis.ReferenceMode)} {GetReferenceValueText(State.CoordinateAxis.ReferenceMode, State.CoordinateAxis.ReferenceAngle, State.CoordinateAxis.ReferenceRadiusAngle)}";
             return new ConoscopeCurveSnapshot($"{reference} · {++snapshotNumber}", Path.GetFileName(FileName),
                 ConoscopeConfig.CurrentModel.ToString(), GetCoordinateSystemDisplayName(State.CoordinateSystem), reference,
-                axisLabel, ConoscopeChannelDisplayFormatter.GetLabel(channel), GetCurveUnit(channel), positions, values, DateTimeOffset.UtcNow, FileName,
+                axisLabel, ConoscopeChannelDisplayFormatter.GetLabel(channel), ConoscopeColorimetry.GetCurveUnit(channel), positions, values, DateTimeOffset.UtcNow, FileName,
                 $"{sampling}; {GetCurveMetadata()}", axisKey);
         }
 
-        internal async Task<IReadOnlyList<ConoscopeCurveSnapshot>> CreateAngularSnapshotsAsync(CancellationToken cancellationToken,
+        internal Task<IReadOnlyList<ConoscopeCurveSnapshot>> CreateAngularSnapshotsAsync(CancellationToken cancellationToken,
             ConoscopeAngularAnalysisOptions? options = null)
         {
             Dispatcher.VerifyAccess();
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (YMat == null) throw new InvalidOperationException(Properties.Resources.MsgLoadImageFirst);
-            options ??= new();
-            options.Validate(MaxAngle);
-            // Retain only a header over the published Y buffer. Changing or closing the
-            // source document cannot invalidate the worker, and no full image is cloned.
-            using var heldY = YMat.SubMat(0, YMat.Rows, 0, YMat.Cols);
-            double scale = sourcePixelsPerDegree > 0 ? sourcePixelsPerDegree : CurrentModelProfile.GetConoscopeCoefficient(heldY.Width, heldY.Height);
-            string sourcePath = FileName, model = ConoscopeConfig.CurrentModel.ToString();
-            string axisLabel = Properties.Resources.Conoscope_AngleDegrees;
-            string meanName = Properties.Resources.AngularMeanName, directionFormat = Properties.Resources.AngularDirectionName;
-            string mirrorLabel = Properties.Resources.AngularMirroredLabel, unfilledLabel = Properties.Resources.AngularUnfilledLabel;
-            DateTimeOffset capturedAt = DateTimeOffset.UtcNow;
-            ConoscopeExportContext context = new()
-            {
-                ModelName = model, ImageWidth = heldY.Width, ImageHeight = heldY.Height,
-                Center = sourceImageCenter, MaxAngle = MaxAngle, PixelsPerDegree = scale,
-                ReadXyz = ConoscopeAngularAnalysis.CreateLuminanceReader(heldY)
-            };
-            string metadata = FormattableString.Invariant($"Analysis=AngularLuminance/v2; SourceY=Bilinear; RadialStepDegrees={ConoscopeAngularAnalysis.RadialStepDegrees}; AzimuthSamples={ConoscopeAngularAnalysis.AzimuthSampleCount}; Invalid=NaN; Baseline=None; SourceImageUnchanged=True; DataVersion={document.DataVersion}; SourceSize={heldY.Width}x{heldY.Height}; Center=({context.Center.X:R},{context.Center.Y:R}); PixelsPerDegree={scale:R}; MaxAngle={context.MaxAngle:R}; Exposure={document.ExposureSummary}; Processing={document.ProcessingDescription}");
-            bool hasMirror = options.MirrorDirection != ConoscopeMirrorDirection.None;
-            var batches = await Task.Run(() =>
-            {
-                List<(ConoscopeAngularAnalysisOptions Options, IReadOnlyList<ConoscopeAngularCurve> Curves)> result = new();
-                if (hasMirror)
-                {
-                    var original = options with { MirrorDirection = ConoscopeMirrorDirection.None, MirrorRegion = null };
-                    result.Add((original, ConoscopeAngularAnalysis.Analyze(context, cancellationToken, original)));
-                }
-                result.Add((options, ConoscopeAngularAnalysis.Analyze(context, cancellationToken, options)));
-                return result;
-            }, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            return batches.SelectMany(batch => batch.Curves.Select(curve =>
-            {
-                var settings = batch.Options;
-                bool intensity = settings.Quantity == ConoscopeAngularQuantity.LuminousIntensity;
-                string label = curve.AzimuthDegrees is { } angle ? string.Format(CultureInfo.CurrentCulture, directionFormat, angle) : meanName;
-                if (intensity) label += " · Iv";
-                if (hasMirror) label += $" · {(settings.MirrorDirection == ConoscopeMirrorDirection.None ? unfilledLabel : mirrorLabel)}";
-                string kind = curve.AzimuthDegrees is { } phi ? FormattableString.Invariant($"CutAzimuthDegrees={phi}") : "Mean=Full360Required; Display=SignedRadialMean";
-                string quantity = intensity
-                    ? FormattableString.Invariant($"Quantity=EstimatedLuminousIntensity; Model=UniformPlanarEmitter; Formula=Iv=Lv*AreaM2*cos(theta); SizeMode={settings.SizeMode}; DiameterMm={settings.DiameterMillimeters:R}; AreaMm2={settings.AreaSquareMillimeters:R}; EffectiveAreaM2={settings.AreaSquareMeters:R}")
-                    : "Quantity=Luminance";
-                string mirror = $"SampleMirror={settings.MirrorDirection}";
-                string description = label;
-                if (intensity)
-                {
-                    string emitter = settings.SizeMode == ConoscopeEmitterSizeMode.CircularDiameter
-                        ? CompositeFormatCache.Format(Properties.Resources.AngularDiameterValue, settings.DiameterMillimeters)
-                        : CompositeFormatCache.Format(Properties.Resources.AngularAreaValue, settings.AreaSquareMillimeters);
-                    description += $" · {Properties.Resources.AngularIntensityLabel} · {emitter}";
-                }
-                if (settings.MirrorDirection != ConoscopeMirrorDirection.None)
-                {
-                    var region = settings.GetMirrorRegion(context.MaxAngle);
-                    mirror += FormattableString.Invariant($"; TargetRectangleDegrees=({region.MinX:R},{region.MaxX:R},{region.MinY:R},{region.MaxY:R}); MirrorAssumption=SourceSymmetry; MirroredRaySamples={curve.MirroredRaySamples}; UnavailableMirrorRaySamples={curve.UnavailableMirrorRaySamples}");
-                    string direction = settings.MirrorDirection switch
-                    {
-                        ConoscopeMirrorDirection.TopToBottom => Properties.Resources.AngularTopToBottom,
-                        ConoscopeMirrorDirection.BottomToTop => Properties.Resources.AngularBottomToTop,
-                        ConoscopeMirrorDirection.LeftToRight => Properties.Resources.AngularLeftToRight,
-                        _ => Properties.Resources.AngularRightToLeft
-                    };
-                    description += $" · {direction}" + Environment.NewLine
-                        + CompositeFormatCache.Format(Properties.Resources.AngularRegionValue, region.MinX, region.MaxX, region.MinY, region.MaxY)
-                        + " · " + CompositeFormatCache.Format(Properties.Resources.AngularRayCounts, curve.MirroredRaySamples, curve.UnavailableMirrorRaySamples);
-                }
-                return new ConoscopeCurveSnapshot(label, Path.GetFileName(sourcePath), model, "Polar", description,
-                    axisLabel, intensity ? "Iv" : "Y", intensity ? "cd" : "cd/m²", curve.Positions, curve.Values,
-                    capturedAt, sourcePath, $"{metadata}; {kind}; {quantity}; {mirror}", "polar-diameter-angle");
-            })).ToArray();
+            return ConoscopeAngularSnapshots.CreateAsync(document, GetSourceGeometry(), options ?? new(), cancellationToken);
         }
 
         private void ShowSnapshotWindow()
@@ -4186,7 +3367,7 @@ namespace Conoscope
 
         private void btnCaptureCurve_Click(object sender, RoutedEventArgs e)
         {
-            if (!EnsureExportChannelReady(GetSelectedDisplayChannel())) return;
+            if (!EnsureExportChannelReady(State.DisplayChannel)) return;
             ConoscopeCurveSnapshot? snapshot = CreateCurrentCurveSnapshot();
             if (snapshot == null)
             {
@@ -4203,36 +3384,12 @@ namespace Conoscope
 
         private void ExportCurrentHorizontalVerticalReference()
         {
-            TryExportCurrentCrossSection(FixedAxis == ConoscopeFixedAxis.Horizontal ? "FixedH" : "FixedV", FixedAngle,
-                WriteHorizontalVerticalCsv);
+            var axis = FixedAxis;
+            var system = State.CoordinateSystem;
+            TryExportCurrentCrossSection(axis == ConoscopeFixedAxis.Horizontal ? "FixedH" : "FixedV", FixedAngle,
+                (path, channel, context, angle, options) => ConoscopeExportService.ExportHorizontalVerticalCrossSection(
+                    path, channel, context, system, axis, angle, options, Path.GetFileName(FileName),
+                    options.IncludeMetadata ? GetCurveMetadata() : string.Empty));
         }
-
-        private void WriteHorizontalVerticalCsv(string filePath, ExportChannel channel, ConoscopeExportContext context, double angle, ConoscopeCrossSectionExportOptions options)
-        {
-            IReadOnlyList<ConoscopeHorizontalVerticalSample> samples = ConoscopeHorizontalVerticalCrossSection.Sample(context, State.CoordinateSystem, FixedAxis, angle, options.StepDegrees);
-            using StreamWriter writer = new(filePath, false, new UTF8Encoding(true));
-            if (options.IncludeMetadata)
-            {
-                WriteMetadata("Source", Path.GetFileName(FileName));
-                WriteMetadata("Model", context.ModelName);
-                WriteMetadata("CoordinateSystem", State.CoordinateSystem.ToString());
-                WriteMetadata("FixedCoordinate", FormattableString.Invariant($"{(FixedAxis == ConoscopeFixedAxis.Horizontal ? "H" : "V")}={angle:R} degrees"));
-                WriteMetadata("Channel", channel.ToString());
-                WriteMetadata("Unit", GetCurveUnit(channel));
-                WriteMetadata("Sampling", FormattableString.Invariant($"StepDegrees={options.StepDegrees:R}; SourceXYZ=Bilinear; ReferenceImages=Bilinear; DerivedChannels=AfterInterpolation; Invalid=NaN; FinalEndpointIncluded=True"));
-                WriteMetadata("Context", GetCurveMetadata());
-            }
-            writer.WriteLine("H (degrees),V (degrees),Value,Valid,SourceX,SourceY");
-            string format = $"F{Math.Clamp(options.DecimalPlaces, 0, 8)}";
-            foreach (ConoscopeHorizontalVerticalSample sample in samples)
-            {
-                double value = GetHorizontalVerticalValue(sample, channel);
-                writer.WriteLine(string.Join(",", sample.HorizontalAngle.ToString("R", CultureInfo.InvariantCulture), sample.VerticalAngle.ToString("R", CultureInfo.InvariantCulture),
-                    value.ToString(format, CultureInfo.InvariantCulture), sample.IsValid && double.IsFinite(value) ? "1" : "0",
-                    sample.SourceX.ToString("R", CultureInfo.InvariantCulture), sample.SourceY.ToString("R", CultureInfo.InvariantCulture)));
-            }
-            void WriteMetadata(string key, string value) => writer.WriteLine($"# {key},\"{value.Replace("\"", "\"\"")}\"");
-        }
-
     }
 }

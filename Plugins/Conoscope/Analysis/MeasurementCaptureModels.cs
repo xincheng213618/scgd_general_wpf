@@ -1,4 +1,5 @@
 using ColorVision.ImageEditor.Cie;
+using Conoscope.Core;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -42,6 +43,7 @@ namespace Conoscope.Analysis
 
     public sealed record ColorGamutComputationResult(ColorGamutStandard Standard, IReadOnlyList<ColorGamutPointResult> Points)
     {
+        internal string? AlignmentNotice { get; init; }
         public double AverageCoveragePercent => Points.Count == 0 ? 0 : Points.Average(item => item.CoveragePercent);
         public double MinimumCoveragePercent => Points.Count == 0 ? 0 : Points.Min(item => item.CoveragePercent);
         public double MaximumCoveragePercent => Points.Count == 0 ? 0 : Points.Max(item => item.CoveragePercent);
@@ -63,6 +65,7 @@ namespace Conoscope.Analysis
 
     public sealed record ContrastComputationResult(IReadOnlyList<ContrastPointResult> Points)
     {
+        internal string? AlignmentNotice { get; init; }
         public double AverageRatio => Points.Count == 0 ? 0 : Points.Average(item => item.Ratio);
         public double MinimumRatio => Points.Count == 0 ? 0 : Points.Min(item => item.Ratio);
         public double MaximumRatio => Points.Count == 0 ? 0 : Points.Max(item => item.Ratio);
@@ -76,10 +79,10 @@ namespace Conoscope.Analysis
             double standardArea = TriangleArea(standard.Red, standard.Green, standard.Blue);
             if (standardArea <= 0)
             {
-                throw new InvalidOperationException(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.StandardGamutAreaInvalid, standard.Name));
+                throw new InvalidOperationException(CompositeFormatCache.Format(Properties.Resources.StandardGamutAreaInvalid, standard.Name));
             }
 
-            IReadOnlyList<AlignedPointSet> alignedPoints = MeasurementCaptureAlignment.Align(redCapture, greenCapture, blueCapture);
+            var alignedPoints = MeasurementCaptureAlignment.Align(out string? notice, redCapture, greenCapture, blueCapture);
             List<ColorGamutPointResult> results = new(alignedPoints.Count);
 
             foreach (AlignedPointSet alignedPoint in alignedPoints)
@@ -104,12 +107,12 @@ namespace Conoscope.Analysis
                     sampleArea / standardArea * 100.0));
             }
 
-            return new ColorGamutComputationResult(standard, results);
+            return new ColorGamutComputationResult(standard, results) { AlignmentNotice = notice };
         }
 
         public static ContrastComputationResult CalculateContrast(MeasurementCapture whiteCapture, MeasurementCapture blackCapture)
         {
-            IReadOnlyList<AlignedPointSet> alignedPoints = MeasurementCaptureAlignment.Align(whiteCapture, blackCapture);
+            var alignedPoints = MeasurementCaptureAlignment.Align(out string? notice, whiteCapture, blackCapture);
             List<ContrastPointResult> results = new(alignedPoints.Count);
 
             foreach (AlignedPointSet alignedPoint in alignedPoints)
@@ -133,7 +136,7 @@ namespace Conoscope.Analysis
                     white.Luminance / black.Luminance));
             }
 
-            return new ContrastComputationResult(results);
+            return new ContrastComputationResult(results) { AlignmentNotice = notice };
         }
 
         private static ChromaticityPoint ToPoint(ImageMeasurement measurement)
@@ -151,7 +154,23 @@ namespace Conoscope.Analysis
 
     internal static class MeasurementCaptureAlignment
     {
-        public static IReadOnlyList<AlignedPointSet> Align(params MeasurementCapture[] captures)
+        internal static bool TryIndex(MeasurementCapture capture, out Dictionary<string, MeasurementPoint> points, out string? error)
+        {
+            points = new(capture.PointCount, StringComparer.Ordinal);
+            foreach (MeasurementPoint point in capture.Points)
+            {
+                if (!points.TryAdd(point.Key, point))
+                {
+                    error = CompositeFormatCache.Format(Properties.Resources.MsgMeasurementDuplicateFocusPoint, capture.SlotName, point.Name);
+                    return false;
+                }
+            }
+
+            error = null;
+            return true;
+        }
+
+        internal static IReadOnlyList<AlignedPointSet> Align(out string? notice, params MeasurementCapture[] captures)
         {
             if (captures == null || captures.Length == 0)
             {
@@ -163,6 +182,14 @@ namespace Conoscope.Analysis
                 throw new InvalidOperationException(Conoscope.Properties.Resources.MsgEmptyMeasurementDataCannotAlignFocusPoints);
             }
 
+            var byKey = new Dictionary<string, MeasurementPoint>[captures.Length];
+            for (int i = 0; i < captures.Length; i++)
+            {
+                if (!TryIndex(captures[i], out byKey[i], out string? error))
+                    throw new InvalidOperationException(error);
+            }
+
+            notice = null;
             List<MeasurementCapture> multiPointCaptures = captures.Where(capture => capture.Points.Count > 1).ToList();
             if (multiPointCaptures.Count == 0)
             {
@@ -173,77 +200,54 @@ namespace Conoscope.Analysis
                 };
             }
 
-            List<string> sharedKeys = multiPointCaptures[0].Points.Select(point => point.Key).ToList();
-            foreach (MeasurementCapture capture in multiPointCaptures.Skip(1))
+            // Keep the first multi-point capture's order, even when the other slots are reordered.
+            var sharedKeys = multiPointCaptures[0].Points.Select(point => point.Key)
+                .Where(key => byKey.All(index => index.Count == 1 || index.ContainsKey(key))).ToArray();
+            AlignedPointSet[] points;
+            if (sharedKeys.Length > 0)
             {
-                HashSet<string> captureKeys = capture.Points.Select(point => point.Key).ToHashSet(StringComparer.Ordinal);
-                sharedKeys = sharedKeys.Where(captureKeys.Contains).ToList();
+                if (multiPointCaptures.Any(capture => capture.PointCount != sharedKeys.Length))
+                {
+                    var omitted = multiPointCaptures.SelectMany(capture => capture.Points)
+                        .Select(point => point.Key).Except(sharedKeys, StringComparer.Ordinal).ToArray();
+                    notice = CompositeFormatCache.Format(Properties.Resources.MsgMeasurementPartialMatch, sharedKeys.Length, omitted.Length)
+                        + "  " + string.Join(", ", omitted);
+                }
+
+                points = sharedKeys.Select((key, index) =>
+                {
+                    var aligned = captures.Select((capture, slot) => capture.PointCount == 1
+                        ? capture.Points[0] : byKey[slot][key]).ToArray();
+                    // A broadcast from a differently named point must not supply display coordinates.
+                    var display = aligned.FirstOrDefault(point => point.Key == key
+                        && (point.AzimuthDegrees.HasValue || point.PolarDegrees.HasValue || point.RadiusDegrees.HasValue))
+                        ?? aligned.First(point => point.Key == key);
+                    return new AlignedPointSet(index + 1, display, aligned);
+                }).ToArray();
             }
-
-            if (sharedKeys.Count > 0)
+            else if (multiPointCaptures.All(capture => capture.PointCount == multiPointCaptures[0].PointCount))
             {
-                return sharedKeys
-                    .Select((key, index) => new AlignedPointSet(
-                        index + 1,
-                        ResolveDisplayPoint(captures, key),
-                        captures.Select(capture => ResolvePoint(capture, key)).ToArray()))
-                    .ToArray();
-            }
-
-            int? commonCount = multiPointCaptures.Select(capture => capture.Points.Count).Distinct().Count() == 1
-                ? multiPointCaptures[0].Points.Count
-                : null;
-
-            if (commonCount.HasValue)
-            {
-                return Enumerable.Range(0, commonCount.Value)
+                notice = Properties.Resources.MsgMeasurementOrderMatch;
+                points = Enumerable.Range(0, multiPointCaptures[0].PointCount)
                     .Select(index => new AlignedPointSet(
                         index + 1,
                         multiPointCaptures[0].Points[index],
                         captures.Select(capture => capture.Points.Count == 1 ? capture.Points[0] : capture.Points[index]).ToArray()))
                     .ToArray();
             }
-
-            throw new InvalidOperationException(Properties.Resources.FocusPointMismatchError);
-        }
-
-        private static MeasurementPoint ResolveDisplayPoint(IReadOnlyList<MeasurementCapture> captures, string key)
-        {
-            foreach (MeasurementCapture capture in captures)
+            else
             {
-                MeasurementPoint? point = capture.Points.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal));
-                if (point != null && (point.AzimuthDegrees.HasValue || point.PolarDegrees.HasValue || point.RadiusDegrees.HasValue))
-                {
-                    return point;
-                }
+                throw new InvalidOperationException(Properties.Resources.FocusPointMismatchError);
             }
 
-            foreach (MeasurementCapture capture in captures)
+            if (multiPointCaptures.Count < captures.Length)
             {
-                MeasurementPoint? point = capture.Points.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal));
-                if (point != null)
-                {
-                    return point;
-                }
+                string slots = string.Join(", ", captures.Where(capture => capture.PointCount == 1).Select(capture => capture.SlotName));
+                string broadcast = CompositeFormatCache.Format(Properties.Resources.MsgMeasurementSinglePoint, slots);
+                notice = notice == null ? broadcast : notice + Environment.NewLine + broadcast;
             }
 
-            throw new InvalidOperationException(Conoscope.Core.CompositeFormatCache.Format(Conoscope.Properties.Resources.MsgFocusPointDisplayInfoNotFound, key));
-        }
-
-        private static MeasurementPoint ResolvePoint(MeasurementCapture capture, string key)
-        {
-            MeasurementPoint? matchedPoint = capture.Points.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal));
-            if (matchedPoint != null)
-            {
-                return matchedPoint;
-            }
-
-            if (capture.Points.Count == 1)
-            {
-                return capture.Points[0];
-            }
-
-            throw new InvalidOperationException(Conoscope.Core.CompositeFormatCache.Format(Conoscope.Properties.Resources.MsgMeasurementCaptureMissingFocusPoint, capture.SlotName, key, capture.SourceLabel));
+            return points;
         }
     }
 }

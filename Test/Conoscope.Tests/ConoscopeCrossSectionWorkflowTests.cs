@@ -59,13 +59,14 @@ public sealed class ConoscopeCrossSectionWorkflowTests
             view.SetReferenceValue(-23.45);
             Invoke(view, "UpdateHorizontalVerticalReference");
             ConoscopeCurveSnapshot snapshot = view.CreateCurrentCurveSnapshot()!;
-            var context = (ConoscopeExportContext)Invoke(view, "CreateExportContext")!;
+            var context = view.CreateExportContext();
             string file = System.IO.Path.GetTempFileName();
             try
             {
                 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
-                Invoke(view, "WriteHorizontalVerticalCsv", file, ExportChannel.Y, context, -23.45,
-                    new ConoscopeCrossSectionExportOptions { StepDegrees = 0.1, DecimalPlaces = 8, IncludeMetadata = true });
+                ConoscopeExportService.ExportHorizontalVerticalCrossSection(file, ExportChannel.Y, context,
+                    ConoscopeCoordinateSystem.EastPolar, ConoscopeFixedAxis.Vertical, -23.45,
+                    new() { StepDegrees = 0.1, DecimalPlaces = 8, IncludeMetadata = true }, "input.cvraw", "metadata");
                 string[] lines = System.IO.File.ReadAllLines(file);
                 Assert.Contains(lines, line => line.Contains("EastPolar", StringComparison.Ordinal));
                 Assert.Contains(lines, line => line.Contains("V=-23.45", StringComparison.Ordinal));
@@ -107,16 +108,12 @@ public sealed class ConoscopeCrossSectionWorkflowTests
     [Fact]
     public void MissingSourceNumbersRemainGapsForDerivedChannels()
     {
-        WithView(view =>
-        {
-            var sample = new ConoscopeHorizontalVerticalSample(0, 0, 0, 120, 120,
-                new ConoscopeXyzValue(double.NaN, 20, 10), true);
-            foreach (ExportChannel channel in new[] { ExportChannel.CieX, ExportChannel.CieY, ExportChannel.CieU, ExportChannel.CieV, ExportChannel.ColorDifference })
-                Assert.True(double.IsNaN((double)Invoke(view, "GetHorizontalVerticalValue", sample, channel)!));
-            Assert.Equal(20d, Invoke(view, "GetHorizontalVerticalValue", sample, ExportChannel.Y));
-            var infinite = sample with { Xyz = new ConoscopeXyzValue(10, double.PositiveInfinity, 10) };
-            Assert.True(double.IsNaN((double)Invoke(view, "GetHorizontalVerticalValue", infinite, ExportChannel.Y)!));
-        });
+        var sample = new ConoscopeHorizontalVerticalSample(0, 0, 0, 120, 120, new(double.NaN, 20, 10), true);
+        foreach (ExportChannel channel in new[] { ExportChannel.CieX, ExportChannel.CieY, ExportChannel.CieU, ExportChannel.CieV, ExportChannel.ColorDifference })
+            Assert.True(double.IsNaN(ConoscopeHorizontalVerticalCrossSection.GetValue(sample, channel, default)));
+        Assert.Equal(20d, ConoscopeHorizontalVerticalCrossSection.GetValue(sample, ExportChannel.Y, default));
+        var infinite = sample with { Xyz = new ConoscopeXyzValue(10, double.PositiveInfinity, 10) };
+        Assert.True(double.IsNaN(ConoscopeHorizontalVerticalCrossSection.GetValue(infinite, ExportChannel.Y, default)));
     }
 
     private static object? Invoke(ConoscopeView view, string name, params object[] args)

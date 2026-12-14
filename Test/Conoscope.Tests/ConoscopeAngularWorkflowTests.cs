@@ -243,7 +243,7 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
         var referenceAngle = view.State.CoordinateAxis.ReferenceAngle;
         int version = Document(view).DataVersion;
         string buffer = HashMat(view.YMat!);
-        byte[][] exports = LegacyExports((ConoscopeExportContext)Invoke(view, "CreateExportContext")!);
+        byte[][] exports = LegacyExports(view.CreateExportContext());
         var curves = view.CreateAngularSnapshotsAsync(CancellationToken.None).GetAwaiter().GetResult();
         Assert.Equal(5, curves.Count);
         Assert.All(curves, c => { Assert.Equal("Y", c.ChannelLabel); Assert.Equal("polar-diameter-angle", c.AxisKey); Assert.Equal(1201, c.Values.Count); });
@@ -271,7 +271,7 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
         ConoscopeCurveSnapshot after = view.CreateCurrentCurveSnapshot()!;
         Assert.Equal(original.Positions, after.Positions);
         Assert.Equal(original.Values, after.Values);
-        byte[][] afterExports = LegacyExports((ConoscopeExportContext)Invoke(view, "CreateExportContext")!);
+        byte[][] afterExports = LegacyExports(view.CreateExportContext());
         for (int index = 0; index < exports.Length; index++) Assert.Equal(exports[index], afterExports[index]);
 
         var window = new ConoscopeCurveSnapshotWindow();

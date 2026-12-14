@@ -405,6 +405,11 @@ namespace Conoscope
                 .DefaultIfEmpty(0)
                 .Max();
 
+            return GetNiceRadialMaximum(maxValue);
+        }
+
+        internal static double GetNiceRadialMaximum(double maxValue)
+        {
             if (maxValue <= 0)
             {
                 return 1;

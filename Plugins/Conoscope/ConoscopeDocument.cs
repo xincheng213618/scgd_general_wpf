@@ -1,6 +1,7 @@
 using ColorVision.FileIO;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using Conoscope.ApplicationServices.Preprocess;
+using Conoscope.Core;
 using Conoscope.Processing.Preprocess;
 using log4net;
 using OpenCvSharp;
@@ -64,6 +65,8 @@ namespace Conoscope
         private CancellationTokenSource? loadCancellation;
         private int loadVersion;
         private int dataVersion;
+        private int centerReferenceVersion = -1;
+        private ConoscopeUvReference? centerReference;
         private OpenRequest? lastOpen;
 
         public ConoscopeDocument(ILog log)
@@ -83,6 +86,23 @@ namespace Conoscope
         public bool IsLoading { get; private set; }
         public Exception? LoadError { get; private set; }
         public bool CanRetryLoad => !IsLoading && LoadError != null && lastOpen != null;
+
+        internal string DescribeSource(ConoscopeSourceGeometry geometry) => FormattableString.Invariant(
+            $"DataVersion={DataVersion}; SourceSize={Y?.Width}x{Y?.Height}; Center=({geometry.Center.X:R},{geometry.Center.Y:R}); PixelsPerDegree={geometry.PixelsPerDegree:R}; MaxAngle={geometry.MaxAngle:R}; Exposure={ExposureSummary}; Processing={ProcessingDescription}");
+
+        internal ConoscopeUvReference? GetCenterReference()
+        {
+            lock (loadSync)
+            {
+                if (X == null || Y == null || Z == null) return null;
+                if (centerReferenceVersion != dataVersion)
+                {
+                    centerReference = ConoscopeColorimetry.CalculateCenterReference(X, Y, Z);
+                    centerReferenceVersion = dataVersion;
+                }
+                return centerReference;
+            }
+        }
 
         internal static bool CanOpenFile(string? fileName)
         {
@@ -139,7 +159,7 @@ namespace Conoscope
 
             string? requestedExposureSummary = string.IsNullOrWhiteSpace(exposureSummary) ? null : exposureSummary;
             LoadRequest request = BeginLoad();
-            ClearData(cancelPendingLoad: false);
+            ClearData();
             FileName = string.Empty;
             ExposureSummary = null;
             ProcessingDescription = $"InitialPreprocess={applyPreprocess}; Options={Newtonsoft.Json.JsonConvert.SerializeObject(options)}";
@@ -216,7 +236,7 @@ namespace Conoscope
         {
             CancelPendingLoad();
             lastOpen = null;
-            ClearData(cancelPendingLoad: false);
+            ClearData();
         }
 
         private async Task LoadAsync(
@@ -660,20 +680,18 @@ namespace Conoscope
             request.Cancellation.Dispose();
         }
 
-        private void ClearData(bool cancelPendingLoad = true)
+        private void ClearData()
         {
-            if (cancelPendingLoad)
+            lock (loadSync)
             {
-                CancelPendingLoad();
+                X?.Dispose();
+                X = null;
+                Y?.Dispose();
+                Y = null;
+                Z?.Dispose();
+                Z = null;
+                MarkDataChanged();
             }
-
-            X?.Dispose();
-            X = null;
-            Y?.Dispose();
-            Y = null;
-            Z?.Dispose();
-            Z = null;
-            MarkDataChanged();
         }
 
         private sealed record LoadRequest(int Version, CancellationTokenSource Cancellation);

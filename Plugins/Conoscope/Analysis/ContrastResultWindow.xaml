@@ -6,6 +6,7 @@
     <Grid Margin="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -15,12 +16,19 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="tbSummary" Foreground="Gray" VerticalAlignment="Center"/>
+                <TextBlock x:Name="tbSummary" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
                 <Button Grid.Column="1" Content="{x:Static properties:Resources.BtnExport}" Padding="12,4" Click="btnExportCsv_Click"/>
             </Grid>
         </Border>
 
-        <Border Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8">
+        <Border x:Name="AlignmentNoticePanel" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,10" Padding="10,2,0,2"
+                BorderBrush="{DynamicResource PrimaryBrush}" BorderThickness="3,0,0,0">
+            <ScrollViewer MaxHeight="64" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="tbAlignmentNotice" Foreground="{DynamicResource GlobalTextBrush}" TextWrapping="Wrap"/>
+            </ScrollViewer>
+        </Border>
+
+        <Border Grid.Row="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8">
             <DataGrid x:Name="ResultGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="{x:Static properties:Resources.ColNumber}" Binding="{Binding Index}" Width="60"/>

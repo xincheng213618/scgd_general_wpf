@@ -1,9 +1,8 @@
+using Conoscope.Core;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Text;
 using System.Windows;
 
 namespace Conoscope.Analysis
@@ -22,12 +21,12 @@ namespace Conoscope.Analysis
 
             try
             {
-                WriteCsv(filePath, BuildContrastRows(result));
-                MessageBox.Show(owner, Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgExportSuccess, filePath), Properties.Resources.TitleContrastResult, MessageBoxButton.OK, MessageBoxImage.Information);
+                WriteContrast(filePath, result);
+                MessageBox.Show(owner, CompositeFormatCache.Format(Properties.Resources.MsgExportSuccess, filePath), Properties.Resources.TitleContrastResult, MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(owner, Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgExportFailed, ex.Message), Properties.Resources.TitleContrastResult, MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(owner, CompositeFormatCache.Format(Properties.Resources.MsgExportFailed, ex.Message), Properties.Resources.TitleContrastResult, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -43,14 +42,20 @@ namespace Conoscope.Analysis
 
             try
             {
-                WriteCsv(filePath, BuildColorGamutRows(result));
-                MessageBox.Show(owner, Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgExportSuccess, filePath), Properties.Resources.TitleColorGamutResult, MessageBoxButton.OK, MessageBoxImage.Information);
+                WriteColorGamut(filePath, result);
+                MessageBox.Show(owner, CompositeFormatCache.Format(Properties.Resources.MsgExportSuccess, filePath), Properties.Resources.TitleColorGamutResult, MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(owner, Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgExportFailed, ex.Message), Properties.Resources.TitleColorGamutResult, MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(owner, CompositeFormatCache.Format(Properties.Resources.MsgExportFailed, ex.Message), Properties.Resources.TitleColorGamutResult, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
+
+        internal static void WriteContrast(string filePath, ContrastComputationResult result)
+            => WriteCsv(filePath, BuildContrastRows(result));
+
+        internal static void WriteColorGamut(string filePath, ColorGamutComputationResult result)
+            => WriteCsv(filePath, BuildColorGamutRows(result));
 
         private static string? SelectCsvFile(Window owner, string prefix)
         {
@@ -189,28 +194,18 @@ namespace Conoscope.Analysis
 
         private static void WriteCsv(string filePath, IEnumerable<IReadOnlyList<string>> rows)
         {
-            StringBuilder builder = new();
-            foreach (IReadOnlyList<string> row in rows)
+            ConoscopeAtomicFile.Write(filePath, writer =>
             {
-                AppendCsvLine(builder, row);
-            }
-
-            File.WriteAllText(filePath, builder.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        }
-
-        private static void AppendCsvLine(StringBuilder builder, IReadOnlyList<string> values)
-        {
-            for (int index = 0; index < values.Count; index++)
-            {
-                if (index > 0)
+                foreach (IReadOnlyList<string> row in rows)
                 {
-                    builder.Append(',');
+                    for (int index = 0; index < row.Count; index++)
+                    {
+                        if (index > 0) writer.Write(',');
+                        writer.Write(EscapeCsvField(row[index]));
+                    }
+                    writer.WriteLine();
                 }
-
-                builder.Append(EscapeCsvField(values[index]));
-            }
-
-            builder.AppendLine();
+            });
         }
 
         private static string EscapeCsvField(string value)

@@ -7,6 +7,40 @@ namespace Conoscope.Tests;
 
 public sealed class ConoscopeExportSourceTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DisplayProbeAndRetainedExportAgreeWhenReferencesAreReplaced(bool referenceImage)
+    {
+        using Mat x = new(2, 2, MatType.CV_32FC1, Scalar.All(1));
+        using Mat y = new(2, 2, MatType.CV_32FC1, Scalar.All(2));
+        using Mat z = new(2, 2, MatType.CV_32FC1, Scalar.All(3));
+        using Mat u = new(2, 2, MatType.CV_32FC1, Scalar.All(.25));
+        using Mat v = new(2, 2, MatType.CV_32FC1, Scalar.All(.375));
+        using Mat black = new(2, 2, MatType.CV_32FC1, Scalar.All(.5));
+        var inputs = new ConoscopeChannels(x, y, z)
+        {
+            DifferenceMode = referenceImage ? ColorDifferenceReferenceMode.ReferenceImage : ColorDifferenceReferenceMode.Custom,
+            ReferenceU = referenceImage ? u : null, ReferenceV = referenceImage ? v : null,
+            PointReference = referenceImage ? null : new(.25, .375),
+            ContrastKind = ContrastReferenceKind.Black, ReferenceY = black
+        };
+        using var export = new ConoscopeExportSource(new("VA60", new(1, 1), 60, 1), inputs);
+        using Mat contrast = inputs.CreateContrastMat();
+        using Mat difference = inputs.CreateColorDifferenceMat();
+        var xyz = new ConoscopeXyzValue(1, 2, 3);
+        double expected = ConoscopeColorimetry.CalculateColorDifference(1, 2, 3, .25, .375);
+        Assert.Equal(expected, difference.At<float>(1, 1), 6);
+        Assert.Equal(4, contrast.At<float>(1, 1));
+        Assert.Equal(expected, inputs.GetPixelValue(1, 1, xyz, ExportChannel.ColorDifference));
+        Assert.Equal(4, inputs.GetPixelValue(1, 1, xyz, ExportChannel.Contrast));
+        u.Dispose();
+        v.Dispose();
+        black.Dispose();
+        Assert.Equal(expected, export.Context.ReadColorDifference!(1, 1));
+        Assert.Equal(4, export.Context.ReadContrast!(1, 1));
+    }
+
     [Fact]
     public void NativeHeadersSurviveSourceDisposalWithoutCopyingLargeBuffers()
     {
@@ -22,8 +56,10 @@ public sealed class ConoscopeExportSourceTests
         y.SetTo(Scalar.All(2));
         z.SetTo(Scalar.All(3));
         reference.SetTo(Scalar.All(10));
-        using var source = new ConoscopeExportSource("VA60", new(1, 1), 60, 1, x, y, z,
-            ColorDifferenceReferenceMode.D65, new(.2, .4), null, null, ContrastReferenceKind.White, reference);
+        using var source = new ConoscopeExportSource(new("VA60", new(1, 1), 60, 1), new(x, y, z)
+        {
+            PointReference = new(.2, .4), ContrastKind = ContrastReferenceKind.White, ReferenceY = reference
+        });
         x.Dispose(); y.Dispose(); z.Dispose(); reference.Dispose();
         xStorage.Dispose(); yStorage.Dispose(); zStorage.Dispose(); referenceStorage.Dispose();
         Assert.Equal(new ConoscopeXyzValue(1, 2, 3), source.Context.ReadXyz(1, 1));
@@ -38,8 +74,7 @@ public sealed class ConoscopeExportSourceTests
         Mat? y = new(5, 5, MatType.CV_32FC1, Scalar.All(2));
         Mat? z = new(5, 5, MatType.CV_32FC1, Scalar.All(3));
         y.Set(2, 2, 100f);
-        using var source = new ConoscopeExportSource("VA60", new(2, 2), 60, 1, x, y, z,
-            ColorDifferenceReferenceMode.D65, new(.2, .4), null, null, ContrastReferenceKind.Black, null);
+        using var source = new ConoscopeExportSource(new("VA60", new(2, 2), 60, 1), new(x, y, z) { PointReference = new(.2, .4) });
         try
         {
             var options = new ConoscopePreprocessOptions(false, .000001f, false,

@@ -1,5 +1,6 @@
 using Conoscope.Analysis;
 using System;
+using System.Collections.Generic;
 
 namespace Conoscope.ApplicationServices.Analysis
 {
@@ -18,58 +19,54 @@ namespace Conoscope.ApplicationServices.Analysis
     /// </summary>
     public sealed class ConoscopeAnalysisSession
     {
-        private MeasurementCapture? gamutRedCapture;
-        private MeasurementCapture? gamutGreenCapture;
-        private MeasurementCapture? gamutBlueCapture;
-        private MeasurementCapture? contrastWhiteCapture;
-        private MeasurementCapture? contrastBlackCapture;
+        private readonly Dictionary<CaptureSlot, MeasurementCapture> captures = new();
 
-        public MeasurementCapture? GamutRedCapture => gamutRedCapture;
-        public MeasurementCapture? GamutGreenCapture => gamutGreenCapture;
-        public MeasurementCapture? GamutBlueCapture => gamutBlueCapture;
-        public MeasurementCapture? ContrastWhiteCapture => contrastWhiteCapture;
-        public MeasurementCapture? ContrastBlackCapture => contrastBlackCapture;
+        public MeasurementCapture? GamutRedCapture => captures.GetValueOrDefault(CaptureSlot.GamutRed);
+        public MeasurementCapture? GamutGreenCapture => captures.GetValueOrDefault(CaptureSlot.GamutGreen);
+        public MeasurementCapture? GamutBlueCapture => captures.GetValueOrDefault(CaptureSlot.GamutBlue);
+        public MeasurementCapture? ContrastWhiteCapture => captures.GetValueOrDefault(CaptureSlot.ContrastWhite);
+        public MeasurementCapture? ContrastBlackCapture => captures.GetValueOrDefault(CaptureSlot.ContrastBlack);
 
-        public bool HasAnyGamutCapture => gamutRedCapture != null || gamutGreenCapture != null || gamutBlueCapture != null;
-        public bool HasAnyContrastCapture => contrastWhiteCapture != null || contrastBlackCapture != null;
-        public bool CanComputeContrast => contrastWhiteCapture != null && contrastBlackCapture != null;
+        public bool HasAnyGamutCapture => GamutRedCapture != null || GamutGreenCapture != null || GamutBlueCapture != null;
+        public bool HasAnyContrastCapture => ContrastWhiteCapture != null || ContrastBlackCapture != null;
+        public bool CanComputeContrast => ContrastWhiteCapture != null && ContrastBlackCapture != null;
 
         public bool CanComputeGamut(ColorGamutStandard? standard)
         {
-            return gamutRedCapture != null
-                && gamutGreenCapture != null
-                && gamutBlueCapture != null
+            return GamutRedCapture != null
+                && GamutGreenCapture != null
+                && GamutBlueCapture != null
                 && standard != null;
         }
 
         public void RecordCapture(CaptureSlot slot, MeasurementCapture capture)
         {
-            switch (slot)
-            {
-                case CaptureSlot.GamutRed: gamutRedCapture = capture; break;
-                case CaptureSlot.GamutGreen: gamutGreenCapture = capture; break;
-                case CaptureSlot.GamutBlue: gamutBlueCapture = capture; break;
-                case CaptureSlot.ContrastWhite: contrastWhiteCapture = capture; break;
-                case CaptureSlot.ContrastBlack: contrastBlackCapture = capture; break;
-            }
+            if (Enum.IsDefined(slot)) captures[slot] = capture;
+        }
+
+        internal string DescribeRecordFailure(CaptureSlot slot, string reason)
+        {
+            var previous = captures.GetValueOrDefault(slot);
+            return previous == null ? reason : reason + Environment.NewLine
+                + Core.CompositeFormatCache.Format(Properties.Resources.MsgSlotNotUpdated, previous.SlotName, previous.SourceLabel);
         }
 
         public void ClearGamut()
         {
-            gamutRedCapture = null;
-            gamutGreenCapture = null;
-            gamutBlueCapture = null;
+            captures.Remove(CaptureSlot.GamutRed);
+            captures.Remove(CaptureSlot.GamutGreen);
+            captures.Remove(CaptureSlot.GamutBlue);
         }
 
         public void ClearContrast()
         {
-            contrastWhiteCapture = null;
-            contrastBlackCapture = null;
+            captures.Remove(CaptureSlot.ContrastWhite);
+            captures.Remove(CaptureSlot.ContrastBlack);
         }
 
         public (ColorGamutComputationResult? Result, string? Error) ComputeGamut(ColorGamutStandard? standard)
         {
-            if (gamutRedCapture == null || gamutGreenCapture == null || gamutBlueCapture == null)
+            if (GamutRedCapture == null || GamutGreenCapture == null || GamutBlueCapture == null)
             {
                 return (null, Properties.Resources.MsgNeedRGBData);
             }
@@ -81,7 +78,7 @@ namespace Conoscope.ApplicationServices.Analysis
 
             try
             {
-                return (ConoscopeAnalysis.CalculateColorGamut(gamutRedCapture, gamutGreenCapture, gamutBlueCapture, standard), null);
+                return (ConoscopeAnalysis.CalculateColorGamut(GamutRedCapture, GamutGreenCapture, GamutBlueCapture, standard), null);
             }
             catch (Exception ex)
             {
@@ -91,14 +88,14 @@ namespace Conoscope.ApplicationServices.Analysis
 
         public (ContrastComputationResult? Result, string? Error) ComputeContrast()
         {
-            if (contrastWhiteCapture == null || contrastBlackCapture == null)
+            if (ContrastWhiteCapture == null || ContrastBlackCapture == null)
             {
                 return (null, Properties.Resources.MsgNeedWhiteBlackData);
             }
 
             try
             {
-                return (ConoscopeAnalysis.CalculateContrast(contrastWhiteCapture, contrastBlackCapture), null);
+                return (ConoscopeAnalysis.CalculateContrast(ContrastWhiteCapture, ContrastBlackCapture), null);
             }
             catch (Exception ex)
             {

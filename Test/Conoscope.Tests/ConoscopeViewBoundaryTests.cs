@@ -1,5 +1,6 @@
 using Conoscope.Core;
 using Conoscope.Properties;
+using OpenCvSharp;
 
 namespace Conoscope.Tests;
 
@@ -44,28 +45,21 @@ public sealed class ExportChannelReadinessTests
         ExportChannel.CieV
     };
 
-    public static TheoryData<ColorDifferenceReferenceMode> FixedColorDifferenceModes => new()
-    {
-        ColorDifferenceReferenceMode.D65,
-        ColorDifferenceReferenceMode.D50,
-        ColorDifferenceReferenceMode.A,
-        ColorDifferenceReferenceMode.D75,
-        ColorDifferenceReferenceMode.ImageCenter
-    };
-
     [Fact]
     public void YChannelDependsOnlyOnYData()
     {
-        Assert.Equal(Resources.MsgLoadImageFirst, Readiness(ExportChannel.Y, hasYMat: false, hasXyzData: true));
-        Assert.Null(Readiness(ExportChannel.Y, hasYMat: true, hasXyzData: false));
+        using Mat plane = new(2, 2, MatType.CV_32FC1);
+        Assert.Equal(Resources.MsgLoadImageFirst, default(ConoscopeChannels).GetUnavailableReason(ExportChannel.Y));
+        Assert.Null(new ConoscopeChannels(null, plane, null).GetUnavailableReason(ExportChannel.Y));
     }
 
     [Theory]
     [MemberData(nameof(XyzChannels))]
     public void XyzChannelsRequireCompleteXyzData(ExportChannel channel)
     {
-        Assert.Equal(Resources.XYZDataNotLoaded, Readiness(channel, hasYMat: true, hasXyzData: false));
-        Assert.Null(Readiness(channel, hasYMat: true, hasXyzData: true));
+        using Mat plane = new(2, 2, MatType.CV_32FC1);
+        Assert.Equal(Resources.XYZDataNotLoaded, new ConoscopeChannels(null, plane, null).GetUnavailableReason(channel));
+        Assert.Null(new ConoscopeChannels(plane, plane, plane).GetUnavailableReason(channel));
     }
 
     [Theory]
@@ -73,135 +67,77 @@ public sealed class ExportChannelReadinessTests
     [InlineData(true)]
     public void ContrastRequiresYAndReferenceButNotCompleteXyz(bool hasXyzData)
     {
-        Assert.Equal(
-            Resources.MsgLoadImageFirst,
-            Readiness(
-                ExportChannel.Contrast,
-                hasYMat: false,
-                hasXyzData: hasXyzData,
-                hasContrastReference: true));
-
-        Assert.Null(Readiness(
-            ExportChannel.Contrast,
-            hasYMat: true,
-            hasXyzData: hasXyzData,
-            hasContrastReference: true));
+        using Mat plane = new(2, 2, MatType.CV_32FC1);
+        Mat? xz = hasXyzData ? plane : null;
+        var inputs = new ConoscopeChannels(xz, null, xz) { ReferenceY = plane };
+        Assert.Equal(Resources.MsgLoadImageFirst, inputs.GetUnavailableReason(ExportChannel.Contrast));
+        Assert.Null((inputs with { Y = plane }).GetUnavailableReason(ExportChannel.Contrast));
     }
 
     [Fact]
     public void ContrastReportsMissingAndMismatchedReferencesPrecisely()
     {
-        Assert.Equal(
-            Resources.MsgSaveContrastReferenceRequired,
-            Readiness(
-                ExportChannel.Contrast,
-                hasYMat: true,
-                hasXyzData: false,
-                hasContrastReference: false));
-
-        Assert.Equal(
-            Resources.MsgContrastReferenceImageSizeMismatch,
-            Readiness(
-                ExportChannel.Contrast,
-                hasYMat: true,
-                hasXyzData: false,
-                hasContrastReference: true,
-                contrastReferenceSizeMatches: false));
+        using Mat plane = new(2, 2, MatType.CV_32FC1);
+        using Mat other = new(2, 3, MatType.CV_32FC1);
+        var inputs = new ConoscopeChannels(null, plane, null) { ContrastKind = ContrastReferenceKind.Black };
+        Assert.Equal(string.Format(Resources.MsgSaveContrastReferenceRequired, Resources.ContrastReferenceBlackField),
+            inputs.GetUnavailableReason(ExportChannel.Contrast));
+        Assert.Equal(string.Format(Resources.MsgContrastReferenceImageSizeMismatch, Resources.ContrastReferenceBlackField),
+            (inputs with { ReferenceY = other }).GetUnavailableReason(ExportChannel.Contrast));
     }
 
     [Theory]
-    [MemberData(nameof(FixedColorDifferenceModes))]
-    public void FixedColorDifferenceModesRequireOnlyCompleteXyzData(ColorDifferenceReferenceMode mode)
+    [InlineData(ColorDifferenceReferenceMode.D65, .1978, .4684)]
+    [InlineData(ColorDifferenceReferenceMode.D50, .2009, .4707)]
+    [InlineData(ColorDifferenceReferenceMode.A, .2560, .5242)]
+    [InlineData(ColorDifferenceReferenceMode.D75, .1952, .4670)]
+    [InlineData(ColorDifferenceReferenceMode.Custom, .2, .4)]
+    public void FixedPointsRequireXyzAndIgnoreImageReferences(ColorDifferenceReferenceMode mode, double u, double v)
     {
-        Assert.Equal(
-            Resources.XYZDataNotLoaded,
-            Readiness(
-                ExportChannel.ColorDifference,
-                hasYMat: true,
-                hasXyzData: false,
-                colorDifferenceMode: mode));
-
-        Assert.Null(Readiness(
-            ExportChannel.ColorDifference,
-            hasYMat: true,
-            hasXyzData: true,
-            colorDifferenceMode: mode,
-            hasColorDifferenceReference: false,
-            colorDifferenceReferenceSizeMatches: false,
-            hasValidCustomUv: false));
+        using Mat plane = new(2, 2, MatType.CV_32FC1);
+        var inputs = new ConoscopeChannels(null, plane, null)
+        {
+            DifferenceMode = mode,
+            PointReference = ConoscopeChannels.ResolveFixedPoint(mode, .2, .4)
+        };
+        Assert.Equal(new ConoscopeUvReference(u, v), inputs.PointReference);
+        Assert.Equal(Resources.XYZDataNotLoaded, inputs.GetUnavailableReason(ExportChannel.ColorDifference));
+        Assert.Null((inputs with { X = plane, Z = plane }).GetUnavailableReason(ExportChannel.ColorDifference));
     }
 
     [Fact]
-    public void CustomColorDifferenceRequiresValidUvAfterXyzIsReady()
+    public void MissingPointReferencesDoNotSilentlyReportZeroDifference()
     {
-        Assert.Equal(
-            Resources.MsgInvalidCustomUvReference,
-            Readiness(
-                ExportChannel.ColorDifference,
-                hasYMat: true,
-                hasXyzData: true,
-                colorDifferenceMode: ColorDifferenceReferenceMode.Custom,
-                hasValidCustomUv: false));
-
-        Assert.Null(Readiness(
-            ExportChannel.ColorDifference,
-            hasYMat: true,
-            hasXyzData: true,
-            colorDifferenceMode: ColorDifferenceReferenceMode.Custom,
-            hasValidCustomUv: true));
+        using Mat plane = new(2, 2, MatType.CV_32FC1);
+        var inputs = new ConoscopeChannels(plane, plane, plane)
+        {
+            DifferenceMode = ColorDifferenceReferenceMode.Custom,
+            PointReference = ConoscopeChannels.ResolveFixedPoint(ColorDifferenceReferenceMode.Custom, double.NaN, .4)
+        };
+        Assert.Equal(Resources.MsgInvalidCustomUvReference, inputs.GetUnavailableReason(ExportChannel.ColorDifference));
+        Assert.True(double.IsNaN(inputs.GetPixelValue(0, 0, new(1, 1, 1), ExportChannel.ColorDifference)));
+        inputs = inputs with { DifferenceMode = ColorDifferenceReferenceMode.ImageCenter };
+        Assert.Equal(Resources.MsgNoPixelsInCenter, inputs.GetUnavailableReason(ExportChannel.ColorDifference));
+        Assert.Null((inputs with { PointReference = new(.2, .3) }).GetUnavailableReason(ExportChannel.ColorDifference));
     }
 
     [Fact]
-    public void ImageColorDifferenceRequiresACompatibleReferenceAfterXyzIsReady()
+    public void ImageColorDifferenceRequiresBothReferencePlanesToMatch()
     {
-        Assert.Equal(
-            Resources.MsgGlobalColorDifferenceReferenceRequired,
-            Readiness(
-                ExportChannel.ColorDifference,
-                hasYMat: true,
-                hasXyzData: true,
-                colorDifferenceMode: ColorDifferenceReferenceMode.ReferenceImage,
-                hasColorDifferenceReference: false));
-
-        Assert.Equal(
-            Resources.MsgImageSizeMismatch,
-            Readiness(
-                ExportChannel.ColorDifference,
-                hasYMat: true,
-                hasXyzData: true,
-                colorDifferenceMode: ColorDifferenceReferenceMode.ReferenceImage,
-                hasColorDifferenceReference: true,
-                colorDifferenceReferenceSizeMatches: false));
-
-        Assert.Null(Readiness(
-            ExportChannel.ColorDifference,
-            hasYMat: true,
-            hasXyzData: true,
-            colorDifferenceMode: ColorDifferenceReferenceMode.ReferenceImage,
-            hasColorDifferenceReference: true,
-            colorDifferenceReferenceSizeMatches: true));
-    }
-
-    private static string? Readiness(
-        ExportChannel channel,
-        bool hasYMat,
-        bool hasXyzData,
-        bool hasContrastReference = true,
-        bool contrastReferenceSizeMatches = true,
-        ColorDifferenceReferenceMode colorDifferenceMode = ColorDifferenceReferenceMode.D65,
-        bool hasColorDifferenceReference = true,
-        bool colorDifferenceReferenceSizeMatches = true,
-        bool hasValidCustomUv = true)
-    {
-        return ConoscopeView.GetExportChannelReadiness(
-            channel,
-            hasYMat,
-            hasXyzData,
-            hasContrastReference,
-            contrastReferenceSizeMatches,
-            colorDifferenceMode,
-            hasColorDifferenceReference,
-            colorDifferenceReferenceSizeMatches,
-            hasValidCustomUv);
+        using Mat plane = new(2, 2, MatType.CV_32FC1);
+        using Mat other = new(2, 3, MatType.CV_32FC1);
+        var inputs = new ConoscopeChannels(plane, plane, plane)
+        {
+            DifferenceMode = ColorDifferenceReferenceMode.ReferenceImage, ReferenceU = plane
+        };
+        Assert.Equal(Resources.MsgGlobalColorDifferenceReferenceRequired, inputs.GetUnavailableReason(ExportChannel.ColorDifference));
+        inputs = inputs with { ReferenceV = other };
+        Assert.Equal(Resources.MsgImageSizeMismatch, inputs.GetUnavailableReason(ExportChannel.ColorDifference));
+        Assert.Equal(Resources.MsgImageSizeMismatch, Assert.Throws<InvalidOperationException>(inputs.CreateColorDifferenceMat).Message);
+        Assert.True(double.IsNaN(inputs.GetPixelValue(0, 0, new(1, 1, 1), ExportChannel.ColorDifference)));
+        using var source = new ConoscopeExportSource(new("VA60", new(1, 1), 60, 1), inputs);
+        Assert.True(double.IsNaN(source.Context.ReadColorDifference!(0, 0)));
+        Assert.True(double.IsNaN(source.Context.ReadContrast!(0, 0)));
+        Assert.Null((inputs with { ReferenceV = plane }).GetUnavailableReason(ExportChannel.ColorDifference));
     }
 }

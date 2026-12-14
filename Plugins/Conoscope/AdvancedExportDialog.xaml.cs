@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Controls;
 using Conoscope.Core;
 
 namespace Conoscope
@@ -56,42 +57,19 @@ namespace Conoscope
             UpdateExportUiState();
         }
 
-        private void btnPresetXyz_Click(object sender, RoutedEventArgs e)
-        {
-            ApplyChannelPreset(Core.ExportChannel.X, Core.ExportChannel.Y, Core.ExportChannel.Z);
-        }
+        private void btnPresetXyz_Click(object sender, RoutedEventArgs e) =>
+            ApplyChannelPreset([ExportChannel.X, ExportChannel.Y, ExportChannel.Z]);
 
-        private void btnPresetChromaticity_Click(object sender, RoutedEventArgs e)
-        {
-            ApplyChannelPreset(Core.ExportChannel.CieX, Core.ExportChannel.CieY, Core.ExportChannel.CieU, Core.ExportChannel.CieV);
-        }
+        private void btnPresetChromaticity_Click(object sender, RoutedEventArgs e) =>
+            ApplyChannelPreset([ExportChannel.CieX, ExportChannel.CieY, ExportChannel.CieU, ExportChannel.CieV]);
 
-        private void btnPresetAll_Click(object sender, RoutedEventArgs e)
-        {
-            ApplyChannelPreset(
-                Core.ExportChannel.X,
-                Core.ExportChannel.Y,
-                Core.ExportChannel.Z,
-                Core.ExportChannel.CieX,
-                Core.ExportChannel.CieY,
-                Core.ExportChannel.CieU,
-                Core.ExportChannel.CieV,
-                Core.ExportChannel.ColorDifference,
-                Core.ExportChannel.Contrast);
-        }
+        private void btnPresetAll_Click(object sender, RoutedEventArgs e) =>
+            ApplyChannelPreset(Enum.GetValues<ExportChannel>());
 
-        private void ApplyChannelPreset(params Core.ExportChannel[] channels)
+        private void ApplyChannelPreset(ICollection<ExportChannel> channels)
         {
-            HashSet<Core.ExportChannel> selected = new HashSet<Core.ExportChannel>(channels);
-            chkChannelX.IsChecked = selected.Contains(Core.ExportChannel.X);
-            chkChannelY.IsChecked = selected.Contains(Core.ExportChannel.Y);
-            chkChannelZ.IsChecked = selected.Contains(Core.ExportChannel.Z);
-            chkChannelCieX.IsChecked = selected.Contains(Core.ExportChannel.CieX);
-            chkChannelCieY.IsChecked = selected.Contains(Core.ExportChannel.CieY);
-            chkChannelCieU.IsChecked = selected.Contains(Core.ExportChannel.CieU);
-            chkChannelCieV.IsChecked = selected.Contains(Core.ExportChannel.CieV);
-            chkChannelColorDifference.IsChecked = selected.Contains(Core.ExportChannel.ColorDifference);
-            chkChannelContrast.IsChecked = selected.Contains(Core.ExportChannel.Contrast);
+            foreach (CheckBox option in channelOptions.Children)
+                option.IsChecked = channels.Contains((ExportChannel)option.Tag);
             UpdateExportUiState();
         }
 
@@ -296,15 +274,7 @@ namespace Conoscope
             txtCrossSectionAzimuthAngle.Text = settings.CrossSectionAzimuthAngle.ToString(CultureInfo.InvariantCulture);
             txtCrossSectionPolarAngle.Text = settings.CrossSectionPolarAngle.ToString(CultureInfo.InvariantCulture);
 
-            chkChannelX.IsChecked = settings.Channels.Contains(Core.ExportChannel.X);
-            chkChannelY.IsChecked = settings.Channels.Contains(Core.ExportChannel.Y);
-            chkChannelZ.IsChecked = settings.Channels.Contains(Core.ExportChannel.Z);
-            chkChannelCieX.IsChecked = settings.Channels.Contains(Core.ExportChannel.CieX);
-            chkChannelCieY.IsChecked = settings.Channels.Contains(Core.ExportChannel.CieY);
-            chkChannelCieU.IsChecked = settings.Channels.Contains(Core.ExportChannel.CieU);
-            chkChannelCieV.IsChecked = settings.Channels.Contains(Core.ExportChannel.CieV);
-            chkChannelColorDifference.IsChecked = settings.Channels.Contains(Core.ExportChannel.ColorDifference);
-            chkChannelContrast.IsChecked = settings.Channels.Contains(Core.ExportChannel.Contrast);
+            ApplyChannelPreset(settings.Channels);
 
             chkExportAzimuth.IsChecked = settings.ExportAzimuth;
             chkExportPolar.IsChecked = settings.ExportPolar;
@@ -344,18 +314,11 @@ namespace Conoscope
             };
         }
 
-        private List<Core.ExportChannel> CollectSelectedChannels()
+        private List<ExportChannel> CollectSelectedChannels()
         {
-            List<Core.ExportChannel> channels = new List<Core.ExportChannel>();
-            if (chkChannelX.IsChecked == true) channels.Add(Core.ExportChannel.X);
-            if (chkChannelY.IsChecked == true) channels.Add(Core.ExportChannel.Y);
-            if (chkChannelZ.IsChecked == true) channels.Add(Core.ExportChannel.Z);
-            if (chkChannelCieX.IsChecked == true) channels.Add(Core.ExportChannel.CieX);
-            if (chkChannelCieY.IsChecked == true) channels.Add(Core.ExportChannel.CieY);
-            if (chkChannelCieU.IsChecked == true) channels.Add(Core.ExportChannel.CieU);
-            if (chkChannelCieV.IsChecked == true) channels.Add(Core.ExportChannel.CieV);
-            if (chkChannelColorDifference.IsChecked == true) channels.Add(Core.ExportChannel.ColorDifference);
-            if (chkChannelContrast.IsChecked == true) channels.Add(Core.ExportChannel.Contrast);
+            List<ExportChannel> channels = new();
+            foreach (CheckBox option in channelOptions.Children)
+                if (option.IsChecked == true) channels.Add((ExportChannel)option.Tag);
             return channels;
         }
 

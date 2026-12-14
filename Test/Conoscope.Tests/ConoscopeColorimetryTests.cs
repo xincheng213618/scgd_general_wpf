@@ -60,11 +60,11 @@ public class ConoscopeColorimetryTests
         using Mat x = new(rows, cols, MatType.CV_32FC1, Scalar.All(1.125));
         using Mat yz = new(rows, cols, MatType.CV_32FC1, Scalar.All(2.75));
         using (Mat lastColumn = x.Col(cols - 1)) lastColumn.SetTo(Scalar.All(0));
+        var xRows = x.AsRows<float>();
         for (int row = 127; row < rows; row += 128)
         {
-            using Mat before = x.Row(row), after = x.Row(row + 1);
-            before.SetTo(Scalar.All(-49.5));
-            after.SetTo(Scalar.All(row == 127 ? double.NaN : row / 37.0));
+            xRows[row].Fill(-49.5f);
+            xRows[row + 1].Fill(row == 127 ? float.NaN : row / 37f);
         }
 
         using Mat? reference = useImageReference ? new Mat(rows, cols, MatType.CV_32FC1, Scalar.All(0.375)) : null;

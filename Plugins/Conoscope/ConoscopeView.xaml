@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Conoscope"
         xmlns:properties="clr-namespace:Conoscope.Properties"
-        xmlns:ScottPlot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+        xmlns:presentation="clr-namespace:Conoscope.Presentation"
         mc:Ignorable="d"
         Background="{DynamicResource GlobalBackground}" d:Height="720" d:Width="1280" Initialized="Window_Initialized">
     <UserControl.Resources>
@@ -13,16 +13,6 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Presentation/ConoscopeIcons.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-        <Style x:Key="PanelHeaderTextStyle" TargetType="TextBlock">
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-        </Style>
-        <Style x:Key="PanelMutedTextStyle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="Opacity" Value="0.72"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
         <Style x:Key="PanelSurfaceButtonStyle" TargetType="Button">
             <Setter Property="Padding" Value="10,4"/>
             <Setter Property="MinHeight" Value="28"/>
@@ -168,6 +158,9 @@
                     <Separator/>
                     <Button x:Name="btnCircleFit" ContentTemplate="{StaticResource ConoscopeIcon.Fit}" Style="{StaticResource OverlayToolButtonStyle}" ToolTip="{x:Static properties:Resources.TbCircleFitTip}" Click="btnCircleFit_Click" />
                     <Button x:Name="btnCalculateFocusCircles" ContentTemplate="{StaticResource ConoscopeIcon.Calculate}" Style="{StaticResource OverlayToolButtonStyle}" ToolTip="{x:Static properties:Resources.TbCalcTip}" Click="btnCalculateFocusCircles_Click" />
+                    <TextBlock x:Name="tbCircleSamplingNotice" VerticalAlignment="Center" Margin="6,0"
+                               Text="{x:Static properties:Resources.MsgFocusCircleSampling}" Visibility="Collapsed"
+                               Foreground="{DynamicResource GlobalTextBrush}" ToolBar.OverflowMode="Never"/>
                     <Button x:Name="btnClearFocusCircles" Style="{StaticResource OverlayToolButtonStyle}" Content="{x:Static properties:Resources.TbClearAll}" ToolTip="{x:Static properties:Resources.TbClearAllTip}" Click="btnClearFocusCircles_Click" Visibility="Collapsed" />
                     <Separator Visibility="Collapsed"/>
                     <TextBlock x:Name="tbSelectedFocusPointInfo" Width="280" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed" Foreground="{DynamicResource GlobalTextBrush}" ToolTip="{x:Static properties:Resources.TipSelectedFocusPoint}" />
@@ -181,32 +174,8 @@
 
         <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="{DynamicResource GlobalBorderBrush}" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ShowsPreview="True"/>
 
-        <Border Grid.Column="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0" Margin="0">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="8,5">
-                    <DockPanel LastChildFill="True">
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <Button x:Name="btnCaptureCurve" ContentTemplate="{StaticResource ConoscopeIcon.CaptureCurve}" ToolTip="{x:Static properties:Resources.BtnCaptureCurve}" AutomationProperties.Name="{x:Static properties:Resources.BtnCaptureCurve}" Click="btnCaptureCurve_Click" Style="{StaticResource OverlayToolButtonStyle}" Margin="0,0,4,0"/>
-                            <Button x:Name="btnShowSnapshots" ContentTemplate="{StaticResource ConoscopeIcon.Curves}" ToolTip="{x:Static properties:Resources.TitleCurveSnapshots}" AutomationProperties.Name="{x:Static properties:Resources.TitleCurveSnapshots}" Click="btnShowSnapshots_Click" Style="{StaticResource OverlayToolButtonStyle}" Margin="0,0,8,0"/>
-                            <ToggleButton x:Name="tglReferencePolarMode" Content="{x:Static properties:Resources.BtnPolarCoord}" Style="{StaticResource PanelSurfaceToggleStyle}" Checked="tglReferencePolarMode_Checked" Unchecked="tglReferencePolarMode_Unchecked" Margin="0,0,8,0"/>
-                            <Button Content="{x:Static properties:Resources.BtnExportCurrent}" Click="btnExportCurrentReference_Click" Style="{StaticResource PanelSurfaceButtonStyle}"/>
-                        </StackPanel>
-                        <WrapPanel VerticalAlignment="Center">
-                            <TextBlock Text="{x:Static properties:Resources.LabelRefCurve}" Style="{StaticResource PanelHeaderTextStyle}" Margin="0,0,16,0"/>
-                            <TextBlock x:Name="tbReferenceMode" Style="{StaticResource PanelMutedTextStyle}" Margin="0,0,8,0"/>
-                            <TextBlock x:Name="tbReferenceValue" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource GlobalTextBrush}"/>
-                        </WrapPanel>
-                    </DockPanel>
-                </Border>
-                <Grid Grid.Row="1">
-                    <ScottPlot:WpfPlot x:Name="wpfPlotReference" Margin="5" />
-                    <local:ConoscopePolarPlot x:Name="polarPlotReference" Margin="5" Visibility="Collapsed"/>
-                </Grid>
-            </Grid>
-        </Border>
+        <presentation:ConoscopeReferencePlotPanel x:Name="ReferencePlot" Grid.Column="2"
+                CaptureRequested="btnCaptureCurve_Click" SnapshotsRequested="btnShowSnapshots_Click"
+                ExportRequested="btnExportCurrentReference_Click"/>
     </Grid>
 </UserControl>

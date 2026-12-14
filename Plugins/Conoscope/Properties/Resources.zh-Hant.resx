@@ -787,6 +787,9 @@
   <data name="SlotBlack" xml:space="preserve">
     <value>黑</value>
   </data>
+  <data name="MsgSlotNotUpdated" xml:space="preserve">
+    <value>{0} 未更新，計算仍使用上次記錄（來源為 {1}）。</value>
+  </data>
   <data name="MsgSlotRecordedDetail" xml:space="preserve">
     <value>{0} 已記錄
 來源: {1}
@@ -1103,6 +1106,21 @@
   </data>
   <data name="MsgFocusPointDisplayInfoNotFound" xml:space="preserve">
     <value>未找到關注點 {0} 的顯示資訊。</value>
+  </data>
+  <data name="MsgFocusCircleSampling" xml:space="preserve">
+    <value>橢圓關注點按橫向半徑取圓形均值</value>
+  </data>
+  <data name="MsgMeasurementDuplicateFocusPoint" xml:space="preserve">
+    <value>{0} 記錄中有重名的關注點「{1}」。請為每個關注點設定不同的名稱後重新記錄。</value>
+  </data>
+  <data name="MsgMeasurementOrderMatch" xml:space="preserve">
+    <value>多點記錄沒有共同的關注點名稱，已依記錄順序配對。請核對各點的位置。</value>
+  </data>
+  <data name="MsgMeasurementPartialMatch" xml:space="preserve">
+    <value>僅計算多點記錄中共有的 {0} 個關注點，另有 {1} 個名稱未配對。</value>
+  </data>
+  <data name="MsgMeasurementSinglePoint" xml:space="preserve">
+    <value>單點記錄（{0}）的測量值用於所有配對。</value>
   </data>
   <data name="MsgMeasurementCaptureMissingFocusPoint" xml:space="preserve">
     <value>{0} 資料中缺少關注點 {1}。

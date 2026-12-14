@@ -1,8 +1,89 @@
+using Conoscope.Analysis;
+using Conoscope.Core;
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Windows;
+using Mat = OpenCvSharp.Mat;
+using MatType = OpenCvSharp.MatType;
 
 namespace Conoscope.ApplicationServices.Analysis
 {
+    internal readonly record struct FocusPointRegion(string Name, Point Center, double RadiusPixels);
+
+    // Borrows one document's XYZ buffers for synchronous sampling. Only values escape in a capture.
+    internal sealed class FocusPointSampler(
+        string fileName, Mat? x, Mat? y, Mat? z, int displayWidth, int displayHeight,
+        Point imageCenter, double imageRadius, double pixelsPerDegree, double maxAngle)
+    {
+        private readonly string sourcePath = fileName;
+        private readonly string sourceLabel = string.IsNullOrWhiteSpace(fileName) ? "CurrentView" : Path.GetFileName(fileName);
+
+        internal bool IsReady => displayWidth > 0 && displayHeight > 0
+            && x is { IsDisposed: false } && y is { IsDisposed: false } && z is { IsDisposed: false }
+            && x.Width > 0 && x.Height > 0 && y.Size() == x.Size() && z.Size() == x.Size()
+            && x.Type() == MatType.CV_32FC1 && y.Type() == MatType.CV_32FC1 && z.Type() == MatType.CV_32FC1;
+
+        internal (double Azimuth, double Polar, double Radius) GetAngles(FocusPointRegion region) => (
+            FocusPointMeasurementService.GetFullAzimuthAngle(region.Center, imageCenter),
+            FocusPointMeasurementService.GetPolarRadiusAngle(region.Center, imageCenter, imageRadius, maxAngle),
+            FocusPointMeasurementService.GetFocusCircleRadiusAngle(region.RadiusPixels, pixelsPerDegree, imageRadius, maxAngle));
+
+        internal bool TryAverage(FocusPointRegion region, out ConoscopeXyzValue average, out int sampleCount)
+        {
+            average = default;
+            sampleCount = 0;
+            if (!IsReady || !FocusPointMeasurementService.TryCalculateCircleRoiAverage(x!, y!, z!, displayWidth, displayHeight,
+                region.Center, region.RadiusPixels, out double avgX, out double avgY, out double avgZ, out sampleCount))
+                return false;
+
+            average = new(avgX, avgY, avgZ);
+            return true;
+        }
+
+        internal bool TryMeasure(FocusPointRegion region, out MeasurementPoint point, out int sampleCount, out string? error)
+        {
+            point = null!;
+            string label = CompositeFormatCache.Format(Properties.Resources.FocusPointLabel, sourceLabel, region.Name);
+            if (!TryAverage(region, out var average, out sampleCount))
+            {
+                error = IsReady ? CompositeFormatCache.Format(Properties.Resources.MsgFocusPointNoPixels, label)
+                    : Properties.Resources.MsgFocusPointNotReady;
+                return false;
+            }
+
+            var measurement = new ImageMeasurement(sourcePath, average.X, average.Y, average.Z,
+                ConoscopeColorimetry.Calculate(average.X, average.Y, average.Z)) { DisplayName = label };
+            var angles = GetAngles(region);
+            point = new MeasurementPoint(region.Name, region.Name, measurement, angles.Azimuth, angles.Polar, angles.Radius);
+            error = null;
+            return true;
+        }
+
+        internal bool TryCapture(string slotName, IEnumerable<FocusPointRegion> regions, out MeasurementCapture capture, out string? error)
+        {
+            capture = null!;
+            List<MeasurementPoint> points = [];
+            foreach (var region in regions)
+            {
+                if (!TryMeasure(region, out var point, out _, out error)) return false;
+                points.Add(point);
+            }
+
+            if (points.Count == 0)
+            {
+                error = Properties.Resources.MsgDrawFocusPointsFirst;
+                return false;
+            }
+
+            var candidate = new MeasurementCapture(slotName, sourceLabel, points.AsReadOnly());
+            if (!MeasurementCaptureAlignment.TryIndex(candidate, out _, out error)) return false;
+
+            capture = candidate;
+            return true;
+        }
+    }
+
     public static class FocusPointMeasurementService
     {
         public static unsafe bool TryCalculateCircleRoiAverage(

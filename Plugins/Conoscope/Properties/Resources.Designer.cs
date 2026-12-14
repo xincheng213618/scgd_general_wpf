@@ -3331,6 +3331,15 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 椭圆关注点按横向半径取圆形均值 的本地化字符串。
+        /// </summary>
+        public static string MsgFocusCircleSampling {
+            get {
+                return ResourceManager.GetString("MsgFocusCircleSampling", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 未找到关注点 {0} 的显示信息。 的本地化字符串。
         /// </summary>
         public static string MsgFocusPointDisplayInfoNotFound {
@@ -3566,6 +3575,42 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 {0} 记录中有重名的关注点“{1}”。请为每个关注点设置不同的名称后重新记录。 的本地化字符串。
+        /// </summary>
+        public static string MsgMeasurementDuplicateFocusPoint {
+            get {
+                return ResourceManager.GetString("MsgMeasurementDuplicateFocusPoint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 多点记录没有共同的关注点名称，已按记录顺序配对。请核对各点的位置。 的本地化字符串。
+        /// </summary>
+        public static string MsgMeasurementOrderMatch {
+            get {
+                return ResourceManager.GetString("MsgMeasurementOrderMatch", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 仅计算多点记录中共有的 {0} 个关注点，另有 {1} 个名称未匹配。 的本地化字符串。
+        /// </summary>
+        public static string MsgMeasurementPartialMatch {
+            get {
+                return ResourceManager.GetString("MsgMeasurementPartialMatch", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 单点记录（{0}）的测量值用于所有配对。 的本地化字符串。
+        /// </summary>
+        public static string MsgMeasurementSinglePoint {
+            get {
+                return ResourceManager.GetString("MsgMeasurementSinglePoint", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 请先记录或导入 R/G/B 三组数据。 的本地化字符串。
         /// </summary>
         public static string MsgNeedRGBData {
@@ -3799,6 +3844,15 @@ namespace Conoscope.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 {0} 未更新，计算仍使用上次记录（来源为 {1}）。 的本地化字符串。
+        /// </summary>
+        public static string MsgSlotNotUpdated {
+            get {
+                return ResourceManager.GetString("MsgSlotNotUpdated", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 {0} 已记录
         ///来源: {1}

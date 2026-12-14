@@ -7,6 +7,7 @@
     <Grid Margin="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -19,11 +20,18 @@
                     <ComboBox x:Name="cbDisplayScope" Width="180" SelectionChanged="cbDisplayScope_SelectionChanged"/>
                 </StackPanel>
                 <Button DockPanel.Dock="Right" Content="{x:Static properties:Resources.BtnExport}" Padding="12,4" Click="btnExportCsv_Click"/>
-                <TextBlock x:Name="tbSummary" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="Gray" Margin="0,0,12,0"/>
+                <TextBlock x:Name="tbSummary" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,12,0"/>
             </DockPanel>
         </Border>
 
-        <Grid Grid.Row="1">
+        <Border x:Name="AlignmentNoticePanel" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,10" Padding="10,2,0,2"
+                BorderBrush="{DynamicResource PrimaryBrush}" BorderThickness="3,0,0,0">
+            <ScrollViewer MaxHeight="64" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="tbAlignmentNotice" Foreground="{DynamicResource GlobalTextBrush}" TextWrapping="Wrap"/>
+            </ScrollViewer>
+        </Border>
+
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="430"/>
                 <ColumnDefinition Width="10"/>

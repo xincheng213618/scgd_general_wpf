@@ -29,7 +29,7 @@ namespace Conoscope.Core
         {
             ModelName = ModelName, ImageWidth = ImageWidth, ImageHeight = ImageHeight, Center = Center,
             MaxAngle = MaxAngle, PixelsPerDegree = PixelsPerDegree, ReadXyz = ReadXyz,
-            ReadX = ReadX, ReadY = ReadY, ReadZ = ReadZ,
+            Channels = Channels, ReadX = ReadX, ReadY = ReadY, ReadZ = ReadZ,
             ReadColorDifference = ReadColorDifference, ReadContrast = ReadContrast, CancellationToken = token, Progress = progress
         };
 
@@ -40,6 +40,7 @@ namespace Conoscope.Core
         public required double MaxAngle { get; init; }
         public required double PixelsPerDegree { get; init; }
         public required Func<int, int, ConoscopeXyzValue> ReadXyz { get; init; }
+        internal ConoscopeChannels Channels { get; init; }
         internal Func<int, int, double>? ReadX { get; init; }
         internal Func<int, int, double>? ReadY { get; init; }
         internal Func<int, int, double>? ReadZ { get; init; }
@@ -119,6 +120,39 @@ namespace Conoscope.Core
                 FormattableString.Invariant($"Polar Cross-Section Export (Radius Angle = {polarAngle}°)"),
                 "Circumferential Angle (degrees)", EnumerateRange(0, 360, options.StepDegrees),
                 position => ReadSample(channel, context, readScalar, radius, CalculateDirection(position, polar: true)));
+        }
+
+        internal static void ExportHorizontalVerticalCrossSection(string path, ExportChannel channel, ConoscopeExportContext context,
+            ConoscopeCoordinateSystem coordinateSystem, ConoscopeFixedAxis axis, double angle, ConoscopeCrossSectionExportOptions options,
+            string sourceName, string metadata)
+        {
+            ValidateStep(options.StepDegrees);
+            var samples = ConoscopeHorizontalVerticalCrossSection.Sample(context, coordinateSystem, axis, angle, options.StepDegrees);
+            ConoscopeAtomicFile.Write(path, writer =>
+            {
+                if (options.IncludeMetadata)
+                {
+                    WriteMetadata("Source", sourceName);
+                    WriteMetadata("Model", context.ModelName);
+                    WriteMetadata("CoordinateSystem", coordinateSystem.ToString());
+                    WriteMetadata("FixedCoordinate", FormattableString.Invariant($"{(axis == ConoscopeFixedAxis.Horizontal ? "H" : "V")}={angle:R} degrees"));
+                    WriteMetadata("Channel", channel.ToString());
+                    WriteMetadata("Unit", ConoscopeColorimetry.GetCurveUnit(channel));
+                    WriteMetadata("Sampling", FormattableString.Invariant($"StepDegrees={options.StepDegrees:R}; SourceXYZ=Bilinear; ReferenceImages=Bilinear; DerivedChannels=AfterInterpolation; Invalid=NaN; FinalEndpointIncluded=True"));
+                    WriteMetadata("Context", metadata);
+                }
+                writer.WriteLine("H (degrees),V (degrees),Value,Valid,SourceX,SourceY");
+                string format = $"F{Math.Clamp(options.DecimalPlaces, 0, 8)}";
+                foreach (var sample in samples)
+                {
+                    context.CancellationToken.ThrowIfCancellationRequested();
+                    double value = ConoscopeHorizontalVerticalCrossSection.GetValue(sample, channel, context.Channels);
+                    writer.WriteLine(string.Join(",", sample.HorizontalAngle.ToString("R", CultureInfo.InvariantCulture), sample.VerticalAngle.ToString("R", CultureInfo.InvariantCulture),
+                        value.ToString(format, CultureInfo.InvariantCulture), sample.IsValid && double.IsFinite(value) ? "1" : "0",
+                        sample.SourceX.ToString("R", CultureInfo.InvariantCulture), sample.SourceY.ToString("R", CultureInfo.InvariantCulture)));
+                }
+                void WriteMetadata(string key, string value) => writer.WriteLine($"# {key},\"{value.Replace("\"", "\"\"")}\"");
+            }, context.CancellationToken);
         }
 
         private static void WriteCrossSection(string path, ExportChannel channel, ConoscopeExportContext context,

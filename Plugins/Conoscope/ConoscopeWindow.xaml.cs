@@ -1487,53 +1487,17 @@ namespace Conoscope
 
         private void RefreshActiveViewChannelAvailability(bool canUseDerivedChannels, bool canUseContrastChannel)
         {
-            UpdateActiveChannelOptionVisibility(cbActiveDisplayChannel, canUseDerivedChannels, canUseContrastChannel);
-        }
-
-        private static void UpdateActiveChannelOptionVisibility(ComboBox? comboBox, bool canUseDerivedChannels, bool canUseContrastChannel)
-        {
-            if (comboBox == null)
+            foreach (ComboBoxItem option in cbActiveDisplayChannel.Items)
             {
-                return;
+                if (option.Tag is not ExportChannel channel) continue;
+                bool available = channel == ExportChannel.Contrast
+                    ? canUseContrastChannel
+                    : !ConoscopeChannels.RequiresXyz(channel) || canUseDerivedChannels;
+                option.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
             }
 
-            foreach (ExportChannel channel in new[]
-            {
-                ExportChannel.X,
-                ExportChannel.Z,
-                ExportChannel.CieX,
-                ExportChannel.CieY,
-                ExportChannel.CieU,
-                ExportChannel.CieV,
-                ExportChannel.ColorDifference
-            })
-            {
-                ComboBoxHelper.SetItemVisibilityByTag(
-                    comboBox,
-                    channel.ToString(),
-                    canUseDerivedChannels ? Visibility.Visible : Visibility.Collapsed);
-            }
-
-            string contrastTag = ExportChannel.Contrast.ToString();
-            ComboBoxHelper.SetItemVisibilityByTag(comboBox, contrastTag, canUseContrastChannel ? Visibility.Visible : Visibility.Collapsed);
-            bool selectedDerivedChannelUnavailable = !canUseDerivedChannels
-                && comboBox.SelectedItem is ComboBoxItem derivedSelectedItem
-                && Enum.TryParse<ExportChannel>(derivedSelectedItem.Tag?.ToString(), out ExportChannel derivedChannel)
-                && derivedChannel is ExportChannel.X
-                    or ExportChannel.Z
-                    or ExportChannel.CieX
-                    or ExportChannel.CieY
-                    or ExportChannel.CieU
-                    or ExportChannel.CieV
-                    or ExportChannel.ColorDifference;
-            bool selectedContrastChannelUnavailable = !canUseContrastChannel
-                && comboBox.SelectedItem is ComboBoxItem selectedItem
-                && string.Equals(selectedItem.Tag?.ToString(), contrastTag, StringComparison.OrdinalIgnoreCase);
-
-            if (selectedDerivedChannelUnavailable || selectedContrastChannelUnavailable)
-            {
-                ComboBoxHelper.TrySelectItemByTag(comboBox, ExportChannel.Y.ToString(), visibleOnly: true);
-            }
+            if (cbActiveDisplayChannel.SelectedItem is ComboBoxItem { Visibility: Visibility.Collapsed })
+                cbActiveDisplayChannel.SetCurrentValue(ComboBox.SelectedValueProperty, ExportChannel.Y);
         }
 
         private void SetActiveReferenceModeSelection(ConoscopeCoordinateReferenceMode mode)
@@ -2124,13 +2088,15 @@ namespace Conoscope
             ConoscopeView? activeView = ActiveView;
             if (activeView == null)
             {
-                MessageBox.Show(this, Properties.Resources.MsgNoActiveView, Properties.Resources.TitleAnalysisRecord, MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(this, analysisSession.DescribeRecordFailure(slot, Properties.Resources.MsgNoActiveView),
+                    Properties.Resources.TitleAnalysisRecord, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
             if (!activeView.TryGetFocusPointMeasurementCapture(slotName, out MeasurementCapture capture, out string? errorMessage))
             {
-                MessageBox.Show(this, errorMessage ?? Properties.Resources.MsgFocusPointsUnavailable, Properties.Resources.TitleAnalysisRecord, MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, analysisSession.DescribeRecordFailure(slot, errorMessage ?? Properties.Resources.MsgFocusPointsUnavailable),
+                    Properties.Resources.TitleAnalysisRecord, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 

@@ -24,6 +24,11 @@ namespace Conoscope.Analysis
 
             tbStandardName.Text = result.Standard.Name;
             tbSummary.Text = Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.FocusPointCountAndAverageGamut, rows.Count, result.AverageCoveragePercent.ToString("F2"));
+            if (!string.IsNullOrWhiteSpace(result.AlignmentNotice))
+            {
+                tbAlignmentNotice.Text = result.AlignmentNotice;
+                AlignmentNoticePanel.Visibility = Visibility.Visible;
+            }
 
             ResultGrid.ItemsSource = rows;
             cbDisplayScope.ItemsSource = CreateScopeOptions();
