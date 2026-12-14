@@ -101,7 +101,7 @@ test('multiple canonical topics share assets and preserve offline and website li
   await assert.rejects(createHelpBundle({ ...inputs, sources: [{ ...distortion, markdown: distortion.markdown.replace('knowledge_id:', 'other_id:') }] }), /stable knowledge_id/u)
 })
 
-test('freshness validation detects both source changes and missing delivery resources', async () => {
+test('checking is read-only and syncing repairs only stale or missing help files', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'colorvision-algorithm-help-'))
   try {
     const bundle = await createHelpBundle(inputs)
@@ -109,11 +109,26 @@ test('freshness validation detects both source changes and missing delivery reso
     await checkHelpBundle(bundle, directory)
     for (const [relative, content] of bundle) await fs.writeFile(path.join(directory, relative), content.replaceAll('\n', '\r\n'))
     await checkHelpBundle(bundle, directory)
+    const unchanged = path.join(directory, 'algorithm-help.css')
+    const before = await fs.stat(unchanged)
+    const unrelated = path.join(directory, 'other.txt')
+    await fs.writeFile(unrelated, 'leave me alone')
+    const edited = await createHelpBundle({ ...inputs, sources: [{ ...distortion, markdown: distortion.markdown.replace('指标说明', '导出 CSV') }] })
+    const expected = ['index.json', 'algorithms.grid-distortion.html', 'algorithms.grid-distortion.md']
+    await assert.rejects(checkHelpBundle(edited, directory), /stale.*index\.json.*grid-distortion\.html.*grid-distortion\.md/u)
+    await checkHelpBundle(bundle, directory)
+    assert.deepEqual(await writeHelpBundle(edited, directory), expected)
+    await checkHelpBundle(edited, directory)
+    assert.deepEqual(await writeHelpBundle(edited, directory), [])
+    assert.equal((await fs.stat(unchanged)).mtimeMs, before.mtimeMs)
+    assert.equal(await fs.readFile(unchanged, 'utf8'), inputs.articleCss.replaceAll('\n', '\r\n'))
+    assert.equal(await fs.readFile(unrelated, 'utf8'), 'leave me alone')
+    await writeHelpBundle(bundle, directory)
     const changed = await createHelpBundle({ ...inputs, demoCss: inputs.demoCss + '\n/* changed */' })
     await assert.rejects(checkHelpBundle(changed, directory), /stale.*index\.json.*grid-distortion-demo\.css/u)
     await fs.unlink(path.join(directory, 'algorithms.grid-distortion.md'))
     await assert.rejects(checkHelpBundle(bundle, directory), /algorithms\.grid-distortion\.md/u)
-    await writeHelpBundle(bundle, directory)
+    assert.deepEqual(await writeHelpBundle(bundle, directory), ['algorithms.grid-distortion.md'])
     await fs.unlink(path.join(directory, 'boot.js'))
     await assert.rejects(checkHelpBundle(bundle, directory), /boot\.js/u)
   } finally {

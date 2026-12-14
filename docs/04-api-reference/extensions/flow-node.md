@@ -44,7 +44,9 @@ Flow 节点建立在 `STNode` 和 `FlowEngineLib` 基类上。服务节点负责
 
 接入新算法时，在权威主题中以 `<!-- algorithm-help:start -->` 与 `<!-- algorithm-help:end -->` 划定一段可独立阅读的说明，首个二级标题使用 `{#algorithm-principles}`。说明应交代输入、计算步骤、指标单位、关键参数及无效条件，并配上与实际口径一致的图示。将该 Markdown 路径加入 `docs/.vitepress/algorithm-help/sources.json`；导出器从原文读取 `knowledge_id` 和说明标题，生成同一份交付索引及标记区的 `.md` 原文片段。索引的 `markdownRelativePath` 指向该片段，`markdownSha256` 校验 LF 归一化后 UTF-8 文本的 SHA-256；HTML 与工具读取共用这段原文，不从 HTML 剥离文字。节点的 `TopicId` 必须与该 `knowledge_id` 相同。宽泛主题包含多项独立能力时，先将算法事实迁入专用主题，再链接原位置，避免创建第二份手册。
 
-在仓库根运行 `npm run docs:help` 更新离线产物，运行 `npm run docs:help:check` 检查多主题导出与交付新鲜度；普通 .NET 构建直接复制已生成内容，不要求 Node。内联 SVG 图和公式离线可读，交互组件需要显式注册本地资源；未支持的组件或外部图片会使导出失败。帮助片段之间的有效链接导向本地页面，未导出的章节保留为网站链接。网站正文仍由同一 Markdown 构建，需按网站交付流程发布后才包含新主题。完整示例见[点阵畸变测量原理](../algorithms/detectors/grid-distortion-v2.md#algorithm-principles)。
+文档构建和[主程序正式打包](../../02-developer-guide/scripts/README.md)都会自动同步离线帮助。单独更新时，在仓库根安装[网站依赖](../../knowledge/maintenance.md#按变更选择验证)后运行 `npm run docs:help`，只写入缺失或内容有变化的文件。普通 .NET 构建直接复制已生成内容，不要求 Node。
+
+内联 SVG 图和公式离线可读，交互组件需要显式注册本地资源。未支持的组件或外部图片会使导出失败。帮助片段之间的有效链接导向本地页面，未导出的章节保留为网站链接。网站正文仍由同一 Markdown 构建，需按网站交付流程发布后才包含新主题。完整示例见[点阵畸变测量原理](../algorithms/detectors/grid-distortion-v2.md#algorithm-principles)。
 
 Copilot 的 `SearchFlowNodeCatalog`／MCP `get_flow_node_catalog` 在节点类型上交付 `algorithmHelpTopicId`，来自同一个 `FlowNodeDocumentationAttribute.TopicId`，未关联帮助时为空。将这个精确值作为 `topic_id` 调用 `ReadAlgorithmHelp`／`read_algorithm_help`，即可读取当前安装包的原理与参数说明；当前参数值仍应从 `InspectFlowGraph`／`get_flow_graph` 的显式值查询取得，帮助正文不代表正在编辑或已执行的配置。
 

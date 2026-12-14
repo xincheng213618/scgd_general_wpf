@@ -57,7 +57,7 @@ Scripts\release.bat
 
 `docs/_history/CHANGELOG.md` 保存既有旧版记录和已经结束的版本系列，仅供仓库内回顾。只在三段版本系列切换时合并上一系列，同系列的日常发布不修改历史文件。历史文件不作为主程序 changelog 上传；下划线目录会从公开文档构建中排除。
 
-桌面项目 `Assets/Help/` 下的离线帮助资源必须随安装器交付。构建安装器前，`build.py` 按源码文件逐项检查主程序输出及 `ColorVision.aip` 到 `APPDIR/Assets/Help/` 的同路径映射，任何一项遗漏都会停止发布。
+正式打包需要 Node.js 22+ 和网站依赖（首次在仓库根运行 `npm ci`，需联网）。`build.py` 在 MSBuild 前按源文档同步桌面项目 `Assets/Help/` 中的离线帮助，生成失败就停止。构建安装器前，脚本逐项核对主程序输出及 `ColorVision.aip` 到 `APPDIR/Assets/Help/` 的同路径映射，按文件内容修复输出目录中的旧副本。缺少映射、文件缺失或修复后校验失败都会停止发布。普通 .NET 构建仍直接复制已生成的帮助资源。
 
 桌面安装包、全量 ZIP 和增量 CVX 排除 `DLL/scgd_internal_dll/optional-camera-runtimes.json` 中登记的相机 SDK。正式发布校验每个文件的长度和 SHA-256，通过后先发布到 `Tool/CameraRuntime/<型号>/<SHA-256 小写>/<文件名>`，再发布主程序。桌面端首次按型号使用时从同一后台的 `/download/Tool/...` 下载并再次校验。更新 SDK 时同步更新该清单中的长度、哈希和路径。
 

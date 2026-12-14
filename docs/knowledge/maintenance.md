@@ -65,7 +65,9 @@ related: ["ui.index"]
 | 改主题标题、元数据、增删页面或生成规则 | `npm run docs:knowledge` 后执行 `npm run docs:check` |
 | 改链接、章节锚点、导航、离线帮助或站点行为 | `npm run docs:build`，视觉或交互变化再用浏览器确认 |
 
-`docs:check` 只需 Node。`docs:build` 另需网站依赖，并检查离线帮助、全文索引和站点链接。两者均本地执行。检索变更另复测真实问题。 [检索验收](./retrieval-checks.md)
+`docs:check` 只需 Node。`docs:build` 另需 Node.js 22+ 和网站依赖（首次在仓库根运行 `npm ci`，需联网）。构建会自动同步并校验[离线帮助](../04-api-reference/extensions/flow-node.md)，再生成网站、检查全文索引和站点链接。两者都不会发布。检索变更另复测真实问题。 [检索验收](./retrieval-checks.md)
+
+修改帮助正文或共享资源后，可单独运行 `npm run docs:help` 同步，随源文档一起提交 `UI/ColorVision.UI.Desktop/Assets/Help/` 中的变化。只读检查用 `npm run docs:help:check`。GitHub Pages 构建发现差异时会给出警告并在本次构建目录内同步，不会回写分支。
 
 ## 授权、保密和验证分层
 

@@ -177,12 +177,7 @@ export async function readHelpInputs(root = repositoryRoot) {
   return { sources, demoScript, demoCss, articleCss: articleCss + '\n' + figureCss, bootScript, root }
 }
 
-export async function writeHelpBundle(bundle, directory) {
-  await fs.mkdir(directory, { recursive: true })
-  for (const [relative, content] of bundle) await fs.writeFile(path.join(directory, relative), content, 'utf8')
-}
-
-export async function checkHelpBundle(bundle, directory) {
+async function staleHelpFiles(bundle, directory) {
   const stale = []
   for (const [relative, content] of bundle) {
     let actual
@@ -190,6 +185,24 @@ export async function checkHelpBundle(bundle, directory) {
     catch (error) { if (error.code !== 'ENOENT') throw error }
     if (actual?.replace(/\r\n/gu, '\n') !== content.replace(/\r\n/gu, '\n')) stale.push(relative)
   }
+  return stale
+}
+
+export async function writeHelpBundle(bundle, directory) {
+  const stale = await staleHelpFiles(bundle, directory)
+  if (!stale.length) return stale
+  await fs.mkdir(directory, { recursive: true })
+  // Keep unchanged timestamps for MSBuild PreserveNewest. Publish the manifest after its files.
+  for (const relative of stale) {
+    if (relative !== 'index.json') await fs.writeFile(path.join(directory, relative), bundle.get(relative), 'utf8')
+  }
+  if (stale.includes('index.json')) await fs.writeFile(path.join(directory, 'index.json'), bundle.get('index.json'), 'utf8')
+  await checkHelpBundle(bundle, directory)
+  return stale
+}
+
+export async function checkHelpBundle(bundle, directory) {
+  const stale = await staleHelpFiles(bundle, directory)
   if (stale.length) throw new Error(`Offline algorithm help is missing or stale: ${stale.join(', ')}. Run npm run docs:help.`)
 }
 
@@ -198,9 +211,17 @@ async function main() {
   if (!['generate', 'check'].includes(command)) throw new Error('Usage: node docs/.vitepress/scripts/algorithm-help.mjs [generate|check]')
   const bundle = await createHelpBundle(await readHelpInputs())
   const directory = path.join(repositoryRoot, outputPath)
-  if (command === 'check') await checkHelpBundle(bundle, directory)
-  else await writeHelpBundle(bundle, directory)
-  console.log(command === 'check' ? 'Offline algorithm help is current.' : `Generated ${bundle.size} offline algorithm help files.`)
+  if (command === 'check') {
+    await checkHelpBundle(bundle, directory)
+  } else {
+    const updated = await writeHelpBundle(bundle, directory)
+    if (updated.length) {
+      console.log(`Updated ${updated.length} offline algorithm help files in ${outputPath}: ${updated.join(', ')}.`)
+      if (process.env.GITHUB_ACTIONS === 'true') console.warn('::warning::Offline help was regenerated in CI only. Run npm run docs:help locally and include the changed Assets/Help files in the commit.')
+      return
+    }
+  }
+  console.log('Offline algorithm help is current.')
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

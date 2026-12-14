@@ -1,5 +1,6 @@
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,13 +39,18 @@ class InstallerRuntimeValidationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "default icon"):
                     validate_installer_shortcut_icons(aip)
 
+    def test_help_sync_failure_stops_release_before_msbuild(self) -> None:
+        with mock.patch("Scripts.build.subprocess.run", side_effect=subprocess.CalledProcessError(1, "node")) as run:
+            self.assertFalse(rebuild_project(Path("msbuild"), self.root / "build.sln", Path("installer"), Path("app.aip")))
+        run.assert_called_once_with(["node", "docs/.vitepress/scripts/algorithm-help.mjs", "generate"], cwd=self.root, check=True)
+
     def test_native_integrity_failure_prevents_installer_build(self) -> None:
         with mock.patch("Scripts.build.subprocess.run") as run, \
              mock.patch("Scripts.build.ensure_runtime_copy_integrity", return_value=True), \
              mock.patch("Scripts.build.ensure_native_runtime_integrity", side_effect=ValueError("damaged native")), \
              mock.patch("Scripts.build.validate_installer_runtime_dlls") as installer_check:
             self.assertFalse(rebuild_project(Path("msbuild"), Path("repo/build.sln"), Path("installer"), Path("app.aip")))
-        self.assertEqual(run.call_count, 1)
+        self.assertEqual([call.args[0][0] for call in run.call_args_list], ["node", "msbuild"])
         installer_check.assert_not_called()
 
     def test_missing_help_directory_prevents_installer_build(self) -> None:
@@ -64,8 +70,19 @@ class InstallerRuntimeValidationTests(unittest.TestCase):
              mock.patch("builtins.print") as report:
             self.assertFalse(rebuild_project(Path("msbuild"), self.root / "build.sln", Path("installer"), aip))
 
-        self.assertEqual(run.call_count, 1)
+        self.assertEqual([call.args[0][0] for call in run.call_args_list], ["node", "msbuild"])
         report.assert_any_call(f"Installer delivery check failed: Advanced Installer does not include desktop help assets: {help_path}")
+
+    def test_installer_repairs_stale_help_even_when_file_is_mapped_and_same_size(self) -> None:
+        relative = "Assets/Help/algorithms.example.md"
+        source = self.root / "UI" / "ColorVision.UI.Desktop" / relative
+        runtime = self.runtime_directory / relative
+        source.parent.mkdir(parents=True)
+        runtime.parent.mkdir(parents=True)
+        source.write_bytes(b"new")
+        runtime.write_bytes(b"old")
+        build.ensure_installer_help_assets(self.root, self.runtime_directory, {relative})
+        self.assertEqual(runtime.read_bytes(), b"new")
 
     def setUp(self) -> None:
         self._temp_directory = tempfile.TemporaryDirectory(prefix="build-installer-tests-")

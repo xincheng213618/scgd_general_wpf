@@ -304,17 +304,24 @@ def validate_installer_shortcut_icons(aip_path: Path) -> None:
             raise ValueError(f"Shortcut {row.get('Shortcut')} in {aip_path} must use its target executable's default icon. Clear its custom icon in Advanced Installer.")
 
 
-def validate_installer_help_assets(solution_root: Path, installed_files: set[str]) -> None:
+def ensure_installer_help_assets(solution_root: Path, runtime_directory: Path, installed_files: set[str]) -> None:
     desktop_project = solution_root / "UI" / "ColorVision.UI.Desktop"
     help_directory = desktop_project / "Assets" / "Help"
-    required_paths = sorted(path.relative_to(desktop_project).as_posix() for path in help_directory.rglob("*") if path.is_file())
-    if not required_paths:
+    copies = tuple(
+        (path.relative_to(solution_root).as_posix(), path.relative_to(desktop_project).as_posix())
+        for path in sorted(help_directory.rglob("*")) if path.is_file()
+    )
+    if not copies:
         raise ValueError(f"No desktop help assets found in {help_directory}")
 
     installed_paths = {path.casefold() for path in installed_files}
-    missing_paths = [path for path in required_paths if path.casefold() not in installed_paths]
+    missing_paths = [path for _, path in copies if path.casefold() not in installed_paths]
     if missing_paths:
         raise ValueError("Advanced Installer does not include desktop help assets: " + ", ".join(missing_paths))
+
+    # PreserveNewest can keep an older version of a page with a newer timestamp.
+    if not ensure_runtime_copy_integrity(solution_root, runtime_directory, project_outputs=copies):
+        raise ValueError("Desktop help in the runtime directory is out of sync.")
 
 
 def validate_cvraw_system_integration(aip_path: Path, runtime_directory: Path) -> None:
@@ -372,6 +379,14 @@ def validate_cvraw_system_integration(aip_path: Path, runtime_directory: Path) -
 
 def rebuild_project(msbuild_path: Path, solution_path: Path, advanced_installer_path: Path, aip_path: Path) -> bool:
     try:
+        print("Syncing offline algorithm help before MSBuild...", flush=True)
+        subprocess.run(["node", "docs/.vitepress/scripts/algorithm-help.mjs", "generate"], cwd=solution_path.parent, check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"Offline help sync failed: {exc}")
+        print("Use Node.js 22+ and install site dependencies with npm ci. Run npm run docs:help to verify.")
+        return False
+
+    try:
         print(f"Running MSBuild: {msbuild_path} {solution_path}")
         subprocess.run(
             [
@@ -401,7 +416,7 @@ def rebuild_project(msbuild_path: Path, solution_path: Path, advanced_installer_
             validate_installer_shortcut_icons(aip_path)
             installed_files = collect_installer_shared_files(aip_path, runtime_directory)
             validate_basic_template_runtime(runtime_directory, installed_files)
-            validate_installer_help_assets(solution_path.parent, installed_files)
+            ensure_installer_help_assets(solution_path.parent, runtime_directory, installed_files)
             validate_cvraw_system_integration(aip_path, runtime_directory)
         except (OSError, ValueError, ElementTree.ParseError) as exc:
             print(f"Installer delivery check failed: {exc}")
