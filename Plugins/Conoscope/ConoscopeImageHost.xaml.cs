@@ -135,11 +135,6 @@ namespace Conoscope
             focusCircleEditor.RefreshSelection();
         }
 
-        internal void ConstrainFocusCircleToBoundary(DVCircleText circle)
-        {
-            focusCircleEditor.ConstrainCircleToBoundary(circle);
-        }
-
         public Point GetPointerPosition()
         {
             return Mouse.GetPosition(ImageCanvas);
@@ -838,7 +833,7 @@ namespace Conoscope
                 return Math.Max(0, Math.Min(radius, maxRadius));
             }
 
-            public void ConstrainCircleToBoundary(DVCircleText circle)
+            private void ConstrainCircleToBoundary(DVCircleText circle)
             {
                 if (!hasBoundary || isAdjustingBoundary)
                 {

@@ -39,7 +39,7 @@ internal sealed class ConoscopeFocusPoints(ConoscopeImageHost host, ConoscopeVie
     internal void Edit(DVCircleText circle)
     {
         var geometry = viewport.Source;
-        ConoscopeView.FocusPointPolarEditModel editModel = new(
+        ConoscopeFocusPointEdit editModel = new(
             circle, viewport.Center, viewport.Radius, viewport.PixelsPerDegree, geometry.MaxAngle);
 
         PropertyEditorWindow editorWindow = new(editModel)
@@ -56,7 +56,6 @@ internal sealed class ConoscopeFocusPoints(ConoscopeImageHost host, ConoscopeVie
                 return;
             }
             editModel.ApplyTo(circle);
-            host.ConstrainFocusCircleToBoundary(circle);
             host.RefreshFocusCircleSelection();
         };
         editorWindow.ShowDialog();

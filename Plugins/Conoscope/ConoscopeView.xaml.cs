@@ -21,7 +21,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using ColorVision.Common.MVVM;
 using Conoscope.ApplicationServices.Preprocess;
 using Conoscope.Processing.Preprocess;
 using Conoscope.Presentation.Formatters;
@@ -30,7 +29,6 @@ using Conoscope.ApplicationServices.Analysis;
 using ColorVision.Engine.Media;
 using ColorVision.ImageEditor.Draw;
 using Conoscope.Analysis;
-using System.ComponentModel.DataAnnotations;
 #pragma warning disable CA1863
 
 namespace Conoscope
@@ -1285,177 +1283,9 @@ namespace Conoscope
         public bool TryGetFocusPointMeasurementCapture(string slotName, out MeasurementCapture capture, out string? errorMessage)
             => focusPoints.TryCapture(slotName, out capture, out errorMessage);
 
-        public sealed class FocusPointPolarEditModel : ViewModelBase
-        {
-            private readonly Point imageCenter;
-            private readonly double imageRadius;
-            private readonly double pixelsPerDegree;
-            private readonly double maxAngle;
-            private string name;
-            private double azimuthDegrees;
-            private double polarDegrees;
-            private double distancePixels;
-            private double radiusPixels;
-            private double radiusDegrees;
-
-            public FocusPointPolarEditModel(
-                DVCircleText circle,
-                Point imageCenter,
-                double imageRadius,
-                double pixelsPerDegree,
-                double maxAngle)
-            {
-                ArgumentNullException.ThrowIfNull(circle);
-
-                this.imageCenter = imageCenter;
-                this.imageRadius = Math.Max(0, imageRadius);
-                this.pixelsPerDegree = Math.Max(0, pixelsPerDegree);
-                this.maxAngle = Math.Max(0, maxAngle);
-
-                name = ConoscopeFocusPoints.ResolveFocusCircleName(circle);
-                Point center = circle.Attribute.Center;
-                azimuthDegrees = FocusPointMeasurementService.GetFullAzimuthAngle(center, imageCenter);
-                polarDegrees = FocusPointMeasurementService.GetPolarRadiusAngle(center, imageCenter, this.imageRadius, this.maxAngle);
-                distancePixels = (center - imageCenter).Length;
-                radiusPixels = Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius);
-                radiusDegrees = FocusPointMeasurementService.GetFocusCircleRadiusAngle(radiusPixels, this.pixelsPerDegree, this.imageRadius, this.maxAngle);
-            }
-
-            [Display(Name = "Con_FP_Name", GroupName = "Con_Category_FocusPoint", ResourceType = typeof(Properties.Resources))]
-            public string Name
-            {
-                get => name;
-                set
-                {
-                    string newValue = value ?? string.Empty;
-                    if (name == newValue) return;
-                    name = newValue;
-                    OnPropertyChanged();
-                }
-            }
-
-            [Display(Name = "Con_FP_Azimuth", GroupName = "Con_Category_Position", ResourceType = typeof(Properties.Resources))]
-            public double AzimuthDegrees
-            {
-                get => azimuthDegrees;
-                set
-                {
-                    double normalized = FocusPointMeasurementService.NormalizeFullAzimuthAngle(value);
-                    if (AreClose(azimuthDegrees, normalized)) return;
-                    azimuthDegrees = normalized;
-                    OnPropertyChanged();
-                }
-            }
-
-            [Display(Name = "Con_FP_Polar", GroupName = "Con_Category_Position", ResourceType = typeof(Properties.Resources))]
-            public double PolarDegrees
-            {
-                get => polarDegrees;
-                set
-                {
-                    double clamped = Math.Max(0, Math.Min(value, maxAngle));
-                    if (AreClose(polarDegrees, clamped)) return;
-                    polarDegrees = clamped;
-                    distancePixels = PolarDegreesToPixels(clamped, pixelsPerDegree, imageRadius, maxAngle);
-                    OnPropertyChanged();
-                    OnPropertyChanged(nameof(DistancePixels));
-                }
-            }
-
-            [Display(Name = "Con_FP_Distance", GroupName = "Con_Category_Position", ResourceType = typeof(Properties.Resources))]
-            public double DistancePixels
-            {
-                get => distancePixels;
-                set
-                {
-                    double clamped = imageRadius > 0 ? Math.Max(0, Math.Min(value, imageRadius)) : Math.Max(0, value);
-                    if (AreClose(distancePixels, clamped)) return;
-                    distancePixels = clamped;
-                    polarDegrees = PixelsToPolarDegrees(clamped, pixelsPerDegree, imageRadius, maxAngle);
-                    OnPropertyChanged();
-                    OnPropertyChanged(nameof(PolarDegrees));
-                }
-            }
-
-            [Display(Name = "Con_FP_RadiusPx", GroupName = "Con_Category_Size", ResourceType = typeof(Properties.Resources))]
-            public double RadiusPixels
-            {
-                get => radiusPixels;
-                set
-                {
-                    double clamped = Math.Max(value, ConoscopeImageHost.MinimumFocusCircleRadius);
-                    if (AreClose(radiusPixels, clamped)) return;
-                    radiusPixels = clamped;
-                    radiusDegrees = RadiusPixelsToDegrees(clamped, pixelsPerDegree, imageRadius, maxAngle);
-                    OnPropertyChanged();
-                    OnPropertyChanged(nameof(RadiusDegrees));
-                }
-            }
-
-            [Display(Name = "Con_FP_RadiusDeg", GroupName = "Con_Category_Size", ResourceType = typeof(Properties.Resources))]
-            public double RadiusDegrees
-            {
-                get => radiusDegrees;
-                set
-                {
-                    double clamped = Math.Max(0, Math.Min(value, maxAngle));
-                    if (AreClose(radiusDegrees, clamped)) return;
-                    radiusDegrees = clamped;
-                    radiusPixels = RadiusDegreesToPixels(clamped, pixelsPerDegree, imageRadius, maxAngle, ConoscopeImageHost.MinimumFocusCircleRadius);
-                    OnPropertyChanged();
-                    OnPropertyChanged(nameof(RadiusPixels));
-                }
-            }
-
-            public void ApplyTo(DVCircleText circle)
-            {
-                ArgumentNullException.ThrowIfNull(circle);
-
-                circle.Attribute.Text = name;
-                circle.Attribute.Center = FocusPointMeasurementService.CreatePointFromPolar(
-                    azimuthDegrees,
-                    distancePixels,
-                    imageCenter);
-                circle.Attribute.Radius = radiusPixels;
-                circle.Attribute.RadiusY = radiusPixels;
-            }
-
-            private static bool AreClose(double left, double right)
-            {
-                return Math.Abs(left - right) < 0.000001;
-            }
-
-            private static double PolarDegreesToPixels(double angle, double pixelsPerDegree, double imageRadius, double maxAngle)
-            {
-                double clamped = Math.Max(0, Math.Min(angle, maxAngle));
-                if (pixelsPerDegree > double.Epsilon) return clamped * pixelsPerDegree;
-                if (imageRadius > 0 && maxAngle > double.Epsilon) return clamped / maxAngle * imageRadius;
-                return 0;
-            }
-
-            private static double PixelsToPolarDegrees(double distance, double pixelsPerDegree, double imageRadius, double maxAngle)
-            {
-                distance = Math.Max(0, distance);
-                if (pixelsPerDegree > double.Epsilon) return Math.Max(0, Math.Min(distance / pixelsPerDegree, maxAngle));
-                if (imageRadius > 0) return Math.Max(0, Math.Min(distance / imageRadius * maxAngle, maxAngle));
-                return 0;
-            }
-
-            private static double RadiusPixelsToDegrees(double radius, double pixelsPerDegree, double imageRadius, double maxAngle)
-            {
-                if (pixelsPerDegree > double.Epsilon) return Math.Max(0, radius / pixelsPerDegree);
-                if (imageRadius > 0) return Math.Max(0, Math.Min(radius / imageRadius * maxAngle, maxAngle));
-                return 0;
-            }
-
-            private static double RadiusDegreesToPixels(double angle, double pixelsPerDegree, double imageRadius, double maxAngle, double minimumRadius)
-            {
-                angle = Math.Max(0, angle);
-                if (pixelsPerDegree > double.Epsilon) return Math.Max(minimumRadius, angle * pixelsPerDegree);
-                if (imageRadius > 0 && maxAngle > double.Epsilon) return Math.Max(minimumRadius, angle / maxAngle * imageRadius);
-                return minimumRadius;
-            }
-        }
+        // Keep the original public type and constructor available to plugin consumers.
+        public sealed class FocusPointPolarEditModel(DVCircleText circle, Point imageCenter, double imageRadius, double pixelsPerDegree, double maxAngle)
+            : ConoscopeFocusPointEdit(circle, imageCenter, imageRadius, pixelsPerDegree, maxAngle) { }
 
         private (ConoscopeSourceGeometry Geometry, ConoscopeChannels Channels) ReadDisplayedSource() =>
             !disposed && viewport.HasImage ? (viewport.Source, BorrowChannels()) : default;

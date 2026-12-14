@@ -193,7 +193,7 @@ Window 将预处理/显示属性变更合并到待执行的 Dispatcher 刷新中
 
 `FocusPoiTemplateRepository` 展开列表才读库。Engine `PoiTemplateStorage` 按工位保存，SQLite 保留小数，MySQL 在同一事务写主表和整数点位，断线不改存本地。覆盖前核对原点集，过期时停止。含非圆形点、动态配置或画布尺寸不符时，只能另存圆形副本。保存成功后若刷新失败，重开列表核对。
 
-记录 R/G/B 或白/黑时，全部点成功才更新窗口 `ConoscopeAnalysisSession` 对应槽位。失败提示沿用的旧来源。换图、移动或预处理后需重新记录。`FocusPointPolarEditModel` 只在提交时更新圆。
+记录 R/G/B 或白/黑时，全部点成功才更新窗口 `ConoscopeAnalysisSession` 对应槽位。失败提示沿用的旧来源。换图、移动或预处理后需重新记录。`ConoscopeFocusPointEdit` 提交时只写改动项，改名或移动保留椭圆双轴。显式改半径按圆处理，再约束圆心。
 
 `CanComputeGamut` 检查 R/G/B 和标准，`CanComputeContrast` 检查白/黑。`MeasurementCaptureAlignment.Align` 按以下规则配对。
 
