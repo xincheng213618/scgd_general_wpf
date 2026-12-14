@@ -1,5 +1,3 @@
-#pragma warning disable CA1822
-using ColorVision.UI;
 using log4net;
 using OpenCvSharp;
 using System;
@@ -11,6 +9,9 @@ namespace Conoscope.Core
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ConoscopeGlobalReferenceStore));
         private readonly ConoscopeConfig config;
+        private readonly string referenceDirectory;
+        private readonly Func<Guid> nextGeneration;
+        private bool disposed;
 
         private Mat? colorDifferenceReferenceUMat;
         private Mat? colorDifferenceReferenceVMat;
@@ -18,8 +19,15 @@ namespace Conoscope.Core
         private Mat? contrastWhiteReferenceYMat;
 
         public ConoscopeGlobalReferenceStore(ConoscopeConfig config)
+            : this(config, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ColorVision", "Conoscope", "References"))
+        {
+        }
+
+        internal ConoscopeGlobalReferenceStore(ConoscopeConfig config, string referenceDirectory, Func<Guid>? nextGeneration = null)
         {
             this.config = config;
+            this.referenceDirectory = referenceDirectory;
+            this.nextGeneration = nextGeneration ?? Guid.NewGuid;
             LoadPersistedReferences();
         }
 
@@ -29,7 +37,8 @@ namespace Conoscope.Core
         public string? ContrastBlackReferenceFileName { get; private set; }
         public string? ContrastWhiteReferenceFileName { get; private set; }
 
-        public bool HasColorDifferenceReference => colorDifferenceReferenceUMat != null && colorDifferenceReferenceVMat != null;
+        public bool HasColorDifferenceReference => colorDifferenceReferenceUMat != null && colorDifferenceReferenceVMat != null
+            && colorDifferenceReferenceUMat.Size() == colorDifferenceReferenceVMat.Size();
 
         public event EventHandler? Changed;
 
@@ -50,95 +59,85 @@ namespace Conoscope.Core
 
         public void SaveColorDifferenceReference(Mat uMat, Mat vMat, string? fileName)
         {
-            string uPath = EnsurePersistedFilePath(config.ColorDifferenceReferenceUMatPath, "color-difference-u.bin");
-            string vPath = EnsurePersistedFilePath(config.ColorDifferenceReferenceVMatPath, "color-difference-v.bin");
-
-            ConoscopeReferenceMatSerializer.Save(uPath, uMat);
-            ConoscopeReferenceMatSerializer.Save(vPath, vMat);
-
-            ReplaceMat(ref colorDifferenceReferenceUMat, uMat);
-            ReplaceMat(ref colorDifferenceReferenceVMat, vMat);
-            ColorDifferenceReferenceFileName = fileName;
-
-            config.ColorDifferenceReferenceUMatPath = uPath;
-            config.ColorDifferenceReferenceVMatPath = vPath;
-            config.ColorDifferenceReferenceDisplayName = fileName ?? string.Empty;
-            SaveConfig();
-            Changed?.Invoke(this, EventArgs.Empty);
+            ArgumentNullException.ThrowIfNull(uMat);
+            ArgumentNullException.ThrowIfNull(vMat);
+            if (uMat.Size() != vMat.Size()) throw new ArgumentException(Properties.Resources.InvalidReferencePlane);
+            UpdateColorDifference(uMat, vMat, fileName);
         }
 
-        public void ClearColorDifferenceReference()
+        public void ClearColorDifferenceReference() => UpdateColorDifference(null, null, null);
+
+        private void UpdateColorDifference(Mat? uMat, Mat? vMat, string? fileName)
         {
-            DeletePersistedFile(config.ColorDifferenceReferenceUMatPath);
-            DeletePersistedFile(config.ColorDifferenceReferenceVMatPath);
-
-            colorDifferenceReferenceUMat?.Dispose();
-            colorDifferenceReferenceUMat = null;
-            colorDifferenceReferenceVMat?.Dispose();
-            colorDifferenceReferenceVMat = null;
-            ColorDifferenceReferenceFileName = null;
-
-            config.ColorDifferenceReferenceUMatPath = string.Empty;
-            config.ColorDifferenceReferenceVMatPath = string.Empty;
-            config.ColorDifferenceReferenceDisplayName = string.Empty;
-            SaveConfig();
-            Changed?.Invoke(this, EventArgs.Empty);
+            ObjectDisposedException.ThrowIf(disposed, this);
+            var candidate = ConoscopeSettingsEdit.CreateCandidate(config);
+            using var update = new ConoscopeReferenceUpdate(referenceDirectory, nextGeneration());
+            var u = update.Stage("color-difference-u", config.ColorDifferenceReferenceUMatPath, uMat, out string uPath);
+            var v = update.Stage("color-difference-v", config.ColorDifferenceReferenceVMatPath, vMat, out string vPath);
+            candidate.SetColorDifferenceFiles(uPath, vPath, fileName);
+            update.Commit(candidate, () =>
+            {
+                Replace(ref colorDifferenceReferenceUMat, u);
+                Replace(ref colorDifferenceReferenceVMat, v);
+                ColorDifferenceReferenceFileName = fileName;
+                config.SetColorDifferenceFiles(uPath, vPath, fileName);
+            }, NotifyChanged);
         }
 
         public void SaveContrastReference(ContrastReferenceKind referenceKind, Mat yMat, string? fileName)
         {
-            string persistedPath = EnsurePersistedFilePath(
-                referenceKind == ContrastReferenceKind.Black ? config.ContrastBlackReferenceYMatPath : config.ContrastWhiteReferenceYMatPath,
-                referenceKind == ContrastReferenceKind.Black ? "contrast-black-y.bin" : "contrast-white-y.bin");
-
-            ConoscopeReferenceMatSerializer.Save(persistedPath, yMat);
-
-            if (referenceKind == ContrastReferenceKind.Black)
-            {
-                ReplaceMat(ref contrastBlackReferenceYMat, yMat);
-                ContrastBlackReferenceFileName = fileName;
-                config.ContrastBlackReferenceYMatPath = persistedPath;
-                config.ContrastBlackReferenceDisplayName = fileName ?? string.Empty;
-                SaveConfig();
-                Changed?.Invoke(this, EventArgs.Empty);
-                return;
-            }
-
-            ReplaceMat(ref contrastWhiteReferenceYMat, yMat);
-            ContrastWhiteReferenceFileName = fileName;
-            config.ContrastWhiteReferenceYMatPath = persistedPath;
-            config.ContrastWhiteReferenceDisplayName = fileName ?? string.Empty;
-            SaveConfig();
-            Changed?.Invoke(this, EventArgs.Empty);
+            ArgumentNullException.ThrowIfNull(yMat);
+            UpdateContrast(referenceKind, yMat, fileName);
         }
 
-        public void ClearContrastReference(ContrastReferenceKind referenceKind)
-        {
-            if (referenceKind == ContrastReferenceKind.Black)
-            {
-                DeletePersistedFile(config.ContrastBlackReferenceYMatPath);
-                contrastBlackReferenceYMat?.Dispose();
-                contrastBlackReferenceYMat = null;
-                ContrastBlackReferenceFileName = null;
-                config.ContrastBlackReferenceYMatPath = string.Empty;
-                config.ContrastBlackReferenceDisplayName = string.Empty;
-                SaveConfig();
-                Changed?.Invoke(this, EventArgs.Empty);
-                return;
-            }
+        public void ClearContrastReference(ContrastReferenceKind referenceKind) => UpdateContrast(referenceKind, null, null);
 
-            DeletePersistedFile(config.ContrastWhiteReferenceYMatPath);
-            contrastWhiteReferenceYMat?.Dispose();
-            contrastWhiteReferenceYMat = null;
-            ContrastWhiteReferenceFileName = null;
-            config.ContrastWhiteReferenceYMatPath = string.Empty;
-            config.ContrastWhiteReferenceDisplayName = string.Empty;
-            SaveConfig();
-            Changed?.Invoke(this, EventArgs.Empty);
+        private void UpdateContrast(ContrastReferenceKind kind, Mat? yMat, string? fileName)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            bool black = kind == ContrastReferenceKind.Black;
+            var candidate = ConoscopeSettingsEdit.CreateCandidate(config);
+            using var update = new ConoscopeReferenceUpdate(referenceDirectory, nextGeneration());
+            string previous = black ? config.ContrastBlackReferenceYMatPath : config.ContrastWhiteReferenceYMatPath;
+            var y = update.Stage(black ? "contrast-black-y" : "contrast-white-y", previous, yMat, out string path);
+            candidate.SetContrastFile(kind, path, fileName);
+            update.Commit(candidate, () =>
+            {
+                if (black)
+                {
+                    Replace(ref contrastBlackReferenceYMat, y);
+                    ContrastBlackReferenceFileName = fileName;
+                }
+                else
+                {
+                    Replace(ref contrastWhiteReferenceYMat, y);
+                    ContrastWhiteReferenceFileName = fileName;
+                }
+                config.SetContrastFile(kind, path, fileName);
+            }, NotifyChanged);
+        }
+
+        private static void Replace(ref Mat? current, Mat? next)
+        {
+            var previous = current;
+            current = next;
+            previous?.Dispose();
+        }
+
+        private void NotifyChanged()
+        {
+            foreach (EventHandler handler in Changed?.GetInvocationList() ?? [])
+            {
+                try { handler(this, EventArgs.Empty); }
+                catch (Exception ex) { log.Error("刷新 Conoscope 参考图失败", ex); }
+            }
         }
 
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
+            Changed = null;
             colorDifferenceReferenceUMat?.Dispose();
             colorDifferenceReferenceUMat = null;
             colorDifferenceReferenceVMat?.Dispose();
@@ -161,25 +160,18 @@ namespace Conoscope.Core
                 ? null
                 : config.ContrastWhiteReferenceDisplayName;
 
-            colorDifferenceReferenceUMat = TryLoadMat(config.ColorDifferenceReferenceUMatPath, "色差 U");
-            colorDifferenceReferenceVMat = TryLoadMat(config.ColorDifferenceReferenceVMatPath, "色差 V");
             contrastBlackReferenceYMat = TryLoadMat(config.ContrastBlackReferenceYMatPath, "黑场 Y");
             contrastWhiteReferenceYMat = TryLoadMat(config.ContrastWhiteReferenceYMatPath, "白场 Y");
-        }
-
-        private static string EnsurePersistedFilePath(string configuredPath, string defaultFileName)
-        {
-            if (!string.IsNullOrWhiteSpace(configuredPath))
+            var u = ConoscopeReferenceUpdate.Generation("color-difference-u", config.ColorDifferenceReferenceUMatPath);
+            var v = ConoscopeReferenceUpdate.Generation("color-difference-v", config.ColorDifferenceReferenceVMatPath);
+            if (u.HasValue && v.HasValue && u != v)
             {
-                return configuredPath;
+                log.Warn("忽略来自不同保存批次的 Conoscope 色差 U/V 参考图");
+                ColorDifferenceReferenceFileName = null;
+                return;
             }
-
-            string root = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ColorVision",
-                "Conoscope",
-                "References");
-            return Path.Combine(root, defaultFileName);
+            colorDifferenceReferenceUMat = TryLoadMat(config.ColorDifferenceReferenceUMatPath, "色差 U");
+            colorDifferenceReferenceVMat = TryLoadMat(config.ColorDifferenceReferenceVMatPath, "色差 V");
         }
 
         private static Mat? TryLoadMat(string filePath, string label)
@@ -196,34 +188,6 @@ namespace Conoscope.Core
                 log.Warn($"加载 {label} 参考矩阵失败: {ex.Message}", ex);
                 return null;
             }
-        }
-
-        private static void ReplaceMat(ref Mat? target, Mat source)
-        {
-            target?.Dispose();
-            target = source.Clone();
-        }
-
-        private static void DeletePersistedFile(string filePath)
-        {
-            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
-            {
-                return;
-            }
-
-            try
-            {
-                File.Delete(filePath);
-            }
-            catch (Exception ex)
-            {
-                log.Warn($"删除参考矩阵文件失败: {ex.Message}", ex);
-            }
-        }
-
-        private static void SaveConfig()
-        {
-            ConfigService.Instance.Save<ConoscopeConfig>();
         }
     }
 }

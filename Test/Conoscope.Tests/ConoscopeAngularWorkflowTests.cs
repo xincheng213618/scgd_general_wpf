@@ -1,4 +1,5 @@
 using ColorVision.Themes;
+using ColorVision.UI;
 using Conoscope.ApplicationServices.Analysis;
 using Conoscope.ApplicationServices.Preprocess;
 using Conoscope.Core;
@@ -190,12 +191,45 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
             SetDocumentProperty(view, nameof(ConoscopeDocument.ProcessingDescription), loaded.ProcessingDescription);
             double scale = view.CurrentModelProfile.GetConoscopeCoefficient(loaded.Y.Width, loaded.Y.Height);
             output.WriteLine($"Geometry: {view.CurrentModelProfile.ModelType}, max={view.MaxAngle}, pixels/degree={scale:R}");
-            VerifyWorkflow(view, Environment.GetEnvironmentVariable("CONOSCOPE_ANALYSIS_OUTPUT"));
+            string? outputDirectory = Environment.GetEnvironmentVariable("CONOSCOPE_ANALYSIS_OUTPUT");
+            VerifyWorkflow(view, outputDirectory);
+            if (!string.IsNullOrWhiteSpace(outputDirectory)) VerifyReferenceRoundTrip(loaded);
         });
         Assert.Equal(hashes, new[] { HashMat(loaded.X!), HashMat(loaded.Y!), HashMat(loaded.Z!) });
         Assert.Equal(dataVersion, loaded.DataVersion);
         Assert.Equal(originalFileHash, HashFile(sample));
         output.WriteLine("PASS: source file, full XYZ buffers, legacy exports, fixed-H/V curves, display state and raw session values unchanged.");
+    }
+
+    // Full-resolution reference files can be hundreds of MB. Only run with artifact output enabled.
+    private void VerifyReferenceRoundTrip(ConoscopeDocument document)
+    {
+        var previous = ConfigService.Instance;
+        string directory = Directory.CreateTempSubdirectory("Conoscope-full-size-").FullName;
+        string path = Path.Combine(directory, "reference.json");
+        try
+        {
+            ConfigHandler handler = new() { ConfigFilePath = path };
+            ConfigService.SetInstance(handler);
+            using Mat u = new(), v = new();
+            ConoscopeColorimetry.CreateUvChannelMats(document.X!, document.Y!, document.Z!, u, v);
+            string uHash = HashMat(u), vHash = HashMat(v);
+            using (var store = new ConoscopeGlobalReferenceStore(handler.GetRequiredService<ConoscopeConfig>(), directory))
+                store.SaveColorDifferenceReference(u, v, "test");
+            ConfigHandler restored = new() { ConfigFilePath = path };
+            restored.LoadConfigs();
+            using var reopened = new ConoscopeGlobalReferenceStore(restored.GetRequiredService<ConoscopeConfig>(), directory);
+            Assert.True(reopened.HasColorDifferenceReference);
+            Assert.Equal(uHash, HashMat(reopened.ColorDifferenceReferenceUMat!));
+            Assert.Equal(vHash, HashMat(reopened.ColorDifferenceReferenceVMat!));
+            output.WriteLine($"PASS: full-resolution references round-tripped. U={uHash}, V={vHash}");
+        }
+        finally
+        {
+            ConfigService.SetInstance(previous);
+            foreach (var file in Directory.GetFiles(directory)) File.Delete(file);
+            Directory.Delete(directory);
+        }
     }
 
     private void VerifyWorkflow(ConoscopeView view, string? artifactDirectory)

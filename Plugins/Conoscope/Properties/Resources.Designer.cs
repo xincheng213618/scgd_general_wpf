@@ -2843,6 +2843,15 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 参考图须为非空单通道图像，U、V 的尺寸须相同。 的本地化字符串。
+        /// </summary>
+        public static string InvalidReferencePlane {
+            get {
+                return ResourceManager.GetString("InvalidReferencePlane", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 核大小 的本地化字符串。
         /// </summary>
         public static string KernelSize {

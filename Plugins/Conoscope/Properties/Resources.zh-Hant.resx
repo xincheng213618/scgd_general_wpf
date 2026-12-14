@@ -1032,6 +1032,9 @@
   <data name="ConfigSectionSaveFailed" xml:space="preserve">
     <value>無法儲存設定項目 {0}。先前寫入的設定項目仍然有效。{1}</value>
   </data>
+  <data name="InvalidReferencePlane" xml:space="preserve">
+    <value>參考圖須為非空單通道影像，U、V 的尺寸須相同。</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>已將關注點儲存到 POI 模板: {0}</value>
   </data>

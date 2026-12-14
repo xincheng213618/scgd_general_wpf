@@ -1065,6 +1065,9 @@ Count: {2}</value>
   <data name="ConfigSectionSaveFailed" xml:space="preserve">
     <value>Could not save configuration section {0}. Previously written sections remain saved. {1}</value>
   </data>
+  <data name="InvalidReferencePlane" xml:space="preserve">
+    <value>Reference planes must be non-empty single-channel images. U and V must have the same dimensions.</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>Saved focus points to POI template: {0}</value>
   </data>

@@ -1589,20 +1589,12 @@ namespace Conoscope
         private void ToggleColorDifferenceReference()
         {
             ConoscopeGlobalReferenceStore globalReferences = ConoscopeManager.Instance.GlobalReferences;
-            if (globalReferences.HasColorDifferenceReference)
-            {
-                globalReferences.ClearColorDifferenceReference();
-                return;
-            }
-
-            if (ActiveView == null)
-            {
-                return;
-            }
-
             try
             {
-                ActiveView.SaveColorDifferenceReference();
+                if (globalReferences.HasColorDifferenceReference)
+                    globalReferences.ClearColorDifferenceReference();
+                else
+                    ActiveView?.SaveColorDifferenceReference();
             }
             catch (Exception ex)
             {
@@ -1613,20 +1605,12 @@ namespace Conoscope
         private void SaveActiveViewContrastReference(ContrastReferenceKind referenceKind)
         {
             ConoscopeGlobalReferenceStore globalReferences = ConoscopeManager.Instance.GlobalReferences;
-            if (globalReferences.HasContrastReference(referenceKind))
-            {
-                globalReferences.ClearContrastReference(referenceKind);
-                return;
-            }
-
-            if (ActiveView == null)
-            {
-                return;
-            }
-
             try
             {
-                ActiveView.SaveCurrentAsGlobalContrastReference(referenceKind);
+                if (globalReferences.HasContrastReference(referenceKind))
+                    globalReferences.ClearContrastReference(referenceKind);
+                else
+                    ActiveView?.SaveCurrentAsGlobalContrastReference(referenceKind);
             }
             catch (Exception ex)
             {

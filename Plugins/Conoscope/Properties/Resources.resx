@@ -1147,6 +1147,9 @@
   <data name="ConfigSectionSaveFailed" xml:space="preserve">
     <value>未能保存配置项 {0}。之前写入的配置项仍然有效。{1}</value>
   </data>
+  <data name="InvalidReferencePlane" xml:space="preserve">
+    <value>参考图须为非空单通道图像，U、V 的尺寸须相同。</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>已保存关注点到 POI 模板: {0}</value>
   </data>

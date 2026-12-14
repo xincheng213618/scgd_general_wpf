@@ -100,6 +100,49 @@ public sealed class ConoscopeReferenceMatSerializerTests
     }
 
     [Fact]
+    public void RejectingAColorImageLeavesThePreviousPlaneReadable()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            using var plane = new Mat(2, 2, MatType.CV_32FC1, Scalar.All(3.5));
+            ConoscopeReferenceMatSerializer.Save(path, plane);
+            using var rgb = new Mat(2, 2, MatType.CV_8UC3);
+            Assert.Throws<ArgumentException>(() => ConoscopeReferenceMatSerializer.Save(path, rgb));
+            using var restored = ConoscopeReferenceMatSerializer.Load(path);
+            Assert.Equal(3.5f, restored.At<float>(0, 0));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void RejectsInvalidReferenceGeometryBeforeNativeAllocation()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            foreach (var (rows, columns, type) in new[]
+            {
+                (int.MaxValue, int.MaxValue, MatType.CV_32FC1),
+                (0, 3, MatType.CV_32FC1),
+                (2, 3, MatType.CV_8UC3)
+            })
+            {
+                using (var writer = new BinaryWriter(File.Create(path)))
+                {
+                    writer.Write(1);
+                    writer.Write(rows);
+                    writer.Write(columns);
+                    writer.Write((int)type);
+                    writer.Write(0);
+                }
+                Assert.Throws<InvalidDataException>(() => ConoscopeReferenceMatSerializer.Load(path));
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void ReferenceStoreOwnsRestoredPlanesAndSkipsInvalidEntries()
     {
         string file = Path.GetTempFileName(), invalid = Path.GetTempFileName();
