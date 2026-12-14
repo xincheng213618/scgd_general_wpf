@@ -14,6 +14,7 @@ internal sealed record SpectrumCalibrationSnapshot(
     string GroupName,
     string WavelengthPath,
     string WavelengthSha256,
+    int WavelengthCount,
     string MagnitudePath,
     string MagnitudeSha256)
 {
@@ -51,7 +52,7 @@ internal sealed record SpectrumCalibrationSnapshot(
                 error = $"幅值文件无效：{magResult.Message}";
                 return false;
             }
-            snapshot = new(groupName, wavelength, Hash(wave), magnitude, Hash(mag));
+            snapshot = new(groupName, wavelength, Hash(wave), waveResult.DataCount, magnitude, Hash(mag));
             error = string.Empty;
             return true;
         }

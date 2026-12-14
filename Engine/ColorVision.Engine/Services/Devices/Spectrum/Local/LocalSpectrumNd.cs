@@ -103,7 +103,10 @@ internal sealed class LocalSpectrumNd(Func<NDConfig, ILocalSpectrumNdOperation>?
         public void Dispose() { }
     }
 
-    internal sealed record Calibration(int Port, string WavelengthFile, string MagnitudeFile, string? GroupName);
+    internal sealed record Calibration(int Port, string WavelengthFile, string MagnitudeFile, string? GroupName)
+    {
+        internal int WavelengthCount { get; init; }
+    }
 
     internal static Calibration? ResolveCalibration(ConfigSpectrum config, int port, bool allowUnassociated = false)
     {
@@ -118,8 +121,8 @@ internal sealed class LocalSpectrumNd(Func<NDConfig, ILocalSpectrumNdOperation>?
         }
         string wave = LocalSpectrumSession.ResolvePath(group.WavelengthFile);
         string magnitude = LocalSpectrumSession.ResolvePath(group.MaguideFile);
-        string? error = DeviceSpectrum.ValidateMeasurementCalibrationFiles(wave, magnitude);
+        string? error = DeviceSpectrum.ValidateMeasurementCalibrationFiles(wave, magnitude, out int count);
         if (error != null) throw new InvalidOperationException(error);
-        return new(port, wave, magnitude, group.GroupName);
+        return new(port, wave, magnitude, group.GroupName) { WavelengthCount = count };
     }
 }

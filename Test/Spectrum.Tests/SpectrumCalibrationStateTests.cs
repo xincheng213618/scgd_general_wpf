@@ -803,7 +803,7 @@ public sealed class SpectrumCalibrationStateTests
                 Assert.Equal(mode == AutoDarkControlMode.FilterWheel ? 4 : 2, wheel.CurrentPosition);
                 shutter.Commands.Add("dark");
                 samples[0] = time;
-                count = 1;
+                count = 2;
                 return 1;
             },
             CaptureLight = (_, time, _, _, dark, _, _) =>
@@ -867,7 +867,7 @@ public sealed class SpectrumCalibrationStateTests
             {
                 controller.Commands.Add("dark");
                 values[0] = 123;
-                count = 1;
+                count = 2;
                 return failure == "dark" ? -1 : 1;
             },
             CaptureLight = (_, _, _, _, _, _, _) =>
@@ -954,6 +954,44 @@ public sealed class SpectrumCalibrationStateTests
             Assert.Equal(eqe, details.Value<bool>("EqeMeasurement"));
         }
         finally { ConfigService.SetInstance(previous); }
+    }
+
+    [Theory]
+    [InlineData("manual")]
+    [InlineData("automatic")]
+    [InlineData("range")]
+    [InlineData("sp100")]
+    public async Task Measurement_RejectsInvalidInputsBeforeLightAndPreservesPreviousDark(string failure)
+    {
+        using var files = CalibrationFiles.Create();
+        using var shutter = new FakeShutterController();
+        var manager = new SpectrometerManager
+        {
+            ShutterController = shutter,
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            EnableAutoIntegration = false,
+            EnableAutodark = false,
+            ConfigureMeasurementSmoothing = (_, _, _) => 1,
+            CaptureRaw = (IntPtr _, float _, int _, float[] data, out int count) =>
+            {
+                data[0] = 17;
+                count = 1;
+                return 1;
+            },
+            CaptureLight = (_, _, _, _, _, _, _) => throw new InvalidOperationException("unexpected light")
+        };
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        if (failure == "manual") Assert.Equal(1, await manager.PerformDarkCalibrationAsync());
+        if (failure == "automatic") manager.EnableAutodark = true;
+        if (failure == "range") manager.GetDataConfig.SetWL1 = 395.05f;
+        if (failure == "sp100") manager.Session.Sp100ConfigurationCode = -13000;
+        var previous = manager.DarkSamples;
+        var result = await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None);
+        Assert.Null(result.ColorParam);
+        Assert.Contains(failure switch { "range" => "0.1 nm", "sp100" => "SP100", _ => "波长标定点数" }, result.ErrorMessage);
+        Assert.Same(previous, manager.DarkSamples);
     }
 
     [Fact]

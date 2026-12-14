@@ -24,6 +24,12 @@ namespace cvColorVision
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(SpectrumCalibrationFileValidator));
 
+        /// <summary>Unknown counts represent no dark subtraction or a legacy adaptive table.</summary>
+        public static string? ValidateDarkSampleCount(int? darkCount, int wavelengthCount) =>
+            darkCount is int count && (count <= 0 || count != wavelengthCount)
+                ? $"暗数据有效点数 {count} 与波长标定点数 {wavelengthCount} 不一致，请检查标定文件并重新校零。"
+                : null;
+
         /// <summary>
         /// Validates a wavelength file.
         /// Format: [uint64 DataLength] [double[] wavelengths].

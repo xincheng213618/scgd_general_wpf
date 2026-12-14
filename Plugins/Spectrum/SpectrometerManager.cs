@@ -559,6 +559,7 @@ namespace Spectrum
                 RestoreAdaptiveDarkForSerialNumber();
 
                 LoadCalibrationConfig();
+                Session.SupportsSp100 = type == SpectrometerType.CMvSpectra;
                 HardwareModel = type switch
                 {
                     SpectrometerType.CMvSpectra => "SP-100",
@@ -749,8 +750,11 @@ namespace Spectrum
             if (Handle == IntPtr.Zero)
                 return -1;
 
-            log.Debug($"设置 SP100 参数: IsEnabled={SetEmissionSP100Config.IsEnabled}, nStartPos={SetEmissionSP100Config.nStartPos}, nEndPos={SetEmissionSP100Config.nEndPos}, dMeanThreshold={SetEmissionSP100Config.dMeanThreshold}");
-            return Spectrometer.CM_SetEmissionSP100(Handle, SetEmissionSP100Config.IsEnabled, SetEmissionSP100Config.nStartPos, SetEmissionSP100Config.nEndPos, SetEmissionSP100Config.dMeanThreshold);
+            if (!Session.SupportsSp100) return 1;
+            var settings = SetEmissionSP100Config;
+            int code = Spectrometer.CM_SetEmissionSP100(Handle, settings.IsEnabled, settings.nStartPos, settings.nEndPos, settings.dMeanThreshold);
+            Session.Sp100ConfigurationCode = code;
+            return code;
         }
 
         public Task<int> ApplySp100ConfigurationAsync(CancellationToken cancellationToken = default) =>
@@ -1222,6 +1226,11 @@ namespace Spectrum
 
             profile.MeasurementMode = input.IsSyncFrequencyEnabled ? "sync-frequency" : "standard";
             profile.InputParametersJson = JsonConvert.SerializeObject(input);
+            if (Session.Sp100ConfigurationCode != 1)
+                return Failure(Session.Sp100ConfigurationCode, "SP100 参数设置失败，请检查起止位置和均值阈值并重新应用。");
+            if (SpectrumCalibrationGrid.ValidateRange(input.SetWL1, input.SetWL2) is string rangeError)
+                return Failure(-3, rangeError);
+
             int smoothingResult = ConfigureMeasurementSmoothing(Handle, input.SmoothingMethod, input.FilterBW);
             if (smoothingResult != 1)
                 return Failure(smoothingResult, $"设置光谱平滑算法失败: {Spectrometer.GetErrorMessage(smoothingResult)}");
@@ -1311,6 +1320,12 @@ namespace Spectrum
             cancellationToken.ThrowIfCancellationRequested();
             if (refreshDark && hasKnownSampleCount && (sampleCount <= 0 || sampleCount > dark.Length))
                 return Failure(CalibrationUnavailable, $"暗数据有效点数 {sampleCount} 无效");
+            if (refreshDark)
+                appliedDark = new(dark, sampleCount, hasKnownSampleCount,
+                    input.EnableAdaptiveAutoDark ? "Adaptive" : "Automatic", darkTime, darkAverage);
+            if (SpectrumCalibrationFileValidator.ValidateDarkSampleCount(appliedDark.KnownDarkCount, input.Calibration!.WavelengthCount) is string darkMismatch)
+                return Failure(CalibrationUnavailable, darkMismatch);
+
             Stopwatch acquireStopwatch = Stopwatch.StartNew();
             (int acquireResult, COLOR_PARA colorParam) = CaptureLight(
                 Handle, effectiveTime, effectiveAverage, input.FilterBW, dark, input.SetWL1, input.SetWL2);
@@ -1327,11 +1342,7 @@ namespace Spectrum
                 return Failure(acquireResult, $"光谱数据采集失败: {Spectrometer.GetErrorMessage(acquireResult)}");
             cancellationToken.ThrowIfCancellationRequested();
             if (refreshDark)
-            {
-                appliedDark = new(dark, sampleCount, hasKnownSampleCount,
-                    input.EnableAdaptiveAutoDark ? "Adaptive" : "Automatic", darkTime, darkAverage);
                 Session.Dark = appliedDark;
-            }
             if (input.EnableAutoIntegration && IntTime == input.RequestedIntTime)
                 IntTime = integrationTime;
 

@@ -1229,10 +1229,14 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
         }
 
-        internal static string? ValidateMeasurementCalibrationFiles(string wavelengthPath, string magnitudePath)
+        internal static string? ValidateMeasurementCalibrationFiles(string wavelengthPath, string magnitudePath) =>
+            ValidateMeasurementCalibrationFiles(wavelengthPath, magnitudePath, out _);
+
+        internal static string? ValidateMeasurementCalibrationFiles(string wavelengthPath, string magnitudePath, out int wavelengthCount)
         {
             var errors = new List<string>();
             SpectrumCalibrationFileValidationResult wavelengthResult = SpectrumCalibrationFileValidator.ValidateWavelengthFile(wavelengthPath);
+            wavelengthCount = wavelengthResult.DataCount;
             if (!wavelengthResult.IsValid)
                 errors.Add(FormatCalibrationFileError(wavelengthResult, wavelengthPath));
 

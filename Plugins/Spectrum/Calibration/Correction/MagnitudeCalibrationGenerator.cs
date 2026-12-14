@@ -28,11 +28,11 @@ internal static class MagnitudeCalibrationGenerator
 
         var measured = new NaturalSpline(wavelengths, measuredEnergy, "波长标定");
         var reference = new NaturalSpline(referenceWavelengths, referenceEnergy, "标准光谱");
-        double[] outputWavelengths = new double[4001];
+        double[] outputWavelengths = new double[SpectrumCalibrationGrid.Count];
         double[] coefficients = new double[outputWavelengths.Length];
         for (int index = 0; index < outputWavelengths.Length; index++)
         {
-            double wavelength = index * 0.1 + 380;
+            double wavelength = index * SpectrumCalibrationGrid.Interval + SpectrumCalibrationGrid.Start;
             double measuredValue = measured.Evaluate(wavelength);
             double coefficient = measuredValue == 0 ? 0 : reference.Evaluate(wavelength) / measuredValue;
             if (!double.IsFinite(measuredValue) || !double.IsFinite(coefficient))

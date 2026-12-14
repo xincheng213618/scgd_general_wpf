@@ -390,10 +390,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
 
         [Category("SpectrumAcquisitionDisplay")]
         [DisplayName("SpectrumStartWavelength")]
+        [Description("本地采集范围 380–780 nm，按 0.1 nm 取值，包含起点和终点。")]
         public float SetWL1 { get => _SetWL1; set { _SetWL1 = value; OnPropertyChanged(); } }
         private float _SetWL1 = 380;
         [Category("SpectrumAcquisitionDisplay")]
         [DisplayName("SpectrumEndWavelength")]
+        [Description("本地采集范围 380–780 nm，按 0.1 nm 取值，包含起点和终点。")]
         public float SetWL2 { get => _SetWL2; set { _SetWL2 = value; OnPropertyChanged(); } }
         private float _SetWL2 = 780;
 

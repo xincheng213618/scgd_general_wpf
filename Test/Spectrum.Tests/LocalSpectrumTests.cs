@@ -1804,6 +1804,66 @@ public sealed class LocalSpectrumTests
         Assert.DoesNotContain("wave", native.Calls);
     }
 
+    [Theory]
+    [InlineData(379f, 780f)]
+    [InlineData(380f, 780.1f)]
+    [InlineData(400f, 400f)]
+    [InlineData(400.05f, 700f)]
+    [InlineData(float.NaN, 780f)]
+    public void InvalidRangeStopsBeforeCalibrationAndDark(float start, float end)
+    {
+        using var files = new CalibrationFiles();
+        var native = new FakeNative();
+        using var session = new LocalSpectrumSession(native);
+        session.Open(files.Config);
+        files.Config.GetDataConfig.SetWL1 = start;
+        files.Config.GetDataConfig.SetWL2 = end;
+        var error = Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoInitDark = true }, files.Config));
+        Assert.Contains("0.1 nm", error.Message);
+        Assert.Equal(0, native.CaptureCalls);
+        Assert.Equal(0, native.DarkCalls);
+        Assert.DoesNotContain("wave", native.Calls);
+    }
+
+    [Theory]
+    [InlineData(EngineSpectrometerType.CMvSpectra)]
+    [InlineData(EngineSpectrometerType.Gaolitong)]
+    [InlineData(EngineSpectrometerType.LightModule)]
+    public void OnlySp100ReceivesDarkWindowSettingsAndDisablingReachesNative(EngineSpectrometerType type)
+    {
+        using var files = new CalibrationFiles();
+        files.Config.SpectrometerType = type;
+        files.Config.SetEmissionSP100Config.IsEnabled = true;
+        var native = new FakeNative();
+        using var session = new LocalSpectrumSession(native);
+        session.Open(files.Config);
+        session.Capture(new(), files.Config);
+        files.Config.SetEmissionSP100Config.IsEnabled = false;
+        session.Capture(new(), files.Config);
+        session.Capture(new(), files.Config);
+        if (type == EngineSpectrometerType.CMvSpectra)
+            Assert.Equal([true, true, false], native.Sp100Settings);
+        else
+            Assert.Empty(native.Sp100Settings);
+    }
+
+    [Fact]
+    public void BadAutomaticDarkCountPreventsCaptureAndRestoresPreviousDark()
+    {
+        using var files = new CalibrationFiles();
+        var native = new FakeNative { DarkValue = 17 };
+        using var session = new LocalSpectrumSession(native);
+        session.Open(files.Config);
+        session.Dark(new(), files.Config);
+        native.DarkValue = 87;
+        native.DarkCount = 1;
+        var error = Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoInitDark = true }, files.Config));
+        Assert.Contains("波长标定点数", error.Message);
+        Assert.Equal(0, native.CaptureCalls);
+        session.Capture(new(), files.Config);
+        Assert.Equal(17, native.LastCaptureDark[0]);
+    }
+
     [Fact]
     public void AcquisitionSelectionAndWidthStayTogetherDuringLiveConfigEdits()
     {
@@ -1840,6 +1900,8 @@ public sealed class LocalSpectrumTests
         public (float Voltage, float Current) EqeElectricalInputs;
         public Action? OnCapture;
         public int SmoothingCode = 1;
+        public int DarkCount = 2;
+        public List<bool> Sp100Settings { get; } = [];
         public (SpectrumSmoothingMethod Method, int Width) Smoothing;
         public (SpectrumSmoothingMethod Method, int Width) CaptureSmoothing;
         public Action? OnLoadMagnitude;
@@ -1858,7 +1920,11 @@ public sealed class LocalSpectrumTests
         public int LoadWavelength(IntPtr h, string path) { Calls.Add("wave"); return 1; }
         public string? MagnitudePath;
         public int LoadMagnitude(IntPtr h, string path) { Calls.Add("magnitude"); MagnitudePath = path; OnLoadMagnitude?.Invoke(); return 1; }
-        public int Configure(IntPtr h, ColorVision.Engine.Services.Devices.Spectrum.Configs.SetEmissionSP100Config c) => 1;
+        public int Configure(IntPtr h, ColorVision.Engine.Services.Devices.Spectrum.Configs.SetEmissionSP100Config c)
+        {
+            Sp100Settings.Add(c.IsEnabled);
+            return 1;
+        }
         public int ConfigureSmoothing(IntPtr h, SpectrumSmoothingMethod method, int filterWidth)
         { Calls.Add("smoothing"); Smoothing = (method, filterWidth); return SmoothingCode; }
         public Action<CancellationToken>? OnAutoTime;
@@ -1874,7 +1940,7 @@ public sealed class LocalSpectrumTests
             DarkAverage = avg;
             DarkCaptureSettings.Add((time, avg));
             OnDark?.Invoke();
-            sampleCount = DarkCode == 1 ? 2 : 0;
+            sampleCount = DarkCode == 1 ? DarkCount : 0;
             Array.Fill(data, DarkSampleValue?.Invoke(time) ?? DarkValue, 0, sampleCount);
             return DarkCode;
         }

@@ -106,10 +106,6 @@ internal interface ILocalSpectrumNative
 
 internal sealed class LocalSpectrumNative : ILocalSpectrumNative
 {
-    private const float EqeStartWavelength = 380;
-    private const float EqeEndWavelength = 780;
-    private const int EqeSampleCount = 4001;
-
     public IntPtr Create(int type, Spectrometer.Emission_CallBack callback) => Spectrometer.CM_CreateEmission(type, callback);
     public int Init(IntPtr h, int port, int baud, string? gaolitongUsbSerial) => gaolitongUsbSerial == null
         ? Spectrometer.CM_Emission_Init(h, port, baud)
@@ -128,8 +124,8 @@ internal sealed class LocalSpectrumNative : ILocalSpectrumNative
 
     public LocalSpectrumCapture Capture(IntPtr h, LocalSpectrumParameters p, GetDataConfig settings, float[] dark)
     {
-        float start = p.Eqe ? EqeStartWavelength : settings.SetWL1;
-        float end = p.Eqe ? EqeEndWavelength : settings.SetWL2;
+        float start = p.Eqe ? SpectrumCalibrationGrid.Start : settings.SetWL1;
+        float end = p.Eqe ? SpectrumCalibrationGrid.End : settings.SetWL2;
         COLOR_PARA result = new() { fPL = new float[10000], fRi = new float[15] };
         int code = Spectrometer.CM_Emission_GetData(h, TRIGGER_MODE.SOFTWARE_SYNCHRONOUS, p.IntegralTime, p.NumberOfAverage, settings.FilterBW, dark, 0, 0, start, end, ref result);
         LocalSpectrumSession.Check(code, p.Eqe ? "EQE 采集" : "光谱采集");
@@ -140,17 +136,17 @@ internal sealed class LocalSpectrumNative : ILocalSpectrumNative
     {
         const double planckTimesLightSpeed = 6.62607015e-34 * 299792458.0;
         const double elementaryCharge = 1.602176634e-19;
-        const double stepNm = 0.1;
+        const double stepNm = SpectrumCalibrationGrid.Interval;
 
         // Apply the optical factor to the measured Y and spectral coefficient as in the former EQE result.
         data.fPlambda = (float)(data.fPlambda * parameters.AFactor);
-        data.fPL = data.fPL.AsSpan(0, EqeSampleCount).ToArray();
+        data.fPL = data.fPL.AsSpan(0, SpectrumCalibrationGrid.Count).ToArray();
         float luminousFlux = (float)(data.fCIEy * parameters.AFactor);
         double radiantFlux = 0;
         double photonsPerSecond = 0;
         for (int i = 0; i < data.fPL.Length; i++)
         {
-            double wavelengthMetres = (EqeStartWavelength + stepNm * i) * 1e-9;
+            double wavelengthMetres = (SpectrumCalibrationGrid.Start + stepNm * i) * 1e-9;
             double spectralPower = data.fPlambda * data.fPL[i];
             double power = spectralPower * stepNm;
             radiantFlux += power;
@@ -196,7 +192,8 @@ internal sealed class LocalSpectrumSession : IDisposable
     private IntPtr handle;
     private SpectrometerDriverLease? lease;
     private ConfigSpectrum? openedConfig;
-    private float[] dark = new float[10000];
+    private sealed record DarkSpectrum(float[] Samples, int? Count);
+    private DarkSpectrum dark = new(new float[10000], null);
     private bool disposed;
     private bool quarantined;
     private SpectrumAdaptiveDarkTable? adaptiveDarkTable;
@@ -246,14 +243,15 @@ internal sealed class LocalSpectrumSession : IDisposable
             {
                 handle = native.Create((int)snapshot.SpectrometerType, callback);
                 if (handle == IntPtr.Zero) throw new InvalidOperationException("创建本地光谱仪失败，请检查驱动和许可证。");
-                int.TryParse(snapshot.ComPort, out int port);
+                _ = int.TryParse(snapshot.ComPort, out int port);
                 string? usbSerial = snapshot.SpectrometerType == Configs.SpectrometerType.Gaolitong && port <= 0 ? snapshot.SN.Trim() : null;
                 Check(native.Init(handle, port, snapshot.BaudRate, usbSerial), "连接光谱仪");
                 var serial = new StringBuilder(1024);
                 Check(native.SerialNumber(handle, serial), "读取光谱仪 SN");
                 if (!string.Equals(serial.ToString().Trim(), snapshot.SN.Trim(), StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException($"实际连接的光谱仪 SN 为 {serial}，与所选 {snapshot.SN} 不一致。");
-                if (snapshot.SetEmissionSP100Config.IsEnabled) Check(native.Configure(handle, snapshot.SetEmissionSP100Config), "设置 SP100");
+                if (snapshot.SpectrometerType == Configs.SpectrometerType.CMvSpectra && snapshot.SetEmissionSP100Config.IsEnabled)
+                    Check(native.Configure(handle, snapshot.SetEmissionSP100Config), "设置 SP100");
                 openedConfig = snapshot;
                 if (licenseSource == null) ensureLicenseAvailable(snapshot);
                 else
@@ -305,6 +303,8 @@ internal sealed class LocalSpectrumSession : IDisposable
                 SetWL2 = configured.SetWL2
             };
             if (parameters.Eqe && settings.IsSyncFrequencyEnabled) throw new NotSupportedException("本地 EQE 采集暂不支持同步频率模式。");
+            if (!parameters.Eqe && SpectrumCalibrationGrid.ValidateRange(settings.SetWL1, settings.SetWL2) is string rangeError)
+                throw new InvalidOperationException(rangeError);
             SpectrumSmoothing.Validate(settings.SmoothingMethod, settings.FilterBW);
             var effective = parameters.AutoIntegration ? parameters : parameters.WithSyncFrequencyTiming(settings);
             bool withNd = parameters.IsWithND && config.NDConfig.IsNDPort;
@@ -313,21 +313,32 @@ internal sealed class LocalSpectrumSession : IDisposable
             LocalSpectrumNd.Calibration? calibration = ndPort.HasValue ? LocalSpectrumNd.ResolveCalibration(config, ndPort.Value,
                 allowUnassociated: config.NDConfig.HasBoundWheel && !(withNd && parameters.AutoIntegration)) : null;
             string wave = calibration?.WavelengthFile ?? ResolvePath(config.WavelengthFile), magnitude = calibration?.MagnitudeFile ?? ResolvePath(config.MaguideFile);
-            string? error = DeviceSpectrum.ValidateMeasurementCalibrationFiles(wave, magnitude);
-            if (error != null) throw new InvalidOperationException(error);
+            int wavelengthCount = calibration?.WavelengthCount ?? 0;
+            if (calibration == null && DeviceSpectrum.ValidateMeasurementCalibrationFiles(wave, magnitude, out wavelengthCount) is string error)
+                throw new InvalidOperationException(error);
             using var lightPathOperation = config.IsShutterEnable && !SharesNdShutter(config, opticalScope)
                 ? shutter.AcquireOperation(config.ShutterCfg, opticalScope) : null;
             opticalScope?.EnsureCurrent();
             Check(native.ConfigureSmoothing(handle, settings.SmoothingMethod, settings.FilterBW), "设置光谱平滑算法");
-            if (config.SetEmissionSP100Config.IsEnabled || openedConfig!.SetEmissionSP100Config.IsEnabled)
+            if (openedConfig!.SpectrometerType == Configs.SpectrometerType.CMvSpectra &&
+                (config.SetEmissionSP100Config.IsEnabled || openedConfig.SetEmissionSP100Config.IsEnabled))
             {
-                Check(native.Configure(handle, config.SetEmissionSP100Config), "设置 SP100");
-                openedConfig!.SetEmissionSP100Config = config.SetEmissionSP100Config;
+                // Remember what the driver received, independent of subsequent edits to the live object.
+                var sp100 = config.SetEmissionSP100Config;
+                var applied = new SetEmissionSP100Config
+                {
+                    IsEnabled = sp100.IsEnabled,
+                    nStartPos = sp100.nStartPos,
+                    nEndPos = sp100.nEndPos,
+                    dMeanThreshold = sp100.dMeanThreshold
+                };
+                Check(native.Configure(handle, applied), "设置 SP100");
+                openedConfig.SetEmissionSP100Config = applied;
             }
             Check(native.LoadWavelength(handle, wave), "加载波长校正");
             Check(native.LoadMagnitude(handle, magnitude), "加载幅度校正");
             int? initialNdPort = ndPort;
-            float[] initialDark = dark;
+            DarkSpectrum initialDark = dark;
             bool ndMoveAttempted = false;
             // A serial shutter can still be in the previous direction after the user changes the mapping.
             // Run the same one-shot zero as the manual command before starting the exposure search.
@@ -348,6 +359,7 @@ internal sealed class LocalSpectrumSession : IDisposable
                         calibration = LocalSpectrumNd.ResolveCalibration(config, ndPort.Value)!;
                         wave = calibration.WavelengthFile;
                         magnitude = calibration.MagnitudeFile;
+                        wavelengthCount = calibration.WavelengthCount;
                         Check(native.LoadWavelength(handle, wave), "加载 ND 波长校正");
                         Check(native.LoadMagnitude(handle, magnitude), "加载 ND 幅度校正");
                     }
@@ -361,7 +373,12 @@ internal sealed class LocalSpectrumSession : IDisposable
                         UsesNdDarkPath(config, opticalScope) ? ndOperation : null, opticalScope, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 opticalScope?.EnsureCurrent();
-                var result = native.Capture(handle, effective, settings, dark);
+                if (SpectrumCalibrationFileValidator.ValidateDarkSampleCount(dark.Count, wavelengthCount) is string mismatch)
+                {
+                    dark = initialDark;
+                    throw new InvalidOperationException(mismatch);
+                }
+                var result = native.Capture(handle, effective, settings, dark.Samples);
                 if (zeroBeforeSearch)
                     Log.Info($"本地光谱仪 {config.Code} 校零后自动积分，正式采集积分时间={effective.IntegralTime} ms，峰值={result.Data.fIp}");
                 result.EffectiveAverageCount = effective.NumberOfAverage;
@@ -414,11 +431,13 @@ internal sealed class LocalSpectrumSession : IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         var buffer = new float[10000];
+        int? count = null;
         if (adaptive)
         {
             opticalScope?.EnsureCurrent();
             var table = adaptiveDarkTable ?? throw new InvalidOperationException("请先完成自适应校零初始化，再使用自适应暗校正。");
-            int code = table.Read(p.IntegralTime, buffer, out _);
+            int code = table.Read(p.IntegralTime, buffer, out int sampleCount);
+            if (table.HasKnownSampleCount) count = sampleCount;
             if (code == 0) throw new InvalidOperationException("当前积分时间超出自适应暗表范围。");
             Check(code, "光谱校零");
         }
@@ -431,13 +450,14 @@ internal sealed class LocalSpectrumSession : IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 opticalScope?.EnsureCurrent();
                 Check(native.CaptureRaw(handle, p.IntegralTime, p.NumberOfAverage, buffer, out int sampleCount), "光谱校零");
+                count = sampleCount;
                 if (Log.IsInfoEnabled && sampleCount > 0 && c.IsShutterEnable && !c.ShutterCfg.UseFilterWheel)
                     Log.Info($"本地光谱仪 {c.Code} 采暗，积分时间={p.IntegralTime} ms，暗谱峰值={buffer.Take(sampleCount).Max()}");
             }, opticalScope);
         }
         cancellationToken.ThrowIfCancellationRequested();
         opticalScope?.EnsureCurrent();
-        dark = buffer;
+        dark = new(buffer, count);
     }
 
     public void ResetDark(ConfigSpectrum config)
@@ -450,7 +470,7 @@ internal sealed class LocalSpectrumSession : IDisposable
             {
                 throw new InvalidOperationException($"清除已保存的自适应暗表失败。{ex.Message}", ex);
             }
-            dark = new float[10000];
+            dark = new(new float[10000], null);
             adaptiveDarkTable = null;
         }
     }
@@ -751,7 +771,7 @@ internal sealed class LocalSpectrumSession : IDisposable
 
             handle = IntPtr.Zero;
             openedConfig = null;
-            dark = new float[10000];
+            dark = new(new float[10000], null);
             adaptiveDarkTable = null;
             lease?.Dispose();
             if (!quarantined) lease = null;
