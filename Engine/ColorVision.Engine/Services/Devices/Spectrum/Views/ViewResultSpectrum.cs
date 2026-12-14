@@ -5,8 +5,6 @@ using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using cvColorVision;
 using Newtonsoft.Json;
-using ScottPlot;
-using ScottPlot.DataSources;
 using ScottPlot.Plottables;
 using System;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
@@ -53,8 +51,24 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
         public ObservableCollection<SpectralData> SpectralDatas { get; set; } = new ObservableCollection<SpectralData>();
 
-        public Scatter ScatterPlot { get; set; }
-        public Scatter AbsoluteScatterPlot { get; set; }
+        internal int SpectrumRevision { get; private set; }
+
+        // Existing compiled extensions may still use these members. The host view owns its own series.
+        private Scatter? legacyRelative;
+        private Scatter? legacyAbsolute;
+        private SpectrumPlotData CurveData => new(fPL, fSpect1, fInterval, fPlambda, AcquisitionFluxMode == true);
+        [JsonIgnore, Browsable(false)]
+        public Scatter ScatterPlot
+        {
+            get => fPL is { Length: > 0 } ? legacyRelative ??= CurveData.CreateCurve(false) : null;
+            set => legacyRelative = value;
+        }
+        [JsonIgnore, Browsable(false)]
+        public Scatter AbsoluteScatterPlot
+        {
+            get => fPL is { Length: > 0 } ? legacyAbsolute ??= CurveData.CreateCurve(true) : null;
+            set => legacyAbsolute = value;
+        }
 
         // ==========================================
         // 1. Added New Properties
@@ -139,6 +153,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             CaptureStoredSpectrum();
             try
             {
+                SpectrumRevision++;
+                legacyRelative = legacyAbsolute = null;
                 IP = Math.Round(fIp / 65535 * 100, 2).ToString() + "%";
                 float safeLuminance = minimumLuminance is double minimum && fPh < minimum ? (float)minimum : fPh;
                 Lv = safeLuminance.ToString();
@@ -167,40 +183,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                 double sum1 = SpectralDatas.Where(p => p.Wavelength >= 415 && p.Wavelength <= 455).Sum(p => (double)p.RelativeSpectrum);
                 double sum2 = SpectralDatas.Where(p => p.Wavelength >= 400 && p.Wavelength <= 500).Sum(p => (double)p.RelativeSpectrum);
                 Blue = sum2 == 0 ? "0" : Math.Round(sum1 / sum2 * 100, 2).ToString();
-                double[] xs = new double[length];
-                double[] ys = new double[length];
-                double[] ysAbsolute = new double[length];
-                for (int i = 0; i < length; i++)
-                {
-                    xs[i] = fSpect1 + (double)fInterval * i;
-                    ys[i] = fPL[i];
-                    ysAbsolute[i] = fPL[i] * fPlambda;
-                }
-
-                ScatterSourceDoubleArray source = new(xs, ys);
-                ScatterPlot = new Scatter(source)
-                {
-                    Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod),
-                    LineWidth = 1,
-                    MarkerSize = 1,
-                    LegendText = string.Empty,
-                    MarkerShape = MarkerShape.None,
-                };
-
-                ScatterSourceDoubleArray sourceAbsolute = new(xs, ysAbsolute);
-                AbsoluteScatterPlot = new Scatter(sourceAbsolute)
-                {
-                    Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod),
-                    LineWidth = 1,
-                    MarkerSize = 1,
-                    LegendText = string.Empty,
-                    MarkerShape = MarkerShape.None,
-                };
-
             }
-            catch(Exception ex)
+            catch (Exception ex)
             {
-                
+                log4net.LogManager.GetLogger(typeof(ViewResultSpectrum)).Warn($"无法生成光谱结果 #{Id}", ex);
             }
 
         }

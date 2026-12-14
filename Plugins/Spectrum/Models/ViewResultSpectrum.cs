@@ -3,9 +3,6 @@
 using ColorVision.Common.MVVM;
 using cvColorVision;
 using Newtonsoft.Json;
-using ScottPlot;
-using ScottPlot.DataSources;
-using ScottPlot.Plottables;
 using Spectrum.Data;
 using Spectrum.View;
 using System.ComponentModel;
@@ -29,29 +26,8 @@ namespace Spectrum.Models
         public string Batch { get; set; }
         public int? BatchID { get; set; }
 
-        private Scatter? _scatterPlot;
-        private Scatter? _absoluteScatterPlot;
+        internal int SpectrumRevision { get; private set; }
         private IReadOnlyList<SpectralData>? _spectralDatas;
-
-        [JsonIgnore]
-        public Scatter ScatterPlot
-        {
-            get
-            {
-                EnsurePlotsCreated();
-                return _scatterPlot!;
-            }
-        }
-
-        [JsonIgnore]
-        public Scatter AbsoluteScatterPlot
-        {
-            get
-            {
-                EnsurePlotsCreated();
-                return _absoluteScatterPlot!;
-            }
-        }
 
         [JsonIgnore]
         public IReadOnlyList<SpectralData> SpectralDatas => _spectralDatas ??= CreateSpectralDatas();
@@ -123,8 +99,7 @@ namespace Spectrum.Models
             NormalizeSpectrumData();
             generatedSpectrum = fPL;
             _spectralDatas = null;
-            _scatterPlot = null;
-            _absoluteScatterPlot = null;
+            SpectrumRevision++;
 
             IP = Math.Round(fIp / 65535 * 100, 2).ToString() + "%";
 
@@ -268,36 +243,6 @@ namespace Spectrum.Models
             return index >= 0 && index < fPL.Length ? fPL[index] : 0;
         }
 
-        private void EnsurePlotsCreated()
-        {
-            if (_scatterPlot != null && _absoluteScatterPlot != null)
-                return;
-
-            double[] xs = new double[fPL.Length];
-            double[] ys = new double[fPL.Length];
-            double[] ysAbsolute = new double[fPL.Length];
-            for (int i = 0; i < fPL.Length; i++)
-            {
-                xs[i] = fSpect1 + fInterval * i;
-                ys[i] = fPL[i];
-                ysAbsolute[i] = fPL[i] * fPlambda;
-            }
-
-            _scatterPlot = CreateScatter(xs, ys);
-            _absoluteScatterPlot = CreateScatter(xs, ysAbsolute);
-        }
-
-        private static Scatter CreateScatter(double[] xs, double[] ys)
-        {
-            return new Scatter(new ScatterSourceDoubleArray(xs, ys))
-            {
-                Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod),
-                LineWidth = 1,
-                MarkerSize = 1,
-                LegendText = string.Empty,
-                MarkerShape = MarkerShape.None,
-            };
-        }
         public ViewResultSpectrum()
         {
 

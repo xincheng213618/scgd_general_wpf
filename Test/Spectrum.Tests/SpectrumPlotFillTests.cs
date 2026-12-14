@@ -7,6 +7,61 @@ namespace Spectrum.Tests;
 
 public class SpectrumPlotFillTests
 {
+    private sealed record Row(float[] Samples, bool Flux, int Revision = 0);
+
+    [Fact]
+    public void ComparisonIsViewOwnedAndNeverMixesDifferentAbsoluteUnits()
+    {
+        var series = new SpectrumPlotSeries<Row>();
+        var secondView = new SpectrumPlotSeries<Row>();
+        var normal = new Row([1, .5f, -.25f], false);
+        var flux = new Row([.4f, 1, .2f], true);
+        var other = new Row([.2f, .3f, 1], false);
+        Row[] all = [normal, flux, other];
+        static SpectrumPlotData Read(Row row) => new(row.Samples, 500, 1, 2, row.Flux, row.Revision);
+        Plot relative = new(), absolute = new(), separate = new();
+
+        Assert.Equal(0, series.Draw(relative, normal, all, Read, false, Colors.Black, null));
+        Assert.Equal(3, relative.PlottableList.Count);
+        Assert.Equal(1, series.Draw(absolute, normal, all, Read, true, Colors.Black, null));
+        Assert.Empty(relative.PlottableList);
+        Assert.Equal(2, absolute.PlottableList.Count);
+        var selected = Assert.IsType<Scatter>(absolute.PlottableList.Last());
+        Assert.Equal(Colors.Red, selected.Color);
+        Assert.Equal(new double[] { 2, 1, -.5 }, selected.Data.GetScatterPoints().Select(p => p.Y));
+
+        secondView.Draw(separate, normal, null, Read, true, Colors.Black, null);
+        Assert.NotSame(selected, Assert.Single(separate.PlottableList));
+        Assert.Equal(2, series.Draw(absolute, flux, all, Read, true, Colors.Black, null));
+        Assert.Single(absolute.PlottableList);
+        series.Clear();
+        Assert.Empty(absolute.PlottableList);
+        Assert.Single(separate.PlottableList);
+        Assert.Equal("W/nm", SpectrumPlotData.AbsoluteUnit(true));
+        Assert.Equal("W/(sr·m²·nm)", SpectrumPlotData.AbsoluteUnit(false));
+    }
+
+    [Fact]
+    public void RegeneratedSampleBufferInvalidatesTheViewCache()
+    {
+        var series = new SpectrumPlotSeries<Row>();
+        var result = new Row([1, .5f], false);
+        int revision = 0;
+        SpectrumPlotData Read(Row row) => new(row.Samples, 500, 1, 2, false, revision);
+        Plot plot = new();
+        series.Draw(plot, result, null, Read, false, Colors.Black, null);
+        var first = Assert.Single(plot.PlottableList);
+        series.Draw(plot, result, null, Read, false, Colors.Black, null);
+        Assert.Same(first, Assert.Single(plot.PlottableList));
+        result.Samples[0] = .25f;
+        revision++;
+        series.Draw(plot, result, null, Read, false, Colors.Black, null);
+        var regenerated = Assert.IsType<Scatter>(Assert.Single(plot.PlottableList));
+        Assert.NotSame(first, regenerated);
+        Assert.Equal(.25, regenerated.Data.GetScatterPoints().First().Y);
+    }
+
+
     [Fact]
     public void GradientFillRetainsOriginalResolutionAndReplacesPreviousFrame()
     {

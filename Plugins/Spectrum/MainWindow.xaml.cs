@@ -14,7 +14,6 @@ using ColorVision.UI.Sorts;
 using cvColorVision;
 using log4net;
 using ScottPlot;
-using ScottPlot.Plottables;
 using Spectrum.Calibration;
 using Spectrum.Configs;
 using Spectrum.Data;
@@ -702,6 +701,7 @@ namespace Spectrum
 
                 try
                 {
+                    spectrumSeries.Clear();
                     ViewResultManager.ViewResluts.CollectionChanged -= ViewResults_CollectionChanged;
                     Config.PropertyChanged -= MainWindowConfig_PropertyChanged;
                     Manager.AutodarkParam.ExecuteAdaptiveAutoDark = null;
@@ -955,7 +955,7 @@ namespace Spectrum
             string title = SpectrumResources.AbsoluteSpectrumCurve;
             string fontName = Fonts.Detect(title);
             wpfplot2.Plot.XLabel(SpectrumResources.波长Nm);
-            wpfplot2.Plot.YLabel(SpectrumResources.AbsoluteSpectrum + (Config.EqeEnabled ? " (W/nm)" : " (W/(sr·m²·nm))"));
+            UpdateAbsoluteAxis((ViewResultList.SelectedItem as ViewResultSpectrum)?.DisplayFluxMode ?? Config.EqeEnabled);
             wpfplot2.Plot.Axes.Title.Label.Text = title;
             wpfplot2.Plot.Axes.Title.Label.FontName = fontName;
             wpfplot2.Plot.Axes.Left.Label.FontName = fontName;
@@ -1322,7 +1322,7 @@ namespace Spectrum
             button7.IsEnabled = running;
             TimeEstimationPanel.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
             button3.IsEnabled = !running;
-            button5.IsEnabled = !running;
+            SingleMeasurementHost.IsEnabled = !running;
             ButtonAutoInt.IsEnabled = !running;
             if (running)
             {
@@ -1427,105 +1427,40 @@ namespace Spectrum
                 && xy.Y <= 1;
         }
 
-        bool MulComparison;
-        Scatter? LastMulSelectComparsion;
-        private bool IsShowingAbsoluteSpectrum { get; set; } = false;
+        private readonly SpectrumPlotSeries<ViewResultSpectrum> spectrumSeries = new();
+        private bool MulComparison;
+        private bool IsShowingAbsoluteSpectrum { get; set; }
+
+        private SpectrumPlotData PlotData(ViewResultSpectrum result) => new(result.fPL, result.fSpect1, result.fInterval,
+            result.fPlambda, result.DisplayFluxMode ?? Config.EqeEnabled, result.SpectrumRevision);
+
+        private void UpdateAbsoluteAxis(bool flux, int skipped = 0)
+        {
+            wpfplot2.Plot.YLabel($"{SpectrumResources.AbsoluteSpectrum} ({SpectrumPlotData.AbsoluteUnit(flux)})");
+            wpfplot2.Plot.Axes.Title.Label.Text = SpectrumResources.AbsoluteSpectrumCurve
+                + (skipped > 0 ? LocalizedText.Format($"（已隐藏 {skipped} 条不同单位的曲线）") : string.Empty);
+        }
 
         private void DrawPlot()
         {
-            if (ViewResultList.SelectedItem is not Models.ViewResultSpectrum selectedResult)
-                return;
-
-            if (IsShowingAbsoluteSpectrum)
+            if (ViewResultList.SelectedItem is not ViewResultSpectrum selected)
             {
-                DrawAbsolutePlot();
+                ClearResultView();
                 return;
             }
-
-            wpfplot1.Plot.Axes.SetLimitsX(380, 780);
-            wpfplot1.Plot.Axes.SetLimitsY(-0.05, 1.05);
-            wpfplot1.Plot.Axes.Bottom.Min = selectedResult.fSpect1;
-            wpfplot1.Plot.Axes.Bottom.Max = selectedResult.fSpect2;
-            wpfplot1.Plot.Axes.Left.Min = -0.05;
-            wpfplot1.Plot.Axes.Left.Max = 1.05;
-
-            UpdateSpectrumCursors(selectedResult, false);
-            Scatter selectedPlot = selectedResult.ScatterPlot;
-            ClearSpectrumFill(wpfplot1);
-            if (MulComparison)
-            {
-                if (LastMulSelectComparsion != null)
+            bool absolute = IsShowingAbsoluteSpectrum;
+            var control = absolute ? wpfplot2 : wpfplot1;
+            if (selected.fSpect2 > selected.fSpect1)
+                control.Plot.Axes.SetLimitsX(selected.fSpect1, selected.fSpect2);
+            int skipped = spectrumSeries.Draw(control.Plot, selected, MulComparison ? ViewResultSpectrums : null, PlotData,
+                absolute, spectrumCurveColor, static wavelength =>
                 {
-                    LastMulSelectComparsion.Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod);
-                    LastMulSelectComparsion.LineWidth = 1;
-                    LastMulSelectComparsion.MarkerSize = 1;
-                }
-
-                LastMulSelectComparsion = selectedPlot;
-                selectedPlot.LineWidth = 3;
-                selectedPlot.MarkerSize = 3;
-                selectedPlot.Color = Color.FromColor(System.Drawing.Color.Red);
-                if (!wpfplot1.Plot.PlottableList.Contains(selectedPlot))
-                    wpfplot1.Plot.PlottableList.Add(selectedPlot);
-            }
-            else
-            {
-                wpfplot1.Plot.Remove(LastMulSelectComparsion);
-                wpfplot1.Plot.Remove(selectedPlot);
-                AddSpectrumFill(wpfplot1, selectedPlot);
-                selectedPlot.Color = spectrumCurveColor;
-                selectedPlot.LineWidth = 1;
-                selectedPlot.MarkerSize = 1;
-                wpfplot1.Plot.PlottableList.Add(selectedPlot);
-                LastMulSelectComparsion = selectedPlot;
-            }
-
-            wpfplot1.Refresh();
-        }
-
-        private void DrawAbsolutePlot()
-        {
-            if (ViewResultList.SelectedItem is not Models.ViewResultSpectrum selectedResult)
-                return;
-
-            wpfplot2.Plot.Axes.SetLimitsX(380, 780);
-            wpfplot2.Plot.Axes.Bottom.Min = selectedResult.fSpect1;
-            wpfplot2.Plot.Axes.Bottom.Max = selectedResult.fSpect2;
-            wpfplot2.Plot.Axes.Left.Min = -0.05;
-            wpfplot2.Plot.Axes.Left.Max = double.NaN;
-
-            UpdateSpectrumCursors(selectedResult, true);
-            Scatter selectedPlot = selectedResult.AbsoluteScatterPlot;
-            ClearSpectrumFill(wpfplot2);
-            if (MulComparison)
-            {
-                if (LastMulSelectComparsion != null)
-                {
-                    LastMulSelectComparsion.Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod);
-                    LastMulSelectComparsion.LineWidth = 1;
-                    LastMulSelectComparsion.MarkerSize = 1;
-                }
-
-                LastMulSelectComparsion = selectedPlot;
-                selectedPlot.LineWidth = 3;
-                selectedPlot.MarkerSize = 3;
-                selectedPlot.Color = Color.FromColor(System.Drawing.Color.Red);
-                if (!wpfplot2.Plot.PlottableList.Contains(selectedPlot))
-                    wpfplot2.Plot.PlottableList.Add(selectedPlot);
-            }
-            else
-            {
-                wpfplot2.Plot.Remove(LastMulSelectComparsion);
-                wpfplot2.Plot.Remove(selectedPlot);
-                AddSpectrumFill(wpfplot2, selectedPlot);
-                selectedPlot.Color = spectrumCurveColor;
-                selectedPlot.LineWidth = 1;
-                selectedPlot.MarkerSize = 1;
-                wpfplot2.Plot.PlottableList.Add(selectedPlot);
-                LastMulSelectComparsion = selectedPlot;
-            }
-
-            wpfplot2.Refresh();
+                    var rgb = SpectrumChromaticity.DisplayRgb(wavelength);
+                    return new Color(rgb.red, rgb.green, rgb.blue);
+                });
+            UpdateAbsoluteAxis(PlotData(selected).FluxMode, skipped);
+            UpdateSpectrumCursors(selected, absolute);
+            control.Refresh();
         }
 
         private void ToggleSpectrumType_Click(object sender, RoutedEventArgs e)
@@ -1546,72 +1481,8 @@ namespace Spectrum
                 SpectrumTypeText.Text = SpectrumResources.相对光谱;
             }
 
-            ReDrawPlot();
+            DrawPlot();
         }
-
-        private void ReDrawPlot()
-        {
-            if (ViewResultList.SelectedIndex < 0) return;
-
-            if (IsShowingAbsoluteSpectrum)
-            {
-                ClearSpectrumSeries(wpfplot2);
-                LastMulSelectComparsion = null;
-                if (MulComparison)
-                {
-                    ViewResultList.SelectedIndex = ViewResultList.Items.Count > 0 && ViewResultList.SelectedIndex == -1 ? 0 : ViewResultList.SelectedIndex;
-                    for (int i = 0; i < ViewResultSpectrums.Count; i++)
-                    {
-                        if (i == ViewResultList.SelectedIndex) continue;
-                        var plot = ViewResultSpectrums[i].AbsoluteScatterPlot;
-                        plot.Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod);
-                        plot.LineWidth = 1;
-                        plot.MarkerSize = 1;
-                        wpfplot2.Plot.PlottableList.Add(plot);
-                    }
-                }
-                DrawAbsolutePlot();
-            }
-            else
-            {
-                ClearSpectrumSeries(wpfplot1);
-                LastMulSelectComparsion = null;
-                if (MulComparison)
-                {
-                    ViewResultList.SelectedIndex = ViewResultList.Items.Count > 0 && ViewResultList.SelectedIndex == -1 ? 0 : ViewResultList.SelectedIndex;
-                    for (int i = 0; i < ViewResultSpectrums.Count; i++)
-                    {
-                        if (i == ViewResultList.SelectedIndex) continue;
-                        var plot = ViewResultSpectrums[i].ScatterPlot;
-                        plot.Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod);
-                        plot.LineWidth = 1;
-                        plot.MarkerSize = 1;
-                        wpfplot1.Plot.PlottableList.Add(plot);
-                    }
-                }
-                DrawPlot();
-            }
-        }
-
-        private static void ClearSpectrumSeries(ScottPlot.WPF.WpfPlot plotControl)
-        {
-            var dataPlots = plotControl.Plot.PlottableList
-                .Where(plot => plot is Scatter or Marker or Polygon)
-                .ToArray();
-            foreach (var plot in dataPlots)
-                plotControl.Plot.Remove(plot);
-        }
-
-        private static void ClearSpectrumFill(ScottPlot.WPF.WpfPlot control) => SpectrumPlotStyle.ClearFill(control.Plot);
-
-        private static void AddSpectrumFill(ScottPlot.WPF.WpfPlot control, Scatter curve)
-            => SpectrumPlotStyle.AddFill(control.Plot, curve, wavelength =>
-            {
-                var rgb = SpectrumChromaticity.DisplayRgb(wavelength);
-                return new Color(rgb.red, rgb.green, rgb.blue);
-            });
-
-
 
         private void ButtonMul_Click(object sender, RoutedEventArgs e)
         {
@@ -1622,7 +1493,7 @@ namespace Spectrum
                     return;
                 ViewResultList.SelectedIndex = 0;
             }
-            ReDrawPlot();
+            DrawPlot();
         }
 
         private ObservableCollection<GridViewColumnVisibility> GridViewColumnVisibilitys { get; set; } = new ObservableCollection<GridViewColumnVisibility>();
@@ -1652,7 +1523,7 @@ namespace Spectrum
                 else if (ViewResultList.SelectedIndex < 0)
                     ViewResultList.SelectedIndex = 0;
                 else
-                    ReDrawPlot();
+                    DrawPlot();
             }));
         }
 
@@ -1670,7 +1541,7 @@ namespace Spectrum
             }
             else
             {
-                ClearCieSelection();
+                ClearResultView();
             }
         }
 
@@ -1748,11 +1619,10 @@ namespace Spectrum
         {
             relativeCursor?.Clear();
             absoluteCursor?.Clear();
-            LastMulSelectComparsion = null;
-            ClearSpectrumSeries(wpfplot1);
+            spectrumSeries.Clear();
+            UpdateAbsoluteAxis(Config.EqeEnabled);
             wpfplot1.Refresh();
-            ClearSpectrumSeries(wpfplot2);
-            wpfplot2.Refresh();
+            if (absoluteSpectrumPlotInitialized) wpfplot2.Refresh();
             ClearCieSelection();
         }
 
@@ -1953,7 +1823,8 @@ namespace Spectrum
         {
             if (!IsInitialized) return;
 
-            wpfplot2.Plot.YLabel(SpectrumResources.AbsoluteSpectrum + (eqeEnabled ? " (W/nm)" : " (W/(sr·m²·nm))"));
+            if (IsShowingAbsoluteSpectrum && ViewResultList.SelectedItem != null) DrawPlot();
+            else UpdateAbsoluteAxis((ViewResultList.SelectedItem as ViewResultSpectrum)?.DisplayFluxMode ?? eqeEnabled);
             EqePanel.Visibility = eqeEnabled ? Visibility.Visible : Visibility.Collapsed;
             EqeGroupBox.Visibility = eqeEnabled ? Visibility.Visible : Visibility.Collapsed;
             var eqeColumns = new[] { ColEqe, ColLuminousFlux, ColRadiantFlux, ColLuminousEfficacy, ColVoltage, ColCurrent, ColRecalculated };
@@ -2021,6 +1892,7 @@ namespace Spectrum
             {
                 if (calculateButton != null)
                     calculateButton.IsEnabled = true;
+                if (IsLoaded) DrawPlot();
             }
         }
 

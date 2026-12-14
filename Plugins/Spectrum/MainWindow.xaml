@@ -235,7 +235,9 @@
                                                 <Separator Margin="0,2,0,6" />
 
                                                 <TextBlock Margin="0,0,0,4" FontWeight="SemiBold" Text="{x:Static properties:Resources.单次测试}" />
-                                                <Button x:Name="button5" Margin="0,0,0,8" Padding="10,6" HorizontalAlignment="Stretch" Background="{DynamicResource PrimaryBrush}" Click="Button5_Click" Content="{x:Static properties:Resources.单次测试}" FontWeight="SemiBold" Foreground="White" IsEnabled="{Binding IsCalibrationReady}" />
+                                                <Grid x:Name="SingleMeasurementHost">
+                                                    <Button x:Name="button5" Margin="0,0,0,8" Padding="10,6" HorizontalAlignment="Stretch" Background="{DynamicResource PrimaryBrush}" Click="Button5_Click" Content="{x:Static properties:Resources.单次测试}" FontWeight="SemiBold" Foreground="White" IsEnabled="{Binding IsCalibrationReady}" />
+                                                </Grid>
 
                                                 <TextBlock Margin="0,0,0,4" FontWeight="SemiBold" Text="{x:Static properties:Resources.连续测试}" />
                                                 <Grid Margin="0,0,0,6">
