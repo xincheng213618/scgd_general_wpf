@@ -493,12 +493,21 @@ namespace ProjectARVRPro.IntegrationDemo
 
         private static string BuildContractSummary()
         {
-            return "public class ObjectiveTestResult : ViewModelBase\r\n" +
+            return "// Contracts/Process/W255/W255TestResult.cs\r\n" +
+                   "var data = ResultParser.Parse(json).Data;\r\n" +
+                   "double? averageNit = data?.W255TestResult?.AverageLuminance?.Value;\r\n" +
+                   "double? maximumNit = data?.W255TestResult?.MaximumLuminance?.Value;\r\n" +
+                   "double? minimumNit = data?.W255TestResult?.MinimumLuminance?.Value;\r\n\r\n" +
+                   "public class ObjectiveTestResult : ViewModelBase\r\n" +
                    "{\r\n" +
                    "    public W51TestResult W51TestResult { get; set; }\r\n" +
                    "    public W255TestResult W255TestResult { get; set; }\r\n" +
                    "    public BlackTestResult BlackTestResult { get; set; }\r\n" +
                    "    public Dictionary<string, BlackTestResult> BlackTestResults { get; set; }\r\n" +
+                   "    public Dictionary<string, DemuraTestResult> DemuraTestResults { get; set; }\r\n" +
+                   "    public Dictionary<string, RingGhostTestResult> RingGhostTestResults { get; set; }\r\n" +
+                   "    public Dictionary<string, DragGhostTestResult> DragGhostTestResults { get; set; }\r\n" +
+                   "    public Dictionary<string, ObjectiveTestItem> StrayLightTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, FieldOfViewTestResult> FieldOfViewTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, LuminanceChromaticityTestResult> LuminanceChromaticityTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, LuminanceChromaticityYWTestResult> LuminanceChromaticityYWTestResults { get; set; }\r\n" +
@@ -506,6 +515,7 @@ namespace ProjectARVRPro.IntegrationDemo
                    "    public Dictionary<string, ChessboardTestResult> ChessboardTestResults { get; set; }\r\n" +
                    "    public MTFHVTestResult MTFHVTestResult { get; set; }\r\n" +
                    "    public List<MTFHV048TestResult> MTFHV048TestResults { get; set; }\r\n" +
+                   "    public Dictionary<string, MTFHV0478_5TestResult> MTFHV0478_5TestResults { get; set; }\r\n" +
                    "    public List<MTFHV058TestResult> MTFHV058TestResults { get; set; }\r\n" +
                    "    public Dictionary<string, MTFHV058TestResult> DynamicMTFHV058TestResults { get; set; }\r\n" +
                    "    public Dictionary<string, MTFH07TestResult> MTFH07TestResults { get; set; }\r\n" +
@@ -515,6 +525,7 @@ namespace ProjectARVRPro.IntegrationDemo
                    "    public Dictionary<string, ObservableCollection<ObjectiveTestItem>> DynamicTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, ObservableCollection<PoixyuvData>> DynamicPoixyuvDatas { get; set; }\r\n" +
                    "    public Dictionary<string, ScreenDefectsData> DynamicScreenDefectResults { get; set; }\r\n" +
+                   "    public Dictionary<string, RgbCrossViewResult> DynamicRgbCrossResults { get; set; }\r\n" +
                    "    public string Msg { get; set; }\r\n" +
                    "    public bool TotalResult { get; set; }\r\n" +
                    "    public string TotalResultString { get; }\r\n" +

@@ -37,15 +37,21 @@ namespace ProjectARVRPro
         /// </summary>
         public string Unit { get; set; } = string.Empty;
 
-        /// <summary>
-        /// 单项判定结果。true 表示 Value 在启用的上下限范围内，false 表示超限。
-        /// </summary>
+        /// <summary>为 true 时要求实测值严格大于下限，包括下限为零时。</summary>
+        public bool ExclusiveLowerLimit { get; set; }
+        /// <summary>为 true 时要求实测值严格小于上限，包括上限为零时。</summary>
+        public bool ExclusiveUpperLimit { get; set; }
+        /// <summary>为 true 时缺少有效测量，Value 不能作为实测值使用。</summary>
+        public bool MeasurementUnavailable { get; set; }
+
+        /// <summary>按服务端的有效性标记和限值规则判定。</summary>
         public bool TestResult
         {
             get
             {
-                bool isAboveLowLimit = LowLimit == 0 || Value >= LowLimit;
-                bool isBelowUpLimit = UpLimit == 0 || Value <= UpLimit;
+                if (MeasurementUnavailable || double.IsNaN(Value) || double.IsInfinity(Value)) return false;
+                bool isAboveLowLimit = ExclusiveLowerLimit ? Value > LowLimit : LowLimit == 0 || Value >= LowLimit;
+                bool isBelowUpLimit = ExclusiveUpperLimit ? Value < UpLimit : UpLimit == 0 || Value <= UpLimit;
                 return isAboveLowLimit && isBelowUpLimit;
             }
         }

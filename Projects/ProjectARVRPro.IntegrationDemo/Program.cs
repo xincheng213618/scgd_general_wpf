@@ -647,9 +647,24 @@ namespace ProjectARVRPro.IntegrationDemo
                     continue;
                 // Older messages can contain an independent W51 reading alongside White.
                 if (property.Key == "W51TestResult" && property.Value != null &&
-                    (SameFovReading(property.Value, GetScreen(data, "FieldOfViewTestResults", "W51")) ||
-                     SameFovReading(property.Value, GetScreen(data, "FieldOfViewTestResults", "White"))))
+                    (SameReading(property.Value, GetScreen(data, "FieldOfViewTestResults", "W51")) ||
+                     SameReading(property.Value, GetScreen(data, "FieldOfViewTestResults", "White"))))
                     continue;
+
+                if (property.Key == "W255TestResult" && property.Value is Dictionary<string, object> fixedWhite &&
+                    GetScreen(data, "LuminanceChromaticityTestResults", "White") is Dictionary<string, object> keyedWhite)
+                {
+                    // A fixed W255 step can also supply independent readings and FOV.
+                    foreach (var field in fixedWhite)
+                    {
+                        if ((field.Key == "AverageLuminance" || field.Key == "MaximumLuminance" || field.Key == "MinimumLuminance") &&
+                            keyedWhite.TryGetValue(field.Key, out var other) && SameReading(field.Value, other))
+                            continue;
+                        foreach (var item in FlattenElement(property.Key, property.Key + "." + field.Key, field.Value))
+                            yield return item;
+                    }
+                    continue;
+                }
 
                 if (property.Key == "DynamicScreenDefectResults")
                 {
@@ -683,10 +698,10 @@ namespace ProjectARVRPro.IntegrationDemo
             return screens?.FirstOrDefault(pair => string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase)).Value as Dictionary<string, object>;
         }
 
-        private static bool SameFovReading(object left, object right)
+        private static bool SameReading(object left, object right)
         {
             if (left is Dictionary<string, object> a && right is Dictionary<string, object> b)
-                return a.Count == b.Count && a.All(item => b.TryGetValue(item.Key, out var other) && SameFovReading(item.Value, other));
+                return a.Count == b.Count && a.All(item => b.TryGetValue(item.Key, out var other) && SameReading(item.Value, other));
             return Equals(left, right);
         }
 
@@ -694,6 +709,10 @@ namespace ProjectARVRPro.IntegrationDemo
         {
             return propertyName == "BlackTestResults" ||
                    propertyName == "FieldOfViewTestResults" ||
+                   propertyName == "RingGhostTestResults" ||
+                   propertyName == "DragGhostTestResults" ||
+                   propertyName == "StrayLightTestResults" ||
+                   propertyName == "MTFHV0478_5TestResults" ||
                    propertyName == "LuminanceChromaticityTestResults" ||
                    propertyName == "LuminanceChromaticityYWTestResults" ||
                    propertyName == "ChessboardTestResults" ||
@@ -889,13 +908,14 @@ namespace ProjectARVRPro.IntegrationDemo
             if (!looksLikeItem)
                 return false;
 
+            bool unavailable = GetNullableBool(element, "MeasurementUnavailable") == true;
             item = new ResultItem
             {
                 Screen = screenName,
                 Item = GetString(element, "Name", fallbackItemName),
                 Description = OpticalParameterDescriptions.GetDescription(screenName, fallbackItemName, GetString(element, "Name", fallbackItemName)),
-                Value = GetString(element, "Value"),
-                TestValue = GetString(element, "TestValue"),
+                Value = unavailable ? string.Empty : GetString(element, "Value"),
+                TestValue = unavailable ? string.Empty : GetString(element, "TestValue"),
                 Unit = GetString(element, "Unit"),
                 LowLimit = GetString(element, "LowLimit"),
                 UpLimit = GetString(element, "UpLimit"),
@@ -1033,6 +1053,20 @@ namespace ProjectARVRPro.IntegrationDemo
                 return "中心相关色温 CCT，表示中心点白光色温，单位 K。";
             if (Contains(key, itemKey, "CenterLunimance", "CenterLuminance", "Center_Lunimance", "CenterLuminace"))
                 return "中心点亮度，表示中心测点亮度，单位 cd/m^2。";
+            if (key == "AverageLuminance" || itemKey == "AverageLuminance")
+                return "平均亮度，按当前画面各测点修正后的亮度取算术平均值，单位 nit。";
+            if (key == "MaximumLuminance" || itemKey == "MaximumLuminance")
+                return "最大亮度，取当前画面各测点修正后的最高亮度，单位 nit。";
+            if (key == "MinimumLuminance" || itemKey == "MinimumLuminance")
+                return "最小亮度，取当前画面各测点修正后的最低亮度，单位 nit。";
+            if (key == "GMR1" || key == "GMR2")
+                return "圆环鬼影相对主像的亮度比，单位 %。";
+            if (itemKey == "Lstray light")
+                return "杂散光亮度比，单位 %。";
+            if (key == "MaximumTiltDegrees")
+                return "四边相对水平或垂直方向的最大倾斜角，单位 °。";
+            if (key == "MaximumEdgeLengthDifferencePercent")
+                return "最大对边长度差比例，单位 %。";
             if (Contains(key, itemKey, "CenterCIE1931ChromaticCoordinatesx", "Coordinates_x"))
                 return "中心点 CIE 1931 色品坐标 x，无单位。";
             if (Contains(key, itemKey, "CenterCIE1931ChromaticCoordinatesy", "Coordinates_y"))
@@ -1106,6 +1140,7 @@ namespace ProjectARVRPro.IntegrationDemo
                    "ColorUniformity: 色度均匀性，通常为最大 Delta u'v'，越小越均匀。\r\n" +
                    "ColorCenterRmsToD65: 有效 POI 相对 D65 的 RMS Delta u'v'，越小越接近 D65。\r\n" +
                    "CenterLuminance: 中心点亮度，单位通常为 nit 或 cd/m^2；旧兼容字段可能拼写为 CenterLunimance。\r\n" +
+                   "AverageLuminance、MaximumLuminance、MinimumLuminance 分别为平均、最大、最小亮度（nit）。固定 W255 和按 Key 亮色度均可返回，缺项时保留空值。\r\n" +
                    "CIE1931 x/y: CIE 1931 色品坐标，无单位。\r\n" +
                    "CIE1976 u'/v': CIE 1976 UCS 色品坐标，无单位。\r\n" +
                    "CCT: 相关色温，单位 K。\r\n" +
@@ -1122,6 +1157,7 @@ namespace ProjectARVRPro.IntegrationDemo
                    "TestValue: 给人查看的测试值字符串，可能包含格式化或符号。\r\n" +
                    "Value: 数值型测试值，推荐用于 MES/上位机判定和存档。\r\n" +
                    "LowLimit/UpLimit: 下限/上限；为 0 时通常表示该侧不参与判定。\r\n" +
+                   "ExclusiveLowerLimit 和 ExclusiveUpperLimit 表示严格上下限，等于对应限值时不通过。MeasurementUnavailable 为 true 表示缺测。\r\n" +
                    "Unit: 单位。\r\n" +
                    "TestResult: 单项判定结果，true 表示通过。";
         }

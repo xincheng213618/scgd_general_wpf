@@ -8824,7 +8824,7 @@
         "Projects/ProjectARVRPro/Integration/IntegrationDemoReleaseClient.cs",
         "Projects/ProjectARVRPro/Integration/IntegrationDemoPanel.xaml.cs",
         "Projects/ProjectARVRPro.IntegrationDemo/Contracts",
-        "Projects/ProjectARVRPro.IntegrationDemo/Samples/project-arvr-result.json",
+        "Projects/ProjectARVRPro.IntegrationDemo/Samples",
         "Projects/ProjectARVRPro/Services/RunAllSocket.cs",
         "Projects/ProjectARVRPro/ARVRWindow.xaml.cs"
       ],

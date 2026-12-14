@@ -123,7 +123,11 @@ def validate_zip(zip_path: Path, expected_root: str) -> None:
         f"{expected_root}/README.md",
         f"{expected_root}/CHANGELOG.md",
         f"{expected_root}/Samples/project-arvr-result.json",
+        f"{expected_root}/Samples/w255-nine-points.json",
         f"{expected_root}/Contracts/ObjectiveTestResult.cs",
+        f"{expected_root}/Contracts/ObjectiveTestItem.cs",
+        f"{expected_root}/Contracts/Process/W255/W255TestResult.cs",
+        f"{expected_root}/Contracts/Process/KeyedResults/LuminanceChromaticity/LuminanceChromaticityTestResult.cs",
         f"{expected_root}/Contracts/Process/OpticCenter/RgbCrossViewResult.cs",
     }
     missing = sorted(required - names)

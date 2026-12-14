@@ -4,11 +4,13 @@ using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Demura;
 using ProjectARVRPro.Process.Distortion;
+using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.MTF.MTF07.MTFH;
 using ProjectARVRPro.Process.MTF.MTF07.MTFV;
 using ProjectARVRPro.Process.MTF.MTFHV;
+using ProjectARVRPro.Process.MTF.MTFHV0478_5;
 using ProjectARVRPro.Process.MTF.MTFHV048;
 using ProjectARVRPro.Process.MTF.MTFHV058;
 using ProjectARVRPro.Process.OpticCenter;
@@ -30,7 +32,7 @@ namespace ProjectARVRPro
         [DisplayName("W51")]
         public W51TestResult W51TestResult { get; set; }
 
-        /// <summary>W255 白场 255 阶测试结果，包含视场角、亮度均匀性、色度均匀性、中心亮度/色品坐标等。</summary>
+        /// <summary>W255 白场测试结果，包含视场角、均匀性、中心亮度、平均亮度、最大和最小亮度等。</summary>
         [DisplayName("W255")]
         public W255TestResult W255TestResult { get; set; }
 
@@ -49,6 +51,15 @@ namespace ProjectARVRPro
         /// <summary>按配置名称输出的视场角测试结果。</summary>
         [DisplayName("视场角测试")]
         public Dictionary<string, FieldOfViewTestResult> FieldOfViewTestResults { get; set; } = new Dictionary<string, FieldOfViewTestResult>();
+
+        /// <summary>圆环鬼影，按画面返回一级和二级鬼影亮度比。</summary>
+        public Dictionary<string, RingGhostTestResult> RingGhostTestResults { get; set; } = new Dictionary<string, RingGhostTestResult>();
+
+        /// <summary>杂散光，每个画面直接对应一个测试项。</summary>
+        public Dictionary<string, ObjectiveTestItem> StrayLightTestResults { get; set; } = new Dictionary<string, ObjectiveTestItem>();
+
+        /// <summary>历史报文中的拖影亮度比。</summary>
+        public Dictionary<string, DragGhostTestResult> DragGhostTestResults { get; set; } = new Dictionary<string, DragGhostTestResult>();
 
         /// <summary>按配置名称输出的亮度、色度及均匀性测试结果。</summary>
         [DisplayName("亮色度测试")]
@@ -73,6 +84,9 @@ namespace ProjectARVRPro
         /// <summary>MTF 0.4F/0.8F 组合测试结果列表。</summary>
         [DisplayName("MTF048")]
         public List<MTFHV048TestResult> MTFHV048TestResults { get; set; } = new List<MTFHV048TestResult>();
+
+        /// <summary>按画面返回的 0F、0.4F、0.7F 和 0.85F 水平、垂直 MTF 测试项。</summary>
+        public Dictionary<string, MTFHV0478_5TestResult> MTFHV0478_5TestResults { get; set; } = new Dictionary<string, MTFHV0478_5TestResult>();
 
         /// <summary>MTF 0.5F/0.8F 组合测试结果列表。</summary>
         [DisplayName("MTF058")]

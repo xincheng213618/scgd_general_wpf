@@ -2,7 +2,7 @@
 
 这个目录是给外部系统、客户 MES、PLC 上位机或自动化中控使用的最小对接示例。它是 .NET Framework 4.8 + WPF 窗口项目，不依赖 ColorVision、ARVRPro 内部项目、算法 DLL、数据库、流程配置或 NuGet 包，只保留可以公开给客户的通信和结果契约。
 
-Demo 产品版本为 `1.0.4`，独立于 ColorVision 主程序和 ProjectARVRPro 插件版本；报文里的 `Version: "1.0"` 是 Socket 协议版本，也不是程序集版本。客户交付记录应从当次联调源码的 `Projects/ProjectARVRPro/ProjectARVRPro.csproj` 读取 `VersionPrefix`，单独注明已验证的插件版本，不要从 Demo 或协议版本推断兼容性。
+Demo 版本为 `1.0.5`，配套 ProjectARVRPro `1.1.8.140` 的标准嵌套结果。Socket 协议版本仍为 `1.0`。ZIP 内的 `package-info.json` 记录打包时的插件版本，现场联调结果需单独核对。
 
 它演示五件事：
 
@@ -11,6 +11,25 @@ Demo 产品版本为 `1.0.4`，独立于 ColorVision 主程序和 ProjectARVRPro
 3. 同步发送 `SwitchGroup` / `GetProcessEnable` / `SetProcessEnable` 管理命令并读取对应响应。
 4. 用 WPF 窗口查看 `ProjectARVRResult`、测试项表格和 `W51TestResult`。
 5. 收到最终 `ProjectARVRResult` 后自动保存原始 JSON 并导出扁平 CSV。
+
+## 下载源码和读取 W255 亮度
+
+在 ProjectARVRPro 打开 **流程处理配置 → 外部对接**，点击 **刷新版本**，再点击 **下载最新版**。解压 ZIP 后可直接运行 `ProjectARVRPro.IntegrationDemo.exe`。已有 C# 项目可复制整个 `Contracts` 目录。固定 W255 类在 [W255TestResult.cs](Contracts/Process/W255/W255TestResult.cs)，按画面的亮色度类在 [LuminanceChromaticityTestResult.cs](Contracts/Process/KeyedResults/LuminanceChromaticity/LuminanceChromaticityTestResult.cs)。
+
+固定 W255 的亮度字段位于 `Data.W255TestResult`。按 Key 亮色度从 `Data.LuminanceChromaticityTestResults[画面 Key]` 读取。两者均支持 `AverageLuminance`、`MaximumLuminance`、`MinimumLuminance`，单位为 nit。三项中与 `White` 对应项完全相同的兼容副本只在测试项表格和 CSV 中显示一次，原始 JSON 与强类型对象保留两份。旧报文缺项时保留 `null`，实测零值照常读取。
+
+```csharp
+var data = ResultParser.Parse(json).Data;
+double? averageNit = data?.W255TestResult?.AverageLuminance?.Value;
+double? maximumNit = data?.W255TestResult?.MaximumLuminance?.Value;
+double? minimumNit = data?.W255TestResult?.MinimumLuminance?.Value;
+```
+
+在解压目录运行以下命令可离线核对 [固定 W255 九点样例](Samples/w255-nine-points.json)。平均亮度为 98 nit，最大为 110 nit，最小为 90 nit，中心点为 100 nit。
+
+```powershell
+.\ProjectARVRPro.IntegrationDemo.exe --parse-file .\Samples\w255-nine-points.json
+```
 
 ## 公开代码边界
 
@@ -41,13 +60,13 @@ public class W51TestResult : ViewModelBase
 
 | 类型 | 顶层字段 | 说明 |
 | --- | --- | --- |
-| 键化结果 | `BlackTestResults`、`FieldOfViewTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 是流程配置的输出名称，应枚举实际返回的画面。YW 结果内分别保存 12X7、8X7 两组 POI，以及各组平均亮度、亮度均匀性和色度均匀性。 |
+| 键化结果 | `BlackTestResults`、`FieldOfViewTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 是流程配置的输出名称，应枚举实际返回的画面。YW 结果内分别保存 12X7、8X7 两组 POI，以及各组平均亮度、亮度均匀性和色度均匀性。 |
 | 动态结果 | `DynamicTestResults`、`DynamicPoixyuvDatas`、`DynamicScreenDefectResults`、`DynamicRgbCrossResults` | 分别承载动态 `ObjectiveTestItem`、POI 光色数据、屏幕缺陷汇总/缺陷框，以及十字 RGB 边缘和 G 基准通道对比结果。 |
 | 固定与兼容结果 | `W51TestResult`、`W255TestResult`、`BlackTestResult`、`ChessboardTestResult`、`MTFHVTestResult`、`MTFHV048TestResults`、`MTFHV058TestResults`、`DistortionTestResult`、`OpticCenterTestResult` | 默认画面保留兼容字段。只返回旧字段的历史报文仍可解析。 |
 
 W51 和视场角流程默认分别写入 `FieldOfViewTestResults["W51"]` 和 `FieldOfViewTestResults["White"]`。两者都能更新 `W51TestResult`，多画面时应按 Key 取值。黑场默认写入 `BlackTestResults["Black"]` 和 `BlackTestResult`。每个黑场包含 `PoixyuvDatas`，未计算对比度时 `FOFOContrast` 可为空。结果表与 CSV 只展开一次兼容副本，原始 JSON 保留全部字段。
 
-`LuminanceChromaticityTestResults[实际配置 Key].ColorCenterRmsToD65` 和 `W255TestResult.ColorCenterRmsToD65` 表示有效 POI 相对 D65 的均方根色度距离，与 `ColorUniformity` 是两个独立测试项。亮色度 Key 为 `White` 时，该指标也同步到 W255 兼容结果。当前服务端为兼容历史数据，`ColorUniformity.Name` 可能返回历史拼写 `Conlor_Uniformity(Δu'v'max)`；对接程序应按 JSON 属性 `ColorUniformity` 取值，不要把内部 `Name` 字符串当成固定键。`ChessboardTestResult` 当前包含 `ChessboardContrast` 和 `AverageBlackLuminance`。`DistortionTestResult.OpticDistortion` 在 JSON 中实际字段名是 `Optic_Distortion`，契约里保留了 `Optic_Distortion` 字段，并提供 `OpticDistortion` 便捷属性。
+`LuminanceChromaticityTestResults[实际配置 Key].ColorCenterRmsToD65` 和 `W255TestResult.ColorCenterRmsToD65` 表示有效 POI 相对 D65 的均方根色度距离，与 `ColorUniformity` 是两个独立测试项。亮色度 Key 为 `White` 时，该指标也同步到 W255 兼容结果。当前服务端为兼容历史数据，`ColorUniformity.Name` 可能返回历史拼写 `Conlor_Uniformity(Δu'v'max)`；对接程序应按 JSON 属性 `ColorUniformity` 取值，不要把内部 `Name` 字符串当成固定键。`ChessboardTestResult` 当前包含 `ChessboardContrast` 和 `AverageBlackLuminance`。光学畸变使用 `DistortionTestResult.OpticDistortion`，兼容旧字段 `Optic_Distortion`。
 
 ### 标准结果与 Legacy 结果
 
@@ -128,6 +147,8 @@ dotnet run --project Projects/ProjectARVRPro.IntegrationDemo -- --parse-file Pro
 | `ColorCenterRmsToD65` | W255 有效 POI 相对 D65 的 RMS Delta u'v'，越小越接近 D65。 | 无 |
 | `CenterLuminance` | 键化亮色度结果中的中心点亮度。 | cd/m^2 |
 | `CenterLunimance` | W255 兼容结果中的历史拼写。 | cd/m^2 |
+| `AverageLuminance` | 各测点修正后亮度的算术平均值，按平均亮度配方修正。 | nit |
+| `MaximumLuminance` / `MinimumLuminance` | 最大、最小亮度，分别应用各自的配方。 | nit |
 | `CenterCorrelatedColorTemperature` | 中心相关色温 CCT。 | K |
 | `CenterCIE1931ChromaticCoordinatesx/y` | 中心点 CIE 1931 色品坐标 x/y。 | 无 |
 | `CenterCIE1976ChromaticCoordinatesu/v` | 中心点 CIE 1976 色品坐标 u'/v'。 | 无 |
@@ -135,7 +156,9 @@ dotnet run --project Projects/ProjectARVRPro.IntegrationDemo -- --parse-file Pro
 | `ChessboardContrast` | 棋盘格亮暗区域对比度。 | 由配置决定 |
 | `AverageBlackLuminance` | 棋盘格本地修正后的暗区平均亮度；数据库结果模式下可能为空。 | cd/m^2 |
 | `HorizontalTVDistortion` / `VerticalTVDistortion` | 水平/垂直 TV 几何畸变比例。 | % |
-| `Optic_Distortion` | 光学畸变，表示镜头或系统引起的整体几何畸变。 | % |
+| `OpticDistortion` | 光学畸变，兼容旧字段 `Optic_Distortion`。 | % |
+| `MaximumTiltDegrees` / `MaximumEdgeLengthDifferencePercent` | 四边最大倾斜角、最大对边长度差比例。 | ° / % |
+| `GMR1` / `GMR2` | 一级、二级圆环鬼影相对主像的亮度比。 | % |
 | `DistortionTop/Bottom/Left/Right` | 九点法上/下/左/右局部畸变。 | % |
 | `KeystoneHoriz` / `KeystoneVert` | 水平/垂直梯形畸变。 | % |
 | `ImageCenter*` | 图像中心偏移、倾斜或旋转。 | degree |
@@ -145,7 +168,7 @@ dotnet run --project Projects/ProjectARVRPro.IntegrationDemo -- --parse-file Pro
 | `DynamicScreenDefectResults` | 按输出名称分组的屏幕缺陷汇总和缺陷框参数。 | 像素/算法值 |
 | `DynamicRgbCrossResults` | 按输出名称分组的十字 RGB 分离结果；`Comparisons` 使用 `R-G`、`B-G` 表示相对 G 基准的边缘偏移和判定。 | pixel |
 
-`ObjectiveTestItem` 的通用字段：`Value` 是数值型测试值，`TestValue` 是格式化显示值，`LowLimit` / `UpLimit` 是判定上下限，`Unit` 是单位，`TestResult` 是单项判定结果。
+`ObjectiveTestItem.Value` 是数值，`TestValue` 是显示文本，`Unit` 是单位，`TestResult` 是单项判定。`ExclusiveLowerLimit` 或 `ExclusiveUpperLimit` 为真时，等于对应的 `LowLimit` 或 `UpLimit` 也不通过。`MeasurementUnavailable=true` 表示缺测，表格和 CSV 将数值留空。
 
 ## 联机测试
 
@@ -219,10 +242,10 @@ dotnet run --project Projects/ProjectARVRPro.IntegrationDemo -- --host 127.0.0.1
 dotnet publish Projects/ProjectARVRPro.IntegrationDemo/ProjectARVRPro.IntegrationDemo.csproj -f net48 -c Release -p:Platform=x64 -o artifacts/ProjectARVRPro.IntegrationDemo
 ```
 
-把输出目录发给客户即可。发布目录里包含产品版本为 `1.0.2` 的 exe 和 `Samples`。如果客户要把代码复制到自己的老软件里，优先复制：
+普通发布目录包含可执行文件和 `Samples`。需要源码时，请使用“外部对接”页的完整 ZIP。复用通信和解析代码时应一并复制以下文件。
 
 - `Contracts` 整个文件夹
-- `Program.cs` 中完整的通信/解析辅助类型：`DemoOptions`、`ArvrClient`、`JsonStreamMessageReader`、`PoixyuvDataJavaScriptConverter`、`ResultParser`、`ParsedProjectArvrResult`、`ResultItem`、`OpticalParameterDescriptions`。不要只摘取 `ResultParser`；它依赖 POI converter 及后面的解析结果、行模型和字段说明类型。
+- `Program.cs` 中的通信及解析类型、`ArvrResultCorrelation.cs` 和 `JsonStreamMessageReader.cs`。`ResultParser` 依赖同文件的 POI 转换器、解析结果、行模型和字段说明类型。
 
 这些代码不依赖本仓库其他文件。十字结果还会用到 `Contracts/Recipe/RecipeBase.cs` 中的判定参数快照，该文件已经包含在整个 `Contracts` 目录内。WPF 窗口只是演示壳，客户自己的 WinForms 软件可以只复用通信和解析部分。
 

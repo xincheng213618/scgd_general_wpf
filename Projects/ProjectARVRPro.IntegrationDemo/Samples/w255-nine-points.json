@@ -1,0 +1,290 @@
+{
+  "Code": 0,
+  "Msg": "ARVR Test Completed",
+  "Data": {
+    "W51TestResult": null,
+    "W255TestResult": {
+      "PoixyuvDatas": [
+        {
+          "Id": 0,
+          "Name": "P_1",
+          "CCT": 6500.0,
+          "Wave": 0.0,
+          "X": 90.0,
+          "Y": 90.0,
+          "Z": 110.0,
+          "u": 0.20999999344348907,
+          "v": 0.4699999988079071,
+          "x": 0.3199999928474426,
+          "y": 0.3400000035762787
+        },
+        {
+          "Id": 1,
+          "Name": "P_2",
+          "CCT": 6500.0,
+          "Wave": 0.0,
+          "X": 90.0,
+          "Y": 93.0,
+          "Z": 110.0,
+          "u": 0.20999999344348907,
+          "v": 0.4699999988079071,
+          "x": 0.3199999928474426,
+          "y": 0.3400000035762787
+        },
+        {
+          "Id": 2,
+          "Name": "P_3",
+          "CCT": 6500.0,
+          "Wave": 0.0,
+          "X": 90.0,
+          "Y": 94.0,
+          "Z": 110.0,
+          "u": 0.20999999344348907,
+          "v": 0.4699999988079071,
+          "x": 0.3199999928474426,
+          "y": 0.3400000035762787
+        },
+        {
+          "Id": 3,
+          "Name": "P_4",
+          "CCT": 6500.0,
+          "Wave": 0.0,
+          "X": 90.0,
+          "Y": 95.0,
+          "Z": 110.0,
+          "u": 0.20999999344348907,
+          "v": 0.4699999988079071,
+          "x": 0.3199999928474426,
+          "y": 0.3400000035762787
+        },
+        {
+          "Id": 4,
+          "Name": "P_5",
+          "CCT": 6500.0,
+          "Wave": 0.0,
+          "X": 90.0,
+          "Y": 100.0,
+          "Z": 110.0,
+          "u": 0.20999999344348907,
+          "v": 0.4699999988079071,
+          "x": 0.3199999928474426,
+          "y": 0.3400000035762787
+        },
+        {
+          "Id": 5,
+          "Name": "P_6",
+          "CCT": 6500.0,
+          "Wave": 0.0,
+          "X": 90.0,
+          "Y": 98.0,
+          "Z": 110.0,
+          "u": 0.20999999344348907,
+          "v": 0.4699999988079071,
+          "x": 0.3199999928474426,
+          "y": 0.3400000035762787
+        },
+        {
+          "Id": 6,
+          "Name": "P_7",
+          "CCT": 6500.0,
+          "Wave": 0.0,
+          "X": 90.0,
+          "Y": 99.0,
+          "Z": 110.0,
+          "u": 0.20999999344348907,
+          "v": 0.4699999988079071,
+          "x": 0.3199999928474426,
+          "y": 0.3400000035762787
+        },
+        {
+          "Id": 7,
+          "Name": "P_8",
+          "CCT": 6500.0,
+          "Wave": 0.0,
+          "X": 90.0,
+          "Y": 103.0,
+          "Z": 110.0,
+          "u": 0.20999999344348907,
+          "v": 0.4699999988079071,
+          "x": 0.3199999928474426,
+          "y": 0.3400000035762787
+        },
+        {
+          "Id": 8,
+          "Name": "P_9",
+          "CCT": 6500.0,
+          "Wave": 0.0,
+          "X": 90.0,
+          "Y": 110.0,
+          "Z": 110.0,
+          "u": 0.20999999344348907,
+          "v": 0.4699999988079071,
+          "x": 0.3199999928474426,
+          "y": 0.3400000035762787
+        }
+      ],
+      "HorizontalFieldOfViewAngle": {
+        "Name": "Horizontal_Field_Of_View_Angle",
+        "TestValue": "24.0000",
+        "Value": 24.0,
+        "LowLimit": 23.5,
+        "UpLimit": 24.5,
+        "Unit": "degree",
+        "TestResult": true
+      },
+      "VerticalFieldOfViewAngle": {
+        "Name": "Vertical_Field of_View_Angle",
+        "TestValue": "18.0000",
+        "Value": 18.0,
+        "LowLimit": 17.5,
+        "UpLimit": 18.5,
+        "Unit": "degree",
+        "TestResult": true
+      },
+      "DiagonalFieldOfViewAngle": {
+        "Name": "Diagonal_Field_of_View_Angle",
+        "TestValue": "30.0000",
+        "Value": 30.0,
+        "LowLimit": 29.5,
+        "UpLimit": 30.5,
+        "Unit": "degree",
+        "TestResult": true
+      },
+      "LuminanceUniformity": {
+        "Name": "Luminance_Uniformity(min/max*100%)",
+        "TestValue": "81.8182",
+        "Value": 0.8181818181818182,
+        "LowLimit": 0.75,
+        "UpLimit": 0.0,
+        "Unit": "%",
+        "TestResult": true
+      },
+      "ColorUniformity": {
+        "Name": "Conlor_Uniformity(Δu'v'max)",
+        "TestValue": "0.00000",
+        "Value": 0.0,
+        "LowLimit": 0.0,
+        "UpLimit": 0.02,
+        "Unit": "",
+        "TestResult": true
+      },
+      "ColorCenterRmsToD65": {
+        "Name": "Color_Center_RMS_To_D65(Δu'v')",
+        "TestValue": "0.01228",
+        "Value": 0.012284290709938635,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "CenterCorrelatedColorTemperature": {
+        "Name": "Center_Correlated_Color_Temperature",
+        "TestValue": "6500.0000 K",
+        "Value": 6500.0,
+        "LowLimit": 6000.0,
+        "UpLimit": 7000.0,
+        "Unit": "K",
+        "TestResult": true
+      },
+      "CenterLunimance": {
+        "Name": "CenterLunimance",
+        "TestValue": "100.0000 nit",
+        "Value": 100.0,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "AverageLuminance": {
+        "Name": "AverageLuminance",
+        "TestValue": "98.0000",
+        "Value": 98.0,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": "nit",
+        "TestResult": true
+      },
+      "MaximumLuminance": {
+        "Name": "MaximumLuminance",
+        "TestValue": "110.0000",
+        "Value": 110.0,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": "nit",
+        "TestResult": true
+      },
+      "MinimumLuminance": {
+        "Name": "MinimumLuminance",
+        "TestValue": "90.0000",
+        "Value": 90.0,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": "nit",
+        "TestResult": true
+      },
+      "CenterCIE1931ChromaticCoordinatesx": {
+        "Name": "CenterCIE1931ChromaticCoordinatesx",
+        "TestValue": "0.3200",
+        "Value": 0.3199999928474426,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "CenterCIE1931ChromaticCoordinatesy": {
+        "Name": "CenterCIE1931ChromaticCoordinatesy",
+        "TestValue": "0.3400",
+        "Value": 0.3400000035762787,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "CenterCIE1976ChromaticCoordinatesu": {
+        "Name": "CenterCIE1976ChromaticCoordinatesu",
+        "TestValue": "0.2100",
+        "Value": 0.20999999344348907,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "CenterCIE1976ChromaticCoordinatesv": {
+        "Name": "CenterCIE1976ChromaticCoordinatesv",
+        "TestValue": "0.4700",
+        "Value": 0.4699999988079071,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      }
+    },
+    "BlackTestResult": null,
+    "DemuraTestResults": {},
+    "FieldOfViewTestResults": {},
+    "RingGhostTestResults": {},
+    "LuminanceChromaticityTestResults": {},
+    "LuminanceChromaticityYWTestResults": {},
+    "ChessboardTestResult": null,
+    "ChessboardTestResults": {},
+    "MTFHVTestResult": null,
+    "MTFHV048TestResults": [],
+    "MTFHV058TestResults": [],
+    "DynamicMTFHV058TestResults": {},
+    "MTFH07TestResults": {},
+    "MTFV07TestResults": {},
+    "DistortionTestResult": null,
+    "OpticCenterTestResult": null,
+    "DynamicTestResults": {},
+    "DynamicPoixyuvDatas": {},
+    "DynamicScreenDefectResults": {},
+    "DynamicRgbCrossResults": {},
+    "TotalResult": true,
+    "Msg": "",
+    "TotalResultString": "PASS"
+  },
+  "Version": "1.0",
+  "MsgID": "",
+  "EventName": "ProjectARVRResult",
+  "SerialNumber": "DEMO-W255-9PT"
+}
