@@ -119,8 +119,15 @@ namespace Conoscope
             RefreshAnalysisRibbonState(view);
             try
             {
+                var selected = view.CaptureMeasurement();
                 var settingsDialog = new ConoscopeAngularAnalysisWindow(view.CreateExportContext()) { Owner = this };
-                if (settingsDialog.ShowDialog() != true) return;
+                if (settingsDialog.ShowDialog() != true || disposed || cancellation.IsCancellationRequested) return;
+                if (!selected.Matches(view.CaptureMeasurement(), ExportChannel.Y))
+                {
+                    MessageBox.Show(this, Properties.Resources.MeasurementSelectionChanged,
+                        Properties.Resources.AngularAnalysisTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
                 IReadOnlyList<ConoscopeCurveSnapshot> snapshots = await view.CreateAngularSnapshotsAsync(cancellation.Token, settingsDialog.Options);
                 if (disposed || cancellation.IsCancellationRequested) return;
                 curveWorkspace ??= new ConoscopeCurveSnapshotWindow { Owner = this, KeepSessionOnClose = true };

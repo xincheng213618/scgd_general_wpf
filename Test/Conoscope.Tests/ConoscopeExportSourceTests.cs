@@ -7,6 +7,37 @@ namespace Conoscope.Tests;
 
 public sealed class ConoscopeExportSourceTests
 {
+    [Fact]
+    public void MeasurementSelectionGuardsOnlyReferencesUsedByTheRequestedChannel()
+    {
+        using var plane = new Mat(2, 2, MatType.CV_32FC1, Scalar.All(12));
+        using var reference = plane.Clone();
+        var geometry = new ConoscopeSourceGeometry("VA60", new(1, 1), 60, 1);
+        var inputs = new ConoscopeChannels(plane, plane, plane)
+        {
+            DifferenceMode = ColorDifferenceReferenceMode.ReferenceImage,
+            ReferenceU = reference, ReferenceV = reference, ReferenceY = reference,
+            ContrastKind = ContrastReferenceKind.White
+        };
+        var selected = new ConoscopeMeasurementSelection(geometry, inputs);
+        Assert.False(selected.Matches(default, ExportChannel.Y));
+        Assert.False(selected.Matches(new(geometry with { MaxAngle = 80 }, inputs), ExportChannel.Y));
+        Assert.False(selected.Matches(new(geometry with { PixelsPerDegree = 2 }, inputs), ExportChannel.Y));
+        var changedColor = new ConoscopeMeasurementSelection(geometry, inputs with { ReferenceU = plane });
+        Assert.True(selected.Matches(changedColor, ExportChannel.Y));
+        Assert.True(selected.Matches(changedColor, ExportChannel.Contrast));
+        Assert.False(selected.Matches(changedColor, ExportChannel.ColorDifference));
+        var changedContrast = new ConoscopeMeasurementSelection(geometry, inputs with { ReferenceY = plane });
+        Assert.True(selected.Matches(changedContrast, ExportChannel.ColorDifference));
+        Assert.False(selected.Matches(changedContrast, ExportChannel.Contrast));
+
+        var point = inputs with { DifferenceMode = ColorDifferenceReferenceMode.Custom, PointReference = new(0.2, 0.4) };
+        var custom = new ConoscopeMeasurementSelection(geometry, point);
+        Assert.False(selected.Matches(custom, ExportChannel.ColorDifference));
+        Assert.False(custom.Matches(new(geometry, point with { PointReference = new(0.21, 0.4) }), ExportChannel.ColorDifference));
+        Assert.True(custom.Matches(new(geometry, point with { ReferenceU = null }), ExportChannel.ColorDifference));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -27,7 +27,6 @@ using Conoscope.Processing.Preprocess;
 using Conoscope.Presentation.Formatters;
 using System.Windows.Threading;
 using Conoscope.ApplicationServices.Analysis;
-using Conoscope.ApplicationServices.Export;
 using Conoscope.ApplicationServices.FocusPoints;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
@@ -2336,71 +2335,22 @@ namespace Conoscope
             }
         }
 
-        public async void ExportAngleMode()
-        {
-            try
-            {
-                if (!TryPrepareSimpleExport(out ExportChannel channel, out string? filePath, "DiameterLine_Export_"))
-                {
-                    return;
-                }
+        private (ConoscopeSourceGeometry Geometry, ConoscopeChannels Channels) ReadDisplayedSource() =>
+            !disposed && viewport.HasImage ? (viewport.Source, BorrowChannels()) : default;
 
-                int digits = ConoscopeManager.Instance.Config.ExportDecimalPlaces;
-                await RunExportJobsAsync(new[] { new ConoscopeExportJob(filePath!, (path, context) => ConoscopeExportService.ExportAngleModeToCsv(path, channel, context, digits)) });
-            }
-            catch (Exception ex)
-            {
-                log.Error($"方位角模式导出失败: {ex.Message}", ex);
-                MessageBox.Show(CompositeFormatCache.Format(Properties.Resources.MsgAzimuthExportFailed, ex.Message), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+        internal ConoscopeMeasurementSelection CaptureMeasurement()
+        {
+            var (geometry, channels) = ReadDisplayedSource();
+            return new(geometry, channels);
         }
 
-        public async void ExportCircleMode()
-        {
-            try
-            {
-                if (!TryPrepareSimpleExport(out ExportChannel channel, out string? filePath, "RCircle_Export_", ConoscopeConfig.CurrentModel.ToString()))
-                {
-                    return;
-                }
+        private ConoscopeDocumentExport CreateExport() => new(Window.GetWindow(this), ConoscopeConfig, ReadDisplayedSource);
 
-                int digits = ConoscopeManager.Instance.Config.ExportDecimalPlaces;
-                await RunExportJobsAsync(new[] { new ConoscopeExportJob(filePath!, (path, context) => ConoscopeExportService.ExportCircleModeToCsv(path, channel, context, digits)) });
-            }
-            catch (Exception ex)
-            {
-                log.Error($"极角模式导出失败: {ex.Message}", ex);
-                MessageBox.Show(CompositeFormatCache.Format(Properties.Resources.MsgPolarExportFailed, ex.Message), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
+        public async void ExportAngleMode() => await CreateExport().ExportMatrixAsync(State.DisplayChannel, polar: false);
 
-        private bool TryPrepareSimpleExport(out ExportChannel channel, out string? filePath, string filePrefix, string? suffix = null)
-        {
-            channel = default;
-            filePath = null;
+        public async void ExportCircleMode() => await CreateExport().ExportMatrixAsync(State.DisplayChannel, polar: true);
 
-            if (!viewport.HasImage)
-            {
-                MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return false;
-            }
-
-            channel = State.DisplayChannel;
-            if (!EnsureExportChannelReady(channel))
-            {
-                return false;
-            }
-
-            string suffixPart = string.IsNullOrEmpty(suffix) ? "" : $"{suffix}_";
-            string fileName = $"{filePrefix}{channel}_{suffixPart}{DateTime.Now:yyyyMMdd_HHmmss}.csv";
-            filePath = TrySelectCsvSavePath(fileName);
-            return filePath != null && EnsureExportChannelReady(channel);
-        }
-
-        private bool EnsureExportChannelReady(ExportChannel channel)
-        {
-            return EnsureChannelReady(channel, Properties.Resources.TitleHint);
-        }
+        public async void AdvancedExport() => await CreateExport().ExportAdvancedAsync();
 
         private bool EnsureChannelReady(ExportChannel channel, string title)
         {
@@ -2416,196 +2366,31 @@ namespace Conoscope
 
         private string? GetChannelNotReadyReason(ExportChannel channel) => BorrowChannels(channel).GetUnavailableReason(channel);
 
-        private string? TrySelectCsvSavePath(string defaultFileName)
-        {
-            SaveFileDialog saveFileDialog = new SaveFileDialog
-            {
-                Filter = Properties.Resources.LabelSaveFilterCsv,
-                DefaultExt = "csv",
-                FileName = defaultFileName,
-                RestoreDirectory = true
-            };
-
-            return saveFileDialog.ShowDialog() == true ? saveFileDialog.FileName : null;
-        }
-
         private ConoscopeSourceGeometry GetSourceGeometry()
         {
             if (YMat == null) throw new InvalidOperationException(Properties.Resources.MsgLoadImageFirst);
             return viewport.HasImage ? viewport.Source : ConoscopeSourceGeometry.FromImage(CurrentModelProfile, YMat.Width, YMat.Height);
         }
 
-        private async Task RunExportJobsAsync(IReadOnlyList<ConoscopeExportJob> jobs)
-        {
-            ConoscopeExportSource source = new(GetSourceGeometry(), BorrowChannels());
-            Exception? error = await ConoscopeExportProgressWindow.ExecuteAsync(source, jobs, Window.GetWindow(this));
-            if (error != null) log.Error("CSV export failed", error);
-        }
-
         internal ConoscopeExportContext CreateExportContext() =>
             ConoscopeExportSource.CreateBorrowedContext(GetSourceGeometry(), BorrowChannels());
-
-        public async void AdvancedExport()
-        {
-            try
-            {
-                if (!viewport.HasImage)
-                {
-                    MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
-                ConoscopeConfig config = ConoscopeManager.Instance.Config;
-                AdvancedExportDialog dialog = new(config.AdvancedExport, config.ExportDecimalPlaces) { Owner = Window.GetWindow(this) };
-                dialog.SetSource(GetSourceGeometry());
-                if (dialog.ShowDialog() != true || dialog.Plan is not { } plan) return;
-
-                SaveAdvancedExportSettings(dialog.Settings);
-                if (!plan.Channels.All(EnsureExportChannelReady)) return;
-                using System.Windows.Forms.FolderBrowserDialog folderDialog = new()
-                {
-                    Description = Properties.Resources.MsgSelectExportFolder, ShowNewFolderButton = true
-                };
-                if (folderDialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || !plan.Channels.All(EnsureExportChannelReady)) return;
-                await RunExportJobsAsync(plan.CreateJobs(folderDialog.SelectedPath, DateTime.Now));
-            }
-            catch (Exception ex)
-            {
-                log.Error($"高级导出失败: {ex.Message}", ex);
-                MessageBox.Show(CompositeFormatCache.Format(Properties.Resources.MsgAdvancedExportFailed, ex.Message), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        private static void SaveAdvancedExportSettings(AdvancedExportSettings settings)
-        {
-            ConoscopeConfig config = ConoscopeManager.Instance.Config;
-            config.AdvancedExport = settings;
-
-            try
-            {
-                ConfigService.Instance.Save<ConoscopeConfig>();
-            }
-            catch (Exception ex)
-            {
-                log.Warn($"保存高级导出配置失败: {ex.Message}");
-            }
-        }
 
         private void btnExportCurrentReference_Click(object sender, RoutedEventArgs e)
         {
             if (IsHorizontalVerticalReference)
             {
                 ExportCurrentHorizontalVerticalReference();
+                return;
             }
-            else if (State.CoordinateAxis.ReferenceMode == ConoscopeCoordinateReferenceMode.AzimuthLine)
-            {
-                btnExportCurrentAzimuth_Click(sender, e);
-            }
+
+            bool diameter = State.CoordinateAxis.ReferenceMode == ConoscopeCoordinateReferenceMode.AzimuthLine;
+            if (diameter && selectedPolarLine != null)
+                CreateExport().ExportSection(State.DisplayChannel, "Azimuth", selectedPolarLine.Angle, ConoscopeExportService.ExportAzimuthCrossSection);
+            else if (!diameter && selectedCircleLine != null)
+                CreateExport().ExportSection(State.DisplayChannel, "Polar", selectedCircleLine.RadiusAngle, ConoscopeExportService.ExportPolarCrossSection);
             else
-            {
-                btnExportCurrentPolar_Click(sender, e);
-            }
-        }
-
-        private ConoscopeCrossSectionExportOptions? ShowCurrentCurveExportDialog()
-        {
-            ConoscopeConfig exportConfig = ConoscopeManager.Instance.Config;
-            ConoscopeCrossSectionExportOptions currentOptions = new ConoscopeCrossSectionExportOptions
-            {
-                StepDegrees = exportConfig.CurrentCurveExportStepDegrees,
-                IncludeMetadata = exportConfig.CurrentCurveExportIncludeMetadata,
-                DecimalPlaces = exportConfig.ExportDecimalPlaces
-            };
-
-            CurrentCurveExportDialog dialog = new CurrentCurveExportDialog(currentOptions)
-            {
-                Owner = Window.GetWindow(this)
-            };
-
-            return dialog.ShowDialog() == true ? dialog.ExportOptions : null;
-        }
-
-        private void btnExportCurrentAzimuth_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedPolarLine == null)
-            {
-                MessageBox.Show(Properties.Resources.MsgSelectAzimuthFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            TryExportCurrentCrossSection(
-                "Azimuth",
-                selectedPolarLine.Angle,
-                ConoscopeExportService.ExportAzimuthCrossSection);
-        }
-
-        private void btnExportCurrentPolar_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedCircleLine == null)
-            {
-                MessageBox.Show(Properties.Resources.MsgSelectPolarFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            TryExportCurrentCrossSection(
-                "Polar",
-                selectedCircleLine.RadiusAngle,
-                ConoscopeExportService.ExportPolarCrossSection);
-        }
-
-        private void TryExportCurrentCrossSection(
-            string sectionLabel,
-            double angle,
-            Action<string, ExportChannel, ConoscopeExportContext, double, ConoscopeCrossSectionExportOptions> exportAction)
-        {
-            try
-            {
-                if (YMat == null)
-                {
-                    MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
-                ExportChannel channel = State.DisplayChannel;
-                if (!EnsureExportChannelReady(channel))
-                {
-                    return;
-                }
-
-                ConoscopeCrossSectionExportOptions? exportOptions = ShowCurrentCurveExportDialog();
-                if (exportOptions == null)
-                {
-                    return;
-                }
-
-                string? filePath = TrySelectCsvSavePath($"{sectionLabel}_{angle}deg_{channel}_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
-                if (filePath == null || !EnsureExportChannelReady(channel))
-                {
-                    return;
-                }
-
-                exportAction(filePath, channel, CreateExportContext(), angle, exportOptions);
-
-                ConoscopeConfig exportConfig = ConoscopeManager.Instance.Config;
-                exportConfig.CurrentCurveExportStepDegrees = exportOptions.StepDegrees;
-                exportConfig.CurrentCurveExportIncludeMetadata = exportOptions.IncludeMetadata;
-                exportConfig.ExportDecimalPlaces = exportOptions.DecimalPlaces;
-                try
-                {
-                    ConfigService.Instance.Save<ConoscopeConfig>();
-                }
-                catch (Exception ex)
-                {
-                    log.Warn($"保存当前曲线导出选项失败: {ex.Message}");
-                }
-
-                log.Info($"{sectionLabel}截面导出成功: {filePath}");
-            }
-            catch (Exception ex)
-            {
-                log.Error($"{sectionLabel}截面导出失败: {ex.Message}", ex);
-                MessageBox.Show(CompositeFormatCache.Format(Properties.Resources.MsgExportFailed, ex.Message), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+                MessageBox.Show(diameter ? Properties.Resources.MsgSelectAzimuthFirst : Properties.Resources.MsgSelectPolarFirst,
+                    Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         internal void SetDisplayChannel(ExportChannel channel)
@@ -2815,7 +2600,7 @@ namespace Conoscope
 
         private void btnCaptureCurve_Click(object sender, RoutedEventArgs e)
         {
-            if (!EnsureExportChannelReady(State.DisplayChannel)) return;
+            if (!EnsureChannelReady(State.DisplayChannel, Properties.Resources.TitleHint)) return;
             ConoscopeCurveSnapshot? snapshot = CreateCurrentCurveSnapshot();
             if (snapshot == null)
             {
@@ -2834,7 +2619,7 @@ namespace Conoscope
         {
             var axis = FixedAxis;
             var system = State.CoordinateSystem;
-            TryExportCurrentCrossSection(axis == ConoscopeFixedAxis.Horizontal ? "FixedH" : "FixedV", FixedAngle,
+            CreateExport().ExportSection(State.DisplayChannel, axis == ConoscopeFixedAxis.Horizontal ? "FixedH" : "FixedV", FixedAngle,
                 (path, channel, context, angle, options) => ConoscopeExportService.ExportHorizontalVerticalCrossSection(
                     path, channel, context, system, axis, angle, options, Path.GetFileName(FileName),
                     options.IncludeMetadata ? GetCurveMetadata() : string.Empty));

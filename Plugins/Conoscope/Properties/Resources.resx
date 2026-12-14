@@ -523,6 +523,9 @@
   <data name="MsgSelectExportFolder" xml:space="preserve">
     <value>选择导出文件夹</value>
   </data>
+  <data name="MeasurementSelectionChanged" xml:space="preserve">
+    <value>测量图像、视场或参考数据已改变。本次操作已停止，请核对当前图像后重试。</value>
+  </data>
   <data name="MsgExportFailed" xml:space="preserve">
     <value>导出失败: {0}</value>
   </data>

@@ -484,6 +484,9 @@
   <data name="MsgSelectExportFolder" xml:space="preserve">
     <value>Select export folder</value>
   </data>
+  <data name="MeasurementSelectionChanged" xml:space="preserve">
+    <value>The image, field of view, or reference data changed. The operation stopped. Check the current image and try again.</value>
+  </data>
   <data name="MsgExportFailed" xml:space="preserve">
     <value>Export failed: {0}</value>
   </data>

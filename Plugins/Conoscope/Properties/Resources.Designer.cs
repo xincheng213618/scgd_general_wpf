@@ -3122,6 +3122,15 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 测量图像、视场或参考数据已改变。本次操作已停止，请核对当前图像后重试。 的本地化字符串。
+        /// </summary>
+        public static string MeasurementSelectionChanged {
+            get {
+                return ResourceManager.GetString("MeasurementSelectionChanged", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 中值滤波 的本地化字符串。
         /// </summary>
         public static string MedianFilter {

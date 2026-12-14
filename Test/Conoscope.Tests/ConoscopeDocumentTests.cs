@@ -25,6 +25,39 @@ public sealed class ConoscopeDocumentTests
         new DustRemovalOptions(DustRemovalMode.DarkSpot, 12, 1, 500, 3),
         new ImageFilterOptions(ImageFilterType.None, 1, 1, 1, 1, 1));
 
+    [Fact]
+    public async Task SelectionAcceptsDeferredChannelsButRejectsReloadAndSameNameReplacement()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"conoscope-selection-{Guid.NewGuid():N}.cvcie");
+        try
+        {
+            WriteSample(path, 0);
+            using var document = new ConoscopeDocument(LogManager.GetLogger(typeof(ConoscopeDocumentTests)));
+            ConoscopeMeasurementSelection Capture() =>
+                new(new("VA60", new(1, 1), 60, 1), new(document.X, document.Y, document.Z));
+            ConoscopeMeasurementSelection? firstDisplay = null;
+            document.Changed += (_, e) =>
+            {
+                if (e.Kind == ConoscopeDocumentChangeKind.InitialDisplayReady) firstDisplay ??= Capture();
+            };
+            await document.OpenAsync(path, null, NoPreprocess, false);
+            Assert.True(document.HasXyzData);
+            Assert.True(firstDisplay!.Value.Matches(Capture(), ExportChannel.Y));
+            var previous = document.Y!;
+            Assert.True(document.Reload(NoPreprocess));
+            Assert.True(previous.IsDisposed);
+            Assert.False(firstDisplay.Value.Matches(Capture(), ExportChannel.Y));
+
+            var reloaded = Capture();
+            WriteSample(path, 1000);
+            await document.OpenAsync(path, null, NoPreprocess, false);
+            Assert.Equal(1200, document.Y!.At<float>(0, 0));
+            Assert.False(reloaded.Matches(Capture(), ExportChannel.Y));
+            Assert.False(reloaded.Matches(Capture(), ExportChannel.X));
+        }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData(1u, 3)]
     [InlineData(2u, 3)]

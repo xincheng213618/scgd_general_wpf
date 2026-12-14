@@ -14,6 +14,22 @@ namespace Conoscope.Tests;
 [Collection("Conoscope view export")]
 public sealed class ConoscopeExportGeometryTests
 {
+    [Fact]
+    public Task SelectionSurvivesPreviewChangesButRejectsModelChangeAndTabClosure() =>
+        ConoscopeTestWorkspace.WithImage(view =>
+        {
+            view.RefreshRenderingFromConfig();
+            var selected = view.CaptureMeasurement();
+            view.cbImageCoordinateSystem.SelectedIndex = 2;
+            view.SetDisplayChannel(ExportChannel.X);
+            Assert.True(selected.Matches(view.CaptureMeasurement(), ExportChannel.Y));
+            view.ConoscopeConfig.CurrentModel = ConoscopeModelType.VA80;
+            Assert.False(selected.Matches(view.CaptureMeasurement(), ExportChannel.Y));
+            var latest = view.CaptureMeasurement();
+            view.Dispose();
+            Assert.False(latest.Matches(view.CaptureMeasurement(), ExportChannel.Y));
+        });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
