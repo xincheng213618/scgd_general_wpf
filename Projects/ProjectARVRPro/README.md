@@ -23,6 +23,15 @@ ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dl
 
 JSON 联机测试忙碌时，宿主拒绝新的初始化和流程启动，保留当前 SN 和控制连接。仅等待普通外部切图确认时，客户端断线重连后可以重新初始化并开始新会话。
 
+## W255 平均亮度对接示例
+
+固定 W255 从项目包 1.1.8.140 起，在标准 `ProjectARVRResult` 回包中输出各 POI 修正后亮度的算术平均值，单位为 nit。单独配置平均亮度的 K/B 和上下限时，回包使用修正后的值和判定。下面的 C# 示例用 Newtonsoft.Json 读取数值，旧报文缺项时保留空值。
+
+```csharp
+var response = Newtonsoft.Json.Linq.JObject.Parse(json);
+double? averageNit = (double?)response.SelectToken("Data.W255TestResult.AverageLuminance.Value");
+```
+
 ## 查找功能说明
 
 | 任务 | 文档 |

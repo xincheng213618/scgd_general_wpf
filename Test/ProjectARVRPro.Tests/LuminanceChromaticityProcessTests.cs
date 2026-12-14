@@ -1,8 +1,10 @@
 using ColorVision.Engine;
 using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
+using ColorVision.SocketProtocol;
 using ColorVision.Testing;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
@@ -362,12 +364,39 @@ public sealed class LuminanceChromaticityProcessTests
     }
 
     [Theory]
-    [InlineData(true, 467, 98, null)]
-    [InlineData(false, 467, 98, null)]
-    [InlineData(true, 466, 98, "MaximumLuminance")]
-    [InlineData(false, 467, 99, "MinimumLuminance")]
-    public async Task FixedWhite255LuminanceExtremaApplyEachRecipeToCorrectedPointsAndGateTheStep(
-        bool useTemplate, int maximumMax, int minimumMin, string? failingItem)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NinePointWhiteReturnsAverageAlongsideExtremaInSocketResult(bool keyed)
+    {
+        using var data = new BatchData();
+        int[] values = [90, 93, 94, 95, 100, 98, 99, 103, 110];
+        data.Points.AddRange(values.Select((value, index) => CreatePoint($"P_{index + 1}", value)));
+        data.AddUniformityFiles();
+        IProcess process = keyed ? new LuminanceChromaticityProcess() : new White255Process();
+        var ctx = CreateContext(data.OpenDatabase());
+
+        Assert.True(await process.Execute(ctx));
+        var response = new SocketResponse { EventName = "ProjectARVRResult", Data = ctx.ObjectiveTestResult };
+        var json = JObject.Parse(JsonConvert.SerializeObject(response));
+        var white = Assert.IsType<JObject>(json.SelectToken("Data.W255TestResult"));
+        Assert.Equal(9, Assert.IsType<JArray>(white["PoixyuvDatas"]).Count);
+        Assert.Equal(100d, (double?)white.SelectToken("CenterLunimance.Value"));
+        Assert.Equal(110d, (double?)white.SelectToken("MaximumLuminance.Value"));
+        Assert.Equal(90d, (double?)white.SelectToken("MinimumLuminance.Value"));
+        Assert.Equal(98d, (double?)white.SelectToken("AverageLuminance.Value"));
+        Assert.Equal("nit", (string?)white.SelectToken("AverageLuminance.Unit"));
+        Assert.True((bool?)white.SelectToken("AverageLuminance.TestResult"));
+    }
+
+    [Theory]
+    [InlineData(true, 320, 330, 467, 98, null)]
+    [InlineData(false, 300, 320, 467, 98, null)]
+    [InlineData(true, 321, 330, 467, 98, "AverageLuminance")]
+    [InlineData(false, 300, 319, 467, 98, "AverageLuminance")]
+    [InlineData(true, 320, 330, 466, 98, "MaximumLuminance")]
+    [InlineData(false, 320, 330, 467, 99, "MinimumLuminance")]
+    public async Task FixedWhite255LuminanceStatisticsApplyEachRecipeToCorrectedPointsAndGateTheStep(
+        bool useTemplate, int averageMin, int averageMax, int maximumMax, int minimumMin, string? failingItem)
     {
         using var data = new BatchData();
         data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("P_1", 90), CreatePoint("P_2", 110)]);
@@ -379,6 +408,10 @@ public sealed class LuminanceChromaticityProcessTests
         var recipe = process.Config.RecipeConfig;
         recipe.CenterLunimance.Fix = 2;
         recipe.CenterLunimance.B = 10;
+        recipe.AverageLuminance.Fix = 1.5;
+        recipe.AverageLuminance.B = 5;
+        recipe.AverageLuminance.Min = averageMin;
+        recipe.AverageLuminance.Max = averageMax;
         recipe.MaximumLuminance.Fix = 2;
         recipe.MaximumLuminance.B = 7;
         recipe.MaximumLuminance.Min = 400;
@@ -403,6 +436,7 @@ public sealed class LuminanceChromaticityProcessTests
         });
         var expected = new[]
         {
+            (Item: measured.AverageLuminance, Name: "AverageLuminance", Value: 320, Min: averageMin, Max: averageMax),
             (Item: measured.MaximumLuminance, Name: "MaximumLuminance", Value: 467, Min: 400, Max: maximumMax),
             (Item: measured.MinimumLuminance, Name: "MinimumLuminance", Value: 98, Min: minimumMin, Max: 120),
         };
@@ -423,13 +457,13 @@ public sealed class LuminanceChromaticityProcessTests
     }
 
     [Fact]
-    public void FixedWhite255LoadsExistingRecipesAndResultsWithoutLuminanceExtrema()
+    public void FixedWhite255LoadsExistingRecipesAndResultsWithoutLuminanceStatistics()
     {
         var process = new White255Process();
         process.SetProcessConfig("""{"RecipeConfig":{"CenterLunimance":{"Min":150}}}""");
         var recipe = Assert.IsType<W255RecipeConfig>(process.GetRecipeConfig());
         Assert.Equal(150, recipe.CenterLunimance.Min);
-        Assert.All(new[] { recipe.MaximumLuminance, recipe.MinimumLuminance }, limit =>
+        Assert.All(new[] { recipe.AverageLuminance, recipe.MaximumLuminance, recipe.MinimumLuminance }, limit =>
             Assert.Equal((0d, 0d, 1d, 0d), (limit.Min, limit.Max, limit.Fix, limit.B)));
 
         var saved = new ProjectARVRReuslt
@@ -438,7 +472,7 @@ public sealed class LuminanceChromaticityProcessTests
         };
         var rows = process.GetObjectiveCsvRows(saved);
         Assert.Contains(rows, row => row.TestItem == "CenterLunimance" && row.TestValue == "175");
-        Assert.DoesNotContain(rows, row => row.TestItem is "MaximumLuminance" or "MinimumLuminance");
+        Assert.DoesNotContain(rows, row => row.TestItem is "AverageLuminance" or "MaximumLuminance" or "MinimumLuminance");
     }
 
     [Theory]

@@ -31,6 +31,11 @@ namespace ProjectARVRPro.Process.W255
         private RecipeBase _CenterLunimance = new RecipeBase(0, 0);
 
         [Category("W255")]
+        [DisplayName("Average Luminance (nit)")]
+        public RecipeBase AverageLuminance { get => _AverageLuminance; set { _AverageLuminance = value; OnPropertyChanged(); } }
+        private RecipeBase _AverageLuminance = new(0, 0);
+
+        [Category("W255")]
         [DisplayName("Maximum Luminance (nit)")]
         public RecipeBase MaximumLuminance { get => _MaximumLuminance; set { _MaximumLuminance = value; OnPropertyChanged(); } }
         private RecipeBase _MaximumLuminance = new(0, 0);

@@ -310,7 +310,7 @@ AOI 使用本地 Flow 的「外部切图」节点（右键添加节点 → Proje
 
 White 51 和视场角均以默认 Key 执行时，字典保留两份结果，兼容字段取后写入的一份。White 51 显式配置为 `White` 也会更新兼容字段。其他自定义画面从字典读取。黑场每项包含 `PoixyuvDatas` 和可空的 `FOFOContrast`，未测得对比度时不能按零处理。没有黑场结果时可省略 `BlackTestResults`。
 
-按 Key 亮色度结果可包含 `AverageLuminance`、`MaximumLuminance` 和 `MinimumLuminance`，单位为 nit。`White` 同步到嵌套结果中的 `W255TestResult`。
+固定 W255 从项目包 1.1.8.140 起在 `Data.W255TestResult` 中同时输出 `AverageLuminance`、`MaximumLuminance` 和 `MinimumLuminance`，单位为 nit。读取平均亮度用 `Data.W255TestResult.AverageLuminance.Value`，旧报文缺项时保留空值。按 Key 亮色度在对应画面下输出这三项，`White` 同步到 `W255TestResult`。
 
 Demura 的 W128 源文件放在 `Data.DemuraTestResults` 字典，Key 是流程配置的“输出Key”（`DemuraProcessConfig.Name`，默认 `Demura`），Value 只包含 `FileName` 和 `Data`：`FileName` 是不含目录的原文件名，`Data` 是按 UTF-8 读取的文件文本，不是 Base64；JSON 会转义换行、引号和反斜杠，解析后恢复文本。读取发生在 DemuraTool 准备之前，不依赖 W255 或 `G128.csv` 是否生成。每次执行先清除对应 Key 的旧结果，未找到 W128 时不写入该 Key；读取异常按解析失败处理，避免回传旧文件。不同 Key 可以并存，相同 Key 后写覆盖。文件内容不作为测量项导出；默认开启的 **仅返回CSV** 以 W128 文件存在且可读取作为本步骤通过条件，完整处理模式的配置与判定见 [Demura 说明](./project-arvr-pro-demura.md)。
 

@@ -57,6 +57,27 @@ public sealed class LuxCustomerCsvExporterTests
     }
 
     [Fact]
+    public void FixedWhiteReportsUseTheSavedAverageAndItsLimitsInsteadOfRecalculatingFromPoints()
+    {
+        var result = new ObjectiveTestResult
+        {
+            W255TestResult = new()
+            {
+                PoixyuvDatas = [new() { Name = "P_5", Y = 210 }],
+                AverageLuminance = Item("AverageLuminance", 320, 300, 319)
+            }
+        };
+        var reports = new[]
+        {
+            LuxCsvProjector.CollectRows(result, LuxCsvFormat.Current),
+            LuxCsvProjector.CollectRows(result, LuxCsvFormat.Legacy),
+            SzCsvProjector.CollectRows(result, null, UniformityDisplayFormat.Percentage)
+        };
+        Assert.All(reports, rows => Assert.Equal("W255,Average_Luminance,320,cd/m^2,300,319,fail",
+            Assert.Single(rows, row => row.TestItem == "Average_Luminance").ToCsvLine()));
+    }
+
+    [Fact]
     public void WhiteAverageUsesMeasuredPoiAndDoesNotHideInvalidLuminance()
     {
         var white = new W255TestResult
