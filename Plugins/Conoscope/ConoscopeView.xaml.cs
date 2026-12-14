@@ -1023,9 +1023,11 @@ namespace Conoscope
         {
             return coordinateSystem switch
             {
+                ConoscopeCoordinateSystem.Polar => "Polar",
+                ConoscopeCoordinateSystem.HorizontalVertical => "H/V",
                 ConoscopeCoordinateSystem.NorthPolar => "North Polar",
                 ConoscopeCoordinateSystem.EastPolar => "East Polar",
-                _ => "H/V"
+                _ => throw new ArgumentOutOfRangeException(nameof(coordinateSystem))
             };
         }
 
