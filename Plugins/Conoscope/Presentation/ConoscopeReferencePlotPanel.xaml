@@ -4,6 +4,9 @@
              xmlns:local="clr-namespace:Conoscope"
              xmlns:properties="clr-namespace:Conoscope.Properties"
              xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF">
+    <UserControl.Resources>
+        <ResourceDictionary Source="ConoscopePanelStyles.xaml"/>
+    </UserControl.Resources>
     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
         <Grid>
             <Grid.RowDefinitions>
@@ -13,16 +16,16 @@
             <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="8,5">
                 <DockPanel LastChildFill="True">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                        <Button x:Name="btnCaptureCurve" ContentTemplate="{DynamicResource ConoscopeIcon.CaptureCurve}"
+                        <Button x:Name="btnCaptureCurve" ContentTemplate="{StaticResource ConoscopeIcon.CaptureCurve}"
                                 ToolTip="{x:Static properties:Resources.BtnCaptureCurve}" AutomationProperties.Name="{x:Static properties:Resources.BtnCaptureCurve}"
-                                Click="Capture_Click" Style="{DynamicResource OverlayToolButtonStyle}" Margin="0,0,4,0"/>
-                        <Button x:Name="btnShowSnapshots" ContentTemplate="{DynamicResource ConoscopeIcon.Curves}"
+                                Click="Capture_Click" Style="{StaticResource OverlayToolButtonStyle}" Margin="0,0,4,0"/>
+                        <Button x:Name="btnShowSnapshots" ContentTemplate="{StaticResource ConoscopeIcon.Curves}"
                                 ToolTip="{x:Static properties:Resources.TitleCurveSnapshots}" AutomationProperties.Name="{x:Static properties:Resources.TitleCurveSnapshots}"
-                                Click="Snapshots_Click" Style="{DynamicResource OverlayToolButtonStyle}" Margin="0,0,8,0"/>
+                                Click="Snapshots_Click" Style="{StaticResource OverlayToolButtonStyle}" Margin="0,0,8,0"/>
                         <ToggleButton x:Name="tglReferencePolarMode" Content="{x:Static properties:Resources.BtnPolarCoord}"
-                                      Style="{DynamicResource PanelSurfaceToggleStyle}" Margin="0,0,8,0"
+                                      Style="{StaticResource PanelSurfaceToggleStyle}" Margin="0,0,8,0"
                                       Checked="PolarModeChanged" Unchecked="PolarModeChanged"/>
-                        <Button Content="{x:Static properties:Resources.BtnExportCurrent}" Click="Export_Click" Style="{DynamicResource PanelSurfaceButtonStyle}"/>
+                        <Button Content="{x:Static properties:Resources.BtnExportCurrent}" Click="Export_Click" Style="{StaticResource PanelSurfaceButtonStyle}"/>
                     </StackPanel>
                     <WrapPanel VerticalAlignment="Center" TextElement.Foreground="{DynamicResource GlobalTextBrush}">
                         <TextBlock Text="{x:Static properties:Resources.LabelRefCurve}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,16,0"/>

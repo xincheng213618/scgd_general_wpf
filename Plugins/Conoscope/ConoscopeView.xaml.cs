@@ -27,15 +27,9 @@ using Conoscope.Processing.Preprocess;
 using Conoscope.Presentation.Formatters;
 using System.Windows.Threading;
 using Conoscope.ApplicationServices.Analysis;
-using Conoscope.ApplicationServices.FocusPoints;
 using ColorVision.Engine.Media;
-using ColorVision.Engine.Services.Devices.Spectrum.Views;
-using ColorVision.Engine.Templates;
-using ColorVision.Engine.Templates.POI;
-using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.ImageEditor.Draw;
 using Conoscope.Analysis;
-using System.Collections.ObjectModel;
 using System.ComponentModel.DataAnnotations;
 #pragma warning disable CA1863
 
@@ -54,6 +48,7 @@ namespace Conoscope
         private ConcentricCircleLine? selectedCircleLine => selectedReferenceCurve as ConcentricCircleLine;
         
         private readonly ConoscopeViewport viewport = new();
+        private readonly ConoscopeFocusPoints focusPoints;
         private ExportChannel currentReferenceScaleChannel = ExportChannel.Y;
         private double currentReferenceScaleMaximum = 1;
         private ConoscopeCoordinateAxisController? coordinateAxisController;
@@ -83,12 +78,6 @@ namespace Conoscope
         public OpenCvSharp.Mat? ZMat => document.Z;
         public bool HasCaptureExposureSummary => !string.IsNullOrWhiteSpace(document.ExposureSummary);
         public string CaptureExposureSummary => document.ExposureSummary ?? Properties.Resources.StatusNotRecorded;
-
-        private void RefreshModelDependentUi()
-        {
-            NotifyReferenceStateChanged();
-            SetReferencePlotLimits();
-        }
 
         internal void RefreshRenderingFromConfig()
         {
@@ -188,10 +177,8 @@ namespace Conoscope
             document.LoadStateChanged += Document_LoadStateChanged;
             InitializeLocalViewStateFromDefaults();
             viewThemeManager.CurrentUIThemeChanged += CurrentUIThemeChanged;
-            ImageView.FocusCircleCalculationRequested += ImageView_FocusCircleCalculationRequested;
-            ImageView.FocusCircleEditRequested += ImageView_FocusCircleEditRequested;
-            ImageView.FocusCirclesChanged += ImageView_FocusCirclesChanged;
-            ImageView.FocusCircleSelectionChanged += ImageView_FocusCircleSelectionChanged;
+            focusPoints = new ConoscopeFocusPoints(ImageView, viewport, CreateFocusPointSampler);
+            FocusTools.Attach(ImageView, viewport, State.CoordinateAxis, focusPoints);
             ImageView.ScreenshotRequested += ImageView_ScreenshotRequested;
         }
 
@@ -270,10 +257,7 @@ namespace Conoscope
             DisposeCoordinateAxis();
             viewport.Reset();
             ImageView.ResetDocument();
-            isFocusCircleModeEnabled = false;
-            tglFocusCircleMode.IsChecked = false;
-            SetFocusCircleToolSelection(FocusCircleInteractionMode.Select);
-            UpdateFocusCircleModeState();
+            FocusTools.ResetDocument();
         }
 
         internal string DocumentLoadStatus => document.LoadError != null
@@ -313,6 +297,8 @@ namespace Conoscope
         private void Document_Changed(object? sender, ConoscopeDocumentChangedEventArgs e)
         {
             RefreshChannelAvailability();
+            if (e.Kind == ConoscopeDocumentChangeKind.DeferredChannelsReady)
+                FocusTools.RefreshSelection();
             if (e.Kind == ConoscopeDocumentChangeKind.InitialDisplayReady)
             {
                 try
@@ -340,17 +326,6 @@ namespace Conoscope
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
-        }
-
-        private void ImageView_FocusCirclesChanged(object? sender, EventArgs e)
-        {
-            UpdateFocusCircleToolbarState();
-            UpdateSelectedFocusPointInfo();
-        }
-
-        private void ImageView_FocusCircleSelectionChanged(object? sender, EventArgs e)
-        {
-            UpdateSelectedFocusPointInfo();
         }
 
         public ConoscopeConfig ConoscopeConfig => ConoscopeManager.Instance.Config;
@@ -410,9 +385,6 @@ namespace Conoscope
             ConoscopeCoordinateReferenceMode referenceMode = State.CoordinateAxis.ReferenceMode;
             double referenceAngle = State.CoordinateAxis.ReferenceAngle;
             double referenceRadiusAngle = State.CoordinateAxis.ReferenceRadiusAngle;
-            bool isInteractionEnabled = State.CoordinateAxis.IsInteractionEnabled;
-
-            State.CoordinateAxis.IsInteractionEnabled = preserveReferenceState ? isInteractionEnabled : source.IsInteractionEnabled;
             State.CoordinateAxis.MaxAngle = source.MaxAngle;
             State.CoordinateAxis.ConoscopeCoefficient = source.ConoscopeCoefficient;
             State.CoordinateAxis.CenterX = source.CenterX;
@@ -444,7 +416,6 @@ namespace Conoscope
         private void Window_Initialized(object sender, EventArgs e)
         {
             RefreshChannelAvailability();
-            NotifyReferenceStateChanged();
             AttachCurrentModelProfile();
 
             ConoscopeConfig.ModelTypeChanged -= ConoscopeConfig_ModelTypeChanged;
@@ -454,8 +425,6 @@ namespace Conoscope
             UpdateReferencePlotHeader();
 
             UpdatePseudoColorMapPreview();
-            InitializeFocusPointTools();
-            UpdatePanModeState();
         }
 
         private void CurrentUIThemeChanged(Theme theme)
@@ -551,7 +520,7 @@ namespace Conoscope
             appliedProfileMaxAngle = CurrentModelProfile.MaxAngle;
             appliedProfileCalculationDiameterPixels = CurrentModelProfile.CalculationDiameterPixels;
             appliedProfileManualCoefficient = CurrentModelProfile.ManualConoscopeCoefficient;
-            RefreshModelDependentUi();
+            SetReferencePlotLimits();
             UpdateReferencePlotHeader();
 
             if (!refreshNow || !hasDisplayData)
@@ -567,7 +536,11 @@ namespace Conoscope
             }
 
             RebuildCoordinateOverlay();
-            if (geometryChanged) ImageView.UpdateCircleFit(viewport.CircleBounds);
+            if (geometryChanged)
+            {
+                ImageView.UpdateCircleFit(viewport.CircleBounds);
+                FocusTools.RefreshSelection();
+            }
         }
 
         /// <summary>
@@ -608,10 +581,7 @@ namespace Conoscope
                 subscribedModelProfile.PropertyChanged -= CurrentModelProfile_PropertyChanged;
                 subscribedModelProfile = null;
             }
-            ImageView.FocusCircleCalculationRequested -= ImageView_FocusCircleCalculationRequested;
-            ImageView.FocusCircleEditRequested -= ImageView_FocusCircleEditRequested;
-            ImageView.FocusCirclesChanged -= ImageView_FocusCirclesChanged;
-            ImageView.FocusCircleSelectionChanged -= ImageView_FocusCircleSelectionChanged;
+            FocusTools.Dispose();
             ImageView.ScreenshotRequested -= ImageView_ScreenshotRequested;
             cieWindow?.Close();
             cieWindow = null;
@@ -720,6 +690,7 @@ namespace Conoscope
             ImageView.ReplaceDisplayedImage(renderResult.Bitmap);
             RebuildCoordinateOverlay();
             ImageView.UpdateCircleFit(viewport.CircleBounds, force: newCoordinates);
+            FocusTools.Refresh();
         }
 
         private void UpdateProjectionAvailability()
@@ -732,7 +703,6 @@ namespace Conoscope
             State.CoordinateSystem = ConoscopeCoordinateSystem.Polar;
             if (IsHorizontalVerticalReference) State.CoordinateAxis.ReferenceMode = ConoscopeCoordinateReferenceMode.AzimuthLine;
             SyncCoordinateSystemSelection();
-            UpdateFocusCircleModeState();
         }
 
         private void SyncCoordinateSystemSelection()
@@ -777,13 +747,6 @@ namespace Conoscope
             State.CoordinateSystem = requestedSystem;
             if (requestedSystem == ConoscopeCoordinateSystem.Polar && IsHorizontalVerticalReference)
                 State.CoordinateAxis.ReferenceMode = ConoscopeCoordinateReferenceMode.AzimuthLine;
-            isFocusCircleModeEnabled = false;
-            if (tglFocusCircleMode != null)
-            {
-                tglFocusCircleMode.IsChecked = false;
-            }
-
-            UpdateFocusCircleModeState();
             if (!document.HasDisplayData)
             {
                 return;
@@ -800,7 +763,6 @@ namespace Conoscope
                 State.CoordinateSystem = previousSystem;
                 State.CoordinateAxis.ReferenceMode = previousReferenceMode;
                 SyncCoordinateSystemSelection();
-                UpdateFocusCircleModeState();
                 try
                 {
                     RefreshDisplayedImage();
@@ -894,26 +856,6 @@ namespace Conoscope
                 document.HasDisplayData,
                 document.HasXyzData,
                 document.HasDisplayData && GetChannelNotReadyReason(ExportChannel.Contrast) == null);
-        }
-
-        private void UpdatePanModeState()
-        {
-            bool isFocusCircleInteractionEnabled = ImageView.InteractionMode != FocusCircleInteractionMode.Browse;
-            ImageView.SetPanModifier(isFocusCircleInteractionEnabled ? ModifierKeys.Control : ModifierKeys.None);
-            if (!isFocusCircleInteractionEnabled)
-            {
-                ImageView.ResetInteractionCursor();
-            }
-        }
-
-        private void btnCircleFit_Click(object sender, RoutedEventArgs e)
-        {
-            if (!viewport.HasImage)
-            {
-                MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            ImageView.UpdateCircleFit(viewport.CircleBounds, force: true);
         }
 
         internal void OpenCieForCurrentView()
@@ -1184,11 +1126,6 @@ namespace Conoscope
             return (positions, values);
         }
 
-        private void NotifyReferenceStateChanged()
-        {
-            SyncReferenceInteractionToggle();
-        }
-
         private void InitializeCoordinateAxis(Point center, int radius)
         {
             ConoscopeCoordinateAxisParam axisParam = State.CoordinateAxis;
@@ -1217,7 +1154,8 @@ namespace Conoscope
 
         private void CoordinateAxisParam_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            NotifyReferenceStateChanged();
+            if (e.PropertyName == nameof(ConoscopeCoordinateAxisParam.IsInteractionEnabled) && !State.CoordinateAxis.IsInteractionEnabled)
+                HideCoordinateDragOverlay();
 
             if (e.PropertyName == nameof(ConoscopeCoordinateAxisParam.ReferenceMode))
             {
@@ -1585,583 +1523,12 @@ namespace Conoscope
             }
         }
 
-        private bool isUpdatingFocusCircleToolSelection;
-        private bool isFocusCircleModeEnabled;
-        private FocusCircleInteractionMode selectedFocusCircleTool = FocusCircleInteractionMode.Select;
-        private int lastFocusPoiTemplateId = -1;
-        private bool isUpdatingFocusPoiTemplateSelection;
-
-        private void InitializeFocusPointTools()
-        {
-            SyncReferenceInteractionToggle();
-            SetFocusCircleToolSelection(FocusCircleInteractionMode.Select);
-            UpdateFocusCircleModeState();
-            LoadFocusPoiTemplates();
-            UpdateSelectedFocusPointInfo();
-        }
-
-        private void LoadFocusPoiTemplates(int preferredTemplateId = -1, bool applySelectedTemplate = true)
-        {
-            int templateId = preferredTemplateId > 0 ? preferredTemplateId : lastFocusPoiTemplateId;
-            SetFocusPoiTemplateControlsEnabled(false);
-
-            if (!FocusPoiTemplateRepository.IsAvailable || cbFocusPoiTemplate == null)
-            {
-                return;
-            }
-
-            ObservableCollection<TemplateModel<PoiParam>> templates = FocusPoiTemplateRepository.Load();
-
-            isUpdatingFocusPoiTemplateSelection = true;
-            try
-            {
-                cbFocusPoiTemplate.ItemsSource = templates;
-                int selectedIndex = 0;
-                if (templateId > 0)
-                {
-                    int matchedIndex = templates.Select((item, index) => new { item, index })
-                        .FirstOrDefault(item => item.item.Value.Id == templateId)?.index ?? -1;
-                    if (matchedIndex >= 0)
-                    {
-                        selectedIndex = matchedIndex;
-                    }
-                }
-
-                cbFocusPoiTemplate.SelectedIndex = selectedIndex;
-            }
-            finally
-            {
-                isUpdatingFocusPoiTemplateSelection = false;
-            }
-
-            SetFocusPoiTemplateControlsEnabled(true);
-            if (applySelectedTemplate && cbFocusPoiTemplate.SelectedValue is PoiParam poiParam && poiParam.Id != -1)
-            {
-                ApplyFocusPoiTemplate(poiParam);
-            }
-        }
-
-        private void SetFocusPoiTemplateControlsEnabled(bool isEnabled)
-        {
-            if (cbFocusPoiTemplate != null)
-            {
-                cbFocusPoiTemplate.IsEnabled = isEnabled;
-            }
-
-            if (btnSaveFocusPoiTemplate != null)
-            {
-                btnSaveFocusPoiTemplate.IsEnabled = isEnabled;
-            }
-
-            if (btnManageFocusPoiTemplate != null)
-            {
-                btnManageFocusPoiTemplate.IsEnabled = isEnabled;
-            }
-        }
-
-        private void cbFocusPoiTemplate_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (isUpdatingFocusPoiTemplateSelection || cbFocusPoiTemplate.SelectedValue is not PoiParam poiParam)
-            {
-                return;
-            }
-
-            if (poiParam.Id == -1)
-            {
-                lastFocusPoiTemplateId = -1;
-                ImageView.ClearFocusCircles();
-                UpdateFocusCircleToolbarState();
-                return;
-            }
-
-            lastFocusPoiTemplateId = poiParam.Id;
-            ApplyFocusPoiTemplate(poiParam);
-        }
-
-        private void btnSaveFocusPoiTemplate_Click(object sender, RoutedEventArgs e)
-        {
-            if (ImageView.FocusCircles.Count == 0)
-            {
-                MessageBox.Show(Properties.Resources.MsgDrawFocusPointsFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            if (!TryGetFocusPoiTemplateForSave(out PoiParam? poiParam) || poiParam == null || !SaveFocusPoiTemplate(poiParam))
-            {
-                return;
-            }
-
-            lastFocusPoiTemplateId = poiParam.Id;
-            LoadFocusPoiTemplates(poiParam.Id, applySelectedTemplate: false);
-            MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgFocusPoiTemplateSaved, poiParam.Name), Properties.Resources.TitleSuccess, MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-
-        private void btnManageFocusPoiTemplate_Click(object sender, RoutedEventArgs e)
-        {
-            int selectedIndex = cbFocusPoiTemplate.SelectedIndex > 0 ? cbFocusPoiTemplate.SelectedIndex - 1 : 0;
-            PoiTemplateManagerWindow templateEditorWindow = new(new TemplatePoi(), selectedIndex)
-            {
-                Owner = Window.GetWindow(this),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner
-            };
-            templateEditorWindow.ShowDialog();
-            LoadFocusPoiTemplates(lastFocusPoiTemplateId, applySelectedTemplate: false);
-        }
-
-        private bool TryGetFocusPoiTemplateForSave(out PoiParam? poiParam)
-        {
-            poiParam = null;
-            if (!FocusPoiTemplateRepository.IsAvailable)
-            {
-                MessageBox.Show(Properties.Resources.MsgFocusPoiTemplateSaveRequiresDatabase, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return false;
-            }
-
-            string templateName = string.Format(Properties.Resources.Conoscope_FocusPointTemplateName, DateTime.Now.ToString("yyyyMMddHHmmss"));
-            poiParam = FocusPoiTemplateRepository.GetOrCreate(cbFocusPoiTemplate.SelectedValue as PoiParam, templateName);
-            if (poiParam != null)
-            {
-                return true;
-            }
-
-            MessageBox.Show(Properties.Resources.MsgFocusPoiTemplateCreateFailed, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Warning);
-            return false;
-        }
-
-        private void ApplyFocusPoiTemplate(PoiParam poiParam)
-        {
-            if (poiParam.Id == -1)
-            {
-                return;
-            }
-
-            lastFocusPoiTemplateId = poiParam.Id;
-            FocusPoiTemplateRepository.LoadDetails(poiParam);
-            ImageView.ReplaceFocusCirclesFromPoiPoints(poiParam.PoiPoints);
-            UpdateFocusCircleToolbarState();
-        }
-
-        private bool SaveFocusPoiTemplate(PoiParam poiParam)
-        {
-            if (ImageView.Source is BitmapSource bmp)
-            {
-                poiParam.Width = bmp.PixelWidth;
-                poiParam.Height = bmp.PixelHeight;
-            }
-            else if (ImageView.Source != null)
-            {
-                poiParam.Width = (int)Math.Round(ImageView.Source.Width);
-                poiParam.Height = (int)Math.Round(ImageView.Source.Height);
-            }
-            poiParam.PoiPoints.Clear();
-            foreach (DVCircleText circle in ImageView.FocusCircles)
-            {
-                double radiusX = Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius);
-                double radiusY = Math.Max(circle.Attribute.RadiusY, ConoscopeImageHost.MinimumFocusCircleRadius);
-                poiParam.PoiPoints.Add(new PoiPoint
-                {
-                    Id = 0,
-                    Name = ResolveFocusCircleName(circle),
-                    PointType = PoiShape.Circle,
-                    PixX = circle.Attribute.Center.X,
-                    PixY = circle.Attribute.Center.Y,
-                    PixWidth = Math.Max(1, radiusX * 2),
-                    PixHeight = Math.Max(1, radiusY * 2)
-                });
-            }
-            try
-            {
-                if (!FocusPoiTemplateRepository.Save(poiParam))
-                {
-                    MessageBox.Show(Properties.Resources.MsgFocusPoiTemplateSaveFailedCheckLog, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                log.Error("保存 Conoscope 关注点 POI 模板失败", ex);
-                MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgFocusPoiTemplateSaveFailedDetail, ex.Message), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-                return false;
-            }
-
-            return true;
-        }
-
-        private void SyncReferenceInteractionToggle()
-        {
-            bool isInteractionEnabled = !isFocusCircleModeEnabled;
-            if (State.CoordinateAxis.IsInteractionEnabled != isInteractionEnabled)
-            {
-                State.CoordinateAxis.IsInteractionEnabled = isInteractionEnabled;
-            }
-
-            if (!isInteractionEnabled)
-            {
-                HideCoordinateDragOverlay();
-            }
-        }
-
-        private void tglFocusCircleMode_Checked(object sender, RoutedEventArgs e)
-        {
-            isFocusCircleModeEnabled = true;
-            UpdateFocusCircleModeState();
-        }
-
-        private void tglFocusCircleMode_Unchecked(object sender, RoutedEventArgs e)
-        {
-            isFocusCircleModeEnabled = false;
-            UpdateFocusCircleModeState();
-        }
-
-        private void UpdateFocusCircleModeState()
-        {
-            if (ImageView == null)
-            {
-                return;
-            }
-
-            bool supportsFocusCircles = State.CoordinateSystem == ConoscopeCoordinateSystem.Polar;
-            if (!supportsFocusCircles)
-            {
-                isFocusCircleModeEnabled = false;
-            }
-
-            SyncReferenceInteractionToggle();
-            ImageView.InteractionMode = supportsFocusCircles && isFocusCircleModeEnabled
-                ? selectedFocusCircleTool
-                : FocusCircleInteractionMode.Browse;
-            if (FocusToolbarPanel != null)
-            {
-                FocusToolbarPanel.IsEnabled = supportsFocusCircles;
-                FocusToolbarPanel.ToolTip = supportsFocusCircles ? null : Properties.Resources.TipHorizontalVerticalFocusPointsUnsupported;
-            }
-            UpdateFocusCircleToolbarState();
-            UpdatePanModeState();
-        }
-
-        private void UpdateFocusCircleToolbarState()
-        {
-            bool supportsFocusCircles = State.CoordinateSystem == ConoscopeCoordinateSystem.Polar;
-            if (tglFocusCircleDrawTool != null)
-            {
-                tglFocusCircleDrawTool.IsEnabled = supportsFocusCircles && isFocusCircleModeEnabled;
-            }
-
-            if (tglFocusCircleSelectTool != null)
-            {
-                tglFocusCircleSelectTool.IsEnabled = supportsFocusCircles && isFocusCircleModeEnabled;
-            }
-
-            if (tglFocusCircleEraseTool != null)
-            {
-                tglFocusCircleEraseTool.IsEnabled = supportsFocusCircles && isFocusCircleModeEnabled;
-            }
-
-            bool hasFocusCircles = ImageView.FocusCircles.Count > 0;
-            // Imported POI may draw an ellipse. The established ROI uses the horizontal radius.
-            if (tbCircleSamplingNotice != null)
-                tbCircleSamplingNotice.Visibility = ImageView.FocusCircles.Any(circle =>
-                    circle.Attribute.RadiusY > 0 && Math.Abs(circle.Attribute.RadiusY - circle.Attribute.Radius) > 1e-6)
-                    ? Visibility.Visible : Visibility.Collapsed;
-
-            if (btnCalculateFocusCircles != null)
-            {
-                btnCalculateFocusCircles.IsEnabled = hasFocusCircles;
-            }
-
-            if (btnClearFocusCircles != null)
-            {
-                btnClearFocusCircles.IsEnabled = hasFocusCircles;
-            }
-        }
-
-        private void SetFocusCircleToolSelection(FocusCircleInteractionMode toolKind)
-        {
-            if (isUpdatingFocusCircleToolSelection)
-            {
-                return;
-            }
-
-            selectedFocusCircleTool = toolKind == FocusCircleInteractionMode.Browse
-                ? FocusCircleInteractionMode.Select
-                : toolKind;
-            isUpdatingFocusCircleToolSelection = true;
-            try
-            {
-                if (tglFocusCircleDrawTool != null)
-                {
-                    tglFocusCircleDrawTool.IsChecked = selectedFocusCircleTool == FocusCircleInteractionMode.Draw;
-                }
-
-                if (tglFocusCircleSelectTool != null)
-                {
-                    tglFocusCircleSelectTool.IsChecked = selectedFocusCircleTool == FocusCircleInteractionMode.Select;
-                }
-
-                if (tglFocusCircleEraseTool != null)
-                {
-                    tglFocusCircleEraseTool.IsChecked = selectedFocusCircleTool == FocusCircleInteractionMode.Erase;
-                }
-            }
-            finally
-            {
-                isUpdatingFocusCircleToolSelection = false;
-            }
-        }
-
-        private void tglFocusCircleDrawTool_Checked(object sender, RoutedEventArgs e)
-        {
-            if (isUpdatingFocusCircleToolSelection)
-            {
-                return;
-            }
-
-            SetFocusCircleToolSelection(FocusCircleInteractionMode.Draw);
-            UpdateFocusCircleModeState();
-        }
-
-        private void tglFocusCircleDrawTool_Unchecked(object sender, RoutedEventArgs e)
-        {
-            if (isUpdatingFocusCircleToolSelection)
-            {
-                return;
-            }
-
-            if (selectedFocusCircleTool == FocusCircleInteractionMode.Draw)
-            {
-                SetFocusCircleToolSelection(FocusCircleInteractionMode.Select);
-            }
-
-            UpdateFocusCircleModeState();
-        }
-
-        private void tglFocusCircleSelectTool_Checked(object sender, RoutedEventArgs e)
-        {
-            if (isUpdatingFocusCircleToolSelection)
-            {
-                return;
-            }
-
-            SetFocusCircleToolSelection(FocusCircleInteractionMode.Select);
-            UpdateFocusCircleModeState();
-        }
-
-        private void tglFocusCircleSelectTool_Unchecked(object sender, RoutedEventArgs e)
-        {
-            if (isUpdatingFocusCircleToolSelection)
-            {
-                return;
-            }
-
-            UpdateFocusCircleModeState();
-        }
-
-        private void tglFocusCircleEraseTool_Checked(object sender, RoutedEventArgs e)
-        {
-            if (isUpdatingFocusCircleToolSelection)
-            {
-                return;
-            }
-
-            SetFocusCircleToolSelection(FocusCircleInteractionMode.Erase);
-            UpdateFocusCircleModeState();
-        }
-
-        private void tglFocusCircleEraseTool_Unchecked(object sender, RoutedEventArgs e)
-        {
-            if (isUpdatingFocusCircleToolSelection)
-            {
-                return;
-            }
-
-            if (selectedFocusCircleTool == FocusCircleInteractionMode.Erase)
-            {
-                SetFocusCircleToolSelection(FocusCircleInteractionMode.Select);
-            }
-
-            UpdateFocusCircleModeState();
-        }
-
-        private void btnCalculateFocusCircles_Click(object sender, RoutedEventArgs e)
-        {
-            CalculateFocusPoints(ImageView.FocusCircles);
-            UpdateFocusCircleToolbarState();
-        }
-
-        private void btnClearFocusCircles_Click(object sender, RoutedEventArgs e)
-        {
-            ImageView.ClearFocusCircles();
-            UpdateFocusCircleToolbarState();
-        }
-
-        private void ImageView_FocusCircleCalculationRequested(object? sender, ConoscopeFocusCircleCalculationRequestedEventArgs e)
-        {
-            CalculateFocusPoints(e.Circles);
-        }
-
-        private void ImageView_FocusCircleEditRequested(object? sender, ConoscopeFocusCircleEditRequestedEventArgs e)
-        {
-            OpenFocusPointPolarEditor(e.Circle);
-        }
-
-        private void OpenFocusPointPolarEditor(DVCircleText circle)
-        {
-            FocusPointPolarEditModel editModel = new(
-                circle,
-                viewport.Center,
-                viewport.Radius,
-                viewport.PixelsPerDegree,
-                viewport.Source.MaxAngle);
-
-            PropertyEditorWindow editorWindow = new(editModel)
-            {
-                Owner = Window.GetWindow(this),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Title = Properties.Resources.TitleFocusPointPolarEditor
-            };
-            editorWindow.Submitted += (_, _) =>
-            {
-                editModel.ApplyTo(circle);
-                ImageView.ConstrainFocusCircleToBoundary(circle);
-                ImageView.RefreshFocusCircleSelection();
-                UpdateSelectedFocusPointInfo();
-            };
-            editorWindow.ShowDialog();
-        }
-
-        private void UpdateSelectedFocusPointInfo()
-        {
-            if (tbSelectedFocusPointInfo == null || sepSelectedFocusPointInfo == null || ImageView == null)
-            {
-                return;
-            }
-
-            DVCircleText? circle = isFocusCircleModeEnabled ? null : ImageView.SelectedFocusCircle;
-            if (circle == null)
-            {
-                tbSelectedFocusPointInfo.Text = string.Empty;
-                tbSelectedFocusPointInfo.ToolTip = Properties.Resources.TipSelectedFocusPoint;
-                tbSelectedFocusPointInfo.Visibility = Visibility.Collapsed;
-                sepSelectedFocusPointInfo.Visibility = Visibility.Collapsed;
-                return;
-            }
-
-            string text = BuildSelectedFocusPointInfo(circle, includeMeasurement: true);
-            tbSelectedFocusPointInfo.Text = text;
-            tbSelectedFocusPointInfo.ToolTip = text;
-            tbSelectedFocusPointInfo.Visibility = Visibility.Visible;
-            sepSelectedFocusPointInfo.Visibility = Visibility.Visible;
-        }
-
         private FocusPointSampler CreateFocusPointSampler() => new(
             FileName, XMat, YMat, ZMat, viewport.Width, viewport.Height,
             viewport.Center, viewport.Radius, viewport.PixelsPerDegree, viewport.Source.MaxAngle);
 
-        private static FocusPointRegion ToFocusRegion(DVCircleText circle) => new(
-            ResolveFocusCircleName(circle), circle.Attribute.Center, Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius));
-
-        private string BuildSelectedFocusPointInfo(DVCircleText circle, bool includeMeasurement)
-        {
-            var sampler = CreateFocusPointSampler();
-            var region = ToFocusRegion(circle);
-            var angles = sampler.GetAngles(region);
-            string info = string.Format(Properties.Resources.Conoscope_FocusPointInfo, region.Name, angles.Azimuth, angles.Polar, region.RadiusPixels, angles.Radius);
-            if (includeMeasurement && sampler.TryAverage(region, out var average, out int sampleCount))
-                info += $"  N {sampleCount}  Y {average.Y:F3}";
-
-            return info;
-        }
-
         public bool TryGetFocusPointMeasurementCapture(string slotName, out MeasurementCapture capture, out string? errorMessage)
-            => CreateFocusPointSampler().TryCapture(slotName, ImageView.FocusCircles.Select(ToFocusRegion), out capture, out errorMessage);
-
-        private void CalculateFocusPoints(IReadOnlyList<DVCircleText> circles)
-        {
-            var sampler = CreateFocusPointSampler();
-            if (!sampler.IsReady)
-            {
-                MessageBox.Show(Properties.Resources.MsgFocusPointNotReady, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            if (circles.Count == 0)
-            {
-                MessageBox.Show(Properties.Resources.MsgDrawFocusPointsFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            ObservableCollection<PoiResultCIExyuvData> results = new();
-            List<string> failedCircles = new();
-
-            foreach (DVCircleText circle in circles.Where(static item => item != null).Distinct())
-            {
-                if (!sampler.TryMeasure(ToFocusRegion(circle), out var point, out int sampleCount, out string? errorMessage))
-                {
-                    if (!string.IsNullOrWhiteSpace(errorMessage)) failedCircles.Add(errorMessage);
-                    continue;
-                }
-
-                PoiResultCIExyuvData result = CreateFocusPointResult(circle, point);
-                results.Add(result);
-                string yuv = CompositeFormatCache.Format(Properties.Resources.FocusPointYUV, result.Y.ToString("F3"), result.u.ToString("F4"), result.v.ToString("F4"));
-                circle.Attribute.Msg = $"{yuv}  R:{point.RadiusDegrees:F2}°  N:{sampleCount}";
-            }
-
-            if (results.Count == 0)
-            {
-                string message = failedCircles.Count > 0 ? string.Join(Environment.NewLine, failedCircles) : Properties.Resources.MsgNoFocusPointPixelsCalc;
-                MessageBox.Show(message, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            WindowCVCIE cieResultWindow = new(results)
-            {
-                Owner = Window.GetWindow(this)
-            };
-            cieResultWindow.Show();
-            cieResultWindow.Activate();
-
-            if (failedCircles.Count > 0)
-            {
-                MessageBox.Show(string.Join(Environment.NewLine, failedCircles), Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-
-            UpdateFocusCircleToolbarState();
-            UpdateSelectedFocusPointInfo();
-        }
-
-        private static PoiResultCIExyuvData CreateFocusPointResult(DVCircleText circle, MeasurementPoint point)
-        {
-            ImageMeasurement measurement = point.Measurement;
-            ConoscopeChromaticity chromaticity = measurement.Chromaticity;
-            double dominantWave = ColorimetryHelper.CalculateDominantWavelength(chromaticity.x, chromaticity.y);
-            return new PoiResultCIExyuvData
-            {
-                Point = new PoiPoint
-                {
-                    Name = point.Name,
-                    PixelX = (int)Math.Round(circle.Attribute.Center.X),
-                    PixelY = (int)Math.Round(circle.Attribute.Center.Y),
-                    PointType = PoiShape.Circle,
-                    Width = (int)Math.Round(circle.Attribute.Radius * 2),
-                    Height = (int)Math.Round(circle.Attribute.RadiusY * 2)
-                },
-                X = measurement.X,
-                Y = measurement.Y,
-                Z = measurement.Z,
-                x = chromaticity.x,
-                y = chromaticity.y,
-                u = chromaticity.u,
-                v = chromaticity.v,
-                CCT = chromaticity.Cct,
-                Wave = double.IsFinite(dominantWave) && dominantWave >= 0 ? dominantWave : 0
-            };
-        }
-
-        private static string ResolveFocusCircleName(DVCircleText circle)
-        {
-            return FocusPointMeasurementService.ResolveFocusCircleName(circle.Attribute.Text, circle.Attribute.Id);
-        }
+            => focusPoints.TryCapture(slotName, out capture, out errorMessage);
 
         public sealed class FocusPointPolarEditModel : ViewModelBase
         {
@@ -2190,7 +1557,7 @@ namespace Conoscope
                 this.pixelsPerDegree = Math.Max(0, pixelsPerDegree);
                 this.maxAngle = Math.Max(0, maxAngle);
 
-                name = ResolveFocusCircleName(circle);
+                name = ConoscopeFocusPoints.ResolveFocusCircleName(circle);
                 Point center = circle.Attribute.Center;
                 azimuthDegrees = FocusPointMeasurementService.GetFullAzimuthAngle(center, imageCenter);
                 polarDegrees = FocusPointMeasurementService.GetPolarRadiusAngle(center, imageCenter, this.imageRadius, this.maxAngle);
@@ -2448,7 +1815,6 @@ namespace Conoscope
             axisParam.ReferenceMode = mode;
             if (coordinateAxisController == null)
             {
-                NotifyReferenceStateChanged();
                 ApplyCoordinateAxisReference();
             }
         }
@@ -2486,7 +1852,6 @@ namespace Conoscope
 
             if (coordinateAxisController == null)
             {
-                NotifyReferenceStateChanged();
                 ApplyCoordinateAxisReference();
             }
         }

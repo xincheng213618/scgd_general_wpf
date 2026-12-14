@@ -55,7 +55,7 @@ public sealed class ConoscopeExportGeometryTests
             var zoom = view.ImageView.Viewport;
             Assert.True(zoom.ActualHeight > 0);
             Assert.Equal(Math.Min(zoom.ActualWidth, zoom.ActualHeight) / 240, zoom.ContentMatrix.M11, 8);
-            void Fit() => view.btnCircleFit.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+            void Fit() => view.FocusTools.btnCircleFit.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
             if (waitForLayout) zoom.InvalidateArrange();
             Fit();
             var fitted = zoom.ContentMatrix;
@@ -70,6 +70,8 @@ public sealed class ConoscopeExportGeometryTests
             Assert.Equal(manual, zoom.ContentMatrix);
             view.cbImageCoordinateSystem.SelectedIndex = 1;
             Layout();
+            Assert.True(view.FocusTools.btnCircleFit.IsEnabled);
+            Assert.False(view.FocusTools.tglFocusCircleMode.IsEnabled);
             Assert.NotEqual(manual, zoom.ContentMatrix);
             Assert.Equal(fitted.M11, zoom.ContentMatrix.M11, 8);
             zoom.Pan(new System.Windows.Vector(-1, 3));
@@ -125,12 +127,12 @@ public sealed class ConoscopeExportGeometryTests
             view.RefreshRenderingFromConfig();
             var host = view.ImageView;
             host.ReplaceFocusCirclesFromPoiPoints([new PoiPoint(1, 1, "P", PoiShape.Circle, 120, 120, 20, 10)]);
-            Assert.Equal(System.Windows.Visibility.Visible, view.tbCircleSamplingNotice.Visibility);
+            Assert.Equal(System.Windows.Visibility.Visible, view.FocusTools.tbCircleSamplingNotice.Visibility);
             Assert.True(view.TryGetFocusPointMeasurementCapture("W", out var capture, out var error), error);
             // The bright pixel 8 px below center is outside the drawn ellipse but in the R=10 sampling disc.
             Assert.True(Assert.Single(capture.Points).Measurement.Y > 1);
             host.ReplaceFocusCirclesFromPoiPoints([new PoiPoint(1, 1, "P", PoiShape.Circle, 120, 120, 20, 20)]);
-            Assert.Equal(System.Windows.Visibility.Collapsed, view.tbCircleSamplingNotice.Visibility);
+            Assert.Equal(System.Windows.Visibility.Collapsed, view.FocusTools.tbCircleSamplingNotice.Visibility);
         });
     }
 

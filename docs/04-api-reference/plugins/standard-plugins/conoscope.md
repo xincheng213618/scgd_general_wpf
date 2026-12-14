@@ -100,9 +100,9 @@ CVRAW 通过 Engine 的 `CalibratedRawFileReader` 读取原始像素，以文件
 
 `ConoscopeChannels` 在单次操作内借用数据，统一校验显示、曲线和导出。Y 只需亮度，Contrast 还需同尺寸参考 Y，X/Z/CIE 和色差需完整 XYZ，色差还需有效参考点或同尺寸 U/V。不得用 Y 替代衍生结果。方位和极角导出沿用显示通道。高级导出按界面顺序取勾选通道，选完路径复核。
 
-`ConoscopeImageHost` 管理绘图与缩放。首次显示和切投影时适应视场，手动平移或缩放后换通道保留位置。`FocusCircleEditor` 按 `FocusCircleInteractionMode` 处理绘制、选择、擦除、菜单和边界。选择时按 Ctrl 拖动平移，浏览时直接拖动。
+`ConoscopeImageHost` 首显和切投影时适应视场，换通道保留缩放和平移。`ConoscopeFocusToolbar` 在各投影都能适应视场，仅 Polar 可编辑关注点。编辑时按 Ctrl 拖动平移，浏览时直接拖动。`FocusCircleEditor` 管绘图与边界。
 
-- 换文档用 `ResetDocument` 清除关注点和编辑状态。换通道或伪彩用 `ReplaceDisplayedImage` 保留关注点与交互模式。
+- `ResetDocument` 清空关注点、工具和模板选择。`ReplaceDisplayedImage` 换通道或伪彩时保留这些状态。
 - Host 幂等释放绘图、鼠标资源并退订。Window 退订配置、参考、服务、主题事件并释放所有 View。
 - 缩放、鼠标捕获和绘图留在 WPF。按状态归属提取组件，避免用 partial 共享可变字段。
 
