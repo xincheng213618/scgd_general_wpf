@@ -8,6 +8,32 @@ namespace Spectrum.Tests;
 [Collection("LocalSpectrumDriver")]
 public sealed class PluginShutterDirectionTests
 {
+    [Fact]
+    public async Task ManualOpticalCommandsAndMeasurementsCannotInterleave()
+    {
+        using var shutter = new RecordingShutter();
+        var manager = new SpectrometerManager { ShutterController = shutter };
+        int moved = 0;
+        Task<bool> Move() => Task.FromResult(++moved == 1);
+        await manager.RunExclusiveAsync(async _ =>
+        {
+            Assert.False(await manager.TryRunOpticalControlAsync(Move));
+            Assert.Equal(0, moved);
+            Assert.False(shutter.TransmitLightCommand.CanExecute(null));
+            shutter.TransmitLightCommand.Execute(null);
+            Assert.Empty(shutter.Commands);
+            return true;
+        });
+        Assert.True(await manager.TryRunOpticalControlAsync(async () =>
+        {
+            var attempt = await manager.TryRunExclusiveAsync<bool>(_ => throw new InvalidOperationException());
+            Assert.False(attempt.Entered);
+            return await Move();
+        }));
+        Assert.Equal(1, moved);
+        Assert.False(manager.IsDeviceBusy);
+    }
+
     [Theory]
     [InlineData("a", "b", true)]
     [InlineData("a", "b", false)]

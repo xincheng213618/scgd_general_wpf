@@ -22,13 +22,26 @@ namespace Spectrum.Configs
         public float CurrentMA { get; }
     }
 
+    internal sealed record SmuMeasurementPoint(bool IsChannelA, bool IsSourceV, double MeasureVal, double LimitVal)
+    {
+        internal int Generation { get; init; }
+    }
+
     public class SmuController : ViewModelBase
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(SmuController));
 
         private readonly SemaphoreSlim operationGate = new(1, 1);
         private bool _isBusy;
-        private int _deviceId = -1;
+        private volatile int _deviceId = -1;
+        private int outputGeneration;
+
+        internal SmuMeasurementPoint? GetMeasurementPoint()
+        {
+            int generation = Volatile.Read(ref outputGeneration);
+            if (!IsOpen) return null;
+            return DisplayConfig.GetMeasurementPoint() with { Generation = generation };
+        }
 
         public SmuConfig Config => SmuConfig.Instance;
 
@@ -227,26 +240,26 @@ namespace Spectrum.Configs
             if (result != 1) throw new InvalidOperationException(BuildPassSxError(operation, result));
         }
 
-        private bool ApplyDisplaySettingsCore()
+        private bool ApplyDisplaySettingsCore(SmuMeasurementPoint point)
         {
             if (!IsOpen) return false;
 
-            int setSrcAorBCode = PassSx.SetSrcAorB(_deviceId, DisplayConfig.IsChannelA);
+            int setSrcAorBCode = PassSx.SetSrcAorB(_deviceId, point.IsChannelA);
             if (setSrcAorBCode != 1)
             {
-                log.Warn(BuildPassSxError("选择源表通道", setSrcAorBCode, $"IsChannelA={DisplayConfig.IsChannelA}"));
+                log.Warn(BuildPassSxError("选择源表通道", setSrcAorBCode, $"IsChannelA={point.IsChannelA}"));
                 return false;
             }
 
-            int setSourceVCode = PassSx.SetSourceV(_deviceId, DisplayConfig.IsSourceV);
+            int setSourceVCode = PassSx.SetSourceV(_deviceId, point.IsSourceV);
             if (setSourceVCode != 1)
             {
-                log.Warn(BuildPassSxError("SMU SetSourceV", setSourceVCode, $"IsSourceV={DisplayConfig.IsSourceV}"));
+                log.Warn(BuildPassSxError("SMU SetSourceV", setSourceVCode, $"IsSourceV={point.IsSourceV}"));
                 return false;
             }
             else if (log.IsDebugEnabled)
             {
-                log.Debug($"SMU SetSourceV ok: DevID={_deviceId}, Ret={setSourceVCode}, IsSourceV={DisplayConfig.IsSourceV}");
+                log.Debug($"SMU SetSourceV ok: DevID={_deviceId}, Ret={setSourceVCode}, IsSourceV={point.IsSourceV}");
             }
 
             return true;
@@ -278,6 +291,7 @@ namespace Spectrum.Configs
             int devId = OpenLocalDevice(isNet, address, type, isNet ? 9600 : baudRate);
             if (devId < 0) throw new InvalidOperationException(BuildPassSxError("连接源表", devId));
 
+            Interlocked.Increment(ref outputGeneration);
             _deviceId = devId;
             try
             {
@@ -323,22 +337,22 @@ namespace Spectrum.Configs
             }
         }
 
-        private SmuMeasurementSnapshot? CaptureMeasurementCore()
+        private SmuMeasurementSnapshot? CaptureMeasurementCore(SmuMeasurementPoint? point)
         {
-            if (_deviceId < 0)
+            if (point == null || point != GetMeasurementPoint())
             {
                 return null;
             }
 
-            bool sourceVoltage = DisplayConfig.IsSourceV;
-            double source = DisplayConfig.MeasureVal;
-            double limit = DisplayConfig.LimitVal;
+            bool sourceVoltage = point.IsSourceV;
+            double source = point.MeasureVal;
+            double limit = point.LimitVal;
             try { SmuConfig.ValidatePoint(Config.DevType, sourceVoltage, source, limit); }
             catch (ArgumentException ex) { LastErrorMessage = ex.Message; return null; }
 
-            if (!ApplyDisplaySettingsCore())
+            if (!ApplyDisplaySettingsCore(point))
             {
-                log.Warn($"SMU apply display settings before measure failed: DevID={_deviceId}, IsSourceV={DisplayConfig.IsSourceV}, IsChannelA={DisplayConfig.IsChannelA}");
+                log.Warn($"SMU apply display settings before measure failed: DevID={_deviceId}, IsSourceV={point.IsSourceV}, IsChannelA={point.IsChannelA}");
                 return null;
             }
 
@@ -346,7 +360,7 @@ namespace Spectrum.Configs
             double convertedLimit = sourceVoltage ? limit / 1000.0 : limit;
             if (log.IsDebugEnabled)
             {
-                log.Debug($"SMU StepMeasureData request: DevID={_deviceId}, IsSourceV={DisplayConfig.IsSourceV}, IsChannelA={DisplayConfig.IsChannelA}, Measure={DisplayConfig.MeasureVal}, Limit={DisplayConfig.LimitVal}, ConvertedMeasure={convertedMeasure}, ConvertedLimit={convertedLimit}");
+                log.Debug($"SMU StepMeasureData request: DevID={_deviceId}, IsSourceV={point.IsSourceV}, IsChannelA={point.IsChannelA}, Measure={point.MeasureVal}, Limit={point.LimitVal}, ConvertedMeasure={convertedMeasure}, ConvertedLimit={convertedLimit}");
             }
 
             double rstV = 0;
@@ -354,7 +368,7 @@ namespace Spectrum.Configs
             int measureDataCode = PassSx.StepMeasureData(_deviceId, convertedMeasure, convertedLimit, ref rstV, ref rstI);
             if (measureDataCode != 1)
             {
-                log.Warn(BuildPassSxError("源表 StepMeasureData 失败", measureDataCode, $"IsSourceV={DisplayConfig.IsSourceV}, IsChannelA={DisplayConfig.IsChannelA}, Measure={DisplayConfig.MeasureVal}, Limit={DisplayConfig.LimitVal}, ConvertedMeasure={convertedMeasure}, ConvertedLimit={convertedLimit}"));
+                log.Warn(BuildPassSxError("源表 StepMeasureData 失败", measureDataCode, $"IsSourceV={point.IsSourceV}, IsChannelA={point.IsChannelA}, Measure={point.MeasureVal}, Limit={point.LimitVal}, ConvertedMeasure={convertedMeasure}, ConvertedLimit={convertedLimit}"));
                 return null;
             }
 
@@ -535,7 +549,7 @@ namespace Spectrum.Configs
             if (!TryBeginOperation()) return null;
             try
             {
-                return CaptureMeasurementCore();
+                return CaptureMeasurementCore(GetMeasurementPoint());
             }
             finally
             {
@@ -546,15 +560,21 @@ namespace Spectrum.Configs
         /// <summary>
         /// Attempts an immediate asynchronous capture without racing SMU open, close, or UI measurement.
         /// </summary>
-        public async Task<(bool Entered, SmuMeasurementSnapshot? Snapshot)> TryCaptureMeasurementSnapshotAsync(
-            CancellationToken cancellationToken = default)
+        public Task<(bool Entered, SmuMeasurementSnapshot? Snapshot)> TryCaptureMeasurementSnapshotAsync(
+            CancellationToken cancellationToken = default) =>
+            TryCaptureAsync(GetMeasurementPoint(), false, cancellationToken);
+
+        internal async Task<(bool Entered, SmuMeasurementSnapshot? Snapshot)> TryCaptureAsync(
+            SmuMeasurementPoint? point, bool applyReading, CancellationToken cancellationToken)
         {
             if (!await TryBeginOperationAsync(cancellationToken))
                 return (false, null);
 
             try
             {
-                SmuMeasurementSnapshot? snapshot = await Task.Run(CaptureMeasurementCore, CancellationToken.None);
+                // The user may have changed channels, reconnected or explicitly turned off output during light capture.
+                SmuMeasurementSnapshot? snapshot = await Task.Run(() => CaptureMeasurementCore(point), CancellationToken.None);
+                if (applyReading && snapshot is { } actual) DisplayConfig.ApplyReading(point!.IsChannelA, actual);
                 return (true, snapshot);
             }
             finally
@@ -563,11 +583,8 @@ namespace Spectrum.Configs
             }
         }
 
-        public void ApplyMeasurement(SmuMeasurementSnapshot snapshot)
-        {
-            DisplayConfig.V = snapshot.Voltage;
-            DisplayConfig.I = snapshot.CurrentMA;
-        }
+        public void ApplyMeasurement(SmuMeasurementSnapshot snapshot) =>
+            DisplayConfig.ApplyReading(DisplayConfig.IsChannelA, snapshot);
 
         public async Task<bool> MeasureAndApplyAsync()
         {
@@ -579,7 +596,8 @@ namespace Spectrum.Configs
 
                 StatusText = SpectrumResources.MeasuringAndReading;
                 LastErrorMessage = string.Empty;
-                SmuMeasurementSnapshot? snapshot = await Task.Run(CaptureMeasurementCore);
+                var point = GetMeasurementPoint();
+                SmuMeasurementSnapshot? snapshot = await Task.Run(() => CaptureMeasurementCore(point));
                 if (snapshot is null)
                 {
                     if (LastErrorMessage.Length == 0) LastErrorMessage = SpectrumResources.SourceMeterReadFailed;
@@ -587,7 +605,7 @@ namespace Spectrum.Configs
                     return false;
                 }
 
-                ApplyMeasurement(snapshot.Value);
+                DisplayConfig.ApplyReading(point!.IsChannelA, snapshot.Value);
                 LastErrorMessage = string.Empty;
                 StatusText = string.Format(SpectrumResources.ReadCompletedAt, DateTime.Now.ToString("HH:mm:ss"));
                 log.Info($"SMU MeasureData: V={V}, I={I} mA");
@@ -608,7 +626,8 @@ namespace Spectrum.Configs
                 if (!IsOpen) return false;
 
                 LastErrorMessage = string.Empty;
-                SmuMeasurementSnapshot? snapshot = CaptureMeasurementCore();
+                var point = GetMeasurementPoint();
+                SmuMeasurementSnapshot? snapshot = CaptureMeasurementCore(point);
                 if (snapshot is null)
                 {
                     if (LastErrorMessage.Length == 0) LastErrorMessage = SpectrumResources.SourceMeterReadFailed;
@@ -616,7 +635,7 @@ namespace Spectrum.Configs
                     return false;
                 }
 
-                ApplyMeasurement(snapshot.Value);
+                DisplayConfig.ApplyReading(point!.IsChannelA, snapshot.Value);
                 LastErrorMessage = string.Empty;
                 StatusText = string.Format(SpectrumResources.ReadCompletedAt, DateTime.Now.ToString("HH:mm:ss"));
                 log.Info($"SMU MeasureData: V={V}, I={I} mA");
@@ -638,6 +657,7 @@ namespace Spectrum.Configs
             {
                 if (!IsOpen) return false;
 
+                Interlocked.Increment(ref outputGeneration);
                 int closeOutputCode = PassSx.SetSrcAorB(_deviceId, DisplayConfig.IsChannelA);
                 if (closeOutputCode == 1) closeOutputCode = PassSx.CloseOutput(_deviceId);
                 if (closeOutputCode != 1)

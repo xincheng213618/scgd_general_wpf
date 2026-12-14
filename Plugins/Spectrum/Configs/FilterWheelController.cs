@@ -77,45 +77,37 @@ namespace Spectrum.Configs
         /// </summary>
         public event Action<int>? PositionChanged;
 
+        internal SpectrometerManager? Device { get; set; }
+        private Task<bool> RunManualAsync(Func<Task<bool>> operation) =>
+            Device?.TryRunOpticalControlAsync(operation) ?? operation();
+
         public FilterWheelController()
         {
             ConnectCommand = new TimedButtonCommand(
-                async _ => await ConnectAsync(),
-                _ => !IsConnected && !IsBusy,
+                _ => RunManualAsync(ConnectAsync),
+                _ => !IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "filter-wheel-connect");
 
             DisconnectCommand = new TimedButtonCommand(
-                async _ => await DisconnectAsync(),
-                _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
+                _ => RunManualAsync(DisconnectAsync),
+                _ => IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "filter-wheel-disconnect");
 
             QueryPositionCommand = new TimedButtonCommand(
-                async _ => await QueryPositionAsync() >= 0,
-                _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
+                _ => RunManualAsync(async () => await QueryPositionAsync() >= 0),
+                _ => IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "filter-wheel-query");
 
             SetPositionCommand = new TimedButtonCommand(
-                async p =>
-                {
-                    if (p is int pos)
-                    {
-                        return await SetPositionAsync(pos);
-                    }
-
-                    if (p is string s && int.TryParse(s, out int parsed))
-                    {
-                        return await SetPositionAsync(parsed);
-                    }
-
-                    return false;
-                },
-                _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
+                p => RunManualAsync(() =>
+                    int.TryParse(p?.ToString(), out int position) ? SetPositionAsync(position) : Task.FromResult(false)),
+                _ => IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "filter-wheel-set-position");

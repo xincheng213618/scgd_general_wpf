@@ -4,6 +4,29 @@ namespace Spectrum.Tests;
 
 public sealed class SmuDisplayConfigTests
 {
+    [Fact]
+    public void ReadingBelongsToTheCapturedChannelAndDoesNotReplaceEditedInputs()
+    {
+        var display = new SmuDisplayConfig { IsChannelA = true, MeasureVal = 2.5, LimitVal = 30 };
+        var point = display.GetMeasurementPoint();
+        display.IsChannelA = false;
+        Assert.NotEqual(point, display.GetMeasurementPoint());
+        display.ApplyReading(point.IsChannelA, new(3.4f, 12));
+        Assert.Equal(12, display.AI);
+        Assert.Null(display.BV);
+        Assert.Null(display.I);
+
+        var config = new MainWindowConfig { EqeEnabled = true };
+        config.ApplySmuReading(config.Electrical, new(3.4f, 12));
+        Assert.Equal(12, config.EqeCurrentMA);
+        var requested = config.Electrical;
+        config.EqeCurrentMA = 28;
+        config.ApplySmuReading(requested, new(6, 20));
+        Assert.Equal(28, config.EqeCurrentMA);
+        Assert.Equal(3.4f, config.EqeVoltage);
+    }
+
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

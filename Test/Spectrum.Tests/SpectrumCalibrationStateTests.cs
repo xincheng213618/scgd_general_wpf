@@ -318,7 +318,7 @@ public sealed class SpectrumCalibrationStateTests
         LoadTestCalibration(manager, files);
         Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
 
-        var result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+        var result = await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None);
 
         Assert.False(result.ColorParam.HasValue);
         Assert.Equal(string.Format(CultureInfo.CurrentCulture, Properties.Resources.AdaptiveAutoDarkTimeOutOfRange, 200), result.ErrorMessage);
@@ -397,7 +397,7 @@ public sealed class SpectrumCalibrationStateTests
         ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
         try
         {
-            Assert.True((await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None)).ColorParam.HasValue);
+            Assert.True((await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None)).ColorParam.HasValue);
             Assert.Equal(2, manager.DarkSamples.SampleCount);
             Assert.Equal(new[] { 100f, 120f }, manager.DarkSamples.Values[..2]);
 
@@ -405,7 +405,7 @@ public sealed class SpectrumCalibrationStateTests
             controller.OnTransmit = null;
             controller.RestoreConfirmed = true;
             Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
-            Assert.True((await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None)).ColorParam.HasValue);
+            Assert.True((await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None)).ColorParam.HasValue);
             Assert.Equal(new[] { 1_100f, 1_120f }, manager.DarkSamples.Values[..2]);
 
             // Model a lost native handle so disconnect can reset the manager without calling hardware.
@@ -414,12 +414,12 @@ public sealed class SpectrumCalibrationStateTests
             Assert.Equal(0, manager.DarkSamples.SampleCount);
             ConnectTestManager(manager, "SPECTRUM-OTHER", restoreAdaptiveDark: true);
             LoadTestCalibration(manager, files);
-            var result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+            var result = await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None);
             Assert.False(result.ColorParam.HasValue);
             Assert.Equal(Properties.Resources.PleaseRunAdaptiveAutoDarkFirst, result.ErrorMessage);
 
             ConnectTestManager(manager, restoreAdaptiveDark: true);
-            result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+            result = await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None);
             Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
             Assert.Equal(new[] { 1_100f, 1_120f }, manager.DarkSamples.Values[..2]);
         }
@@ -475,7 +475,7 @@ public sealed class SpectrumCalibrationStateTests
         ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
         try
         {
-            var result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+            var result = await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None);
             Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
         }
         finally
@@ -566,7 +566,7 @@ public sealed class SpectrumCalibrationStateTests
         SpectrometerManager.MeasurementCapture result;
         try
         {
-            result = await manager.CaptureMeasurementCoreAsync(profile, CancellationToken.None);
+            result = await manager.CaptureMeasurementCoreAsync(new(manager), profile, CancellationToken.None);
         }
         finally
         {
@@ -650,7 +650,7 @@ public sealed class SpectrumCalibrationStateTests
         ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
         try
         {
-            var result = await manager.CaptureMeasurementCoreAsync(new SpectrumMeasurementProfile(), CancellationToken.None);
+            var result = await manager.CaptureMeasurementCoreAsync(new(manager), new SpectrumMeasurementProfile(), CancellationToken.None);
             Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
             Assert.Equal(expectedOrder, string.Join(" ", shutter.Commands));
             Assert.Equal(autoTime ? 240f : 100f, manager.IntTime);
@@ -702,7 +702,7 @@ public sealed class SpectrumCalibrationStateTests
         LoadTestCalibration(manager, files);
         var dark = manager.DarkSamples;
         if (failure == "switch-mode") controller.OnTransmit = () => manager.AutodarkParam.ControlMode = AutoDarkControlMode.FilterWheel;
-        var result = await manager.CaptureMeasurementCoreAsync(new SpectrumMeasurementProfile(), CancellationToken.None);
+        var result = await manager.CaptureMeasurementCoreAsync(new(manager), new SpectrumMeasurementProfile(), CancellationToken.None);
         Assert.False(result.ColorParam.HasValue);
         Assert.Equal(100f, manager.IntTime);
         Assert.Same(dark.Values, manager.DarkSamples.Values);
@@ -715,6 +715,106 @@ public sealed class SpectrumCalibrationStateTests
             _ => ["a", "dark", "b", "auto-time", "light"]
         };
         Assert.Equal(expected, controller.Commands);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Measurement_UsesElectricalAndAutoIntegrationSettingsFromStart(bool eqe)
+    {
+        using var files = CalibrationFiles.Create();
+        var previous = ConfigService.Instance;
+        ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+        try
+        {
+            var config = MainWindowConfig.Instance;
+            config.EqeEnabled = eqe;
+            config.EqeVoltage = 5;
+            config.EqeCurrentMA = 20;
+            var integration = new IntTimeConfig { MaxPercent = 60, Max = 39100, IntLimitTime = 700, AutoIntTimeB = 3 };
+            (double Threshold, int Max, int Limit, float Start, bool Legacy) actual = default;
+            var manager = new SpectrometerManager
+            {
+                WavelengthFile = files.WavelengthPath,
+                MaguideFile = files.MagnitudePath,
+                EnableAutoIntegration = true,
+                EnableAutodark = false,
+                EnableAdaptiveAutoDark = false,
+                ConfigureMeasurementSmoothing = (_, _, _) =>
+                {
+                    integration.MaxPercent = 80;
+                    integration.IntLimitTime = 1100;
+                    integration.AutoIntTimeB = 6;
+                    integration.IsOldVersion = true;
+                    return 1;
+                },
+                ReadAutoIntegrationTime = (_, input) =>
+                {
+                    actual = (input.MaxPercent, input.Max, input.IntLimitTime, input.AutoIntTimeB, input.IsOldVersion);
+                    return (1, 50);
+                },
+                CaptureLight = (_, _, _, _, _, _, _) =>
+                {
+                    config.EqeEnabled = !eqe;
+                    config.EqeVoltage = 9;
+                    config.EqeCurrentMA = 40;
+                    return (1, new COLOR_PARA { fPh = 35 });
+                }
+            };
+            manager.MeasurementDataConfig.IntTimeConfig = integration;
+            ConnectTestManager(manager);
+            LoadTestCalibration(manager, files);
+            var profile = new SpectrumMeasurementProfile();
+            var result = await manager.CaptureMeasurementCoreAsync(new(manager, config.Electrical), profile, CancellationToken.None);
+            Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
+            Assert.Equal(eqe ? 20f : (float?)null, result.EqeCurrent);
+            Assert.Equal(eqe ? 5f : (float?)null, result.EqeVoltage);
+            Assert.Equal((60d, 39100, 700, 3f, false), actual);
+            Assert.Equal(40, config.EqeCurrentMA);
+            var details = JObject.Parse(profile.StepDetailsJson!);
+            Assert.Equal(eqe ? "Manual" : "None", details.Value<string>("EqeSource"));
+            Assert.Equal(eqe, details.Value<bool>("EqeMeasurement"));
+        }
+        finally { ConfigService.SetInstance(previous); }
+    }
+
+    [Fact]
+    public async Task AmplitudeCalibration_PreviewCannotReplaceMeasurementDark()
+    {
+        using var files = CalibrationFiles.Create();
+        int seed = 7;
+        float actual = 0;
+        var manager = new SpectrometerManager
+        {
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            EnableAutodark = false,
+            EnableAutoIntegration = false,
+            EnableAdaptiveAutoDark = false,
+            ConfigureMeasurementSmoothing = (_, _, _) => 1,
+            CaptureRaw = (IntPtr _, float _, int _, float[] destination, out int sampleCount) =>
+            {
+                sampleCount = 2;
+                destination[0] = seed;
+                return 1;
+            },
+            CaptureLight = (_, _, _, _, dark, _, _) =>
+            {
+                actual = dark[0];
+                return (1, new COLOR_PARA { fPh = 35 });
+            }
+        };
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        Assert.Equal(1, await manager.PerformDarkCalibrationAsync());
+        seed = 93;
+        manager.IntTime = 12;
+        Assert.Equal(1, await manager.CaptureDarkDataAsync());
+        manager.IntTime = 100;
+        var profile = new SpectrumMeasurementProfile();
+        var result = await manager.CaptureMeasurementCoreAsync(new(manager), profile, CancellationToken.None);
+        Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
+        Assert.Equal(7, actual);
     }
 
     [Fact]
@@ -738,7 +838,8 @@ public sealed class SpectrumCalibrationStateTests
 
         Assert.Equal(1, await manager.CaptureDarkDataAsync());
         Assert.Equal(1, await manager.CaptureLightDataAsync());
-        Assert.Equal(1, manager.DarkSamples.SampleCount);
+        Assert.Equal(1, manager.Amplitude.Dark.SampleCount);
+        Assert.Equal(0, manager.DarkSamples.SampleCount);
         Assert.Equal(2, manager.LightSamples.SampleCount);
 
         var result = await manager.GenerateAmplitudeAsync(outputPath);
