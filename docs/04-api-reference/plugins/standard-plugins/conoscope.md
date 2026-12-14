@@ -99,7 +99,7 @@ CVRAW 通过 Engine 的 `CalibratedRawFileReader` 读取原始像素，以文件
 
 `ConoscopeChannels` 只在当前操作借用通道和参考图。显示、曲线和导出共用校验。Y 只需亮度，Contrast 还需同尺寸参考 Y，X/Z/CIE 和色差需完整 XYZ，色差还需有效参考点或同尺寸 U/V。禁止用 Y 冒充衍生结果。方位和极角导出沿用显示通道。高级导出按界面排列顺序取已勾选通道，选完路径再次校验。
 
-`ConoscopeImageHost` 持有 `DrawEditorContext`、选择 visual、Zoombox 和 DrawCanvas。内部 `FocusCircleEditor` 管理绘制、选择、擦除、菜单、边界和延迟刷新。`FocusCircleInteractionMode` 标识互斥模式。开启选择箭头后按 Ctrl 拖动平移，关闭时直接拖动平移。
+`ConoscopeImageHost` 管理绘图与缩放。首次显示和切投影时适应视场，手动平移或缩放后换通道保留位置。`FocusCircleEditor` 按 `FocusCircleInteractionMode` 处理绘制、选择、擦除、菜单和边界。选择时按 Ctrl 拖动平移，浏览时直接拖动。
 
 - 新文档使用 `ResetDocument`，清除旧关注点和编辑状态。
 - 同文档换通道或伪彩使用 `ReplaceDisplayedImage`，在清理画布时保留关注点与交互模式。

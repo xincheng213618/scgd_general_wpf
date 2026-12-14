@@ -156,22 +156,10 @@ namespace Conoscope
         private readonly ThemeManager viewThemeManager = ThemeManager.Current;
         private const float MinPositiveXyzValue = 0.000001f;
         private const double Conoscope3DInitialHeightScale = 160.0;
-        private ConoscopeImageZoomMode imageZoomMode = ConoscopeImageZoomMode.Fit;
-        private bool applyCircleFitOnNextRefresh;
-        private bool isApplyingImageZoomMode;
         private bool isUpdatingCoordinateSystemControl;
         internal ConoscopeViewState State { get; } = new();
 
         public event EventHandler StatusBarItemsChanged;
-
-        private enum ConoscopeImageZoomMode
-        {
-            Fit,
-            Fill,
-            ActualSize,
-            CircleFit,
-            Custom
-        }
 
         public double MaxAngle => ConoscopeConfig.CurrentModelProfile.MaxAngle;
 
@@ -416,7 +404,6 @@ namespace Conoscope
             {
                 try
                 {
-                    applyCircleFitOnNextRefresh = true;
                     RefreshDisplayedImage();
                     SyncCieWindowFromCurrentPointer();
                 }
@@ -553,8 +540,6 @@ namespace Conoscope
             ReferencePlot.Initialize(MaxAngle);
             UpdateReferencePlotHeader();
 
-            ImageView.ZoomChanged -= ImageView_ZoomChanged;
-            ImageView.ZoomChanged += ImageView_ZoomChanged;
             UpdatePseudoColorMapPreview();
             InitializeFocusPointTools();
             UpdatePanModeState();
@@ -578,14 +563,6 @@ namespace Conoscope
 
                 ReferencePlot.RefreshTheme();
             }));
-        }
-
-        private void ImageView_ZoomChanged(object? sender, EventArgs e)
-        {
-            if (!isApplyingImageZoomMode)
-            {
-                imageZoomMode = ConoscopeImageZoomMode.Custom;
-            }
         }
 
         private void ConoscopeConfig_ModelTypeChanged(object? sender, ConoscopeModelType e)
@@ -677,8 +654,8 @@ namespace Conoscope
             }
 
             RebuildCoordinateOverlay();
+            if (geometryChanged) ImageView.UpdateCircleFit(viewport.CircleBounds);
         }
-
 
         /// <summary>
         /// 直接从XMat/YMat/ZMat提取XYZ通道值（参考VAMdemo简洁方式）
@@ -718,7 +695,6 @@ namespace Conoscope
                 subscribedModelProfile.PropertyChanged -= CurrentModelProfile_PropertyChanged;
                 subscribedModelProfile = null;
             }
-            ImageView.ZoomChanged -= ImageView_ZoomChanged;
             ImageView.FocusCircleCalculationRequested -= ImageView_FocusCircleCalculationRequested;
             ImageView.FocusCircleEditRequested -= ImageView_FocusCircleEditRequested;
             ImageView.FocusCirclesChanged -= ImageView_FocusCirclesChanged;
@@ -815,6 +791,7 @@ namespace Conoscope
             }
 
             RefreshChannelAvailability();
+            bool newCoordinates = !viewport.HasImage || viewport.CoordinateSystem != State.CoordinateSystem;
             var renderResult = viewport.Render(BorrowChannels(State.DisplayChannel), CurrentModelProfile, State);
             UpdateReferenceScale(renderResult.Channel, renderResult.MaxValue);
             if (State.UsePseudoColor)
@@ -829,7 +806,7 @@ namespace Conoscope
             DisposeCoordinateAxis();
             ImageView.ReplaceDisplayedImage(renderResult.Bitmap);
             RebuildCoordinateOverlay();
-            ApplyZoomAfterDisplayRefresh();
+            ImageView.UpdateCircleFit(viewport.CircleBounds, force: newCoordinates);
         }
 
         private void UpdateProjectionAvailability()
@@ -901,7 +878,6 @@ namespace Conoscope
 
             try
             {
-                applyCircleFitOnNextRefresh = true;
                 RefreshDisplayedImage();
                 SyncCieWindowFromCurrentPointer();
             }
@@ -1019,7 +995,12 @@ namespace Conoscope
 
         private void btnCircleFit_Click(object sender, RoutedEventArgs e)
         {
-            ApplyCircleFitZoomMode();
+            if (!viewport.HasImage)
+            {
+                MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            ImageView.UpdateCircleFit(viewport.CircleBounds, force: true);
         }
 
         internal void OpenCieForCurrentView()
@@ -1061,83 +1042,6 @@ namespace Conoscope
             }
 
             UpdateCieWindowSelection(point);
-        }
-
-        private void ApplyZoomAfterDisplayRefresh()
-        {
-            if (applyCircleFitOnNextRefresh)
-            {
-                applyCircleFitOnNextRefresh = false;
-                imageZoomMode = ConoscopeImageZoomMode.CircleFit;
-            }
-
-            switch (imageZoomMode)
-            {
-                case ConoscopeImageZoomMode.ActualSize:
-                    ApplyImageZoomMode(ConoscopeImageZoomMode.ActualSize, ImageView.ZoomActualSize);
-                    break;
-                case ConoscopeImageZoomMode.Fill:
-                    ApplyImageZoomMode(ConoscopeImageZoomMode.Fill, ImageView.ZoomToFill);
-                    break;
-                case ConoscopeImageZoomMode.CircleFit:
-                    ApplyImageZoomMode(ConoscopeImageZoomMode.CircleFit, () =>
-                    {
-                        if (!TryApplyCircleFitZoom())
-                        {
-                            ImageView.ZoomToFit();
-                        }
-                    });
-                    break;
-                case ConoscopeImageZoomMode.Custom:
-                    break;
-                case ConoscopeImageZoomMode.Fit:
-                default:
-                    ApplyImageZoomMode(ConoscopeImageZoomMode.Fit, () => ImageView.UpdateZoomAndScale());
-                    break;
-            }
-        }
-
-        private void ApplyCircleFitZoomMode()
-        {
-            if (!document.HasDisplayData)
-            {
-                MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            ApplyImageZoomMode(ConoscopeImageZoomMode.CircleFit, () =>
-            {
-                if (!TryApplyCircleFitZoom())
-                {
-                    ImageView.ZoomToFit();
-                }
-            });
-        }
-
-        private void ApplyImageZoomMode(ConoscopeImageZoomMode zoomMode, Action zoomAction)
-        {
-            imageZoomMode = zoomMode;
-            isApplyingImageZoomMode = true;
-            try
-            {
-                zoomAction();
-            }
-            finally
-            {
-                Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => isApplyingImageZoomMode = false));
-            }
-        }
-
-        private bool TryApplyCircleFitZoom()
-        {
-            Rect circleBounds = viewport.CircleBounds;
-            if (circleBounds.IsEmpty)
-            {
-                return false;
-            }
-
-            ImageView.ZoomToImageRect(circleBounds);
-            return true;
         }
 
         internal void Open3DForCurrentView()

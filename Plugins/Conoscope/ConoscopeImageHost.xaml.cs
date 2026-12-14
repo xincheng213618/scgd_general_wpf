@@ -48,6 +48,9 @@ namespace Conoscope
         internal const double MinimumFocusCircleRadius = 4;
 
         private readonly FocusCircleEditor focusCircleEditor;
+        private Rect? pendingCircleFit;
+        private bool applyingCircleFit;
+        private bool manualZoom;
         private int disposed;
 
         public ConoscopeImageHost()
@@ -62,6 +65,8 @@ namespace Conoscope
             focusCircleEditor.CirclesChanged += FocusCircleEditor_CirclesChanged;
             focusCircleEditor.SelectionChanged += FocusCircleEditor_SelectionChanged;
             ZoomBox.ContentMatrixChanged += ZoomBox_ContentMatrixChanged;
+            Loaded += HostLoaded;
+            Unloaded += HostUnloaded;
         }
 
         private DrawEditorContext EditorContext { get; }
@@ -91,6 +96,8 @@ namespace Conoscope
 
         public void ResetDocument()
         {
+            CancelCircleFit();
+            manualZoom = false;
             ClearCore(preserveFocusCircles: false);
             focusCircleEditor.ResetDocumentState();
         }
@@ -149,6 +156,51 @@ namespace Conoscope
             ImageCanvas.Cursor = Cursors.Arrow;
         }
 
+        // Wait for the actual image layout, including a tab first rendered in the background.
+        // Only the matrix change made by this fit belongs to us. The next pan belongs to the user.
+        internal void UpdateCircleFit(Rect circleBounds, bool force = false)
+        {
+            if (disposed != 0 || Source == null || (manualZoom && !force)) return;
+            manualZoom = false;
+            pendingCircleFit = circleBounds;
+            if (IsLoaded) ScheduleCircleFit();
+        }
+
+        private void HostLoaded(object sender, RoutedEventArgs e)
+        {
+            if (pendingCircleFit.HasValue) ScheduleCircleFit();
+        }
+
+        private void HostUnloaded(object sender, RoutedEventArgs e) => LayoutUpdated -= ApplyPendingCircleFit;
+
+        private void ScheduleCircleFit()
+        {
+            LayoutUpdated -= ApplyPendingCircleFit;
+            LayoutUpdated += ApplyPendingCircleFit;
+            ApplyPendingCircleFit(this, EventArgs.Empty);
+        }
+
+        private void CancelCircleFit()
+        {
+            LayoutUpdated -= ApplyPendingCircleFit;
+            pendingCircleFit = null;
+        }
+
+        private void ApplyPendingCircleFit(object? sender, EventArgs e)
+        {
+            if (pendingCircleFit is not Rect bounds || !ZoomBox.IsArrangeValid || !ImageCanvas.IsArrangeValid
+                || ZoomBox.ActualWidth <= 0 || ZoomBox.ActualHeight <= 0) return;
+
+            CancelCircleFit();
+            applyingCircleFit = true;
+            try
+            {
+                if (bounds.IsEmpty) ZoomBox.ZoomUniform();
+                else ZoomBox.ZoomToContentRect(bounds);
+            }
+            finally { applyingCircleFit = false; }
+        }
+
         public void ZoomActualSize()
         {
             ZoomBox.ZoomNone();
@@ -195,6 +247,9 @@ namespace Conoscope
                 return;
             }
 
+            CancelCircleFit();
+            Loaded -= HostLoaded;
+            Unloaded -= HostUnloaded;
             ZoomBox.ContentMatrixChanged -= ZoomBox_ContentMatrixChanged;
             focusCircleEditor.CalculationRequested -= FocusCircleEditor_CalculationRequested;
             focusCircleEditor.EditRequested -= FocusCircleEditor_EditRequested;
@@ -245,6 +300,11 @@ namespace Conoscope
 
         private void ZoomBox_ContentMatrixChanged(object? sender, EventArgs e)
         {
+            if (!applyingCircleFit)
+            {
+                manualZoom = true;
+                if (pendingCircleFit.HasValue) CancelCircleFit();
+            }
             UpdateDrawingVisualScale();
             ImageCanvas.ApplyLayoutScaleToVisuals();
             ZoomChanged?.Invoke(this, EventArgs.Empty);
