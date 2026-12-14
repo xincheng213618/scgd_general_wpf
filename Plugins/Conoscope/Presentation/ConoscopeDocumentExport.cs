@@ -62,11 +62,19 @@ internal sealed class ConoscopeDocumentExport(
         catch (Exception ex) { ShowError(ex, Resources.MsgAdvancedExportFailed); }
     }
 
-    internal void ExportSection(ExportChannel channel, string label, double angle,
-        Action<string, ExportChannel, ConoscopeExportContext, double, ConoscopeCrossSectionExportOptions> write)
+    internal void ExportSection(ConoscopeReferenceSeries current)
     {
         try
         {
+            var channel = current.Channel;
+            double angle = current.Section.Angle;
+            string label = current.Section.Mode switch
+            {
+                ConoscopeCoordinateReferenceMode.FixedHorizontal => "FixedH",
+                ConoscopeCoordinateReferenceMode.FixedVertical => "FixedV",
+                ConoscopeCoordinateReferenceMode.AzimuthLine => "Azimuth",
+                _ => "Polar"
+            };
             if (!TryBegin(channel, out var selected)) return;
             var dialog = new CurrentCurveExportDialog(new ConoscopeCrossSectionExportOptions
             {
@@ -79,7 +87,7 @@ internal sealed class ConoscopeDocumentExport(
             string? path = SelectPath($"{label}_{angle}deg_{channel}");
             if (path == null || !TryRead(selected, [channel], out var channels)) return;
 
-            write(path, channel, ConoscopeExportSource.CreateBorrowedContext(selected.Geometry, channels), angle, options);
+            WriteSection(path, current, ConoscopeExportSource.CreateBorrowedContext(selected.Geometry, channels), options);
             config.CurrentCurveExportStepDegrees = options.StepDegrees;
             config.CurrentCurveExportIncludeMetadata = options.IncludeMetadata;
             config.ExportDecimalPlaces = options.DecimalPlaces;
@@ -87,6 +95,18 @@ internal sealed class ConoscopeDocumentExport(
             log.Info($"{label}截面导出成功: {path}");
         }
         catch (Exception ex) { ShowError(ex, Resources.MsgExportFailed); }
+    }
+
+    internal static void WriteSection(string path, ConoscopeReferenceSeries current, ConoscopeExportContext source, ConoscopeCrossSectionExportOptions options)
+    {
+        var section = current.Section;
+        if (section.IsFixed)
+            ConoscopeExportService.ExportHorizontalVerticalCrossSection(path, current.Channel, source, section.CoordinateSystem,
+                section.FixedAxis, section.Angle, options, System.IO.Path.GetFileName(current.SourcePath), options.IncludeMetadata ? current.Metadata : string.Empty);
+        else if (section.IsCircle)
+            ConoscopeExportService.ExportPolarCrossSection(path, current.Channel, source, section.Angle, options);
+        else
+            ConoscopeExportService.ExportAzimuthCrossSection(path, current.Channel, source, section.Angle, options);
     }
 
     private string? SelectPath(string stem)

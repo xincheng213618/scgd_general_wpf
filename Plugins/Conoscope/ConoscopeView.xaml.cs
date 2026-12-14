@@ -43,16 +43,11 @@ namespace Conoscope
         private static readonly ILog log = LogManager.GetLogger(typeof(ConoscopeView));
         private readonly ConoscopeDocument document = new(log);
 
-        private ReferenceCurve? selectedReferenceCurve;
-        private PolarAngleLine? selectedPolarLine => selectedReferenceCurve as PolarAngleLine;
-        private ConcentricCircleLine? selectedCircleLine => selectedReferenceCurve as ConcentricCircleLine;
-        
         private readonly ConoscopeViewport viewport = new();
         private readonly ConoscopeFocusPoints focusPoints;
         private ExportChannel currentReferenceScaleChannel = ExportChannel.Y;
         private double currentReferenceScaleMaximum = 1;
         private ConoscopeCoordinateAxisController? coordinateAxisController;
-        private ReferenceCurve? coordinateAxisReferenceCurve;
         private WindowCIE? cieWindow;
         private ConoscopeModelProfile? subscribedModelProfile;
         private DispatcherOperation? pendingModelProfileRefreshOperation;
@@ -109,7 +104,6 @@ namespace Conoscope
             try
             {
                 RefreshDisplayedImage();
-                UpdateReferencePlot();
             }
             catch (Exception ex)
             {
@@ -396,7 +390,7 @@ namespace Conoscope
             State.CoordinateAxis.LineWidth = source.LineWidth;
             State.CoordinateAxis.AxisBrush = source.AxisBrush;
             State.CoordinateAxis.ReferenceMode = preserveReferenceState ? referenceMode : source.ReferenceMode;
-            if (State.CoordinateSystem == ConoscopeCoordinateSystem.Polar && IsHorizontalVerticalReference)
+            if (State.CoordinateSystem == ConoscopeCoordinateSystem.Polar && CurrentSection.IsFixed)
                 State.CoordinateAxis.ReferenceMode = ConoscopeCoordinateReferenceMode.AzimuthLine;
             State.CoordinateAxis.ReferenceHorizontalAngle = Math.Clamp(preserveReferenceState ? State.CoordinateAxis.ReferenceHorizontalAngle : source.ReferenceHorizontalAngle, -source.MaxAngle, source.MaxAngle);
             State.CoordinateAxis.ReferenceVerticalAngle = Math.Clamp(preserveReferenceState ? State.CoordinateAxis.ReferenceVerticalAngle : source.ReferenceVerticalAngle, -source.MaxAngle, source.MaxAngle);
@@ -544,22 +538,6 @@ namespace Conoscope
             }
         }
 
-        /// <summary>
-        /// 直接从XMat/YMat/ZMat提取XYZ通道值（参考VAMdemo简洁方式）
-        /// </summary>
-        private void ExtractXYZValues(int ix, int iy, out double X, out double Y, out double Z)
-        {
-            X = Y = Z = 0;
-            if (XMat != null)
-                X = XMat.At<float>(iy, ix);
-            if (YMat != null)
-                Y = YMat.At<float>(iy, ix);
-            if (ZMat != null)
-                Z = ZMat.At<float>(iy, ix);
-        }
-
-
-
         public void Dispose()
         {
             if (disposed)
@@ -702,7 +680,7 @@ namespace Conoscope
 
             // Keep the model's actual field of view, including the 90° Polar endpoint.
             State.CoordinateSystem = ConoscopeCoordinateSystem.Polar;
-            if (IsHorizontalVerticalReference) State.CoordinateAxis.ReferenceMode = ConoscopeCoordinateReferenceMode.AzimuthLine;
+            if (CurrentSection.IsFixed) State.CoordinateAxis.ReferenceMode = ConoscopeCoordinateReferenceMode.AzimuthLine;
             SyncCoordinateSystemSelection();
         }
 
@@ -746,7 +724,7 @@ namespace Conoscope
             ConoscopeCoordinateSystem previousSystem = State.CoordinateSystem;
             ConoscopeCoordinateReferenceMode previousReferenceMode = State.CoordinateAxis.ReferenceMode;
             State.CoordinateSystem = requestedSystem;
-            if (requestedSystem == ConoscopeCoordinateSystem.Polar && IsHorizontalVerticalReference)
+            if (requestedSystem == ConoscopeCoordinateSystem.Polar && CurrentSection.IsFixed)
                 State.CoordinateAxis.ReferenceMode = ConoscopeCoordinateReferenceMode.AzimuthLine;
             if (!document.HasDisplayData)
             {
@@ -785,18 +763,6 @@ namespace Conoscope
                 ConoscopeCoordinateSystem.NorthPolar => 2,
                 ConoscopeCoordinateSystem.EastPolar => 3,
                 _ => 0
-            };
-        }
-
-        private static string GetCoordinateSystemDisplayName(ConoscopeCoordinateSystem coordinateSystem)
-        {
-            return coordinateSystem switch
-            {
-                ConoscopeCoordinateSystem.Polar => "Polar",
-                ConoscopeCoordinateSystem.HorizontalVertical => "H/V",
-                ConoscopeCoordinateSystem.NorthPolar => "North Polar",
-                ConoscopeCoordinateSystem.EastPolar => "East Polar",
-                _ => throw new ArgumentOutOfRangeException(nameof(coordinateSystem))
             };
         }
 
@@ -971,7 +937,6 @@ namespace Conoscope
             try
             {
                 RefreshDisplayedImage();
-                UpdateReferencePlot();
             }
             catch (Exception ex)
             {
@@ -1057,7 +1022,6 @@ namespace Conoscope
             }
 
             RefreshDisplayedImage();
-            UpdateReferencePlot();
         }
 
         internal void SetColorDifferenceReferenceMode(ColorDifferenceReferenceMode mode)
@@ -1111,20 +1075,6 @@ namespace Conoscope
                 ContrastKind = kind,
                 ReferenceY = channel is null or ExportChannel.Contrast ? GlobalReferences.GetContrastReferenceYMat(kind) : null
             };
-        }
-
-        private (double[] Positions, double[] Values) GetPolarSeries(ReferenceCurve curve, ExportChannel channel)
-        {
-            var channels = BorrowChannels(channel);
-            double[] positions = new double[curve.Samples.Count];
-            double[] values = new double[curve.Samples.Count];
-            for (int index = 0; index < curve.Samples.Count; index++)
-            {
-                RgbSample sample = curve.Samples[index];
-                positions[index] = sample.Position;
-                values[index] = channels.GetPixelValue(sample.DX, sample.DY, new(sample.X, sample.Y, sample.Z), channel);
-            }
-            return (positions, values);
         }
 
         private void InitializeCoordinateAxis(Point center, int radius)
@@ -1186,23 +1136,7 @@ namespace Conoscope
             UpdateCieWindowSelection(e.Position);
             HideCoordinateDragOverlay();
 
-            if (!e.IsValueChanged)
-            {
-                return;
-            }
-
-            if (IsHorizontalVerticalReference)
-            {
-                UpdateHorizontalVerticalReference();
-            }
-            else if (e.Mode == ConoscopeCoordinateReferenceMode.AzimuthLine)
-            {
-                UpdateCoordinateAxisAzimuth(e.Angle);
-            }
-            else
-            {
-                UpdateCoordinateAxisPolar(e.RadiusAngle);
-            }
+            if (e.IsValueChanged) ApplyCoordinateAxisReference();
         }
 
         private void CoordinateAxisController_PointerMoved(object? sender, ConoscopeCoordinateReferenceChangedEventArgs e) =>
@@ -1217,7 +1151,7 @@ namespace Conoscope
         {
             if (!viewport.HasImage) return;
 
-            string reference = GetReferenceValueText(e.Mode, e.Angle, e.RadiusAngle);
+            string reference = ConoscopeReferenceSeries.ValueText(CurrentSection);
             ExportChannel channel = State.DisplayChannel;
             var channels = BorrowChannels(channel);
             if (viewport.TrySample(e.Position, channels, out var sample))
@@ -1241,7 +1175,7 @@ namespace Conoscope
             builder.AppendLine(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.PolarCoordFormat, sample.Azimuth.ToString("F2"), sample.Polar.ToString("F2")));
             if (ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(viewport.CoordinateSystem))
             {
-                builder.AppendLine($"{GetCoordinateSystemDisplayName(viewport.CoordinateSystem)}: H={sample.Horizontal:F2}°, V={sample.Vertical:F2}°");
+                builder.AppendLine($"{ConoscopeReferenceSeries.DisplayName(viewport.CoordinateSystem)}: H={sample.Horizontal:F2}°, V={sample.Vertical:F2}°");
             }
             builder.AppendLine($"{ConoscopeChannelDisplayFormatter.GetLabel(displayChannel)}: {ConoscopeChannelDisplayFormatter.FormatValue(displayValue, displayChannel)}");
             builder.AppendLine($"XYZ: X={sample.Xyz.X:F4}, Y={sample.Xyz.Y:F4}, Z={sample.Xyz.Z:F4}");
@@ -1261,76 +1195,6 @@ namespace Conoscope
             CoordinateDragOverlay.Visibility = Visibility.Collapsed;
         }
 
-        private void ApplyCoordinateAxisReference()
-        {
-            if (coordinateAxisController == null)
-            {
-                SetReferencePlotLimits();
-                UpdateReferencePlotHeader();
-                return;
-            }
-
-            if (IsHorizontalVerticalReference)
-            {
-                UpdateHorizontalVerticalReference();
-            }
-            else if (coordinateAxisController.Axis.Attribute.ReferenceMode == ConoscopeCoordinateReferenceMode.AzimuthLine)
-            {
-                UpdateCoordinateAxisAzimuth(coordinateAxisController.Axis.Attribute.ReferenceAngle);
-            }
-            else
-            {
-                UpdateCoordinateAxisPolar(coordinateAxisController.Axis.Attribute.ReferenceRadiusAngle);
-            }
-
-            SetReferencePlotLimits();
-            UpdateReferencePlotHeader();
-        }
-
-        private void UpdateCoordinateAxisAzimuth(double angle)
-        {
-            if (!viewport.HasImage)
-            {
-                return;
-            }
-
-            angle = ConoscopeCoordinateAxisParam.NormalizeAzimuthAngle(angle);
-
-            PolarAngleLine curve = coordinateAxisReferenceCurve as PolarAngleLine ?? new PolarAngleLine();
-            curve.Angle = angle;
-            curve.Samples.Clear();
-
-            (Point Start, Point End) endpoints = ConoscopeCoordinateAxisVisual.GetAzimuthLineEndpoints(viewport.Source.Center, viewport.Source.Radius, angle);
-            ExtractRgbAlongLine(curve, endpoints.End, endpoints.Start);
-
-            coordinateAxisReferenceCurve = curve;
-            selectedReferenceCurve = curve;
-            SetReferencePlotLimits();
-            UpdateReferencePlotHeader();
-            UpdateReferencePlot();
-        }
-
-        private void UpdateCoordinateAxisPolar(double radiusAngle)
-        {
-            if (!viewport.HasImage)
-            {
-                return;
-            }
-
-            radiusAngle = Math.Clamp(radiusAngle, 0, MaxAngle);
-
-            ConcentricCircleLine curve = coordinateAxisReferenceCurve as ConcentricCircleLine ?? new ConcentricCircleLine();
-            curve.RadiusAngle = radiusAngle;
-            curve.Samples.Clear();
-            ExtractRgbAlongCircle(curve, viewport.Source.Center, radiusAngle);
-
-            coordinateAxisReferenceCurve = curve;
-            selectedReferenceCurve = curve;
-            SetReferencePlotLimits();
-            UpdateReferencePlotHeader();
-            UpdateReferencePlot();
-        }
-
         private void DisposeCoordinateAxis()
         {
             if (coordinateAxisController != null)
@@ -1342,10 +1206,6 @@ namespace Conoscope
                 coordinateAxisController.Dispose();
                 coordinateAxisController = null;
             }
-
-            selectedReferenceCurve = null;
-            coordinateAxisReferenceCurve = null;
-            horizontalVerticalReferenceSamples = Array.Empty<ConoscopeHorizontalVerticalSample>();
         }
 
         private void RebuildCoordinateOverlay()
@@ -1368,159 +1228,53 @@ namespace Conoscope
 
                 log.Info($"图像尺寸: {viewport.Width}x{viewport.Height}, 坐标: {viewport.CoordinateSystem}, 中心: ({center.X}, {center.Y}), 半径: {radius}, 系数: {viewport.PixelsPerDegree:F6}px/deg");
 
-                selectedReferenceCurve = null;
-                coordinateAxisReferenceCurve = null;
-
                 coordinateAxisController?.BringToFront();
                 ApplyCoordinateAxisReference();
             }
             catch (Exception ex)
             {
+                ReferencePlot.Clear();
                 log.Error($"创建极角线失败: {ex.Message}", ex);
                 MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgPolarLineCreateFailed, ex.Message), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
-        private void UpdateReferencePlotHeader()
-        {
-            var axis = State.CoordinateAxis;
-            ReferencePlot.SetHeader(axis.ReferenceMode, GetReferenceValueText(axis.ReferenceMode, axis.ReferenceAngle, axis.ReferenceRadiusAngle));
-        }
+        private ConoscopeReferenceSection CurrentSection => ConoscopeReferenceSection.From(State.CoordinateAxis, State.CoordinateSystem, MaxAngle);
 
-        private string GetReferenceValueText(ConoscopeCoordinateReferenceMode mode, double angle, double radiusAngle)
-        {
-            return mode switch
-            {
-                ConoscopeCoordinateReferenceMode.FixedHorizontal => $"H={State.CoordinateAxis.ReferenceHorizontalAngle:F2}°",
-                ConoscopeCoordinateReferenceMode.FixedVertical => $"V={State.CoordinateAxis.ReferenceVerticalAngle:F2}°",
-                ConoscopeCoordinateReferenceMode.AzimuthLine => $"{angle:F2}°",
-                _ => $"θ={radiusAngle:F2}°"
-            };
-        }
+        private void UpdateReferencePlotHeader() =>
+            ReferencePlot.SetHeader(CurrentSection.Mode, ConoscopeReferenceSeries.ValueText(CurrentSection));
 
         private void SetReferencePlotLimits() => ReferencePlot.SetLimits(State.CoordinateAxis.ReferenceMode, MaxAngle);
 
-        private void UpdateReferencePlot()
+        private void ApplyCoordinateAxisReference()
         {
-            if (IsHorizontalVerticalReference)
+            if (YMat == null)
             {
-                UpdateHorizontalVerticalReferencePlot();
+                SetReferencePlotLimits();
+                UpdateReferencePlotHeader();
                 return;
             }
-            ReferenceCurve? curve = State.CoordinateAxis.ReferenceMode == ConoscopeCoordinateReferenceMode.AzimuthLine
-                ? selectedPolarLine
-                : selectedCircleLine;
-            UpdateReferenceCurvePlot(curve);
-        }
 
-        private void ExtractRgbAlongLine(PolarAngleLine curve, Point start, Point end)
-        {
             try
             {
-                if (YMat == null)
-                {
-                    return;
-                }
-
-                int imageWidth = YMat.Width;
-                int imageHeight = YMat.Height;
-
-                double deltaX = end.X - start.X;
-                double deltaY = end.Y - start.Y;
-                double lineLength = Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
-                int numSamples = (int)lineLength;
-
-                if (numSamples <= 1)
-                {
-                    log.Warn($"线长度太短 ({numSamples} 像素)，无法采样");
-                    return;
-                }
-
-                curve.Samples.EnsureCapacity(numSamples);
-                for (int i = 0; i < numSamples; i++)
-                {
-                    double t = i / (double)(numSamples - 1);
-                    double x = start.X + t * deltaX;
-                    double y = start.Y + t * deltaY;
-
-                    int ix = Math.Clamp((int)Math.Round(x), 0, imageWidth - 1);
-                    int iy = Math.Clamp((int)Math.Round(y), 0, imageHeight - 1);
-
-                    double position = -MaxAngle + t * MaxAngle * 2;
-
-                    ExtractXYZValues(ix, iy, out double X, out double Y, out double Z);
-                    curve.Samples.Add(new RgbSample(position, ix, iy, X, Y, Z));
-                }
-
-                log.Info($"完成采样: 方位角{curve.Angle}°, 采样点数{curve.Samples.Count}");
-            }
-            catch (Exception ex)
-            {
-                log.Error($"提取数据失败: {ex.Message}", ex);
-            }
-        }
-
-        private void ExtractRgbAlongCircle(ConcentricCircleLine curve, Point center, double radiusAngle)
-        {
-            try
-            {
-                if (YMat == null)
-                {
-                    return;
-                }
-
-                int imageWidth = YMat.Width;
-                int imageHeight = YMat.Height;
-                double radiusPixels = radiusAngle * viewport.Source.PixelsPerDegree;
-
-                const int numSamples = 360;
-                curve.Samples.EnsureCapacity(numSamples);
-                for (int i = 0; i < numSamples; i++)
-                {
-                    double anglePos = i * 360.0 / numSamples;
-                    double radians = anglePos * Math.PI / 180.0;
-                    double x = center.X + radiusPixels * Math.Cos(radians);
-                    double y = center.Y - radiusPixels * Math.Sin(radians);
-
-                    int ix = Math.Clamp((int)Math.Round(x), 0, imageWidth - 1);
-                    int iy = Math.Clamp((int)Math.Round(y), 0, imageHeight - 1);
-
-                    ExtractXYZValues(ix, iy, out double X, out double Y, out double Z);
-                    curve.Samples.Add(new RgbSample(anglePos, ix, iy, X, Y, Z));
-                }
-
-                log.Info($"完成采样: 极角半径角度{curve.RadiusAngle}°, 采样点数{curve.Samples.Count}");
-            }
-            catch (Exception ex)
-            {
-                log.Error($"提取极角数据失败: {ex.Message}", ex);
-            }
-        }
-
-        private void UpdateReferenceCurvePlot(ReferenceCurve? curve)
-        {
-            try
-            {
-                if (curve == null || curve.Samples.Count == 0)
+                var section = CurrentSection;
+                var geometry = GetSourceGeometry();
+                var channel = State.DisplayChannel;
+                var (positions, values) = section.Sample(geometry, BorrowChannels(channel), channel);
+                if (positions.Length == 0)
                 {
                     ReferencePlot.Clear();
+                    UpdateReferencePlotHeader();
                     return;
                 }
 
-                ExportChannel channel = State.DisplayChannel;
-                var (positions, values) = GetPolarSeries(curve, channel);
-
-                string format = curve.IsClosed ? Properties.Resources.Conoscope_CircleDistributionTitle : Properties.Resources.Conoscope_PolarDistributionTitle;
-                string title = CompositeFormatCache.Format(format, curve.ReferenceValue.ToString("F2"), ConoscopeChannelDisplayFormatter.GetLabel(channel));
-                string axisLabel = curve.IsClosed ? Properties.Resources.Conoscope_CircleAngleDegrees : Properties.Resources.Conoscope_AngleDegrees;
-                ReferencePlot.SetSeries(new(channel, positions, values, title, axisLabel, curve.IsClosed,
-                    ScaleMaximum: channel == currentReferenceScaleChannel ? currentReferenceScaleMaximum : 0));
-
-                log.Info($"更新参考曲线: {curve}");
+                double scale = channel == currentReferenceScaleChannel ? currentReferenceScaleMaximum : 0;
+                ReferencePlot.SetSeries(new(section, geometry, channel, positions, values, scale, FileName, GetCurveMetadata(geometry)));
             }
             catch (Exception ex)
             {
-                log.Error($"更新参考曲线失败: {ex.Message}", ex);
+                ReferencePlot.Clear();
+                log.Error("更新参考曲线失败", ex);
             }
         }
 
@@ -1745,20 +1499,18 @@ namespace Conoscope
 
         private void btnExportCurrentReference_Click(object sender, RoutedEventArgs e)
         {
-            if (IsHorizontalVerticalReference)
+            var current = ReferencePlot.Current;
+            if (current == null || YMat == null)
             {
-                ExportCurrentHorizontalVerticalReference();
+                MessageBox.Show(Properties.Resources.MsgNoValidCurve, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-
-            bool diameter = State.CoordinateAxis.ReferenceMode == ConoscopeCoordinateReferenceMode.AzimuthLine;
-            if (diameter && selectedPolarLine != null)
-                CreateExport().ExportSection(State.DisplayChannel, "Azimuth", selectedPolarLine.Angle, ConoscopeExportService.ExportAzimuthCrossSection);
-            else if (!diameter && selectedCircleLine != null)
-                CreateExport().ExportSection(State.DisplayChannel, "Polar", selectedCircleLine.RadiusAngle, ConoscopeExportService.ExportPolarCrossSection);
-            else
-                MessageBox.Show(diameter ? Properties.Resources.MsgSelectAzimuthFirst : Properties.Resources.MsgSelectPolarFirst,
-                    Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (current.Section != CurrentSection || current.Channel != State.DisplayChannel || current.Geometry != GetSourceGeometry())
+            {
+                MessageBox.Show(Properties.Resources.MeasurementSelectionChanged, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            CreateExport().ExportSection(current);
         }
 
         internal void SetDisplayChannel(ExportChannel channel)
@@ -1779,7 +1531,6 @@ namespace Conoscope
             try
             {
                 RefreshDisplayedImage();
-                UpdateReferencePlot();
             }
             catch (Exception ex)
             {
@@ -1795,7 +1546,6 @@ namespace Conoscope
             try
             {
                 RefreshDisplayedImage();
-                UpdateReferencePlot();
             }
             catch (Exception ex)
             {
@@ -1857,85 +1607,21 @@ namespace Conoscope
             }
         }
 
-        private const double LiveCrossSectionStep = 0.1;
-        private IReadOnlyList<ConoscopeHorizontalVerticalSample> horizontalVerticalReferenceSamples = Array.Empty<ConoscopeHorizontalVerticalSample>();
         private ConoscopeCurveSnapshotWindow? snapshotWindow;
         internal Action<ConoscopeCurveSnapshot?>? SnapshotRequested { get; set; }
         private int snapshotNumber;
 
-        private bool IsHorizontalVerticalReference => State.CoordinateAxis.ReferenceMode is
-            ConoscopeCoordinateReferenceMode.FixedHorizontal or ConoscopeCoordinateReferenceMode.FixedVertical;
-        private ConoscopeFixedAxis FixedAxis => State.CoordinateAxis.ReferenceMode == ConoscopeCoordinateReferenceMode.FixedHorizontal
-            ? ConoscopeFixedAxis.Horizontal : ConoscopeFixedAxis.Vertical;
-        private double FixedAngle => FixedAxis == ConoscopeFixedAxis.Horizontal
-            ? State.CoordinateAxis.ReferenceHorizontalAngle : State.CoordinateAxis.ReferenceVerticalAngle;
-        private string VariableAxisLabel => FixedAxis == ConoscopeFixedAxis.Horizontal ? "V (°)" : "H (°)";
-
-        private void UpdateHorizontalVerticalReference()
-        {
-            horizontalVerticalReferenceSamples = YMat != null && ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(State.CoordinateSystem)
-                ? ConoscopeHorizontalVerticalCrossSection.Sample(CreateExportContext(), State.CoordinateSystem, FixedAxis, FixedAngle, LiveCrossSectionStep)
-                : Array.Empty<ConoscopeHorizontalVerticalSample>();
-            UpdateReferencePlotHeader();
-            UpdateHorizontalVerticalReferencePlot();
-        }
-
-        private void UpdateHorizontalVerticalReferencePlot()
-        {
-            ExportChannel channel = State.DisplayChannel;
-            var (positions, values) = GetHorizontalVerticalSeries(channel);
-            string title = $"{GetCoordinateSystemDisplayName(State.CoordinateSystem)} · {GetReferenceValueText(State.CoordinateAxis.ReferenceMode, 0, 0)}";
-            ReferencePlot.SetSeries(new(channel, positions, values, title, VariableAxisLabel, CrossSectionLimit: MaxAngle));
-        }
-
-        private (double[] Positions, double[] Values) GetHorizontalVerticalSeries(ExportChannel channel)
-        {
-            var channels = BorrowChannels(channel);
-            var samples = horizontalVerticalReferenceSamples;
-            var positions = new double[samples.Count];
-            var values = new double[samples.Count];
-            for (int i = 0; i < samples.Count; i++)
-            {
-                positions[i] = samples[i].PositionDegrees;
-                values[i] = ConoscopeHorizontalVerticalCrossSection.GetValue(samples[i], channel, channels);
-            }
-            return (positions, values);
-        }
-
-        private string GetCurveMetadata()
+        private string GetCurveMetadata(ConoscopeSourceGeometry geometry)
         {
             ConoscopeUvReference? uv = ResolvePointReference();
-            return FormattableString.Invariant($"{document.DescribeSource(GetSourceGeometry())}; ColorDifferenceReference={State.ColorDifferenceReferenceMode}; ReferenceUV=({uv?.U:R},{uv?.V:R}); ColorReferenceSource={Path.GetFileName(GlobalReferences.ColorDifferenceReferenceFileName)}; ContrastKind={GetRequiredContrastReferenceKind()}; ContrastSource={Path.GetFileName(GlobalReferences.GetContrastReferenceFileName(GetRequiredContrastReferenceKind()))}");
+            return FormattableString.Invariant($"{document.DescribeSource(geometry)}; ColorDifferenceReference={State.ColorDifferenceReferenceMode}; ReferenceUV=({uv?.U:R},{uv?.V:R}); ColorReferenceSource={Path.GetFileName(GlobalReferences.ColorDifferenceReferenceFileName)}; ContrastKind={GetRequiredContrastReferenceKind()}; ContrastSource={Path.GetFileName(GlobalReferences.GetContrastReferenceFileName(GetRequiredContrastReferenceKind()))}");
         }
 
         internal ConoscopeCurveSnapshot? CreateCurrentCurveSnapshot()
         {
-            if (YMat == null) return null;
-            ExportChannel channel = State.DisplayChannel;
-            double[] positions, values;
-            string axisLabel, axisKey, sampling;
-            if (IsHorizontalVerticalReference)
-            {
-                (positions, values) = GetHorizontalVerticalSeries(channel);
-                axisLabel = VariableAxisLabel;
-                axisKey = $"{State.CoordinateSystem}:{(FixedAxis == ConoscopeFixedAxis.Horizontal ? "V" : "H")}-degrees";
-                sampling = "SourceXYZ=Bilinear; ReferenceImages=Bilinear; DerivedChannels=AfterInterpolation; StepDegrees=0.1; Invalid=NaN";
-            }
-            else
-            {
-                ReferenceCurve? curve = State.CoordinateAxis.ReferenceMode == ConoscopeCoordinateReferenceMode.AzimuthLine ? selectedPolarLine : selectedCircleLine;
-                if (curve == null) return null;
-                (positions, values) = GetPolarSeries(curve, channel);
-                axisLabel = curve.IsClosed ? Properties.Resources.Conoscope_CircleAngleDegrees : Properties.Resources.Conoscope_AngleDegrees;
-                axisKey = curve.IsClosed ? "polar-circumference-angle" : "polar-diameter-angle";
-                sampling = "SourceXYZ=LegacyNearestPixel; Samples=CapturedLiveCurve; ReferenceCoordinates=SourcePolar";
-            }
-            if (positions.Length == 0 || !values.Any(double.IsFinite)) return null;
-            string reference = $"{ConoscopeReferencePlotPanel.GetModeLabel(State.CoordinateAxis.ReferenceMode)} {GetReferenceValueText(State.CoordinateAxis.ReferenceMode, State.CoordinateAxis.ReferenceAngle, State.CoordinateAxis.ReferenceRadiusAngle)}";
-            return new ConoscopeCurveSnapshot($"{reference} · {++snapshotNumber}", Path.GetFileName(FileName),
-                ConoscopeConfig.CurrentModel.ToString(), GetCoordinateSystemDisplayName(State.CoordinateSystem), reference,
-                axisLabel, ConoscopeChannelDisplayFormatter.GetLabel(channel), ConoscopeColorimetry.GetCurveUnit(channel), positions, values, DateTimeOffset.UtcNow, FileName,
-                $"{sampling}; {GetCurveMetadata()}", axisKey);
+            var current = ReferencePlot.Current;
+            if (disposed || YMat == null || current == null || !current.Values.Any(double.IsFinite)) return null;
+            return current.Capture(++snapshotNumber);
         }
 
         internal Task<IReadOnlyList<ConoscopeCurveSnapshot>> CreateAngularSnapshotsAsync(CancellationToken cancellationToken,
@@ -1979,16 +1665,6 @@ namespace Conoscope
                 ShowSnapshotWindow();
                 snapshotWindow!.AddSnapshot(snapshot);
             }
-        }
-
-        private void ExportCurrentHorizontalVerticalReference()
-        {
-            var axis = FixedAxis;
-            var system = State.CoordinateSystem;
-            CreateExport().ExportSection(State.DisplayChannel, axis == ConoscopeFixedAxis.Horizontal ? "FixedH" : "FixedV", FixedAngle,
-                (path, channel, context, angle, options) => ConoscopeExportService.ExportHorizontalVerticalCrossSection(
-                    path, channel, context, system, axis, angle, options, Path.GetFileName(FileName),
-                    options.IncludeMetadata ? GetCurveMetadata() : string.Empty));
         }
     }
 }

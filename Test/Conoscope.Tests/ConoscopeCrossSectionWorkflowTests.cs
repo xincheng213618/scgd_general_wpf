@@ -1,7 +1,6 @@
 using Conoscope.Core;
 using OpenCvSharp;
 using System.Globalization;
-using System.Reflection;
 
 namespace Conoscope.Tests;
 
@@ -13,10 +12,9 @@ public sealed class ConoscopeCrossSectionWorkflowTests
     {
         return WithView(view =>
         {
-            view.State.CoordinateSystem = ConoscopeCoordinateSystem.HorizontalVertical;
+            view.cbImageCoordinateSystem.SelectedIndex = 1;
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
             view.SetReferenceValue(20);
-            Invoke(view, "UpdateHorizontalVerticalReference");
             ConoscopeCurveSnapshot first = Assert.IsType<ConoscopeCurveSnapshot>(view.CreateCurrentCurveSnapshot());
             Assert.Equal("HorizontalVertical:V-degrees", first.AxisKey);
             Assert.Contains("SourceXYZ=Bilinear", first.Metadata);
@@ -29,7 +27,6 @@ public sealed class ConoscopeCrossSectionWorkflowTests
             Assert.Equal(1260, original, 6); // H=20,V=0 -> source (160,120), Y=x+2y+860.
 
             view.SetReferenceValue(-20);
-            Invoke(view, "UpdateHorizontalVerticalReference");
             ConoscopeCurveSnapshot moved = view.CreateCurrentCurveSnapshot()!;
             Assert.True(first.IsCompatibleWith(moved));
             Assert.Equal(1180, moved.Values[600], 6);
@@ -37,11 +34,9 @@ public sealed class ConoscopeCrossSectionWorkflowTests
             Assert.Equal(original, first.Values[600]);
 
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedVertical);
-            Invoke(view, "UpdateHorizontalVerticalReference");
             Assert.False(first.IsCompatibleWith(view.CreateCurrentCurveSnapshot()!));
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
-            view.State.CoordinateSystem = ConoscopeCoordinateSystem.NorthPolar;
-            Invoke(view, "UpdateHorizontalVerticalReference");
+            view.cbImageCoordinateSystem.SelectedIndex = 2;
             Assert.False(first.IsCompatibleWith(view.CreateCurrentCurveSnapshot()!));
         });
     }
@@ -51,10 +46,9 @@ public sealed class ConoscopeCrossSectionWorkflowTests
     {
         return WithView(view =>
         {
-            view.State.CoordinateSystem = ConoscopeCoordinateSystem.EastPolar;
+            view.cbImageCoordinateSystem.SelectedIndex = 3;
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedVertical);
             view.SetReferenceValue(-23.45);
-            Invoke(view, "UpdateHorizontalVerticalReference");
             ConoscopeCurveSnapshot snapshot = view.CreateCurrentCurveSnapshot()!;
             var context = view.CreateExportContext();
             string file = System.IO.Path.GetTempFileName();
@@ -91,7 +85,7 @@ public sealed class ConoscopeCrossSectionWorkflowTests
         {
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
             Assert.Equal(ConoscopeCoordinateReferenceMode.AzimuthLine, view.State.CoordinateAxis.ReferenceMode);
-            view.State.CoordinateSystem = ConoscopeCoordinateSystem.HorizontalVertical;
+            view.cbImageCoordinateSystem.SelectedIndex = 1;
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
             view.SetReferenceValue(12.5);
             view.SetReferenceValue(double.NaN);
@@ -112,9 +106,6 @@ public sealed class ConoscopeCrossSectionWorkflowTests
         var infinite = sample with { Xyz = new ConoscopeXyzValue(10, double.PositiveInfinity, 10) };
         Assert.True(double.IsNaN(ConoscopeHorizontalVerticalCrossSection.GetValue(infinite, ExportChannel.Y, default)));
     }
-
-    private static object? Invoke(ConoscopeView view, string name, params object[] args)
-        => typeof(ConoscopeView).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(view, args);
 
     private static Task WithView(Action<ConoscopeView> action) => ConoscopeTestWorkspace.Run(() =>
     {

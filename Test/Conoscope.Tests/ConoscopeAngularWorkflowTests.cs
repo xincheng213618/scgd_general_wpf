@@ -10,7 +10,6 @@ using OpenCvSharp;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows;
@@ -238,7 +237,7 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
         view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedVertical);
         view.SetReferenceValue(-13.4);
         view.State.DisplayChannel = view.XMat == null ? ExportChannel.Y : ExportChannel.CieX;
-        Invoke(view, "UpdateHorizontalVerticalReference");
+        view.RefreshRenderingFromConfig();
         ConoscopeCurveSnapshot original = view.CreateCurrentCurveSnapshot()!;
         Assert.NotNull(original);
         var displayChannel = view.State.DisplayChannel;
@@ -270,7 +269,7 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
         Assert.Equal(referenceAngle, view.State.CoordinateAxis.ReferenceAngle);
         Assert.Equal(version, Document(view).DataVersion);
         Assert.Equal(buffer, HashMat(view.YMat!));
-        Invoke(view, "UpdateHorizontalVerticalReference");
+        view.RefreshRenderingFromConfig();
         ConoscopeCurveSnapshot after = view.CreateCurrentCurveSnapshot()!;
         Assert.Equal(original.Positions, after.Positions);
         Assert.Equal(original.Values, after.Values);
@@ -453,7 +452,6 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
         for (int y = 0; y < rows; y++) { Marshal.Copy(mat.Ptr(y), row, 0, row.Length); hash.AppendData(row); }
         return Convert.ToHexString(hash.GetHashAndReset());
     }
-    private static object? Invoke(ConoscopeView view, string name) => typeof(ConoscopeView).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(view, null);
     public sealed class LocalSampleFactAttribute : FactAttribute
     {
         public LocalSampleFactAttribute()

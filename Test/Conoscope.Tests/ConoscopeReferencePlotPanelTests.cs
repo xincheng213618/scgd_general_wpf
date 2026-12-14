@@ -9,6 +9,26 @@ namespace Conoscope.Tests;
 [Collection("Conoscope view export")]
 public sealed class ConoscopeReferencePlotPanelTests
 {
+    [Fact]
+    public Task SnapshotDuringAChannelChangeCannotRelabelTheLastVisibleSeries() =>
+        ConoscopeTestWorkspace.WithImage(view =>
+        {
+            view.RefreshRenderingFromConfig();
+            view.SetReferenceMode(ConoscopeCoordinateReferenceMode.AzimuthLine);
+            view.SetReferenceValue(0);
+            var visible = Assert.IsType<ConoscopeCurveSnapshot>(view.CreateCurrentCurveSnapshot());
+            Assert.All(visible.Values, value => Assert.Equal(1d, value));
+            // State notifies before the image and plot finish rendering the new channel.
+            view.State.DisplayChannel = ExportChannel.X;
+            var beforeRedraw = Assert.IsType<ConoscopeCurveSnapshot>(view.CreateCurrentCurveSnapshot());
+            Assert.Equal(visible.ChannelLabel, beforeRedraw.ChannelLabel);
+            Assert.Equal(visible.Values, beforeRedraw.Values);
+            view.RefreshRenderingFromConfig();
+            var updated = Assert.IsType<ConoscopeCurveSnapshot>(view.CreateCurrentCurveSnapshot());
+            Assert.NotEqual(visible.ChannelLabel, updated.ChannelLabel);
+            Assert.Contains(2d, updated.Values);
+        });
+
     [Theory]
     [InlineData(ConoscopeCoordinateReferenceMode.FixedHorizontal, "V (°)")]
     [InlineData(ConoscopeCoordinateReferenceMode.FixedVertical, "H (°)")]
@@ -17,14 +37,13 @@ public sealed class ConoscopeReferencePlotPanelTests
         {
             var toggle = panel.tglReferencePolarMode;
             var chart = panel.wpfPlotReference;
-            panel.SetHeader(ConoscopeCoordinateReferenceMode.PolarCircle, "θ=15°");
-            panel.SetSeries(new(ExportChannel.Y, [0, 90, 180, 270], [8, 4, 2, 1], "Ring", "°", IsClosed: true));
+            panel.SetSeries(Series(ConoscopeCoordinateReferenceMode.PolarCircle, [0, 90, 180, 270], [8, 4, 2, 1]));
             toggle.IsChecked = true;
             Assert.Equal(Visibility.Collapsed, chart.Visibility);
             Assert.Equal(Visibility.Visible, panel.polarPlotReference.Visibility);
 
-            panel.SetHeader(mode, "0°");
-            panel.SetSeries(new(ExportChannel.Y, [-30, 0, 30], [5, 9, 7], "Section", axis, CrossSectionLimit: 60));
+            panel.SetSeries(Series(mode, [-30, 0, 30], [5, 9, 7]));
+            Assert.Equal(axis, panel.Current!.AxisLabel);
             Assert.False(toggle.IsEnabled);
             Assert.False(toggle.IsChecked);
             Assert.Equal(Visibility.Visible, chart.Visibility);
@@ -44,8 +63,7 @@ public sealed class ConoscopeReferencePlotPanelTests
         WithPanel(panel =>
         {
             var plot = panel.wpfPlotReference.Plot;
-            panel.SetHeader(ConoscopeCoordinateReferenceMode.AzimuthLine, "0°");
-            panel.SetSeries(new(ExportChannel.Y, [-60, 0, 60], [1, 10, 3], "Diameter", "°"));
+            panel.SetSeries(Series(ConoscopeCoordinateReferenceMode.AzimuthLine, [-60, 0, 60], [1, 10, 3]));
             var originalColor = Assert.Single(plot.GetPlottables<Scatter>()).Color;
             plot.Axes.SetLimits(-12, 18, 2, 9);
             var zoom = plot.Axes.GetLimits();
@@ -63,6 +81,10 @@ public sealed class ConoscopeReferencePlotPanelTests
             panel.tglReferencePolarMode.IsChecked = false;
             Assert.Empty(plot.GetPlottables());
         });
+
+    private static ConoscopeReferenceSeries Series(ConoscopeCoordinateReferenceMode mode, double[] positions, double[] values) =>
+        new(new(ConoscopeCoordinateSystem.HorizontalVertical, mode, 0), new("VA60", new Point(120, 120), 60, 2),
+            ExportChannel.Y, positions, values, 0, "test", string.Empty);
 
     private static Task WithPanel(Action<ConoscopeReferencePlotPanel> check) =>
         ConoscopeSta.Run(() =>

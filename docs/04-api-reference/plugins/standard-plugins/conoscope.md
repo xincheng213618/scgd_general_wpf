@@ -89,7 +89,8 @@ CVRAW 通过 Engine 的 `CalibratedRawFileReader` 读取原始像素，以文件
 | `ConoscopeView` | 协调单文档交互。`ConoscopeViewState` 保存通道、伪彩、预处理、参考、坐标和能力。 |
 | `ConoscopeViewport` | 持有预览映射和掩膜，浮层与 CIE 共用一次反查。关闭范围限制即释放掩膜。 |
 | `ConoscopeDocument` | 持有 XYZ，按 `DataVersion` 缓存图像中心半径 25 px 内逐像素 u′v′ 的均值。 |
-| `ConoscopeReferencePlotPanel` | 持有曲线数值、直角和极坐标显示状态。用事件请求快照与导出，不持有文档或 Mat。 |
+| `ConoscopeReferenceSection` | 按源几何采样。直径取整像素长度，圆周取 0° 至 359°，固定 H/V 用双线性插值。 |
+| `ConoscopeReferencePlotPanel` | 绘图、主题刷新和快照共享同一份 `ConoscopeReferenceSeries` 的位置、数值、通道和来源，不持有文档或 Mat。 |
 
 `ConoscopeDocumentLayout` 遍历完整停靠树，包括分栏和浮动窗口。激活与插入使用所属面板，重复打开按文档标识定位。移动和取消关闭保留 View，`Closed` 时释放，退出时释放全部。AvalonDock 优先用共享主题，旧宿主可回退。
 
