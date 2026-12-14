@@ -106,13 +106,7 @@ namespace Spectrum.Models
             float safeLuminance = GetSafeLuminanceValue(fPh);
             Lv = safeLuminance.ToString();
 
-            double sum1 = 0, sum2 = 0;
-            for (int i = 35; i <= 75; i++)
-                sum1 += GetSpectrumValue(fSpect1 + i);
-            for (int i = 20; i <= 120; i++)
-                sum2 += GetSpectrumValue(fSpect1 + i);
-            Blue = sum2 == 0 ? "0" : Math.Round(sum1 / sum2 * 100, 2).ToString();
-
+            Blue = (UsesLegacyBlueRatio ? LegacyBluePercent() : SpectrumBlueLight.CalculatePercent(fPL, fSpect1, fInterval)).ToString();
             UpdateRenderingMetrics();
         }
 
@@ -234,6 +228,17 @@ namespace Spectrum.Models
             return spectralDatas;
         }
 
+        // Preserve old plugin history, including start-relative bands and signed values.
+        private double LegacyBluePercent()
+        {
+            double sum1 = 0, sum2 = 0;
+            for (int i = 35; i <= 75; i++)
+                sum1 += GetSpectrumValue(fSpect1 + i);
+            for (int i = 20; i <= 120; i++)
+                sum2 += GetSpectrumValue(fSpect1 + i);
+            return sum2 == 0 ? 0 : Math.Round(sum1 / sum2 * 100, 2);
+        }
+
         private double GetSpectrumValue(double wavelength)
         {
             if (fPL.Length == 0 || fInterval <= 0)
@@ -253,6 +258,7 @@ namespace Spectrum.Models
             DisplayFluxMode = sprectrumModel.Eqe.HasValue || sprectrumModel.EqeVoltage.HasValue || sprectrumModel.EqeCurrentMA.HasValue;
             OriginalFluxMode = sprectrumModel.IsRecalculated == true ? null : DisplayFluxMode;
             Id = sprectrumModel.Id;
+            UsesLegacyBlueRatio = Id > 0 && sprectrumModel.BlueRatioVersion == null;
             CreateTime = sprectrumModel.CreateTime;
             TotalDurationMs = sprectrumModel.TotalDurationMs;
             ApplyColorParam(sprectrumModel.ColorParam);
@@ -524,6 +530,12 @@ namespace Spectrum.Models
         /// </summary>
         [DisplayName("蓝光")]
         public string Blue { get; set; }
+        [Browsable(false), JsonIgnore]
+        public bool UsesLegacyBlueRatio { get; }
+        [Browsable(false), JsonIgnore]
+        public string BlueRatioDescription => DisplayText.Get(UsesLegacyBlueRatio
+            ? "旧记录蓝光比（%），按起始波长偏移 35–75 / 20–120 nm 计算。"
+            : "蓝光比（%），按 415–455 / 400–500 nm 的有效非负样本计算。");
         [DisplayName("色度x")]
         public float fx { get; set; }
         [DisplayName("色度y")]

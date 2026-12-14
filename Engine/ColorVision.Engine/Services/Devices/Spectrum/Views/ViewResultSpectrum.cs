@@ -159,7 +159,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                 float safeLuminance = minimumLuminance is double minimum && fPh < minimum ? (float)minimum : fPh;
                 Lv = safeLuminance.ToString();
 
-                if (fPL == null || fPL.Length == 0) { UpdateRenderingMetrics(); return; }
+                SpectralDatas.Clear();
+                if (fPL == null || fPL.Length == 0)
+                {
+                    Blue = "0";
+                    UpdateRenderingMetrics();
+                    return;
+                }
                 if (!float.IsFinite(fSpect1) || !float.IsFinite(fSpect2) || !float.IsFinite(fInterval)
                     || fSpect2 <= fSpect1 || fInterval <= 0)
                 {
@@ -170,7 +176,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                 generatedSpectrum = fPL;
                 UpdateRenderingMetrics();
                 int step = Math.Max(1, (int)Math.Round(1d / fInterval));
-                SpectralDatas.Clear();
                 for (int i = 0; i < length; i += step)
                 {
                     SpectralData SpectralData = new();
@@ -180,9 +185,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                     SpectralDatas.Add(SpectralData);
                 }
 
-                double sum1 = SpectralDatas.Where(p => p.Wavelength >= 415 && p.Wavelength <= 455).Sum(p => (double)p.RelativeSpectrum);
-                double sum2 = SpectralDatas.Where(p => p.Wavelength >= 400 && p.Wavelength <= 500).Sum(p => (double)p.RelativeSpectrum);
-                Blue = sum2 == 0 ? "0" : Math.Round(sum1 / sum2 * 100, 2).ToString();
+                Blue = SpectrumBlueLight.CalculatePercent(fPL, fSpect1, fInterval).ToString();
             }
             catch (Exception ex)
             {

@@ -452,6 +452,7 @@ namespace Spectrum.Data
             ArgumentNullException.ThrowIfNull(item);
             ArgumentNullException.ThrowIfNull(profile);
             long preparationStarted = Stopwatch.GetTimestamp();
+            item.BlueRatioVersion = SpectrumBlueLight.FixedBandVersion;
             ViewResultSpectrum viewResultSpectrum = new(item) { AcquisitionFluxMode = eqeVoltage.HasValue && eqeCurrentMA.HasValue };
             viewResultSpectrum.AcquisitionParametersJson = JsonConvert.SerializeObject(new
             {

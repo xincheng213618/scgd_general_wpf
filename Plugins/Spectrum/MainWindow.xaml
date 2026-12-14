@@ -684,7 +684,7 @@
                                                         <GridViewColumn Header="{x:Static properties:Resources.蓝光}">
                                                             <GridViewColumn.CellTemplate>
                                                                 <DataTemplate DataType="{x:Type models:ViewResultSpectrum}">
-                                                                    <TextBlock Text="{Binding Blue}" />
+                                                                    <TextBlock Text="{Binding Blue}" ToolTip="{Binding BlueRatioDescription}" />
                                                                 </DataTemplate>
                                                             </GridViewColumn.CellTemplate>
                                                         </GridViewColumn>

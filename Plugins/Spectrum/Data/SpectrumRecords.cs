@@ -56,6 +56,10 @@ namespace Spectrum.Data
             set { if (!string.IsNullOrEmpty(value)) storedJson = value; }
         }
 
+        // NULL is reserved for records acquired before the fixed-band definition.
+        [Browsable(false), SugarColumn(IsNullable = true)]
+        public int? BlueRatioVersion { get; set; }
+
         // EQE / 光通量模式 persisted fields
         [SugarColumn(IsNullable = true)]
         public float? EqeVoltage { get; set; }

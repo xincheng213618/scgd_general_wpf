@@ -504,23 +504,19 @@ CIE 1976 UCS（Uniform Chromaticity Scale）色度坐标是对 CIE 1931 xy 坐�
             {
                 Category = HelpCategory.Terminology,
                 Title = LocalizedText.Get("蓝光比 (Blue Light Ratio)"),
-                Summary = "蓝光波段能量占总可见光能量的比例",
-                Keywords = "蓝光,blue light,蓝光危害,蓝光比",
+                Summary = "415–455 nm 相对光谱之和占 400–500 nm 的百分比",
+                Keywords = "蓝光,blue light,蓝光比",
                 Detail = @"蓝光比（Blue Light Ratio）
 
-【定义】
-蓝光比是 415–535nm 波段的光谱积分值占 400–700nm 全可见光波段积分值的百分比。
-
 【计算方法】
-  蓝光比 = Σ S(415–535nm) / Σ S(400–700nm) × 100%
+  蓝光比 = Σ S(415–455 nm) / Σ S(400–500 nm) × 100%
 
-【意义】
-蓝光（380–500nm）可能对视网膜造成光化学损伤（IEC 62471 蓝光危害标准）。
-蓝光比越高，长时间暴露的风险越大。
+按光谱表的采样步长取点，通常为 1 nm，包含两端。只累加实际覆盖范围内的有限正值，分母为零时显示 0。比较不同光源时，请使用覆盖完整 400–500 nm 的相同采样范围。
 
-【应用】
-• 显示器、LED 照明的蓝光评估
-• 防蓝光产品的效果验证"
+【历史记录】
+旧记录沿用相对起点偏移 35–75 nm / 20–120 nm 的原计算，保留负值。将鼠标悬停在蓝光比数值上可查看口径。
+
+这个比例用于比较光谱组成，不能用于判定蓝光危害等级。"
             });
 
             entries.Add(new HelpEntry
