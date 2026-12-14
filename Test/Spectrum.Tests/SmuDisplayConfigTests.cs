@@ -17,11 +17,11 @@ public sealed class SmuDisplayConfigTests
         Assert.Null(display.I);
 
         var config = new MainWindowConfig { EqeEnabled = true };
-        config.ApplySmuReading(config.Electrical, new(3.4f, 12));
+        config.ApplySmuReading(config.Electrical, 3.4f, 12);
         Assert.Equal(12, config.EqeCurrentMA);
         var requested = config.Electrical;
         config.EqeCurrentMA = 28;
-        config.ApplySmuReading(requested, new(6, 20));
+        config.ApplySmuReading(requested, 6, 20);
         Assert.Equal(28, config.EqeCurrentMA);
         Assert.Equal(3.4f, config.EqeVoltage);
     }

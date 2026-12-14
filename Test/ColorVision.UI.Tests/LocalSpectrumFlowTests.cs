@@ -12,6 +12,7 @@ using FlowEngineLib.Node.Spectrum;
 using FlowEngineLib.Start;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
+using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -29,10 +30,6 @@ public sealed class LocalSpectrumFlowTests
         var parameters = new LocalSpectrumParameters();
         session.Open(config);
         session.Dark(parameters, config);
-        var dark = typeof(LocalSpectrumSession).GetField("dark", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var previous = Assert.IsType<float[]>(dark.GetValue(session));
-        Assert.Equal(1, previous[0]);
-
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
         Assert.Throws<OperationCanceledException>(() => session.Dark(parameters, config, cancellationToken: canceled.Token));
@@ -42,8 +39,37 @@ public sealed class LocalSpectrumFlowTests
         native.AfterDark = inFlight.Cancel;
         Assert.Throws<OperationCanceledException>(() => session.Dark(parameters, config, cancellationToken: inFlight.Token));
         Assert.Equal(2, native.DarkCalls);
-        Assert.Same(previous, dark.GetValue(session));
-        Assert.Equal(1, previous[0]);
+        // Observe what reaches the next light capture, including sample-count validation.
+        config.WavelengthFile = Path.GetTempFileName();
+        config.MaguideFile = Path.GetTempFileName();
+        try
+        {
+            using (var wave = new BinaryWriter(File.Create(config.WavelengthFile)))
+            {
+                wave.Write(24UL);
+                wave.Write(380d);
+                wave.Write(780d);
+            }
+            using (var magnitude = new BinaryWriter(File.Create(config.MaguideFile)))
+            {
+                magnitude.Write(56UL);
+                magnitude.Write(4f);
+                magnitude.Write(683);
+                magnitude.Write(2UL);
+                magnitude.Write(380d);
+                magnitude.Write(780d);
+                magnitude.Write(1d);
+                magnitude.Write(1d);
+            }
+            session.Capture(parameters, config);
+            Assert.Equal(1, native.AppliedDark);
+            Assert.Equal(2, native.DarkCalls);
+        }
+        finally
+        {
+            File.Delete(config.WavelengthFile);
+            File.Delete(config.MaguideFile);
+        }
     }
 
     [Theory]
@@ -234,12 +260,13 @@ public sealed class LocalSpectrumFlowTests
     private sealed class CancelableDarkNative : ILocalSpectrumNative
     {
         public int DarkCalls { get; private set; }
+        public float AppliedDark { get; private set; }
         public Action? AfterDark { get; set; }
 
         public int CaptureRaw(IntPtr handle, float time, int average, float[] data, out int sampleCount)
         {
             data[0] = ++DarkCalls;
-            sampleCount = 1;
+            sampleCount = DarkCalls == 1 ? 2 : 1;
             AfterDark?.Invoke();
             return 1;
         }
@@ -249,11 +276,15 @@ public sealed class LocalSpectrumFlowTests
         public int SerialNumber(IntPtr handle, StringBuilder serial) { serial.Append("Synthetic"); return 1; }
         public int Close(IntPtr handle) => 1;
         public int Release(IntPtr handle) => 1;
-        public int LoadWavelength(IntPtr handle, string path) => throw new NotSupportedException();
-        public int LoadMagnitude(IntPtr handle, string path) => throw new NotSupportedException();
+        public int LoadWavelength(IntPtr handle, string path) => 1;
+        public int LoadMagnitude(IntPtr handle, string path) => 1;
         public int Configure(IntPtr handle, SetEmissionSP100Config config) => 1;
-        public int ConfigureSmoothing(IntPtr handle, SpectrumSmoothingMethod method, int filterWidth) => throw new NotSupportedException();
+        public int ConfigureSmoothing(IntPtr handle, SpectrumSmoothingMethod method, int filterWidth) => 1;
         public int AutoTime(IntPtr handle, ref float time, ConfigSpectrum config, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public LocalSpectrumCapture Capture(IntPtr handle, LocalSpectrumParameters parameters, GetDataConfig settings, float[] dark) => throw new NotSupportedException();
+        public LocalSpectrumCapture Capture(IntPtr handle, LocalSpectrumParameters parameters, GetDataConfig settings, float[] dark)
+        {
+            AppliedDark = dark[0];
+            return new LocalSpectrumCapture();
+        }
     }
 }

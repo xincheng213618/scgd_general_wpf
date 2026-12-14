@@ -48,7 +48,7 @@ namespace Spectrum
                         operationStarted = true;
                         var capture = await device.CaptureMeasurementCoreAsync(request, profile, token).ConfigureAwait(false);
                         if (capture.SmuReading is { } actual)
-                            config.ApplySmuReading(request.Electrical, actual);
+                            config.ApplySmuReading(request.Electrical, actual.Voltage, actual.CurrentMA);
                         return capture;
                     }, CancellationToken.None);
                 }, cancellationToken).ConfigureAwait(false);

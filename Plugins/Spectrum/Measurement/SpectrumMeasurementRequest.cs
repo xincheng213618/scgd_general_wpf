@@ -4,8 +4,6 @@ using Spectrum.Configs;
 
 namespace Spectrum;
 
-internal sealed record EqeInput(bool Enabled, float Voltage, float CurrentMA);
-
 internal readonly struct AutoIntegrationSettings(IntTimeConfig config)
 {
     public int IntLimitTime { get; } = config.IntLimitTime;

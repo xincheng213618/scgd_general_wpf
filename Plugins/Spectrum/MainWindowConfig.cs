@@ -54,10 +54,10 @@ namespace Spectrum
             while (!ReferenceEquals(Interlocked.CompareExchange(ref electrical, update(current), current), current));
         }
 
-        internal void ApplySmuReading(EqeInput requested, Configs.SmuMeasurementSnapshot reading)
+        internal void ApplySmuReading(EqeInput requested, float voltage, float currentMA)
         {
             // A manual edit during capture belongs to the next measurement, even if edited back.
-            EqeInput updated = new(true, reading.Voltage, reading.CurrentMA);
+            EqeInput updated = new(true, voltage, currentMA);
             if (!ReferenceEquals(Interlocked.CompareExchange(ref electrical, updated, requested), requested)) return;
             OnPropertyChanged(nameof(EqeVoltage));
             OnPropertyChanged(nameof(EqeCurrentMA));
