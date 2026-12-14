@@ -9,8 +9,19 @@ namespace ColorVision.Copilot
     {
         public CopilotProvidersControl() => InitializeComponent();
         private CopilotSettingsViewModel ViewModel => (CopilotSettingsViewModel)DataContext;
-        private void AddProvider_Click(object sender, RoutedEventArgs e) { ViewModel.ConnectProviderSearchText = string.Empty; ViewModel.IsAddingModel = true; }
+        private void AddProvider_Click(object sender, RoutedEventArgs e)
+        {
+            RenamePanel.Visibility = Visibility.Collapsed;
+            ViewModel.ConnectProviderSearchText = string.Empty;
+            ViewModel.IsAddingModel = true;
+            ProviderSearchBox.Focus();
+        }
         private void Back_Click(object sender, RoutedEventArgs e) => ViewModel.IsAddingModel = false;
+        private void ProviderList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            RenamePanel.Visibility = Visibility.Collapsed;
+            ProviderDetails.ScrollToTop();
+        }
         private void ProviderList_Click(object sender, MouseButtonEventArgs e)
         {
             if (sender is ListBox list && e.OriginalSource is DependencyObject source

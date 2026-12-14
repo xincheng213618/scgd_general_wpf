@@ -237,7 +237,7 @@ namespace ColorVision.Copilot
 
             return IsCurrentLiveContextAttached
                 ? "Attached snapshot plus live summary"
-                : "Live summary available for this request";
+                : "Not attached";
         }
 
         private static void AddAttachmentCount(List<string> parts, int count, string label)

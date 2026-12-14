@@ -8,7 +8,7 @@ namespace ColorVision.Copilot
             get => _settingsStatusText;
             private set => SetProperty(ref _settingsStatusText, value ?? string.Empty);
         }
-        private string _settingsStatusText = "添加或编辑模型后，点击应用或保存生效。";
+        private string _settingsStatusText = DisplayText.Get("点击应用使更改生效，保存后将关闭设置。");
 
         public string McpDiagnosticsSummaryText
         {

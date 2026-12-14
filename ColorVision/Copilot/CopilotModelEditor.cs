@@ -21,7 +21,7 @@ namespace ColorVision.Copilot
         public CopilotProfileConfig Draft { get; }
         public IReadOnlyList<string> ModelPresets { get; }
         public bool CanEditOutputLimit => !Draft.IsLocalCodex;
-        public string OutputLimitHint => Draft.IsLocalCodex ? "本地 Codex 的实际输出上限由 Codex 管理；此数值仅用于宿主预算预留。" : string.Empty;
+        public string OutputLimitHint => Draft.IsLocalCodex ? DisplayText.Get("本地 Codex 的实际输出上限由 Codex 管理。此数值仅用于宿主预算预留。") : string.Empty;
         private string _modelId;
         public string ModelId
         {
@@ -53,9 +53,11 @@ namespace ColorVision.Copilot
         }
         public bool CanEditCapabilities => !SmartConfiguration || CopilotModelDefaults.Find(Draft) == null;
         public bool CanEditContextWindow => !SmartConfiguration || CopilotModelDefaults.Find(Draft)?.ContextWindowTokens == null;
-        public string DefaultsHint => CopilotModelDefaults.Find(Draft) == null
-            ? "此模型没有内置参数，可手动设置；上下文填 0 时使用 Agent 默认值。"
-            : "已填写已知模型参数。未提供的上下文使用 Agent 默认值，输出额度使用应用默认值；可关闭智能配置后调整。";
+        public string DefaultsHint => !SmartConfiguration
+            ? DisplayText.Get("手动配置已开启。上下文填 0 时使用 Agent 默认值。")
+            : CopilotModelDefaults.Find(Draft) == null
+                ? DisplayText.Get("此模型没有内置参数，可手动设置。上下文填 0 时使用 Agent 默认值。")
+                : DisplayText.Get("已填写已知参数。未指定上下文或输出上限时使用默认值。关闭智能配置可手动调整。");
         private string _context = string.Empty;
         public string ContextWindowText { get => _context; set => SetProperty(ref _context, value); }
         private string _output = string.Empty;

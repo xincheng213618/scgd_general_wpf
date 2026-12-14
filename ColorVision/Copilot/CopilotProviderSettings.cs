@@ -55,7 +55,20 @@ namespace ColorVision.Copilot
             set => UpdateConnection(value, model => model.AllowInsecureHttp, (model, allow) => model.AllowInsecureHttp = allow);
         }
         public bool IsReady => IsEnabled && Models.Any(model => model.IsConfigured);
-        public string StatusText => !IsEnabled ? "已停用" : IsLocalCodex ? "本地账户 · 请检测登录状态" : IsReady ? "已配置" : "待配置";
+        public string StatusText
+        {
+            get
+            {
+                if (!IsEnabled) return DisplayText.Get("已停用");
+                if (!Models.Any(model => model.IsEnabled)) return DisplayText.Get("请启用模型");
+                if (IsLocalCodex) return DisplayText.Get("本机 Codex");
+                if (IsReady) return DisplayText.Get("已配置");
+                if (string.IsNullOrWhiteSpace(BaseUrl)) return DisplayText.Get("请填写 Base URL");
+                if (!CopilotProviderEndpoint.Validate(Connection).IsValid) return DisplayText.Get("请检查 Base URL");
+                if (string.IsNullOrWhiteSpace(ApiKey)) return DisplayText.Get("缺少 API Key");
+                return DisplayText.Get("未设置模型");
+            }
+        }
 
         private void UpdateConnection<T>(T value, Func<CopilotProfileConfig, T> currentValue, Action<CopilotProfileConfig, T> update, bool refreshCapabilities = false)
         {

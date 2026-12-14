@@ -14,6 +14,18 @@ namespace ColorVision.Copilot
             UpdateResponsiveLayout();
         }
 
+        private void NewConversationButton_Click(object sender, RoutedEventArgs e) => ReturnToConversation();
+
+        private void ReturnToConversation()
+        {
+            if (_isCompactSidebar && _isConversationSidebarExpanded)
+            {
+                _isConversationSidebarExpanded = false;
+                UpdateResponsiveLayout();
+            }
+            FocusPromptInput();
+        }
+
         private void ConversationFindTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (DataContext is not CopilotChatViewModel viewModel)
@@ -139,8 +151,8 @@ namespace ColorVision.Copilot
             ConversationListBox.SelectedIndex = targetIndex;
             viewModel.SelectConversationCommand.Execute(conversation);
             _hasConversationSearchPreviewSelection = false;
-            if (focusPrompt)
-                FocusPromptInput();
+            if (focusPrompt || _isCompactSidebar)
+                ReturnToConversation();
             return true;
         }
 

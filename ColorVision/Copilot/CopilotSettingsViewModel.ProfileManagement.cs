@@ -293,19 +293,19 @@ namespace ColorVision.Copilot
             if (_isApplyingPreset)
                 return;
 
-            RefreshSelectedProfileTestState("Profile details changed. Test uses the current unsaved values.");
+            RefreshSelectedProfileTestState();
             OnSelectedProfileUsageChanged();
-            MarkSettingsPending("模型配置已修改，点击应用或保存后生效。");
+            MarkSettingsPending(DisplayText.Get("模型设置已修改，点击应用或保存后生效。"));
         }
 
-        private void RefreshSelectedProfileTestState(string configuredMessage)
+        private void RefreshSelectedProfileTestState()
         {
             if (IsTestingSelectedProfileConnection && _modelConnectionTestCancellation?.IsCancellationRequested != true)
                 return;
 
             SelectedProfileConnectionTestText = SelectedProfile?.IsConfigured == true
-                ? configuredMessage
-                : "Complete API key, endpoint, and model before testing.";
+                ? DisplayText.Get("将使用尚未保存的配置测试连接。")
+                : string.Empty;
         }
 
         private void InvalidateSelectedProfileConnectionTest()
@@ -473,7 +473,7 @@ namespace ColorVision.Copilot
                     }
                     else
                     {
-                        RefreshSelectedProfileTestState("Profile details changed. Test uses the current unsaved values.");
+                        RefreshSelectedProfileTestState();
                     }
                 }
                 running.Completion.TrySetResult();

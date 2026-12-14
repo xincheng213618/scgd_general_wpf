@@ -64,8 +64,6 @@ namespace ColorVision.Copilot
 
         public bool HasAttachments => Attachments.Count > 0;
 
-        public bool HasComposerAttachmentItems => HasAttachments || HasAvailableCurrentLiveContext;
-
         public bool HasActiveDocument => !string.IsNullOrWhiteSpace(_activeDocumentPath);
 
         public bool IsActiveDocumentAttached => HasActiveDocument && Attachments.Any(item =>
@@ -121,9 +119,7 @@ namespace ColorVision.Copilot
 
         public bool CanAttachCurrentLiveContext => !IsBusy && HasAvailableCurrentLiveContext;
 
-        public bool IsCurrentLiveContextAttached => _currentLiveContext != null
-            && SelectedConversation?.Attachments.Any(item => item.Type == CopilotAttachmentType.Context
-                && string.Equals(item.Source, _currentLiveContext.SourceId, StringComparison.Ordinal)) == true;
+        public bool IsCurrentLiveContextAttached => ResolveAttachedLiveContext(Attachments) != null;
 
         public string CurrentLiveContextAttachmentLabel
         {
@@ -136,9 +132,48 @@ namespace ColorVision.Copilot
             }
         }
 
-        public string EmptyStateText => _config.IsConfigured
-            ? Properties.Resources.CopilotSelectHistoryOrNew
-            : Properties.Resources.CopilotConfigureModelFirst;
+        public bool NeedsModelSetup => SelectedProfile?.IsConfigured != true;
+
+        public string EmptyStateText
+        {
+            get
+            {
+                if (!NeedsModelSetup)
+                    return LocalizedText.Get("有什么可以帮你？");
+                if (Profiles.Count == 0)
+                    return LocalizedText.Get("添加第一个模型");
+                if (!Profiles.Any(profile => profile.IsAvailable))
+                    return LocalizedText.Get("模型已停用");
+                if (SelectedProfile is not { IsAvailable: true } profile)
+                    return LocalizedText.Get("选择模型");
+                if (string.IsNullOrWhiteSpace(profile.BaseUrl))
+                    return LocalizedText.Get("请填写 Base URL");
+                if (!CopilotProviderEndpoint.Validate(profile).IsValid)
+                    return LocalizedText.Get("请检查 Base URL");
+                if (string.IsNullOrWhiteSpace(profile.ApiKey))
+                    return LocalizedText.Get("缺少 API Key");
+                return LocalizedText.Get("请填写模型 ID");
+            }
+        }
+
+        public string EmptyStateDescription => !NeedsModelSetup
+            ? LocalizedText.Get("输入问题，或拖入图片和文件。")
+            : Profiles.Count == 0
+                ? LocalizedText.Get("连接本机 Codex 或添加 API 供应商。")
+                : !Profiles.Any(profile => profile.IsAvailable)
+                    ? LocalizedText.Get("在模型设置中启用供应商和模型。")
+                    : SelectedProfile is { IsAvailable: true } profile
+                        ? LocalizedText.Format($"请补全 {profile.ModelDisplayLabel} 的连接信息。")
+                        : LocalizedText.Get("从输入框下方选择一个可用模型。");
+
+        private void NotifyModelSetupChanged()
+        {
+            OnPropertyChanged(nameof(NeedsModelSetup));
+            OnPropertyChanged(nameof(EmptyStateText));
+            OnPropertyChanged(nameof(EmptyStateDescription));
+            OnPropertyChanged(nameof(CanShowCompactHistory));
+            OnPropertyChanged(nameof(CanSelectProfile));
+        }
 
         public string PrimaryActionGlyph
         {
@@ -271,7 +306,7 @@ namespace ColorVision.Copilot
             {
                 var profile = SelectedProfile;
                 if (profile == null)
-                    return "No model profile is selected.";
+                    return LocalizedText.Get("选择模型");
 
                 var builder = new StringBuilder();
                 builder.AppendLine(profile.DisplayLabel);

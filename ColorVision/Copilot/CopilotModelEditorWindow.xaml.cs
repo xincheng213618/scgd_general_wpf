@@ -11,6 +11,7 @@ namespace ColorVision.Copilot
         {
             InitializeComponent();
             this.ApplyCaption();
+            if (model == null) Title = DisplayText.Get("添加模型");
             _settings = settings;
             _original = model;
             DataContext = new CopilotModelEditor(settings.CreateModelDraft(model), settings.AvailableModelPresets);

@@ -194,7 +194,7 @@ namespace ColorVision.Copilot
 
         public bool HasCompactHistoryConversations => CompactHistoryConversations.Count > 0;
 
-        public bool CanShowCompactHistory => _config.IsConfigured && HasCompactHistoryConversations;
+        public bool CanShowCompactHistory => !NeedsModelSetup && HasCompactHistoryConversations;
 
         public bool HasCompactHistoryOverflow => CountHistoryConversations() > CompactHistoryLimit;
 

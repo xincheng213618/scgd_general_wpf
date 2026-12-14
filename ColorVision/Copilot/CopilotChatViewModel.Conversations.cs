@@ -580,11 +580,15 @@ namespace ColorVision.Copilot
 
             OnPropertyChanged(nameof(SelectedProfile));
             OnPropertyChanged(nameof(SelectedProfileToolTip));
+            NotifyModelSetupChanged();
             RefreshSelectedProfileReasoningState();
         }
 
         private void SelectedProfile_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
+            if (e.PropertyName is nameof(CopilotProfileConfig.IsConfigured) or nameof(CopilotProfileConfig.ModelDisplayLabel))
+                NotifyModelSetupChanged();
+
             if (e.PropertyName == nameof(CopilotProfileConfig.DisplayLabel)
                 && sender is CopilotProfileConfig profile
                 && ReferenceEquals(profile, SelectedProfile)

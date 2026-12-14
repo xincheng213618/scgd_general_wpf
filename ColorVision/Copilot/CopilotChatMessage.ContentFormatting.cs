@@ -182,27 +182,6 @@ namespace ColorVision.Copilot
                 && left.TimeBudgetExhausted == right.TimeBudgetExhausted;
         }
 
-        private static string BuildThinkingContent(string? executionContent, string? reasoningContent)
-        {
-            var builder = new StringBuilder();
-            var execution = FilterDisplayableExecutionContent(executionContent);
-            var reasoning = (reasoningContent ?? string.Empty).Trim();
-
-            if (!string.IsNullOrWhiteSpace(execution))
-                builder.AppendLine(execution);
-
-            if (!string.IsNullOrWhiteSpace(reasoning))
-            {
-                if (builder.Length > 0)
-                    builder.AppendLine().AppendLine();
-
-                builder.AppendLine(CopilotUiText.ThinkingDetailsHeader);
-                builder.AppendLine(reasoning);
-            }
-
-            return builder.ToString().TrimEnd();
-        }
-
         private string FormatCompletedProcessingElapsed()
         {
             var startedAt = ThinkingStartedAt == default ? CreatedAt : ThinkingStartedAt;

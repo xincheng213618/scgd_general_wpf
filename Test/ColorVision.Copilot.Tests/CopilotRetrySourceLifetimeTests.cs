@@ -17,6 +17,84 @@ public sealed class CopilotRetrySourceLifetimeTests
     private const string ReplacementPrompt = "Use the replacement request instead.";
 
     [Theory]
+    [InlineData("available")]
+    [InlineData("attached")]
+    [InlineData("removed")]
+    [InlineData("different-source")]
+    [InlineData("retry-with-unrelated-draft")]
+    public void LiveWindowSummaryRequiresAMatchingAttachmentOnTheSubmittedTurn(string scenario)
+    {
+        StaTest.Run(() =>
+        {
+            using var fixture = new Fixture();
+            var viewModel = fixture.ViewModel;
+            var previous = CopilotLiveContextRegistry.Current;
+            var window = new CopilotLiveContext
+            {
+                SourceId = "window:" + fixture.Conversation.Id,
+                Title = "Flow context · Sample",
+                Summary = "Current flow summary",
+                SnapshotItems = [new CopilotContextItem { Title = "Flow", Content = "Current flow snapshot" }],
+            };
+            try
+            {
+                CopilotLiveContextRegistry.Publish(window);
+                Assert.False(viewModel.HasAttachments);
+                Assert.True(viewModel.AttachCurrentLiveContextCommand.CanExecute(null));
+                if (scenario == "different-source")
+                    viewModel.Attachments.Add(CopilotAttachmentItem.CreateContext("Other window", window.Title, "other"));
+                else if (scenario != "available")
+                    viewModel.AttachCurrentLiveContextCommand.Execute(null);
+
+                if (scenario == "removed")
+                {
+                    var attachment = Assert.Single(viewModel.Attachments);
+                    Assert.True(viewModel.RemoveAttachmentCommand.CanExecute(attachment));
+                    InvokeTask(viewModel, "RemoveAttachment", [attachment], [typeof(CopilotAttachmentItem)])
+                        .WaitAsync(TestTimeout).GetAwaiter().GetResult();
+                    CopilotLiveContextRegistry.Publish(window);
+                    Assert.False(viewModel.HasAttachments);
+                    Assert.True(viewModel.AttachCurrentLiveContextCommand.CanExecute(null));
+                }
+
+                if (scenario == "retry-with-unrelated-draft")
+                {
+                    Assert.True(viewModel.IsCurrentLiveContextAttached);
+                    InvokeTask(viewModel, "RetryMessageAsync", [fixture.OriginalAssistant, false],
+                        [typeof(CopilotChatMessage), typeof(bool)]).WaitAsync(TestTimeout).GetAwaiter().GetResult();
+                    Assert.Equal(window.SourceId, Assert.Single(viewModel.Attachments).Source);
+                }
+                else
+                {
+                    viewModel.InputText = "Continue the conversation.";
+                    InvokeTask(viewModel, "SendAsync", [], Type.EmptyTypes).WaitAsync(TestTimeout).GetAwaiter().GetResult();
+                }
+
+                var submitted = Assert.Single(fixture.Runtime.Requests).HostContext;
+                if (scenario == "attached")
+                {
+                    Assert.Equal(window.Summary, submitted.LiveContext?.Summary);
+                    Assert.Contains("Current flow snapshot", Assert.Single(submitted.Attachments).Value, StringComparison.Ordinal);
+                }
+                else
+                {
+                    Assert.Null(submitted.LiveContext);
+                    Assert.DoesNotContain(submitted.Attachments, item => item.Source == window.SourceId);
+                    if (scenario == "different-source")
+                        Assert.Equal("Other window", Assert.Single(submitted.Attachments).Value);
+                }
+            }
+            finally
+            {
+                if (previous == null)
+                    CopilotLiveContextRegistry.Clear(window.SourceId);
+                else
+                    CopilotLiveContextRegistry.Publish(previous);
+            }
+        }, TimeSpan.FromSeconds(30), "Live window attachment submission did not finish.");
+    }
+
+    [Theory]
     [InlineData("replacement")]
     [InlineData("checkpoint")]
     [InlineData("editing")]

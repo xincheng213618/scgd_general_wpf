@@ -483,7 +483,7 @@ namespace ColorVision.Copilot
                 FileAttachmentCount = Attachments.Count(item => item.Type == CopilotAttachmentType.File),
                 ImageAttachmentCount = Attachments.Count(item => item.Type == CopilotAttachmentType.Image),
                 WebAttachmentCount = Attachments.Count(item => item.Type == CopilotAttachmentType.WebPage),
-                HasLiveWindowContext = HasCurrentLiveContext,
+                HasLiveWindowContext = turnSnapshot.LiveContext != null,
                 AgentContextEnabled = agentContextEnabled,
                 ProjectInstructionDocuments = projectInstructions.Length,
                 ProjectInstructionPromptCharacters = CopilotAgentProjectInstructions.BuildPromptBlock(projectInstructions).Length,

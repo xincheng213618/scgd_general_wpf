@@ -18,7 +18,7 @@ namespace ColorVision.Copilot
                 {
                     Id = "CopilotAgent",
                     Name = CopilotUiText.CopilotPanelTitle,
-                    Description = "打开 Chat Assistant",
+                    Description = DisplayText.Get("打开 Copilot"),
                     Type = StatusBarType.Icon,
                     Alignment = StatusBarAlignment.Right,
                     Order = 9999,

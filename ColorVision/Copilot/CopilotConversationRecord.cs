@@ -24,16 +24,29 @@ namespace ColorVision.Copilot
         public string Title
         {
             get => _title;
-            set => SetProperty(ref _title, NormalizeText(value));
+            set
+            {
+                if (SetProperty(ref _title, NormalizeText(value)))
+                    OnPropertyChanged(nameof(DisplayTitle));
+            }
         }
         private string _title = CopilotUiText.NewConversationTitle;
 
         public bool HasCustomTitle
         {
             get => _hasCustomTitle;
-            set => SetProperty(ref _hasCustomTitle, value);
+            set
+            {
+                if (SetProperty(ref _hasCustomTitle, value))
+                    OnPropertyChanged(nameof(DisplayTitle));
+            }
         }
         private bool _hasCustomTitle;
+
+        [JsonIgnore]
+        public string DisplayTitle => !HasCustomTitle && Title == CopilotUiText.NewConversationTitle
+            ? Properties.Resources.CopilotNewConversation
+            : Title;
 
         public bool IsPinned
         {

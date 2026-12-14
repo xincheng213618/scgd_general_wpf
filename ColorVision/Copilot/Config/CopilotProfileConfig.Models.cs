@@ -25,7 +25,7 @@ namespace ColorVision.Copilot
         }
 
         [JsonIgnore] public bool IsAvailable => IsEnabled && ConnectionEnabled;
-        [JsonIgnore] public string ModelIdLabel => string.IsNullOrWhiteSpace(Model) ? "默认模型" : Model;
+        [JsonIgnore] public string ModelIdLabel => string.IsNullOrWhiteSpace(Model) ? DisplayText.Get(IsLocalCodex ? "默认模型" : "未设置模型") : Model;
 
         // Legacy/manual profiles retain their explicit capability declarations on load.
         public bool UseModelDefaults { get; set; }
@@ -43,7 +43,7 @@ namespace ColorVision.Copilot
 
         [JsonIgnore] public string ContextWindowLabel => ContextWindowTokens switch
         {
-            <= 0 => "自动",
+            <= 0 => DisplayText.Get("自动"),
             >= 1_000_000 => (ContextWindowTokens / 1_000_000d).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "M",
             _ => (ContextWindowTokens / 1000d).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "K",
         };

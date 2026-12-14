@@ -216,10 +216,7 @@ namespace ColorVision.Copilot
             assistantMessage.IsResponseContentTruncated = contentTruncated;
             assistantMessage.IsReasoningInProgress = false;
             if (isFirstContentChunk && assistantMessage.HasReasoning)
-            {
                 assistantMessage.IsReasoningExpanded = false;
-                assistantMessage.IsThinkingExpanded = false;
-            }
         }
 
         public static void AppendExecutionTrace(CopilotChatMessage assistantMessage, string text)
@@ -254,9 +251,7 @@ namespace ColorVision.Copilot
             if (!string.IsNullOrWhiteSpace(assistantMessage.Content))
                 return;
 
-            SetFallbackContent(assistantMessage, assistantMessage.HasReasoning || assistantMessage.HasExecutionTrace
-                ? "No final answer was received; only execution trace or reasoning content is available."
-                : "The API returned successfully, but no displayable text was found.");
+            SetFallbackContent(assistantMessage, DisplayText.Get("模型没有返回最终回答，请重试。"));
         }
 
         private static void ApplyToolStarted(CopilotChatMessage assistantMessage, CopilotAgentEvent agentEvent)

@@ -71,10 +71,8 @@
             </Style.Triggers>
         </Style>
         <Style x:Key="ComposerSelectorToggleButtonStyle" TargetType="ToggleButton">
-            <Setter Property="Height" Value="34" />
-            <Setter Property="MinWidth" Value="88" />
-            <Setter Property="MaxWidth" Value="180" />
-            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="4,0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
@@ -233,14 +231,13 @@
             </Setter>
         </Style>
         <Style x:Key="ComposerPrimaryActionButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="34" />
-            <Setter Property="Height" Value="34" />
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
-            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="{DynamicResource GlobalTextBrush}" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{DynamicResource GlobalBackground}" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -267,19 +264,38 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsInputEmpty}" Value="True" />
+                        <Condition Binding="{Binding PrimaryActionGlyph}" Value="↑" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="IsEnabled" Value="False" />
+                </MultiDataTrigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="UserMessageTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource ReadOnlyMessageTextBoxStyle}">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
             <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
-        <Style x:Key="UserMessageMetaTextStyle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
-            <Setter Property="Opacity" Value="0.5" />
-        </Style>
-        <Style x:Key="UserMessageActionButtonStyle" TargetType="Button" BasedOn="{StaticResource MessageActionButtonStyle}">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
-            <Setter Property="Opacity" Value="0.68" />
+        <Style x:Key="MessageIconButtonStyle" TargetType="Button" BasedOn="{StaticResource CopilotIconButtonStyle}">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Opacity" Value="0.65" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="1" /></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Opacity" Value="1" /></Trigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="CopilotSurfaceBorderStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource ButtonBackground}" />
@@ -296,7 +312,12 @@
         <Style x:Key="ComposerShellBorderStyle" TargetType="Border" BasedOn="{StaticResource CopilotSurfaceBorderStyle}">
             <Setter Property="Background" Value="{DynamicResource GlobalBackground}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="22" />
+            <Setter Property="CornerRadius" Value="18" />
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource SecondaryTextBrush}" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="McpStatusPillBorderStyle" TargetType="Border" BasedOn="{StaticResource CopilotPillBorderStyle}">
             <Setter Property="Padding" Value="9,5" />
@@ -432,9 +453,9 @@
             </Setter>
         </Style>
         <Style x:Key="AttachmentChipBorderStyle" TargetType="Border">
-            <Setter Property="Width" Value="168" />
-            <Setter Property="Height" Value="26" />
-            <Setter Property="Padding" Value="3,2" />
+            <Setter Property="MaxWidth" Value="208" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="7,2,2,2" />
             <Setter Property="Background" Value="{DynamicResource ButtonBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -531,7 +552,24 @@
         <Style x:Key="SidebarListBoxItemStyle" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="10,2" />
+            <Setter Property="Margin" Value="8,1" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Row" Background="Transparent" CornerRadius="8">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource GlobalBorderBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource GlobalBorderBrush1}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="CompactHistoryButtonStyle" TargetType="Button">
             <Setter Property="Padding" Value="0" />
@@ -775,11 +813,11 @@
 
     <Grid Background="{DynamicResource GlobalBackground}">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
+            <ColumnDefinition x:Name="ConversationColumnDefinition" Width="*" />
             <ColumnDefinition x:Name="SidebarColumnDefinition" Width="232" />
         </Grid.ColumnDefinitions>
 
-        <Grid Grid.Column="0">
+        <Grid x:Name="ConversationSurface" Grid.Column="0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -787,10 +825,7 @@
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0"
-                    MinHeight="28"
-                    Margin="12,0"
-                    BorderBrush="{DynamicResource ButtonBorderBrush}"
-                    BorderThickness="0,0,0,1">
+                    MinHeight="36" Margin="12,2,8,2">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -801,7 +836,7 @@
                         <TextBlock FontSize="14"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource GlobalTextBrush}"
-                                   Text="{Binding SelectedConversation.Title, FallbackValue={x:Static properties:Resources.CopilotNewConversation}, TargetNullValue={x:Static properties:Resources.CopilotNewConversation}}"
+                                   Text="{Binding SelectedConversation.DisplayTitle, FallbackValue={x:Static properties:Resources.CopilotNewConversation}, TargetNullValue={x:Static properties:Resources.CopilotNewConversation}}"
                                    TextTrimming="CharacterEllipsis" />
                         <Button Margin="0,3,0,0"
                                 Padding="0"
@@ -881,7 +916,7 @@
                                 Visibility="Collapsed">
                             <TextBlock FontFamily="Segoe MDL2 Assets"
                                        FontSize="15"
-                                       Text="&#xE8A7;" />
+                                       Text="&#xE81C;" />
                         </Button>
 
                         <Button x:Name="ConversationBranchFamilyButton"
@@ -924,12 +959,12 @@
 
                         <Button Margin="0,0,6,0"
                                 Style="{StaticResource CopilotIconButtonStyle}"
-                                Command="{Binding NewChatCommand}"
+                                Command="{Binding NewChatCommand}" Click="NewConversationButton_Click"
                                 IsEnabled="{Binding CanSwitchConversation}"
                                 ToolTip="{display:DisplayText Key='新建会话 (Ctrl+N)'}">
                             <TextBlock FontFamily="Segoe MDL2 Assets"
                                        FontSize="14"
-                                       Text="&#xE710;" />
+                                       Text="&#xE70F;" />
                         </Button>
 
                     </StackPanel>
@@ -1180,19 +1215,29 @@
                     </Grid>
                 </Border>
 
-                <TextBlock x:Name="EmptyStateTextBlock"
-                           Grid.Row="2"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           MaxWidth="320"
-                           Foreground="{DynamicResource GlobalTextBrush}"
-                           Opacity="0.68"
-                           Text="{Binding EmptyStateText}"
-                           TextAlignment="Center"
-                           TextWrapping="Wrap"
-                           Visibility="Collapsed" />
+                <ScrollViewer x:Name="EmptyStatePanel" Grid.Row="2" Panel.ZIndex="1" Margin="12"
+                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                              VerticalContentAlignment="Center" Focusable="False" Visibility="Collapsed">
+                    <StackPanel MaxWidth="320" VerticalAlignment="Center">
+                        <Path Width="32" Height="32" Stretch="Uniform" Fill="#967ADB" Margin="0,0,0,14"
+                              Data="M13,4 Q14.5,15 26,17 Q14.5,19 13,30 Q11.5,19 0,17 Q11.5,15 13,4 Z M26,0 Q26.8,5 32,6 Q26.8,7 26,12 Q25.2,7 20,6 Q25.2,5 26,0 Z" />
+                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding EmptyStateText}"
+                                   TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource GlobalTextBrush}" />
+                        <TextBlock Margin="0,7,0,0" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" Text="{Binding EmptyStateDescription}" />
+                        <Button x:Name="SetupModelButton" Margin="0,17,0,0" Padding="14,6" Width="Auto" Height="32"
+                                HorizontalAlignment="Center" Command="{Binding OpenSettingsCommand}"
+                                Visibility="{Binding NeedsModelSetup, Converter={StaticResource bool2VisibilityConverter}}"
+                                Style="{StaticResource CopilotIconButtonStyle}" Background="{DynamicResource GlobalBorderBrush1}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{display:DisplayText Key='打开模型设置'}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </ScrollViewer>
 
-                <StackPanel x:Name="CompactHistoryPanel"
+                <StackPanel x:Name="CompactHistoryPanel" Panel.ZIndex="1"
                             Grid.Row="2"
                             MaxWidth="620"
                             Margin="24,34,24,18"
@@ -1238,7 +1283,7 @@
                                                    FontSize="13"
                                                    FontWeight="SemiBold"
                                                    Foreground="{DynamicResource GlobalTextBrush}"
-                                                   Text="{Binding Title}"
+                                                   Text="{Binding DisplayTitle}"
                                                    TextTrimming="CharacterEllipsis" />
                                         <TextBlock Grid.Row="0"
                                                    Grid.Column="1"
@@ -1331,120 +1376,109 @@
                     <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type local:CopilotChatMessage}">
                                 <Grid Margin="{Binding DataContext.MessageItemMargin, Source={x:Reference Root}}">
-                                    <Border x:Name="UserBubble"
-                                            MaxWidth="680"
-                                            Padding="{Binding DataContext.UserMessagePadding, Source={x:Reference Root}}"
-                                            HorizontalAlignment="Right"
-                                            Background="{DynamicResource GlobalBorderBrush1}"
-                                            BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="8"
-                                            Visibility="Collapsed">
-                                        <StackPanel>
-                                            <TextBox Style="{StaticResource UserMessageTextBoxStyle}"
-                                                     Text="{Binding Content, Mode=OneWay}" />
-                                            <ItemsControl Margin="0,6,0,0"
-                                                          ItemsSource="{Binding Attachments}"
-                                                          Visibility="{Binding HasAttachments, Converter={StaticResource bool2VisibilityConverter}}">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <WrapPanel />
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate DataType="{x:Type local:CopilotAttachmentItem}">
-                                                        <Border Margin="0,0,5,4"
-                                                                Padding="6,2"
-                                                                Background="{DynamicResource GlobalBorderBrush}"
-                                                                CornerRadius="4"
-                                                                ToolTip="{Binding TooltipText}">
-                                                            <DockPanel LastChildFill="False">
-                                                                <TextBlock VerticalAlignment="Center"
-                                                                           FontSize="9"
-                                                                           Foreground="{DynamicResource GlobalTextBrush}"
-                                                                           Opacity="0.45"
-                                                                           Text="{Binding BadgeText}" />
-                                                                <TextBlock Margin="5,0,0,0"
-                                                                           MaxWidth="150"
-                                                                           VerticalAlignment="Center"
-                                                                           FontSize="10"
-                                                                           Foreground="{DynamicResource GlobalTextBrush}"
-                                                                           Opacity="0.72"
-                                                                           Text="{Binding DisplayLabel}"
-                                                                           TextTrimming="CharacterEllipsis" />
-                                                                <Button Margin="5,0,0,0"
-                                                                        Style="{StaticResource AttachmentCloseButtonStyle}"
-                                                                        Command="{Binding DataContext.OpenAttachmentCommand, Source={x:Reference Root}}"
-                                                                        CommandParameter="{Binding}"
-                                                                        Content="↗"
-                                                                        ToolTip="{display:DisplayText Key='查看附件'}" />
-                                                            </DockPanel>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <DockPanel Margin="0,5,0,0" LastChildFill="False">
-                                                <TextBlock DockPanel.Dock="Left"
-                                                           VerticalAlignment="Center"
-                                                           FontSize="10"
-                                                           Style="{StaticResource UserMessageMetaTextStyle}"
-                                                           Text="{Binding TimeLabel}"
-                                                           Visibility="{Binding DataContext.ShowMessageTimestamps, Source={x:Reference Root}, Converter={StaticResource bool2VisibilityConverter}}" />
-                                                <StackPanel DockPanel.Dock="Right"
-                                                            HorizontalAlignment="Right"
-                                                            Orientation="Horizontal">
-                                                    <Button Style="{StaticResource UserMessageActionButtonStyle}"
-                                                            Command="{Binding DataContext.CopyMessageCommand, Source={x:Reference Root}}"
-                                                            CommandParameter="{Binding}"
-                                                            Content="{x:Static properties:Resources.Copy}"
-                                                            ToolTip="{x:Static properties:Resources.CopilotCopyMessage}" />
-                                                    <Button Style="{StaticResource UserMessageActionButtonStyle}"
-                                                            Command="{Binding DataContext.EditMessageCommand, Source={x:Reference Root}}"
-                                                            CommandParameter="{Binding}"
-                                                            Click="EditMessageButton_Click"
-                                                            Content="{display:DisplayText Key='编辑'}"
-                                                            ToolTip="{display:DisplayText Key='编辑这条请求；历史请求会先创建隔离的会话分支，最新请求会替换最新回复'}" />
-                                                    <Button Margin="0"
-                                                            Style="{StaticResource UserMessageActionButtonStyle}"
+                                    <StackPanel x:Name="UserMessagePanel" Margin="24,0,0,0" Background="Transparent" Visibility="Collapsed">
+                                        <ItemsControl HorizontalAlignment="Right" MaxWidth="680"
+                                                      ItemsSource="{Binding Attachments}"
+                                                      Visibility="{Binding HasAttachments, Converter={StaticResource bool2VisibilityConverter}}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:CopilotAttachmentItem}">
+                                                    <Button Margin="4,0,0,6" MaxWidth="184"
+                                                            Style="{StaticResource AttachmentContentButtonStyle}"
+                                                            Command="{Binding DataContext.OpenAttachmentCommand, Source={x:Reference Root}}"
+                                                            CommandParameter="{Binding}" AutomationProperties.Name="{Binding DisplayLabel}"
+                                                            ToolTip="{Binding DisplayLabel}">
+                                                        <Grid>
+                                                            <Border x:Name="Thumbnail" Width="80" Height="76" CornerRadius="10"
+                                                                    BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="1">
+                                                                <Border.Background>
+                                                                    <ImageBrush ImageSource="{Binding PreviewImage}" Stretch="UniformToFill" />
+                                                                </Border.Background>
+                                                            </Border>
+                                                            <Border x:Name="FileLabel" Padding="9,6" CornerRadius="9" Visibility="Collapsed"
+                                                                    Background="{DynamicResource GlobalBorderBrush1}">
+                                                                <DockPanel>
+                                                                    <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,5,0"
+                                                                               VerticalAlignment="Center" Text="{Binding IconGlyph}" />
+                                                                    <TextBlock FontSize="12" Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                                                                </DockPanel>
+                                                            </Border>
+                                                        </Grid>
+                                                    </Button>
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding PreviewImage}" Value="{x:Null}">
+                                                            <Setter TargetName="Thumbnail" Property="Visibility" Value="Collapsed" />
+                                                            <Setter TargetName="FileLabel" Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Grid x:Name="UserBubble" MaxWidth="680" HorizontalAlignment="Right">
+                                            <Border Background="{DynamicResource GlobalTextBrush}" Opacity="0.065" CornerRadius="18" />
+                                            <TextBox Style="{StaticResource UserMessageTextBoxStyle}" Text="{Binding Content, Mode=OneWay}"
+                                                     Margin="{Binding DataContext.UserMessagePadding, Source={x:Reference Root}}" />
+                                        </Grid>
+                                        <StackPanel x:Name="UserMessageActions" Margin="0,2,0,0" Orientation="Horizontal"
+                                                    HorizontalAlignment="Right" Opacity="0" IsHitTestVisible="False">
+                                            <TextBlock Margin="0,0,6,0" VerticalAlignment="Center" FontSize="10" Opacity="0.6"
+                                                       Foreground="{DynamicResource GlobalTextBrush}" Text="{Binding TimeLabel}"
+                                                       Visibility="{Binding DataContext.ShowMessageTimestamps, Source={x:Reference Root}, Converter={StaticResource bool2VisibilityConverter}}" />
+                                            <Button Style="{StaticResource MessageIconButtonStyle}" Content="&#xE8C8;"
+                                                    Command="{Binding DataContext.CopyMessageCommand, Source={x:Reference Root}}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{x:Static properties:Resources.Copy}"
+                                                    ToolTip="{x:Static properties:Resources.CopilotCopyMessage}" />
+                                            <Button Style="{StaticResource MessageIconButtonStyle}" Content="&#xE70F;"
+                                                    Command="{Binding DataContext.EditMessageCommand, Source={x:Reference Root}}"
+                                                    CommandParameter="{Binding}" Click="EditMessageButton_Click"
+                                                    AutomationProperties.Name="{display:DisplayText Key='编辑'}"
+                                                    ToolTip="{display:DisplayText Key='编辑这条请求；历史请求会先创建隔离的会话分支，最新请求会替换最新回复'}" />
+                                            <Button Style="{StaticResource MessageIconButtonStyle}" Content="&#xE72C;"
                                                     Command="{Binding DataContext.RetryMessageCommand, Source={x:Reference Root}}"
-                                                    CommandParameter="{Binding}"
-                                                    Content="{Binding RetryActionLabel}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding RetryActionLabel}"
                                                     ToolTip="{Binding RetryActionToolTip}" />
-                                                </StackPanel>
-                                            </DockPanel>
                                         </StackPanel>
-                                    </Border>
+                                    </StackPanel>
 
                                     <StackPanel x:Name="AssistantPanel"
                                                 Margin="0"
                                                 Visibility="Collapsed">
-                                        <Expander Margin="0,8,0,2"
-                                                  IsExpanded="{Binding IsThinkingExpanded, Mode=TwoWay}">
-                                            <Expander.Style>
-                                                <Style TargetType="Expander" BasedOn="{StaticResource TraceExpanderStyle}">
+                                        <TextBlock Margin="0,4" Text="{Binding ThinkingHeader}" ToolTip="{Binding ThinkingSummaryToolTip}"
+                                                   FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
                                                     <Setter Property="Visibility" Value="Collapsed" />
                                                     <Style.Triggers>
                                                         <MultiDataTrigger>
                                                             <MultiDataTrigger.Conditions>
-                                                                <Condition Binding="{Binding HasThinkingTrace}" Value="True" />
-                                                                <Condition Binding="{Binding HasLegacyResponseLayout}" Value="False" />
+                                                                <Condition Binding="{Binding IsThinkingInProgress}" Value="True" />
+                                                                <Condition Binding="{Binding HasThinkingContent}" Value="False" />
+                                                                <Condition Binding="{Binding Content}" Value="" />
                                                             </MultiDataTrigger.Conditions>
                                                             <Setter Property="Visibility" Value="Visible" />
                                                         </MultiDataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
-                                            </Expander.Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <Expander Margin="0,4,0,2" Style="{StaticResource TraceExpanderStyle}"
+                                                  Visibility="{Binding HasThinkingContent, Converter={StaticResource bool2VisibilityConverter}}"
+                                                  IsExpanded="{Binding IsThinkingExpanded, Mode=TwoWay}">
                                             <Expander.Header>
-                                                <Border Padding="0" Style="{StaticResource ExecutionSummaryPillBorderStyle}">
-                                                    <TextBlock VerticalAlignment="Center"
-                                                               FontSize="12"
-                                                               FontWeight="SemiBold"
-                                                               Foreground="{DynamicResource GlobalTextBrush}"
-                                                               Opacity="0.72"
-                                                               Text="{Binding ThinkingHeader}"
-                                                               ToolTip="{Binding ThinkingSummaryToolTip}" />
-                                                </Border>
+                                                <TextBlock FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                           TextTrimming="CharacterEllipsis" Text="{Binding ThinkingHeader}"
+                                                           ToolTip="{Binding ThinkingSummaryToolTip}" />
                                             </Expander.Header>
+                                            <StackPanel>
+                                                <TextBox Style="{StaticResource ReadOnlyMessageTextBoxStyle}" FontSize="12" Opacity="0.72"
+                                                         Text="{Binding LegacyThinkingContent, Mode=OneWay}"
+                                                         Visibility="{Binding HasLegacyThinkingContent, Converter={StaticResource bool2VisibilityConverter}}" />
+                                                <ItemsControl ItemsSource="{Binding VisibleAgentTraceGroups}"
+                                                              ItemTemplate="{StaticResource AgentTraceGroupTemplate}"
+                                                              Visibility="{Binding HasLegacyResponseLayout, Converter={StaticResource bool2VisibilityConverter}}" />
+                                            </StackPanel>
                                         </Expander>
 
                                         <ItemsControl ItemsSource="{Binding VisibleResponseTimelineItems}"
@@ -1506,34 +1540,6 @@
                                                            TextWrapping="Wrap" />
                                             </DockPanel>
                                         </Border>
-
-                                        <StackPanel Margin="0,8,0,0"
-                                                    Visibility="{Binding HasLegacyThinkingTrace, Converter={StaticResource bool2VisibilityConverter}}">
-                                            <Expander Style="{StaticResource TraceExpanderStyle}"
-                                                      IsExpanded="{Binding IsThinkingExpanded, Mode=TwoWay}"
-                                                      Visibility="{Binding HasStandaloneThinkingTrace, Converter={StaticResource bool2VisibilityConverter}}">
-                                                <Expander.Header>
-                                                    <Border Padding="0" Style="{StaticResource ExecutionSummaryPillBorderStyle}">
-                                                        <TextBlock VerticalAlignment="Center"
-                                                                   FontSize="12"
-                                                                   FontWeight="SemiBold"
-                                                                   Foreground="{DynamicResource GlobalTextBrush}"
-                                                                   Opacity="0.72"
-                                                                   Text="{Binding ThinkingHeader}"
-                                                                   ToolTip="{Binding ThinkingSummaryToolTip}" />
-                                                    </Border>
-                                                </Expander.Header>
-                                                <TextBox Style="{StaticResource ReadOnlyMessageTextBoxStyle}"
-                                                         FontSize="12"
-                                                         Opacity="0.7"
-                                                         Text="{Binding LegacyThinkingContent, Mode=OneWay}"
-                                                         Visibility="{Binding HasLegacyThinkingContent, Converter={StaticResource bool2VisibilityConverter}}" />
-                                            </Expander>
-
-                                            <ItemsControl ItemsSource="{Binding VisibleAgentTraceGroups}"
-                                                          ItemTemplate="{StaticResource AgentTraceGroupTemplate}"
-                                                          Visibility="{Binding HasAgentTraceEntries, Converter={StaticResource bool2VisibilityConverter}}" />
-                                        </StackPanel>
 
                                         <Border Margin="0,8,0,10"
                                                 Padding="12,10"
@@ -1693,62 +1699,64 @@
                                             </StackPanel>
                                         </Border>
 
-                                        <StackPanel x:Name="AssistantActionsPanel"
-                                                    Margin="{Binding DataContext.AssistantActionsMargin, Source={x:Reference Root}}"
-                                                    Orientation="Horizontal">
-                                            <StackPanel.Style>
-                                                <Style TargetType="StackPanel">
-                                                    <Setter Property="Visibility" Value="Visible" />
+                                        <WrapPanel x:Name="AssistantActionsPanel"
+                                                   Margin="{Binding DataContext.AssistantActionsMargin, Source={x:Reference Root}}">
+                                            <WrapPanel.Style>
+                                                <Style TargetType="WrapPanel">
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsResponsePending}" Value="True">
                                                             <Setter Property="Visibility" Value="Collapsed" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
-                                            </StackPanel.Style>
-                                            <TextBlock Margin="0,0,8,0"
-                                                       VerticalAlignment="Center"
-                                                       FontSize="10"
-                                                       Foreground="{DynamicResource GlobalTextBrush}"
-                                                       Opacity="0.52"
-                                                       Text="{Binding TimeLabel}"
-                                                       Visibility="{Binding DataContext.ShowMessageTimestamps, Source={x:Reference Root}, Converter={StaticResource bool2VisibilityConverter}}" />
-                                            <Button Style="{StaticResource MessageActionButtonStyle}"
+                                            </WrapPanel.Style>
+                                            <Button Style="{StaticResource MessageIconButtonStyle}" Content="&#xE8C8;"
                                                     Command="{Binding DataContext.CopyMessageCommand, Source={x:Reference Root}}"
-                                                    CommandParameter="{Binding}"
-                                                    Content="{x:Static properties:Resources.Copy}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{x:Static properties:Resources.Copy}"
                                                     ToolTip="{display:DisplayText Key='复制回答（不包含执行轨迹和推理）'}" />
-                                            <Button Style="{StaticResource MessageActionButtonStyle}"
+                                            <Button Style="{StaticResource MessageIconButtonStyle}" Content="&#xE8A5;"
                                                     Command="{Binding DataContext.OpenCodeReviewPaneCommand, Source={x:Reference Root}}"
-                                                    CommandParameter="{Binding}"
-                                                    Content="{display:DisplayText Key='审查详情'}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{display:DisplayText Key='审查详情'}"
                                                     ToolTip="{display:DisplayText Key='查看本轮 Review 实际使用的只读 Git Diff 与审查结论'}"
                                                     Visibility="{Binding HasCodeReviewSnapshot, Converter={StaticResource bool2VisibilityConverter}}" />
-                                            <Button Style="{StaticResource MessageActionButtonStyle}"
+                                            <Button Style="{StaticResource MessageIconButtonStyle}"
                                                     Command="{Binding DataContext.BranchConversationCommand, Source={x:Reference Root}}"
-                                                    CommandParameter="{Binding}"
-                                                    Content="{display:DisplayText Key='分支'}"
-                                                    ToolTip="{display:DisplayText Key='从此回答复制已发送上下文到新会话；不继承 Agent 运行状态'}" />
-                                            <Button Style="{StaticResource MessageActionButtonStyle}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{display:DisplayText Key='分支'}"
+                                                    ToolTip="{display:DisplayText Key='从此回答复制已发送上下文到新会话；不继承 Agent 运行状态'}">
+                                                <Path Width="14" Height="14" Stroke="{DynamicResource GlobalTextBrush}" StrokeThickness="1.1"
+                                                      Data="M3,5 V9 M3,5 A2,2 0 1 0 3,1 A2,2 0 1 0 3,5 M3,9 A2,2 0 1 0 3,13 A2,2 0 1 0 3,9 M3,9 C3,6 11,9 11,5 M11,5 A2,2 0 1 0 11,1 A2,2 0 1 0 11,5" />
+                                            </Button>
+                                            <Button Style="{StaticResource MessageIconButtonStyle}" Content="&#xE7A7;"
                                                     Command="{Binding DataContext.RetryMessageCommand, Source={x:Reference Root}}"
-                                                    CommandParameter="{Binding}"
-                                                    Content="{Binding RetryActionLabel}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding RetryActionLabel}"
                                                     ToolTip="{Binding RetryActionToolTip}" />
-                                            <Button Style="{StaticResource MessageActionButtonStyle}"
-                                                    Margin="0"
+                                            <Button Style="{StaticResource MessageIconButtonStyle}" Content="&#xE72C;"
                                                     Command="{Binding DataContext.RefreshMessageCommand, Source={x:Reference Root}}"
-                                                    CommandParameter="{Binding}"
-                                                    Content="{x:Static properties:Resources.Refresh}"
+                                                    CommandParameter="{Binding}" AutomationProperties.Name="{x:Static properties:Resources.Refresh}"
                                                     ToolTip="{Binding RefreshActionToolTip}"
                                                     Visibility="{Binding ShowsRefreshAction, Converter={StaticResource bool2VisibilityConverter}}" />
-                                        </StackPanel>
+                                            <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="10" Opacity="0.52"
+                                                       Foreground="{DynamicResource GlobalTextBrush}" Text="{Binding TimeLabel}"
+                                                       Visibility="{Binding DataContext.ShowMessageTimestamps, Source={x:Reference Root}, Converter={StaticResource bool2VisibilityConverter}}" />
+                                        </WrapPanel>
                                     </StackPanel>
                                 </Grid>
 
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding IsUser}" Value="True">
-                                        <Setter TargetName="UserBubble" Property="Visibility" Value="Visible" />
+                                        <Setter TargetName="UserMessagePanel" Property="Visibility" Value="Visible" />
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding Content}" Value="">
+                                        <Setter TargetName="UserBubble" Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <Trigger SourceName="UserMessagePanel" Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="UserMessageActions" Property="Opacity" Value="1" />
+                                        <Setter TargetName="UserMessageActions" Property="IsHitTestVisible" Value="True" />
+                                    </Trigger>
+                                    <Trigger SourceName="UserMessagePanel" Property="IsKeyboardFocusWithin" Value="True">
+                                        <Setter TargetName="UserMessageActions" Property="Opacity" Value="1" />
+                                        <Setter TargetName="UserMessageActions" Property="IsHitTestVisible" Value="True" />
+                                    </Trigger>
                                     <DataTrigger Binding="{Binding IsUser}" Value="False">
                                         <Setter TargetName="AssistantPanel" Property="Visibility" Value="Visible" />
                                     </DataTrigger>
@@ -1778,7 +1786,7 @@
                     AllowDrop="True"
                     MaxWidth="880"
                     Margin="24,0,24,14"
-                    Padding="12,8,10,8"
+                    Padding="8,10,8,8"
                     PreviewDragLeave="ComposerShellBorder_PreviewDragLeave"
                     PreviewDragOver="ComposerShellBorder_PreviewDragOver"
                     PreviewDrop="ComposerShellBorder_PreviewDrop"
@@ -2098,12 +2106,11 @@
                     </Border>
 
                     <StackPanel Grid.Row="3" Margin="0,0,0,6"
-                                Visibility="{Binding HasComposerAttachmentItems, Converter={StaticResource bool2VisibilityConverter}}">
+                                Visibility="{Binding HasAttachments, Converter={StaticResource bool2VisibilityConverter}}">
                         <ScrollViewer x:Name="AttachmentScrollViewer"
                                       HorizontalScrollBarVisibility="Auto"
                                       PanningMode="HorizontalOnly"
                                       VerticalScrollBarVisibility="Disabled">
-                            <StackPanel Orientation="Horizontal">
                                 <ItemsControl ItemsSource="{Binding Attachments}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -2116,15 +2123,12 @@
                                                     Style="{StaticResource AttachmentChipBorderStyle}"
                                                     ToolTip="{Binding TooltipText}">
                                                 <DockPanel LastChildFill="True">
-                                                    <Button DockPanel.Dock="Left"
-                                                            Margin="0,0,3,0"
-                                                            Style="{StaticResource AttachmentCloseButtonStyle}"
+                                                    <Button DockPanel.Dock="Right" Width="24" Height="24" Margin="4,0,0,0"
+                                                            Style="{StaticResource CopilotIconButtonStyle}"
                                                             Command="{Binding DataContext.RemoveAttachmentCommand, Source={x:Reference Root}}"
-                                                            CommandParameter="{Binding}"
+                                                            CommandParameter="{Binding}" AutomationProperties.Name="{display:DisplayText Key='移除附件'}"
                                                             ToolTip="{display:DisplayText Key='移除附件'}">
-                                                        <TextBlock FontFamily="Segoe MDL2 Assets"
-                                                                   FontSize="8"
-                                                                   Text="&#xE711;" />
+                                                        <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="10" Text="&#xE711;" />
                                                     </Button>
                                                     <Button Style="{StaticResource AttachmentContentButtonStyle}"
                                                             Command="{Binding DataContext.OpenAttachmentCommand, Source={x:Reference Root}}"
@@ -2159,37 +2163,6 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-
-                                <Border Margin="0,0,6,0"
-                                        Style="{StaticResource AttachmentChipBorderStyle}"
-                                        Visibility="{Binding HasAvailableCurrentLiveContext, Converter={StaticResource bool2VisibilityConverter}}">
-                                    <Button Style="{StaticResource AttachmentContentButtonStyle}"
-                                            AutomationProperties.Name="{display:DisplayText Key='附加当前窗口'}"
-                                            Command="{Binding AttachCurrentLiveContextCommand}"
-                                            ToolTip="{display:DisplayText Key='附加当前窗口'}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="14" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0"
-                                                       HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center"
-                                                       FontFamily="Segoe MDL2 Assets"
-                                                       FontSize="11"
-                                                       Foreground="{DynamicResource PrimaryBrush}"
-                                                       Text="&#xE723;" />
-                                            <TextBlock Grid.Column="1"
-                                                       Margin="4,0,0,0"
-                                                       VerticalAlignment="Center"
-                                                       FontSize="11"
-                                                       Foreground="{DynamicResource GlobalTextBrush}"
-                                                       Text="{Binding CurrentLiveContextAttachmentLabel}"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </Grid>
-                                    </Button>
-                                </Border>
-                            </StackPanel>
                         </ScrollViewer>
                     </StackPanel>
 
@@ -2438,31 +2411,13 @@
                         </DockPanel>
                     </Border>
 
-                    <Grid Grid.Row="5"
-                          MinHeight="24">
-                        <TextBlock Padding="0,2"
-                                   Foreground="{DynamicResource GlobalTextBrush}"
-                                   IsHitTestVisible="False"
-                                   Opacity="0.28"
-                                   Text="{Binding InputPlaceholder}"
-                                   VerticalAlignment="Top">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <MultiDataTrigger>
-                                            <MultiDataTrigger.Conditions>
-                                                <Condition Binding="{Binding IsInputEmpty}" Value="True" />
-                                                <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=PromptTextBox}" Value="False" />
-                                            </MultiDataTrigger.Conditions>
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </MultiDataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                    <Grid Grid.Row="5" Margin="5,0" MinHeight="30">
+                        <TextBlock Padding="2,2" FontSize="13" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" IsHitTestVisible="False"
+                                   Text="{Binding InputPlaceholder}" VerticalAlignment="Top"
+                                   Visibility="{Binding IsInputEmpty, Converter={StaticResource bool2VisibilityConverter}}" />
                         <TextBox x:Name="PromptTextBox"
-                                 MinHeight="24"
+                                 MinHeight="30" FontSize="13"
                                  MaxHeight="112"
                                  MaxLength="{Binding ComposerMaximumCharacters}"
                                  Padding="0,2"
@@ -2480,19 +2435,21 @@
                                  VerticalScrollBarVisibility="Auto" />
                     </Grid>
 
-                    <Grid x:Name="ComposerFooterGrid" Grid.Row="6" Margin="0,8,0,0">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <Grid x:Name="ComposerFooterGrid" Grid.Row="6" Margin="0,5,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
                         <Button x:Name="AttachMenuButton"
-                                Grid.Row="0"
+                                Grid.Row="1"
                                 Grid.Column="0"
                                 Width="28"
                                 Height="28"
@@ -2507,6 +2464,7 @@
                                               ToolTipService.ShowOnDisabled="True" />
                                     <MenuItem Header="{display:DisplayText Key='附加当前窗口'}"
                                               Command="{Binding AttachCurrentLiveContextCommand}"
+                                              ToolTip="{Binding CurrentLiveContextAttachmentLabel}" ToolTipService.ShowOnDisabled="True"
                                               Visibility="{Binding HasCurrentLiveContext, Converter={StaticResource bool2VisibilityConverter}}" />
                                     <Separator />
                                     <MenuItem Header="{Binding ComposerReferenceMenuHeader}"
@@ -2528,11 +2486,8 @@
                         </Button>
 
                         <Button x:Name="AccessModeButton" Width="Auto"
-                                Grid.Row="0"
-                                Grid.Column="1"
-                                Height="30"
-                                Margin="4,0,0,0"
-                                Padding="6,0"
+                                Grid.Row="1" Grid.Column="1"
+                                Height="30" Padding="2,0"
                                 HorizontalAlignment="Left"
                                 Style="{StaticResource CopilotIconButtonStyle}"
                                 Click="AccessModeButton_Click"
@@ -2576,10 +2531,7 @@
                                     </TextBlock.Style>
                                 </TextBlock>
                                 <TextBlock x:Name="AccessModeLabelTextBlock"
-                                           Margin="5,0,0,0"
-                                           VerticalAlignment="Center"
-                                           FontSize="11"
-                                           FontWeight="SemiBold"
+                                           Margin="4,0,0,0" VerticalAlignment="Center" FontSize="11"
                                            Text="{Binding ComposerAccessModeLabel}">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
@@ -2595,34 +2547,27 @@
                             </StackPanel>
                         </Button>
 
-                        <Border x:Name="ControlModePill"
-                                Grid.Row="0"
-                                Grid.Column="2"
-                                Margin="4,0,0,0"
-                                VerticalAlignment="Center"
-                                Style="{StaticResource McpStatusPillBorderStyle}"
-                                ToolTip="{Binding McpStatusToolTip}"
-                                Visibility="{Binding IsControlModeVisible, Converter={StaticResource bool2VisibilityConverter}}">
-                            <DockPanel LastChildFill="False">
-                                <TextBlock VerticalAlignment="Center"
-                                           FontFamily="Segoe MDL2 Assets"
-                                           FontSize="13"
-                                           Style="{StaticResource ControlModeTextStyle}"
-                                           Text="&#xE83D;" />
-                                <TextBlock Margin="5,0,0,0"
-                                           VerticalAlignment="Center"
-                                           FontSize="13"
-                                           FontWeight="SemiBold"
-                                           Style="{StaticResource ControlModeTextStyle}"
-                                           Text="{Binding McpStatusLabel}" />
-                            </DockPanel>
-                        </Border>
+                        <WrapPanel Grid.Row="0" Grid.ColumnSpan="4" HorizontalAlignment="Right">
+                            <Border x:Name="ControlModePill" Margin="0,0,4,0"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource McpStatusPillBorderStyle}"
+                                    ToolTip="{Binding McpStatusToolTip}"
+                                    Visibility="{Binding IsControlModeVisible, Converter={StaticResource bool2VisibilityConverter}}">
+                                <DockPanel LastChildFill="False">
+                                    <TextBlock VerticalAlignment="Center"
+                                               FontFamily="Segoe MDL2 Assets"
+                                               FontSize="13"
+                                               Style="{StaticResource ControlModeTextStyle}"
+                                               Text="&#xE83D;" />
+                                    <TextBlock Margin="5,0,0,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Style="{StaticResource ControlModeTextStyle}"
+                                               Text="{Binding McpStatusLabel}" />
+                                </DockPanel>
+                            </Border>
 
-                        <StackPanel Grid.Row="0"
-                                    Grid.Column="3"
-                                    Margin="4,0"
-                                    HorizontalAlignment="Right"
-                                    Orientation="Horizontal">
                             <Button MinWidth="60"
                                     MaxWidth="82"
                                     Height="28"
@@ -2665,15 +2610,10 @@
                                     Style="{StaticResource CopilotIconButtonStyle}"
                                     ToolTip="{Binding ConversationContextCompactionToolTip}"
                                     Visibility="{Binding IsConversationContextReduced, Converter={StaticResource bool2VisibilityConverter}}" />
-                        </StackPanel>
+                        </WrapPanel>
 
-                        <Grid x:Name="ComposerSelectorGrid"
-                              Grid.Row="0"
-                              Grid.Column="4"
-                              MaxWidth="260"
-                              Margin="4,0,4,0"
-                              HorizontalAlignment="Right"
-                              VerticalAlignment="Center">
+                        <Grid x:Name="ComposerSelectorGrid" Grid.Row="1" Grid.Column="2" MaxWidth="260"
+                              HorizontalAlignment="Right" VerticalAlignment="Center">
                             <ToggleButton x:Name="ProfileSelectorButton"
                                           MaxWidth="260"
                                           HorizontalAlignment="Stretch"
@@ -2689,13 +2629,13 @@
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <TextBlock x:Name="SelectedModelLabelTextBlock"
                                                    VerticalAlignment="Center"
-                                                   FontSize="13" FontWeight="Medium"
-                                                   Text="{Binding SelectedProfile.ModelDisplayLabel}"
+                                                   FontSize="12" FontWeight="Medium"
+                                                   Text="{Binding SelectedProfile.ModelDisplayLabel, FallbackValue={display:DisplayText Key='选择模型'}, TargetNullValue={display:DisplayText Key='选择模型'}}"
                                                    TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="SelectedReasoningLabelTextBlock" Grid.Column="1" Margin="5,0,0,0" VerticalAlignment="Center" FontSize="12" FontWeight="Medium" Opacity="0.52" Text="{Binding SelectedProfileReasoningLabel}" />
+                                        <TextBlock x:Name="SelectedReasoningLabelTextBlock" Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center" FontSize="11" Opacity="0.68" Text="{Binding SelectedProfileReasoningLabel}" />
                                     </Grid>
                                     <TextBlock Grid.Column="1"
-                                               Margin="7,0,0,0"
+                                               Margin="3,0,0,0"
                                                VerticalAlignment="Center"
                                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                                FontSize="9"
@@ -2782,8 +2722,7 @@
                         </Grid>
 
                         <StackPanel x:Name="ComposerActionStack"
-                                    Grid.Row="0"
-                                    Grid.Column="5"
+                                    Grid.Row="1" Grid.Column="3"
                                     Orientation="Horizontal"
                                     VerticalAlignment="Center">
                             <Button Width="28"
@@ -2815,9 +2754,7 @@
                                     ToolTip="{Binding QueueFollowUpToolTip}" />
 
                             <Button x:Name="VoiceInputButton"
-                                    Width="32"
-                                    Height="34"
-                                    Margin="0,0,8,0"
+                                    Width="28" Height="30" Margin="0,0,2,0"
                                     Style="{StaticResource CopilotIconButtonStyle}"
                                     Click="VoiceInputButton_Click"
                                     ToolTip="{display:DisplayText Key='语音输入（Windows + H）'}">
@@ -2833,7 +2770,7 @@
                                     Command="{Binding PrimaryActionCommand}"
                                     Style="{StaticResource ComposerPrimaryActionButtonStyle}"
                                     ToolTip="{Binding PrimaryActionToolTip}">
-                                <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16">
+                                <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
                                             <Setter Property="Text" Value="&#xE74A;" />
@@ -2876,11 +2813,10 @@
                                 Visibility="Collapsed">
                             <TextBlock FontFamily="Segoe MDL2 Assets"
                                        FontSize="15"
-                                       Text="&#xE8A7;" />
+                                       Text="&#xE72B;" />
                         </Button>
 
-                         <Button Width="28"
-                                 Height="28"
+                         <Button Width="28" Height="28" Click="NewConversationButton_Click"
                                  Style="{StaticResource CopilotIconButtonStyle}"
                                  Command="{Binding NewChatCommand}"
                                  DockPanel.Dock="Right"
@@ -2953,8 +2889,8 @@
                              </Grid>
                          </Button>
 
-                         <TextBlock VerticalAlignment="Center"
-                                    FontSize="14"
+                         <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                    FontSize="13"
                                     FontWeight="SemiBold"
                                     Foreground="{DynamicResource GlobalTextBrush}"
                                     Text="{Binding ConversationSidebarTitle}" />
@@ -3119,6 +3055,7 @@
 
                     <ListBox x:Name="ConversationListBox"
                              Grid.Row="3"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              Padding="0,0,0,10"
                              BorderThickness="0"
                              Background="Transparent"
@@ -3130,10 +3067,7 @@
                              IsEnabled="{Binding CanSwitchConversation}">
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type local:CopilotConversationRecord}">
-                                <Border Padding="11,9"
-                                        Style="{StaticResource CopilotInsetBorderStyle}"
-                                        BorderThickness="1"
-                                        CornerRadius="5">
+                                <Border Padding="10,8" Background="Transparent">
                                     <Border.ContextMenu>
                                         <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                             <MenuItem Header="{x:Static properties:Resources.Rename}"
@@ -3157,13 +3091,8 @@
                                     </Border.ContextMenu>
 
                                     <StackPanel>
-                                        <DockPanel LastChildFill="False">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock MaxWidth="138"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource GlobalTextBrush}"
-                                                           Text="{Binding Title}"
-                                                           TextTrimming="CharacterEllipsis" />
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                                 <TextBlock Margin="6,0,0,0"
                                                            Foreground="{DynamicResource GlobalTextBrush}"
                                                            FontSize="11"
@@ -3203,21 +3132,21 @@
                                                                Text="{Binding AgentRunStatusLabel}" />
                                                 </Border>
                                             </StackPanel>
+                                            <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource GlobalTextBrush}"
+                                                       Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" />
                                         </DockPanel>
 
-                                        <DockPanel Margin="0,4,0,0" LastChildFill="False">
-                                            <TextBlock MaxWidth="118"
-                                                       Foreground="{DynamicResource GlobalTextBrush}"
-                                                       FontSize="11"
-                                                       Opacity="0.72"
-                                                       Text="{Binding ConversationListPreviewText}"
-                                                       TextTrimming="CharacterEllipsis" />
+                                        <DockPanel Margin="0,4,0,0">
                                             <TextBlock DockPanel.Dock="Right"
                                                        Margin="8,0,0,0"
                                                        Foreground="{DynamicResource GlobalTextBrush}"
                                                        FontSize="11"
                                                        Opacity="0.5"
                                                        Text="{Binding UpdatedLabel}" />
+                                            <TextBlock Foreground="{DynamicResource GlobalTextBrush}"
+                                                       FontSize="11" Opacity="0.72"
+                                                       Text="{Binding ConversationListPreviewText}"
+                                                       TextTrimming="CharacterEllipsis" />
                                         </DockPanel>
                                     </StackPanel>
                                 </Border>

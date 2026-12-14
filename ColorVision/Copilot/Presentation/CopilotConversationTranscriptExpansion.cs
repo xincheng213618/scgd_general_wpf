@@ -18,7 +18,7 @@ namespace ColorVision.Copilot
             string? arguments)
         {
             var traceMessages = conversation?.Messages
-                .Where(message => message?.HasThinkingTrace == true)
+                .Where(message => message?.HasThinkingContent == true)
                 .ToArray()
                 ?? [];
             if (!TryResolveTarget(arguments, traceMessages, out var isExpanded))
@@ -33,7 +33,7 @@ namespace ColorVision.Copilot
             if (traceMessages.Length == 0)
             {
                 return new CopilotConversationTranscriptExpansionResult(
-                    "当前会话没有可展开的推理或工具活动。\n\n"
+                    "当前会话没有可展开的执行记录。\n\n"
                     + "该命令只改变本地消息卡显示，不调用模型或工具。",
                     0,
                     0,
@@ -52,7 +52,7 @@ namespace ColorVision.Copilot
 
             var stateLabel = isExpanded ? "展开" : "收起";
             return new CopilotConversationTranscriptExpansionResult(
-                $"当前会话 {traceMessages.Length} 条消息的推理与工具活动已{stateLabel}，"
+                $"当前会话 {traceMessages.Length} 条消息的执行记录已{stateLabel}，"
                 + $"其中 {changedCount} 条状态发生变化。\n\n"
                 + "只改变本地消息卡显示；不调用模型或工具，不写入聊天历史，"
                 + "也不读取隐藏请求或附件正文。",

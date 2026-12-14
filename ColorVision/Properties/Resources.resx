@@ -3943,4 +3943,85 @@
   <data name="显卡" xml:space="preserve"><value>显卡</value></data>
   <data name="内存 {0:N1} GiB" xml:space="preserve"><value>内存 {0:N1} GiB</value></data>
   <data name="本机" xml:space="preserve"><value>本机</value></data>
+  <data name="已配置" xml:space="preserve"><value>已配置</value></data>
+  <data name="已停用" xml:space="preserve"><value>已停用</value></data>
+  <data name="缺少 API Key" xml:space="preserve"><value>缺少 API Key</value></data>
+  <data name="请填写 Base URL" xml:space="preserve"><value>请填写 Base URL</value></data>
+  <data name="请检查 Base URL" xml:space="preserve"><value>请检查 Base URL</value></data>
+  <data name="请启用模型" xml:space="preserve"><value>请启用模型</value></data>
+  <data name="待登录" xml:space="preserve"><value>待登录</value></data>
+  <data name="已登录" xml:space="preserve"><value>已登录</value></data>
+  <data name="输入 API Key" xml:space="preserve"><value>输入 API Key</value></data>
+  <data name="没有匹配的供应商" xml:space="preserve"><value>没有匹配的供应商</value></data>
+  <data name="测试会发送一条简短请求，使用此模型的额度。" xml:space="preserve"><value>测试会发送一条简短请求，使用此模型的额度。</value></data>
+  <data name="将使用尚未保存的配置测试连接。" xml:space="preserve"><value>将使用尚未保存的配置测试连接。</value></data>
+  <data name="给 Copilot 发消息" xml:space="preserve"><value>给 Copilot 发消息</value></data>
+  <data name="继续提问或提出修改" xml:space="preserve"><value>继续提问或提出修改</value></data>
+  <data name="打开模型设置" xml:space="preserve"><value>打开模型设置</value></data>
+  <data name="有什么可以帮你？" xml:space="preserve"><value>有什么可以帮你？</value></data>
+  <data name="添加第一个模型" xml:space="preserve"><value>添加第一个模型</value></data>
+  <data name="模型已停用" xml:space="preserve"><value>模型已停用</value></data>
+  <data name="选择模型" xml:space="preserve"><value>选择模型</value></data>
+  <data name="请填写模型 ID" xml:space="preserve"><value>请填写模型 ID</value></data>
+  <data name="输入问题，或拖入图片和文件。" xml:space="preserve"><value>输入问题，或拖入图片和文件。</value></data>
+  <data name="连接本机 Codex 或添加 API 供应商。" xml:space="preserve"><value>连接本机 Codex 或添加 API 供应商。</value></data>
+  <data name="在模型设置中启用供应商和模型。" xml:space="preserve"><value>在模型设置中启用供应商和模型。</value></data>
+  <data name="从输入框下方选择一个可用模型。" xml:space="preserve"><value>从输入框下方选择一个可用模型。</value></data>
+  <data name="模型没有返回最终回答，请重试。" xml:space="preserve"><value>模型没有返回最终回答，请重试。</value></data>
+  <data name="所有模型共用以下任务上限。单次请求可以进一步收紧限制。" xml:space="preserve"><value>所有模型共用以下任务上限。单次请求可以进一步收紧限制。</value></data>
+  <data name="用于自动整理对话和分配技能说明的预算。" xml:space="preserve"><value>用于自动整理对话和分配技能说明的预算。</value></data>
+  <data name="32,768–2,000,000，默认 1,048,576" xml:space="preserve"><value>32,768–2,000,000，默认 1,048,576</value></data>
+  <data name="一次任务中向模型发送请求的累计 Token 上限。" xml:space="preserve"><value>一次任务中向模型发送请求的累计 Token 上限。</value></data>
+  <data name="4,096–1,048,576，默认 1,048,576" xml:space="preserve"><value>4,096–1,048,576，默认 1,048,576</value></data>
+  <data name="在对话达到上限前自动整理较早的消息。" xml:space="preserve"><value>在对话达到上限前自动整理较早的消息。</value></data>
+  <data name="对话占用达到此比例时开始整理。" xml:space="preserve"><value>对话占用达到此比例时开始整理。</value></data>
+  <data name="50–95%，默认 85%。整理成功后才会发送请求。" xml:space="preserve"><value>50–95%，默认 85%。整理成功后才会发送请求。</value></data>
+  <data name="可选。说明整理对话时需要保留的细节。任务完整性规则仍然生效。" xml:space="preserve"><value>可选。说明整理对话时需要保留的细节。任务完整性规则仍然生效。</value></data>
+  <data name="工具调用次数" xml:space="preserve"><value>工具调用次数</value></data>
+  <data name="一次任务中可调用业务工具的最大次数。" xml:space="preserve"><value>一次任务中可调用业务工具的最大次数。</value></data>
+  <data name="1–512，默认 128" xml:space="preserve"><value>1–512，默认 128</value></data>
+  <data name="自动继续轮数" xml:space="preserve"><value>自动继续轮数</value></data>
+  <data name="任务未完成时允许自动继续的最大轮数。" xml:space="preserve"><value>任务未完成时允许自动继续的最大轮数。</value></data>
+  <data name="1–128，默认 32" xml:space="preserve"><value>1–128，默认 32</value></data>
+  <data name="任务超时（秒）" xml:space="preserve"><value>任务超时（秒）</value></data>
+  <data name="一次任务允许的总耗时。" xml:space="preserve"><value>一次任务允许的总耗时。</value></data>
+  <data name="1–86,400，默认 7,200" xml:space="preserve"><value>1–86,400，默认 7,200</value></data>
+  <data name="默认终端" xml:space="preserve"><value>默认终端</value></data>
+  <data name="批准执行命令后，Agent 默认使用此 Windows 终端。" xml:space="preserve"><value>批准执行命令后，Agent 默认使用此 Windows 终端。</value></data>
+  <data name="技能策略适用于所有模型。自动模式遵循作者设置，连续未命中时降低优先级。关闭技能会隐藏入口，保留文件。" xml:space="preserve"><value>技能策略适用于所有模型。自动模式遵循作者设置，连续未命中时降低优先级。关闭技能会隐藏入口，保留文件。</value></data>
+  <data name="技能名称仅支持小写字母、数字和连字符。" xml:space="preserve"><value>技能名称仅支持小写字母、数字和连字符。</value></data>
+  <data name="添加策略" xml:space="preserve"><value>添加策略</value></data>
+  <data name="重置" xml:space="preserve"><value>重置</value></data>
+  <data name="已跟踪的技能恢复为自动，未跟踪的技能移除策略。" xml:space="preserve"><value>已跟踪的技能恢复为自动，未跟踪的技能移除策略。</value></data>
+  <data name="刷新记录" xml:space="preserve"><value>刷新记录</value></data>
+  <data name="重新读取本地技能选择和加载记录。" xml:space="preserve"><value>重新读取本地技能选择和加载记录。</value></data>
+  <data name="本地使用记录" xml:space="preserve"><value>本地使用记录</value></data>
+  <data name="公共网页访问" xml:space="preserve"><value>公共网页访问</value></data>
+  <data name="通常留空。仅在 RFC 7050 自动发现不完整时，填写网络管理员提供的 NAT64 前缀，用于识别网页和搜索结果中的私有地址。" xml:space="preserve"><value>通常留空。仅在 RFC 7050 自动发现不完整时，填写网络管理员提供的 NAT64 前缀，用于识别网页和搜索结果中的私有地址。</value></data>
+  <data name="每行填写一个 IPv6 CIDR，支持 /32、/40、/48、/56、/64 和 /96。添加前缀不会开放对私有地址的访问。" xml:space="preserve"><value>每行填写一个 IPv6 CIDR，支持 /32、/40、/48、/56、/64 和 /96。添加前缀不会开放对私有地址的访问。</value></data>
+  <data name="备用 Pref64 前缀" xml:space="preserve"><value>备用 Pref64 前缀</value></data>
+  <data name="每行填写一个 IPv6 CIDR，空行和注释行会被忽略。" xml:space="preserve"><value>每行填写一个 IPv6 CIDR，空行和注释行会被忽略。</value></data>
+  <data name="留空时仅使用 RFC 7050 自动发现。" xml:space="preserve"><value>留空时仅使用 RFC 7050 自动发现。</value></data>
+  <data name="已配置 {0} 个备用前缀，RFC 7050 自动发现仍然开启。" xml:space="preserve"><value>已配置 {0} 个备用前缀，RFC 7050 自动发现仍然开启。</value></data>
+  <data name="点击应用使更改生效，保存后将关闭设置。" xml:space="preserve"><value>点击应用使更改生效，保存后将关闭设置。</value></data>
+  <data name="已于 {0:HH:mm:ss} 保存设置。" xml:space="preserve"><value>已于 {0:HH:mm:ss} 保存设置。</value></data>
+  <data name="添加模型" xml:space="preserve"><value>添加模型</value></data>
+  <data name="技能策略" xml:space="preserve"><value>技能策略</value></data>
+  <data name="网络设置已修改，点击应用或保存后生效。" xml:space="preserve"><value>网络设置已修改，点击应用或保存后生效。</value></data>
+  <data name="Agent 设置已修改，点击应用或保存后生效。" xml:space="preserve"><value>Agent 设置已修改，点击应用或保存后生效。</value></data>
+  <data name="应用更改" xml:space="preserve"><value>应用更改</value></data>
+  <data name="自动" xml:space="preserve"><value>自动</value></data>
+  <data name="本地 Codex" xml:space="preserve"><value>本地 Codex</value></data>
+  <data name="使用本机 Codex 账户，无需 API Key" xml:space="preserve"><value>使用本机 Codex 账户，无需 API Key</value></data>
+  <data name="低成本推理与代码模型" xml:space="preserve"><value>低成本推理与代码模型</value></data>
+  <data name="使用 {0} API 密钥连接" xml:space="preserve"><value>使用 {0} API 密钥连接</value></data>
+  <data name="手动配置兼容接口" xml:space="preserve"><value>手动配置兼容接口</value></data>
+  <data name="本地 Codex 的实际输出上限由 Codex 管理。此数值仅用于宿主预算预留。" xml:space="preserve"><value>本地 Codex 的实际输出上限由 Codex 管理。此数值仅用于宿主预算预留。</value></data>
+  <data name="此模型没有内置参数，可手动设置。上下文填 0 时使用 Agent 默认值。" xml:space="preserve"><value>此模型没有内置参数，可手动设置。上下文填 0 时使用 Agent 默认值。</value></data>
+  <data name="已填写已知参数。未指定上下文或输出上限时使用默认值。关闭智能配置可手动调整。" xml:space="preserve"><value>已填写已知参数。未指定上下文或输出上限时使用默认值。关闭智能配置可手动调整。</value></data>
+  <data name="手动配置已开启。上下文填 0 时使用 Agent 默认值。" xml:space="preserve"><value>手动配置已开启。上下文填 0 时使用 Agent 默认值。</value></data>
+  <data name="点击应用或保存，将所选模型用于聊天。" xml:space="preserve"><value>点击应用或保存，将所选模型用于聊天。</value></data>
+  <data name="显示" xml:space="preserve"><value>显示</value></data>
+  <data name="隐藏" xml:space="preserve"><value>隐藏</value></data>
+  <data name="请补全 {0} 的连接信息。" xml:space="preserve"><value>请补全 {0} 的连接信息。</value></data>
 </root>

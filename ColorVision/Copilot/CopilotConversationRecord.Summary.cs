@@ -31,7 +31,7 @@ namespace ColorVision.Copilot
                     ? $"草稿：{BuildPreview(DraftText, 42)}"
                     : HasComposerStash
                         ? BuildComposerStashPreview(ComposerStash!)
-                        : PreviewText;
+                        : PreviewText == CopilotUiText.EmptyConversationPreview ? LocalizedText.Get("给 Copilot 发消息") : PreviewText;
 
         [JsonIgnore]
         public string SearchMatchPreviewText

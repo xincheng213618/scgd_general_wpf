@@ -81,7 +81,7 @@ namespace ColorVision.Copilot
                     }
                 : ResolveComposerRequestMode() == CopilotAgentMode.Plan
                     ? LocalizedText.Get("计划模式 · 输入任务；只读分析，不执行修改")
-                : IsConversationEmpty ? LocalizedText.Get("随心输入 · @ 关联 · / 或 $ 命令") : LocalizedText.Get("要求后续变更 · @ 关联 · / 或 $ 命令");
+                : IsConversationEmpty ? LocalizedText.Get("给 Copilot 发消息") : LocalizedText.Get("继续提问或提出修改");
 
         private string ComposerSubmitShortcutLabel => UseMultilineComposer ? "Shift+Enter" : "Enter";
 

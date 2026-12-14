@@ -6,21 +6,22 @@
             </ResourceDictionary.MergedDictionaries>
 
         <Style TargetType="TextBox" BasedOn="{StaticResource TextBoxBaseStyle}">
-            <Setter Property="MinHeight" Value="34" /><Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="32" /><Setter Property="Padding" Value="8,5" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <Style TargetType="PasswordBox" BasedOn="{StaticResource {x:Type PasswordBox}}">
             <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" /><Setter Property="Background" Value="{DynamicResource ButtonBackground}" /><Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
-            <Setter Property="MinHeight" Value="34" /><Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="32" /><Setter Property="Padding" Value="8,5" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <Style TargetType="ComboBox" BasedOn="{StaticResource ComboBoxBaseStyle}">
-            <Setter Property="MinHeight" Value="34" /><Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="MinHeight" Value="32" /><Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
         <Style x:Key="SettingsSurfaceBorderStyle" TargetType="Border" BasedOn="{StaticResource CopilotCardBorderStyle}">
-            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource GlobalBackground}" />
+            <Setter Property="CornerRadius" Value="9" />
         </Style>
 
         <Style x:Key="SettingsPanelTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource CopilotSectionTitleTextStyle}" />
@@ -46,7 +47,11 @@
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
 
-        <Style x:Key="SettingsFieldLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource CopilotFieldLabelTextStyle}" />
+        <Style x:Key="SettingsFieldLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource CopilotFieldLabelTextStyle}">
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
 
         <Style x:Key="SettingsDividerStyle" TargetType="Border">
             <Setter Property="Height" Value="1" />
@@ -66,10 +71,8 @@
         </Style>
 
         <Style x:Key="SettingsFooterStatusTextStyle" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,3,0,0" />
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
-            <Setter Property="Opacity" Value="0.62" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding HasUnsavedSettings}" Value="True">
@@ -105,20 +108,23 @@
 
         <Style x:Key="SettingsNavigationItemStyle" TargetType="TabItem">
             <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
-            <Setter Property="Padding" Value="14,12" />
-            <Setter Property="Margin" Value="8,3" />
+            <Setter Property="Padding" Value="11,9" />
+            <Setter Property="Margin" Value="10,2" />
+            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="NavigationChrome" Padding="{TemplateBinding Padding}" CornerRadius="8" Background="Transparent">
-                            <ContentPresenter x:Name="NavigationHeader" HorizontalAlignment="Left" ContentSource="Header" VerticalAlignment="Center" />
+                        <Border x:Name="NavigationChrome" Padding="{TemplateBinding Padding}" CornerRadius="7" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                            <DockPanel>
+                                <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <ContentPresenter x:Name="NavigationHeader" HorizontalAlignment="Left" ContentSource="Header" VerticalAlignment="Center" />
+                            </DockPanel>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="NavigationChrome" Property="Background" Value="{DynamicResource GlobalBorderBrush1}" /></Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="NavigationChrome" Property="Background" Value="{DynamicResource GlobalBorderBrush1}" />
-                                <Setter TargetName="NavigationHeader" Property="TextElement.Foreground" Value="{DynamicResource PrimaryBrush}" />
                                 <Setter TargetName="NavigationHeader" Property="TextElement.FontWeight" Value="SemiBold" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="NavigationChrome" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" /><Setter TargetName="NavigationChrome" Property="BorderThickness" Value="1" /></Trigger>
@@ -135,26 +141,22 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="TabControl">
                         <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="196" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="176" MaxWidth="212" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                             <Border Background="{DynamicResource ButtonBackground}" BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="0,0,1,0">
                                 <DockPanel>
-                                    <StackPanel DockPanel.Dock="Top" Margin="22,30,18,24">
-                                        <TextBlock Text="Copilot" Foreground="{DynamicResource GlobalTextBrush}" FontSize="24" FontWeight="SemiBold" />
-                                        <TextBlock Text="{display:DisplayText Key='设置'}" Margin="0,8,0,0" Style="{StaticResource SettingsHintTextStyle}" />
-                                    </StackPanel>
-                                    <TextBlock DockPanel.Dock="Bottom" Text="ColorVision" Margin="22,20" Style="{StaticResource SettingsHintTextStyle}" />
+                                    <TextBlock DockPanel.Dock="Top" Text="{display:DisplayText Key='Copilot 设置'}" Foreground="{DynamicResource GlobalTextBrush}" FontSize="16" FontWeight="SemiBold" Margin="21,18,12,14" Height="32" Padding="0,4,0,0" />
                                     <StackPanel IsItemsHost="True" KeyboardNavigation.TabNavigation="Once" />
                                 </DockPanel>
                             </Border>
-                            <Grid Grid.Column="1" Margin="28,28,28,0" TextElement.Foreground="{DynamicResource GlobalTextBrush}" TextElement.FontWeight="Normal">
+                            <Grid Grid.Column="1" Margin="20,18,20,0" TextElement.Foreground="{DynamicResource GlobalTextBrush}" TextElement.FontWeight="Normal">
                                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                                <StackPanel Margin="0,0,0,24">
-                                    <TextBlock Text="{Binding SelectedItem.Header, RelativeSource={RelativeSource TemplatedParent}}" FontSize="27" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding SelectedItem.Tag, RelativeSource={RelativeSource TemplatedParent}}" Margin="0,10,0,0" Style="{StaticResource SettingsHintTextStyle}" />
-                                </StackPanel>
+                                <TextBlock x:Name="PageTitle" Text="{Binding SelectedItem.Header, RelativeSource={RelativeSource TemplatedParent}}" Margin="0,0,0,14" Style="{StaticResource CopilotPageTitleTextStyle}" Height="32" Padding="0,3,0,0" />
                                 <ContentPresenter Grid.Row="1" x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
                             </Grid>
                         </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="SelectedIndex" Value="0"><Setter TargetName="PageTitle" Property="Visibility" Value="Collapsed" /></Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -162,21 +164,46 @@
         <Style x:Key="SettingsModelItemStyle" TargetType="ListBoxItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Margin" Value="0,2" />
-            <Setter Property="Padding" Value="12,10" />
+            <Setter Property="Padding" Value="10,8" />
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
                 <Border x:Name="ModelChrome" CornerRadius="8" Padding="{TemplateBinding Padding}" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"><ContentPresenter /></Border>
                 <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ModelChrome" Property="Background" Value="{DynamicResource GlobalBorderBrush1}" /></Trigger>
-                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="ModelChrome" Property="Background" Value="{DynamicResource GlobalBorderBrush1}" /><Setter TargetName="ModelChrome" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" /></Trigger>
+                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="ModelChrome" Property="Background" Value="{DynamicResource GlobalBorderBrush1}" /></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ModelChrome" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" /></Trigger>
                 </ControlTemplate.Triggers>
             </ControlTemplate></Setter.Value></Setter>
         </Style>
-        <Style x:Key="SettingsIconButtonStyle" TargetType="Button">
+        <Style x:Key="SettingsIconButtonStyle" TargetType="Button" BasedOn="{StaticResource CopilotToolbarButtonStyle}">
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets" /><Setter Property="FontSize" Value="14" />
             <Setter Property="Width" Value="30" /><Setter Property="Height" Value="30" />
             <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
-            <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" />
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
             <Setter Property="Padding" Value="4" />
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" /></Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SettingsProviderChoiceStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
+            <Setter Property="Margin" Value="0,0,8,8" />
+            <Setter Property="MinHeight" Value="64" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Choice" Padding="12,9" Background="{DynamicResource ButtonBackground}" CornerRadius="7"
+                                BorderThickness="1" BorderBrush="{DynamicResource ButtonBorderBrush}">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Choice" Property="Background" Value="{DynamicResource GlobalBorderBrush1}" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Choice" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" /></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Choice" Property="Opacity" Value="0.8" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="SettingsModelBadgeStyle" TargetType="Border">
             <Setter Property="CornerRadius" Value="6" /><Setter Property="Padding" Value="5,3" /><Setter Property="Margin" Value="0,0,6,0" />
@@ -191,8 +218,8 @@
                     <Ellipse x:Name="Thumb" Width="16" Height="16" Fill="White" HorizontalAlignment="Left" />
                 </Border>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="{DynamicResource GlobalTextBrush}" /><Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" /><Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource GlobalBackground}" /></Trigger>
-                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" /></Trigger>
+                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="{DynamicResource PrimaryBrush}" /><Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" /></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource GlobalTextBrush}" /></Trigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Track" Property="Opacity" Value="0.4" /></Trigger>
                 </ControlTemplate.Triggers>
             </ControlTemplate></Setter.Value></Setter>

@@ -88,11 +88,6 @@ namespace ColorVision.Copilot
                     OnPropertyChanged(nameof(HasThinkingTrace));
                     OnPropertyChanged(nameof(HasStandaloneThinkingTrace));
                     OnPropertyChanged(nameof(HasLegacyThinkingTrace));
-                    OnPropertyChanged(nameof(ThinkingContent));
-                    OnPropertyChanged(nameof(HasThinkingContent));
-                    OnPropertyChanged(nameof(LegacyThinkingContent));
-                    OnPropertyChanged(nameof(HasLegacyThinkingContent));
-                    OnPropertyChanged(nameof(ThinkingSummaryToolTip));
                 }
             }
         }
@@ -196,7 +191,7 @@ namespace ColorVision.Copilot
         public bool HasLegacyThinkingTrace => HasThinkingTrace && HasLegacyResponseLayout;
 
         [JsonIgnore]
-        public bool HasThinkingContent => !string.IsNullOrWhiteSpace(ThinkingContent);
+        public bool HasThinkingContent => HasAgentTraceEntries || HasLegacyThinkingContent;
 
         [JsonIgnore]
         public bool HasAgentTraceEntries => AgentTraceEntries.Any(static entry => entry != null && entry.IsVisibleInActivity);
@@ -219,7 +214,8 @@ namespace ColorVision.Copilot
         public bool HasLegacyResponseLayout => !HasResponseTimeline;
 
         [JsonIgnore]
-        public string LegacyThinkingContent => HasAgentTraceEntries ? string.Empty : BuildThinkingContent(ExecutionContent, ReasoningContent);
+        // The transcript and conversation search share the same visible activity projection.
+        public string LegacyThinkingContent => HasAgentTraceEntries ? string.Empty : FilterDisplayableExecutionContent(ExecutionContent);
 
         [JsonIgnore]
         public bool HasLegacyThinkingContent => !string.IsNullOrWhiteSpace(LegacyThinkingContent);
@@ -259,6 +255,8 @@ namespace ColorVision.Copilot
         public void MarkThinkingStarted()
         {
             ClearDisplayOnlyContent();
+            if (!_isProcessingInProgress)
+                IsThinkingExpanded = true;
             _isProcessingInProgress = true;
             IsResponsePending = true;
             ResponseInterruptionDetail = string.Empty;
@@ -268,7 +266,6 @@ namespace ColorVision.Copilot
                 ThinkingStartedAt = DateTime.Now;
 
             ThinkingCompletedAt = default;
-            IsThinkingExpanded = true;
             OnPropertyChanged(nameof(IsThinkingInProgress));
             OnPropertyChanged(nameof(HasThinkingTrace));
             OnPropertyChanged(nameof(HasStandaloneThinkingTrace));

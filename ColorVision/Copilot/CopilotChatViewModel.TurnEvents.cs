@@ -85,17 +85,24 @@ namespace ColorVision.Copilot
             RefreshComposerTokenEstimate();
         }
 
-
-
         private void OnCurrentLiveContextStateChanged()
         {
             OnPropertyChanged(nameof(HasCurrentLiveContext));
             OnPropertyChanged(nameof(HasAvailableCurrentLiveContext));
-            OnPropertyChanged(nameof(HasComposerAttachmentItems));
             OnPropertyChanged(nameof(CanAttachCurrentLiveContext));
             OnPropertyChanged(nameof(IsCurrentLiveContextAttached));
             OnPropertyChanged(nameof(CurrentLiveContextAttachmentLabel));
             CommandManager.InvalidateRequerySuggested();
+        }
+
+        private CopilotLiveContext? ResolveAttachedLiveContext(IEnumerable<CopilotAttachmentItem> attachments)
+        {
+            var context = _currentLiveContext;
+            if (context == null || string.IsNullOrWhiteSpace(context.SourceId))
+                return null;
+
+            return attachments.Any(item => item.Type == CopilotAttachmentType.Context
+                && string.Equals(item.Source, context.SourceId, StringComparison.Ordinal)) ? context : null;
         }
 
         private CopilotAgentHostContextSnapshot CaptureHostedTurnSnapshot(
@@ -117,11 +124,13 @@ namespace ColorVision.Copilot
             CopilotConversationHistorySnapshot? conversationHistory = null,
             IEnumerable<string>? additionalReadRootPaths = null)
         {
+            // Retries and queued turns can submit a different set of attachments than the visible draft.
+            var requestAttachments = attachments as IReadOnlyCollection<CopilotAttachmentItem> ?? attachments.ToArray();
             var snapshot = new CopilotAgentHostContextSnapshot(
                 _activeDocumentPath,
                 SolutionManager.GetInstance().CurrentSolutionExplorer?.DirectoryInfo?.FullName ?? string.Empty,
-                attachments,
-                _currentLiveContext,
+                requestAttachments,
+                ResolveAttachedLiveContext(requestAttachments),
                 conversationHistory,
                 additionalReadRootPaths,
                 CopilotAgentProjectInstructions.ResolveGlobalInstructionRootPath());

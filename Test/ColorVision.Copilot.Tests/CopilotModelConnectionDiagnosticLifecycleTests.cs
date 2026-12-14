@@ -117,7 +117,7 @@ public sealed class CopilotModelConnectionDiagnosticLifecycleTests : IDisposable
         if (change == "clear")
             Assert.Contains("Model profile changed", noticeAfterChange, StringComparison.Ordinal);
         if (change is "clear-with-notice" or "cancel-with-notice")
-            Assert.Contains("Agent timeout changed", noticeAfterChange, StringComparison.Ordinal);
+            Assert.Equal(DisplayText.Get("Agent 设置已修改，点击应用或保存后生效。"), noticeAfterChange);
 
         context.RunPending();
         await diagnostic.WaitAsync(TimeSpan.FromSeconds(5));
@@ -138,9 +138,9 @@ public sealed class CopilotModelConnectionDiagnosticLifecycleTests : IDisposable
             if (change == "close")
                 Assert.Equal(testTextAfterChange, viewModel.SelectedProfileConnectionTestText);
             else if (change is "clear" or "clear-with-notice")
-                Assert.StartsWith("Complete API key", viewModel.SelectedProfileConnectionTestText, StringComparison.Ordinal);
+                Assert.Empty(viewModel.SelectedProfileConnectionTestText);
             else
-                Assert.Contains("current unsaved values", viewModel.SelectedProfileConnectionTestText, StringComparison.Ordinal);
+                Assert.Equal(DisplayText.Get("将使用尚未保存的配置测试连接。"), viewModel.SelectedProfileConnectionTestText);
         }
         Assert.Empty(Directory.EnumerateFiles(_rootDirectory));
     }
@@ -171,7 +171,7 @@ public sealed class CopilotModelConnectionDiagnosticLifecycleTests : IDisposable
         Assert.Same(expectedProfile, viewModel.SelectedProfile);
         if (!switchProfile)
             Assert.Equal(changedEndpoint, originalProfile.BaseUrl);
-        Assert.Contains("current unsaved values", viewModel.SelectedProfileConnectionTestText, StringComparison.Ordinal);
+        Assert.Equal(DisplayText.Get("将使用尚未保存的配置测试连接。"), viewModel.SelectedProfileConnectionTestText);
         Assert.DoesNotContain("cancelled", viewModel.SelectedProfileConnectionTestText, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(1, handler.RequestCount);
         Assert.Empty(Directory.EnumerateFiles(_rootDirectory));

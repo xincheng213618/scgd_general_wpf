@@ -17,13 +17,13 @@ namespace ColorVision.Copilot
         private static readonly CopilotCompactMessageLayoutMetrics Standard = new(
             new Thickness(16, 12, 16, 12),
             new Thickness(0, 0, 0, 12),
-            new Thickness(10, 5, 10, 5),
+            new Thickness(14, 8, 14, 8),
             new Thickness(0, 10, 0, 0));
 
         private static readonly CopilotCompactMessageLayoutMetrics Compact = new(
             new Thickness(12, 7, 12, 7),
             new Thickness(0, 0, 0, 6),
-            new Thickness(8, 3, 8, 3),
+            new Thickness(11, 5, 11, 5),
             new Thickness(0, 5, 0, 0));
 
         internal static CopilotCompactMessageLayoutMetrics Resolve(bool useCompactLayout) =>

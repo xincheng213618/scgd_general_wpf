@@ -58,7 +58,9 @@ namespace ColorVision.Copilot
             Loaded += CopilotChatPanel_Loaded;
             PreviewKeyDown += CopilotChatPanel_PreviewKeyDown;
             SizeChanged += CopilotChatPanel_SizeChanged;
-            ComposerShellBorder.SizeChanged += (_, _) => UpdateComposerLayout();
+            ComposerFooterGrid.SizeChanged += (_, _) => UpdateComposerLayout();
+            AccessModeButton.SizeChanged += (_, _) => UpdateComposerLayout();
+            ComposerActionStack.SizeChanged += (_, _) => UpdateComposerLayout();
             Unloaded += CopilotChatPanel_Unloaded;
             DataObject.AddPastingHandler(PromptTextBox, PromptTextBox_Pasting);
             PromptTextBox.SelectionChanged += PromptTextBox_SelectionChanged;
@@ -169,7 +171,7 @@ namespace ColorVision.Copilot
                 {
                     CloseProfileSelectorPopup();
                     viewModel.NewChatCommand.Execute(null);
-                    FocusPromptInput();
+                    ReturnToConversation();
                     e.Handled = true;
                 }
                 return;
@@ -229,7 +231,7 @@ namespace ColorVision.Copilot
                 {
                     searchViewModel.ClearConversationSearchCommand.Execute(null);
                 }
-                FocusPromptInput();
+                ReturnToConversation();
                 e.Handled = true;
                 return;
             }
@@ -444,9 +446,6 @@ namespace ColorVision.Copilot
                     or nameof(CopilotChatViewModel.CanSelectProfile))
                 RefreshProfileSelector();
 
-            if (e.PropertyName == nameof(CopilotChatViewModel.IsComposerFullAccess))
-                UpdateComposerLayout();
-
             if (e.PropertyName == nameof(CopilotChatViewModel.ComposerReferenceCaretIndex))
                 ApplyPromptCaret(_attachedViewModel.ComposerReferenceCaretIndex);
 
@@ -587,8 +586,7 @@ namespace ColorVision.Copilot
         private void Message_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(CopilotChatMessage.Content)
-                || e.PropertyName == nameof(CopilotChatMessage.ExecutionContent)
-                || e.PropertyName == nameof(CopilotChatMessage.ReasoningContent))
+                || e.PropertyName == nameof(CopilotChatMessage.ExecutionContent))
             {
                 if (_attachedViewModel?.IsConversationFindOpen == true)
                     _attachedViewModel.RefreshConversationFind();
@@ -685,13 +683,17 @@ namespace ColorVision.Copilot
             _isCompactSidebar = isCompact;
 
             var showCollapsedStrip = _isCompactSidebar && !_isConversationSidebarExpanded;
-            SidebarColumnDefinition.Width = new GridLength(showCollapsedStrip ? 0 : ExpandedSidebarWidth);
+            var historyOnly = _isConversationSidebarExpanded && ActualWidth is > 0 and < CompactComposerThreshold;
+            ConversationSurface.Visibility = historyOnly ? Visibility.Collapsed : Visibility.Visible;
+            ConversationColumnDefinition.Width = historyOnly ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            SidebarColumnDefinition.Width = historyOnly ? new GridLength(1, GridUnitType.Star)
+                : new GridLength(showCollapsedStrip ? 0 : ExpandedSidebarWidth);
             ConversationSidebarBorder.Visibility = showCollapsedStrip ? Visibility.Collapsed : Visibility.Visible;
             TitleBarConversationButton.Visibility = showCollapsedStrip ? Visibility.Visible : Visibility.Collapsed;
             CompactSidebarToggleButton.Visibility = _isCompactSidebar && !showCollapsedStrip ? Visibility.Visible : Visibility.Collapsed;
 
             var isCompactComposer = ActualWidth > 0 && ActualWidth < CompactComposerThreshold;
-            ComposerShellBorder.Margin = isCompactComposer ? new Thickness(10, 0, 10, 10) : new Thickness(24, 0, 24, 14);
+            ComposerShellBorder.Margin = isCompactComposer ? new Thickness(8, 0, 8, 8) : new Thickness(18, 0, 18, 14);
             UpdateComposerLayout();
 
             UpdateEmptyStateVisibility();
@@ -699,17 +701,19 @@ namespace ColorVision.Copilot
 
         private void UpdateComposerLayout()
         {
-            // Measure the actual composer; the conversation sidebar also consumes panel width.
-            var narrow = ComposerShellBorder.ActualWidth > 0 && ComposerShellBorder.ActualWidth < 500;
-            ComposerSelectorGrid.MaxWidth = narrow ? 230 : 260;
-            ProfileSelectorButton.MaxWidth = ComposerSelectorGrid.MaxWidth;
-            AccessModeLabelTextBlock.Visibility = Visibility.Visible;
-            Grid.SetRow(ComposerSelectorGrid, narrow ? 1 : 0);
-            Grid.SetColumn(ComposerSelectorGrid, narrow ? 0 : 4);
-            Grid.SetColumnSpan(ComposerSelectorGrid, narrow ? 5 : 1);
-            Grid.SetRow(ComposerActionStack, narrow ? 1 : 0);
-            ComposerSelectorGrid.Margin = new Thickness(8, narrow ? 8 : 0, 8, 0);
-            ComposerActionStack.Margin = new Thickness(0, narrow ? 8 : 0, 0, 0);
+            // Keep access text and live controls intact. Only borrow a second line if the model would disappear.
+            var width = ComposerFooterGrid.ActualWidth;
+            var available = width - AttachMenuButton.ActualWidth - AccessModeButton.ActualWidth - ComposerActionStack.ActualWidth;
+            var wrap = available < 82;
+            Grid.SetColumnSpan(AccessModeButton, wrap ? 3 : 1);
+            Grid.SetRow(ComposerSelectorGrid, wrap ? 2 : 1);
+            Grid.SetColumn(ComposerSelectorGrid, wrap ? 0 : 2);
+            Grid.SetColumnSpan(ComposerSelectorGrid, wrap ? 3 : 1);
+            Grid.SetRow(ComposerActionStack, wrap ? 2 : 1);
+            SelectedModelLabelTextBlock.FontSize = !wrap && available < 118 ? 11 : 12;
+            ProfileSelectorButton.Padding = new Thickness(!wrap && available < 118 ? 2 : 4, 0, 2, 0);
+            SelectedReasoningLabelTextBlock.Visibility = (wrap ? width - ComposerActionStack.ActualWidth : available) >= 145
+                ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void UpdateEmptyStateVisibility()
@@ -717,7 +721,7 @@ namespace ColorVision.Copilot
             if (DataContext is not CopilotChatViewModel viewModel)
             {
                 CompactHistoryPanel.Visibility = Visibility.Collapsed;
-                EmptyStateTextBlock.Visibility = Visibility.Collapsed;
+                EmptyStatePanel.Visibility = Visibility.Collapsed;
                 return;
             }
 
@@ -727,7 +731,7 @@ namespace ColorVision.Copilot
                 viewModel.IsConversationEmpty,
                 viewModel.CanShowCompactHistory);
             CompactHistoryPanel.Visibility = showCompactHistory ? Visibility.Visible : Visibility.Collapsed;
-            EmptyStateTextBlock.Visibility = viewModel.IsConversationEmpty && !showCompactHistory ? Visibility.Visible : Visibility.Collapsed;
+            EmptyStatePanel.Visibility = viewModel.IsConversationEmpty && !showCompactHistory ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private static void SendWindowsVoiceTypingShortcut()

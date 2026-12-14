@@ -18,9 +18,11 @@ namespace ColorVision.Copilot
                 IsSelectedProfileApiKeyVisible = false;
                 if (value != null && !value.Models.Contains(SelectedProfile)) SelectedProfile = value.Connection;
                 OnPropertyChanged(nameof(HasSelectedProvider));
+                OnPropertyChanged(nameof(IsEditingProvider));
             }
         }
         public bool HasSelectedProvider => SelectedProvider != null;
+        public bool IsEditingProvider => HasSelectedProvider && !IsAddingModel;
 
         private void RebuildProviders()
         {

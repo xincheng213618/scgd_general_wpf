@@ -24,13 +24,15 @@ namespace ColorVision.Copilot
         private static readonly Regex SensitiveErrorRegex = new(
             "(Bearer\\s+)[^,;\\s]+|(?<name>token|api[_-]?key|authorization)\\s*[:=]\\s*[^,;\\s]+",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static string DescribeApiProvider(string provider) => LocalizedText.Format($"使用 {provider} API 密钥连接");
+
         private static readonly IReadOnlyList<CopilotConnectProviderOption> ConnectProviderOptionCatalog =
             new ReadOnlyCollection<CopilotConnectProviderOption>(new[]
             {
                 new CopilotConnectProviderOption
                 {
-                    GroupName = "本地", IconText = "⌘", Label = "本地 Codex",
-                    Description = "使用本机 Codex 账户，无需 API Key", SearchKeywords = "local codex 本地 本机",
+                    GroupName = "本地", IconText = "⌘", Label = LocalizedText.Get("本地 Codex"),
+                    Description = LocalizedText.Get("使用本机 Codex 账户，无需 API Key"), SearchKeywords = "local codex 本地 本机",
                     VendorType = CopilotVendorType.OpenAI, IsLocalCodex = true,
                 },
                 new CopilotConnectProviderOption
@@ -38,7 +40,7 @@ namespace ColorVision.Copilot
                     GroupName = "热门",
                     IconText = "D",
                     Label = "DeepSeek",
-                    Description = "低成本推理与代码模型",
+                    Description = LocalizedText.Get("低成本推理与代码模型"),
                     BadgeText = "推荐",
                     SearchKeywords = "deep deepseek",
                     VendorType = CopilotVendorType.DeepSeek,
@@ -48,7 +50,7 @@ namespace ColorVision.Copilot
                     GroupName = "热门",
                     IconText = "AI",
                     Label = "OpenAI",
-                    Description = "使用 OpenAI API 密钥连接",
+                    Description = DescribeApiProvider("OpenAI"),
                     SearchKeywords = "openai chatgpt gpt",
                     VendorType = CopilotVendorType.OpenAI,
                 },
@@ -57,7 +59,7 @@ namespace ColorVision.Copilot
                     GroupName = "热门",
                     IconText = "A",
                     Label = "Anthropic",
-                    Description = "使用 Claude API 密钥连接",
+                    Description = DescribeApiProvider("Claude"),
                     SearchKeywords = "anthropic claude",
                     VendorType = CopilotVendorType.Claude,
                 },
@@ -66,7 +68,7 @@ namespace ColorVision.Copilot
                     GroupName = "热门",
                     IconText = "G",
                     Label = "Google",
-                    Description = "使用 Gemini API 密钥连接",
+                    Description = DescribeApiProvider("Gemini"),
                     SearchKeywords = "google gemini",
                     VendorType = CopilotVendorType.Gemini,
                 },
@@ -75,7 +77,7 @@ namespace ColorVision.Copilot
                     GroupName = "其他",
                     IconText = "M",
                     Label = "MiniMax",
-                    Description = "使用 MiniMax API 密钥连接",
+                    Description = DescribeApiProvider("MiniMax"),
                     SearchKeywords = "minimax",
                     VendorType = CopilotVendorType.MiniMax,
                 },
@@ -84,8 +86,8 @@ namespace ColorVision.Copilot
                     GroupName = "其他",
                     IconText = "S",
                     Label = "SenseNova",
-                    Description = "使用商汤 SenseNova API 密钥连接",
-                    SearchKeywords = "sensenova sensetime",
+                    Description = DescribeApiProvider("SenseNova"),
+                    SearchKeywords = "sensenova sensetime 商汤",
                     VendorType = CopilotVendorType.SenseNova,
                 },
                 new CopilotConnectProviderOption
@@ -93,8 +95,8 @@ namespace ColorVision.Copilot
                     GroupName = "其他",
                     IconText = "Z",
                     Label = "Zhipu GLM",
-                    Description = "使用智谱 GLM API 密钥连接",
-                    SearchKeywords = "zhipu glm bigmodel",
+                    Description = DescribeApiProvider("GLM"),
+                    SearchKeywords = "zhipu glm bigmodel 智谱",
                     VendorType = CopilotVendorType.GLM,
                 },
                 new CopilotConnectProviderOption
@@ -102,7 +104,7 @@ namespace ColorVision.Copilot
                     GroupName = "其他",
                     IconText = "X",
                     Label = "Grok / xAI",
-                    Description = "使用 xAI API 密钥连接",
+                    Description = DescribeApiProvider("xAI"),
                     SearchKeywords = "grok xai x.ai",
                     VendorType = CopilotVendorType.Grok,
                 },
@@ -111,8 +113,8 @@ namespace ColorVision.Copilot
                     GroupName = "其他",
                     IconText = "MI",
                     Label = "Xiaomi Mimo",
-                    Description = "使用小米 Mimo API 密钥连接",
-                    SearchKeywords = "xiaomi mimo",
+                    Description = DescribeApiProvider("Mimo"),
+                    SearchKeywords = "xiaomi mimo 小米",
                     VendorType = CopilotVendorType.Xiaomi,
                 },
                 new CopilotConnectProviderOption
@@ -120,7 +122,7 @@ namespace ColorVision.Copilot
                     GroupName = "其他",
                     IconText = "+",
                     Label = LocalizedText.Get("自定义"),
-                    Description = "手动配置兼容接口",
+                    Description = LocalizedText.Get("手动配置兼容接口"),
                     SearchKeywords = "custom 自定义",
                     VendorType = CopilotVendorType.Custom,
                 },
@@ -330,7 +332,7 @@ namespace ColorVision.Copilot
             get => _selectedProfileConnectionTestText;
             private set => SetProperty(ref _selectedProfileConnectionTestText, value ?? string.Empty);
         }
-        private string _selectedProfileConnectionTestText = "测试会发送一条简短请求，使用此模型的额度。";
+        private string _selectedProfileConnectionTestText = string.Empty;
 
         public bool IsTestingSelectedProfileConnection
         {
@@ -495,7 +497,7 @@ namespace ColorVision.Copilot
         {
             HasUnsavedSettings = false;
             HasAppliedChanges = true;
-            SettingsStatusText = LocalizedText.Format($"已于 {DateTime.Now:HH:mm:ss} 保存，所选模型已应用。");
+            SettingsStatusText = LocalizedText.Format($"已于 {DateTime.Now:HH:mm:ss} 保存设置。");
         }
 
         private void SetSettingsNotice(string message)

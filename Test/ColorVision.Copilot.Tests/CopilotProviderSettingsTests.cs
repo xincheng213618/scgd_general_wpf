@@ -14,6 +14,29 @@ public sealed partial class CopilotProviderSettingsTests
         return new CopilotSettingsViewModel(handler, new CopilotChatState());
     }
 
+    [Fact]
+    public void ProviderStatusDistinguishesMissingConnectionFieldsAndDisabledModels()
+    {
+        using var settings = CreateSettings(CopilotProfileConfig.CreateDefault());
+        var provider = Assert.Single(settings.Providers);
+        Assert.Equal(DisplayText.Get("缺少 API Key"), provider.StatusText);
+        Assert.Empty(settings.SelectedProfileConnectionTestText);
+        provider.BaseUrl = string.Empty;
+        Assert.Equal(DisplayText.Get("请填写 Base URL"), provider.StatusText);
+        provider.BaseUrl = "invalid";
+        Assert.Equal(DisplayText.Get("请检查 Base URL"), provider.StatusText);
+        provider.BaseUrl = "https://example.test/v1";
+        provider.ApiKey = "synthetic-key";
+        Assert.Equal(DisplayText.Get("已配置"), provider.StatusText);
+        provider.Connection.Model = string.Empty;
+        Assert.Equal(DisplayText.Get("未设置模型"), provider.StatusText);
+        Assert.Equal(provider.StatusText, provider.Connection.ModelIdLabel);
+        provider.Connection.IsEnabled = false;
+        Assert.Equal(DisplayText.Get("请启用模型"), provider.StatusText);
+        provider.IsEnabled = false;
+        Assert.Equal(DisplayText.Get("已停用"), provider.StatusText);
+    }
+
     [Theory]
     [InlineData(CopilotVendorType.OpenAI, "gpt-6.2-sol", 1_050_000, 128_000, "gpt-6-astra")]
     [InlineData(CopilotVendorType.Claude, "claude-opus-5-5", 1_000_000, 128_000, "claude-fable-5-1")]

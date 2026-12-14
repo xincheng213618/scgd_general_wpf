@@ -7,13 +7,15 @@ namespace ColorVision.Copilot
 {
     public sealed partial class CopilotSettingsViewModel
     {
+        private void MarkAgentSettingsPending() => MarkSettingsPending(DisplayText.Get("Agent 设置已修改，点击应用或保存后生效。"));
+
         public CopilotShellKind PreferredShell
         {
             get => _preferredShell;
             set
             {
                 if (SetProperty(ref _preferredShell, value) && _isReadyForUserChanges)
-                    MarkSettingsPending("Default Agent shell changed. Click Apply or Save to use it.");
+                    MarkAgentSettingsPending();
             }
         }
         private CopilotShellKind _preferredShell = CopilotShellKind.Auto;
@@ -25,7 +27,7 @@ namespace ColorVision.Copilot
             {
                 var normalized = Math.Clamp(value, CopilotAgentTokenBudget.MinimumContextWindowTokens, CopilotAgentTokenBudget.MaximumContextWindowTokens);
                 if (SetProperty(ref _agentContextWindowTokens, normalized) && _isReadyForUserChanges)
-                    MarkSettingsPending("Agent context-window budget changed. Click Apply or Save to use it.");
+                    MarkAgentSettingsPending();
             }
         }
         private int _agentContextWindowTokens = CopilotAgentDefaultsConfig.DefaultContextWindowTokens;
@@ -36,7 +38,7 @@ namespace ColorVision.Copilot
             set
             {
                 if (SetProperty(ref _autoCompactConversationHistory, value) && _isReadyForUserChanges)
-                    MarkSettingsPending("Conversation auto-compaction changed. Click Apply or Save to use it.");
+                    MarkAgentSettingsPending();
             }
         }
         private bool _autoCompactConversationHistory = true;
@@ -51,7 +53,7 @@ namespace ColorVision.Copilot
                     CopilotAgentDefaultsConfig.MinimumAutoCompactThresholdPercent,
                     CopilotAgentDefaultsConfig.MaximumAutoCompactThresholdPercent);
                 if (SetProperty(ref _autoCompactThresholdPercent, normalized) && _isReadyForUserChanges)
-                    MarkSettingsPending("Conversation auto-compaction threshold changed. Click Apply or Save to use it.");
+                    MarkAgentSettingsPending();
             }
         }
         private int _autoCompactThresholdPercent = CopilotAgentDefaultsConfig.DefaultAutoCompactThresholdPercent;
@@ -70,7 +72,7 @@ namespace ColorVision.Copilot
                     normalized = normalized[..length];
                 }
                 if (SetProperty(ref _autoCompactInstructions, normalized) && _isReadyForUserChanges)
-                    MarkSettingsPending("Automatic compaction focus changed. Click Apply or Save to use it.");
+                    MarkAgentSettingsPending();
             }
         }
         private string _autoCompactInstructions = string.Empty;
@@ -82,7 +84,7 @@ namespace ColorVision.Copilot
             {
                 var normalized = Math.Clamp(value, CopilotAgentRunBudget.MinimumRequestTokenBudget, CopilotAgentRunBudget.MaximumRequestTokenBudget);
                 if (SetProperty(ref _agentRequestTokenBudget, normalized) && _isReadyForUserChanges)
-                    MarkSettingsPending("Agent request-token budget changed. Click Apply or Save to use it.");
+                    MarkAgentSettingsPending();
             }
         }
         private int _agentRequestTokenBudget = CopilotAgentDefaultsConfig.DefaultRequestTokenBudget;
@@ -94,7 +96,7 @@ namespace ColorVision.Copilot
             {
                 var normalized = Math.Clamp(value, CopilotAgentRunBudget.MinimumToolCalls, CopilotAgentRunBudget.MaximumToolCalls);
                 if (SetProperty(ref _maxAgentToolCalls, normalized) && _isReadyForUserChanges)
-                    MarkSettingsPending("Agent tool-call budget changed. Click Apply or Save to use it.");
+                    MarkAgentSettingsPending();
             }
         }
         private int _maxAgentToolCalls = CopilotAgentDefaultsConfig.DefaultMaxToolCalls;
@@ -106,7 +108,7 @@ namespace ColorVision.Copilot
             {
                 var normalized = Math.Clamp(value, CopilotAgentRunBudget.MinimumAgentPasses, CopilotAgentRunBudget.MaximumAgentPasses);
                 if (SetProperty(ref _maxAgentPasses, normalized) && _isReadyForUserChanges)
-                    MarkSettingsPending("Agent pass budget changed. Click Apply or Save to use it.");
+                    MarkAgentSettingsPending();
             }
         }
         private int _maxAgentPasses = CopilotAgentDefaultsConfig.DefaultMaxAgentPasses;
@@ -118,7 +120,7 @@ namespace ColorVision.Copilot
             {
                 var normalized = Math.Clamp(value, (int)CopilotAgentRunBudget.MinimumTotalDuration.TotalSeconds, (int)CopilotAgentRunBudget.MaximumTotalDuration.TotalSeconds);
                 if (SetProperty(ref _agentTimeoutSeconds, normalized) && _isReadyForUserChanges)
-                    MarkSettingsPending("Agent timeout changed. Click Apply or Save to use it.");
+                    MarkAgentSettingsPending();
             }
         }
         private int _agentTimeoutSeconds = CopilotAgentDefaultsConfig.DefaultTimeoutSeconds;

@@ -21,6 +21,7 @@ namespace ColorVision.Copilot
                 if (SetProperty(ref _isAddingModel, value))
                 {
                     OnPropertyChanged(nameof(IsEditingModel));
+                    OnPropertyChanged(nameof(IsEditingProvider));
                     OnPropertyChanged(nameof(CanApplySettings));
                     OnPropertyChanged(nameof(CanSaveSettings));
                 }

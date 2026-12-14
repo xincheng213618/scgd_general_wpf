@@ -9,7 +9,6 @@ namespace ColorVision.Copilot
         public const string ReasoningHeader = "Reasoning Details";
         public const string ProcessingHeader = "正在思考";
         public const string ProcessedHeader = "已处理";
-        public const string ThinkingDetailsHeader = "推理";
         public const string NewConversationTitle = "New Chat";
         public const string EmptyConversationPreview = "Click + to start a new chat, or type a question";
         public const string PinnedLabel = "Pinned";
@@ -21,7 +20,7 @@ namespace ColorVision.Copilot
         public const string WebPageBadge = "Web";
         public const string ContextBadge = "Context";
         public const string ImagePreviewUnavailable = "Image preview unavailable";
-        public const string CopilotPanelTitle = "Chat Assistant";
+        public const string CopilotPanelTitle = "Copilot";
 
         public static string FormatAttachmentMountedCount(int count)
         {

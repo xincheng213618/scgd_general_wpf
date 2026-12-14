@@ -1,16 +1,18 @@
 <Window x:Class="ColorVision.Copilot.CopilotSettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:display="clr-namespace:ColorVision"
+        xmlns:display="clr-namespace:ColorVision"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:local="clr-namespace:ColorVision.Copilot"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:properties="clr-namespace:ColorVision.Properties"
         Title="{display:DisplayText Key='Copilot 设置'}"
-        Width="1180"
-        Height="780"
-        MinWidth="960"
-        MinHeight="620"
+        Width="1020"
+        Height="680"
+        MinWidth="820"
+        MinHeight="510"
+        UseLayoutRounding="True"
+        WindowStartupLocation="CenterOwner"
         Background="{DynamicResource GlobalBackground}"
         Foreground="{DynamicResource GlobalTextBrush}" FontSize="13"
         mc:Ignorable="d"
@@ -26,26 +28,19 @@
         </Grid.RowDefinitions>
 
         <TabControl x:Name="SettingsTabs" Grid.Row="0" Style="{StaticResource SettingsNavigationShellStyle}">
-            <TabItem Header="{display:DisplayText Key='模型设置'}" Tag="管理供应商和模型，配置后可在聊天时选择使用。">
+            <TabItem Header="{display:DisplayText Key='模型设置'}" Tag="&#xE71D;">
                 <local:CopilotProvidersControl />
             </TabItem>
 
-            <TabItem Header="{display:DisplayText Key='Agent 与工具'}" Tag="调整任务预算、上下文整理和技能策略。">
+            <TabItem Header="{display:DisplayText Key='Agent 与工具'}" Tag="&#xE90F;">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Border Margin="0,0,0,12" Padding="24" Style="{StaticResource SettingsSurfaceBorderStyle}">
+                    <Border Margin="0,0,0,12" Padding="18" Style="{StaticResource SettingsSurfaceBorderStyle}">
                         <StackPanel MaxWidth="760">
                             <TextBlock Style="{StaticResource SettingsPanelTitleStyle}" Text="{display:DisplayText Key='任务默认值'}" />
                             <TextBlock Margin="0,6,0,16"
                                        Style="{StaticResource SettingsHintTextStyle}"
-                                       Text="Shared by every model connection. These values bound a complete Agent task; model connection and generation settings stay independent."
+                                       Text="{display:DisplayText Key='所有模型共用以下任务上限。单次请求可以进一步收紧限制。'}"
                                        TextWrapping="Wrap" />
-
-                            <Border Style="{StaticResource SettingsUsageBandBorderStyle}">
-                                <TextBlock Foreground="{DynamicResource GlobalTextBrush}"
-                                           Opacity="0.76"
-                                           Text="Long-running defaults: a 1M context window, 1M cumulative request tokens, 128 tool calls, 32 Agent passes, and a two-hour wall-clock window. Per-request overrides can still tighten a specific task."
-                                           TextWrapping="Wrap" />
-                            </Border>
 
                             <Grid Margin="0,4,0,0">
                                 <Grid.RowDefinitions>
@@ -59,34 +54,34 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="180" />
-                                    <ColumnDefinition Width="160" />
+                                    <ColumnDefinition Width="146" />
+                                    <ColumnDefinition Width="142" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
 
-                                <TextBlock Grid.Row="0" Style="{StaticResource SettingsFieldLabelStyle}" Text="{display:DisplayText Key='上下文窗口'}" />
-                                <TextBox Grid.Row="0" Grid.Column="1" Margin="0,0,12,10" Text="{Binding AgentContextWindowTokens, UpdateSourceTrigger=PropertyChanged}" ToolTip="Context window used by Agent compaction and Skill metadata budgeting." />
-                                <TextBlock Grid.Row="0" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" Text="32,768–1,048,576; default 1,048,576" />
+                                <TextBlock Grid.Row="0" Style="{StaticResource SettingsFieldLabelStyle}" Margin="0,0,8,10" Text="{display:DisplayText Key='上下文窗口'}" />
+                                <TextBox Grid.Row="0" Grid.Column="1" Margin="0,0,12,10" Text="{Binding AgentContextWindowTokens, UpdateSourceTrigger=PropertyChanged}" ToolTip="{display:DisplayText Key='用于自动整理对话和分配技能说明的预算。'}" />
+                                <TextBlock Grid.Row="0" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" VerticalAlignment="Center" Margin="0,0,0,10" Text="{display:DisplayText Key='32,768–2,000,000，默认 1,048,576'}" />
 
-                                <TextBlock Grid.Row="1" Style="{StaticResource SettingsFieldLabelStyle}" Text="{display:DisplayText Key='累计请求 Token'}" />
-                                <TextBox Grid.Row="1" Grid.Column="1" Margin="0,0,12,10" Text="{Binding AgentRequestTokenBudget, UpdateSourceTrigger=PropertyChanged}" ToolTip="Cumulative provider-token budget across one Agent task." />
-                                <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" Text="4,096–1,048,576; default 1,048,576" />
+                                <TextBlock Grid.Row="1" Style="{StaticResource SettingsFieldLabelStyle}" Margin="0,0,8,10" Text="{display:DisplayText Key='累计请求 Token'}" />
+                                <TextBox Grid.Row="1" Grid.Column="1" Margin="0,0,12,10" Text="{Binding AgentRequestTokenBudget, UpdateSourceTrigger=PropertyChanged}" ToolTip="{display:DisplayText Key='一次任务中向模型发送请求的累计 Token 上限。'}" />
+                                <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" VerticalAlignment="Center" Margin="0,0,0,10" Text="{display:DisplayText Key='4,096–1,048,576，默认 1,048,576'}" />
 
-                                <TextBlock Grid.Row="2" Style="{StaticResource SettingsFieldLabelStyle}" Text="{display:DisplayText Key='自动整理上下文'}" />
+                                <TextBlock Grid.Row="2" Style="{StaticResource SettingsFieldLabelStyle}" Margin="0,0,8,10" Text="{display:DisplayText Key='自动整理上下文'}" />
                                 <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,12,10" Orientation="Horizontal">
-                                    <CheckBox VerticalAlignment="Center"
+                                    <CheckBox VerticalAlignment="Center" Style="{StaticResource SettingsToggleStyle}" AutomationProperties.Name="{display:DisplayText Key='自动整理上下文'}"
                                               IsChecked="{Binding AutoCompactConversationHistory}"
-                                              ToolTip="Summarize older turns before the active history reaches its configured limit." />
+                                              ToolTip="{display:DisplayText Key='在对话达到上限前自动整理较早的消息。'}" />
                                     <TextBox Width="52"
                                              Margin="12,0,0,0"
                                              IsEnabled="{Binding AutoCompactConversationHistory}"
                                              Text="{Binding AutoCompactThresholdPercent, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="Active-history percentage that triggers automatic compaction." />
+                                             ToolTip="{display:DisplayText Key='对话占用达到此比例时开始整理。'}" />
                                     <TextBlock Margin="4,0,0,0" VerticalAlignment="Center" Text="%" />
                                 </StackPanel>
-                                <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" Text="50–95%; default 85%. The pending request is sent only after compaction succeeds." TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" VerticalAlignment="Center" Margin="0,0,0,10" Text="{display:DisplayText Key='50–95%，默认 85%。整理成功后才会发送请求。'}" TextWrapping="Wrap" />
 
-                                <TextBlock Grid.Row="3" Style="{StaticResource SettingsFieldLabelStyle}" Text="{display:DisplayText Key='上下文整理重点'}" />
+                                <TextBlock Grid.Row="3" Style="{StaticResource SettingsFieldLabelStyle}" Margin="0,0,8,10" Text="{display:DisplayText Key='上下文整理重点'}" />
                                 <TextBox Grid.Row="3"
                                          Grid.Column="1"
                                          Grid.ColumnSpan="2"
@@ -97,22 +92,22 @@
                                          MaxLength="{x:Static local:CopilotAgentDefaultsConfig.MaximumAutoCompactInstructionsCharacters}"
                                          Text="{Binding AutoCompactInstructions, UpdateSourceTrigger=PropertyChanged}"
                                          TextWrapping="Wrap"
-                                         ToolTip="Optional persistent instructions describing details that automatic compaction must preserve. Terminal integrity rules always remain mandatory."
+                                         ToolTip="{display:DisplayText Key='可选。说明整理对话时需要保留的细节。任务完整性规则仍然生效。'}"
                                          VerticalScrollBarVisibility="Auto" />
 
-                                <TextBlock Grid.Row="4" Style="{StaticResource SettingsFieldLabelStyle}" Text="Tool calls" />
-                                <TextBox Grid.Row="4" Grid.Column="1" Margin="0,0,12,10" Text="{Binding MaxAgentToolCalls, UpdateSourceTrigger=PropertyChanged}" ToolTip="Maximum business tool calls during one Agent task." />
-                                <TextBlock Grid.Row="4" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" Text="1–512; default 128" />
+                                <TextBlock Grid.Row="4" Style="{StaticResource SettingsFieldLabelStyle}" Margin="0,0,8,10" Text="{display:DisplayText Key='工具调用次数'}" />
+                                <TextBox Grid.Row="4" Grid.Column="1" Margin="0,0,12,10" Text="{Binding MaxAgentToolCalls, UpdateSourceTrigger=PropertyChanged}" ToolTip="{display:DisplayText Key='一次任务中可调用业务工具的最大次数。'}" />
+                                <TextBlock Grid.Row="4" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" VerticalAlignment="Center" Margin="0,0,0,10" Text="{display:DisplayText Key='1–512，默认 128'}" />
 
-                                <TextBlock Grid.Row="5" Style="{StaticResource SettingsFieldLabelStyle}" Text="Agent passes" />
-                                <TextBox Grid.Row="5" Grid.Column="1" Margin="0,0,12,10" Text="{Binding MaxAgentPasses, UpdateSourceTrigger=PropertyChanged}" ToolTip="Maximum automatic continuation passes for an incomplete task." />
-                                <TextBlock Grid.Row="5" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" Text="1–128; default 32" />
+                                <TextBlock Grid.Row="5" Style="{StaticResource SettingsFieldLabelStyle}" Margin="0,0,8,10" Text="{display:DisplayText Key='自动继续轮数'}" />
+                                <TextBox Grid.Row="5" Grid.Column="1" Margin="0,0,12,10" Text="{Binding MaxAgentPasses, UpdateSourceTrigger=PropertyChanged}" ToolTip="{display:DisplayText Key='任务未完成时允许自动继续的最大轮数。'}" />
+                                <TextBlock Grid.Row="5" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" VerticalAlignment="Center" Margin="0,0,0,10" Text="{display:DisplayText Key='1–128，默认 32'}" />
 
-                                <TextBlock Grid.Row="6" Style="{StaticResource SettingsFieldLabelStyle}" Text="Timeout (seconds)" />
-                                <TextBox Grid.Row="6" Grid.Column="1" Margin="0,0,12,10" Text="{Binding AgentTimeoutSeconds, UpdateSourceTrigger=PropertyChanged}" ToolTip="Total wall-clock budget for one Agent task." />
-                                <TextBlock Grid.Row="6" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" Text="1–86,400; default 7,200" />
+                                <TextBlock Grid.Row="6" Style="{StaticResource SettingsFieldLabelStyle}" Margin="0,0,8,10" Text="{display:DisplayText Key='任务超时（秒）'}" />
+                                <TextBox Grid.Row="6" Grid.Column="1" Margin="0,0,12,10" Text="{Binding AgentTimeoutSeconds, UpdateSourceTrigger=PropertyChanged}" ToolTip="{display:DisplayText Key='一次任务允许的总耗时。'}" />
+                                <TextBlock Grid.Row="6" Grid.Column="2" Style="{StaticResource SettingsHintTextStyle}" VerticalAlignment="Center" Margin="0,0,0,10" Text="{display:DisplayText Key='1–86,400，默认 7,200'}" />
 
-                                <TextBlock Grid.Row="7" Style="{StaticResource SettingsFieldLabelStyle}" Text="Default shell" />
+                                <TextBlock Grid.Row="7" Style="{StaticResource SettingsFieldLabelStyle}" Text="{display:DisplayText Key='默认终端'}" />
                                 <ComboBox Grid.Row="7"
                                           Grid.Column="1"
                                           Grid.ColumnSpan="2"
@@ -120,15 +115,16 @@
                                           DisplayMemberPath="Label"
                                           SelectedValuePath="Value"
                                           SelectedValue="{Binding PreferredShell, UpdateSourceTrigger=PropertyChanged}"
-                                          ToolTip="Default Windows shell used by approved Agent command execution." />
+                                          ToolTip="{display:DisplayText Key='批准执行命令后，Agent 默认使用此 Windows 终端。'}" />
                             </Grid>
 
                             <Expander Margin="0,18,0,0"
-                                      Header="{Binding AgentSkillsSummaryText}"
+                                      Header="{display:DisplayText Key='技能策略'}"
                                       IsExpanded="True">
                                 <StackPanel Margin="0,10,0,0">
+                                    <TextBlock Text="{Binding AgentSkillsSummaryText}" Style="{StaticResource SettingsHintTextStyle}" Margin="0,0,0,6" />
                                     <TextBlock Style="{StaticResource SettingsHintTextStyle}"
-                                               Text="Overrides are independent of model profiles. Auto keeps author policy and consecutive-miss demotion; Off hides a Skill without deleting its files."
+                                               Text="{display:DisplayText Key='技能策略适用于所有模型。自动模式遵循作者设置，连续未命中时降低优先级。关闭技能会隐藏入口，保留文件。'}"
                                                TextWrapping="Wrap" />
                                     <Grid Margin="0,10,0,8">
                                         <Grid.ColumnDefinitions>
@@ -136,12 +132,12 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBox Text="{Binding NewAgentSkillName, UpdateSourceTrigger=PropertyChanged}"
-                                                 ToolTip="Agent Skill name: lowercase letters, numbers, and hyphens." />
+                                                 ToolTip="{display:DisplayText Key='技能名称仅支持小写字母、数字和连字符。'}" />
                                         <Button Grid.Column="1"
                                                 Margin="8,0,0,0"
                                                 Padding="12,4"
                                                 Command="{Binding AddAgentSkillOverrideCommand}"
-                                                Content="Add override" />
+                                                Content="{display:DisplayText Key='添加策略'}" />
                                     </Grid>
 
                                     <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
@@ -178,8 +174,8 @@
                                                                     Padding="8,3"
                                                                     Command="{Binding DataContext.RemoveAgentSkillOverrideCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                                     CommandParameter="{Binding}"
-                                                                    Content="Reset"
-                                                                    ToolTip="Reset tracked skills to Auto; remove untracked override entries." />
+                                                                    Content="{display:DisplayText Key='重置'}"
+                                                                    ToolTip="{display:DisplayText Key='已跟踪的技能恢复为自动，未跟踪的技能移除策略。'}" />
                                                             <TextBlock Grid.Row="1"
                                                                        Grid.ColumnSpan="3"
                                                                        Margin="0,5,0,0"
@@ -197,11 +193,11 @@
                                         <Button DockPanel.Dock="Right"
                                                 Padding="10,3"
                                                 Command="{Binding RefreshAgentSkillDiagnosticsCommand}"
-                                                Content="Refresh usage"
-                                                ToolTip="Reload local Skill selection and load evidence." />
+                                                Content="{display:DisplayText Key='刷新记录'}"
+                                                ToolTip="{display:DisplayText Key='重新读取本地技能选择和加载记录。'}" />
                                         <TextBlock VerticalAlignment="Center"
                                                    Style="{StaticResource SettingsHintTextStyle}"
-                                                   Text="Local usage evidence" />
+                                                   Text="{display:DisplayText Key='本地使用记录'}" />
                                     </DockPanel>
                                     <TextBox Height="96"
                                              Margin="0,6,0,0"
@@ -218,33 +214,33 @@
                     </Border>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="{display:DisplayText Key='网页与网络'}" Tag="配置网页访问与网络兼容选项。">
+            <TabItem Header="{display:DisplayText Key='网页与网络'}" Tag="&#xE774;">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <Border Margin="0,0,0,12" Padding="24" Style="{StaticResource SettingsSurfaceBorderStyle}">
+                    <Border Margin="0,0,0,12" Padding="18" Style="{StaticResource SettingsSurfaceBorderStyle}">
                         <StackPanel MaxWidth="760">
-                            <TextBlock Style="{StaticResource SettingsPanelTitleStyle}" Text="Public web access" />
+                            <TextBlock Style="{StaticResource SettingsPanelTitleStyle}" Text="{display:DisplayText Key='公共网页访问'}" />
                             <TextBlock Margin="0,6,0,16"
                                        Style="{StaticResource SettingsHintTextStyle}"
-                                       Text="Configure trusted Pref64 prefixes for networks where RFC 7050 discovery is unavailable or incomplete. This setting strengthens private-address detection for FetchUrl, web attachments, and search deep reads."
+                                       Text="{display:DisplayText Key='通常留空。仅在 RFC 7050 自动发现不完整时，填写网络管理员提供的 NAT64 前缀，用于识别网页和搜索结果中的私有地址。'}"
                                        TextWrapping="Wrap" />
 
                             <Border Style="{StaticResource SettingsUsageBandBorderStyle}">
                                 <TextBlock Foreground="{DynamicResource GlobalTextBrush}"
                                            Opacity="0.82"
-                                           Text="Normally leave this empty. Enter one IPv6 CIDR per line only when your network administrator provides its NAT64 Pref64. Supported prefix lengths are /32, /40, /48, /56, /64, and /96. Configured prefixes do not grant access to private targets."
+                                           Text="{display:DisplayText Key='每行填写一个 IPv6 CIDR，支持 /32、/40、/48、/56、/64 和 /96。添加前缀不会开放对私有地址的访问。'}"
                                            TextWrapping="Wrap" />
                             </Border>
 
                             <TextBlock Margin="0,6,0,6"
                                        Style="{StaticResource SettingsFieldLabelStyle}"
-                                       Text="Pref64 fallback prefixes" />
+                                       Text="{display:DisplayText Key='备用 Pref64 前缀'}" />
                             <TextBox MinHeight="132"
                                      AcceptsReturn="True"
                                      FontFamily="Consolas"
                                      HorizontalScrollBarVisibility="Auto"
                                      Text="{Binding WebPagePref64PrefixesText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      TextWrapping="NoWrap"
-                                     ToolTip="One IPv6 CIDR per line. Blank lines and comment lines are ignored."
+                                     ToolTip="{display:DisplayText Key='每行填写一个 IPv6 CIDR，空行和注释行会被忽略。'}"
                                      VerticalScrollBarVisibility="Auto" />
                             <TextBlock Margin="0,7,0,0"
                                        FontSize="11"
@@ -266,8 +262,8 @@
                     </Border>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="{display:DisplayText Key='MCP 服务'}" Tag="连接外部工具，管理 ColorVision 本地 MCP 服务。">
-                <ScrollViewer Padding="10"
+            <TabItem Header="{display:DisplayText Key='MCP 服务'}" Tag="&#xE71B;">
+                <ScrollViewer Padding="0,0,0,12"
                               HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Auto">
                     <local:CopilotMcpSettingsControl DataContext="{Binding}"/>
@@ -276,8 +272,7 @@
         </TabControl>
 
         <Border Grid.Row="1"
-                Margin="224,16,28,20"
-                Padding="0,10,0,0"
+                Padding="20,12"
                 Background="Transparent"
                 BorderBrush="{DynamicResource ButtonBorderBrush}"
                 BorderThickness="0,1,0,0">
@@ -289,17 +284,19 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock VerticalAlignment="Center"
-                           Style="{StaticResource SettingsFooterStatusTextStyle}"
-                           Text="{Binding SettingsStatusText}" />
-                <Button Grid.Column="1" Margin="0,0,8,0" Padding="14,6" Click="CancelButton_Click" Content="{Binding SettingsCancelButtonText}" />
+                <ScrollViewer MaxHeight="68" Margin="0,0,16,0" VerticalAlignment="Center" VerticalScrollBarVisibility="Auto">
+                    <TextBlock Style="{StaticResource SettingsFooterStatusTextStyle}" Text="{Binding SettingsStatusText}" />
+                </ScrollViewer>
+                <Button Grid.Column="1" MinWidth="72" Margin="0,0,8,0" Padding="14,6" Click="CancelButton_Click" Content="{Binding SettingsCancelButtonText}" />
                 <Button Grid.Column="2"
+                        MinWidth="72"
                         Margin="0,0,8,0"
                         Padding="14,6"
                         Click="ApplyButton_Click"
-                        Content="{display:DisplayText Key='应用'}"
+                        Content="{display:DisplayText Key='应用更改'}"
                         IsEnabled="{Binding CanApplySettings}" />
                 <Button Grid.Column="3"
+                        MinWidth="72"
                         Padding="14,6"
                         Click="SaveButton_Click"
                         Content="{x:Static properties:Resources.Save}"

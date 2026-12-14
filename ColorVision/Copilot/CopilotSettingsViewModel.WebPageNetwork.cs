@@ -13,7 +13,7 @@ namespace ColorVision.Copilot
                 {
                     ValidateWebPagePref64Prefixes(updateNotice: _isReadyForUserChanges);
                     if (_isReadyForUserChanges)
-                        MarkSettingsPending("Public web Pref64 fallback settings changed. Click Apply or Save to use them.");
+                        MarkSettingsPending(DisplayText.Get("网络设置已修改，点击应用或保存后生效。"));
                 }
             }
         }
@@ -42,7 +42,7 @@ namespace ColorVision.Copilot
             get => _webPagePref64PrefixesValidationText;
             private set => SetProperty(ref _webPagePref64PrefixesValidationText, value ?? string.Empty);
         }
-        private string _webPagePref64PrefixesValidationText = "Optional. Leave empty to use RFC 7050 discovery only.";
+        private string _webPagePref64PrefixesValidationText = DisplayText.Get("留空时仅使用 RFC 7050 自动发现。");
 
         private bool ValidateWebPagePref64Prefixes(bool updateNotice)
         {
@@ -53,8 +53,8 @@ namespace ColorVision.Copilot
             {
                 IsWebPagePref64PrefixesValid = true;
                 WebPagePref64PrefixesValidationText = prefixes.Count == 0
-                    ? "Optional. Leave empty to use RFC 7050 discovery only."
-                    : $"{prefixes.Count} Pref64 fallback prefix(es) configured. Automatic RFC 7050 discovery remains enabled.";
+                    ? DisplayText.Get("留空时仅使用 RFC 7050 自动发现。")
+                    : DisplayText.Format($"已配置 {prefixes.Count} 个备用前缀，RFC 7050 自动发现仍然开启。");
                 return true;
             }
 

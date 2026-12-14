@@ -381,7 +381,7 @@ namespace ColorVision.Copilot
                     .AppendLine("；仅约束完成判定，不授予操作权限");
             }
             builder.Append("附件：").AppendLine(FormatAttachments(snapshot));
-            builder.Append("窗口上下文：").AppendLine(snapshot.HasLiveWindowContext ? "已提供" : "无");
+            builder.Append("当前窗口上下文：").AppendLine(snapshot.HasLiveWindowContext ? "已附加" : "未附加");
             builder.AppendLine();
 
             if (!snapshot.AgentContextEnabled)

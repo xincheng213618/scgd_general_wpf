@@ -216,12 +216,12 @@ namespace ColorVision.Copilot
                     OnPropertyChanged(nameof(AvailableModelPresets));
                     OnSelectedProfileUsageChanged();
                     SelectedProfileConnectionTestText = _selectedProfile?.IsConfigured == true
-                        ? "测试会发送一条简短请求，使用此模型的额度。"
-                        : "Complete API key, endpoint, and model before testing.";
+                        ? LocalizedText.Get("测试会发送一条简短请求，使用此模型的额度。")
+                        : string.Empty;
                     CommandManager.InvalidateRequerySuggested();
 
                     if (_isReadyForUserChanges && _selectedProfile != null)
-                        MarkSettingsPending("点击应用或保存，将所选模型用于聊天。");
+                        MarkSettingsPending(LocalizedText.Get("点击应用或保存，将所选模型用于聊天。"));
                 }
             }
         }
@@ -243,7 +243,7 @@ namespace ColorVision.Copilot
 
         public bool IsSelectedProfileApiKeyHidden => !IsSelectedProfileApiKeyVisible;
 
-        public string SelectedProfileApiKeyVisibilityText => IsSelectedProfileApiKeyVisible ? "隐藏" : "显示";
+        public string SelectedProfileApiKeyVisibilityText => LocalizedText.Get(IsSelectedProfileApiKeyVisible ? "隐藏" : "显示");
 
         public IReadOnlyList<string> AvailableModelPresets => SelectedProfile == null
             ? Array.Empty<string>()

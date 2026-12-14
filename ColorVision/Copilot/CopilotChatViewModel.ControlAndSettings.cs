@@ -140,8 +140,7 @@ namespace ColorVision.Copilot
 
             OnPropertyChanged(nameof(Profiles));
             OnPropertyChanged(nameof(Conversations));
-            OnPropertyChanged(nameof(EmptyStateText));
-            OnPropertyChanged(nameof(CanSelectProfile));
+            NotifyModelSetupChanged();
             RefreshLocalCommandSuggestions();
             RefreshMcpStatus();
 

@@ -240,10 +240,10 @@ namespace ColorVision.Copilot
                 new("on", "输入普通请求时显示当前会话的历史前缀补全"),
                 new("off", "隐藏本地历史前缀补全"),
             ]),
-            new("/transcript", "展开或收起当前会话的推理与工具活动", CopilotLocalCommandKind.Transcript, AcceptsArguments: true, AvailableWhileAgentRuns: true, Usage: "/transcript [expand|collapse]", Arguments:
+            new("/transcript", "展开或收起当前会话的执行记录", CopilotLocalCommandKind.Transcript, AcceptsArguments: true, AvailableWhileAgentRuns: true, Usage: "/transcript [expand|collapse]", Arguments:
             [
-                new("expand", "展开全部已有推理与工具活动"),
-                new("collapse", "收起全部已有推理与工具活动"),
+                new("expand", "展开全部执行记录"),
+                new("collapse", "收起全部执行记录"),
             ]),
             new("/timestamps", "显示或隐藏用户与助手消息的本地时间戳", CopilotLocalCommandKind.Timestamps, AcceptsArguments: true, AvailableWhileAgentRuns: true, Usage: "/timestamps [on|off]", Arguments:
             [
