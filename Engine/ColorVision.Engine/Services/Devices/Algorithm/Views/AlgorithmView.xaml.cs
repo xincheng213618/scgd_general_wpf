@@ -5,6 +5,7 @@ using ColorVision.Database;
 using ColorVision.Engine.Services.Results;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.UI;
 using ColorVision.UI.Sorts;
 using log4net;
 using SqlSugar;
@@ -27,10 +28,7 @@ using System.Windows.Media;
 namespace ColorVision.Engine.Services.Devices.Algorithm.Views
 {
 
-    /// <summary>
-    /// ViewSpectrum.xaml 的交互逻辑
-    /// </summary>
-    public partial class AlgorithmView : UserControl,IDisposable
+    public partial class AlgorithmView : UserControl, IDisposable, IActiveDocumentStatusProvider
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(AlgorithmView));
         private static readonly Lazy<Task> RuntimePreparation = new(() => Task.Run(PrepareDefaultRuntime));
@@ -46,6 +44,13 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
         private DeviceAlgorithm? Device { get; }
 
         public ImageView ImageView { get; set; }
+
+        public event EventHandler? StatusBarItemsChanged;
+
+        public IEnumerable<StatusBarMeta> GetActiveStatusBarItems() =>
+            !_isDisposed && ImageView != null ? ImageView.GetActiveStatusBarItems() : [];
+
+        private void ImageView_StatusBarItemsChanged(object? sender, EventArgs e) => StatusBarItemsChanged?.Invoke(this, e);
 
         public ListView ListView { get; set; }
 
@@ -146,6 +151,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
 
             _isInitialized = true;
             ImageView = new ImageView();
+            ImageView.StatusBarItemsChanged += ImageView_StatusBarItemsChanged;
             ListView = listViewSide;
             SideTextBox = TextBoxside;
             Grid1.Children.Add(ImageView);
@@ -503,6 +509,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             ViewResults.Clear();
             if (ImageView != null)
             {
+                ImageView.StatusBarItemsChanged -= ImageView_StatusBarItemsChanged;
                 ImageView.Dispose();
                 Grid1?.Children.Remove(ImageView);
             }

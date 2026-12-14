@@ -1,7 +1,6 @@
 <UserControl x:Class="ColorVision.ImageEditor.ImageStatusBarView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:ColorVision.ImageEditor"
              xmlns:settings="clr-namespace:ColorVision.ImageEditor.Settings"
              Foreground="{DynamicResource GlobalTextBrush}" SnapsToDevicePixels="True">
     <UserControl.Resources>
@@ -40,20 +39,11 @@
         </Style>
     </UserControl.Resources>
     <Grid Margin="0,0,4,0" VerticalAlignment="Center">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="Auto"/>
-        </Grid.ColumnDefinitions>
         <Button x:Name="SummaryButton" Style="{StaticResource StatusButton}" Click="SummaryButton_Click"
                 MouseEnter="DetailsAnchor_MouseEnter" MouseLeave="DetailsArea_MouseLeave"
                 AutomationProperties.Name="{x:Static settings:SettingsText.Information}"
                 AutomationProperties.HelpText="{Binding Summary}">
             <TextBlock FontSize="12" Text="{Binding Summary}" TextTrimming="CharacterEllipsis"/>
-        </Button>
-        <Button x:Name="RevealButton" Grid.Column="1" Style="{StaticResource StatusButton}" Width="27" Padding="0"
-                HorizontalContentAlignment="Center" Click="RevealButton_Click"
-                ToolTip="{local:DisplayText Key='在文件夹中选择文件'}" AutomationProperties.Name="{local:DisplayText Key='在文件夹中选择文件'}">
-            <Rectangle Width="16" Height="16" Fill="{DynamicResource DIOpenFolder}"/>
         </Button>
         <Popup x:Name="DetailsPopup" PlacementTarget="{Binding ElementName=SummaryButton}" Placement="Top"
                StaysOpen="True" AllowsTransparency="True" VerticalOffset="-4" Opened="DetailsPopup_Opened" Closed="DetailsPopup_Closed"
@@ -62,31 +52,57 @@
                     MouseEnter="DetailsPanel_MouseEnter" MouseLeave="DetailsArea_MouseLeave"
                     IsKeyboardFocusWithinChanged="DetailsPanel_IsKeyboardFocusWithinChanged"
                     AutomationProperties.Name="{x:Static settings:SettingsText.Information}"
-                    Width="420" Padding="14,12" CornerRadius="8" BorderThickness="1"
+                    Width="448" Padding="16,13,16,9" CornerRadius="8" BorderThickness="1"
                     Background="{DynamicResource GlobalBackground}" BorderBrush="{DynamicResource BorderBrush}">
                 <StackPanel>
                     <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource GlobalTextBrush}" ToolTip="{Binding DisplayName}"/>
-                    <Border Height="1" Margin="0,8" Background="{DynamicResource BorderBrush}"/>
-                    <ScrollViewer MaxHeight="390" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <ItemsControl ItemsSource="{Binding Fields}">
+                               Foreground="{DynamicResource GlobalTextBrush}" ToolTip="{Binding FilePath}"/>
+                    <TextBlock Text="{Binding PixelSummary}" Margin="0,4,0,3" FontSize="12"
+                               Foreground="{DynamicResource SecondaryTextBrush}" TextTrimming="CharacterEllipsis"/>
+                    <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Groups}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid Margin="0,3,0,3">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="108"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Label}" Margin="0,0,10,0" TextWrapping="Wrap" VerticalAlignment="Top"
-                                                   Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
-                                        <TextBox Grid.Column="1" Text="{Binding Value, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
-                                                 MinHeight="0" Padding="0" BorderThickness="0" Background="Transparent" FontSize="12"
-                                                 Foreground="{DynamicResource GlobalTextBrush}" AutomationProperties.Name="{Binding Label}"/>
-                                    </Grid>
+                                    <StackPanel Margin="0,6,0,0">
+                                        <Border Height="1" Background="{DynamicResource BorderBrush}"/>
+                                        <TextBlock Text="{Binding Title}" FontSize="12" Margin="0,6,0,2" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource GlobalTextBrush}"/>
+                                        <ItemsControl ItemsSource="{Binding Fields}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,2">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="112"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding Label}" Margin="0,0,6,0" TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
+                                                        <TextBox Grid.Column="1" Text="{Binding Value, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                                                                 MinHeight="0" Padding="0" BorderThickness="0" Background="Transparent" FontSize="12"
+                                                                 Foreground="{DynamicResource GlobalTextBrush}" AutomationProperties.Name="{Binding Label}"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
+                    <Border Height="1" Margin="0,9,0,6" Background="{DynamicResource BorderBrush}"/>
+                    <Grid>
+                        <Button x:Name="RevealButton" Style="{StaticResource StatusButton}" HorizontalAlignment="Left"
+                                AutomationProperties.Name="{x:Static settings:SettingsText.ShowFolder}" Click="RevealButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="16" Height="16" Margin="0,0,6,0" Stroke="{DynamicResource PrimaryBrush}" StrokeThickness="1.25"
+                                      StrokeLineJoin="Round" Data="M 1,13 L 1,3 L 6,3 L 8,5 L 14,5 L 14,7 M 1,13 L 3,7 L 15,7 L 13,13 Z"/>
+                                <TextBlock FontSize="12" Text="{x:Static settings:SettingsText.ShowFolder}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="InformationButton" Style="{StaticResource StatusButton}" HorizontalAlignment="Right"
+                                Foreground="{DynamicResource PrimaryBrush}" FontSize="12" Content="{x:Static settings:SettingsText.InfoDetails}"
+                                Click="InformationButton_Click"/>
+                    </Grid>
                 </StackPanel>
             </Border>
         </Popup>

@@ -276,7 +276,8 @@ public sealed class ImageViewHostLifecycleTests(ITestOutputHelper output)
             RemoveHandler(window, "Window_Closing", typeof(CancelEventHandler));
             ImageView view = Preview(window);
             var opener = new CVRawOpen(view.EditorContext);
-            view.IEditorToolFactory.IImageOpens[".cvcie"] = opener;
+            // The captured frame owns a RAW source even when CIE data is also available.
+            view.IEditorToolFactory.IImageOpens[".cvraw"] = opener;
             try
             {
                 byte[] raw = [1, 2, 3, 4, 5, 6], oriented = [3, 2, 1, 6, 5, 4];

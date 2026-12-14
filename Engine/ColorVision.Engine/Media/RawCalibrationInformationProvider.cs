@@ -38,14 +38,8 @@ public sealed class RawCalibrationInformationProvider : IImageComponent
         static string Values(IEnumerable<double> values) => string.Join(", ", values.Select(Number));
         string Row(int offset) => $"[ {Values(snapshot.Coefficients.Skip(offset).Take(3))} ]";
 
-        yield return (EngineLocalization.Get("校正类型"), $"{(CalibrationType)snapshot.CalibrationType} ({snapshot.CalibrationType})");
+        yield return (EngineLocalization.Get("校正类型"), $"{SettingsText.CalibrationTypeName(snapshot.CalibrationType)} · {(CalibrationType)snapshot.CalibrationType} ({snapshot.CalibrationType})");
         yield return (EngineLocalization.Get("校正模板"), snapshot.Template);
-        yield return (EngineLocalization.Get("校正时间（UTC）"), snapshot.CalibratedUtc.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture));
-        yield return (EngineLocalization.Get("参数允许重放"), EngineLocalization.Get(snapshot.CanReplay ? "是" : "否"));
-        yield return (EngineLocalization.Get("当前可测量"), EngineLocalization.Get(hasMeasurements ? "是" : "否（仅记录参数，当前像素未绑定测量能力）"));
-        yield return (EngineLocalization.Get("校正输入"), $"{snapshot.Width} × {snapshot.Height} px / {snapshot.RawBpp} bit / {snapshot.Channels} ch");
-        yield return (EngineLocalization.Get("像素布局"), snapshot.Channels == 1 ? "Y" : snapshot.InterleavedBgr ? "BGR (interleaved)" : "R / G / B (planar)");
-        yield return (EngineLocalization.Get("校正曝光"), string.Join(", ", snapshot.Exposure.Select(value => value.ToString("R", CultureInfo.InvariantCulture))));
         if (snapshot.TransformKind == 0)
         {
             yield return (EngineLocalization.Get("色度校正矩阵"), string.Join(Environment.NewLine, Row(0), Row(3), Row(6)));
@@ -66,5 +60,12 @@ public sealed class RawCalibrationInformationProvider : IImageComponent
             yield return (EngineLocalization.Get("光谱参考修正"), $"{correction.Mode} / {correction.PointName}");
             yield return (EngineLocalization.Get(snapshot.Channels == 1 ? "亮度修正倍率" : "XYZ 修正倍率"), Values(correction.Factors));
         }
+        if (snapshot.CalibratedUtc != default)
+            yield return (EngineLocalization.Get("校正时间（UTC）"), snapshot.CalibratedUtc.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture));
+        yield return (EngineLocalization.Get("校正输入"), $"{snapshot.Width} × {snapshot.Height} px / {snapshot.RawBpp} bit / {snapshot.Channels} ch");
+        yield return (EngineLocalization.Get("像素布局"), snapshot.Channels == 1 ? "Y" : snapshot.InterleavedBgr ? "BGR (interleaved)" : "R / G / B (planar)");
+        yield return (EngineLocalization.Get("校正曝光"), string.Join(", ", snapshot.Exposure.Select(value => value.ToString("R", CultureInfo.InvariantCulture))));
+        yield return (EngineLocalization.Get("参数允许重放"), EngineLocalization.Get(snapshot.CanReplay ? "是" : "否"));
+        yield return (EngineLocalization.Get("当前可测量"), EngineLocalization.Get(hasMeasurements ? "是" : "否（仅记录参数，当前像素未绑定测量能力）"));
     }
 }

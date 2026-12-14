@@ -868,7 +868,7 @@ namespace ColorVision.ImageEditor
                     Alignment = StatusBarAlignment.Center,
                     Order = 100,
                     Source = info,
-                    ContentFactory = () => new ImageStatusBarView(info),
+                    ContentFactory = () => new ImageStatusBarView(info, () => OpenSettingsWindow(ImageSettingsCategories.Information)),
                 },
             ];
         }

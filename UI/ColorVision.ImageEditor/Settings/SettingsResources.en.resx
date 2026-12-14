@@ -27,7 +27,7 @@
   <data name="RealtimeHint" xml:space="preserve"><value>Affects supported live camera views.</value></data>
   <data name="ProfileHint" xml:space="preserve"><value>Adjustments affect this view. Save to the profile for future use with this source.</value></data>
   <data name="ExternalHint" xml:space="preserve"><value>Persistence is managed by the host.</value></data>
-  <data name="InfoHint" xml:space="preserve"><value>Image details. Full technical data is available under Extensions and diagnostics.</value></data>
+  <data name="InfoHint" xml:space="preserve"><value>Capture and calibration details come from the image. Times are local. Source files provide traceability. See color calibration parameters for recorded coefficients.</value></data>
   <data name="RestoreDefaults" xml:space="preserve"><value>Apply defaults</value></data>
   <data name="SetAsDefault" xml:space="preserve"><value>Use current as defaults</value></data>
   <data name="SaveProfile" xml:space="preserve"><value>Save to this source profile</value></data>
@@ -136,4 +136,49 @@
   <data name="FilterMode_HighlightRange" xml:space="preserve"><value>Highlight inside range</value></data>
   <data name="FilterMode_HighlightUnderAndOver" xml:space="preserve"><value>Highlight outside range</value></data>
   <data name="FilterMode_LutJet" xml:space="preserve"><value>Jet</value></data>
+  <data name="PhotoCamera" xml:space="preserve"><value>Camera</value></data>
+  <data name="CaptureName" xml:space="preserve"><value>Device name</value></data>
+  <data name="CaptureTime" xml:space="preserve"><value>Captured</value></data>
+  <data name="CaptureMode" xml:space="preserve"><value>Camera mode</value></data>
+  <data name="CameraId" xml:space="preserve"><value>Camera ID</value></data>
+  <data name="CameraCode" xml:space="preserve"><value>Camera code</value></data>
+  <data name="DeviceCode" xml:space="preserve"><value>Device code</value></data>
+  <data name="CameraSerial" xml:space="preserve"><value>Serial number</value></data>
+  <data name="OpticalCenter" xml:space="preserve"><value>Optical center</value></data>
+  <data name="Unflipped" xml:space="preserve"><value>Unflipped</value></data>
+  <data name="SensorRoi" xml:space="preserve"><value>Sensor ROI</value></data>
+  <data name="FullFrame" xml:space="preserve"><value>Full frame</value></data>
+  <data name="Averages" xml:space="preserve"><value>Average count</value></data>
+  <data name="NdPort" xml:space="preserve"><value>ND position</value></data>
+  <data name="Acquisition" xml:space="preserve"><value>Capture</value></data>
+  <data name="PixelInfo" xml:space="preserve"><value>Image and file</value></data>
+  <data name="Correction" xml:space="preserve"><value>Calibration</value></data>
+  <data name="CorrectionKind" xml:space="preserve"><value>Calibration type</value></data>
+  <data name="CorrectionTemplate" xml:space="preserve"><value>Calibration template</value></data>
+  <data name="CorrectionTime" xml:space="preserve"><value>Calibrated</value></data>
+  <data name="CorrectionBackend" xml:space="preserve"><value>Backend</value></data>
+  <data name="ReferenceCorrection" xml:space="preserve"><value>Spectral correction</value></data>
+  <data name="CorrectionSources" xml:space="preserve"><value>Calibration source files</value></data>
+  <data name="FileFingerprints" xml:space="preserve"><value>Source file checksums</value></data>
+  <data name="OriginalMetadata" xml:space="preserve"><value>Original capture and calibration records</value></data>
+  <data name="ImageOpeners" xml:space="preserve"><value>File readers</value></data>
+  <data name="InfoDetails" xml:space="preserve"><value>View details</value></data>
+  <data name="ShowFolder" xml:space="preserve"><value>Show in folder</value></data>
+  <data name="MissingRecord" xml:space="preserve"><value>Not recorded</value></data>
+  <data name="CalibrationType_0" xml:space="preserve"><value>Dark noise</value></data>
+  <data name="CalibrationType_1" xml:space="preserve"><value>Bright pixels</value></data>
+  <data name="CalibrationType_2" xml:space="preserve"><value>Dark pixels</value></data>
+  <data name="CalibrationType_3" xml:space="preserve"><value>Defective pixels</value></data>
+  <data name="CalibrationType_4" xml:space="preserve"><value>DSNU</value></data>
+  <data name="CalibrationType_5" xml:space="preserve"><value>Flat field</value></data>
+  <data name="CalibrationType_6" xml:space="preserve"><value>Luminance</value></data>
+  <data name="CalibrationType_7" xml:space="preserve"><value>Single color</value></data>
+  <data name="CalibrationType_8" xml:space="preserve"><value>Four color</value></data>
+  <data name="CalibrationType_9" xml:space="preserve"><value>Multi-color</value></data>
+  <data name="CalibrationType_10" xml:space="preserve"><value>Chromaticity</value></data>
+  <data name="CalibrationType_11" xml:space="preserve"><value>Distortion</value></data>
+  <data name="CalibrationType_12" xml:space="preserve"><value>Color shift</value></data>
+  <data name="CalibrationType_13" xml:space="preserve"><value>Linearity</value></data>
+  <data name="CalibrationType_14" xml:space="preserve"><value>Color difference</value></data>
+  <data name="CalibrationType_15" xml:space="preserve"><value>Angular offset</value></data>
 </root>

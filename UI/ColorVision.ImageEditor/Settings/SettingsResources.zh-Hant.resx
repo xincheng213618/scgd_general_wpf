@@ -27,7 +27,7 @@
   <data name="RealtimeHint" xml:space="preserve"><value>影響支援此設定的即時相機檢視。</value></data>
   <data name="ProfileHint" xml:space="preserve"><value>調整僅影響此檢視；儲存至設定檔後供此來源日後使用。</value></data>
   <data name="ExternalHint" xml:space="preserve"><value>持久化由外部宿主管理。</value></data>
-  <data name="InfoHint" xml:space="preserve"><value>目前影像的基本資訊；完整技術資料可於擴充與診斷查看。</value></data>
+  <data name="InfoHint" xml:space="preserve"><value>拍攝和校正資訊來自影像記錄，時間依本機時區顯示。來源檔案用於追溯，實際係數請查看色度校正參數。</value></data>
   <data name="RestoreDefaults" xml:space="preserve"><value>套用預設值</value></data>
   <data name="SetAsDefault" xml:space="preserve"><value>將目前值設為預設</value></data>
   <data name="SaveProfile" xml:space="preserve"><value>儲存至此來源設定檔</value></data>
@@ -136,4 +136,49 @@
   <data name="FilterMode_HighlightRange" xml:space="preserve"><value>高亮範圍內</value></data>
   <data name="FilterMode_HighlightUnderAndOver" xml:space="preserve"><value>高亮範圍外</value></data>
   <data name="FilterMode_LutJet" xml:space="preserve"><value>Jet</value></data>
+  <data name="PhotoCamera" xml:space="preserve"><value>拍攝相機</value></data>
+  <data name="CaptureName" xml:space="preserve"><value>裝置名稱</value></data>
+  <data name="CaptureTime" xml:space="preserve"><value>拍攝時間</value></data>
+  <data name="CaptureMode" xml:space="preserve"><value>拍攝模式</value></data>
+  <data name="CameraId" xml:space="preserve"><value>相機 ID</value></data>
+  <data name="CameraCode" xml:space="preserve"><value>相機編碼</value></data>
+  <data name="DeviceCode" xml:space="preserve"><value>裝置編碼</value></data>
+  <data name="CameraSerial" xml:space="preserve"><value>序號</value></data>
+  <data name="OpticalCenter" xml:space="preserve"><value>擷取光心</value></data>
+  <data name="Unflipped" xml:space="preserve"><value>未翻轉</value></data>
+  <data name="SensorRoi" xml:space="preserve"><value>感測器 ROI</value></data>
+  <data name="FullFrame" xml:space="preserve"><value>全幅</value></data>
+  <data name="Averages" xml:space="preserve"><value>平均次數</value></data>
+  <data name="NdPort" xml:space="preserve"><value>ND 檔位</value></data>
+  <data name="Acquisition" xml:space="preserve"><value>拍攝資訊</value></data>
+  <data name="PixelInfo" xml:space="preserve"><value>影像與檔案</value></data>
+  <data name="Correction" xml:space="preserve"><value>校正資訊</value></data>
+  <data name="CorrectionKind" xml:space="preserve"><value>校正類型</value></data>
+  <data name="CorrectionTemplate" xml:space="preserve"><value>校正範本</value></data>
+  <data name="CorrectionTime" xml:space="preserve"><value>校正時間</value></data>
+  <data name="CorrectionBackend" xml:space="preserve"><value>校正後端</value></data>
+  <data name="ReferenceCorrection" xml:space="preserve"><value>光譜參考修正</value></data>
+  <data name="CorrectionSources" xml:space="preserve"><value>校正來源檔案</value></data>
+  <data name="FileFingerprints" xml:space="preserve"><value>來源檔案校驗值</value></data>
+  <data name="OriginalMetadata" xml:space="preserve"><value>原始擷取與校正記錄</value></data>
+  <data name="ImageOpeners" xml:space="preserve"><value>檔案讀取元件</value></data>
+  <data name="InfoDetails" xml:space="preserve"><value>詳細資訊</value></data>
+  <data name="ShowFolder" xml:space="preserve"><value>開啟所在資料夾</value></data>
+  <data name="MissingRecord" xml:space="preserve"><value>未記錄</value></data>
+  <data name="CalibrationType_0" xml:space="preserve"><value>暗雜訊</value></data>
+  <data name="CalibrationType_1" xml:space="preserve"><value>亮點</value></data>
+  <data name="CalibrationType_2" xml:space="preserve"><value>暗點</value></data>
+  <data name="CalibrationType_3" xml:space="preserve"><value>缺陷點</value></data>
+  <data name="CalibrationType_4" xml:space="preserve"><value>DSNU</value></data>
+  <data name="CalibrationType_5" xml:space="preserve"><value>均勻場</value></data>
+  <data name="CalibrationType_6" xml:space="preserve"><value>亮度</value></data>
+  <data name="CalibrationType_7" xml:space="preserve"><value>單色</value></data>
+  <data name="CalibrationType_8" xml:space="preserve"><value>四色</value></data>
+  <data name="CalibrationType_9" xml:space="preserve"><value>多色</value></data>
+  <data name="CalibrationType_10" xml:space="preserve"><value>色度</value></data>
+  <data name="CalibrationType_11" xml:space="preserve"><value>畸變</value></data>
+  <data name="CalibrationType_12" xml:space="preserve"><value>色偏</value></data>
+  <data name="CalibrationType_13" xml:space="preserve"><value>線性度</value></data>
+  <data name="CalibrationType_14" xml:space="preserve"><value>色差</value></data>
+  <data name="CalibrationType_15" xml:space="preserve"><value>角度偏移</value></data>
 </root>

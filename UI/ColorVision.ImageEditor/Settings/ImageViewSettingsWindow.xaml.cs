@@ -84,10 +84,23 @@ namespace ColorVision.ImageEditor.Settings
         private FrameworkElement CreatePage(SettingsPage page)
         {
             StackPanel panel = new();
+            WrapPanel? links = null;
+            if (page.Id == ImageSettingsCategories.Information && page.Entries.Length > 1)
+            {
+                links = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+                panel.Children.Add(links);
+            }
             foreach (ImageViewSettingsEntry entry in page.Entries)
             {
                 StackPanel section = new() { Margin = new Thickness(0, 0, 0, 20) };
-                if (page.Entries.Length > 1 || entry.Title != page.Header)
+                if (links != null && entry != page.Entries[0])
+                {
+                    Button jump = new() { Content = entry.Title + " ↓", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
+                    jump.SetResourceReference(StyleProperty, "ButtonDefault");
+                    jump.Click += (_, _) => section.BringIntoView(new Rect(0, 0, section.ActualWidth, Math.Min(section.ActualHeight, PageScroll.ViewportHeight)));
+                    links.Children.Add(jump);
+                }
+                if (entry.Title != page.Header || (page.Entries.Length > 1 && page.Id != ImageSettingsCategories.Information))
                     section.Children.Add(new TextBlock { Text = entry.Title, FontWeight = FontWeights.SemiBold, FontSize = 14, TextWrapping = TextWrapping.Wrap });
                 string scope = ScopeName(entry.Scope);
                 TextBlock caption = new() { Text = entry.OwnerId == "ImageEditor" ? scope : $"{scope} · {SettingsText.Provider}：{entry.OwnerId}", FontSize = 11, Margin = new Thickness(0, 4, 0, 6) };

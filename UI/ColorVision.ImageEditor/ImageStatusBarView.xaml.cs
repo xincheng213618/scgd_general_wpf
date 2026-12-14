@@ -12,13 +12,15 @@ namespace ColorVision.ImageEditor;
 public partial class ImageStatusBarView : UserControl
 {
     private readonly string? _filePath;
+    private readonly Action _openInformation;
     private readonly DispatcherTimer _hoverCloseTimer;
     private Window? _ownerWindow;
     private bool _detailsPinned;
 
-    internal ImageStatusBarView(ImageStatusBarInfo info)
+    internal ImageStatusBarView(ImageStatusBarInfo info, Action openInformation)
     {
         _filePath = info.FilePath;
+        _openInformation = openInformation;
         _hoverCloseTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher)
         {
             Interval = TimeSpan.FromMilliseconds(140)
@@ -115,6 +117,12 @@ public partial class ImageStatusBarView : UserControl
         CloseDetails();
         SummaryButton.Focus();
         e.Handled = true;
+    }
+
+    private void InformationButton_Click(object sender, RoutedEventArgs e)
+    {
+        CloseDetails();
+        _openInformation();
     }
 
     private void RevealButton_Click(object sender, RoutedEventArgs e)

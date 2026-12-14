@@ -5,6 +5,7 @@ using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Layers;
 using ColorVision.ImageEditor.Settings;
+using ColorVision.ImageEditor.Tif;
 using System.Buffers.Binary;
 using System.IO;
 using System.Windows;
@@ -40,7 +41,17 @@ public sealed class CalibratedRawDisplayTests
         RawColorTransformV1 transform = RawColorTransformV1.Create();
         transform.InterleavedBgr = interleavedBgr ? 1 : 0;
         transform.Coefficients = [0.4124564, 0.3575761, 0.1804375, 0.2126729, 0.7151522, 0.0721750, 0.0193339, 0.1191920, 0.9503041];
-        CameraFileTestData.WriteCalibration(path, ColorCalibrationSnapshot.Create(transform, width, height, bpp, raw.Exp, "display"), true);
+        var calibration = ColorCalibrationSnapshot.Create(transform, width, height, bpp, raw.Exp, "display");
+        var taken = new DateTime(2026, 12, 7, 6, 6, 21, 102, DateTimeKind.Utc);
+        var acquisition = new ImageAcquisitionRecord
+        {
+            Camera = new() { DeviceName = "SV6100_Camera", CameraId = "CAM-123", Model = "HK_USB", Mode = "BV_MODE" },
+            CapturedUtc = taken, Exposure = [185, 185, 185], ChannelOrder = "R/G/B", ExposureUnit = "ms",
+            OpticalCenter = new(4.125, 3.25), NdPort = 0, AverageCount = 1
+        };
+        var properties = calibration.CreateProperties(true);
+        properties.Add(CameraFileMetadata.AcquisitionKind, CameraFileMetadata.CreateProperty(acquisition));
+        CVFileMetadata.SetProperties(path, properties);
         byte[] original = File.ReadAllBytes(path);
         IConfigService previous = ConfigService.Instance;
         ImageView? view = null;
@@ -72,6 +83,20 @@ public sealed class CalibratedRawDisplayTests
                 Assert.Equal(ImageSettingsCategories.Information, information.CategoryId);
                 var rows = RawCalibrationInformationProvider.GetRows(Assert.IsType<ColorCalibrationSnapshot>(information.Source)).ToArray();
                 Assert.Contains(rows, row => row.Value.StartsWith("[ 0.4124564, 0.3575761, 0.1804375 ]", StringComparison.Ordinal));
+                var item = Assert.Single(view.GetActiveStatusBarItems());
+                var info = Assert.IsType<ImageStatusBarInfo>(item.Source);
+                var fields = info.Groups.SelectMany(g => g.Fields).ToArray();
+                Assert.Contains(fields, row => row.Value == "SV6100_Camera  ·  HK_USB");
+                Assert.Contains(fields, row => row.Value == "CAM-123");
+                Assert.Contains(fields, row => row.Value == "BV_MODE");
+                Assert.Contains(fields, row => row.Value == taken.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff zzz", System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Contains(fields, row => row.Value == "185 / 185 / 185 ms");
+                Assert.Contains(fields, row => row.Label == SettingsText.NdPort && row.Value == "0");
+                Assert.Contains(fields, row => row.Label == SettingsText.CorrectionTemplate && row.Value == "display");
+                var status = Assert.IsType<ImageStatusBarView>(item.ContentFactory!());
+                Assert.True(status.DetailsPanel.IsAncestorOf(status.RevealButton));
+                Assert.True(status.DetailsPanel.IsAncestorOf(status.InformationButton));
+                Assert.Equal(Visibility.Visible, status.RevealButton.Visibility);
             });
             foreach (string id in new[] { "cie-x", "cie-y", "cie-z", "composite", "cie-srgb", "red", "cie-srgb" })
             {
@@ -86,6 +111,8 @@ public sealed class CalibratedRawDisplayTests
                     Assert.True(view.Config.GetProperties<bool>("HasCieMeasurements"));
                     Assert.NotEmpty(view.EditorContext.ProcessingContext.ProfileMeasurementSources!);
                     Assert.Equal("display", Assert.IsType<ColorCalibrationSnapshot>(CalibrationInformation(view).Source).Template);
+                    var info = Assert.IsType<ImageStatusBarInfo>(Assert.Single(view.GetActiveStatusBarItems()).Source);
+                    Assert.Contains(info.Groups.SelectMany(g => g.Fields), field => field.Value == "CAM-123");
                     Assert.Equal(enableTrueColor, CvcieDisplayConfig.Current.EnableTrueColor);
                 });
             }
@@ -218,6 +245,8 @@ public sealed class CalibratedRawDisplayTests
                 Assert.Equal("composite", view.SelectedLayer!.Id);
                 Assert.DoesNotContain(view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>(), layer => layer.Id == "cie-srgb");
                 Assert.DoesNotContain(view.GetRegisteredSettings(), entry => entry.Id == "cvraw-color-calibration");
+                var info = Assert.IsType<ImageStatusBarInfo>(Assert.Single(view.GetActiveStatusBarItems()).Source);
+                Assert.DoesNotContain(info.Groups.SelectMany(g => g.Fields), field => field.Value == "recorded-only");
             });
             // A valid container with an invalid color record must keep opening as ordinary RAW.
             CVFileMetadata.SetProperty(plainPath, ColorCalibrationSnapshot.PropertyKind, 1, System.Text.Encoding.UTF8.GetBytes("{invalid}"));

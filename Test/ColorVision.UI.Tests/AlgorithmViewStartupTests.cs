@@ -29,6 +29,10 @@ public sealed class AlgorithmViewStartupTests
                 closed.Dispose();
 
                 using var restored = new AlgorithmView(null, deferInitialization: true);
+                IActiveDocumentStatusProvider status = restored;
+                Assert.Empty(status.GetActiveStatusBarItems());
+                object? changeSender = null;
+                status.StatusBarItemsChanged += (sender, _) => changeSender = sender;
                 Assert.Same(pending, preparation.Value);
                 var readers = Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => ImageAlgorithmPlatform.Runtime)));
                 Assert.Null(restored.ImageView);
@@ -49,6 +53,14 @@ public sealed class AlgorithmViewStartupTests
                 restored.EnsureInitialized();
                 Assert.Same(editor, restored.ImageView);
                 Assert.Same(bitmap, editor.ViewBitmapSource);
+                Assert.Same(restored, changeSender);
+                var item = Assert.Single(status.GetActiveStatusBarItems());
+                Assert.Equal("ImageDimensions", item.Id);
+                Assert.Same(Assert.Single(editor.GetActiveStatusBarItems()).Source, item.Source);
+                changeSender = null;
+                editor.Clear();
+                Assert.Same(restored, changeSender);
+                Assert.Empty(status.GetActiveStatusBarItems());
             }
             finally
             {
