@@ -138,6 +138,53 @@ public sealed class SpectrumCalibrationStateTests
     }
 
     [Fact]
+    public async Task CorrectionAndHistoryWritesCannotFollowTheSameIdIntoANewDatabase()
+    {
+        using var files = CalibrationFiles.Create();
+        using var history = new SpectrumHistoryFixture();
+        var db = history.Manager;
+        var device = Calibrated(files);
+        static SprectrumModel New(float luminance) => new()
+        {
+            ColorParam = new COLOR_PARA { fPh = luminance, fPL = [1, .5f, .1f], fSpect1 = 500, fSpect2 = 502, fInterval = 1 }
+        };
+
+        var original = db.SaveMeasurement(New(42), null, null, new SpectrumMeasurementProfile());
+        var source = new SpectrumMeasurementIdentity(original.RecordKey!.Value, device.Session.Id, device.SerialNumber, device.Calibration.Loaded!);
+        db.SaveMeasurement(New(84), null, null, new SpectrumMeasurementProfile());
+        db.LoadAll();
+        Assert.True(source.TryResolve(device, db.ViewResluts, out var reloaded, out var error), error);
+        Assert.NotSame(original, reloaded);
+        Assert.Equal(42, reloaded!.fPh);
+        Assert.False((source with { ConnectionId = Guid.NewGuid() }).TryResolve(device, db.ViewResluts, out _, out _));
+        Assert.False((source with { SerialNumber = "other" }).TryResolve(device, db.ViewResluts, out _, out _));
+
+        original.CalculateEqeParams(3.4f, 12);
+        await db.UpdateEqeFieldsAsync([original], true);
+        db.LoadAll();
+        Assert.True(db.ViewResluts.Single(row => row.Id == original.Id).IsRecalculated);
+        var pending = new SpectrumMeasurementProfile { CaptureGeneration = ViewResultManager.DatabaseGeneration };
+        Assert.True(db.ResetDatabase());
+        Assert.Throws<InvalidOperationException>(() => db.SaveMeasurement(New(51), null, null, pending));
+        db.SaveMeasurementProfile(pending);
+        using (var sql = history.OpenDatabase()) Assert.Empty(sql.Queryable<SpectrumMeasurementProfile>().ToList());
+        var other = db.SaveMeasurement(New(91), null, null, new SpectrumMeasurementProfile());
+        db.LoadAll();
+        Assert.Equal(original.Id, other.Id);
+        Assert.NotEqual(original.RecordKey, other.RecordKey);
+        Assert.False(source.TryResolve(device, db.ViewResluts, out _, out error));
+        Assert.Contains("数据库", error);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.UpdateEqeFieldsAsync([original], true));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await db.CreateRawExportSnapshotAsync([original], false));
+        Assert.Throws<InvalidOperationException>(() => db.DeleteSelected([original]));
+        db.LoadAll();
+        var retained = Assert.Single(db.ViewResluts);
+        Assert.Equal(91, retained.fPh);
+        Assert.False(retained.IsRecalculated);
+        Assert.Null(retained.Eqe);
+    }
+
+    [Fact]
     public void ChangedWavelengthInvalidatesAnOtherwiseMatchingMagnitude()
     {
         using var files = CalibrationFiles.Create();

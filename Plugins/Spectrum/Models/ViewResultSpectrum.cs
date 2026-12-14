@@ -16,6 +16,9 @@ namespace Spectrum.Models
 
     public class ViewResultSpectrum : ViewModelBase
     {
+        internal SpectrumRecordKey? RecordKey { get; set; }
+        internal SpectrumMeasurementIdentity? Measurement { get; set; }
+
         [DisplayName("序号")]
         public int Id { get; set; }
         [DisplayName("测量时间")]

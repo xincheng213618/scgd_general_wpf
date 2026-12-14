@@ -55,6 +55,7 @@ public partial class SpectrumResultCorrectionWindow : Window
 {
     private readonly ViewResultSpectrum _result;
     private readonly SpectrometerManager _manager;
+    private readonly SpectrumMeasurementIdentity _measurement;
     private readonly MagnitudeCalibrationFile _sourceFile;
     private SpectrumCorrectionOutput? _preview;
 
@@ -65,9 +66,13 @@ public partial class SpectrumResultCorrectionWindow : Window
     {
         _result = result ?? throw new ArgumentNullException(nameof(result));
         _manager = manager ?? throw new ArgumentNullException(nameof(manager));
-        if (string.IsNullOrWhiteSpace(manager.MaguideFile))
-            throw new InvalidOperationException("当前标定组没有幅值 DAT 文件。");
-        _sourceFile = MagnitudeCalibrationFile.Load(manager.MaguideFile);
+        _measurement = result.Measurement ?? throw new InvalidOperationException("缺少本次测量的设备与标定信息。");
+        if (_measurement.Record != result.RecordKey || !_measurement.Record.IsCurrent ||
+            _measurement.ConnectionId != manager.Session.Id || _measurement.SerialNumber != manager.SerialNumber ||
+            !manager.IsCalibrationReady || _measurement.Calibration != manager.Calibration.Loaded)
+            throw new InvalidOperationException("测量来源已更换，请重新测量后再校正。");
+        _sourceFile = _measurement.Calibration.WithVerifiedFiles(() =>
+            MagnitudeCalibrationFile.Load(_measurement.Calibration.MagnitudePath));
 
         InitializeComponent();
         ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
@@ -83,11 +88,11 @@ public partial class SpectrumResultCorrectionWindow : Window
             MeasuredRows.Add(new SpectrumCorrectionRow(380d + 0.1d * index, absolute[index]));
 
         ResultText.Text = $"#{_result.Id} · {_result.CreateTime:yyyy-MM-dd HH:mm:ss}";
-        GroupText.Text = string.IsNullOrWhiteSpace(_manager.ActiveCalibrationGroupName) ? "—" : _manager.ActiveCalibrationGroupName;
-        SourceFileText.Text = _manager.MaguideFile;
+        GroupText.Text = _measurement.Calibration.GroupName;
+        SourceFileText.Text = _measurement.Calibration.MagnitudePath;
         MeasuredBrightnessTextBox.Text = _result.fPh.ToString("G10", CultureInfo.CurrentCulture);
         UpdateBrightnessRatio();
-        StatusText.Text = LocalizedText.Format($"已载入当前选中的校正后光谱：{absolute.Length} 点。");
+        StatusText.Text = LocalizedText.Format($"已载入本窗口最近一次测量的校正后光谱：{absolute.Length} 点。");
     }
 
     private void InitializePlot()
@@ -208,8 +213,8 @@ public partial class SpectrumResultCorrectionWindow : Window
                 PlotFullPreview(_preview);
             }
 
-            string sourceDirectory = Path.GetDirectoryName(_manager.MaguideFile) ?? AppContext.BaseDirectory;
-            string sourceName = Path.GetFileNameWithoutExtension(_manager.MaguideFile);
+            string sourceDirectory = Path.GetDirectoryName(_measurement.Calibration.MagnitudePath) ?? AppContext.BaseDirectory;
+            string sourceName = Path.GetFileNameWithoutExtension(_measurement.Calibration.MagnitudePath);
             var dialog = new SaveFileDialog
             {
                 Title = LocalizedText.Get("保存新的幅值标定文件"),
@@ -221,7 +226,9 @@ public partial class SpectrumResultCorrectionWindow : Window
                 OverwritePrompt = false,
             };
             if (dialog.ShowDialog(this) != true) return;
-            string saved = corrected.SaveNew(dialog.FileName);
+            if (!_measurement.TryResolve(_manager, MainWindow.ViewResultSpectrums, out _, out string reason))
+                throw new InvalidOperationException(reason);
+            string saved = _measurement.Calibration.WithVerifiedFiles(() => corrected.SaveNew(dialog.FileName));
             GeneratedFileText.Text = LocalizedText.Format($"已生成：{saved}");
             StatusText.Text = LocalizedText.Get("新 DAT 已生成；当前标定组和连接状态未改变。");
         }

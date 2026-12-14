@@ -186,30 +186,8 @@ public sealed class SpectrumRawExportTests
 
     private static async Task WithTemporaryDatabase(Func<ViewResultManager, Task> run)
     {
-        var previousConfig = ColorVision.UI.ConfigService.Instance;
-        var managerType = typeof(ViewResultManager);
-        var initialized = managerType.GetField("_dbInitialized", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        object? previousInitialized = initialized.GetValue(null);
-        string previousDirectory = ViewResultManager.DirectoryPath;
-        string previousDatabase = ViewResultManager.SqliteDbPath;
-        string path = Path.Combine(Path.GetTempPath(), $"spectrum-raw-{Guid.NewGuid():N}.db");
-        ColorVision.UI.ConfigService.SetInstance(new ColorVision.UI.ConfigHandler { IsAutoSave = false });
-        try
-        {
-            ViewResultManager.DirectoryPath = Path.GetTempPath();
-            ViewResultManager.SqliteDbPath = path;
-            initialized.SetValue(null, false);
-            await run(new ViewResultManager());
-        }
-        finally
-        {
-            ViewResultManager.DirectoryPath = previousDirectory;
-            ViewResultManager.SqliteDbPath = previousDatabase;
-            initialized.SetValue(null, previousInitialized);
-            ColorVision.UI.ConfigService.SetInstance(previousConfig);
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            File.Delete(path);
-        }
+        using var fixture = new SpectrumHistoryFixture();
+        await run(fixture.Manager);
     }
 
     [Theory]

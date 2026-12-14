@@ -62,7 +62,7 @@
                            ToolTip="{Binding RelativeSource={RelativeSource Self}, Path=Text}" />
                 <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="6" Margin="0,8,0,0"
                            Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
-                           Text="{display:DisplayText Key='使用当前选中结果预览并导出 DAT；不会更改当前标定组。'}" />
+                           Text="{display:DisplayText Key='使用本窗口最近一次测量结果预览并导出 DAT。当前标定组保持不变。'}" />
             </Grid>
         </Border>
 

@@ -97,6 +97,9 @@ namespace Spectrum.Data
     [SugarTable("SpectrumMeasurementProfile")]
     public class SpectrumMeasurementProfile
     {
+        // Local only. An acquisition in flight must not write a result or failure into a replacement database.
+        internal long? CaptureGeneration { get; init; }
+
         [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
         public int Id { get; set; }
 
@@ -143,6 +146,11 @@ namespace Spectrum.Data
         public string? StepDetailsJson { get; set; }
     }
 
+    internal readonly record struct SpectrumRecordKey(long Generation, int Id)
+    {
+        public bool IsCurrent => Id > 0 && Generation == ViewResultManager.DatabaseGeneration;
+    }
+
     public class ViewResultManager : ViewModelBase
     {
         private static ViewResultManager _instance;
@@ -151,12 +159,33 @@ namespace Spectrum.Data
         private static readonly object _databaseGate = new();
         private static bool _dbInitialized;
         private static long _databaseGeneration;
+        internal static long DatabaseGeneration => Volatile.Read(ref _databaseGeneration);
         private static int _activeQuerySessions;
         private readonly ConcurrentDictionary<int, ViewResultSpectrum> _pendingResultsToPublish = new();
         public static ViewResultManager GetInstance() { lock (_locker) { _instance ??= new ViewResultManager(); return _instance; } }
         public static string DirectoryPath { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) + $"\\Spectromer\\Config\\";
 
-        public static string SqliteDbPath { get; set; } = DirectoryPath + "Spectrum.db";
+        private static string databasePath = DirectoryPath + "Spectrum.db";
+        public static string SqliteDbPath
+        {
+            get => databasePath;
+            set
+            {
+                lock (_databaseGate)
+                {
+                    if (string.Equals(value, databasePath, StringComparison.OrdinalIgnoreCase)) return;
+                    databasePath = value;
+                    _dbInitialized = false;
+                    Interlocked.Increment(ref _databaseGeneration);
+                }
+            }
+        }
+
+        private static void EnsureCurrent(SpectrumRecordKey? key, int id)
+        {
+            if (key is not { IsCurrent: true } || key.Value.Id != id)
+                throw new InvalidOperationException("光谱记录所属数据库已更换，请重新查询。");
+        }
 
         public ViewResultManagerConfig Config { get; set; }
 
@@ -240,22 +269,27 @@ namespace Spectrum.Data
         public Task<IReadOnlyList<SpectrumRawExportRecord>> CreateRawExportSnapshotAsync(IReadOnlyList<ViewResultSpectrum> results, bool fluxMode)
         {
             // Capture selected results on the caller before querying history on a worker.
-            var snapshot = results.Select(result => result.CreateRawExportRecord(fluxMode)).ToArray();
-            long generation = Volatile.Read(ref _databaseGeneration);
-            int[] ids = snapshot.Select(record => record.MeasurementId).Where(id => id > 0).Distinct().ToArray();
+            long generation = DatabaseGeneration;
+            var snapshot = results.Select(result =>
+            {
+                if (result.RecordKey.HasValue) EnsureCurrent(result.RecordKey, result.Id);
+                return result.CreateRawExportRecord(fluxMode);
+            }).ToArray();
+            bool[] tracked = results.Select(result => result.RecordKey.HasValue).ToArray();
+            int[] ids = snapshot.Where((_, i) => tracked[i]).Select(r => r.MeasurementId).Distinct().ToArray();
             return Task.Run<IReadOnlyList<SpectrumRawExportRecord>>(() =>
             {
                 if (ids.Length == 0) return snapshot;
                 lock (_databaseGate)
                 {
-                    if (generation != Volatile.Read(ref _databaseGeneration)) return snapshot;
+                    if (generation != DatabaseGeneration) throw new InvalidOperationException("导出期间光谱数据库已更换，请重新查询。");
                     EnsureDatabaseInitialized();
                     using var db = CreateDb();
                     var profiles = db.Queryable<SpectrumMeasurementProfile>()
                         .Where(profile => profile.IsSuccess && profile.SpectrumId.HasValue && ids.Contains(profile.SpectrumId.Value))
                         .ToList().GroupBy(profile => profile.SpectrumId!.Value)
                         .ToDictionary(group => group.Key, group => group.OrderByDescending(profile => profile.Id).First());
-                    return snapshot.Select(record => profiles.TryGetValue(record.MeasurementId, out var profile)
+                    return snapshot.Select((record, index) => tracked[index] && profiles.TryGetValue(record.MeasurementId, out var profile)
                         ? WithMeasurementProfile(record, profile) : record).ToArray();
                 }
             });
@@ -302,9 +336,10 @@ namespace Spectrum.Data
             if (selectedItems.Count == 0)
                 return;
 
-            int[] ids = selectedItems.Select(item => item.Id).Distinct().ToArray();
             lock (_databaseGate)
             {
+                foreach (var item in selectedItems) EnsureCurrent(item.RecordKey, item.Id);
+                int[] ids = selectedItems.Select(item => item.Id).Distinct().ToArray();
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
                 ExecuteTransaction(db, () =>
@@ -377,29 +412,36 @@ namespace Spectrum.Data
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(viewResults);
+            var changes = viewResults.Select(result => new
+            {
+                result.RecordKey, result.Id, result.V, result.I, result.Eqe, result.LuminousFlux,
+                result.RadiantFlux, result.LuminousEfficacy, result.Chromaticity.ExcitationPurity
+            }).ToArray();
             return Task.Run(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 lock (_databaseGate)
                 {
+                    foreach (var change in changes) EnsureCurrent(change.RecordKey, change.Id);
                     EnsureDatabaseInitialized();
                     using var db = CreateDb();
                     ExecuteTransaction(db, () =>
                     {
-                        foreach (ViewResultSpectrum viewResult in viewResults)
+                        foreach (var viewResult in changes)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            db.Updateable<SprectrumModel>()
+                            int affected = db.Updateable<SprectrumModel>()
                                 .SetColumns(x => x.EqeVoltage == viewResult.V)
                                 .SetColumns(x => x.EqeCurrentMA == viewResult.I)
                                 .SetColumns(x => x.Eqe == viewResult.Eqe)
                                 .SetColumns(x => x.LuminousFlux == viewResult.LuminousFlux)
                                 .SetColumns(x => x.RadiantFlux == viewResult.RadiantFlux)
                                 .SetColumns(x => x.LuminousEfficacy == viewResult.LuminousEfficacy)
-                                .SetColumns(x => x.ExcitationPurity == viewResult.Chromaticity.ExcitationPurity)
+                                .SetColumns(x => x.ExcitationPurity == viewResult.ExcitationPurity)
                                 .SetColumns(x => x.IsRecalculated == isRecalculated)
                                 .Where(x => x.Id == viewResult.Id)
                                 .ExecuteCommand();
+                            if (affected != 1) throw new InvalidOperationException("光谱记录已删除，请重新查询。");
                         }
                     });
                 }
@@ -411,6 +453,7 @@ namespace Spectrum.Data
             if (item == null) return;
             lock (_databaseGate)
             {
+                if (item.CaptureGeneration is long capture && capture != DatabaseGeneration) return;
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
                 db.Insertable(item).ExecuteCommand();
@@ -423,15 +466,18 @@ namespace Spectrum.Data
         public void LoadAll(int count = 100)
         {
             List<SprectrumModel> dbList;
+            long generation;
             lock (_databaseGate)
             {
+                generation = DatabaseGeneration;
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
                 var query = db.Queryable<SprectrumModel>().OrderBy(x => x.Id, OrderByType.Desc);
                 dbList = count > 0 ? query.Take(count).ToList() : query.ToList();
             }
 
-            List<ViewResultSpectrum> results = dbList.Select(item => new ViewResultSpectrum(item)).ToList();
+            var results = dbList.Select(item => new ViewResultSpectrum(item) { RecordKey = new(generation, item.Id) }).ToList();
+            if (generation != DatabaseGeneration) return;
             ViewResluts.Clear();
             foreach (var result in results)
                 ViewResluts.Add(result);
@@ -478,6 +524,8 @@ namespace Spectrum.Data
             long generation;
             lock (_databaseGate)
             {
+                if (profile.CaptureGeneration is long capture && capture != DatabaseGeneration)
+                    throw new InvalidOperationException("测量期间光谱数据库已更换，本次测量未写入新库。");
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
                 db.Ado.BeginTran();
@@ -500,7 +548,8 @@ namespace Spectrum.Data
                     profile.IsSuccess = false;
                     throw;
                 }
-                generation = Volatile.Read(ref _databaseGeneration);
+                generation = DatabaseGeneration;
+                viewResultSpectrum.RecordKey = new(generation, viewResultSpectrum.Id);
                 // A query can surface this row before the dispatcher publishes the captured result.
                 _pendingResultsToPublish[viewResultSpectrum.Id] = viewResultSpectrum;
             }
@@ -577,15 +626,17 @@ namespace Spectrum.Data
         public void GenericQuery()
         {
             SqlSugarClient db;
+            long generation;
             lock (_databaseGate)
             {
+                generation = DatabaseGeneration;
                 EnsureDatabaseInitialized();
                 db = CreateDb();
                 Interlocked.Increment(ref _activeQuerySessions);
             }
             try
             {
-                GenericQuery<SprectrumModel, ViewResultSpectrum> genericQuery = new GenericQuery<SprectrumModel, ViewResultSpectrum>(db, ViewResluts, a => new ViewResultSpectrum(a));
+                GenericQuery<SprectrumModel, ViewResultSpectrum> genericQuery = new GenericQuery<SprectrumModel, ViewResultSpectrum>(db, ViewResluts, a => new ViewResultSpectrum(a) { RecordKey = new(generation, a.Id) });
                 GenericQueryWindow genericQueryWindow = new GenericQueryWindow(genericQuery) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
                 genericQueryWindow.ShowDialog();
             }

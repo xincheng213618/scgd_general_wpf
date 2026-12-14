@@ -31,7 +31,6 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Ports;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -83,9 +82,7 @@ namespace Spectrum
         private Task? deferredInitializationTask;
         private Task? closePreparationTask;
         private MeasurementAdmissionPause? measurementPause;
-        private int latestSessionMeasurementResultId;
-        private string latestSessionMagnitudeFile = string.Empty;
-        private string latestSessionMagnitudeFileSha256 = string.Empty;
+        private SpectrumMeasurementIdentity? latestWindowMeasurement;
         private bool absoluteSpectrumPlotInitialized;
         private bool isPreparingClose;
         private bool isClosePrepared;
@@ -113,96 +110,13 @@ namespace Spectrum
                 return false;
             }
 
-            if (latestSessionMeasurementResultId <= 0)
+            if (latestWindowMeasurement == null)
             {
                 result = null;
-                reason = "当前会话还没有可用于校正的测量结果，请先用当前标定文件完成一次正常测量。";
+                reason = "请先在本窗口使用当前标定完成一次测量。";
                 return false;
             }
-
-            result = ViewResultSpectrums.FirstOrDefault(item => item.Id == latestSessionMeasurementResultId);
-            if (result == null)
-            {
-                reason = "当前会话最近一次测量结果已不在列表中，请重新测量后再校正。";
-                return false;
-            }
-
-            if (string.IsNullOrWhiteSpace(Manager.MaguideFile))
-            {
-                result = null;
-                reason = "当前标定组没有幅值 DAT，请先配置后重新测量。";
-                return false;
-            }
-
-            string currentMagnitudeFile;
-            string currentMagnitudeHash;
-            try
-            {
-                currentMagnitudeFile = Path.GetFullPath(Manager.MaguideFile);
-                currentMagnitudeHash = ComputeMagnitudeFileSha256(currentMagnitudeFile);
-            }
-            catch (Exception ex)
-            {
-                result = null;
-                reason = $"无法读取当前幅值 DAT：{ex.GetBaseException().Message}";
-                return false;
-            }
-
-            if (!string.Equals(currentMagnitudeFile, latestSessionMagnitudeFile, StringComparison.OrdinalIgnoreCase))
-            {
-                result = null;
-                reason = "最近一次测量后当前幅值 DAT 已发生切换，请使用当前标定文件重新测量后再校正。";
-                return false;
-            }
-            if (!string.Equals(currentMagnitudeHash, latestSessionMagnitudeFileSha256, StringComparison.OrdinalIgnoreCase))
-            {
-                result = null;
-                reason = "最近一次测量后当前幅值 DAT 内容已发生变化，请重新测量后再校正。";
-                return false;
-            }
-
-            reason = string.Empty;
-            return true;
-        }
-
-        private static (string Path, string Sha256) CaptureMagnitudeFileSnapshot()
-        {
-            if (string.IsNullOrWhiteSpace(Manager.MaguideFile))
-                throw new InvalidOperationException("当前标定组没有幅值 DAT。");
-            string path = Path.GetFullPath(Manager.MaguideFile);
-            return (path, ComputeMagnitudeFileSha256(path));
-        }
-
-        private void TrackCorrectionMeasurementResult(
-            SpectrumMeasurementResult result,
-            (string Path, string Sha256)? magnitudeSnapshot)
-        {
-            if (!result.IsSuccess || result.Result == null || magnitudeSnapshot == null)
-                return;
-
-            (string path, string sha256) = magnitudeSnapshot.Value;
-            try
-            {
-                if (!string.Equals(Path.GetFullPath(Manager.MaguideFile), path, StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(ComputeMagnitudeFileSha256(path), sha256, StringComparison.OrdinalIgnoreCase))
-                {
-                    return;
-                }
-            }
-            catch
-            {
-                return;
-            }
-
-            latestSessionMeasurementResultId = result.Result.Id;
-            latestSessionMagnitudeFile = path;
-            latestSessionMagnitudeFileSha256 = sha256;
-        }
-
-        private static string ComputeMagnitudeFileSha256(string filePath)
-        {
-            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return Convert.ToHexString(SHA256.HashData(stream));
+            return latestWindowMeasurement.TryResolve(Manager, ViewResultSpectrums, out result, out reason);
         }
 
         public static ViewResultManager ViewResultManager => ViewResultManager.GetInstance();
@@ -1253,21 +1167,11 @@ namespace Spectrum
             SetOperationButtonsEnabled(false);
             try
             {
-                (string Path, string Sha256)? magnitudeSnapshot = null;
-                try
-                {
-                    magnitudeSnapshot = CaptureMagnitudeFileSnapshot();
-                }
-                catch (Exception ex)
-                {
-                    log.Warn("无法记录本次测量使用的幅值 DAT，结果不会用于光谱校正。", ex);
-                }
-
                 SpectrumMeasurementResult result = await Manager.MeasureAsync();
                 if (!result.IsSuccess)
                     ShowMeasurementFailure(result);
                 else
-                    TrackCorrectionMeasurementResult(result, magnitudeSnapshot);
+                    latestWindowMeasurement = result.Result!.Measurement;
             }
             finally
             {
@@ -1377,16 +1281,6 @@ namespace Spectrum
             while (Manager.MeasurementNum <= 0 || completedCount < Manager.MeasurementNum)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                (string Path, string Sha256)? magnitudeSnapshot = null;
-                try
-                {
-                    magnitudeSnapshot = CaptureMagnitudeFileSnapshot();
-                }
-                catch (Exception ex)
-                {
-                    log.Warn("无法记录本次连续测量使用的幅值 DAT，结果不会用于光谱校正。", ex);
-                }
-
                 SpectrumMeasurementResult result = await Manager.MeasureAsync(cancellationToken);
                 if (!result.IsSuccess)
                 {
@@ -1395,7 +1289,7 @@ namespace Spectrum
                 }
                 else
                 {
-                    TrackCorrectionMeasurementResult(result, magnitudeSnapshot);
+                    latestWindowMeasurement = result.Result!.Measurement;
                 }
 
                 completedCount++;

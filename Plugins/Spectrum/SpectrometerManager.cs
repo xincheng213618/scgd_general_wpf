@@ -1215,6 +1215,8 @@ namespace Spectrum
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsConnected || Handle == IntPtr.Zero)
                 return Failure(null, "光谱仪未连接");
+            if (Session.Id != input.ConnectionId || SerialNumber != input.SerialNumber)
+                return Failure(CalibrationUnavailable, "设备连接已更换，请重新测量");
             if (!Calibration.CheckReady(input.Calibration, out string calibrationError))
                 return Failure(CalibrationUnavailable, calibrationError);
 
@@ -1351,7 +1353,7 @@ namespace Spectrum
             });
             return new MeasurementCapture(colorParam, eqeVoltage, eqeCurrent, null, null)
             {
-                SmuReading = reading, Timing = (effectiveTime, effectiveAverage)
+                Input = input, SmuReading = reading, Timing = (effectiveTime, effectiveAverage)
             };
         }
 
@@ -1362,6 +1364,7 @@ namespace Spectrum
             int? ErrorCode,
             string? ErrorMessage)
         {
+            internal SpectrumMeasurementRequest? Input { get; init; }
             internal SmuMeasurementSnapshot? SmuReading { get; init; }
             internal (float IntegralTime, int Average) Timing { get; init; }
         }

@@ -18,6 +18,7 @@ internal readonly struct AutoIntegrationSettings(IntTimeConfig config)
 /// <summary>One admitted measurement. Public properties retain the stored InputParametersJson names.</summary>
 internal sealed class SpectrumMeasurementRequest(SpectrometerManager device, EqeInput? electrical = null)
 {
+    public Guid ConnectionId { get; } = device.Session.Id;
     public string SerialNumber { get; } = device.SerialNumber;
     public string HardwareModel { get; } = device.HardwareModel;
     public float RequestedIntTime { get; } = device.IntTime;

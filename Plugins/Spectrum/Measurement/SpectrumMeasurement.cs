@@ -41,7 +41,7 @@ namespace Spectrum
         internal static async Task<SpectrumMeasurementResult> RunAsync(SpectrometerManager device, CancellationToken cancellationToken)
         {
             Stopwatch totalStopwatch = Stopwatch.StartNew();
-            SpectrumMeasurementProfile profile = new() { CreateTime = DateTime.Now };
+            SpectrumMeasurementProfile profile = new() { CreateTime = DateTime.Now, CaptureGeneration = ViewResultManager.DatabaseGeneration };
             bool operationStarted = false;
             bool profilePersisted = false;
 
@@ -89,6 +89,8 @@ namespace Spectrum
                 profile.TotalDurationMs = totalStopwatch.ElapsedMilliseconds;
                 ViewResultSpectrum viewResult = SpectrometerManager.ViewResultManager.SaveMeasurement(model, capture.EqeVoltage, capture.EqeCurrent, profile);
                 profilePersisted = true;
+                if (capture.Input is { Calibration: { } calibration } input && viewResult.RecordKey is { } key)
+                    viewResult.Measurement = new(key, input.ConnectionId, input.SerialNumber, calibration);
                 return new SpectrumMeasurementResult(viewResult) { Timing = capture.Timing };
             }
             catch (OperationCanceledException)

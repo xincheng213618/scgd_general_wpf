@@ -1,11 +1,8 @@
-using ColorVision.UI;
 using ColorVision.UI.Tests;
 using cvColorVision;
 using Spectrum.Data;
 using Spectrum.Models;
 using SqlSugar;
-using System.IO;
-using System.Reflection;
 using System.Windows.Controls;
 using System.Windows.Threading;
 
@@ -17,7 +14,7 @@ public sealed class SpectrumHistoryDeletionTests
     [Fact]
     public void RecentQueryAndLiveRetentionShowNewestFirstWithoutDeletingHistory() => WpfTestHost.Invoke(() =>
     {
-        using var fixture = new HistoryFixture();
+        using var fixture = new SpectrumHistoryFixture();
         using SqlSugarClient db = fixture.OpenDatabase();
         int[] ids = Enumerable.Range(0, 3).Select(_ => db.Insertable(NewMeasurement()).ExecuteReturnIdentity()).ToArray();
         var manager = fixture.Manager;
@@ -40,7 +37,7 @@ public sealed class SpectrumHistoryDeletionTests
     [InlineData(false, true)]
     public void DeletingEveryVisibleRowPreservesHiddenHistory(bool filtered, bool rejectDelete) => WpfTestHost.Invoke(() =>
     {
-        using var fixture = new HistoryFixture();
+        using var fixture = new SpectrumHistoryFixture();
         using SqlSugarClient db = fixture.OpenDatabase();
         int[] ids = Enumerable.Range(0, 3).Select(_ => db.Insertable(NewMeasurement()).ExecuteReturnIdentity()).ToArray();
         foreach (int id in ids)
@@ -86,7 +83,7 @@ public sealed class SpectrumHistoryDeletionTests
     [InlineData(true)]
     public void DeletingAcrossBatchesKeepsHiddenRecordsAndRollsBackEarlierBatchesOnFailure(bool rejectLastBatch) => WpfTestHost.Invoke(() =>
     {
-        using var fixture = new HistoryFixture();
+        using var fixture = new SpectrumHistoryFixture();
         using SqlSugarClient db = fixture.OpenDatabase();
         db.Insertable(Enumerable.Range(0, 504).Select(_ => NewMeasurement()).ToArray()).ExecuteCommand();
         int[] ids = db.Queryable<SprectrumModel>().OrderBy(item => item.Id).Select(item => item.Id).ToArray();
@@ -125,7 +122,7 @@ public sealed class SpectrumHistoryDeletionTests
     [Fact]
     public void SelectedDeletionSuppressesOnlyItsOwnPendingResultPublication() => WpfTestHost.Invoke(() =>
     {
-        using var fixture = new HistoryFixture();
+        using var fixture = new SpectrumHistoryFixture();
         int retainedId;
         using (Dispatcher.CurrentDispatcher.DisableProcessing())
         {
@@ -160,54 +157,4 @@ public sealed class SpectrumHistoryDeletionTests
 
     private static IEnumerable<int?> ReadProfileIds(SqlSugarClient db) =>
         db.Queryable<SpectrumMeasurementProfile>().OrderBy(item => item.Id).ToList().Select(item => item.SpectrumId);
-
-    private sealed class HistoryFixture : IDisposable
-    {
-        private static readonly FieldInfo InitializedField = typeof(ViewResultManager).GetField("_dbInitialized", BindingFlags.Static | BindingFlags.NonPublic)!;
-        private readonly object? _previousInitialized = InitializedField.GetValue(null);
-        private readonly IConfigService _previousConfig = ConfigService.Instance;
-        private readonly string _previousDirectory = ViewResultManager.DirectoryPath;
-        private readonly string _previousDatabase = ViewResultManager.SqliteDbPath;
-        private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("cv-spectrum-history-delete-");
-        private readonly string _databasePath;
-
-        public HistoryFixture()
-        {
-            _databasePath = Path.Combine(_directory.FullName, "History.db");
-            try
-            {
-                ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false, ConfigFilePath = Path.Combine(_directory.FullName, "config.json") });
-                ViewResultManager.DirectoryPath = _directory.FullName;
-                ViewResultManager.SqliteDbPath = _databasePath;
-                InitializedField.SetValue(null, false);
-                Manager = new ViewResultManager();
-            }
-            catch
-            {
-                Dispose();
-                throw;
-            }
-        }
-
-        public ViewResultManager Manager { get; }
-
-        public SqlSugarClient OpenDatabase() => new(new ConnectionConfig
-        {
-            ConnectionString = $"Data Source={_databasePath};Pooling=False",
-            DbType = DbType.Sqlite,
-            IsAutoCloseConnection = true,
-        });
-
-        public void Dispose()
-        {
-            ViewResultManager.DirectoryPath = _previousDirectory;
-            ViewResultManager.SqliteDbPath = _previousDatabase;
-            InitializedField.SetValue(null, _previousInitialized);
-            ConfigService.SetInstance(_previousConfig);
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            foreach (FileInfo file in _directory.EnumerateFiles())
-                file.Delete();
-            _directory.Delete();
-        }
-    }
 }
