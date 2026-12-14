@@ -1,5 +1,7 @@
 # ColorVision Plugin Kit
 
+本工具的自有脚本、构建文件和示例按 [MIT 许可](LICENSE.txt) 提供。分发源码或可执行文件时请随附该文件和适用的第三方声明。共享文件清单列出的宿主组件和插件本身各有其许可。
+
 Plugin Kit 为独立维护的 ColorVision 插件提供配置、构建、`.cvxp` 打包和市场上传入口。可以分发单文件 `cvplugin.exe`，也可以分发本目录的 Python 源码；插件工程本身由作者维护。
 
 [外部插件 SDK 使用说明](./docs/ColorVision.Plugin.SDK.md)包含项目模板、manifest、菜单示例、本地安装和首次发布步骤，随 Kit 一同提供。仓库中的[PluginKit SDK 打包器参考](../../docs/02-developer-guide/plugin-development/sdk-packaging.md)提供完整配置表、命名规则和错误排查；本 Kit 单独分发时，回到匹配版本的仓库读取该参考。

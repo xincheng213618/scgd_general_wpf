@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #include "distortion_p9.h"
 #include "grid_distortion_v2.h"
 

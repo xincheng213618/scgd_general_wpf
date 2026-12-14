@@ -52,6 +52,9 @@ if not "%BUILD_EXIT%"=="0" (
     exit /b %BUILD_EXIT%
 )
 
+copy /Y "%ROOT_DIR%LICENSE.txt" "%ROOT_DIR%dist\LICENSE.txt" >nul
+if errorlevel 1 exit /b 1
+
 echo.
 echo ========================================
 echo   打包完成！

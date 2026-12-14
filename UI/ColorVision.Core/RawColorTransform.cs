@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 using System.Runtime.InteropServices;
 
 namespace ColorVision.Core

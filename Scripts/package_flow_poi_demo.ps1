@@ -32,7 +32,7 @@ foreach ($name in @('FlowPoiClientDemo.exe', 'FlowPoiClientDemo.exe.config', 'Co
 New-Item -ItemType Directory -Path (Join-Path $binaryTarget 'Samples') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $sdkRoot 'Samples\flow-poi-response.json') -Destination (Join-Path $binaryTarget 'Samples')
 foreach ($relative in @(
-    'ColorVision.FlowPoi.Client.Net48.csproj', 'FlowPoiClient.cs', 'FlowPoiResponse.cs', 'README.md', 'API.md',
+    'ColorVision.FlowPoi.Client.Net48.csproj', 'FlowPoiClient.cs', 'FlowPoiResponse.cs', 'README.md', 'API.md', 'LICENSE.txt',
     'Samples\flow-poi-response.json', 'ThirdPartyNotices\Newtonsoft.Json.LICENSE.md',
     'Demo\FlowPoiClientDemo.csproj', 'Demo\Program.cs',
     'Demo\DemoResultFiles.cs', 'Demo\MainWindow.xaml', 'Demo\MainWindow.xaml.cs'
@@ -42,13 +42,17 @@ foreach ($relative in @(
     Copy-Item -LiteralPath (Join-Path $sdkRoot $relative) -Destination $target
 }
 Copy-Item -LiteralPath (Join-Path $sdkRoot 'README.md') -Destination $stagePath
+foreach ($destination in @($stagePath, $binaryTarget)) {
+    Copy-Item -LiteralPath (Join-Path $sdkRoot 'LICENSE.txt') -Destination $destination
+}
+Copy-Item -LiteralPath (Join-Path $sdkRoot 'ThirdPartyNotices\Newtonsoft.Json.LICENSE.md') -Destination $binaryTarget
 Copy-Item -LiteralPath (Join-Path $sdkRoot 'API.md') -Destination $stagePath
 New-Item -ItemType Directory -Path (Join-Path $stagePath 'Samples') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $sdkRoot 'Samples\flow-poi-response.json') -Destination (Join-Path $stagePath 'Samples')
 New-Item -ItemType Directory -Path (Join-Path $stagePath 'ThirdPartyNotices') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $sdkRoot 'ThirdPartyNotices\Newtonsoft.Json.LICENSE.md') -Destination (Join-Path $stagePath 'ThirdPartyNotices')
 Compress-Archive -LiteralPath @(
-    $binaryTarget, $sourceTarget, (Join-Path $stagePath 'README.md'),
+    $binaryTarget, $sourceTarget, (Join-Path $stagePath 'README.md'), (Join-Path $stagePath 'LICENSE.txt'),
     (Join-Path $stagePath 'API.md'), (Join-Path $stagePath 'Samples'), (Join-Path $stagePath 'ThirdPartyNotices')
 ) -DestinationPath $zipPath -CompressionLevel Optimal
 

@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #include "sfr_slanted.h"
 #include <Eigen/Dense>
 #include <algorithm>

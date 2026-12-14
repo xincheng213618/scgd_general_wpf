@@ -68,7 +68,7 @@ next: false
   从实际代码选择验证范围，区分离线检查、硬件联调与交付验收。
 
 - [软件许可协议](../../05-resources/legal/software-agreement.md) — `platform.license`
-  保留原软件使用条款，补充非商业源码学习、编译和修改、书面商业授权及第三方和既有许可的边界。
+  按文件区分默认软件协议、核心算法专用许可、MIT 和 Apache-2.0，说明商业授权、第三方及历史 GPL 权利边界。
 
 ## .github/workflows {#module-2e6769746875622f776f726b666c6f7773}
 

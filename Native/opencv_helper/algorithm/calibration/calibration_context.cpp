@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #include "calibration_context.h"
 
 #ifndef NOMINMAX

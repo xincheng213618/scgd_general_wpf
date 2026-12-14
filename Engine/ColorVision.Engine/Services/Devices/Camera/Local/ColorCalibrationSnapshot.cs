@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 using ColorVision.Core;
 using ColorVision.FileIO;
 using Newtonsoft.Json;

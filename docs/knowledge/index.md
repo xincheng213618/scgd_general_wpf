@@ -29,9 +29,10 @@ next: false
 | [Plugins](./code/source-Plugins.md) | 6 | 16 |
 | [Projects](./code/source-Projects.md) | 5 | 16 |
 | [Web](./code/source-Web.md) | 3 | 20 |
-| [Scripts](./code/source-Scripts.md) | 2 | 17 |
+| [Scripts](./code/source-Scripts.md) | 2 | 18 |
 | [AndroidWebViewApp](./code/source-AndroidWebViewApp.md) | 2 | 1 |
 | [Drivers](./code/source-Drivers.md) | 1 | 1 |
+| [LICENSES](./code/source-LICENSES.md) | 1 | 1 |
 | [packages](./code/source-packages.md) | 1 | 1 |
 | [SDK](./code/source-SDK.md) | 2 | 1 |
 | [src](./code/source-src.md) | 3 | 7 |

@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #include "sfr_bmw4.h"
 #include <opencv2/geometry.hpp>
 

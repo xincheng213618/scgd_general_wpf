@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #include "ghost_detection.h"
 
 #include <nlohmann/json.hpp>

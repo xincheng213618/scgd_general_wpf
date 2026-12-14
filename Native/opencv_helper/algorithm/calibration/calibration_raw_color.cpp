@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #include "../../../include/opencv_media_export.h"
 #include "../poi/poi_batch.h"
 #include "../../native_log.h"

@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #include "luminous_area_v2.h"
 #include "../area_resize.h"
 #include <opencv2/geometry.hpp>

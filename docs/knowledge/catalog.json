@@ -7596,7 +7596,7 @@
       "knowledge_id": "platform.license",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "保留原软件使用条款，补充非商业源码学习、编译和修改、书面商业授权及第三方和既有许可的边界。",
+      "summary": "按文件区分默认软件协议、核心算法专用许可、MIT 和 Apache-2.0，说明商业授权、第三方及历史 GPL 权利边界。",
       "aliases": [
         "软件许可协议",
         "许可入口",
@@ -7604,10 +7604,16 @@
         "源码使用",
         "非商业学习",
         "商业授权",
-        "书面授权"
+        "书面授权",
+        "算法许可",
+        "REUSE.toml",
+        "SPDX"
       ],
       "code_paths": [
         "LICENSE.md",
+        "REUSE.toml",
+        "LICENSES",
+        "Scripts/check_licenses.py",
         "package.json",
         "package-lock.json"
       ],
@@ -7615,7 +7621,9 @@
         "governance.knowledge"
       ],
       "code_scopes": [
-        "."
+        ".",
+        "LICENSES",
+        "Scripts"
       ],
       "domain": "platform",
       "title": "软件许可协议",

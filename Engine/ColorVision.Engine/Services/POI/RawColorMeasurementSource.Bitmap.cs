@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 using ColorVision.Core;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using System;

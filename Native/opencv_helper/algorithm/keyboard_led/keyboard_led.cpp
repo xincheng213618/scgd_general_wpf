@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #include "keyboard_led.h"
 
 #include <nlohmann/json.hpp>

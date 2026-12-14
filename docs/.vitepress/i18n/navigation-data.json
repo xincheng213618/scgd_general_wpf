@@ -109,6 +109,12 @@
         },
         {
           "text": {
+            "root": "LICENSES"
+          },
+          "link": "/knowledge/code/source-LICENSES"
+        },
+        {
+          "text": {
             "root": "packages"
           },
           "link": "/knowledge/code/source-packages"

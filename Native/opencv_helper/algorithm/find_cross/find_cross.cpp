@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif

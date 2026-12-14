@@ -42,6 +42,10 @@
 - 按知识变更范围同步正文和必要的生成目录；没有知识变化时无需为提交补写文档。不手工改 catalog、源码地图或站点导航。
 - 不混入无关格式化、临时日志、普通 bin/obj、站点 dist、本机配置或密钥。明确跟踪的发布输入（例如 CUDA DLL）按[原生交付契约](docs/02-developer-guide/engine-development/opencv-integration.md)处理，不能一概当临时产物删除。
 
-源码使用和书面商业授权条款见 [LICENSE.md](LICENSE.md) 及 [软件许可协议](docs/05-resources/legal/software-agreement.md)。可在协议允许的非商业范围内使用托管平台 Fork，并通过本仓库的 Issue 或 PR 提交修改。贡献时须保留已有版权和许可声明，确认有权提供所提交的内容及其许可，不得将第三方代码直接改标为本仓库许可。
+按 [LICENSE.md](LICENSE.md) 和 [REUSE.toml](REUSE.toml) 核对拟修改文件的许可。贡献时须保留既有版权和许可声明，确认有权按对应条款提供内容。第三方代码保留其原许可，客户样本和未获准公开的资料不得提交到公开仓库。
+
+新增或移动自有核心算法时，在文件头记录实际开发者，使用 `SPDX-License-Identifier` 标明 `LicenseRef-ColorVision-Algorithm`，同步更新清单中的精确路径。保留已有署名，不以提交者身份推定权属。新增 MIT、Apache-2.0 文件或改变授权范围前，应核实再许可权限。
+
+使用 Python 3.11 及以上版本运行 `python Scripts/check_licenses.py` 检查路径、核心文件署名及许可正文。修改默认协议或 MIT 正文后运行 `python Scripts/check_licenses.py --sync` 更新默认协议及 SDK 的许可副本，并核对差异。
 
 提交贡献不自动转让著作权，也不自动授予视彩对该贡献进行商业交付或以其他条件重新授权的权利；如需此类使用，应另行取得相应权利人的明确授权。

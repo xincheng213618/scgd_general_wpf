@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 using ColorVision.Algorithms;
 using OpenCvSharp;
 using System;

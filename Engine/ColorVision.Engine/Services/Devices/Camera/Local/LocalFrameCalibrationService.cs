@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Core;
 using cvColorVision;

@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #include "binocular_fusion.h"
 #include <opencv2/geometry.hpp>
 

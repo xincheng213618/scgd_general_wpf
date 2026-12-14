@@ -1,3 +1,6 @@
+// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
 #pragma once
 
 #include <nlohmann/json_fwd.hpp>

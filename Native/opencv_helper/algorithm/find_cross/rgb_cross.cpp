@@ -1,4 +1,7 @@
-﻿#include "rgb_cross.h"
+﻿// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
+#include "rgb_cross.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

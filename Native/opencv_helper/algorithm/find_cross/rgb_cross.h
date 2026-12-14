@@ -1,4 +1,7 @@
-﻿#pragma once
+﻿// Author: xincheng
+// SPDX-License-Identifier: LicenseRef-ColorVision-Algorithm
+
+#pragma once
 #include <cstddef>
 #include <cstdint>
 #include <nlohmann/json.hpp>

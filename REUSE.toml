@@ -1,0 +1,135 @@
+# Exact paths only. See LICENSE.md for default terms and independent rights.
+version = 1
+
+# Default terms: representative entry points, not a blanket third-party claim.
+[[annotations]]
+path = [
+    "ColorVision/ColorVision.csproj",
+    "ColorVision/App.xaml.cs",
+    "Engine/ColorVision.Engine/ColorVision.Engine.csproj",
+    "Engine/FlowEngineLib/FlowEngineLib.csproj",
+    "README.md",
+    "CONTRIBUTING.md",
+    "Scripts/check_licenses.py",
+    "Scripts/tests/test_check_licenses.py",
+]
+SPDX-License-Identifier = "LicenseRef-ColorVision"
+SPDX-FileCopyrightText = "2026 ColorVision contributors"
+
+# SDK sources, examples and extension interfaces only.
+[[annotations]]
+path = [
+    "SDK/ColorVision.FlowPoi.Client.Net48/API.md",
+    "SDK/ColorVision.FlowPoi.Client.Net48/ColorVision.FlowPoi.Client.Net48.csproj",
+    "SDK/ColorVision.FlowPoi.Client.Net48/Demo/DemoResultFiles.cs",
+    "SDK/ColorVision.FlowPoi.Client.Net48/Demo/FlowPoiClientDemo.csproj",
+    "SDK/ColorVision.FlowPoi.Client.Net48/Demo/MainWindow.xaml",
+    "SDK/ColorVision.FlowPoi.Client.Net48/Demo/MainWindow.xaml.cs",
+    "SDK/ColorVision.FlowPoi.Client.Net48/Demo/Program.cs",
+    "SDK/ColorVision.FlowPoi.Client.Net48/FlowPoiClient.cs",
+    "SDK/ColorVision.FlowPoi.Client.Net48/FlowPoiResponse.cs",
+    "SDK/ColorVision.FlowPoi.Client.Net48/README.md",
+    "SDK/ColorVision.FlowPoi.Client.Net48/Samples/flow-poi-response.json",
+    "SDK/ColorVision.Plugin.SDK.md",
+    "SDK/ColorVision.PluginKit/README.md",
+    "SDK/ColorVision.PluginKit/build.bat",
+    "SDK/ColorVision.PluginKit/cvplugin.spec",
+    "SDK/ColorVision.PluginKit/docs/ColorVision.Plugin.SDK.md",
+    "SDK/ColorVision.PluginKit/examples/YoloWpfDemo.Commands.md",
+    "SDK/ColorVision.PluginKit/scripts/package_cvxp.py",
+    "SDK/ColorVision.PluginKit/scripts/shared_manifest.py",
+    "UI/ColorVision.Common/Interfaces/Config/IConfig.cs",
+    "UI/ColorVision.Common/Interfaces/IInitializer/IInitializer.cs",
+    "UI/ColorVision.Common/Interfaces/IInitializer/IInitializerDependencies.cs",
+    "UI/ColorVision.Common/Interfaces/IInitializer/InitializerBase.cs",
+    "UI/ColorVision.Common/Interfaces/IPlugin.cs",
+    "UI/ColorVision.Common/Interfaces/Menus/IMenuItem.cs",
+    "UI/ColorVision.Common/Interfaces/Menus/IMenuItemProvider.cs",
+    "UI/ColorVision.Common/Interfaces/Menus/MenuItemAttribute.cs",
+    "UI/ColorVision.Common/Interfaces/Menus/MenuItemBase.cs",
+    "UI/ColorVision.Common/Interfaces/Menus/MenuItemMetadata.cs",
+]
+SPDX-License-Identifier = "MIT"
+SPDX-FileCopyrightText = "2026 ColorVision contributors"
+
+# Selected reusable controls only. Preserve upstream notices in other controls.
+[[annotations]]
+path = [
+    "UI/ColorVision.Themes/Controls/MiddleEllipsisText.cs",
+    "UI/ColorVision.Themes/Controls/ProgressRing.xaml",
+    "UI/ColorVision.Themes/Controls/ProgressRing.xaml.cs",
+    "UI/ColorVision.UI/Controls/CircularProgressIndicator.cs",
+]
+SPDX-License-Identifier = "Apache-2.0"
+SPDX-FileCopyrightText = "2026 ColorVision contributors"
+
+# Core implementations. Author credit does not determine copyright ownership.
+[[annotations]]
+path = [
+    "Native/opencv_helper/algorithm/area_resize.h",
+    "Native/opencv_helper/algorithm/binocular/binocular_fusion.cpp",
+    "Native/opencv_helper/algorithm/binocular/binocular_fusion.h",
+    "Native/opencv_helper/algorithm/calibration/calibration_basic.cpp",
+    "Native/opencv_helper/algorithm/calibration/calibration_color.cpp",
+    "Native/opencv_helper/algorithm/calibration/calibration_color_eval.h",
+    "Native/opencv_helper/algorithm/calibration/calibration_context.cpp",
+    "Native/opencv_helper/algorithm/calibration/calibration_context.h",
+    "Native/opencv_helper/algorithm/calibration/calibration_core.h",
+    "Native/opencv_helper/algorithm/calibration/calibration_geometric.cpp",
+    "Native/opencv_helper/algorithm/calibration/calibration_geometric.h",
+    "Native/opencv_helper/algorithm/calibration/calibration_raw_color.cpp",
+    "Native/opencv_helper/algorithm/distortion/distortion_p9.cpp",
+    "Native/opencv_helper/algorithm/distortion/distortion_p9.h",
+    "Native/opencv_helper/algorithm/distortion/grid_distortion_v2.cpp",
+    "Native/opencv_helper/algorithm/distortion/grid_distortion_v2.h",
+    "Native/opencv_helper/algorithm/find_cross/find_cross.cpp",
+    "Native/opencv_helper/algorithm/find_cross/find_cross.h",
+    "Native/opencv_helper/algorithm/find_cross/pattern_cross.cpp",
+    "Native/opencv_helper/algorithm/find_cross/pattern_cross.h",
+    "Native/opencv_helper/algorithm/find_cross/rgb_cross.cpp",
+    "Native/opencv_helper/algorithm/find_cross/rgb_cross.h",
+    "Native/opencv_helper/algorithm/ghost/ghost_detection.cpp",
+    "Native/opencv_helper/algorithm/ghost/ghost_detection.h",
+    "Native/opencv_helper/algorithm/keyboard_led/keyboard_led.cpp",
+    "Native/opencv_helper/algorithm/keyboard_led/keyboard_led.h",
+    "Native/opencv_helper/algorithm/luminous_area/luminous_area_v2.cpp",
+    "Native/opencv_helper/algorithm/luminous_area/luminous_area_v2.h",
+    "Native/opencv_helper/algorithm/matching/rotated_template_matching.cpp",
+    "Native/opencv_helper/algorithm/matching/rotated_template_matching.h",
+    "Native/opencv_helper/algorithm/poi/poi_batch.cpp",
+    "Native/opencv_helper/algorithm/poi/poi_batch.h",
+    "Native/opencv_helper/algorithm/sfr/sfr_bmw4.cpp",
+    "Native/opencv_helper/algorithm/sfr/sfr_bmw4.h",
+    "Native/opencv_helper/algorithm/sfr/sfr_checkerboard.cpp",
+    "Native/opencv_helper/algorithm/sfr/sfr_slanted.cpp",
+    "Native/opencv_helper/algorithm/sfr/sfr_slanted.h",
+    "Native/opencv_helper/algorithm/surface_defect/surface_defect.cpp",
+    "Native/opencv_helper/algorithm/surface_defect/surface_defect.h",
+    "Engine/ColorVision.Engine/Services/Devices/Camera/Local/ColorCalibrationSnapshot.cs",
+    "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFrameCalibrationService.cs",
+    "Engine/ColorVision.Engine/Services/POI/RawColorMeasurementSource.Bitmap.cs",
+    "Engine/ColorVision.Engine/Services/POI/RawColorMeasurementSource.cs",
+    "UI/ColorVision.Core/FovLuminousAreaDetection.cs",
+    "UI/ColorVision.Core/LuminousAreaDetection.cs",
+    "UI/ColorVision.Core/LuminousAreaEnclosingQuadrilateral.cs",
+    "UI/ColorVision.Core/RawColorTransform.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayDefectsAndGhost.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayMetrologyCatalog.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayMetrologyParameters.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayMetrologyProvider.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRegistration.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRgbCross.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhost.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostOcclusion.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostRefinement.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRingGhostSaturation.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DustDetection.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DustDetectionParameters.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/EyeboxScan.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/FieldSfr.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/RgbCrossMeasurementExporter.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/RingGhostMeasurementParameters.cs",
+    "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/WhiteFrameChromaticAberration.cs",
+]
+SPDX-License-Identifier = "LicenseRef-ColorVision-Algorithm"
+SPDX-FileCopyrightText = "2026 ColorVision algorithm contributors and their respective rights holders"
