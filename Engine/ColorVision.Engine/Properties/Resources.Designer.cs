@@ -8462,7 +8462,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 IV / IVL 实时曲线 的本地化字符串。
+        ///   查找类似 实时曲线 的本地化字符串。
         /// </summary>
         public static string IV___IVL_实时曲线 {
             get {
@@ -9066,6 +9066,51 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 请检查下方勾选的系列或切换曲线模式。 的本地化字符串。
+        /// </summary>
+        public static string LiveCurve_CheckSelection {
+            get {
+                return ResourceManager.GetString("LiveCurve_CheckSelection", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 当前模式下没有可绘制的数据 的本地化字符串。
+        /// </summary>
+        public static string LiveCurve_NoPairs {
+            get {
+                return ResourceManager.GetString("LiveCurve_NoPairs", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 当前没有可见的数据系列 的本地化字符串。
+        /// </summary>
+        public static string LiveCurve_NoVisibleSeries {
+            get {
+                return ResourceManager.GetString("LiveCurve_NoVisibleSeries", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 选择并执行流程，节点完成后曲线会自动更新。 的本地化字符串。
+        /// </summary>
+        public static string LiveCurve_Start {
+            get {
+                return ResourceManager.GetString("LiveCurve_Start", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 展开或收起测量数据 的本地化字符串。
+        /// </summary>
+        public static string LiveCurve_ToggleTable {
+            get {
+                return ResourceManager.GetString("LiveCurve_ToggleTable", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 加载备份 的本地化字符串。
         /// </summary>

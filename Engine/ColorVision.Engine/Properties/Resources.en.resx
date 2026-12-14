@@ -7277,7 +7277,12 @@ Continue investigating with the original error below.</value></data>
   <data name="I-L 曲线" xml:space="preserve"><value>I-L Curve</value></data>
   <data name="I-L：电流 → 亮度" xml:space="preserve"><value>I-L: Current → Luminance</value></data>
   <data name="I-t：电流随时间" xml:space="preserve"><value>I-t: Current over Time</value></data>
-  <data name="IV / IVL 实时曲线" xml:space="preserve"><value>Live IV / IVL Curves</value></data>
+  <data name="IV / IVL 实时曲线" xml:space="preserve"><value>Live Curves</value></data>
+  <data name="LiveCurve_Start" xml:space="preserve"><value>Select and run a flow. Curves update as each node finishes.</value></data>
+  <data name="LiveCurve_NoPairs" xml:space="preserve"><value>No points to plot in this mode</value></data>
+  <data name="LiveCurve_NoVisibleSeries" xml:space="preserve"><value>No visible series</value></data>
+  <data name="LiveCurve_CheckSelection" xml:space="preserve"><value>Check the selected series below or switch curve modes.</value></data>
+  <data name="LiveCurve_ToggleTable" xml:space="preserve"><value>Expand or collapse measurement data</value></data>
   <data name="IV 曲线" xml:space="preserve"><value>IV Curve</value></data>
   <data name="IV：电压 → 电流" xml:space="preserve"><value>IV: Voltage → Current</value></data>
   <data name="L-t：亮度随时间" xml:space="preserve"><value>L-t: Luminance over Time</value></data>

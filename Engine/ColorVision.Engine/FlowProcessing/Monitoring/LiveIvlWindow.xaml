@@ -3,93 +3,270 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:i18n="clr-namespace:ColorVision.Engine"
         xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
-        Title="{i18n:EngineLang Key='IV / IVL 实时曲线'}" Width="1250" Height="800" MinWidth="960" MinHeight="640"
-        Background="{DynamicResource GlobalBackground}" Loaded="Window_Loaded" Closed="Window_Closed">
+        Title="{i18n:EngineLang Key='IV / IVL 实时曲线'}" Width="1200" Height="780" MinWidth="860" MinHeight="560"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
+        UseLayoutRounding="True" Loaded="Window_Loaded" Closed="Window_Closed">
     <Window.Resources>
-        <Style TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="Icon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,7,0" />
+        </Style>
+        <Style x:Key="ModeOption" TargetType="ListBoxItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Option" CornerRadius="4" Background="Transparent" BorderThickness="1" Padding="0,4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Option" Property="Background" Value="{DynamicResource CV.Surface.WorkspaceHover}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Option" Property="Background" Value="{DynamicResource CV.Tag.Background}" />
+                                <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Option" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ValueText" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="Margin" Value="3,0" />
+            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
         </Style>
     </Window.Resources>
     <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="320" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-        <ScrollViewer Background="{DynamicResource SecondaryRegionBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="18">
-                <TextBlock Text="{i18n:EngineLang Key='IV / IVL 实时曲线'}" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14" />
-                <StackPanel x:Name="FlowControls">
-                    <TextBlock Text="{i18n:EngineLang Key='执行流程'}" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="2.5*" MinHeight="275" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition x:Name="DataRow" Height="*" MinHeight="120" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Background="{DynamicResource CV.Surface.Control}" BorderBrush="{DynamicResource CV.Border.Control}"
+                BorderThickness="0,0,0,1" Padding="18,12">
+            <Grid x:Name="FlowControls">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" MaxWidth="350" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="1.2*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{i18n:EngineLang 流程}" Style="{StaticResource Heading}" Margin="0,0,12,0" />
+                <Grid Grid.Column="1">
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding View.IsExecutionActive}" Value="True">
+                                    <Setter Property="IsEnabled" Value="False" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
                     <ComboBox x:Name="FlowSelection" ItemsSource="{Binding FlowParams}" DisplayMemberPath="Key"
-                              SelectedIndex="{Binding TemplateFlowParamsIndex}" SelectionChanged="FlowSelection_Changed" Margin="0,0,0,10">
-                        <ComboBox.Style>
-                            <Style TargetType="ComboBox">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding View.IsExecutionActive}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ComboBox.Style>
-                    </ComboBox>
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
-                        <Button x:Name="RunButton" Content="{i18n:EngineLang Key='执行流程'}" Command="{Binding View.RunFlowCommand}" Margin="0,0,4,0" />
-                        <Button x:Name="StopButton" Grid.Column="1" Content="{i18n:EngineLang Key='停止流程'}" Command="{Binding View.StopFlowCommand}" Margin="4,0,0,0" />
-                    </Grid>
-                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding BatchProgress}" Height="22" Margin="0,0,0,10" />
+                              SelectedIndex="{Binding TemplateFlowParamsIndex}" SelectionChanged="FlowSelection_Changed"
+                              Height="32" AutomationProperties.Name="{i18n:EngineLang 流程}" ToolTip="{Binding SelectedItem.Key, RelativeSource={RelativeSource Self}}" />
+                </Grid>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="10,0,18,0">
+                    <Button x:Name="RunButton" Command="{Binding View.RunFlowCommand}" Style="{DynamicResource ButtonDefault}"
+                            Background="{DynamicResource PrimaryBrush}" BorderBrush="{DynamicResource PrimaryBrush}"
+                            Height="32" MinWidth="94" Padding="12,0" AutomationProperties.Name="{i18n:EngineLang 执行流程}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Fill="White" Data="M0,0 L10,6 0,12 Z" VerticalAlignment="Center" Margin="0,0,7,0" />
+                            <TextBlock Text="{i18n:EngineLang 执行流程}" Foreground="White" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="StopButton" Command="{Binding View.StopFlowCommand}" Style="{DynamicResource ButtonDefault}"
+                            Height="32" MinWidth="94" Padding="12,0" Margin="8,0,0,0" AutomationProperties.Name="{i18n:EngineLang 停止流程}">
+                        <StackPanel Orientation="Horizontal">
+                            <Rectangle Width="10" Height="10" RadiusX="1" RadiusY="1" Fill="{DynamicResource GlobalTextBrush}" Margin="0,0,7,0" />
+                            <TextBlock Text="{i18n:EngineLang 停止流程}" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
-                <TextBlock x:Name="BatchInfo" Text="{i18n:EngineLang Key='等待流程批次…'}" TextWrapping="Wrap" Margin="0,0,0,12" />
-                <Separator Margin="0,0,0,14" />
-                <TextBlock Text="{i18n:EngineLang Key='曲线模式'}" FontWeight="SemiBold" Margin="0,0,0,6" />
-                <ComboBox x:Name="Mode" SelectedIndex="0" SelectionChanged="PlotOption_Changed" Margin="0,0,0,12">
-                    <ComboBoxItem Content="{i18n:EngineLang Key='IV：电压 → 电流'}" />
-                    <ComboBoxItem Content="{i18n:EngineLang Key='I-L：电流 → 亮度'}" />
-                    <ComboBoxItem Content="{i18n:EngineLang Key='V-L：电压 → 亮度'}" />
-                    <ComboBoxItem Content="{i18n:EngineLang Key='P-L：功率 → 亮度'}" />
-                    <ComboBoxItem Content="{i18n:EngineLang Key='I-t：电流随时间'}" />
-                    <ComboBoxItem Content="{i18n:EngineLang Key='V-t：电压随时间'}" />
-                    <ComboBoxItem Content="{i18n:EngineLang Key='L-t：亮度随时间'}" />
-                </ComboBox>
-                <CheckBox x:Name="AutoScale" Content="{i18n:EngineLang Key='自动适应坐标范围'}" IsChecked="True" Click="PlotOption_Click" Margin="0,0,0,8" />
-                <Button Content="{i18n:EngineLang Key='重置坐标范围'}" Click="ResetAxes_Click" Margin="0,0,0,14" />
-                <TextBlock Text="{i18n:EngineLang Key='显示数据系列'}" FontWeight="SemiBold" Margin="0,0,0,6" />
-                <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto" Margin="0,0,0,14">
-                    <ItemsControl x:Name="SeriesList">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <CheckBox Content="{Binding Name}" IsChecked="{Binding Visible}" Click="PlotOption_Click" Margin="0,4" ToolTip="{Binding Name}" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-                <Button Content="{i18n:EngineLang Key='导出当前数据 CSV'}" Click="Export_Click" Margin="0,0,0,8" />
-                <Button Content="{i18n:EngineLang Key='保存曲线图片'}" Click="SavePlot_Click" Margin="0,0,0,14" />
-                <Button Content="{i18n:EngineLang Key='重新读取结果'}" Click="Refresh_Click" Margin="0,0,0,14" />
-                <TextBlock Text="{i18n:EngineLang Key='选择并执行流程，节点完成后自动更新右侧曲线。'}" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,8" />
-                <TextBlock Text="{i18n:EngineLang Key='扫描数据在仪器返回整批结果后显示；时间趋势使用实际记录时间。'}" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" />
-            </StackPanel>
-        </ScrollViewer>
-        <Grid Grid.Column="1" Margin="16">
+                <Border Grid.Column="3" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource CV.Border.Control}" Padding="18,0,0,0">
+                    <StackPanel VerticalAlignment="Center">
+                        <DockPanel Margin="0,0,0,5">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding BatchProgress, StringFormat={}{0:0.##}%, FallbackValue=0%}"
+                                       Foreground="{DynamicResource PrimaryBrush}" FontWeight="SemiBold" Margin="10,0,0,0" />
+                            <TextBlock x:Name="BatchState" DockPanel.Dock="Right" Margin="8,0,0,0" />
+                            <TextBlock x:Name="BatchInfo" Text="{i18n:EngineLang 等待流程批次…}" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource SecondaryTextBrush}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        </DockPanel>
+                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding BatchProgress}" Height="5" Style="{DynamicResource ProgressBarFlat}" />
+                    </StackPanel>
+                </Border>
+                <Button Grid.Column="4" Style="{DynamicResource ButtonDefault}" Margin="18,0,0,0" Height="32" Padding="10,0"
+                        Click="Refresh_Click" ToolTip="{i18n:EngineLang 重新读取结果}" AutomationProperties.Name="{i18n:EngineLang 重新读取结果}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" />
+                        <TextBlock Text="{i18n:EngineLang 重新读取结果}" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" Margin="18,0">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="180" /><RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <StackPanel Margin="0,0,0,10">
-                <TextBlock x:Name="ChartTitle" Text="{i18n:EngineLang Key='IV 曲线'}" FontSize="20" FontWeight="SemiBold" />
-                <TextBlock x:Name="Summary" Text="{i18n:EngineLang Key='等待已保存的源表、相机 POI 或光谱结果'}" Margin="0,5,0,0" TextWrapping="Wrap" />
-            </StackPanel>
-            <plot:WpfPlot x:Name="Chart" Grid.Row="1" />
-            <GridSplitter Grid.Row="2" Height="6" HorizontalAlignment="Stretch" Margin="0,6" />
-            <DataGrid x:Name="Values" Grid.Row="3" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
-                      EnableRowVirtualization="True" EnableColumnVirtualization="True" Style="{DynamicResource DataGrid.Small}">
+            <Grid Margin="0,13,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource Heading}" Margin="0,0,16,0" />
+                <ListBox x:Name="Mode" Grid.Column="1" HorizontalAlignment="Left" Width="300" SelectedIndex="0" SelectionChanged="PlotOption_Changed"
+                         ItemContainerStyle="{StaticResource ModeOption}" AutomationProperties.Name="{i18n:EngineLang 曲线模式}">
+                    <ListBox.Template>
+                        <ControlTemplate TargetType="ListBox">
+                            <Border BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1" Background="{DynamicResource CV.Surface.Control}" CornerRadius="6" Padding="2">
+                                <UniformGrid Rows="1" IsItemsHost="True" />
+                            </Border>
+                        </ControlTemplate>
+                    </ListBox.Template>
+                    <ListBoxItem Content="IV" ToolTip="{i18n:EngineLang Key='IV：电压 → 电流'}" />
+                    <ListBoxItem Content="I-L" ToolTip="{i18n:EngineLang Key='I-L：电流 → 亮度'}" />
+                    <ListBoxItem Content="V-L" ToolTip="{i18n:EngineLang Key='V-L：电压 → 亮度'}" />
+                    <ListBoxItem Content="P-L" ToolTip="{i18n:EngineLang Key='P-L：功率 → 亮度'}" />
+                    <ListBoxItem Content="I-t" ToolTip="{i18n:EngineLang Key='I-t：电流随时间'}" />
+                    <ListBoxItem Content="V-t" ToolTip="{i18n:EngineLang Key='V-t：电压随时间'}" />
+                    <ListBoxItem Content="L-t" ToolTip="{i18n:EngineLang Key='L-t：亮度随时间'}" />
+                </ListBox>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="16,0,0,0">
+                    <CheckBox x:Name="AutoScale" Content="{i18n:EngineLang 自动适应坐标范围}" IsChecked="True" Click="PlotOption_Click" VerticalAlignment="Center" />
+                    <Button Style="{DynamicResource ButtonDefault}" Height="30" Padding="10,0" Margin="12,0,0,0" Click="ResetAxes_Click" AutomationProperties.Name="{i18n:EngineLang 重置坐标范围}">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Stroke="{DynamicResource GlobalTextBrush}" StrokeThickness="1.3" VerticalAlignment="Center" Margin="0,0,7,0"
+                                  Data="M0,5 V0 H5 M9,0 H14 V5 M14,9 V14 H9 M5,14 H0 V9" />
+                            <TextBlock Text="{i18n:EngineLang 重置坐标范围}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{DynamicResource ButtonDefault}" Height="30" Padding="10,0" Margin="8,0,0,0" Click="SavePlot_Click" AutomationProperties.Name="{i18n:EngineLang 保存曲线图片}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xEB9F;" />
+                            <TextBlock Text="{i18n:EngineLang 保存曲线图片}" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+            <Grid Grid.Row="1">
+                <plot:WpfPlot x:Name="Chart" />
+                <Border x:Name="EmptyPlot" Background="{DynamicResource GlobalBackground}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1" CornerRadius="8" Padding="24,15" IsHitTestVisible="False">
+                    <StackPanel>
+                        <TextBlock x:Name="EmptyTitle" Style="{StaticResource Heading}" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="EmptyHint" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,6,0,0" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <ScrollViewer Grid.Row="2" MaxHeight="60" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="SeriesList" HorizontalAlignment="Center" AutomationProperties.Name="{i18n:EngineLang 显示数据系列}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding Visible}" Click="PlotOption_Click" Margin="10,6" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="18" Height="3" Background="{Binding Brush}" CornerRadius="1.5" Margin="0,0,6,0" />
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" MaxWidth="280" />
+                                </StackPanel>
+                            </CheckBox>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+
+        <GridSplitter x:Name="Splitter" Grid.Row="2" Height="10" HorizontalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext">
+            <GridSplitter.Template>
+                <ControlTemplate TargetType="GridSplitter">
+                    <Grid Background="Transparent">
+                        <Border Height="1" Background="{DynamicResource CV.Border.Control}" />
+                        <Border x:Name="Grip" Height="4" Width="42" CornerRadius="2" Background="{DynamicResource CV.Text.Disabled}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource PrimaryBrush}" /></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Grip" Property="Visibility" Value="Collapsed" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </GridSplitter.Template>
+        </GridSplitter>
+        <Grid Grid.Row="3" Margin="18,0,18,8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <DockPanel Margin="0,5,0,7">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource ButtonDefault}" Height="30" Padding="10,0" Click="Export_Click"
+                        ToolTip="{i18n:EngineLang Key='导出当前数据 CSV'}" AutomationProperties.Name="{i18n:EngineLang Key='导出 CSV'}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" />
+                        <TextBlock Text="{i18n:EngineLang Key='导出 CSV'}" />
+                    </StackPanel>
+                </Button>
+                <ToggleButton x:Name="CollapseTable" Style="{DynamicResource CV.Button.ToolbarIcon}" Click="CollapseTable_Click"
+                              AutomationProperties.Name="{i18n:EngineLang 测量数据}" ToolTip="{i18n:EngineLang LiveCurve_ToggleTable}" Margin="0,0,4,0">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE70D;" Margin="0" FontSize="12" RenderTransformOrigin="0.5,0.5">
+                        <TextBlock.RenderTransform><RotateTransform x:Name="Chevron" /></TextBlock.RenderTransform>
+                    </TextBlock>
+                </ToggleButton>
+                <TextBlock Text="{i18n:EngineLang 测量数据}" Style="{StaticResource Heading}" />
+                <TextBlock x:Name="Summary" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="16,0"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+            </DockPanel>
+            <DataGrid x:Name="Values" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                      EnableRowVirtualization="True" EnableColumnVirtualization="True" Style="{DynamicResource DataGrid.Small}"
+                      Background="{DynamicResource GlobalBackground}" BorderBrush="{DynamicResource CV.Border.Control}" HeadersVisibility="Column"
+                      GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource CV.Border.Weak}" RowHeight="28" ColumnHeaderHeight="30">
+                <DataGrid.ColumnHeaderStyle>
+                    <Style TargetType="DataGridColumnHeader">
+                        <Setter Property="Background" Value="{DynamicResource CV.Surface.Control}" />
+                        <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Control}" />
+                        <Setter Property="BorderThickness" Value="0,0,0,1" />
+                        <Setter Property="Padding" Value="10,0" />
+                        <Setter Property="HorizontalContentAlignment" Value="Left" />
+                    </Style>
+                </DataGrid.ColumnHeaderStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="{i18n:EngineLang Key='系列'}" Binding="{Binding Series}" Width="*" MinWidth="160" />
-                    <DataGridTextColumn Header="{i18n:EngineLang Key='测量时间'}" Binding="{Binding Time, StringFormat=HH:mm:ss.fff}" Width="115" />
-                    <DataGridTextColumn Header="{i18n:EngineLang Key='电压 (V)'}" Binding="{Binding Voltage, StringFormat=G6}" Width="100" />
-                    <DataGridTextColumn Header="{i18n:EngineLang Key='电流 (mA)'}" Binding="{Binding Current, StringFormat=G6}" Width="110" />
-                    <DataGridTextColumn Header="{i18n:EngineLang Key='亮度 (cd/m²)'}" Binding="{Binding Luminance, StringFormat=G6}" Width="120" />
+                    <DataGridTextColumn Header="{i18n:EngineLang 系列}" Binding="{Binding Series}" Width="2.5*" MinWidth="165" ElementStyle="{StaticResource ValueText}" />
+                    <DataGridTextColumn Header="{i18n:EngineLang 测量时间}" Binding="{Binding Time, StringFormat=HH:mm:ss.fff}" Width="1.2*" MinWidth="138" ElementStyle="{StaticResource ValueText}" />
+                    <DataGridTextColumn Header="{i18n:EngineLang Key='电压 (V)'}" Binding="{Binding Voltage, StringFormat=G6}" Width="*" MinWidth="106" ElementStyle="{StaticResource ValueText}" />
+                    <DataGridTextColumn Header="{i18n:EngineLang Key='电流 (mA)'}" Binding="{Binding Current, StringFormat=G6}" Width="*" MinWidth="110" ElementStyle="{StaticResource ValueText}" />
+                    <DataGridTextColumn Header="{i18n:EngineLang Key='亮度 (cd/m²)'}" Binding="{Binding Luminance, StringFormat=G6}" Width="1.2*" MinWidth="148" ElementStyle="{StaticResource ValueText}" />
                 </DataGrid.Columns>
             </DataGrid>
-            <TextBlock x:Name="Status" Grid.Row="4" Text="{i18n:EngineLang Key='就绪'}" Margin="0,10,0,0" TextWrapping="Wrap" />
         </Grid>
+        <Border Grid.Row="4" Background="{DynamicResource CV.Surface.Control}" BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="0,1,0,0" Padding="18,6">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="&#xE946;" Style="{StaticResource Icon}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="12,0,0,0"
+                           ToolTip="{i18n:EngineLang Key='扫描数据在仪器返回整批结果后显示；时间趋势使用实际记录时间。'}" />
+                <TextBlock x:Name="Status" Text="{i18n:EngineLang 就绪}" Foreground="{DynamicResource SecondaryTextBrush}"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+            </DockPanel>
+        </Border>
     </Grid>
 </Window>

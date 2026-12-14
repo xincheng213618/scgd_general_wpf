@@ -8245,7 +8245,12 @@
   <data name="I-L 曲线" xml:space="preserve"><value>I-L 曲線</value></data>
   <data name="I-L：电流 → 亮度" xml:space="preserve"><value>I-L：電流 → 亮度</value></data>
   <data name="I-t：电流随时间" xml:space="preserve"><value>I-t：電流隨時間</value></data>
-  <data name="IV / IVL 实时曲线" xml:space="preserve"><value>IV / IVL 實時曲線</value></data>
+  <data name="IV / IVL 实时曲线" xml:space="preserve"><value>實時曲線</value></data>
+  <data name="LiveCurve_Start" xml:space="preserve"><value>選擇並執行流程，節點完成後曲線會自動更新。</value></data>
+  <data name="LiveCurve_NoPairs" xml:space="preserve"><value>目前模式下沒有可繪製的資料</value></data>
+  <data name="LiveCurve_NoVisibleSeries" xml:space="preserve"><value>目前沒有可見的資料系列</value></data>
+  <data name="LiveCurve_CheckSelection" xml:space="preserve"><value>請檢查下方勾選的系列或切換曲線模式。</value></data>
+  <data name="LiveCurve_ToggleTable" xml:space="preserve"><value>展開或收合測量資料</value></data>
   <data name="IV 曲线" xml:space="preserve"><value>IV 曲線</value></data>
   <data name="IV：电压 → 电流" xml:space="preserve"><value>IV：電壓 → 電流</value></data>
   <data name="L-t：亮度随时间" xml:space="preserve"><value>L-t：亮度隨時間</value></data>
