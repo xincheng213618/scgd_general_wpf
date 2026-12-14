@@ -388,11 +388,13 @@ namespace ColorVision.UI.Desktop.Marketplace
             if (requests.Count != plan.Updates.Count)
                 return Array.Empty<MarketplacePreparedPackage>();
 
-            return await _packageDownloadService.PreparePackagesAsync(
+            var packages = await _packageDownloadService.PreparePackagesAsync(
                 requests,
                 showFailureDialog: false,
                 showDownloadWindow: showDownloadWindow,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
+            return _packageDownloadService.ValidatePreparedPackages(packages, showError: showDownloadWindow)
+                ? packages : Array.Empty<MarketplacePreparedPackage>();
         }
 
         private static List<MarketplacePackageRequest> CreateCombinedUpdateRequests(CombinedPluginUpdatePlan plan)
@@ -460,9 +462,6 @@ namespace ColorVision.UI.Desktop.Marketplace
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (!_packageDownloadService.TryValidateBatchInstall(packagePaths, requests))
-                return;
-
             await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(packagePaths, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             Uri? endpoint = UpdateHistoryDeviceIdentity.TryGetConfiguredHistoryEndpoint(plan.SourceUrl);

@@ -18,7 +18,7 @@ namespace ColorVision.UI.Desktop.Marketplace
     {
         private const long MaximumManifestBytes = 1_048_576;
 
-        public static MarketplacePackagePreflight Read(string packagePath, MarketplacePackageRequest? request = null)
+        public static MarketplacePackagePreflight Read(string packagePath, MarketplacePackageRequest? request = null, bool checkVersion = true)
         {
             try
             {
@@ -49,12 +49,30 @@ namespace ColorVision.UI.Desktop.Marketplace
                     return Invalid($"Manifest id '{manifest.Id.Trim()}' does not match requested package '{request.PluginId.Trim()}'.");
                 }
 
+                // Older overlay packages may omit a version. A declared version must identify the selected release.
+                if (checkVersion && request != null && !string.IsNullOrWhiteSpace(manifest.Version)
+                    && !SameRelease(manifest.Version.Trim(), request.Version.Trim()))
+                {
+                    return Invalid($"Manifest version '{manifest.Version.Trim()}' does not match requested version '{request.Version.Trim()}'.");
+                }
+
                 return Valid(manifest);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException or ArgumentException)
             {
                 return Invalid(ex.Message);
             }
+        }
+
+        private static bool SameRelease(string declared, string requested)
+        {
+            if (string.Equals(declared, requested, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return Version.TryParse(declared, out Version? left) && Version.TryParse(requested, out Version? right)
+                && left.Major == right.Major && left.Minor == right.Minor
+                && Math.Max(0, left.Build) == Math.Max(0, right.Build)
+                && Math.Max(0, left.Revision) == Math.Max(0, right.Revision);
         }
 
         private static PluginManifest ReadManifest(ZipArchiveEntry entry)

@@ -23,7 +23,7 @@ namespace ColorVision.UI.Desktop.Marketplace
         public string? SourceUrl { get; init; }
     }
 
-    internal sealed record MarketplacePreparedPackage(string Path, OfflinePackageReceipt? OfflineReceipt = null, Uri? HistoryEndpoint = null);
+    internal sealed record MarketplacePreparedPackage(string Path, MarketplacePackageRequest Request, OfflinePackageReceipt? OfflineReceipt = null, Uri? HistoryEndpoint = null);
 
     public interface IMarketplacePackageClient
     {
@@ -385,7 +385,7 @@ namespace ColorVision.UI.Desktop.Marketplace
             if (existingFile != null)
             {
                 log.Info($"Marketplace package cache hit: {request.PluginId} v{request.Version} -> {existingFile}");
-                return (new MarketplacePreparedPackage(existingFile, HistoryEndpoint: download.HistoryEndpoint), null);
+                return (new MarketplacePreparedPackage(existingFile, request, HistoryEndpoint: download.HistoryEndpoint), null);
             }
 
             MoveInvalidPreferredPackageToRecovery(request);
@@ -410,7 +410,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                 if (!PluginUpdater.IsPluginPackageFileReady(path)) continue;
                 OfflinePackageReceipt? receipt = await OfflineUpdateFolder.VerifyPackageAsync(downloadUrl, path, expectedHash, cancellationToken).ConfigureAwait(false);
                 if (receipt != null)
-                    return (new MarketplacePreparedPackage(path, receipt), null);
+                    return (new MarketplacePreparedPackage(path, request, receipt), null);
             }
 
             // A ready package with other bytes can belong to another source. Keep it and let the downloader choose a free name.
@@ -515,10 +515,20 @@ namespace ColorVision.UI.Desktop.Marketplace
                 .Where(path => !string.IsNullOrWhiteSpace(path))
                 .Select(path => MarketplacePackagePreflightReader.Read(path, FindRequestForPackagePath(path, requestSnapshot)))
                 .ToList();
+            return ValidatePreflights(preflights, showError: true);
+        }
+
+        internal bool ValidatePreparedPackages(IEnumerable<MarketplacePreparedPackage> packages, bool showError)
+            => ValidatePreflights(packages.Select(package => MarketplacePackagePreflightReader.Read(package.Path, package.Request)), showError);
+
+        private bool ValidatePreflights(IEnumerable<MarketplacePackagePreflight> preflights, bool showError)
+        {
             MarketplacePackagePreflight? invalid = preflights.FirstOrDefault(item => !item.IsValid);
             if (invalid != null)
             {
-                _ui.ShowError(BuildInvalidPackageMessage(invalid.ErrorMessage), Resources.PluginManagerWindow);
+                log.Warn($"Rejected marketplace package: {invalid.ErrorMessage}");
+                if (showError)
+                    _ui.ShowError(BuildInvalidPackageMessage(invalid.ErrorMessage), Resources.PluginManagerWindow);
                 return false;
             }
 
@@ -552,7 +562,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
                 string[] packagePaths = packages.Select(package => package.Path).ToArray();
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!TryValidateBatchInstall(packagePaths, distinctRequests))
+                if (!ValidatePreparedPackages(packages, showError: true))
                 {
                     RunOnUIThread(() => onEmpty?.Invoke());
                     return;
@@ -590,7 +600,8 @@ namespace ColorVision.UI.Desktop.Marketplace
             if (!PluginUpdater.IsPluginPackageFileReady(path))
                 return null;
 
-            MarketplacePackagePreflight preflight = MarketplacePackagePreflightReader.Read(path, request);
+            // History records what arrived, even when a different release must be rejected at install time.
+            MarketplacePackagePreflight preflight = MarketplacePackagePreflightReader.Read(path, request, checkVersion: false);
             if (!preflight.IsValid)
                 return null;
 
@@ -716,13 +727,13 @@ namespace ColorVision.UI.Desktop.Marketplace
                     OfflinePackageReceipt? receipt = await OfflineUpdateFolder.VerifyPackageAsync(download.Url, completedPath,
                         download.ExpectedHash!, cancellationToken).ConfigureAwait(false);
                     if (receipt != null && PluginUpdater.IsPluginPackageFileReady(completedPath))
-                        return new MarketplacePreparedPackage(completedPath, receipt);
+                        return new MarketplacePreparedPackage(completedPath, request, receipt);
                 }
                 else if (_client.VerifyFileHash(completedPath, download.ExpectedHash))
                 {
                     if (networkTransfer)
                         await RecordVerifiedPluginDownloadAsync(download, completedPath).ConfigureAwait(false);
-                    return new MarketplacePreparedPackage(completedPath, HistoryEndpoint: download.HistoryEndpoint);
+                    return new MarketplacePreparedPackage(completedPath, request, HistoryEndpoint: download.HistoryEndpoint);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

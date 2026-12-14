@@ -484,6 +484,19 @@ namespace ColorVision.UI.Desktop.Marketplace
             return VerifyFileHash(filePath, expectedHash) ? filePath : null;
         }
 
+        /// <summary>A shared cache filename alone is never sufficient for unattended online installation.</summary>
+        public static string? GetVerifiedExitPackage(string downloadDirectory, string pluginId, string version, string? expectedHash)
+        {
+            if (expectedHash is not { Length: 64 } || !expectedHash.All(Uri.IsHexDigit))
+                return null;
+            string? path = GetExistingFileIfValid(downloadDirectory, pluginId, version, expectedHash);
+            if (path == null)
+                return null;
+
+            var request = new MarketplacePackageRequest { PluginId = pluginId, Version = version };
+            return MarketplacePackagePreflightReader.Read(path, request).IsValid ? path : null;
+        }
+
         private bool TryGetBatchVersionCache(string cacheKey, out Dictionary<string, string?> versions)
         {
             if (_batchVersionCache != null
