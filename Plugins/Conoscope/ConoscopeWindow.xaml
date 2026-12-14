@@ -114,6 +114,7 @@
                                 </Grid>
                             </Border>
                             <StackPanel x:Name="bdActiveViewControls" Orientation="Horizontal" VerticalAlignment="Top"
+                                IsEnabled="{Binding State.HasDisplayData, FallbackValue=False}"
                                 Visibility="{Binding HasWorkspaceDocuments, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource WorkspaceVisibilityConverter}}">
                                 <Border Style="{StaticResource RibbonGroupStyle}">
                                     <Grid>
@@ -125,25 +126,32 @@
                                             <ComboBox x:Name="cbActiveDisplayChannel"
                                                 Width="190"
                                                 SelectedValuePath="Tag"
-                                                SelectedValue="{Binding DisplayChannel, Mode=OneWay}"
-                                                SelectionChanged="cbActiveDisplayChannel_SelectionChanged"
+                                                SelectedValue="{Binding DisplayChannel, Mode=TwoWay}"
                                                 Style="{StaticResource RibbonComboBoxStyle}"
                                                 Margin="0,0,4,4">
-                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelX}" Tag="{x:Static core:ExportChannel.X}"/>
+                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelX}" Tag="{x:Static core:ExportChannel.X}"
+                                                    Visibility="{Binding State.CanUseDerivedChannels, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}"/>
                                                 <ComboBoxItem Content="{x:Static properties:Resources.ChannelY}" Tag="{x:Static core:ExportChannel.Y}"/>
-                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelZ}" Tag="{x:Static core:ExportChannel.Z}"/>
-                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelCieX}" Tag="{x:Static core:ExportChannel.CieX}"/>
-                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelCieY}" Tag="{x:Static core:ExportChannel.CieY}"/>
-                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelCieU}" Tag="{x:Static core:ExportChannel.CieU}"/>
-                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelCieV}" Tag="{x:Static core:ExportChannel.CieV}"/>
-                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelDeltaUV}" Tag="{x:Static core:ExportChannel.ColorDifference}"/>
-                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelContrast}" Tag="{x:Static core:ExportChannel.Contrast}"/>
+                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelZ}" Tag="{x:Static core:ExportChannel.Z}"
+                                                    Visibility="{Binding State.CanUseDerivedChannels, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}"/>
+                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelCieX}" Tag="{x:Static core:ExportChannel.CieX}"
+                                                    Visibility="{Binding State.CanUseDerivedChannels, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}"/>
+                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelCieY}" Tag="{x:Static core:ExportChannel.CieY}"
+                                                    Visibility="{Binding State.CanUseDerivedChannels, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}"/>
+                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelCieU}" Tag="{x:Static core:ExportChannel.CieU}"
+                                                    Visibility="{Binding State.CanUseDerivedChannels, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}"/>
+                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelCieV}" Tag="{x:Static core:ExportChannel.CieV}"
+                                                    Visibility="{Binding State.CanUseDerivedChannels, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}"/>
+                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelDeltaUV}" Tag="{x:Static core:ExportChannel.ColorDifference}"
+                                                    Visibility="{Binding State.CanUseDerivedChannels, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}"/>
+                                                <ComboBoxItem Content="{x:Static properties:Resources.ChannelContrast}" Tag="{x:Static core:ExportChannel.Contrast}"
+                                                    Visibility="{Binding State.CanUseContrastChannel, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}"/>
                                             </ComboBox>
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{x:Static properties:Resources.LabelReference}" Style="{StaticResource RibbonFieldLabelStyle}"/>
                                                 <RadioButton x:Name="rbActiveReferenceLine"
                                                     GroupName="ActiveReferenceMode"
-                                                    Checked="rbActiveReferenceLine_Checked"
+                                                    IsChecked="{Binding IsAzimuth, Mode=TwoWay, FallbackValue=False}"
                                                     Style="{StaticResource ReferenceModeRadioStyle}"
                                                     ToolTip="{x:Static properties:Resources.RefAzimuthLine}">
                                                     <Viewbox Width="12" Height="12">
@@ -161,7 +169,7 @@
                                                 </RadioButton>
                                                 <RadioButton x:Name="rbActiveReferenceCircle"
                                                     GroupName="ActiveReferenceMode"
-                                                    Checked="rbActiveReferenceCircle_Checked"
+                                                    IsChecked="{Binding IsCircle, Mode=TwoWay, FallbackValue=False}"
                                                     Style="{StaticResource ReferenceModeRadioStyle}"
                                                     ToolTip="{x:Static properties:Resources.RefPolarCircle}">
                                                     <Viewbox Width="12" Height="12">
@@ -177,23 +185,25 @@
                                                 </RadioButton>
                                                 <RadioButton x:Name="rbActiveReferenceHorizontal"
                                                     GroupName="ActiveReferenceMode"
-                                                    Checked="rbActiveReferenceHorizontal_Checked"
+                                                    IsChecked="{Binding IsHorizontal, Mode=TwoWay, FallbackValue=False}"
                                                     Content="H"
-                                                    Visibility="Collapsed"
+                                                    Visibility="{Binding ShowFixedReferences, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}"
                                                     Style="{StaticResource ReferenceModeRadioStyle}"
                                                     ToolTip="{x:Static properties:Resources.TipFixedHorizontal}"/>
                                                 <RadioButton x:Name="rbActiveReferenceVertical"
                                                     GroupName="ActiveReferenceMode"
-                                                    Checked="rbActiveReferenceVertical_Checked"
+                                                    IsChecked="{Binding IsVertical, Mode=TwoWay, FallbackValue=False}"
                                                     Content="V"
-                                                    Visibility="Collapsed"
+                                                    Visibility="{Binding ShowFixedReferences, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}"
                                                     Style="{StaticResource ReferenceModeRadioStyle}"
                                                     ToolTip="{x:Static properties:Resources.TipFixedVertical}"/>
                                                 <TextBox x:Name="txtActiveReferenceValue"
+                                                    Text="{Binding ReferenceText, Mode=OneWay}"
+                                                    ToolTip="{Binding ReferenceTip}"
                                                     Width="60"
                                                     Style="{StaticResource RibbonTextBoxStyle}"
-                                                    PreviewKeyDown="txtActiveReferenceValue_PreviewKeyDown"
-                                                    LostFocus="txtActiveReferenceValue_LostFocus"/>
+                                                    PreviewKeyDown="RibbonValue_PreviewKeyDown"
+                                                    LostFocus="RibbonValue_LostFocus"/>
                                             </StackPanel>
                                         </StackPanel>
                                         <TextBlock Grid.Row="1" Text="{x:Static properties:Resources.GroupCurrentView}" Style="{StaticResource RibbonGroupHeaderStyle}"/>
@@ -201,6 +211,7 @@
                                 </Border>
                             </StackPanel>
                             <StackPanel x:Name="bdActiveViewExportControls" Orientation="Horizontal" VerticalAlignment="Top"
+                                IsEnabled="{Binding State.HasDisplayData, FallbackValue=False}"
                                 Visibility="{Binding HasWorkspaceDocuments, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource WorkspaceVisibilityConverter}}">
                                 <Border Style="{StaticResource RibbonGroupStyle}">
                                     <Grid>
@@ -579,14 +590,13 @@
                                             <TextBlock Text="{x:Static properties:Resources.GroupGamut}" Style="{StaticResource RibbonFieldLabelStyle}"/>
                                             <ComboBox x:Name="cbRibbonGamutStandard" Width="120" Style="{StaticResource RibbonComboBoxStyle}" Margin="0,0,6,4"/>
                                         </StackPanel>
-                                        <StackPanel x:Name="panelActiveAnalysisParameters" Orientation="Vertical">
+                                        <StackPanel x:Name="panelActiveAnalysisParameters" IsEnabled="{Binding State.HasDisplayData, FallbackValue=False}" Orientation="Vertical">
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                 <TextBlock Text="{x:Static properties:Resources.GroupColorDifference}" Style="{StaticResource RibbonFieldLabelStyle}" Margin="8,0,6,0"/>
                                                 <ComboBox x:Name="cbActiveColorDifferenceReference"
                                                     Width="134"
                                                     SelectedValuePath="Tag"
-                                                    SelectedValue="{Binding ColorDifferenceReferenceMode, Mode=OneWay}"
-                                                    SelectionChanged="cbActiveColorDifferenceReference_SelectionChanged"
+                                                    SelectedValue="{Binding ColorDifferenceReferenceMode, Mode=TwoWay}"
                                                     Style="{StaticResource RibbonComboBoxStyle}">
                                                     <ComboBoxItem Content="{x:Static properties:Resources.CbiD65}" Tag="{x:Static core:ColorDifferenceReferenceMode.D65}"/>
                                                     <ComboBoxItem Content="{x:Static properties:Resources.CbiD50}" Tag="{x:Static core:ColorDifferenceReferenceMode.D50}"/>
@@ -596,21 +606,22 @@
                                                     <ComboBoxItem Content="{x:Static properties:Resources.CbiCustomCoord}" Tag="{x:Static core:ColorDifferenceReferenceMode.Custom}"/>
                                                     <ComboBoxItem Content="{x:Static properties:Resources.CbiMeasuredBase}" Tag="{x:Static core:ColorDifferenceReferenceMode.ReferenceImage}"/>
                                                 </ComboBox>
-                                                <StackPanel x:Name="panelActiveColorDifferenceCustomUv" Orientation="Horizontal" Visibility="Collapsed">
+                                                <StackPanel x:Name="panelActiveColorDifferenceCustomUv" Orientation="Horizontal"
+                                                    Visibility="{Binding ShowCustomUv, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}">
                                                     <TextBlock Text="u:" Style="{StaticResource RibbonFieldLabelStyle}" Margin="0,0,3,0"/>
                                                     <TextBox x:Name="txtActiveColorDifferenceCustomU"
                                                         Width="62"
-                                                        Text="{Binding ColorDifferenceCustomU, Mode=OneWay, StringFormat={}{0:F4}}"
+                                                        Text="{Binding CustomUText, Mode=OneWay}"
                                                         Style="{StaticResource RibbonTextBoxStyle}"
-                                                        PreviewKeyDown="txtActiveColorDifferenceCustom_PreviewKeyDown"
-                                                        LostFocus="txtActiveColorDifferenceCustom_LostFocus"/>
+                                                        PreviewKeyDown="RibbonValue_PreviewKeyDown"
+                                                        LostFocus="RibbonValue_LostFocus"/>
                                                     <TextBlock Text="v:" Style="{StaticResource RibbonFieldLabelStyle}" Margin="4,0,3,0"/>
                                                     <TextBox x:Name="txtActiveColorDifferenceCustomV"
                                                         Width="62"
-                                                        Text="{Binding ColorDifferenceCustomV, Mode=OneWay, StringFormat={}{0:F4}}"
+                                                        Text="{Binding CustomVText, Mode=OneWay}"
                                                         Style="{StaticResource RibbonTextBoxStyle}"
-                                                        PreviewKeyDown="txtActiveColorDifferenceCustom_PreviewKeyDown"
-                                                        LostFocus="txtActiveColorDifferenceCustom_LostFocus"/>
+                                                        PreviewKeyDown="RibbonValue_PreviewKeyDown"
+                                                        LostFocus="RibbonValue_LostFocus"/>
                                                 </StackPanel>
                                                 <Button x:Name="btnActiveSaveColorDifferenceReference"
                                                     Content="{x:Static properties:Resources.BtnColorDifferenceReference}"
@@ -623,8 +634,7 @@
                                                 <ComboBox x:Name="cbActiveContrastImageKind"
                                                     Width="84"
                                                     SelectedValuePath="Tag"
-                                                    SelectedValue="{Binding ContrastImageKind, Mode=OneWay}"
-                                                    SelectionChanged="cbActiveContrastImageKind_SelectionChanged"
+                                                    SelectedValue="{Binding ContrastImageKind, Mode=TwoWay}"
                                                     Style="{StaticResource RibbonComboBoxStyle}">
                                                     <ComboBoxItem Content="{x:Static properties:Resources.ContrastImageBlack}" Tag="{x:Static core:ContrastReferenceKind.Black}"/>
                                                     <ComboBoxItem Content="{x:Static properties:Resources.ContrastImageWhite}" Tag="{x:Static core:ContrastReferenceKind.White}"/>

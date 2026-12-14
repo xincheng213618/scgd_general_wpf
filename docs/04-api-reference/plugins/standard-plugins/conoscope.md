@@ -84,7 +84,8 @@ CVRAW 通过 Engine 的 `CalibratedRawFileReader` 读取原始像素，以文件
 
 | 改动位置 | 状态归属与边界 |
 | --- | --- |
-| `ConoscopeWindow` | 工作区拥有文档、记录槽位与曲线会话。Ribbon 跟随活动页，无活动页时保留布局并禁用相关操作。 |
+| `ConoscopeWindow` | 管理文档、记录槽位和曲线会话。无活动页时禁用文档操作。 |
+| `ConoscopeRibbonState` | 只绑定活动页，切页退订。参考角和自定义 u′v′ 只回写编辑过的数值。 |
 | `ConoscopeView` | 协调单文档交互。`ConoscopeViewState` 保存通道、伪彩、预处理、参考、坐标和能力。 |
 | `ConoscopeViewport` | 持有预览映射和掩膜，浮层与 CIE 共用一次反查。关闭范围限制即释放掩膜。 |
 | `ConoscopeDocument` | 持有 XYZ，按 `DataVersion` 缓存图像中心半径 25 px 内逐像素 u′v′ 的均值。 |
@@ -101,10 +102,9 @@ CVRAW 通过 Engine 的 `CalibratedRawFileReader` 读取原始像素，以文件
 
 `ConoscopeImageHost` 管理绘图与缩放。首次显示和切投影时适应视场，手动平移或缩放后换通道保留位置。`FocusCircleEditor` 按 `FocusCircleInteractionMode` 处理绘制、选择、擦除、菜单和边界。选择时按 Ctrl 拖动平移，浏览时直接拖动。
 
-- 新文档使用 `ResetDocument`，清除旧关注点和编辑状态。
-- 同文档换通道或伪彩使用 `ReplaceDisplayedImage`，在清理画布时保留关注点与交互模式。
-- Host 的 `Dispose` 幂等，退订内部事件并释放绘制/鼠标资源；Window 退订配置、参考、服务和主题事件，并释放其打开的 View。
-- 缩放、鼠标捕获和绘图留在 WPF。按状态归属提取组件，避免用 partial 共享可变字段或在窗口重复存储文档状态。
+- 换文档用 `ResetDocument` 清除关注点和编辑状态。换通道或伪彩用 `ReplaceDisplayedImage` 保留关注点与交互模式。
+- Host 幂等释放绘图、鼠标资源并退订。Window 退订配置、参考、服务、主题事件并释放所有 View。
+- 缩放、鼠标捕获和绘图留在 WPF。按状态归属提取组件，避免用 partial 共享可变字段。
 
 测量读取当前 XYZ，包含已应用的预处理。伪彩和缩放仅用于显示。
 

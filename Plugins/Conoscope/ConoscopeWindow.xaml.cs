@@ -10,7 +10,6 @@ using Conoscope.Core;
 using Conoscope.MVS;
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Threading;
@@ -31,11 +30,11 @@ using System.ComponentModel;
 using ColorVision.Core;
 using Conoscope.Presentation.Formatters;
 using System.Windows.Input;
-using Conoscope.Presentation.Helpers;
 using Conoscope.Analysis;
 using Conoscope.ApplicationServices.Analysis;
 using Conoscope.Presentation.Docking;
 using Conoscope.Presentation;
+using Conoscope.Presentation.Ribbon;
 #pragma warning disable CS8602
 
 namespace Conoscope
@@ -236,6 +235,7 @@ namespace Conoscope
 
         private void RefreshActiveViewUi()
         {
+            if (disposed) return;
             RefreshWorkspaceState();
             ConoscopeView? activeView = ActiveView;
             btnApplyPreprocessToActiveView.IsEnabled = !isRunningOperation && activeView != null;
@@ -564,7 +564,7 @@ namespace Conoscope
             ConoscopeManager.Instance.Config.PropertyChanged -= ConoscopeConfig_PropertyChanged;
             ConoscopeManager.Instance.GlobalReferences.Changed -= GlobalReferences_Changed;
             ServiceManager.GetInstance().ServiceChanged -= ServiceManager_ServiceChanged;
-            DetachActiveViewControlView();
+            SetRibbonDocument(null);
             pendingConfigRefreshOperation?.Abort();
             pendingConfigRefreshOperation = null;
             operationProgressTimer.Stop();
@@ -1407,131 +1407,46 @@ namespace Conoscope
             return Enum.IsDefined(filterType) ? filterType : ImageFilterType.None;
         }
 
-        private bool isUpdatingActiveViewControls;
-        private ConoscopeView? subscribedActiveViewControlView;
+        private ConoscopeRibbonState? activeRibbon;
+        private DispatcherOperation? pendingStatusRefresh;
 
         private void RefreshActiveViewControlState(ConoscopeView? activeView)
         {
-            AttachActiveViewControlView(activeView);
-
-            if (bdActiveViewControls == null || bdActiveViewExportControls == null)
-            {
-                return;
-            }
-
-            if (activeView == null || !activeView.HasActiveViewState)
-            {
-                bdActiveViewControls.IsEnabled = false;
-                bdActiveViewExportControls.IsEnabled = false;
-                panelActiveAnalysisParameters.IsEnabled = false;
-                bdActiveViewControls.DataContext = null;
-                panelActiveAnalysisParameters.DataContext = null;
-                rbActiveReferenceHorizontal.Visibility = Visibility.Collapsed;
-                rbActiveReferenceVertical.Visibility = Visibility.Collapsed;
-
-                if (panelActiveColorDifferenceCustomUv != null)
-                {
-                    panelActiveColorDifferenceCustomUv.Visibility = Visibility.Collapsed;
-                }
-
-                return;
-            }
-
-            ConoscopeViewState state = activeView.State;
-            bdActiveViewControls.IsEnabled = true;
-            bdActiveViewExportControls.IsEnabled = true;
-            panelActiveAnalysisParameters.IsEnabled = true;
-
-            isUpdatingActiveViewControls = true;
-            try
-            {
-                bdActiveViewControls.DataContext = state;
-                panelActiveAnalysisParameters.DataContext = state;
-                RefreshActiveViewChannelAvailability(activeView.CanUseDerivedChannels, activeView.CanUseContrastChannel);
-                RefreshActiveReferenceControls(activeView);
-
-                UpdateActiveColorDifferenceCustomVisibility(state.ColorDifferenceReferenceMode);
-
-                UpdateActiveContrastReferenceStatus();
-                UpdateActiveColorDifferenceReferenceStatus();
-            }
-            finally
-            {
-                isUpdatingActiveViewControls = false;
-            }
+            SetRibbonDocument(activeView);
+            if (activeView == null) return;
+            UpdateActiveContrastReferenceStatus();
+            UpdateActiveColorDifferenceReferenceStatus();
         }
 
-        private void RefreshActiveReferenceControls(ConoscopeView activeView)
+        private void SetRibbonDocument(ConoscopeView? view)
         {
-            ConoscopeCoordinateAxisParam axis = activeView.State.CoordinateAxis;
-            Visibility fixedModeVisibility = activeView.State.CoordinateSystem != ConoscopeCoordinateSystem.Polar ? Visibility.Visible : Visibility.Collapsed;
-            rbActiveReferenceHorizontal.Visibility = fixedModeVisibility;
-            rbActiveReferenceVertical.Visibility = fixedModeVisibility;
-            SetActiveReferenceModeSelection(axis.ReferenceMode);
-            double referenceValue = axis.ReferenceMode switch
+            if (ReferenceEquals(activeRibbon?.View, view)) return;
+            pendingStatusRefresh?.Abort();
+            pendingStatusRefresh = null;
+            if (activeRibbon != null)
             {
-                ConoscopeCoordinateReferenceMode.AzimuthLine => axis.ReferenceAngle,
-                ConoscopeCoordinateReferenceMode.FixedHorizontal => axis.ReferenceHorizontalAngle,
-                ConoscopeCoordinateReferenceMode.FixedVertical => axis.ReferenceVerticalAngle,
-                _ => axis.ReferenceRadiusAngle
-            };
-            txtActiveReferenceValue.Text = referenceValue.ToString("F2", CultureInfo.InvariantCulture);
-            txtActiveReferenceValue.ToolTip = axis.ReferenceMode switch
-            {
-                ConoscopeCoordinateReferenceMode.AzimuthLine => Properties.Resources.TipEnterAzimuth,
-                ConoscopeCoordinateReferenceMode.FixedHorizontal => Properties.Resources.TipFixedHorizontal,
-                ConoscopeCoordinateReferenceMode.FixedVertical => Properties.Resources.TipFixedVertical,
-                _ => CompositeFormatCache.Format(Properties.Resources.TipEnterPolarAngle, activeView.MaxAngle)
-            };
+                activeRibbon.View.StatusBarItemsChanged -= ActiveViewStatusBarItemsChanged;
+                activeRibbon.Dispose();
+            }
+
+            activeRibbon = view == null ? null : new ConoscopeRibbonState(view);
+            if (view != null) view.StatusBarItemsChanged += ActiveViewStatusBarItemsChanged;
+            bdActiveViewControls.DataContext = activeRibbon;
+            bdActiveViewExportControls.DataContext = activeRibbon;
+            panelActiveAnalysisParameters.DataContext = activeRibbon;
         }
 
-        private void RefreshActiveViewChannelAvailability(bool canUseDerivedChannels, bool canUseContrastChannel)
+        private void ActiveViewStatusBarItemsChanged(object? sender, EventArgs e)
         {
-            foreach (ComboBoxItem option in cbActiveDisplayChannel.Items)
+            if (disposed || pendingStatusRefresh != null || !ReferenceEquals(sender, activeRibbon?.View)) return;
+            pendingStatusRefresh = Dispatcher.BeginInvoke(() =>
             {
-                if (option.Tag is not ExportChannel channel) continue;
-                bool available = channel == ExportChannel.Contrast
-                    ? canUseContrastChannel
-                    : !ConoscopeChannels.RequiresXyz(channel) || canUseDerivedChannels;
-                option.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (cbActiveDisplayChannel.SelectedItem is ComboBoxItem { Visibility: Visibility.Collapsed })
-                cbActiveDisplayChannel.SetCurrentValue(ComboBox.SelectedValueProperty, ExportChannel.Y);
+                pendingStatusRefresh = null;
+                if (!disposed && ReferenceEquals(sender, ActiveView)) RefreshActiveViewUi();
+            });
         }
 
-        private void SetActiveReferenceModeSelection(ConoscopeCoordinateReferenceMode mode)
-        {
-            if (rbActiveReferenceLine != null)
-            {
-                rbActiveReferenceLine.IsChecked = mode == ConoscopeCoordinateReferenceMode.AzimuthLine;
-            }
-
-            if (rbActiveReferenceCircle != null)
-            {
-                rbActiveReferenceCircle.IsChecked = mode == ConoscopeCoordinateReferenceMode.PolarCircle;
-            }
-
-            if (rbActiveReferenceHorizontal != null)
-            {
-                rbActiveReferenceHorizontal.IsChecked = mode == ConoscopeCoordinateReferenceMode.FixedHorizontal;
-            }
-
-            if (rbActiveReferenceVertical != null)
-            {
-                rbActiveReferenceVertical.IsChecked = mode == ConoscopeCoordinateReferenceMode.FixedVertical;
-            }
-        }
-
-        private void UpdateActiveColorDifferenceCustomVisibility(ColorDifferenceReferenceMode mode)
-        {
-            if (panelActiveColorDifferenceCustomUv == null)
-            {
-                return;
-            }
-
-            panelActiveColorDifferenceCustomUv.Visibility = mode == ColorDifferenceReferenceMode.Custom ? Visibility.Visible : Visibility.Collapsed;
-        }
+        private void btnRetryDocumentLoad_Click(object sender, RoutedEventArgs e) => ActiveView?.RetryDocumentLoad();
 
         private void UpdateActiveContrastReferenceStatus()
         {
@@ -1607,179 +1522,6 @@ namespace Conoscope
             }
         }
 
-        private void AttachActiveViewControlView(ConoscopeView? activeView)
-        {
-            if (ReferenceEquals(subscribedActiveViewControlView, activeView))
-            {
-                return;
-            }
-
-            if (subscribedActiveViewControlView != null)
-            {
-                subscribedActiveViewControlView.State.PropertyChanged -= ActiveViewState_PropertyChanged;
-                subscribedActiveViewControlView.StatusBarItemsChanged -= ActiveViewStatusBarItemsChanged;
-                subscribedActiveViewControlView.State.CoordinateAxis.PropertyChanged -= ActiveCoordinateAxis_PropertyChanged;
-            }
-
-            subscribedActiveViewControlView = activeView;
-
-            if (subscribedActiveViewControlView != null)
-            {
-                subscribedActiveViewControlView.State.PropertyChanged += ActiveViewState_PropertyChanged;
-                subscribedActiveViewControlView.StatusBarItemsChanged += ActiveViewStatusBarItemsChanged;
-                subscribedActiveViewControlView.State.CoordinateAxis.PropertyChanged += ActiveCoordinateAxis_PropertyChanged;
-            }
-        }
-
-        private void DetachActiveViewControlView()
-        {
-            if (subscribedActiveViewControlView == null)
-            {
-                return;
-            }
-
-            subscribedActiveViewControlView.State.PropertyChanged -= ActiveViewState_PropertyChanged;
-            subscribedActiveViewControlView.StatusBarItemsChanged -= ActiveViewStatusBarItemsChanged;
-            subscribedActiveViewControlView.State.CoordinateAxis.PropertyChanged -= ActiveCoordinateAxis_PropertyChanged;
-            subscribedActiveViewControlView = null;
-        }
-
-        private void btnRetryDocumentLoad_Click(object sender, RoutedEventArgs e) => ActiveView?.RetryDocumentLoad();
-
-        private void ActiveViewStatusBarItemsChanged(object? sender, EventArgs e)
-        {
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (ReferenceEquals(sender, ActiveView)) RefreshActiveViewUi();
-            }));
-        }
-
-        private void ActiveViewState_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                ConoscopeView? activeView = ActiveView;
-                if (activeView == null || !ReferenceEquals(sender, activeView.State))
-                {
-                    return;
-                }
-
-                if (e.PropertyName is nameof(ConoscopeViewState.HasDisplayData)
-                    or nameof(ConoscopeViewState.CanUseDerivedChannels)
-                    or nameof(ConoscopeViewState.CanUseContrastChannel)
-                    or nameof(ConoscopeViewState.CoordinateSystem))
-                {
-                    RefreshActiveViewControlState(activeView);
-                }
-                else if (e.PropertyName == nameof(ConoscopeViewState.ColorDifferenceReferenceMode))
-                {
-                    UpdateActiveColorDifferenceCustomVisibility(activeView.State.ColorDifferenceReferenceMode);
-                }
-            }));
-        }
-
-        private void ActiveCoordinateAxis_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName is not nameof(ConoscopeCoordinateAxisParam.ReferenceMode)
-                and not nameof(ConoscopeCoordinateAxisParam.ReferenceAngle)
-                and not nameof(ConoscopeCoordinateAxisParam.ReferenceRadiusAngle)
-                and not nameof(ConoscopeCoordinateAxisParam.ReferenceHorizontalAngle)
-                and not nameof(ConoscopeCoordinateAxisParam.ReferenceVerticalAngle))
-            {
-                return;
-            }
-
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                ConoscopeView? activeView = ActiveView;
-                if (activeView != null && ReferenceEquals(sender, activeView.State.CoordinateAxis))
-                {
-                    isUpdatingActiveViewControls = true;
-                    try
-                    {
-                        RefreshActiveReferenceControls(activeView);
-                    }
-                    finally
-                    {
-                        isUpdatingActiveViewControls = false;
-                    }
-                }
-            }));
-        }
-
-        private void cbActiveDisplayChannel_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (isUpdatingActiveViewControls || !IsInitialized || ActiveView == null)
-            {
-                return;
-            }
-
-            ExportChannel channel = ComboBoxHelper.GetSelectedEnumByTag(cbActiveDisplayChannel, ExportChannel.Y);
-            ActiveView.SetDisplayChannel(channel);
-        }
-
-        private void rbActiveReferenceLine_Checked(object sender, RoutedEventArgs e)
-        {
-            ApplyActiveReferenceMode(ConoscopeCoordinateReferenceMode.AzimuthLine);
-        }
-
-        private void rbActiveReferenceCircle_Checked(object sender, RoutedEventArgs e)
-        {
-            ApplyActiveReferenceMode(ConoscopeCoordinateReferenceMode.PolarCircle);
-        }
-
-        private void rbActiveReferenceHorizontal_Checked(object sender, RoutedEventArgs e)
-        {
-            ApplyActiveReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
-        }
-
-        private void rbActiveReferenceVertical_Checked(object sender, RoutedEventArgs e)
-        {
-            ApplyActiveReferenceMode(ConoscopeCoordinateReferenceMode.FixedVertical);
-        }
-
-        private void ApplyActiveReferenceMode(ConoscopeCoordinateReferenceMode mode)
-        {
-            if (isUpdatingActiveViewControls || !IsInitialized || ActiveView == null)
-            {
-                return;
-            }
-
-            ActiveView.SetReferenceMode(mode);
-            isUpdatingActiveViewControls = true;
-            try
-            {
-                RefreshActiveReferenceControls(ActiveView);
-            }
-            finally
-            {
-                isUpdatingActiveViewControls = false;
-            }
-        }
-
-        private void cbActiveContrastImageKind_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (isUpdatingActiveViewControls || !IsInitialized || ActiveView == null)
-            {
-                return;
-            }
-
-            ContrastReferenceKind imageKind = ComboBoxHelper.GetSelectedEnumByTag(cbActiveContrastImageKind, ContrastReferenceKind.Black);
-            ActiveView.SetContrastImageKind(imageKind);
-        }
-
-        private void cbActiveColorDifferenceReference_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (isUpdatingActiveViewControls || !IsInitialized || ActiveView == null)
-            {
-                return;
-            }
-
-            ColorDifferenceReferenceMode mode = ComboBoxHelper.GetSelectedEnumByTag(cbActiveColorDifferenceReference, ColorDifferenceReferenceMode.D65);
-            UpdateActiveColorDifferenceCustomVisibility(mode);
-            ActiveView.SetColorDifferenceReferenceMode(mode);
-        }
-
         private void btnActiveExportAngle_Click(object sender, RoutedEventArgs e)
         {
             ActiveView?.ExportAngleMode();
@@ -1820,78 +1562,24 @@ namespace Conoscope
             ToggleColorDifferenceReference();
         }
 
-        private void txtActiveReferenceValue_PreviewKeyDown(object sender, KeyEventArgs e)
+        private void RibbonValue_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key != Key.Enter)
-            {
-                return;
-            }
-
-            ApplyActiveReferenceValueFromText();
+            if (e.Key != Key.Enter) return;
             e.Handled = true;
+            CommitRibbonValue(sender);
         }
 
-        private void txtActiveReferenceValue_LostFocus(object sender, RoutedEventArgs e)
+        private void RibbonValue_LostFocus(object sender, RoutedEventArgs e) => CommitRibbonValue(sender);
+
+        private void CommitRibbonValue(object sender)
         {
-            ApplyActiveReferenceValueFromText();
-        }
+            if (disposed || sender is not TextBox { DataContext: ConoscopeRibbonState ribbon } input
+                || !ReferenceEquals(activeRibbon, ribbon) || !ReferenceEquals(ActiveView, ribbon.View)) return;
 
-        private void txtActiveColorDifferenceCustom_PreviewKeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key != Key.Enter)
-            {
-                return;
-            }
-
-            ApplyActiveColorDifferenceCustomValuesFromText();
-            e.Handled = true;
-        }
-
-        private void txtActiveColorDifferenceCustom_LostFocus(object sender, RoutedEventArgs e)
-        {
-            ApplyActiveColorDifferenceCustomValuesFromText();
-        }
-
-        private void ApplyActiveReferenceValueFromText()
-        {
-            if (isUpdatingActiveViewControls || ActiveView == null || txtActiveReferenceValue == null)
-            {
-                return;
-            }
-
-            if (!double.TryParse(txtActiveReferenceValue.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) || !double.IsFinite(value))
-            {
-                RefreshActiveViewControlState(ActiveView);
-                return;
-            }
-
-            if (!ActiveView.HasActiveViewState)
-            {
-                RefreshActiveViewControlState(ActiveView);
-                return;
-            }
-
-            ActiveView.SetReferenceValue(value);
-        }
-
-        private void ApplyActiveColorDifferenceCustomValuesFromText()
-        {
-            if (isUpdatingActiveViewControls || ActiveView == null || txtActiveColorDifferenceCustomU == null || txtActiveColorDifferenceCustomV == null)
-            {
-                return;
-            }
-
-            if (!double.TryParse(txtActiveColorDifferenceCustomU.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double u)
-                || !double.TryParse(txtActiveColorDifferenceCustomV.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
-                || !double.IsFinite(u)
-                || !double.IsFinite(v))
-            {
+            if (input == txtActiveReferenceValue)
+                ribbon.CommitReference(input.Text);
+            else if (!ribbon.TryCommitCustomUv(txtActiveColorDifferenceCustomU.Text, txtActiveColorDifferenceCustomV.Text))
                 MessageBox.Show(this, Properties.Resources.MsgInvalidCustomUV, Properties.Resources.PanelColorDiff, MessageBoxButton.OK, MessageBoxImage.Warning);
-                RefreshActiveViewControlState(ActiveView);
-                return;
-            }
-
-            ActiveView.SetColorDifferenceCustomReference(u, v);
         }
 
         private void ToggleColorDifferenceReference()
