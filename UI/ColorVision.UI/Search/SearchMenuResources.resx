@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Flow" xml:space="preserve"><value>流程模板管理</value></data>
+  <data name="FlowDescription" xml:space="preserve"><value>新建流程，或选择已有模板进入流程设计器。</value></data>
+  <data name="Devices" xml:space="preserve"><value>设备配置</value></data>
+  <data name="DevicesDescription" xml:space="preserve"><value>查看设备列表，配置设备参数和服务。</value></data>
+  <data name="Poi" xml:space="preserve"><value>POI 关注点模板</value></data>
+  <data name="PoiDescription" xml:space="preserve"><value>选择或新建模板，编辑测量点的位置和参数。</value></data>
+  <data name="Settings" xml:space="preserve"><value>应用设置</value></data>
+  <data name="SettingsDescription" xml:space="preserve"><value>调整界面主题、语言和快捷键。</value></data>
+  <data name="Log" xml:space="preserve"><value>查看应用日志</value></data>
+  <data name="LogDescription" xml:space="preserve"><value>在独立窗口中查看和筛选日志。</value></data>
+  <data name="LogPanel" xml:space="preserve"><value>日志面板</value></data>
+  <data name="LogPanelDescription" xml:space="preserve"><value>在主窗口中显示日志面板。</value></data>
+  <data name="DevicePanel" xml:space="preserve"><value>设备控制</value></data>
+  <data name="DevicePanelDescription" xml:space="preserve"><value>在主窗口中显示设备控制面板。</value></data>
+  <data name="Plugins" xml:space="preserve"><value>插件商店</value></data>
+  <data name="PluginsDescription" xml:space="preserve"><value>浏览可用插件，管理已安装的插件。</value></data>
+  <data name="Workspace" xml:space="preserve"><value>打开项目或解决方案</value></data>
+  <data name="WorkspaceDescription" xml:space="preserve"><value>选择最近使用的工作区，或浏览本地项目。</value></data>
+</root>

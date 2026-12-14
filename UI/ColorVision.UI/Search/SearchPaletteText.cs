@@ -17,4 +17,6 @@ public static class SearchPaletteText
     public static string Settings => Get(nameof(Settings));
     public static string NoResults => Get(nameof(NoResults));
     public static string NoResultsHelp => Get(nameof(NoResultsHelp));
+    public static string Disabled => Get(nameof(Disabled));
+    public static string Searching => Get(nameof(Searching));
 }

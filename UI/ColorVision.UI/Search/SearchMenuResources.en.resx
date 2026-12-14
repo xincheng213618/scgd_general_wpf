@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Flow" xml:space="preserve"><value>Flow templates</value></data>
+  <data name="FlowDescription" xml:space="preserve"><value>Create a flow or open an existing template in the flow designer.</value></data>
+  <data name="Devices" xml:space="preserve"><value>Device configuration</value></data>
+  <data name="DevicesDescription" xml:space="preserve"><value>View devices and configure their parameters and services.</value></data>
+  <data name="Poi" xml:space="preserve"><value>POI templates</value></data>
+  <data name="PoiDescription" xml:space="preserve"><value>Select or create a template to edit measurement points and their parameters.</value></data>
+  <data name="Settings" xml:space="preserve"><value>Application settings</value></data>
+  <data name="SettingsDescription" xml:space="preserve"><value>Change the theme, language and keyboard shortcuts.</value></data>
+  <data name="Log" xml:space="preserve"><value>View application logs</value></data>
+  <data name="LogDescription" xml:space="preserve"><value>View and filter logs in a separate window.</value></data>
+  <data name="LogPanel" xml:space="preserve"><value>Log panel</value></data>
+  <data name="LogPanelDescription" xml:space="preserve"><value>Show the log panel in the main window.</value></data>
+  <data name="DevicePanel" xml:space="preserve"><value>Device control</value></data>
+  <data name="DevicePanelDescription" xml:space="preserve"><value>Show the device controls in the main window.</value></data>
+  <data name="Plugins" xml:space="preserve"><value>Plugin marketplace</value></data>
+  <data name="PluginsDescription" xml:space="preserve"><value>Browse available plugins and manage installed ones.</value></data>
+  <data name="Workspace" xml:space="preserve"><value>Open project or solution</value></data>
+  <data name="WorkspaceDescription" xml:space="preserve"><value>Choose a recent workspace or browse for a local project.</value></data>
+</root>

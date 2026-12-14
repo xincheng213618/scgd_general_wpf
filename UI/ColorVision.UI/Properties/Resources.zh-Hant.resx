@@ -195,46 +195,46 @@
     <value>搜尋設定</value>
   </data>
   <data name="SearchSettingsHint" xml:space="preserve">
-    <value>雙擊搜尋圖示可開啟此視窗。勾選的來源會參與 Ctrl+F 快速搜尋。</value>
+    <value>變更會在下次開啟搜尋時生效。</value>
   </data>
   <data name="SearchIndexedSourcesTitle" xml:space="preserve">
-    <value>索引來源</value>
+    <value>應用程式內搜尋</value>
   </data>
   <data name="SearchIndexedSourcesDescription" xml:space="preserve">
-    <value>這些來源會被收集到本機快速搜尋索引中。</value>
+    <value>選擇要在搜尋結果中顯示的內容。</value>
   </data>
   <data name="SearchMenuCommands" xml:space="preserve">
-    <value>選單命令</value>
+    <value>功能與設定</value>
   </data>
   <data name="SearchMenuCommandsDescription" xml:space="preserve">
-    <value>內建選單與插件提供的選單項目。</value>
+    <value>內建功能、外掛指令與設定項目</value>
   </data>
   <data name="SearchTemplates" xml:space="preserve">
-    <value>模板</value>
+    <value>模板與流程節點</value>
   </data>
   <data name="SearchTemplatesDescription" xml:space="preserve">
-    <value>由引擎搜尋提供器提供的模板項目。</value>
+    <value>依名稱開啟模板，或跳到流程中的節點</value>
   </data>
   <data name="SearchThirdPartyApps" xml:space="preserve">
-    <value>第三方應用</value>
+    <value>第三方工具</value>
   </data>
   <data name="SearchThirdPartyAppsDescription" xml:space="preserve">
-    <value>從第三方應用啟動器中發現的應用程式。</value>
+    <value>只顯示已安裝且已授權的工具</value>
   </data>
   <data name="SearchExternalActionsTitle" xml:space="preserve">
-    <value>外部搜尋動作</value>
+    <value>外部搜尋</value>
   </data>
   <data name="SearchExternalActionsDescription" xml:space="preserve">
-    <value>這些動作會根據目前關鍵字附加到結果清單末尾。</value>
+    <value>開啟外部搜尋結果時才會傳送關鍵字。</value>
   </data>
   <data name="SearchEverythingDescription" xml:space="preserve">
-    <value>使用目前關鍵字啟動 Everything。</value>
+    <value>指定有效的 Everything.exe 路徑後即可搜尋本機檔案。</value>
   </data>
   <data name="SearchBrowserDescription" xml:space="preserve">
-    <value>使用網頁搜尋引擎開啟目前關鍵字。</value>
+    <value>開啟網頁搜尋時，瀏覽器會將關鍵字傳送給所選的搜尋引擎。</value>
   </data>
   <data name="SearchBrowserEngine" xml:space="preserve">
-    <value>瀏覽器搜尋引擎</value>
+    <value>網頁搜尋引擎</value>
   </data>
   <data name="Delete" xml:space="preserve">
     <value>刪除</value>
@@ -398,13 +398,13 @@
     <value>搜索引擎</value>
   </data>
   <data name="EnableBrowserSearch" xml:space="preserve">
-    <value>啟用瀏覽器搜索</value>
+    <value>網頁搜尋</value>
   </data>
   <data name="EnableEverythingSearch" xml:space="preserve">
-    <value>啟用Everything搜索</value>
+    <value>Everything 檔案搜尋</value>
   </data>
   <data name="EverythingPath" xml:space="preserve">
-    <value>Everything路徑</value>
+    <value>選擇 Everything.exe</value>
   </data>
   <data name="ListEditor_ListCount" xml:space="preserve">
     <value>[列表: {0} 項]</value>

@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "界面语言的资源发现、系统语言回退、设置绑定和重启切换；语言下拉框不证明插件翻译完整，修改配置值不等于刷新窗口。"
 aliases: ["多语言", "界面语言", "语言切换", "语言下拉框", "系统语言", "语言资源", "翻译", "日语", "简体中文", "繁体中文", "英文", "LanguageManager", "LanguageConfig", "LanguagePropertiesEditor", "UICulture", "CurrentUICulture", "LanguageChange", "zh-Hans", "zh-Hant", "添加界面语言", "卫星资源"]
-code_paths: ["UI/ColorVision.UI/PropertyEditor/Editor/EnumPropertiesEditor.cs", "Engine/ST.Library.UI/Lang.cs", "Engine/FlowEngineLib/FlowEngineLocalization.cs", "Engine/ColorVision.Engine/EngineLocalization.cs", "Engine/ColorVision.Engine/Properties/Resources.en.resx", "Engine/ColorVision.Engine/Properties/Resources.zh-Hant.resx", "UI/ColorVision.UI/Languages", "UI/ColorVision.UI/Properties/Resources.resx", "UI/ColorVision.UI/Properties/Resources.en.resx", "UI/ColorVision.UI/Properties/Resources.zh-Hant.resx", "UI/ColorVision.UI/Properties/Resources.Designer.cs", "UI/ColorVision.UI/PropertyEditor/PropertyEditorHelper.cs", "UI/ColorVision.UI/Search/SearchSettingsWindow.xaml.cs", "UI/ColorVision.UI.Desktop/Settings/SettingWindow.xaml", "ColorVision/App.xaml.cs", "ColorVision/Copilot/Capabilities/CopilotApplicationControlSupport.cs", "ColorVision/Copilot/Capabilities/CopilotAgentCapabilityServices.cs"]
+code_paths: ["UI/ColorVision.UI/PropertyEditor/Editor/EnumPropertiesEditor.cs", "Engine/ST.Library.UI/Lang.cs", "Engine/FlowEngineLib/FlowEngineLocalization.cs", "Engine/ColorVision.Engine/EngineLocalization.cs", "Engine/ColorVision.Engine/Properties/Resources.en.resx", "Engine/ColorVision.Engine/Properties/Resources.zh-Hant.resx", "UI/ColorVision.UI/Languages", "UI/ColorVision.UI/Properties/Resources.resx", "UI/ColorVision.UI/Properties/Resources.en.resx", "UI/ColorVision.UI/Properties/Resources.zh-Hant.resx", "UI/ColorVision.UI/Properties/Resources.Designer.cs", "UI/ColorVision.UI/PropertyEditor/PropertyEditorHelper.cs", "UI/ColorVision.UI/Search/SearchSettingsWindow.xaml", "UI/ColorVision.UI/Search/SearchSettingsWindow.xaml.cs", "UI/ColorVision.UI.Desktop/Settings/SettingWindow.xaml", "ColorVision/App.xaml.cs", "ColorVision/Copilot/Capabilities/CopilotApplicationControlSupport.cs", "ColorVision/Copilot/Capabilities/CopilotAgentCapabilityServices.cs"]
 related: ["ui.framework", "ui.settings", "ui.configuration", "ui.property-grid", "platform.runtime", "copilot.tool-contracts", "governance.maintenance"]
 ---
 
@@ -67,7 +67,7 @@ LanguageChange 本身不要求 lang 先存在于下拉框，只直接构造 Cult
 当前没有 LanguageChanged 广播或统一窗口重建协议。不同显示路径在各自取值时读取资源：
 
 - `SettingWindow.xaml` 等 XAML 使用 `x:Static Properties.Resources.*`；其现有文本不是绑定到 LanguageConfig 的实时翻译表达式。
-- `SearchSettingsWindow` 在构造时调用 ApplyLocalization，直接给标题和控件 Content 赋字符串；此处没有订阅语言配置变更。
+- `SearchSettingsWindow` 在加载 XAML 时通过 `x:Static` 读取标题和控件文本，已打开的窗口不订阅语言变化。
 - `PropertyEditorHelper.CreateLabel` 在生成标签时写入 Text/ToolTip；字符串缓存按 ResourceManager、文化名和 key 分开，新文化下再次查询与已有 TextBlock 自动更新是两件事。
 - 强类型 `Resources.Designer.cs` 的 Culture 是该资源类独立的静态覆盖值；LanguageManager 不统一清空这些覆盖，也不重写硬编码字符串。
 

@@ -82,7 +82,7 @@ manager 的 `FilteredGuids` 是旧式跨目标过滤，`ScopedFilteredItems` 是
 
 懒 adapter 保持目标类按执行时构造：注册时只读取无参 `Execute()` 及方法/类的权限元数据，不为 `CanExecute` 创建实例。其 predicate 和执行前检查同一动作、角色要求及 `ResourceId`；允许后才构造，实际调用前再执行 `Demand`。实例若实现 `IMenuItem`，还需其自身 Command 的 `CanExecute` 允许；否则反射调用公共或非公共的无参 `Execute()`。构造失败、缺少方法或同步调用异常会记录警告。反射返回值被忽略，返回 Task 时既不等待，也不观察其后续异步失败，因此菜单点击或返回不能作为异步业务完成信号。实现 `IMenuItem` 的类型在普通发现路径仍优先走直接适配，不会因再加 `[MenuItem]` 自动变成懒加载。
 
-`MenuSearchProvider` 从 `GetAllMenuItemsFiltered` 再选取 `TargetName=MainWindow/Global`、自身 `Visibility=Visible`、Header/Command 非空的条目，排除 `OwnerGuid=Menu` 的顶层分组；它不是任意窗口菜单的统一入口，也没有重建菜单树来证明每个候选的父项实际可见。单项元数据读取失败记录警告并继续。结果通常保留原 ICommand，新增说明、别名和 `CategoryKey=Commands`；`MenuClose` 例外使用已有 `CloseDocumentCommand`，不再经依赖活动窗口的菜单适配器。菜单身份包含 TargetName/GuidId，已有 `IHotKey` 动作则按稳定 ActionId 关联当前键位，不通过显示名称猜测。
+`MenuSearchProvider` 从 `GetAllMenuItemsFiltered` 取主窗口和 Global 自身可见、Header 和 Command 非空的菜单。按 `GetEffectiveOwnerGuid` 排除顶层，跳过沿用 `MenuItemBase` 空执行逻辑和默认命令的分组。根据同作用域及共享父项生成可检索的菜单路径，缺失父项或循环时停止追溯。路径仅辅助定位，不保证父项实际可见。单项元数据读取失败记录警告并继续。结果保留原 ICommand，`MenuClose` 使用 `CloseDocumentCommand` 路由到原业务宿主。菜单身份包含 TargetName/GuidId，已有热键通过稳定 ActionId 关联当前键位。
 
 搜索界面对不可执行结果给出不可用状态，并在真正派发前检查 `CanExecute`；RoutedCommand 使用原业务宿主中的明确内容目标，不因独立搜索窗口变为活动窗口而改为保存搜索框或关闭搜索宿主。原内容隐藏或活动文档已切换时拒绝旧路由结果，关闭搜索后仍复核目标。候选刷新、焦点恢复、目标失效和同步异常边界归[产品搜索契约](./search.md)。搜索通道的检查与默认 `MenuItemBase` 命令的执行检查分别负责各自边界，均不改变任意 `RelayCommand` 或直接方法调用的行为。菜单重建也不主动更新一个已经显示的搜索结果快照。
 

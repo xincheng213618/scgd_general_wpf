@@ -511,7 +511,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 启用浏览器搜索 的本地化字符串。
+        ///   查找类似 网页搜索 的本地化字符串。
         /// </summary>
         public static string EnableBrowserSearch {
             get {
@@ -520,7 +520,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 启用Everything搜索 的本地化字符串。
+        ///   查找类似 Everything 文件搜索 的本地化字符串。
         /// </summary>
         public static string EnableEverythingSearch {
             get {
@@ -529,7 +529,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 Everything路径 的本地化字符串。
+        ///   查找类似 选择 Everything.exe 的本地化字符串。
         /// </summary>
         public static string EverythingPath {
             get {
@@ -1330,7 +1330,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 用网页搜索引擎打开当前关键字。 的本地化字符串。
+        ///   查找类似 打开网页搜索时，浏览器会将关键词发送给所选搜索引擎。 的本地化字符串。
         /// </summary>
         public static string SearchBrowserDescription {
             get {
@@ -1339,7 +1339,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 浏览器搜索引擎 的本地化字符串。
+        ///   查找类似 网页搜索引擎 的本地化字符串。
         /// </summary>
         public static string SearchBrowserEngine {
             get {
@@ -1357,7 +1357,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 使用当前关键字启动 Everything。 的本地化字符串。
+        ///   查找类似 指定 Everything.exe 的有效路径后即可搜索本机文件。 的本地化字符串。
         /// </summary>
         public static string SearchEverythingDescription {
             get {
@@ -1366,7 +1366,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 这些动作会根据当前关键字附加到结果列表末尾。 的本地化字符串。
+        ///   查找类似 打开外部搜索结果时才会传递关键词。 的本地化字符串。
         /// </summary>
         public static string SearchExternalActionsDescription {
             get {
@@ -1375,7 +1375,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 外部搜索动作 的本地化字符串。
+        ///   查找类似 外部搜索 的本地化字符串。
         /// </summary>
         public static string SearchExternalActionsTitle {
             get {
@@ -1384,7 +1384,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 这些来源会被收集到本地快捷搜索索引中。 的本地化字符串。
+        ///   查找类似 选择在应用搜索中显示的内容。 的本地化字符串。
         /// </summary>
         public static string SearchIndexedSourcesDescription {
             get {
@@ -1393,7 +1393,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 索引来源 的本地化字符串。
+        ///   查找类似 应用内搜索 的本地化字符串。
         /// </summary>
         public static string SearchIndexedSourcesTitle {
             get {
@@ -1402,7 +1402,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 菜单命令 的本地化字符串。
+        ///   查找类似 功能和设置 的本地化字符串。
         /// </summary>
         public static string SearchMenuCommands {
             get {
@@ -1411,7 +1411,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 内置菜单和插件提供的菜单项。 的本地化字符串。
+        ///   查找类似 内置功能、插件命令和设置项 的本地化字符串。
         /// </summary>
         public static string SearchMenuCommandsDescription {
             get {
@@ -1420,7 +1420,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 双击搜索图标可打开此窗口。勾选的来源会参与 Ctrl+F 快捷搜索。 的本地化字符串。
+        ///   查找类似 更改将在下次打开搜索时生效。 的本地化字符串。
         /// </summary>
         public static string SearchSettingsHint {
             get {
@@ -1438,7 +1438,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 模板 的本地化字符串。
+        ///   查找类似 模板和流程节点 的本地化字符串。
         /// </summary>
         public static string SearchTemplates {
             get {
@@ -1447,7 +1447,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 由引擎搜索提供器提供的模板项。 的本地化字符串。
+        ///   查找类似 按名称打开模板，或定位到流程中的节点 的本地化字符串。
         /// </summary>
         public static string SearchTemplatesDescription {
             get {
@@ -1456,7 +1456,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 第三方应用 的本地化字符串。
+        ///   查找类似 第三方工具 的本地化字符串。
         /// </summary>
         public static string SearchThirdPartyApps {
             get {
@@ -1465,7 +1465,7 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 从第三方应用启动器中发现的应用。 的本地化字符串。
+        ///   查找类似 只显示已安装且已授权的工具 的本地化字符串。
         /// </summary>
         public static string SearchThirdPartyAppsDescription {
             get {

@@ -4,20 +4,40 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
-  <data name="Title" xml:space="preserve"><value>Search application</value></data>
-  <data name="Placeholder" xml:space="preserve"><value>Search commands, settings and templates…</value></data>
+  <data name="Title" xml:space="preserve"><value>Search ColorVision</value></data>
+  <data name="Placeholder" xml:space="preserve"><value>Search commands, settings, templates or flow nodes</value></data>
+  <data name="PlaceholderCommands" xml:space="preserve"><value>Search commands or shortcuts</value></data>
+  <data name="PlaceholderSettings" xml:space="preserve"><value>Search settings by name or description</value></data>
+  <data name="PlaceholderTemplates" xml:space="preserve"><value>Search templates by name or type</value></data>
+  <data name="PlaceholderFlowNodes" xml:space="preserve"><value>Search flow nodes</value></data>
+  <data name="PlaceholderTools" xml:space="preserve"><value>Search installed tools</value></data>
+  <data name="PlaceholderExternal" xml:space="preserve"><value>Search in another app</value></data>
   <data name="Close" xml:space="preserve"><value>Close search</value></data>
   <data name="Clear" xml:space="preserve"><value>Clear search</value></data>
   <data name="Filter" xml:space="preserve"><value>Filter result types</value></data>
-  <data name="AllCategories" xml:space="preserve"><value>All types</value></data>
-  <data name="KeyboardHint" xml:space="preserve"><value>↑ ↓ Select    Enter Open    Esc Back</value></data>
+  <data name="AllCategories" xml:space="preserve"><value>All</value></data>
+  <data name="KeyboardHint" xml:space="preserve"><value>↑ ↓  Select       Enter  Open       Esc  Close</value></data>
   <data name="Settings" xml:space="preserve"><value>Search settings</value></data>
   <data name="NoResults" xml:space="preserve"><value>No matching results</value></data>
-  <data name="NoResultsHelp" xml:space="preserve"><value>Try a command name, a keyword from its description, or another result type.</value></data>
+  <data name="NoResultsHelp" xml:space="preserve"><value>Try fewer keywords or a different category.</value></data>
   <data name="Searching" xml:space="preserve"><value>Searching…</value></data>
-  <data name="RecentAndCommon" xml:space="preserve"><value>Recently used and commands</value></data>
+  <data name="Recent" xml:space="preserve"><value>Recent</value></data>
+  <data name="QuickAccess" xml:space="preserve"><value>Quick access</value></data>
+  <data name="Browse" xml:space="preserve"><value>Browse</value></data>
+  <data name="ExternalOnly" xml:space="preserve"><value>No local matches. Search externally instead.</value></data>
+  <data name="SelectExternal" xml:space="preserve"><value>Press ↓ to select an external search or keep typing.</value></data>
+  <data name="NodeHint" xml:space="preserve"><value>Locate this node in the flow editor without running the flow.</value></data>
+  <data name="WebHint" xml:space="preserve"><value>Open the browser and send these keywords to the selected search engine.</value></data>
+  <data name="EverythingHint" xml:space="preserve"><value>Find local files in Everything.</value></data>
+  <data name="FindNode" xml:space="preserve"><value>Enter a node name or device code</value></data>
+  <data name="FindNodeHint" xml:space="preserve"><value>Find nodes in indexed flows and jump to them in the editor.</value></data>
+  <data name="FindExternal" xml:space="preserve"><value>Enter keywords to search externally</value></data>
+  <data name="FindExternalHint" xml:space="preserve"><value>Enable Everything or web search in Search settings.</value></data>
+  <data name="NoEntries" xml:space="preserve"><value>No entries available</value></data>
+  <data name="CheckSources" xml:space="preserve"><value>Switch categories or check enabled sources in Search settings.</value></data>
+  <data name="Disabled" xml:space="preserve"><value>Unavailable</value></data>
   <data name="ResultCount" xml:space="preserve"><value>{0} results</value></data>
-  <data name="TruncatedCount" xml:space="preserve"><value>Showing the first {0}; narrow your search</value></data>
+  <data name="TruncatedCount" xml:space="preserve"><value>Showing {0} results. Add a keyword to narrow the search.</value></data>
   <data name="PartialFailure" xml:space="preserve"><value>Some sources are unavailable. Other results are shown.</value></data>
   <data name="SearchFailed" xml:space="preserve"><value>Search is unavailable. Change your query or try again later.</value></data>
   <data name="Unavailable" xml:space="preserve"><value>Unavailable in this context. Check the active document, permissions or feature state.</value></data>
@@ -28,7 +48,7 @@
   <data name="CategoryTemplates" xml:space="preserve"><value>Templates</value></data>
   <data name="CategoryFlowNodes" xml:space="preserve"><value>Flow nodes</value></data>
   <data name="CategoryTools" xml:space="preserve"><value>Tools</value></data>
-  <data name="CategoryExternal" xml:space="preserve"><value>External search</value></data>
+  <data name="CategoryExternal" xml:space="preserve"><value>External</value></data>
   <data name="DescriptionCommand" xml:space="preserve"><value>Open this command</value></data>
   <data name="DescriptionTemplate" xml:space="preserve"><value>Open template</value></data>
   <data name="DescriptionTool" xml:space="preserve"><value>Open external tool</value></data>

@@ -6,29 +6,6 @@ namespace ColorVision.UI.Search;
 
 internal sealed record SearchCategoryOption(string? Key, string Label);
 
-internal sealed class SearchPaletteEntry
-{
-    internal SearchPaletteEntry(SearchResultItem result, bool available)
-    {
-        Result = result;
-        IsAvailable = available;
-    }
-
-    internal SearchResultItem Result { get; }
-    public string Title => Result.Title;
-    public string Description => Result.Description;
-    public string Category => Result.Category;
-    public string ShortcutText => Result.ShortcutText;
-    public bool HasShortcut => !string.IsNullOrEmpty(ShortcutText);
-    public bool IsAvailable { get; }
-    public string Details => IsAvailable ? $"{Category} · {Description}" : SearchPaletteText.Get("Unavailable");
-    public string Glyph => Result.CategoryKey switch
-    {
-        "Settings" => "\uE713", "Templates" => "\uE8A5", "FlowNodes" => "\uE8F1",
-        "Tools" => "\uE90F", "External" => "\uE774", _ => "\uE756"
-    };
-}
-
 internal sealed class SearchPaletteViewModel : ViewModelBase
 {
     private static readonly ILog Log = LogManager.GetLogger(typeof(SearchPaletteViewModel));
@@ -60,8 +37,22 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
     public bool IsSearching { get; private set; }
     public bool IsEmpty => !IsSearching && Results.Count == 0;
     public bool HasSearch => SearchText.Length > 0;
+    public string Placeholder => Category.Key == null ? SearchPaletteText.Placeholder : SearchPaletteText.Get("Placeholder" + Category.Key);
     public bool HasStatus => !string.IsNullOrEmpty(Status);
-    public string Summary { get; private set; } = string.Empty;
+    public string EmptyTitle => SearchPaletteText.Get(string.IsNullOrWhiteSpace(SearchText) ? Category.Key switch
+    {
+        "FlowNodes" => "FindNode",
+        "External" => "FindExternal",
+        _ => "NoEntries"
+    } : "NoResults");
+    public string EmptyHint => SearchPaletteText.Get(string.IsNullOrWhiteSpace(SearchText) ? Category.Key switch
+    {
+        "FlowNodes" => "FindNodeHint",
+        "External" => "FindExternalHint",
+        _ => "CheckSources"
+    } : "NoResultsHelp");
+    public string SelectionHint => Selected?.Description ?? (Results.FirstOrDefault()?.Result.CategoryKey == "External"
+        ? SearchPaletteText.Get("SelectExternal") : string.Empty);
     public string Status { get; private set; } = string.Empty;
     internal Task PendingSearch { get; private set; } = Task.CompletedTask;
 
@@ -75,7 +66,7 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
             _searchText = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasSearch));
-            Refresh();
+            Refresh(immediate: string.IsNullOrWhiteSpace(value));
         }
     }
 
@@ -87,14 +78,21 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
             if (value == null || value == _category) return;
             _category = value;
             OnPropertyChanged();
-            Refresh();
+            OnPropertyChanged(nameof(Placeholder));
+            Refresh(immediate: true);
         }
     }
 
     public SearchPaletteEntry? Selected
     {
         get => _selected;
-        set { if (_selected != value) { _selected = value; OnPropertyChanged(); } }
+        set
+        {
+            if (_selected == value) return;
+            _selected = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SelectionHint));
+        }
     }
 
     internal void Open()
@@ -105,6 +103,7 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
         OnPropertyChanged(nameof(SearchText));
         OnPropertyChanged(nameof(HasSearch));
         OnPropertyChanged(nameof(Category));
+        OnPropertyChanged(nameof(Placeholder));
         Refresh(immediate: true);
     }
 
@@ -127,7 +126,6 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
         Selected = null;
         IsSearching = true;
         Status = string.Empty;
-        Summary = SearchPaletteText.Get("Searching");
         NotifyResults();
         var cancellation = new CancellationTokenSource();
         _pending = cancellation;
@@ -144,10 +142,12 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
             cancellation.Token.ThrowIfCancellationRequested();
             SearchQueryResult response = await _query(query, category, cancellation.Token);
             if (!IsOpen || version != _version || cancellation.IsCancellationRequested) return;
-            Results = response.Items.Select(item => new SearchPaletteEntry(item, _canExecute(item))).ToArray();
-            Selected = Results.FirstOrDefault(item => item.IsAvailable) ?? Results.FirstOrDefault();
-            Summary = string.IsNullOrWhiteSpace(query) ? SearchPaletteText.Get("RecentAndCommon")
-                : string.Format(CultureInfo.CurrentCulture, SearchPaletteText.Get(response.IsTruncated ? "TruncatedCount" : "ResultCount"), Results.Count);
+            Results = string.IsNullOrWhiteSpace(query) && category == null
+                ? SearchHome.CreateEntries(response, _canExecute)
+                : CreateResults(response, category);
+            // A local miss must not send the query to the web on Enter.
+            var selectable = Results.Where(entry => category == "External" || entry.Result.CategoryKey != "External");
+            Selected = selectable.FirstOrDefault(entry => entry.IsAvailable) ?? selectable.FirstOrDefault();
             Status = response.FailedSources.Count > 0 ? SearchPaletteText.Get("PartialFailure") : string.Empty;
             _ready = true;
         }
@@ -159,7 +159,6 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
             Results = [];
             Selected = null;
             Status = SearchPaletteText.Get("SearchFailed");
-            Summary = string.Empty;
         }
         finally
         {
@@ -171,6 +170,16 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
             if (ReferenceEquals(_pending, cancellation)) _pending = null;
             cancellation.Dispose();
         }
+    }
+
+    private SearchPaletteEntry[] CreateResults(SearchQueryResult response, string? category)
+    {
+        int localCount = response.Items.Count(item => item.CategoryKey != "External");
+        string summary = string.Format(CultureInfo.CurrentCulture,
+            SearchPaletteText.Get(response.IsTruncated ? "TruncatedCount" : "ResultCount"), localCount);
+        string external = SearchPaletteText.Get(localCount == 0 && category == null ? "ExternalOnly" : "CategoryExternal");
+        return response.Items.Select((item, index) => new SearchPaletteEntry(item, _canExecute(item),
+            index == localCount ? external : index == 0 ? summary : null)).ToArray();
     }
 
     internal bool TryGetSelection(out SearchPaletteEntry? selected)
@@ -206,7 +215,9 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
         OnPropertyChanged(nameof(Results));
         OnPropertyChanged(nameof(IsSearching));
         OnPropertyChanged(nameof(IsEmpty));
-        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(SelectionHint));
+        OnPropertyChanged(nameof(EmptyTitle));
+        OnPropertyChanged(nameof(EmptyHint));
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(HasStatus));
     }

@@ -113,7 +113,11 @@ public class SearchManager
         var (itemsWithOverflow, hasQuotaOverflow) = SearchQuery.Rank(staticItems, dynamicItems, query,
             limit + 1, category, _recentIds, ProviderLimit, trackQuotaOverflow: !truncated);
         truncated |= itemsWithOverflow.Count > limit || hasQuotaOverflow;
-        return new(itemsWithOverflow.Take(limit).ToArray(), failures, truncated);
+        var results = itemsWithOverflow.Take(limit).ToArray();
+        return new(results, failures, truncated)
+        {
+            RecentCount = query.Length == 0 ? results.TakeWhile(item => _recentIds.Contains(item.StableId, StringComparer.OrdinalIgnoreCase)).Count() : 0
+        };
     }
 
     /// <summary>Legacy synchronous providers only. New UI callers should use QueryAsync.</summary>

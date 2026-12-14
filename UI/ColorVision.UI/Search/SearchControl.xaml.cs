@@ -56,6 +56,7 @@ public partial class SearchControl : UserControl
         _isCommandContextCurrent = isCommandContextCurrent;
         _isComposing = false;
         _compositionVersion++;
+        SearchPlaceholder.ClearValue(VisibilityProperty);
         _refreshCatalog();
         _model.Open();
         FocusSearchBox();
@@ -87,6 +88,8 @@ public partial class SearchControl : UserControl
     {
         _compositionVersion++;
         _isComposing = true;
+        // Pre-edit text can be visible before an IME commits anything to TextBox.Text.
+        SearchPlaceholder.Visibility = Visibility.Collapsed;
     }
     private void CompositionCompleted(object sender, TextCompositionEventArgs e)
     {
@@ -94,23 +97,29 @@ public partial class SearchControl : UserControl
         int version = _compositionVersion;
         Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {
-            if (version == _compositionVersion) _isComposing = false;
+            if (version != _compositionVersion) return;
+            _isComposing = false;
+            SearchPlaceholder.ClearValue(VisibilityProperty);
         }));
     }
 
     private void Palette_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (_isComposing || e.Key == Key.ImeProcessed) return;
-        if (CategoryFilter.IsDropDownOpen) return;
         if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
             e.Handled = true;
             if (!e.IsRepeat) Close();
             return;
         }
-        // Let the type selector and footer buttons keep their native keyboard interactions.
-        if (!Searchbox.IsKeyboardFocusWithin && !ListViewSearch.IsKeyboardFocusWithin) return;
         if (Keyboard.Modifiers != ModifierKeys.None) return;
+        if (CategoryFilter.IsKeyboardFocusWithin && e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            FocusSearchBox();
+            return;
+        }
+        if (!Searchbox.IsKeyboardFocusWithin && !ListViewSearch.IsKeyboardFocusWithin) return;
         switch (e.Key)
         {
             case Key.Down:
@@ -206,6 +215,12 @@ public partial class SearchControl : UserControl
     }
 
     private void Clear_Click(object sender, RoutedEventArgs e) { _model.SearchText = string.Empty; FocusSearchBox(); }
+
+    private void Category_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(CategoryFilter, e.OriginalSource as DependencyObject) is ListBoxItem)
+            FocusSearchBox();
+    }
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {

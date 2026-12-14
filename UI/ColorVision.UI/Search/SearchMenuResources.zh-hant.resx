@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Flow" xml:space="preserve"><value>流程範本管理</value></data>
+  <data name="FlowDescription" xml:space="preserve"><value>新增流程，或選擇現有範本進入流程設計器。</value></data>
+  <data name="Devices" xml:space="preserve"><value>裝置設定</value></data>
+  <data name="DevicesDescription" xml:space="preserve"><value>檢視裝置清單，設定裝置參數與服務。</value></data>
+  <data name="Poi" xml:space="preserve"><value>POI 關注點範本</value></data>
+  <data name="PoiDescription" xml:space="preserve"><value>選擇或新增範本，編輯測量點的位置與參數。</value></data>
+  <data name="Settings" xml:space="preserve"><value>應用程式設定</value></data>
+  <data name="SettingsDescription" xml:space="preserve"><value>調整介面佈景主題、語言與快速鍵。</value></data>
+  <data name="Log" xml:space="preserve"><value>檢視應用程式記錄</value></data>
+  <data name="LogDescription" xml:space="preserve"><value>在獨立視窗中檢視與篩選記錄。</value></data>
+  <data name="LogPanel" xml:space="preserve"><value>記錄面板</value></data>
+  <data name="LogPanelDescription" xml:space="preserve"><value>在主視窗中顯示記錄面板。</value></data>
+  <data name="DevicePanel" xml:space="preserve"><value>裝置控制</value></data>
+  <data name="DevicePanelDescription" xml:space="preserve"><value>在主視窗中顯示裝置控制面板。</value></data>
+  <data name="Plugins" xml:space="preserve"><value>外掛程式商店</value></data>
+  <data name="PluginsDescription" xml:space="preserve"><value>瀏覽可用的外掛程式，管理已安裝的外掛程式。</value></data>
+  <data name="Workspace" xml:space="preserve"><value>開啟專案或解決方案</value></data>
+  <data name="WorkspaceDescription" xml:space="preserve"><value>選擇最近使用的工作區，或瀏覽本機專案。</value></data>
+</root>

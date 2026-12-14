@@ -11,6 +11,8 @@ namespace ColorVision.UI
         public string? Header { get; set; }
         public object? Icon { get; set; }
         public ICommand? Command { get; set; }
+        /// <summary>Short, localized location of the action, such as its parent menu or settings page.</summary>
+        public string? Context { get; set; }
         public string? Description { get; set; }
         public string? CategoryKey { get; set; }
         public string? Category { get; set; }

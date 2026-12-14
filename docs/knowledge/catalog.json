@@ -10555,6 +10555,7 @@
         "UI/ColorVision.UI/Properties/Resources.zh-Hant.resx",
         "UI/ColorVision.UI/Properties/Resources.Designer.cs",
         "UI/ColorVision.UI/PropertyEditor/PropertyEditorHelper.cs",
+        "UI/ColorVision.UI/Search/SearchSettingsWindow.xaml",
         "UI/ColorVision.UI/Search/SearchSettingsWindow.xaml.cs",
         "UI/ColorVision.UI.Desktop/Settings/SettingWindow.xaml",
         "ColorVision/App.xaml.cs",

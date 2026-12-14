@@ -20,9 +20,12 @@ public sealed class SettingSearchProvider : ISearchProvider
                 Type = SearchType.Menu,
                 CategoryKey = "Settings",
                 Header = entry.Title,
+                Context = entry.Metadata.Type == ConfigSettingType.Property
+                    ? string.Join(" › ", new[] { entry.GroupDisplayName, entry.SectionDisplayName }.Distinct())
+                    : entry.GroupDisplayName,
                 Description = string.IsNullOrWhiteSpace(entry.Description)
                     ? $"{entry.GroupDisplayName} / {entry.SectionDisplayName}"
-                    : $"{entry.Description} · {entry.GroupDisplayName}",
+                    : entry.Description,
                 Aliases = new[] { entry.SearchText, entry.GroupDisplayName, entry.SectionDisplayName },
                 Command = new RelayCommand(_ => navigate(entry.Id))
             }).ToArray();

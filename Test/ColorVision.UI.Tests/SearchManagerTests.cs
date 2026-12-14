@@ -171,6 +171,58 @@ public sealed class SearchManagerTests
     }
 
     [Fact]
+    public async Task HomeRanksBeforeProviderLimitAndSeparatesAvailableRecentActionsFromShortcuts()
+    {
+        var provider = new StaticProvider { Items = Enumerable.Range(0, 25).Select(i => Entry("command" + i)).ToList() };
+        provider.Items.Add(new SearchMeta { Header = "Flow", GuidId = "menu:MainWindow:MenuTemplateFlow", Command = new RelayCommand(_ => { }) });
+        provider.Items.Add(new SearchMeta { Header = "Settings", GuidId = "menu:Global:MenuOptions", Command = new RelayCommand(_ => { }) });
+        SearchManager manager = Create([provider]);
+        var first = SearchHome.CreateEntries(await manager.QueryAsync("", CancellationToken.None), _ => true);
+        Assert.Equal(["Flow", "Settings"], first.Select(row => row.Title));
+        Assert.Equal(SearchPaletteText.Get("QuickAccess"), first[0].Section);
+        Assert.Null(first[1].Section);
+
+        manager.RecordUsed(first[1].Result.StableId);
+        manager.RecordUsed("Menu:command0");
+        var recent = SearchHome.CreateEntries(await manager.QueryAsync("", CancellationToken.None), item => item.Title != "command0");
+        Assert.Equal(["Settings", "Flow"], recent.Select(row => row.Title));
+        Assert.Equal(SearchPaletteText.Get("Recent"), recent[0].Section);
+        Assert.Equal(SearchPaletteText.Get("QuickAccess"), recent[1].Section);
+    }
+
+    [Fact]
+    public async Task LocalMissRequiresExplicitExternalSelectionAndChangingScopeInvalidatesIt()
+    {
+        await WpfTestHost.Invoke(async () =>
+        {
+            int calls = 0;
+            var external = new SearchResultItem(new SearchMeta { Header = "Browser", Type = SearchType.Link,
+                GuidId = "external:browser", Command = new RelayCommand(_ => calls++) }, "External");
+            var control = new SearchControl((query, category, _) => Task.FromResult(new SearchQueryResult(
+                query.Length > 0 && category is null or "External" ? [external] : [], [], false)));
+            control.Open(null);
+            var model = control.Model;
+            model.SearchText = "missing";
+            await model.PendingSearch;
+            Assert.Single(model.Results);
+            Assert.Null(model.Selected);
+            Assert.False(control.SubmitSelection());
+            model.MoveSelection(1);
+            Assert.True(model.TryGetSelection(out _));
+            model.Category = model.Categories.Single(c => c.Key == "Templates");
+            Assert.False(control.SubmitSelection());
+            await model.PendingSearch;
+            Assert.True(model.IsEmpty);
+            model.Category = model.Categories.Single(c => c.Key == "External");
+            await model.PendingSearch;
+            Assert.Same(external, model.Selected?.Result);
+            Assert.True(control.SubmitSelection());
+            Assert.False(control.SubmitSelection());
+            Assert.Equal(1, calls);
+        });
+    }
+
+    [Fact]
     public async Task BrowserLauncherCapturesItsQueryAndRechecksCurrentConfigurationWithoutLaunching()
     {
         SearchConfig config = Config();

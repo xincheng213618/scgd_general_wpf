@@ -195,46 +195,46 @@
     <value>Search Settings</value>
   </data>
   <data name="SearchSettingsHint" xml:space="preserve">
-    <value>Double-click the search icon to open this window. Checked sources participate in Ctrl+F quick search.</value>
+    <value>Changes apply the next time you open search.</value>
   </data>
   <data name="SearchIndexedSourcesTitle" xml:space="preserve">
-    <value>Indexed Sources</value>
+    <value>In-app search</value>
   </data>
   <data name="SearchIndexedSourcesDescription" xml:space="preserve">
-    <value>These sources are collected into the local quick-search index.</value>
+    <value>Choose what appears in search results.</value>
   </data>
   <data name="SearchMenuCommands" xml:space="preserve">
-    <value>Menu Commands</value>
+    <value>Commands and settings</value>
   </data>
   <data name="SearchMenuCommandsDescription" xml:space="preserve">
-    <value>Built-in menus and plugin menu entries.</value>
+    <value>Built-in commands, plugin actions and settings</value>
   </data>
   <data name="SearchTemplates" xml:space="preserve">
-    <value>Templates</value>
+    <value>Templates and flow nodes</value>
   </data>
   <data name="SearchTemplatesDescription" xml:space="preserve">
-    <value>Template items provided by the engine search provider.</value>
+    <value>Open a template by name or jump to a node in a flow.</value>
   </data>
   <data name="SearchThirdPartyApps" xml:space="preserve">
-    <value>Third-Party Apps</value>
+    <value>Third-party tools</value>
   </data>
   <data name="SearchThirdPartyAppsDescription" xml:space="preserve">
-    <value>Apps discovered from the third-party app launcher.</value>
+    <value>Only installed and authorized tools appear.</value>
   </data>
   <data name="SearchExternalActionsTitle" xml:space="preserve">
-    <value>External Search Actions</value>
+    <value>External search</value>
   </data>
   <data name="SearchExternalActionsDescription" xml:space="preserve">
-    <value>These actions are appended to the result list for the current keyword.</value>
+    <value>Search terms are shared only when you open an external result.</value>
   </data>
   <data name="SearchEverythingDescription" xml:space="preserve">
-    <value>Launch Everything with the current keyword.</value>
+    <value>Enter a valid path to Everything.exe to search local files.</value>
   </data>
   <data name="SearchBrowserDescription" xml:space="preserve">
-    <value>Open the current keyword in a web search engine.</value>
+    <value>Opening a web search sends your query to the selected search engine.</value>
   </data>
   <data name="SearchBrowserEngine" xml:space="preserve">
-    <value>Browser Search Engine</value>
+    <value>Web search engine</value>
   </data>
   <data name="Delete" xml:space="preserve">
     <value>Delete</value>
@@ -355,13 +355,13 @@
     <value>Search Engine</value>
   </data>
   <data name="EnableBrowserSearch" xml:space="preserve">
-    <value>Enable Browser Search</value>
+    <value>Web search</value>
   </data>
   <data name="EnableEverythingSearch" xml:space="preserve">
-    <value>Enable Everything Search</value>
+    <value>Everything file search</value>
   </data>
   <data name="EverythingPath" xml:space="preserve">
-    <value>Everything Path</value>
+    <value>Choose Everything.exe</value>
   </data>
   <data name="PropEditor_SearchPlaceholder" xml:space="preserve">
     <value>Search properties… (Ctrl+F)</value>

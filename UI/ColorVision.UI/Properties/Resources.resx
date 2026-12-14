@@ -234,46 +234,46 @@
     <value>搜索设置</value>
   </data>
   <data name="SearchSettingsHint" xml:space="preserve">
-    <value>双击搜索图标可打开此窗口。勾选的来源会参与 Ctrl+F 快捷搜索。</value>
+    <value>更改将在下次打开搜索时生效。</value>
   </data>
   <data name="SearchIndexedSourcesTitle" xml:space="preserve">
-    <value>索引来源</value>
+    <value>应用内搜索</value>
   </data>
   <data name="SearchIndexedSourcesDescription" xml:space="preserve">
-    <value>这些来源会被收集到本地快捷搜索索引中。</value>
+    <value>选择在应用搜索中显示的内容。</value>
   </data>
   <data name="SearchMenuCommands" xml:space="preserve">
-    <value>菜单命令</value>
+    <value>功能和设置</value>
   </data>
   <data name="SearchMenuCommandsDescription" xml:space="preserve">
-    <value>内置菜单和插件提供的菜单项。</value>
+    <value>内置功能、插件命令和设置项</value>
   </data>
   <data name="SearchTemplates" xml:space="preserve">
-    <value>模板</value>
+    <value>模板和流程节点</value>
   </data>
   <data name="SearchTemplatesDescription" xml:space="preserve">
-    <value>由引擎搜索提供器提供的模板项。</value>
+    <value>按名称打开模板，或定位到流程中的节点</value>
   </data>
   <data name="SearchThirdPartyApps" xml:space="preserve">
-    <value>第三方应用</value>
+    <value>第三方工具</value>
   </data>
   <data name="SearchThirdPartyAppsDescription" xml:space="preserve">
-    <value>从第三方应用启动器中发现的应用。</value>
+    <value>只显示已安装且已授权的工具</value>
   </data>
   <data name="SearchExternalActionsTitle" xml:space="preserve">
-    <value>外部搜索动作</value>
+    <value>外部搜索</value>
   </data>
   <data name="SearchExternalActionsDescription" xml:space="preserve">
-    <value>这些动作会根据当前关键字附加到结果列表末尾。</value>
+    <value>打开外部搜索结果时才会传递关键词。</value>
   </data>
   <data name="SearchEverythingDescription" xml:space="preserve">
-    <value>使用当前关键字启动 Everything。</value>
+    <value>指定 Everything.exe 的有效路径后即可搜索本机文件。</value>
   </data>
   <data name="SearchBrowserDescription" xml:space="preserve">
-    <value>用网页搜索引擎打开当前关键字。</value>
+    <value>打开网页搜索时，浏览器会将关键词发送给所选搜索引擎。</value>
   </data>
   <data name="SearchBrowserEngine" xml:space="preserve">
-    <value>浏览器搜索引擎</value>
+    <value>网页搜索引擎</value>
   </data>
   <data name="Delete" xml:space="preserve">
     <value>删除</value>
@@ -394,13 +394,13 @@
     <value>搜索引擎</value>
   </data>
   <data name="EnableBrowserSearch" xml:space="preserve">
-    <value>启用浏览器搜索</value>
+    <value>网页搜索</value>
   </data>
   <data name="EnableEverythingSearch" xml:space="preserve">
-    <value>启用Everything搜索</value>
+    <value>Everything 文件搜索</value>
   </data>
   <data name="EverythingPath" xml:space="preserve">
-    <value>Everything路径</value>
+    <value>选择 Everything.exe</value>
   </data>
   <data name="PropEditor_SearchPlaceholder" xml:space="preserve">
     <value>搜索属性…（Ctrl+F）</value>

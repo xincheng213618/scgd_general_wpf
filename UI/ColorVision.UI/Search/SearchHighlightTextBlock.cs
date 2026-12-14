@@ -38,10 +38,10 @@ public sealed class SearchHighlightTextBlock : TextBlock
         {
             for (int offset = 0; offset < text.Length;)
             {
-                int index = text.IndexOf(word, offset, StringComparison.OrdinalIgnoreCase);
-                if (index < 0) break;
-                Array.Fill(matches, true, index, word.Length);
-                offset = index + word.Length;
+                int match = SearchQuery.IndexOfName(text.AsSpan(offset), word, out int length);
+                if (match < 0) break;
+                Array.Fill(matches, true, offset + match, length);
+                offset += match + length;
             }
         }
         int start = 0;

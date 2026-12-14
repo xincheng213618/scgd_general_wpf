@@ -4,20 +4,40 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
-  <data name="Title" xml:space="preserve"><value>搜索应用</value></data>
-  <data name="Placeholder" xml:space="preserve"><value>搜索功能、设置和模板…</value></data>
+  <data name="Title" xml:space="preserve"><value>应用搜索</value></data>
+  <data name="Placeholder" xml:space="preserve"><value>搜索功能、设置、模板或流程节点</value></data>
+  <data name="PlaceholderCommands" xml:space="preserve"><value>搜索功能名称或快捷键</value></data>
+  <data name="PlaceholderSettings" xml:space="preserve"><value>搜索设置名称或说明</value></data>
+  <data name="PlaceholderTemplates" xml:space="preserve"><value>搜索模板名称或类型</value></data>
+  <data name="PlaceholderFlowNodes" xml:space="preserve"><value>搜索流程节点</value></data>
+  <data name="PlaceholderTools" xml:space="preserve"><value>搜索已安装的工具</value></data>
+  <data name="PlaceholderExternal" xml:space="preserve"><value>使用外部应用搜索</value></data>
   <data name="Close" xml:space="preserve"><value>关闭搜索</value></data>
   <data name="Clear" xml:space="preserve"><value>清空搜索</value></data>
   <data name="Filter" xml:space="preserve"><value>筛选搜索类型</value></data>
-  <data name="AllCategories" xml:space="preserve"><value>全部类型</value></data>
-  <data name="KeyboardHint" xml:space="preserve"><value>↑ ↓ 选择    Enter 打开    Esc 返回</value></data>
+  <data name="AllCategories" xml:space="preserve"><value>全部</value></data>
+  <data name="KeyboardHint" xml:space="preserve"><value>↑ ↓  选择         Enter  打开         Esc  关闭</value></data>
   <data name="Settings" xml:space="preserve"><value>搜索设置</value></data>
   <data name="NoResults" xml:space="preserve"><value>没有匹配的结果</value></data>
-  <data name="NoResultsHelp" xml:space="preserve"><value>试试功能名称、说明中的关键词，或切换搜索类型。</value></data>
+  <data name="NoResultsHelp" xml:space="preserve"><value>试试更短的关键词，或切换到其他分类。</value></data>
   <data name="Searching" xml:space="preserve"><value>正在搜索…</value></data>
-  <data name="RecentAndCommon" xml:space="preserve"><value>最近使用与功能入口</value></data>
-  <data name="ResultCount" xml:space="preserve"><value>找到 {0} 项</value></data>
-  <data name="TruncatedCount" xml:space="preserve"><value>显示前 {0} 项，请缩小范围</value></data>
+  <data name="Recent" xml:space="preserve"><value>最近使用</value></data>
+  <data name="QuickAccess" xml:space="preserve"><value>常用入口</value></data>
+  <data name="Browse" xml:space="preserve"><value>浏览</value></data>
+  <data name="ExternalOnly" xml:space="preserve"><value>未找到本地结果，可选择外部搜索</value></data>
+  <data name="SelectExternal" xml:space="preserve"><value>按 ↓ 选择外部搜索，或继续输入。</value></data>
+  <data name="NodeHint" xml:space="preserve"><value>在流程编辑器中定位此节点，不运行流程。</value></data>
+  <data name="WebHint" xml:space="preserve"><value>打开浏览器，将关键词发送给所选搜索引擎。</value></data>
+  <data name="EverythingHint" xml:space="preserve"><value>在 Everything 中查找本机文件。</value></data>
+  <data name="FindNode" xml:space="preserve"><value>输入节点名称或设备代码</value></data>
+  <data name="FindNodeHint" xml:space="preserve"><value>从已索引的流程中查找节点，打开后直接定位。</value></data>
+  <data name="FindExternal" xml:space="preserve"><value>输入要搜索的关键词</value></data>
+  <data name="FindExternalHint" xml:space="preserve"><value>可在搜索设置中启用 Everything 或浏览器搜索。</value></data>
+  <data name="NoEntries" xml:space="preserve"><value>暂无可用入口</value></data>
+  <data name="CheckSources" xml:space="preserve"><value>切换分类，或在搜索设置中检查已启用的来源。</value></data>
+  <data name="Disabled" xml:space="preserve"><value>不可用</value></data>
+  <data name="ResultCount" xml:space="preserve"><value>{0} 项结果</value></data>
+  <data name="TruncatedCount" xml:space="preserve"><value>已显示 {0} 项，输入更多关键词可缩小范围</value></data>
   <data name="PartialFailure" xml:space="preserve"><value>部分搜索来源暂不可用，已显示其余结果。</value></data>
   <data name="SearchFailed" xml:space="preserve"><value>搜索暂时不可用，请重新输入或稍后重试。</value></data>
   <data name="Unavailable" xml:space="preserve"><value>当前不可用，请检查活动文档、权限或功能状态。</value></data>

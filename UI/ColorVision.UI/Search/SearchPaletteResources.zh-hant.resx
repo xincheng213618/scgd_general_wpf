@@ -4,34 +4,54 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
-  <data name="Title" xml:space="preserve"><value>搜索應用</value></data>
-  <data name="Placeholder" xml:space="preserve"><value>搜索功能、設置和模板…</value></data>
-  <data name="Close" xml:space="preserve"><value>關閉搜索</value></data>
-  <data name="Clear" xml:space="preserve"><value>清空搜索</value></data>
-  <data name="Filter" xml:space="preserve"><value>篩選搜索類型</value></data>
-  <data name="AllCategories" xml:space="preserve"><value>全部類型</value></data>
-  <data name="KeyboardHint" xml:space="preserve"><value>↑ ↓ 選擇    Enter 打開    Esc 返回</value></data>
-  <data name="Settings" xml:space="preserve"><value>搜索設置</value></data>
+  <data name="Title" xml:space="preserve"><value>應用程式搜尋</value></data>
+  <data name="Placeholder" xml:space="preserve"><value>搜尋功能、設定、範本或流程節點</value></data>
+  <data name="PlaceholderCommands" xml:space="preserve"><value>搜尋功能名稱或快速鍵</value></data>
+  <data name="PlaceholderSettings" xml:space="preserve"><value>搜尋設定名稱或說明</value></data>
+  <data name="PlaceholderTemplates" xml:space="preserve"><value>搜尋範本名稱或類型</value></data>
+  <data name="PlaceholderFlowNodes" xml:space="preserve"><value>搜尋流程節點</value></data>
+  <data name="PlaceholderTools" xml:space="preserve"><value>搜尋已安裝的工具</value></data>
+  <data name="PlaceholderExternal" xml:space="preserve"><value>使用外部應用程式搜尋</value></data>
+  <data name="Close" xml:space="preserve"><value>關閉搜尋</value></data>
+  <data name="Clear" xml:space="preserve"><value>清空搜尋</value></data>
+  <data name="Filter" xml:space="preserve"><value>篩選搜尋類型</value></data>
+  <data name="AllCategories" xml:space="preserve"><value>全部</value></data>
+  <data name="KeyboardHint" xml:space="preserve"><value>↑ ↓  選擇         Enter  開啟         Esc  關閉</value></data>
+  <data name="Settings" xml:space="preserve"><value>搜尋設定</value></data>
   <data name="NoResults" xml:space="preserve"><value>沒有匹配的結果</value></data>
-  <data name="NoResultsHelp" xml:space="preserve"><value>試試功能名稱、說明中的關鍵詞，或切換搜索類型。</value></data>
-  <data name="Searching" xml:space="preserve"><value>正在搜索…</value></data>
-  <data name="RecentAndCommon" xml:space="preserve"><value>最近使用與功能入口</value></data>
-  <data name="ResultCount" xml:space="preserve"><value>找到 {0} 項</value></data>
-  <data name="TruncatedCount" xml:space="preserve"><value>顯示前 {0} 項，請縮小範圍</value></data>
-  <data name="PartialFailure" xml:space="preserve"><value>部分搜索來源暫不可用，已顯示其餘結果。</value></data>
-  <data name="SearchFailed" xml:space="preserve"><value>搜索暫時不可用，請重新輸入或稍後重試。</value></data>
-  <data name="Unavailable" xml:space="preserve"><value>當前不可用，請檢查活動文檔、權限或功能狀態。</value></data>
-  <data name="TargetUnavailable" xml:space="preserve"><value>原來的操作目標已關閉或改變，請返回文檔後重新搜索。</value></data>
-  <data name="ExecutionFailed" xml:space="preserve"><value>無法打開此結果：{0}</value></data>
+  <data name="NoResultsHelp" xml:space="preserve"><value>請試用較短的關鍵字，或切換到其他分類。</value></data>
+  <data name="Searching" xml:space="preserve"><value>正在搜尋…</value></data>
+  <data name="Recent" xml:space="preserve"><value>最近使用</value></data>
+  <data name="QuickAccess" xml:space="preserve"><value>常用入口</value></data>
+  <data name="Browse" xml:space="preserve"><value>瀏覽</value></data>
+  <data name="ExternalOnly" xml:space="preserve"><value>找不到本機結果，可選擇外部搜尋</value></data>
+  <data name="SelectExternal" xml:space="preserve"><value>按 ↓ 選擇外部搜尋，或繼續輸入。</value></data>
+  <data name="NodeHint" xml:space="preserve"><value>在流程編輯器中定位此節點，不執行流程。</value></data>
+  <data name="WebHint" xml:space="preserve"><value>開啟瀏覽器，將關鍵字傳送至所選搜尋引擎。</value></data>
+  <data name="EverythingHint" xml:space="preserve"><value>在 Everything 中尋找本機檔案。</value></data>
+  <data name="FindNode" xml:space="preserve"><value>輸入節點名稱或裝置代碼</value></data>
+  <data name="FindNodeHint" xml:space="preserve"><value>從已建立索引的流程尋找節點，開啟後直接定位。</value></data>
+  <data name="FindExternal" xml:space="preserve"><value>輸入要搜尋的關鍵字</value></data>
+  <data name="FindExternalHint" xml:space="preserve"><value>可在搜尋設定中啟用 Everything 或瀏覽器搜尋。</value></data>
+  <data name="NoEntries" xml:space="preserve"><value>暫無可用入口</value></data>
+  <data name="CheckSources" xml:space="preserve"><value>請切換分類，或在搜尋設定中檢查已啟用的來源。</value></data>
+  <data name="Disabled" xml:space="preserve"><value>無法使用</value></data>
+  <data name="ResultCount" xml:space="preserve"><value>{0} 項結果</value></data>
+  <data name="TruncatedCount" xml:space="preserve"><value>已顯示 {0} 項，輸入更多關鍵字可縮小範圍</value></data>
+  <data name="PartialFailure" xml:space="preserve"><value>部分搜尋來源暫不可用，已顯示其餘結果。</value></data>
+  <data name="SearchFailed" xml:space="preserve"><value>搜尋暫時不可用，請重新輸入或稍後重試。</value></data>
+  <data name="Unavailable" xml:space="preserve"><value>當前不可用，請檢查使用中的文件、權限或功能狀態。</value></data>
+  <data name="TargetUnavailable" xml:space="preserve"><value>原來的操作目標已關閉或改變，請返回文件後重新搜尋。</value></data>
+  <data name="ExecutionFailed" xml:space="preserve"><value>無法開啟此結果：{0}</value></data>
   <data name="CategoryCommands" xml:space="preserve"><value>功能</value></data>
-  <data name="CategorySettings" xml:space="preserve"><value>設置</value></data>
-  <data name="CategoryTemplates" xml:space="preserve"><value>模板</value></data>
+  <data name="CategorySettings" xml:space="preserve"><value>設定</value></data>
+  <data name="CategoryTemplates" xml:space="preserve"><value>範本</value></data>
   <data name="CategoryFlowNodes" xml:space="preserve"><value>流程節點</value></data>
   <data name="CategoryTools" xml:space="preserve"><value>工具</value></data>
-  <data name="CategoryExternal" xml:space="preserve"><value>外部搜索</value></data>
-  <data name="DescriptionCommand" xml:space="preserve"><value>打開此功能入口</value></data>
-  <data name="DescriptionTemplate" xml:space="preserve"><value>打開模板</value></data>
-  <data name="DescriptionTool" xml:space="preserve"><value>打開外部工具</value></data>
-  <data name="DescriptionExternalSearch" xml:space="preserve"><value>選中後使用外部應用搜索，可能聯網</value></data>
-  <data name="SearchWithFormat" xml:space="preserve"><value>使用 {0} 搜索</value></data>
+  <data name="CategoryExternal" xml:space="preserve"><value>外部搜尋</value></data>
+  <data name="DescriptionCommand" xml:space="preserve"><value>開啟此功能入口</value></data>
+  <data name="DescriptionTemplate" xml:space="preserve"><value>開啟範本</value></data>
+  <data name="DescriptionTool" xml:space="preserve"><value>開啟外部工具</value></data>
+  <data name="DescriptionExternalSearch" xml:space="preserve"><value>選中後使用外部應用搜尋，可能聯網</value></data>
+  <data name="SearchWithFormat" xml:space="preserve"><value>使用 {0} 搜尋</value></data>
 </root>
