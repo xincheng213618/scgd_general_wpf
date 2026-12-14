@@ -4,9 +4,6 @@ using System.Collections.Generic;
 
 namespace Conoscope.Core
 {
-    // Always describes the polar source pixels, independently of the current preview projection.
-    internal readonly record struct ConoscopeSourceGeometry(string ModelName, System.Windows.Point Center, double MaxAngle, double PixelsPerDegree);
-
     /// <summary>
     /// Retains reference-counted headers over published, read-only channel buffers.
     /// Preprocessing and reference-store updates replace buffers, so exports survive

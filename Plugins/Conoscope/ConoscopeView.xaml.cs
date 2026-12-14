@@ -140,15 +140,7 @@ namespace Conoscope
         private PolarAngleLine? selectedPolarLine => selectedReferenceCurve as PolarAngleLine;
         private ConcentricCircleLine? selectedCircleLine => selectedReferenceCurve as ConcentricCircleLine;
         
-        // Current image state for dynamic angle addition
-        private BitmapSource? currentBitmapSource;
-        private Point currentImageCenter;
-        private int currentImageRadius;
-        private double currentPixelsPerDegree;
-        private Point sourceImageCenter;
-        private int sourceImageRadius;
-        private double sourcePixelsPerDegree;
-        private ConoscopeHorizontalVerticalProjection? horizontalVerticalProjection;
+        private readonly ConoscopeViewport viewport = new();
         private ExportChannel currentReferenceScaleChannel = ExportChannel.Y;
         private double currentReferenceScaleMaximum = 1;
         private ConoscopeCoordinateAxisController? coordinateAxisController;
@@ -375,12 +367,7 @@ namespace Conoscope
             PrepareDisplayStateForNewImage();
             HideCoordinateDragOverlay();
             DisposeCoordinateAxis();
-            DisposePseudoColorRangeMasks();
-            DisposeHorizontalVerticalProjection();
-            currentBitmapSource = null;
-            sourceImageCenter = default;
-            sourceImageRadius = 0;
-            sourcePixelsPerDegree = 0;
+            viewport.Reset();
             ImageView.ResetDocument();
             isFocusCircleModeEnabled = false;
             tglFocusCircleMode.IsChecked = false;
@@ -668,12 +655,7 @@ namespace Conoscope
                 DisposeCoordinateAxis();
             }
 
-            bool wasProjected = ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(State.CoordinateSystem);
-            if (geometryChanged)
-            {
-                DisposeHorizontalVerticalProjection();
-                UpdateProjectionAvailability();
-            }
+            if (geometryChanged) UpdateProjectionAvailability();
 
             InitializeLocalCoordinateAxisState(preserveReferenceState: true);
             appliedProfileMaxAngle = CurrentModelProfile.MaxAngle;
@@ -688,13 +670,13 @@ namespace Conoscope
             }
 
             // A projection and its probe mapping share the same model geometry, even without a range mask.
-            if (geometryChanged && (State.UsePseudoColorRangeLimit || wasProjected))
+            if (geometryChanged && !viewport.TryUpdateOverlayGeometry(CurrentModelProfile))
             {
                 RefreshDisplayedImage();
                 return;
             }
 
-            CreateAndAnalyzePolarLines();
+            RebuildCoordinateOverlay();
         }
 
 
@@ -752,20 +734,11 @@ namespace Conoscope
             }
             snapshotWindow = null;
             document.Dispose();
-            DisposePseudoColorRangeMasks();
-            DisposeHorizontalVerticalProjection();
+            viewport.Dispose();
             DisposeCoordinateAxis();
             ImageView?.Dispose();
             GC.SuppressFinalize(this);
         }
-
-        private readonly record struct PixelChromaticitySample(
-            int XyzX,
-            int XyzY,
-            double X,
-            double Y,
-            double Z,
-            ConoscopeChromaticity Chromaticity);
 
         internal void ApplyPreprocessFromCurrentSettings()
         {
@@ -833,14 +806,6 @@ namespace Conoscope
                 || NormalizeFilterType(State.FilterType) != ImageFilterType.None;
         }
 
-        private OpenCvSharp.Mat? pseudoColorRangeMask;
-        private OpenCvSharp.Mat? pseudoColorRangeOutsideMask;
-        private int pseudoColorRangeMaskWidth;
-        private int pseudoColorRangeMaskHeight;
-        private int pseudoColorRangeMaskCenterX;
-        private int pseudoColorRangeMaskCenterY;
-        private int pseudoColorRangeMaskRadius;
-
         private void RefreshDisplayedImage()
         {
             if (!document.HasDisplayData)
@@ -850,23 +815,7 @@ namespace Conoscope
             }
 
             RefreshChannelAvailability();
-            ExportChannel displayChannel = State.DisplayChannel;
-            var channels = BorrowChannels(displayChannel);
-            OpenCvSharp.Mat displayBaseMat = channels.Y!;
-            OpenCvSharp.Mat? rangeMask = GetPseudoColorRangeMask(displayBaseMat.Width, displayBaseMat.Height);
-            ConoscopeHorizontalVerticalProjection? projection = ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(State.CoordinateSystem)
-                ? GetOrCreateHorizontalVerticalProjection(displayBaseMat.Width, displayBaseMat.Height)
-                : null;
-            ConoscopePseudoColorRenderResult renderResult = ConoscopePseudoColorRenderer.Render(
-                channels.X ?? displayBaseMat, displayBaseMat, channels.Z ?? displayBaseMat,
-                displayChannel,
-                State.PseudoColorMap,
-                channels.CreateColorDifferenceMat, channels.CreateContrastMat,
-                State.UsePseudoColor,
-                rangeMask,
-                rangeMask == null ? null : pseudoColorRangeOutsideMask,
-                projection);
-
+            var renderResult = viewport.Render(BorrowChannels(State.DisplayChannel), CurrentModelProfile, State);
             UpdateReferenceScale(renderResult.Channel, renderResult.MaxValue);
             if (State.UsePseudoColor)
             {
@@ -879,40 +828,8 @@ namespace Conoscope
 
             DisposeCoordinateAxis();
             ImageView.ReplaceDisplayedImage(renderResult.Bitmap);
-            CreateAndAnalyzePolarLines();
+            RebuildCoordinateOverlay();
             ApplyZoomAfterDisplayRefresh();
-        }
-
-        private ConoscopeHorizontalVerticalProjection GetOrCreateHorizontalVerticalProjection(int sourceWidth, int sourceHeight)
-        {
-            Point center = new Point(sourceWidth / 2.0, sourceHeight / 2.0);
-            double pixelsPerDegree = CurrentModelProfile.GetConoscopeCoefficient(sourceWidth, sourceHeight);
-            if (horizontalVerticalProjection != null
-                && horizontalVerticalProjection.SourceWidth == sourceWidth
-                && horizontalVerticalProjection.SourceHeight == sourceHeight
-                && horizontalVerticalProjection.SourceCenter == center
-                && Math.Abs(horizontalVerticalProjection.SourcePixelsPerDegree - pixelsPerDegree) < 0.000001
-                && Math.Abs(horizontalVerticalProjection.MaxPolarAngle - MaxAngle) < 0.000001
-                && horizontalVerticalProjection.CoordinateSystem == State.CoordinateSystem)
-            {
-                return horizontalVerticalProjection;
-            }
-
-            DisposeHorizontalVerticalProjection();
-            horizontalVerticalProjection = ConoscopeHorizontalVerticalProjection.Create(
-                sourceWidth,
-                sourceHeight,
-                center,
-                pixelsPerDegree,
-                MaxAngle,
-                State.CoordinateSystem);
-            return horizontalVerticalProjection;
-        }
-
-        private void DisposeHorizontalVerticalProjection()
-        {
-            horizontalVerticalProjection?.Dispose();
-            horizontalVerticalProjection = null;
         }
 
         private void UpdateProjectionAvailability()
@@ -1033,7 +950,6 @@ namespace Conoscope
 
         private void UpdatePseudoColorLegend(ExportChannel channel, double minValue, double maxValue)
         {
-            UpdateReferenceScale(channel, maxValue);
 
             if (tbPseudoColorLegendTitle == null || tbPseudoColorLegendMin == null || tbPseudoColorLegendMax == null)
             {
@@ -1051,75 +967,6 @@ namespace Conoscope
         {
             currentReferenceScaleChannel = channel;
             currentReferenceScaleMaximum = maxValue;
-        }
-
-        private OpenCvSharp.Mat? GetPseudoColorRangeMask(int imageWidth, int imageHeight)
-        {
-            if (!State.UsePseudoColorRangeLimit)
-            {
-                return null;
-            }
-
-            if (imageWidth <= 0 || imageHeight <= 0)
-            {
-                return null;
-            }
-
-            double pixelsPerDegree = CurrentModelProfile.GetConoscopeCoefficient(imageWidth, imageHeight);
-            double radiusValue = MaxAngle * pixelsPerDegree;
-            if (!double.IsFinite(radiusValue) || radiusValue <= 0)
-            {
-                return null;
-            }
-
-            int centerX = (int)Math.Round(imageWidth / 2.0);
-            int centerY = (int)Math.Round(imageHeight / 2.0);
-            int radius = Math.Max(1, (int)Math.Round(radiusValue));
-
-            if (pseudoColorRangeMask != null
-                && pseudoColorRangeOutsideMask != null
-                && pseudoColorRangeMaskWidth == imageWidth
-                && pseudoColorRangeMaskHeight == imageHeight
-                && pseudoColorRangeMaskCenterX == centerX
-                && pseudoColorRangeMaskCenterY == centerY
-                && pseudoColorRangeMaskRadius == radius)
-            {
-                return pseudoColorRangeMask;
-            }
-
-            DisposePseudoColorRangeMasks();
-
-            pseudoColorRangeMaskWidth = imageWidth;
-            pseudoColorRangeMaskHeight = imageHeight;
-            pseudoColorRangeMaskCenterX = centerX;
-            pseudoColorRangeMaskCenterY = centerY;
-            pseudoColorRangeMaskRadius = radius;
-
-            pseudoColorRangeMask = new OpenCvSharp.Mat(imageHeight, imageWidth, OpenCvSharp.MatType.CV_8UC1, OpenCvSharp.Scalar.All(0));
-            OpenCvSharp.Cv2.Circle(
-                pseudoColorRangeMask,
-                new OpenCvSharp.Point(centerX, centerY),
-                radius,
-                OpenCvSharp.Scalar.All(255),
-                -1,
-                OpenCvSharp.LineTypes.Link8);
-
-            pseudoColorRangeOutsideMask = new OpenCvSharp.Mat();
-            OpenCvSharp.Cv2.BitwiseNot(pseudoColorRangeMask, pseudoColorRangeOutsideMask);
-            return pseudoColorRangeMask;
-        }
-
-        private void DisposePseudoColorRangeMasks()
-        {
-            pseudoColorRangeMask?.Dispose();
-            pseudoColorRangeMask = null;
-            pseudoColorRangeOutsideMask?.Dispose();
-            pseudoColorRangeOutsideMask = null;
-            pseudoColorRangeMaskWidth = 0;
-            pseudoColorRangeMaskHeight = 0;
-            pseudoColorRangeMaskCenterX = 0;
-            pseudoColorRangeMaskCenterY = 0;
-            pseudoColorRangeMaskRadius = 0;
         }
 
         private void UpdatePseudoColorMapPreview()
@@ -1177,7 +1024,7 @@ namespace Conoscope
 
         internal void OpenCieForCurrentView()
         {
-            if (!document.HasXyzData || currentBitmapSource == null || coordinateAxisController == null)
+            if (!document.HasXyzData || !viewport.HasImage || coordinateAxisController == null)
             {
                 MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
@@ -1283,7 +1130,8 @@ namespace Conoscope
 
         private bool TryApplyCircleFitZoom()
         {
-            if (!TryGetCurrentCircleBounds(out Rect circleBounds))
+            Rect circleBounds = viewport.CircleBounds;
+            if (circleBounds.IsEmpty)
             {
                 return false;
             }
@@ -1292,52 +1140,12 @@ namespace Conoscope
             return true;
         }
 
-        private bool TryGetCurrentCircleBounds(out Rect circleBounds)
-        {
-            circleBounds = Rect.Empty;
-
-            int imageWidth = currentBitmapSource?.PixelWidth ?? YMat?.Width ?? 0;
-            int imageHeight = currentBitmapSource?.PixelHeight ?? YMat?.Height ?? 0;
-            if (imageWidth <= 0 || imageHeight <= 0)
-            {
-                return false;
-            }
-
-            Point center = currentImageCenter;
-            double radius = currentImageRadius;
-            if (!double.IsFinite(center.X) || !double.IsFinite(center.Y) || radius <= 0)
-            {
-                center = new Point(imageWidth / 2.0, imageHeight / 2.0);
-                double pixelsPerDegree = CurrentModelProfile.GetConoscopeCoefficient(imageWidth, imageHeight);
-                radius = MaxAngle * pixelsPerDegree;
-            }
-
-            if (!double.IsFinite(radius) || radius <= 0)
-            {
-                return false;
-            }
-
-            double left = Math.Max(0, center.X - radius);
-            double top = Math.Max(0, center.Y - radius);
-            double right = Math.Min(imageWidth, center.X + radius);
-            double bottom = Math.Min(imageHeight, center.Y + radius);
-            double width = right - left;
-            double height = bottom - top;
-            if (width <= 0 || height <= 0)
-            {
-                return false;
-            }
-
-            circleBounds = new Rect(left, top, width, height);
-            return true;
-        }
-
         internal void Open3DForCurrentView()
         {
             ExportChannel channel = State.DisplayChannel;
             var channels = BorrowChannels(channel);
             string? channelError = channels.GetUnavailableReason(channel);
-            if (currentBitmapSource == null || channelError != null)
+            if (!viewport.HasImage || channelError != null)
             {
                 MessageBox.Show(channelError ?? Properties.Resources.Msg3DViewNotReady, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
@@ -1350,8 +1158,8 @@ namespace Conoscope
                     channels.X ?? fallback, fallback, channels.Z ?? fallback,
                     channel,
                     channels.CreateColorDifferenceMat, channels.CreateContrastMat,
-                    sourceImageCenter,
-                    sourceImageRadius);
+                    viewport.Source.Center,
+                    viewport.Source.Radius);
                 Window3D window3D = new(heightBitmap, Conoscope3DInitialHeightScale)
                 {
                     Owner = Window.GetWindow(this)
@@ -1569,13 +1377,13 @@ namespace Conoscope
             ConoscopeCoordinateAxisParam axisParam = State.CoordinateAxis;
             axisParam.PropertyChanged -= CoordinateAxisParam_PropertyChanged;
             axisParam.PropertyChanged += CoordinateAxisParam_PropertyChanged;
-            axisParam.MaxAngle = MaxAngle;
-            axisParam.ConoscopeCoefficient = currentPixelsPerDegree;
-            axisParam.CoordinateSystem = State.CoordinateSystem;
+            axisParam.MaxAngle = viewport.Source.MaxAngle;
+            axisParam.ConoscopeCoefficient = viewport.PixelsPerDegree;
+            axisParam.CoordinateSystem = viewport.CoordinateSystem;
             axisParam.CenterX = center.X;
             axisParam.CenterY = center.Y;
             axisParam.AxisRadius = radius;
-            axisParam.ReferenceRadiusAngle = Math.Max(0, Math.Min(axisParam.ReferenceRadiusAngle, MaxAngle));
+            axisParam.ReferenceRadiusAngle = Math.Max(0, Math.Min(axisParam.ReferenceRadiusAngle, viewport.Source.MaxAngle));
 
             coordinateAxisController?.ReferenceChanged -= CoordinateAxisController_ReferenceChanged;
             coordinateAxisController?.PointerMoved -= CoordinateAxisController_PointerMoved;
@@ -1585,7 +1393,7 @@ namespace Conoscope
             coordinateAxisController.ReferenceChanged += CoordinateAxisController_ReferenceChanged;
             coordinateAxisController.PointerMoved += CoordinateAxisController_PointerMoved;
             coordinateAxisController.PointerLeft += CoordinateAxisController_PointerLeft;
-            coordinateAxisController.Configure(center, radius, MaxAngle, currentPixelsPerDegree);
+            coordinateAxisController.Configure(center, radius, viewport.Source.MaxAngle, viewport.PixelsPerDegree);
             coordinateAxisController.Show();
             UpdateReferencePlotHeader();
         }
@@ -1614,7 +1422,7 @@ namespace Conoscope
 
         private void CoordinateAxisController_ReferenceChanged(object? sender, ConoscopeCoordinateReferenceChangedEventArgs e)
         {
-            if (currentBitmapSource == null)
+            if (!viewport.HasImage)
             {
                 return;
             }
@@ -1641,57 +1449,46 @@ namespace Conoscope
             }
         }
 
-        private void CoordinateAxisController_PointerMoved(object? sender, ConoscopeCoordinateReferenceChangedEventArgs e)
-        {
-            if (currentBitmapSource == null)
-            {
-                return;
-            }
-
-            UpdateCieWindowSelection(e.Position);
+        private void CoordinateAxisController_PointerMoved(object? sender, ConoscopeCoordinateReferenceChangedEventArgs e) =>
             ShowCoordinateDragOverlay(e);
-        }
 
         private void CoordinateAxisController_PointerLeft(object? sender, EventArgs e)
         {
             HideCoordinateDragOverlay();
         }
 
-        private void ShowCoordinateDragOverlay(ConoscopeCoordinateReferenceChangedEventArgs e)
+        internal void ShowCoordinateDragOverlay(ConoscopeCoordinateReferenceChangedEventArgs e)
         {
-            CoordinateDragOverlayText.Text = GetCoordinateDragOverlayText(e);
+            if (!viewport.HasImage) return;
+
+            string reference = GetReferenceValueText(e.Mode, e.Angle, e.RadiusAngle);
+            ExportChannel channel = State.DisplayChannel;
+            var channels = BorrowChannels(channel);
+            if (viewport.TrySample(e.Position, channels, out var sample))
+            {
+                cieWindow?.ChangeSelect(sample.Chromaticity.x, sample.Chromaticity.y);
+                double value = channels.GetPixelValue(sample.PixelX, sample.PixelY, sample.Xyz, channel);
+                CoordinateDragOverlayText.Text = FormatSample(reference, sample, channel, value);
+            }
+            else
+            {
+                CoordinateDragOverlayText.Text = reference;
+            }
             CoordinateDragOverlay.Visibility = Visibility.Visible;
         }
 
-        private string GetCoordinateDragOverlayText(ConoscopeCoordinateReferenceChangedEventArgs e)
+        private string FormatSample(string reference, ConoscopePixelSample sample, ExportChannel displayChannel, double displayValue)
         {
-            if (currentBitmapSource == null)
-            {
-                return GetReferenceValueText(e.Mode, e.Angle, e.RadiusAngle);
-            }
-
-            if (!TryGetChromaticityAtPosition(e.Position, out PixelChromaticitySample sample))
-            {
-                return GetReferenceValueText(e.Mode, e.Angle, e.RadiusAngle);
-            }
-
-            ExportChannel displayChannel = State.DisplayChannel;
-            double displayValue = BorrowChannels(displayChannel).GetPixelValue(sample.XyzX, sample.XyzY, new(sample.X, sample.Y, sample.Z), displayChannel);
-            if (!TryGetAngularCoordinatesAtPosition(e.Position, out double horizontalAngle, out double verticalAngle, out double polarAngle, out double azimuthAngle))
-            {
-                return GetReferenceValueText(e.Mode, e.Angle, e.RadiusAngle);
-            }
-
             StringBuilder builder = new StringBuilder();
-            builder.AppendLine(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.ReferenceFormat, GetReferenceValueText(e.Mode, e.Angle, e.RadiusAngle)));
-            builder.AppendLine(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.PixelCoordFormat, sample.XyzX, sample.XyzY));
-            builder.AppendLine(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.PolarCoordFormat, azimuthAngle.ToString("F2"), polarAngle.ToString("F2")));
-            if (ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(State.CoordinateSystem))
+            builder.AppendLine(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.ReferenceFormat, reference));
+            builder.AppendLine(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.PixelCoordFormat, sample.PixelX, sample.PixelY));
+            builder.AppendLine(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.PolarCoordFormat, sample.Azimuth.ToString("F2"), sample.Polar.ToString("F2")));
+            if (ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(viewport.CoordinateSystem))
             {
-                builder.AppendLine($"{GetCoordinateSystemDisplayName(State.CoordinateSystem)}: H={horizontalAngle:F2}°, V={verticalAngle:F2}°");
+                builder.AppendLine($"{GetCoordinateSystemDisplayName(viewport.CoordinateSystem)}: H={sample.Horizontal:F2}°, V={sample.Vertical:F2}°");
             }
             builder.AppendLine($"{ConoscopeChannelDisplayFormatter.GetLabel(displayChannel)}: {ConoscopeChannelDisplayFormatter.FormatValue(displayValue, displayChannel)}");
-            builder.AppendLine($"XYZ: X={sample.X:F4}, Y={sample.Y:F4}, Z={sample.Z:F4}");
+            builder.AppendLine($"XYZ: X={sample.Xyz.X:F4}, Y={sample.Xyz.Y:F4}, Z={sample.Xyz.Z:F4}");
             builder.AppendLine($"xy: x={sample.Chromaticity.x:F6}, y={sample.Chromaticity.y:F6}");
             builder.Append($"uv: u={sample.Chromaticity.u:F6}, v={sample.Chromaticity.v:F6}, CCT={(sample.Chromaticity.Cct > 0 ? $"{sample.Chromaticity.Cct:F0}K" : "--")}");
             return builder.ToString();
@@ -1699,95 +1496,8 @@ namespace Conoscope
 
         private void UpdateCieWindowSelection(Point position)
         {
-            if (cieWindow == null)
-            {
-                return;
-            }
-
-            if (TryGetChromaticityAtPosition(position, out PixelChromaticitySample sample))
-            {
+            if (cieWindow != null && viewport.TrySample(position, new(XMat, YMat, ZMat), out var sample))
                 cieWindow.ChangeSelect(sample.Chromaticity.x, sample.Chromaticity.y);
-            }
-        }
-
-        private bool TryGetChromaticityAtPosition(Point position, out PixelChromaticitySample sample)
-        {
-            sample = default;
-            if (currentBitmapSource == null || !document.HasXyzData)
-            {
-                return false;
-            }
-
-            int imageWidth = currentBitmapSource.PixelWidth;
-            int imageHeight = currentBitmapSource.PixelHeight;
-            if (imageWidth <= 0 || imageHeight <= 0)
-            {
-                return false;
-            }
-
-            Point sourcePoint = position;
-            if (ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(State.CoordinateSystem))
-            {
-                if (horizontalVerticalProjection == null
-                    || !horizontalVerticalProjection.TryMapDisplayPointToSource(position, out sourcePoint, out _, out _, out _, out _))
-                {
-                    return false;
-                }
-            }
-
-            int xyzWidth = YMat?.Width ?? XMat?.Width ?? ZMat?.Width ?? imageWidth;
-            int xyzHeight = YMat?.Height ?? XMat?.Height ?? ZMat?.Height ?? imageHeight;
-            if (xyzWidth <= 0 || xyzHeight <= 0)
-            {
-                return false;
-            }
-
-            int xyzX = ConoscopeNumericHelper.ClampToInt((int)Math.Round(sourcePoint.X), 0, xyzWidth - 1);
-            int xyzY = ConoscopeNumericHelper.ClampToInt((int)Math.Round(sourcePoint.Y), 0, xyzHeight - 1);
-            ExtractXYZValues(xyzX, xyzY, out double X, out double Y, out double Z);
-            ConoscopeChromaticity chromaticity = ConoscopeColorimetry.Calculate(X, Y, Z);
-            sample = new PixelChromaticitySample(xyzX, xyzY, X, Y, Z, chromaticity);
-            return true;
-        }
-
-        private bool TryGetAngularCoordinatesAtPosition(Point position, out double horizontalAngle, out double verticalAngle, out double polarAngle, out double azimuthAngle)
-        {
-            horizontalAngle = double.NaN;
-            verticalAngle = double.NaN;
-            polarAngle = double.NaN;
-            azimuthAngle = double.NaN;
-            if (ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(State.CoordinateSystem))
-            {
-                return horizontalVerticalProjection != null
-                    && horizontalVerticalProjection.TryMapDisplayPointToSource(
-                        position,
-                        out _,
-                        out horizontalAngle,
-                        out verticalAngle,
-                        out polarAngle,
-                        out azimuthAngle);
-            }
-
-            if (currentImageRadius <= 0)
-            {
-                return false;
-            }
-
-            azimuthAngle = FocusPointMeasurementService.GetFullAzimuthAngle(position, currentImageCenter);
-            polarAngle = FocusPointMeasurementService.GetPolarRadiusAngle(position, currentImageCenter, currentImageRadius, MaxAngle);
-            if (!ConoscopeHorizontalVerticalProjection.TryConvertPolarToHorizontalVertical(
-                ConoscopeCoordinateSystem.HorizontalVertical,
-                polarAngle,
-                azimuthAngle,
-                MaxAngle,
-                out horizontalAngle,
-                out verticalAngle))
-            {
-                horizontalAngle = double.NaN;
-                verticalAngle = double.NaN;
-            }
-
-            return polarAngle <= MaxAngle + 0.000001;
         }
 
         private void HideCoordinateDragOverlay()
@@ -1823,7 +1533,7 @@ namespace Conoscope
 
         private void UpdateCoordinateAxisAzimuth(double angle)
         {
-            if (currentBitmapSource == null)
+            if (!viewport.HasImage)
             {
                 return;
             }
@@ -1834,7 +1544,7 @@ namespace Conoscope
             curve.Angle = angle;
             curve.Samples.Clear();
 
-            (Point Start, Point End) endpoints = ConoscopeCoordinateAxisVisual.GetAzimuthLineEndpoints(sourceImageCenter, sourceImageRadius, angle);
+            (Point Start, Point End) endpoints = ConoscopeCoordinateAxisVisual.GetAzimuthLineEndpoints(viewport.Source.Center, viewport.Source.Radius, angle);
             ExtractRgbAlongLine(curve, endpoints.End, endpoints.Start);
 
             coordinateAxisReferenceCurve = curve;
@@ -1846,7 +1556,7 @@ namespace Conoscope
 
         private void UpdateCoordinateAxisPolar(double radiusAngle)
         {
-            if (currentBitmapSource == null)
+            if (!viewport.HasImage)
             {
                 return;
             }
@@ -1856,7 +1566,7 @@ namespace Conoscope
             ConcentricCircleLine curve = coordinateAxisReferenceCurve as ConcentricCircleLine ?? new ConcentricCircleLine();
             curve.RadiusAngle = radiusAngle;
             curve.Samples.Clear();
-            ExtractRgbAlongCircle(curve, sourceImageCenter, radiusAngle);
+            ExtractRgbAlongCircle(curve, viewport.Source.Center, radiusAngle);
 
             coordinateAxisReferenceCurve = curve;
             selectedReferenceCurve = curve;
@@ -1882,51 +1592,14 @@ namespace Conoscope
             horizontalVerticalReferenceSamples = Array.Empty<ConoscopeHorizontalVerticalSample>();
         }
 
-        private void CreateAndAnalyzePolarLines()
+        private void RebuildCoordinateOverlay()
         {
+            if (!viewport.HasImage) return;
             try
             {
-                if (ImageView.Source == null)
-                {
-                    log.Warn("图像未加载，无法创建极角线");
-                    return;
-                }
-
-                BitmapSource? bitmapSource = ImageView.Source as BitmapSource;
-                if (bitmapSource == null)
-                {
-                    log.Error("无法获取图像源");
-                    return;
-                }
-
-                int imageWidth = bitmapSource.PixelWidth;
-                int imageHeight = bitmapSource.PixelHeight;
-                int sourceWidth = YMat?.Width ?? imageWidth;
-                int sourceHeight = YMat?.Height ?? imageHeight;
-                sourcePixelsPerDegree = CurrentModelProfile.GetConoscopeCoefficient(sourceWidth, sourceHeight);
-                sourceImageRadius = (int)Math.Round(MaxAngle * sourcePixelsPerDegree);
-                sourceImageCenter = new Point(sourceWidth / 2.0, sourceHeight / 2.0);
-
-                Point center;
-                int radius;
-                if (ConoscopeHorizontalVerticalProjection.IsProjectedCoordinateSystem(State.CoordinateSystem) && horizontalVerticalProjection != null)
-                {
-                    center = horizontalVerticalProjection.OutputCenter;
-                    radius = (int)Math.Round(horizontalVerticalProjection.OutputRadius);
-                    currentPixelsPerDegree = horizontalVerticalProjection.OutputPixelsPerDegree;
-                }
-                else
-                {
-                    center = new Point(imageWidth / 2.0, imageHeight / 2.0);
-                    currentPixelsPerDegree = CurrentModelProfile.GetConoscopeCoefficient(imageWidth, imageHeight);
-                    radius = (int)Math.Round(MaxAngle * currentPixelsPerDegree);
-                }
-
-                currentBitmapSource = bitmapSource;
-                currentImageCenter = center;
-                currentImageRadius = radius;
-
-                if (State.CoordinateSystem == ConoscopeCoordinateSystem.Polar)
+                Point center = viewport.Center;
+                int radius = viewport.Radius;
+                if (viewport.CoordinateSystem == ConoscopeCoordinateSystem.Polar)
                 {
                     ImageView.SetFocusCircleBoundary(center, radius);
                 }
@@ -1937,7 +1610,7 @@ namespace Conoscope
 
                 InitializeCoordinateAxis(center, radius);
 
-                log.Info($"图像尺寸: {imageWidth}x{imageHeight}, 坐标: {State.CoordinateSystem}, 中心: ({center.X}, {center.Y}), 半径: {radius}, 系数: {currentPixelsPerDegree:F6}px/deg");
+                log.Info($"图像尺寸: {viewport.Width}x{viewport.Height}, 坐标: {viewport.CoordinateSystem}, 中心: ({center.X}, {center.Y}), 半径: {radius}, 系数: {viewport.PixelsPerDegree:F6}px/deg");
 
                 selectedReferenceCurve = null;
                 coordinateAxisReferenceCurve = null;
@@ -2042,7 +1715,7 @@ namespace Conoscope
 
                 int imageWidth = YMat.Width;
                 int imageHeight = YMat.Height;
-                double radiusPixels = radiusAngle * sourcePixelsPerDegree;
+                double radiusPixels = radiusAngle * viewport.Source.PixelsPerDegree;
 
                 const int numSamples = 360;
                 curve.Samples.EnsureCapacity(numSamples);
@@ -2518,10 +2191,10 @@ namespace Conoscope
         {
             FocusPointPolarEditModel editModel = new(
                 circle,
-                currentImageCenter,
-                currentImageRadius,
-                currentPixelsPerDegree,
-                MaxAngle);
+                viewport.Center,
+                viewport.Radius,
+                viewport.PixelsPerDegree,
+                viewport.Source.MaxAngle);
 
             PropertyEditorWindow editorWindow = new(editModel)
             {
@@ -2564,8 +2237,8 @@ namespace Conoscope
         }
 
         private FocusPointSampler CreateFocusPointSampler() => new(
-            FileName, XMat, YMat, ZMat, currentBitmapSource?.PixelWidth ?? 0, currentBitmapSource?.PixelHeight ?? 0,
-            currentImageCenter, currentImageRadius, currentPixelsPerDegree, MaxAngle);
+            FileName, XMat, YMat, ZMat, viewport.Width, viewport.Height,
+            viewport.Center, viewport.Radius, viewport.PixelsPerDegree, viewport.Source.MaxAngle);
 
         private static FocusPointRegion ToFocusRegion(DVCircleText circle) => new(
             ResolveFocusCircleName(circle), circle.Attribute.Center, Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius));
@@ -2888,7 +2561,7 @@ namespace Conoscope
             channel = default;
             filePath = null;
 
-            if (currentBitmapSource == null)
+            if (!viewport.HasImage)
             {
                 MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
@@ -2941,8 +2614,7 @@ namespace Conoscope
         private ConoscopeSourceGeometry GetSourceGeometry()
         {
             if (YMat == null) throw new InvalidOperationException(Properties.Resources.MsgLoadImageFirst);
-            double scale = sourcePixelsPerDegree > 0 ? sourcePixelsPerDegree : CurrentModelProfile.GetConoscopeCoefficient(YMat.Width, YMat.Height);
-            return new(ConoscopeConfig.CurrentModel.ToString(), sourceImageCenter, MaxAngle, scale);
+            return viewport.HasImage ? viewport.Source : ConoscopeSourceGeometry.FromImage(CurrentModelProfile, YMat.Width, YMat.Height);
         }
 
         private async Task RunExportJobsAsync(IReadOnlyList<ConoscopeExportJob> jobs)
@@ -2959,7 +2631,7 @@ namespace Conoscope
         {
             try
             {
-                if (currentBitmapSource == null)
+                if (!viewport.HasImage)
                 {
                     MessageBox.Show(Properties.Resources.MsgLoadImageFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;

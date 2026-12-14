@@ -91,22 +91,28 @@ public sealed class ConoscopeExportGeometryTests
     }
 
     [Theory]
-    [InlineData(ConoscopeCoordinateSystem.HorizontalVertical)]
-    [InlineData(ConoscopeCoordinateSystem.NorthPolar)]
-    [InlineData(ConoscopeCoordinateSystem.EastPolar)]
-    public void ModelSwitchUpdatesProjectedProbeWithoutRangeMask(ConoscopeCoordinateSystem coordinateSystem)
+    [InlineData(ConoscopeCoordinateSystem.HorizontalVertical, false)]
+    [InlineData(ConoscopeCoordinateSystem.HorizontalVertical, true)]
+    [InlineData(ConoscopeCoordinateSystem.NorthPolar, false)]
+    [InlineData(ConoscopeCoordinateSystem.NorthPolar, true)]
+    [InlineData(ConoscopeCoordinateSystem.EastPolar, false)]
+    [InlineData(ConoscopeCoordinateSystem.EastPolar, true)]
+    public void ModelSwitchUpdatesProjectedProbe(ConoscopeCoordinateSystem coordinateSystem, bool useMask)
     {
         WithImage(view =>
         {
-            view.State.UsePseudoColorRangeLimit = false;
+            view.State.UsePseudoColorRangeLimit = useMask;
             view.State.CoordinateSystem = coordinateSystem;
             view.RefreshRenderingFromConfig();
 
             // Halfway along the positive horizontal axis, the same source pixel changes from 30° to 40°.
             var probe = new ConoscopeCoordinateReferenceChangedEventArgs(ConoscopeCoordinateReferenceMode.AzimuthLine,
                 0, 0, new Point(180, 120), false, false);
-            var readout = typeof(ConoscopeView).GetMethod("GetCoordinateDragOverlayText", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            string ReadProbe() => (string)readout.Invoke(view, [probe])!;
+            string ReadProbe()
+            {
+                view.ShowCoordinateDragOverlay(probe);
+                return view.CoordinateDragOverlayText.Text;
+            }
             Assert.Contains("H=30.00°", ReadProbe());
             view.ConoscopeConfig.CurrentModel = ConoscopeModelType.VA80;
             string updated = ReadProbe();
@@ -202,10 +208,9 @@ public sealed class ConoscopeExportGeometryTests
                 source.Set(2048, 4095, 50f);
                 source.Set(1024, 2048, 60f);
                 source.Set(3072, 2048, 70f);
-                GetField("sourceImageCenter").SetValue(view, sourceCenter);
-                GetField("sourcePixelsPerDegree").SetValue(view, sourceScale);
-                GetField("currentImageCenter").SetValue(view, sourceCenter);
-                GetField("currentPixelsPerDegree").SetValue(view, sourceScale);
+                view.State.UsePseudoColorRangeLimit = false;
+                view.State.UsePseudoColor = false;
+                view.RefreshRenderingFromConfig();
 
                 ConoscopeExportContext polarContext = view.CreateExportContext();
                 (double[] polarLine, double[] polarCircle) = ExportSamples(polarContext);
@@ -219,13 +224,11 @@ public sealed class ConoscopeExportGeometryTests
                     ConoscopeCoordinateSystem.EastPolar,
                 })
                 {
-                    using ConoscopeHorizontalVerticalProjection projection = ConoscopeHorizontalVerticalProjection.Create(
-                        sourceSize, sourceSize, sourceCenter, sourceScale, maxAngle, coordinateSystem);
-                    Assert.Equal(2049, projection.OutputSize);
-                    Assert.Equal(new Point(1024, 1024), projection.OutputCenter);
-                    Assert.NotEqual(sourceScale, projection.OutputPixelsPerDegree);
-                    GetField("currentImageCenter").SetValue(view, projection.OutputCenter);
-                    GetField("currentPixelsPerDegree").SetValue(view, projection.OutputPixelsPerDegree);
+                    view.cbImageCoordinateSystem.SelectedIndex = (int)coordinateSystem;
+                    Assert.Equal(2049, Assert.IsAssignableFrom<BitmapSource>(view.ImageView.Source).PixelWidth);
+                    Assert.Equal(1024, view.State.CoordinateAxis.CenterX);
+                    Assert.Equal(1024, view.State.CoordinateAxis.CenterY);
+                    Assert.NotEqual(sourceScale, view.State.CoordinateAxis.ConoscopeCoefficient);
 
                     ConoscopeExportContext projectedContext = view.CreateExportContext();
                     Assert.Equal(sourceSize, projectedContext.ImageWidth);

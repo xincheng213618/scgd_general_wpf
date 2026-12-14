@@ -85,13 +85,14 @@ CVRAW 通过 Engine 的 `CalibratedRawFileReader` 读取原始像素，以文件
 | 改动位置 | 状态归属与边界 |
 | --- | --- |
 | `ConoscopeWindow` | 工作区拥有文档、记录槽位与曲线会话。Ribbon 跟随活动页，无活动页时保留布局并禁用相关操作。 |
-| `ConoscopeView` | 组织单文档交互与刷新。`ConoscopeViewState` 保存通道、伪彩、预处理、参考、坐标和能力。 |
+| `ConoscopeView` | 协调单文档交互。`ConoscopeViewState` 保存通道、伪彩、预处理、参考、坐标和能力。 |
+| `ConoscopeViewport` | 持有预览映射和掩膜，浮层与 CIE 共用一次反查。关闭范围限制即释放掩膜。 |
 | `ConoscopeDocument` | 持有 XYZ，按 `DataVersion` 缓存图像中心半径 25 px 内逐像素 u′v′ 的均值。 |
 | `ConoscopeReferencePlotPanel` | 持有曲线数值、直角和极坐标显示状态。用事件请求快照与导出，不持有文档或 Mat。 |
 
 `ConoscopeDocumentLayout` 遍历完整停靠树，包括分栏和浮动窗口。激活与插入使用所属面板，重复打开按文档标识定位。移动和取消关闭保留 View，`Closed` 时释放，退出时释放全部。AvalonDock 优先用共享主题，旧宿主可回退。
 
-坐标选择、关注点工具和色阶悬浮于图像。左上角选择框控制本页投影，提供工具提示和辅助名称。Ribbon 按任务分组，超宽时横向滚动。右上角收起命令区，点击页签展开。图标见 `Presentation/ConoscopeIcons.xaml`。参考图按 `ConoscopePlotTheme` 换色，保留直角图缩放。主题事件向原发布者退订。
+本页投影选择、关注点工具和色阶悬浮于图像。Ribbon 按任务分组，可横滚、收起和点页签展开。图标见 `Presentation/ConoscopeIcons.xaml`。参考图按 `ConoscopePlotTheme` 换色并保留直角图缩放。主题事件向原发布者退订。
 
 坐标网格默认使用半透明浅灰细线、12 DIP 白色描边标注和珊瑚色参考线，标注随缩放保持屏幕字号，并约束在图像边界内。已有型号保存的字号、线宽与显示开关继续生效；默认外观调整不覆盖用户配置。
 
@@ -125,7 +126,7 @@ East inverse:  x = sin(H),        y = cos(H) sin(V), z = cos(H) cos(V)
 theta = atan2(sqrt(x^2 + y^2), z), phi = atan2(y, x)
 ```
 
-`theta <= MaxAngle` 的像素有效，四角为黑色。North 与 East 旋转顺序不同。先以全分辨率通道定伪彩范围，再双线性生成边长最多 `2049px` 的方形预览。换通道、伪彩或参考线复用反向映射。换坐标、文件或释放 View 时销毁映射。改变视场、计算直径或手动系数时，投影位图与探针映射一起刷新，关闭范围限制仍需刷新。
+`theta <= MaxAngle` 有效，四角为黑。North 与 East 旋转顺序不同。按原图定伪彩范围，双线性生成边长最多 `2049px` 的方形预览。换通道、伪彩或参考线复用映射。换坐标、文件或关闭时释放旧映射。改变视场、直径或系数时，即使未限范围也同步刷新投影与探针。
 
 源图任一边达到 `32767px` 时，H/V 预览按需分块，将反向映射转换为源图局部视图的坐标，继续使用 OpenCV 双线性取样。无效区域和越界邻点按黑色处理，额外图像分配仅随预览尺寸增长。
 

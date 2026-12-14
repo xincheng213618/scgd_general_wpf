@@ -1,5 +1,6 @@
 using ColorVision.Themes;
 using ColorVision.UI;
+using Conoscope.ApplicationServices.Analysis;
 using Conoscope.ApplicationServices.Preprocess;
 using Conoscope.Core;
 using Conoscope.Presentation;
@@ -90,12 +91,11 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
         OnSta(() =>
         {
             using ConoscopeView view = new();
-            Mat y = new(241, 241, MatType.CV_32FC1);
-            for (int row = 0; row < 241; row++)
-                for (int col = 0; col < 241; col++)
+            Mat y = new(240, 240, MatType.CV_32FC1);
+            for (int row = 0; row < 240; row++)
+                for (int col = 0; col < 240; col++)
                     y.Set(row, col, (float)(1000 * Math.Exp(-((col - 120d) * (col - 120) + (row - 120d) * (row - 120)) / 5000)));
             SetDocumentProperty(view, nameof(ConoscopeDocument.Y), y);
-            SetGeometry(view, new Point(120, 120), 2);
             VerifyWorkflow(view, null);
         });
     }
@@ -107,8 +107,7 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
         {
             var view = new ConoscopeView();
             SetDocumentProperty(view, nameof(ConoscopeDocument.Y), new Mat(241, 241, MatType.CV_32FC1, Scalar.All(12)));
-            SetGeometry(view, new Point(120, 120), 2);
-            Task<IReadOnlyList<ConoscopeCurveSnapshot>> task = view.CreateAngularSnapshotsAsync(CancellationToken.None);
+            var task = ConoscopeAngularSnapshots.CreateAsync(Document(view), new("VA60", new(120, 120), 60, 2), new(), CancellationToken.None);
             view.Dispose();
             var snapshots = task.GetAwaiter().GetResult();
             Assert.Equal(5, snapshots.Count);
@@ -219,7 +218,6 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
             SetDocumentProperty(view, nameof(ConoscopeDocument.FileName), sample);
             SetDocumentProperty(view, nameof(ConoscopeDocument.ProcessingDescription), loaded.ProcessingDescription);
             double scale = view.CurrentModelProfile.GetConoscopeCoefficient(loaded.Y.Width, loaded.Y.Height);
-            SetGeometry(view, new Point(loaded.Y.Width / 2d, loaded.Y.Height / 2d), scale);
             output.WriteLine($"Geometry: {view.CurrentModelProfile.ModelType}, max={view.MaxAngle}, pixels/degree={scale:R}");
             VerifyWorkflow(view, Environment.GetEnvironmentVariable("CONOSCOPE_ANALYSIS_OUTPUT"));
         });
@@ -452,11 +450,6 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
     }
     private static ConoscopeDocument Document(ConoscopeView view) => (ConoscopeDocument)typeof(ConoscopeView).GetField("document", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;
     private static void SetDocumentProperty(ConoscopeView view, string name, object value) => typeof(ConoscopeDocument).GetProperty(name)!.SetValue(Document(view), value);
-    private static void SetGeometry(ConoscopeView view, Point center, double scale)
-    {
-        typeof(ConoscopeView).GetField("sourceImageCenter", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(view, center);
-        typeof(ConoscopeView).GetField("sourcePixelsPerDegree", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(view, scale);
-    }
     private static object? Invoke(ConoscopeView view, string name) => typeof(ConoscopeView).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(view, null);
     private static void OnSta(Action action)
     {

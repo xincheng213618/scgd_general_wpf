@@ -4,7 +4,6 @@ using OpenCvSharp;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
-using Point = System.Windows.Point;
 
 namespace Conoscope.Tests;
 
@@ -130,12 +129,10 @@ public sealed class ConoscopeCrossSectionWorkflowTests
                 ConfigService.SetInstance(new MemoryConfig());
                 using ConoscopeView view = new();
                 var document = (ConoscopeDocument)typeof(ConoscopeView).GetField("document", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;
-                Mat y = new(241, 241, MatType.CV_32FC1);
-                for (int row = 0; row < 241; row++)
-                    for (int col = 0; col < 241; col++) y.Set(row, col, (float)(col + 2 * row + 860));
+                Mat y = new(240, 240, MatType.CV_32FC1);
+                for (int row = 0; row < 240; row++)
+                    for (int col = 0; col < 240; col++) y.Set(row, col, (float)(col + 2 * row + 860));
                 typeof(ConoscopeDocument).GetProperty(nameof(ConoscopeDocument.Y))!.SetValue(document, y);
-                typeof(ConoscopeView).GetField("sourceImageCenter", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(view, new Point(120, 120));
-                typeof(ConoscopeView).GetField("sourcePixelsPerDegree", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(view, 2d);
                 action(view);
             }
             catch (Exception ex) { failure = ex; }
