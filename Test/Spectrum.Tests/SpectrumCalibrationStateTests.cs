@@ -70,6 +70,105 @@ public sealed class SpectrumCalibrationStateTests
     }
 
     [Fact]
+    public async Task FilterWheelFailedSwitchCannotMeasureWithRestoredFilesForAnotherPosition()
+    {
+        using var files = CalibrationFiles.Create();
+        using var next = CalibrationFiles.Create();
+        var manager = Calibrated(files);
+        using var wheel = new FakeFilterWheelController(currentPosition: 1, setResults: []);
+        manager.FilterWheelController = wheel;
+        var nd = Candidate(next, "ND1").ActiveGroup!;
+        nd.FilterWheelPosition = 2;
+        manager.CalibrationGroupConfig.Groups.Add(nd);
+        var candidate = manager.CalibrationGroupConfig.Clone();
+        candidate.ActiveGroupName = nd.GroupName;
+        var previous = manager.Calibration.Loaded;
+        manager.Calibration.LoadFiles = (_, group) => group.GroupName == nd.GroupName
+            ? new(false, "bad ND file") : SpectrumCalibrationApplyResult.Success;
+        Assert.True(manager.IsCalibrationReady);
+        wheel.CurrentPosition = 2;
+        var result = await manager.Calibration.ApplyAsync(candidate, manager.Session.Id);
+        Assert.False(result.IsSuccess);
+        Assert.Same(previous, manager.Calibration.Loaded);
+        Assert.False(manager.IsCalibrationReady);
+        Assert.False(manager.Calibration.CheckReady(previous, out var error));
+        Assert.Contains("孔位 2", error);
+        Assert.Contains(nd.GroupName, error);
+        Assert.DoesNotContain("继续使用", manager.CalibrationStatus);
+
+        wheel.CurrentPosition = 1;
+        Assert.True(manager.Calibration.CheckReady(previous, out _));
+        wheel.CurrentPosition = 2;
+        manager.Calibration.LoadFiles = (_, _) => SpectrumCalibrationApplyResult.Success;
+        Assert.True((await manager.Calibration.ApplyAsync(candidate, manager.Session.Id)).IsSuccess);
+        Assert.True(manager.IsCalibrationReady);
+        Assert.Equal(nd.GroupName, manager.Calibration.Loaded!.GroupName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FilterWheelFailedRestoreBlocksLightUntilPositionConfirmed(bool throws)
+    {
+        using var files = CalibrationFiles.Create();
+        var manager = Calibrated(files);
+        using var wheel = new FakeFilterWheelController(currentPosition: 1, setResults: [true, false]) { ThrowOnFailure = throws };
+        manager.FilterWheelController = wheel;
+        manager.AutodarkParam.FilterWheelDarkPosition = 3;
+        var result = await manager.ExecuteDarkOperationWithFilterWheelCoreAsync(true, CancellationToken.None, () => 1);
+        Assert.Equal(SpectrometerManager.FilterWheelOperationFailed, result.Result);
+        Assert.Equal(-1, wheel.CurrentPosition);
+        Assert.False(manager.Calibration.CheckReady(manager.Calibration.Loaded, out string error));
+        Assert.Contains("孔位", error);
+        manager.CalibrationGroupConfig.Groups.Add(new CalibrationGroup { GroupName = "ND1", FilterWheelPosition = 2 });
+        wheel.CurrentPosition = 2;
+        Assert.False(manager.IsCalibrationReady);
+        wheel.CurrentPosition = 1;
+        Assert.True(manager.IsCalibrationReady);
+    }
+
+    [Theory]
+    [InlineData("before-light", 0)]
+    [InlineData("timeout", 1)]
+    [InlineData("during-light", 1)]
+    public async Task FilterWheelMappingIsRecheckedAroundEachLightCapture(string change, int expectedCalls)
+    {
+        using var history = new SpectrumHistoryFixture();
+        using var files = CalibrationFiles.Create();
+        using var wheel = new FakeFilterWheelController(currentPosition: 1, setResults: []);
+        int calls = 0;
+        var manager = new SpectrometerManager
+        {
+            FilterWheelController = wheel,
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            EnableAutoIntegration = false,
+            EnableAutodark = false,
+            ConfigureMeasurementSmoothing = (_, _, _) =>
+            {
+                if (change == "before-light") wheel.CurrentPosition = 2;
+                return 1;
+            },
+            CaptureLight = (_, _, _, _, _, _, _) =>
+            {
+                ++calls;
+                wheel.CurrentPosition = 2;
+                return (change == "timeout" ? -13007 : 1, new COLOR_PARA());
+            }
+        };
+        // A mapped position takes precedence over its ND name. Unmapped holes use case-insensitive ND names.
+        manager.CalibrationGroupConfig.ActiveGroup!.FilterWheelPosition = 1;
+        manager.CalibrationGroupConfig.Groups.Add(new CalibrationGroup { GroupName = "ND10" });
+        manager.CalibrationGroupConfig.Groups.Add(new CalibrationGroup { GroupName = "nd100" });
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        var result = await manager.CaptureMeasurementCoreAsync(new(manager), new SpectrumMeasurementProfile(), CancellationToken.None);
+        Assert.Equal(SpectrometerManager.CalibrationUnavailable, result.ErrorCode);
+        Assert.Contains("nd100", result.ErrorMessage);
+        Assert.Equal(expectedCalls, calls);
+    }
+
+    [Fact]
     public async Task LaterSelectionSupersedesInFlightLoadWithoutPublishingOrSavingIt()
     {
         using var files = CalibrationFiles.Create();
@@ -1376,6 +1475,7 @@ public sealed class SpectrumCalibrationStateTests
             this.setResults = new Queue<bool>(setResults);
         }
 
+        public bool ThrowOnFailure { get; init; }
         public List<int> SetPositions { get; } = [];
 
         public override Task<int> QueryPositionAsync() => Task.FromResult(CurrentPosition);
@@ -1384,6 +1484,7 @@ public sealed class SpectrumCalibrationStateTests
         {
             SetPositions.Add(position);
             bool success = setResults.Count == 0 || setResults.Dequeue();
+            if (!success && ThrowOnFailure) throw new IOException("restore failed");
             if (success)
                 CurrentPosition = position;
             return Task.FromResult(success);

@@ -71,6 +71,7 @@ namespace Spectrum
                 wheel = value;
                 wheel.Device = this;
                 wheel.PositionChanged += OnFilterWheelPositionChanged;
+                NotifyWheelStateChanged();
             }
         }
 
@@ -258,24 +259,36 @@ namespace Spectrum
                 return;
             }
 
-            string? groupName = CalibrationGroupConfig.FindGroupForFilterWheelPosition(position)?.GroupName;
-            string? ndName = groupName == null ? FilterWheelConfig.GetHoleName(position) : null;
-            if (groupName != null)
+            if (GroupForWheel(position) is string group)
             {
-                log.Debug($"滤光轮位置切换至 {position}，自动切换校准组 '{groupName}'");
-                ActiveCalibrationGroupName = groupName;
-                return;
+                log.Debug($"滤光轮位置切换至 {position}，自动切换校准组 '{group}'");
+                ActiveCalibrationGroupName = group;
             }
+        }
 
-            // Fallback: try to find by ND name
-            if (!string.IsNullOrEmpty(ndName))
-            {
-                OnNDPositionChanged(ndName);
-            }
-            else
-            {
-                log.Debug($"滤光轮位置切换至 {position}，无匹配校准组");
-            }
+        private string? GroupForWheel(int position)
+        {
+            var groups = CalibrationGroupConfig;
+            if (groups.FindGroupForFilterWheelPosition(position) is { } group) return group.GroupName;
+            var name = ConfigService.Instance?.GetRequiredService<SpectrumConfig>().FilterWheelConfig.GetHoleName(position);
+            return name == null ? null : groups.FindGroupForNDPosition(name)?.GroupName;
+        }
+
+        internal string? WheelCalibrationError(string loadedGroup)
+        {
+            if (!wheel.IsConnected || Volatile.Read(ref suppressFilterWheelCalibrationSwitchCount) > 0) return null;
+            int position = wheel.CurrentPosition;
+            if (position is < 0 or > 4) return "滤色轮孔位未确认，请查询或重新设置测量孔位";
+            return GroupForWheel(position) is string group && group != loadedGroup
+                ? $"滤色轮孔位 {position} 需要标定组 {group}，当前加载的是 {loadedGroup}，请检查孔位和标定文件"
+                : null;
+        }
+
+        internal void NotifyWheelStateChanged()
+        {
+            if (Volatile.Read(ref suppressFilterWheelCalibrationSwitchCount) > 0) return;
+            OnPropertyChanged(nameof(CalibrationStatus));
+            OnPropertyChanged(nameof(IsCalibrationReady));
         }
 
         public SpectrometerManager()
@@ -888,7 +901,8 @@ namespace Spectrum
             CancellationToken cancellationToken,
             Func<int> darkOperation)
         {
-            bool shouldControlFilterWheel = FilterWheelController.IsConnected;
+            var controller = FilterWheelController;
+            bool shouldControlFilterWheel = controller.IsConnected;
             if (requireAutomaticControl && !shouldControlFilterWheel)
                 return (FilterWheelOperationFailed, "滤色轮未连接，无法自动校零");
             if (!shouldControlFilterWheel)
@@ -904,9 +918,9 @@ namespace Spectrum
             if (darkPosition is < 0 or > 4)
                 return (FilterWheelOperationFailed, "请在自动校零参数中设置滤色轮遮光孔位（0-4）");
 
-            int originalPosition = FilterWheelController.CurrentPosition;
+            int originalPosition = controller.CurrentPosition;
             if (originalPosition < 0)
-                originalPosition = await FilterWheelController.QueryPositionAsync().ConfigureAwait(false);
+                originalPosition = await controller.QueryPositionAsync().ConfigureAwait(false);
             if (originalPosition is < 0 or > 4)
                 return (FilterWheelOperationFailed, "无法读取滤色轮当前孔位，校零已取消");
             if (requireAutomaticControl && originalPosition == darkPosition)
@@ -924,12 +938,12 @@ namespace Spectrum
                 if (restoreRequired)
                 {
                     log.Debug($"滤色轮从测量孔位 {originalPosition} 切换到遮光孔位 {darkPosition} 进行校零");
-                    switchedToDark = await FilterWheelController.SetPositionAsync(darkPosition).ConfigureAwait(false);
+                    switchedToDark = await controller.SetPositionAsync(darkPosition).ConfigureAwait(false);
                     if (!switchedToDark)
                     {
-                        error = string.IsNullOrWhiteSpace(FilterWheelController.LastErrorMessage)
+                        error = string.IsNullOrWhiteSpace(controller.LastErrorMessage)
                             ? $"滤色轮未能切换到遮光孔位 {darkPosition}"
-                            : FilterWheelController.LastErrorMessage;
+                            : controller.LastErrorMessage;
                     }
                 }
 
@@ -943,21 +957,33 @@ namespace Spectrum
             }
             finally
             {
-                if (restoreRequired)
+                try
                 {
-                    log.Debug($"滤色轮恢复测量孔位 {originalPosition}");
-                    restored = await FilterWheelController.SetPositionAsync(originalPosition).ConfigureAwait(false);
-                    if (!restored)
-                        log.Error($"滤色轮未能恢复测量孔位 {originalPosition}: {FilterWheelController.LastErrorMessage}");
+                    if (restoreRequired)
+                    {
+                        log.Debug($"滤色轮恢复测量孔位 {originalPosition}");
+                        restored = await controller.SetPositionAsync(originalPosition).ConfigureAwait(false);
+                        if (!restored)
+                            log.Error($"滤色轮未能恢复测量孔位 {originalPosition}: {controller.LastErrorMessage}");
+                    }
                 }
-                Interlocked.Decrement(ref suppressFilterWheelCalibrationSwitchCount);
+                catch (Exception ex)
+                {
+                    restored = false;
+                    log.Error($"滤色轮恢复测量孔位 {originalPosition} 异常", ex);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref suppressFilterWheelCalibrationSwitchCount);
+                    if (!restored) controller.CurrentPosition = -1;
+                }
             }
 
             if (!restored)
             {
-                string restoreError = string.IsNullOrWhiteSpace(FilterWheelController.LastErrorMessage)
+                string restoreError = string.IsNullOrWhiteSpace(controller.LastErrorMessage)
                     ? $"滤色轮未能恢复测量孔位 {originalPosition}，请检查光路"
-                    : $"{FilterWheelController.LastErrorMessage}，请检查光路";
+                    : $"{controller.LastErrorMessage}，请检查光路";
                 return (FilterWheelOperationFailed, string.IsNullOrWhiteSpace(error) ? restoreError : $"{error}；{restoreError}");
             }
             if (!switchedToDark)
@@ -1289,12 +1315,17 @@ namespace Spectrum
             if (SpectrumCalibrationFileValidator.ValidateDarkSampleCount(appliedDark.KnownDarkCount, input.Calibration!.WavelengthCount) is string darkMismatch)
                 return Failure(CalibrationUnavailable, darkMismatch);
 
+            if (WheelCalibrationError(input.Calibration.GroupName) is string wheelError)
+                return Failure(CalibrationUnavailable, wheelError);
+
             Stopwatch acquireStopwatch = Stopwatch.StartNew();
             (int acquireResult, COLOR_PARA colorParam) = CaptureLight(
                 Handle, effectiveTime, effectiveAverage, input.FilterBW, dark, input.SetWL1, input.SetWL2);
             if (!input.IsSyncFrequencyEnabled && acquireResult == -13007)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (WheelCalibrationError(input.Calibration.GroupName) is string retryError)
+                    return Failure(CalibrationUnavailable, retryError);
                 log.Warn($"采集数据超时，正在重试: {Spectrometer.GetErrorMessage(acquireResult)}");
                 (acquireResult, colorParam) = CaptureLight(
                     Handle, effectiveTime, effectiveAverage, input.FilterBW, dark, input.SetWL1, input.SetWL2);
@@ -1304,6 +1335,8 @@ namespace Spectrum
             if (acquireResult != 1)
                 return Failure(acquireResult, $"光谱数据采集失败: {Spectrometer.GetErrorMessage(acquireResult)}");
             cancellationToken.ThrowIfCancellationRequested();
+            if (WheelCalibrationError(input.Calibration.GroupName) is string moved)
+                return Failure(CalibrationUnavailable, moved);
             if (refreshDark)
                 Session.Dark = appliedDark;
             if (input.EnableAutoIntegration && IntTime == input.RequestedIntTime)

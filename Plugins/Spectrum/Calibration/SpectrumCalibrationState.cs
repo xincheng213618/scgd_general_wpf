@@ -26,7 +26,8 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
 
     internal SpectrumCalibrationSnapshot? Loaded { get { lock (sync) return loaded; } }
     internal bool IsPending { get { lock (sync) return pending != null; } }
-    internal string Status { get { lock (sync) return status; } }
+    private string? WheelError => !loading && loaded != null ? device.WheelCalibrationError(loaded.GroupName) : null;
+    internal string Status { get { lock (sync) return WheelError ?? status; } }
     internal string SelectedGroup
     {
         get { lock (sync) return pending?.ActiveGroupName ?? device.CalibrationGroupConfig.ActiveGroupName; }
@@ -38,7 +39,7 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
         {
             lock (sync)
                 return device.IsConnected && !loading && loaded?.MatchesConfigured(
-                    device.CalibrationGroupConfig.ActiveGroupName, device.WavelengthFile, device.MaguideFile) == true;
+                    device.CalibrationGroupConfig.ActiveGroupName, device.WavelengthFile, device.MaguideFile) == true && WheelError == null;
         }
     }
 
@@ -48,7 +49,7 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
         {
             if (!IsReady || expected == null || loaded != expected)
             {
-                error = loading ? "标定文件正在加载，请稍候" : loaded != expected ? "标定已切换，请重新测量" : status;
+                error = loading ? "标定文件正在加载，请稍候" : loaded != expected ? "标定已切换，请重新测量" : Status;
                 return false;
             }
         }
@@ -72,7 +73,7 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
         }
         lock (sync)
         {
-            error = IsReady && loaded == expected ? string.Empty : "标定已切换，请重新测量";
+            error = IsReady && loaded == expected ? string.Empty : WheelError ?? "标定已切换，请重新测量";
             return error.Length == 0;
         }
     }
@@ -263,7 +264,7 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
         pending = null;
         device.LastOperationError = result.ErrorMessage;
         status = result.IsSuccess ? $"标定已加载：{loaded!.GroupName}"
-            : IsReady ? $"标定切换失败，继续使用：{loaded!.GroupName}（{result.ErrorMessage}）"
+            : loaded != null ? $"标定切换失败，保留原标定：{loaded.GroupName}（{result.ErrorMessage}）"
             : $"标定不可用：{result.ErrorMessage}";
         if (!result.IsSuccess) log.Warn(status);
         device.NotifyCalibrationChanged();
