@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 
 namespace cvColorVision;
@@ -59,13 +60,47 @@ public sealed class SpectrumMagnitudeFile
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         string fullPath = Path.GetFullPath(filePath);
         using var reader = new BinaryReader(File.OpenRead(fullPath));
+        return Read(reader, fullPath);
+    }
+
+    /// <summary>Validate the same stream whose hash was verified. The caller retains the file lock.</summary>
+    public static string? ValidateCorrection(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        try
+        {
+            return Read(reader, null, SpectrumCalibrationGrid.Count).ValidateCorrectionGrid();
+        }
+        catch (InvalidDataException ex) { return ex.Message; }
+    }
+
+    public string? ValidateCorrectionGrid()
+    {
+        if (Count != SpectrumCalibrationGrid.Count) return CorrectionCountError(Count);
+        for (int index = 0; index < Count; index++)
+        {
+            double expected = SpectrumCalibrationGrid.Start + SpectrumCalibrationGrid.Interval * index;
+            if (Math.Abs(Wavelengths[index] - expected) > 1e-6)
+                return $"第 {index + 1} 个波长应为 {expected:F1} nm，实际为 {Wavelengths[index]:G17} nm。";
+        }
+        return null;
+    }
+
+    private static string CorrectionCountError(int count) =>
+        $"运行时幅值标定要求 {SpectrumCalibrationGrid.Count} 点，实际为 {count} 点。";
+
+    private static SpectrumMagnitudeFile Read(BinaryReader reader, string? sourcePath, int? requiredCount = null)
+    {
         var (exposureTime, luminanceCoefficient, count) = ReadHeader(reader);
+        // Reject a noncanonical correction before allocating arrays from its declared count.
+        if (requiredCount.HasValue && count != requiredCount.Value) throw new InvalidDataException(CorrectionCountError(count));
         ValidateExposureAndCount(exposureTime, count);
         double[] wavelengths = ReadValues(reader, count);
         double[] coefficients = ReadValues(reader, count);
         ValidateWavelengths(wavelengths);
         ValidateCoefficients(coefficients);
-        return new(exposureTime, luminanceCoefficient, Array.AsReadOnly(wavelengths), coefficients, fullPath);
+        return new(exposureTime, luminanceCoefficient, Array.AsReadOnly(wavelengths), coefficients, sourcePath);
     }
 
     public SpectrumMagnitudeFile WithCoefficients(IReadOnlyList<double> coefficients)
@@ -162,9 +197,9 @@ public sealed class SpectrumMagnitudeFile
     private static void ValidateExposureAndCount(float exposureTime, int count)
     {
         if (!float.IsFinite(exposureTime) || exposureTime <= 0)
-            throw new InvalidDataException($"Invalid magnitude calibration exposure time: {exposureTime}.");
+            throw new InvalidDataException($"积分时间 {exposureTime} 无效。");
         if (count < 2)
-            throw new InvalidDataException($"Invalid magnitude calibration point count: {count}.");
+            throw new InvalidDataException($"幅值标定点数 {count} 无效。");
     }
 
     private static void ValidateWavelengths(double[] wavelengths)
@@ -173,9 +208,9 @@ public sealed class SpectrumMagnitudeFile
         {
             double value = wavelengths[index];
             if (!double.IsFinite(value))
-                throw new InvalidDataException($"Wavelength at index {index} is not finite.");
+                throw new InvalidDataException($"第 {index + 1} 个波长不是有限值。");
             if (index > 0 && value <= wavelengths[index - 1])
-                throw new InvalidDataException($"Wavelengths must be strictly increasing; index {index} contains {value}.");
+                throw new InvalidDataException($"波长必须严格递增，第 {index + 1} 个波长为 {value}。");
         }
     }
 
@@ -184,7 +219,7 @@ public sealed class SpectrumMagnitudeFile
         for (int index = 0; index < coefficients.Length; index++)
         {
             if (!double.IsFinite(coefficients[index]))
-                throw new InvalidDataException($"Coefficient at index {index} must be finite.");
+                throw new InvalidDataException($"第 {index + 1} 个幅值系数无效。");
         }
     }
 }

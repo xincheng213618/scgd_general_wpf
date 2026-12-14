@@ -285,10 +285,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
     public partial class DeviceSpectrum : DeviceService<ConfigSpectrum>
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(DeviceSpectrum));
-        private const double CorrectionSpectrumStart = 380d;
-        private const double CorrectionSpectrumEnd = 780d;
-        private const double CorrectionSpectrumInterval = 0.1d;
-        private const int CorrectionSpectrumPointCount = 4001;
         private const double CorrectionWavelengthTolerance = 1e-6;
         private const int CalibrationRestartDebounceMilliseconds = 1000;
         private const int CalibrationRestartCooldownMilliseconds = 4000;
@@ -1115,48 +1111,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             return ValidateCorrectionMagnitudeFile(stream);
         }
 
-        private static string? ValidateCorrectionMagnitudeFile(Stream stream)
-        {
-            const long headerSize = sizeof(ulong) + sizeof(float) + sizeof(int) + sizeof(ulong);
-            if (stream.Length < headerSize)
-                return $"新幅值标定文件格式错误：文件长度只有 {stream.Length} 字节。";
-
-            using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-            ulong declaredLength = reader.ReadUInt64();
-            float exposureTime = reader.ReadSingle();
-            _ = reader.ReadInt32();
-            ulong pointCount = reader.ReadUInt64();
-
-            if (declaredLength != (ulong)stream.Length)
-                return $"新幅值标定文件格式错误：文件头长度 {declaredLength} 与实际长度 {stream.Length} 不一致。";
-            if (!float.IsFinite(exposureTime) || exposureTime <= 0)
-                return $"新幅值标定文件格式错误：积分时间 {exposureTime} 无效。";
-            if (pointCount != CorrectionSpectrumPointCount)
-                return $"新幅值标定文件格式错误：运行时幅值标定要求 {CorrectionSpectrumPointCount} 点，实际为 {pointCount} 点。";
-
-            ulong expectedLength = checked((ulong)headerSize + pointCount * 2UL * sizeof(double));
-            if (expectedLength != (ulong)stream.Length)
-                return $"新幅值标定文件格式错误：{pointCount} 点应为 {expectedLength} 字节，实际为 {stream.Length} 字节。";
-
-            for (ulong index = 0; index < pointCount; index++)
-            {
-                double wavelength = reader.ReadDouble();
-                double expectedWavelength = CorrectionSpectrumStart + CorrectionSpectrumInterval * index;
-                if (!double.IsFinite(wavelength) || Math.Abs(wavelength - expectedWavelength) > CorrectionWavelengthTolerance)
-                {
-                    return $"新幅值标定文件格式错误：第 {index + 1} 个波长应为 {expectedWavelength:F1} nm，实际为 {wavelength:G17} nm。";
-                }
-            }
-
-            for (ulong index = 0; index < pointCount; index++)
-            {
-                double coefficient = reader.ReadDouble();
-                if (!double.IsFinite(coefficient))
-                    return $"新幅值标定文件格式错误：第 {index + 1} 个幅值系数无效。";
-            }
-
-            return null;
-        }
+        private static string? ValidateCorrectionMagnitudeFile(Stream stream) =>
+            SpectrumMagnitudeFile.ValidateCorrection(stream) is string error ? $"新幅值标定文件格式错误：{error}" : null;
 
         private static (double Start, double End, double Interval, int PointCount) ResolveCorrectionWavelengthMetadata(
             SpectumResultEntity entity,
@@ -1181,18 +1137,18 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     $"数据库光谱波长元数据无效（Start={startValue}, End={endValue}, Interval={intervalValue}），拒绝猜测默认波长轴。");
             }
 
-            if (Math.Abs(start - CorrectionSpectrumStart) > CorrectionWavelengthTolerance ||
-                Math.Abs(end - CorrectionSpectrumEnd) > CorrectionWavelengthTolerance ||
-                Math.Abs(interval - CorrectionSpectrumInterval) > CorrectionWavelengthTolerance)
+            if (Math.Abs(start - SpectrumCalibrationGrid.Start) > CorrectionWavelengthTolerance ||
+                Math.Abs(end - SpectrumCalibrationGrid.End) > CorrectionWavelengthTolerance ||
+                Math.Abs(interval - SpectrumCalibrationGrid.Interval) > CorrectionWavelengthTolerance)
             {
                 throw new InvalidOperationException(
-                    $"幅值校正仅接受 {CorrectionSpectrumStart:F0}–{CorrectionSpectrumEnd:F0} nm、{CorrectionSpectrumInterval:F1} nm 间隔的服务结果；实际为 Start={start:G17}, End={end:G17}, Interval={interval:G17}。");
+                    $"幅值校正仅接受 {SpectrumCalibrationGrid.Start:F0}–{SpectrumCalibrationGrid.End:F0} nm、{SpectrumCalibrationGrid.Interval:F1} nm 间隔的服务结果；实际为 Start={start:G17}, End={end:G17}, Interval={interval:G17}。");
             }
 
-            if (availablePointCount < CorrectionSpectrumPointCount)
-                throw new InvalidOperationException($"相对光谱数据点数不足：需要 {CorrectionSpectrumPointCount} 点，实际 {availablePointCount} 点。");
+            if (availablePointCount < SpectrumCalibrationGrid.Count)
+                throw new InvalidOperationException($"相对光谱数据点数不足：需要 {SpectrumCalibrationGrid.Count} 点，实际 {availablePointCount} 点。");
 
-            return (CorrectionSpectrumStart, CorrectionSpectrumEnd, CorrectionSpectrumInterval, CorrectionSpectrumPointCount);
+            return (SpectrumCalibrationGrid.Start, SpectrumCalibrationGrid.End, SpectrumCalibrationGrid.Interval, SpectrumCalibrationGrid.Count);
         }
 
         internal bool TryValidateMeasurementCalibrationFiles(out string rejectionReason)

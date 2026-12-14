@@ -18,6 +18,8 @@ public sealed class MagnitudeCalibrationFile
     public ReadOnlyCollection<double> Coefficients => file.Coefficients;
     public string? SourcePath => file.SourcePath;
 
+    internal string? ValidateCorrectionGrid() => file.ValidateCorrectionGrid();
+
     public static MagnitudeCalibrationFile Load(string filePath) => new(SpectrumMagnitudeFile.Load(filePath));
     public MagnitudeCalibrationFile WithCoefficients(IReadOnlyList<double> coefficients) => new(file.WithCoefficients(coefficients));
     public string SaveNew(string outputPath) => file.SaveNew(outputPath);

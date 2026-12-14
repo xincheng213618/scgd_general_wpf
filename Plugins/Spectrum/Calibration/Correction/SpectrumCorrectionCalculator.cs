@@ -1,3 +1,4 @@
+using cvColorVision;
 using Spectrum.Models;
 
 namespace Spectrum.Calibration.Correction;
@@ -12,10 +13,10 @@ internal sealed record SpectrumCorrectionOutput(
 
 internal static class SpectrumCorrectionCalculator
 {
-    private const int PointCount = 4001;
-    private const double Start = 380d;
-    private const double End = 780d;
-    private const double Interval = 0.1d;
+    private const int PointCount = SpectrumCalibrationGrid.Count;
+    private const double Start = SpectrumCalibrationGrid.Start;
+    private const double End = SpectrumCalibrationGrid.End;
+    private const double Interval = SpectrumCalibrationGrid.Interval;
 
     public static SpectrumCorrectionOutput CorrectSpectrum(
         MagnitudeCalibrationFile source,
@@ -106,13 +107,8 @@ internal static class SpectrumCorrectionCalculator
 
     private static void ValidateCanonicalFile(MagnitudeCalibrationFile file)
     {
-        if (file.Count != PointCount) throw new InvalidOperationException("幅值 DAT 必须包含 4001 点。");
-        for (int index = 0; index < PointCount; index++)
-        {
-            double expected = Start + Interval * index;
-            if (Math.Abs(file.Wavelengths[index] - expected) > 1e-6)
-                throw new InvalidOperationException("幅值 DAT 必须使用 380–780 nm、0.1 nm 的标准网格。");
-        }
+        if (file.ValidateCorrectionGrid() is string error)
+            throw new InvalidOperationException($"幅值 DAT 格式错误：{error}");
     }
 
     private static (double[], double[]) ValidateStandard(IReadOnlyList<(double Wavelength, double Value)> standard)

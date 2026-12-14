@@ -186,6 +186,44 @@ public sealed class SpectrumMagnitudeGenerationTests
         Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(files.Output)!, "*.tmp"));
     }
 
+    [Theory]
+    [InlineData("short-grid", "4001")]
+    [InlineData("shift", "380.0")]
+    [InlineData("exposure", "积分时间")]
+    [InlineData("coefficient", "幅值系数")]
+    [InlineData("header", "DataLength")]
+    public void BothClientsRejectInvalidCorrectionWithoutClosingVerifiedStream(string fault, string message)
+    {
+        using var files = new CalibrationFiles();
+        int count = fault == "short-grid" ? 2 : SpectrumCalibrationGrid.Count;
+        double start = fault == "shift" ? 381d : 380d;
+        using (var writer = new BinaryWriter(File.Create(files.Output)))
+        {
+            writer.Write(fault == "header" ? 0UL : (ulong)(24 + count * 16));
+            writer.Write(fault == "exposure" ? float.NaN : 4f);
+            writer.Write(683);
+            writer.Write((ulong)count);
+            for (int i = 0; i < count; i++) writer.Write(start + 0.1 * i);
+            for (int i = 0; i < count; i++) writer.Write(fault == "coefficient" && i == count - 1 ? double.NaN : -1d);
+        }
+
+        using var locked = File.OpenRead(files.Output);
+        Assert.Contains(message, SpectrumMagnitudeFile.ValidateCorrection(locked));
+        Assert.True(locked.CanRead);
+        Assert.Contains(message, DeviceSpectrum.ValidateCorrectionMagnitudeFile(files.Output));
+        Assert.Equal(fault != "header", SpectrumCalibrationFileValidator.ValidateMaguideFile(files.Output).IsValid);
+        if (fault is "short-grid" or "shift")
+        {
+            var file = MagnitudeCalibrationFile.Load(files.Output);
+            var error = Assert.Throws<InvalidOperationException>(() => SpectrumCorrectionCalculator.CorrectBrightness(file, 2, 1));
+            Assert.Contains(message, error.Message);
+        }
+        else
+        {
+            Assert.Throws<InvalidDataException>(() => MagnitudeCalibrationFile.Load(files.Output));
+        }
+    }
+
     private sealed class CalibrationFiles : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-spectrum-幅值-");
