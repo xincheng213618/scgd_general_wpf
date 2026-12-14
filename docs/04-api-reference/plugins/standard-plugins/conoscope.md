@@ -167,7 +167,7 @@ Manual EZCom Software 第 109/111 页按线条横竖命名 Marker，第 110/112 
 
 方位和极角矩阵只存两个角度轴与文件缓冲，按角度累加和端点容差逐行取最近像素，以指定精度写 CSV。矩阵和当前截线步长默认 1°，最小 0.1°。旧配置过小取下限，非有限值取默认值，保留旧字段。直接调用导出服务拒绝过小步长。VA60 方位和径向均为 0.1° 时共 2,161,800 个值。快照保留捕获位置。高级导出可只选截面，极角不得超出当前半视场。`ConoscopeExportPlan` 固定通道、步长和精度，预览与写入共用文件名规则和采样数量，文件大小为估计值。
 
-`ConoscopeDocumentExport` 和角分布分析在对话框返回后用 `ConoscopeMeasurementSelection` 核对图像、几何与所需参考。换图或重新处理会停止操作，补齐 X/Z 可继续。`ConoscopeExportSource` 在 UI 线程保留 XYZ 和参考图的 OpenCV 头引用，后台不读 View 或配置。更新通道须替换 Mat。矩阵和高级导出后台串行，超过 1.5 秒显示可取消的进度。成功自动关闭，失败提示，取消保留完成数。关闭拥有者先取消，任务结束后释放。矩阵、截线及分析 CSV 由 `ConoscopeAtomicFile` 写同目录临时文件，成功才替换。
+`ConoscopeDocumentExport` 和角分布分析在对话框返回后用 `ConoscopeMeasurementSelection` 核对图像、几何与所需参考。换图或重新处理会停止操作，补齐 X/Z 可继续。`ConoscopeExportSource` 在 UI 线程保留 XYZ 和参考图的 OpenCV 头引用。更新通道须替换 Mat。`ConoscopeExportBatch` 在后台串行写入批内文件并释放引用，不依赖 UI 回调。超过 1.5 秒显示进度，仅暂停所属工作区输入。成功自动关闭，失败或取消显示完成数，关闭工作区会取消导出。矩阵、截线及分析 CSV 由 `ConoscopeAtomicFile` 写同目录临时文件，成功才替换。
 
 使用两个实际源文档捕获兼容曲线，关闭源文档后保存会话，再重建窗口导入并核对名称、勾选和比较结果。使用受控样本测量最小步长全量导出和多通道批次的磁盘耗时，并检查取消时既有目标文件是否保留。
 

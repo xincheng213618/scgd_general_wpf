@@ -1,162 +1,174 @@
-﻿using Conoscope.Core;
+﻿using Conoscope.ApplicationServices.Export;
+using Conoscope.Core;
 using System;
-using Conoscope.ApplicationServices.Export;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using Strings = Conoscope.Properties.Resources;
 
-namespace Conoscope.Presentation
+namespace Conoscope.Presentation;
+
+public partial class ConoscopeExportProgressWindow : Window
 {
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "Window close and worker completion jointly own cancellation and Mat disposal; disposal cannot precede the worker.")]
-    public partial class ConoscopeExportProgressWindow : Window
+    private readonly IReadOnlyList<ConoscopeExportJob> jobs;
+    private readonly CancellationTokenSource cancellation;
+    private bool finished;
+    private readonly TaskCompletionSource dismissed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool restoreOwnerInput;
+
+    internal ConoscopeExportProgressWindow(IReadOnlyList<ConoscopeExportJob> jobs, CancellationTokenSource cancellation)
     {
-        private readonly CancellationTokenSource cancellation = new();
-        private readonly IReadOnlyList<ConoscopeExportJob> jobs;
-        private readonly ConoscopeExportSource source;
-        private bool closed;
-        private bool finished;
-        private bool started;
-        private Task? execution;
-        internal int CompletedFiles { get; private set; }
-        internal Exception? Error { get; private set; }
+        this.jobs = jobs;
+        this.cancellation = cancellation;
+        InitializeComponent();
+        ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
+        StatusText.Text = Strings.ExportRunning;
+    }
 
-        internal ConoscopeExportProgressWindow(ConoscopeExportSource source, IReadOnlyList<ConoscopeExportJob> jobs)
+    // The batch owns the image from submission. Only slow batches need a WPF window.
+    internal static async Task<Exception?> ExecuteAsync(ConoscopeExportSource source, IReadOnlyList<ConoscopeExportJob> jobs, Window? owner)
+    {
+        using CancellationTokenSource cancellation = new();
+        ConoscopeExportProgressWindow? dialog = null;
+        ConoscopeBatchProgress latest = default;
+        bool ownerClosed = false;
+        void OwnerClosed(object? sender, EventArgs e)
         {
-            this.source = source;
-            this.jobs = jobs;
-            InitializeComponent();
-            ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
-            StatusText.Text = Properties.Resources.ExportRunning;
-            Loaded += Run;
-        }
-
-        // Start immediately, showing progress only when a job outlasts the quiet period.
-        // The worker owns retained Mat headers until it stops, including owner shutdown.
-        internal static async Task<Exception?> ExecuteAsync(ConoscopeExportSource source, IReadOnlyList<ConoscopeExportJob> jobs, Window? owner)
-        {
-            ConoscopeExportProgressWindow dialog;
-            try { dialog = new(source, jobs) { Owner = owner }; }
-            catch { source.Dispose(); throw; }
-            bool ownerClosed = false;
-            void OwnerClosed(object? sender, EventArgs e)
-            {
-                ownerClosed = true;
-                if (!dialog.finished) dialog.RequestCancellation();
-            }
-            if (owner != null) owner.Closed += OwnerClosed;
-            try
-            {
-                Task work = dialog.Start();
-                await Task.WhenAny(work, Task.Delay(1500));
-                bool showedProgress = !work.IsCompleted && !ownerClosed && !dialog.closed;
-                if (showedProgress) dialog.ShowDialog();
-                await work;
-                if (dialog.Error != null && !showedProgress && !ownerClosed)
-                    MessageBox.Show(owner, CompositeFormatCache.Format(Properties.Resources.MsgExportFailed, dialog.Error.Message),
-                        Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-                return dialog.Error;
-            }
-            finally
-            {
-                if (owner != null) owner.Closed -= OwnerClosed;
-                if (!dialog.closed) dialog.Close();
-            }
-        }
-
-        private async void Run(object sender, RoutedEventArgs e) => await Start();
-
-        private Task Start() => execution ??= RunAsync();
-
-        private async Task RunAsync()
-        {
-            if (started) return;
-            started = true;
-            try
-            {
-                for (int index = 0; index < jobs.Count; index++)
-                {
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    ConoscopeExportJob job = jobs[index];
-                    FileText.Text = job.Path;
-                    ExportProgress.Value = 0;
-                    ExportProgress.IsIndeterminate = true;
-                    ProgressText.Text = CompositeFormatCache.Format(Properties.Resources.ExportFilesCompleted, CompletedFiles, jobs.Count);
-                    int currentIndex = index;
-                    Progress<ConoscopeExportProgress> progress = new(value =>
-                    {
-                        if (finished || CompletedFiles != currentIndex) return;
-                        ExportProgress.IsIndeterminate = false;
-                        ExportProgress.Value = value.TotalSamples == 0 ? 0 : 100.0 * value.CompletedSamples / value.TotalSamples;
-                        ProgressText.Text = CompositeFormatCache.Format(Properties.Resources.ExportProgressFormat,
-                            currentIndex + 1, jobs.Count, value.CompletedSamples, value.TotalSamples);
-                    });
-                    ConoscopeExportContext execution = source.Context.ForExecution(cancellation.Token, progress);
-                    await Task.Run(() => job.Export(job.Path, execution));
-                    CompletedFiles++;
-                }
-                ExportProgress.Value = 100;
-                StatusText.Text = Properties.Resources.ExportCompleted;
-            }
-            catch (OperationCanceledException)
-            {
-                StatusText.Text = Properties.Resources.ExportCancelled;
-            }
-            catch (Exception ex)
-            {
-                Error = ex;
-                StatusText.Text = Properties.Resources.TitleError;
-                FileText.Text += Environment.NewLine + ex.Message;
-            }
-            finally
-            {
-                finished = true;
-                ExportProgress.IsIndeterminate = false;
-                source.Dispose();
-                if (closed) cancellation.Dispose();
-                ProgressText.Text = CompositeFormatCache.Format(Properties.Resources.ExportFilesCompleted, CompletedFiles, jobs.Count);
-                CancelButton.Content = Properties.Resources.BtnClose;
-                CancelButton.IsEnabled = true;
-                // Successful exports need no acknowledgement. Errors and a cancelled
-                // batch retain the completed-file count so partial results are clear.
-                if (Error == null && CompletedFiles == jobs.Count && IsVisible) Close();
-            }
-        }
-
-        private void Cancel_Click(object sender, RoutedEventArgs e)
-        {
-            if (finished) Close();
-            else RequestCancellation();
-        }
-
-        private void RequestCancellation()
-        {
+            ownerClosed = true;
             cancellation.Cancel();
-            StatusText.Text = Properties.Resources.ExportCancelling;
+        }
+
+        async Task<ConoscopeBatchResult> RunAsync()
+        {
+            var progress = new Progress<ConoscopeBatchProgress>(update =>
+            {
+                latest = update;
+                dialog?.Report(update);
+            });
+            var result = await ConoscopeExportBatch.RunAsync(source, jobs, cancellation.Token, progress);
+            dialog?.Finish(result);
+            return result;
+        }
+
+        if (owner != null) owner.Closed += OwnerClosed;
+        var work = RunAsync();
+        try
+        {
+            await Task.WhenAny(work, Task.Delay(1500));
+            if (!work.IsCompleted && !ownerClosed)
+            {
+                dialog = new(jobs, cancellation);
+                dialog.Report(latest);
+                await dialog.ShowProgressAsync(owner);
+            }
+            var result = await work;
+            if (result.Error != null && dialog == null && !ownerClosed)
+            {
+                string message = CompositeFormatCache.Format(Strings.MsgExportFailed, result.Error.Message);
+                if (jobs.Count > 1) message += Environment.NewLine + Completed(result.CompletedFiles, jobs.Count);
+                MessageBox.Show(owner, message, Strings.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            return result.Error;
+        }
+        finally
+        {
+            if (owner != null) owner.Closed -= OwnerClosed;
+            if (!work.IsCompleted)
+            {
+                cancellation.Cancel();
+                await work;
+            }
+        }
+    }
+
+    private static string Completed(int count, int total) => CompositeFormatCache.Format(Strings.ExportFilesCompleted, count, total);
+
+    // WPF can close an owned window without unwinding ShowDialog's nested frame.
+    // Wait for Closed instead and block only the originating workspace.
+    internal async Task ShowProgressAsync(Window? owner)
+    {
+        Owner = owner;
+        if (owner?.IsEnabled == true)
+        {
+            restoreOwnerInput = true;
+            owner.SetCurrentValue(IsEnabledProperty, false);
+        }
+        try
+        {
+            Show();
+            await dismissed.Task;
+        }
+        finally
+        {
+            if (restoreOwnerInput && owner?.IsLoaded == true)
+            {
+                // Two batches may have started during the quiet period.
+                var next = owner.OwnedWindows.OfType<ConoscopeExportProgressWindow>().FirstOrDefault(w => w != this);
+                if (next != null) next.restoreOwnerInput = true;
+                else owner.SetCurrentValue(IsEnabledProperty, true);
+            }
+        }
+    }
+
+    private void Report(ConoscopeBatchProgress update)
+    {
+        if (finished || dismissed.Task.IsCompleted || cancellation.IsCancellationRequested) return;
+        FileText.Text = jobs[update.FileIndex].Path;
+        ExportProgress.IsIndeterminate = update.Samples == null;
+        if (update.Samples is { } samples)
+        {
+            ExportProgress.Value = samples.TotalSamples == 0 ? 0 : 100.0 * samples.CompletedSamples / samples.TotalSamples;
+            ProgressText.Text = CompositeFormatCache.Format(Strings.ExportProgressFormat,
+                update.FileIndex + 1, jobs.Count, samples.CompletedSamples, samples.TotalSamples);
+        }
+        else
+        {
+            ExportProgress.Value = 0;
+            ProgressText.Text = Completed(update.FileIndex, jobs.Count);
+        }
+    }
+
+    internal void Finish(ConoscopeBatchResult result)
+    {
+        finished = true;
+        if (dismissed.Task.IsCompleted) return;
+        ExportProgress.IsIndeterminate = false;
+        ProgressText.Text = Completed(result.CompletedFiles, jobs.Count);
+        if (result.Error == null && result.CompletedFiles == jobs.Count)
+        {
+            ExportProgress.Value = 100;
+            StatusText.Text = Strings.ExportCompleted;
+            if (IsVisible) Close();
+            return;
+        }
+
+        StatusText.Text = result.Error == null ? Strings.ExportCancelled : Strings.TitleError;
+        if (result.Error != null) FileText.Text = jobs[result.CompletedFiles].Path + Environment.NewLine + result.Error.Message;
+        CancelButton.Content = Strings.BtnClose;
+        CancelButton.IsEnabled = true;
+    }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!finished)
+        {
+            e.Cancel = true;
+            cancellation.Cancel();
+            StatusText.Text = Strings.ExportCancelling;
             CancelButton.IsEnabled = false;
         }
+        base.OnClosing(e);
+    }
 
-        protected override void OnClosing(CancelEventArgs e)
-        {
-            if (started && !finished)
-            {
-                e.Cancel = true;
-                RequestCancellation();
-            }
-            base.OnClosing(e);
-        }
-
-        protected override void OnClosed(EventArgs e)
-        {
-            closed = true;
-            if (finished || !started)
-            {
-                source.Dispose();
-                cancellation.Dispose();
-            }
-            else cancellation.Cancel();
-            base.OnClosed(e);
-        }
+    protected override void OnClosed(EventArgs e)
+    {
+        dismissed.TrySetResult();
+        if (!finished) cancellation.Cancel();
+        base.OnClosed(e);
     }
 }
